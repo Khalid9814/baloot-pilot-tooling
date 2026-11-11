@@ -72,7 +72,7 @@ class AgreementTests(unittest.TestCase):
         self.posted=dict(issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/1527',body=(self.d/'agreement.md').read_text())
 
     def check(self,**kw):
-        return pa.check(self.d,'S1',self.installed,BASE,lambda n:self.posted,lambda s:'do this exact task',**kw)
+        return pa.check(self.d,'S1',self.installed,BASE,lambda n:self.posted,lambda s:'S1: do this exact task',**kw)
 
     def alter_doc(self,name,fn,body=None):
         meta,text=pa.document(self.d/name);fn(meta);doc(self.d/name,meta,text if body is None else body)
@@ -100,6 +100,9 @@ class AgreementTests(unittest.TestCase):
     def test_missing_agreement(self):
         (self.d/'agreement.md').unlink()
         with self.assertRaises(ValueError):self.check()
+    def test_both_assents_accept_either_order(self):
+        self.agree(assents=['Codex: agree','Claude: agree']);self.check()
+
     def test_one_assent(self):
         self.agree(assents=['Claude: agree'])
         with self.assertRaisesRegex(ValueError,'both explicit'):self.check()
@@ -117,6 +120,11 @@ class AgreementTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'unresolved disagreement'):self.check()
     def test_owner_resolves_disagreement(self):
         self.reconcile(resolution='owner',owner_resolution=dict(source='owner:1',verbatim='do this exact task'));self.check()
+    def test_unrelated_owner_resolution_is_refused(self):
+        self.reconcile(resolution='owner',owner_resolution=dict(source='owner:1',verbatim='do this exact task'))
+        with self.assertRaisesRegex(ValueError,'for this slice'):
+            pa.check(self.d,'S1',self.installed,BASE,lambda n:self.posted,lambda s:'S2: do this exact task')
+
     def test_owner_resolution_must_be_verbatim(self):
         self.reconcile(resolution='owner',owner_resolution=dict(source='owner:1',verbatim='invented'))
         with self.assertRaisesRegex(ValueError,'owner resolution'):self.check()

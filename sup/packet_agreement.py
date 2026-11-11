@@ -160,9 +160,13 @@ def check(directory, sid, packet, base, comment, owner_source, require_candidate
     require(comparison.get('resolution') in ('consensus', 'owner'), 'unresolved disagreement')
     if comparison['resolution'] == 'owner':
         source = comparison.get('owner_resolution', {})
-        require(source.get('verbatim') and source['verbatim'] in owner_source(source.get('source','')),
-                'disagreement has no owner resolution')
-    require(agreement.get('assents') == ['Claude: agree', 'Codex: agree'], 'both explicit assents required')
+        owner_text = owner_source(source.get('source',''))
+        require(source.get('verbatim') and source['verbatim'] in owner_text and
+                re.search(r'(?<![A-Za-z0-9_.-])'+re.escape(sid)+r'(?![A-Za-z0-9_.-])', owner_text),
+                'disagreement has no owner resolution for this slice')
+    assents = agreement.get('assents')
+    require(isinstance(assents, list) and all(isinstance(a,str) for a in assents) and
+            sorted(assents) == ['Claude: agree', 'Codex: agree'], 'both explicit assents required')
     url = agreement.get('posted_comment_url', '')
     m = re.fullmatch(r'https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-([0-9]+)',url)
     require(m, 'agreement was not posted on #1527')

@@ -473,6 +473,65 @@ class RuntimeTests(unittest.TestCase):
                 if 'codex exec' in line and not line.lstrip().startswith('#'):
                     self.assertIn('sup/isolate.py -- codex exec',line)
 
+class PublicationFlowTests(unittest.TestCase):
+    def invoke(self, command_codes, cli_code=0, malformed=False):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);state=root/'state';state.mkdir();task=root/'task';task.mkdir()
+            (state/'isolation-mode').write_text('shadow')
+            output=root/'answer';config=fixture_config(root)
+            class FakeProxy:
+                def __init__(self,path,logfile,run_id,config_hash,hosts):
+                    self.log=Path(logfile);self.rows=[dict(seq=1,event='start',run_id=run_id,config_hash=config_hash)]
+                    self.log.write_text(json.dumps(self.rows[0])+'\n')
+                def serve_forever(self):pass
+                def stop(self):
+                    row=dict(self.rows[0]);row.update(seq=2,event='complete',ok=True)
+                    with self.log.open('a') as f:f.write(json.dumps(row)+'\n')
+            def fake_sandbox(cfg,socket_path,result,args):
+                events=[dict(type='item.completed',item=dict(type='command_execution',exit_code=code,
+                    status='completed' if code==0 else 'failed')) for code in command_codes]
+                data='not-json\n' if malformed else ''.join(json.dumps(e)+'\n' for e in events)
+                script=('from pathlib import Path; import sys; Path('+repr(str(Path(result)/'answer'))+
+                    ').write_text("verified fixture answer"); sys.stdout.write('+repr(data)+'); sys.exit('+str(cli_code)+')')
+                return [sys.executable,'-c',script]
+            original_guard=isolate.guarded_popen
+            def fake_trace(command,**kwargs):
+                trace=Path(command[command.index('-o')+1]+'.123')
+                trace.write_text('1.000 openat(AT_FDCWD, "/run/iso-agent-start", O_RDONLY) = 3</run/iso-agent-start>\n2.000 +++ exited with 0 +++\n')
+                start=command.index('trace=open,openat,openat2,connect,clone,clone3,fork,vfork')+1
+                return original_guard(command[start:],**kwargs)
+            class Sink(io.StringIO):
+                def __init__(self):super().__init__();self.buffer=io.BytesIO()
+            with patch.object(isolate,'STATE',state),patch.object(sys,'argv',['isolate.py','--prove','--','codex','exec','-s','read-only','-C',str(task),'-o',str(output),'-']), \
+                 patch.object(isolate,'configuration',return_value=config),patch.object(isolate,'preflight',return_value=None), \
+                 patch.object(isolate,'Proxy',FakeProxy),patch.object(isolate,'sandbox',side_effect=fake_sandbox), \
+                 patch.object(isolate,'guarded_popen',side_effect=fake_trace), \
+                 patch.object(sys,'stdin',Sink()),patch.object(sys,'stdout',Sink()),patch.object(sys,'stderr',Sink()):
+                rc=isolate.main()
+            evidence=next(state.glob('isolation/*'))
+            receipt=json.loads((evidence/'receipt.json').read_text())
+            if rc==0:verify(evidence)
+            return rc,output.read_text() if output.exists() else None,len(list(state.glob('ESCALATE-*'))),receipt
+
+    def test_full_success_publishes_only_verified_answer(self):
+        rc,answer,escalations,receipt=self.invoke([0,2,1])
+        self.assertEqual(rc,0);self.assertEqual(answer,'verified fixture answer')
+        self.assertEqual(escalations,0);self.assertTrue(receipt['launcher_complete'])
+
+    def test_cli_zero_all_commands_failed_withholds_answer_without_isolation_alert(self):
+        rc,answer,escalations,receipt=self.invoke([1]*6)
+        self.assertEqual(rc,1);self.assertIsNone(answer);self.assertEqual(escalations,0)
+        self.assertFalse(receipt['launcher_complete'])
+
+    def test_nonzero_cli_is_task_failure_not_isolation_alert(self):
+        rc,answer,escalations,receipt=self.invoke([0],7)
+        self.assertEqual(rc,7);self.assertIsNone(answer);self.assertEqual(escalations,0)
+
+    def test_malformed_exit_evidence_withholds_answer_and_escalates(self):
+        rc,answer,escalations,receipt=self.invoke([0],malformed=True)
+        self.assertEqual(rc,125);self.assertIsNone(answer);self.assertEqual(escalations,1)
+
 
 class GuardianTests(unittest.TestCase):
     def alive(self,pid):

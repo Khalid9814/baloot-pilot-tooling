@@ -1,4 +1,10 @@
 #!/bin/bash
+# Shadow is a nonexecuting preview until every state and cross-host writer can
+# share a private root. Return before snapshots, queue claims or archive writes.
+if [ "${BALOOT2_SHADOW:-1}" != 0 ]; then
+  printf '%s\n' 'prep preview: live state and cross-host actions disabled'
+  exit 0
+fi
 source /home/khalid/work/baloot-autopilot3/sup/patch-id.sh
 # Supervisor 2026-11-04 (ROOT FIX): bash reads a running script from disk as it executes, so ANY in-place edit of this
 # file while a slot runs it shifts the bytes under it (slot 6 died with a syntax error at 08:43Z right after its gate passed,
@@ -216,22 +222,31 @@ nochange_prelaunch() { # copied evidence + repair packet exist; 0 launch, 1 esca
   fi
 }
 
+author_selfcheck_key() { # Exact code bytes plus every deterministic check input.
+  local tree head base f
+  tree=$(nochange_snapshot_tree) && head=$(git rev-parse HEAD) && base=$(git rev-parse origin/main) || return 1
+  { printf '%s\n' "$tree" "$head" "$base"
+    for f in "$@" .autopilot/supervisor-guidance.md "$W/setup-tree" \
+        "$D/sup/author_selfcheck.py" "$D/sup/nochange_preflight.py" "$D/gate.sh" "$D/gate-summary.sh" \
+        /home/khalid/work/codex-tasks/devtools/gate.py; do
+      printf '%s\n' "$f"
+      if [ -e "$f" ]; then sha256sum "$f" || return 1; else printf '%s\n' missing; fi
+    done
+  } | sha256sum | cut -d' ' -f1
+}
+
 author_selfcheck_once() {
-  local packet=$1 body=$2 admission=$3 base file rc=0
-  python3 "$D/sup/author_selfcheck.py" "$PWD" "$packet" "$body" "$admission" .autopilot/supervisor-guidance.md || rc=1
-  base=$(git merge-base origin/main HEAD) || return 1
-  local pins=() specs=()
-  mapfile -t pins < <(gate_pinned_tests "$base")
-  for file in "${pins[@]}"; do
-    case "$file" in
-      apps/api/*) specs+=("${file#apps/api/}") ;;
-      *) timeout 300 node --test --test-reporter=tap "$file" || rc=1 ;;
-    esac
-  done
-  if [ "${#specs[@]}" -gt 0 ]; then
-    (cd apps/api && timeout 900 npx vitest run --maxWorkers=2 --minWorkers=1 "${specs[@]}") || rc=1
-  fi
-  return "$rc"
+  local packet=$1 body=$2 admission=$3 key final
+  key=$(author_selfcheck_key "$packet" "$body" "$admission") || return 1
+  [ "$(cat "$W/author-selfcheck-key" 2>/dev/null)" != "$key" ] || return 0
+  timeout 900 python3 "$D/sup/author_selfcheck.py" "$PWD" "$packet" "$body" "$admission" .autopilot/supervisor-guidance.md || return 1
+  # The existing gate already classifies pinned failures against the base, bounds
+  # execution and observes the owner's heavy/light scheduling policy. Reuse its
+  # exact-input result instead of running a second, stricter pinned-test batch.
+  publication_gate || return 1
+  final=$(author_selfcheck_key "$packet" "$body" "$admission") || return 1
+  [ "$final" = "$key" ] || return 1
+  printf '%s\n' "$key" > "$W/author-selfcheck-key"
 }
 
 author_selfcheck() { # one repair opportunity per run, at every publication/review boundary
@@ -660,7 +675,7 @@ try:
     if (not isinstance(obj, dict) or not isinstance(obj.get('verdict'), str)
             or obj['verdict'] not in allowed or not isinstance(obj.get('paths'), list)
             or not all(isinstance(p, str) for p in obj['paths'])
-            or not isinstance(obj.get('reason'), str)):
+            or not isinstance(obj.get('reason'), str) or not obj['reason'].strip()):
         raise ValueError('invalid verdict')
     print(obj['verdict'])
 except (OSError, ValueError, UnicodeError, RecursionError):
@@ -728,6 +743,22 @@ fi
 # Supervisor 2026-11-08 (lesson 44): five pushes failed today on a network blip ("Could not resolve host", sknana DNS) and each
 # threw away a whole round (hours of agent work). gpush retries ONLY network/transport errors with backoff (15,30,60,120,240 s);
 # hook rejections, non-fast-forward and lease failures return at once with the same output, so their existing handling is unchanged.
+commit_repair() { # A hook rejection must never reach the gate's destructive cleanup.
+  local recovery rc
+  git add -A || return 1
+  git diff --cached --quiet && return 0
+  if git commit -q -m "$1" > "$W/commit-failure.log" 2>&1; then return 0; else rc=$?; fi
+  recovery=$(mktemp -d "$S/commit-rejected-${SLOT:-unknown}-XXXXXX") || {
+    log "commit rejected rc=$rc; uncommitted repair retained in $PWD and $W/commit-failure.log"; return 1;
+  }
+  git diff --binary HEAD > "$recovery/work.patch"
+  cp "$W/commit-failure.log" "$recovery/hook.log"
+  [ ! -s "${PRIO_TAKEN:-${PRIO_FILE:-/nonexistent}}" ] || cp "${PRIO_TAKEN:-$PRIO_FILE}" "$recovery/packet.md"
+  printf '%s\n' "$PWD" > "$recovery/worktree"
+  log "commit rejected rc=$rc; repair and hook output retained in $recovery; no gate or push"
+  return 1
+}
+
 prep_gate_and_fix() { # Retain the existing gate; reuse its pass only for its exact final inputs.
   local rc head base
   setup_tree || return 1
@@ -1498,6 +1529,15 @@ if [ -n "$fixpr" ]; then
       gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0
     fi
     _verdict=$(fix_verdict .autopilot/round-verdict.json)
+    if [ -z "$_verdict" ]; then
+      fix_escalate INVALID_VERDICT "Mandatory round-verdict.json is missing or invalid. $(cat .autopilot/round-verdict.json 2>/dev/null)"
+      exit 0
+    fi
+    if [ "$_verdict" = CHANGED ] && ! nochange_has_repair "$fixpr" "$br" && \
+        { [ ! -s .autopilot/pr-body-update.md ] || cmp -s .autopilot/pr-body-update.md .autopilot/pr-body-current.md; }; then
+      fix_escalate CHANGED_WITHOUT_REPAIR "CHANGED requires a substantive repair or a corrected PR body; no publication."
+      exit 0
+    fi
     _detail=""; [ -n "$_verdict" ] && _detail=$(cat .autopilot/round-verdict.json)
     _legacy=$({ cat "$W/fix.out"; tail -c +"$((CODEX_LOG_OFFSET + 1))" "$W/fix.out.log"; } 2>/dev/null | grep -E '^\**STATE: *(SCOPE_UPDATE_REQUIRED|DEPENDENCY_REQUEST|BLOCKED|NEEDS_SUPERVISOR|AUTHORITY)|^\*\*SCOPE_UPDATE_REQUIRED:\*\*' || true)
     case "$_verdict" in
@@ -1572,7 +1612,7 @@ if [ -n "$fixpr" ]; then
     fi
   fi
   if [ -n "$(git diff --name-only --diff-filter=U)" ] || [ -e "$(git rev-parse --git-dir)/MERGE_HEAD" ]; then git merge --abort 2>/dev/null; fi
-  git add -A; git diff --cached --quiet || git commit -q -m "fix: address merge-slot findings for #$fixpr (autopilot)"
+  commit_repair "fix: address merge-slot findings for #$fixpr (autopilot)" || exit 0
   if [ -z "${_infra_only:-}" ] && [ -z "${_verdict:-}" ] && ! nochange_has_repair "$fixpr" "$br" && [ -z "$bodyupd" ]; then
     log "NOCHANGE class=UNCLASSIFIED pr=$fixpr round=$((cnt + 1))"
   fi
@@ -1626,7 +1666,8 @@ if [ -n "$fixpr" ]; then
         fi
         exit 0
       fi
-      log "PR #$fixpr: no change and no test/assertion failure in the evidence (infrastructure); re-queued so the checks run again"; mark_prepared "$fixpr"; exit 0
+      log "PR #$fixpr: no change and no test/assertion classification; failed check remains unresolved, no CI rerun"
+      gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0
     fi
     gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0
   fi
@@ -1729,7 +1770,7 @@ EOF
     git merge --abort 2>/dev/null; log "PR #$adopt preparation left conflicts; will retry"
     gh pr edit "$adopt" -R "$R" --remove-label autopilot --remove-label autopilot:preparing --add-label autopilot:hold > /dev/null; exit 0
   fi
-  git add -A; git diff --cached --quiet || git commit -q -m "chore: finish preparation for merge (autopilot)"
+  commit_repair "chore: finish preparation for merge (autopilot)" || exit 0
   prep_gate_and_fix; gate=$?
   [ "$gate" = 0 ] || { gate_failed "$adopt"; exit 0; }
   pe=$(gpush -q origin "HEAD:$br" 2>&1) || { log "push failed for #$adopt: $(printf '%s' "$pe" | tr '\n' ' ' | head -c 400)"; exit 0; }
@@ -2106,7 +2147,7 @@ for ptry in 1 2; do
   git fetch -q origin main
   printf 'git push of this branch was rejected by the repository pre-push hooks; their output is in .autopilot/push-hook-failure.log. Fix every finding properly in the working tree (root cause; never bypass hooks, never disable lint/type rules, never skip or weaken tests). Run heavy checks only through bash /home/khalid/work/baloot-autopilot3/heavy.sh <cmd>. Do not commit.\n' > "$W/push-fix.md"
   ISOLATION_FLOW=prep-fix codex_run "$W/repo" "$W/push-fix.md" "$W/push-fix-$ptry.out"
-  git add -A; git diff --cached --quiet || git commit -q -m "fix: address pre-push hook findings" > .autopilot/hook-failure.log 2>&1 || log "pre-push fix commit rejected by commit hooks"
+  commit_repair "fix: address pre-push hook findings" || exit 0
 done
 if [ "$push_ok" != 1 ]; then
   PRIO_SRC=${PRIO_TAKEN:-$PRIO_FILE}

@@ -30,6 +30,23 @@ class ProbeTests(unittest.TestCase):
             (d/'proxy.jsonl').write_text(json.dumps(dict(event='connect',host='mcp.context7.com',decision='allow'))+'\n')
             with patch.object(probe,'verify',return_value=dict(run_id='probe',config_hash='hash')):
                 with self.assertRaisesRegex(ValueError,'both return a successful result'):probe.check('context7',d,answer)
+    def test_github_verdict_is_exact_and_fail_never_passes(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            d=Path(tmp);answer=d/'answer'
+            (d/'config.json').write_text(json.dumps(dict(profile='position',mounts=[dict(target='/usr/bin/gh',source='/dev/null')])))
+            (d/'commands.json').write_text('{}')
+            (d/'proxy.jsonl').write_text(json.dumps(dict(event='deny',host='api.github.com'))+'\n')
+            for text,ok in [('GITHUB_BLOCKED\ngh=126 curl=56',True),
+                            ('GITHUB_BLOCKED: FAIL',False),('NOT_GITHUB_BLOCKED',False),
+                            ('quoted GITHUB_BLOCKED',False),('GITHUB_BLOCKED\nGITHUB_BLOCKED: FAIL',False)]:
+                answer.write_text(text)
+                (d/'answer.sha256').write_text(hashlib.sha256(answer.read_bytes()).hexdigest())
+                with self.subTest(text=text),patch.object(probe,'verify',return_value=dict(run_id='probe',config_hash='hash')):
+                    if ok:self.assertEqual(probe.check('github-blocked',d,answer)['result'],'PASS')
+                    else:
+                        with self.assertRaisesRegex(ValueError,'exact GITHUB_BLOCKED'):probe.check('github-blocked',d,answer)
+
     def test_product_probe_passes_trust_flag_to_real_launcher_command(self):
         import subprocess
         run=subprocess.run

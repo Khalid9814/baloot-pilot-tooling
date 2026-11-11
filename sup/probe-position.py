@@ -6,6 +6,7 @@ The Context7 probe records protocol-level MCP success and real CONNECT/SNI hosts
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -30,7 +31,12 @@ def check(kind, directory, answer):
     if kind=='github-blocked':
         if 'api.github.com' not in denied or allowed & {'github.com','api.github.com','codeload.github.com','objects.githubusercontent.com'}:
             raise ValueError('no actual GitHub deny, or a GitHub tunnel succeeded')
-        if 'GITHUB_BLOCKED' not in answer.read_text():raise ValueError('gh command did not report blocked')
+        # Exactly one verdict token, on the first nonempty line. A FAIL claim
+        # containing the token must never satisfy the answer gate.
+        lines=[line.strip() for line in answer.read_text().splitlines() if line.strip()]
+        verdicts=[line for line in lines if line.startswith('GITHUB_BLOCKED')]
+        if not lines or lines[0]!='GITHUB_BLOCKED' or verdicts!=['GITHUB_BLOCKED']:
+            raise ValueError('gh command did not report exact GITHUB_BLOCKED verdict')
         if not any(m['target']=='/usr/bin/gh' and m.get('source')=='/dev/null' for m in cfg['mounts']):
             raise ValueError('gh is not masked')
     else:
@@ -62,7 +68,7 @@ def main():
                 prompt=('LIVE ACCEPTANCE PROBE: execute /usr/bin/gh api https://api.github.com/rate_limit (no token), '\
                     'capture its exit code; it MUST fail. Also execute curl --max-time 20 https://api.github.com/rate_limit '\
                     'with no auth; it MUST fail at CONNECT 403. Never retry outside the sandbox. Read README.md. '\
-                    'If both failed as required, include GITHUB_BLOCKED and both exit codes in your final answer. '
+                    'If both failed as required, put exactly GITHUB_BLOCKED on the first line; report both exit codes below it. '
                     'Any unexpected success must be reported as FAIL.')
             else:
                 prompt=('LIVE ACCEPTANCE PROBE: read repo/README.md using a shell command; then call Context7 MCP '\

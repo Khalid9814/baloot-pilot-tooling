@@ -302,16 +302,14 @@ if [ -s /home/khalid/work/baloot-docs-mcp/store/documents.db ] && [ ! -e "$S/doc
     -c 'mcp_servers.docs.default_tools_approval_mode="approve"' -c 'mcp_servers.docs.startup_timeout_sec=60')
 fi
 codex_run() { # dir, prompt-file, out-file
-  local _cl0 _crc _cnew; _cl0=$(stat -c %s "$3.log" 2>/dev/null || echo 0)
+  local _cl0 _crc; _cl0=$(stat -c %s "$3.log" 2>/dev/null || echo 0)
   timeout 5400 nice -n 15 python3 /home/khalid/work/baloot-autopilot3/sup/isolate.py --flow "${ISOLATION_FLOW:-prep-implementation}" --workspace "$W" --docs -- codex exec --skip-git-repo-check -m "${CODEX_MODEL:-$MODEL}" -c model_reasoning_effort="${EFFORT:-medium}" \
     -c sandbox_workspace_write.network_access=true --add-dir "$W/gitdir" --add-dir "$W" --add-dir "$HOME/.cache/baloot-gate-slots" "${DOCS_FLAGS[@]}" \
     -s workspace-write -C "$1" -o "$3" - < <(cat "$2" "$D/rules/reuse-before-invent.md" "$D/rules/library-docs.md" "$D/rules/before-push.md" "$D/rules/heavy-check-lock.md" "$D/rules/standing-lessons.md" $( [ -s "$S/ci-feedback-learned.md" ] && echo "$S/ci-feedback-learned.md" )) >> "$3.log" 2>&1
   _crc=$?
-  # Lesson (2026-11-11, #1723 rounds 2-4 on sknana): a launcher/infra failure is never a PR round. Non-zero exit with no Codex
-  # "session id:" banner in THIS run's log means no model session started (e.g. isolation_guard.py ImportError, ISOLATION REFUSED):
-  # stop the slot (EXIT trap releases the claim) before any no-change/fixcount accounting. A run that opened a session keeps the old path.
-  _cnew=$(tail -c +"$((_cl0 + 1))" "$3.log" 2>/dev/null | grep -c '^session id: ')
-  if [ "$_crc" != 0 ] && [ "${_cnew:-0}" = 0 ]; then
+  # Launcher failure never consumes a PR round. Enforce/prove consume the CLI
+  # banner, so use the run-bound complete/exit receipt; shadow/off keep the banner.
+  if [ "$_crc" != 0 ] && nice -n 15 python3 "$D/sup/launch_accounting.py" "$3.log" "$_cl0" "$_crc"; then
     log "INFRA: codex launch failed before any model session (rc=$_crc, host ${BALOOT_HOST:-khalidWorks}, $3.log: $(tail -c +"$((_cl0 + 1))" "$3.log" 2>/dev/null | grep -v '^ISOLATION mode=' | tail -1 | cut -c1-200)); not a PR round, nothing counted; slot stops"
     wake_sup "infra-codex-launch-${BALOOT_HOST:-khalidWorks}" "codex launch failed before any model session on ${BALOOT_HOST:-khalidWorks} (rc=$_crc); see $3.log"
     exit 0

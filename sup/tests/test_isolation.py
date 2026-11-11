@@ -637,11 +637,12 @@ class PublicationFlowTests(unittest.TestCase):
     def test_cli_zero_all_commands_failed_withholds_answer_without_isolation_alert(self):
         rc,answer,escalations,receipt=self.invoke([1]*6)
         self.assertEqual(rc,1);self.assertIsNone(answer);self.assertEqual(escalations,0)
-        self.assertFalse(receipt['launcher_complete'])
+        self.assertTrue(receipt['launcher_complete'])
 
     def test_nonzero_cli_is_task_failure_not_isolation_alert(self):
         rc,answer,escalations,receipt=self.invoke([0],7)
         self.assertEqual(rc,7);self.assertIsNone(answer);self.assertEqual(escalations,0)
+        self.assertTrue(receipt['launcher_complete']);self.assertEqual(receipt['exit_code'],7)
 
     def test_malformed_exit_evidence_withholds_answer_and_escalates(self):
         rc,answer,escalations,receipt=self.invoke([0],malformed=True)

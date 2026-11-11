@@ -464,7 +464,8 @@ def main():
             proxy.stop(); proxy = None
         write(evidence / 'config.json', config)
         failure_code = error.code if isinstance(error, TaskFailed) else 125
-        seal(evidence, config, run_id, mode, failure_code, False, reason)
+        seal(evidence, config, run_id, mode, failure_code,
+             complete if isinstance(error, TaskFailed) else False, reason)
         if isinstance(error, TaskFailed):
             print('ISOLATION TASK FAILED: ' + reason, file=sys.stderr)
         elif mode != 'shadow':

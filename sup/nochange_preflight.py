@@ -58,6 +58,14 @@ def cited_paths(text, repo):
     out = set()
     text = text.replace(str(repo.resolve()) + '/', '')
     for line in text.splitlines():
+        # Lesson 331 (#1726, 21:20Z): the gate summary lists every pinned test that RAN ("pinned contract tests (17): a b c",
+        # "PASS ..."/"FAIL ...: <list>", "ok N - ...", "# Subtest"); those are not failures and must not trigger a scope
+        # escalation. Only failure lines (not ok, ✖, Error, stack frames, file:line findings) can cite an out-of-scope path.
+        _s = line.strip()
+        if (re.search(r'pinned (?:contract )?tests \(\d+\):', _s) or re.match(r'(?:PASS|FAIL|INFRA)\s', _s)
+                or re.match(r'(?:ok \d+|# Subtest|TAP version|\.\.\.|---|duration_ms|type:)', _s)
+                or 'also failing on base' in _s):
+            continue
         for match in PATH.finditer(line):
             value = match[0].removeprefix('./')
             # Match only repository-relative paths, never /tmp/logs or installed tooling paths.

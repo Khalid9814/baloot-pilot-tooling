@@ -155,7 +155,14 @@ flock -n 9 || exit 0
 paused=$(gh issue list -R "$R" --label autopilot:pause --state open --json number --jq length 2>/dev/null) || paused=unknown  # deep review: owner stop fails closed
 [ "$paused" != 0 ] && { log "paused"; exit 0; }
 merged=$(cat "$S/merged" 2>/dev/null || echo 0)
-python3 "$D/sup/merge_enforcement.py" observe --state "$S" >> "$D/baloot-log.txt" 2>&1 || exit 0
+# Lesson 331 (2026-11-11 21:50Z): once the plan was installed (20:59Z), 'observe' re-checked the completion of #1723, merged
+# before the plan existed, raised "missing/ambiguous task identity" every tick, and '|| exit 0' stopped EVERY merge tick for
+# 50 min without an alert. Observation is detection, not a merge gate: a failure is logged and alerted (CRIT file read by the
+# watchdog) and the tick continues; the per-candidate gates (candidate/merge) still fail closed.
+if ! python3 "$D/sup/merge_enforcement.py" observe --state "$S" >> "$D/baloot-log.txt" 2>&1; then
+  log "merge_enforcement observe failed (detection only; merge gates still enforced) - CRIT observe-failed"
+  printf '%s observe failed; see baloot-log.txt\n' "$(date -u +%FT%TZ)" > "$S/enforcement-observe-failed"
+else rm -f "$S/enforcement-observe-failed"; fi
 
 if [ -s "$S/current" ]; then
   read -r pr W < "$S/current"

@@ -19,7 +19,7 @@ SECRET_FORMATS = {
     'GitHub credential': r'\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{60,255})\b',
     'OpenAI credential': r'\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{40,256}\b',
     'AWS access key': r'\b(?:AKIA|ASIA)[A-Z0-9]{16}\b',
-    'PEM private key': r'-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----',
+    'PEM private key': r'-----BEGIN ((?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY)-----\r?\n(?:[A-Za-z0-9+/=]{16,128}\r?\n)+-----END \1-----',
     'JWT bearer credential': r'\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{16,}\b',
     'Slack credential': r'\bxox[baprs]-[A-Za-z0-9-]{20,}\b',
 }

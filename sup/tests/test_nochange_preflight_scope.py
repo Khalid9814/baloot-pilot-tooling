@@ -29,3 +29,9 @@ def test_anchor_outside_scope_still_escalates(tmp_path):
 def test_failure_lines_after_thread_section_still_cited(tmp_path):
     text = EVIDENCE + '## Failing tests\nnot ok 2 - x at scripts/ci-parity.sh:40\n'
     assert 'scripts/ci-parity.sh' in ncp.cited_paths(text, tmp_path)
+
+
+def test_prior_scope_escalation_header_is_not_a_citation(tmp_path):
+    (tmp_path / 'AGENTS.md').write_text('x')
+    text = '# SCOPE_UPDATE_REQUIRED PR #1728\nAGENTS.md\n# SCOPE_UPDATE_REQUIRED PR #1728\nAGENTS.md\n' + EVIDENCE
+    assert ncp.cited_paths(text, tmp_path) == {'scripts/ci/security-scans-workflow.test.mjs'}

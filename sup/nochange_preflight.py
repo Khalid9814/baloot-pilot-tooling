@@ -58,7 +58,18 @@ def cited_paths(text, repo):
     out = set()
     text = text.replace(str(repo.resolve()) + '/', '')
     in_thread = False
+    in_scope_block = False
     for line in text.splitlines():
+        # Lesson 336 (#1728): prep.sh prepends "# SCOPE_UPDATE_REQUIRED PR #n" + the cited paths to the evidence,
+        # and the next round read that header back as a new citation, re-escalating forever. Skip those blocks.
+        if re.match(r'#\s*SCOPE_UPDATE_REQUIRED PR #\d+', line.strip()):
+            in_scope_block = True
+            continue
+        if in_scope_block:
+            if line.strip().startswith('#'):
+                in_scope_block = False
+            else:
+                continue
         # Lesson 333 (#1728, 22:11Z): a review thread's body cites policy references ("AGENTS.md reference:
         # [AGENTS.md:L57-L63](...)") and neighbouring files as prose; only the thread's anchored path is a file
         # the finding asks to change. Inside a "## THREAD <id> (<path>:<line>)" section, cite only that anchor.

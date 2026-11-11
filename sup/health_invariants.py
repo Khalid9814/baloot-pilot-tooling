@@ -167,6 +167,12 @@ def nochange_alerts(paths, now, state=None):
                 _open = None
             recent = module.collect([Path(p) for p in paths], now, hours=_hours) if _hours > 0 else {'by_pr': {}}
             for pr, row in recent['by_pr'].items():
+                # Lesson 336 (#1726, 22:38Z): an owner decision to continue a PR (owner-continue-<pr>) restarts its
+                # no-change count; rounds before that decision were already put to the owner and must not re-escalate.
+                _cont = Path(state) / f'owner-continue-{pr}'
+                if row['count'] >= 2 and _cont.is_file() and (not _since.is_file() or _cont.stat().st_mtime > _since.stat().st_mtime):
+                    _h = max(0.0, (_t.time() - _cont.stat().st_mtime) / 3600)
+                    row = module.collect([Path(p) for p in paths], now, hours=_h)['by_pr'].get(pr, {'count': 0}) if _h > 0 else {'count': 0}
                 if _open is not None and str(pr) in _open and row['count'] >= 2:
                     dest = Path(state) / f"ESCALATE-{pr}"
                     # Preserve a more specific existing escalation.

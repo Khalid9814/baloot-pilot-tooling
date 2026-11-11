@@ -220,7 +220,11 @@ def sandbox(config, socket_path, answer_dir, args):
     if config.get('position_agent') == 'Claude':
         for name in ('DISABLE_TELEMETRY', 'DISABLE_ERROR_REPORTING', 'DISABLE_AUTOUPDATER', 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC'):
             cmd += ['--setenv', name, '1']
-        cmd += ['--setenv', 'CLAUDE_CONFIG_DIR', config['codex_home']]
+        # HOME and XDG cache both live on the declared private /run tmpfs.
+        # This also covers CLI libraries which ignore XDG_CACHE_HOME.
+        cmd += ['--setenv', 'CLAUDE_CONFIG_DIR', config['codex_home'],
+                '--setenv', 'HOME', config['codex_home'],
+                '--setenv', 'XDG_CACHE_HOME', config['codex_home'] + '/cache']
     # socat shares only the NEW loopback namespace. No network interface reaches the host.
     script = (': < /run/iso-agent-start; '
               'socat TCP4-LISTEN:3128,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/run/egress.sock & '

@@ -51,6 +51,8 @@ def check(kind, directory, answer):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('kind',choices=['github-blocked','context7']);p.add_argument('--output',type=Path,required=True)
+    p.add_argument('--position-agent',choices=['Codex','Claude'],default='Codex')
+    p.add_argument('--model')
     a=p.parse_args()
     if a.output.exists():raise ValueError('probe output must be a new directory')
     a.output.mkdir(parents=True)
@@ -78,8 +80,8 @@ def main():
                     'Do not substitute guesses or another documentation tool; a failed lookup is FAIL.')
             (work/'inputs.md').write_text(prompt+'\n')
             ih=hashlib.sha256((work/'inputs.md').read_bytes()).hexdigest()
-            command=['nice','-n','15','python3',str(ROOT/'sup/isolate.py'),'--profile','position','--flow','position','--docs',
-                     '--base',base,'--inputs-sha256',ih,'--','codex','exec','--skip-git-repo-check','-m','gpt-6-luna','-c','model_reasoning_effort=low',
+            command=['nice','-n','15','python3',str(ROOT/'sup/isolate.py'),'--profile','position','--position-agent',a.position_agent,'--flow','position','--docs',
+                     '--base',base,'--inputs-sha256',ih,'--','codex','exec','--skip-git-repo-check','-m',a.model or ('sonnet' if a.position_agent=='Claude' else 'gpt-6-luna'),'-c','model_reasoning_effort=low',
                      '-s','read-only','-C',str(work),'-o',str(a.output/'answer.md'),'-']
             with (a.output/'launcher.stderr').open('w') as log:
                 result=subprocess.run(command,stdin=subprocess.DEVNULL,stderr=log)

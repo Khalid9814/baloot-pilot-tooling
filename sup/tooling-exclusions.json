@@ -12,7 +12,12 @@
     "autoreview/cloud/system.md",
     "units/*.service",
     "units/*.timer",
-    "sup/tests/fixtures/**"
+    "sup/tests/fixtures/**",
+    "hooks/*",
+    "LESSONS.md",
+    "SUPERVISOR.md",
+    "SUPERVISOR_CHECK.md",
+    "size-exempt-branches.txt"
   ],
   "excluded_files": [
     {
@@ -68,20 +73,8 @@
       "reason": "runtime/backup or sensitive file rule: *.lock"
     },
     {
-      "path": "LESSONS.md",
-      "reason": "outside declared source inventory"
-    },
-    {
-      "path": "SUPERVISOR.md",
-      "reason": "outside declared source inventory"
-    },
-    {
       "path": "SUPERVISOR.md.bak-94.1794227935",
       "reason": "runtime/backup or sensitive file rule: *.bak*"
-    },
-    {
-      "path": "SUPERVISOR_CHECK.md",
-      "reason": "outside declared source inventory"
     },
     {
       "path": "autopilot.sh.bak-id2018",
@@ -628,14 +621,6 @@
       "reason": "runtime/backup or sensitive file rule: *.bak*"
     },
     {
-      "path": "hooks/commit-msg",
-      "reason": "outside declared source inventory"
-    },
-    {
-      "path": "hooks/prepare-commit-msg",
-      "reason": "outside declared source inventory"
-    },
-    {
       "path": "mergegate.sh.bak-114.1794239905",
       "reason": "runtime/backup or sensitive file rule: *.bak*"
     },
@@ -878,10 +863,6 @@
     {
       "path": "rules/standing-lessons.md.bak-bl2119",
       "reason": "runtime/backup or sensitive file rule: *.bak*"
-    },
-    {
-      "path": "size-exempt-branches.txt",
-      "reason": "outside declared source inventory"
     },
     {
       "path": "sup/.ci-feedback-seen",

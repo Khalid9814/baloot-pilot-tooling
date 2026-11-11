@@ -38,6 +38,9 @@ def snapshot(root, gd, message):
         fcntl.flock(lock, fcntl.LOCK_EX)
         policy = json.loads((gd / 'tooling-policy.json').read_text())
         record = 'localci/tooling-exclusions.json' if root.name == 'codex-tasks' else 'sup/tooling-exclusions.json'
+        extra_sources = (['devtools/library-docs-sources.json'] if root.name == 'codex-tasks' else
+                         ['hooks/*', 'LESSONS.md', 'SUPERVISOR.md', 'SUPERVISOR_CHECK.md', 'size-exempt-branches.txt'])
+        allowed = [*policy['allow'], *extra_sources]
         sources, exclusions, boundaries = [], [], []
         # Filename keywords are not secrets. Keep only structural/runtime denies.
         deny = [g for g in policy['deny'] if g not in ('*credential*', '*secret*', '*token*')]
@@ -54,7 +57,7 @@ def snapshot(root, gd, message):
                     rel = p.relative_to(root).as_posix()
                     reason = ('symlink: target outside inventory' if p.is_symlink() else
                               next(('runtime/backup or sensitive file rule: ' + g for g in deny if fnmatch.fnmatch(rel, g)), None))
-                    if reason is None and not any(fnmatch.fnmatch(rel, g) for g in policy['allow']) and rel != record:
+                    if reason is None and not any(fnmatch.fnmatch(rel, g) for g in allowed) and rel != record:
                         reason = 'outside declared source inventory'
                     if reason:
                         exclusions.append(dict(path=rel, reason=reason))
@@ -71,7 +74,7 @@ def snapshot(root, gd, message):
             reason = secret_reason((root / rel).read_bytes())
             if reason:
                 raise ValueError('credential scan refused entire commit: ' + rel + ' (' + reason + ')')
-        data = dict(version=1, scope=policy['directories'], allow=policy['allow'],
+        data = dict(version=1, scope=policy['directories'], allow=allowed,
                     excluded_files=sorted(exclusions, key=lambda x:x['path']),
                     excluded_trees=sorted(boundaries, key=lambda x:x['path']),
                     scanner='credential formats; no installed secret-scanner library; never exclude on content')

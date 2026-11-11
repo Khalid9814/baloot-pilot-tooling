@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Supervisor 2026-11-07 (root fix): every autopilot commit must end with the Codex trailers that
+# devtools/mainsync.py commit-trailers audits (BRIEF: COMMIT IDENTITY, owner decision 2026-10-30).
+# Appends them when missing; never touches a message that already ends with them.
+# Supervisor 2026-11-08 (root fix): core.hooksPath is shared by every worktree of a pilot checkout, so these hooks also rewrote
+# commits made inside the ci-parity runner's disposable worktrees and test fixtures (scripts/ci-parity-report-gates.lifecycle.test.mjs
+# failed locally with lanes exiting 86/88 while passing on GitHub). Act only on the pilot's own checkouts.
+top=$(git rev-parse --show-toplevel 2>/dev/null)
+case "$top" in */baloot-runs/*/repo) ;; *) exit 0 ;; esac
+f="$1"
+T1="Co-Authored-By: Codex <noreply@openai.com>"
+T2="Authored-by-agent: Codex"
+body=$(grep -v '^#' "$f")
+body=$(printf '%s\n' "$body" | grep -vxF "$T1" | grep -vxF "$T2")
+while [ -n "$body" ] && [ -z "$(printf '%s' "$body" | tail -1 | tr -d '[:space:]')" ]; do body=$(printf '%s\n' "$body" | sed '$d'); done
+printf '%s\n\n%s\n%s\n' "$body" "$T1" "$T2" > "$f"

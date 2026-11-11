@@ -1,0 +1,12 @@
+codex/autopilot-10281431-s1
+codex/autopilot-10310431-s6
+codex/autopilot-10310439-s2
+codex/autopilot-11010838-s4
+codex/autopilot-11021445-s4
+codex/autopilot-11030050-s6
+codex/autopilot-11022236-s6  # sup 2026-11-03 #1878: code 470 + tests 571 = 1041; over only by tests; single concern (admin announcement API slice 1)
+codex/autopilot-11030158-s6  # sup 2026-11-03 #1882: code 568 + tests 505 = 1073; over only by tests; single concern (listing moderation server workflow)
+codex/autopilot-11030727-s6
+codex/s-gw-spec-r7-B  # sup 2026-11-08 #1681: owner pure-move exception #1676 c6683473849 (game.gateway.spec.ts split); move-identity/typecheck/file-size gates still required
+codex/rootfix6-postgres-fixture-isolation  # sup 2026-11-09 #1665 (lesson 105): opened 2026-11-06, before lesson 98; code 517 + tests 600 = 1117 in 3 files; over only by tests; single concern (PostgreSQL fixture isolation)
+codex/impl-rootfix6-a  # sup 2026-11-09 split of #1665 slice A (split-1665.md): the lesson-105 exemption moves here; script ~533 + its test 600, single concern, not separable

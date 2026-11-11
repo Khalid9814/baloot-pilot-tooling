@@ -18,7 +18,6 @@ export -f gh; export GH_ROLE=${GH_ROLE:-prep${1:-}}
 # conflict-free and current with main, runs local checks, pushes, and labels it autopilot:prepared (still a draft).
 # Only baloot.sh (the merge slot) turns a prepared draft into ready, runs CI to green, reviews and merges.
 set -uo pipefail
-source /home/khalid/work/baloot-autopilot3/sup/pilot-git.sh
 # Baloot port: shadow by default; BALOOT2_SHADOW=0 is the explicit live-write opt-in.
 BALOOT2_SHADOW=${BALOOT2_SHADOW:-1}
 export BALOOT2_SHADOW
@@ -39,6 +38,7 @@ GOAL=1000
 MODEL=gpt-6-luna
 REVIEW_MODEL=gpt-6.1-terra  # OWNER 2026-11-03: sol stopped, terra for all reviews
 export PATH=${BALOOT_BIN_DIR:-/home/khalid/.npm-global/bin}:/usr/local/bin:/usr/bin:/bin
+source /home/khalid/work/baloot-autopilot3/sup/pilot-git.sh
 # Root cause (2026-11-01): python runs inside run clones left scripts/__pycache__, which made readiness validators exit 1 in the merge-slot review.
 export PYTHONDONTWRITEBYTECODE=1
 

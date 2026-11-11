@@ -630,7 +630,7 @@ def fetch_merged(state, since):
 def git_merges_since(repo, base, merged_prs=None):
     """Count distinct merged PRs, mapping EVERY commit in base..main. Fail closed."""
     def git(*args):
-        return subprocess.run(['git', '-C', str(repo), *args], capture_output=True, text=True, timeout=120)
+        return subprocess.run([sys.executable, str(Path(__file__).with_name('pilot_git.py')), '-C', str(repo), *args], capture_output=True, text=True, timeout=120)
     if git('merge-base', '--is-ancestor', base, 'origin/main').returncode != 0:
         return None
     if merged_prs is None:
@@ -681,7 +681,7 @@ def real_env(a):
     state, repo = Path(a.state), Path(a.repo)
 
     def git(*args):
-        return subprocess.run(['git', '-C', str(repo), *args], capture_output=True, text=True, timeout=120)
+        return subprocess.run([sys.executable, str(Path(__file__).with_name('pilot_git.py')), '-C', str(repo), *args], capture_output=True, text=True, timeout=120)
 
     local = git('rev-parse', 'origin/main').stdout.strip()
     remote = git('ls-remote', 'origin', 'refs/heads/main').stdout.split()

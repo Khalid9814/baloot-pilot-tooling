@@ -1,0 +1,2 @@
+#!/bin/sh
+exec nice -n 15 /usr/bin/python3 /home/khalid/work/baloot-autopilot3/sup/pilot_git.py "$@"

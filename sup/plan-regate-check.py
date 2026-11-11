@@ -39,7 +39,7 @@ class Fatal(Exception):
 
 
 def git(repo, *args, check=True):
-    r = subprocess.run(['git', '-C', str(repo), *args], capture_output=True, text=True, timeout=120)
+    r = subprocess.run([sys.executable, str(Path(__file__).with_name('pilot_git.py')), '-C', str(repo), *args], capture_output=True, text=True, timeout=120)
     if check and r.returncode != 0:
         raise Fatal(f'git {" ".join(args[:3])}: {r.stderr.strip()[:200]}')
     return r

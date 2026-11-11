@@ -17,7 +17,6 @@ export -f gh; export GH_ROLE=${GH_ROLE:-merge}; export GH_NOCACHE=1  # lesson 17
 # fixes failing checks (never closes its PR), reviews, and merges when every required check is green. Stops after GOAL merges.
 # Codex runs on the local ChatGPT login (subscription). One PR at a time. Called by a systemd user timer.
 set -uo pipefail
-source /home/khalid/work/baloot-autopilot3/sup/pilot-git.sh
 # Baloot port: shadow by default; BALOOT2_SHADOW=0 is the explicit live-write opt-in.
 BALOOT2_SHADOW=${BALOOT2_SHADOW:-1}
 export BALOOT2_SHADOW
@@ -44,6 +43,7 @@ REQUIRED=$(gh api "repos/$R/rules/branches/main" --jq '[.[] | select(.type=="req
 # deep review 2026-11-08: an error body (JSON or HTML) is not a ruleset; validate the shape, keep the fail-closed sentinel
 echo "$REQUIRED" | jq -e 'type=="array" and length>0 and all(.[]; type=="string")' > /dev/null 2>&1 || REQUIRED='["__ruleset_unreadable__"]'
 export PATH=/home/khalid/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
+source /home/khalid/work/baloot-autopilot3/sup/pilot-git.sh
 # Root cause (2026-11-01): python runs inside run clones left scripts/__pycache__, which made readiness validators exit 1 in the merge-slot review.
 export PYTHONDONTWRITEBYTECODE=1
 log() { echo "$(date -u +%FT%TZ) $*" >> "$LOG"; }

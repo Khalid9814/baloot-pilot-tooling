@@ -83,9 +83,9 @@ def command(args):
             prefix.append(a);i+=1
         else: raise ValueError('unsupported pilot Git option')
     if i == len(args): raise ValueError('missing Git subcommand')
-    if args[i] not in {'add','apply','branch','cat-file','checkout','cherry-pick','clean','clone','commit','config','diff','fetch','for-each-ref','grep','init','log','ls-files','merge','merge-base','patch-id','push','rebase','reset','restore','rev-list','rev-parse','show','show-ref','stash','status','symbolic-ref','tag','update-ref','worktree'}:
+    if args[i] not in {'add','apply','branch','cat-file','checkout','cherry-pick','clean','clone','commit','config','diff','fetch','for-each-ref','grep','init','log','ls-files','ls-remote','ls-tree','describe','diff-index','diff-files','name-rev','check-ref-format','count-objects','hash-object','write-tree','archive','shortlog','merge','merge-base','patch-id','push','rebase','reset','restore','rev-list','rev-parse','show','show-ref','stash','status','symbolic-ref','tag','update-ref','worktree'}:
         raise ValueError('unsupported pilot Git subcommand')
-    inspection=subprocess.run(['/usr/bin/git',*prefix,'config','--no-includes','--null','--list'],env=environment(),stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+    inspection=subprocess.run(['/usr/bin/git',*SAFE[:6],*prefix,'config','--no-includes','--null','--list'],env=environment(),stdout=subprocess.PIPE,stderr=subprocess.PIPE)
     if inspection.returncode: raise ValueError('cannot inspect Git configuration')
     for record in inspection.stdout.decode().split('\0'):
         if not record: continue

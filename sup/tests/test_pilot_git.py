@@ -76,6 +76,15 @@ class PilotGitTests(unittest.TestCase):
    r=Path(t);subprocess.run(['git','init','-q',str(r)],check=True)
    cfg=configuration(r);(r/'.git/config.worktree').write_text('[core]\nfsmonitor = false\n')
    with self.assertRaises(ValueError):verify_git_config(cfg)
+ def test_non_shell_git_child_also_uses_the_shared_wrapper(self):
+  with tempfile.TemporaryDirectory() as t:
+   r=Path(t);subprocess.run(['git','init','-q',str(r)],check=True)
+   marker=r/'HOST-EXECUTED'
+   subprocess.run(['git','-C',str(r),'config','core.fsmonitor','touch '+str(marker)],check=True)
+   env=dict(os.environ,PATH=str(SUP/'git-bin')+':'+os.environ['PATH'])
+   subprocess.run([sys.executable,'-c','import subprocess;subprocess.run(["git","status","--porcelain"],check=True)'],cwd=r,env=env,check=True,stdout=subprocess.DEVNULL)
+   self.assertFalse(marker.exists())
+
  def test_pilot_launch_sites_load_single_wrapper(self):
   for rel in ['prep.sh','baloot.sh','autopilot.sh','sup/packet-dryrun.sh']:
    text=(SUP.parent/rel).read_text()

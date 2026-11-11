@@ -11,6 +11,8 @@ baloot-state/gh-calls.log like sup/ghwrap.sh.
 """
 import argparse
 import fnmatch
+import fcntl
+from contextlib import contextmanager, nullcontext
 import hashlib
 import json
 import math
@@ -149,12 +151,23 @@ def parse_expected(lines):
     sec = section(lines, 'EXPECTED_FILES')
     if sec is None:
         return None, ['EXPECTED_FILES missing or repeated']
+    if sec.lstrip().startswith(('[', '{')):
+        try:
+            paths = json.loads(sec)
+        except ValueError:
+            return None, ['EXPECTED_FILES invalid JSON']
+        if (not isinstance(paths, list) or not paths or
+                any(not isinstance(path, str) or not EXACT_PATH.fullmatch(path) or
+                    any(part in ('.', '..') for part in path.split('/')) for path in paths)):
+            return None, ['EXPECTED_FILES JSON must be a nonempty exact-path array']
+        return paths, []
+    # Retained pre-JSON packets keep their existing explicit legacy parser.
     paths, bad = [], []
     for tok in re.split(r'[,\s]+', sec):
         tok = tok.strip('`"\'').rstrip('.;')
         if tok in ('', '-', '*'):
             continue
-        if EXACT_PATH.fullmatch(tok) and ('/' in tok or re.search(r'\.[A-Za-z0-9]+$', tok)):
+        if EXACT_PATH.fullmatch(tok) and '..' not in tok.split('/') and ('/' in tok or re.search(r'\.[A-Za-z0-9]+$', tok)):
             paths.append(tok)
         else:
             bad.append(tok)
@@ -182,6 +195,11 @@ class Env:
         self.agreement = None
         self.agreement_context = {}
         self.locks = None
+        self.reserve = False  # JSON inspection is read-only; main opts in for an actual admission.
+        self.acquired = []
+        self.input_identity = None
+        self.revalidate = lambda: None
+        self.publication = nullcontext
         self.line_counts = None
         self.started = set()
         self.freeze_exception = lambda sid: False
@@ -464,7 +482,11 @@ def evaluate(plan, records, env, max_reasons=80):
         holders = problems + ([frozen] if frozen else []) + overlap_holders(s, packet)
         if not holders and env.locks is not None:
             try:
-                env.locks.acquire(sid, lf)
+                if env.reserve:
+                    paths = env.locks.acquire(sid, lf)
+                    env.acquired = [(path, sid, env.locks.now) for path in paths]
+                elif any(row['path'] in lf for _, row in env.locks.records()):
+                    holders.append('lock held; actual admission must recover/release it before reservation')
             except (LockRefused, OSError, ValueError) as error:
                 holders.append('lock acquisition refused/escalate: ' + str(error))
         if holders:
@@ -535,7 +557,35 @@ def owner_start_override(plan):
         return False
 
 
+def packet_owner_source(plan, source):
+    """Owner intent always comes from the existing chained-chat verifier."""
+    if not isinstance(source, str) or not source.startswith('ledger:'):
+        raise Fatal('owner instruction/resolution must cite chained owner chat; GitHub comments are context only')
+    from plan_owner import Owner
+    return Owner(plan, lambda: (TASKS/'claude-ledger.md').read_text(),
+                 lambda: (TASKS/'owner-answers.chain.tsv').read_text()).block(source)
+
+
+def adoption_problems(plan):
+    if (TASKS/'ADOPTION-IN-PROGRESS').exists() or (TASKS/'ADOPTION-IN-PROGRESS').is_symlink():
+        return ['ADOPTION-IN-PROGRESS: supervisor must finish or recover the plan/roadmap transaction']
+    if not plan.get('execution_policy', {}).get('roadmap_adoption'):
+        return []
+    digest = plan.get('roadmap_sha256')
+    try:
+        if not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{64}', digest):
+            return ['adopted roadmap digest missing or invalid']
+        if sha256_file(TASKS/'roadmap-current.json') != digest:
+            return ['installed roadmap-current.json does not match the adopted roadmap digest']
+    except OSError as error:
+        return ['installed roadmap unreadable: '+str(error)]
+    return []
+
+
 def executable_problems(plan, receipt, files=None):
+    adoption = adoption_problems(plan)
+    if adoption:
+        return adoption
     if owner_start_override(plan):
         print('WARN PLAN_STARTED_BY_OWNER_OVERRIDE: no a-z enforcement receipt (owner 2026-11-11, lesson 328)', file=sys.stderr)
         return []
@@ -594,33 +644,40 @@ def fetch_merged(state, since):
             raise Fatal('merged PR history longer than 30 pages since the floor date')
 
 
-def git_merges_since(repo, base, merged_prs=None):
+def merged_commit_index(rows):
+    """Validate the complete PR inventory once, then index by immutable merge SHA."""
+    mapping, numbers = {}, set()
+    for row in rows:
+        n, sha = row.get('number'), row.get('merge_commit_sha')
+        if type(n) is not int or n <= 0 or n in numbers or not isinstance(sha, str) or not HEX40.fullmatch(sha):
+            raise Fatal('malformed or duplicate merged-PR row')
+        numbers.add(n)
+        mapping.setdefault(sha, set()).add(n)
+    return mapping
+
+
+def git_merges_since(repo, base, merged_prs=None, index=None):
     """Count distinct merged PRs, mapping EVERY commit in base..main. Fail closed."""
     def git(*args):
         return subprocess.run([sys.executable, str(Path(__file__).with_name('pilot_git.py')), '-C', str(repo), *args], capture_output=True, text=True, timeout=120)
-    if git('merge-base', '--is-ancestor', base, 'origin/main').returncode != 0:
+    ancestry = git('merge-base', '--is-ancestor', base, 'origin/main')
+    if ancestry.returncode:
         return None
-    if merged_prs is None:
-        raise Fatal('packet freshness requires a complete merged-PR listing')
+    if index is None:
+        if merged_prs is None:
+            raise Fatal('packet freshness requires a complete merged-PR listing')
+        index = merged_commit_index(merged_prs)
     revs = git('rev-list', f'{base}..origin/main')
     if revs.returncode:
         raise Fatal('packet freshness rev-list failed')
     commits = set(revs.stdout.split())
-    mapping, numbers = {}, set()
-    for row in merged_prs:
-        n, sha = row.get('number'), row.get('merge_commit_sha')
-        if type(n) is not int or n in numbers or not isinstance(sha, str) or not HEX40.fullmatch(sha):
-            raise Fatal('malformed or duplicate merged-PR row')
-        numbers.add(n)
-        if git('cat-file', '-e', sha + '^{commit}').returncode:
-            raise Fatal('merged PR commit absent locally: #' + str(n))
-        if sha in commits:
-            if sha in mapping:
-                raise Fatal('multiple PRs map to one merge commit')
-            mapping[sha] = n
-    if commits - mapping.keys():
+    # rev-list established these objects exist. Historical objects outside this
+    # range cannot affect packet age, so there is no per-old-PR cat-file process.
+    if commits - index.keys():
         raise Fatal('packet base..main contains unmappable commits')
-    return len(set(mapping.values()))
+    if any(len(index[sha]) != 1 for sha in commits):
+        raise Fatal('multiple PRs map to one merge commit')
+    return len({number for sha in commits for number in index[sha]})
 
 
 def fetch_all_merged(state):
@@ -644,8 +701,36 @@ def fetch_all_merged(state):
             raise Fatal('incomplete merged-PR listing (pagination bound)')
 
 
+def admission_inputs(a):
+    state = Path(a.state)
+    paths = {Path(getattr(a, name)) for name in ('plan', 'completions', 'receipt') if getattr(a, name, None)}
+    paths.update({
+             TASKS/'roadmap-current.json', TASKS/'ADOPTION-IN-PROGRESS',
+             TASKS/'claude-ledger.md', TASKS/'owner-answers.chain.tsv',
+             state/'plan-admissions.jsonl', state/'heavy-gate-pass.tsv',
+             state/'no-light-gate-codes', state/'sup-reviewed', state/'owner-request.json',
+             state/'audit-binding-invalid', state/'slot-merged-heads', state/'merge-observed-main',
+             state/'plan-observed-main', state/'current', state/'merged'})
+    paths.update(claim_files(state)); paths.update(queue_files(state))
+    paths.update((state/'plan-packets').glob('*.md'))
+    paths.update(state.glob('owner-*'))
+    agreements = Path(getattr(a, 'agreements', TASKS/'packet-agreements'))
+    if agreements.is_dir():
+        paths.update(path for path in agreements.rglob('*') if path.is_file())
+    return {str(path): sha256_file(path) if path.is_file() else None for path in sorted(paths)}
+
+
+def pr_snapshot(prs):
+    return sorted((row['number'], row['title'], row['headRefName'], row['headRefOid'],
+                   sorted(row['files']), row['truncated']) for row in norm_open(prs))
+
+
 def real_env(a):
     state, repo = Path(a.state), Path(a.repo)
+    initial_inputs = getattr(a, 'input_snapshot', None) or admission_inputs(a)
+    digest = a.plan_obj.get('_source_sha256')
+    if digest and initial_inputs.get(str(Path(a.plan))) != digest:
+        raise Fatal('plan changed after parsing; retry selection')
 
     def git(*args):
         return subprocess.run([sys.executable, str(Path(__file__).with_name('pilot_git.py')), '-C', str(repo), *args], capture_output=True, text=True, timeout=120)
@@ -689,8 +774,12 @@ def real_env(a):
             raise Fatal(f'merged state of PR #{n} unknown')
         return known[n]
 
+    age_cache = {}
+    commit_index = merged_commit_index(merged_rows)
     def merges_since(base):
-        return git_merges_since(repo, base, merged_rows)
+        if base not in age_cache:
+            age_cache[base] = git_merges_since(repo, base, index=commit_index)
+        return age_cache[base]
 
     def packet_hash(p):
         r = subprocess.run(['bash', str(DEF['packet_hash']), str(p)], capture_output=True, text=True, timeout=30)
@@ -705,29 +794,12 @@ def real_env(a):
         return r.returncode, r.stdout + r.stderr
 
     env = Env(state, norm_open(prs), merged, merged_number, merges_since, packet_hash, overlap)
+    env.input_identity = hashlib.sha256(json.dumps(dict(main=local, open=pr_snapshot(prs), files=initial_inputs), sort_keys=True).encode()).hexdigest()
     from packet_agreement import check as check_agreement
     def comment(n):
         return json.loads(gh(state, ['api', f'repos/{REPO}/issues/comments/{n}']))
     def owner_source(source):
-        match = re.fullmatch(r'https://github.com/Khalid9814/baloot-platform/issues/(1527|929)#issuecomment-([0-9]+)', source)
-        if not match:
-            ledger_match = re.fullmatch(r'ledger:([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)', source)
-            if not ledger_match:
-                raise Fatal('owner instruction needs an authoritative owner comment or chained chat timestamp')
-            import importlib.util
-            spec = importlib.util.spec_from_file_location('owner_chain', PILOT/'sup/owner-ledger-chain.py')
-            chain = importlib.util.module_from_spec(spec); spec.loader.exec_module(chain)
-            expected = chain.inventory((TASKS/'claude-ledger.md').read_text(), a.plan_obj)
-            chain.verify((TASKS/'owner-answers.chain.tsv').read_text(), expected)
-            blocks = [json.loads(r[4]) for r in expected if chain.OWNER.match(json.loads(r[4]))[1] == ledger_match[1]]
-            if len(blocks) != 1:
-                raise Fatal('owner chat timestamp missing or ambiguous')
-            return blocks[0]
-        row = comment(int(match[2]))
-        if (row.get('user', {}).get('login') != 'Khalid9814' or
-                row.get('issue_url') != f'https://api.github.com/repos/{REPO}/issues/{match[1]}'):
-            raise Fatal('owner source is not an owner comment on the cited issue')
-        return row['body']
+        return packet_owner_source(a.plan_obj, source)
     def agreement(s, path, base):
         def primary_source(source):
             if source.startswith('repo:'):
@@ -738,6 +810,13 @@ def real_env(a):
                 if result.returncode:
                     raise Fatal('primary evidence missing at base: '+path)
                 return result.stdout
+            # Comments remain useful primary context; they never authorize owner intent.
+            match = re.fullmatch(r'https://github.com/Khalid9814/baloot-platform/issues/(1527|929)#issuecomment-([0-9]+)', source)
+            if match:
+                row = comment(int(match[2]))
+                if row.get('issue_url') != f'https://api.github.com/repos/{REPO}/issues/{match[1]}':
+                    raise Fatal('primary comment belongs to another issue')
+                return row['body']
             return owner_source(source)
         candidate_source = None
         if s.get('packet_state') == 'EXISTING':
@@ -785,6 +864,28 @@ def real_env(a):
         env.point_answer=env.completion.point_answer;env.ready_for_owner=env.completion.ready_for_owner;env.freeze_exception=env.completion.freeze_exception
         last=env.completion.deciding('LR130-REAUDIT-3');env.round3_failed=bool(last and last['outcome']=='FAIL')
         env.started|={s['slice_id'] for s in a.plan_obj['slices'] if any('('+s['slice_id']+')' in p['title'] for p in prs)}
+    def local_check():
+        if git('rev-parse', 'origin/main').stdout.strip() != local or admission_inputs(a) != initial_inputs:
+            raise Fatal('admission inputs changed during collection; retry selection')
+    def revalidate():
+        remote_now = git('ls-remote', 'origin', 'refs/heads/main').stdout.split()
+        fresh_prs = json.loads(gh(state, ['pr', 'list', '-R', REPO, '--state', 'open', '--limit', '200',
+                                        '--json', 'number,title,headRefName,headRefOid,files']))
+        if not remote_now or remote_now[0] != local or pr_snapshot(fresh_prs) != pr_snapshot(prs):
+            raise Fatal('main/open PR snapshot moved during admission; retry selection')
+        local_check()
+    @contextmanager
+    def publication():
+        # The merge slot uses this existing mutex. Never wait for it or hold it
+        # while querying remote evidence; a busy lane only defers this candidate.
+        with (state.parent/'.baloot.lock').open('a') as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise Fatal('merge slot busy at admission publication; retry selection')
+            local_check()
+            yield
+    env.revalidate, env.publication = revalidate, publication
     return env
 
 
@@ -810,28 +911,100 @@ def write_handoff(directory, admitted, env):
     receipt = env.state / 'packet-ok' / admitted['packet_hash']
     if receipt.is_symlink() or not receipt.is_file():
         raise Fatal('pilot final-packet dry-run receipt missing at handoff')
+    env.revalidate()  # agreement reads can be slow; check freshness after them
     title = admitted['title'].replace('\n', ' ').replace('\r', ' ')
-    for name, body in [('task-packet.md', data), ('chosen-item.txt', f'{sid}\n{title}\n'.encode('utf-8'))]:
-        path = directory / name
-        backup_root = Path('/tmp/sol-bak-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ'))
-        backup = backup_root / path.resolve().relative_to('/')
-        backup.parent.mkdir(parents=True, exist_ok=True)
-        if path.exists():
-            backup.write_bytes(path.read_bytes())
-        else:
-            backup.with_name(backup.name + '.absent').touch()
-        fd, tmp = tempfile.mkstemp(prefix='.plan-handoff-', dir=directory)
+    bodies = [('task-packet.md', data), ('chosen-item.txt', f'{sid}\n{title}\n'.encode('utf-8'))]
+    with env.publication():
+        originals = {name: (directory/name).read_bytes() if (directory/name).exists() else None for name, _ in bodies}
+        changed = []
         try:
-            with os.fdopen(fd, 'wb') as out:
-                out.write(body)
-                out.flush()
-                os.fsync(out.fileno())
-            os.replace(tmp, path)
-            import shutil
-            shutil.rmtree(backup_root)
-        finally:
-            if os.path.exists(tmp):
-                os.unlink(tmp)
+            for name, body in bodies:
+                fd, tmp = tempfile.mkstemp(prefix='.plan-handoff-', dir=directory)
+                try:
+                    with os.fdopen(fd, 'wb') as out:
+                        out.write(body); out.flush(); os.fsync(out.fileno())
+                    os.replace(tmp, directory/name)
+                    changed.append(name)
+                finally:
+                    if os.path.exists(tmp): os.unlink(tmp)
+        except BaseException:
+            for name in reversed(changed):
+                if originals[name] is None: (directory/name).unlink(missing_ok=True)
+                else: (directory/name).write_bytes(originals[name])
+            raise
+
+
+def release_attempt(env):
+    if env is None or not env.acquired or env.locks is None:
+        return
+    from plan_locks import utc
+    with env.locks.transaction():
+        for path, sid, acquired in env.acquired:
+            if not path.exists() or path.is_symlink(): continue
+            row = json.loads(path.read_text())
+            if not isinstance(row, dict):
+                raise ValueError('attempt lock replaced by an unreadable record: '+str(path))
+            # Never release an older or subsequently bound/replaced holder.
+            if row.get('slice_id') == sid and row.get('acquired') == utc(acquired) and row.get('pr') is None:
+                path.unlink()
+    env.acquired = []
+
+
+def publish_admission(directory, admitted, env):
+    directory = Path(directory) if directory else None
+    names = ('task-packet.md', 'chosen-item.txt')
+    originals = {name: (directory/name).read_bytes() if (directory/name).exists() else None for name in names} if directory else {}
+    try:
+        if directory:
+            write_handoff(directory, admitted, env)
+        else:
+            env.revalidate()
+        # A failed durable history append must restore a published handoff as
+        # well as releasing the exact attempt locks in main's finally block.
+        with env.publication():
+            with (env.state/'plan-admissions.jsonl').open('a') as log:
+                fcntl.flock(log, fcntl.LOCK_EX)
+                offset = log.tell()
+                try:
+                    log.write(json.dumps(dict(slice_id=admitted['slice_id'], utc=time.time()))+'\n')
+                    log.flush(); os.fsync(log.fileno())
+                except BaseException:
+                    log.seek(offset); log.truncate(); log.flush()
+                    raise
+    except BaseException:
+        if directory:
+            for name, body in originals.items():
+                if body is None: (directory/name).unlink(missing_ok=True)
+                else: (directory/name).write_bytes(body)
+        raise
+
+
+def publish_action(state, plan, out, input_identity=None):
+    """Durable, deduplicated supervisor diagnostic; stdout stays NO_TASK."""
+    path = Path(state)/'plan-next-action.json'
+    actionable = out.get('result') in ('ERROR', 'NOT_EXECUTABLE') or any(out.get(key) for key in
+        ('packet_requests', 'checks_ready', 'waiting_for_owner', 'completion_problems', 'lock_violations', 'ambiguous_completions'))
+    actionable = actionable or any(any(word in item.get('reason', '') for word in ('lock acquisition refused', 'evidence unresolved', 'malformed', 'lock held; actual admission')) for item in out.get('skipped', []))
+    if not actionable:
+        path.unlink(missing_ok=True)
+        return
+    identity = hashlib.sha256(json.dumps(dict(plan=plan.get('_source_sha256'), details=out), sort_keys=True).encode()).hexdigest()
+    remedies = [f"{r['slice_id']}: {r['request']}: {r['why']}" for r in out.get('packet_requests', [])[:3]]
+    remedies += [key+': '+json.dumps(out[key], ensure_ascii=False, sort_keys=True)[:300] for key in
+                 ('checks_ready', 'waiting_for_owner', 'completion_problems', 'lock_violations', 'reason', 'reasons') if out.get(key)]
+    reason = '; '.join(remedies) or json.dumps(out, ensure_ascii=False, sort_keys=True)
+    payload = dict(identity=identity, input_sha256=input_identity, plan_sha256=plan.get('_source_sha256'), severity='CRIT', reason='plan-next action required: '+reason[:1400], details=out)
+    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True)+'\n'
+    if path.is_file() and path.read_text() == raw:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix='.plan-action-', dir=path.parent)
+    try:
+        with os.fdopen(fd, 'w') as target:
+            target.write(raw); target.flush(); os.fsync(target.fileno())
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp): os.unlink(tmp)
 
 
 def main(argv=None):
@@ -847,6 +1020,7 @@ def main(argv=None):
     ap.add_argument('--merged-since', help='floor date for the merged-PR scan (default: plan generated - 3 days)')
     ap.add_argument('--max-reasons', type=int, default=80)
     a = ap.parse_args(argv)
+    env, committed, plan = None, False, {}
     try:
         if a.handoff_dir and not a.slice_id:
             raise Fatal('--handoff-dir requires --slice-id')
@@ -860,6 +1034,7 @@ def main(argv=None):
         probs = executable_problems(plan, a.receipt)
         if probs:
             if a.slice_id:
+                publish_action(a.state, plan, dict(result='NOT_EXECUTABLE', reasons=probs))
                 print('NO_TASK')
                 print('plan-next: ' + '; '.join(probs), file=sys.stderr)
             else:
@@ -868,15 +1043,18 @@ def main(argv=None):
         if not a.merged_since:
             g = datetime.strptime(str(plan.get('generated')), '%Y-%m-%d').replace(tzinfo=timezone.utc)
             a.merged_since = (g - timedelta(days=3)).strftime('%Y-%m-%dT%H:%M:%SZ')
+        a.input_snapshot = admission_inputs(a)
         records = load_records(a.completions, {s['slice_id'] for s in plan['slices']})
         a.plan_obj = plan
         env = real_env(a)
+        env.reserve = a.slice_id
         plan=getattr(env,'effective_plan',plan)
         out = evaluate(plan, records, env, a.max_reasons)
         if a.slice_id:
+            publish_action(a.state, plan, out, env.input_identity)
             if out['result'] != 'ADMIT':
                 print('NO_TASK')
-                print('plan-next: ' + out['result'], file=sys.stderr)
+                print('plan-next: ' + json.dumps(out, ensure_ascii=False, sort_keys=True), file=sys.stderr)
                 return 1
             sid = out['slice']['slice_id']
             if not re.fullmatch(ID, sid) or sid == 'NO_TASK':
@@ -885,10 +1063,8 @@ def main(argv=None):
             probs = executable_problems(plan, a.receipt)
             if probs:
                 raise Fatal('; '.join(probs))
-            if a.handoff_dir:
-                write_handoff(a.handoff_dir, out['slice'], env)
-            with (env.state/'plan-admissions.jsonl').open('a') as log:
-                log.write(json.dumps(dict(slice_id=sid, utc=time.time()))+'\n')
+            publish_admission(a.handoff_dir, out['slice'], env)
+            committed = True
             print(sid)
         else:
             print(json.dumps(out, indent=1))
@@ -897,12 +1073,23 @@ def main(argv=None):
         return 0 if out['result'] == 'ADMIT' else 1
     except (Fatal, ValueError, KeyError, TypeError, OSError, UnicodeError, subprocess.SubprocessError) as exc:
         reason = f'{type(exc).__name__}: {exc}'
+        try:
+            if a.slice_id:
+                publish_action(a.state, plan, dict(result='ERROR', reason=reason), getattr(env, 'input_identity', None))
+        except OSError as error:
+            print('plan-next action publication failed: '+str(error), file=sys.stderr)
         if a.slice_id:
             print('NO_TASK')
             print('plan-next: ' + reason, file=sys.stderr)
         else:
             print(json.dumps(dict(result='ERROR', reason=reason)))
         return 2
+    finally:
+        if not committed:
+            try:
+                release_attempt(env)
+            except (OSError, ValueError, TypeError) as error:
+                print('plan-next attempt lock cleanup failed: '+str(error), file=sys.stderr)
 
 
 if __name__ == '__main__':

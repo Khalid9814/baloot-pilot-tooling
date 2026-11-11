@@ -1,0 +1,95 @@
+"""Offline cmdlink transfer tests with two disposable host trees and fake SSH."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+SOURCE=Path(os.environ.get('B4_CMDLINK','/home/khalid/work/codex-tasks/sknana-tools/cmdlink.sh'))
+
+class SyncTests(unittest.TestCase):
+    def fixture(self,p):
+        for name in ('remote','local'):
+            root=p/name
+            for rel in ('codex-tasks/devtools','codex-tasks/conductor','codex-tasks/localci','baloot-autopilot3/sup','baloot-autopilot3/hooks','baloot-autopilot3/units','baloot-autopilot3/baloot-state'):
+                (root/rel).mkdir(parents=True,exist_ok=True)
+        root=p/'remote'
+        for rel in ('baloot-autopilot3/prep.sh','baloot-autopilot3/hooks/prepare-commit-msg','baloot-autopilot3/units/worker.service','baloot-autopilot3/sup/git-bin/git','codex-tasks/devtools/gate.py','codex-tasks/devtools/gate_dart_refs.dart','codex-tasks/devtools/gate_import_refs.cjs','codex-tasks/devtools/lib-docs.mjs','codex-tasks/heavy.sh'):
+            f=root/rel;f.parent.mkdir(parents=True,exist_ok=True);f.write_text('fixture '+rel)
+        (root/'baloot-autopilot3/baloot-state/focus-only.txt').write_text('SAFE')
+        (p/'bin').mkdir()
+        (p/'bin/ssh').write_text('''#!/bin/bash
+if [ "${FAIL_SSH:-0}" = 1 ]; then exit 17; fi
+cmd=${!#}; cmd=${cmd//"$LOCAL_WORK"/"$REMOTE_WORK"}
+bash -c "$cmd"
+''');(p/'bin/ssh').chmod(0o755)
+        text=SOURCE.read_text().split('while :; do\n  self_update')[0]
+        return text.replace('/home/khalid/work',str(p/'local'))
+
+    def run_sync(self,code,fail=False):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d);script=self.fixture(p)
+            env=dict(os.environ,PATH=str(p/'bin')+':'+os.environ['PATH'],LOCAL_WORK=str(p/'local'),REMOTE_WORK=str(p/'remote'),FAIL_SSH=str(int(fail)))
+            r=subprocess.run(['bash','-c',script+'\n'+code],env=env,text=True,capture_output=True,timeout=20)
+            return r
+
+    def test_f199_dart_helper_is_in_the_transferred_inventory(self):
+        r=self.run_sync('ap3_sync_code; cat "$d/devtools/gate_dart_refs.dart"')
+        self.assertEqual(r.returncode,0,r.stdout+r.stderr);self.assertIn('fixture codex-tasks/devtools/gate_dart_refs.dart',r.stdout)
+
+    def test_f200_inventory_covers_extensionless_hooks_units_and_js_helpers(self):
+        r=self.run_sync('''ap3_sync_code || exit
+for f in baloot-autopilot3/hooks/prepare-commit-msg baloot-autopilot3/sup/git-bin/git baloot-autopilot3/units/worker.service codex-tasks/devtools/gate_import_refs.cjs codex-tasks/devtools/lib-docs.mjs; do
+  cat "${d%/codex-tasks}/$f" || exit
+done
+''')
+        self.assertEqual(r.returncode,0,r.stdout+r.stderr)
+        for name in ('prepare-commit-msg','sup/git-bin/git','worker.service','gate_import_refs.cjs','lib-docs.mjs'): self.assertIn(name,r.stdout)
+
+    def test_f201_failed_producer_cannot_emit_success_token(self):
+        r=self.run_sync('run_handler ap3-sync',fail=True)
+        self.assertNotEqual(r.returncode,0,r.stdout+r.stderr);self.assertNotIn('SYNC-VERIFY OK',r.stdout)
+        self.assertIn('SYNC-MISMATCH',r.stdout)
+
+    def test_f201_corrupt_member_is_refused_before_installation(self):
+        r=self.run_sync('''
+python3 -c "$AP3_SYNC_PY" pack "$REMOTE_WORK" > "$d/corrupt.tar" || exit
+python3 - "$d/corrupt.tar" <<'CORRUPT'
+import io,sys,tarfile
+p=sys.argv[1]
+with tarfile.open(p) as t: members=[(i,t.extractfile(i).read()) for i in t if i.isfile()]
+with tarfile.open(p,'w') as t:
+ for i,b in members:
+  if i.name.endswith('gate.py'): b=b'corrupt';i.size=len(b)
+  t.addfile(i,io.BytesIO(b))
+CORRUPT
+python3 -c "$AP3_SYNC_PY" install "${d%/codex-tasks}" "$d/corrupt.tar"
+''')
+        self.assertNotEqual(r.returncode,0,r.stdout+r.stderr)
+        self.assertIn('manifest',r.stderr.lower())
+
+    def test_f204_worker_runtime_runs_installed_binaries_with_the_service_path(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d);script=self.fixture(p)
+            for name in ('node','npm','codex','gh'):
+                f=p/'bin'/name
+                f.write_text('#!/bin/bash\necho "'+name+':$PATH" >> "$PROBES"\n[ "${BROKEN_TOOL:-}" != "'+name+'" ]\n')
+                f.chmod(0o755)
+            env=dict(os.environ,PATH=str(p/'bin')+':'+os.environ['PATH'],PROBES=str(p/'probes'),TEST_BIN=str(p/'bin'),BALOOT_BIN_DIR=str(p/'bin')+':/home/khalid/.npm-global/bin')
+            r=subprocess.run(['bash','-c',script+'\nPATH="$TEST_BIN:$PATH"; worker_runtime'],env=env,text=True,capture_output=True,timeout=10)
+            self.assertEqual(r.returncode,0,r.stderr)
+            probes=(p/'probes').read_text()
+            for name in ('node','npm','codex','gh'):self.assertIn(name+':',probes)
+            self.assertIn('.npm-global/bin',probes)
+            env['BROKEN_TOOL']='codex'
+            r=subprocess.run(['bash','-c',script+'\nPATH="$TEST_BIN:$PATH"; worker_runtime'],env=env,text=True,capture_output=True,timeout=10)
+            self.assertNotEqual(r.returncode,0,r.stderr)
+
+    def test_f204_enable_checks_the_actual_worker_path_before_enabling(self):
+        text=SOURCE.read_text()
+        enable=text.split('    ap3-enable)',1)[1].split('    ap3-disable)',1)[0]
+        self.assertIn('worker_runtime',enable)
+        self.assertLess(enable.index('worker_runtime'),enable.index('enable --now'))
+        self.assertIn('.npm-global/bin',text)
+
+if __name__=='__main__': unittest.main()

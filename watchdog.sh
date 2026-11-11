@@ -6,6 +6,7 @@ exec 9> "$A/.watchdog.lock"; flock -n 9 || exit 0
 python3 -B "$A/watchdog.py" || exit 0
 # Owner 2026-11-11 DAILY-POLISH F4: ask (never record) the owner's exact .github approval for a PR that is up to date, green and
 # cloud-PASS on its head; once per head; it wakes the supervisor itself. Bounded so the watchdog tick always finishes.
+timeout 45 python3 "$A/sup/request-delivery.py" >> "$A/baloot-log.txt" 2>&1 || true
 timeout 300 python3 "$A/sup/owner-ask.py" >> "$A/baloot-log.txt" 2>&1 || true
 timeout 300 bash "$A/sup/github-ask.sh" >> "$A/baloot-log.txt" 2>&1 || true
 timeout 120 python3 "$A/sup/plan-reminders.py" >> "$A/baloot-log.txt" 2>&1 || true

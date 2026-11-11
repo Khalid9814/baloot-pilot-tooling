@@ -28,7 +28,7 @@ class GithubAsk(unittest.TestCase):
         self.head = g("git", "rev-parse", "HEAD", cwd=w)
         g("git", "clone", "-q", f"{d}/origin.git", "repo", cwd=d)
         os.makedirs(f"{d}/state"); os.makedirs(f"{d}/bin")
-        open(f"{d}/state/sup-reviewed", "w").write(f"{PR} {self.head} pid https://github.com/Khalid9814/baloot-platform/issues/7#issuecomment-8 8 2026-11-11T00:00:00Z\n")
+        open(f"{d}/state/sup-reviewed", "w").write(f"{PR} {self.head} pid https://github.com/Khalid9814/baloot-platform/pull/7#issuecomment-8 8 2026-11-11T00:00:00Z\n")
         self.verdict = "PASS"; self.conclusion = "success"; self.write_stubs()
 
     def write_stubs(self):
@@ -41,7 +41,7 @@ case "$*" in
   *pulls/{PR}/files*) echo '{json.dumps([[dict(filename=".github/workflows/ci.yml"),dict(filename=".github/workflows/new.yml")]])}' ;;
   *pulls/{PR}*) echo '{json.dumps(dict(number=int(PR),title="fix (S)",head=dict(sha=self.head,ref="pr"),labels=[dict(name="autopilot:prepared")],state="open"))}' ;;
   *rules/branches/main*) echo '["test"]' ;;
-  *issues/{PR}/comments*) echo '{json.dumps([[dict(id=8,html_url="https://github.com/Khalid9814/baloot-platform/issues/7#issuecomment-8",issue_url="https://api.github.com/repos/Khalid9814/baloot-platform/issues/7",created_at="2026-11-11T00:00:00Z",updated_at="2026-11-11T00:00:00Z",user=dict(login="fixture"),body="Claude review "+self.verdict+" at head "+self.head)]])}' ;;
+  *issues/{PR}/comments*) echo '{json.dumps([[dict(id=8,html_url="https://github.com/Khalid9814/baloot-platform/pull/7#issuecomment-8",issue_url="https://api.github.com/repos/Khalid9814/baloot-platform/issues/7",created_at="2026-11-11T00:00:00Z",updated_at="2026-11-11T00:00:00Z",user=dict(login="fixture"),body="Claude review "+self.verdict+" at head "+self.head)]])}' ;;
   *) exit 1 ;;
 esac
 """)

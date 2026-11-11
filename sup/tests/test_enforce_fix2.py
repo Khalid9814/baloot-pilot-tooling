@@ -93,13 +93,14 @@ class Publication(unittest.TestCase):
                           revalidate=lambda:dict(r,green=False),publish=lambda _:self.fail('published unready request'))
             self.assertFalse(q.path.exists())
 
-    def test_failed_publication_retains_pause(self):
+    def test_failed_publication_without_durable_intent_releases_for_retry(self):
         with tempfile.TemporaryDirectory() as d:
             q=Requests(Path(d)/'state',100000);r=row(7,owner_merge=True)
             with self.assertRaises(OSError):
                 q.reserve(r,'MERGE-APPROVAL',[r],publish=lambda request:publish_question(
                     Path(d)/'missing'/'outbox','question','key',[sys.executable]))
-            self.assertEqual(q.decision([r])['pause'],'MERGE-APPROVAL')
+            self.assertIsNone(q.decision([r])['pause'])
+            q.reserve(r,'MERGE-APPROVAL',[r])
 
     def test_local_request_epoch_change_refuses_stale_scan(self):
         with tempfile.TemporaryDirectory() as d:

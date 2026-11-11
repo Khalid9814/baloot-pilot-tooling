@@ -57,8 +57,8 @@ class RuntimeMerge(unittest.TestCase):
         subprocess.run([sys.executable,str(SUP/'record-gate-pass.py'),'--state',str(self.state),'--head',h,'--branch','topic','--log',str(log),'--mode','heavy'],check=True,capture_output=True)
     def gate_then_fake_put(self):
         # This is the exact live mergegate command, executed as a shell gate.
-        line=next(l for l in (SUP.parent/'mergegate.sh').read_text().splitlines() if 'merge_enforcement.py" merge ' in l)
-        script='D="$1"; W="$2"; S="$2/state"; pr=7; before_put() {\n'+line+'\n}; before_put || exit 1; gh api -X PUT fixture'
+        line=next(l for l in (SUP.parent/'baloot.sh').read_text().splitlines() if 'merge_enforcement.py" merge ' in l)
+        script='D="$1"; W="$2"; S="$2/state"; pr=7; before_put() {\n'+line.replace('|| exit 0','|| return 1')+'\n}; before_put || exit 1; gh api -X PUT fixture'
         return subprocess.run(['bash','-c',script,'_',str(SUP.parent),str(self.root)],env=self.env,capture_output=True,text=True)
     def test_missing_plan_full_current_head_completion_then_stale_review_refusal(self):
         result=self.gate_then_fake_put();self.assertEqual(result.returncode,0,result.stderr);self.assertTrue((self.root/'put').exists())
@@ -67,7 +67,7 @@ class RuntimeMerge(unittest.TestCase):
         self.pr['head']['sha']=self.head;(self.root/'data.json').write_text(json.dumps(self.data))
         result=self.gate_then_fake_put();self.assertNotEqual(result.returncode,0);self.assertFalse((self.root/'put').exists())
     def test_actual_review_state_refuses_comment_edited_after_mark(self):
-        url='https://github.com/Khalid9814/baloot-platform/issues/7#issuecomment-18'
+        url='https://github.com/Khalid9814/baloot-platform/pull/7#issuecomment-18'
         stamp='2026-11-11T00:00:00Z'
         c=dict(id=18,html_url=url,issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/7',created_at=stamp,updated_at=stamp,user=dict(login='fixture'),body='Claude review PASS at head '+self.head)
         self.data['head_comments']=[c]
@@ -102,12 +102,20 @@ GH_STUB=r'''import json,os,sys
 from pathlib import Path
 a=sys.argv[1:]
 if "PUT" in a:Path(os.environ["PUT_MARKER"]).write_text("fake PUT");sys.exit(0)
-d=json.loads(Path(os.environ["FIXTURE_DATA"]).read_text());path=a[1] if len(a)>1 else ""
+d=json.loads(Path(os.environ["FIXTURE_DATA"]).read_text());path=next((x for x in a if x.startswith("repos/")),"")
+method=a[a.index("--method")+1] if "--method" in a else "GET"
+if method=="POST" and path.endswith("/issues/7/comments"):
+ value=json.load(sys.stdin);cid=max([c["id"] for c in d["comments"].values()]+[100])+1
+ url="https://github.com/Khalid9814/baloot-platform/pull/7#issuecomment-"+str(cid)
+ c=dict(id=cid,html_url=url,issue_url="https://api.github.com/repos/Khalid9814/baloot-platform/issues/7",created_at="2026-11-11T00:00:00Z",updated_at="2026-11-11T00:00:00Z",user=dict(login="fixture"),body=value["body"])
+ d["comments"][url]=c;Path(os.environ["FIXTURE_DATA"]).write_text(json.dumps(d));print(json.dumps(c));sys.exit(0)
+if method=="PATCH" and path.endswith("/pulls/7"):
+ d["pr"].update(json.load(sys.stdin));Path(os.environ["FIXTURE_DATA"]).write_text(json.dumps(d));print(json.dumps(d["pr"]));sys.exit(0)
 if "/actions/runs?" in path:print("1\t10\tpull_request\t2026-11-11T00:00:00Z\tcompleted\tsuccess\tCI\turl".replace("\t","\t"))
 elif "/actions/runs/1/jobs?" in path:print("quality\tcompleted\tsuccess\turl".replace("\t","\t"))
 elif "/check-runs?" in path:pass
 elif "/rules/branches/main" in path:print(json.dumps([dict(type="required_status_checks",parameters=dict(required_status_checks=[dict(context="quality")]))]))
-elif "/issues/7/comments?" in path:print(json.dumps([d.get("head_comments",[])]))
+elif "/issues/7/comments?" in path:print(json.dumps([d.get("head_comments",[])+[c for c in d["comments"].values() if c["issue_url"].endswith("/issues/7")]]))
 elif "/issues/comments/" in path:
  n=path.split("/issues/comments/")[1].split("?")[0];print(json.dumps(next(c for u,c in d["comments"].items() if u.endswith("issuecomment-"+n))))
 elif "/pulls/7/files" in path:print(json.dumps(d["files"]))

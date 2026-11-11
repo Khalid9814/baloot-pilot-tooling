@@ -47,7 +47,8 @@ class CaseI(unittest.TestCase):
         inputs={'plan':json.dumps(plan).encode(),'split-inventory':b'[]','merged':b'[]','open':b'[]','completions':text.encode(),
                 '/virtual/state/no-light-gate-codes':b'', '/virtual/state/heavy-gate-pass.tsv':b'',
                 'git:'+json.dumps(('rev-parse','origin/main')):json.dumps(dict(returncode=0,stdout='a'*40+'\n',stderr='')).encode(),
-                'github:issues/comments/1':json.dumps(dict(issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/1527',body=raw.decode())).encode()}
+                'github:issues/comments/1':json.dumps(dict(id=1,html_url=url,issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/1527',
+                    created_at='2026-11-11T00:00:00Z',updated_at='2026-11-11T00:00:00Z',user=dict(login='fixture'),body=raw.decode())).encode()}
         for n,(source,data) in enumerate(inputs.items()):
             name='input-'+str(n);(self.root/name).write_bytes(data)
             self.a['inputs'].append(dict(source=source,file=name,sha256=sha(data)))

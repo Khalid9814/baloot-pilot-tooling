@@ -102,6 +102,11 @@ def plan_alerts(state,plan=None):
         elif marker.is_symlink() or marker.read_text().strip()!='enforce':
             alerts['enforcement-merge-record']=('CRIT','invalid enforce-merge-record marker; merges refused')
     except OSError:alerts['enforcement-merge-record']=('CRIT','unreadable merge-record enforcement marker')
+    question=root/'enforcement-question-alert.json'
+    if question.exists():
+        try:
+            r=json.loads(question.read_text());alerts['enforcement-question-delivery']=(r['severity'],r['reason'])
+        except (OSError,ValueError,KeyError,TypeError):alerts['enforcement-question-delivery']=('CRIT','unreadable pending question alert')
     reminder=root/'enforcement-lock-alert.json'
     if reminder.exists():alerts['enforcement-blocked-locks']=('WARN',reminder.read_text()[:1500])
     outside=root/'enforcement-outside-merges.json'

@@ -150,11 +150,12 @@ while read -r n h l; do
   # Supervisor 2026-11-06: merge_gate now requires a Claude review PASS line on the EXACT merge-slot head (owner report on
   # #1965/#1972). The slot head usually changes in the slot (merge with main + regenerated files), so the slot PR is reviewed
   # again unless a marker for that exact head already exists; the net-diff shortcuts below only apply outside the slot.
-  if [ "$n" = "$slot" ]; then
-    gh api "repos/$R/issues/$n/comments?per_page=100" --paginate --jq '.[].body' 2>/dev/null | grep -Eq "Claude review (PASS|CHANGES REQUESTED) at head $h" && continue
-  else
-    bash "$A/sup/review.sh" "$n" --check > /dev/null 2>&1 && continue
-    [ "$(awk -v p="$n" '$1==p{print $2}' "$S/sup-reviewed" 2>/dev/null)" = "$h" ] && continue
+  # Re-fetch and re-mark legacy or edited evidence before any dispatch shortcut.
+  # A three-column row or a completed cloud job never substitutes for this check.
+  if bash "$A/sup/review.sh" "$n" --check > /dev/null 2>&1; then continue; fi
+  if bash "$A/sup/review.sh" "$n" --mark > /dev/null 2>&1; then
+    log "re-marked fetched PASS #$n ${h:0:8}"
+    continue
   fi
   [ -e "$AR/done/$n-$h" ] && continue
   [ -e "$C/deferred/$n-$h" ] && continue   # lesson 204: its verdict is in, waiting to be applied

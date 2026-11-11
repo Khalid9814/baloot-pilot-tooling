@@ -12,7 +12,7 @@ from merge_enforcement import published_evidence
 from merge_slot import review_pass
 
 H='a'*40
-URL='https://github.com/Khalid9814/baloot-platform/issues/7#issuecomment-8'
+URL='https://github.com/Khalid9814/baloot-platform/pull/7#issuecomment-8'
 STAMP='2026-11-11T00:00:00Z'
 
 def comment(head=H):

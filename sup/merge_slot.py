@@ -48,7 +48,7 @@ def required_green(check_text, required):
 def review_reference(comment,pr):
     from plan_records import utc
     cid=comment.get('id');url=comment.get('html_url');stamp=comment.get('updated_at')
-    if (type(cid)!=int or cid<=0 or url!=f'https://github.com/{REPO}/issues/{pr}#issuecomment-{cid}' or
+    if (type(cid)!=int or cid<=0 or url not in {f'https://github.com/{REPO}/{kind}/{pr}#issuecomment-{cid}' for kind in ('issues','pull')} or
         comment.get('issue_url')!=f'https://api.github.com/repos/{REPO}/issues/{pr}' or not comment.get('user',{}).get('login')):
         raise ValueError('review comment metadata missing or mismatched')
     if not isinstance(stamp,str):raise ValueError('review update time missing')
@@ -216,7 +216,7 @@ def main(argv=None):
                 return r
             requests.reserve(row,a.kind,rows,execution,
                 recollect=lambda:(request_rows(a.repo,a.state,a.pr,requests),ruleset_execution(a.state,a.repo)),revalidate=fresh,
-                publish=lambda request:publish_question(a.outbox,block,f'ghask-{a.pr}-{a.head[:12]}',shlex.split(a.wake),a.asked_marker))
+                publish=lambda request:publish_question(a.outbox,block,f'ghask-{a.pr}-{a.head[:12]}',shlex.split(a.wake),a.asked_marker,state=a.state))
             return 0
         execution=requests.current_execution(rows,ruleset_execution(a.state,a.repo))
         decision=requests.decision(rows,execution)

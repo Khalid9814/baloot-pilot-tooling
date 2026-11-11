@@ -125,8 +125,16 @@ class Requests:
                 rows=[row if r['number']==row['number'] else r for r in rows]
             result=self._reserve(row,kind,rows,ruleset_execution)
             # Reservation, durable outbox publication and wake scheduling precede
-            # any competing guard/PUT. Publication failure retains the pause.
-            if publish is not None:publish(result)
+            # any competing guard/PUT. A durable delivery retries independently.
+            if publish is not None:
+                try:publish(result)
+                except (OSError,ValueError,subprocess.SubprocessError):
+                    with self.transaction():
+                        data=self.load()
+                        if data['active']==result:
+                            # Nothing durable was published. Permit the next tick to retry.
+                            data['active']=None;self.save(data)
+                    raise
             return result
 
     def publication_snapshot(self):
@@ -185,12 +193,61 @@ def conditional_dependencies(slice_, answer):
     return deps
 
 
-def publish_question(outbox,block,key,wake,marker=None):
-    """Called only inside Requests.reserve's merge transaction."""
-    with Path(outbox).open('a') as f:
-        f.write(block+'\n');f.flush();os.fsync(f.fileno())
-    if marker is not None:Path(marker).touch()
-    result=subprocess.run([*wake,key,block],check=False,capture_output=True,timeout=30)
-    if result.returncode:
-        import sys
-        print(f'WARN owner question published but supervisor wake scheduling failed rc={result.returncode}: {key}',file=sys.stderr)
+def publish_question(outbox,block,key,wake,marker=None,state=None):
+    """Persist intent before any external effect; caller holds merge transaction."""
+    if state is None:
+        # Compatibility for isolated callers without a reservation.
+        with Path(outbox).open('a') as f:
+            f.write(block+'\n');f.flush();os.fsync(f.fileno())
+        if marker is not None:Path(marker).touch()
+        subprocess.run([*wake,key,block],check=True,capture_output=True,timeout=30)
+        return
+    q=Requests(state,time.time())
+    with q.transaction():
+        data=q.load()
+        if not data['active']:raise ValueError('delivery needs active reservation')
+        data['active']['delivery']=dict(outbox=str(outbox),block=block,key=key,wake=list(wake),
+            marker=str(marker) if marker is not None else None,attempts=0,next_retry=0,woken=False)
+        q.save(data)
+    _deliver(q)
+
+
+def _deliver(q):
+    # Caller holds merge lock; request transaction makes the retry receipt atomic.
+    with q.transaction():
+        data=q.load();active=data['active'];alert=q.root/'enforcement-question-alert.json'
+        if active and q.now-active['requested']>=TTL:
+            data['retired'].append(dict(active,reason='12h expired',ended=q.now))
+            data['active']=None;q.save(data);alert.unlink(missing_ok=True);return 0
+        delivery=active.get('delivery') if active else None
+        if not delivery or delivery['woken']:
+            alert.unlink(missing_ok=True);return 0
+        if delivery['next_retry']>q.now:return 0
+        try:
+            token='<!-- OWNER-REQUEST:'+delivery['key']+' -->'
+            outbox=Path(delivery['outbox'])
+            text=outbox.read_text() if outbox.exists() else ''
+            if token not in text:
+                with outbox.open('a') as f:
+                    f.write(delivery['block']+'\n'+token+'\n');f.flush();os.fsync(f.fileno())
+            if delivery['marker'] is not None:Path(delivery['marker']).touch()
+            subprocess.run([*delivery['wake'],delivery['key'],delivery['block']],
+                           check=True,capture_output=True,timeout=30)
+            delivery['woken']=True;alert.unlink(missing_ok=True)
+        except (OSError,subprocess.SubprocessError) as error:
+            delivery['attempts']+=1
+            delivery['next_retry']=q.now+min(3600,60*2**min(delivery['attempts']-1,6))
+            message=f"owner question delivery pending ({delivery['key']}), attempt {delivery['attempts']}: {error}"
+            alert.write_text(json.dumps(dict(severity='CRIT' if delivery['attempts']>=3 else 'WARN',reason=message))+'\n')
+            import sys
+            print('WARN '+message,file=sys.stderr)
+            q.save(data);return 1
+        q.save(data);return 0
+
+
+def deliver_questions(state,now=None):
+    q=Requests(state,time.time() if now is None else now);q.root.mkdir(parents=True,exist_ok=True)
+    with (q.root.parent/'.baloot.lock').open('a') as lock:
+        try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:return 0  # watchdog retries; never block the tick
+        return _deliver(q)

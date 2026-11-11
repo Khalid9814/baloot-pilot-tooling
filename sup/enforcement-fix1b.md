@@ -16,33 +16,57 @@ This is NON_ACTIONABLE BY DESIGN for this round. After a valid plan is observed,
 loss or invalidity fails closed with CRIT / `LOST_INSTALLED_PLAN`; installing or
 removing unrelated feature markers cannot override that refusal.
 
-N1 uses the supervisor-authorized **staged completion** option. The pilot does
-not yet produce the merge-record JSON, both agents' decision comments, the
-independent-review JSON and the `MERGE_RECORD: <url> <sha256>` PR body line.
-Existing prose PASS comments cannot safely be converted into those missing
-assessments. No fabricated writer or producer-to-checker proof is claimed.
-Only the additional plan-independent queue/EXT merge completion check is staged
-behind `<state>/enforce-merge-record` containing exactly `enforce`. While absent,
-every adapter call logs `WARN UNENFORCED_MERGE_RECORD`, and health reports a
-persistent WARN in ALERTS. Invalid/symlinked markers refuse merges. Candidate
-head/path protection, exact .github approval, observation, any-diff regate, the
-existing exact-head review / CI / local gate shell checks, request pause/priority
-and LOST_INSTALLED_PLAN remain enforced. Installed-plan completion is never
-staged by this marker.
+## Round 3 writer and staged rollout
 
-**Do not set the marker on this landing.** The supervisor may set it only after
-a later writer has a real producer-to-checker end-to-end test starting with no
-MERGE_RECORD body line and successful temporary-state probes of every open PR
-(including the requested #1726 and #1727 bodies). This round chose staging and
-does not claim those writer probes. Activation, after that evidence, is:
+`sup/merge_record.py` is now called by the live slot after the final exact-head
+review check, before the completion checker, owner-request guard and SHA-bound
+PUT, all under the slot's merge lock. The earlier mergegate call checks only the
+candidate; the completion checker runs after publication. The writer fetches
+both source decisions and the independent review, validates their head and
+metadata, publishes JSON comments, stores their URL/id/update/hash references,
+publishes the merge-record JSON, updates the PR body with one
+`MERGE_RECORD: <url> <sha256>` line, and verifies the published bytes again.
+Local JSON and publication receipts are retained under `state/merge-records/`.
+Fetch-first content deduplication recovers retries after a successful POST or
+body update. Head changes refuse publication/merge; the final PUT is SHA-bound.
+
+The author supplies one `MERGE_ASSESSMENT: <JSON>` line in the PR body, or
+`state/merge-assessments/<pr>-<head>.json`. Required fields are `pr`, `head`,
+`slice_id`, `objective`, `finding_sha256`, `author` (agent/model/instance),
+`author_assessment` (`complete: true`), `agreement` (url/sha256), `decisions`
+(two exact published references with models Claude and Codex), and
+`independent_review` (an exact published reference). Each published reference
+contains `published_url`, `published_sha256`, `comment_id`, and `updated_at`.
+Source decisions have head/model/verdict PASS; the independent review has
+head/slice_id/objective/sha256/outcome PASS and a reviewer agent/model/instance
+different from the author instance. Existing .github or owner-merge evidence is
+carried in `github_approval` / `owner_merge_approval`. The writer does not infer
+missing assessments or agent assents from a prose PASS. Original source
+references are also retained in the record. These author inputs must be updated
+for a new head; missing evidence is an actionable writer refusal.
+
+**At landing leave `enforce-merge-record` unset, with its persistent WARN.**
+Only the additional plan-independent queue/EXT completion check is staged.
+While staged, a writer failure also logs `WARN UNENFORCED_MERGE_RECORD` and the
+slot continues through all other independent gates. Invalid/symlinked markers
+refuse merges. Installed-plan completion is never staged by this switch.
+After the first real merge record is written by the live slot, the supervisor
+checks its published record and checker result and sets the rollout marker:
 
 ```sh
 printf 'enforce\n' > "$pilot/baloot-state/enforce-merge-record"
 ```
 
+With the marker set, any writer or completion failure holds the merge. Until
+then the agreement/assessment/both-decisions completion requirement is staged,
+not fully enforced. The author regression executes the real writer and checker
+against an isolated GitHub fixture starting without a MERGE_RECORD body line;
+it is not evidence of a real GitHub publication. Requested live #1726/#1727
+probes and access limitations are reported separately in the round-3 handoff.
+
 The supervisor deliberately retains merge-slot `workspace-write prep-review`
 (lesson 311) so that review can run tests. Claude P2-2 is ACCEPTED; this round
-does not change baloot.sh or widen any sandbox. Signing / impersonation remains
+changes the evidence publication path in baloot.sh without changing its sandbox. Signing / impersonation remains
 OWNER_DEFERRED, as detailed below.
 
 ## Request publication and review precedence
@@ -54,8 +78,17 @@ merge lock then request lock. Full readiness scans run outside the merge lock.
 Inside the publication transaction only the named PR is refreshed, and changes
 to the local request/approval snapshot reject stale scans. Merge-lock acquisition
 waits at most two seconds; a busy slot is logged for retry next watchdog tick.
-Publication failure retains the pause and is logged rather than allowing an
-unpublished request to silently unblock the slot.
+The publisher saves a durable delivery descriptor before appending the outbox.
+The independent `request-delivery.py` watchdog step retries publication/wake at
+60, 120, 240 seconds, then exponentially up to one hour, without waiting for an
+asker or collector. Timeouts and nonzero wakes remain pending. A health WARN
+appears on the first failure and CRIT after three failures; success clears it.
+An outbox token deduplicates append after crashes, and retired requests are not
+re-woken. The merge lock prevents retirement/PUT from interleaving with delivery.
+An error before durable publication intent exists releases the reservation for
+retry on the next tick. Durable pending publication retains the pause and retries
+rather than silently waiting twelve hours. The two-second reservation lock wait
+(N11) is still a bounded defer; changing the full tick lock lifetime is deferred.
 
 The .github asker is a separate watchdog command, so an owner-ask scan error
 cannot suppress it. Its reservation uses only the named candidate, recorded
@@ -71,7 +104,11 @@ Editing an older PASS cannot supersede a newer CHANGES REQUESTED. Fetches bind
 PR, URL, id, account and UTC timestamps. `review.sh --mark` stores six columns:
 `pr head patch-id url id updated_at`. Edits after marking require a new mark.
 Legacy three-column rows now expire and force a fresh fetched mark/review for
-that exact head. Patch-id never establishes another head's review.
+that exact head. The collector tries a fetched re-mark before its slot/done/head
+shortcuts, so a legacy three-column row becomes six columns without requiring a
+new review dispatch. Patch-id never establishes another head's review. Both
+`/pull/<n>#issuecomment-<id>` and `/issues/<n>#issuecomment-<id>` URLs are accepted;
+GitHub `issue_url` must still name exactly that repository and PR number.
 
 OWN-MERGE completion binds the owner item to its READY_FOR_OWNER_MERGE target
 (or its named target), PR identity and any explicitly declared PR number, before
@@ -144,6 +181,13 @@ Legacy empty `reviewed`, pid-only `approved-<pr>` and three-column `sup-reviewed
 records force fresh exact-head review evidence. Any-diff re-gating remains live,
 including overlap with owner GitHub-authoritative local-heavy skips; this is the
 previously documented case-e behavior, not a new waiver.
+
+At landing migrate already-reviewed open PRs once (only current-head fetched
+PASS comments are marked; `--mark` fetches again to close races):
+
+```sh
+python3 "$pilot/sup/review-migrate.py" --state "$pilot/baloot-state" --repo "$product_repo"
+```
 
 Run `bash sup/enforcement-selftest.sh` from a clean archive of the final tree.
 The kernel wrapper permits test writes only inside its own temporary root.

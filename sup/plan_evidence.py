@@ -69,12 +69,15 @@ class Provider:
         u=urlparse(url)
         if u.scheme!='https' or u.netloc!='github.com' or u.username or u.query:
             raise ValueError('evidence must be an exact repository GitHub URL')
-        m=re.fullmatch('/'+REPO+r'/issues/[0-9]+',u.path)
+        m=re.fullmatch('/'+REPO+r'/(?:issues|pull)/([1-9][0-9]*)',u.path)
         c=re.fullmatch(r'issuecomment-([0-9]+)',u.fragment)
         if m and c:
             record=self.api('issues/comments/'+c[1])
-            if record.get('issue_url')!='https://api.github.com/repos'+u.path:
+            if record.get('issue_url')!=f'https://api.github.com/repos/{REPO}/issues/{m[1]}':
                 raise ValueError('evidence comment belongs to another repository')
+            from merge_slot import review_reference
+            if review_reference(record,int(m[1]))[0]!=url:
+                raise ValueError('evidence comment URL differs')
             return record['body'].encode()
         m=re.fullmatch('/'+REPO+r'/blob/([0-9a-f]{40})/(.+)',u.path)
         if not m or u.fragment or '..' in m[2].split('/'):raise ValueError('artifact URL must pin a full commit')
@@ -86,7 +89,7 @@ class Provider:
         from merge_slot import review_reference
         from merge_enforcement import published_document
         u=urlparse(ref['published_url'])
-        m=re.fullmatch('/'+REPO+r'/issues/([1-9][0-9]*)',u.path)
+        m=re.fullmatch('/'+REPO+r'/(?:issues|pull)/([1-9][0-9]*)',u.path)
         c=re.fullmatch(r'issuecomment-([1-9][0-9]*)',u.fragment)
         if u.scheme!='https' or u.netloc!='github.com' or u.query or not m or not c:
             raise ValueError('published review/decision requires exact GitHub comment URL')

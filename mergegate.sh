@@ -135,7 +135,7 @@ merge_gate() { # pr branch
     python3 "$D/sup/record-gate-pass.py" --state "$S" --head "$GATE_SHA" --branch "$br" --log "$W/enforce-regate.log" --mode heavy || return 1
     rm -f "$S/regate-$pr"  # only a real local pass consumes an observed overlap
   fi
-  python3 "$D/sup/merge_enforcement.py" merge --pr "$pr" --repo "$W/repo" --state "$S" || return 1
+  python3 "$D/sup/merge_enforcement.py" candidate --pr "$pr" --repo "$W/repo" --state "$S" || return 1
   # Owner 2026-11-11 DAILY-POLISH P2 (lesson 300 deadlock: #1723/#1724 each held the other at merge time): a CONFLICT (exit 3) made ONLY of
   # other OPEN PRs whose hunks in every shared file are disjoint (no overlap, more than 3 lines apart, file identical at both merge bases)
   # is exempt here at merge time (sup/overlap-hunks.py, fail closed). Every other result holds exactly as before. The queue gate is unchanged.

@@ -466,6 +466,14 @@ $(head -c 6000 "$W/review.out")" > /dev/null
   # repository rules allow the squash (the REST merge with the same head sha succeeded at once). Use the REST merge bound to the
   # exact head, exactly like the previous Baloot merge train (merge.sh: PUT pulls/N/merge with sha).
   [ "$(cat "$S/reviewed" 2>/dev/null)" = "$GATE_SHA" ] || { rm -f "$S/reviewed"; log "PR #$pr needs review on final head $GATE_SHA"; exit 0; }
+  # Publish evidence before the final checker/owner guard, under this tick's merge lock.
+  if ! python3 "$D/sup/merge_record.py" --state "$S" --pr "$pr" --head "$GATE_SHA"; then
+    if [ -e "$S/enforce-merge-record" ] || [ -L "$S/enforce-merge-record" ] || [ -e "$S/enforcement-plan-installed" ]; then
+      log "PR #$pr merge record publication failed; merge held"; exit 0
+    fi
+    log "WARN UNENFORCED_MERGE_RECORD: PR #$pr writer not yet ready; supervisor activation required"
+  fi
+  python3 "$D/sup/merge_enforcement.py" merge --pr "$pr" --repo "$W/repo" --state "$S" || exit 0
   merge_slot_yield || exit 0
   if gh api -X PUT "repos/$R/pulls/$pr/merge" -f merge_method=squash -f sha="$GATE_SHA" > "$W/merge-response.json" 2>"$W/merge.err"; then
     _merged_sha=$(jq -er '.sha | select(test("^[0-9a-f]{40}$"))' "$W/merge-response.json") || { log "merge response missing SHA; observation will alert"; exit 1; }

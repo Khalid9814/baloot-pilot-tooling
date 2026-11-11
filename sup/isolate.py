@@ -26,9 +26,10 @@ import threading
 import time
 import uuid
 
-from isolation_policy import configuration, digest, sandbox, BWRAP_FLAGS, outer_arguments, surface
+from isolation_policy import configuration, digest, sandbox, BWRAP_FLAGS, outer_arguments, surface, verify_git_config
 from isolation_flows import configure as configure_flow, FLOWS
 from isolation_proxy import Proxy
+from pilot_git import command as git_command, environment as git_environment
 from isolation_audit import access_events, seal, verify, TaskFailed
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -144,9 +145,8 @@ def position_inputs(cwd, base, expected):
     if not (repo / '.git').is_dir() or (repo / '.git/objects/info/alternates').exists():
         raise ValueError('position requires a clean standalone checkout')
     def git(*args):
-        return subprocess.check_output(['git', '-c', 'core.fsmonitor=false', '-C', str(repo), *args],
-            env=dict(PATH='/usr/bin:/bin', HOME='/nonexistent', GIT_CONFIG_NOSYSTEM='1',
-                     GIT_CONFIG_GLOBAL='/dev/null', GIT_OPTIONAL_LOCKS='0'), text=True).strip()
+        return subprocess.check_output(git_command(['-C', str(repo), *args]),
+            env=git_environment(), text=True).strip()
     if git('rev-parse', 'HEAD') != base or git('status', '--porcelain', '--untracked-files=all'):
         raise ValueError('position checkout is dirty or at a different base')
     if git('ls-files', '--others', '--ignored', '--exclude-standard'):
@@ -429,6 +429,7 @@ def main():
                     raise TaskFailed('sandbox task produced no answer')
                 (evidence / 'answer.sha256').write_text(hashlib.sha256(answer.read_bytes()).hexdigest() + '\n')
                 # Publish only after the sealed evidence has been verified below.
+        verify_git_config(config)
         write(evidence / 'config.json', config)
         seal(evidence, config, run_id, mode, rc, complete, reason)
         if mode != 'shadow':

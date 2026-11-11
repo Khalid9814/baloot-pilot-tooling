@@ -18,6 +18,7 @@ export -f gh; export GH_ROLE=${GH_ROLE:-prep${1:-}}
 # conflict-free and current with main, runs local checks, pushes, and labels it autopilot:prepared (still a draft).
 # Only baloot.sh (the merge slot) turns a prepared draft into ready, runs CI to green, reviews and merges.
 set -uo pipefail
+source /home/khalid/work/baloot-autopilot3/sup/pilot-git.sh
 # Baloot port: shadow by default; BALOOT2_SHADOW=0 is the explicit live-write opt-in.
 BALOOT2_SHADOW=${BALOOT2_SHADOW:-1}
 export BALOOT2_SHADOW

@@ -2,6 +2,7 @@
 # Baloot autopilot: one ready issue at a time -> Codex implements -> PR -> Codex review -> GitHub auto-merge.
 # Runs from a systemd user timer. Uses the local ChatGPT login of the Codex CLI (subscription, no API key).
 set -uo pipefail
+source /home/khalid/work/baloot-autopilot3/sup/pilot-git.sh
 # Baloot port: shadow by default, including this legacy issue runner.
 BALOOT2_SHADOW=${BALOOT2_SHADOW:-1}
 export BALOOT2_SHADOW

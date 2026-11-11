@@ -17,6 +17,7 @@ export -f gh; export GH_ROLE=${GH_ROLE:-merge}; export GH_NOCACHE=1  # lesson 17
 # fixes failing checks (never closes its PR), reviews, and merges when every required check is green. Stops after GOAL merges.
 # Codex runs on the local ChatGPT login (subscription). One PR at a time. Called by a systemd user timer.
 set -uo pipefail
+source /home/khalid/work/baloot-autopilot3/sup/pilot-git.sh
 # Baloot port: shadow by default; BALOOT2_SHADOW=0 is the explicit live-write opt-in.
 BALOOT2_SHADOW=${BALOOT2_SHADOW:-1}
 export BALOOT2_SHADOW

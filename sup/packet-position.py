@@ -16,6 +16,7 @@ import sys
 import tempfile
 from packet_agreement import document, sha
 from isolation_audit import verify
+from pilot_git import command as git_command, environment as git_environment
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -36,8 +37,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix='pilot-position-') as tmp:
         work = Path(tmp)
         shutil.copyfile(a.directory/'inputs.md',work/'inputs.md')
-        subprocess.run(['git','clone','-q','--no-hardlinks','--dissociate',str(a.repo),str(work/'repo')],check=True)
-        subprocess.run(['git','-C',str(work/'repo'),'checkout','-q','--detach',base],check=True)
+        subprocess.run(git_command(['clone','-q','--no-hardlinks','--dissociate',str(a.repo),str(work/'repo')]),env=git_environment(),check=True)
+        subprocess.run(git_command(['-C',str(work/'repo'),'checkout','-q','--detach',base]),env=git_environment(),check=True)
         # Answer is outside work: the position cannot access any output/evidence.
         answer = work.parent/(work.name+'.answer')
         try:

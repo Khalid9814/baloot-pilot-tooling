@@ -40,6 +40,32 @@ def contained(path, root):
     return path == root or path.startswith(root.rstrip('/') + '/')
 
 
+def git_config_snapshot(cwd):
+    dotgit = Path(cwd) / '.git'
+    if dotgit.is_file() and not dotgit.is_symlink():
+        value = dotgit.read_text().strip()
+        if not value.startswith('gitdir: '):
+            raise ValueError('invalid gitdir pointer')
+        dotgit = (dotgit.parent / value[8:]).resolve()
+    roots = [dotgit]
+    common = dotgit / 'commondir'
+    if common.is_file():
+        roots.append((dotgit / common.read_text().strip()).resolve())
+    result = {}
+    for root in roots:
+        for name in ('config', 'config.worktree'):
+            path = root / name
+            if path.is_symlink(): raise ValueError('Git config may not be a symlink')
+            result[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
+    return result
+
+
+def verify_git_config(config):
+    expected = config.get('git_config_snapshot')
+    if expected is not None and git_config_snapshot(config['cwd']) != expected:
+        raise ValueError('Git config changed during agent run')
+
+
 def configuration(cwd, profile='task'):
     cwd = Path(cwd).resolve(strict=True)
     home = Path.home()
@@ -75,13 +101,18 @@ def configuration(cwd, profile='task'):
             dirs.remove('node_modules')
     sources = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                for p in Path(__file__).parent.glob('isola*.py')}
+    controls = git_config_snapshot(cwd)
+    for name in ('config', 'hooks', 'info', 'config.worktree'):
+        path = dotgit / name
+        if path.is_symlink():
+            raise ValueError('git control metadata may not be a symlink')
     codex_home = '/run/sol-codex-' + uuid.uuid4().hex
     if Path(codex_home).exists():
         raise ValueError('private CODEX_HOME must not exist on host')
     config = dict(version=2, cwd=str(cwd), home=str(home), codex_home=codex_home, profile=profile,
                 hosts=sorted(POSITION_HOSTS if profile == 'position' else TASK_HOSTS),
                 ro=sorted(set(ro)), login=login, dependency_trees=dependency_trees,
-                unsafe_git_metadata=unsafe_git_metadata,
+                unsafe_git_metadata=unsafe_git_metadata, git_config_snapshot=controls,
                 cli=str(cli / 'bin/codex.js'), flags=CLI_FLAGS, sources=sources,
                 model_hosts_status='CHATGPT_ONLY_OBSERVED_20261111_HARNESS_PRODUCT_REQUAL_PENDING')
     config.update(surface(config))
@@ -109,6 +140,15 @@ def surface(config):
     for mount in config.get('extra_mounts', []):
         if contained(mount['target'], config['cwd']):
             mounts.append(mount)
+    dotgit = Path(config['cwd']) / '.git'
+    if dotgit.is_dir() and not dotgit.is_symlink():
+        # Pin the directory itself so its protected child mountpoints cannot
+        # be bypassed by replacing the whole .git directory.
+        bind('ro-bind' if config.get('task_readonly') or config['profile'] == 'position' else 'bind', str(dotgit))
+        for name in ('config', 'hooks', 'info', 'config.worktree'):
+            path = dotgit / name
+            if path.exists():
+                bind('ro-bind', str(path))
     for path in config['dependency_trees']:
         bind('ro-bind', path)
     for path in ('/usr/bin/gh', '/usr/bin/ssh', '/usr/bin/scp', '/usr/bin/sftp'):

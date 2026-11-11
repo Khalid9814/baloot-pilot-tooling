@@ -75,8 +75,16 @@ class FlowTests(unittest.TestCase):
             script=['set -eu', 'git status --porcelain', 'cat README.md']
             if flow != 'packet-dryrun':
                 script += ['cat '+str(w/'diff.patch'), 'test -d '+str(w/'gitdir/objects')]
+            if writer and REAL:
+                for key,value in [('core.fsmonitor','echo FSMONITOR-PLANTED'),
+                                  ('core.hooksPath','.probe-hooks'),
+                                  ('core.sshCommand','echo SSH-PLANTED')]:
+                    script += ['if git config '+key+' '+repr(value)+'; then exit 94; fi']
+                script += ['if mv .git .git-replaced; then exit 95; fi',
+                           'if touch .git/hooks/host-hook; then exit 96; fi',
+                           'if touch .git/info/attributes; then exit 97; fi']
             if writer:
-                script += ['printf fixture > changed.txt', 'git add changed.txt', 'git commit -qm fixture-change',
+                script += ['printf fixture > changed.txt' , 'git add changed.txt', 'git commit -qm fixture-change',
                            'flock -n '+str(tools/'.gate.lock')+' true',
                            'printf lock > '+str(home/'.cache/baloot-gate-slots/fixture'),
                            'mkdir -p '+str(root/'npm-work'),

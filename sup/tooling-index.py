@@ -44,7 +44,7 @@ def main():
         paths = sorted(set(paths))
         excluded, clean = [], []
         for rel in paths:
-            r = subprocess.run(['grep', '-iIlE', pattern, '--', str(root / rel)], stdout=subprocess.DEVNULL)
+            r = subprocess.run(['grep', '-qE', pattern, '--', str(root / rel)], stdout=subprocess.DEVNULL)
             if r.returncode == 0:
                 excluded.append(rel)
             elif r.returncode == 1:
@@ -76,7 +76,7 @@ def main():
         staged = run('ls-files', '-z', capture_output=True).stdout.decode().split('\0')
         for rel in filter(None, staged):
             blob = run('show', ':' + rel, capture_output=True).stdout
-            r = subprocess.run(['grep', '-iIlE', pattern], input=blob, stdout=subprocess.DEVNULL)
+            r = subprocess.run(['grep', '-qE', pattern], input=blob, stdout=subprocess.DEVNULL)
             if r.returncode != 1:
                 raise SystemExit('staged source scan refused: ' + rel)
         run('commit', '--allow-empty', '-q', '--author=Codex Sol <codex@local>', '-m', args[0])

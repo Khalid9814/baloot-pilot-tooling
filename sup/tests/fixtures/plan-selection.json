@@ -1,0 +1,40 @@
+{
+  "generated": "2026-11-11",
+  "enforcement_status": "VERIFIED",
+  "authority": {
+    "status": "APPROVED fixture only"
+  },
+  "slices": [
+    {
+      "slice_id": "S1",
+      "order": 1,
+      "kind": "PR",
+      "status": "TODO",
+      "title": "Fixture 1",
+      "objective": "Fixture objective 1",
+      "expected_files": [
+        "src/s1.ts",
+        "docs/x.md"
+      ],
+      "packet_state": "EXISTING",
+      "depends_on": [],
+      "depends_on_resolved": [],
+      "owner_gate": "fixture pending owner gate"
+    },
+    {
+      "slice_id": "S2",
+      "order": 2,
+      "kind": "PR",
+      "status": "TODO",
+      "title": "Fixture 2",
+      "objective": "Fixture objective 2",
+      "expected_files": [
+        "src/s2.ts",
+        "docs/x.md"
+      ],
+      "packet_state": "EXISTING",
+      "depends_on": [],
+      "depends_on_resolved": []
+    }
+  ]
+}

@@ -1,0 +1,146 @@
+{
+  "manifest": [
+    {
+      "answer": "OWN-ECON-CONFIRM",
+      "ledger_lines": "2115-2119",
+      "block_sha256": "35212040b07cfc79a940db7953be124e6504e1a72d7fb5fe643755fd0b2b9efe",
+      "chain_sha256": "35212040b07cfc79a940db7953be124e6504e1a72d7fb5fe643755fd0b2b9efe"
+    },
+    {
+      "answer": "OWN-HISTORY-CONFIRM Q2",
+      "ledger_lines": "2132-2132",
+      "block_sha256": "d1c1d297b51105e9465a269ae6ba446b9a38f8233e00be58d75b9358a24acd82",
+      "chain_sha256": "ce58244ca789e331cc9827e8e7269cc6198ca896e6dc6dafdee250ad09d532f6"
+    },
+    {
+      "answer": "OWN-HISTORY-CONFIRM Q1",
+      "ledger_lines": "2133-2133",
+      "block_sha256": "5e373f4701d0da53283b99e1002ef3ff72c117bac5c0ac587a2f66eb9ef101cd",
+      "chain_sha256": "a82e6a7bc195d09d11551e234e1059980ff80452eefed075e66bb085473b753d"
+    },
+    {
+      "answer": "CIFIX-LIFECYCLE-1",
+      "ledger_lines": "2136-2136",
+      "block_sha256": "9bb35f8e5967c89730170be9212edcdfbb2ca20e4198a833bc630aa501b3aef3",
+      "chain_sha256": "57421b4c5abb57106f6348be459d5932aab3bab70c16353c00f8a34ed2deb70a"
+    },
+    {
+      "answer": "merge slot relies on GitHub CI (pilot rule)",
+      "ledger_lines": "2195-2195",
+      "block_sha256": "7b5132ea491c800d6d4e72c6fc8126a0c3f739e5774ae323dcadc0720902cedd",
+      "chain_sha256": "05306c2d311c489f1adea5ae9ebb0071ed2e74777a56cfca548f7838df7f82de"
+    },
+    {
+      "answer": "light gate: Dependabot PRs (pilot rule, lesson 231)",
+      "ledger_lines": "2242-2242",
+      "block_sha256": "8ffd5bcc9a2e2b6b6566e280cfd41eca2d2337155cdfd1683149106623d20988",
+      "chain_sha256": "bb6e38a6573f8e398ca67ffd22386ecf8c577e3fa47bb71545c0ed0b9066f08a"
+    },
+    {
+      "answer": "light gate after two local timeouts (pilot rule, lesson 231)",
+      "ledger_lines": "2243-2243",
+      "block_sha256": "ae225f1d50b0a263e02d76fe41e3840236ebc29273d2b828cf214a3e3b60e53d",
+      "chain_sha256": "55be559a844ad14cb0eaf9eeadd4da9f2c5b3f3b2deb9d66546ec59243c74074"
+    },
+    {
+      "answer": "OWN-GH-B085-1R approval #1714 head be3005dae24c (void: head changed, lesson 242)",
+      "ledger_lines": "2285-2285",
+      "block_sha256": "333a806d446407c5eac95df596ac19d4b79eeaa6f3a9fe223e44d20203150c21",
+      "chain_sha256": "4ce107cf4fcca381c2dbc487eea6d2a408a0fd1be02fc73875ba7d20225b5174"
+    },
+    {
+      "answer": "OWN-PAST-CONFIRM (20b) answer",
+      "ledger_lines": "2286-2286",
+      "block_sha256": "ff8c6d2ac23dafa0b13c705fbb2f94542cd1c71b6db5dcbdda3033448955c27f",
+      "chain_sha256": "a3f11800e1e5b888b6247035b26c21a415b54b3d25fc07321b0a115cff5a6086"
+    },
+    {
+      "answer": "OWN-PAST-CONFIRM (20a) first answer",
+      "ledger_lines": "2287-2287",
+      "block_sha256": "dfb5727144633b38ed3306fb901132888ee0a8d25c219cebd897b9e07f994619",
+      "chain_sha256": "b3b1d0e79574e4206396a0a93e7c6ca8a6c3ec822b9ea05d6984ec20d76c1a7d"
+    },
+    {
+      "answer": "OWN-PAST-CONFIRM (20a) answer (global light gate)",
+      "ledger_lines": "2290-2290",
+      "block_sha256": "b69ec71a76b38366a208996423cddccf0a8646505e080a5560de4b578de64a6a",
+      "chain_sha256": "0627c68d70e3c4218e718d4fde76aab15388b8e89de9c0390761d9039b37f80f"
+    },
+    {
+      "answer": "OWN-GH-B085-1R approval #1714 head adfb875c37f5",
+      "ledger_lines": "2297-2297",
+      "block_sha256": "f0b0a5ba11fa47f1f68a01ebde620b45ee7503a4239877ad7a1a2a9b4fbe25c8",
+      "chain_sha256": "64717bb344ac361a5c0a685f8c62e373d7b5c3eb5a4867f0362a4c75cd1414e2"
+    },
+    {
+      "answer": "PLAN-STOP-RULE answer (review stop rule)",
+      "ledger_lines": "2309-2309",
+      "block_sha256": "877476b18efd70ee08f34b41181885eec6a249f752cc13d45c2f92d257d57a3b",
+      "chain_sha256": "10f87563399143970ff140f3bbb72f79bd599a9296d983129bfb1e6cc72a58d3"
+    },
+    {
+      "answer": "TASK-SELECT FIX-MAIN-CI-COST-TIMEOUTS #1722",
+      "ledger_lines": "2311-2311",
+      "block_sha256": "76df1a7ab3358c88dab58578896936ed7d952dde2cbeeeb2136cbbbd9f8c3ea3",
+      "chain_sha256": "0a544b9fbec896de6629e9ac593b6037fa060ac53f6282ed942142c97f4a3e06"
+    }
+  ],
+  "blocks": [
+    {
+      "ledger_lines": "2115-2119",
+      "block": "- 2026-11-10T22:56:24Z OWNER (chat, verbatim) OWN-ECON-CONFIRM answers to the supervisor's 4 questions:\n  Q1 \"المحظور: يخسر كل أغراضه المدفوعة؟ أو يُسحب منه بس اللي كسبه بالمخالفة؟\" -> OWNER: «يسحب منه اللي كسبه بالمخالفة»\n  Q2 \"الهدايا: مؤثر مرئي بس، صح؟\" -> OWNER: «صح»\n  Q3 \"الإيجار المدفوع: يكون موجود من الإطلاق؟\" -> OWNER: «نعم»\n  Q4 \"Plus الترويجي: نخليه بشروط واضحة؟\" -> OWNER: «نعم»"
+    },
+    {
+      "ledger_lines": "2132-2132",
+      "block": "- 2026-11-10T23:25:18Z OWNER chat answer (OWN-HISTORY-CONFIRM Q2). Question: «رسوم البطولة: تُدفع بالعملات، وترجع إذا ألغينا البطولة؟» Answer verbatim: «رسوم البطولة: تُدفع بالعملات، وترجع إذا ألغينا البطولة؟ نعم». Q1 (ranked 0/200/300) NOT yet confirmed: owner asked «وش المقصود بالفوز الكبير؟»"
+    },
+    {
+      "ledger_lines": "2133-2133",
+      "block": "- 2026-11-10T23:26:39Z OWNER chat answer (OWN-HISTORY-CONFIRM Q1, corrected question). Question: «عملات الفوز في المباريات المصنّفة حسب مستوى الطاولة: مبتدئ 0، متوسط 200، محترف 300. الخسارة والتعادل والانسحاب ما تعطي عملات. حد 10 انتصارات مكافأة باليوم لكل حساب مشتركة بين المستويات، يتصفّر 12 بالليل بتوقيت الرياض. الأرقام قيم افتراضية يقدر المشرف يعدّلها. تعتمد هذا؟» Answer verbatim: «نعم اعتمده». OWN-HISTORY-CONFIRM now fully answered (Q1 + Q2) -> owner_evidence (a)."
+    },
+    {
+      "ledger_lines": "2136-2136",
+      "block": "- 2026-11-10T23:29:48Z OWNER chat answer. Question: «أفتح مهمة مستقلة تصلّح سبب تعليق اختبار lifecycle في الـCI من جذره؟» Answer verbatim: «نعم افتح». Task: CIFIX-LIFECYCLE-1 (root cause of scripts/ci-parity-report-gates.lifecycle.test.mjs runner hang at runtime-recovery-007g-smoke; failed #1686 #1694 #1706 #1714)."
+    },
+    {
+      "ledger_lines": "2195-2195",
+      "block": "- 2026-11-11T02:23:25Z OWNER chat answer (retro-recorded verbatim from the supervisor session transcript; owner message at 2026-11-09T15:57:53Z). Question (supervisor 2026-11-09T15:57:03Z): «أنصح نخلي التخطي دائم: خانة الدمج تعتمد على فحوصات GitHub، وهي تشغّل كل الفحوصات كاملة على نفس النسخة اللي بتندمج. الفحص المحلي الثقيل يبقى إلزامي في جولات الإصلاح، للطلبات اللي ما عندها استثناء الفحص الخفيف. تعتمده؟» Answer verbatim: «اعتمد التخطي الدائم». Scope: merge slot only relies on GitHub CI (baloot-state/merge-gate-github-authoritative); heavy local gate stays mandatory in fix rounds for PRs without the light-gate exception. This is class (a) evidence for OWN-PAST-CONFIRM point (20) (merge-slot part)."
+    },
+    {
+      "ledger_lines": "2242-2242",
+      "block": "- 2026-11-11T04:16:59Z OWNER chat answer (retro-recorded verbatim from the supervisor session transcript; owner message 2026-11-08T20:16:37Z). Question (supervisor 2026-11-08T19:57:07Z): «القرار المطلوب: طلبات Dependabot تاخذ استثناء \"فحوص GitHub بس\"؟ محلياً تمر بالفحوص الخفيفة بس، وفحوص GitHub الإلزامية هي اللي تحكم قبل الدمج. ليش: الفحص المحلي يتوقع توقيع Codex على كل التزام، والتزامات Dependabot ما فيها هالتوقيع. وش يظل: تعديلات .github تحتاج موافقتك على التعديل النهائي بالضبط. جاوب بـ \"اعتمد\" أو \"لا\".» Answer verbatim: «اعتمد». Scope: Dependabot PRs get the light local gate; required GitHub checks decide; .github still exact-diff."
+    },
+    {
+      "ledger_lines": "2243-2243",
+      "block": "- 2026-11-11T04:16:59Z OWNER chat answer (retro-recorded verbatim from the supervisor session transcript; owner message 2026-11-09T12:25:02Z). Question (supervisor 2026-11-09T12:23:23Z): «أحتاج قرارك المعلّق: الطلب اللي ينقطع فحصه المحلي مرتين بسبب الوقت، يمر بفحص خفيف، وفحوصات GitHub الكاملة تبقى إلزامية قبل الدمج. هذا اللي يفك الطلبات الأربعة. تعتمده؟» Answer verbatim: «اعتمد الفحص الخفيف بعد انقطاعين». Scope: a PR whose local gate timed out twice gets the light local gate; full GitHub checks stay mandatory before merge."
+    },
+    {
+      "ledger_lines": "2285-2285",
+      "block": "- 2026-11-11T06:14:22Z OWNER chat GITHUB-APPROVAL pr=#1714 head=be3005dae24cb6f647863e0773a624252f50e266 diff=cae61c05d69d690ba9d1b4018bccb4c4e9530bb1d6a0b48d89a9d608f2fed090 Question: «طلب الدمج #1714: يضيف خطوة فحص على قاعدة بيانات PostgreSQL حقيقية لجدول سرعة اللعب، ويعدّل ملفين في .github: ملف جديد b085-speed-admin-real-postgres-ci.yml (153 سطر) وإضافة 30 سطر على ci-ready.yml. الرأس be3005dae24c والفرق cae61c05d69d. توافق على هالتعديل في .github؟ (نعم / لا)» Answer verbatim: «نعم»"
+    },
+    {
+      "ledger_lines": "2286-2286",
+      "block": "- 2026-11-11T06:14:22Z OWNER chat LIGHT-GATE-2T-ANSWER Question: «(20b): يوم 9 نوفمبر اعتمدت \"الفحص الخفيف بعد انقطاعين\". تقصد قاعدة دائمة لأي طلب ينقطع فحصه المحلي مرتين، ولا كانت للطلبات الأربعة وقتها بس؟» Answer verbatim: «للاربعة بس» => NOT a standing rule; two-timeout light gate stays OFF permanently (lesson 239)."
+    },
+    {
+      "ledger_lines": "2287-2287",
+      "block": "- 2026-11-11T06:14:22Z OWNER chat (20a) answer verbatim: «مافهمت» -> re-ask in simpler words; heavy gate stays."
+    },
+    {
+      "ledger_lines": "2290-2290",
+      "block": "- 2026-11-11T06:19:22Z OWNER chat LIGHT-GATE Question: «سؤال (20a) بصيغة أبسط: كل ما تصلّح وكيلة الطيار طلب دمج، تفحص الكود على جهازنا قبل ما ترفعه. الفحص الثقيل (الحالي) يشغّل كل الاختبارات على جهازنا ويوخذ 25 إلى 40 دقيقة وطلب واحد بكل مرة. الفحص الخفيف فحص سريع على الجهاز والاختبارات الكاملة تشتغل على GitHub بعد الرفع؛ أسرع بكثير بس ممكن تزيد الجولات اللي تفشل على GitHub وتصرف من دقائقه. وافقت قبل على الخفيف لطلب واحد بس. تبيه لكل الطلبات؟ (نعم / لا)» Answer verbatim: «نعم»"
+    },
+    {
+      "ledger_lines": "2297-2297",
+      "block": "- 2026-11-11T06:39:51Z OWNER chat GITHUB-APPROVAL pr=#1714 head=adfb875c37f5dcef1d758ac37cf061ed296414ff diff=cae61c05d69d690ba9d1b4018bccb4c4e9530bb1d6a0b48d89a9d608f2fed090 Question: «طلب الدمج #1714: نفس تعديل .github اللي وافقت عليه (ملف جديد b085-speed-admin-real-postgres-ci.yml + 30 سطر على ci-ready.yml). الرأس الجديد adfb875c37f5 والفرق cae61c05d69d. توافق؟ (نعم / لا)» Answer verbatim: «اعتمد»"
+    },
+    {
+      "ledger_lines": "2309-2309",
+      "block": "- 2026-11-11T07:09:39Z OWNER chat PLAN-STOP-RULE Question: «أمشي على شرط التوقف؟ يعني إذا ما طلعت ملاحظة مانعة (P1)، تجيك الخطة للاعتماد مع أسئلة النقاط الـ21. (نعم / لا)» Answer verbatim: «نعم» => after a complete review with 0 P1, the plan goes to the owner; P2/P3 become follow-ups fixed in the next version; later reviews are delta-only; live facts go to a state file, not new versions."
+    },
+    {
+      "ledger_lines": "2311-2311",
+      "block": "- 2026-11-11T07:13:39Z OWNER chat TASK-SELECT FIX-MAIN-CI-COST-TIMEOUTS #1722 Question: «أكمّل #1722؟ يصلّح اختبار مهلة فحوصات CI المكسور على main، وهو أحد أسباب تعطّل #1717 وغيره. (نعم كمّل / لا)» Answer verbatim: «كمل»"
+    }
+  ]
+}

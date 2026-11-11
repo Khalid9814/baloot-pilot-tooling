@@ -19,6 +19,16 @@ from isolation_audit import verify
 from sup.tests.test_pilot_flows import Sink
 
 class PositionLauncherTests(unittest.TestCase):
+    def test_pilot_replaces_model_time_before_answer_hash(self):
+        from packet_agreement import document
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/'answer';p.write_text('```json\n{"author":"Codex","time":"fabricated"}\n```\nbody\n')
+            before=hashlib.sha256(p.read_bytes()).hexdigest()
+            isolate.stamp_position_time(p,dict(position_time='2026-11-11T13:30:00Z'))
+            meta,body=document(p)
+            self.assertEqual(meta['time'],'2026-11-11T13:30:00Z');self.assertEqual(body,'body\n')
+            self.assertNotEqual(before,hashlib.sha256(p.read_bytes()).hexdigest())
+
     def test_fresh_readonly_position_uses_inputs_only_and_publishes_bound_result(self):
         real=os.environ.get('PILOT_REAL_ISOLATION')=='1'
         with tempfile.TemporaryDirectory(prefix='position-launch-') as tmp:

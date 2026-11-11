@@ -41,7 +41,7 @@ class AgreementTests(unittest.TestCase):
             doc(self.d/(agent.lower()+'-position.md'),meta,body)
             ev=self.d/(agent.lower()+'-isolation');ev.mkdir()
             cfg=fixture_config(self.root);cfg.update(profile='position',hosts=sorted(POSITION_HOSTS),
-                 position=dict(base=BASE,inputs_sha256=self.ihash),position_agent=agent,instance_id=meta['instance_id'])
+                 position=dict(base=BASE,inputs_sha256=self.ihash),position_agent=agent,instance_id=meta['instance_id'],position_time=meta['time'])
             cfg.update(surface(cfg));(ev/'config.json').write_text(json.dumps(cfg))
             (ev/'trace.123').write_text('1.000 openat(AT_FDCWD, "/run/iso-agent-start", O_RDONLY) = 3</run/iso-agent-start>\n2.000 +++ exited with 0 +++\n')
             (ev/'commands.json').write_text(json.dumps(dict(version=1,agent_failed=False,commands=[dict(exit_code=0,status='completed')])))
@@ -96,6 +96,11 @@ class AgreementTests(unittest.TestCase):
         (self.d/'original-packet.md').write_text('changed original')
         with self.assertRaisesRegex(ValueError,'plan-referenced packet'):
             self.check(require_candidate=True,candidate_source=lambda:'original #1527 packet')
+
+    def test_model_written_time_is_not_accepted_even_after_rehashing(self):
+        self.alter_doc('codex-position.md',lambda m:m.update(time='2026-11-11T00:00:00Z'))
+        self.reseal('Codex');self.reconcile()
+        with self.assertRaisesRegex(ValueError,'pilot clock'):self.check()
 
     def test_model_dry_run_self_assertion_is_refused(self):
         self.alter_doc('codex-position.md',lambda m:m.update(dry_run='SCOPE_OK'))

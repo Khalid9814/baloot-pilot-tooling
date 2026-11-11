@@ -154,6 +154,17 @@ def position_inputs(cwd, base, expected):
     return dict(base=base, inputs_sha256=actual)
 
 
+def stamp_position_time(answer, config):
+    # Probes may return plain verdicts. Packet positions start with fenced JSON;
+    # rewrite their time before hashing/sealing/publishing the answer.
+    if not answer.read_text().startswith('```json\n'):
+        return
+    from packet_agreement import document
+    metadata, body = document(answer)
+    metadata['time'] = config['position_time']
+    answer.write_text('```json\n' + json.dumps(metadata, indent=2) + '\n```\n' + body)
+
+
 def cap_shadow(directory, limit=16 * 1024 * 1024):
     """Bound retained raw data after tracing ends; shadow never interrupts work."""
     traces = list(directory.glob('trace.*'))
@@ -282,7 +293,8 @@ def main():
             config = configuration(cwd, options.profile)
             config['run_id'] = run_id
             if options.profile == 'position':
-                config.update(position_agent=options.position_agent, instance_id=uuid.uuid4().hex)
+                config.update(position_agent=options.position_agent, instance_id=uuid.uuid4().hex,
+                              position_time=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()))
                 if options.position_agent == 'Claude':
                     executable = Path.home() / '.npm-global/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe'
                     login = Path.home() / '.claude/.credentials.json'
@@ -385,7 +397,7 @@ def main():
                         'Return a Markdown document beginning with a fenced json record containing author, fresh:true, '
                         'role:independent-position, attestation:written from inputs.md only; I have not read any packet, '
                         'inputs_sha256:'+config['position']['inputs_sha256']+', run_id:'+run_id+', instance_id:'+config['instance_id']+', '
-                        'time:current UTC. Then provide exact files, approach, risks, SAFETY_CHECK, VERIFICATION, README_IMPACT, '
+                        'The pilot supplies time; omit that field. Then provide exact files, approach, risks, SAFETY_CHECK, VERIFICATION, README_IMPACT, '
                         'README_IMPACT_REASON, UNRESOLVED_QUESTIONS. Never include dry_run in metadata: the pilot verifies '
                         'the final packet dry-run receipt outside this position. For Codex include COMPLETE packet fields ISSUE_NUMBER, TASK_CODE, TASK_TITLE, '
                         'OBJECTIVE, BASE_BRANCH, WORK_BRANCH, EXPECTED_FILES, SAFETY_CHECK, VERIFICATION, COMMIT_MESSAGE, PR_TITLE, '
@@ -427,6 +439,8 @@ def main():
                 answer = result / 'answer'
                 if not answer.is_file() or answer.is_symlink():
                     raise TaskFailed('sandbox task produced no answer')
+                if options.profile == 'position':
+                    stamp_position_time(answer, config)
                 (evidence / 'answer.sha256').write_text(hashlib.sha256(answer.read_bytes()).hexdigest() + '\n')
                 # Publish only after the sealed evidence has been verified below.
         verify_git_config(config)

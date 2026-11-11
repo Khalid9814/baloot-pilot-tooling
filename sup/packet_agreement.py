@@ -130,6 +130,9 @@ def check(directory, sid, packet, base, comment, owner_source, require_candidate
         require(receipt['run_id'] == position.get('run_id') and receipt['run_id'] not in run_ids,
                 'position creating run id differs or reused')
         run_ids.add(receipt['run_id'])
+        require(isinstance(cfg.get('position_time'), str) and
+                re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z', cfg['position_time']) and
+                position.get('time') == cfg['position_time'], 'position time not bound to pilot clock')
         require(cfg.get('position_agent') == agent and cfg.get('instance_id') == position['instance_id'],
                 'position agent/instance not bound to launcher')
         require(cfg.get('profile') == 'position' and cfg.get('position') == dict(base=base, inputs_sha256=ih),

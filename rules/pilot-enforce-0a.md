@@ -72,3 +72,31 @@ The five protected gates and isolation-mode remain byte-identical. Prep's concur
 P3-11 was not changed: ptrace is forbidden in the author sandbox, so no qualifying non-zero terminal trace was captured. P3-4 remains open. Enforce qualification still needs real Context7/registry traffic, both position runtimes, production-flow/systemd evidence and the required exact-head non-author reviews. No receipt/status/mode was changed to claim those checks passed.
 
 Documentation receipt (2026-11-11): Context7 unavailable in this environment. Installed Claude Code 2.1.303 `--help` verified the fresh-run flags. Hosted MCP endpoint/tool names are documented in https://github.com/upstash/context7/blob/master/docs/resources/all-clients.mdx and https://github.com/upstash/context7/blob/master/packages/mcp/README.md. Telemetry environment is documented at https://code.claude.com/docs/en/env-vars. Version-specific live behavior remains unverified until external probes pass.
+
+
+## Author handoff results (2026-11-11)
+
+Tested code head: `e364e3c6d81398a6d6455c0447089f4a88370dfb`. This is an author implementation report, not a non-author acceptance receipt. All runtime code is in ap3-tooling.git; no product repository or GitHub writes were made.
+
+| Requested item | Commits |
+| --- | --- |
+| P3-6 flow declarations, mounts, fixed MCP configuration and launcher fixtures | d751cec86a8b01a34f164a5ad9e4c55d2b12b365; 242f1016e3a22fdcc9d2a71ff5de6e42cf33c67b |
+| Position profile / fresh callers / case-a agreement, source and hash checks / PR freshness | d751cec86a8b01a34f164a5ad9e4c55d2b12b365; 242f1016e3a22fdcc9d2a71ff5de6e42cf33c67b; e364e3c6d81398a6d6455c0447089f4a88370dfb |
+| Claude's live GitHub-block and Context7 probes | d751cec86a8b01a34f164a5ad9e4c55d2b12b365 |
+| Optional P3-11 | no behavior change: no real qualifying trace could be captured |
+
+| Check | Exit / result |
+| --- | --- |
+| unittest: isolation, pilot_flows, position_launcher, packet_agreement, packet_freshness, position_probes, claude_transport, plan_selection, plan_enforcement, owner_ledger_chain, tooling_index | 0; 242 tests, 4 environment-dependent skips |
+| bash sup/tests/test-ledger-approval-check.sh | 0; all 16 cases |
+| Individual bash -n checks for the seven changed shell/probe callers | 0 |
+| packet-position.py --help; probe-position.py --help | 0 each |
+| Protected gate/mode hashes and concurrent prep accounting comparison | 0; unchanged |
+| owner-ledger-chain.py verify | 1; unchained OWNER block 2391-2391 |
+| Production-transport flow attempt in the author sandbox | suite exit 1; each launcher refused 125 at strace preflight, PTRACE_TRACEME forbidden; no enforced flow ran |
+| P3-11 trace attempt | 1; PTRACE_TRACEME forbidden; no trace supporting a widening |
+| Live Context7 / GitHub acceptance | pending Claude's external probes; not claimed passed |
+
+Full output and JSON summary are in `/home/khalid/work/codex-tasks/sol-enforce-0a-evidence/`; source backups are in `/home/khalid/work/codex-tasks/sol-enforce-0a-backup/`. The four skipped tests and the default synthetic transport do not supply live qualification evidence. The external flow script retains raw evidence when PILOT_FLOW_EVIDENCE_DIR is set. The author snapshot includes the concurrent prep accounting patch and earlier concurrent lessons without modifying their contents; accounting was compared byte-for-byte to the re-read backup, excluding only the intentionally changed launcher invocation line. Lessons 282, 283 and 284 were added via sup/add-lesson.sh, one per root cause.
+
+Remaining before enforce: actual Context7 host derivation and successful lookup/registry evidence; the blocked-position GitHub probe; fresh position runtime and production-flow qualification in shell and systemd; exact-head non-author reviews; supervisor append of the new owner block; separately scheduled sknana dependency behavior. P3-4 and the broader legacy case-b dependency/evidence matrix are not claimed fixed here. isolation-mode remains shadow and no enforcement receipt or plan status was advanced.

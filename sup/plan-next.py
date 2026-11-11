@@ -395,7 +395,7 @@ def evaluate(plan, records, env, max_reasons=80):
             try:
                 agreement = env.agreement(s, path, bases[0])
                 env.agreement_context[sid] = (dict(s), bases[0])
-            except (OSError, ValueError, KeyError, TypeError) as error:
+            except (OSError, ValueError, KeyError, TypeError, Fatal) as error:
                 return None, dict(request='AGREEMENT', packet=str(path), why=str(error))
         return dict(path=path, paths=sorted(set(ef)), hash=h, agreement=agreement), None
 

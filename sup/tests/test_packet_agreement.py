@@ -244,6 +244,18 @@ class PlanAgreementTests(Base):
         (self.state/'packet-ok'/self.phash(pk)).write_text('pilot dry run SCOPE_OK')
         self.assertEqual(PN.evaluate(plan,[],env)['result'],'ADMIT')
 
+    def test_malformed_agreement_fails_closed_only_for_its_slice(self):
+        bad,good=sl('S1',1),sl('S2',2)
+        self.packet(bad);self.packet(good);env=self.env()
+        def agreement(row,path,base):
+            if row['slice_id']=='S1':raise PN.Fatal('malformed exact packet_ref')
+            return dict(packet_sha256=pa.sha(path))
+        env.agreement=agreement
+        out=PN.evaluate(dict(slices=[bad,good],execution_policy=dict(packet_agreement='required')),[],env)
+        self.assertEqual(out['result'],'ADMIT');self.assertEqual(out['slice']['slice_id'],'S2')
+        self.assertIn('malformed exact packet_ref',str(out['packet_requests']))
+        self.assertNotIn('S1',env.agreement_context)
+
     def test_pre_plan_open_pr_stays_in_repair_flow(self):
         s=sl('S1',1);self.open_prs=[dict(number=1710,title='fix(S1): ongoing',headRefName='codex/impl-s1',files=[])]
         out=PN.evaluate(dict(slices=[s],execution_policy=dict(packet_agreement='required')),[],self.env())

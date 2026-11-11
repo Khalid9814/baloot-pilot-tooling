@@ -576,3 +576,5 @@ STANDING LESSONS (Baloot; read /home/khalid/work/codex-tasks/BRIEF-CORE.md too â
 273. P3-5: Destination allowlists must follow observed required traffic. Remove provisional model hosts that qualification never contacts, keep denied optional hosts denied, and require fresh product qualification before widening the network surface. (2026-11-11)
 
 274. P3-9/PILOT-ENFORCE-0A: Plan order is a finite numeric sort key, not an integer-only identifier. Accept fractional values while refusing booleans, strings, nonfinite values and numerically duplicate orders. (2026-11-11)
+
+275. P3-8: A CONNECT proxy sees authority and cleartext TLS SNI, not encrypted HTTP Host or HTTP/2 authority. Document shared-CDN fronting as a reviewed limitation; never describe matching SNI as application-layer destination isolation. (2026-11-11)

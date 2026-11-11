@@ -35,3 +35,18 @@ def test_prior_scope_escalation_header_is_not_a_citation(tmp_path):
     (tmp_path / 'AGENTS.md').write_text('x')
     text = '# SCOPE_UPDATE_REQUIRED PR #1728\nAGENTS.md\n# SCOPE_UPDATE_REQUIRED PR #1728\nAGENTS.md\n' + EVIDENCE
     assert ncp.cited_paths(text, tmp_path) == {'scripts/ci/security-scans-workflow.test.mjs'}
+
+
+def test_run_checkout_absolute_paths_and_mid_token_names(tmp_path):
+    text = ('## Failing\nnot ok 46 at [ci-parity.sh:388](/home/khalid/work/baloot-autopilot3/baloot-runs/prep2.1JF0/repo/scripts/ci-parity.sh:388)\n'
+            'Error in scripts/ci-parity-report-gates.lifecycle.test.mjs:459\n')
+    cited = ncp.cited_paths(text, tmp_path)
+    assert not any('baloot-runs' in c or c.startswith('autopilot3') for c in cited)
+    assert {'scripts/ci-parity.sh', 'scripts/ci-parity-report-gates.lifecycle.test.mjs'} <= cited
+    assert ncp.outside(cited, ['scripts/ci-parity.sh', 'scripts/ci-parity-report-gates.lifecycle.test.mjs'], '') == []
+    assert ncp.outside({'other.sh'}, ['scripts/ci-parity.sh'], '') == ['other.sh']
+
+
+def test_link_text_is_not_a_citation(tmp_path):
+    text = '## Review\n**STILL OPEN** — [lifecycle.test.mjs:102](/x/baloot-runs/prep1.A/repo/scripts/ci-parity-report-gates.lifecycle.test.mjs:102)\n'
+    assert ncp.cited_paths(text, tmp_path) == {'scripts/ci-parity-report-gates.lifecycle.test.mjs'}

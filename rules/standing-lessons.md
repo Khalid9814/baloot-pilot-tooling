@@ -560,3 +560,5 @@ STANDING LESSONS (Baloot; read /home/khalid/work/codex-tasks/BRIEF-CORE.md too â
 265. P2-6: Disable Codex inner sandbox only in the actual bwrap launch; off and shadow retain caller argv. Preserve read-only requests in the outer mount, and verify structured per-command exit evidence because CLI exit zero can hide total shell failure. (2026-11-11)
 
 266. P2-7: Host-identical names do not identify host access inside a mount namespace. Put CODEX_HOME at a fresh private path, record the exact mount table used by argv, and audit synthetic parent directories by exact path without granting their host subtrees. (2026-11-11)
+
+267. P2-8: Isolation mode is required policy, never a default. Missing, empty, malformed or non-regular mode files must refuse before any launch, including prove, so deleting enforce policy cannot silently downgrade to shadow. (2026-11-11)

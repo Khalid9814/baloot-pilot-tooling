@@ -285,7 +285,7 @@ class RuntimeTests(unittest.TestCase):
     def invoke(self,mode,preflight='blocked by host'):
         temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup)
         root=Path(temp.name);state=root/'state';state.mkdir()
-        (state/'isolation-mode').write_text(mode)
+        if mode is not None:(state/'isolation-mode').write_text(mode)
         command=['codex','exec','-C',str(root/'task'),'-']
         cfg=fixture_config(root)
         with patch.object(isolate,'STATE',state),patch.object(sys,'argv',['isolate.py','--',*command]),\
@@ -329,6 +329,19 @@ class RuntimeTests(unittest.TestCase):
     def test_invalid_mode_denies(self):
         rc,state,original,launch,_=self.invoke('enfore')
         self.assertEqual(rc,125);original.assert_not_called();launch.assert_not_called()
+
+    def test_missing_or_empty_mode_never_runs(self):
+        for mode in (None,'','prove','SHADOW'):
+            rc,state,original,launch,_=self.invoke(mode)
+            self.assertEqual(rc,125);original.assert_not_called();launch.assert_not_called()
+
+    def test_prove_cannot_override_missing_mode(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(isolate,'STATE',Path(tmp)), \
+             patch.object(sys,'argv',['isolate.py','--prove','--','codex','exec','-C','/task','-']), \
+             patch('subprocess.call') as original, patch('subprocess.Popen') as launch, \
+             contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(isolate.main(),125)
+            original.assert_not_called();launch.assert_not_called()
 
     def test_all_pilot_launch_sites_are_wrapped(self):
         for name in ('prep.sh','baloot.sh','autopilot.sh','sup/packet-dryrun.sh'):

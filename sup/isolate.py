@@ -17,6 +17,7 @@ import os
 from pathlib import Path
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -173,7 +174,15 @@ def main():
         command = command[1:]
     STATE.mkdir(exist_ok=True)
     mode_path = STATE / 'isolation-mode'
-    mode = mode_path.read_text().strip() if mode_path.exists() else 'shadow'
+    try:
+        if not stat.S_ISREG(mode_path.lstat().st_mode):
+            raise ValueError('isolation-mode must be a regular file')
+        mode = mode_path.read_text().strip()
+        if mode not in ('off', 'shadow', 'enforce'):
+            raise ValueError('invalid isolation-mode; expected off|shadow|enforce')
+    except (OSError, ValueError) as error:
+        print('ISOLATION REFUSED: missing or invalid isolation-mode: ' + str(error), file=sys.stderr)
+        return 125
     if options.prove:
         mode = 'prove'
     if mode == 'off':

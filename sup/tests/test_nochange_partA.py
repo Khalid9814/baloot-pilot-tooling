@@ -1,0 +1,132 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+PREP = (ROOT / 'prep.sh').read_text()
+def section(start, end):
+    if start not in PREP or end not in PREP:
+        return ''
+    return PREP[PREP.index(start):PREP.index(end)]
+
+FUNCTIONS = section('fix_verdict() {', '\nexec 9>')
+FLOW = section('    LA_NEW=""; _admission_retry=0', '    [ -n "$LA_TC" ] && [ -s "$W/libadmit-frozen.md" ]')
+UNCLASSIFIED = section('  if [ -z "${_infra_only:-}" ] && [ -z "${_verdict:-}" ]', '  # Conflicts caused by main moving')
+
+
+def verdict(name, paths=None, reason='because'):
+    return json.dumps(dict(verdict=name, paths=paths or ['src/file'], reason=reason))
+
+
+class FixRound(unittest.TestCase):
+    def run_flow(self, outputs, records, *, banners=None, admission=True):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            (p / 'repo/.autopilot').mkdir(parents=True)
+            (p / 'state').mkdir()
+            (p / 'fix.md').write_text('prompt')
+            (p / 'state/evidence-42.md').write_text('# original evidence\n')
+            (p / 'state/fixcount-42').write_text('2\n')
+            for i, (out, record) in enumerate(zip(outputs, records), 1):
+                if out is not None:
+                    (p / f'out{i}').write_text(out)
+                if record is not None:
+                    (p / f'verdict{i}').write_text(record)
+            script = '''
+set -u
+W=$TMPCASE; S=$W/state; D=$ROOT; fixpr=42; cnt=2; R=test; LA_REL=x; LA_SHA=123456789012; CODEX_RUN_RC=0
+cd "$W/repo"
+log() { echo "$*" >> "$W/events"; }
+gh() { echo "gh $*" >> "$W/events"; }
+mirror_esc() { :; }; wake_sup() { :; }; mark_prepared() { echo prepared >> "$W/events"; }
+la_get() { if [[ "$1" == by-pr/* ]]; then [ "$ADMISSION" = 1 ] && echo task; else echo original; fi; }
+la_archive() { :; }
+git() { case "$1" in rev-parse) echo head;; status) :;; esac; }
+codex_run() {
+  if [ "$ISOLATION_FLOW" = prep-library ]; then echo phaseA >> "$W/events"; return; fi
+  n=$(cat "$W/n" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > "$W/n"
+  CODEX_LOG_OFFSET=$(stat -c %s "$W/fix.out.log" 2>/dev/null || echo 0); CODEX_RUN_RC=0
+  [ ! -f "$W/out$n" ] || cp "$W/out$n" "$W/fix.out"
+  [ ! -f "$W/verdict$n" ] || cp "$W/verdict$n" .autopilot/round-verdict.json
+  case ",$BANNERS," in *",$n,"*) echo 'session id: test' >> "$W/fix.out.log";; *) echo 'no session' >> "$W/fix.out.log";; esac
+}
+''' + FUNCTIONS + '\n' + FLOW + '\necho continued verdict=${_verdict:-} >> "$W/events"\n'
+            env = dict(os.environ, TMPCASE=tmp, ROOT=str(ROOT), ADMISSION=str(int(admission)), BANNERS=','.join(map(str, banners if banners is not None else range(1, len(outputs)+1))))
+            proc = subprocess.run(['bash', '-c', script], env=env, text=True, capture_output=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            return {f: (p / f).read_text() if (p / f).exists() else '' for f in ['events', 'state/evidence-42.md', 'state/ESCALATE-42', 'state/fixcount-42']}
+
+    def test_changed_and_missing_verdict_continue(self):
+        for record in [verdict('CHANGED'), None, '{bad', verdict('BOGUS'), json.dumps(dict(verdict='CHANGED', paths=[1], reason='x'))]:
+            with self.subTest(record=record):
+                r = self.run_flow(['done'], [record])
+                self.assertIn('continued', r['events'])
+                if record == verdict('CHANGED'):
+                    self.assertIn('verdict=CHANGED', r['events'])
+
+    def test_supervisor_verdicts_escalate_with_details(self):
+        for name in ['SCOPE_UPDATE_REQUIRED', 'NEEDS_SUPERVISOR', 'AUTHORITY']:
+            with self.subTest(name=name):
+                r = self.run_flow(['done'], [verdict(name)])
+                self.assertIn(name, r['state/evidence-42.md']); self.assertIn('src/file', r['state/evidence-42.md'])
+                self.assertIn('decision-needed', r['state/ESCALATE-42']); self.assertEqual(r['state/fixcount-42'], '2\n')
+
+    def test_legacy_escalations(self):
+        for out in ['STATE: SCOPE_UPDATE_REQUIRED\nreason', '**SCOPE_UPDATE_REQUIRED:** reason', 'STATE: DEPENDENCY_REQUEST']:
+            with self.subTest(out=out):
+                self.assertIn('decision-needed', self.run_flow([out], [None])['state/ESCALATE-42'])
+
+    def test_regate_verdicts(self):
+        for name in ['MAIN_DEFECT', 'STALE']:
+            with self.subTest(name=name):
+                r = self.run_flow(['done'], [verdict(name)])
+                self.assertIn('checks-infra', r['state/evidence-42.md']); self.assertIn('--remove-label autopilot:preparing', r['events'])
+                self.assertEqual(r['state/fixcount-42'], '2\n')
+
+    def test_missing_admission_repeats_then_continues(self):
+        for record, out in [(verdict('LIBRARY_ADMISSION_MISSING'), 'need'), (None, 'LIBRARY_ADMISSION_MISSING: api | lib')]:
+            with self.subTest(record=record):
+                r = self.run_flow([out, 'done'], [record, verdict('CHANGED')])
+                self.assertEqual(r['events'].count('phaseA'), 2); self.assertIn('continued', r['events'])
+                self.assertIn('PHASE A MUST ADMIT', r['state/evidence-42.md'])
+                self.assertEqual(r['state/fixcount-42'], '2\n')
+
+    def test_missing_admission_twice_or_no_archive_escalates(self):
+        for admission in [True, False]:
+            r = self.run_flow(['LIBRARY_ADMISSION_MISSING: api', 'LIBRARY_ADMISSION_MISSING: api'], [None, None], admission=admission)
+            self.assertIn('DEPENDENCY_REQUEST', r['state/evidence-42.md']); self.assertIn('decision-needed', r['state/ESCALATE-42'])
+            self.assertEqual(r['state/fixcount-42'], '2\n')
+
+    def test_agent_did_not_run(self):
+        for out, banners in [(None, [1]), ('', [1]), ('done', []), ('done', [2])]:
+            with self.subTest(out=out, banners=banners):
+                r = self.run_flow([out], [None], banners=banners)
+                self.assertIn('fix agent did not run (INFRA, not counted)', r['events']); self.assertNotIn('continued', r['events'])
+                self.assertEqual(r['state/fixcount-42'], '2\n')
+
+    def test_unclassified_logging_uses_actual_shell(self):
+        script = '''fixpr=42; cnt=2; br=branch; bodyupd=""; _verdict=""; _infra_only=""
+log() { echo "$*"; }; git() { echo head; }
+''' + UNCLASSIFIED
+        p = subprocess.run(['bash', '-c', script], text=True, capture_output=True)
+        self.assertEqual(p.returncode, 0); self.assertIn('NOCHANGE class=UNCLASSIFIED pr=42 round=3', p.stdout)
+
+    def test_receipt_is_bound_to_run_and_log_segment(self):
+        from sup.launch_accounting import session_ran
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp); log = p / 'log'; receipt = p / 'receipt.json'
+            log.write_text(f'session id: old\nISOLATION mode=enforce run=abc evidence={p}\n')
+            offset = len('session id: old\n')
+            receipt.write_text(json.dumps(dict(mode='enforce', run_id='abc', launcher_complete=True, exit_code=0)))
+            self.assertTrue(session_ran(log, offset, 0))
+            self.assertFalse(session_ran(log, offset, 1))
+            receipt.write_text(json.dumps(dict(mode='enforce', run_id='other', launcher_complete=True, exit_code=0)))
+            self.assertFalse(session_ran(log, offset, 0))
+            log.write_text('session id: old\nno session\n')
+            self.assertFalse(session_ran(log, offset, 0))
+
+if __name__ == '__main__':
+    unittest.main()

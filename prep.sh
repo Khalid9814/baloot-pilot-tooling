@@ -309,14 +309,44 @@ codex_run() { # dir, prompt-file, out-file
     -c sandbox_workspace_write.network_access=true --add-dir "$W/gitdir" --add-dir "$W" --add-dir "$HOME/.cache/baloot-gate-slots" "${DOCS_FLAGS[@]}" \
     -s workspace-write -C "$1" -o "$3" - < <(cat "$2" "$D/rules/reuse-before-invent.md" "$D/rules/library-docs.md" "$D/rules/before-push.md" "$D/rules/heavy-check-lock.md" "$D/rules/standing-lessons.md" $( [ -s "$S/ci-feedback-learned.md" ] && echo "$S/ci-feedback-learned.md" )) >> "$3.log" 2>&1
   _crc=$?
+  CODEX_LOG_OFFSET=$_cl0; CODEX_RUN_RC=$_crc
   # Launcher failure never consumes a PR round. Enforce/prove consume the CLI
   # banner, so use the run-bound complete/exit receipt; shadow/off keep the banner.
-  if [ "$_crc" != 0 ] && nice -n 15 python3 "$D/sup/launch_accounting.py" "$3.log" "$_cl0" "$_crc"; then
+  if [ "$3" != "$W/fix.out" ] && [ "$_crc" != 0 ] && nice -n 15 python3 "$D/sup/launch_accounting.py" "$3.log" "$_cl0" "$_crc"; then
     log "INFRA: codex launch failed before any model session (rc=$_crc, host ${BALOOT_HOST:-khalidWorks}, $3.log: $(tail -c +"$((_cl0 + 1))" "$3.log" 2>/dev/null | grep -v '^ISOLATION mode=' | tail -1 | cut -c1-200)); not a PR round, nothing counted; slot stops"
     wake_sup "infra-codex-launch-${BALOOT_HOST:-khalidWorks}" "codex launch failed before any model session on ${BALOOT_HOST:-khalidWorks} (rc=$_crc); see $3.log"
     exit 0
   fi
   return "$_crc"
+}
+
+# Fix-round verdicts are data, never shell input. Invalid records are unclassified.
+fix_verdict() {
+  python3 - "$1" <<'PYVERDICT'
+import json, sys
+try:
+    with open(sys.argv[1], encoding='utf-8') as f:
+        obj = json.load(f)
+    allowed = {'CHANGED', 'SCOPE_UPDATE_REQUIRED', 'LIBRARY_ADMISSION_MISSING',
+               'MAIN_DEFECT', 'STALE', 'NEEDS_SUPERVISOR', 'AUTHORITY'}
+    if (not isinstance(obj, dict) or not isinstance(obj.get('verdict'), str)
+            or obj['verdict'] not in allowed or not isinstance(obj.get('paths'), list)
+            or not all(isinstance(p, str) for p in obj['paths'])
+            or not isinstance(obj.get('reason'), str)):
+        raise ValueError('invalid verdict')
+    print(obj['verdict'])
+except (OSError, ValueError, UnicodeError, RecursionError):
+    pass
+PYVERDICT
+}
+
+fix_escalate() {
+  local kind="$1" detail="$2"
+  { echo "# Why PR #$fixpr needs the supervisor ($kind, $(date -u +%FT%TZ))"; printf '%s\n' "$detail"; } > "$S/evidence-$fixpr.md"
+  gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+  echo "$fixpr decision-needed $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
+  wake_sup "esc-$fixpr" "PR #$fixpr: $kind. Evidence: baloot-state/evidence-$fixpr.md"
+  log "PR #$fixpr: $kind; escalated (lesson 185)"
 }
 
 exec 9> "$D/.prep-$SLOT.lock"
@@ -890,6 +920,7 @@ if [ -n "$fixpr" ]; then
     "Fix the ROOT cause properly (never skip/disable tests, never weaken checks or assertions). OWNER RULE 2026-10-29 (root causes): always fix the root cause, never patch the symptom - no workaround that hides a failure, no special-casing a test, no editing expected values to match wrong output, no retry/sleep to mask a race; if the root cause is outside this scope, say so in the evidence instead of patching around it. If the branch is behind or" \
     "conflicts with main, merge origin/main and resolve. Regenerate generated artifacts with the repo tools. Run the local" \
     "checks you can. $GATE_PROMPT Commit your work. Do not push." > "$W/fix.md"
+  printf '%s\n' 'MANDATORY: end this round by writing .autopilot/round-verdict.json as JSON: {"verdict":"CHANGED|SCOPE_UPDATE_REQUIRED|LIBRARY_ADMISSION_MISSING|MAIN_DEFECT|STALE|NEEDS_SUPERVISOR|AUTHORITY","paths":[...],"reason":"..."}. Choose exactly one verdict, provide an array of path strings and a reason string. This file is pilot metadata, not a commit.' >> "$W/fix.md"
   # Lesson 204: a combined review batch is fixed in ONE round.
   grep -q '^## COMBINED REVIEW BATCH' .autopilot/fix-evidence.md 2>/dev/null && printf '%s\n' "COMBINED REVIEW BATCH: .autopilot/fix-evidence.md holds the findings of EVERY reviewer of the same head (pre-review, Luna, cloud auto-review, Codex bot threads). Fix ALL findings below in this round, every section, not only the first one; answer a finding you show is wrong with the evidence instead." >> "$W/fix.md"
   if [ -n "${SELFTRIAGE:-}" ]; then
@@ -907,7 +938,9 @@ if [ -n "$fixpr" ]; then
     # Lesson 209 (fix rounds): a PR opened with a pilot-archived admission (by-pr/<pr> in the archive) runs PHASE A first: the agent may only
     # APPEND entries for a new library/API; the pilot checks nothing else changed, archives an appended version, and publishes it after the push.
     # PRs opened before lesson 209 have no record and keep the old single-phase round.
-    LA_NEW=""; LA_TC=$(la_get "by-pr/$fixpr" | head -1 | tr -cd 'A-Za-z0-9._-')
+    LA_NEW=""; _admission_retry=0
+    while :; do
+    LA_TC=$(la_get "by-pr/$fixpr" | head -1 | tr -cd 'A-Za-z0-9._-')
     if [ -n "$LA_TC" ] && la_get "$LA_TC/latest.md" > ".autopilot/$LA_TC-libadmit.md" && [ -s ".autopilot/$LA_TC-libadmit.md" ]; then
       LA_RB=$(git rev-parse HEAD); la_st0=$(git status --porcelain --untracked-files=all); cp ".autopilot/$LA_TC-libadmit.md" "$W/libadmit-prev.md"
       printf '%s\n' \
@@ -937,7 +970,39 @@ if [ -n "$fixpr" ]; then
       cp ".autopilot/$LA_TC-libadmit.md" "$W/libadmit-frozen.md"
       printf '%s\n' "LIBRARY_ADMISSION (lesson 209): .autopilot/$LA_TC-libadmit.md was settled in phase A of this round and archived by the pilot before this fix phase; do NOT edit it now. If the fix needs a library or API that is not admitted there, do not hand-write a substitute: leave that part unchanged and start your final message with 'LIBRARY_ADMISSION_MISSING: <need> | <library>' so the next round admits it first." >> "$W/fix.md"
     fi
+    rm -f .autopilot/round-verdict.json "$W/fix.out"
     ISOLATION_FLOW=prep-fix codex_run "$W/repo" "$W/fix.md" "$W/fix.out"
+    if [ ! -s "$W/fix.out" ] || ! python3 "$D/sup/launch_accounting.py" --session-ran "$W/fix.out.log" "$CODEX_LOG_OFFSET" "$CODEX_RUN_RC"; then
+      log "PR #$fixpr: fix agent did not run (INFRA, not counted)"
+      gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0
+    fi
+    _verdict=$(fix_verdict .autopilot/round-verdict.json)
+    _detail=""; [ -n "$_verdict" ] && _detail=$(cat .autopilot/round-verdict.json)
+    _legacy=$({ cat "$W/fix.out"; tail -c +"$((CODEX_LOG_OFFSET + 1))" "$W/fix.out.log"; } 2>/dev/null | grep -E '^\**STATE: *(SCOPE_UPDATE_REQUIRED|DEPENDENCY_REQUEST|BLOCKED|NEEDS_SUPERVISOR|AUTHORITY)|^\*\*SCOPE_UPDATE_REQUIRED:\*\*' || true)
+    case "$_verdict" in
+      SCOPE_UPDATE_REQUIRED|NEEDS_SUPERVISOR|AUTHORITY) fix_escalate "$_verdict" "$_detail"; exit 0 ;;
+      MAIN_DEFECT|STALE)
+        { echo "# PR #$fixpr (checks-infra: $_verdict; re-gate required, $(date -u +%FT%TZ))"; printf '%s\n' "$_detail"; cat "$S/evidence-$fixpr.md" 2>/dev/null; } > "$S/evidence-$fixpr.md.tmp"
+        mv "$S/evidence-$fixpr.md.tmp" "$S/evidence-$fixpr.md"
+        log "PR #$fixpr: $_verdict (checks-infra); re-gate, not counted"
+        gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0 ;;
+    esac
+    if [ -n "$_legacy" ]; then fix_escalate "decision needed" "$_legacy"; exit 0; fi
+    _missing=""; [ "$_verdict" = LIBRARY_ADMISSION_MISSING ] && _missing=$_detail
+    _first=$(head -1 "$W/fix.out")
+    [[ "$_first" =~ ^\**LIBRARY_ADMISSION_MISSING: ]] && _missing=$_first
+    if [ -n "$_missing" ]; then
+      if [ "$_admission_retry" = 1 ] || [ -z "$LA_TC" ] || [ ! -s "$W/libadmit-frozen.md" ]; then
+        fix_escalate DEPENDENCY_REQUEST "$_missing"; exit 0
+      fi
+      { echo; echo "## PHASE A MUST ADMIT (same-round request)"; printf '%s\n' "$_missing"; } >> "$S/evidence-$fixpr.md"
+      cp "$S/evidence-$fixpr.md" .autopilot/fix-evidence.md
+      _admission_retry=1
+      log "PR #$fixpr: missing library admission; repeating phase A and fix in the same round"
+      continue
+    fi
+    break
+    done
     [ -n "$LA_TC" ] && [ -s "$W/libadmit-frozen.md" ] && ! cmp -s "$W/libadmit-frozen.md" ".autopilot/$LA_TC-libadmit.md" && log "WARN: PR #$fixpr fix phase changed the frozen admission artifact (not archived, not published)"
     # Lesson 128 (#1665: the owner-approved sysctl line was in guidance r10 but two rounds fixed only the newest review finding):
     # supervisor requirements are VERIFIED, not hoped for. baloot-state/required-<pr>.txt holds "path<TAB>exact text" lines; after the
@@ -978,6 +1043,9 @@ if [ -n "$fixpr" ]; then
   fi
   if [ -n "$(git diff --name-only --diff-filter=U)" ] || [ -e "$(git rev-parse --git-dir)/MERGE_HEAD" ]; then git merge --abort 2>/dev/null; fi
   git add -A; git diff --cached --quiet || git commit -q -m "fix: address merge-slot findings for #$fixpr (autopilot)"
+  if [ -z "${_infra_only:-}" ] && [ -z "${_verdict:-}" ] && [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$br")" ] && [ -z "$bodyupd" ]; then
+    log "NOCHANGE class=UNCLASSIFIED pr=$fixpr round=$((cnt + 1))"
+  fi
   # Conflicts caused by main moving are not failures of the PR: they do not count toward escalation.
   [ -n "${_infra_only:-}" ] || { head -1 "$S/evidence-$fixpr.md" 2>/dev/null | grep -qE '\((conflicts|checks-infra)' || grep -qE '^# Local CI gate summary: [0-9]+ passed, 0 failed, [1-9]' "$S/evidence-$fixpr.md" 2>/dev/null || python3 -B /home/khalid/work/baloot-autopilot3/sup/main-known-only.py "$S/evidence-$fixpr.md" "$S/main-known-failures.txt"; } || echo $((cnt + 1)) > "$S/fixcount-$fixpr"  # lessons 41, 49, 240 (failures all known-on-main: not a PR round)
   # Supervisor 2026-11-07: an already-done squash (one commit on origin/main carrying the Codex trailers) retires the marker,

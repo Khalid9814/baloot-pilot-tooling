@@ -9,6 +9,9 @@ check() returns {key: (severity, message)} for watchdog.py. Each invariant fails
   F5    a /home/khalid/work/codex-tasks/*-result.md newer than baloot-state/sup-results-seen -> WARN (the supervisor touches the marker
         after reading the results)."""
 import glob, os, re, subprocess, sys, time
+import importlib.util
+from datetime import datetime, timezone
+from pathlib import Path
 
 A = "/home/khalid/work/baloot-autopilot3"
 S = A + "/baloot-state"
@@ -104,6 +107,20 @@ def results_alerts(tasks_dir, marker):
                                f" (read them, then touch {marker})")}
 
 
+def nochange_alerts(paths, now):
+    """Report telemetry errors rather than treating missing logs as healthy."""
+    try:
+        for path in paths:
+            if not Path(path).is_file():
+                raise OSError(f"missing log {path}")
+        spec = importlib.util.spec_from_file_location("nochange_metrics", Path(__file__).with_name("nochange_metrics.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.alerts(module.collect([Path(p) for p in paths], now))
+    except Exception as e:  # noqa: BLE001 - fail closed
+        return {"nochange-telemetry": ("WARN", f"no-change telemetry unavailable: {e}")}
+
+
 def check(now=None):
     now = now or time.time()
     alerts = {}
@@ -121,6 +138,7 @@ def check(now=None):
         alerts.update(results_alerts(TASKS, S + "/sup-results-seen"))
     except Exception as e:  # noqa: BLE001
         alerts["unread-results"] = ("WARN", f"result-file check failed: {type(e).__name__}")
+    alerts.update(nochange_alerts([A + "/baloot-log.txt", S + "/sknana-log.txt"], datetime.fromtimestamp(now, timezone.utc)))
     return alerts
 
 

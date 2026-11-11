@@ -9,6 +9,23 @@ import re
 import sys
 
 
+def session_ran(path, offset, code):
+    """Check only this invocation; enforce/prove retain a run-bound receipt."""
+    try:
+        with Path(path).open('rb') as stream:
+            stream.seek(offset)
+            text = stream.read().decode(errors='replace')
+        runs = re.findall(r'^ISOLATION mode=(shadow|enforce|prove) run=(\S+) evidence=(\S+)$', text, re.M)
+        if runs and runs[0][0] in ('enforce', 'prove'):
+            mode, run, directory = runs[0]
+            receipt = json.loads((Path(directory) / 'receipt.json').read_text())
+            return (receipt.get('mode') == mode and receipt.get('run_id') == run and
+                    receipt.get('launcher_complete') is True and receipt.get('exit_code') == code)
+        return re.search(r'^session id: \S+', text, re.M) is not None
+    except (OSError, ValueError, TypeError):
+        return False
+
+
 def launch_failed(path, offset, code):
     if code == 0:
         return False
@@ -27,4 +44,6 @@ def launch_failed(path, offset, code):
         return True
 
 if __name__=='__main__':
+    if sys.argv[1] == '--session-ran':
+        sys.exit(0 if session_ran(sys.argv[2], int(sys.argv[3]), int(sys.argv[4])) else 1)
     sys.exit(0 if launch_failed(sys.argv[1],int(sys.argv[2]),int(sys.argv[3])) else 1)

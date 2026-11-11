@@ -34,7 +34,7 @@ from pilot_git import command as git_command, environment as git_environment, re
 from isolation_audit import access_events, seal, verify, TaskFailed
 
 ROOT = Path(__file__).resolve().parent.parent
-STATE = ROOT / 'baloot-state'
+STATE = Path(os.environ.get('PILOT_ISOLATION_STATE',str(ROOT / 'baloot-state')))
 
 
 def write(path, data):

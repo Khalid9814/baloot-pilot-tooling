@@ -38,7 +38,7 @@ class RequestsTests(unittest.TestCase):
     def test_z_ruleset_pause_then_exact_B3B_head_next(self):
         r=row(2,task_code='CI-READY-2-P1B3B');self.q.reserve(r,'OWN-RULESET-PRE',[r])
         self.assertEqual(self.q.decision([r])['pause'],'OWN-RULESET-PRE')
-        with self.assertRaises(ValueError):self.q.decision([r],dict(pr=2,head='c'*40))
+        self.assertEqual(self.q.decision([r],dict(pr=2,head='c'*40))['pause'],'OWN-RULESET-PRE')
         result=self.q.decision([r],dict(pr=2,head=r['head']))
         self.assertEqual(result,dict(pause=None,next=2))
         with self.assertRaises(ValueError):self.q.reserve(row(5,github=True),'GITHUB-APPROVAL',[r,row(5,github=True)])

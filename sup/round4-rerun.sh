@@ -2,11 +2,12 @@
 # Non-author qualification from a normal host shell. No GitHub or product writes.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")/.."
+state=${PILOT_ISOLATION_STATE:-$PWD/baloot-state}
 out=${1:?new evidence directory required}
 [ ! -e "$out" ] || { echo "evidence directory must be new" >&2; exit 2; }
 mkdir -p "$out"
-[ "$(cat baloot-state/isolation-mode)" = shadow ] || { echo "expected rollout mode shadow" >&2; exit 2; }
-trap '[ "$(cat baloot-state/isolation-mode)" = shadow ] || echo "ERROR: rollout mode changed" >&2' EXIT
+[ "$(cat "$state/isolation-mode")" = shadow ] || { echo "expected rollout mode shadow" >&2; exit 2; }
+trap '[ "$(cat "$state/isolation-mode")" = shadow ] || echo "ERROR: rollout mode changed" >&2' EXIT
 failed=0
 run() {
   local name=$1 rc; shift
@@ -21,6 +22,6 @@ for agent in Codex Claude; do
     run "$agent-$kind" nice -n 15 python3 sup/probe-position.py "$kind" --position-agent "$agent" --model "$model" --output "$out/$agent-$kind"
   done
 done
-[ "$(cat baloot-state/isolation-mode)" = shadow ] || failed=1
+[ "$(cat "$state/isolation-mode")" = shadow ] || failed=1
 if [ "$failed" = 0 ]; then echo "Round 4 qualification PASS: $out"; else echo "Round 4 qualification FAIL: $out" >&2; fi
 exit "$failed"

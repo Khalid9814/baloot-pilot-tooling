@@ -8,7 +8,7 @@ from merge_slot import ordered,askable,required_green
 
 def row(n,**kw):
     r=dict(number=n,head='a'*40,github=False,owner_merge=False,approved=False,prepared=True,
-           held=False,up_to_date=True,green=True,review_pass=True)
+           held=False,up_to_date=True,green=True,no_red=True,review_pass=True)
     r.update(kw); return r
 
 
@@ -40,7 +40,7 @@ class CaseS(unittest.TestCase):
             self.assertEqual(merge_slot.main(['guard','--pr','1','--state',d]),12)
             self.assertEqual(merge_slot.main(['guard','--pr','9','--state',d]),0)
         with tempfile.TemporaryDirectory() as d, patch.object(merge_slot,'collect',return_value=[row(1),row(9,github=True,approved=True,green=False)]):
-            self.assertEqual(merge_slot.main(['guard','--pr','1','--state',d]),0)
+            self.assertEqual(merge_slot.main(['guard','--pr','1','--state',d]),12)
 
 
 if __name__=='__main__':unittest.main()

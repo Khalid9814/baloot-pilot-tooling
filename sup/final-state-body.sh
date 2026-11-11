@@ -33,7 +33,8 @@ sec=$(mktemp)
   [ "$state" = MERGED ] && echo "- **Merged** as \`$mc\` at $mat."
   echo "- **Final head:** \`$head\`. All facts below are for this exact head."
   echo "- **Changed files ($nfiles):** $files"
-  echo "- **GitHub checks (newest run of each workflow, every job):** $ok success, $sk skipped/neutral, $((total - ok - sk)) other, of $total."
+  echo "- **GitHub checks snapshot at body publication (newest run of each workflow, every job):** $ok success, $sk skipped/neutral, $((total - ok - sk)) other, of $total."
+  [ "$state" = MERGED ] || echo "  The merge gate re-fetches and judges every final-head check after this body edit and before merging."
   [ -n "$bad" ] && { echo "  Not successful:"; printf '%s\n' "$bad"; }
   [ -n "$pre" ] && echo "- **Codex pre-review APPROVE:** $pre"
   if [ -n "$rv" ]; then echo "- **Independent Claude review PASS:** $rv"; else echo "- **Independent Claude review PASS:** none found for this head"; fi

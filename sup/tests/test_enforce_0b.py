@@ -142,8 +142,16 @@ class CaseDE(unittest.TestCase):
         r=dict(head=h,agreement='https://github.com/x/agreement',author_assessment={'complete':True},
                decisions=[dict(model=m,head=h,verdict='PASS',published_url='https://github.com/x/decision') for m in ['Claude','Codex']])
         def check(row):
-            raw=json.dumps(row).encode(); body='MERGE_RECORD: https://github.com/x/record '+hashlib.sha256(raw).hexdigest()
-            return published_evidence(body,h,lambda u:raw)
+            import copy
+            row=copy.deepcopy(row);data={}
+            for i,d in enumerate(row['decisions']):
+                url='https://github.com/x/decision'+str(i);data[url]=json.dumps(d).encode()
+                row['decisions'][i]=dict(model=d['model'],published_url=url,published_sha256=hashlib.sha256(data[url]).hexdigest())
+            url='https://github.com/x/review';data[url]=json.dumps(dict(head=h)).encode()
+            row['independent_review']=dict(published_url=url,published_sha256=hashlib.sha256(data[url]).hexdigest())
+            raw=json.dumps(row).encode();data['https://github.com/x/record']=raw
+            body='MERGE_RECORD: https://github.com/x/record '+hashlib.sha256(raw).hexdigest()
+            return published_evidence(body,h,lambda u:data[u])
         self.assertTrue(check(r))
         for key,value in [('agreement',''),('author_assessment',{}),('decisions',r['decisions'][:1]),('head','b'*40)]:
             self.assertFalse(check(dict(r,**{key:value})))

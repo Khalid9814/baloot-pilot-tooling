@@ -1,8 +1,8 @@
 """Persistent all-or-nothing plan locks. Kernel flock serializes every contender.
 
 Lock JSON: path, slice_id, acquired (UTC), pr (null until a PR exists).
-Unreadable evidence never releases a lock. Reminders are local outbox records;
-only the supervisor may publish them on #1527 / to the owner.
+Unreadable evidence never releases a lock. Reminders are durable outbox records consumed by plan-reminders.py in watchdog;
+locks remain held until the existing recovery/supersession evidence permits release.
 """
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -69,6 +69,7 @@ class Locks:
                 hits = [p for p in self.open if '('+row['slice_id']+')' in p.get('title','')]
                 if len(hits) == 1:
                     row['pr'] = hits[0]['number']
+                    path.write_text(json.dumps(row)+'\n')
             status = self.pr_state(row['pr']) if row['pr'] else None
             if row['pr'] and status not in ('OPEN','CLOSED','MERGED','BLOCKED','HARD_LIMIT_REACHED'):
                 raise Refused('unreadable PR state: keep ' + row['path'])
@@ -82,11 +83,12 @@ class Locks:
                     self.blocked.append(row)
                     reminder = self.root / (path.stem + '.reminder')
                     if not reminder.exists() or self.now-reminder.stat().st_mtime >= 86400:
-                        reminder.write_text(json.dumps(dict(holder=row, action='supervisor: publish 24h reminder on #1527',
+                        reminder.write_text(json.dumps(dict(holder=row, created=utc(self.now), action='publish 24h reminder on #1527 and escalate frozen slices',
                             frozen_path=row['path'],frozen_slices=[s for s in self.waiters.get(row['path'],[]) if s!=row['slice_id']]))+'\n')
                         os.utime(reminder,(self.now,self.now))
             if release:
                 path.unlink()
+                path.with_suffix('.reminder').unlink(missing_ok=True)
                 self.log.append('released ' + row['path'] + ' held by ' + row['slice_id'] + ' (' + str(status or 'stale, no live slot or open writer') + ')')
             else:
                 kept.append(row)

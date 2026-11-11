@@ -56,7 +56,7 @@ def snapshot(root, gd, message, only=None):
         policy = json.loads((gd / 'tooling-policy.json').read_text())
         record = 'localci/tooling-exclusions.json' if root.name == 'codex-tasks' else 'sup/tooling-exclusions.json'
         extra_sources = (['devtools/library-docs-sources.json'] if root.name == 'codex-tasks' else
-                         ['hooks/*', 'sup/git-bin/git', 'LESSONS.md', 'SUPERVISOR.md', 'SUPERVISOR_CHECK.md', 'size-exempt-branches.txt'])
+                         ['hooks/*', 'sup/git-bin/git', 'sup/enforcement-fix1b.md', 'LESSONS.md', 'SUPERVISOR.md', 'SUPERVISOR_CHECK.md', 'size-exempt-branches.txt'])
         allowed = [*policy['allow'], *extra_sources]
         sources, exclusions, boundaries = [], [], []
         # Filename keywords are not secrets. Keep only structural/runtime denies.

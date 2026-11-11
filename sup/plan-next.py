@@ -723,7 +723,7 @@ def real_env(a):
     env.agreement = agreement
     from plan_locks import Locks
     def pr_state(n):
-        return json.loads(gh(state, ['api', f'repos/{REPO}/pulls/{n}'])).get('state','').upper() if n else None
+        return __import__('plan_live_status').pr_state(json.loads(gh(state, ['api', f'repos/{REPO}/pulls/{n}']))) if n else None
     def live(sid):
         from plan_locks import slot_live
         return slot_live(state,sid,read_texts(claim_files(state)))

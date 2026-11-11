@@ -57,8 +57,9 @@ class ProbeTests(unittest.TestCase):
                 return subprocess.CompletedProcess(cmd,1)
             return run(cmd,**kwargs)
         with tempfile.TemporaryDirectory() as tmp, patch.object(sys,'argv',
-                ['probe-position.py','github-blocked','--output',str(Path(tmp)/'out')]), \
+                ['probe-position.py','github-blocked','--output',str(Path(tmp)/'out'),'--state',tmp]), \
                 patch.object(probe.subprocess,'run',side_effect=launch):
+            (Path(tmp)/'isolation-mode').write_text('shadow')
             self.assertEqual(probe.main(),1)
         self.assertEqual(len(seen),1)
         self.assertIn('--skip-git-repo-check',seen[0])

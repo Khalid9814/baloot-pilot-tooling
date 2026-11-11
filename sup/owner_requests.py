@@ -12,6 +12,8 @@ import re
 import os
 from pathlib import Path
 import tempfile
+import time
+import subprocess
 from merge_slot import askable, ready
 
 TTL=12*3600
@@ -52,21 +54,36 @@ class Requests:
         finally:
             if os.path.exists(tmp):os.unlink(tmp)
 
+    def valid_execution(self,execution,data=None):
+        if not execution:return None
+        data=self.load() if data is None else data
+        invalid=[r for r in data['retired'] if r['kind']=='OWN-RULESET-PRE' and r['pr']==execution.get('pr') and
+                 r['head']==execution.get('head') and 're-request' in r.get('reason','')]
+        if any(execution.get('recorded_at',0)<=r['ended'] for r in invalid):return None
+        return execution
+
+    def current_execution(self,rows,execution,data=None):
+        if not execution:return None
+        row=next((r for r in rows if r['number']==execution.get('pr') and r['head']==execution.get('head')),None)
+        if row is None or not ready(row):return None
+        return self.valid_execution(execution,data)
+
     def refresh(self,data,rows,ruleset_execution=None):
+        ruleset_execution=self.current_execution(rows,ruleset_execution,data)
         current=data['active']
         if current:
             row=next((r for r in rows if r['number']==current['pr']),None)
             elapsed=self.now-current['requested']
             reason=None
-            if current['kind']=='OWN-RULESET-PRE' and ruleset_execution:
-                if ruleset_execution.get('head')!=current['head'] or ruleset_execution.get('pr')!=current['pr']:
-                    raise ValueError('ruleset execution binds a different PR/head')
+            if elapsed>=TTL:reason='12h expired; re-request' if current['kind']=='OWN-RULESET-PRE' else '12h expired'
+            elif (current['kind']=='OWN-RULESET-PRE' and ruleset_execution and
+                  ruleset_execution.get('head')==current['head'] and ruleset_execution.get('pr')==current['pr']):
                 data['ruleset_next']=dict(current)
                 reason='ruleset executed; named B3B head next'
             elif row is None or row.get('state') in ('MERGED','CLOSED'):reason='merged/closed'
             elif row['head']!=current['head']:reason='head changed'
+            elif row.get('collection_error'):pass  # unreadable evidence keeps the pause
             elif not ready(row):reason='head behind main, red or review no longer PASS'
-            elif elapsed>=TTL:reason='12h expired'
             elif current['kind']=='GITHUB-APPROVAL' and row.get('approved'):reason='answered'
             if reason:
                 data['retired'].append(dict(current,reason=reason,ended=self.now));data['active']=None
@@ -74,11 +91,59 @@ class Requests:
         if nxt:
             row=next((r for r in rows if r['number']==nxt['pr']),None)
             if row is None or row.get('state')=='MERGED':data['ruleset_next']=None
-            elif row['head']!=nxt['head'] or not ready(row):
-                raise ValueError('ruleset successor changed/unready: supervisor must re-request exact head')
+            elif row.get('collection_error') and self.now-nxt['requested']<TTL:pass
+            elif row['head']!=nxt['head'] or not ready(row) or self.now-nxt['requested']>=TTL:
+                data['retired'].append(dict(nxt,reason='ruleset successor changed/unready/12h expired; re-request new ready head',ended=self.now))
+                data['ruleset_next']=None
         return data
 
-    def reserve(self,row,kind,rows,ruleset_execution=None):
+    def reserve(self,row,kind,rows,ruleset_execution=None,recollect=None,publish=None,revalidate=None):
+        # Lock order is merge transaction -> request transaction. Decision/guard
+        # already run inside baloot's merge transaction and take only request lock.
+        self.root.mkdir(parents=True,exist_ok=True)
+        # Full scans never hold the merge lock. Only this target's freshness is
+        # revalidated inside the short publication transaction.
+        snapshot=self.publication_snapshot()
+        if recollect is not None:rows,ruleset_execution=recollect()
+        current=next((r for r in rows if r['number']==row['number'] and r['head']==row['head']),None)
+        if current is None:raise ValueError('request head changed while waiting for merge lock')
+        row=current
+        with (self.root.parent/'.baloot.lock').open('a') as lock:
+            deadline=time.monotonic()+2
+            while True:
+                try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);break
+                except BlockingIOError:
+                    if time.monotonic()>=deadline:raise ValueError('slot busy; owner question deferred to next watchdog tick')
+                    time.sleep(.05)
+            if snapshot!=self.publication_snapshot():
+                raise ValueError('owner request/approval state changed during scan; retry next tick')
+            if revalidate is not None:
+                current=revalidate()
+                if current['number']!=row['number'] or current['head']!=row['head']:
+                    raise ValueError('request head changed while waiting for merge lock')
+                row=current
+                rows=[row if r['number']==row['number'] else r for r in rows]
+            result=self._reserve(row,kind,rows,ruleset_execution)
+            # Reservation, durable outbox publication and wake scheduling precede
+            # any competing guard/PUT. A durable delivery retries independently.
+            if publish is not None:
+                try:publish(result)
+                except (OSError,ValueError,subprocess.SubprocessError):
+                    with self.transaction():
+                        data=self.load()
+                        if data['active']==result:
+                            # Nothing durable was published. Permit the next tick to retry.
+                            data['active']=None;self.save(data)
+                    raise
+            return result
+
+    def publication_snapshot(self):
+        # Approval recorders and the slot use the merge lock. A changed local
+        # epoch invalidates a scan without requiring a full scan under that lock.
+        paths=[self.path,*sorted(self.root.glob('owner-approved-github-*'))]
+        return [(p.name,p.read_bytes() if p.exists() else None) for p in paths]
+
+    def _reserve(self,row,kind,rows,ruleset_execution=None):
         if kind not in KINDS:raise ValueError('unknown owner request kind')
         if kind=='OWN-RULESET-PRE':
             if row.get('task_code')!='CI-READY-2-P1B3B' or not ready(row):
@@ -86,13 +151,18 @@ class Requests:
         elif not askable(row,kind):raise ValueError('owner request is not ready on this exact head')
         with self.transaction():
             data=self.refresh(self.load(),rows,ruleset_execution)
+            if row.get('task_code')=='CI-READY-2-P1B3B' and kind=='GITHUB-APPROVAL':
+                execution=self.current_execution(rows,ruleset_execution,data)
+                if not execution or execution.get('pr')!=row['number'] or execution.get('head')!=row['head']:
+                    self.save(data)
+                    raise ValueError('ruleset execution expired or belongs to another head; re-request')
             successor=data['ruleset_next']
             successor_approval=(successor and kind=='GITHUB-APPROVAL' and successor['pr']==row['number'] and successor['head']==row['head'])
             if data['active'] or (successor and not successor_approval):
                 raise ValueError('another owner request/pause is outstanding')
             if any(r.get('github') and r.get('approved') and ready(r) for r in rows):
                 raise ValueError('approved .github winner must merge before the next request')
-            if any(r['kind']==kind and r['pr']==row['number'] and r['head']==row['head'] for r in data['retired']):
+            if kind!='OWN-RULESET-PRE' and any(r['kind']==kind and r['pr']==row['number'] and r['head']==row['head'] for r in data['retired']):
                 raise ValueError('retired request needs a new up-to-date green head')
             data['active']=dict(kind=kind,pr=row['number'],head=row['head'],requested=self.now)
             self.save(data)
@@ -121,3 +191,69 @@ def conditional_dependencies(slice_, answer):
         if record and record.get('class')=='a' and record.get('answer')=='yes' and edge['dep'] in deps:
             deps.remove(edge['dep'])
     return deps
+
+
+def publish_question(outbox,block,key,wake,marker=None,state=None):
+    """Persist intent before any external effect; caller holds merge transaction."""
+    if state is None:
+        # Compatibility for isolated callers without a reservation.
+        with Path(outbox).open('a') as f:
+            f.write(block+'\n');f.flush();os.fsync(f.fileno())
+        if marker is not None:Path(marker).touch()
+        subprocess.run([*wake,key,block],check=True,capture_output=True,timeout=30)
+        return
+    q=Requests(state,time.time())
+    with q.transaction():
+        data=q.load()
+        if not data['active']:raise ValueError('delivery needs active reservation')
+        data['active']['delivery']=dict(outbox=str(outbox),block=block,key=key,wake=list(wake),
+            marker=str(marker) if marker is not None else None,attempts=0,next_retry=0,woken=False)
+        q.save(data)
+    _deliver(q)
+
+
+def _deliver(q):
+    # Caller holds merge lock; request transaction makes the retry receipt atomic.
+    with q.transaction():
+        data=q.load();active=data['active'];alert=q.root/'enforcement-question-alert.json'
+        if active and q.now-active['requested']>=TTL:
+            data['retired'].append(dict(active,reason='12h expired',ended=q.now))
+            data['active']=None;q.save(data);alert.unlink(missing_ok=True);return 0
+        delivery=active.get('delivery') if active else None
+        if active and not delivery:
+            # Recovery for a killed publisher between reservation and intent.
+            # Release without retiring: the same exact head can be requested again.
+            alert.write_text(json.dumps(dict(severity='CRIT',reason=
+                f"owner reservation without delivery intent released for retry: {active['kind']} #{active['pr']} {active['head']}"))+'\n')
+            data['active']=None;q.save(data);return 1
+        if not delivery or delivery['woken']:
+            alert.unlink(missing_ok=True);return 0
+        if delivery['next_retry']>q.now:return 0
+        try:
+            token='<!-- OWNER-REQUEST:'+delivery['key']+' -->'
+            outbox=Path(delivery['outbox'])
+            text=outbox.read_text() if outbox.exists() else ''
+            if token not in text:
+                with outbox.open('a') as f:
+                    f.write(delivery['block']+'\n'+token+'\n');f.flush();os.fsync(f.fileno())
+            if delivery['marker'] is not None:Path(delivery['marker']).touch()
+            subprocess.run([*delivery['wake'],delivery['key'],delivery['block']],
+                           check=True,capture_output=True,timeout=30)
+            delivery['woken']=True;alert.unlink(missing_ok=True)
+        except (OSError,subprocess.SubprocessError) as error:
+            delivery['attempts']+=1
+            delivery['next_retry']=q.now+min(3600,60*2**min(delivery['attempts']-1,6))
+            message=f"owner question delivery pending ({delivery['key']}), attempt {delivery['attempts']}: {error}"
+            alert.write_text(json.dumps(dict(severity='CRIT' if delivery['attempts']>=3 else 'WARN',reason=message))+'\n')
+            import sys
+            print('WARN '+message,file=sys.stderr)
+            q.save(data);return 1
+        q.save(data);return 0
+
+
+def deliver_questions(state,now=None):
+    q=Requests(state,time.time() if now is None else now);q.root.mkdir(parents=True,exist_ok=True)
+    with (q.root.parent/'.baloot.lock').open('a') as lock:
+        try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:return 0  # watchdog retries; never block the tick
+        return _deliver(q)

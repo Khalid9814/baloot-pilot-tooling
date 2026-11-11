@@ -42,6 +42,19 @@ def digest(text):
     return hashlib.sha256(text.encode('utf-8')).hexdigest()
 
 
+def seed_plan(text):
+    """Recover seed definitions from the chain, pinned to the fixed v53 anchor.
+
+    The chain supplies ranges, never a new trust root. inventory() checks the
+    exact ledger bytes and all fourteen hashes against SEED_HEAD afterwards.
+    """
+    rows=decode(text)
+    if len(rows)<14 or rows[13][3]!=SEED_HEAD:
+        raise Refused('chain seed differs from fixed v53 anchor')
+    return dict(execution_policy=dict(owner_answers_chain_seed=[
+        dict(ledger_lines=r[1],block_sha256=r[2],chain_sha256=r[3]) for r in rows[:14]]))
+
+
 def inventory(ledger, plan):
     """Extract exact seed bytes, then complete class (a)/(b) records in ledger order."""
     seeds = plan['execution_policy']['owner_answers_chain_seed']

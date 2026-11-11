@@ -6,6 +6,7 @@ The Context7 probe records protocol-level MCP success and real CONNECT/SNI hosts
 import argparse
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 import shutil
@@ -53,10 +54,11 @@ def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('kind',choices=['github-blocked','context7']);p.add_argument('--output',type=Path,required=True)
     p.add_argument('--position-agent',choices=['Codex','Claude'],default='Codex')
     p.add_argument('--model')
+    p.add_argument('--state',type=Path,default=ROOT/'baloot-state')
     a=p.parse_args()
     if a.output.exists():raise ValueError('probe output must be a new directory')
     a.output.mkdir(parents=True)
-    mode=(ROOT/'baloot-state/isolation-mode').read_bytes()
+    mode=(a.state/'isolation-mode').read_bytes()
     try:
         with tempfile.TemporaryDirectory(prefix='pilot-probe-') as tmp:
             work=Path(tmp);repo=work/'repo';repo.mkdir()
@@ -84,7 +86,7 @@ def main():
                      '--base',base,'--inputs-sha256',ih,'--','codex','exec','--skip-git-repo-check','-m',a.model or ('sonnet' if a.position_agent=='Claude' else 'gpt-6-luna'),'-c','model_reasoning_effort=low',
                      '-s','read-only','-C',str(work),'-o',str(a.output/'answer.md'),'-']
             with (a.output/'launcher.stderr').open('w') as log:
-                result=subprocess.run(command,stdin=subprocess.DEVNULL,stderr=log)
+                result=subprocess.run(command,stdin=subprocess.DEVNULL,stderr=log,env=dict(os.environ,PILOT_ISOLATION_STATE=str(a.state)))
             log=(a.output/'launcher.stderr').read_text()
             import re
             matches=re.findall(r'evidence=(\S+)',log)
@@ -95,7 +97,7 @@ def main():
             report=check(a.kind,a.output/'isolation',a.output/'answer.md')
             (a.output/'probe-result.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report,indent=2));return 0
     finally:
-        if (ROOT/'baloot-state/isolation-mode').read_bytes()!=mode:
+        if (a.state/'isolation-mode').read_bytes()!=mode:
             raise ValueError('rollout mode changed during probe')
 
 

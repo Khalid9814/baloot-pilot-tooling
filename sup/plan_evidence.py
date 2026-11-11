@@ -22,8 +22,8 @@ REPO='Khalid9814/baloot-platform'
 class Provider:
     def __init__(self,plan,state,repo,merged=None,open_prs=None):
         self.plan=plan;self.state=Path(state);self.repo=Path(repo);self.inputs={};self.memo={}
-        self.owner=Owner(plan,lambda:self.file(TASKS/'claude-ledger.md').decode(),
-                         lambda:self.file(TASKS/'owner-answers.chain.tsv').decode())
+        self.owner=Owner(plan,lambda:self.file(Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))/'claude-ledger.md').decode(),
+                         lambda:self.file(Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))/'owner-answers.chain.tsv').decode())
         self.merged=merged if merged is not None else self.all_merged()
         self.open_prs=open_prs if open_prs is not None else self.api('pulls?state=open&per_page=100',pages=True)
         self.no_light_codes=self.file(self.state/'no-light-gate-codes',missing=b'').decode().splitlines()
@@ -69,18 +69,67 @@ class Provider:
         u=urlparse(url)
         if u.scheme!='https' or u.netloc!='github.com' or u.username or u.query:
             raise ValueError('evidence must be an exact repository GitHub URL')
-        m=re.fullmatch('/'+REPO+r'/issues/[0-9]+',u.path)
+        m=re.fullmatch('/'+REPO+r'/(?:issues|pull)/([1-9][0-9]*)',u.path)
         c=re.fullmatch(r'issuecomment-([0-9]+)',u.fragment)
         if m and c:
             record=self.api('issues/comments/'+c[1])
-            if not record.get('issue_url','').startswith('https://api.github.com/repos/'+REPO+'/issues/'):
+            if record.get('issue_url')!=f'https://api.github.com/repos/{REPO}/issues/{m[1]}':
                 raise ValueError('evidence comment belongs to another repository')
+            from merge_slot import review_reference
+            if review_reference(record,int(m[1]))[1]!=int(c[1]):
+                raise ValueError('evidence comment id differs')
             return record['body'].encode()
         m=re.fullmatch('/'+REPO+r'/blob/([0-9a-f]{40})/(.+)',u.path)
         if not m or u.fragment or '..' in m[2].split('/'):raise ValueError('artifact URL must pin a full commit')
         r=self.git('show',m[1]+':'+m[2])
         if r.returncode:raise ValueError('artifact missing at cited commit')
         return r.stdout.encode()
+
+    def source_comment(self,ref):
+        from merge_slot import review_reference
+        u=urlparse(ref['published_url'])
+        m=re.fullmatch('/'+REPO+r'/(?:issues|pull)/([1-9][0-9]*)',u.path)
+        c=re.fullmatch(r'issuecomment-([1-9][0-9]*)',u.fragment)
+        if u.scheme!='https' or u.netloc!='github.com' or u.query or not m or not c:
+            raise ValueError('published review/decision requires exact GitHub comment URL')
+        source=self.api('issues/comments/'+c[1])
+        _,cid,stamp=review_reference(source,int(m[1]))
+        if cid!=int(c[1]) or cid!=ref.get('comment_id') or stamp!=ref.get('updated_at'):
+            raise ValueError('published comment id/updated_at differs')
+        if sha(source['body'].encode())!=ref.get('published_sha256'):
+            raise ValueError('published evidence hash differs')
+        return source
+
+    def published(self,ref):
+        source=self.source_comment(ref)
+        value=json.loads(source['body'])
+        if not isinstance(value,dict):raise ValueError('published evidence is not an object')
+        if value.get('kind')=='pilot-review-decision':
+            from merge_producer import source_pass, latest_source
+            original=self.source_comment(value['source'])
+            from merge_slot import review_reference
+            review_reference(original,value['pr'])
+            if value.get('verdict')!='PASS' or not source_pass(original,value['head'],value['model']):
+                raise ValueError('translated review no longer PASS')
+            comments=self.api(f'issues/{value["pr"]}/comments?per_page=100',pages=True)
+            latest=latest_source(comments,value['head'],value['model'])
+            if not latest or latest['id']!=original['id']:
+                raise ValueError('translated review superseded by later decision')
+        if value.get('kind')=='pilot-merge-decision':
+            from plan_records import utc
+            comments=self.api(f'issues/{value["pr"]}/comments?per_page=100',pages=True)
+            candidates=[]
+            for c in comments:
+                try:decision=json.loads(c.get('body',''))
+                except ValueError:continue
+                if not isinstance(decision,dict):continue
+                if (decision.get('kind')=='pilot-merge-decision' and decision.get('pr')==value['pr'] and
+                    decision.get('head')==value['head'] and decision.get('model')==value['model']):
+                    candidates.append(c)
+            latest=max(candidates,key=lambda c:(utc(c['created_at']),c['id'])) if candidates else None
+            if value.get('verdict')!='PASS' or not latest or latest['id']!=source['id']:
+                raise ValueError('merge decision is not the latest same-head PASS')
+        return value
 
     def archive(self,path):
         p=Path(path);root=self.state/'gate-logs'
@@ -117,7 +166,7 @@ class Provider:
         return self.memo[key]
 
     def independent_head(self,pr):
-        text='\n'.join(c['body'] for c in self.api(f'issues/{pr["number"]}/comments?per_page=100',pages=True))
+        text=self.api(f'issues/{pr["number"]}/comments?per_page=100',pages=True)
         # Include the exact local collector bytes in the snapshot inventory.
         self.file(self.state/'sup-reviewed',missing=b'')
         return review_pass(self.state,pr['number'],pr['head']['sha'],text,self.file(self.state/'sup-reviewed',missing=b'').decode())
@@ -150,10 +199,19 @@ class Provider:
         # Branch-specific owners remain closed to other arbitrary words.
         return {'OWN-BETA-ENV':{'staging','production'},'OWN-SANDBOX-POLICY':{'no reset','reset'}}.get(sid,set())
 
-    def owner_gate(self,sid,row):
+    def owner_gate(self,sid,row,intended_pr=None):
         raw=self.read(row['evidence_url'])
         if sha(raw)!=row['evidence_sha256']:return False
         r=json.loads(raw);pr=self.pr(r['pr'])
+        from plan_pr import identifies
+        item=next((s for s in self.plan['slices'] if s['slice_id']==sid and s['kind']=='OWNER'),None)
+        targets={s['slice_id'] for s in self.plan['slices'] if s.get('owner_gate_item')==sid}
+        if not targets:targets={sid.removeprefix('OWN-GH-')}
+        if not item or not sid.startswith('OWN-GH-') or sum(identifies(pr,t,True,pr.get('task_marker')) for t in targets)!=1:return False
+        numbers={s['pr'] for s in self.plan['slices'] if s['slice_id'] in targets and s.get('pr')}
+        if item.get('pr'):numbers.add(item['pr'])
+        if numbers and numbers!={r['pr']}:return False
+        if intended_pr is not None and r['pr']!=intended_pr:return False
         return r.get('head')==pr['head']['sha'] and r.get('diff')==self.github_diff(pr) and self.owner.exact('GITHUB-APPROVAL',r['pr'],r['head'],r['diff'],r['ledger'])
 
     def owner_merge_gate(self,sid,row):
@@ -161,6 +219,15 @@ class Provider:
         block=self.owner.block(row['evidence_url'],row['evidence_sha256']);m=re.search(r' pr=#([0-9]+) head=([0-9a-f]{40}) Question:',block)
         if not m:return False
         pr=self.pr(int(m[1]))
+        from plan_pr import identifies
+        item=next((s for s in self.plan['slices'] if s['slice_id']==sid and s['kind']=='OWNER'),None)
+        if not item or not sid.startswith('OWN-MERGE-'):return False
+        targets={t for t,k in item.get('dependency_kinds',{}).items() if k=='READY_FOR_OWNER_MERGE'}
+        if not targets:targets={sid.removeprefix('OWN-MERGE-')}
+        if sum(identifies(pr,t,True,pr.get('task_marker')) for t in targets)!=1:return False
+        numbers={s['pr'] for s in self.plan['slices'] if s['slice_id'] in targets and s.get('pr')}
+        if item.get('pr'):numbers.add(item['pr'])
+        if numbers and numbers!={pr['number']}:return False
         return bool(pr.get('merged_at') and pr['head']['sha']==m[2] and self.first_parent(pr['merge_commit_sha']) and
                     self.owner.exact('MERGE-APPROVAL',int(m[1]),m[2],None,row['evidence_url']))
 
@@ -236,7 +303,17 @@ class Provider:
             path=self.state/'plan-packets'/f'{code}.md'
             bases=re.findall(r'^MEASURED_BASE: ([0-9a-f]{40})$',self.file(path).decode(),re.M)
             if len(bases)!=1:return False
-            callback(s,path,bases[0])
+            result=callback(s,path,bases[0])
+            if not isinstance(result,dict) or result.get('agreement_sha256')!=sha(raw):return False
+            from merge_producer import validate_authored
+            from plan_pr import merge_record
+            record=merge_record(pr,self)
+            validate_authored(record,pr)
+            if set(record['author_assessment'].get('scope',[]))!=set(self.changed_files(pr['number'])):return False
+            for ref in record['decisions']:
+                decision=self.published(ref)
+                if (decision.get('kind')!='pilot-merge-decision' or decision.get('pr')!=pr['number'] or
+                    decision.get('slice_id')!=code or decision.get('objective')!=s['objective']):return False
         return True
 
     def lock_decision(self,row):

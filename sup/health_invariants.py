@@ -90,6 +90,41 @@ def ledger_alerts(run=subprocess.run):
         return {"ledger-chain": ("CRIT", f"owner ledger chain verify could not run: {type(e).__name__}")}
 
 
+def plan_alerts(state,plan=None):
+    import json
+    from pathlib import Path
+    root=Path(state);plan=Path(plan or TASKS+'/master-plan.json')
+    alerts={}
+    marker=root/'enforce-merge-record'
+    try:
+        if not marker.exists() and not marker.is_symlink():
+            alerts['enforcement-merge-record']=('CRIT','UNENFORCED_MERGE_RECORD: staged default pending supervisor live probe')
+        elif marker.exists() or marker.is_symlink():
+            if marker.is_symlink() or marker.read_text().strip() not in ('enforce','staged'):
+                alerts['enforcement-merge-record']=('CRIT','invalid enforce-merge-record marker; merges refused')
+            elif marker.read_text().strip()=='staged':
+                alerts['enforcement-merge-record']=('CRIT','UNENFORCED_MERGE_RECORD: emergency staged kill switch is set')
+    except OSError:alerts['enforcement-merge-record']=('CRIT','unreadable merge-record enforcement marker')
+    question=root/'enforcement-question-alert.json'
+    if question.exists():
+        try:
+            r=json.loads(question.read_text());alerts['enforcement-question-delivery']=(r['severity'],r['reason'])
+        except (OSError,ValueError,KeyError,TypeError):alerts['enforcement-question-delivery']=('CRIT','unreadable pending question alert')
+    reminder=root/'enforcement-lock-alert.json'
+    if reminder.exists():alerts['enforcement-blocked-locks']=('WARN',reminder.read_text()[:1500])
+    outside=root/'enforcement-outside-merges.json'
+    if outside.exists():alerts['enforcement-outside-merges']=('CRIT','outside-slot main movement detected: '+outside.read_text()[:200])
+    path=root/'enforcement-plan-alert.json'
+    try:
+        if path.exists():
+            r=json.loads(path.read_text());alerts['enforcement-plan']=(r['severity'],r['reason'])
+        elif not plan.exists():
+            lost=(root/'enforcement-plan-installed').exists()
+            alerts['enforcement-plan']=('CRIT' if lost else 'WARN','installed plan lost; merges refused' if lost else 'UNINSTALLED_PLAN: plan-dependent gates unavailable; independent gates enforce')
+    except (OSError,ValueError,KeyError,TypeError):alerts['enforcement-plan']=('CRIT','unreadable plan enforcement state')
+    return alerts
+
+
 def results_alerts(tasks_dir, marker):
     files = glob.glob(os.path.join(tasks_dir, "*-result.md"))
     try:
@@ -117,6 +152,7 @@ def check(now=None):
         alerts["host-deps"] = ("CRIT", f"host dependency check failed: {type(e).__name__}")
     alerts.update(lessons_alerts(A + "/rules/standing-lessons.md"))
     alerts.update(ledger_alerts())
+    alerts.update(plan_alerts(S))
     try:
         alerts.update(results_alerts(TASKS, S + "/sup-results-seen"))
     except Exception as e:  # noqa: BLE001

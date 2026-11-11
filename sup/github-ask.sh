@@ -9,7 +9,7 @@
 # Run every watchdog tick (watchdog.sh). DRYRUN=1 prints the block instead of appending/waking.
 set -uo pipefail
 # GA_* variables exist only for sup/tests/test_github_ask.py (stub gh, temp repo/state); production uses the defaults.
-D=/home/khalid/work/baloot-autopilot3; S=${GA_STATE:-$D/baloot-state}; R=Khalid9814/baloot-platform; repo=${GA_REPO:-/home/khalid/work/baloot-platform}
+D=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd); S=${GA_STATE:-$D/baloot-state}; R=Khalid9814/baloot-platform; repo=${GA_REPO:-/home/khalid/work/baloot-platform}
 REQ=${GA_REQ:-/home/khalid/work/codex-tasks/owner-morning-requests.md}; LOG=${GA_LOG:-$D/baloot-log.txt}
 CJ=${GA_CHECKS_JUDGE:-$D/sup/checks-judge.sh}; WAKE=${GA_WAKE:-systemd-run --user --collect --quiet bash $D/sup/wake-supervisor.sh}
 export PATH=${GA_PATH_PREFIX:+$GA_PATH_PREFIX:}/home/khalid/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
@@ -30,12 +30,7 @@ while read -r pr head; do
   python3 "$D/sup/merge_slot.py" owner-paths --repo "$repo" --head "$head" || continue
   git -C "$repo" merge-base --is-ancestor origin/main "pr/$pr" || continue                           # behind main: the slot syncs first
   awk -v p="$pr" -v h="$head" '$1==p && $2==h {f=1} END {exit !f}' "$S/sup-reviewed" 2>/dev/null || continue
-  gh api "repos/$R/issues/$pr/comments?per_page=100" --paginate --jq '.[].body' 2>/dev/null | python3 -c '
-import re, sys
-sha = sys.argv[1]; last = None
-for m in re.finditer(r"(?m)^Claude review (PASS|CHANGES REQUESTED) at head ([0-9a-f]{40})\b", sys.stdin.read()):
-    if m.group(2) == sha: last = m.group(1)
-sys.exit(0 if last == "PASS" else 1)' "$head" || continue
+  python3 "$D/sup/review-evidence.py" --state "$S" --pr "$pr" --head "$head" || continue
   cr=$(R=$R bash "$CJ" "$head") || continue
   [ -n "$cr" ] || continue
   [ "$(printf '%s\n' "$cr" | awk -F'\t' 'NF && $2 != "completed"' | wc -l)" = 0 ] || continue
@@ -57,9 +52,12 @@ sys.exit(0 if last == "PASS" else 1)' "$head" || continue
 - Question to ask: «توافق على تعديل .github في #$pr؟ الرأس ${head:0:12}، بصمة الفرق ${h:0:12}، الملفات: $files ($tot)»
 - Re-check head/diff right before asking (any new head voids it). Record the answer as: - <ts> OWNER chat GITHUB-APPROVAL pr=#$pr Question must name #$pr, the head first 12 and the diff first 12 (lesson 229): «…» Answer verbatim: «…», then sup/approve-github.sh $pr ${head:0:12} ledger:<ts>."
   if [ -n "${DRYRUN:-}" ]; then printf 'DRYRUN would append:\n%s\n' "$block"; continue; fi
-  python3 "$D/sup/merge_slot.py" reserve --repo "$repo" --state "$S" --pr "$pr" --head "$head" || continue
-  printf '%s\n' "$block" >> "$REQ" && touch "$mk"
-  log "PR #$pr .github approval question appended to owner-morning-requests.md (head ${head:0:12}, diff ${h:0:12}); supervisor woken"
-  $WAKE "ghask-$pr-${head:0:12}" "PR #$pr is up to date, green and cloud-PASS on ${head:0:12}; its .github diff (sha256 ${h:0:12}, $tot) needs the owner exact approval: the ready question is in codex-tasks/owner-morning-requests.md. Ask the owner; never record it yourself." > /dev/null 2>&1 || true
+  question=$(mktemp "$S/.github-question.XXXXXX") || continue
+  printf '%s\n' "$block" > "$question"
+  python3 "$D/sup/merge_slot.py" reserve --repo "$repo" --state "$S" --pr "$pr" --head "$head" --diff "$h" --base "$ms" \
+    --outbox "$REQ" --question-file "$question" --asked-marker "$mk" --wake="$WAKE"
+  rc=$?; rm -f "$question"
+  [ "$rc" = 0 ] && log "PR #$pr .github question published under merge lock (head ${head:0:12}, diff ${h:0:12})"
+
 done <<< "$cands"
 exit 0

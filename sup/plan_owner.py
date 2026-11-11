@@ -22,7 +22,10 @@ class Owner:
         self.plan=plan;self.ledger=ledger;self.chain=chain;self.expected_head=expected_head
 
     def blocks(self):
-        expected=CHAIN.inventory(self.ledger(),self.plan)
+        plan=self.plan
+        if 'owner_answers_chain_seed' not in plan.get('execution_policy',{}):
+            plan=CHAIN.seed_plan(self.chain())
+        expected=CHAIN.inventory(self.ledger(),plan)
         CHAIN.verify(self.chain(),expected,expected_head=self.expected_head)
         return [(r[1],json.loads(r[4])) for r in expected]
 
@@ -60,7 +63,7 @@ class Owner:
             root=Path(d)
             (root/'ledger').write_text(self.ledger())
             (root/'chain').write_text(self.chain())
-            (root/'plan').write_text(json.dumps(self.plan))
+            (root/'plan').write_text(json.dumps(self.plan if 'owner_answers_chain_seed' in self.plan.get('execution_policy',{}) else CHAIN.seed_plan(self.chain())))
             import os
             r=subprocess.run(['bash',str(SUP/'ledger-approval-check.sh'),*args],
                 env=dict(os.environ,LEDGER=str(root/'ledger'),OWNER_CHAIN=str(root/'chain'),

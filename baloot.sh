@@ -378,16 +378,18 @@ if [ -s "$S/current" ]; then
     fi
     log "PR #$pr waiting for checks"; exit 0
   fi
+  [ "$(cat "$S/reviewed" 2>/dev/null)" = "$esha" ] || rm -f "$S/reviewed"
   if [ ! -e "$S/reviewed" ]; then
     cd "$W/repo" && git fetch -q origin && git reset -q --hard "origin/$hbr" && git diff origin/main...HEAD > "$W/diff.patch" && [ -s "$W/diff.patch" ] || { log "PR #$pr: empty or failed review diff"; exit 1; }
     pid=$(pilot_patch_id "$(git merge-base origin/main HEAD)" HEAD) || { log "PR #$pr: invalid review patch-id"; exit 1; }
-    if [ -n "$pid" ] && [ -s "$S/approved-$pr" ] && [ "$(cat "$S/approved-$pr")" = "$pid" ]; then
-      touch "$S/reviewed"; log "PR #$pr pre-review still valid (same net diff)"
+    if [ -n "$pid" ] && [ -s "$S/approved-$pr" ] && [ "$(cat "$S/approved-$pr")" = "$(git rev-parse HEAD) $pid" ]; then
+      git rev-parse HEAD > "$S/reviewed"; log "PR #$pr pre-review valid on this exact head"
       # Evidence rule (supervisor 2026-10-25): state on the PR which posted approval is reused for this head.
-      gh pr comment "$pr" -R "$R" --body "Merge slot: reusing the posted Codex autopilot pre-review APPROVE for head \`$(git rev-parse HEAD)\`. Its net diff against main has the same stable patch-id \`${pid}\` as the reviewed head (only the base moved)." > /dev/null
+      gh pr comment "$pr" -R "$R" --body "Merge slot: reusing the posted Codex autopilot pre-review APPROVE for head \`$(git rev-parse HEAD)\`. Its exact head and stable patch-id match the recorded review; patch-id \`${pid}\` recorded for this exact head." > /dev/null
     fi
   fi
   if [ ! -e "$S/reviewed" ]; then
+    _slot_review_head=$(git -C "$W/repo" rev-parse HEAD) || exit 1
     cat > "$W/review.md" <<EOF
 Independent review of pull request #$pr in Khalid9814/baloot-platform. The diff is in $W/diff.patch; the PR text is in .autopilot/pr-body.md.
 Check it against AGENTS.md, /home/khalid/work/codex-tasks/SUPERVISOR_RULES.md and the roadmap item it claims. OWNER DECISION 2026-10-24 (OWNER-2026-10-24-ACTIVE-TEN, Issue #1440): the active limit is TEN A1/plan PRs actively being implemented or fixed (was six); prepared PRs waiting for their merge turn still do not count, and the pairwise compatibility matrix still applies to every open PR and claim. OWNER DECISION 2026-10-23 (supersedes how OWNER-PARALLEL counts the six-PR limit): the limit of six counts only A1 PRs that are ACTIVELY being worked (being implemented or fixed). PRs that are prepared and only waiting for their merge turn do not count. The pairwise compatibility matrix still applies to all open PRs and claims.
@@ -423,7 +425,7 @@ EOF
     fi  # internal-review-off
     git reset -q --hard HEAD; git clean -qfd -e .autopilot
     verdict=$(head -1 "$W/review.out" | tr -d '\r')
-    gh pr comment "$pr" -R "$R" --body "Codex autopilot review:
+    gh pr comment "$pr" -R "$R" --body "Codex autopilot review on head \`$_slot_review_head\`:
 
 $(head -c 6000 "$W/review.out")" > /dev/null
     if [ "$verdict" = "VERDICT: ENV_ERROR" ] || [ -z "$verdict" ]; then
@@ -431,7 +433,8 @@ $(head -c 6000 "$W/review.out")" > /dev/null
       tg "⚠️ مراجعة PR #$pr ما اشتغلت بسبب البيئة؛ المشرف يراجع"; printf '%s env %s\n' "$pr" "$W" > "$S/ESCALATE"; exit 0
     fi
     if [ "$verdict" != "VERDICT: APPROVE" ]; then send_back review "$W/review.out"; exit 0; fi
-    touch "$S/reviewed"
+    [ "$(git -C "$W/repo" rev-parse HEAD)" = "$_slot_review_head" ] || { log "PR #$pr head changed during review"; exit 1; }
+    printf '%s\n' "$_slot_review_head" > "$S/reviewed"
   fi
   # The ruleset requires every review conversation resolved; verify each against the head first.
   cd "$W/repo" && git fetch -q origin && git reset -q --hard "origin/$hbr"
@@ -462,8 +465,12 @@ $(head -c 6000 "$W/review.out")" > /dev/null
   # Supervisor 2026-11-07 (root fix, #1558): `gh pr merge` refuses client-side when mergeStateStatus is BLOCKED although the
   # repository rules allow the squash (the REST merge with the same head sha succeeded at once). Use the REST merge bound to the
   # exact head, exactly like the previous Baloot merge train (merge.sh: PUT pulls/N/merge with sha).
+  [ "$(cat "$S/reviewed" 2>/dev/null)" = "$GATE_SHA" ] || { rm -f "$S/reviewed"; log "PR #$pr needs review on final head $GATE_SHA"; exit 0; }
+  python3 "$D/sup/merge_enforcement.py" merge --pr "$pr" --repo "$W/repo" --state "$S" || exit 0
   merge_slot_yield || exit 0
-  if gh api -X PUT "repos/$R/pulls/$pr/merge" -f merge_method=squash -f sha="$GATE_SHA" > /dev/null 2>"$W/merge.err"; then
+  if gh api -X PUT "repos/$R/pulls/$pr/merge" -f merge_method=squash -f sha="$GATE_SHA" > "$W/merge-response.json" 2>"$W/merge.err"; then
+    _merged_sha=$(jq -er '.sha | select(test("^[0-9a-f]{40}$"))' "$W/merge-response.json") || { log "merge response missing SHA; observation will alert"; exit 1; }
+    printf '%s %s %s\n' "$_merged_sha" "$pr" "$GATE_SHA" >> "$S/slot-merged-heads"
     log "PR #$pr merge requested"
   else
     log "PR #$pr merge failed: $(head -c 300 "$W/merge.err")"

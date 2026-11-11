@@ -62,8 +62,11 @@ class PilotGitTests(unittest.TestCase):
            ' subprocess.run(["/usr/bin/git","-C",repo,"config",key,value],check=True)\n')
    cli.write_text('#!'+sys.executable+'\n'+script);cli.chmod(0o755)
    cfg=configuration(r);home=Path(t)/'home';(home/'.cache/baloot-gate-slots').mkdir(parents=True);cfg['home']=str(home)
+   import isolation_flows
+   tools=Path(t)/'tools';tools.mkdir();(tools/'hooks').mkdir()
+   for name in ('heavy.sh','.gate.lock','.gate.lock.2'):(tools/name).touch()
    argv=['isolate.py','--flow','prep-fix','--workspace',str(w),'--',str(cli),'exec','-C',str(r),'-']
-   with patch.object(isolate,'STATE',state),patch.object(sys,'argv',argv), \
+   with patch.object(isolation_flows,'ROOT',tools),patch.object(isolate,'STATE',state),patch.object(sys,'argv',argv), \
         patch.object(isolate,'configuration',return_value=cfg),patch.object(isolate,'preflight',return_value='missing tracer'), \
         contextlib.redirect_stderr(io.StringIO()):
     self.assertEqual(isolate.main(),0)

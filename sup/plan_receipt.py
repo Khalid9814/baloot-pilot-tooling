@@ -72,7 +72,7 @@ def executable(plan,receipt,files,owner,read,commit_exists):
 
 
 def inventory(pilot,legacy):
-    names=('merge_enforcement.py','merge_slot.py','owner_requests.py','owner-ask.py','github-ask.sh',
+    names=('merge_enforcement.py','merge_record.py','merge_producer.py','merge_independent.py','merge_slot.py','owner_requests.py','owner-ask.py','github-ask.sh',
            'approve-github.sh','record-gate-pass.py','ensure-plan-token.py','enforcement-selftest.sh','merge-slot-yield.sh','plan-bind-locks.py',
            'ledger-approval-check.sh','owner-ledger-chain.py','checks-judge.sh','packet-hash.sh','packet-dryrun.sh',
            'accept-packet.sh','review.sh','patch-id.sh','digest.sh','selftest.sh','enforce-case-map.json')

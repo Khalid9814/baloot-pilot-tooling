@@ -989,6 +989,15 @@ if [ -n "$fixpr" ]; then
   # A pending squash marker is work by itself: do not take the no-change exit.
   if [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$br")" ] && [ ! -e "$S/squash-$fixpr" ] && [ -z "$bodyupd" ] && [ -z "${_infra_only:-}" ]; then
     log "PR #$fixpr fix round $((cnt + 1)) produced no change"
+    # Lesson 322 (#1726 rounds 3-4): the fix phase stopped with LIBRARY_ADMISSION_MISSING as instructed, but that statement never
+    # reached the next round's phase A (it reads only the evidence), so phase A admitted nothing and the fix stopped again. Carry it
+    # into the evidence as an explicit admission request so the next phase A appends it before any code.
+    if _lam=$(grep -hE '^\**LIBRARY_ADMISSION_MISSING:' "$W/fix.out" 2>/dev/null | head -3) && [ -n "$_lam" ]; then
+      { echo; echo "## PHASE A MUST ADMIT (previous fix round stopped for a missing admission, $(date -u +%FT%TZ); lesson 322)"
+        echo "The previous fix phase needed an API that is not in the admission record. Phase A of the next round must APPEND a LIBRARY_ADMISSION line for it (installed library/API only; otherwise STATE: DEPENDENCY_REQUEST):"
+        printf '%s\n' "$_lam"; } >> "$S/evidence-$fixpr.md"
+      log "PR #$fixpr: LIBRARY_ADMISSION_MISSING carried into the evidence for the next phase A (lesson 322)"
+    fi
     # Polish fix 2 (lesson 185, extends lesson 167 to fix rounds): a no-change round that reports a decision it cannot take
     # (scope, dependency, history rewrite, policy) cannot be fixed by repeating it: escalate now with the agent's statement.
     if grep -qE '^\**STATE: *(SCOPE_UPDATE_REQUIRED|DEPENDENCY_REQUEST|BLOCKED)' "$W/fix.out" "$W/fix.out.log" 2>/dev/null; then

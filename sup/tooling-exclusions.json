@@ -120,6 +120,10 @@
       "reason": "runtime/backup or sensitive file rule: *.bak*"
     },
     {
+      "path": "autoreview/cloud/pool.bak-1851",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
       "path": "autoreview/cloud/system.md.bak-l220",
       "reason": "runtime/backup or sensitive file rule: *.bak*"
     },
@@ -978,6 +982,10 @@
     {
       "path": "sup/main-known-only.py.bak-polish-f2.1794407347",
       "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "sup/owner-chain-seed.json",
+      "reason": "outside declared source inventory"
     },
     {
       "path": "sup/p2defer.log",

@@ -61,7 +61,9 @@ def identity(pr,provider):
 def completion_enforced(state):
     root=Path(state);root.mkdir(parents=True,exist_ok=True)
     marker=root/'enforce-merge-record'
-    if not marker.exists() and not marker.is_symlink():return True
+    if not marker.exists() and not marker.is_symlink():
+        print('CRIT UNENFORCED_MERGE_RECORD: staged default pending supervisor live probe',file=sys.stderr)
+        return False
     if marker.is_symlink():raise ValueError('invalid enforce-merge-record marker; merge refused')
     mode=marker.read_text().strip()
     if mode=='enforce':return True  # compatible with an existing explicit activation
@@ -70,10 +72,10 @@ def completion_enforced(state):
     return False
 
 
-def merge(repo,state,n):
+def merge(repo,state,n,require_completion=False):
     # Default completion enforcement is independent of plan installation.
     candidate(repo,state,n)
-    if not completion_enforced(state):return
+    if not require_completion and not completion_enforced(state):return
     from plan_evidence import Provider
     from plan_completion import Completion
     plan=dict(slices=[],execution_policy={},ext_sources={})

@@ -283,11 +283,14 @@ class RuntimeFix2(unittest.TestCase):
     reference=runtime.RuntimeMerge.reference
     publish=runtime.RuntimeMerge.publish
     gate_then_fake_put=runtime.RuntimeMerge.gate_then_fake_put
-    def test_default_requires_record_and_explicit_emergency_staged_is_crit(self):
+    def test_default_staged_and_explicit_enforce_requires_record(self):
         (self.state/'enforce-merge-record').unlink()
         self.pr['body']='(S)';(self.root/'data.json').write_text(json.dumps(self.data))
+        p=self.gate_then_fake_put();self.assertEqual(p.returncode,0,p.stderr)
+        self.assertEqual(plan_alerts(self.state,self.root/'missing')['enforcement-merge-record'][0],'CRIT')
+        (self.root/'put').unlink()
+        (self.state/'enforce-merge-record').write_text('enforce\n')
         p=self.gate_then_fake_put();self.assertNotEqual(p.returncode,0);self.assertFalse((self.root/'put').exists())
-        self.assertNotIn('enforcement-merge-record',plan_alerts(self.state,self.root/'missing'))
         (self.state/'enforce-merge-record').write_text('staged\n')
         p=self.gate_then_fake_put();self.assertEqual(p.returncode,0,p.stderr)
         self.assertIn('UNENFORCED_MERGE_RECORD',p.stderr)

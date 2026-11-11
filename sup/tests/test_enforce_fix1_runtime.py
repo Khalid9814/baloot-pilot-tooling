@@ -19,14 +19,14 @@ class RuntimeMerge(unittest.TestCase):
         self.env=dict(os.environ,GIT_AUTHOR_NAME='fixture',GIT_AUTHOR_EMAIL='fixture@local',GIT_COMMITTER_NAME='fixture',GIT_COMMITTER_EMAIL='fixture@local')
         self.git('init','-q','--bare','-b','main',str(self.root/'origin.git'),cwd=self.root)
         self.git('clone','-q',str(self.root/'origin.git'),str(self.root/'repo'),cwd=self.root)
-        self.repo=self.root/'repo';(self.repo/'a.txt').write_text('base\n');self.git('add','.');self.git('commit','-qm','base');self.git('push','-q','origin','HEAD:main')
-        self.git('checkout','-qb','topic');(self.repo/'a.txt').write_text('feature\n');self.git('commit','-qam','feature');self.head=self.git('rev-parse','HEAD').strip()
+        self.repo=self.root/'repo';file=self.repo/getattr(self,'fixture_path','a.txt');file.parent.mkdir(parents=True,exist_ok=True);file.write_text('base\n');self.git('add','.');self.git('commit','-qm','base');self.git('push','-q','origin','HEAD:main')
+        self.git('checkout','-qb','topic');file.write_text('feature\n');self.git('commit','-qam','feature');self.head=self.git('rev-parse','HEAD').strip()
         self.git('push','-q','origin','HEAD:refs/pull/7/head')
         self.state=self.root/'state';self.state.mkdir();(self.state/'enforce-merge-record').write_text('enforce\n');(self.state/'plan-packets').mkdir()
         (self.state/'plan-packets/S.md').write_text('TASK_CODE: S\nEXPECTED_FILES: ["a.txt"]\n')
         self.comments={}
         self.pr=dict(number=7,state='open',title='fix (S)',body='(S)',created_at='2026-11-10T00:00:00Z',head=dict(sha=self.head,ref='topic'),base=dict(sha=self.git('rev-parse','origin/main').strip()))
-        self.data=dict(pr=self.pr,comments={},files=[dict(filename='a.txt')])
+        self.data=dict(pr=self.pr,comments={},files=[dict(filename=getattr(self,'fixture_path','a.txt'))])
         self.bin=self.root/'bin';self.bin.mkdir()
         gh=self.bin/'gh';gh.write_text('#!'+sys.executable+'\n'+GH_STUB);gh.chmod(0o755)
         self.env.update(PATH=str(self.bin)+':'+os.environ['PATH'],FIXTURE_DATA=str(self.root/'data.json'),PUT_MARKER=str(self.root/'put'),PILOT_PLAN=str(self.root/'missing'))
@@ -115,10 +115,10 @@ if method=="POST" and path.endswith("/issues/7/comments"):
 if method=="PATCH" and path.endswith("/pulls/7"):
  d["pr"].update(json.load(sys.stdin));Path(os.environ["FIXTURE_DATA"]).write_text(json.dumps(d));print(json.dumps(d["pr"]));sys.exit(0)
 if "/actions/runs?" in path:print("1\t10\tpull_request\t2026-11-11T00:00:00Z\tcompleted\tsuccess\tCI\turl".replace("\t","\t"))
-elif "/actions/runs/1/jobs?" in path:print("quality\tcompleted\tsuccess\turl".replace("\t","\t"))
+elif "/actions/runs/1/jobs?" in path:print("quality\tcompleted\t"+d.get("ci_conclusion","success")+"\turl")
 elif "/check-runs?" in path:pass
 elif "/rules/branches/main" in path:print(json.dumps([dict(type="required_status_checks",parameters=dict(required_status_checks=[dict(context="quality")]))]))
-elif "/issues/7/comments?" in path:print(json.dumps([d.get("head_comments",[])+[c for c in d["comments"].values() if c["issue_url"].endswith("/issues/7")]]))
+elif "/issues/7/comments?" in path:print(json.dumps([d.get("head_comments",[])+[c for c in d["comments"].values() if c["issue_url"].endswith("/issues/7")]] if "--slurp" in a else d.get("head_comments",[])+[c for c in d["comments"].values() if c["issue_url"].endswith("/issues/7")]))
 elif "/issues/comments/" in path:
  n=path.split("/issues/comments/")[1].split("?")[0];print(json.dumps(next(c for u,c in d["comments"].items() if u.endswith("issuecomment-"+n))))
 elif "/pulls/7/files" in path:print(json.dumps([d["files"]] if "--slurp" in a else d["files"]))

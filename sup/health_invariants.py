@@ -97,7 +97,9 @@ def plan_alerts(state,plan=None):
     alerts={}
     marker=root/'enforce-merge-record'
     try:
-        if marker.exists() or marker.is_symlink():
+        if not marker.exists() and not marker.is_symlink():
+            alerts['enforcement-merge-record']=('CRIT','UNENFORCED_MERGE_RECORD: staged default pending supervisor live probe')
+        elif marker.exists() or marker.is_symlink():
             if marker.is_symlink() or marker.read_text().strip() not in ('enforce','staged'):
                 alerts['enforcement-merge-record']=('CRIT','invalid enforce-merge-record marker; merges refused')
             elif marker.read_text().strip()=='staged':

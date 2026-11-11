@@ -22,8 +22,8 @@ REPO='Khalid9814/baloot-platform'
 class Provider:
     def __init__(self,plan,state,repo,merged=None,open_prs=None):
         self.plan=plan;self.state=Path(state);self.repo=Path(repo);self.inputs={};self.memo={}
-        self.owner=Owner(plan,lambda:self.file(TASKS/'claude-ledger.md').decode(),
-                         lambda:self.file(TASKS/'owner-answers.chain.tsv').decode())
+        self.owner=Owner(plan,lambda:self.file(Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))/'claude-ledger.md').decode(),
+                         lambda:self.file(Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))/'owner-answers.chain.tsv').decode())
         self.merged=merged if merged is not None else self.all_merged()
         self.open_prs=open_prs if open_prs is not None else self.api('pulls?state=open&per_page=100',pages=True)
         self.no_light_codes=self.file(self.state/'no-light-gate-codes',missing=b'').decode().splitlines()
@@ -105,12 +105,30 @@ class Provider:
         value=json.loads(source['body'])
         if not isinstance(value,dict):raise ValueError('published evidence is not an object')
         if value.get('kind')=='pilot-review-decision':
-            from merge_producer import source_pass
+            from merge_producer import source_pass, latest_source
             original=self.source_comment(value['source'])
             from merge_slot import review_reference
             review_reference(original,value['pr'])
             if value.get('verdict')!='PASS' or not source_pass(original,value['head'],value['model']):
                 raise ValueError('translated review no longer PASS')
+            comments=self.api(f'issues/{value["pr"]}/comments?per_page=100',pages=True)
+            latest=latest_source(comments,value['head'],value['model'])
+            if not latest or latest['id']!=original['id']:
+                raise ValueError('translated review superseded by later decision')
+        if value.get('kind')=='pilot-merge-decision':
+            from plan_records import utc
+            comments=self.api(f'issues/{value["pr"]}/comments?per_page=100',pages=True)
+            candidates=[]
+            for c in comments:
+                try:decision=json.loads(c.get('body',''))
+                except ValueError:continue
+                if not isinstance(decision,dict):continue
+                if (decision.get('kind')=='pilot-merge-decision' and decision.get('pr')==value['pr'] and
+                    decision.get('head')==value['head'] and decision.get('model')==value['model']):
+                    candidates.append(c)
+            latest=max(candidates,key=lambda c:(utc(c['created_at']),c['id'])) if candidates else None
+            if value.get('verdict')!='PASS' or not latest or latest['id']!=source['id']:
+                raise ValueError('merge decision is not the latest same-head PASS')
         return value
 
     def archive(self,path):
@@ -285,7 +303,17 @@ class Provider:
             path=self.state/'plan-packets'/f'{code}.md'
             bases=re.findall(r'^MEASURED_BASE: ([0-9a-f]{40})$',self.file(path).decode(),re.M)
             if len(bases)!=1:return False
-            callback(s,path,bases[0])
+            result=callback(s,path,bases[0])
+            if not isinstance(result,dict) or result.get('agreement_sha256')!=sha(raw):return False
+            from merge_producer import validate_authored
+            from plan_pr import merge_record
+            record=merge_record(pr,self)
+            validate_authored(record,pr)
+            if set(record['author_assessment'].get('scope',[]))!=set(self.changed_files(pr['number'])):return False
+            for ref in record['decisions']:
+                decision=self.published(ref)
+                if (decision.get('kind')!='pilot-merge-decision' or decision.get('pr')!=pr['number'] or
+                    decision.get('slice_id')!=code or decision.get('objective')!=s['objective']):return False
         return True
 
     def lock_decision(self,row):

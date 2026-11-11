@@ -24,6 +24,18 @@ def ready(row):
             row.get('review_pass') is True and row.get('state','OPEN') == 'OPEN')
 
 
+def slot_ready(row):
+    # Lesson 325: draft required checks run only after slot entry marks Ready.
+    return (row.get('up_to_date') is True and row.get('no_red') is True and
+            row.get('review_pass') is True and row.get('state','OPEN')=='OPEN')
+
+
+def no_red(text):
+    rows=list(csv.reader(io.StringIO(text),delimiter='\t',strict=True))
+    return bool(rows) and all(len(r)>=3 and r[1] in ('queued','in_progress','completed','waiting','pending','requested') and
+        (r[1]!='completed' or r[2] in ('success','neutral','skipped')) for r in rows)
+
+
 def askable(row, kind='GITHUB-APPROVAL'):
     return (ready(row) and ((kind=='MERGE-APPROVAL' and row.get('owner_merge') is True) or
             (kind=='GITHUB-APPROVAL' and row.get('github') is True and not row.get('owner_merge'))))
@@ -31,8 +43,8 @@ def askable(row, kind='GITHUB-APPROVAL'):
 
 def ordered(rows):
     eligible=[r for r in rows if r.get('prepared') and not r.get('held') and not r.get('owner_merge') and
-              (not r.get('github') or (r.get('approved') is True and ready(r)))]
-    return sorted(eligible,key=lambda r:(not (r.get('github') and r.get('approved') and ready(r)),
+              (not r.get('github') or (r.get('approved') is True and slot_ready(r)))]
+    return sorted(eligible,key=lambda r:(not (r.get('github') and r.get('approved') and slot_ready(r)),
                                         not r.get('priority'),not r.get('first'),r['number']))
 
 
@@ -153,6 +165,7 @@ def collect_row(repo,state,p,required):
         row['up_to_date']=check.returncode==0
         text=run(['bash',os.environ.get('GA_CHECKS_JUDGE',str(SUP/'checks-judge.sh')),row['head']])
         row['green']=required_green(text,required)
+        row['no_red']=no_red(text)
         row['ruleset_ready']=required_green(text,['classifier','game-protocol-contract-index'])
         comments=pages(f"issues/{p['number']}/comments?per_page=100")
         row['review_pass']=review_pass(state,p['number'],row['head'],comments)
@@ -235,7 +248,7 @@ def main(argv=None):
         result=ordered(rows)
         if decision['next']:
             result=sorted(result,key=lambda r:r['number']!=decision['next'])
-        priority=next((r for r in result if r.get('github') and r.get('approved') and ready(r)),None)
+        priority=next((r for r in result if r.get('github') and r.get('approved') and slot_ready(r)),None)
         if a.command=='guard':
             return 12 if ((decision['next'] and decision['next']!=a.pr) or (not decision['next'] and priority and priority['number']!=a.pr)) else 0
         (Path(a.state)/'owner-merge-priority').write_text(str(decision['next'] or (priority['number'] if priority else ''))+'\n')

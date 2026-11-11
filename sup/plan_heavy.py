@@ -40,6 +40,10 @@ def merge_only(git,base,head):
     return True
 
 
+# Exact chained owner standing merge-slot decision (2026-11-09T15:57:53Z).
+CI_BASIS_SHA='7b5132ea491c800d6d4e72c6fc8126a0c3f739e5774ae323dcadc0720902cedd'
+
+
 def light_basis(owner,pr,excluded):
     if any(code and code in pr['title'] for code in excluded):return False
     for span,block in owner.blocks():
@@ -56,5 +60,7 @@ def gate_pass(pr,rows,git,owner=None,excluded=(),disposition=False,exception=Fal
     head=pr['head']['sha'];branch=pr['head']['ref']
     if any(r['mode']=='heavy' and r['branch']==branch and merge_only(git,r['head'],head) for r in rows):return True
     if exception and not any(code and code in pr['title'] for code in excluded):return True
-    if owner is not None and light_basis(owner,pr,excluded):return True
+    if owner is not None:
+        if any(sha(block.encode())==CI_BASIS_SHA for _,block in owner.blocks()):return True
+        if light_basis(owner,pr,excluded):return True
     return bool(pr.get('merged_at') and (disposition or any(r['mode']=='post-merge-main' and r['branch']=='main' and r['head']==pr['merge_commit_sha'] for r in rows)))

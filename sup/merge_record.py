@@ -42,7 +42,7 @@ def save(path,value):
 def provider():
     # This writer needs only exact comment reads; no plan/gate scans or live state.
     p=Provider.__new__(Provider)
-    p.api=lambda path:api(path)
+    p.api=lambda path,pages=False: globals()['pages'](path) if pages else api(path)
     return p
 
 
@@ -98,8 +98,10 @@ def write_record(state,n,head):
     record['pr']=n
     record['source_decisions']=decisions
     record['source_independent_review']=value['independent_review']
-    record['decisions']=[dict(publish(n,d,comments),model=d['model']) for d in documents]
-    record['independent_review']=publish(n,review,comments)
+    # Keep the validated authored references; re-posting a normalized copy
+    # can change decision precedence and duplicate the author's prose.
+    record['decisions']=decisions
+    record['independent_review']=value['independent_review']
     for key in ('github_approval','owner_merge_approval'):
         if key in value:record[key]=value[key]
     ref=publish(n,record,comments)
@@ -147,17 +149,20 @@ def main():
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--state',required=True)
     ap.add_argument('--pr',type=int,required=True);ap.add_argument('--head')
     ap.add_argument('--produce',action='store_true');ap.add_argument('--dry-run',action='store_true')
+    ap.add_argument('--repo',default='/home/khalid/work/baloot-platform')
+    ap.add_argument('--plan',default=os.environ.get('PILOT_PLAN','/home/khalid/work/codex-tasks/master-plan.json'))
     a=ap.parse_args()
     global api
     original=api
     try:
-        if a.dry_run:api=DryRun(original)
         head=a.head or api(f'pulls/{a.pr}')['head']['sha']
+        from merge_probe import preflight
+        preflight(a.state,a.pr,head,a.repo,a.plan,a.produce)
+        if a.dry_run:return 0
         if a.produce:
             from merge_producer import produce
-            produce(a.state,a.pr,head)
+            produce(a.state,a.pr,head,plan_path=a.plan)
         write_record(a.state,a.pr,head)
-        if a.dry_run:print('DRY-RUN producer/writer/checker PASS; GitHub writes: 0')
         return 0
     except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as error:
         print('merge-record writer refused: '+str(error),file=sys.stderr);return 1

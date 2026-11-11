@@ -33,11 +33,13 @@ def complete(pr,slice_,engine,ext=False,require_merged=True):
     if not identifies(pr,code,ext,pr.get('task_marker')):return False
     paths=p.changed_files(pr['number'])
     expected=slice_.get('expected_files') or p.packet_paths(code)
-    if not expected or not set(paths)&set(expected):return False
+    # GitHub's actual diff is completion scope; prose packets are not parsed.
+    if not paths or (expected and not set(paths)<=set(expected)):return False
     if not p.ci_green(head):return False
     try:r=merge_record(pr,p)
     except (ValueError,KeyError,TypeError,OSError):return False
     if not p.verify_agreement(r.get('agreement'),code,pr):return False
+    if r.get('author_assessment',{}).get('scope') is not None and set(r['author_assessment']['scope'])!=set(paths):return False
     target=code if pr.get('pre_plan') else slice_.get('objective')
     review=r.get('independent_review',{})
     if not independent(review,r.get('author'),code,r.get('finding_sha256'),head,target):return False

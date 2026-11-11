@@ -142,7 +142,7 @@ class Core(unittest.TestCase):
             self.assertFalse(self.engine([s]).done('S'));setattr(self.p,field,old)
         for mutate in [lambda x:x.pop('agreement'),lambda x:x.update(author_assessment={}),lambda x:x['independent_review'].update(head='f'*40),lambda x:x['independent_review']['reviewer'].update(instance='writer')]:
             bad=copy.deepcopy(r);mutate(bad);self.publish(p,bad);self.assertFalse(self.engine([s]).done('S'))
-        self.publish(p,r);self.p.paths=['.github/workflows/a.yml','a.txt'];self.p.owner.exact_ok=False
+        self.publish(p,r);self.p.paths=['.github/workflows/a.yml','a.txt'];s['expected_files']=list(self.p.paths);self.p.owner.exact_ok=False
         self.assertFalse(self.engine([s]).done('S'));self.p.owner.exact_ok=True;self.assertTrue(self.engine([s]).done('S'))
         self.p.paths=['AGENTS.md','a.txt'];p['merged_at']=None
         self.assertFalse(complete(p,s,self.engine([s]),require_merged=False))

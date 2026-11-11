@@ -198,7 +198,7 @@ merge_gate() { # pr branch
     || { log "PR #$pr gate: review PASS line on ${GATE_SHA:0:8} has no local review record; waiting for the review collector"; return 1; }
   # Publish both collected decisions, the slot assessment and body record BEFORE
   # the final all-checks wait. A body edit starts edited-triggered workflows.
-  if ! python3 "$D/sup/merge_record.py" --produce --state "$S" --pr "$pr" --head "$GATE_SHA"; then
+  if ! python3 "$D/sup/merge_record.py" --produce --state "$S" --repo "$W/repo" --pr "$pr" --head "$GATE_SHA"; then
     # Only an explicit emergency staged switch may bypass publication failure.
     if [ ! -e "$S/enforcement-plan-installed" ] && python3 - "$D/sup" "$S" <<'PYMODE'
 import sys

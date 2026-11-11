@@ -176,7 +176,7 @@ class WriterE2E(unittest.TestCase):
     def writer(self):
         f=self.flow
         return subprocess.run([sys.executable,str(SUP/'merge_record.py'),'--state',str(f.state),
-            '--pr','7','--head',f.head],env=f.env,capture_output=True,text=True)
+            '--repo',str(f.repo),'--pr','7','--head',f.head],env=f.env,capture_output=True,text=True)
 
     def test_real_writer_to_real_completion_checker_no_fixture_merge_record(self):
         f=self.flow;self.assertNotIn('MERGE_RECORD:',f.pr['body'])
@@ -223,7 +223,7 @@ class WriterE2E(unittest.TestCase):
                 else:marker.unlink(missing_ok=True)
                 script='D="$1"; S="$2/state"; pr=7; GATE_SHA="$3"; log() { echo "$*"; }; gate() {\n'+block+'\necho REACHED_CHECK_WAIT; }; gate'
                 result=subprocess.run(['bash','-c',script,'_',str(SUP.parent),str(f.root),f.head],env=f.env,capture_output=True,text=True)
-                self.assertEqual('REACHED_CHECK_WAIT' in result.stdout,mode=='staged',result.stderr)
+                self.assertEqual('REACHED_CHECK_WAIT' in result.stdout,mode in (None,'staged'),result.stderr)
 
     def test_actual_review_mark_check_and_landing_migration(self):
         f=self.flow;c=comment(f.head);f.data['head_comments']=[c]

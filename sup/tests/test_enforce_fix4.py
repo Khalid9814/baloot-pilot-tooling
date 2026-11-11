@@ -48,11 +48,11 @@ class ProducerFlow(unittest.TestCase):
         log=self.root/'gate.log';log.write_text('fixture heavy gate PASS\n')
         subprocess.run([sys.executable,str(SUP/'record-gate-pass.py'),'--state',str(self.state),
             '--head',self.head,'--branch','topic','--log',str(log),'--mode','heavy'],check=True,capture_output=True)
-        (self.state/'enforce-merge-record').unlink()  # Default must enforce.
+        (self.state/'enforce-merge-record').write_text('enforce\n')
 
     def produce(self,*extra):
         return subprocess.run([sys.executable,str(SUP/'merge_record.py'),'--produce',
-            '--state',str(self.state),'--pr','7',*extra],env=self.env,capture_output=True,text=True)
+            '--state',str(self.state),'--repo',str(self.repo),'--pr','7',*extra],env=self.env,capture_output=True,text=True)
 
     def test_producer_writer_checker_from_raw_comments_with_no_assessment_or_decision_json(self):
         self.assertNotEqual(self.gate_then_fake_put().returncode,0)
@@ -71,15 +71,13 @@ class ProducerFlow(unittest.TestCase):
         (self.root/'data.json').write_text(json.dumps(before));(self.root/'put').unlink()
         self.assertNotEqual(self.gate_then_fake_put().returncode,0);self.assertFalse((self.root/'put').exists())
 
-    def test_dry_run_same_flow_never_mutates_github_even_on_empty_state(self):
+    def test_dry_run_same_flow_never_mutates_github_and_uses_real_completion(self):
         before=(self.root/'data.json').read_bytes()
         # Publication overlay runs producer and actual writer/checker round trip.
-        for path in self.state.iterdir():
-            if path.is_file():path.unlink()
         result=self.produce('--dry-run');self.assertEqual(result.returncode,0,result.stderr)
         self.assertIn('GitHub writes: 0',result.stdout)
         self.assertEqual((self.root/'data.json').read_bytes(),before)
-        self.assertTrue((self.state/'merge-records'/f'7-{self.head}.json').exists())
+        self.assertFalse((self.state/'merge-records'/f'7-{self.head}.json').exists())
         self.assertNotIn('MERGE_RECORD:',json.loads(before)['pr']['body'])
 
     def test_pre_review_shape_and_placeholder_refusal(self):
@@ -130,8 +128,8 @@ class Boundaries(unittest.TestCase):
     def test_default_enforce_emergency_staged_crit_and_invalid_marker(self):
         with tempfile.TemporaryDirectory() as d:
             state=Path(d);marker=state/'enforce-merge-record'
-            self.assertTrue(completion_enforced(state))
-            self.assertNotIn('enforcement-merge-record',plan_alerts(state,state/'missing'))
+            self.assertFalse(completion_enforced(state))
+            self.assertEqual(plan_alerts(state,state/'missing')['enforcement-merge-record'][0],'CRIT')
             marker.write_text('staged\n');self.assertFalse(completion_enforced(state))
             self.assertEqual(plan_alerts(state,state/'missing')['enforcement-merge-record'][0],'CRIT')
             marker.write_text('bad\n')

@@ -124,16 +124,25 @@ def plan_environment(a,plan,pn=None):
     return pn.real_env(ns)
 
 
-def main():
+def main(argv=None):
     ap=argparse.ArgumentParser()
     ap.add_argument('command',choices=['candidate','merge','observe'])
     ap.add_argument('--pr',type=int)
+    ap.add_argument('--require-completion',action='store_true',help='force real completion even during staged landing')
+    ap.add_argument('--probe-evidence',action='store_true',help='producer/writer GET-only overlay, followed by real merge completion')
     ap.add_argument('--repo',default='/home/khalid/work/baloot-platform')
     ap.add_argument('--state',default=str(PILOT/'baloot-state'))
     ap.add_argument('--plan',default=os.environ.get('PILOT_PLAN',str(TASKS/'master-plan.json')))
-    a=ap.parse_args()
+    a=ap.parse_args(argv)
     from plan_errors import Fatal
     try:
+        if a.probe_evidence:
+            if a.command!='merge':raise ValueError('probe-evidence requires merge')
+            from merge_probe import preflight
+            from merge_record import api
+            head=api(f'pulls/{a.pr}')['head']['sha']
+            preflight(a.state,a.pr,head,a.repo,a.plan,True)
+            return 0
         if a.command=='candidate':
             candidate(a.repo,a.state,a.pr);return 0
         from enforce_plan import load
@@ -144,7 +153,7 @@ def main():
             raise
         if a.command=='observe':merge_independent.observe(a.repo,a.state)
         if plan is None:
-            if a.command=='merge':merge_independent.merge(a.repo,a.state,a.pr)
+            if a.command=='merge':merge_independent.merge(a.repo,a.state,a.pr,a.require_completion)
             return 0
         env=plan_environment(a,plan)
         if not hasattr(env,'completion'):raise ValueError('completion verifier unavailable')

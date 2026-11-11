@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Chooser CLI and the actual prep queue/roadmap dispatch, entirely offline."""
+from contextlib import redirect_stderr, redirect_stdout
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+from unittest.mock import patch
+import unittest
+
+from sup.tests.test_plan_enforcement import Base, PN, SUP
+
+
+class SliceOutput(Base):
+    def setUp(self):
+        super().setUp()
+        self.plan = json.loads((SUP / 'tests/fixtures/plan-selection.json').read_text())
+        self.plan_path = self.root / 'plan.json'
+        self.receipt = self.root / 'receipt.md'
+        self.handoff = self.root / '.autopilot'
+        self.handoff.mkdir()
+
+    def save(self):
+        self.plan_path.write_text(json.dumps(self.plan))
+
+    def receipt_ok(self):
+        lines = ['STATUS: FINAL', 'PILOT_COMMIT: ' + 'a' * 40, 'INDEPENDENT_REVIEWER: fixture non-author']
+        lines += [f'PILOT_FILE_SHA256: {PN.sha256_file(p)} {p}' for p in PN.RECEIPT_FILES]
+        lines += [f'CASE_{case}: PASS fixture evidence' for case in PN.CASES]
+        self.receipt.write_text('\n'.join(lines) + '\n')
+
+    def choose(self, env=None):
+        self.save()
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch.object(PN, 'real_env', return_value=env or self.env()) as live, redirect_stdout(stdout), redirect_stderr(stderr):
+            rc = PN.main(['choose', '--slice-id', '--plan', str(self.plan_path), '--receipt', str(self.receipt),
+                          '--completions', str(self.root / 'completions.tsv'), '--handoff-dir', str(self.handoff)])
+        return rc, stdout.getvalue(), stderr.getvalue(), live
+
+    def test_not_verified_is_no_task_before_live_inputs(self):
+        self.plan['enforcement_status'] = 'PENDING_PILOT_CHANGE'
+        self.receipt_ok()
+        rc, out, err, live = self.choose()
+        self.assertEqual((rc, out), (4, 'NO_TASK\n'))
+        self.assertIn('not VERIFIED', err)
+        live.assert_not_called()
+        self.assertEqual(list(self.handoff.iterdir()), [])
+
+    def test_missing_receipt_is_no_task_before_live_inputs(self):
+        rc, out, err, live = self.choose()
+        self.assertEqual((rc, out), (4, 'NO_TASK\n'))
+        self.assertIn('receipt unreadable', err)
+        live.assert_not_called()
+
+    def test_positive_fixture_selects_first_eligible_and_copies_exact_packet(self):
+        self.receipt_ok()
+        packet = self.packet(self.plan['slices'][1])
+        rc, out, err, live = self.choose()
+        self.assertEqual((rc, out), (0, 'S2\n'), err)
+        self.assertEqual((self.handoff / 'chosen-item.txt').read_text().splitlines()[0], 'S2')
+        self.assertEqual((self.handoff / 'task-packet.md').read_bytes(), packet.read_bytes())
+        live.assert_called_once()
+
+    def test_missing_packet_has_no_fallback(self):
+        self.receipt_ok()
+        rc, out, err, _ = self.choose()
+        self.assertEqual((rc, out), (1, 'NO_TASK\n'))
+        self.assertEqual(list(self.handoff.iterdir()), [])
+
+    def test_unapproved_authority_is_no_task(self):
+        self.receipt_ok()
+        self.plan['authority']['status'] = 'PENDING'
+        rc, out, _, live = self.choose()
+        self.assertEqual((rc, out), (4, 'NO_TASK\n'))
+        live.assert_not_called()
+
+    def test_unreadable_or_malformed_plan_cli(self):
+        self.plan_path.write_text('{')
+        command = ['python3', str(SUP / 'plan-next.py'), '--slice-id', '--plan', str(self.plan_path)]
+        for missing in (False, True):
+            if missing:
+                self.plan_path.unlink()
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual((result.returncode, result.stdout), (2, 'NO_TASK\n'))
+
+    def test_changed_packet_refuses_handoff(self):
+        self.receipt_ok()
+        self.packet(self.plan['slices'][1])
+        env = self.env()
+        original = env.packet_hash
+        calls = []
+        def changing(path):
+            calls.append(path)
+            if len(calls) > 1:
+                return 'f' * 64
+            return original(path)
+        env.packet_hash = changing
+        rc, out, err, _ = self.choose(env)
+        self.assertEqual((rc, out), (2, 'NO_TASK\n'))
+        self.assertIn('packet changed', err)
+        self.assertEqual(list(self.handoff.iterdir()), [])
+
+
+class PrepDispatch(Base):
+    def dispatch(self, mode='NO_TASK', dedicated=False, priority=False, rc=0):
+        pilot = self.root / 'pilot'
+        (pilot / 'sup').mkdir(parents=True)
+        work = self.root / 'work'
+        (work / 'repo/.autopilot').mkdir(parents=True)
+        for name in ('chosen-item.txt', 'task-packet.md', 'NO_TASK.md'):
+            (work / 'repo/.autopilot' / name).write_text('STALE\n')
+        source = (SUP.parent / 'prep.sh').read_text()
+        start = source.index('PRIO_FILE=""\n# Supervisor 2026-11-07')
+        end = source.index('\nif [ -e .autopilot/NO_TASK.md ]', start)
+        block = source[start:end]
+        fake = pilot / 'sup/plan-next.py'
+        fake.write_text('import os, pathlib, sys\n'
+                        'pathlib.Path(os.environ["TRACE"]).touch()\n'
+                        'mode=os.environ["MODE"]\n'
+                        'if mode == "S2":\n'
+                        ' pathlib.Path(".autopilot/chosen-item.txt").write_text("S2\\nscope\\n")\n'
+                        ' pathlib.Path(".autopilot/task-packet.md").write_text("TASK_CODE: S2\\n")\n'
+                        'print(mode)\n'
+                        'sys.exit(int(os.environ["RC"]))\n')
+        queue = self.state / 'priority-task.md'
+        ded = self.state / 'dedicated.md'
+        if priority:
+            queue.write_text('# PRIORITY TASK fixture\n')
+        if dedicated:
+            ded.write_text('# DEDICATED TASK fixture\n')
+        env = dict(os.environ, D=str(pilot), S=str(self.state), W=str(work), SLOT='6',
+                   DED_PRIO=str(ded) if dedicated else '', BALOOT_HOST='khalidWorks',
+                   TRACE=str(self.root / 'called'), MODE=mode, RC=str(rc))
+        result = subprocess.run(['bash', '-c', 'set -uo pipefail\nlog() { :; }\n' + block + '\nprintf "CONTINUED\\n"\n'],
+                                cwd=work / 'repo', env=env, capture_output=True, text=True)
+        return result, work / 'repo/.autopilot', self.root / 'called'
+
+    def test_priority_queue_bypasses_plan(self):
+        result, handoff, trace = self.dispatch(priority=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(trace.exists())
+        self.assertEqual((handoff / 'chosen-item.txt').read_text().splitlines()[0], '# PRIORITY TASK fixture')
+        self.assertTrue(list(self.state.glob('priority-task.inflight-slot6-*.md')))
+
+    def test_dedicated_queue_bypasses_plan(self):
+        result, handoff, trace = self.dispatch(dedicated=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(trace.exists())
+        self.assertEqual((handoff / 'chosen-item.txt').read_text().splitlines()[0], '# DEDICATED TASK fixture')
+
+    def test_roadmap_no_task_stops_before_implementation(self):
+        result, handoff, trace = self.dispatch()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(trace.exists())
+        self.assertFalse((handoff / 'chosen-item.txt').exists())
+        self.assertTrue((handoff / 'NO_TASK.md').exists())
+        self.assertNotIn('CONTINUED', result.stdout)
+
+    def test_roadmap_positive_continues_with_selected_id(self):
+        result, handoff, trace = self.dispatch(mode='S2')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(trace.exists())
+        self.assertFalse((handoff / 'NO_TASK.md').exists())
+        self.assertEqual((handoff / 'chosen-item.txt').read_text().splitlines()[0], 'S2')
+        self.assertIn('CONTINUED', result.stdout)
+
+    def test_failed_selector_cannot_admit_even_if_it_prints_an_id(self):
+        result, handoff, _ = self.dispatch(mode='S2', rc=2)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((handoff / 'NO_TASK.md').exists())
+        self.assertNotIn('CONTINUED', result.stdout)
+
+    def test_unknown_selector_output_stops(self):
+        result, handoff, _ = self.dispatch(mode='UNKNOWN OUTPUT\nS2')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((handoff / 'NO_TASK.md').exists())
+        self.assertNotIn('CONTINUED', result.stdout)
+
+
+if __name__ == '__main__':
+    unittest.main()

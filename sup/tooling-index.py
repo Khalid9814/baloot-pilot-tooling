@@ -1,14 +1,105 @@
 #!/usr/bin/env python3
-"""Stage the declared source inventory, scan it, and make a local tooling commit."""
+"""Commit all declared tooling sources; credentials refuse the whole snapshot.
+
+No installed secret-scanner library (2026-11-11: importlib.metadata inventory).
+Use credential-format regexes, never prose keywords. Exclusions are committed as
+explicit path/reason records; an already tracked file can never silently disappear.
+"""
 import fcntl
 import fnmatch
 import json
 import os
 from pathlib import Path
-import shutil
+import re
 import subprocess
 import sys
-from datetime import datetime, timezone
+import tempfile
+
+SECRET_FORMATS = {
+    'GitHub credential': r'\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{60,255})\b',
+    'OpenAI credential': r'\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{40,256}\b',
+    'AWS access key': r'\b(?:AKIA|ASIA)[A-Z0-9]{16}\b',
+    'PEM private key': r'-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----',
+    'JWT bearer credential': r'\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{16,}\b',
+    'Slack credential': r'\bxox[baprs]-[A-Za-z0-9-]{20,}\b',
+}
+
+
+def secret_reason(blob):
+    text = blob.decode('utf-8')  # invalid source encoding refuses the snapshot
+    return next((name for name, pattern in SECRET_FORMATS.items() if re.search(pattern, text)), None)
+
+
+def snapshot(root, gd, message):
+    git = ['git', '--git-dir=' + str(gd), '--work-tree=' + str(root)]
+    def run(*a, **kw):
+        return subprocess.run([*git, *a], check=True, **kw)
+    with (gd / 'tooling.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        policy = json.loads((gd / 'tooling-policy.json').read_text())
+        record = 'localci/tooling-exclusions.json' if root.name == 'codex-tasks' else 'sup/tooling-exclusions.json'
+        sources, exclusions, boundaries = [], [], []
+        # Filename keywords are not secrets. Keep only structural/runtime denies.
+        deny = [g for g in policy['deny'] if g not in ('*credential*', '*secret*', '*token*')]
+        for directory in policy['directories']:
+            for parent, dirs, files in os.walk(root / directory, followlinks=False):
+                for d in list(dirs):
+                    p = Path(parent) / d
+                    if d in policy['prune'] or p.is_symlink():
+                        boundaries.append(dict(path=p.relative_to(root).as_posix() + '/',
+                            reason='runtime/non-tooling tree' if d in policy['prune'] else 'symlink: target outside inventory'))
+                        dirs.remove(d)
+                for name in files:
+                    p = Path(parent) / name
+                    rel = p.relative_to(root).as_posix()
+                    reason = ('symlink: target outside inventory' if p.is_symlink() else
+                              next(('runtime/backup or sensitive file rule: ' + g for g in deny if fnmatch.fnmatch(rel, g)), None))
+                    if reason is None and not any(fnmatch.fnmatch(rel, g) for g in policy['allow']) and rel != record:
+                        reason = 'outside declared source inventory'
+                    if reason:
+                        exclusions.append(dict(path=rel, reason=reason))
+                    else:
+                        sources.append(rel)
+        tracked = set(filter(None, run('ls-files', '-z', capture_output=True).stdout.decode().split('\0')))
+        clean = set(sources) | {record}
+        dropped = [s for s in tracked - clean if (root / s).exists()]
+        if dropped:
+            raise ValueError('refusing to untrack existing source: ' + ', '.join(sorted(dropped)))
+        for rel in sorted(clean - {record}):
+            reason = secret_reason((root / rel).read_bytes())
+            if reason:
+                raise ValueError('credential scan refused entire commit: ' + rel + ' (' + reason + ')')
+        data = dict(version=1, scope=policy['directories'], allow=policy['allow'],
+                    excluded_files=sorted(exclusions, key=lambda x:x['path']),
+                    excluded_trees=sorted(boundaries, key=lambda x:x['path']),
+                    scanner='credential formats; no installed secret-scanner library; never exclude on content')
+        target = root / record
+        # All live content writes use the pilot's atomic editor, including this record.
+        with tempfile.TemporaryDirectory(prefix='sol-index-') as tmp:
+            old, new = Path(tmp)/'old', Path(tmp)/'new'
+            new.write_text(json.dumps(data, indent=2) + '\n')
+            safe = Path(__file__).resolve().with_name('safe-edit.py')
+            if target.exists():
+                old.write_text(target.read_text())
+                command = [str(safe), str(target), str(old), str(new)]
+            else:
+                command = [str(safe), '--create', str(target), str(new)]
+            if not target.exists() or target.read_text() != new.read_text():
+                subprocess.run([sys.executable, *command], check=True, stdout=subprocess.DEVNULL)
+        # Force only scanned inventory entries; stale ignores must never hide source.
+        run('add', '-f', '--', *sorted(clean))
+        missing = sorted(s for s in tracked if not (root / s).exists())
+        if missing:
+            run('add', '-u', '--', *missing)
+        staged = list(filter(None, run('ls-files', '-z', capture_output=True).stdout.decode().split('\0')))
+        for rel in staged:
+            if secret_reason(run('show', ':' + rel, capture_output=True).stdout):
+                raise ValueError('staged credential scan refused: ' + rel)
+        run('commit', '--allow-empty', '-q', '--author=Codex Sol <codex@local>', '-m', message)
+        head = run('rev-parse', 'HEAD', capture_output=True, text=True).stdout.strip()
+        print(head)
+        print(f'scanned/tracked {len(staged)} sources; explicit exclusions {len(exclusions)}', file=sys.stderr)
+        return head
 
 
 def main():
@@ -19,69 +110,8 @@ def main():
     if len(args) != 1 or not args[0].strip():
         raise SystemExit('usage: tooling-commit.sh [--ci] "message"')
     base = Path('/home/khalid/work')
-    gd = base / ('ci-tooling.git' if ci else 'ap3-tooling.git')
-    root = base / ('codex-tasks' if ci else 'baloot-autopilot3')
-    git = ['git', '--git-dir=' + str(gd), '--work-tree=' + str(root)]
-    def run(*a, **kw):
-        return subprocess.run([*git, *a], check=True, **kw)
-    with (gd / 'tooling.lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        policy = json.loads((gd / 'tooling-policy.json').read_text())
-        pattern = run('config', '--get', 'tooling.scanPattern', capture_output=True, text=True).stdout.strip()
-        if not pattern:
-            raise SystemExit('missing scan policy')
-        paths = []
-        for directory in policy['directories']:
-            for parent, dirs, files in os.walk(root / directory, followlinks=False):
-                dirs[:] = [d for d in dirs if d not in policy['prune'] and not (Path(parent) / d).is_symlink()]
-                for name in files:
-                    p = Path(parent) / name
-                    rel = p.relative_to(root).as_posix()
-                    if p.is_symlink() or any(fnmatch.fnmatch(rel, g) for g in policy['deny']):
-                        continue
-                    if any(fnmatch.fnmatch(rel, g) for g in policy['allow']):
-                        paths.append(rel)
-        paths = sorted(set(paths))
-        excluded, clean = [], []
-        for rel in paths:
-            r = subprocess.run(['grep', '-qE', pattern, '--', str(root / rel)], stdout=subprocess.DEVNULL)
-            if r.returncode == 0:
-                excluded.append(rel)
-            elif r.returncode == 1:
-                clean.append(rel)
-            else:
-                raise SystemExit('source scan failed: ' + rel)
-        stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
-        backup = Path('/tmp/sol-bak-' + stamp)
-        for p in (gd / 'info/exclude', gd / 'scan-excluded.json'):
-            dest = backup / p.relative_to('/')
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            if p.exists():
-                shutil.copy2(p, dest)
-            else:
-                dest.with_name(dest.name + '.absent').touch()
-        for p, data in ((gd / 'info/exclude', policy['exclude'] + ''.join('/' + s + '\n' for s in excluded)),
-                        (gd / 'scan-excluded.json', json.dumps(excluded, indent=2) + '\n')):
-            tmp = p.with_name(p.name + '.tmp-sol')
-            tmp.write_text(data)
-            os.replace(tmp, p)
-        tracked = run('ls-files', '-z', capture_output=True).stdout.decode().split('\0')
-        remove = [s for s in tracked if s and s not in clean]
-        if remove:
-            run('rm', '--cached', '-q', '--', *remove)
-        # git's ignore policy is applied in addition to the declared inventory.
-        clean = [s for s in clean if subprocess.run([*git, 'check-ignore', '-q', '--no-index', '--', s]).returncode == 1]
-        if clean:
-            run('add', '--', *clean)
-        staged = run('ls-files', '-z', capture_output=True).stdout.decode().split('\0')
-        for rel in filter(None, staged):
-            blob = run('show', ':' + rel, capture_output=True).stdout
-            r = subprocess.run(['grep', '-qE', pattern], input=blob, stdout=subprocess.DEVNULL)
-            if r.returncode != 1:
-                raise SystemExit('staged source scan refused: ' + rel)
-        run('commit', '--allow-empty', '-q', '--author=Codex Sol <codex@local>', '-m', args[0])
-        print(run('rev-parse', 'HEAD', capture_output=True, text=True).stdout.strip())
-        print(f'scanned {len(paths)} sources; excluded {len(excluded)}; tracked {len(list(filter(None, staged)))}', file=sys.stderr)
+    snapshot(base / ('codex-tasks' if ci else 'baloot-autopilot3'),
+             base / ('ci-tooling.git' if ci else 'ap3-tooling.git'), args[0])
 
 
 if __name__ == '__main__':

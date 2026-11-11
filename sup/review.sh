@@ -1,0 +1,60 @@
+#!/bin/bash
+# Supervisor one-page review of an Aqar PR (supervisor 2026-10-30, token reduction).
+# Usage: review.sh <pr>          -> all mechanical checks + what changed since the last reviewed head
+#        review.sh <pr> --mark   -> record the current head/net-diff as supervisor-reviewed (approval bookkeeping)
+set -u
+pr=$1; mode=${2:-}
+A=/home/khalid/work/baloot-autopilot3; S=$A/baloot-state; R=Khalid9814/baloot-platform; REPO=/home/khalid/work/baloot-platform
+REV=$S/sup-reviewed   # lines: <pr> <head> <net-patch-id>
+cd "$REPO" || exit 1
+git fetch -q origin main "+pull/$pr/head:refs/sup/pr$pr" 2>/dev/null || { echo "fetch failed for #$pr"; exit 1; }
+head=$(git rev-parse "refs/sup/pr$pr"); mb=$(git merge-base origin/main "$head")
+EXCL=(':!.autopilot' ':!docs/code-map' ':!contracts/package_file_manifest.json' ':!README.md' ':!docs/architecture/module-inventory.json' ':!app/__tests__/fixtures/theme-paint-inventory.json' ':!admin-web/src/tests/fixtures/theme-paint-inventory.json' ':!test/fixtures/feedback-role-inventory.json')
+pid=$(git diff "$mb" "$head" -- . "${EXCL[@]}" | git patch-id --stable | cut -d' ' -f1)
+if [ "$mode" = --check ]; then
+  # exit 0 only when this exact head, or the same net diff (stable patch-id), carries a recorded review PASS
+  rec=$(awk -v p="$pr" '$1==p{print $2" "$3}' "$REV" 2>/dev/null)
+  [ -n "$rec" ] && { [ "${rec%% *}" = "$head" ] || [ "${rec#* }" = "$pid" ]; } && exit 0
+  exit 1
+fi
+if [ "$mode" = --mark ]; then
+  grep -v "^$pr " "$REV" 2>/dev/null > "$REV.tmp"; echo "$pr $head $pid" >> "$REV.tmp"; mv "$REV.tmp" "$REV"
+  echo "#$pr marked reviewed at ${head:0:8} (patch-id ${pid:0:12})"; exit 0
+fi
+title=$(gh pr view "$pr" -R "$R" --json title,labels --jq '.title+"  ["+([.labels[].name|sub("autopilot:";"")]|join(","))+"]"' 2>/dev/null)
+echo "## #$pr ${head:0:8}  $title"
+prev=$(awk -v p="$pr" '$1==p{print $2" "$3}' "$REV" 2>/dev/null)
+if [ -n "$prev" ]; then
+  ph=${prev% *}; ppid=${prev#* }
+  if [ "$ppid" = "$pid" ]; then echo "SINCE LAST REVIEW (${ph:0:8}): SAME NET DIFF (only base moved) -> previously approved content"
+  else
+    git cat-file -e "$ph" 2>/dev/null || git fetch -q origin "$ph" 2>/dev/null
+    pmb=$(git merge-base origin/main "$ph" 2>/dev/null)
+    echo "SINCE LAST REVIEW (${ph:0:8}) net-diff changed in:"
+    for f in $( { git diff --name-only "$pmb" "$ph" -- . "${EXCL[@]}"; git diff --name-only "$mb" "$head" -- . "${EXCL[@]}"; } | sort -u); do
+      a=$(git diff "$pmb" "$ph" -- "$f" | grep -E '^[-+]' | grep -vE '^(\+\+\+|---)' | md5sum); b=$(git diff "$mb" "$head" -- "$f" | grep -E '^[-+]' | grep -vE '^(\+\+\+|---)' | md5sum)
+      [ "$a" != "$b" ] && echo "  $f"
+    done | head -40
+  fi
+else echo "FIRST REVIEW"; fi
+echo "NET DIFF: $(git diff --shortstat "$mb" "$head" -- . "${EXCL[@]}")"
+git diff --stat=120 "$mb" "$head" -- . "${EXCL[@]}" ':!docs/roadmap' | sort -t'|' -k2 -rn | head -15 | sed 's/^/  /'
+sens=$(git diff --name-only "$mb" "$head" | grep -E '^(prisma/|server/(middleware|auth)/|server/modules/payments/|server/modules/.*/(auth|permission)|admin-web/app/api/admin/proxy/|\.github/workflows/|eslint\.config|package\.json|.*lock\.json|\.gitattributes|docs/ops/SUPERVISOR_RULES)' | head -20)
+[ -n "$sens" ] && { echo "SENSITIVE FILES (read these hunks):"; echo "$sens" | sed 's/^/  /'; }
+d=$(mktemp -d); git worktree add -q --detach "$d" "$head" 2>/dev/null; ln -s "$REPO/node_modules" "$d/node_modules" 2>/dev/null
+chk() { local name=$1; shift; local out; out=$( (cd "$d" && "$@") 2>&1 ); local rc=$?; if [ $rc = 0 ]; then echo "  OK   $name"; else echo "  FAIL $name"; echo "$out" | tail -6 | sed 's/^/       /'; fi; }
+echo "CHECKS:"
+[ -z "$(git diff --name-only "$mb" "$head" -- docs/audits)" ] && echo "  OK   docs/audits untouched" || echo "  FAIL docs/audits changed"
+chk removed-tests python3 -B $A/removed-tests.py "$mb"
+chk removed-refs  python3 -B $A/removed-refs.py "$mb"
+chk proven-kept   python3 -B $A/proven-kept.py "$mb"
+chk diff-hygiene  python3 -B $A/diff-hygiene.py "$mb"
+chk pr-size       env PR_SIZE_BRANCH="$(gh pr view "$pr" -R "$R" --json headRefName --jq .headRefName 2>/dev/null)" python3 -B $A/pr-size.py "$mb"
+[ -f "$d/scripts/generate_state_machine_proof_counts.py" ] && chk proof-counts python3 -S scripts/generate_state_machine_proof_counts.py --check
+[ -f "$d/scripts/generate-functional-readiness-summary.mjs" ] && chk readiness-summary node scripts/generate-functional-readiness-summary.mjs --check
+lost=$(python3 $A/sup/provchk.py "$pr" 2>/dev/null | awk '{print $NF}'); [ "${lost:-0}" = 0 ] && echo "  OK   proven bindings kept (provchk)" || echo "  FAIL provchk lost=$lost"
+git diff --check "$mb" "$head" > /dev/null 2>&1 && echo "  OK   whitespace" || echo "  FAIL whitespace (git diff --check)"
+git -C "$REPO" worktree remove --force "$d" 2>/dev/null
+last=$(gh api "repos/$R/issues/$pr/comments?per_page=100" --jq '[.[]|select(.body|test("VERDICT|pre-review"))]|last|.body' 2>/dev/null | grep -m1 -oE 'VERDICT: [A-Z]+|APPROVE|BLOCK')
+echo "LAST CODEX VERDICT: ${last:-none}"
+echo "NEXT: read sensitive hunks with git diff $mb ${head:0:8} -- <file>; approve with: review.sh $pr --mark"

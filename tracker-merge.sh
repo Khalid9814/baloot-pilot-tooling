@@ -1,0 +1,18 @@
+#!/bin/bash
+# Owner approval 2026-10-23: after every merge, update that PR's row(s) in the Issue #1476 launch tracker.
+# Called by baloot.sh (async) with the merged PR number. Log: tracker.log
+# All merged PRs of the same item are passed together, so a sliced item becomes done only when every slice is merged.
+pr=$1; D=/home/khalid/work/baloot-autopilot3; T=$D/runs/i1476/merge-$pr.tsv
+exec >> "$D/tracker.log" 2>&1
+exec 9> "$D/.tracker.lock"; flock -w 1800 9 || { echo "lock busy for #$pr"; exit 0; }
+echo "$(date -u +%FT%TZ) PR #$pr"
+# Baloot port: Aqar’s i1476 evidence collector is historical run-state data absent from the complete package archive.
+echo "historical i1476 tracker evidence collector is not bundled; skipping this legacy tracker update"
+exit 0
+ids=$(awk -F'\t' -v p="$pr" '$1 == p {print $4 "," $5}' "$T.all" | tr ',' '\n' | grep . | sort -u)
+[ -n "$ids" ] || { echo "  no tracker id in #$pr title/Item line"; rm -f "$T.all"; exit 0; }
+awk -F'\t' -v want="$(echo $ids | tr ' ' ',')" 'BEGIN{n=split(want,w,","); for(i=1;i<=n;i++) W[w[i]]=1}
+  NF>=8 { split($4 "," $5, a, ","); for (k in a) if (a[k] in W) { print; break } }' "$T.all" > "$T"
+rm -f "$T.all"
+echo "  ids: $(echo $ids | tr '\n' ' ') prs: $(cut -f1 "$T" | tr '\n' ' ')"
+python3 "$D/tracker.py" apply "$T"

@@ -1,0 +1,1078 @@
+{
+  "version": 1,
+  "scope": [
+    "."
+  ],
+  "allow": [
+    "*.sh",
+    "*.py",
+    "rules/**",
+    "autoreview/review-prompt.md",
+    "autoreview/MODE",
+    "autoreview/cloud/system.md",
+    "units/*.service",
+    "units/*.timer",
+    "sup/tests/fixtures/**"
+  ],
+  "excluded_files": [
+    {
+      "path": ".baloot.lock",
+      "reason": "runtime/backup or sensitive file rule: *.lock"
+    },
+    {
+      "path": ".gate.lock",
+      "reason": "runtime/backup or sensitive file rule: *.lock"
+    },
+    {
+      "path": ".gate.lock.2",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": ".main-baseline.lock",
+      "reason": "runtime/backup or sensitive file rule: *.lock"
+    },
+    {
+      "path": ".prep-1.lock",
+      "reason": "runtime/backup or sensitive file rule: *.lock"
+    },
+    {
+      "path": ".prep-2.lock",
+      "reason": "runtime/backup or sensitive file rule: *.lock"
+    },
+    {
+      "path": ".prep-3.lock",
+      "reason": "runtime/backup or sensitive file rule: *.lock"
+    },
+    {
+      "path": ".prep-6.lock",
+      "reason": "runtime/backup or sensitive file rule: *.lock"
+    },
+    {
+      "path": ".prep-7.lock",
+      "reason": "runtime/backup or sensitive file rule: *.lock"
+    },
+    {
+      "path": ".prep-claim.lock",
+      "reason": "runtime/backup or sensitive file rule: *.lock"
+    },
+    {
+      "path": ".prep-roadmap.lock",
+      "reason": "runtime/backup or sensitive file rule: *.lock"
+    },
+    {
+      "path": ".tracker.lock",
+      "reason": "runtime/backup or sensitive file rule: *.lock"
+    },
+    {
+      "path": ".watchdog.lock",
+      "reason": "runtime/backup or sensitive file rule: *.lock"
+    },
+    {
+      "path": "LESSONS.md",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "SUPERVISOR.md",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "SUPERVISOR.md.bak-94.1794227935",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "SUPERVISOR_CHECK.md",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "autopilot.sh.bak-id2018",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "autoreview/.scan.lock",
+      "reason": "runtime/backup or sensitive file rule: *.lock"
+    },
+    {
+      "path": "autoreview/autoreview.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "autoreview/cloud/dispatch.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "autoreview/cloud/pool",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "autoreview/cloud/pool.bak-0746",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "autoreview/cloud/pool.bak-0952",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "autoreview/cloud/pool.bak-1446",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "autoreview/cloud/system.md.bak-l220",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "autoreview/cloud/system.md.bak-l230",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "autoreview/cloud/system.md.bak-sh2347",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "autoreview/cloud/system.md.bak-skip2300",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "bak-baloot-autoreview-cloud.sh.1794138353",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-baloot-autoreview-cloud.sh.1794140133",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-baloot.sh.152943",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-baloot.sh.1794119794",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-baloot.sh.1794140100",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-baloot.sh.53.1794159994",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-baloot.sh.push.1794154259",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-clean-runs.sh.160553",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-clean-runs.sh.1794155904",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-clean-runs.sh.53.1794159994",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-clean-runs.sh.67.1794205901",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-gate-summary.sh.1794150037",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-gate-summary.sh.48.1794157915",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-gate-summary.sh.53.1794159994",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-gate-summary.sh.gp42.1794150604",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-gate.sh.153245",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-gate.sh.1794125783",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-gate.sh.1794129243",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-gate.sh.1794140200",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-gate.sh.1794150037",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-gate.sh.53.1794159994",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-gate.sh.60.1794171247",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-gate.sh.75.1794214809",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-gate.sh.84.1794224669",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-gate.sh.gp42.1794150586",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-governor.py.1794140252",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-hook-commit-msg.125435",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-hook-prepare-commit-msg.125435",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-mergegate.sh.1794120420",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-mergegate.sh.1794120435",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-mergegate.sh.1794121641",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-mergegate.sh.1794122584",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-mergegate.sh.1794138893",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-mergegate.sh.1794139428",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-mergegate.sh.1794140100",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-nm-cache.sh.160553",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-nm-cache.sh.84.1794224669",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-premerge.sh.152806",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.153245",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.1794119860",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.1794121110",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.1794124992",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.1794127811",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.1794135680",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.1794135876",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.1794137710",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.1794139323",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.1794140200",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.1794140281",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.1794140641",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.1794141404",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.1794143127",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.1794143930",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.49.1794158154",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.50.1794158190",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.51.1794159202",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.53.1794159994",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.55.1794164749",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.58.1794166962",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.59.1794169026",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.72.1794212045",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.73.1794212272",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.74.1794213875",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.75.1794214809",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.body.1794144013",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.fair.1794147379",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.gp42.1794150604",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.infra.1794150037",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.push.1794154259",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.skn.1794144550",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-prep.sh.wake.1794147912",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-sup_p2defer.sh.152806",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-threads.sh.152806",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-watchdog.py.1794138779",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-watchdog.py.1794138973",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-watchdog.py.1794140252",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-watchdog.py.1794141005",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-watchdog.py.1794142743",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-watchdog.py.1794142812",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-watchdog.py.1794142985",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-watchdog.py.1794154157",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-watchdog.py.1794154794",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-watchdog.py.48.1794157915",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-watchdog.py.53.1794159994",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-watchdog.py.r12.1794154822",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-watchdog.sh.1794139323",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "bak-watchdog.sh.1794140654",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
+      "path": "baloot-autoreview-cloud.sh.bak-107.1794236910",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "baloot-autoreview-cloud.sh.bak-121.1794250972",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "baloot-autoreview-cloud.sh.bak-88.1794226271",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "baloot-log.txt",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "baloot.sh.bak-110.1794237971",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "baloot.sh.bak-119.1794249065",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "baloot.sh.bak-2013",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "baloot.sh.bak-88.1794226271",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "baloot.sh.bak-89.1794226335",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "baloot.sh.bak-90.1794226381",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "baloot.sh.bak-api0049",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "baloot.sh.bak-dis2058",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "baloot.sh.bak-fl0410",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "baloot.sh.bak-gs0701",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "baloot.sh.bak-id2018",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "baloot.sh.bak-merge2226",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "baloot.sh.bak-rv2023",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "baloot.sh.bak-sh2347",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "baloot.sh.bak-tr2051",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "clean-runs.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "deferred-release.sh.bak-152943",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "gate-summary.sh.bak-118.1794247353",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "gate-summary.sh.bak-1954",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "gate-summary.sh.bak-93.1794227144",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "gate.sh.bak-109.1794237881",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "gate.sh.bak-110.1794237971",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "gate.sh.bak-113.1794238501",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "gate.sh.bak-124.1794253317",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "gate.sh.bak-127.1794255598",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "gate.sh.bak-1525",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "gate.sh.bak-1546",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "gate.sh.bak-1921",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "gate.sh.bak-2115",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "gate.sh.bak-89.1794226335",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "gate.sh.bak-97.1794230113",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "gate.sh.bak-99.1794232170",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "gate.sh.bak-bl2118",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "hooks/commit-msg",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "hooks/prepare-commit-msg",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "mergegate.sh.bak-114.1794239905",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "mergegate.sh.bak-87.1794226236",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "mergegate.sh.bak-94.1794227935",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "mergegate.sh.bak-cache2228",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "mergegate.sh.bak-cionly0025",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "mergegate.sh.bak-gh2250",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "mergegate.sh.bak-nightly2129",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "mergegate.sh.bak-pid0020",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "mergegate.sh.bak-rv2023",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "pr-size.py.bak-100.1794232441",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "pr-size.py.bak-117.1794247195",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "pr-size.py.bak-2115",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "pr-size.py.bak-98.1794231739",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "pr-size.py.bak-bl2118",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "premerge.sh.bak-108.1794236947",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "premerge.sh.bak-1345",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "premerge.sh.bak-1400",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "premerge.sh.bak-90.1794226381",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bad-hostgov",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "prep.sh.bak-100.1794232441",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-101.1794232719",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-101.1794232733",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-102.1794233417",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-107.1794236910",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-110.1794237971",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-115.1794245651",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-116.1794246371",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-125.1794253869",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-128.1794256470",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-129.1794257883",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-1331",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-1352",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-1400",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-1410",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-1420",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-1433",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-1527",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-1602",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-1951",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-1954",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-87.1794226236",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-89.1794226335",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-91.1794226431",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-92.1794226660",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-chain2115",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-dis2058",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-fl0410",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-gs0701",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-id2018",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-prio0128",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-rel2149",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-rv2023",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-sh2347",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-sq22052",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "prep.sh.bak-tr2051",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "removed-refs.py.bak-bl2118",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "removed-tests.py.bak-bl2118",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "route-model.sh.bak-rv2023",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "rules/standing-lessons.md.bak-2114",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "rules/standing-lessons.md.bak-89.1794226335",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "rules/standing-lessons.md.bak-bl2119",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "size-exempt-branches.txt",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "sup/.ci-feedback-seen",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "sup/ack.sh.bak-98.1794231739",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "sup/approve-1679.md",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "sup/bak-claim.sh.1794140151",
+      "reason": "runtime/backup or sensitive file rule: */bak-*"
+    },
+    {
+      "path": "sup/bak-claim.sh.1794147379",
+      "reason": "runtime/backup or sensitive file rule: */bak-*"
+    },
+    {
+      "path": "sup/bak-final-state-body.sh.1794140100",
+      "reason": "runtime/backup or sensitive file rule: */bak-*"
+    },
+    {
+      "path": "sup/bak-selftest.sh.1794147412",
+      "reason": "runtime/backup or sensitive file rule: */bak-*"
+    },
+    {
+      "path": "sup/bak-selftest.sh.52.1794159790",
+      "reason": "runtime/backup or sensitive file rule: */bak-*"
+    },
+    {
+      "path": "sup/bak-wake-supervisor.sh.1794140269",
+      "reason": "runtime/backup or sensitive file rule: */bak-*"
+    },
+    {
+      "path": "sup/bak-wake-supervisor.sh.1794150209",
+      "reason": "runtime/backup or sensitive file rule: */bak-*"
+    },
+    {
+      "path": "sup/capacity.sh.bak-120.1794250746",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "sup/ci-feedback.sh.bak-119.1794249065",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "sup/ci-only-1686.md",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "sup/claim.sh.bak-2149",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "sup/dependabot-decision.md",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "sup/lessons-61-62.md",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "sup/light-gate-sync.sh.bak-118.1794247353",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "sup/main-baseline.sh.bak-113.1794238488",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "sup/p2defer.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "sup/postmerge-heavy.sh.bak-diag1714.1794387226",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "sup/review.sh.bak-0016",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "sup/scope-1681.md",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "sup/selftest.sh.bak-110.1794237971",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "sup/split-1647-comment.md",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "sup/stack-1675.md",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "tracker.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "watchdog.py.bak-119.1794249065",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "watchdog.py.bak-122.1794251095",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "watchdog.py.bak-130.1794259090",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "watchdog.py.bak-238",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "watchdog.py.bak-82.1794224251",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "watchdog.py.bak-infra.1794178650",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "watchdog.py.bak-prerev.1794183448",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    }
+  ],
+  "excluded_trees": [
+    {
+      "path": ".agents/",
+      "reason": "runtime/non-tooling tree"
+    },
+    {
+      "path": ".aws/",
+      "reason": "runtime/non-tooling tree"
+    },
+    {
+      "path": ".codex/",
+      "reason": "runtime/non-tooling tree"
+    },
+    {
+      "path": ".git/",
+      "reason": "runtime/non-tooling tree"
+    },
+    {
+      "path": "__pycache__/",
+      "reason": "runtime/non-tooling tree"
+    },
+    {
+      "path": "autoreview/cloud/busy/",
+      "reason": "runtime/non-tooling tree"
+    },
+    {
+      "path": "autoreview/cloud/deferred/",
+      "reason": "runtime/non-tooling tree"
+    },
+    {
+      "path": "autoreview/done/",
+      "reason": "runtime/non-tooling tree"
+    },
+    {
+      "path": "baloot-runs/",
+      "reason": "runtime/non-tooling tree"
+    },
+    {
+      "path": "baloot-state/",
+      "reason": "runtime/non-tooling tree"
+    },
+    {
+      "path": "sup/__pycache__/",
+      "reason": "runtime/non-tooling tree"
+    },
+    {
+      "path": "sup/catalog/",
+      "reason": "runtime/non-tooling tree"
+    },
+    {
+      "path": "sup/drafts/",
+      "reason": "runtime/non-tooling tree"
+    },
+    {
+      "path": "sup/tests/__pycache__/",
+      "reason": "runtime/non-tooling tree"
+    }
+  ],
+  "scanner": "credential formats; no installed secret-scanner library; never exclude on content"
+}

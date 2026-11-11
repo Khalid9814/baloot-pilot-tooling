@@ -4,6 +4,17 @@
 # and only then atomically replaces the live file; on any error the live file is untouched.
 # Usage: safe-edit.py <file> <old-file> <new-file>   (old/new contain the exact text to replace once)
 import os, subprocess, sys, tempfile
+
+def validation(f, tmp):
+    if f.endswith(".py"):
+        return [sys.executable, "-m", "py_compile", tmp]
+    if f.endswith(".sh"):
+        return ["bash", "-n", tmp]
+    if f.endswith(".json"):
+        return [sys.executable, "-m", "json.tool", tmp]
+    # Evidence and documentation are UTF-8 data, never shell programs.
+    return [sys.executable, "-c", "import pathlib,sys; s=pathlib.Path(sys.argv[1]).read_text(); assert chr(0) not in s", tmp]
+
 # Isolation tooling needs atomic, validated creation as well as replacement.
 if len(sys.argv) == 4 and sys.argv[1] == "--create":
     f, source = sys.argv[2:]
@@ -11,7 +22,7 @@ if len(sys.argv) == 4 and sys.argv[1] == "--create":
     try:
         with os.fdopen(fd, "wb") as out, open(source, "rb") as inp:
             out.write(inp.read())
-        chk = [sys.executable, "-m", "py_compile", tmp] if f.endswith(".py") else ["bash", "-n", tmp]
+        chk = validation(f, tmp)
         r = subprocess.run(chk, capture_output=True, text=True)
         if r.returncode:
             sys.exit("validation failed; live file untouched:\n" + r.stderr)
@@ -27,7 +38,7 @@ if s.count(old) != 1: sys.exit(f"old text occurs {s.count(old)} times in {f}; no
 t = s.replace(old, new, 1)
 fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(f))); os.write(fd, t.encode()); os.close(fd)
 # Lesson 243: .py files are checked with py_compile (bash -n rejected valid Python and blocked watchdog.py edits).
-chk = [sys.executable, "-m", "py_compile", tmp] if f.endswith(".py") else ["bash", "-n", tmp]
+chk = validation(f, tmp)
 r = subprocess.run(chk, capture_output=True, text=True)
 if r.returncode: os.unlink(tmp); sys.exit(chk[-2] + " check failed; live file untouched:\n" + r.stderr)
 os.chmod(tmp, os.stat(f).st_mode); os.replace(tmp, f); print("ok", f)

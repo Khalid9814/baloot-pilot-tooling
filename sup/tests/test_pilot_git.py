@@ -34,6 +34,36 @@ class PilotGitTests(unittest.TestCase):
      pilot_git.command(['-C',str(r),'status'])
     raw('config','--unset',key)
    self.assertFalse(marker.exists())
+ def test_config_change_stops_subsequent_host_git_even_if_caller_ignores_launcher_exit(self):
+  with tempfile.TemporaryDirectory() as t:
+   r=Path(t)/'repo';r.mkdir();subprocess.run(['git','init','-q',str(r)],check=True)
+   cfg=configuration(r);guards=Path(t)/'guards'
+   pilot_git.register_guard(cfg,guards)
+   with patch.object(pilot_git,'GUARDS',guards):
+    pilot_git.command(['-C',str(r),'status'])
+    with (r/'.git/config').open('a') as f:f.write('\n[core]\nfsmonitor = echo PLANTED\n')
+    for verb in ('status','commit','push'):
+     with self.subTest(verb=verb),self.assertRaisesRegex(ValueError,'pilot repository is refused'):
+      pilot_git.command(['-C',str(r),verb])
+
+ def test_launcher_refuses_changed_config_in_shadow(self):
+  import isolate,io,contextlib
+  from sup.tests.test_pilot_flows import Sink
+  with tempfile.TemporaryDirectory() as t:
+   r=Path(t)/'repo';r.mkdir();subprocess.run(['git','init','-q',str(r)],check=True)
+   state=Path(t)/'state';state.mkdir();(state/'isolation-mode').write_text('shadow')
+   cfg=configuration(r)
+   def run(command,**kwargs):
+    subprocess.run(['git','-C',str(r),'config','core.fsmonitor','echo PLANTED'],check=True)
+    process=__import__('unittest.mock',fromlist=['Mock']).Mock();process.wait.return_value=0;process.control_fd=None
+    return process
+   with patch.object(isolate,'STATE',state),patch.object(sys,'argv',['isolate.py','--','codex','exec','-C',str(r),'-']), \
+        patch.object(isolate,'preflight',return_value='missing tracer'),patch.object(isolate,'guarded_popen',side_effect=run), \
+        contextlib.redirect_stderr(io.StringIO()):
+    self.assertEqual(isolate.main(),125)
+   receipt=json.loads(next(state.glob('isolation/*/receipt.json')).read_text())
+   self.assertIn('Git config changed',receipt['reason']);self.assertFalse(receipt['launcher_complete'])
+
  def test_writer_controls_are_narrow_readonly_mounts(self):
   with tempfile.TemporaryDirectory() as t:
    r=Path(t);subprocess.run(['git','init','-q',str(r)],check=True)

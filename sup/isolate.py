@@ -30,7 +30,7 @@ import uuid
 from isolation_policy import configuration, digest, sandbox, BWRAP_FLAGS, outer_arguments, surface, verify_git_config
 from isolation_flows import configure as configure_flow, FLOWS
 from isolation_proxy import Proxy
-from pilot_git import command as git_command, environment as git_environment
+from pilot_git import command as git_command, environment as git_environment, register_guard
 from isolation_audit import access_events, seal, verify, TaskFailed
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -329,6 +329,7 @@ def main():
                 raise
             reason = str(error)
         write(evidence / 'config.json', config)
+        register_guard(config, STATE / 'git-config-guards')
         if reason is None:
             reason = preflight(evidence, network=mode != 'shadow')
         if mode == 'shadow' and reason:

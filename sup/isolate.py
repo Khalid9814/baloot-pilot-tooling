@@ -12,6 +12,7 @@ enforce path without switching rollout mode. Evidence lives outside the task.
 """
 import argparse
 import hashlib
+import importlib
 import fcntl
 import json
 import os
@@ -87,10 +88,11 @@ def command_options(command, position=False):
     return cwd, output, args
 
 
-def guarded_popen(command, **kwargs):
+def guarded_popen(command, shadow=False, **kwargs):
     read_fd, write_fd = os.pipe()
     try:
-        process = subprocess.Popen([sys.executable, str(ROOT / 'sup/isolation_guard.py'), str(read_fd), *command],
+        process = subprocess.Popen([sys.executable, str(ROOT / 'sup/isolation_guard.py'),
+                                    *(['--shadow'] if shadow else []), str(read_fd), *command],
                                    pass_fds=(read_fd,), start_new_session=True, **kwargs)
         process.control_fd = write_fd
         return process
@@ -109,6 +111,10 @@ def close_control(process):
 
 
 def preflight(directory, network=True):
+    try:
+        importlib.import_module('psutil')
+    except ImportError:
+        return 'required Python dependency unavailable: psutil'
     for name in ('strace', 'bwrap', 'socat', 'node'):
         if not shutil.which(name):
             return 'required executable unavailable: ' + name
@@ -328,7 +334,7 @@ def main():
         if mode == 'shadow' and reason:
             # This is the requested observation-only mode, never an enforce fallback.
             print('ISOLATION SHADOW INCOMPLETE: ' + reason, file=sys.stderr)
-            process = guarded_popen(command)
+            process = guarded_popen(command, shadow=True)
             rc = process.wait()
         else:
             if reason:
@@ -356,7 +362,7 @@ def main():
             for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
                 signal.signal(sig, interrupted)
             if mode == 'shadow':
-                process = guarded_popen(traced)
+                process = guarded_popen(traced, shadow=True)
                 rc = process.wait()
             else:
                 # A regular inherited stdin/stdout/stderr could be reopened through

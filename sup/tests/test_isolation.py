@@ -529,7 +529,7 @@ class RuntimeTests(unittest.TestCase):
 
     def test_shadow_keeps_exact_original_command(self):
         rc,state,original,launch,command=self.invoke('shadow')
-        self.assertEqual(rc,0);original.assert_called_once_with(command);launch.assert_not_called()
+        self.assertEqual(rc,0);original.assert_called_once_with(command,shadow=True);launch.assert_not_called()
         receipt=json.loads(next(state.glob('isolation/*/receipt.json')).read_text())
         self.assertFalse(receipt['launcher_complete'])
         self.assertFalse(list(state.glob('ESCALATE-*')))
@@ -543,7 +543,7 @@ class RuntimeTests(unittest.TestCase):
              contextlib.redirect_stderr(io.StringIO()):
             original.return_value.wait.return_value=7;original.return_value.control_fd=None
             self.assertEqual(isolate.main(),7)
-        original.assert_called_once_with(command)
+        original.assert_called_once_with(command,shadow=True)
         self.assertFalse(list(root.glob('ESCALATE-*')))
 
     def test_off_keeps_exact_original_command(self):

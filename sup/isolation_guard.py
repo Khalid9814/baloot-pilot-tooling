@@ -11,10 +11,62 @@ import signal
 import subprocess
 import sys
 import time
-import psutil
+import importlib
+from pathlib import Path
+
+psutil = None
+
+
+def proc_identity(pid):
+    # stat comm can contain spaces and parentheses; fields after the last ')'
+    # begin with state (field 3), ppid (4), and starttime (22).
+    fields = Path('/proc/%s/stat' % pid).read_text().rsplit(')', 1)[1].split()
+    return int(fields[1]), fields[19]
+
+
+def proc_descendants():
+    rows = {}
+    for entry in Path('/proc').iterdir():
+        if entry.name.isdecimal():
+            try: rows[int(entry.name)] = proc_identity(int(entry.name))
+            except (OSError, ValueError, IndexError): pass
+    owned = {os.getpid()}; result = []
+    while True:
+        added = [(pid,start) for pid,(parent,start) in rows.items()
+                 if parent in owned and pid not in owned]
+        if not added: return result
+        owned.update(pid for pid,start in added); result.extend(added)
+
+
+def reap_proc_tree(child):
+    if not hasattr(os, 'pidfd_open') or not hasattr(signal, 'pidfd_send_signal'):
+        raise RuntimeError('shadow proc fallback requires Linux pidfd support')
+    deadline = time.monotonic() + 5
+    while True:
+        for pid,start in reversed(proc_descendants()):
+            fd = None
+            try:
+                fd = os.pidfd_open(pid)
+                if proc_identity(pid)[1] == start:
+                    signal.pidfd_send_signal(fd, signal.SIGKILL)
+            except ProcessLookupError: pass
+            except FileNotFoundError: pass
+            finally:
+                if fd is not None: os.close(fd)
+        if child is not None: child.poll()
+        while True:
+            try:
+                pid,_ = os.waitpid(-1, os.WNOHANG)
+                if pid == 0: break
+            except ChildProcessError: break
+        if not proc_descendants(): return
+        if time.monotonic() >= deadline: raise RuntimeError('owned shadow process tree did not stop')
+        time.sleep(0.02)
 
 
 def reap_tree(child):
+    if psutil is None:
+        return reap_proc_tree(child)
     owner = psutil.Process()
     deadline = time.monotonic() + 5
     while True:
@@ -41,8 +93,17 @@ def reap_tree(child):
 
 
 def main():
-    control = int(sys.argv[1])
-    command = sys.argv[2:]
+    global psutil
+    args = sys.argv[1:]
+    shadow = args[:1] == ['--shadow']
+    if shadow: args = args[1:]
+    try:
+        psutil = importlib.import_module('psutil')
+    except ImportError:
+        if not shadow:
+            raise RuntimeError('required Python dependency unavailable: psutil')
+    control = int(args[0])
+    command = args[1:]
     libc = ctypes.CDLL(None, use_errno=True)
     libc.prctl.argtypes = [ctypes.c_int, *([ctypes.c_ulong] * 4)]
     libc.prctl.restype = ctypes.c_int
@@ -76,6 +137,6 @@ def main():
 if __name__ == '__main__':
     try:
         sys.exit(main())
-    except (OSError, RuntimeError, psutil.Error) as error:
+    except Exception as error:
         print('isolation guardian failed: ' + str(error), file=sys.stderr)
         sys.exit(125)

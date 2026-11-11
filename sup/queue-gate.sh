@@ -26,10 +26,36 @@ fi
 # F3 exemption (VERIFIER-SCOPE: refactor-only ...) is logged once per packet hash.
 case "$vs" in EXEMPT*) mkdir -p "$S/packet-verifierexempt"; [ -e "$S/packet-verifierexempt/$h" ] || { touch "$S/packet-verifierexempt/$h"; echo "$(date -u +%FT%TZ) [queue-gate] $(basename "$pk") $vs (DAILY-POLISH F3 exemption)" >> "$D/baloot-log.txt"; } ;; esac
 code=$(grep -m1 '^TASK_CODE:' "$pk" | sed 's/^TASK_CODE:[[:space:]]*//' | tr -cd 'A-Za-z0-9._-')
-paths=$(awk '/^EXPECTED_FILES:/{on=1} on && /^[A-Z][A-Z_ -]*:/ && !/^EXPECTED_FILES:/{exit} on' "$pk" \
-        | grep -oE '[A-Za-z0-9_.-]+(/[A-Za-z0-9_.*-]+)+\.(ts|mts|cts|mjs|cjs|js|json|yml|yaml|md|sh|py|dart|toml|txt)' | grep -v '\*' | sort -u)
-[ -n "$paths" ] || exit 0
-out=$(cd /home/khalid/work/baloot-platform && timeout 120 /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/overlapcheck.py --self-task "$code" $paths 2>&1); rc=$?
+# Reuse the packet scope reader used by author checks; pass exact arguments as
+# an array. Overlapcheck accepts exact paths, so patterns need scope resolution.
+paths=$(/usr/bin/python3 - "$D/sup" "$pk" <<'PY_SCOPE'
+import json
+from pathlib import Path, PurePosixPath
+import re
+import sys
+sys.path.insert(0, sys.argv[1])
+from nochange_preflight import packet_paths
+text = Path(sys.argv[2]).read_text()
+headers = list(re.finditer(r'^EXPECTED_FILES:(.*(?:\n(?![A-Z][A-Z_ ]*:).*)*)', text, re.M))
+if len(headers) != 1:
+    sys.exit('scope unavailable: need one EXPECTED_FILES section')
+section = headers[0][1].strip()
+if section.startswith('['):
+    paths = json.loads(section)
+else:
+    paths = packet_paths(text)
+if (not isinstance(paths, list) or not paths or
+        any(not isinstance(p, str) or not p or p.startswith('-') or
+            PurePosixPath(p).is_absolute() or str(PurePosixPath(p)) != p or
+            '..' in PurePosixPath(p).parts or
+            any(c.isspace() or c in '*?[]`\\' for c in p) for p in paths) or
+        len(set(paths)) != len(paths)):
+    sys.exit('scope unavailable: need nonempty unique exact repository paths')
+print('\n'.join(paths))
+PY_SCOPE
+) || { echo "packet scope unavailable; keep queued"; exit 1; }
+mapfile -t scope_paths <<< "$paths"
+out=$(cd /home/khalid/work/baloot-platform && timeout 120 /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/overlapcheck.py --self-task "$code" "${scope_paths[@]}" 2>&1); rc=$?
 if [ "$rc" = 3 ] || echo "$out" | grep -q '^RESULT: CONFLICT'; then
   prs=$(echo "$out" | grep -oE 'open PR #[0-9]+' | grep -oE '[0-9]+' | sort -u | tr '\n' ' ')
   if [ -n "$prs" ]; then
@@ -39,5 +65,9 @@ if [ "$rc" = 3 ] || echo "$out" | grep -q '^RESULT: CONFLICT'; then
     echo "$(date -u +%FT%TZ) [queue-gate] $(basename "$pk") ($code) overlaps open PR(s) $prs: waits for them (lesson 161), no Codex run" >> "$D/baloot-log.txt"
   fi
   echo "overlap with open PR(s): $prs"; exit 1
+fi
+if [ "$rc" != 0 ] || [ "$(printf '%s\n' "$out" | grep -c '^RESULT:')" != 1 ] || ! printf '%s\n' "$out" | grep -qE '^RESULT: CLEAR( \(|$)'; then
+  printf 'overlap observation unavailable (rc=%s); keep queued: %s\n' "$rc" "$out"
+  exit 1
 fi
 exit 0

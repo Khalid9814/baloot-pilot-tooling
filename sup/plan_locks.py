@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import threading
 
 
 class Refused(ValueError):
@@ -35,32 +36,106 @@ class Locks:
         self.pr_state, self.live, self.decision = pr_state, live, decision
         self.log, self.blocked = [], []
         self.waiters={}
+        self._depth = 0
+        self._thread_lock = threading.RLock()
 
     @contextmanager
     def transaction(self):
-        self.root.mkdir(parents=True, exist_ok=True)
-        with (self.root / '.choose.lock').open('a') as fd:
-            fcntl.flock(fd, fcntl.LOCK_EX)
-            yield
+        with self._thread_lock:
+            if self._depth:
+                yield
+                return
+            self.root.mkdir(parents=True, exist_ok=True)
+            with (self.root / '.choose.lock').open('a') as fd:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                self._depth = 1
+                try:
+                    self._replay()
+                    yield
+                finally:
+                    self._depth = 0
+
+    def _sync(self):
+        fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+    def _save(self, path, row):
+        # Existing atomic JSON publication helper uses unique temporary files.
+        from merge_record import save
+        save(path, row)
+        self._sync()
+
+    def _validate(self, path, row):
+        if (not isinstance(row, dict) or set(row) != {'path','slice_id','acquired','pr'} or
+                not all(isinstance(row[k], str) and row[k] for k in ('path','slice_id','acquired')) or
+                (row['pr'] is not None and (type(row['pr']) != int or row['pr'] < 1)) or
+                self.path(row['path']) != path or epoch(row['acquired']) > self.now):
+            raise Refused('unparseable lock: ' + str(path))
+
+    def _replay(self):
+        pending = self.root / '.pending'
+        if pending.is_symlink():
+            raise Refused('symlinked lock transaction; keep locks and reconcile')
+        if not pending.exists():
+            return
+        journal = json.loads(pending.read_text())
+        if (not isinstance(journal, dict) or set(journal) != {'version','changes'} or
+                journal['version'] != 1 or not isinstance(journal['changes'], list) or not journal['changes']):
+            raise Refused('invalid lock transaction; keep locks and reconcile .pending')
+        seen = set()
+        for change in journal['changes']:
+            if not isinstance(change, dict) or set(change) != {'before','after'}:
+                raise Refused('invalid lock transaction change')
+            row = change['after']
+            if not isinstance(row, dict) or not isinstance(row.get('path'), str):
+                raise Refused('invalid lock transaction record; keep locks and reconcile')
+            path = self.path(row['path'])
+            self._validate(path, row)
+            if change['before'] is not None:
+                self._validate(path, change['before'])
+            if path in seen or path.is_symlink():
+                raise Refused('ambiguous lock transaction; keep locks and reconcile')
+            seen.add(path)
+            current = json.loads(path.read_text()) if path.exists() else None
+            if current != row and current != change['before']:
+                raise Refused('lock transaction conflicts with ' + str(path) + '; keep locks and reconcile')
+        # Journal was durable before the first record. Restart completes the
+        # entire reservation/binding before any reader or contender proceeds.
+        for change in journal['changes']:
+            self._save(self.path(change['after']['path']), change['after'])
+        pending.unlink()
+        self._sync()
+
+    def _commit(self, changes):
+        if changes:
+            for change in changes:
+                row = change['after']
+                self._validate(self.path(row['path']), row)
+            self._save(self.root / '.pending', dict(version=1, changes=changes))
+            self._replay()
 
     def path(self, name):
         return self.root / (hashlib.sha256(name.encode()).hexdigest() + '.json')
 
     def records(self):
-        rows = []
-        for path in self.root.glob('*.json'):
-            if path.is_symlink():
-                raise Refused('symlinked lock: ' + str(path))
-            row = json.loads(path.read_text())
-            if (not isinstance(row, dict) or set(row) != {'path','slice_id','acquired','pr'} or
-                    not all(isinstance(row[k], str) and row[k] for k in ('path','slice_id','acquired')) or
-                    (row['pr'] is not None and (type(row['pr']) != int or row['pr'] < 1)) or
-                    self.path(row['path']) != path or epoch(row['acquired']) > self.now):
-                raise Refused('unparseable lock: ' + str(path))
-            rows.append((path, row))
-        return rows
+        with self.transaction():
+            rows = []
+            for path in self.root.glob('*.json'):
+                if path.is_symlink():
+                    raise Refused('symlinked lock: ' + str(path))
+                row = json.loads(path.read_text())
+                self._validate(path, row)
+                rows.append((path, row))
+            return rows
 
     def recover(self):
+        with self.transaction():
+            return self._recover()
+
+    def _recover(self):
         if any(p.get('truncated') for p in self.open):
             raise Refused('incomplete open PR files: keep all locks and escalate')
         kept = []
@@ -68,8 +143,9 @@ class Locks:
             if row['pr'] is None:
                 hits = [p for p in self.open if '('+row['slice_id']+')' in p.get('title','')]
                 if len(hits) == 1:
-                    row['pr'] = hits[0]['number']
-                    path.write_text(json.dumps(row)+'\n')
+                    bound = dict(row, pr=hits[0]['number'])
+                    self._commit([dict(before=row, after=bound)])
+                    row = bound
             status = self.pr_state(row['pr']) if row['pr'] else None
             if row['pr'] and status not in ('OPEN','CLOSED','MERGED','BLOCKED','HARD_LIMIT_REACHED'):
                 raise Refused('unreadable PR state: keep ' + row['path'])
@@ -89,6 +165,7 @@ class Locks:
             if release:
                 path.unlink()
                 path.with_suffix('.reminder').unlink(missing_ok=True)
+                self._sync()
                 self.log.append('released ' + row['path'] + ' held by ' + row['slice_id'] + ' (' + str(status or 'stale, no live slot or open writer') + ')')
             else:
                 kept.append(row)
@@ -102,31 +179,21 @@ class Locks:
                 raise Refused('lock held: ' + ', '.join(r['path'] for r in kept if r['path'] in names))
             if any(p.get('truncated') or set(names) & set(p['files']) for p in self.open):
                 raise Refused('open PR holds a requested lock (identity is irrelevant)')
-            try:
-                for name in sorted(set(names)):
-                    path = self.path(name)
-                    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-                    created.append(path)
-                    with os.fdopen(fd, 'w') as out:
-                        json.dump(dict(path=name,slice_id=sid,acquired=utc(self.now),pr=None), out)
-                        out.flush(); os.fsync(out.fileno())
-            except BaseException:
-                for path in created:
-                    path.unlink()
-                raise
+            changes = [dict(before=None, after=dict(path=name,slice_id=sid,acquired=utc(self.now),pr=None))
+                       for name in sorted(set(names))]
+            self._commit(changes)
+            created = [self.path(change['after']['path']) for change in changes]
         return created
 
     def bind(self, sid, pr):
         with self.transaction():
+            changes = []
             for path, row in self.records():
                 if row['slice_id'] == sid:
                     if row['pr'] not in (None, pr):
                         raise Refused('lock already bound to another PR')
-                    row['pr'] = pr
-                    temp = path.with_suffix('.tmp')
-                    with temp.open('x') as out:
-                        json.dump(row, out); out.flush(); os.fsync(out.fileno())
-                    os.replace(temp, path)
+                    changes.append(dict(before=row, after=dict(row, pr=pr)))
+            self._commit(changes)
 
 
 def resolved_problems(plan, slice_, paths, line_counts=None, growth=None):
@@ -141,7 +208,7 @@ def resolved_problems(plan, slice_, paths, line_counts=None, growth=None):
             extra = (growth or {}).get(p)
             if count >= 580 and (extra is None or extra > 0):
                 problems.append('near-600 path needs a planned split or measured non-growth: ' + p)
-            if extra is not None and count + extra > 600:
+            if extra is not None and count <= 600 and count + extra > 600:
                 problems.append('resolved path would cross 600: ' + p)
     return problems
 

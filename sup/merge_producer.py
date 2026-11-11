@@ -72,7 +72,7 @@ def validate_authored(value,pr):
     if (a.get('complete') is not True or a.get('head')!=pr['head']['sha'] or
         not a.get('assessment_text') or not pr.get('user',{}).get('login') or
         a.get('authored_by')!=pr['user']['login']):
-        raise ValueError('plan PR needs its author assessment, not a translated code review')
+        raise ValueError('PR needs its author assessment, not a translated code review')
 
 
 def produce(state,n,head,pr=None,plan_path=None):
@@ -94,43 +94,16 @@ def produce(state,n,head,pr=None,plan_path=None):
     p=Provider.__new__(Provider);p.state=Path(state);p.inputs={}
     code=identity(pr,p);objective=code
     plan_path=Path(plan_path or os.environ.get('PILOT_PLAN','/home/khalid/work/codex-tasks/master-plan.json'))
+    value=writer.assessment(pr,state)
+    validate_authored(value,pr)
+    if value.get('slice_id')!=code or not value.get('objective'):
+        raise ValueError('authored assessment task/objective differs')
     if plan_path.exists():
         plan=json.loads(plan_path.read_text())
         item=next((s for s in plan['slices'] if s['slice_id']==code),None)
-        if item and not (pr.get('created_at') and pr['created_at']<'2026-11-11T08:05:41Z'):
-            # Plan work must supply the author's own assessment and actual packet
-            # agreement/decisions. Never manufacture these from code reviews.
-            value=writer.assessment(pr,state)
-            if value.get('slice_id')!=code or value.get('objective')!=item['objective']:
-                raise ValueError('authored assessment task/objective differs')
-            validate_authored(value,pr)
-            return value
-    files=sorted(f['filename'] for f in pages(f'pulls/{n}/files?per_page=100'))
-    if not files:raise ValueError('producer scope empty')
-    # Ignore generated body lines so retries retain identical evidence bytes.
-    body=re.sub(r'<!-- final-state:begin -->.*?<!-- final-state:end -->\s*','',pr.get('body') or '',flags=re.S)
-    body=re.sub(r'^(?:MERGE_RECORD|MERGE_ASSESSMENT):.*(?:\n|$)','',body,flags=re.M).strip()
-    author=dict(agent='Codex',model='pilot-merge-slot',instance=f'merge-slot:{n}:{head}')
-    value=dict(pr=n,head=head,slice_id=code,objective=objective,author=author,
-        finding_sha256=sources['Claude']['published_sha256'],
-        author_assessment=dict(complete=True,head=head,scope=files,pr_body_sha256=sha(body.encode()),
-            basis='Merge-slot assessment: both collected exact-head reviews PASS; final CI and owner gates follow.',
-            review_sources=sources),decisions=[])
-    # Validate ALL source metadata, task and scope before the first POST.
-    for agent in ('Claude','Codex'):
-        document=dict(kind='pilot-review-decision',pr=n,head=head,model=agent,verdict='PASS',source=sources[agent])
-        value['decisions'].append(dict(writer.publish(n,document,comments),model=agent))
-    agreement=dict(kind='pilot-merge-agreement',pr=n,head=head,slice_id=code,objective=objective,
-        scope=files,decisions=value['decisions'],basis='Collected Claude and Codex PASS decisions for this exact scope/head')
-    ref=writer.publish(n,agreement,comments)
-    value['agreement']=dict(url=ref['published_url'],sha256=ref['published_sha256'])
-    review=dict(kind='pilot-review-decision',pr=n,head=head,model='Claude',verdict='PASS',source=sources['Claude'],
-        slice_id=code,objective=objective,sha256=value['finding_sha256'],outcome='PASS',
-        reviewer=dict(agent='Claude',model='Claude-cloud',instance='github-comment:'+str(claude['id'])))
-    value['independent_review']=writer.publish(n,review,comments)
-    approval=Path(state)/f'owner-approved-github-{n}'
-    if approval.exists():
-        fields=approval.read_text().split()
-        if len(fields)==3 and fields[2]==head:value['github_approval']=fields[1]
-    writer.save(Path(state)/'merge-assessments'/f'{n}-{head}.json',value)
+        if item and value['objective']!=item['objective']:
+            raise ValueError('authored assessment task/objective differs')
+    # Queue/EXT and pre-plan work use the same authored evidence contract.
+    # write_record validates the supplied agreement and both published decisions.
+    # Review PASS alone never authorizes creating those missing documents.
     return value

@@ -96,8 +96,11 @@ class OwnerChain(unittest.TestCase):
             CHAIN.verify(self.text, rows)
 
     def test_malformed_owner_header_names_line(self):
-        with self.assertRaisesRegex(CHAIN.Refused, 'ledger line 2312'):
-            CHAIN.inventory(self.ledger + '- invalid OWNER chat answer\n', self.plan)
+        for header in ['- invalid OWNER chat answer', '  - 2026-11-11T09:00:00Z OWNER chat answer',
+                       '- OWNER chat missing timestamp', '2026-11-11T09:00:00Z OWNER chat no bullet',
+                       'OWNER chat bare header']:
+            with self.subTest(header=header),self.assertRaisesRegex(CHAIN.Refused, 'ledger line 2312'):
+                CHAIN.inventory(self.ledger + header + '\n', self.plan)
 
     def test_historical_omission_appends_without_rewriting_echoed_head(self):
         a = '- 2026-11-11T09:00:00Z OWNER chat first'

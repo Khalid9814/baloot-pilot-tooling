@@ -31,7 +31,7 @@ SEED_HEAD = '0a544b9fbec896de6629e9ac593b6037fa060ac53f6282ed942142c97f4a3e06'
 COLUMNS = ['row', 'ledger_lines', 'block_sha256', 'chain_sha256', 'block_json']
 STAMP = r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
 OWNER = re.compile(r'- (' + STAMP + r') OWNER (?:chat(?:\s|$)|\(chat, verbatim\) )')
-OWNER_CANDIDATE = re.compile(r'^- (?:\S+ )?OWNER (?:chat\b|\(chat, verbatim\))')
+OWNER_CANDIDATE = re.compile(r'^\s*(?:-\s+)?(?:\S+\s+)?OWNER\s+(?:chat\b|\(chat,\s*verbatim\))')
 
 
 class Refused(ValueError):

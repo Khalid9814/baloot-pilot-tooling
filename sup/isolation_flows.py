@@ -1,0 +1,65 @@
+"""Named pilot capabilities. No caller-supplied MCP/config or arbitrary bind grants."""
+from pathlib import Path
+import json
+from isolation_policy import contained, surface
+
+ROOT = Path(__file__).resolve().parent.parent
+DOCS = ROOT.parent / 'baloot-docs-mcp'
+FLOWS = ('prep-fix', 'prep-implementation', 'prep-roadmap', 'prep-library',
+         'prep-review', 'merge-slot', 'autopilot', 'autopilot-review',
+         'packet-dryrun', 'luna-review', 'position')
+WRITERS = {'prep-fix', 'prep-implementation', 'prep-roadmap', 'merge-slot', 'autopilot'}
+CONTEXT7_URL = 'https://mcp.context7.com/mcp'
+CONTEXT7_HOST = 'mcp.context7.com'
+
+
+def configure(config, flow, workspace=None, docs=False):
+    if flow not in FLOWS or (config['profile'] == 'position') != (flow == 'position'):
+        raise ValueError('flow/profile mismatch')
+    extra = []
+    def mount(path, write=False):
+        p = Path(path)
+        if not p.exists():
+            raise ValueError('declared flow path unavailable: ' + str(p))
+        if p.is_symlink():
+            raise ValueError('declared flow root may not be a symlink: ' + str(p))
+        extra.append(dict(kind='bind' if write else 'ro-bind', source=str(p), target=str(p)))
+    if flow in ('position', 'packet-dryrun'):
+        if workspace is not None:
+            raise ValueError('flow may not expose a workspace')
+    else:
+        w = Path(workspace or '').resolve(strict=True)
+        if str(w / 'repo') != config['cwd'] or w == ROOT or w == Path(config['home']):
+            raise ValueError('workspace must be the isolated run parent of repo')
+        # The parent contains prompt/diff/admission snapshots; only repo is writable.
+        mount(w)
+    config['task_readonly'] = config.get('task_readonly', False) or flow not in WRITERS
+    if flow in WRITERS:
+        mount(ROOT / 'heavy.sh')
+        mount(ROOT / 'hooks')
+        for name in ('.gate.lock', '.gate.lock.2'):
+            mount(ROOT / name)  # flock opens these existing files read-only
+        mount(Path(config['home']) / '.cache/baloot-gate-slots', write=True)
+    if flow == 'prep-library':
+        # Phase A can append its artifact, never write source or move HEAD.
+        mount(Path(config['cwd']) / '.autopilot', write=True)
+    config.update(flow=flow, workspace=str(workspace) if workspace else None,
+                  extra_mounts=extra, docs=bool(docs))
+    flags = []
+    if docs:
+        # Fixed unauthenticated HTTPS MCP, never arbitrary executable/env overrides.
+        config['hosts'] = sorted(set(config['hosts']) | {CONTEXT7_HOST})
+        flags += ['-c', 'mcp_servers.context7.url=' + json.dumps(CONTEXT7_URL),
+                  '-c', 'mcp_servers.context7.enabled_tools=["resolve-library-id","query-docs"]',
+                  '-c', 'mcp_servers.context7.startup_timeout_sec=60']
+        if flow != 'position' and (DOCS / 'store/documents.db').is_file() and not (ROOT/'baloot-state/docs-mcp-off').exists():
+            mount(DOCS)
+            flags += ['-c', 'mcp_servers.docs.command=' + json.dumps(str(DOCS / 'node_modules/.bin/docs-mcp-server')),
+                      '-c', 'mcp_servers.docs.args=' + json.dumps(['mcp','--protocol','stdio','--quiet',
+                          '--telemetry','false','--store-path',str(DOCS / 'store')]),
+                      '-c', 'mcp_servers.docs.env={DOCS_MCP_READ_ONLY="true",DOCS_MCP_TELEMETRY="false"}',
+                      '-c', 'mcp_servers.docs.enabled_tools=["search_docs","read_page","list_pages","list_libraries","find_version"]',
+                      '-c', 'mcp_servers.docs.startup_timeout_sec=60']
+    config['flow_flags'] = flags
+    config.update(surface(config))
+    return config

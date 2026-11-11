@@ -397,6 +397,10 @@
       "reason": "runtime/backup or sensitive file rule: bak-*"
     },
     {
+      "path": "bak-prep.sh.infralaunch.1794397895",
+      "reason": "runtime/backup or sensitive file rule: bak-*"
+    },
+    {
       "path": "bak-prep.sh.push.1794154259",
       "reason": "runtime/backup or sensitive file rule: bak-*"
     },

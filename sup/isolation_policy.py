@@ -99,7 +99,16 @@ def surface(config):
         bind('ro-bind', path)
     for path in config['login']:
         bind('ro-bind', path, config['codex_home'] + '/' + Path(path).name)
+    for mount in config.get('runtime_mounts', []):
+        mounts.append(mount)
+    # Parent run mounts precede the task; narrower writable task/phase mounts win.
+    for mount in config.get('extra_mounts', []):
+        if not contained(mount['target'], config['cwd']):
+            mounts.append(mount)
     bind('ro-bind' if config['profile'] == 'position' or config.get('task_readonly') else 'bind', config['cwd'])
+    for mount in config.get('extra_mounts', []):
+        if contained(mount['target'], config['cwd']):
+            mounts.append(mount)
     for path in config['dependency_trees']:
         bind('ro-bind', path)
     for path in ('/usr/bin/gh', '/usr/bin/ssh', '/usr/bin/scp', '/usr/bin/sftp'):
@@ -168,10 +177,17 @@ def sandbox(config, socket_path, answer_dir, args):
                DO_NOT_TRACK='1', PYTHONDONTWRITEBYTECODE='1')
     for name, value in env.items():
         cmd += ['--setenv', name, value]
+    if config.get('position_agent') == 'Claude':
+        for name in ('DISABLE_TELEMETRY', 'DISABLE_ERROR_REPORTING', 'DISABLE_AUTOUPDATER', 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC'):
+            cmd += ['--setenv', name, '1']
+        cmd += ['--setenv', 'CLAUDE_CONFIG_DIR', config['codex_home']]
     # socat shares only the NEW loopback namespace. No network interface reaches the host.
     script = (': < /run/iso-agent-start; '
               'socat TCP4-LISTEN:3128,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/run/egress.sock & '
               'exec "$@"')
-    cmd += ['/bin/sh', '-eu', '-c', script, 'isolation', '/usr/bin/node', config['cli'],
-            *CLI_FLAGS, *outer_arguments(args)[0]]
+    if config.get('position_agent') == 'Claude':
+        command = ['/usr/bin/python3', str(Path(__file__).with_name('isolation_claude.py')), config['position_model']]
+    else:
+        command = ['/usr/bin/node', config['cli'], *CLI_FLAGS, *config.get('flow_flags', []), *outer_arguments(args)[0]]
+    cmd += ['/bin/sh', '-eu', '-c', script, 'isolation', *command]
     return cmd

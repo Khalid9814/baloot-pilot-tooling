@@ -217,7 +217,7 @@ prereview() { # pr -> 0 approved, 1 blocked (evidence written), 2 review could n
   # and hands the result to this review, which treats its P0/P1 lines as findings.
   if git -C "$W/repo" diff --name-only origin/main...HEAD 2>/dev/null | grep -qiE '(^|/)(verify-[^/]*|[^/]*verifier[^/]*|[^/]*validator[^/]*|move-identity/[^/]*|[^/]*fixture-isolation[^/]*|[^/]*guard[^/]*|[^/]*gate[^/]*|[^/]*evidence[^/]*|[^/]*queue[^/]*|[^/]*lock[^/]*|[^/]*admission[^/]*)\.(m?js|ts|sh|py|dart)$|^(AGENTS\.md|CLAUDE\.md|\.codex/|docs/agents/)'; then
     local lfile="/home/khalid/work/codex-tasks/pr$pr-luna-prereview.md"
-    timeout 1800 nice -n 15 python3 /home/khalid/work/baloot-autopilot3/sup/isolate.py -- codex exec --skip-git-repo-check -m gpt-6-luna -c model_reasoning_effort=high -s read-only -C "$W/repo" -o "$lfile" \
+    timeout 1800 nice -n 15 python3 /home/khalid/work/baloot-autopilot3/sup/isolate.py --flow luna-review --workspace "$W" --docs -- codex exec --skip-git-repo-check -m gpt-6-luna -c model_reasoning_effort=high -s read-only -C "$W/repo" -o "$lfile" \
       "Adversarial pre-push review of git diff origin/main...HEAD in this worktree (Khalid9814/baloot-platform). Read AGENTS.md. Find only concrete P0/P1/P2 defects (correctness, concurrency, verifier bypass/false-pass, hidden information, server authority, stateVersion, timers, rules_version) with a reproduction for each. Do not modify files. Output: one line per finding 'Pn | path:line | defect | reproduction', or exactly 'NO FINDINGS'." > "$lfile.log" 2>&1
     if [ -s "$lfile" ]; then
       { echo; echo "BRIEF-CORE C21b INDEPENDENT LUNA PRE-REVIEW, run by the pilot outside the writer's sandbox on head $(git -C "$W/repo" rev-parse HEAD) (lesson 199; file $lfile)."
@@ -231,10 +231,10 @@ prereview() { # pr -> 0 approved, 1 blocked (evidence written), 2 review could n
     fi
   fi
   log "PR #$pr pre-review model=$rmodel ($(head -c 110 "$W/route.why" | tr '\n' ' '))"
-  EFFORT=high CODEX_MODEL=$rmodel codex_run "$W/repo" "$W/review.md" "$W/review.out"
+  EFFORT=high ISOLATION_FLOW=prep-review CODEX_MODEL=$rmodel codex_run "$W/repo" "$W/review.md" "$W/review.out"
   if [ "$rmodel" != "$REVIEW_MODEL" ] && ! head -1 "$W/review.out" 2>/dev/null | tr -d '\r' | grep -qE '^VERDICT: (APPROVE|BLOCK)$'; then
     log "PR #$pr $rmodel gave no verdict; repeating pre-review with $REVIEW_MODEL"; rm -f "$W/review.out"
-    EFFORT=high CODEX_MODEL=$REVIEW_MODEL codex_run "$W/repo" "$W/review.md" "$W/review.out"
+    EFFORT=high ISOLATION_FLOW=prep-review CODEX_MODEL=$REVIEW_MODEL codex_run "$W/repo" "$W/review.md" "$W/review.out"
   fi
   fi  # internal-review-off
   git reset -q --hard HEAD; git clean -qfd -e .autopilot
@@ -301,9 +301,21 @@ if [ -s /home/khalid/work/baloot-docs-mcp/store/documents.db ] && [ ! -e "$S/doc
     -c 'mcp_servers.docs.default_tools_approval_mode="approve"' -c 'mcp_servers.docs.startup_timeout_sec=60')
 fi
 codex_run() { # dir, prompt-file, out-file
-  timeout 5400 nice -n 15 python3 /home/khalid/work/baloot-autopilot3/sup/isolate.py -- codex exec --skip-git-repo-check -m "${CODEX_MODEL:-$MODEL}" -c model_reasoning_effort="${EFFORT:-medium}" \
+  local _cl0 _crc _cnew; _cl0=$(stat -c %s "$3.log" 2>/dev/null || echo 0)
+  timeout 5400 nice -n 15 python3 /home/khalid/work/baloot-autopilot3/sup/isolate.py --flow "${ISOLATION_FLOW:-prep-implementation}" --workspace "$W" --docs -- codex exec --skip-git-repo-check -m "${CODEX_MODEL:-$MODEL}" -c model_reasoning_effort="${EFFORT:-medium}" \
     -c sandbox_workspace_write.network_access=true --add-dir "$W/gitdir" --add-dir "$W" --add-dir "$HOME/.cache/baloot-gate-slots" "${DOCS_FLAGS[@]}" \
     -s workspace-write -C "$1" -o "$3" - < <(cat "$2" "$D/rules/reuse-before-invent.md" "$D/rules/library-docs.md" "$D/rules/before-push.md" "$D/rules/heavy-check-lock.md" "$D/rules/standing-lessons.md" $( [ -s "$S/ci-feedback-learned.md" ] && echo "$S/ci-feedback-learned.md" )) >> "$3.log" 2>&1
+  _crc=$?
+  # Lesson (2026-11-11, #1723 rounds 2-4 on sknana): a launcher/infra failure is never a PR round. Non-zero exit with no Codex
+  # "session id:" banner in THIS run's log means no model session started (e.g. isolation_guard.py ImportError, ISOLATION REFUSED):
+  # stop the slot (EXIT trap releases the claim) before any no-change/fixcount accounting. A run that opened a session keeps the old path.
+  _cnew=$(tail -c +"$((_cl0 + 1))" "$3.log" 2>/dev/null | grep -c '^session id: ')
+  if [ "$_crc" != 0 ] && [ "${_cnew:-0}" = 0 ]; then
+    log "INFRA: codex launch failed before any model session (rc=$_crc, host ${BALOOT_HOST:-khalidWorks}, $3.log: $(tail -c +"$((_cl0 + 1))" "$3.log" 2>/dev/null | grep -v '^ISOLATION mode=' | tail -1 | cut -c1-200)); not a PR round, nothing counted; slot stops"
+    wake_sup "infra-codex-launch-${BALOOT_HOST:-khalidWorks}" "codex launch failed before any model session on ${BALOOT_HOST:-khalidWorks} (rc=$_crc); see $3.log"
+    exit 0
+  fi
+  return "$_crc"
 }
 
 exec 9> "$D/.prep-$SLOT.lock"
@@ -794,7 +806,7 @@ if [ -n "$fixpr" ]; then
     # already changes): resolving conflicts in the PR's own files is the same-task repair; an overlap with another open PR on those files
     # is coordinated by merge order and is not a blocker here.
     printf '%s\n' "SCOPE FOR THIS RESOLUTION: the conflicted files are already part of this PR (its own scope; same-task repair packet = AGENTS Repair Cycles). Another open PR touching the same file is NOT a blocker: do not stop on overlapcheck for these files; resolve, keep both sides' intent, and run the focused checks. Only a NEW path outside the PR needs a clear overlap check." >> "$W/conflict.md"
-    EFFORT=high codex_run "$W/repo" "$W/conflict.md" "$W/conflict.out"
+    EFFORT=high ISOLATION_FLOW=prep-fix codex_run "$W/repo" "$W/conflict.md" "$W/conflict.out"
     if ! unpark "$br"; then
       { echo "# Why PR #$fixpr needs the supervisor (Codex could not resolve the conflicts with main, $(date -u +%FT%TZ))"
         echo "$PREMERGE_CONFLICTS"; echo "Regeneration error (if any): ${REGEN_ERR:-none}"; echo "Conflicted files: $PARK_FILES"; echo; tail -60 "$W/conflict.out" 2>/dev/null; } > "$S/evidence-$fixpr.md"
@@ -905,7 +917,7 @@ if [ -n "$fixpr" ]; then
         "(or STATE: DEPENDENCY_REQUEST with package@version, need, why installed libraries do not cover it, licence, official docs). If not, leave the file unchanged." \
         "Change NOTHING else: no source, test, doc or generated file, no merge, no commit. The pilot archives an appended version before the fix phase starts." > "$W/libadmit-fix.md"
       log "PR #$fixpr: fix-round phase A (library admission, $LA_TC)"
-      EFFORT=medium codex_run "$W/repo" "$W/libadmit-fix.md" "$W/libadmit-fix.out"
+      ISOLATION_FLOW=prep-library EFFORT=medium codex_run "$W/repo" "$W/libadmit-fix.md" "$W/libadmit-fix.out"
       la_bad=""
       [ "$(git rev-parse HEAD)" = "$LA_RB" ] || la_bad="phase A moved HEAD (it must not commit)"
       [ "$(git status --porcelain --untracked-files=all)" = "$la_st0" ] || la_bad="${la_bad:+$la_bad; }phase A changed files outside .autopilot/"
@@ -924,7 +936,7 @@ if [ -n "$fixpr" ]; then
       cp ".autopilot/$LA_TC-libadmit.md" "$W/libadmit-frozen.md"
       printf '%s\n' "LIBRARY_ADMISSION (lesson 209): .autopilot/$LA_TC-libadmit.md was settled in phase A of this round and archived by the pilot before this fix phase; do NOT edit it now. If the fix needs a library or API that is not admitted there, do not hand-write a substitute: leave that part unchanged and start your final message with 'LIBRARY_ADMISSION_MISSING: <need> | <library>' so the next round admits it first." >> "$W/fix.md"
     fi
-    codex_run "$W/repo" "$W/fix.md" "$W/fix.out"
+    ISOLATION_FLOW=prep-fix codex_run "$W/repo" "$W/fix.md" "$W/fix.out"
     [ -n "$LA_TC" ] && [ -s "$W/libadmit-frozen.md" ] && ! cmp -s "$W/libadmit-frozen.md" ".autopilot/$LA_TC-libadmit.md" && log "WARN: PR #$fixpr fix phase changed the frozen admission artifact (not archived, not published)"
     # Lesson 128 (#1665: the owner-approved sysctl line was in guidance r10 but two rounds fixed only the newest review finding):
     # supervisor requirements are VERIFIED, not hoped for. baloot-state/required-<pr>.txt holds "path<TAB>exact text" lines; after the
@@ -936,7 +948,7 @@ if [ -n "$fixpr" ]; then
       if [ -n "$_um" ]; then
         { echo "UNMET SUPERVISOR/OWNER REQUIREMENTS (lesson 128) - apply these EXACTLY now, before anything else, then commit:"; printf '%s\n' "$_um" | sed 's/\t/ must contain: /'; echo; cat "$W/fix.md"; } > "$W/fix-req.md"
         log "PR #$fixpr: round left supervisor requirements unmet; re-running the agent on them (lesson 128)"
-        codex_run "$W/repo" "$W/fix-req.md" "$W/fix-req.out"
+        ISOLATION_FLOW=prep-fix codex_run "$W/repo" "$W/fix-req.md" "$W/fix-req.out"
         _um=$(_unmet)
         if [ -n "$_um" ]; then
           gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
@@ -1237,6 +1249,7 @@ else
       [ -s .autopilot/chosen-item.txt ] && [ -s .autopilot/task-packet.md ] &&
       [ "$(head -1 .autopilot/chosen-item.txt)" = "$PLAN_NEXT" ]; then
     rm -f "$S/choose-notask.key"
+    PILOT_TASK_FLOW=prep-roadmap
     log "plan-next admitted $PLAN_NEXT"
   else
     printf 'NO_TASK: deterministic plan admission refused. %s\n' "$(head -c 500 "$W/plan-next.err")" > .autopilot/NO_TASK.md
@@ -1326,7 +1339,7 @@ EOF
   cat "$W/task.md"
   echo "----- END OF TASK. PHASE A: write ONLY .autopilot/$LA_TC-libadmit.md (or .autopilot/NO_TASK.md). -----"; } > "$W/libadmit.md"
 log "phase A: library admission for $LA_TC in $W"
-EFFORT=medium codex_run "$W/repo" "$W/libadmit.md" "$W/libadmit.out"
+ISOLATION_FLOW=prep-library EFFORT=medium codex_run "$W/repo" "$W/libadmit.md" "$W/libadmit.out"
 if [ ! -e .autopilot/NO_TASK.md ]; then
   [ "$(git rev-parse HEAD)" = "$LA_HEAD" ] || la_stop "phase A moved HEAD (it must not commit)"
   la_st=$(git status --porcelain --untracked-files=all)
@@ -1344,7 +1357,7 @@ fi
 if [ ! -e .autopilot/NO_TASK.md ]; then
   printf '\nPHASE B (implementation; lesson 209). The LIBRARY_ADMISSION artifact .autopilot/%s-libadmit.md was written in phase A and archived by the pilot (sha256 %s, %s UTC) BEFORE any code: it is the pre-code record. Use exactly the admitted libraries and APIs and do NOT edit that file. Repeat its entries in .autopilot/pr-body.md under "LIBRARY_ADMISSION" (the pilot also appends the archived record and posts it as a PR comment). If the work needs a library or API that is NOT admitted, never hand-write a substitute and never add it silently: write .autopilot/NO_TASK.md whose first line is "LIBRARY_ADMISSION_MISSING: <need> | <library>" and change nothing else, so the item is retried with a new phase A.\n' "$LA_TC" "$LA_SHA" "$LA_AT" >> "$W/task.md"
   log "implementing next roadmap item in $W"
-  EFFORT=high codex_run "$W/repo" "$W/task.md" "$W/task.out"
+  ISOLATION_FLOW=${PILOT_TASK_FLOW:-prep-implementation} EFFORT=high codex_run "$W/repo" "$W/task.md" "$W/task.out"
   if ! printf '%s  %s\n' "$LA_SHA" ".autopilot/$LA_TC-libadmit.md" | sha256sum -c --status 2>/dev/null; then
     LA_NOTE="WARNING: the implementation phase changed .autopilot/$LA_TC-libadmit.md although it was frozen; only the archived version shown here is proven to precede the code."
     log "WARN: phase B changed the frozen admission artifact of $LA_TC; the PR comment says so"
@@ -1452,7 +1465,7 @@ for try in 1 2 3; do
     log "parking commit moved onto the latest origin/main; conflict markers (if any) left for the hook fix"
   }; }
   printf 'The last local commit "autopilot local parking commit" holds your work, already based on the latest origin/main. The repository commit hooks rejected it; output in .autopilot/hook-failure.log. Some files may contain git conflict markers from replaying the work onto the latest main: resolve them keeping the intent of both sides, and regenerate generated files with the repository generators instead of hand-merging them. Fix every finding in the working tree properly (never bypass hooks, never disable lint rules). Do not commit.\n' > "$W/hook-fix.md"
-  codex_run "$W/repo" "$W/hook-fix.md" "$W/hook-fix-$try.out"
+  ISOLATION_FLOW=prep-fix codex_run "$W/repo" "$W/hook-fix.md" "$W/hook-fix-$try.out"
   git reset -q --soft HEAD~1; git add -A
 done
 git fetch -q origin main; gate_and_fix; gate=$?
@@ -1468,7 +1481,7 @@ for ptry in 1 2; do
   [ "$ptry" = 2 ] && break
   git fetch -q origin main
   printf 'git push of this branch was rejected by the repository pre-push hooks; their output is in .autopilot/push-hook-failure.log. Fix every finding properly in the working tree (root cause; never bypass hooks, never disable lint/type rules, never skip or weaken tests). Run heavy checks only through bash /home/khalid/work/baloot-autopilot3/heavy.sh <cmd>. Do not commit.\n' > "$W/push-fix.md"
-  codex_run "$W/repo" "$W/push-fix.md" "$W/push-fix-$ptry.out"
+  ISOLATION_FLOW=prep-fix codex_run "$W/repo" "$W/push-fix.md" "$W/push-fix-$ptry.out"
   git add -A; git diff --cached --quiet || git commit -q -m "fix: address pre-push hook findings" > .autopilot/hook-failure.log 2>&1 || log "pre-push fix commit rejected by commit hooks"
 done
 if [ "$push_ok" != 1 ]; then

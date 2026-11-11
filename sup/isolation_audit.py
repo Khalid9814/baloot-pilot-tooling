@@ -129,6 +129,11 @@ def verify_commands(path):
     if any(not isinstance(r, dict) or type(r.get('exit_code')) is not int or
            r.get('status') not in ('completed', 'failed') for r in rows):
         raise ValueError('invalid command exit evidence')
+    for row in data.get('mcp_tools', []):
+        if (not isinstance(row, dict) or not isinstance(row.get('server'), str) or
+                not isinstance(row.get('tool'), str) or row.get('status') not in ('completed','failed') or
+                type(row.get('result_present')) is not bool or type(row.get('error_present')) is not bool):
+            raise ValueError('invalid MCP result evidence')
     if data['agent_failed'] or (rows and not any(r['exit_code'] == 0 and r['status'] == 'completed' for r in rows)):
         raise TaskFailed('FAILED: Codex error or every shell command failed despite CLI exit 0')
     return data

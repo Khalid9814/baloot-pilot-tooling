@@ -572,7 +572,8 @@ class RuntimeTests(unittest.TestCase):
         for name in ('prep.sh','baloot.sh','autopilot.sh','sup/packet-dryrun.sh'):
             for line in (SUP.parent/name).read_text().splitlines():
                 if 'codex exec' in line and not line.lstrip().startswith('#'):
-                    self.assertIn('sup/isolate.py -- codex exec',line)
+                    self.assertIn('sup/isolate.py --flow ',line)
+                    self.assertIn(' -- codex exec',line)
 
 class PublicationFlowTests(unittest.TestCase):
     def invoke(self, command_codes, cli_code=0, malformed=False):

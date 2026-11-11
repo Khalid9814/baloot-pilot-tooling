@@ -162,7 +162,8 @@ class CaseA_PacketAdmission(Base):
         for i in range(21):
             commit(repo, f'f{i}.txt', str(i))
         sh(repo, 'git', 'update-ref', 'refs/remotes/origin/main', 'HEAD')
-        self.assertEqual(PN.git_merges_since(repo, base), 21)
+        rows = [dict(number=i+1, merge_commit_sha=sha) for i,sha in enumerate(sh(repo, 'git', 'rev-list', base+'..HEAD').split())]
+        self.assertEqual(PN.git_merges_since(repo, base, rows), 21)
         self.assertIsNone(PN.git_merges_since(repo, 'c' * 40))
 
 

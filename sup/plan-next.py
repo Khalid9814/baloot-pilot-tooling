@@ -66,7 +66,11 @@ DEF = dict(plan=TASKS / 'master-plan-v5.json', state=PILOT / 'baloot-state',
            repo=Path('/home/khalid/work/baloot-platform'), overlap=TASKS / 'devtools' / 'overlapcheck.py',
            packet_hash=PILOT / 'sup' / 'packet-hash.sh')
 RECEIPT_FILES = [PILOT / 'sup' / 'plan-next.py', PILOT / 'sup' / 'plan-regate-check.py',
-                 PILOT / 'sup' / 'tests' / 'test_plan_enforcement.py']
+                 PILOT / 'sup' / 'tests' / 'test_plan_enforcement.py',
+                 *[PILOT / 'sup' / name for name in ('packet_agreement.py','isolate.py',
+                    'isolation_policy.py','isolation_flows.py','isolation_audit.py',
+                    'isolation_proxy.py','isolation_guard.py','isolation_claude.py')],
+                 PILOT / 'sup/tests/test_packet_agreement.py']
 CASES = 'ABCDEFGH'
 MAX_PACKET_MERGES = 20
 STALE_CLAIM_S = 6 * 3600
@@ -225,6 +229,8 @@ class Env:
         self.packet_hash = packet_hash      # path -> normalized sha256 (sup/packet-hash.sh)
         self.overlap = overlap              # (slice_id, [paths]) -> (rc, output)
         self.now = now if now is not None else time.time()
+        self.agreement = None
+        self.agreement_context = {}
 
 
 # ---------------------------------------------------------------- decision
@@ -382,7 +388,16 @@ def evaluate(plan, records, env, max_reasons=80):
         h = env.packet_hash(path)
         if not h or not re.fullmatch(r'[0-9a-f]{64}', h) or not (env.state / 'packet-ok' / h).is_file():
             return None, dict(request='DRY_RUN', packet=str(path), why=f'no dry-run receipt packet-ok/{h}; run sup/packet-dryrun.sh')
-        return dict(path=path, paths=sorted(set(ef)), hash=h), None
+        agreement = None
+        if plan.get('execution_policy', {}).get('packet_agreement'):
+            if env.agreement is None:
+                return None, dict(request='AGREEMENT', packet=str(path), why='packet agreement verifier unavailable')
+            try:
+                agreement = env.agreement(s, path, bases[0])
+                env.agreement_context[sid] = (dict(s), bases[0])
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                return None, dict(request='AGREEMENT', packet=str(path), why=str(error))
+        return dict(path=path, paths=sorted(set(ef)), hash=h, agreement=agreement), None
 
     def overlap_holders(s, packet):
         sid, own = s['slice_id'], packet['path']
@@ -477,7 +492,7 @@ def evaluate(plan, records, env, max_reasons=80):
             skip(sid, 'overlap: ' + '; '.join(holders))
             continue
         admit = dict(slice_id=sid, order=s['order'], title=s.get('title', ''), packet=str(packet['path']),
-                     packet_hash=packet['hash'], expected_files=packet['paths'], lock_files=lf,
+                     packet_hash=packet['hash'], agreement=packet.get('agreement'), expected_files=packet['paths'], lock_files=lf,
                      rebase_files=s.get('rebase_files') or [], packet_state=s.get('packet_state'),
                      packet_ref=s.get('packet_ref'), risk=s.get('risk'), admission_gate=s.get('admission_gate'),
                      migration=s.get('migration'),
@@ -612,15 +627,54 @@ def fetch_merged(state, since):
             raise Fatal('merged PR history longer than 30 pages since the floor date')
 
 
-def git_merges_since(repo, base, main='origin/main'):
-    """Merged PRs on main since `base`: first-parent commits base..main (main is squash-merged, one commit
-    per merged PR; a true merge commit is also one first-parent step). None if base is not on main."""
+def git_merges_since(repo, base, merged_prs=None):
+    """Count distinct merged PRs, mapping EVERY commit in base..main. Fail closed."""
     def git(*args):
         return subprocess.run(['git', '-C', str(repo), *args], capture_output=True, text=True, timeout=120)
-    if git('merge-base', '--is-ancestor', base, main).returncode != 0:
+    if git('merge-base', '--is-ancestor', base, 'origin/main').returncode != 0:
         return None
-    r = git('rev-list', '--count', '--first-parent', f'{base}..{main}')
-    return int(r.stdout.strip()) if r.returncode == 0 else None
+    if merged_prs is None:
+        raise Fatal('packet freshness requires a complete merged-PR listing')
+    revs = git('rev-list', f'{base}..origin/main')
+    if revs.returncode:
+        raise Fatal('packet freshness rev-list failed')
+    commits = set(revs.stdout.split())
+    mapping, numbers = {}, set()
+    for row in merged_prs:
+        n, sha = row.get('number'), row.get('merge_commit_sha')
+        if type(n) is not int or n in numbers or not isinstance(sha, str) or not HEX40.fullmatch(sha):
+            raise Fatal('malformed or duplicate merged-PR row')
+        numbers.add(n)
+        if git('cat-file', '-e', sha + '^{commit}').returncode:
+            raise Fatal('merged PR commit absent locally: #' + str(n))
+        if sha in commits:
+            if sha in mapping:
+                raise Fatal('multiple PRs map to one merge commit')
+            mapping[sha] = n
+    if commits - mapping.keys():
+        raise Fatal('packet base..main contains unmappable commits')
+    return len(set(mapping.values()))
+
+
+def fetch_all_merged(state):
+    """No date floor/cache: all REST pages, base main, explicit shape validation."""
+    rows, page = [], 1
+    while True:
+        items = json.loads(gh(state, ['api', f'repos/{REPO}/pulls?state=closed&base=main&per_page=100&page={page}']))
+        if not isinstance(items, list) or len(items) > 100:
+            raise Fatal('incomplete/malformed merged-PR listing')
+        for row in items:
+            if not isinstance(row, dict) or not {'number','title','merged_at','merge_commit_sha','base'} <= row.keys():
+                raise Fatal('incomplete merged-PR row')
+            if row['base'].get('ref') != 'main':
+                raise Fatal('merged-PR listing has another base')
+            if row['merged_at']:
+                rows.append(row)
+        if len(items) < 100:
+            return rows
+        page += 1
+        if page > 10000:
+            raise Fatal('incomplete merged-PR listing (pagination bound)')
 
 
 def real_env(a):
@@ -636,7 +690,10 @@ def real_env(a):
     prs = snapshot(a.prs_json) if a.prs_json else json.loads(gh(state, [
         'pr', 'list', '-R', REPO, '--state', 'open', '--limit', '200', '--json', 'number,title,headRefName,files'], cache='open'))
     plan_date = a.merged_since
-    merged = [tuple(x) for x in snapshot(a.merged_json)] if a.merged_json else fetch_merged(state, plan_date)
+    merged_rows = snapshot(a.merged_json) if a.merged_json else fetch_all_merged(state)
+    if not isinstance(merged_rows, list) or any(not isinstance(r, dict) for r in merged_rows):
+        raise Fatal('merged snapshot must be the complete merged-PR records')
+    merged = [(r['number'], r['title']) for r in merged_rows]
     mcache = Path.home() / '.cache' / 'baloot-plan-next'
 
     plan_numbers = sorted({int(m) for s in a.plan_obj['slices'] for k in ('depends_on', 'depends_on_resolved')
@@ -666,7 +723,7 @@ def real_env(a):
         return known[n]
 
     def merges_since(base):
-        return git_merges_since(repo, base)
+        return git_merges_since(repo, base, merged_rows)
 
     def packet_hash(p):
         r = subprocess.run(['bash', str(DEF['packet_hash']), str(p)], capture_output=True, text=True, timeout=30)
@@ -680,7 +737,46 @@ def real_env(a):
             return 2, str(exc)
         return r.returncode, r.stdout + r.stderr
 
-    return Env(state, norm_open(prs), merged, merged_number, merges_since, packet_hash, overlap)
+    env = Env(state, norm_open(prs), merged, merged_number, merges_since, packet_hash, overlap)
+    from packet_agreement import check as check_agreement
+    def comment(n):
+        return json.loads(gh(state, ['api', f'repos/{REPO}/issues/comments/{n}']))
+    def owner_source(source):
+        match = re.fullmatch(r'https://github.com/Khalid9814/baloot-platform/issues/(1527|929)#issuecomment-([0-9]+)', source)
+        if not match:
+            ledger_match = re.fullmatch(r'ledger:([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)', source)
+            if not ledger_match:
+                raise Fatal('owner instruction needs an authoritative owner comment or chained chat timestamp')
+            import importlib.util
+            spec = importlib.util.spec_from_file_location('owner_chain', PILOT/'sup/owner-ledger-chain.py')
+            chain = importlib.util.module_from_spec(spec); spec.loader.exec_module(chain)
+            expected = chain.inventory((TASKS/'claude-ledger.md').read_text(), a.plan_obj)
+            chain.verify((TASKS/'owner-answers.chain.tsv').read_text(), expected)
+            blocks = [json.loads(r[4]) for r in expected if chain.OWNER.match(json.loads(r[4]))[1] == ledger_match[1]]
+            if len(blocks) != 1:
+                raise Fatal('owner chat timestamp missing or ambiguous')
+            return blocks[0]
+        row = comment(int(match[2]))
+        if (row.get('user', {}).get('login') != 'Khalid9814' or
+                row.get('issue_url') != f'https://api.github.com/repos/{REPO}/issues/{match[1]}'):
+            raise Fatal('owner source is not an owner comment on the cited issue')
+        return row['body']
+    def agreement(s, path, base):
+        def primary_source(source):
+            if source.startswith('repo:'):
+                path = source[5:]
+                if not EXACT_PATH.fullmatch(path) or '..' in path.split('/'):
+                    raise Fatal('primary evidence path is not exact')
+                result = git('show', base+':'+path)
+                if result.returncode:
+                    raise Fatal('primary evidence missing at base: '+path)
+                return result.stdout
+            return owner_source(source)
+        return check_agreement(Path(a.agreements) / s['slice_id'], s['slice_id'], path, base,
+                               comment, owner_source, require_candidate=s.get('packet_state') != 'TO_WRITE',
+                               primary_source=primary_source, slice_intent=s)
+    env.agreement = agreement
+    return env
 
 
 def write_handoff(directory, admitted, env):
@@ -695,6 +791,13 @@ def write_handoff(directory, admitted, env):
     data = packet.read_bytes()
     if env.packet_hash(packet) != admitted['packet_hash'] or packet.read_bytes() != data:
         raise Fatal('packet changed after admission')
+    if admitted.get('agreement') is not None:
+        from packet_agreement import sha
+        context = env.agreement_context.get(sid)
+        if not context or env.agreement is None or env.agreement(context[0], packet, context[1]) != admitted['agreement']:
+            raise Fatal('agreement changed after admission')
+        if sha(packet) != admitted['agreement']['packet_sha256']:
+            raise Fatal('packet changed after agreement')
     title = admitted['title'].replace('\n', ' ').replace('\r', ' ')
     for name, body in [('task-packet.md', data), ('chosen-item.txt', f'{sid}\n{title}\n'.encode('utf-8'))]:
         path = directory / name
@@ -725,9 +828,10 @@ def main(argv=None):
     for k in ('plan', 'state', 'completions', 'receipt', 'repo'):
         ap.add_argument(f'--{k}', default=str(DEF[k]))
     ap.add_argument('--slice-id', action='store_true', help='stdout is exactly one admitted slice id or NO_TASK')
+    ap.add_argument('--agreements', default=str(TASKS / 'packet-agreements'))
     ap.add_argument('--handoff-dir', help='with --slice-id, atomically copy the admitted packet and chosen-item.txt here')
     ap.add_argument('--prs-json', help='fresh (<120 s) snapshot of gh pr list --json number,title,headRefName,files')
-    ap.add_argument('--merged-json', help='fresh (<120 s) snapshot [[number,title],...] of merged PRs')
+    ap.add_argument('--merged-json', help='fresh (<120 s) snapshot of COMPLETE merged-PR REST records (all pages)')
     ap.add_argument('--merged-since', help='floor date for the merged-PR scan (default: plan generated - 3 days)')
     ap.add_argument('--max-reasons', type=int, default=80)
     a = ap.parse_args(argv)

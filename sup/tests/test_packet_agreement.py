@@ -1,0 +1,215 @@
+"""Case-a agreement positive/negative matrix; raw trace evidence is synthetic
+fixture data, never represented as a live qualification run."""
+import copy
+import importlib.util
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+SUP=Path(__file__).resolve().parents[1];sys.path.insert(0,str(SUP))
+import packet_agreement as pa
+from isolation_policy import surface,POSITION_HOSTS
+from isolation_audit import access_events,seal
+from sup.tests.test_plan_enforcement import Base,sl,BASE,PN
+from sup.tests.test_isolation import fixture_config
+
+
+def doc(path,data,body=''):
+    path.write_text('```json\n'+json.dumps(data,indent=2)+'\n```\n'+body)
+
+
+class AgreementTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name);self.d=self.root/'S1';self.d.mkdir()
+        self.ihash=''
+        self.inputs=dict(base=BASE,owner_instructions=[dict(source='owner:1',verbatim='do this exact task')],
+            roadmap_row='S1 roadmap intent',objective_intent='objective of S1',primary_evidence=[dict(source='owner:1',verbatim='do this exact task')],
+            scope_constraints=[dict(source='owner:1',verbatim='do this exact task')],open_questions=[],
+            provenance='owner/roadmap/primary evidence only; no packet-derived scope or approach')
+        doc(self.d/'inputs.md',self.inputs);self.ihash=pa.sha(self.d/'inputs.md')
+        self.final='\n'.join(key+': '+('S1' if key=='TASK_CODE' else 'fixture') for key in pa.COMPLETE)+'\n'
+        (self.d/'packet.md').write_text(self.final);self.installed=self.root/'installed.md';self.installed.write_text(self.final)
+        for agent in ('Claude','Codex'):
+            meta=dict(author=agent,fresh=True,role='independent-position',attestation=pa.ATTESTATION,
+                      instance_id=agent+'-fresh',run_id=agent+'-run',inputs_sha256=self.ihash,time='2026-11-11T12:00:00Z')
+            if agent=='Codex':meta['dry_run']='SCOPE_OK';body=self.final
+            else:body='\n'.join(k+': fixture' for k in ('EXPECTED_FILES','APPROACH','RISKS','SAFETY_CHECK',
+                     'VERIFICATION','README_IMPACT','README_IMPACT_REASON','UNRESOLVED_QUESTIONS'))+'\n'
+            doc(self.d/(agent.lower()+'-position.md'),meta,body)
+            ev=self.d/(agent.lower()+'-isolation');ev.mkdir()
+            cfg=fixture_config(self.root);cfg.update(profile='position',hosts=sorted(POSITION_HOSTS),
+                 position=dict(base=BASE,inputs_sha256=self.ihash),position_agent=agent,instance_id=meta['instance_id'])
+            cfg.update(surface(cfg));(ev/'config.json').write_text(json.dumps(cfg))
+            (ev/'trace.123').write_text('1.000 openat(AT_FDCWD, "/run/iso-agent-start", O_RDONLY) = 3</run/iso-agent-start>\n2.000 +++ exited with 0 +++\n')
+            (ev/'commands.json').write_text(json.dumps(dict(version=1,agent_failed=False,commands=[dict(exit_code=0,status='completed')])))
+            self.reseal(agent)
+        self.reconcile()
+
+    def tearDown(self):self.tmp.cleanup()
+
+    def reseal(self,agent):
+        ev=self.d/(agent.lower()+'-isolation');cfg=json.loads((ev/'config.json').read_text())
+        rows,complete=access_events(ev,cfg,'prove');(ev/'access.json').write_text(json.dumps(rows))
+        (ev/'answer.sha256').write_text(pa.sha(self.d/(agent.lower()+'-position.md'))+'\n')
+        proxy=[dict(seq=i,event=e,run_id=agent+'-run',config_hash=pa.digest(cfg) if hasattr(pa,'digest') else __import__('isolation_policy').digest(cfg),**(dict(ok=True) if i==2 else {})) for i,e in [(1,'start'),(2,'complete')]]
+        (ev/'proxy.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in proxy))
+        seal(ev,cfg,agent+'-run','prove',0,complete)
+
+    def reconcile(self,**kw):
+        compared={f:pa.sha(self.d/f) for f in ('claude-position.md','codex-position.md','candidate-packet.md') if (self.d/f).exists()}
+        data=dict(inputs_sha256=self.ihash,packet_sha256=pa.sha(self.d/'packet.md'),resolution='consensus',
+                  positions={k:v for k,v in compared.items() if k!='candidate-packet.md'},compared=compared)
+        data.update(kw);doc(self.d/'comparison.md',data,'All differences reconciled; final packet recorded above.\n');self.agree()
+
+    def agree(self,**kw):
+        data=dict(slice_id='S1',inputs_sha256=self.ihash,packet_sha256=pa.sha(self.d/'packet.md'),
+                  comparison_sha256=pa.sha(self.d/'comparison.md'),assents=['Claude: agree','Codex: agree'],
+                  posted_comment_url='https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-1')
+        data.update(kw);doc(self.d/'agreement.md',data)
+        self.posted=dict(issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/1527',body=(self.d/'agreement.md').read_text())
+
+    def check(self,**kw):
+        return pa.check(self.d,'S1',self.installed,BASE,lambda n:self.posted,lambda s:'do this exact task',**kw)
+
+    def alter_doc(self,name,fn,body=None):
+        meta,text=pa.document(self.d/name);fn(meta);doc(self.d/name,meta,text if body is None else body)
+
+    def test_fresh_positions_admit_in_either_creation_order(self):self.check()
+    def test_existing_three_way_unchanged_candidate_admits(self):
+        (self.d/'candidate-packet.md').write_text(self.final);self.reconcile();self.check(require_candidate=True)
+    def test_queue_agreed_installed_bytes_admit(self):
+        (self.d/'candidate-packet.md').write_text('supervisor amended SIDECAR module path');self.reconcile();self.check(require_candidate=True)
+    def test_missing_agreement(self):
+        (self.d/'agreement.md').unlink()
+        with self.assertRaises(ValueError):self.check()
+    def test_one_assent(self):
+        self.agree(assents=['Claude: agree'])
+        with self.assertRaisesRegex(ValueError,'both explicit'):self.check()
+    def test_packet_changed_after_agreement(self):
+        self.installed.write_text(self.final+'extra\n')
+        with self.assertRaisesRegex(ValueError,'sha256 differs'):self.check()
+    def test_final_packet_changed_after_agreement(self):
+        (self.d/'packet.md').write_text(self.final+'extra\n')
+        with self.assertRaisesRegex(ValueError,'sha256 differs'):self.check()
+    def test_missing_reconciliation(self):
+        data,_=pa.document(self.d/'comparison.md');doc(self.d/'comparison.md',data);self.agree()
+        with self.assertRaisesRegex(ValueError,'reconciliation'):self.check()
+    def test_unresolved_disagreement(self):
+        self.reconcile(resolution='unresolved')
+        with self.assertRaisesRegex(ValueError,'unresolved disagreement'):self.check()
+    def test_owner_resolves_disagreement(self):
+        self.reconcile(resolution='owner',owner_resolution=dict(source='owner:1',verbatim='do this exact task'));self.check()
+    def test_owner_resolution_must_be_verbatim(self):
+        self.reconcile(resolution='owner',owner_resolution=dict(source='owner:1',verbatim='invented'))
+        with self.assertRaisesRegex(ValueError,'owner resolution'):self.check()
+    def test_local_only_posting_refused(self):
+        self.posted['body']='only a local file exists'
+        with self.assertRaisesRegex(ValueError,'posted agreement differs'):self.check()
+    def test_post_on_another_issue_refused(self):
+        self.posted['issue_url']='https://api.github.com/repos/Khalid9814/baloot-platform/issues/929'
+        with self.assertRaisesRegex(ValueError,'another issue'):self.check()
+    def test_missing_verbatim_owner_instructions(self):
+        self.alter_doc('inputs.md',lambda d:d.update(owner_instructions=[]))
+        with self.assertRaises(ValueError):self.check()
+    def test_paraphrased_owner_instruction_refused(self):
+        self.alter_doc('inputs.md',lambda d:d['owner_instructions'][0].update(verbatim='invented'))
+        with self.assertRaisesRegex(ValueError,'not verbatim'):self.check()
+    def test_packet_derived_scope_in_inputs_refused(self):
+        self.alter_doc('inputs.md',lambda d:d.update(expected_files=['candidate.ts'],approach='copied'))
+        with self.assertRaisesRegex(ValueError,'exclude packet'):self.check()
+    def test_input_free_text_cannot_smuggle_packet(self):
+        self.alter_doc('inputs.md',lambda d:None,body='EXPECTED_FILES: copied.ts\nAPPROACH: copied')
+        with self.assertRaisesRegex(ValueError,'typed provenance'):self.check()
+    def test_supervisor_position_refused(self):
+        self.alter_doc('claude-position.md',lambda d:d.update(role='supervisor'))
+        self.reseal('Claude');self.reconcile()
+        with self.assertRaisesRegex(ValueError,'supervisor/candidate'):self.check()
+    def test_existing_codex_packet_is_not_fresh_position(self):
+        self.alter_doc('codex-position.md',lambda d:d.update(fresh=False))
+        self.reseal('Codex');self.reconcile()
+        with self.assertRaisesRegex(ValueError,'fresh'):self.check()
+    def test_missing_codex_position(self):
+        (self.d/'codex-position.md').unlink()
+        with self.assertRaises(ValueError):self.check()
+    def test_position_input_hash_mismatch(self):
+        self.alter_doc('codex-position.md',lambda d:d.update(inputs_sha256='0'*64));self.reseal('Codex');self.reconcile()
+        with self.assertRaisesRegex(ValueError,'position inputs sha256'):self.check()
+    def test_missing_isolation_evidence(self):
+        (self.d/'claude-isolation/receipt.json').unlink()
+        with self.assertRaises(OSError):self.check()
+    def test_truncated_access_log(self):
+        (self.d/'claude-isolation/access.json').write_text('[')
+        with self.assertRaisesRegex(ValueError,'truncated or modified'):self.check()
+    def test_no_candidate_when_existing_refused(self):
+        with self.assertRaisesRegex(ValueError,'needs a candidate'):self.check(require_candidate=True)
+    def test_comparison_omits_candidate_refused(self):
+        (self.d/'candidate-packet.md').write_text('candidate')
+        with self.assertRaisesRegex(ValueError,'cover both positions and candidate'):self.check()
+    def test_comparison_omits_position_refused(self):
+        self.reconcile(positions={})
+        with self.assertRaisesRegex(ValueError,'omits/changes'):self.check()
+    def test_position_not_bound_to_creating_run(self):
+        self.alter_doc('claude-position.md',lambda d:d.update(run_id='other'));self.reseal('Claude');self.reconcile()
+        with self.assertRaisesRegex(ValueError,'creating run id'):self.check()
+    def test_changed_position_after_run_is_refused(self):
+        self.alter_doc('claude-position.md',lambda d:None,body='changed position')
+        self.reconcile()
+        with self.assertRaisesRegex(ValueError,'output not bound'):self.check()
+    def test_shadow_evidence_refused(self):
+        ev=self.d/'claude-isolation';cfg=json.loads((ev/'config.json').read_text());seal(ev,cfg,'Claude-run','shadow',0,True)
+        with self.assertRaisesRegex(ValueError,'shadow evidence'):self.check()
+    def test_position_github_hosts_refused(self):
+        ev=self.d/'codex-isolation';cfg=json.loads((ev/'config.json').read_text());cfg['hosts'].append('api.github.com');(ev/'config.json').write_text(json.dumps(cfg));self.reseal('Codex')
+        with self.assertRaisesRegex(ValueError,'GitHub/undeclared'):self.check()
+    def test_actual_candidate_open_refused(self):
+        ev=self.d/'codex-isolation';trace=ev/'trace.123';trace.write_text(trace.read_text().replace('2.000 +++','1.500 openat(AT_FDCWD, "/outside/candidate-packet.md", O_RDONLY) = 4</outside/candidate-packet.md>\n2.000 +++'));self.reseal('Codex')
+        with self.assertRaisesRegex(ValueError,'escaped'):self.check()
+    def test_identical_independent_content_and_mentions_accepted(self):
+        # The content can coincide; neither order nor textual references imply access.
+        a,_=pa.document(self.d/'claude-position.md');a['dry_run']='SCOPE_OK'
+        body=self.final+'APPROACH: same symbol\nRISKS: fixture\nUNRESOLVED_QUESTIONS: none\nMention codex-tasks/packet-agreements/S1/codex-position.md and candidate-packet.md\n'
+        for agent in ('Claude','Codex'):
+            meta,_=pa.document(self.d/(agent.lower()+'-position.md'));doc(self.d/(agent.lower()+'-position.md'),meta,body);self.reseal(agent)
+        self.reconcile();self.check()
+    def test_final_required_fields(self):
+        for field in ('WORK_BRANCH','MERGE_POLICY','README_IMPACT_REASON'):
+            with self.subTest(field=field):
+                bad='\n'.join(line for line in self.final.splitlines() if not line.startswith(field+':'))+'\n'
+                (self.d/'packet.md').write_text(bad);self.installed.write_text(bad);self.reconcile()
+                with self.assertRaisesRegex(ValueError,field):self.check()
+    def test_blank_final_field_cannot_borrow_next_header(self):
+        bad=self.final.replace('WORK_BRANCH: fixture','WORK_BRANCH:')
+        (self.d/'packet.md').write_text(bad);self.installed.write_text(bad);self.reconcile()
+        with self.assertRaisesRegex(ValueError,'empty WORK_BRANCH'):self.check()
+
+    def test_duplicate_json_metadata_refused(self):
+        p=self.d/'agreement.md'
+        p.write_text(p.read_text().replace('"slice_id": "S1"','"slice_id": "S1", "slice_id": "S1"'))
+        with self.assertRaisesRegex(ValueError,'duplicate metadata'):self.check()
+
+    def test_documentation_and_registry_lookups_are_allowed(self):
+        for agent in ('Claude','Codex'):
+            ev=self.d/(agent.lower()+'-isolation');cfg=json.loads((ev/'config.json').read_text());cfg['hosts'].append('mcp.context7.com');(ev/'config.json').write_text(json.dumps(cfg));self.reseal(agent)
+        self.check()
+
+
+class PlanAgreementTests(Base):
+    def test_agreement_required_before_plan_admission(self):
+        s=sl('S1',1);self.packet(s);env=self.env()
+        plan=dict(slices=[s],execution_policy=dict(packet_agreement='required'))
+        out=PN.evaluate(plan,[],env)
+        self.assertEqual(out['packet_requests'][0]['request'],'AGREEMENT')
+        calls=[]
+        env.agreement=lambda row,p,b:calls.append((row['slice_id'],b)) or dict(packet_sha256=pa.sha(p))
+        self.assertEqual(PN.evaluate(plan,[],env)['result'],'ADMIT');self.assertEqual(calls,[('S1',BASE)])
+    def test_pre_plan_open_pr_stays_in_repair_flow(self):
+        s=sl('S1',1);self.open_prs=[dict(number=1710,title='fix(S1): ongoing',headRefName='codex/impl-s1',files=[])]
+        out=PN.evaluate(dict(slices=[s],execution_policy=dict(packet_agreement='required')),[],self.env())
+        self.assertEqual(out['result'],'NONE');self.assertIn('open as PR #1710',self.reason(out,'S1'))
+    def test_missing_packet_without_dryrun_refused(self):
+        s=sl('S1',1);out=PN.evaluate(dict(slices=[s]),[],self.env());self.assertEqual(out['packet_requests'][0]['request'],'WRITE')
+
+if __name__=='__main__':unittest.main()

@@ -1,5 +1,8 @@
 """Launcher evidence seals actual syscalls, not prompt text or command mentions."""
 import hashlib
+import codecs
+import os
+import warnings
 import json
 from pathlib import Path
 import re
@@ -15,7 +18,7 @@ def trace_complete(path):
     lines = data.splitlines()
     return bool(data.endswith('\n') and lines and
                 re.search(r'\+\+\+ (exited with \d+|killed by SIG[A-Z0-9]+.*?) \+\+\+$', lines[-1]) and
-                not any(x in data for x in ('strace: ', 'detached', '???', '<unavailable>')))
+                not any(x in data for x in ('strace: ', 'detached', '???', '<unavailable>', '<unfinished ...>', ' resumed>')))
 
 
 def access_events(directory, config, mode):
@@ -46,23 +49,42 @@ def access_events(directory, config, mode):
             if call[1] == 'connect':
                 # In enforce, external connections can only be proxy tunnels. In shadow,
                 # every direct inet/host Unix connection would be denied by the new namespace.
-                local = '127.0.0.1' in line and 'htons(3128)' in line
-                relay = 'sun_path="/run/egress.sock"' in line
+                local = bool(re.search(r'sa_family=AF_INET, sin_port=htons\(3128\), sin_addr=inet_addr\("127\.0\.0\.1"\)', line))
+                relay = 'sa_family=AF_UNIX, sun_path="/run/egress.sock"' in line
                 event['would_deny'] = not (local or relay)
-                event['connected'] = '= 0' in line or 'EINPROGRESS' in line
+                event['connected'] = bool(re.search(r'\)\s+= (?:0|-1 EINPROGRESS)(?: |$)', line))
             else:
-                success = re.search(r'= \d+<([^>]+)>', line)
+                result = re.search(r'\s+= (-?\d+)(?:<(.*)>)?(?: [A-Z][A-Z0-9_]+(?: .*)?)?$', line)
+                opened = result is not None and int(result[1]) >= 0
                 attempted = re.search(r'"((?:[^"\\]|\\.)*)"', line)
-                path = success[1] if success else attempted[1] if attempted else None
-                if path and not path.startswith('/'):
-                    parent = re.search(r'(?:AT_FDCWD|\d+)<([^>]+)>', line)
-                    path = str(Path(parent[1] if parent else config['cwd']) / path)
-                if path:
-                    # lexical normalization; never resolve paths through the host namespace
-                    import posixpath
-                    path = posixpath.normpath(path)
-                event.update(path=path, would_deny=path is None or not visible(path, config),
-                             opened=success is not None)
+                encoded = result[2] if opened and result[2] is not None else attempted[1] if attempted else None
+                path = None
+                try:
+                    if encoded is not None:
+                        # strace's C string escapes are decoded by the stdlib,
+                        # never by eval or by resolving against the host tree.
+                        with warnings.catch_warnings():
+                            warnings.simplefilter('error')
+                            path = os.fsdecode(codecs.escape_decode(encoded.encode('utf-8'))[0])
+                    if opened and (result[2] is None or not path or not path.startswith('/')):
+                        complete = False
+                        path = None
+                    if path and not path.startswith('/'):
+                        parent = re.search(r'(?:AT_FDCWD|\d+)<([^>]+)>', line)
+                        if not parent:
+                            # No assumption about cwd after a possible chdir.
+                            path = None
+                        else:
+                            path = str(Path(os.fsdecode(codecs.escape_decode(parent[1].encode())[0])) / path)
+                    if path:
+                        import posixpath
+                        path = posixpath.normpath(path)
+                except (ValueError, UnicodeError, Warning):
+                    complete = False
+                    path = None
+                if result is None:
+                    complete = False
+                event.update(path=path, would_deny=path is None or not visible(path, config), opened=opened)
             events.append(event)
     return sorted(events, key=lambda x: (float(x['time']), x['pid'])), complete
 

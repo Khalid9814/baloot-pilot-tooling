@@ -562,3 +562,5 @@ STANDING LESSONS (Baloot; read /home/khalid/work/codex-tasks/BRIEF-CORE.md too â
 266. P2-7: Host-identical names do not identify host access inside a mount namespace. Put CODEX_HOME at a fresh private path, record the exact mount table used by argv, and audit synthetic parent directories by exact path without granting their host subtrees. (2026-11-11)
 
 267. P2-8: Isolation mode is required policy, never a default. Missing, empty, malformed or non-regular mode files must refuse before any launch, including prove, so deleting enforce policy cannot silently downgrade to shadow. (2026-11-11)
+
+268. P2-9: A missing protocol or trace-parser library is not permission to invent a security parser silently. Inventory installed packages first, cite exact protocol/version documentation, record a bounded exception with edge and bypass tests, and leave non-author approval explicit. (2026-11-11)

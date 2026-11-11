@@ -171,6 +171,75 @@ class PolicyTests(unittest.TestCase):
         with self.assertRaises(ValueError):client_hello(Input())
 
 
+class TLSParserEdgeTests(unittest.TestCase):
+    def parse(self, data, short=False):
+        class Input:
+            def __init__(self):self.stream=io.BytesIO(data)
+            def recv(self,n):return self.stream.read(min(n,1) if short else n)
+        return client_hello(Input())
+
+    def extensions(self, extensions):
+        body=hello('github.com')[9:50]+len(extensions).to_bytes(2,'big')+extensions
+        handshake=b'\x01'+len(body).to_bytes(3,'big')+body
+        return b'\x16\x03\x01'+len(handshake).to_bytes(2,'big')+handshake
+
+    def test_tcp_fragmentation_is_supported(self):
+        self.assertEqual(self.parse(hello('GITHUB.COM'),True)[1],'github.com')
+
+    def test_every_truncation_refuses(self):
+        data=hello('github.com')
+        for end in range(len(data)):
+            with self.subTest(end=end),self.assertRaises(ValueError):self.parse(data[:end])
+
+    def test_duplicate_absent_malformed_or_encrypted_sni_refuses(self):
+        ext=hello('github.com')[52:]
+        malformed=bytearray(ext);malformed[5]^=1  # server-name list length
+        multiple=ext[:4]+(len(ext)-2).to_bytes(2,'big')+ext[6:]+b'\0\0'
+        for extensions in (b'',ext+ext,bytes(malformed),multiple,
+                           ext+b'\xfe\x0d\0\0',ext+b'\0',ext+b'\0\x01\0\x05x'):
+            with self.subTest(extensions=extensions),self.assertRaises(ValueError):
+                self.parse(self.extensions(extensions))
+
+    def test_invalid_vectors_versions_record_and_names_refuse(self):
+        data=hello('github.com')
+        for offset in (0,1,9,43,44,48,50):
+            changed=bytearray(data);changed[offset]=255
+            with self.subTest(offset=offset),self.assertRaises(ValueError):self.parse(bytes(changed))
+        for host in ('','github.com.','-github.com','github..com','x'*64+'.com','github.com'+'\0evil'):
+            with self.subTest(host=host),self.assertRaises(ValueError):self.parse(hello(host))
+        with self.assertRaises(ValueError):self.parse(b'\x16\x03\x01\xff\xff')
+
+    def test_sni_mismatch_denies_before_any_remote_socket_without_network(self):
+        from isolation_proxy import Handler
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        class Client:
+            def __init__(self):
+                self.stream=io.BytesIO(b'CONNECT github.com:443 HTTP/1.1\r\n\r\n'+hello('example.com'))
+                self.sent=[]
+            def recv(self,n):return self.stream.read(n)
+            def sendall(self,data):self.sent.append(data)
+            def settimeout(self,n):pass
+        client=Client()
+        server=SimpleNamespace(lock=threading.Lock(),active=set(),hosts=TASK_HOSTS,event=Mock())
+        with patch('isolation_proxy.public_addresses',return_value=[(2,1,6,'',('8.8.8.8',443))]), \
+             patch('isolation_proxy.socket.socket') as remote:
+            Handler(client,None,server)
+            remote.assert_not_called()
+        self.assertIn(b'403',client.sent[-1])
+        self.assertEqual(server.event.call_args.args[0],'deny')
+
+    def test_tls_record_fragmentation_refuses(self):
+        data=hello('github.com');part=data[5:25]
+        with self.assertRaises(ValueError):
+            self.parse(data[:3]+len(part).to_bytes(2,'big')+part+data[:3]+data[3:])
+
+    def test_unknown_extension_consumed_and_duplicate_denied(self):
+        ext=hello('github.com')[52:];unknown=b'\0\x17\0\x01x'
+        self.assertEqual(self.parse(self.extensions(unknown+ext))[1],'github.com')
+        with self.assertRaises(ValueError):self.parse(self.extensions(unknown+ext+unknown))
+
+
 class EvidenceTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory(); self.root=Path(self.tmp.name)
@@ -193,6 +262,44 @@ class EvidenceTests(unittest.TestCase):
         events, complete=access_events(self.root,self.config,'prove')
         (self.root/'access.json').write_text(json.dumps(events))
         seal(self.root,self.config,'test-run','prove',0,complete)
+
+    def add_trace_line(self, line):
+        self.trace.write_text(self.trace.read_text().replace('4.000 +++',line+'\n4.000 +++'))
+
+    def test_escaped_successful_path_cannot_hide_escape(self):
+        self.add_trace_line(r'3.100 openat(AT_FDCWD, "x", O_RDONLY) = 3<\x2fhome\x2fagent\x2foutside>')
+        self.reseal()
+        with self.assertRaisesRegex(ValueError,'escaped'):verify(self.root)
+
+    def test_relative_dirfd_failure_logged_without_host_resolution(self):
+        self.add_trace_line('3.100 openat(4</outside>, "decoy.md", O_RDONLY) = -1 ENOENT (No such file)')
+        events,complete=access_events(self.root,self.config,'prove')
+        row=next(e for e in events if e['time']=='3.100')
+        self.assertEqual(row['path'],'/outside/decoy.md');self.assertTrue(row['would_deny'])
+        self.assertFalse(row['opened']);self.assertTrue(complete)
+
+    def test_ambiguous_success_and_unfinished_forms_never_certify(self):
+        original=self.trace.read_text()
+        for line in ['3.100 openat(AT_FDCWD, "x", O_RDONLY) = 3',
+                     '3.100 openat(AT_FDCWD, "x", O_RDONLY <unfinished ...>',
+                     '3.100 <... openat resumed> ) = 3</outside/decoy>',
+                     '3.100 openat(AT_FDCWD, 0xbad, O_RDONLY) = ???']:
+            self.trace.write_text(original);self.add_trace_line(line);self.reseal()
+            with self.subTest(line=line),self.assertRaises(ValueError):verify(self.root)
+
+    def test_private_tmpfs_and_skeleton_opens_verify(self):
+        self.add_trace_line('3.100 openat(AT_FDCWD, "'+self.config['codex_home']+'/cache", O_CREAT|O_RDWR) = 3<'+self.config['codex_home']+'/cache>')
+        self.add_trace_line('3.200 openat(AT_FDCWD, "/home/agent", O_DIRECTORY) = 3</home/agent>')
+        self.reseal();verify(self.root)
+
+    def test_missing_and_malformed_command_evidence_refuses(self):
+        p=self.root/'commands.json'
+        for value in [dict(version=1,agent_failed=False,commands=[dict(exit_code=True,status='completed')]),
+                      dict(version=1,agent_failed=True,commands=[]),{}]:
+            p.write_text(json.dumps(value));self.reseal()
+            with self.assertRaises((ValueError,KeyError)):verify(self.root)
+        p.unlink();self.reseal()
+        with self.assertRaises(OSError):verify(self.root)
 
     def test_cli_zero_with_every_shell_command_failed_refuses(self):
         (self.root/'commands.json').write_text(json.dumps(dict(version=1,agent_failed=False,

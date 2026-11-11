@@ -36,29 +36,60 @@ def receive(sock, size):
 
 
 def client_hello(sock):
+    """Admitted RFC 8446/6066 subset; unsupported framing fails closed.
+
+    Exception and non-author decision: codex-tasks/sol-libadmit.md.
+    """
     header = receive(sock, 5)
     length = int.from_bytes(header[3:5], 'big')
-    if header[0] != 22 or not 40 <= length <= 16384:
+    if header[0] != 22 or header[1:3] not in (b'\x03\x01', b'\x03\x02', b'\x03\x03') or not 40 <= length <= 16384:
         raise ValueError('TLS ClientHello required')
     body = receive(sock, length)
     if body[0] != 1 or int.from_bytes(body[1:4], 'big') != len(body) - 4:
         raise ValueError('fragmented or invalid ClientHello')
-    pos = 38
-    pos += 1 + body[pos]
-    pos += 2 + int.from_bytes(body[pos:pos+2], 'big')
-    pos += 1 + body[pos]
-    end = pos + 2 + int.from_bytes(body[pos:pos+2], 'big')
-    pos += 2
-    if end != len(body):
-        raise ValueError('invalid TLS extensions')
-    while pos + 4 <= end:
-        kind, size = struct.unpack('!HH', body[pos:pos+4]); pos += 4
-        value = body[pos:pos+size]; pos += size
+    pos = 4
+    def take(size):
+        nonlocal pos
+        if size < 0 or pos + size > len(body):
+            raise ValueError('truncated TLS vector')
+        data = body[pos:pos+size]; pos += size
+        return data
+    def vector(width):
+        return take(int.from_bytes(take(width), 'big'))
+    if take(2) != b'\x03\x03':
+        raise ValueError('unsupported ClientHello legacy version')
+    take(32)
+    if len(vector(1)) > 32:
+        raise ValueError('oversized TLS session id')
+    ciphers = vector(2)
+    if not ciphers or len(ciphers) % 2 or vector(1) != b'\x00':
+        raise ValueError('invalid TLS cipher/compression vectors')
+    extensions = vector(2)
+    if pos != len(body):
+        raise ValueError('trailing ClientHello data')
+    seen, name, offset = set(), None, 0
+    while offset < len(extensions):
+        if offset + 4 > len(extensions):
+            raise ValueError('truncated TLS extension header')
+        kind, size = struct.unpack('!HH', extensions[offset:offset+4]); offset += 4
+        if kind in seen or offset + size > len(extensions):
+            raise ValueError('duplicate or truncated TLS extension')
+        seen.add(kind)
+        value = extensions[offset:offset+size]; offset += size
+        if kind == 0xfe0d:
+            raise ValueError('encrypted ClientHello not inspectable')
         if kind == 0:
-            if len(value) < 5 or value[2] != 0 or int.from_bytes(value[3:5], 'big') != len(value)-5:
-                raise ValueError('invalid TLS server name')
-            return header + body, value[5:].decode('ascii').lower()
-    raise ValueError('TLS server name required')
+            # Exactly one host_name entry; its two nested length vectors must
+            # consume the complete extension, including the server-name list.
+            if len(value) < 6 or int.from_bytes(value[:2], 'big') != len(value)-2 or value[2] != 0 or int.from_bytes(value[3:5], 'big') != len(value)-5:
+                raise ValueError('invalid TLS server-name list')
+            name = value[5:].decode('ascii').lower()
+            labels = name.split('.')
+            if len(name) > 253 or any(not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label) for label in labels):
+                raise ValueError('invalid TLS host name')
+    if name is None:
+        raise ValueError('TLS server name required')
+    return header + body, name
 
 
 class Proxy(socketserver.ThreadingUnixStreamServer):

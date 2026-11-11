@@ -130,7 +130,15 @@ def command(args):
         # --worktree resolves config.worktree only when the extension is enabled.
         wt=subprocess.run(['/usr/bin/git',*prefix,'config','--worktree','--no-includes','--null','--list'],
                           env=environment(),stdout=subprocess.PIPE,stderr=subprocess.PIPE)
-        if wt.returncode: raise ValueError('cannot inspect worktree Git configuration')
+        # Lesson 329: with several worktrees and extensions.worktreeConfig unset, git refuses --worktree (rc 128) and
+        # never reads config.worktree, so there is no worktree-scoped config to inspect: treat it as empty, fail closed otherwise.
+        if wt.returncode:
+            ext=subprocess.run(['/usr/bin/git',*prefix,'config','--local','--no-includes','--get','extensions.worktreeConfig'],
+                               env=environment(),stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+            if ext.returncode==1 and b'worktreeConfig is enabled' in wt.stderr.replace(b'\n',b' '):
+                wt=subprocess.CompletedProcess(wt.args,0,b'',b'')
+            else:
+                raise ValueError('cannot inspect worktree Git configuration')
         for record in (inspection.stdout + wt.stdout).decode().split('\0'):
             if not record: continue
             key,_,value=record.partition('\n')

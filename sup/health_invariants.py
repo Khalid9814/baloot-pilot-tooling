@@ -153,8 +153,21 @@ def nochange_alerts(paths, now, state=None):
         spec.loader.exec_module(module)
         result = module.collect([Path(p) for p in paths], now)
         if state is not None:
-            for pr, row in result['by_pr'].items():
-                if row['count'] >= 2:
+            # Lesson 330: the first run after landing escalated merged/closed PRs (1710, 1720, 1723, 1724) from the
+            # 24 h window. Only OPEN PRs are escalated, and only no-change rounds after the rule's start marker count.
+            import json as _json, subprocess as _sp
+            _since = Path(state) / 'nochange-owner-since'
+            import time as _t
+            _hours = max(0.0, (_t.time() - _since.stat().st_mtime) / 3600) if _since.is_file() else 0.0
+            try:
+                _open = {str(p['number']) for p in _json.loads(_sp.run(
+                    ['gh', 'pr', 'list', '-R', 'Khalid9814/baloot-platform', '--state', 'open', '--limit', '200', '--json', 'number'],
+                    capture_output=True, text=True, timeout=60, check=True).stdout)}
+            except Exception:  # noqa: BLE001  unreadable -> escalate nothing (WARN below), never a false owner escalation
+                _open = None
+            recent = module.collect([Path(p) for p in paths], now, hours=_hours) if _hours > 0 else {'by_pr': {}}
+            for pr, row in recent['by_pr'].items():
+                if _open is not None and str(pr) in _open and row['count'] >= 2:
                     dest = Path(state) / f"ESCALATE-{pr}"
                     # Preserve a more specific existing escalation.
                     if not dest.exists():

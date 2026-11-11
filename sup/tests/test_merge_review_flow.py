@@ -11,7 +11,7 @@ class MergeReviewTests(unittest.TestCase):
   function=text[text.index('codex_run() {'):text.index('\n}\n',text.index('codex_run() {'))+3]
   line=next(l.strip() for l in text.splitlines() if 'CODEX_MODEL=$rm_try codex_run' in l)
   with tempfile.TemporaryDirectory() as t:
-   p=Path(t)/'timeout';p.write_text('#!/bin/sh\nprintf "%s\n" "$@" > "$CAPTURE"\n');p.chmod(0o755)
+   p=Path(t)/'timeout';p.write_text('#!/bin/sh\ncat >/dev/null\nprintf "%s\n" "$@" > "$CAPTURE"\n');p.chmod(0o755)
    (Path(t)/'rules').mkdir()
    for name in ('reuse-before-invent.md','library-docs.md','heavy-check-lock.md','standing-lessons.md'):
     (Path(t)/'rules'/name).write_text('fixture')

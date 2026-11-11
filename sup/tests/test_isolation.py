@@ -278,6 +278,58 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(row['path'],'/outside/decoy.md');self.assertTrue(row['would_deny'])
         self.assertFalse(row['opened']);self.assertTrue(complete)
 
+    # P2-10: verbatim shell-command reopen from Claude's round-2 raw trace.
+    PIPE_REOPEN = ('1794395210.387453 openat(AT_FDCWD</home/khalid/work/iso-qual-claude-r2/task>, '
+                   '"/dev/fd/63", O_RDONLY) = 3<pipe:[2087110197]>')
+
+    def test_review_pipe_reopen_is_an_inherited_object(self):
+        self.add_trace_line(self.PIPE_REOPEN)
+        events, complete = access_events(self.root, self.config, 'prove')
+        row = next(e for e in events if e['raw'] == self.PIPE_REOPEN)
+        self.assertTrue(complete)
+        self.assertTrue(row['opened'])
+        self.assertEqual(row['inherited_object'], 'pipe:[2087110197]')
+        self.assertIsNone(row['path'])
+        self.assertFalse(row['would_deny'])
+        self.reseal(); verify(self.root)
+
+    def test_fd_reopen_accepts_only_known_inherited_objects(self):
+        original = self.trace.read_text()
+        for path in ('/dev/fd/63', '/proc/self/fd/63'):
+            for obj in ('pipe:[2087110197]', 'socket:[2087110197]', 'anon_inode:[eventpoll]'):
+                with self.subTest(path=path, obj=obj):
+                    self.trace.write_text(original)
+                    self.add_trace_line(self.PIPE_REOPEN.replace('/dev/fd/63', path).replace('pipe:[2087110197]', obj))
+                    self.reseal(); verify(self.root)
+
+    def test_fd_reopen_to_outside_file_still_refuses(self):
+        original = self.trace.read_text()
+        for path in ('/dev/fd/63', '/proc/self/fd/63'):
+            with self.subTest(path=path):
+                self.trace.write_text(original)
+                line = self.PIPE_REOPEN.replace('/dev/fd/63', path).replace('pipe:[2087110197]', '/outside/decoy')
+                self.add_trace_line(line)
+                events, complete = access_events(self.root, self.config, 'prove')
+                row = next(e for e in events if e['raw'] == line)
+                self.assertTrue(complete)
+                self.assertEqual(row['path'], '/outside/decoy')
+                self.assertTrue(row['opened'] and row['would_deny'])
+                self.reseal()
+                with self.assertRaisesRegex(ValueError, 'escaped'): verify(self.root)
+
+    def test_nonpath_open_annotation_never_gets_general_exemption(self):
+        original = self.trace.read_text()
+        for path, obj in (('/tmp/x', 'pipe:[2087110197]'),
+                          ('/dev/fd/not-a-number', 'pipe:[2087110197]'),
+                          ('/proc/self/fd/63/extra', 'socket:[2087110197]'),
+                          ('/dev/fd/63', 'pipe:[not-an-inode]'),
+                          ('/dev/fd/63', 'unknown:[2087110197]')):
+            with self.subTest(path=path, obj=obj):
+                self.trace.write_text(original)
+                self.add_trace_line(self.PIPE_REOPEN.replace('/dev/fd/63', path).replace('pipe:[2087110197]', obj))
+                self.reseal()
+                with self.assertRaises(ValueError): verify(self.root)
+
     def test_ambiguous_success_and_unfinished_forms_never_certify(self):
         original=self.trace.read_text()
         for line in ['3.100 openat(AT_FDCWD, "x", O_RDONLY) = 3',

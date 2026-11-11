@@ -578,3 +578,5 @@ STANDING LESSONS (Baloot; read /home/khalid/work/codex-tasks/BRIEF-CORE.md too â
 274. P3-9/PILOT-ENFORCE-0A: Plan order is a finite numeric sort key, not an integer-only identifier. Accept fractional values while refusing booleans, strings, nonfinite values and numerically duplicate orders. (2026-11-11)
 
 275. P3-8: A CONNECT proxy sees authority and cleartext TLS SNI, not encrypted HTTP Host or HTTP/2 authority. Document shared-CDN fronting as a reviewed limitation; never describe matching SNI as application-layer destination isolation. (2026-11-11)
+
+276. P2-10: Reopening /dev/fd/N or /proc/self/fd/N is inherited IPC only when the successful strace result is a known pipe, socket or anon_inode object. Keep the result annotation authoritative for real files and refuse every outside-surface file reopen; test the exact production trace. (2026-11-11)

@@ -3,6 +3,7 @@ import importlib.util
 import json
 from pathlib import Path
 import re
+import sys
 from merge_enforcement import SUP,git,run,candidate
 
 REPO='Khalid9814/baloot-platform'
@@ -22,14 +23,28 @@ def observe(repo,state):
     rg=importlib.util.module_from_spec(spec);spec.loader.exec_module(rg)
     rg.all_open(repo,state,prs,state)
     main=git(repo,'rev-parse','origin/main').strip();marker=root/'merge-observed-main'
+    landing=root/'enforcement-observe-installed'
+    if not landing.exists():
+        # First run of this lifecycle is the landing boundary. Legacy observations
+        # predate slot journaling and cannot establish an outside-merge alarm.
+        landing.write_text(main+'\n')
+        marker.write_text(main+'\n')
+        (root/'enforcement-outside-merges.json').unlink(missing_ok=True)
     if marker.exists() and marker.read_text().strip()!=main:
         commits=set(git(repo,'rev-list',marker.read_text().strip()+'..'+main).splitlines())
         journal=root/'slot-merged-heads'
         slot={line.split()[0] for line in journal.read_text().splitlines()} if journal.exists() else set()
         outside=sorted(commits-slot)
         if outside:
-            (root/'enforcement-outside-merges.json').write_text(json.dumps(dict(main=main,commits=outside))+'\n')
+            alert=root/'enforcement-outside-merges.json'
+            prior=json.loads(alert.read_text()).get('commits',[]) if alert.exists() else []
+            alert.write_text(json.dumps(dict(main=main,commits=sorted(set(prior+outside))))+'\n')
             print('outside-slot main movement: '+','.join(outside))
+    alert=root/'enforcement-outside-merges.json'
+    if alert.exists():
+        pending=json.loads(alert.read_text())
+        if pending['main']!=main:
+            pending['main']=main;alert.write_text(json.dumps(pending)+'\n')
     marker.write_text(main+'\n')
 
 
@@ -43,10 +58,23 @@ def identity(pr,provider):
     return hits.pop()
 
 
+def completion_enforced(state):
+    root=Path(state);root.mkdir(parents=True,exist_ok=True)
+    marker=root/'enforce-merge-record'
+    if marker.exists() or marker.is_symlink():
+        if marker.is_symlink() or marker.read_text().strip()!='enforce':
+            raise ValueError('invalid enforce-merge-record marker; merge refused')
+        return True
+    reason='WARN UNENFORCED_MERGE_RECORD: completion producer not proven; supervisor activation required; other independent gates remain enforced'
+    print(reason,file=sys.stderr)
+    return False
+
+
 def merge(repo,state,n):
-    # Candidate, scope, exact .github approval and full merge-head completion all
-    # remain mandatory before installation; no roadmap authority is inferred.
+    # Candidate head/path and exact .github approval always enforce. The additional
+    # completion check activates only after supervisor proof of its producer.
     candidate(repo,state,n)
+    if not completion_enforced(state):return
     from plan_evidence import Provider
     from plan_completion import Completion
     plan=dict(slices=[],execution_policy={},ext_sources={})

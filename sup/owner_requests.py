@@ -12,6 +12,8 @@ import re
 import os
 from pathlib import Path
 import tempfile
+import time
+import subprocess
 from merge_slot import askable, ready
 
 TTL=12*3600
@@ -80,6 +82,7 @@ class Requests:
                 reason='ruleset executed; named B3B head next'
             elif row is None or row.get('state') in ('MERGED','CLOSED'):reason='merged/closed'
             elif row['head']!=current['head']:reason='head changed'
+            elif row.get('collection_error'):pass  # unreadable evidence keeps the pause
             elif not ready(row):reason='head behind main, red or review no longer PASS'
             elif current['kind']=='GITHUB-APPROVAL' and row.get('approved'):reason='answered'
             if reason:
@@ -88,23 +91,49 @@ class Requests:
         if nxt:
             row=next((r for r in rows if r['number']==nxt['pr']),None)
             if row is None or row.get('state')=='MERGED':data['ruleset_next']=None
+            elif row.get('collection_error') and self.now-nxt['requested']<TTL:pass
             elif row['head']!=nxt['head'] or not ready(row) or self.now-nxt['requested']>=TTL:
                 data['retired'].append(dict(nxt,reason='ruleset successor changed/unready/12h expired; re-request new ready head',ended=self.now))
                 data['ruleset_next']=None
         return data
 
-    def reserve(self,row,kind,rows,ruleset_execution=None,recollect=None):
+    def reserve(self,row,kind,rows,ruleset_execution=None,recollect=None,publish=None,revalidate=None):
         # Lock order is merge transaction -> request transaction. Decision/guard
         # already run inside baloot's merge transaction and take only request lock.
         self.root.mkdir(parents=True,exist_ok=True)
+        # Full scans never hold the merge lock. Only this target's freshness is
+        # revalidated inside the short publication transaction.
+        snapshot=self.publication_snapshot()
+        if recollect is not None:rows,ruleset_execution=recollect()
+        current=next((r for r in rows if r['number']==row['number'] and r['head']==row['head']),None)
+        if current is None:raise ValueError('request head changed while waiting for merge lock')
+        row=current
         with (self.root.parent/'.baloot.lock').open('a') as lock:
-            fcntl.flock(lock,fcntl.LOCK_EX)
-            if recollect is not None:
-                rows,ruleset_execution=recollect()
-                current=next((r for r in rows if r['number']==row['number'] and r['head']==row['head']),None)
-                if current is None:raise ValueError('request head changed while waiting for merge lock')
+            deadline=time.monotonic()+2
+            while True:
+                try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);break
+                except BlockingIOError:
+                    if time.monotonic()>=deadline:raise ValueError('slot busy; owner question deferred to next watchdog tick')
+                    time.sleep(.05)
+            if snapshot!=self.publication_snapshot():
+                raise ValueError('owner request/approval state changed during scan; retry next tick')
+            if revalidate is not None:
+                current=revalidate()
+                if current['number']!=row['number'] or current['head']!=row['head']:
+                    raise ValueError('request head changed while waiting for merge lock')
                 row=current
-            return self._reserve(row,kind,rows,ruleset_execution)
+                rows=[row if r['number']==row['number'] else r for r in rows]
+            result=self._reserve(row,kind,rows,ruleset_execution)
+            # Reservation, durable outbox publication and wake scheduling precede
+            # any competing guard/PUT. Publication failure retains the pause.
+            if publish is not None:publish(result)
+            return result
+
+    def publication_snapshot(self):
+        # Approval recorders and the slot use the merge lock. A changed local
+        # epoch invalidates a scan without requiring a full scan under that lock.
+        paths=[self.path,*sorted(self.root.glob('owner-approved-github-*'))]
+        return [(p.name,p.read_bytes() if p.exists() else None) for p in paths]
 
     def _reserve(self,row,kind,rows,ruleset_execution=None):
         if kind not in KINDS:raise ValueError('unknown owner request kind')
@@ -154,3 +183,14 @@ def conditional_dependencies(slice_, answer):
         if record and record.get('class')=='a' and record.get('answer')=='yes' and edge['dep'] in deps:
             deps.remove(edge['dep'])
     return deps
+
+
+def publish_question(outbox,block,key,wake,marker=None):
+    """Called only inside Requests.reserve's merge transaction."""
+    with Path(outbox).open('a') as f:
+        f.write(block+'\n');f.flush();os.fsync(f.fileno())
+    if marker is not None:Path(marker).touch()
+    result=subprocess.run([*wake,key,block],check=False,capture_output=True,timeout=30)
+    if result.returncode:
+        import sys
+        print(f'WARN owner question published but supervisor wake scheduling failed rc={result.returncode}: {key}',file=sys.stderr)

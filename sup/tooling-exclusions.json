@@ -20,7 +20,8 @@
     "LESSONS.md",
     "SUPERVISOR.md",
     "SUPERVISOR_CHECK.md",
-    "size-exempt-branches.txt"
+    "size-exempt-branches.txt",
+    "sup/enforcement-fix1b.md"
   ],
   "excluded_files": [
     {

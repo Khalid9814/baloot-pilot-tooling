@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Deliver the blocked-lock outbox to #1527 and the supervisor; never release locks."""
+import argparse
+import fcntl
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from merge_enforcement import SUP,run
+from merge_slot import REPO,pages
+
+
+def deliver(locks,state):
+    root=Path(locks);state=Path(state);state.mkdir(parents=True,exist_ok=True)
+    if not root.exists():return 0
+    with (root/'.reminders.lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        active=[]
+        for path in sorted(root.glob('*.reminder')):
+            r=json.loads(path.read_text());holder=r['holder'];record=path.with_suffix('.json')
+            # Resolved or superseded locks must not publish stale escalations.
+            if not record.exists() or json.loads(record.read_text())!=holder:continue
+            frozen=', '.join(r['frozen_slices']) or '(none declared)'
+            body=(f"Blocked lock >24h: {holder['slice_id']} PR #{holder['pr']}; path {r['frozen_path']}. "
+                  f"Frozen slices: {frozen}. Supervisor: resolve blocker or record explicit supersession; lock stays held.")
+            active.append(body)
+            token='PILOT-LOCK-REMINDER:'+hashlib.sha256(path.read_bytes()).hexdigest()
+            receipt=path.with_suffix('.published')
+            done=json.loads(receipt.read_text()) if receipt.exists() else {}
+            if done.get('token')==token and done.get('woken'):continue
+            if done.get('token')!=token:
+                comments=pages('issues/1527/comments?per_page=100')
+                comment=next((c for c in comments if token in c.get('body','')),None)
+                if comment is None:
+                    with tempfile.TemporaryDirectory(prefix='lock-reminder-') as d:
+                        text=Path(d)/'body.md';text.write_text(body+'\n\n'+token+'\n')
+                        url=run(['gh','issue','comment','1527','-R',REPO,'--body-file',text]).strip()
+                else:url=comment['html_url']
+                done=dict(token=token,url=url,woken=False)
+                receipt.write_text(json.dumps(done)+'\n')
+            # Wake is separately retried if posting succeeded but scheduling failed.
+            subprocess.run(['systemd-run','--user','--collect','--quiet','bash',str(SUP/'wake-supervisor.sh'),
+                            token.replace(':','-'),body+' Posted: '+done['url']],check=True,capture_output=True,timeout=30)
+            done['woken']=True;receipt.write_text(json.dumps(done)+'\n')
+        alert=state/'enforcement-lock-alert.json'
+        if active:alert.write_text(json.dumps(dict(blocked=active))+'\n')
+        else:alert.unlink(missing_ok=True)
+    return 0
+
+
+def main():
+    ap=argparse.ArgumentParser()
+    ap.add_argument('--locks',default='/home/khalid/work/codex-tasks/locks')
+    ap.add_argument('--state',default=str(SUP.parent/'baloot-state'))
+    a=ap.parse_args()
+    try:return deliver(a.locks,a.state)
+    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as e:
+        Path(a.state).mkdir(parents=True,exist_ok=True)
+        (Path(a.state)/'enforcement-lock-alert.json').write_text('Blocked-lock reminder delivery failed; retry next watchdog tick: '+str(e)+'\n')
+        print('lock reminder refused: '+str(e),file=sys.stderr);return 1
+
+
+if __name__=='__main__':sys.exit(main())

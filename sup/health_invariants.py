@@ -95,6 +95,15 @@ def plan_alerts(state,plan=None):
     from pathlib import Path
     root=Path(state);plan=Path(plan or TASKS+'/master-plan.json')
     alerts={}
+    marker=root/'enforce-merge-record'
+    try:
+        if not marker.exists() and not marker.is_symlink():
+            alerts['enforcement-merge-record']=('WARN','UNENFORCED_MERGE_RECORD: producer not proven; supervisor activation required; other independent gates enforce')
+        elif marker.is_symlink() or marker.read_text().strip()!='enforce':
+            alerts['enforcement-merge-record']=('CRIT','invalid enforce-merge-record marker; merges refused')
+    except OSError:alerts['enforcement-merge-record']=('CRIT','unreadable merge-record enforcement marker')
+    reminder=root/'enforcement-lock-alert.json'
+    if reminder.exists():alerts['enforcement-blocked-locks']=('WARN',reminder.read_text()[:1500])
     outside=root/'enforcement-outside-merges.json'
     if outside.exists():alerts['enforcement-outside-merges']=('CRIT','outside-slot main movement detected: '+outside.read_text()[:200])
     path=root/'enforcement-plan-alert.json'
@@ -103,7 +112,7 @@ def plan_alerts(state,plan=None):
             r=json.loads(path.read_text());alerts['enforcement-plan']=(r['severity'],r['reason'])
         elif not plan.exists():
             lost=(root/'enforcement-plan-installed').exists()
-            alerts['enforcement-plan']=('CRIT' if lost else 'WARN','installed plan lost; merges refused' if lost else 'plan not installed: plan-dependent gates unavailable; independent gates enforce')
+            alerts['enforcement-plan']=('CRIT' if lost else 'WARN','installed plan lost; merges refused' if lost else 'UNINSTALLED_PLAN: plan-dependent gates unavailable; independent gates enforce')
     except (OSError,ValueError,KeyError,TypeError):alerts['enforcement-plan']=('CRIT','unreadable plan enforcement state')
     return alerts
 

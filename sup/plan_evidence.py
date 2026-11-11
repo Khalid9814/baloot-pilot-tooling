@@ -184,6 +184,15 @@ class Provider:
         block=self.owner.block(row['evidence_url'],row['evidence_sha256']);m=re.search(r' pr=#([0-9]+) head=([0-9a-f]{40}) Question:',block)
         if not m:return False
         pr=self.pr(int(m[1]))
+        from plan_pr import identifies
+        item=next((s for s in self.plan['slices'] if s['slice_id']==sid and s['kind']=='OWNER'),None)
+        if not item or not sid.startswith('OWN-MERGE-'):return False
+        targets={t for t,k in item.get('dependency_kinds',{}).items() if k=='READY_FOR_OWNER_MERGE'}
+        if not targets:targets={sid.removeprefix('OWN-MERGE-')}
+        if sum(identifies(pr,t,True,pr.get('task_marker')) for t in targets)!=1:return False
+        numbers={s['pr'] for s in self.plan['slices'] if s['slice_id'] in targets and s.get('pr')}
+        if item.get('pr'):numbers.add(item['pr'])
+        if numbers and numbers!={pr['number']}:return False
         return bool(pr.get('merged_at') and pr['head']['sha']==m[2] and self.first_parent(pr['merge_commit_sha']) and
                     self.owner.exact('MERGE-APPROVAL',int(m[1]),m[2],None,row['evidence_url']))
 

@@ -16,7 +16,7 @@ URL='https://github.com/Khalid9814/baloot-platform/issues/7#issuecomment-8'
 STAMP='2026-11-11T00:00:00Z'
 
 def comment(head=H):
-    return dict(id=8,html_url=URL,issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/7',updated_at=STAMP,user=dict(login='fixture'),body='Claude review PASS at head '+head)
+    return dict(id=8,html_url=URL,issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/7',created_at=STAMP,updated_at=STAMP,user=dict(login='fixture'),body='Claude review PASS at head '+head)
 
 class EvidenceBoundaries(unittest.TestCase):
     def test_head_and_fetched_metadata_required(self):

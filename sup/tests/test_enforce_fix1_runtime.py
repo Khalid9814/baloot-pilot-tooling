@@ -22,7 +22,7 @@ class RuntimeMerge(unittest.TestCase):
         self.repo=self.root/'repo';(self.repo/'a.txt').write_text('base\n');self.git('add','.');self.git('commit','-qm','base');self.git('push','-q','origin','HEAD:main')
         self.git('checkout','-qb','topic');(self.repo/'a.txt').write_text('feature\n');self.git('commit','-qam','feature');self.head=self.git('rev-parse','HEAD').strip()
         self.git('push','-q','origin','HEAD:refs/pull/7/head')
-        self.state=self.root/'state';self.state.mkdir();(self.state/'plan-packets').mkdir()
+        self.state=self.root/'state';self.state.mkdir();(self.state/'enforce-merge-record').write_text('enforce\n');(self.state/'plan-packets').mkdir()
         (self.state/'plan-packets/S.md').write_text('TASK_CODE: S\nEXPECTED_FILES: ["a.txt"]\n')
         self.comments={}
         self.pr=dict(number=7,state='open',title='fix (S)',body='(S)',created_at='2026-11-10T00:00:00Z',head=dict(sha=self.head,ref='topic'),base=dict(sha=self.git('rev-parse','origin/main').strip()))
@@ -69,7 +69,7 @@ class RuntimeMerge(unittest.TestCase):
     def test_actual_review_state_refuses_comment_edited_after_mark(self):
         url='https://github.com/Khalid9814/baloot-platform/issues/7#issuecomment-18'
         stamp='2026-11-11T00:00:00Z'
-        c=dict(id=18,html_url=url,issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/7',updated_at=stamp,user=dict(login='fixture'),body='Claude review PASS at head '+self.head)
+        c=dict(id=18,html_url=url,issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/7',created_at=stamp,updated_at=stamp,user=dict(login='fixture'),body='Claude review PASS at head '+self.head)
         self.data['head_comments']=[c]
         (self.state/'sup-reviewed').write_text(f'7 {self.head} pid {url} 18 {stamp}\n')
         script='D="$1"; S="$2"; source "$D/mergegate.sh"; review_state 7 "$3"'

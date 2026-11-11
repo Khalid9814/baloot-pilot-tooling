@@ -123,6 +123,15 @@ class OwnerChain(unittest.TestCase):
         with self.assertRaises(CHAIN.Refused):
             CHAIN.append_one(CHAIN.encode(rows), expected, 2313, '2026-11-11T09:01:00Z')
 
+    def test_nonseed_owner_header_before_seed_tail_is_not_skipped(self):
+        lines=self.ledger.split('\n')
+        lines[99]='- 2026-11-11T06:39:33Z OWNER chat answer-only historical context'
+        expected=CHAIN.inventory('\n'.join(lines),self.plan)
+        self.assertEqual(expected[:14],self.rows)
+        with self.assertRaisesRegex(CHAIN.Refused,'100-100'):CHAIN.verify(self.text,expected)
+        rows=CHAIN.append_one(self.text,expected,100,'2026-11-11T06:39:33Z')
+        CHAIN.verify(CHAIN.encode(rows),expected)
+
     def test_expected_head_mismatch(self):
         with self.assertRaises(CHAIN.Refused):
             CHAIN.verify(self.text, self.rows, expected_head='a' * 64)

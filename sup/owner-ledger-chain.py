@@ -31,7 +31,7 @@ SEED_HEAD = '0a544b9fbec896de6629e9ac593b6037fa060ac53f6282ed942142c97f4a3e06'
 COLUMNS = ['row', 'ledger_lines', 'block_sha256', 'chain_sha256', 'block_json']
 STAMP = r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
 OWNER = re.compile(r'- (' + STAMP + r') OWNER (?:chat(?:\s|$)|\(chat, verbatim\) )')
-OWNER_CANDIDATE = re.compile(r'^- \S+ OWNER (?:chat\b|\(chat, verbatim\))')
+OWNER_CANDIDATE = re.compile(r'^- (?:\S+ )?OWNER (?:chat\b|\(chat, verbatim\))')
 
 
 class Refused(ValueError):
@@ -48,7 +48,7 @@ def inventory(ledger, plan):
     if not isinstance(seeds, list) or len(seeds) != 14:
         raise Refused('expected the 14 v53 seed definitions')
     lines = ledger.split('\n')
-    blocks, previous_end = [], 0
+    blocks, previous_end, covered = [], 0, set()
     for seed in seeds:
         match = re.fullmatch(r'([1-9][0-9]*)-([1-9][0-9]*)', seed['ledger_lines'])
         if not match:
@@ -64,6 +64,7 @@ def inventory(ledger, plan):
         if digest(block) != seed['block_sha256']:
             raise Refused('seed block digest mismatch: ' + seed['ledger_lines'])
         blocks.append((seed['ledger_lines'], block))
+        covered.update(range(start, end + 1))
         previous_end = end
     rows = chain_rows(blocks)
     if rows[-1][3] != SEED_HEAD or any(r[3] != s['chain_sha256'] for r, s in zip(rows, seeds)):
@@ -71,8 +72,11 @@ def inventory(ledger, plan):
     # Representation: exact header plus every continuation line up to the next
     # top-level ledger entry (or EOF), excluding trailing blank separators. It
     # deliberately does not parse questions or infer approval from this evidence.
-    i = previous_end
+    i = 0
     while i < len(lines):
+        if i + 1 in covered:
+            i += 1
+            continue
         line = lines[i]
         if not OWNER_CANDIDATE.match(line):
             i += 1

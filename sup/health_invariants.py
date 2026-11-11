@@ -195,6 +195,9 @@ def nochange_alerts(paths, now, state=None):
                 # Existing supervisor handled records are a per-PR incident boundary,
                 # never an authorization to resume or to merge.
                 handled=[p.stat().st_mtime for p in root.glob(f'ESCALATE-{pr}.handled*') if p.is_file() and not p.is_symlink()]
+                # Lesson 336: an owner CONTINUE decision (owner-continue-<pr>) restarts the PR's no-change count.
+                cont=root/f'owner-continue-{pr}'
+                if cont.is_file() and not cont.is_symlink():handled.append(cont.stat().st_mtime)
                 cutoff=max([since,*handled])
                 if cutoff>epoch:raise ValueError(f'future owner handling boundary for PR #{pr}')
                 after=module.collect([Path(p) for p in paths],now,hours=(epoch-cutoff)/3600)

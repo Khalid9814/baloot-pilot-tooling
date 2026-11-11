@@ -16,7 +16,7 @@ BASE='https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-'
 class RuntimeMerge(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.root=Path(self.temp.name)
-        self.env=dict(os.environ,GIT_AUTHOR_NAME='fixture',GIT_AUTHOR_EMAIL='fixture@local',GIT_COMMITTER_NAME='fixture',GIT_COMMITTER_EMAIL='fixture@local')
+        self.env=dict(os.environ,BALOOT2_SHADOW='0',GIT_AUTHOR_NAME='fixture',GIT_AUTHOR_EMAIL='fixture@local',GIT_COMMITTER_NAME='fixture',GIT_COMMITTER_EMAIL='fixture@local')
         self.git('init','-q','--bare','-b','main',str(self.root/'origin.git'),cwd=self.root)
         self.git('clone','-q',str(self.root/'origin.git'),str(self.root/'repo'),cwd=self.root)
         self.repo=self.root/'repo';file=self.repo/getattr(self,'fixture_path','a.txt');file.parent.mkdir(parents=True,exist_ok=True);file.write_text('base\n');self.git('add','.');self.git('commit','-qm','base');self.git('push','-q','origin','HEAD:main')

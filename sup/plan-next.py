@@ -71,10 +71,11 @@ def titled(titles, code):
 # ---------------------------------------------------------------- inputs
 def load_plan(path):
     try:
-        plan = json.loads(Path(path).read_text(encoding='utf-8'))
+        raw = Path(path).read_bytes()
+        plan = json.loads(raw.decode('utf-8'))
     except (OSError, ValueError) as exc:
         raise Fatal(f'plan unreadable: {exc}')
-    if isinstance(plan,dict):plan['_source_sha256']=hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    if isinstance(plan,dict):plan['_source_sha256']=hashlib.sha256(raw).hexdigest()
     slices = plan.get('slices') if isinstance(plan, dict) else None
     if not isinstance(slices, list) or not slices:
         raise Fatal('plan has no slices list')
@@ -506,25 +507,36 @@ def verify_receipt(path, files=None):
     from plan_legacy_receipt import verify_receipt as legacy_verify
     return legacy_verify(path,files or RECEIPT_FILES,CASES)
 
-def owner_start_override():
-    """Lesson 328 (owner 2026-11-11T20:54:52Z «نعم» to «أبدأ الخطة الحين بدون الإيصال؟», chained row 42): the owner may start
-    the approved plan without the a-z enforcement receipt. Accepted ONLY when baloot-state/plan-start-override names a ledger
-    timestamp whose line is an OWNER chat PLAN-START-WITHOUT-RECEIPT with answer «نعم» AND that exact line is in the owner chain."""
-    f = PILOT / 'baloot-state' / 'plan-start-override'
+def owner_start_override(plan):
+    """Lesson 328 waives the a-z receipt for the approved v53 bytes only.
+
+    Both the plan approval and the start answer use the existing full-chain
+    verifier. A timestamp appearing in an unverified chain is not authority.
+    """
+    from plan_receipt import APPROVED
+    from plan_owner import Owner
+    if plan.get('_source_sha256') != APPROVED:
+        return False
     try:
-        ts = f.read_text().split()[0]
-        ledger = (TASKS / 'claude-ledger.md').read_text().splitlines()
-        lines = [l for l in ledger if l.startswith(f'- {ts} OWNER chat PLAN-START-WITHOUT-RECEIPT ')]
-        if len(lines) != 1 or not lines[0].rstrip().endswith('Answer verbatim: «نعم»'):
+        stamp = (PILOT / 'baloot-state' / 'plan-start-override').read_text().split()[0]
+        owner = Owner(plan, lambda: (TASKS / 'claude-ledger.md').read_text(),
+                      lambda: (TASKS / 'owner-answers.chain.tsv').read_text())
+        # Two actual OWNER records share this timestamp. Select the exact
+        # approval header from the verified blocks rather than an ambiguous ts.
+        approvals = [b for _, b in owner.blocks() if b.startswith(
+            '- 2026-11-11T08:05:41Z OWNER chat PLAN-APPROVAL v53 ')]
+        if (len(approvals) != 1 or APPROVED not in approvals[0] or
+                'Answer verbatim: «اعتمد الخطة»' not in approvals[0]):
             return False
-        chain = (TASKS / 'owner-answers.chain.tsv').read_text()
-        return lines[0] in chain.replace('\\n', '\n') or ts in chain
-    except (OSError, IndexError):
+        block = owner.block('ledger:' + stamp)
+        return bool(re.fullmatch(r'- ' + re.escape(stamp) +
+            r' OWNER chat PLAN-START-WITHOUT-RECEIPT Question: «[^»]+» Answer verbatim: «نعم»', block))
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
         return False
 
 
 def executable_problems(plan, receipt, files=None):
-    if owner_start_override():
+    if owner_start_override(plan):
         print('WARN PLAN_STARTED_BY_OWNER_OVERRIDE: no a-z enforcement receipt (owner 2026-11-11, lesson 328)', file=sys.stderr)
         return []
     if plan.get('execution_policy',{}).get('receipt_range')=='a-z':

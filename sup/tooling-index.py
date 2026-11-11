@@ -49,7 +49,14 @@ def snapshot(root, gd, message, only=None):
             if subprocess.run([*git, 'diff', '--cached', '--quiet']).returncode:
                 raise ValueError('index already staged; refusing to sweep other work')
             run('add', '-f', '--', *paths)
-            run('commit', '-q', '--author=Codex Sol <codex@local>', '-m', message, '--', *paths)
+            # Scan the exact indexed bytes, as the full snapshot path does.
+            # A path-based commit would re-stage the mutable worktree after the
+            # scan and could introduce bytes that were never checked.
+            for p in paths:
+                reason = secret_reason(run('show', ':' + p, capture_output=True).stdout)
+                if reason:
+                    raise ValueError('staged credential scan refused: ' + p + ' (' + reason + ')')
+            run('commit', '-q', '--author=Codex Sol <codex@local>', '-m', message)
             head = run('rev-parse', 'HEAD', capture_output=True, text=True).stdout.strip()
             print(head)
             return head

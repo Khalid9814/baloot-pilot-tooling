@@ -30,6 +30,7 @@ def ready(pr,provider):
 def complete(pr,slice_,engine,ext=False,require_merged=True):
     p=engine.provider;head=pr['head']['sha'];code=slice_['slice_id']
     if require_merged and (not pr.get('merged_at') or not p.on_main(pr['merge_commit_sha'])):return False
+    if not require_merged and not p.up_to_date(head):return False
     if not identifies(pr,code,ext,pr.get('task_marker')):return False
     paths=p.changed_files(pr['number'])
     expected=slice_.get('expected_files') or p.packet_paths(code)

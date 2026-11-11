@@ -392,9 +392,23 @@ class Monitoring(unittest.TestCase):
             self.assertEqual((r['rounds'], r['nochange'], r['unclassified'], r['preventable'], r['prevented']), (2, 2, 1, 1, 1))
             self.assertEqual(r['nochange_rate'], 1)
             from sup import health_invariants as h
-            alerts = h.nochange_alerts([a, b], now, state=Path(tmp))
+            # Lesson 330: only post-activation rounds of an OPEN PR escalate.
+            # Keep this fixture offline and prove missing activation cannot
+            # manufacture an owner violation from historical telemetry.
+            from unittest.mock import patch
+            with patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0, '[{"number":42}]', '')):
+                alerts = h.nochange_alerts([a, b], now, state=Path(tmp))
             self.assertIn('nochange-unclassified', alerts)
             self.assertIn('nochange-preventable', alerts)
+            self.assertFalse((Path(tmp) / 'ESCALATE-42').exists())
+            marker = Path(tmp) / 'nochange-owner-since'; marker.touch()
+            import time
+            started = time.time() - 24 * 3600; os.utime(marker, (started, started))
+            # Two completed no-change outcomes, in addition to a failed launch.
+            with b.open('a') as log:
+                log.write('2026-11-11T11:02:00Z [prep2] NOCHANGE class=UNCLASSIFIED pr=42 round=3\n')
+            with patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0, '[{"number":42}]', '')):
+                h.nochange_alerts([a, b], now, state=Path(tmp))
             self.assertIn('42 nochange-owner', (Path(tmp) / 'ESCALATE-42').read_text())
 
     def test_report_daily_totals_and_seven_day_trend(self):

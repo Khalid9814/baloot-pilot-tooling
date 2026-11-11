@@ -61,12 +61,20 @@ def identity(pr,provider):
 def completion_enforced(state):
     root=Path(state);root.mkdir(parents=True,exist_ok=True)
     marker=root/'enforce-merge-record'
+    activated=root/'merge-record-activated'
+    if activated.is_symlink() or (activated.exists() and not activated.is_file()):
+        raise ValueError('invalid merge-record activation history')
     if not marker.exists() and not marker.is_symlink():
+        if activated.exists():raise ValueError('lost previously activated merge-record policy; merge refused')
         print('CRIT UNENFORCED_MERGE_RECORD: staged default pending supervisor live probe',file=sys.stderr)
         return False
     if marker.is_symlink():raise ValueError('invalid enforce-merge-record marker; merge refused')
     mode=marker.read_text().strip()
-    if mode=='enforce':return True  # compatible with an existing explicit activation
+    if mode=='enforce':
+        # Record activation before returning success. Missing configuration may
+        # never silently downgrade this installation back to the virgin default.
+        activated.touch(exist_ok=True)
+        return True
     if mode!='staged':raise ValueError('invalid enforce-merge-record marker; merge refused')
     print('CRIT UNENFORCED_MERGE_RECORD: emergency staged kill switch is set',file=sys.stderr)
     return False

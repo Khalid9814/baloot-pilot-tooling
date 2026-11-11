@@ -25,12 +25,11 @@ ordered=$( { printf '%s\n' "$rows" | grep 'autopilot:first'; printf '%s\n' "$row
 while read -r n h l; do
   [ -n "${n:-}" ] || continue
   case ",$l," in *,autopilot:hold,*) continue;; esac
-  case ",$l," in *,autopilot:prepared,*|*,autopilot:ready,*) ;; *) continue;; esac
-  # The merge-slot PR was already approved (merge gate --check); its slot-side merge with main keeps the net diff, so never re-review it.
-  [ "$n" = "$slot" ] && continue
+  # The merge-slot PR loses prepared while main-sync creates a new head.
+  # It still needs a fresh independent review on that exact head.
+  [ "$n" = "$slot" ] || case ",$l," in *,autopilot:prepared,*|*,autopilot:ready,*) ;; *) continue;; esac
   # Same net diff as an approved head (only main moved): record nothing new, the merge gate --check already accepts it.
   bash "$A/sup/review.sh" "$n" --check > /dev/null 2>&1 && continue
-  [ "$(awk -v p="$n" '$1==p{print $2}' "$S/sup-reviewed" 2>/dev/null)" = "$h" ] && continue
   key="$n-$h"
   [ -e "$AR/done/$key" ] || [ -e "$AR/run-$key.lock" ] && continue
   touch "$AR/run-$key.lock"

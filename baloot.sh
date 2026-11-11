@@ -168,7 +168,7 @@ if [ -s "$S/current" ]; then
   read -r pr W < "$S/current"
   source "$D/sup/merge-slot-yield.sh"; merge_slot_yield || exit 0
   # Supervisor 2026-10-25: a hold label set while the PR is in the slot must free the slot (never merge a held PR).
-  _held=$(gh pr view "$pr" -R "$R" --json labels --jq '[.labels[].name] | (index("autopilot:hold") != null) or (index("autopilot:needs-fix") != null)' 2>/dev/null) || exit 0  # deep review: unreadable = wait
+  _held=$(gh pr view "$pr" -R "$R" --json labels --jq '[.labels[].name] | (index("autopilot:hold") != null) or (index("autopilot:needs-fix") != null) or (index("autopilot:escalated") != null)' 2>/dev/null) || exit 0  # deep review: unreadable = wait
   if [ "$_held" != false ]; then
     rm -f "$S/current" "$S/fix" "$S/reviewed"; log "PR #$pr has autopilot:hold or needs-fix (supervisor); merge slot freed"; exit 0
   fi
@@ -475,6 +475,7 @@ $(head -c 6000 "$W/review.out")" > /dev/null
   [ "$(cat "$S/reviewed" 2>/dev/null)" = "$GATE_SHA" ] || { rm -f "$S/reviewed"; log "PR #$pr needs review on final head $GATE_SHA"; exit 0; }
   python3 "$D/sup/merge_enforcement.py" merge --pr "$pr" --repo "$W/repo" --state "$S" || exit 0
   merge_slot_yield || exit 0
+  python3 "$D/sup/merge_slot.py" guard --state "$S" --pr "$pr" --head "$GATE_SHA" --repo "$W/repo" || exit 0
   if gh api -X PUT "repos/$R/pulls/$pr/merge" -f merge_method=squash -f sha="$GATE_SHA" > "$W/merge-response.json" 2>"$W/merge.err"; then
     _merged_sha=$(jq -er '.sha | select(test("^[0-9a-f]{40}$"))' "$W/merge-response.json") || { log "merge response missing SHA; observation will alert"; exit 1; }
     printf '%s %s %s\n' "$_merged_sha" "$pr" "$GATE_SHA" >> "$S/slot-merged-heads"
@@ -524,32 +525,29 @@ fi
 # ---------- merge slot is free: take the next prepared draft (prep.sh workers prepare them in parallel) ----------
 [ "$merged" -ge "$GOAL" ] && { touch "$S/STOP"; exit 0; }
 next=""
-prio=$(gh pr list -R "$R" --state open --limit 200 --label autopilot:priority --json number --jq '.[0].number // empty')
-# Lesson 88 (Aqar item 13): main red -> freeze. Only failure/timed_out/cancelled-free check runs on main's head count (skips are by design, #721 c6447681111).
-mainsha=$(gh api "repos/$R/commits/main" --jq .sha 2>/dev/null)
-if [ -n "$mainsha" ]; then
-  # Lesson 136 (first Nightly Security Scans run on c06a8a1b froze every merge): a SCHEDULED run on main's head (nightly scans) is not
-  # a property a PR merge can break or fix; its failure goes to the supervisor as ESCALATE-nightly-<sha>, it never freezes merges.
-  _sched=$(gh api "repos/$R/actions/runs?head_sha=$mainsha&event=schedule&per_page=50" --jq '.workflow_runs[].id' 2>/dev/null \
-    | while read -r _rid; do gh api "repos/$R/actions/runs/$_rid/jobs?per_page=100" --jq '.jobs[].name' 2>/dev/null; done | sort -u)
-  _allred=$(gh api "repos/$R/commits/$mainsha/check-runs?per_page=100" --paginate --jq '.check_runs[] | select(.status == "completed" and (.conclusion == "failure" or .conclusion == "timed_out")) | .name' 2>/dev/null | sort -u)
-  mainred=$(comm -23 <(printf '%s\n' "$_allred" | sed '/^$/d') <(printf '%s\n' "$_sched" | sed '/^$/d') | head -5 | paste -sd, -)
-  _nightred=$(comm -12 <(printf '%s\n' "$_allred" | sed '/^$/d') <(printf '%s\n' "$_sched" | sed '/^$/d') | paste -sd, -)
-  if [ -n "$_nightred" ] && [ ! -e "$S/nightlyred-$mainsha" ]; then
-    touch "$S/nightlyred-$mainsha"; printf 'scheduled run red on main %s: %s (does not freeze merges, lesson 136)\n' "$mainsha" "$_nightred" > "$S/ESCALATE-nightly-${mainsha:0:8}"
-    log "scheduled run red on main ${mainsha:0:8} ($_nightred): escalated, merges NOT frozen (lesson 136)"
-  fi
-  if [ -n "$mainred" ]; then
-    [ -e "$S/mainred-$mainsha" ] || { touch "$S/mainred-$mainsha"; printf 'main %s red: %s\n' "$mainsha" "$mainred" > "$S/ESCALATE-mainred"; log "main ${mainsha:0:8} is red ($mainred): merge freeze, only autopilot:priority merges"; }
-    [ -z "$prio" ] && { log "merge slot frozen: main ${mainsha:0:8} red ($mainred)"; exit 0; }
-  else rm -f "$S/ESCALATE-mainred"; fi
+# Keep main health separate from merge ordering. Unknown observation cannot
+# clear an existing red alert; priority repair PRs retain their recovery lane.
+prio=""
+_health=$(python3 "$D/sup/main_health.py") || _health='{"state":"unknown"}'
+_main_health=$(printf '%s\n' "$_health" | jq -r '.state // "unknown"')
+mainsha=$(printf '%s\n' "$_health" | jq -r '.head // ""')
+mainred=$(printf '%s\n' "$_health" | jq -r '.red // [] | join(", ")')
+_nightred=$(printf '%s\n' "$_health" | jq -r '.scheduled // [] | join(", ")')
+if [ -n "$_nightred" ]; then
+  printf 'scheduled run red on main %s: %s (detection only, lesson 136)\n' "$mainsha" "$_nightred" > "$S/ESCALATE-nightly-${mainsha:0:8}"
 fi
+case "$_main_health" in
+  red) printf 'main %s red: %s\n' "$mainsha" "$mainred" > "$S/ESCALATE-mainred" ;;
+  green) rm -f "$S/ESCALATE-mainred" ;;
+  *) _main_health=unknown; log "main health unreadable; only priority repair candidates eligible" ;;
+esac
 _ordered=$(python3 "$D/sup/merge_slot.py" order --state "$S") || { log "merge ordering unreadable; slot waits"; exit 0; }
 _owner_next=$(cat "$S/owner-merge-priority" 2>/dev/null); [ -z "$_owner_next" ] || prio=$_owner_next
 for cand in $_ordered; do
-  [ -n "$prio" ] && [ "$cand" != "$prio" ] && continue
+  # Ordering (including owner next) cannot override the main-health predicate.
+  python3 "$D/sup/main_health.py" --health "$_main_health" --allow-pr "$cand" || continue
   # autopilot:hold = owner approval required before merge (e.g. workflow/governance changes): never auto-merged.
-  gh pr view "$cand" -R "$R" --json labels --jq '[.labels[].name] | (index("autopilot:prepared") != null) and (index("autopilot:preparing") == null) and (index("autopilot:needs-fix") == null) and (index("autopilot:hold") == null)' | grep -q true || continue
+  gh pr view "$cand" -R "$R" --json labels --jq '[.labels[].name] | (index("autopilot:prepared") != null) and (index("autopilot:preparing") == null) and (index("autopilot:needs-fix") == null) and (index("autopilot:hold") == null) and (index("autopilot:escalated") == null)' | grep -q true || continue
   # Main moved since it was prepared: the slot merges main itself below (generated-file conflicts are regenerated).
   # Owner 2026-11-04 07:05Z: early bot review. A prepared PR whose head already carries FRESH bot findings goes straight back
   # to fixing without taking the merge slot (the evidence holds the findings verbatim, like the in-slot path).

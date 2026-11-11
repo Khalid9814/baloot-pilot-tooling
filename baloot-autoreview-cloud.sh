@@ -56,6 +56,14 @@ for b in "$C"/busy/* "$C"/deferred/*; do
     fi
     continue
   fi
+  # A result may arrive after closure or a replacement push. Validate every
+  # result, including CHANGES and non-batch jobs, before any PR side effect.
+  cur=$(GH_NOCACHE=1 gh api "repos/$R/pulls/$n" --jq '"\(.state) \(.head.sha)"' 2>/dev/null)
+  [ -n "$cur" ] || continue
+  if [ "$cur" != "open $h" ]; then
+    log "cloud #$n ${h:0:8} verdict superseded ($cur); freeing $sid"
+    rm -f "$b"; touch "$AR/done/$n-$h"; continue
+  fi
   v=$(printf '%s\n' "$body" | grep -m1 -oE "^Claude review (PASS|CHANGES REQUESTED) at head $h" | awk '{print ($3=="PASS") ? "PASS" : "CHANGES"}')
   ts=$(date -u +%FT%TZ)
   if [ -n "${DRYRUN:-}" ]; then log "DRYRUN cloud #$n ${h:0:8} verdict=${v:-none} sid=$sid"; printf '%s\n' "$body" > "$C/dryrun-$n-${h:0:8}.md"; rm -f "$b"; continue; fi
@@ -174,7 +182,7 @@ while read -r n h l; do
   _lessons=$(cat "$A/rules/standing-lessons.digest.md" 2>/dev/null)
   _lhead="STANDING LESSONS DIGEST (supervisor, current; each line = a lesson number + its first 220 characters; enforce them as review criteria, a violation is a finding). The full text of any lesson is kept in the repo-independent pilot (baloot-autopilot3/rules/standing-lessons.md, not in the PR repository); the supervisor will provide it on request: name the lesson number you need."
   [ -n "$_lessons" ] || { _lessons=$(cat "$A/rules/standing-lessons.md" 2>/dev/null); _lhead="STANDING LESSONS (supervisor, current; enforce as review criteria, a violation is a finding):"; }
-  jobmsg=$(printf 'Claude review job pr=%s sha=%s rounds=%s\n\nFOLLOWUP RULE (lesson 107): every "## FOLLOWUP <slug>" block you write MUST contain a line "THREAD-ID: <the GitHub review thread id PRRT_...>" it defers, and after deferring you MUST reply to and RESOLVE that thread so no later pass defers it again.\n\n%s\n%s\n' \
+  jobmsg=$(printf 'Claude review job pr=%s sha=%s rounds=%s\n\nMANDATORY GATES: scope, size, required checks, CI consumer coverage, freshness, safety and governance always block, including when first found in a later review; convergence never demotes them.\n\nFOLLOWUP RULE (lesson 107): every "## FOLLOWUP <slug>" block you write MUST contain a line "THREAD-ID: <the GitHub review thread id PRRT_...>" it defers, and after deferring leave the thread OPEN and visible; acceptance requires both agents on the exact head. Resolve only after verifying an implemented fix.\n\n%s\n%s\n' \
     "$n" "$h" "$rounds" "$_lhead" "$_lessons")
   # Lesson 282: the job message embeds the standing lessons (133 KB > Linux MAX_ARG_STRLEN 128 KiB), so passing it as one argv
   # element failed with E2BIG ("Argument list too long") and no cloud review was dispatched for hours. Feed it on stdin instead.

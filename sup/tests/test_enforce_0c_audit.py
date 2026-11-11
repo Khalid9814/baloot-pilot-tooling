@@ -156,7 +156,7 @@ class CaseH(unittest.TestCase):
         for agent in ['Claude','Codex']:
             review=dict(slice_id='CENSUS',sha256=digest,outcome='PASS',reviewer={'agent':agent,'model':agent,'instance':agent+' reader'})
             ev=p.save(agent,review);reviews.append(dict(evidence_url=ev['evidence_url'],evidence_sha256=ev['evidence_sha256']))
-        a=dict(slices=bundle,digest=digest,owner={},reviews=reviews,author={'instance':'supervisor'})
+        a=dict(slices=bundle,digest=digest,owner={},reviews=reviews,author={'agent':'supervisor','instance':'supervisor'})
         r=rec('CENSUS',kind='MINI-REPLAN-APPROVED',**p.save('mini',a));e=Completion({'slices':[gen,child]},[r],p)
         self.assertTrue(e.generated(child));edited=dict(child,expected_files=['extra']);self.assertFalse(e.generated(edited))
         a['reviews'].pop();r=rec('CENSUS',kind='MINI-REPLAN-APPROVED',**p.save('mini',a));self.assertFalse(Completion({'slices':[gen,child]},[r],p).generated(child))
@@ -176,7 +176,7 @@ class OverlayTests(unittest.TestCase):
         for agent in ['Claude','Codex']:
             value=dict(slice_id='CENSUS',sha256=digest,outcome='PASS',reviewer={'agent':agent,'model':agent,'instance':agent+' reader'})
             reviews.append(p.save(agent,value))
-        value=dict(slices=bundle,digest=digest,owner={},reviews=reviews,author={'instance':'supervisor'})
+        value=dict(slices=bundle,digest=digest,owner={},reviews=reviews,author={'agent':'supervisor','instance':'supervisor'})
         row=rec('CENSUS',kind='MINI-REPLAN-APPROVED',**p.save('proposal',value))
         effective=apply(base,[row],p);self.assertEqual(base,original);self.assertEqual(len(effective['slices']),2)
         child['expected_files']=['unexpected'];p.save('proposal',value)

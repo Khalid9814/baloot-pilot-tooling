@@ -267,7 +267,8 @@ class Provider:
     def resolve_citation(self,c,audited):
         kind=c.get('kind')
         if kind=='pr':
-            pr=self.pr(c['number']);return bool(pr.get('merged_at') and self.on_main(pr['merge_commit_sha']))
+            pr=self.pr(c['number']);return bool(pr.get('merged_at') and
+                self.git('merge-base','--is-ancestor',pr['merge_commit_sha'],audited).returncode==0)
         if kind=='commit':
             return bool(HEX40.fullmatch(c.get('sha','')) and self.git('merge-base','--is-ancestor',c['sha'],audited).returncode==0)
         if kind=='file':
@@ -275,7 +276,9 @@ class Provider:
             if path.startswith('/') or '..' in path.split('/'):return False
             r=self.git('show',audited+':'+path);return r.returncode==0 and sha(r.stdout.encode())==c.get('sha256')
         if kind=='run':
-            r=self.api('actions/runs/'+str(c['id']));return r.get('head_sha')==c.get('head') and r.get('conclusion')=='success' and self.on_main(r['head_sha'])
+            r=self.api('actions/runs/'+str(c['id']));return (r.get('head_sha')==c.get('head') and
+                r.get('conclusion')=='success' and bool(HEX40.fullmatch(r.get('head_sha',''))) and
+                self.git('merge-base','--is-ancestor',r['head_sha'],audited).returncode==0)
         return False
 
     def audit_binding(self,release):

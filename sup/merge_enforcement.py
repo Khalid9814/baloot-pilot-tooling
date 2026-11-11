@@ -16,6 +16,8 @@ SUP = Path(__file__).resolve().parent
 TASKS = Path('/home/khalid/work/codex-tasks')
 PILOT = SUP.parent
 HEX = re.compile(r'[0-9a-f]{40}')
+BLOCKING_LABELS = frozenset({'autopilot:hold', 'autopilot:needs-fix',
+                             'autopilot:preparing', 'autopilot:escalated'})
 
 
 def run(argv):
@@ -83,9 +85,9 @@ def published_evidence(body,head,load,published=None):
     except (ValueError,KeyError,TypeError,OSError,subprocess.SubprocessError):return False
 
 
-def policy_gate(plan, state, pr, sid, started, done, exception=False):
+def policy_gate(plan, state, pr, sid, started, done, exception=False, round3_failed=False):
     from plan_freeze import problem
-    reason = problem(plan, sid, started, done, exception)
+    reason = problem(plan, sid, started, done, exception, round3_failed=round3_failed)
     if reason:
         raise ValueError(reason)
 
@@ -160,7 +162,8 @@ def main(argv=None):
         if a.command=='merge':
             candidate(a.repo,a.state,a.pr)
             sid=env.completion.identity_for(a.pr)
-            policy_gate(plan,a.state,a.pr,sid,env.started,env.completion.done,env.completion.freeze_exception(a.pr))
+            policy_gate(plan,a.state,a.pr,sid,env.started,env.completion.done,
+                        env.completion.freeze_exception(a.pr),env.round3_failed)
             if not env.completion.merge_ready(a.pr):raise ValueError('current-head merge evidence incomplete')
         else:
             from plan_observe import observe

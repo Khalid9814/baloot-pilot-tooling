@@ -21,6 +21,8 @@ from plan_evidence import Provider
 
 
 def api(path,method='GET',value=None):
+    if method != 'GET' and os.environ.get('BALOOT2_SHADOW','1') != '0':
+        raise ValueError('shadow merge evidence transport refuses remote mutation')
     argv=['gh','api','--method',method,f'repos/{REPO}/{path}']
     if value is None:return json.loads(run(argv))
     result=subprocess.run([*argv,'--input','-'],input=json.dumps(value),capture_output=True,text=True,timeout=120)
@@ -158,7 +160,7 @@ def main():
         head=a.head or api(f'pulls/{a.pr}')['head']['sha']
         from merge_probe import preflight
         preflight(a.state,a.pr,head,a.repo,a.plan,a.produce)
-        if a.dry_run:return 0
+        if a.dry_run or os.environ.get('BALOOT2_SHADOW','1') != '0':return 0
         if a.produce:
             from merge_producer import produce
             produce(a.state,a.pr,head,plan_path=a.plan)

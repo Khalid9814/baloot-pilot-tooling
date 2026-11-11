@@ -471,6 +471,26 @@ class RuntimeTests(unittest.TestCase):
                     self.assertIn('sup/isolate.py -- codex exec',line)
 
 
+class RetentionTests(unittest.TestCase):
+    def test_rotation_preserves_active_and_prove_runs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            for name,mode in [('01','shadow'),('02','shadow'),('03','shadow'),('04','prove'),('05',None)]:
+                path=root/name;path.mkdir();(path/'trace.1').write_bytes(b'x'*20)
+                if mode:(path/'receipt.json').write_text(json.dumps(dict(mode=mode)))
+            isolate.rotate_shadow(root,count=1,limit=1000)
+            self.assertEqual(sorted(p.name for p in root.iterdir()),['03','04','05'])
+            isolate.rotate_shadow(root,count=1,limit=1)
+            self.assertEqual(sorted(p.name for p in root.iterdir()),['04','05'])
+
+    def test_oversized_finished_trace_is_explicitly_incomplete(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);p=root/'trace.123';p.write_bytes(b'x'*30)
+            self.assertIsNone(isolate.cap_shadow(root,limit=31))
+            self.assertIn('INCOMPLETE',isolate.cap_shadow(root,limit=20))
+            self.assertFalse(p.exists());self.assertTrue((root/'shadow-trace-capped.txt').exists())
+
+
 class PositionTests(unittest.TestCase):
     def setUp(self):
         import hashlib

@@ -566,3 +566,5 @@ STANDING LESSONS (Baloot; read /home/khalid/work/codex-tasks/BRIEF-CORE.md too â
 268. P2-9: A missing protocol or trace-parser library is not permission to invent a security parser silently. Inventory installed packages first, cite exact protocol/version documentation, record a bounded exception with edge and bypass tests, and leave non-author approval explicit. (2026-11-11)
 
 269. P3-2: Task exit failures, timeout signals and all-failed shell work are FAILED task evidence, not isolation breaches. Withhold publication and preserve the task exit code; reserve ESCALATE-isolation for boundary or evidence failures in enforced runs. (2026-11-11)
+
+270. P3-3: Shadow observation needs explicit retention. Cap completed raw traces, mark discarded evidence INCOMPLETE, and rotate only sealed shadow runs by count and bytes; never remove active runs or enforce/prove evidence. (2026-11-11)

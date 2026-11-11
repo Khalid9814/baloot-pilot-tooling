@@ -12,6 +12,7 @@ enforce path without switching rollout mode. Evidence lives outside the task.
 """
 import argparse
 import hashlib
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -127,6 +128,46 @@ def position_inputs(cwd, base, expected):
     return dict(base=base, inputs_sha256=actual)
 
 
+def cap_shadow(directory, limit=16 * 1024 * 1024):
+    """Bound retained raw data after tracing ends; shadow never interrupts work."""
+    traces = list(directory.glob('trace.*'))
+    if sum(p.stat().st_size for p in traces) <= limit:
+        return None
+    for path in traces:
+        path.unlink()
+    reason = 'shadow trace retention cap exceeded; raw traces discarded (INCOMPLETE)'
+    (directory / 'shadow-trace-capped.txt').write_text(reason + '\n')
+    return reason
+
+
+def rotate_shadow(directory, count=4, limit=64 * 1024 * 1024):
+    """Rotate sealed shadow runs only; active runs and enforce proofs are retained."""
+    if not directory.exists():
+        return
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        sealed = []
+        for path in directory.iterdir():
+            if not path.is_dir() or path.is_symlink():
+                continue
+            try:
+                receipt = json.loads((path / 'receipt.json').read_text())
+            except (OSError, ValueError):
+                continue
+            if receipt.get('mode') == 'shadow':
+                size = sum(p.stat().st_size for p in path.iterdir() if p.is_file())
+                sealed.append((path, size))
+        total = 0
+        for index, (path, size) in enumerate(sorted(sealed, reverse=True)):
+            if index >= count or total + size > limit:
+                shutil.rmtree(path)
+            else:
+                total += size
+    finally:
+        os.close(fd)
+
+
 class CommandEvidence:
     """Decode CLI JSON with the standard library; retain exit evidence only."""
     def __init__(self):
@@ -173,6 +214,7 @@ def main():
     if command[:1] == ['--']:
         command = command[1:]
     STATE.mkdir(exist_ok=True)
+    rotate_shadow(STATE / 'isolation')
     mode_path = STATE / 'isolation-mode'
     try:
         if not stat.S_ISREG(mode_path.lstat().st_mode):
@@ -298,6 +340,8 @@ def main():
                 write(evidence / 'commands.json', commands.finish())
             if proxy:
                 proxy.stop(); proxy = None
+            if mode == 'shadow':
+                reason = cap_shadow(evidence) or reason
             events, complete = access_events(evidence, config, mode)
             write(evidence / 'access.json', events)
             if mode != 'shadow':
@@ -339,6 +383,7 @@ def main():
     finally:
         if transport:
             transport.cleanup()
+        rotate_shadow(STATE / 'isolation')
 
 
 if __name__ == '__main__':

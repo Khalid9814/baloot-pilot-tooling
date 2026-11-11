@@ -35,7 +35,7 @@ class AgreementTests(unittest.TestCase):
         for agent in ('Claude','Codex'):
             meta=dict(author=agent,fresh=True,role='independent-position',attestation=pa.ATTESTATION,
                       instance_id=agent+'-fresh',run_id=agent+'-run',inputs_sha256=self.ihash,time='2026-11-11T12:00:00Z')
-            if agent=='Codex':meta['dry_run']='SCOPE_OK';body=self.final
+            if agent=='Codex':body=self.final
             else:body='\n'.join(k+': fixture' for k in ('EXPECTED_FILES','APPROACH','RISKS','SAFETY_CHECK',
                      'VERIFICATION','README_IMPACT','README_IMPACT_REASON','UNRESOLVED_QUESTIONS'))+'\n'
             doc(self.d/(agent.lower()+'-position.md'),meta,body)
@@ -96,6 +96,11 @@ class AgreementTests(unittest.TestCase):
         (self.d/'original-packet.md').write_text('changed original')
         with self.assertRaisesRegex(ValueError,'plan-referenced packet'):
             self.check(require_candidate=True,candidate_source=lambda:'original #1527 packet')
+
+    def test_model_dry_run_self_assertion_is_refused(self):
+        self.alter_doc('codex-position.md',lambda m:m.update(dry_run='SCOPE_OK'))
+        self.reseal('Codex');self.reconcile()
+        with self.assertRaisesRegex(ValueError,'model dry_run assertions'):self.check()
 
     def test_missing_agreement(self):
         (self.d/'agreement.md').unlink()
@@ -228,6 +233,17 @@ class PlanAgreementTests(Base):
         calls=[]
         env.agreement=lambda row,p,b:calls.append((row['slice_id'],b)) or dict(packet_sha256=pa.sha(p))
         self.assertEqual(PN.evaluate(plan,[],env)['result'],'ADMIT');self.assertEqual(calls,[('S1',BASE)])
+    def test_position_or_agreement_claim_cannot_replace_pilot_dryrun_receipt(self):
+        s=sl('S1',1);pk=self.packet(s,receipt=False,extra='dry_run: SCOPE_OK\n')
+        env=self.env();calls=[]
+        env.agreement=lambda *a:calls.append(a) or dict(dry_run='SCOPE_OK')
+        plan=dict(slices=[s],execution_policy=dict(packet_agreement='required'))
+        out=PN.evaluate(plan,[],env)
+        self.assertEqual(out['result'],'NONE')
+        self.assertEqual(out['packet_requests'][0]['request'],'DRY_RUN');self.assertEqual(calls,[])
+        (self.state/'packet-ok'/self.phash(pk)).write_text('pilot dry run SCOPE_OK')
+        self.assertEqual(PN.evaluate(plan,[],env)['result'],'ADMIT')
+
     def test_pre_plan_open_pr_stays_in_repair_flow(self):
         s=sl('S1',1);self.open_prs=[dict(number=1710,title='fix(S1): ongoing',headRefName='codex/impl-s1',files=[])]
         out=PN.evaluate(dict(slices=[s],execution_policy=dict(packet_agreement='required')),[],self.env())

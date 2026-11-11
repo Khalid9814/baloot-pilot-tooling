@@ -50,7 +50,7 @@ Markdown artifacts begin with a single fenced `json` metadata record, followed b
 - open_questions: the open questions;
 - provenance: `owner/roadmap/primary evidence only; no packet-derived scope or approach`.
 
-Both positions include author, fresh=true, role=independent-position, instance_id, run_id, time, inputs_sha256 and the exact attestation `written from inputs.md only; I have not read any packet`. Claude's body has EXPECTED_FILES, APPROACH, RISKS, SAFETY_CHECK, VERIFICATION, README_IMPACT, README_IMPACT_REASON and UNRESOLVED_QUESTIONS headers. Codex includes dry_run=SCOPE_OK and every header in packet_agreement.COMPLETE. The metadata record itself is part of the output hash bound into the sealed launcher evidence. An existing packet is never reused as a position.
+Both positions include author, fresh=true, role=independent-position, instance_id, run_id, time, inputs_sha256 and the exact attestation `written from inputs.md only; I have not read any packet`. Claude's body has EXPECTED_FILES, APPROACH, RISKS, SAFETY_CHECK, VERIFICATION, README_IMPACT, README_IMPACT_REASON and UNRESOLVED_QUESTIONS headers. Codex includes every header in packet_agreement.COMPLETE and must omit the dry_run metadata field. The dry-run evidence is exclusively the pilot-produced baloot-state/packet-ok/<packet-hash> receipt for the exact final installed packet, checked by plan-next before agreement admission and again at handoff. A position cannot attest to a dry run; changing the final packet requires its own new receipt. The metadata record itself is part of the output hash bound into the sealed launcher evidence. An existing packet is never reused as a position.
 
 Generate each fresh position from the SAME inputs and clean base checkout:
 

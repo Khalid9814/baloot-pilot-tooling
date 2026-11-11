@@ -141,7 +141,7 @@ def check(directory, sid, packet, base, comment, owner_source, require_candidate
         require(comparison.get('positions', {}).get(name) == expected_compared[name], 'comparison omits/changes a position')
         if agent == 'Codex':
             complete_packet(text, sid)
-            require(position.get('dry_run') == 'SCOPE_OK', 'Codex position has no dry-run result')
+            require('dry_run' not in position, 'model dry_run assertions are forbidden; pilot final-packet receipt is authoritative')
         else:
             for key in ('EXPECTED_FILES','APPROACH','RISKS','SAFETY_CHECK','VERIFICATION','README_IMPACT','README_IMPACT_REASON','UNRESOLVED_QUESTIONS'):
                 require(re.search(r'^'+key+r':\s*\S',text,re.M), 'Claude position missing '+key)

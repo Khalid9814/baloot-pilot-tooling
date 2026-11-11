@@ -229,6 +229,20 @@ class TLSParserEdgeTests(unittest.TestCase):
         self.assertIn(b'403',client.sent[-1])
         self.assertEqual(server.event.call_args.args[0],'deny')
 
+    def test_aborted_connect_and_tls_parse_errors_are_not_host_denies(self):
+        from isolation_proxy import Handler
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        for data in (b'CONNECT chatgpt.com:443 HTTP/1.1\r\n\r\n',
+                     b'CONNECT chatgpt.com:443 HTTP/1.1\r\n',
+                     b'GET chatgpt.com:443 HTTP/1.1\r\n\r\n'):
+            client=Mock();stream=io.BytesIO(data);client.recv.side_effect=stream.read
+            server=SimpleNamespace(lock=threading.Lock(),active=set(),hosts=TASK_HOSTS,event=Mock())
+            with patch('isolation_proxy.public_addresses',return_value=[(2,1,6,'',('8.8.8.8',443))]),patch('isolation_proxy.socket.socket') as remote:
+                Handler(client,None,server);remote.assert_not_called()
+            self.assertEqual(server.event.call_args.args[0],'parse_error')
+            self.assertEqual(server.event.call_args.kwargs['decision'],'error')
+
     def test_tls_record_fragmentation_refuses(self):
         data=hello('github.com');part=data[5:25]
         with self.assertRaises(ValueError):

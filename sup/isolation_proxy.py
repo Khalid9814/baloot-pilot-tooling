@@ -11,17 +11,21 @@ import threading
 import time
 
 
+class PolicyDenied(ValueError):
+    """A parsed request violated a network policy, rather than framing."""
+
+
 def authority(value, hosts):
     match = re.fullmatch(r'([A-Za-z0-9.-]+):443', value)
     if not match or match[1].lower() not in hosts:
-        raise ValueError('destination outside exact HTTPS allowlist')
+        raise PolicyDenied('destination outside exact HTTPS allowlist')
     return match[1].lower()
 
 
 def public_addresses(host):
     addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     if not addresses or any(not ipaddress.ip_address(a[4][0]).is_global for a in addresses):
-        raise ValueError('non-public DNS answer')
+        raise PolicyDenied('non-public DNS answer')
     return addresses
 
 
@@ -156,7 +160,7 @@ class Handler(socketserver.BaseRequestHandler):
             client.sendall(b'HTTP/1.1 200 Connection Established\r\n\r\n')
             hello, name = client_hello(client)
             if name != host:
-                raise ValueError('TLS SNI differs from CONNECT destination')
+                raise PolicyDenied('TLS SNI differs from CONNECT destination')
             # Connect to the validated numeric address: no second DNS lookup/rebinding.
             for family, kind, proto, _, address in addresses:
                 try:
@@ -191,7 +195,10 @@ class Handler(socketserver.BaseRequestHandler):
             if host is None and 'first' in locals() and len(first) == 3:
                 match = re.fullmatch(r'([A-Za-z0-9.-]{1,253}):[0-9]{1,5}', first[1])
                 host = match[1].lower() if match else None
-            server.event('deny', host=host, reason=type(error).__name__, decision='deny')
+            event = ('deny' if isinstance(error, PolicyDenied) else
+                     'parse_error' if isinstance(error, (ValueError, UnicodeError, IndexError, struct.error)) else
+                     'transport_error')
+            server.event(event, host=host, reason=type(error).__name__, decision='deny' if event=='deny' else 'error')
             try:
                 client.sendall(b'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n')
             except OSError:

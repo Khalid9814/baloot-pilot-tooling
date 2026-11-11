@@ -83,6 +83,27 @@ def command_options(command, position=False):
     return cwd, output, args
 
 
+def guarded_popen(command, **kwargs):
+    read_fd, write_fd = os.pipe()
+    try:
+        process = subprocess.Popen([sys.executable, str(ROOT / 'sup/isolation_guard.py'), str(read_fd), *command],
+                                   pass_fds=(read_fd,), start_new_session=True, **kwargs)
+        process.control_fd = write_fd
+        return process
+    except BaseException:
+        os.close(write_fd)
+        raise
+    finally:
+        os.close(read_fd)
+
+
+def close_control(process):
+    fd = getattr(process, 'control_fd', None)
+    if fd is not None:
+        os.close(fd)
+        process.control_fd = None
+
+
 def preflight(directory, network=True):
     for name in ('strace', 'bwrap', 'socat', 'node'):
         if not shutil.which(name):
@@ -261,7 +282,8 @@ def main():
         if mode == 'shadow' and reason:
             # This is the requested observation-only mode, never an enforce fallback.
             print('ISOLATION SHADOW INCOMPLETE: ' + reason, file=sys.stderr)
-            rc = subprocess.call(command)
+            process = guarded_popen(command)
+            rc = process.wait()
         else:
             if reason:
                 raise RuntimeError(reason)
@@ -288,12 +310,12 @@ def main():
             for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
                 signal.signal(sig, interrupted)
             if mode == 'shadow':
-                process = subprocess.Popen(traced, start_new_session=True)
+                process = guarded_popen(traced)
                 rc = process.wait()
             else:
                 # A regular inherited stdin/stdout/stderr could be reopened through
                 # /proc/self/fd and expose a host file. Only anonymous pipes cross.
-                process = subprocess.Popen(traced, start_new_session=True, stdin=subprocess.PIPE,
+                process = guarded_popen(traced, stdin=subprocess.PIPE,
                                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 errors = []
                 commands = CommandEvidence()
@@ -368,8 +390,8 @@ def main():
     except (OSError, ValueError, RuntimeError, IndexError) as error:
         reason = str(error)
         if process and process.poll() is None:
-            os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
+            close_control(process)  # guardian reaps the owned tree, including detached children
+            process.wait(timeout=10)
         if proxy:
             proxy.stop(); proxy = None
         write(evidence / 'config.json', config)
@@ -381,6 +403,8 @@ def main():
             escalate(run_id, reason)
         return failure_code
     finally:
+        if process:
+            close_control(process)
         if transport:
             transport.cleanup()
         rotate_shadow(STATE / 'isolation')

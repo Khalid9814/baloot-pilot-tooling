@@ -399,9 +399,11 @@ class RuntimeTests(unittest.TestCase):
              patch.object(isolate,'configuration',return_value=cfg),\
              patch.object(isolate,'preflight',return_value=preflight),\
              patch('subprocess.call',return_value=0) as original,\
+             patch.object(isolate,'guarded_popen') as guard,\
              patch('subprocess.Popen') as launch,contextlib.redirect_stderr(io.StringIO()):
+            guard.return_value.wait.return_value=0;guard.return_value.control_fd=None
             rc=isolate.main()
-        return rc,state,original,launch,command
+        return rc,state,original if mode=='off' else guard,launch,command
 
     def test_enforce_cannot_fall_back(self):
         rc,state,original,launch,_=self.invoke('enforce')
@@ -436,8 +438,9 @@ class RuntimeTests(unittest.TestCase):
         root=Path(temp.name);(root/'isolation-mode').write_text('shadow')
         command=['codex','exec','--new-future-option','-C','/task']
         with patch.object(isolate,'STATE',root),patch.object(sys,'argv',['isolate.py','--',*command]),\
-             patch('subprocess.call',return_value=7) as original,\
+             patch.object(isolate,'guarded_popen') as original,\
              contextlib.redirect_stderr(io.StringIO()):
+            original.return_value.wait.return_value=7;original.return_value.control_fd=None
             self.assertEqual(isolate.main(),7)
         original.assert_called_once_with(command)
         self.assertFalse(list(root.glob('ESCALATE-*')))
@@ -469,6 +472,58 @@ class RuntimeTests(unittest.TestCase):
             for line in (SUP.parent/name).read_text().splitlines():
                 if 'codex exec' in line and not line.lstrip().startswith('#'):
                     self.assertIn('sup/isolate.py -- codex exec',line)
+
+
+class GuardianTests(unittest.TestCase):
+    def alive(self,pid):
+        import psutil
+        try:return psutil.Process(pid).status()!=psutil.STATUS_ZOMBIE
+        except psutil.NoSuchProcess:return False
+
+    def test_hard_killed_launcher_reaps_detached_grandchild(self):
+        import subprocess, time, signal, psutil
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            detached="import time; time.sleep(60)"
+            child=("import subprocess,sys,time,os; from pathlib import Path; "
+                   "p=subprocess.Popen([sys.executable,'-c',"+repr(detached)+"],start_new_session=True); "
+                   "Path("+repr(str(root/'pids'))+").write_text(str(os.getpid())+' '+str(p.pid)); time.sleep(60)")
+            parent=("import sys,time; from pathlib import Path; sys.path.insert(0,"+repr(str(SUP))+"); "
+                    "import isolate; p=isolate.guarded_popen([sys.executable,'-c',"+repr(child)+"]); "
+                    "Path("+repr(str(root/'guardian'))+").write_text(str(p.pid)); time.sleep(60)")
+            launcher=subprocess.Popen([sys.executable,'-c',parent])
+            owned=[]
+            try:
+                deadline=time.monotonic()+10
+                while not (root/'pids').exists() and time.monotonic()<deadline:time.sleep(0.02)
+                self.assertTrue((root/'pids').exists(),'guardian did not start child')
+                owned=[psutil.Process(int(p)) for p in (root/'pids').read_text().split()]
+                guardian=int((root/'guardian').read_text())
+                launcher.kill();launcher.wait(timeout=5)
+                deadline=time.monotonic()+10
+                while any(self.alive(p.pid) for p in owned) and time.monotonic()<deadline:time.sleep(0.02)
+                self.assertFalse(any(self.alive(p.pid) for p in owned),'orphaned task process survived SIGKILL')
+                deadline=time.monotonic()+5
+                while self.alive(guardian) and time.monotonic()<deadline:time.sleep(0.02)
+                self.assertFalse(self.alive(guardian))
+            finally:
+                if launcher.poll() is None:launcher.kill();launcher.wait()
+                for process in owned:
+                    try:process.kill()
+                    except psutil.NoSuchProcess:pass
+
+    def test_success_reaps_detached_tail_and_preserves_exit(self):
+        import subprocess, psutil
+        with tempfile.TemporaryDirectory() as tmp:
+            target=Path(tmp)/'pid'
+            child=("import subprocess,sys; from pathlib import Path; "
+                   "p=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)'],start_new_session=True); "
+                   "Path("+repr(str(target))+").write_text(str(p.pid)); sys.exit(7)")
+            process=isolate.guarded_popen([sys.executable,'-c',child])
+            try:
+                self.assertEqual(process.wait(timeout=10),7)
+                self.assertFalse(self.alive(int(target.read_text())))
+            finally:isolate.close_control(process)
 
 
 class RetentionTests(unittest.TestCase):

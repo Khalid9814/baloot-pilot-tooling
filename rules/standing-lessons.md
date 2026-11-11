@@ -570,3 +570,5 @@ STANDING LESSONS (Baloot; read /home/khalid/work/codex-tasks/BRIEF-CORE.md too â
 270. P3-3: Shadow observation needs explicit retention. Cap completed raw traces, mark discarded evidence INCOMPLETE, and rotate only sealed shadow runs by count and bytes; never remove active runs or enforce/prove evidence. (2026-11-11)
 
 271. P3-7: Temporary rollback copies belong to the operation that created them. Remove that unique backup root only after atomic installation succeeds, retain it on failure, and archive accumulated historical copies before cleaning them. (2026-11-11)
+
+272. P3-1: A new child session must have an owner that survives launcher SIGKILL. Use a private pipe watchdog and Linux subreaper adoption, then PID-safe psutil descendant kills and waitpid reaping; never use process-name matching for cleanup. (2026-11-11)

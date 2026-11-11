@@ -159,6 +159,7 @@ python3 "$D/sup/merge_enforcement.py" observe --state "$S" >> "$D/baloot-log.txt
 
 if [ -s "$S/current" ]; then
   read -r pr W < "$S/current"
+  source "$D/sup/merge-slot-yield.sh"; merge_slot_yield || exit 0
   # Supervisor 2026-10-25: a hold label set while the PR is in the slot must free the slot (never merge a held PR).
   _held=$(gh pr view "$pr" -R "$R" --json labels --jq '[.labels[].name] | (index("autopilot:hold") != null) or (index("autopilot:needs-fix") != null)' 2>/dev/null) || exit 0  # deep review: unreadable = wait
   if [ "$_held" != false ]; then
@@ -437,9 +438,7 @@ $(head -c 6000 "$W/review.out")" > /dev/null
   handle_threads "$pr" || exit 0
   # Repository merge gate (SUPERVISOR_RULES section 4): Codex bot on this sha, manual CodeQL success on this sha, receipt.
   merge_gate "$pr" "$hbr" || exit 0
-  # All required checks green on the current head and review approved: merge like the owner does,
-  # but only after the owner explicitly allowed admin-bypass merges (file MERGE_APPROVED).
-  if [ ! -e "$S/MERGE_APPROVED" ]; then
+    if [ ! -e "$S/MERGE_APPROVED" ]; then
     [ -e "$S/ready-$pr" ] || { touch "$S/ready-$pr"; tg "🟢 PR #$pr جاهز للدمج (الفحوص الخمسة ناجحة والمراجعة موافقة) — ينتظر موافقتك على الدمج التلقائي"; }
     log "PR #$pr ready; waiting for owner merge approval"; exit 0
   fi
@@ -463,6 +462,7 @@ $(head -c 6000 "$W/review.out")" > /dev/null
   # Supervisor 2026-11-07 (root fix, #1558): `gh pr merge` refuses client-side when mergeStateStatus is BLOCKED although the
   # repository rules allow the squash (the REST merge with the same head sha succeeded at once). Use the REST merge bound to the
   # exact head, exactly like the previous Baloot merge train (merge.sh: PUT pulls/N/merge with sha).
+  merge_slot_yield || exit 0
   if gh api -X PUT "repos/$R/pulls/$pr/merge" -f merge_method=squash -f sha="$GATE_SHA" > /dev/null 2>"$W/merge.err"; then
     log "PR #$pr merge requested"
   else
@@ -510,8 +510,6 @@ fi
 # ---------- merge slot is free: take the next prepared draft (prep.sh workers prepare them in parallel) ----------
 [ "$merged" -ge "$GOAL" ] && { touch "$S/STOP"; exit 0; }
 next=""
-# While a supervisor priority PR is open (e.g. a fix that unblocks a required check for everyone), only it may merge.
-# Owner 2026-11-04 06:20Z: autopilot:first = non-exclusive priority (merged and fixed before other PRs, but does not block them). Used for the CI cost plan (#1899, then 00-g).
 prio=$(gh pr list -R "$R" --state open --limit 200 --label autopilot:priority --json number --jq '.[0].number // empty')
 # Lesson 88 (Aqar item 13): main red -> freeze. Only failure/timed_out/cancelled-free check runs on main's head count (skips are by design, #721 c6447681111).
 mainsha=$(gh api "repos/$R/commits/main" --jq .sha 2>/dev/null)
@@ -532,7 +530,9 @@ if [ -n "$mainsha" ]; then
     [ -z "$prio" ] && { log "merge slot frozen: main ${mainsha:0:8} red ($mainred)"; exit 0; }
   else rm -f "$S/ESCALATE-mainred"; fi
 fi
-for cand in $(gh pr list -R "$R" --state open --limit 200 --label autopilot:prepared --json number,labels --jq 'sort_by([((.labels | map(.name) | index("autopilot:priority")) == null), ((.labels | map(.name) | index("autopilot:first")) == null), .number]) | .[].number'); do
+_ordered=$(python3 "$D/sup/merge_slot.py" order --state "$S") || { log "merge ordering unreadable; slot waits"; exit 0; }
+_owner_next=$(cat "$S/owner-merge-priority" 2>/dev/null); [ -z "$_owner_next" ] || prio=$_owner_next
+for cand in $_ordered; do
   [ -n "$prio" ] && [ "$cand" != "$prio" ] && continue
   # autopilot:hold = owner approval required before merge (e.g. workflow/governance changes): never auto-merged.
   gh pr view "$cand" -R "$R" --json labels --jq '[.labels[].name] | (index("autopilot:prepared") != null) and (index("autopilot:preparing") == null) and (index("autopilot:needs-fix") == null) and (index("autopilot:hold") == null)' | grep -q true || continue

@@ -7,6 +7,9 @@ set -euo pipefail
 pr=$1; want=$2; link=$3
 R=Khalid9814/baloot-platform; S=/home/khalid/work/baloot-autopilot3/baloot-state
 repo=/home/khalid/work/baloot-platform
+# Serialize recording with the actual merge tick, so no other merge can pass a
+# concurrent freshly recorded owner approval between the final guard and PUT.
+exec 8> "$S/../.baloot.lock"; flock -w 600 8 || { echo "merge slot busy; approval was not recorded" >&2; exit 1; }
 head=$(gh pr view "$pr" -R "$R" --json headRefOid --jq .headRefOid)
 # Lesson 217: the approved head prefix must be >= 12 hex chars (a 1-char prefix matched almost any head).
 [[ "$want" =~ ^[0-9a-f]{12,40}$ ]] || { echo "approved head prefix must be 12-40 lowercase hex chars; refusing" >&2; exit 1; }

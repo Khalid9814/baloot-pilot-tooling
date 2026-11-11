@@ -57,6 +57,7 @@ sys.exit(0 if last == "PASS" else 1)' "$head" || continue
 - Question to ask: «توافق على تعديل .github في #$pr؟ الرأس ${head:0:12}، بصمة الفرق ${h:0:12}، الملفات: $files ($tot)»
 - Re-check head/diff right before asking (any new head voids it). Record the answer as: - <ts> OWNER chat GITHUB-APPROVAL pr=#$pr Question must name #$pr, the head first 12 and the diff first 12 (lesson 229): «…» Answer verbatim: «…», then sup/approve-github.sh $pr ${head:0:12} ledger:<ts>."
   if [ -n "${DRYRUN:-}" ]; then printf 'DRYRUN would append:\n%s\n' "$block"; continue; fi
+  python3 "$D/sup/merge_slot.py" reserve --repo "$repo" --state "$S" --pr "$pr" --head "$head" || continue
   printf '%s\n' "$block" >> "$REQ" && touch "$mk"
   log "PR #$pr .github approval question appended to owner-morning-requests.md (head ${head:0:12}, diff ${h:0:12}); supervisor woken"
   $WAKE "ghask-$pr-${head:0:12}" "PR #$pr is up to date, green and cloud-PASS on ${head:0:12}; its .github diff (sha256 ${h:0:12}, $tot) needs the owner exact approval: the ready question is in codex-tasks/owner-morning-requests.md. Ask the owner; never record it yourself." > /dev/null 2>&1 || true

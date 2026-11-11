@@ -8,6 +8,7 @@ import argparse
 import csv
 import io
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -37,7 +38,7 @@ def ordered(rows):
 
 def required_green(check_text, required):
     rows=list(csv.reader(io.StringIO(check_text),delimiter='\t',strict=True))
-    if not rows or not required or any(len(r)!=3 for r in rows):
+    if not rows or not required or any(len(r)<3 for r in rows):
         return False
     if any(r[1]!='completed' or r[2] not in ('success','neutral','skipped') for r in rows):
         return False
@@ -69,6 +70,7 @@ def collect(repo, state):
         if len(paths)>=100:
             raise ValueError('incomplete candidate paths')
         row=dict(number=p['number'],head=p['headRefOid'],title=p['title'],branch=p['headRefName'],
+                 task_code='CI-READY-2-P1B3B' if '(CI-READY-2-P1B3B)' in p['title'] else '',
                  github=any(f.startswith('.github/') for f in paths),owner_merge=owner_merge(paths),
                  prepared='autopilot:prepared' in labels,held=bool(labels & {'autopilot:hold','autopilot:needs-fix','autopilot:preparing'}),
                  priority='autopilot:priority' in labels,first='autopilot:first' in labels,state='OPEN',
@@ -82,8 +84,9 @@ def collect(repo, state):
             if check.returncode not in (0,1):
                 raise ValueError('ancestry unreadable')
             row['up_to_date']=check.returncode==0
-            text=run(['bash',SUP/'checks-judge.sh',row['head']])
+            text=run(['bash',os.environ.get('GA_CHECKS_JUDGE',str(SUP/'checks-judge.sh')),row['head']])
             row['green']=required_green(text,required)
+            row['ruleset_ready']=required_green(text,['classifier','game-protocol-contract-index'])
             comments=run(['gh','api',f'repos/{REPO}/issues/{p["number"]}/comments?per_page=100','--paginate','--jq','.[].body'])
             row['review_pass']=review_pass(state,p['number'],row['head'],comments)
             if row['github'] and not row['owner_merge']:
@@ -94,21 +97,46 @@ def collect(repo, state):
     return rows
 
 
+def ruleset_execution(state,repo):
+    plan=Path('/home/khalid/work/codex-tasks/master-plan.json')
+    if not plan.exists():return None
+    from plan_completion import live_completion
+    engine=live_completion(plan,state,repo)
+    return engine.ruleset_execution()
+
+
 def main(argv=None):
-    p=argparse.ArgumentParser();p.add_argument('command',choices=['order','owner-paths','guard'])
+    p=argparse.ArgumentParser();p.add_argument('command',choices=['order','owner-paths','guard','reserve'])
     p.add_argument('--repo',default='/home/khalid/work/baloot-platform')
     p.add_argument('--state',default=str(SUP.parent/'baloot-state'))
-    p.add_argument('--head');p.add_argument('--pr',type=int)
+    p.add_argument('--head');p.add_argument('--pr',type=int);p.add_argument('--kind',default='GITHUB-APPROVAL')
     a=p.parse_args(argv)
     try:
         if a.command=='owner-paths':
             return 1 if owner_merge(git(a.repo,'diff','--no-ext-diff','--no-textconv','--name-only','origin/main...'+a.head).splitlines()) else 0
         rows=collect(a.repo,a.state)
         # Filled before stdout is published; callers fail closed on non-zero.
+        from owner_requests import Requests
+        requests=Requests(a.state,time.time())
+        if a.command=='reserve':
+            row=next((r for r in rows if r['number']==a.pr and r['head']==a.head),None)
+            if row is None:raise ValueError('request head changed')
+            execution=ruleset_execution(a.state,a.repo)
+            if row.get('task_code')=='CI-READY-2-P1B3B' and a.kind=='GITHUB-APPROVAL' and (not execution or execution.get('head')!=row['head']):
+                raise ValueError('B3B ruleset execution for this head is required before github approval request')
+            requests.reserve(row,a.kind,rows,execution)
+            return 0
+        execution=ruleset_execution(a.state,a.repo)
+        decision=requests.decision(rows,execution)
+        if decision['pause']:
+            if a.command=='guard':return 13
+            print('');return 0
         result=ordered(rows)
+        if decision['next']:
+            result=sorted(result,key=lambda r:r['number']!=decision['next'])
         priority=next((r for r in result if r.get('github') and r.get('approved') and ready(r)),None)
         if a.command=='guard':
-            return 12 if priority and priority['number']!=a.pr else 0
+            return 12 if ((decision['next'] and decision['next']!=a.pr) or (not decision['next'] and priority and priority['number']!=a.pr)) else 0
         (Path(a.state)/'owner-merge-priority').write_text(str(priority['number'])+'\n' if priority else '')
         print(' '.join(str(r['number']) for r in result))
         return 0

@@ -35,11 +35,12 @@ class CaseS(unittest.TestCase):
     def test_s_actual_guard_refuses_a_different_winner(self):
         from unittest.mock import patch
         import merge_slot
-        with patch.object(merge_slot,'collect',return_value=[row(1),row(9,github=True,approved=True)]):
-            self.assertEqual(merge_slot.main(['guard','--pr','1']),12)
-            self.assertEqual(merge_slot.main(['guard','--pr','9']),0)
-        with patch.object(merge_slot,'collect',return_value=[row(1),row(9,github=True,approved=True,green=False)]):
-            self.assertEqual(merge_slot.main(['guard','--pr','1']),0)
+        import tempfile
+        with tempfile.TemporaryDirectory() as d, patch.object(merge_slot,'collect',return_value=[row(1),row(9,github=True,approved=True)]):
+            self.assertEqual(merge_slot.main(['guard','--pr','1','--state',d]),12)
+            self.assertEqual(merge_slot.main(['guard','--pr','9','--state',d]),0)
+        with tempfile.TemporaryDirectory() as d, patch.object(merge_slot,'collect',return_value=[row(1),row(9,github=True,approved=True,green=False)]):
+            self.assertEqual(merge_slot.main(['guard','--pr','1','--state',d]),0)
 
 
 if __name__=='__main__':unittest.main()

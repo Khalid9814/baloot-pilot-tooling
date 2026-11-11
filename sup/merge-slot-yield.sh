@@ -4,6 +4,7 @@
 merge_slot_yield() {
   local rc=0
   python3 "$D/sup/merge_slot.py" guard --state "$S" --pr "$pr" || rc=$?
+  if [ "$rc" = 13 ]; then log "merge slot paused for the owner request (12h maximum)"; return 1; fi
   if [ "$rc" = 12 ]; then
     gh pr edit "$pr" -R "$R" --add-label autopilot:prepared >/dev/null || return 1
     rm -f "$S/current" "$S/reviewed" "$S/fix"

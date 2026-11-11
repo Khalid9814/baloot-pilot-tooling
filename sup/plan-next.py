@@ -129,28 +129,7 @@ def load_records(path, ids):
     return recs
 
 
-def read_texts(paths):
-    out = []
-    for p in paths:
-        try:
-            out.append((p, p.read_text(encoding='utf-8', errors='replace'), p.stat().st_mtime))
-        except OSError:
-            continue  # vanished between listing and reading (claim released)
-    return out
-
-
-def claim_files(state):
-    fs = sorted((state / 'claims').glob('*')) if (state / 'claims').is_dir() else []
-    return [f for f in fs if f.is_file()] + sorted(state.glob('priority-task.inflight-*.md')) + \
-        [f for f in [state / 'priority-task.md'] if f.is_file()]
-
-
-def queue_files(state):
-    fs = []
-    for q in ('priority-queue', 'dedicated-queue'):
-        if (state / q).is_dir():
-            fs += sorted((state / q).glob('*.md'))
-    return fs + sorted(state.glob('priority-task.inflight-*.md')) + [f for f in [state / 'priority-task.md'] if f.is_file()]
+from plan_inputs import read_texts, claim_files, queue_files
 
 
 def section(lines, name):
@@ -284,7 +263,7 @@ def evaluate(plan, records, env, max_reasons=80):
 
     def deps(s):
         raw = []
-        for key in ('depends_on', 'depends_on_resolved', 'serialized_after'):
+        for key in (('depends_on',) if plan.get('execution_policy',{}).get('completion_records') else ('depends_on','depends_on_resolved','serialized_after')):
             v = s.get(key)
             if v is None:
                 continue
@@ -427,7 +406,11 @@ def evaluate(plan, records, env, max_reasons=80):
         if dl is None:
             skip(sid, 'malformed dependency fields')
             continue
-        unmet = [p for p in (dep_problem(d) for d in dl) if p]
+        if plan.get('execution_policy',{}).get('completion_records'):
+            from owner_requests import conditional_dependencies
+            dl = conditional_dependencies(s, getattr(env,'point_answer',lambda sid,point:None))
+        unmet = [p for p in (None if s.get('dependency_kinds',{}).get(d)=='READY_FOR_OWNER_MERGE' and
+                 getattr(env,'ready_for_owner',lambda sid:False)(d) else dep_problem(d) for d in dl) if p]
         if kind == 'OWNER':
             if not unmet:
                 waiting_owner.append(dict(slice_id=sid, title=s.get('title', '')))

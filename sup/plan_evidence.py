@@ -197,7 +197,8 @@ class Provider:
 
     def allowed_answers(self,sid):
         # Branch-specific owners remain closed to other arbitrary words.
-        return {'OWN-BETA-ENV':{'staging','production'},'OWN-SANDBOX-POLICY':{'no reset','reset'}}.get(sid,set())
+        from plan_owner import BRANCH_ANSWERS
+        return set(BRANCH_ANSWERS.get(sid,{}).values())
 
     def owner_gate(self,sid,row,intended_pr=None):
         raw=self.read(row['evidence_url'])
@@ -239,6 +240,13 @@ class Provider:
         if not parent or r.get('objective')!=parent['objective'] or not r.get('supervisor_receipt'):return False
         children=r['children']
         if s not in children or any(x.get('objective')!=parent['objective'] for x in children):return False
+        # Pure subdivision changes identity, order and file allocation only.
+        # Preserve every other parent field, including future authorization fields;
+        # a relaxation requires the reviewed, owner-approved mini-replan path.
+        varying={'slice_id','order','expected_files','title','size','split_children'}
+        for child in children:
+            if 'split_children' in child or set(child)-set(parent)-varying:return False
+            if any(child.get(k)!=v for k,v in parent.items() if k not in varying):return False
         if set().union(*(set(c['expected_files']) for c in children))!=set(parent['expected_files']):return False
         reference=r['supervisor_receipt']
         if not isinstance(reference,dict) or not re.fullmatch(r'https://github.com/'+REPO+r'/issues/1527#issuecomment-[0-9]+',reference.get('url','')):return False

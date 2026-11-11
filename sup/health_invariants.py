@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Owner 2026-11-11 DAILY-POLISH F1/F5 (claude-ledger "OWNER chat DAILY-POLISH"): pilot health invariants, read-only.
+"""Owner 2026-11-11 DAILY-POLISH F1/F5 (claude-ledger "OWNER chat DAILY-POLISH"): pilot health invariants (no-change owner escalation writes state).
 check() returns {key: (severity, message)} for watchdog.py. Each invariant fails CLOSED: an error while evaluating it is itself an alert.
   F1(a) cloud review dispatch failures: stays in watchdog.py (lesson 282 block), unchanged.
   F1(b) host dependency parity: the required tool set on khalidWorks (sup/host-deps.sh run here) must equal sknana's, which sknana
@@ -9,6 +9,9 @@ check() returns {key: (severity, message)} for watchdog.py. Each invariant fails
   F5    a /home/khalid/work/codex-tasks/*-result.md newer than baloot-state/sup-results-seen -> WARN (the supervisor touches the marker
         after reading the results)."""
 import glob, os, re, subprocess, sys, time
+import importlib.util
+from datetime import datetime, timezone
+from pathlib import Path
 
 A = "/home/khalid/work/baloot-autopilot3"
 S = A + "/baloot-state"
@@ -139,6 +142,28 @@ def results_alerts(tasks_dir, marker):
                                f" (read them, then touch {marker})")}
 
 
+def nochange_alerts(paths, now, state=None):
+    """Report telemetry errors rather than treating missing logs as healthy."""
+    try:
+        for path in paths:
+            if not Path(path).is_file():
+                raise OSError(f"missing log {path}")
+        spec = importlib.util.spec_from_file_location("nochange_metrics", Path(__file__).with_name("nochange_metrics.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        result = module.collect([Path(p) for p in paths], now)
+        if state is not None:
+            for pr, row in result['by_pr'].items():
+                if row['count'] >= 2:
+                    dest = Path(state) / f"ESCALATE-{pr}"
+                    # Preserve a more specific existing escalation.
+                    if not dest.exists():
+                        dest.write_text(f"{pr} nochange-owner\n")
+        return module.alerts(result)
+    except Exception as e:  # noqa: BLE001 - fail closed
+        return {"nochange-telemetry": ("WARN", f"no-change telemetry unavailable: {e}")}
+
+
 def check(now=None):
     now = now or time.time()
     alerts = {}
@@ -157,6 +182,7 @@ def check(now=None):
         alerts.update(results_alerts(TASKS, S + "/sup-results-seen"))
     except Exception as e:  # noqa: BLE001
         alerts["unread-results"] = ("WARN", f"result-file check failed: {type(e).__name__}")
+    alerts.update(nochange_alerts([A + "/baloot-log.txt", S + "/sknana-log.txt"], datetime.fromtimestamp(now, timezone.utc), state=S))
     return alerts
 
 

@@ -550,3 +550,5 @@ STANDING LESSONS (Baloot; read /home/khalid/work/codex-tasks/BRIEF-CORE.md too â
 260. P2-1: Source history must never depend on prose words such as token or BEGIN. Scan precise credential formats, refuse the whole commit on a secret, and commit explicit path/reason exclusions; never silently untrack existing source. (2026-11-11)
 
 261. P2-2: Evidence chains must protect every OWNER chat block as exact text, including plural questions, answer-only and multiline records. Never use a Q&A grammar to skip decisions; verification must name every missing ledger span. (2026-11-11)
+
+262. P2-3: A supervisor append must select one exact OWNER ledger block by header line, timestamp and previous head. Other pending owner lines must stay unchained and verification must name them, so an unrelated forged line cannot ride along. (2026-11-11)

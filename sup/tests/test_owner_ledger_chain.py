@@ -107,6 +107,22 @@ class OwnerChain(unittest.TestCase):
         rows = CHAIN.chain_rows(blocks)
         self.assertEqual(CHAIN.verify(CHAIN.encode(rows), expected), rows[-1][3])
 
+    def test_append_only_named_block_even_with_forged_pending_line(self):
+        forged = '- 2026-11-11T09:00:00Z OWNER chat forged'
+        named = '- 2026-11-11T09:01:00Z OWNER chat Questions: «one?» «two?»'
+        expected = CHAIN.inventory(self.ledger + forged + '\n' + named + '\n', self.plan)
+        rows = CHAIN.append_one(self.text, expected, 2313, '2026-11-11T09:01:00Z', CHAIN.SEED_HEAD)
+        self.assertEqual(rows[:14], self.rows)
+        self.assertEqual(len(rows), 15)
+        self.assertEqual(json.loads(rows[-1][4]), named)
+        with self.assertRaisesRegex(CHAIN.Refused, '2312-2312'):
+            CHAIN.verify(CHAIN.encode(rows), expected)
+        for line, stamp in [(2312, '2026-11-11T09:01:00Z'), (2314, '2026-11-11T09:01:00Z')]:
+            with self.assertRaises(CHAIN.Refused):
+                CHAIN.append_one(self.text, expected, line, stamp)
+        with self.assertRaises(CHAIN.Refused):
+            CHAIN.append_one(CHAIN.encode(rows), expected, 2313, '2026-11-11T09:01:00Z')
+
     def test_expected_head_mismatch(self):
         with self.assertRaises(CHAIN.Refused):
             CHAIN.verify(self.text, self.rows, expected_head='a' * 64)
@@ -129,7 +145,7 @@ class OwnerChain(unittest.TestCase):
             later = '- 2026-11-11T09:00:00Z OWNER chat S1 Question: «Allow S1?» Answer verbatim: «yes»\n'
             ledger.write_text(self.ledger + later)
             self.assertEqual(run('verify').returncode, 1)
-            appended = run('append', '--expected-head', CHAIN.SEED_HEAD)
+            appended = run('append', '--expected-head', CHAIN.SEED_HEAD, '--line', '2312', '--timestamp', '2026-11-11T09:00:00Z')
             self.assertEqual(appended.returncode, 0, appended.stderr)
             self.assertEqual(run('verify', '--expected-head', appended.stdout.strip()).returncode, 0)
             chain.write_text(chain.read_text().replace('Allow S1', 'Changed S1'))

@@ -22,6 +22,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -158,16 +159,30 @@ def install(path, text):
         shutil.copy2(path, backup)
     else:
         backup.with_name(backup.name + '.absent').touch()
-    fd, tmp = tempfile.mkstemp(prefix='.owner-chain-', dir=path.parent)
-    try:
-        with os.fdopen(fd, 'w', encoding='utf-8', newline='') as out:
-            out.write(text)
-            out.flush()
-            os.fsync(out.fileno())
-        os.replace(tmp, path)
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+    with tempfile.TemporaryDirectory(prefix='sol-chain-') as directory:
+        old, new = Path(directory) / 'old', Path(directory) / 'new'
+        new.write_text(text, encoding='utf-8')
+        safe = Path(__file__).with_name('safe-edit.py')
+        if path.exists():
+            old.write_text(path.read_text(encoding='utf-8'), encoding='utf-8')
+            args = [str(safe), str(path), str(old), str(new)]
+        else:
+            args = [str(safe), '--create', str(path), str(new)]
+        subprocess.run([sys.executable, *args], check=True, stdout=subprocess.DEVNULL)
+
+
+def append_one(text, expected, line, timestamp, expected_head=None):
+    verify(text, expected, allow_prefix=True, expected_head=expected_head)
+    rows = decode(text)
+    chosen = next((r for r in expected if r[1].split('-')[0] == str(line)), None)
+    if chosen is None:
+        raise Refused('no OWNER block starting at ledger line ' + str(line))
+    block = json.loads(chosen[4])
+    if OWNER.match(block)[1] != timestamp:
+        raise Refused('timestamp differs at ledger line ' + str(line))
+    if chosen[1] in {r[1] for r in rows}:
+        raise Refused('OWNER block already chained at ledger lines ' + chosen[1])
+    return chain_rows([(r[1], json.loads(r[4])) for r in rows] + [(chosen[1], block)])
 
 
 def main(argv=None):
@@ -177,6 +192,8 @@ def main(argv=None):
     parser.add_argument('--plan', type=Path, default=TASKS / 'master-plan-v53.json')
     parser.add_argument('--chain', type=Path, default=TASKS / 'owner-answers.chain.tsv')
     parser.add_argument('--expected-head')
+    parser.add_argument('--line', type=int, help='exact 1-based OWNER block header line (append only)')
+    parser.add_argument('--timestamp', help='exact UTC timestamp on that header (append only)')
     args = parser.parse_args(argv)
     try:
         # A directory flock avoids creating a runtime lock file during read-only
@@ -192,13 +209,18 @@ def main(argv=None):
                 if args.command == 'seed' and args.chain.exists():
                     raise Refused('seed never overwrites an existing chain; use append')
                 if args.command == 'append':
-                    verify(args.chain.read_text(encoding='utf-8'), expected, allow_prefix=True, expected_head=args.expected_head)
+                    if not args.line or not args.timestamp or not args.expected_head:
+                        raise Refused('append requires --line, --timestamp and --expected-head; never absorbs other owner lines')
+                    selected = append_one(args.chain.read_text(encoding='utf-8'), expected,
+                                          args.line, args.timestamp, args.expected_head)
+                else:
+                    selected = expected[:14]  # seed never absorbs post-seed OWNER lines
                 if args.ledger.read_bytes() != ledger:
                     raise Refused('ledger changed during the operation')
-                install(args.chain, encode(expected))
-                head = verify(args.chain.read_text(encoding='utf-8'), expected)
+                install(args.chain, encode(selected))
+                head = verify(args.chain.read_text(encoding='utf-8'), expected, allow_prefix=True)
             print(head)
-            print(f'OWNER chain verified: {len(expected)} rows; seed[14]={SEED_HEAD}', file=sys.stderr)
+            print(f'OWNER chain: {len(decode(args.chain.read_text()))}/{len(expected)} blocks; seed[14]={SEED_HEAD}', file=sys.stderr)
         finally:
             os.close(fd)
         return 0

@@ -15,16 +15,18 @@ from unittest.mock import patch
 SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
 import isolate
-from isolation_policy import digest, sandbox, visible, TASK_HOSTS, POSITION_HOSTS, BWRAP_FLAGS, outer_arguments
+from isolation_policy import digest, sandbox, visible, TASK_HOSTS, POSITION_HOSTS, BWRAP_FLAGS, outer_arguments, surface
 from isolation_proxy import Proxy, authority, client_hello, public_addresses
 from isolation_audit import access_events, seal, trace_complete, verify, verify_commands
 
 
 def fixture_config(root):
-    return dict(version=1, cwd=str(root / 'task'), home='/home/agent',
+    config = dict(version=2, codex_home='/run/sol-codex-fixture', cwd=str(root / 'task'), home='/home/agent',
                 profile='task', hosts=sorted(TASK_HOSTS), ro=['/usr', '/lib', '/cache/npm'],
                 login=['/home/agent/.codex/auth.json', '/home/agent/.codex/config.toml'],
                 dependency_trees=[], cli='/tools/codex.js', flags=[], sources={})
+    config.update(surface(config))
+    return config
 
 
 def hello(host):
@@ -78,11 +80,26 @@ class PolicyTests(unittest.TestCase):
         for login in config['login']:
             i = cmd.index(login)
             self.assertEqual(cmd[i-1], '--ro-bind')
+            self.assertEqual(cmd[i+1],config['codex_home']+'/'+Path(login).name)
         self.assertFalse(visible('/home/agent/.ssh/id_ed25519', config))
         self.assertFalse(visible('/home/agent/Downloads/candidate.md', config))
         self.assertFalse(visible('/fixture/task_neighbor/candidate.md', config))
         self.assertTrue(visible('/fixture/task/inputs.md', config))
         self.assertTrue(visible('/cache/npm/package', config))
+
+    def test_private_mounts_and_exact_skeleton(self):
+        config=fixture_config(Path('/home/agent/work/isolated'))
+        self.assertIn('/home/agent/work',config['skeleton_dirs'])
+        self.assertTrue(visible('/home/agent/work',config))
+        self.assertTrue(visible(config['codex_home']+'/models_cache.json',config))
+        self.assertFalse(visible('/home/agent/.codex/models_cache.json',config))
+        self.assertFalse(visible('/home/agent/.codex/auth.json',config))
+        self.assertFalse(visible('/home/agent/work/decoy.md',config))
+        cmd=sandbox(config,'/socket','/result',[])
+        self.assertIn(config['codex_home'],cmd)
+        self.assertTrue(any(m['kind']=='tmpfs' and m['target']=='/run' for m in config['mounts']))
+        config['skeleton_dirs'].append('/outside')
+        with self.assertRaises(ValueError):sandbox(config,'/socket','/result',[])
 
     def test_marker_binds_regular_transport_file(self):
         cmd=sandbox(fixture_config(Path('/fixture')), '/transport/socket', '/transport/result', [])
@@ -112,6 +129,7 @@ class PolicyTests(unittest.TestCase):
     def test_dependency_aliases_readonly(self):
         config = fixture_config(Path('/fixture'))
         config['dependency_trees'] = ['/fixture/task/node_modules']
+        config.update(surface(config))
         cmd = sandbox(config, '/socket', '/result', [])
         i = cmd.index('/fixture/task/node_modules')
         self.assertEqual(cmd[i-1], '--ro-bind')
@@ -130,7 +148,7 @@ class PolicyTests(unittest.TestCase):
             isolate.command_options(['codex','exec','-C','/task','candidate contents'],position=True)
 
     def test_position_mount_is_readonly(self):
-        config=fixture_config(Path('/fixture'));config['profile']='position'
+        config=fixture_config(Path('/fixture'));config['profile']='position';config.update(surface(config))
         cmd=sandbox(config,'/socket','/result',['-'])
         i=cmd.index(config['cwd']);self.assertEqual(cmd[i-1],'--ro-bind')
 
@@ -399,7 +417,7 @@ try:
 except OSError as error:
     assert error.errno == 30
 print('FS_PROBE_OK')
-""" % (str(task/'inputs.md'),str(candidate),config['login'],str(modules/'fixture.js'))
+""" % (str(task/'inputs.md'),str(candidate),[config['codex_home']+'/'+Path(p).name for p in config['login']],str(modules/'fixture.js'))
             cmd=cmd[:cmd.index('/bin/sh')]+['/usr/bin/python3','-c',probe]
             run=subprocess.run(cmd,capture_output=True,text=True)
             if run.returncode and 'Operation not permitted' in run.stderr:

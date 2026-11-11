@@ -24,7 +24,7 @@ import threading
 import time
 import uuid
 
-from isolation_policy import configuration, digest, sandbox, BWRAP_FLAGS, outer_arguments
+from isolation_policy import configuration, digest, sandbox, BWRAP_FLAGS, outer_arguments, surface
 from isolation_proxy import Proxy
 from isolation_audit import access_events, seal, verify
 
@@ -193,6 +193,7 @@ def main():
             config = configuration(cwd, options.profile)
             config['invocation_sha256'] = digest(args)
             config['task_readonly'] = outer_arguments(args)[1] == 'read-only'
+            config.update(surface(config))
             if evidence.is_relative_to(Path(config['cwd'])):
                 raise ValueError('task directory must not expose launcher evidence')
             if mode != 'shadow' and config.get('unsafe_git_metadata'):

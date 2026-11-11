@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import uuid
 from pathlib import Path
 
 # Requested by the owner. Model hosts are provisional until observed in a real run.
@@ -74,18 +75,57 @@ def configuration(cwd, profile='task'):
             dirs.remove('node_modules')
     sources = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                for p in Path(__file__).parent.glob('isola*.py')}
-    return dict(version=1, cwd=str(cwd), home=str(home), profile=profile,
+    codex_home = '/run/sol-codex-' + uuid.uuid4().hex
+    if Path(codex_home).exists():
+        raise ValueError('private CODEX_HOME must not exist on host')
+    config = dict(version=2, cwd=str(cwd), home=str(home), codex_home=codex_home, profile=profile,
                 hosts=sorted(POSITION_HOSTS if profile == 'position' else TASK_HOSTS),
                 ro=sorted(set(ro)), login=login, dependency_trees=dependency_trees,
                 unsafe_git_metadata=unsafe_git_metadata,
                 cli=str(cli / 'bin/codex.js'), flags=CLI_FLAGS, sources=sources,
                 model_hosts_status='PROVISIONAL_UNTIL_REAL_TRAFFIC_VALIDATION')
+    config.update(surface(config))
+    return config
+
+
+def surface(config):
+    """One mount table drives both production argv and audit classification."""
+    mounts = [dict(kind=kind, target=target) for kind, target in
+              [('proc','/proc'), ('dev','/dev'), ('tmpfs','/tmp'), ('tmpfs','/run'),
+               ('dir','/etc'), ('dir',config['home']), ('dir',config['codex_home'])]]
+    def bind(kind, source, target=None):
+        mounts.append(dict(kind=kind, source=source, target=target or source))
+    for path in config['ro']:
+        bind('ro-bind', path)
+    for path in config['login']:
+        bind('ro-bind', path, config['codex_home'] + '/' + Path(path).name)
+    bind('ro-bind' if config['profile'] == 'position' or config.get('task_readonly') else 'bind', config['cwd'])
+    for path in config['dependency_trees']:
+        bind('ro-bind', path)
+    for path in ('/usr/bin/gh', '/usr/bin/ssh', '/usr/bin/scp', '/usr/bin/sftp'):
+        if Path(path).exists():
+            bind('ro-bind', '/dev/null', path)
+    bind('ro-bind', '{socket}', '/run/egress.sock')
+    bind('ro-bind', '{marker}', '/run/iso-agent-start')
+    bind('bind', '{answer}', '/run/result')
+    skeleton = sorted({str(parent) for m in mounts for parent in Path(m['target']).parents})
+    return dict(mounts=mounts, skeleton_dirs=skeleton)
 
 
 def visible(path, config):
-    # strace -yy supplies kernel-resolved paths on successful open results.
-    roots = [config['cwd'], '/tmp', '/run', '/proc', '/dev', *config['ro']]
-    return any(contained(path, p) for p in roots) or path in config['login']
+    # Parent skeletons are exact empty directories, never host subtrees. Every
+    # recursive private path must be backed by the recorded tmpfs/proc/dev mount.
+    if path in config['skeleton_dirs']:
+        return True
+    for mount in config['mounts']:
+        target = mount['target']
+        if path == target:
+            return True
+        if mount['kind'] in ('tmpfs', 'proc', 'dev') and contained(path, target):
+            return True
+        if mount['kind'] in ('bind', 'ro-bind') and mount['source'] not in config['login'] and contained(path, target):
+            return True
+    return False
 
 
 def outer_arguments(args):
@@ -106,22 +146,18 @@ def sandbox(config, socket_path, answer_dir, args):
     """No host root/home/tmp/run bind; the only egress is a Unix proxy socket."""
     if config.get('unsafe_git_metadata'):
         raise ValueError('sandbox refuses external or shared git metadata')
-    cmd = ['bwrap', *BWRAP_FLAGS,
-           '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp',
-           '--dir', '/run', '--dir', '/etc', '--dir', config['home'],
-           '--dir', config['home'] + '/.codex']
-    for p in config['ro'] + config['login']:
-        cmd += ['--ro-bind', p, p]
-    cmd += ['--ro-bind' if config['profile'] == 'position' or config.get('task_readonly') else '--bind', config['cwd'], config['cwd']]
-    for path in config['dependency_trees']:
-        cmd += ['--ro-bind', path, path]
-    for p in ('/usr/bin/gh', '/usr/bin/ssh', '/usr/bin/scp', '/usr/bin/sftp'):
-        if Path(p).exists():
-            cmd += ['--ro-bind', '/dev/null', p]
-    cmd += ['--ro-bind', socket_path, '/run/egress.sock',
-            '--ro-bind', str(Path(answer_dir).parent / 'empty-start-marker'), '/run/iso-agent-start',
-            '--bind', answer_dir, '/run/result', '--chdir', config['cwd']]
-    env = dict(HOME=config['home'], CODEX_HOME=config['home'] + '/.codex',
+    if surface(config) != {k: config[k] for k in ('mounts', 'skeleton_dirs')}:
+        raise ValueError('recorded mount table differs from sandbox policy')
+    dynamic = {'{socket}': socket_path, '{answer}': answer_dir,
+               '{marker}': str(Path(answer_dir).parent / 'empty-start-marker')}
+    cmd = ['bwrap', *BWRAP_FLAGS]
+    for mount in config['mounts']:
+        cmd.append('--' + mount['kind'])
+        if 'source' in mount:
+            cmd.append(dynamic.get(mount['source'], mount['source']))
+        cmd.append(mount['target'])
+    cmd += ['--chdir', config['cwd']]
+    env = dict(HOME=config['home'], CODEX_HOME=config['codex_home'],
                PATH='/usr/bin:/bin', LANG='C.UTF-8', TMPDIR='/tmp',
                HTTP_PROXY='http://127.0.0.1:3128', HTTPS_PROXY='http://127.0.0.1:3128',
                ALL_PROXY='http://127.0.0.1:3128', NO_PROXY='',

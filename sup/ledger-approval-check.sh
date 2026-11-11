@@ -31,6 +31,52 @@ ans=$(printf '%s\n' "$lines" | grep -oP 'Answer verbatim: «\K[^»]*(?=»\s*$)' 
 expected="- $ts OWNER chat $KIND pr=#$pr head=$head"
 [ "$KIND" != GITHUB-APPROVAL ] || expected="$expected diff=$diff"
 [ "$lines" = "$expected Question: «$q» Answer verbatim: «$ans»" ] || { echo "noncanonical/ambiguous approval fields" >&2; exit 1; }
+# Approval means YES to a positive action, not YES to a stop question.
+# These closed question contracts include the pilot-generated question. Free
+# prose with identifiers requires a new explicit question; its polarity is unknown.
+python3 - "$KIND" "$pr" "$head" "$diff" "$q" "$ts" "$L" "$lines" <<'PY_QUESTION'
+from pathlib import Path
+import hashlib
+import re
+import sys
+kind, pr, head, diff, question, stamp, ledger, block = sys.argv[1:]
+h, d = head[:12], diff[:12]
+if kind == 'GITHUB-APPROVAL':
+    questions = {f'توافق على تعديل .github في #{pr} head={h} diff={d}؟',
+                 f'توافق #{pr} head={h} diff={d}؟',
+                 f'Approve .github change #{pr} head={h} diff={d}?'}
+    prefix = f'توافق على تعديل .github في #{pr}؟ الرأس {h}، بصمة الفرق {d}، الملفات: '
+    # github-ask.sh supplies only a numstat path list and totals here.
+    files = r'\.github/[A-Za-z0-9_./-]+ \(\+(?:[0-9]+|-)/-(?:[0-9]+|-)\)'
+    generated = re.fullmatch(re.escape(prefix) + files + '(?:, ' + files + r')* \(\+[0-9]+/-[0-9]+\)', question)
+else:
+    questions = {f'تدمج #{pr} head={h}؟', f'Merge #{pr} head={h}?'}
+    generated = False
+# Preserve these six already issued positive OWNER decisions byte-for-byte.
+# This is a finite compatibility set, not a way to admit new prose questions;
+# all identifiers, affirmative answers and the complete owner chain still verify.
+legacy_positive = {
+    '333a806d446407c5eac95df596ac19d4b79eeaa6f3a9fe223e44d20203150c21',  # 2026-11-11T06:14:22Z #1714
+    'f0b0a5ba11fa47f1f68a01ebde620b45ee7503a4239877ad7a1a2a9b4fbe25c8',  # 2026-11-11T06:39:51Z #1714
+    '569fc5511a3ba5fd98e62f8887ea1cf392da5b4471c64369a2261bb4613a8a90',  # 2026-11-11T07:56:36Z #1717
+    '6afbd89aaf2bd048feef5276c2b3f9f7c65397ae692ecfd0b413a7591bb5d28a',  # 2026-11-11T19:10:13Z #1727
+    '4d7dcd4dcff52c734b88b1650588eb60c16f96957037eb6d6848520717cce470',  # 2026-11-11T20:48:55Z #1727
+    '80e9a50cbb5d03834fedad3927515951b39dcd97d5f0b123444a5320a458544b',  # 2026-11-11T22:55:47Z #1727
+}
+if question not in questions and not generated and hashlib.sha256(block.encode()).hexdigest() not in legacy_positive:
+    sys.exit('question is not a canonical positive-action approval')
+# Same-tuple later answers supersede the selected receipt, including refusals
+# and conditional answers. Do not search for the latest affirmative only.
+fields = f'{kind} pr=#{pr} head={head}'
+if kind == 'GITHUB-APPROVAL':
+    fields += f' diff={diff}'
+pattern = re.compile(r'^- (20[0-9TZ:-]+) OWNER chat ' + re.escape(fields) + r' Question: «[^»]+» Answer verbatim: «[^»]*»$')
+for line in Path(ledger).read_text().splitlines():
+    match = pattern.fullmatch(line)
+    if match and match[1] > stamp:
+        sys.exit('owner decision superseded by later same-tuple answer')
+PY_QUESTION
+[ "$?" = 0 ] || exit 1
 # Every caller inherits the same full-chain and exact-block verification.
 python3 "$(dirname "$(readlink -f "$0")")/owner-ledger-chain.py" verify \
   --ledger "$L" --chain "${OWNER_CHAIN:-/home/khalid/work/codex-tasks/owner-answers.chain.tsv}" \

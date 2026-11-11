@@ -10,6 +10,28 @@ set -euo pipefail
 pr=${1:?pr}; n=${2:?rounds}; why=${3:?reason}
 [[ "$pr" =~ ^[0-9]+$ && "$n" =~ ^[1-9]$ ]] || { echo "bad args" >&2; exit 2; }
 S=/home/khalid/work/baloot-autopilot3/baloot-state; f="$S/fixcount-$pr"
+# Share the central claim mutex. A round retains its claim for its whole
+# lifetime on either host; do not edit its cached count/evidence underneath it.
+exec 7>"$S/.claimlock.mutex"
+flock -w 30 7 || { echo "claim accounting busy; credit deferred" >&2; exit 1; }
+if [ -e "$S/claimlock-$pr" ] || [ -e "$S/working-$pr" ] || grep -qx "$pr" "$S/sknana-working.txt" 2>/dev/null; then
+  echo "PR #$pr has an active or unresolved worker; credit deferred" >&2; exit 1
+fi
+# A renamed/handled escalation does not confer owner continuation authority.
+# Environment accounting cannot erase the owner's two-no-change boundary.
+for stop in "$S/ESCALATE-$pr" "$S/ESCALATE-$pr".* "$S/ESCALATE-$pr"-*; do
+  if [ -f "$stop" ] && grep -qw nochange-owner "$stop"; then
+    echo "PR #$pr owner no-change stop requires chained continuation; no credit" >&2; exit 1
+  fi
+done
+for counter in "$S/nochange-count-$pr" "$S/nochange-real-$pr"; do
+  if [ -f "$counter" ]; then
+    value=$(cat "$counter")
+    if ! [[ "$value" =~ ^[0-9]+$ ]] || [ "$value" -ge 2 ]; then
+      echo "PR #$pr no-change boundary unresolved; no credit" >&2; exit 1
+    fi
+  fi
+done
 old=$(cat "$f" 2>/dev/null || echo 0); new=$(( old > n ? old - n : 0 ))
 printf '%s\n' "$new" > "$f.tmp" && mv "$f.tmp" "$f"
 ev="$S/evidence-$pr.md"; [ -s "$ev" ] && cp "$ev" "$S/evidence-$pr.pre-envfix-$(date -u +%m%d%H%M).md"

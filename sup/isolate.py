@@ -258,6 +258,19 @@ class CommandEvidence:
         return dict(version=1, commands=self.rows, agent_failed=self.failed, mcp_tools=self.tools)
 
 
+def shadow_fallback(command, reason):
+    """Observation setup failed before launch; execute the original task once."""
+    print('ISOLATION SHADOW INCOMPLETE: ' + reason, file=sys.stderr)
+    child = guarded_popen(command, shadow=True)
+    try:
+        return child.wait()
+    finally:
+        try:
+            close_control(child)
+        except OSError as observation:
+            print('ISOLATION SHADOW INCOMPLETE: cleanup: ' + str(observation), file=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--prove', action='store_true')
@@ -279,7 +292,6 @@ def main():
     if command[:1] == ['--']:
         command = command[1:]
     STATE.mkdir(exist_ok=True)
-    rotate_shadow(STATE / 'isolation')
     mode_path = STATE / 'isolation-mode'
     try:
         if not stat.S_ISREG(mode_path.lstat().st_mode):
@@ -296,12 +308,19 @@ def main():
         return subprocess.call(command, env=descendant_environment())
     run_id = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime()) + '-' + uuid.uuid4().hex[:12]
     evidence = STATE / 'isolation' / run_id
-    evidence.mkdir(parents=True, mode=0o700)
+    try:
+        evidence.mkdir(parents=True, mode=0o700)
+    except OSError as error:
+        if mode != 'shadow':
+            raise
+        return shadow_fallback(command, str(error))
     print('ISOLATION mode=%s run=%s evidence=%s' % (mode, run_id, evidence), file=sys.stderr)
     config = dict(version=1, sources={}, mode=mode)
     complete, rc, reason, proxy, process, transport = False, 125, None, None, None, None
     output, result = None, None
+    child_completed = False
     try:
+        rotate_shadow(STATE / 'isolation')
         if mode not in ('shadow', 'enforce', 'prove'):
             raise ValueError('invalid isolation-mode; expected off|shadow|enforce')
         try:
@@ -347,6 +366,7 @@ def main():
             print('ISOLATION SHADOW INCOMPLETE: ' + reason, file=sys.stderr)
             process = guarded_popen(command, shadow=True)
             rc = process.wait()
+            child_completed = True
         else:
             if reason:
                 raise RuntimeError(reason)
@@ -375,6 +395,7 @@ def main():
             if mode == 'shadow':
                 process = guarded_popen(traced, shadow=True)
                 rc = process.wait()
+                child_completed = True
             else:
                 # A regular inherited stdin/stdout/stderr could be reopened through
                 # /proc/self/fd and expose a host file. Only anonymous pipes cross.
@@ -432,6 +453,7 @@ def main():
                 writer = threading.Thread(target=pump, args=(input_stream, process.stdin, True), daemon=True)
                 writer.start()
                 rc = process.wait()
+                child_completed = True
                 for thread in readers:
                     thread.join()
                 process.stdout.close(); process.stderr.close()
@@ -478,8 +500,19 @@ def main():
                     stream.write((result / 'answer').read_bytes())
                 os.replace(tmp, dest)
         return rc
-    except (OSError, ValueError, RuntimeError, IndexError) as error:
+    except (OSError, ValueError, RuntimeError, IndexError, TypeError, AttributeError) as error:
         reason = str(error)
+        if mode == 'shadow':
+            if process is None:
+                return shadow_fallback(command, reason)
+            if child_completed:
+                print('ISOLATION SHADOW INCOMPLETE: ' + reason, file=sys.stderr)
+                try:
+                    write(evidence / 'config.json', config)
+                    seal(evidence, config, run_id, mode, rc, False, reason)
+                except (OSError, ValueError, RuntimeError, TypeError, AttributeError) as observation:
+                    print('ISOLATION SHADOW INCOMPLETE: evidence unavailable: ' + str(observation), file=sys.stderr)
+                return rc
         if process and process.poll() is None:
             close_control(process)  # guardian reaps the owned tree, including detached children
             process.wait(timeout=10)
@@ -495,11 +528,22 @@ def main():
             escalate(run_id, reason)
         return failure_code
     finally:
-        if process:
-            close_control(process)
-        if transport:
-            transport.cleanup()
-        rotate_shadow(STATE / 'isolation')
+        try:
+            if process:
+                close_control(process)
+            if transport:
+                transport.cleanup()
+        except (OSError, ValueError, RuntimeError) as observation:
+            if mode != 'shadow':
+                raise
+            print('ISOLATION SHADOW INCOMPLETE: cleanup: ' + str(observation), file=sys.stderr)
+        finally:
+            try:
+                rotate_shadow(STATE / 'isolation')
+            except (OSError, ValueError, RuntimeError) as observation:
+                if mode != 'shadow':
+                    raise
+                print('ISOLATION SHADOW INCOMPLETE: retention: ' + str(observation), file=sys.stderr)
 
 
 if __name__ == '__main__':

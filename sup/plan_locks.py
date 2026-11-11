@@ -23,7 +23,7 @@ def utc(epoch):
 
 def epoch(stamp):
     d = datetime.fromisoformat(stamp.replace('Z', '+00:00'))
-    if d.utcoffset().total_seconds() != 0:
+    if d.tzinfo is None or d.utcoffset().total_seconds() != 0:
         raise Refused('lock time is not UTC')
     return d.timestamp()
 
@@ -34,6 +34,7 @@ class Locks:
         self.open = open_prs
         self.pr_state, self.live, self.decision = pr_state, live, decision
         self.log, self.blocked = [], []
+        self.waiters={}
 
     @contextmanager
     def transaction(self):
@@ -82,7 +83,7 @@ class Locks:
                     reminder = self.root / (path.stem + '.reminder')
                     if not reminder.exists() or self.now-reminder.stat().st_mtime >= 86400:
                         reminder.write_text(json.dumps(dict(holder=row, action='supervisor: publish 24h reminder on #1527',
-                            frozen_path=row['path']))+'\n')
+                            frozen_path=row['path'],frozen_slices=[s for s in self.waiters.get(row['path'],[]) if s!=row['slice_id']]))+'\n')
                         os.utime(reminder,(self.now,self.now))
             if release:
                 path.unlink()
@@ -141,3 +142,18 @@ def resolved_problems(plan, slice_, paths, line_counts=None, growth=None):
             if extra is not None and count + extra > 600:
                 problems.append('resolved path would cross 600: ' + p)
     return problems
+
+
+def slot_live(state,sid,claims):
+    import re,subprocess
+    for path,text,_ in claims:
+        if not re.search(r'(?<![A-Za-z0-9_-])'+re.escape(sid)+r'(?![A-Za-z0-9_-])',text):continue
+        match=re.fullmatch(r'slot([1-9][0-9]*)',path.name)
+        if not match:return True
+        r=subprocess.run(['systemctl','--user','show','baloot-autopilot-prep@'+match[1]+'.service',
+                          '--property=ActiveState','--value'],capture_output=True,text=True,timeout=20)
+        status=r.stdout.strip()
+        if r.returncode or status not in ('active','activating','inactive','failed','deactivating'):
+            raise Refused('slot liveness unreadable: keep lock and escalate')
+        if status in ('active','activating','deactivating'):return True
+    return False

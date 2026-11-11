@@ -28,6 +28,9 @@ f() { printf '%s\n' "$hdr" | grep -oP "$1" | head -1; }
 [ "$(f ' head=\K[0-9a-f]{40}(?= )')" = "$head" ] || { echo "head field != $head" >&2; exit 1; }
 if [ "$KIND" = GITHUB-APPROVAL ]; then [ "$(f ' diff=\K[0-9a-f]{64}(?= )')" = "$diff" ] || { echo "diff field != $diff" >&2; exit 1; }; fi
 ans=$(printf '%s\n' "$lines" | grep -oP 'Answer verbatim: «\K[^»]*(?=»\s*$)' | head -1)
+expected="- $ts OWNER chat $KIND pr=#$pr head=$head"
+[ "$KIND" != GITHUB-APPROVAL ] || expected="$expected diff=$diff"
+[ "$lines" = "$expected Question: «$q» Answer verbatim: «$ans»" ] || { echo "noncanonical/ambiguous approval fields" >&2; exit 1; }
 # Lesson 222: a question mark anywhere in the answer («نعم؟») is a question, not an approval.
 case "$ans" in *"?"*|*"؟"*) echo "answer contains a question mark: «$ans»" >&2; exit 1 ;; esac
 norm=$(printf '%s' "$ans" | sed -E 's/[[:space:][:punct:]،؟]+/ /g; s/^ +| +$//g')

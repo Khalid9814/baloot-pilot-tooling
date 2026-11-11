@@ -1500,13 +1500,12 @@ if [ "$push_ok" != 1 ]; then
   [ -n "${PRIO_SRC:-}" ] && [ -s "$PRIO_SRC" ] && { cp "$PRIO_SRC" "$S/ESCALATE-notask-$(date -u +%m%d%H%M%S)-s$SLOT"; echo "PREVIOUS-ATTEMPT-PATCH: $_wp" >> "$S/ESCALATE-notask-$(date -u +%m%d%H%M%S)-s$SLOT"; }
   log "push still rejected; work saved in $_wp; escalated to supervisor"; exit 0
 fi
-# gh pr create can fail transiently (2026-10-23 17:18Z: empty URL, A1-47 work orphaned): retry, keep the error, never
-# continue with an empty PR number.
 # Lesson 209: the PR body repeats the pilot-archived admission (the PR comment carries the full ordering proof).
 if [ -n "${LA_SHA:-}" ] && [ -s "$W/libadmit-A.md" ]; then
   { printf '\n## LIBRARY_ADMISSION (pilot-archived before implementation)\nTask code `%s`; sha256 `%s`; archived %s UTC by the pilot after phase A and before any code (lesson 209). Ordering proof: the PR comment of the same title.\n\n````text\n' "$LA_TC" "$LA_SHA" "$LA_AT"
     head -c 20000 "$W/libadmit-A.md"; printf '\n````\n'; [ -n "${LA_NOTE:-}" ] && printf '\n%s\n' "$LA_NOTE"; } >> .autopilot/pr-body.md
 fi
+[ -z "${PLAN_NEXT:-}" ] || python3 "$D/sup/ensure-plan-token.py" "$PLAN_NEXT" .autopilot/pr-title.txt .autopilot/pr-body.md || { log "admitted plan token mismatch; PR not opened"; exit 0; }
 url=""
 for try in 1 2 3; do
   url=$(gh pr create -R "$R" --base main --draft --label autopilot --label autopilot:preparing ${PRIO_LABEL:-} \

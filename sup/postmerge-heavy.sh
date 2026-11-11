@@ -36,7 +36,7 @@ if [ "$rc" = 0 ]; then
   timeout 5400 /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate.py "$wt/r" --base "$sha~1" >> "$L" 2>&1; rc=$?
   echo "=== GATE EXIT $rc" >> "$L"
 fi
-h=$(sha256sum "$L" | cut -c1-64); a=$S/gate-logs/$h.log; mkdir -p "$S/gate-logs"; cp -n "$L" "$a"
+h=$(sha256sum "$L" | cut -c1-64); a=$S/gate-logs/$h.log; mkdir -p "$S/gate-logs"
 # Diagnosis of POSTMERGE-HEAVY-1714 (2026-11-11): gate.py writes its per-command logs (gate-<sha12>-logs/), report
 # (gate-<sha12>.md) and summary next to the worktree, i.e. inside $wt, which the EXIT trap deletes; the archived log held only
 # truncated excerpts, so the real error ("Cannot find module '.prisma/client/default'") was lost. Keep them under
@@ -45,8 +45,8 @@ if compgen -G "$wt/gate-*" > /dev/null; then
   mkdir -p "$S/gate-logs/$h" && cp -a "$wt"/gate-* "$S/gate-logs/$h/" 2>/dev/null \
     && echo "gate per-command logs and report: $S/gate-logs/$h/" >&2 || echo "warning: could not copy gate logs to $S/gate-logs/$h/" >&2
 fi
+python3 /home/khalid/work/baloot-autopilot3/sup/record-gate-pass.py --state "$S" --head "$sha" --branch main --log "$L" --mode post-merge-main --attempt-pr "$pr" --exit-code "$rc" || exit 4
 if [ "$rc" = 0 ]; then
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$sha" main "$h" post-merge-main "$a" >> "$S/heavy-gate-pass.tsv"
   echo "POSTMERGE-HEAVY-$pr PASS at $sha (log $a)"; exit 0
 fi
 echo "POSTMERGE-HEAVY-$pr FAILED rc=$rc at $sha (log $a)"; exit 1

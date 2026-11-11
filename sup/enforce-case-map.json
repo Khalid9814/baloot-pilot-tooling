@@ -1,0 +1,160 @@
+{
+  "d": {
+    "part": "PILOT-ENFORCE-0B",
+    "positive_and_negative_tests": [
+      "sup.tests.test_enforce_0b.CaseDE.test_d_e_single_slot_and_real_git_regate",
+      "sup.tests.test_enforce_0b.CaseDOutside.test_d_l_outside_merge_detected_and_binding_void"
+    ]
+  },
+  "e": {
+    "part": "PILOT-ENFORCE-0B",
+    "positive_and_negative_tests": [
+      "sup.tests.test_enforce_0b.CaseDE.test_e_agreement_assessment_both_published_decisions_required"
+    ]
+  },
+  "f": {
+    "part": "PILOT-ENFORCE-0B",
+    "positive_and_negative_tests": [
+      "sup.tests.test_enforce_0b.CaseF.test_f_open_closed_merged_long_repair_and_unreadable",
+      "sup.tests.test_enforce_0b.CaseF.test_f_concurrent_single_shared_and_partial_overlap",
+      "sup.tests.test_enforce_0b.CaseF.test_f_third_create_failure_rolls_back_every_record"
+    ]
+  },
+  "l": {
+    "part": "PILOT-ENFORCE-0B",
+    "positive_and_negative_tests": [
+      "sup.tests.test_enforce_0b.CaseL.test_l_freeze_queue_export_fixes_and_round3"
+    ]
+  },
+  "p": {
+    "part": "PILOT-ENFORCE-0B",
+    "positive_and_negative_tests": [
+      "sup.tests.test_enforce_0b.CasePQR.test_p_owner_merge_paths_always_held",
+      "sup.tests.test_enforce_0b.CasePQR.test_r_existing_single_parser_regression"
+    ]
+  },
+  "q": {
+    "part": "PILOT-ENFORCE-0B",
+    "positive_and_negative_tests": [
+      "sup.tests.test_enforce_0b.CasePQR.test_q_rebased_old_and_wrong_head_records_refused"
+    ]
+  },
+  "r": {
+    "part": "PILOT-ENFORCE-0B",
+    "positive_and_negative_tests": [
+      "sup.tests.test_enforce_0b.ParserAmbiguity.test_r_all_affirmatives_and_duplicate_fields_questions_refused"
+    ]
+  },
+  "s": {
+    "part": "PILOT-ENFORCE-0D",
+    "positive_and_negative_tests": [
+      "sup.tests.test_enforce_0d.CaseS.test_s_approved_current_head_is_next_over_any_other_priority",
+      "sup.tests.test_enforce_0d.CaseS.test_s_requests_only_fresh_green_independently_reviewed_heads"
+    ]
+  },
+  "u": {
+    "part": "PILOT-ENFORCE-0E",
+    "positive_and_negative_tests": [
+      "sup.tests.test_enforce_0e.RequestsTests.test_u_pause_until_owner_merge_then_resume",
+      "sup.tests.test_enforce_0e.RequestsTests.test_u_pause_at_most_12h_new_head_re_request"
+    ]
+  },
+  "w": {
+    "part": "PILOT-ENFORCE-0E",
+    "positive_and_negative_tests": [
+      "sup.tests.test_enforce_0e.RequestsTests.test_w_ready_before_merge_is_askable_not_completion",
+      "sup.tests.test_enforce_0c.Core.test_v_completion_requires_review_ci_gate_assessment_and_owner_exact_head"
+    ]
+  },
+  "x": {
+    "part": "PILOT-ENFORCE-0E",
+    "positive_and_negative_tests": [
+      "sup.tests.test_enforce_0e.CaseX.test_x_only_named_point_class_a_yes_drops_edge"
+    ]
+  },
+  "z": {
+    "part": "PILOT-ENFORCE-0E",
+    "positive_and_negative_tests": [
+      "sup.tests.test_enforce_0e.RequestsTests.test_z_ruleset_pause_then_exact_B3B_head_next",
+      "sup.tests.test_enforce_0e.RequestsTests.test_z_no_second_request_and_owner_pause_beats_github_priority",
+      "sup.tests.test_enforce_0e.RequestsTests.test_z_expired_github_request_does_not_hold_next"
+    ]
+  },
+  "g": {
+    "part": "PILOT-ENFORCE-0C",
+    "positive_and_negative_tests": [
+      "sup.tests.test_enforce_0c.CaseG.test_g_each_part_exact_commit_two_non_author_reviews_and_every_case"
+    ]
+  },
+  "h": {
+    "part": "PILOT-ENFORCE-0C",
+    "positive_and_negative_tests": [
+      "sup.tests.test_enforce_0c_audit.CaseH.test_h_generated_digest_two_reviews_owner_digest_and_pure_split",
+      "sup.tests.test_enforce_0c_audit.OverlayTests.test_h_approved_overlay_applies_in_memory_and_edit_fails",
+      "sup.tests.test_enforce_0c_audit.OverlayTests.test_h_actual_pure_split_receipt_equal_union_and_objective"
+    ]
+  },
+  "i": {
+    "part": "PILOT-ENFORCE-0C",
+    "positive_and_negative_tests": [
+      "sup.tests.test_enforce_0c_audit.CaseI.test_i_valid_release_binding_with_real_git_and_real_snapshot_subprocess",
+      "sup.tests.test_enforce_0c_audit.CaseIBinding.test_i_full_dag_side_branch_change_then_revert_never_binds",
+      "sup.tests.test_enforce_0c_audit.CaseI.test_i_artifact_command_sha_scope_outcome_provenance_negatives"
+    ]
+  },
+  "j": {
+    "part": "PILOT-ENFORCE-0C",
+    "positive_and_negative_tests": [
+      "sup.tests.test_enforce_0c.Core.test_j_title_body_and_ext_whole_branch_identity",
+      "sup.tests.test_enforce_0c_integration.ActualWriters.test_j_actual_open_boundary_corrects_body_and_refuses_wrong_task"
+    ]
+  },
+  "k": {
+    "part": "PILOT-ENFORCE-0C",
+    "positive_and_negative_tests": [
+      "sup.tests.test_enforce_0c.Core.test_k_admission_gate_requires_named_owner_done",
+      "sup.tests.test_enforce_0c.Core.test_v_completion_requires_review_ci_gate_assessment_and_owner_exact_head"
+    ]
+  },
+  "m": {
+    "part": "PILOT-ENFORCE-0C",
+    "positive_and_negative_tests": [
+      "sup.tests.test_enforce_0c.Core.test_m_exact_head_scope_check_never_carries_forward",
+      "sup.tests.test_enforce_0c_integration.StrictChooser.test_m_post_plan_merged_token_without_exact_review_never_completes_ext"
+    ]
+  },
+  "n": {
+    "part": "PILOT-ENFORCE-0C",
+    "positive_and_negative_tests": [
+      "sup.tests.test_enforce_0c.CaseN.test_n_chained_exact_question_and_answer_positive",
+      "sup.tests.test_enforce_0c.CaseN.test_n_github_paraphrase_class_c_insert_missing_and_changed_chain_refused"
+    ]
+  },
+  "o": {
+    "part": "PILOT-ENFORCE-0C",
+    "positive_and_negative_tests": [
+      "sup.tests.test_enforce_0c.Core.test_o_both_beta_branches_and_no_reset_close_together"
+    ]
+  },
+  "t": {
+    "part": "PILOT-ENFORCE-0C",
+    "positive_and_negative_tests": [
+      "sup.tests.test_enforce_0c.Core.test_t_deferral_effects_only_authorized_optional_owner"
+    ]
+  },
+  "v": {
+    "part": "PILOT-ENFORCE-0C",
+    "positive_and_negative_tests": [
+      "sup.tests.test_enforce_0c.CaseVY.test_v_git_update_branch_proof_and_non_merge_negative"
+    ]
+  },
+  "y": {
+    "part": "PILOT-ENFORCE-0C",
+    "positive_and_negative_tests": [
+      "sup.tests.test_enforce_0c.CaseVY.test_y_records_require_archive_correct_head_branch_mode",
+      "sup.tests.test_enforce_0c.CaseVY.test_y_light_only_anchored_20a_no_20b_and_excluded_families",
+      "sup.tests.test_enforce_0c_integration.ActualWriters.test_y_actual_cli_archives_bytes_and_record_reverifies",
+      "sup.tests.test_enforce_0c_integration.ActualWriters.test_y_failed_postmerge_attempt_does_not_append_a_pass"
+    ]
+  }
+}

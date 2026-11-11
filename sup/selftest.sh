@@ -71,4 +71,5 @@ bash "$(dirname "$0")/test-gpush.sh" >/dev/null 2>&1 && ok "gpush retries networ
 bash "$(dirname "$0")/test-guidance-check.sh" >/dev/null 2>&1 && ok "guidance-check G1-G4" || bad "guidance-check G1-G4"
 # 13. lesson 74: a repeated identical review finding is detected (escalate instead of looping)
 bash "$(dirname "$0")/test-block-sig.sh" >/dev/null 2>&1 && ok "repeat-finding signature" || bad "repeat-finding signature"
+bash "$A/sup/enforcement-selftest.sh" > /tmp/baloot-enforcement-selftest-$$.log 2>&1 && ok "enforcement and isolation offline regressions" || bad "enforcement/isolation regressions (/tmp/baloot-enforcement-selftest-$$.log)"
 echo "selftest: $pass passed, $fail failed"; [ "$fail" = 0 ]

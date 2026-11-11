@@ -2,12 +2,8 @@
 """plan-next.py - deterministic master-plan chooser for the Baloot autopilot (no LLM).
 
 Prints ONE JSON object (or with --slice-id, one slice id or NO_TASK) describing the next eligible slice of
-codex-tasks/master-plan-v5.json, or why there is none. Implements
-execution_policy.enforcement_acceptance of the plan:
-
-Policy implementation is split into plan_locks, plan_freeze and evidence modules.
-The approved plan defines acceptance; incomplete inputs fail closed.
-
+the supplied master plan, or why there is none.
+Policy is split into domain modules; incomplete inputs fail closed.
 Exit: 0 ADMIT, 1 NONE / PACKET_REQUEST, 2 ERROR (fail closed), 4 NOT_EXECUTABLE.
 gh is used only as the binary (`command gh` semantics): one cached `gh pr list --json
 number,title,headRefName,files` (GraphQL) and REST for merged PRs; every call is logged in
@@ -33,7 +29,7 @@ from plan_freeze import problem as freeze_problem
 REPO = 'Khalid9814/baloot-platform'
 PILOT = Path('/home/khalid/work/baloot-autopilot3')
 TASKS = Path('/home/khalid/work/codex-tasks')
-DEF = dict(plan=TASKS / 'master-plan-v5.json', state=PILOT / 'baloot-state',
+DEF = dict(plan=TASKS / 'master-plan.json', state=PILOT / 'baloot-state',
            completions=TASKS / 'plan-completions.tsv', receipt=TASKS / 'plan-enforcement-receipt.md',
            repo=Path('/home/khalid/work/baloot-platform'), overlap=TASKS / 'devtools' / 'overlapcheck.py',
            packet_hash=PILOT / 'sup' / 'packet-hash.sh')
@@ -61,9 +57,7 @@ HEADER = re.compile(r'^[A-Z][A-Z0-9_ -]*:')
 LOOSE_PATH = re.compile(r'[A-Za-z0-9_.@*-]+(?:/[A-Za-z0-9_.@*-]+)+/?|[A-Za-z0-9_@-][A-Za-z0-9_.@-]*\.[A-Za-z0-9]+')
 
 
-class Fatal(Exception):
-    """Missing, stale, ambiguous or unparseable input: the whole decision fails closed."""
-
+from plan_errors import Fatal
 
 def token_re(sid):
     return re.compile(r'(?<![A-Za-z0-9_.-])' + re.escape(sid) + r'(?![A-Za-z0-9_-]|\.[A-Za-z0-9])')
@@ -80,6 +74,7 @@ def load_plan(path):
         plan = json.loads(Path(path).read_text(encoding='utf-8'))
     except (OSError, ValueError) as exc:
         raise Fatal(f'plan unreadable: {exc}')
+    if isinstance(plan,dict):plan['_source_sha256']=hashlib.sha256(Path(path).read_bytes()).hexdigest()
     slices = plan.get('slices') if isinstance(plan, dict) else None
     if not isinstance(slices, list) or not slices:
         raise Fatal('plan has no slices list')
@@ -108,6 +103,9 @@ def load_records(path, ids):
         text = p.read_text(encoding='utf-8')
     except (OSError, UnicodeDecodeError) as exc:
         raise Fatal(f'{p} unreadable: {exc}')
+    if any(line.startswith('row_id\t') or len(line.split('\t'))==10 for line in text.splitlines() if line.strip()):
+        from plan_records import read_records
+        return read_records(text,ids)
     recs = []
     for n, line in enumerate(text.splitlines(), 1):
         if not line.strip() or line.lstrip().startswith('#') or line.split('\t')[0].strip() == 'slice_id':
@@ -187,6 +185,7 @@ class Env:
         self.started = set()
         self.freeze_exception = lambda sid: False
         self.round3_failed = False
+        self.claim_live = lambda sid: False
 
 
 # ---------------------------------------------------------------- decision
@@ -194,6 +193,10 @@ def evaluate(plan, records, env, max_reasons=80):
     slices = sorted(plan['slices'], key=lambda s: s['order'])
     by_id = {s['slice_id']: s for s in slices}
     titles = env.merged_titles
+    strict=bool(plan.get('execution_policy',{}).get('completion_records'))
+    completion=getattr(env,'completion',None)
+    if strict and completion is None:raise Fatal('v53 completion verifier unavailable')
+    if strict:records=[]  # strict records are consumed only by the type-dispatched engine
     done_check = {r['sid'] for r in records if r['kind'] == 'COMPLETION' and r['url'] and r['outcome']}
     done_owner = {r['sid'] for r in records if r['kind'] == 'COMPLETION' and r['owner']}
     gate_met = {r['sid'] for r in records if r['kind'] == 'OWNER-GATE-MET' and r['owner']}
@@ -209,7 +212,7 @@ def evaluate(plan, records, env, max_reasons=80):
     claims, lock_recovery = [], []
     for p, text, mtime in read_texts(claim_files(env.state)):
         if (p.parent.name == 'claims' and env.now - mtime > STALE_CLAIM_S and
-                not any(token_re(sid).search(text) and any(token_re(sid).search(pr['title'] + ' ' + pr.get('headRefName','')) for pr in env.open_prs)
+                not any(token_re(sid).search(text) and (env.claim_live(sid) or any(token_re(sid).search(pr['title'] + ' ' + pr.get('headRefName','')) for pr in env.open_prs))
                         for sid in by_id) and not (env.state / 'current').is_file()):
             lock_recovery.append(f'stale claim {p.name} ({int((env.now - mtime) / 3600)} h old, no live slot): its locks are released')
             continue
@@ -219,6 +222,7 @@ def evaluate(plan, records, env, max_reasons=80):
     ambiguous = []
 
     def is_done(s):
+        if strict:return completion.done(s['slice_id'])
         sid = s['slice_id']
         if s['kind'] == 'PR':
             hits = titled(titles, sid)
@@ -233,6 +237,7 @@ def evaluate(plan, records, env, max_reasons=80):
                 if f'({sid})' in pr['title'] or t.search(pr['title']) or low.search(pr.get('headRefName', '').lower())]
 
     def dep_problem(dep):
+        if strict:return None if completion.dependency(dep) else dep+': not complete per v53 evidence'
         if not isinstance(dep, str):
             return f'malformed dependency {dep!r}'
         m = re.fullmatch(r'merged:#([0-9]+)', dep)
@@ -396,10 +401,13 @@ def evaluate(plan, records, env, max_reasons=80):
         if is_done(s):
             skip(sid, 'DONE')
             continue
+        if strict and kind!='OWNER':
+            problem=completion.admission_problem(s)
+            if problem:skip(sid,problem);continue
         gen = [k for k in GENERATED_KEYS if k in s]
         if gen:
             src = s.get('generated_by') or s.get('mini_replan')
-            if not isinstance(src, str) or src not in replan_ok:
+            if (strict and not completion.generated(s)) or (not strict and (not isinstance(src,str) or src not in replan_ok)):
                 skip(sid, f'generated slice ({gen[0]}={s.get(gen[0])!r}): no MINI-REPLAN-APPROVED line citing the owner')
                 continue
         dl = deps(s)
@@ -429,7 +437,7 @@ def evaluate(plan, records, env, max_reasons=80):
             skip(sid, 'claimed by a slot')
             continue
         og = s.get('owner_gate')
-        if og and sid not in gate_met:
+        if og and not strict and sid not in gate_met:
             skip(sid, 'owner_gate unmet (no OWNER-GATE-MET line citing the owner)')
             continue
         if unmet:
@@ -471,7 +479,8 @@ def evaluate(plan, records, env, max_reasons=80):
 
     out = dict(skipped=skipped[:max_reasons], skipped_total=len(skipped), packet_requests=packet_requests,
                waiting_for_owner=waiting_owner, checks_ready=checks_ready, lock_violations=lock_violations,
-               lock_recovery=lock_recovery, ambiguous_completions=sorted(set(ambiguous)), ignored_records=ignored)
+               lock_recovery=lock_recovery, ambiguous_completions=sorted(set(ambiguous)), ignored_records=ignored, completion_problems=completion.problems if strict else {},
+               deferral_effects=completion.deferral_effects() if strict else {})
     if admit:
         out.update(result='ADMIT', slice=admit)
     elif packet_requests:
@@ -487,37 +496,26 @@ def sha256_file(p):
 
 
 def verify_receipt(path, files=None):
-    """Problems that keep the receipt from authorizing enforcement_status VERIFIED ([] = valid)."""
-    files = RECEIPT_FILES if files is None else files
     try:
-        text = Path(path).read_text(encoding='utf-8')
-    except (OSError, UnicodeDecodeError) as exc:
-        return [f'receipt unreadable: {exc}']
-    lines = text.splitlines()
-    probs = []
-    if 'STATUS: FINAL' not in lines:
-        probs.append('receipt STATUS is not FINAL (a DRAFT never authorizes VERIFIED)')
-    if not any(re.fullmatch(r'PILOT_COMMIT: [0-9a-f]{7,40}', l) for l in lines):
-        probs.append('no PILOT_COMMIT: <hex> line')
-    for f in files:
-        want = [l.split()[1] for l in lines if l.startswith('PILOT_FILE_SHA256: ') and len(l.split()) == 3 and l.split()[2] == str(f)]
-        try:
-            have = sha256_file(f)
-        except OSError:
-            probs.append(f'pilot file missing: {f}')
-            continue
-        if want != [have]:
-            probs.append(f'PILOT_FILE_SHA256 for {f} missing or not the current file')
-    for c in CASES:
-        if not any(re.fullmatch(rf'CASE_{c}: PASS \S.*', l) for l in lines):
-            probs.append(f'no CASE_{c}: PASS <evidence> line')
-    rv = [l[len('INDEPENDENT_REVIEWER:'):].strip() for l in lines if l.startswith('INDEPENDENT_REVIEWER:')]
-    if len(rv) != 1 or not rv[0] or re.search(r'[<>]|TBD|PLACEHOLDER|PENDING', rv[0], re.I):
-        probs.append('INDEPENDENT_REVIEWER missing or a placeholder')
-    return probs
-
+        if Path(path).read_text().lstrip().startswith('{'):
+            from plan_receipt import verify, inventory
+            from plan_evidence import Provider
+            provider=object.__new__(Provider);provider.inputs={};provider.memo={};provider.repo=DEF['repo']
+            return verify(path,files or inventory(PILOT,RECEIPT_FILES),provider.read)
+    except OSError:pass
+    from plan_legacy_receipt import verify_receipt as legacy_verify
+    return legacy_verify(path,files or RECEIPT_FILES,CASES)
 
 def executable_problems(plan, receipt, files=None):
+    if plan.get('execution_policy',{}).get('receipt_range')=='a-z':
+        from plan_receipt import executable
+        from plan_owner import Owner
+        from plan_evidence import Provider
+        owner=Owner(plan,lambda:(TASKS/'claude-ledger.md').read_text(),lambda:(TASKS/'owner-answers.chain.tsv').read_text())
+        provider=object.__new__(Provider);provider.inputs={};provider.memo={};provider.repo=DEF['repo']
+        from plan_receipt import inventory
+        return executable(plan,receipt,files or inventory(PILOT,RECEIPT_FILES),owner,provider.read,
+            lambda commit:subprocess.run(['git','--git-dir=/home/khalid/work/ap3-tooling.git','cat-file','-e',commit+'^{commit}'],capture_output=True).returncode==0)
     probs = []
     auth = plan.get('authority')
     st = auth.get('status') if isinstance(auth, dict) else None
@@ -531,40 +529,7 @@ def executable_problems(plan, receipt, files=None):
 
 
 # ---------------------------------------------------------------- real environment
-def gh_log(state, args):
-    try:
-        with open(Path(state) / 'gh-calls.log', 'a') as fh:
-            fh.write(f'{int(time.time())} {os.environ.get("BALOOT_HOST", "khalidWorks")} '
-                     f'{os.environ.get("GH_ROLE", "?")}/plan-next {args[0]} {args[1] if len(args) > 1 else ""}\n')
-    except OSError:
-        pass
-
-
-def gh(state, args, cache=None, ttl=60):
-    d = Path(f'/tmp/ghcache-{os.getuid()}')
-    f = d / f'plan-next-{cache}' if cache else None
-    if f and f.is_file() and time.time() - f.stat().st_mtime < ttl:
-        return f.read_text()
-    gh_log(state, args)
-    try:
-        r = subprocess.run(['gh', *args], capture_output=True, text=True, timeout=120)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise Fatal(f'gh {" ".join(args[:2])} failed: {exc}')
-    if r.returncode != 0:
-        raise Fatal(f'gh {" ".join(args[:2])} failed: {r.stderr.strip()[:200]}')
-    if f:
-        d.mkdir(exist_ok=True)
-        tmp = f.with_suffix(f'.{os.getpid()}')
-        tmp.write_text(r.stdout)
-        tmp.replace(f)
-    return r.stdout
-
-
-def snapshot(path, max_age=120):
-    p = Path(path)
-    if time.time() - p.stat().st_mtime > max_age:
-        raise Fatal(f'{p} is older than {max_age}s (stale snapshot)')
-    return json.loads(p.read_text())
+from plan_live_inputs import gh_log, gh, snapshot
 
 
 def norm_open(prs):
@@ -576,7 +541,7 @@ def norm_open(prs):
     for pr in prs:
         files = [f['path'] if isinstance(f, dict) else f for f in pr.get('files') or []]
         out.append(dict(number=int(pr['number']), title=str(pr['title']), headRefName=str(pr.get('headRefName', '')),
-                        files=files, truncated=len(files) >= 100, headRefOid=pr.get('headRefOid')))
+                        files=files, truncated=not isinstance(pr.get('files'),list) or len(files)>=100, headRefOid=pr.get('headRefOid')))
     return out
 
 
@@ -760,8 +725,11 @@ def real_env(a):
     def pr_state(n):
         return json.loads(gh(state, ['api', f'repos/{REPO}/pulls/{n}'])).get('state','').upper() if n else None
     def live(sid):
-        return any(token_re(sid).search(t) for _,t,_ in read_texts([state/'current', *state.glob('working-*')]))
+        from plan_locks import slot_live
+        return slot_live(state,sid,read_texts(claim_files(state)))
+    env.claim_live=live
     env.locks = Locks(TASKS/'locks', env.now, env.open_prs, pr_state, live)
+    env.locks.waiters={p:[s['slice_id'] for s in a.plan_obj['slices'] if p in (s.get('lock_files') or [])] for s in a.plan_obj['slices'] for p in (s.get('lock_files') or [])}
     def line_counts(p):
         r = git('show', 'origin/main:'+p)
         return len(r.stdout.splitlines()) if r.returncode == 0 else None
@@ -769,6 +737,22 @@ def real_env(a):
     history = state/'plan-admissions.jsonl'
     if history.exists():
         env.started = {json.loads(line)['slice_id'] for line in history.read_text().splitlines()}
+    if a.plan_obj.get('execution_policy',{}).get('completion_records'):
+        from plan_evidence import Provider
+        from plan_completion import Completion
+        from plan_records import read_records
+        provider=Provider(a.plan_obj,state,repo,merged_rows,prs);provider.agreement_check=agreement;env.locks.decision=provider.lock_decision
+        text=Path(a.completions).read_text() if Path(a.completions).exists() else ''
+        provider.inputs['plan']=Path(a.plan).read_bytes()
+        provider.inputs['completions']=text.encode()
+        provider.inputs['merged']=json.dumps(merged_rows).encode();provider.inputs['open']=json.dumps(prs).encode()
+        initial=read_records(text,{s['slice_id'] for s in a.plan_obj['slices']}|set(a.plan_obj.get('ext_sources',{})))
+        from plan_overlays import apply as apply_overlays
+        env.effective_plan=apply_overlays(a.plan_obj,initial,provider);a.plan_obj=env.effective_plan;provider.plan=a.plan_obj
+        env.completion=Completion(a.plan_obj,read_records(text,{s['slice_id'] for s in a.plan_obj['slices']}|set(a.plan_obj.get('ext_sources',{}))),provider)
+        env.point_answer=env.completion.point_answer;env.ready_for_owner=env.completion.ready_for_owner;env.freeze_exception=env.completion.freeze_exception
+        last=env.completion.deciding('LR130-REAUDIT-3');env.round3_failed=bool(last and last['outcome']=='FAIL')
+        env.started|={s['slice_id'] for s in a.plan_obj['slices'] if any('('+s['slice_id']+')' in p['title'] for p in prs)}
     return env
 
 
@@ -855,6 +839,7 @@ def main(argv=None):
         records = load_records(a.completions, {s['slice_id'] for s in plan['slices']})
         a.plan_obj = plan
         env = real_env(a)
+        plan=getattr(env,'effective_plan',plan)
         out = evaluate(plan, records, env, a.max_reasons)
         if a.slice_id:
             if out['result'] != 'ADMIT':

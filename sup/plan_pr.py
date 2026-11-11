@@ -1,0 +1,58 @@
+"""PR identity, exact-head merge evidence, local gate and owner boundaries."""
+import json
+import re
+from plan_records import artifact, independent, sha, HEX40
+from plan_heavy import gate_pass
+from merge_enforcement import owner_merge, published_evidence
+
+
+def identifies(pr,code,ext=False,marker=None):
+    if '('+code+')' in pr['title']:
+        return ext or '('+code+')' in pr.get('body','')
+    if not ext:return False
+    slug=re.sub('[^a-z0-9]+','-',code.lower()).strip('-')
+    branch=pr['head']['ref'].lower().rsplit('/',1)[-1]
+    for prefix in ('impl-','fix-','split-'):
+        if branch.startswith(prefix):branch=branch[len(prefix):];break
+    return branch==slug or marker==code
+
+
+def merge_record(pr,provider):
+    if not published_evidence(pr.get('body',''),pr['head']['sha'],provider.read):
+        raise ValueError('missing agreement, complete author assessment or published both-agents merge decision')
+    url,digest=re.findall(r'^MERGE_RECORD: (\S+) ([0-9a-f]{64})$',pr['body'],re.M)[0]
+    return json.loads(provider.read(url))
+
+
+def ready(pr,provider):
+    h=pr['head']['sha']
+    if not HEX40.fullmatch(h) or not provider.up_to_date(h) or not provider.ci_green(h):return False
+    return provider.independent_head(pr)
+
+
+def complete(pr,slice_,engine,ext=False,require_merged=True):
+    p=engine.provider;head=pr['head']['sha'];code=slice_['slice_id']
+    if require_merged and (not pr.get('merged_at') or not p.on_main(pr['merge_commit_sha'])):return False
+    if not identifies(pr,code,ext,pr.get('task_marker')):return False
+    paths=p.changed_files(pr['number'])
+    expected=slice_.get('expected_files') or p.packet_paths(code)
+    if not expected or not set(paths)&set(expected):return False
+    if not p.ci_green(head):return False
+    r=merge_record(pr,p)
+    if not p.verify_agreement(r.get('agreement'),code,pr):return False
+    target=code if pr.get('pre_plan') else slice_.get('objective')
+    review=r.get('independent_review',{})
+    if not independent(review,r.get('author'),code,r.get('finding_sha256'),head,target):return False
+    if r.get('slice_id')!=code or r.get('objective')!=target:return False
+    if not gate_pass(pr,p.gate_rows,p.git,p.owner,p.no_light_codes,engine.local_disposition(code,pr),engine.local_exception(code,pr)):return False
+    if not engine.merge_checks(slice_,pr):return False
+    if owner_merge(paths):
+        # Agents always hold these paths. Completion after the OWNER squash needs
+        # the exact MERGE-APPROVAL and main history proof, never account identity.
+        source=r.get('owner_merge_approval','')
+        if not require_merged or not p.owner.exact('MERGE-APPROVAL',pr['number'],head,None,source):return False
+        if not p.first_parent(pr['merge_commit_sha']):return False
+    if any(x.startswith('.github/') for x in paths):
+        source=r.get('github_approval','')
+        if not p.owner.exact('GITHUB-APPROVAL',pr['number'],head,p.github_diff(pr),source):return False
+    return True

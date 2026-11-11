@@ -1,0 +1,264 @@
+"""v53 completion function shared by chooser, merge slot and audit replay.
+
+Legacy v5 fixtures stay in plan-next; a v53 plan never takes that permissive path.
+All input access is through the provider so audit snapshots can replay it exactly.
+"""
+import json
+import re
+from pathlib import Path
+from plan_records import artifact, independent, sha
+from plan_owner import other_branch
+from plan_pr import identifies, complete, ready
+
+
+class Completion:
+    def __init__(self,plan,records,provider):
+        self.plan=plan;self.records=records;self.provider=provider
+        self.slices={s['slice_id']:s for s in plan['slices']}
+        self.merged=provider.merged
+        self.problems={r.get('sid','?'):r['invalid'] for r in records if r.get('invalid')};self.visiting=set();self.cache={}
+
+    def deciding(self,sid,kind=None):
+        rows=[r for r in self.records if r.get('sid',r.get('slice_id'))==sid]
+        if any(r.get('invalid') for r in rows):raise ValueError('malformed attempt for '+sid)
+        if kind:rows=[r for r in rows if r['kind']==kind]
+        return max(rows,key=lambda r:int(r['attempt'])) if rows else None
+
+    def answer(self,sid):
+        try:
+            r=self.deciding(sid)
+            if not r or r['outcome'] not in ('PASS','DEFERRED','DISPOSITIONED'):return None
+            return self.provider.owner.answer(sid,r)
+        except (ValueError,KeyError,TypeError,OSError) as e:
+            self.problems[sid]=str(e);return None
+
+    def point_answer(self,sid,point):
+        a=self.answer(sid)
+        if not a:return None
+        # The point must have its own answer, not an unrelated yes elsewhere.
+        pairs=re.findall(r'\('+str(point)+r'\)\s*[:=-]\s*(yes|no|نعم|لا)(?=\s|/|$)',a['answer'])
+        if len(pairs)!=1:return None
+        return dict(**{'class':'a'},answer='yes' if pairs[0] in ('yes','نعم') else 'no')
+
+    def branch_answers(self,s):
+        names=[s.get('conditional_on'),*(s.get('conditional_on_also') or [])]
+        return {name:self.answer(name) for name in names if name and name in self.slices and self.done(name)}
+
+    def not_needed(self,s):
+        if not s.get('conditional_on'):return False
+        answers=self.branch_answers(s)
+        return other_branch(s['slice_id'],answers)
+
+    def deferred_owners(self):
+        out=set()
+        for sid,s in self.slices.items():
+            if s['kind']!='OWNER' or not s.get('optional'):continue
+            try:r=self.deciding(sid)
+            except ValueError as e:self.problems[sid]=str(e);continue
+            if r and r['outcome']=='DEFERRED':
+                a=self.answer(sid)
+                if a and a['answer'] in ('DEFER','defer','أجل','أجله','تأجيل','نعم أجل') or (a and a['answer'] in ('DEFER '+sid,'defer '+sid)):out.add(sid)
+        return out
+
+    def deferred(self):
+        owners=self.deferred_owners();result=set(owners)
+        changed=True
+        while changed:
+            changed=False
+            for sid,s in self.slices.items():
+                if sid not in result and (sid.removesuffix('-EXECUTED') in owners or set(s.get('depends_on') or [])&result):
+                    result.add(sid);changed=True
+        return result
+
+    def deferral_effects(self):
+        return {sid:v for sid,v in self.plan.get('execution_policy',{}).get('deferral_effects',{}).items() if sid in self.deferred_owners()}
+
+    def check(self,s,row):
+        kind=s.get('evidence_type','').upper();sid=s['slice_id']
+        if not all(self.dependency(d,sid) for d in (s.get('depends_on') or [])):return False
+        if kind=='DERIVED':
+            inputs=s.get('derived_from') or s.get('depends_on')
+            if not inputs or not all(self.dependency(d,sid) for d in inputs):return False
+        else:
+            a=artifact(row,self.provider.read)
+            if a.get('slice_id')!=sid or a.get('outcome')!='PASS':return False
+            if kind=='COMMAND':
+                if (not s.get('check_command') or a.get('command')!=s['check_command'] or not a.get('run_id') or
+                    a.get('exit_code')!=0 or not a.get('output')):return False
+                if a.get('output_sha256')!=sha(a['output'].encode()):return False
+            elif kind=='REVIEWED_RECORD':
+                review=json.loads(self.provider.read(a['review_url']))
+                if not independent(review,a.get('author'),sid,row['evidence_sha256']):return False
+                if review.get('acceptance')!=s.get('acceptance'):return False
+            else:return False
+        if s.get('closure'):
+            # Census closure is always all generated children, never a verdict line.
+            children=[x for x in self.slices.values() if x.get('generated_by')==sid or x.get('mini_replan')==sid]
+            if not children or not all(self.done(x['slice_id']) for x in children):return False
+        if s.get('split_children') and not all(self.done(x) for x in s['split_children']):return False
+        if sid.startswith('OWN-MERGE-') and sid.endswith('-EXECUTED'):
+            target=sid[len('OWN-MERGE-'):-len('-EXECUTED')]
+            return self.done(target)
+        return True
+
+    def done(self,sid):
+        if sid in self.cache:return self.cache[sid]
+        if sid in self.visiting:return False
+        self.visiting.add(sid)
+        try:
+            s=self.slices.get(sid)
+            if s is None:return False
+            row=self.deciding(sid)
+            if self.not_needed(s):result=True
+            elif row and row['outcome']=='NOT_NEEDED':result=False
+            elif s.get('split_children'):result=all(self.done(child) for child in s['split_children'])
+            elif s['kind']=='PR':
+                ext=s.get('packet_state')=='PRE_PLAN_OPEN'
+                hits=[p for p in self.merged if identifies(p,sid,ext,p.get('task_marker')) and not self.provider.reverted(p['number'])]
+                if len(hits)>1:raise ValueError('ambiguous merged PRs for '+sid)
+                result=len(hits)==1 and complete(self.provider.pr(hits[0]['number']),s,self,ext=ext)
+            elif not row or row['outcome'] not in ('PASS','DISPOSITIONED','DEFERRED'):result=False
+            elif s['kind']=='OWNER':
+                if row['kind']!='OWNER':return False
+                if row['outcome']=='DEFERRED':result=sid in self.deferred_owners()
+                elif sid.startswith('OWN-GH-'):result=self.provider.owner_gate(sid,row)
+                elif sid.startswith('OWN-MERGE-'):result=self.provider.owner_merge_gate(sid,row)
+                else:
+                    a=self.provider.owner.answer(sid,row)
+                    from plan_owner import AFFIRM
+                    result=a['answer'] in AFFIRM or a['answer'].lower() in self.provider.allowed_answers(sid)
+            else:result=row['kind']=='CHECK' and row['outcome']=='PASS' and self.check(s,row)
+            self.cache[sid]=bool(result);return bool(result)
+        except (ValueError,KeyError,TypeError,OSError) as e:
+            self.problems[sid]=str(e);self.cache[sid]=False;return False
+        finally:self.visiting.discard(sid)
+
+    def dependency(self,dep,consumer=None):
+        if dep.startswith('merged:#'):
+            pr=self.provider.pr(int(dep[8:]))
+            if not pr.get('merged_at') or not self.provider.on_main(pr['merge_commit_sha']):return False
+            if self.provider.before_base(pr['merge_commit_sha']):return True
+            code=self.identity_for(pr['number'])
+            return self.ext_done(code,pr=pr)
+        if dep.startswith('EXT:'):return self.ext_done(dep[4:])
+        if dep in self.deferred():return consumer in self.deferred()
+        return self.done(dep)
+
+    def ext_done(self,code,pr=None):
+        hits=[pr] if pr else [p for p in self.merged if identifies(p,code,True,p.get('task_marker')) and not self.provider.reverted(p['number'])]
+        if len(hits)!=1:return False
+        s=self.slices.get(code) or dict(slice_id=code,objective=code,expected_files=self.provider.packet_paths(code))
+        return complete(self.provider.pr(hits[0]['number']),s,self,ext=True)
+
+    def identity_for(self,n):
+        pr=self.provider.pr(n)
+        hits=[sid for sid in [*self.slices,*self.plan.get('ext_sources',{})] if identifies(pr,sid,sid not in self.slices,pr.get('task_marker'))]
+        if len(set(hits))!=1:raise ValueError('missing/ambiguous task identity for #'+str(n))
+        return hits[0]
+
+    def ready_for_owner(self,sid):
+        hits=[p for p in self.provider.open_prs if identifies(p,sid)]
+        return len(hits)==1 and ready(self.provider.pr(hits[0]['number']),self.provider)
+
+    def local_exception(self,code,pr):
+        r=self.deciding(code,'LOCAL-GATE-EXCEPTION')
+        if not r or r['outcome']!='PASS':return False
+        a=self.provider.owner.approved('#'+str(pr['number']),r)
+        return 'LOCAL-GATE-EXCEPTION' in a['block']
+
+    def local_disposition(self,code,pr):
+        r=self.deciding(code,'LOCAL-GATE-DISPOSITION')
+        if not r:return False
+        a=self.provider.owner.approved('#'+str(pr['number']),r)
+        return ('#'+str(pr['number'])) in a['question'] and pr['merge_commit_sha'] in a['question'] and self.provider.postmerge_attempted(pr['number'])
+
+    def merge_checks(self,s,pr):
+        name=s.get('merge_gate_check') or self.plan.get('ext_merge_gate_checks',{}).get(s['slice_id'])
+        if name:
+            row=self.deciding(name)
+            if not row or not self.done(name):return False
+            a=artifact(row,self.provider.read)
+            if a.get('head')!=pr['head']['sha']:
+                self.problems[name]='scope check failed/stale: route exact diff to owner';return False
+        item=s.get('owner_gate_item')
+        if s.get('owner_gate') and not item and s.get('owner_gate_stage') not in ('decided','conditional'):return False
+        if s.get('owner_gate_stage')=='merge' and (not item or not self.done(item)):return False
+        return True
+
+    def merge_ready(self,n):
+        sid=self.identity_for(n);s=self.slices.get(sid) or dict(slice_id=sid,objective=sid,expected_files=self.provider.packet_paths(sid))
+        return complete(self.provider.pr(n),s,self,ext=sid not in self.slices,require_merged=False)
+
+    def admission_problem(self,s):
+        try:return self._admission_problem(s)
+        except (ValueError,KeyError,TypeError,OSError) as e:return 'evidence unresolved: '+str(e)
+
+    def _admission_problem(self,s):
+        if s['slice_id'] in self.deferred():return 'DEFERRED_BY_OWNER'
+        if self.not_needed(s):return 'NOT_NEEDED: owner selected the other branch'
+        if s.get('owner_gate'):
+            stage=s.get('owner_gate_stage','admission');item=s.get('owner_gate_item')
+            if stage not in ('decided','conditional') and not item:return 'owner_gate has no owner_gate_item'
+            if stage=='admission' and not self.done(item):return 'owner_gate_item is not done'
+        if s['slice_id']=='LR106-GO-PACKET':
+            try:self.provider.audit_binding(self.provider.git('rev-parse','origin/main').stdout.strip())
+            except (ValueError,OSError,KeyError,TypeError) as e:return 'new re-audit required: '+str(e)
+        if re.fullmatch(r'LR130-(?:AUDIT|REAUDIT)(?:-[2-3])?',s['slice_id']):
+            missing=[x for x in self.audit_scope(s['slice_id']) if not self.done(x)]
+            if missing:return 'audit scope not complete: '+', '.join(missing)
+        return None
+
+    def audit_scope(self,sid):
+        boundary=self.slices[sid]['order'];deferred=self.deferred()
+        return [x for x,s in self.slices.items() if s['order']<boundary and x not in deferred and
+                not s.get('recurring') and s.get('kind')!='RECURRING' and
+                not re.match(r'^LR130-(?:AUDIT|REMEDIATE|REAUDIT)(?:-|$)',x)]
+
+    def generated(self,s):
+        try:return self._generated(s)
+        except (ValueError,KeyError,TypeError,OSError) as e:
+            self.problems[s['slice_id']]=str(e);return False
+
+    def _generated(self,s):
+        gen=s.get('mini_replan') or s.get('generated_by')
+        if not gen:return True
+        row=self.deciding(gen,'MINI-REPLAN-APPROVED')
+        if not row:return self.provider.pure_split(s)
+        a=artifact(row,self.provider.read);bundle=a.get('slices',[])
+        digest=sha(json.dumps(bundle,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode())
+        if s not in bundle or a.get('digest')!=digest:return False
+        owner=self.provider.owner.approved(gen,a['owner'])
+        if digest not in owner['question']:return False
+        reviews=[artifact(r,self.provider.read) for r in a.get('reviews',[])]
+        return {r.get('reviewer',{}).get('agent') for r in reviews}=={'Claude','Codex'} and all(independent(r,a.get('author'),gen,digest) for r in reviews)
+
+    def freeze_exception(self,pr_or_sid):
+        try:
+            if isinstance(pr_or_sid,int):pr=self.provider.pr(pr_or_sid)
+            else:
+                hits=[p for p in self.provider.open_prs if identifies(p,pr_or_sid,True,p.get('task_marker'))]
+                if len(hits)!=1:return False
+                pr=self.provider.pr(hits[0]['number'])
+            from plan_pr import merge_record
+            item=merge_record(pr,self.provider).get('freeze_exception_item')
+            if item not in self.slices or self.slices[item]['kind']!='OWNER' or not self.done(item):return False
+            a=self.answer(item)
+            return bool(a and '#'+str(pr['number']) in a['question'] and pr['head']['sha'] in a['question'])
+        except (ValueError,KeyError,TypeError,OSError):return False
+
+    def ruleset_execution(self):
+        sid='OWN-RULESET-PRE-EXECUTED'
+        if not self.done(sid):return None
+        a=artifact(self.deciding(sid),self.provider.read)
+        if not self.provider.ruleset_proof(a):return None
+        return dict(pr=a['pr'],head=a['head'])
+
+
+def live_completion(plan,state,repo):
+    from plan_evidence import Provider
+    from plan_records import read_records
+    obj=json.loads(Path(plan).read_text()) if isinstance(plan,(str,Path)) else plan
+    p=Provider(obj,state,repo)
+    path=Path('/home/khalid/work/codex-tasks/plan-completions.tsv')
+    text=path.read_text() if path.exists() else ''
+    return Completion(obj,read_records(text,{s['slice_id'] for s in obj['slices']}|set(obj.get('ext_sources',{}))),p)

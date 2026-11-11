@@ -112,7 +112,7 @@ def main():
                 raise ValueError('completion verifier unavailable: no plan merge')
             if a.command == 'merge':
                 sid = env.completion.identity_for(a.pr)
-                policy_gate(plan,a.state,a.pr,sid,env.started,env.completion.done)
+                policy_gate(plan,a.state,a.pr,sid,env.started,env.completion.done,env.completion.freeze_exception(a.pr))
             if a.command == 'merge' and not env.completion.merge_ready(a.pr):
                 raise ValueError('current-head merge evidence incomplete')
             if a.command == 'observe':

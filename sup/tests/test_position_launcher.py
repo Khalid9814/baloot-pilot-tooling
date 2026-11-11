@@ -59,7 +59,7 @@ class PositionLauncherTests(unittest.TestCase):
             guard=isolate.guarded_popen
             def fake_trace(command,**kw):
                 Path(command[command.index('-o')+1]+'.123').write_text('1.000 openat(AT_FDCWD, "/run/iso-agent-start", O_RDONLY) = 3</run/iso-agent-start>\n2.000 +++ exited with 0 +++\n')
-                return guard(command[command.index('trace=open,openat,openat2,connect,clone,clone3,fork,vfork')+1:],**kw)
+                return guard(command[command.index('-e')+2:],**kw)
             class FixtureProxy:
                 def __init__(self,path,logfile,run_id,config_hash,hosts):
                     self.path=Path(logfile);self.row=dict(seq=1,event='start',run_id=run_id,config_hash=config_hash);self.path.write_text(json.dumps(self.row)+'\n')

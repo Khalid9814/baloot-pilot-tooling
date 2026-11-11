@@ -45,10 +45,11 @@ def required_green(check_text, required):
     return all(any((r[0]==name or r[0].endswith(' / '+name)) and r[2]=='success' for r in rows) for name in required)
 
 
-def review_pass(state, pr, head, text):
-    if not (Path(state)/'sup-reviewed').is_file():
-        return False
-    recorded=any(len(r)>=2 and r[:2]==[str(pr),head] for r in (Path(state)/'sup-reviewed').read_text().splitlines()
+def review_pass(state, pr, head, text, collector_text=None):
+    if collector_text is None:
+        if not (Path(state)/'sup-reviewed').is_file():return False
+        collector_text=(Path(state)/'sup-reviewed').read_text()
+    recorded=any(len(r)>=2 and r[:2]==[str(pr),head] for r in collector_text.splitlines()
                  for r in [r.split()])
     verdicts=re.findall(r'^Claude review (PASS|CHANGES REQUESTED) at head '+re.escape(head)+r'\b',text,re.M)
     return recorded and bool(verdicts) and verdicts[-1]=='PASS'

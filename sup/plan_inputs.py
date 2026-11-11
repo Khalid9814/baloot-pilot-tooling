@@ -4,7 +4,7 @@ def read_texts(paths):
     for p in paths:
         try:
             out.append((p, p.read_text(encoding='utf-8', errors='replace'), p.stat().st_mtime))
-        except OSError:
+        except FileNotFoundError:
             continue  # vanished between listing and reading (claim released)
     return out
 

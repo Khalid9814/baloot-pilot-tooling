@@ -1,0 +1,264 @@
+"""Read-only evidence provider; every consumed byte is inventoried for audit replay."""
+import csv
+import hashlib
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+from urllib.parse import urlparse
+from plan_owner import Owner
+from plan_records import sha,HEX40
+from plan_heavy import gate_rows
+from merge_slot import required_green,review_pass
+
+SUP=Path(__file__).resolve().parent
+TASKS=Path('/home/khalid/work/codex-tasks')
+REPO='Khalid9814/baloot-platform'
+
+
+class Provider:
+    def __init__(self,plan,state,repo,merged=None,open_prs=None):
+        self.plan=plan;self.state=Path(state);self.repo=Path(repo);self.inputs={};self.memo={}
+        self.owner=Owner(plan,lambda:self.file(TASKS/'claude-ledger.md').decode(),
+                         lambda:self.file(TASKS/'owner-answers.chain.tsv').decode())
+        self.merged=merged if merged is not None else self.all_merged()
+        self.open_prs=open_prs if open_prs is not None else self.api('pulls?state=open&per_page=100',pages=True)
+        self.no_light_codes=self.file(self.state/'no-light-gate-codes',missing=b'').decode().splitlines()
+        self.gate_rows=gate_rows(self.file(self.state/'heavy-gate-pass.tsv',missing=b'').decode(),self.archive)
+
+    def file(self,path,missing=None):
+        path=Path(path)
+        if path.is_symlink():raise ValueError('symlinked evidence file')
+        if not path.exists() and missing is not None:raw=missing
+        else:raw=path.read_bytes()
+        self.inputs[str(path)]=raw
+        return raw
+
+    def api(self,path,pages=False):
+        key='github:'+path+(':pages' if pages else '')
+        if key in self.memo:return self.memo[key]
+        chunks=[];page=1
+        while True:
+            self.api_budget=getattr(self,'api_budget',500)
+            if self.api_budget<=0:raise ValueError('REST evidence budget exhausted')
+            self.api_budget-=1
+            target=path+('&' if '?' in path else '?')+'page='+str(page) if pages else path
+            r=subprocess.run(['gh','api',f'repos/{REPO}/{target}'],capture_output=True,timeout=120)
+            if r.returncode:raise ValueError('GitHub evidence unreadable: '+target)
+            value=json.loads(r.stdout)
+            if not pages:
+                data=value;self.inputs[key]=r.stdout;break
+            if not isinstance(value,list) or len(value)>100:raise ValueError('incomplete API page')
+            chunks.append(value)
+            if len(value)<100:
+                self.inputs[key]=json.dumps(chunks).encode();data=[row for chunk in chunks for row in chunk];break
+            page+=1
+        self.memo[key]=data;return data
+
+    def git(self,*args):
+        # Git graph/diff evidence never executes repository hooks, textconv or external diff.
+        r=subprocess.run(['git','-c','core.hooksPath=/dev/null','-c','diff.external=',
+                          '-c','core.fsmonitor=false','-C',str(self.repo),*args],capture_output=True,text=True,timeout=120)
+        self.inputs['git:'+json.dumps(args)]=json.dumps(dict(returncode=r.returncode,stdout=r.stdout,stderr=r.stderr)).encode()
+        return r
+
+    def read(self,url):
+        u=urlparse(url)
+        if u.scheme!='https' or u.netloc!='github.com' or u.username or u.query:
+            raise ValueError('evidence must be an exact repository GitHub URL')
+        m=re.fullmatch('/'+REPO+r'/issues/[0-9]+',u.path)
+        c=re.fullmatch(r'issuecomment-([0-9]+)',u.fragment)
+        if m and c:
+            record=self.api('issues/comments/'+c[1])
+            if not record.get('issue_url','').startswith('https://api.github.com/repos/'+REPO+'/issues/'):
+                raise ValueError('evidence comment belongs to another repository')
+            return record['body'].encode()
+        m=re.fullmatch('/'+REPO+r'/blob/([0-9a-f]{40})/(.+)',u.path)
+        if not m or u.fragment or '..' in m[2].split('/'):raise ValueError('artifact URL must pin a full commit')
+        r=self.git('show',m[1]+':'+m[2])
+        if r.returncode:raise ValueError('artifact missing at cited commit')
+        return r.stdout.encode()
+
+    def archive(self,path):
+        p=Path(path);root=self.state/'gate-logs'
+        if p.parent!=root or not re.fullmatch(r'[0-9a-f]{64}\.log',p.name):raise ValueError('gate archive outside content-addressed directory')
+        return self.file(p)
+
+    def all_merged(self):
+        return [p for p in self.api('pulls?state=closed&base=main&per_page=100',pages=True) if p.get('merged_at')]
+
+    def pr(self,n):
+        p=dict(self.api('pulls/'+str(n)))
+        # A TASK_CODE review is allowed for pre-plan/queue work; later plan PRs name the objective.
+        p['pre_plan']=bool(p.get('created_at') and p['created_at']<'2026-11-11T08:05:41Z')
+        return p
+
+    def changed_files(self,n):return [f['filename'] for f in self.api(f'pulls/{n}/files?per_page=100',pages=True)]
+    def on_main(self,head):return self.git('merge-base','--is-ancestor',head,'origin/main').returncode==0
+    def up_to_date(self,head):return self.git('merge-base','--is-ancestor','origin/main',head).returncode==0
+    def before_base(self,head):return self.git('merge-base','--is-ancestor',head,self.plan['base']).returncode==0
+    def first_parent(self,head):return head in self.git('rev-list','--first-parent','origin/main').stdout.splitlines()
+    def reverted(self,n):
+        # Merged revert records are explicit; ambiguous/unparseable revert evidence keeps work open.
+        return any(re.search(r'(?im)^Reverts(?::)? (?:Khalid9814/baloot-platform)?#'+str(n)+r'(?:$|\s|\.)',p.get('body','')) for p in self.merged)
+
+    def ci_green(self,head):
+        key='checks:'+head
+        if key not in self.memo:
+            r=subprocess.run(['bash',str(SUP/'checks-judge.sh'),head],capture_output=True,timeout=120)
+            if r.returncode:raise ValueError('exact-head checks unreadable')
+            self.inputs[key]=r.stdout
+            required=self.api('rules/branches/main')
+            contexts={x['context'] for rule in required if rule.get('type')=='required_status_checks' for x in rule['parameters']['required_status_checks']}
+            self.memo[key]=required_green(r.stdout.decode(),contexts)
+        return self.memo[key]
+
+    def independent_head(self,pr):
+        text='\n'.join(c['body'] for c in self.api(f'issues/{pr["number"]}/comments?per_page=100',pages=True))
+        # Include the exact local collector bytes in the snapshot inventory.
+        self.file(self.state/'sup-reviewed',missing=b'')
+        return review_pass(self.state,pr['number'],pr['head']['sha'],text,self.file(self.state/'sup-reviewed',missing=b'').decode())
+
+    def github_diff(self,pr):
+        # For merged PRs use its actual base parent, never today's main three-dot head.
+        base=pr.get('base',{}).get('sha')
+        if not HEX40.fullmatch(base or ''):raise ValueError('PR base SHA missing')
+        r=self.git('diff','--no-ext-diff','--no-textconv','--full-index',base+'...'+pr['head']['sha'],'--','.github')
+        if r.returncode or not r.stdout:raise ValueError('exact github diff unavailable/empty')
+        return sha(r.stdout.encode())
+
+    def packet_paths(self,code):
+        # Live queue and retained taken packets are candidate metadata, not completion evidence.
+        candidates=[self.state/'plan-packets'/f'{code}.md',*self.queue_inventory()]
+        paths=[]
+        for path in candidates:
+            raw=self.file(path,missing=b'').decode()
+            if not re.search(r'^TASK_CODE: '+re.escape(code)+r'$',raw,re.M):continue
+            m=re.search(r'^EXPECTED_FILES: (\[.*\])$',raw,re.M)
+            if m:
+                value=json.loads(m[1])
+                if not isinstance(value,list) or not all(isinstance(p,str) for p in value):raise ValueError('packet paths not a list')
+                paths.append(value)
+        if not paths:return []
+        if any(set(p)!=set(paths[0]) for p in paths):raise ValueError('conflicting retained packet scopes')
+        return paths[0]
+
+    def allowed_answers(self,sid):
+        # Branch-specific owners remain closed to other arbitrary words.
+        return {'OWN-BETA-ENV':{'staging','production'},'OWN-SANDBOX-POLICY':{'no reset','reset'}}.get(sid,set())
+
+    def owner_gate(self,sid,row):
+        raw=self.read(row['evidence_url'])
+        if sha(raw)!=row['evidence_sha256']:return False
+        r=json.loads(raw);pr=self.pr(r['pr'])
+        return r.get('head')==pr['head']['sha'] and r.get('diff')==self.github_diff(pr) and self.owner.exact('GITHUB-APPROVAL',r['pr'],r['head'],r['diff'],r['ledger'])
+
+    def owner_merge_gate(self,sid,row):
+        # Completion only: no --merge parser is invoked before the owner's merge.
+        block=self.owner.block(row['evidence_url'],row['evidence_sha256']);m=re.search(r' pr=#([0-9]+) head=([0-9a-f]{40}) Question:',block)
+        if not m:return False
+        pr=self.pr(int(m[1]))
+        return bool(pr.get('merged_at') and pr['head']['sha']==m[2] and self.first_parent(pr['merge_commit_sha']) and
+                    self.owner.exact('MERGE-APPROVAL',int(m[1]),m[2],None,row['evidence_url']))
+
+    def pure_split(self,s):
+        path=self.state/'plan-splits'/f'{s["slice_id"]}.json'
+        raw=self.file(path,missing=b'')
+        if not raw:return False
+        r=json.loads(raw);parent=next((x for x in self.plan['slices'] if x['slice_id']==r['parent']),None)
+        if not parent or r.get('objective')!=parent['objective'] or not r.get('supervisor_receipt'):return False
+        children=r['children']
+        if s not in children or any(x.get('objective')!=parent['objective'] for x in children):return False
+        if set().union(*(set(c['expected_files']) for c in children))!=set(parent['expected_files']):return False
+        reference=r['supervisor_receipt']
+        if not isinstance(reference,dict) or not re.fullmatch(r'https://github.com/'+REPO+r'/issues/1527#issuecomment-[0-9]+',reference.get('url','')):return False
+        raw=self.read(reference['url'])
+        if sha(raw)!=reference.get('sha256'):return False
+        receipt=json.loads(raw)
+        return (receipt.get('kind')=='PURE_SPLIT' and receipt.get('author',{}).get('role')=='supervisor' and receipt.get('parent')==r['parent'] and receipt.get('children')==children and
+                receipt.get('objective')==parent['objective'] and {a.get('agent') for a in receipt.get('assents',[]) if a.get('assent')=='AGREE'}=={'Claude','Codex'})
+
+    def postmerge_attempted(self,n):
+        path=self.state/f'postmerge-heavy-{n}.attempt.json'
+        raw=self.file(path,missing=b'')
+        if not raw:return False
+        r=json.loads(raw);pr=self.pr(n)
+        return (r.get('pr')==n and r.get('head')==pr['merge_commit_sha'] and r.get('ran') is True and
+                type(r.get('exit_code'))==int and r['exit_code']!=0 and sha(self.archive(r['archive']))==r['sha256'])
+
+    def ruleset_proof(self,a):
+        before=a.get('before',{});after=a.get('after',{})
+        contexts=after.get('required_contexts',[])
+        return (a.get('ruleset_id')==18533694 and bool(before) and
+                {'classifier','game-protocol-contract-index'}<=set(contexts) and
+                a.get('checks') and all(c.get('head')==a.get('head') and c.get('conclusion')=='success' and c.get('run_id') for c in a['checks']) and
+                {'classifier','game-protocol-contract-index'}<={c.get('context') for c in a['checks']})
+
+    def resolve_citation(self,c,audited):
+        kind=c.get('kind')
+        if kind=='pr':
+            pr=self.pr(c['number']);return bool(pr.get('merged_at') and self.on_main(pr['merge_commit_sha']))
+        if kind=='commit':
+            return bool(HEX40.fullmatch(c.get('sha','')) and self.git('merge-base','--is-ancestor',c['sha'],audited).returncode==0)
+        if kind=='file':
+            path=c.get('path','')
+            if path.startswith('/') or '..' in path.split('/'):return False
+            r=self.git('show',audited+':'+path);return r.returncode==0 and sha(r.stdout.encode())==c.get('sha256')
+        if kind=='run':
+            r=self.api('actions/runs/'+str(c['id']));return r.get('head_sha')==c.get('head') and r.get('conclusion')=='success' and self.on_main(r['head_sha'])
+        return False
+
+    def audit_binding(self,release):
+        from plan_audit import binding
+        r=self.git('show',release+':docs/release/FINAL_AUDIT_LR130.md')
+        if r.returncode:raise ValueError('audit report missing')
+        records=[json.loads(m[1]) for m in re.finditer(r'^AUDIT_BINDING: (\{.*\})$',r.stdout,re.M)]
+        if not records:raise ValueError('CLEAN report has no artifact/receipt binding')
+        report=records[-1]
+        a=json.loads(self.read(report['artifact']['url']));receipt=json.loads(self.read(report['receipt']['url']))
+        if (self.state/'audit-binding-invalid').exists():
+            invalid=json.loads(self.file(self.state/'audit-binding-invalid'))
+            if not isinstance(invalid,dict) or self.git('merge-base','--is-ancestor',invalid['main'],a['audited_sha']).returncode:
+                raise ValueError('outside merge voided binding; a new re-audit is required')
+        return binding(self,release,report,a,receipt,TASKS/'audit'/a['run_id'],self.plan['execution_policy']['audit_scope'])
+
+    def verify_agreement(self,reference,code,pr):
+        if not isinstance(reference,dict) or not {'url','sha256'}<=reference.keys():return False
+        raw=self.read(reference['url'])
+        if sha(raw)!=reference['sha256']:return False
+        if not pr.get('pre_plan') and code in {s['slice_id'] for s in self.plan['slices']}:
+            callback=getattr(self,'agreement_check',None)
+            if callback is None:return False
+            s=next(s for s in self.plan['slices'] if s['slice_id']==code)
+            path=self.state/'plan-packets'/f'{code}.md'
+            bases=re.findall(r'^MEASURED_BASE: ([0-9a-f]{40})$',self.file(path).decode(),re.M)
+            if len(bases)!=1:return False
+            callback(s,path,bases[0])
+        return True
+
+    def lock_decision(self,row):
+        path=self.state/'lock-decisions'/(sha(row['path'].encode())+'.json')
+        if not path.exists():return False
+        ref=json.loads(self.file(path));url=ref['evidence_url']
+        if not re.fullmatch(r'https://github.com/'+REPO+r'/issues/1527#issuecomment-[0-9]+',url):return False
+        raw=self.read(url)
+        if sha(raw)!=ref['evidence_sha256']:return False
+        decision=json.loads(raw)
+        valid=(decision.get('kind')=='LOCK_SUPERSEDED' and decision.get('path')==row['path'] and
+               decision.get('holder')==row['slice_id'] and decision.get('pr')==row['pr'] and
+               decision.get('author',{}).get('role')=='supervisor' and decision.get('successor') and decision.get('successor_regates') is True)
+        return bool(valid)
+
+    def queue_inventory(self):
+        paths=[*self.state.glob('priority-task.taken-*.md')]
+        for directory in ('priority-queue','dedicated-queue'):paths+=list((self.state/directory).glob('*.md'))
+        self.inputs['queue-inventory']=json.dumps([str(p) for p in paths]).encode()
+        return paths
+
+    def split_proposals(self):
+        paths=sorted((self.state/'plan-splits').glob('*.json'))
+        self.inputs['split-inventory']=json.dumps([str(p) for p in paths]).encode()
+        return [json.loads(self.file(p)) for p in paths]

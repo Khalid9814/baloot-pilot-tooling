@@ -73,7 +73,6 @@ merge_gate() { # pr branch
   git -C "$W/repo" fetch -q origin "+refs/heads/$br:refs/remotes/origin/$br" main 2>/dev/null && git -C "$W/repo" reset -q --hard "$GATE_SHA" 2>/dev/null \
     && [ "$(git -C "$W/repo" rev-parse HEAD 2>/dev/null)" = "$GATE_SHA" ] || { log "PR #$pr gate: could not check out exact head ${GATE_SHA:0:8}; retrying next tick"; return 1; }
   # Deterministic plan gates apply to queue/EXT merges too, once separately installed.
-  python3 "$D/sup/merge_enforcement.py" merge --pr "$pr" --repo "$W/repo" --state "$S" || return 1
 
   local paths=() path task=${BALOOT_TASK:-port-aqar-autopilot-r26}
   # deep review 2026-11-08: gh pr view --json files stops at 100 files; take the full list from the exact-head checkout
@@ -125,11 +124,11 @@ merge_gate() { # pr branch
     git -C "$W/repo" diff --check origin/main...HEAD > /dev/null || { log "PR #$pr merge held: git diff --check failed"; return 1; }
     log "PR #$pr gate: owner exception$([ "$_perm" = 1 ] && echo " (permanent, owner chat 2026-11-09T15:57:53Z, ledger)" || { [ "$_trial" = 1 ] && echo " (24h merge-slot trial)"; }) — heavy local gate skipped, GitHub CI on ${GATE_SHA:0:8} is authoritative"
     _gmode="local full gate SKIPPED ($([ "$_perm" = 1 ] && echo "owner permanent decision, owner chat 2026-11-09T15:57:53Z (claude-ledger)" || { [ "$_trial" = 1 ] && echo "owner 24h merge-slot trial, #1527 c6718698840" || echo "owner GitHub-CI exception #1527 c6699296350"; })); git diff --check passed; GitHub CI authoritative"
-  elif [ -n "$_main_sha" ] && [ -e "$_gp" ]; then
+  elif [ ! -e "$S/regate-$pr" ] && [ -n "$_main_sha" ] && [ -e "$_gp" ]; then
     log "PR #$pr gate: local gate already passed on ${GATE_SHA:0:8} with main ${_main_sha:0:8}; not re-run"
     _gmode="local full gate passed earlier on this exact sha with main ${_main_sha:0:8} (cached)"
   else
-    if ! /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate.py "$W/repo" --base origin/main; then
+    if ! /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate.py "$W/repo" --base origin/main > "$W/enforce-regate.log" 2>&1; then
       # Supervisor 2026-11-08 (root fix, #1682 held the slot after a real gate failure; every tick re-ran the ~25 min gate
       # because failures are never cached): a failed gate sends the PR back with the summary and failing logs, like failed CI.
       local _gs _ev="$W/gate-failure.log" _f _l
@@ -142,8 +141,10 @@ merge_gate() { # pr branch
       send_back local-gate "$_ev"; return 1
     fi
     [ -n "$_main_sha" ] && touch "$_gp"
+    python3 "$D/sup/record-gate-pass.py" --state "$S" --head "$GATE_SHA" --branch "$br" --log "$W/enforce-regate.log" --mode heavy || return 1
     rm -f "$S/regate-$pr"  # only a real local pass consumes an observed overlap
   fi
+  python3 "$D/sup/merge_enforcement.py" merge --pr "$pr" --repo "$W/repo" --state "$S" || return 1
   # Owner 2026-11-11 DAILY-POLISH P2 (lesson 300 deadlock: #1723/#1724 each held the other at merge time): a CONFLICT (exit 3) made ONLY of
   # other OPEN PRs whose hunks in every shared file are disjoint (no overlap, more than 3 lines apart, file identical at both merge bases)
   # is exempt here at merge time (sup/overlap-hunks.py, fail closed). Every other result holds exactly as before. The queue gate is unchanged.

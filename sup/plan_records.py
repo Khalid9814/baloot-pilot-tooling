@@ -1,0 +1,74 @@
+"""v53 completion TSV and hash-bound JSON evidence primitives."""
+import csv
+from datetime import datetime, timezone
+import hashlib
+import io
+import json
+from pathlib import Path
+import re
+
+COLUMNS=['row_id','slice_id','kind','attempt','supersedes','utc_date','outcome','evidence_url','evidence_sha256','who']
+KINDS={'CHECK','OWNER','LOCAL-GATE-EXCEPTION','LOCAL-GATE-DISPOSITION','MINI-REPLAN-APPROVED','PR'}
+OUTCOMES={'PASS','FAIL','DISPOSITIONED','DEFERRED','NOT_NEEDED'}
+HEX40=re.compile(r'[0-9a-f]{40}')
+HEX64=re.compile(r'[0-9a-f]{64}')
+
+
+def sha(raw):return hashlib.sha256(raw).hexdigest()
+
+
+def utc(text):
+    value=datetime.fromisoformat(text.replace('Z','+00:00'))
+    if value.tzinfo is None or value.utcoffset().total_seconds()!=0:raise ValueError('not UTC')
+    return value.timestamp()
+
+
+def read_records(text,ids):
+    rows=[];seen=set();latest={}
+    parsed=csv.reader(io.StringIO(text,newline=''),delimiter='\t',strict=True)
+    for line,cols in enumerate(parsed,1):
+        if not cols or cols[0].startswith('#') or cols==COLUMNS:continue
+        sid=cols[1] if len(cols)>1 else '?'
+        row=dict(zip(COLUMNS,cols));problem=None
+        try:
+            if len(cols)!=10 or not all(cols):raise ValueError('expected ten nonempty columns')
+            if sid not in ids:raise ValueError('unknown slice_id')
+            if row['row_id'] in seen:raise ValueError('duplicate row_id')
+            if row['kind'] not in KINDS or row['outcome'] not in OUTCOMES:raise ValueError('unknown kind/outcome')
+            previous=latest.get(sid);attempt=int(row['attempt'])
+            if str(attempt)!=row['attempt'] or attempt!=(int(previous['attempt'])+1 if previous else 1):
+                raise ValueError('attempt out of file order or skipped')
+            if row['supersedes']!=(previous['row_id'] if previous else '-'):
+                raise ValueError('supersedes must be immediately prior attempt')
+            utc(row['utc_date'])
+            if not HEX64.fullmatch(row['evidence_sha256']):raise ValueError('evidence sha256 required')
+            latest[sid]=row
+        except (ValueError,KeyError) as e:problem=str(e)
+        if row.get('row_id'):seen.add(row['row_id'])
+        rows.append(dict(row,sid=sid,line=line,invalid=problem))
+    # A malformed identifiable later row invalidates the whole slice, including an earlier PASS.
+    from collections import Counter
+    counts=Counter(r.get('row_id') for r in rows if r.get('row_id'))
+    for r in rows:
+        if counts.get(r.get('row_id'),0)>1:r['invalid']='duplicate row_id'
+    bad={r['sid'] for r in rows if r['invalid']}
+    for r in rows:
+        if r['sid'] in bad:r['invalid']=r['invalid'] or 'another malformed attempt for this slice'
+    return rows
+
+
+def artifact(row,read):
+    raw=read(row['evidence_url'])
+    if sha(raw)!=row['evidence_sha256']:raise ValueError('evidence digest mismatch')
+    value=json.loads(raw)
+    if not isinstance(value,dict):raise ValueError('artifact is not an object')
+    return value
+
+
+def independent(review, author, sid, digest, head=None, objective=None, different_model=False):
+    if not isinstance(review,dict) or not isinstance(author,dict):return False
+    person=review.get('reviewer',{})
+    return (all(person.get(k) for k in ('agent','model','instance')) and author.get('instance') and
+            person['instance']!=author['instance'] and (not different_model or person['model']!=author.get('model')) and
+            review.get('outcome')=='PASS' and review.get('slice_id')==sid and review.get('sha256')==digest and
+            (head is None or review.get('head')==head) and (objective is None or review.get('objective')==objective))

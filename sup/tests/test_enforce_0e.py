@@ -53,6 +53,11 @@ class RequestsTests(unittest.TestCase):
                 if change=='newhead':r['head']='b'*40
                 if change=='aged':q.now+=TTL
                 q.reserve(other,'MERGE-APPROVAL',[r,other]);self.assertEqual(q.decision([r,other])['pause'],'MERGE-APPROVAL')
+    def test_z_malformed_and_nonfinite_request_state_refuses(self):
+        import json
+        for stamp,head in [(float('nan'),'a'*40),(float('inf'),'a'*40),(100000,'z'*40)]:
+            self.q.path.write_text(json.dumps(dict(active=dict(kind='MERGE-APPROVAL',pr=2,head=head,requested=stamp),retired=[],ruleset_next=None)))
+            with self.assertRaises(ValueError):self.q.decision([row(2,owner_merge=True)])
 
 
 class CaseX(unittest.TestCase):

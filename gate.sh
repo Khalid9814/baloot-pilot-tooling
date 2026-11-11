@@ -106,21 +106,18 @@ local_gate() { # 0 = every check passed; output in $W/gate.log
 # Lesson 234 (plan v47/v48 heavy_gate_record): every passed local gate is recorded as
 # <utc> <head sha> <branch> <sha256 of gate.log> <mode heavy|light> in baloot-state/heavy-gate-pass.tsv (EXT completion evidence).
 record_gate_pass() {
-  # Lesson 236: the gate log is archived under its own sha256 (gate.sh empties $W/gate.log at every gate), and the row names that path,
-  # so a later reviewer can recompute the hash. Columns: utc head branch sha256 mode archived-log-path
-  local _h _a; _h=$(sha256sum "$W/gate.log" 2>/dev/null | cut -c1-64); _a=/home/khalid/work/baloot-autopilot3/baloot-state/gate-logs/$_h.log
-  mkdir -p "${_a%/*}"; [ -n "$_h" ] && cp -n "$W/gate.log" "$_a" 2>/dev/null
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$(git rev-parse HEAD)" "$(git rev-parse --abbrev-ref HEAD)" \
-    "$_h" "${LAST_GATE_MODE:-heavy}" "$_a" >> /home/khalid/work/baloot-autopilot3/baloot-state/heavy-gate-pass.tsv
+  python3 /home/khalid/work/baloot-autopilot3/sup/record-gate-pass.py --head "$(git rev-parse HEAD)" \
+    --branch "$(git rev-parse --abbrev-ref HEAD)" --log "$W/gate.log" --mode "${LAST_GATE_MODE:-heavy}" || return 1
   LAST_GATE_MODE=
 }
+
 gate_and_fix() { # after the commit, before the push: 0 = gate passes, possibly after one Codex fix round
   # Supervisor 2026-10-29 (root fix): Codex repeatedly forgot to regenerate the package manifest / README counts / code map
   # after its last edit (#1729, #1733 x2), failing the gate on generated files alone. Regenerate them mechanically first.
   if declare -F regen_generated > /dev/null && regen_generated; then
     git diff --cached --quiet || git commit -q -m "chore: regenerate generated artifacts (autopilot)"
   fi
-  local_gate && { log "local CI gate passed"; record_gate_pass; return 0; }
+  local_gate && { log "local CI gate passed"; record_gate_pass || return 1; return 0; }
   log "local CI gate failed ($(grep -c '^### FAILED' "$W/gate.log") checks); Codex fixing"
   gate_failures "$W/gate.log" | tail -400 > .autopilot/local-gate.log
   printf '%s\n' \
@@ -134,7 +131,7 @@ gate_and_fix() { # after the commit, before the push: 0 = gate passes, possibly 
   codex_run "$W/repo" "$W/gate-fix.md" "$W/gate-fix.out"
   if [ -n "$(git diff --name-only --diff-filter=U)" ] || [ -e "$(git rev-parse --git-dir)/MERGE_HEAD" ]; then git merge --abort 2>/dev/null; fi
   git add -A; git diff --cached --quiet || git commit -q -m "fix: local CI gate findings (autopilot)" || git reset -q --hard HEAD
-  local_gate && { log "local CI gate passed after fix"; record_gate_pass; return 0; }
+  local_gate && { log "local CI gate passed after fix"; record_gate_pass || return 1; return 0; }
   return 1
 }
 
@@ -204,11 +201,11 @@ local_gate() { # owner 2026-11-02 ~21:55Z: TWO heavy checks at a time (slots .ga
         # on the head that the base does not have is this PR's, even when the file also fails on the base for another reason.
         if [ -f "$_wt/b/$_f" ] && ! (cd "$_wt/b" && timeout 300 node --test --test-reporter=tap "$_f" > "$W/pin-base.tap" 2>&1); then
           _new=$(comm -23 <(grep -E '^ *not ok [0-9]+ - ' "$W/pin-head.tap" | sed -E 's/^ *not ok [0-9]+ - //' | sort -u) <(grep -E '^ *not ok [0-9]+ - ' "$W/pin-base.tap" | sed -E 's/^ *not ok [0-9]+ - //' | sort -u))
-          if [ -z "$_new" ]; then _pre+=("$_f"); else _bad+=("$_f"); echo "### $_f: failures on this head that the base does not have: $(printf '%s' "$_new" | tr '\n' ';' | head -c 600)" >> "$W/gate.log"; fi
+          if [ -z "$_new" ]; then _pre+=("$_f"); else _bad+=("$_f"); echo "#   (lesson 299) $_f: failures on this head that the base does not have: $(printf '%s' "$_new" | tr '\n' ';' | head -c 600)" >> "$W/gate.log"; fi
         else _bad+=("$_f"); fi
       done
       [ -n "$_wt" ] && { git worktree remove --force "$_wt/b" 2>/dev/null; rm -rf "$_wt"; }
-      [ "${#_pre[@]}" -gt 0 ] && { echo "### PRE-EXISTING on base ${_cb:0:8} (not this PR): ${_pre[*]}" >> "$W/gate.log"; log "PR #$_cp light gate: pinned tests also failing on base: ${_pre[*]}"; }
+      [ "${#_pre[@]}" -gt 0 ] && { echo "#   (lesson 299) PRE-EXISTING on base ${_cb:0:8} (not this PR): ${_pre[*]}" >> "$W/gate.log"; log "PR #$_cp light gate: pinned tests also failing on base: ${_pre[*]}"; }
       if [ "${#_bad[@]}" -gt 0 ]; then
         echo "### FAILED: node --test ${_bad[*]} (pass on base ${_cb:0:8}, fail on this head)" >> "$W/gate.log"; log "PR #$_cp light gate failed (pinned contract tests: ${_bad[*]})"; return 1
       fi

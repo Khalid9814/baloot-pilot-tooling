@@ -22,6 +22,6 @@ def observe(plan, state, main, merged, started, done, ancestors, identity):
     if commits-seen and active(plan,started,done):
         violations.append('unmapped main movement during freeze: binding invalid, new re-audit required')
     if violations:
-        (state/'audit-binding-invalid').write_text(json.dumps(violations)+'\n')
+        (state/'audit-binding-invalid').write_text(json.dumps(dict(main=main,violations=violations))+'\n')
     marker.write_text(main+'\n')
     return violations

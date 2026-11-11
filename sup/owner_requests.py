@@ -7,6 +7,8 @@ The same reservation file governs github, owner-merge and ruleset requests.
 from contextlib import contextmanager
 import fcntl
 import json
+import math
+import re
 import os
 from pathlib import Path
 import tempfile
@@ -33,11 +35,11 @@ class Requests:
         r=json.loads(self.path.read_text())
         if set(r)!={'active','retired','ruleset_next'} or not isinstance(r['retired'],list):
             raise ValueError('unreadable request state')
-        for request in [r['active'],r['ruleset_next']]:
+        for request in [r['active'],r['ruleset_next'],*r['retired']]:
             if request is not None and (not isinstance(request,dict) or not {'kind','pr','head','requested'}<=request.keys() or
                 request['kind'] not in KINDS or type(request['pr'])!=int or
-                not isinstance(request['head'],str) or len(request['head'])!=40 or
-                type(request['requested']) not in (float,int) or request['requested']>self.now):
+                not isinstance(request['head'],str) or not re.fullmatch('[0-9a-f]{40}',request['head']) or
+                type(request['requested']) not in (float,int) or not math.isfinite(request['requested']) or request['requested']>self.now):
                 raise ValueError('malformed owner request')
         return r
 

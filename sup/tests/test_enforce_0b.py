@@ -86,6 +86,15 @@ class CaseF(unittest.TestCase):
         self.assertTrue(self.locks.recover()); self.assertTrue(self.locks.blocked)
         self.locks.decision=lambda r:True
         self.assertFalse(self.locks.recover()); self.assertTrue(self.locks.log)
+    def test_f_unreadable_liveness_never_releases(self):
+        from plan_locks import slot_live
+        claim=(Path('slot1'),'slot 1: A title',0)
+        with patch('subprocess.run') as call:
+            call.return_value.returncode=1;call.return_value.stdout=''
+            with self.assertRaises(Refused):slot_live(self.root,'A',[claim])
+            call.return_value.returncode=0;call.return_value.stdout='active\n'
+            self.assertTrue(slot_live(self.root,'A',[claim]))
+            call.return_value.stdout='inactive\n';self.assertFalse(slot_live(self.root,'A',[claim]))
 
 
 class CaseL(unittest.TestCase):
@@ -154,6 +163,25 @@ class CaseDOutside(unittest.TestCase):
             (Path(d)/'plan-observed-main').write_text('a'*40)
             self.assertEqual(observe(plan,d,'b'*40,merged,{'LR130-REAUDIT'},lambda s:False,
                         lambda a,b:['b'*40],lambda n:'LR130-EVIDENCE'),[])
+
+
+class ParserAmbiguity(unittest.TestCase):
+    def test_r_all_affirmatives_and_duplicate_fields_questions_refused(self):
+        import os
+        h='a'*40;diff='b'*64;ts='2026-11-11T00:00:00Z'
+        header=f'- {ts} OWNER chat GITHUB-APPROVAL pr=#1800 head={h} diff={diff}'
+        q='Question: «توافق #1800 head='+h[:12]+' diff='+diff[:12]+'؟»'
+        with tempfile.TemporaryDirectory() as d:
+            ledger=Path(d)/'ledger'
+            def check(line):
+                ledger.write_text(line+'\n')
+                return subprocess.run(['bash',str(SUP/'ledger-approval-check.sh'),'1800',h,diff,ts],env=dict(os.environ,LEDGER=str(ledger)),capture_output=True).returncode
+            for answer in ['نعم','موافق','أوافق','نعم موافق','نعم اعتمده','نعم أوافق','نعم ادمج','ادمج']:
+                self.assertEqual(check(header+' '+q+' Answer verbatim: «'+answer+'»'),0)
+            for line in [header+' pr=#1801 '+q+' Answer verbatim: «نعم»',
+                         header+' '+q+' Answer verbatim: «لا» '+q+' Answer verbatim: «نعم»',
+                         header+' '+q+' Answer verbatim: «إذا كان آمن»',header+' '+q+' Answer verbatim: «نعم؟»']:
+                self.assertNotEqual(check(line),0)
 
 
 if __name__=='__main__': unittest.main()

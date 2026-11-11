@@ -114,7 +114,7 @@ class FlowTests(unittest.TestCase):
             def fake_trace(command,**kw):
                 trace=Path(command[command.index('-o')+1]+'.123')
                 trace.write_text('1.000 openat(AT_FDCWD, "/run/iso-agent-start", O_RDONLY) = 3</run/iso-agent-start>\n2.000 +++ exited with 0 +++\n')
-                start=command.index('trace=open,openat,openat2,connect,clone,clone3,fork,vfork')+1
+                start=command.index('-e')+2
                 return original_guard(command[start:],**kw)
             argv=['isolate.py','--prove','--flow',flow,'--docs']
             if flow != 'packet-dryrun':argv += ['--workspace',str(w)]

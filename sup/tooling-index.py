@@ -30,12 +30,29 @@ def secret_reason(blob):
     return next((name for name, pattern in SECRET_FORMATS.items() if re.search(pattern, text)), None)
 
 
-def snapshot(root, gd, message):
+def snapshot(root, gd, message, only=None):
     git = ['git', '--git-dir=' + str(gd), '--work-tree=' + str(root)]
     def run(*a, **kw):
         return subprocess.run([*git, *a], check=True, **kw)
     with (gd / 'tooling.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if only is not None:
+            paths = sorted(set(only))
+            if not paths or any(Path(p).is_absolute() or '..' in Path(p).parts or
+                                (root / p).is_symlink() or not (root / p).is_file() for p in paths):
+                raise ValueError('explicit snapshot requires regular relative files')
+            for p in paths:
+                reason = secret_reason((root / p).read_bytes())
+                if reason:
+                    raise ValueError('credential scan refused: ' + p + ' (' + reason + ')')
+            # Refuse an existing index delta; never absorb another author's stage.
+            if subprocess.run([*git, 'diff', '--cached', '--quiet']).returncode:
+                raise ValueError('index already staged; refusing to sweep other work')
+            run('add', '-f', '--', *paths)
+            run('commit', '-q', '--author=Codex Sol <codex@local>', '-m', message, '--', *paths)
+            head = run('rev-parse', 'HEAD', capture_output=True, text=True).stdout.strip()
+            print(head)
+            return head
         policy = json.loads((gd / 'tooling-policy.json').read_text())
         record = 'localci/tooling-exclusions.json' if root.name == 'codex-tasks' else 'sup/tooling-exclusions.json'
         extra_sources = (['devtools/library-docs-sources.json'] if root.name == 'codex-tasks' else
@@ -112,11 +129,12 @@ def main():
     ci = bool(args and args[0] == '--ci')
     if ci:
         args.pop(0)
-    if len(args) != 1 or not args[0].strip():
+    only = args[2:] if len(args) > 2 and args[1] == '--only' else None
+    if (len(args) != 1 and only is None) or not args[0].strip():
         raise SystemExit('usage: tooling-commit.sh [--ci] "message"')
     base = Path('/home/khalid/work')
     snapshot(base / ('codex-tasks' if ci else 'baloot-autopilot3'),
-             base / ('ci-tooling.git' if ci else 'ap3-tooling.git'), args[0])
+             base / ('ci-tooling.git' if ci else 'ap3-tooling.git'), args[0], only=only)
 
 
 if __name__ == '__main__':

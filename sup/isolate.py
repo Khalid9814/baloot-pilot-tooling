@@ -190,6 +190,8 @@ def main():
                 transport = tempfile.TemporaryDirectory(prefix='sol-iso-')
                 work = Path(transport.name)
                 result = work / 'result'; result.mkdir(mode=0o700)
+                # /run is nodev; a /dev/null bind cannot serve as an open marker.
+                (work / 'empty-start-marker').touch(mode=0o400, exist_ok=False)
                 proxy = Proxy(work / 'egress.sock', evidence / 'proxy.jsonl', run_id,
                               digest(config), set(config['hosts']))
                 threading.Thread(target=proxy.serve_forever, daemon=True).start()

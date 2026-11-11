@@ -554,3 +554,5 @@ STANDING LESSONS (Baloot; read /home/khalid/work/codex-tasks/BRIEF-CORE.md too â
 262. P2-3: A supervisor append must select one exact OWNER ledger block by header line, timestamp and previous head. Other pending owner lines must stay unchained and verification must name them, so an unrelated forged line cannot ride along. (2026-11-11)
 
 263. P2-4: Bubblewrap --disable-userns requires explicit --unshare-user. Share one immutable namespace flag list between production and preflight, and execute integration probes with those exact flags so test-only substitutions cannot mask invalid argv. (2026-11-11)
+
+264. P2-5: A sandbox start marker must be an empty regular file on its private transport mount. Device binds such as /dev/null become unreadable under nodev tmpfs; integration probes must open and inspect the real marker. (2026-11-11)

@@ -84,6 +84,11 @@ class PolicyTests(unittest.TestCase):
         self.assertTrue(visible('/fixture/task/inputs.md', config))
         self.assertTrue(visible('/cache/npm/package', config))
 
+    def test_marker_binds_regular_transport_file(self):
+        cmd=sandbox(fixture_config(Path('/fixture')), '/transport/socket', '/transport/result', [])
+        i=cmd.index('/run/iso-agent-start')
+        self.assertEqual(cmd[i-2:i], ['--ro-bind','/transport/empty-start-marker'])
+
     def test_preflight_uses_production_namespace_flags(self):
         with tempfile.TemporaryDirectory() as tmp, patch('subprocess.run') as run:
             run.return_value.returncode = 0
@@ -340,9 +345,12 @@ class FilesystemIntegrationTests(unittest.TestCase):
                 config=configuration(task)
             except ValueError as error:
                 self.skipTest(str(error))
+            marker=root/'empty-start-marker';marker.touch(mode=0o400)
             cmd=sandbox(config,str(transport),str(result),[])
             # A filesystem probe only: it never certifies network isolation or access logs.
-            probe="""import os
+            probe="""import os, stat
+assert stat.S_ISREG(os.stat('/run/iso-agent-start').st_mode)
+assert open('/run/iso-agent-start','rb').read() == b''
 f=open(%r); f.close()
 try:
     open(%r)

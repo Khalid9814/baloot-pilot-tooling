@@ -105,7 +105,7 @@ def sandbox(config, socket_path, answer_dir, args):
         if Path(p).exists():
             cmd += ['--ro-bind', '/dev/null', p]
     cmd += ['--ro-bind', socket_path, '/run/egress.sock',
-            '--ro-bind', '/dev/null', '/run/iso-agent-start',
+            '--ro-bind', str(Path(answer_dir).parent / 'empty-start-marker'), '/run/iso-agent-start',
             '--bind', answer_dir, '/run/result', '--chdir', config['cwd']]
     env = dict(HOME=config['home'], CODEX_HOME=config['home'] + '/.codex',
                PATH='/usr/bin:/bin', LANG='C.UTF-8', TMPDIR='/tmp',

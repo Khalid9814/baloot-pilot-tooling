@@ -1,24 +1,105 @@
 #!/usr/bin/env python3
-"""Produce a fresh isolated position from inputs.md and a standalone base checkout.
+"""Acquire a bounded isolated position and publish immutable answer/evidence.
 
-No candidate/previous position is copied into the launch directory. Position runs
-always prove/enforce even while the live rollout remains shadow. Credentials are
-only bound by the launcher; this caller never reads them. Existing positions are
-immutable: use a new agreement round directory for a new run.
+No candidate/previous position enters the launch directory. Positions always
+prove/enforce while live rollout remains shadow. Failed publication is retained
+as incomplete evidence and can be retried; a published answer stays immutable.
 """
 import argparse
-import hashlib
+import fcntl
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
+import uuid
 from packet_agreement import document, sha
 from isolation_audit import verify
-from pilot_git import command as git_command, environment as git_environment
+from pilot_git import environment as git_environment
+from isolate import guarded_popen, close_control
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def run_owned(command, deadline, phase, phase_timeout=None, **kwargs):
+    """Use the launcher's subreaper/control-pipe ownership, even for Git setup."""
+    remaining=deadline-time.monotonic()
+    limit=min(remaining,phase_timeout) if phase_timeout is not None else remaining
+    if limit<=0:raise subprocess.TimeoutExpired(phase,0)
+    process=guarded_popen(command,**kwargs)
+    try:
+        rc=process.wait(timeout=limit)
+        if rc:raise subprocess.CalledProcessError(rc,command)
+        return subprocess.CompletedProcess(command,rc)
+    finally:
+        # EOF asks the existing guardian to reap its whole owned tree, including
+        # children that detached into new sessions. Never kill by process name.
+        close_control(process)
+        try:process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill();process.wait(timeout=5)
+
+
+def preserve_incomplete(path, agent):
+    if path.is_symlink() or not path.is_dir():
+        raise ValueError('incomplete evidence is not a regular directory')
+    path.rename(path.parent/('.'+agent+'-isolation-incomplete-'+uuid.uuid4().hex))
+
+
+def acquire(a, deadline):
+    inputs, _ = document(a.directory/'inputs.md')
+    base, ih = inputs['base'], sha(a.directory/'inputs.md')
+    agent=a.agent.lower()
+    output = a.directory/(agent+'-position.md')
+    evidence_dest = a.directory/(agent+'-isolation')
+    if os.path.lexists(output):
+        raise ValueError('positions are immutable; choose a new agreement round directory')
+    if os.path.lexists(evidence_dest):
+        preserve_incomplete(evidence_dest,agent)
+    with tempfile.TemporaryDirectory(prefix='pilot-position-') as tmp:
+        work = Path(tmp)
+        shutil.copyfile(a.directory/'inputs.md',work/'inputs.md')
+        # Run the wrapper itself inside the owned deadline, including its config
+        # inspection. No unbounded parent-side Git discovery precedes the call.
+        git=[sys.executable,str(ROOT/'sup/pilot_git.py')]
+        run_owned([*git,'clone','-q','--no-hardlinks','--dissociate',str(a.repo),str(work/'repo')],
+                  deadline=deadline,phase='clone',phase_timeout=120,env=git_environment())
+        run_owned([*git,'-C',str(work/'repo'),'checkout','-q','--detach',base],
+                  deadline=deadline,phase='checkout',phase_timeout=120,env=git_environment())
+        answer = work.parent/(work.name+'.answer')
+        try:
+            command = ['nice','-n','15','python3',str(ROOT/'sup/isolate.py'),'--profile','position',
+                       '--position-agent',a.agent,'--flow','position','--docs','--base',base,
+                       '--inputs-sha256',ih,'--','codex','exec','--skip-git-repo-check','-m',a.model,
+                       '-s','read-only','-C',str(work),'-o',str(answer),'-']
+            run_owned(command,deadline=deadline,phase='position',stdin=subprocess.DEVNULL)
+            meta, _ = document(answer)
+            evidence = ROOT/'baloot-state/isolation'/meta['run_id']
+            receipt = verify(evidence)
+            if (receipt['run_id'] != meta['run_id'] or meta.get('author') != a.agent or
+                    meta.get('inputs_sha256') != ih or (evidence/'answer.sha256').read_text().strip() != sha(answer)):
+                raise ValueError('position answer/evidence binding differs')
+            # Stage on the destination filesystem. Answer creation commits the
+            # pair; absence of an answer identifies recoverable partial copies.
+            with tempfile.TemporaryDirectory(prefix='.'+agent+'-publication-',dir=a.directory) as stage:
+                staged=Path(stage)/'evidence'
+                shutil.copytree(evidence,staged)
+                verify(staged)
+                if evidence_dest.exists():raise ValueError('position evidence appeared during acquisition')
+                staged.rename(evidence_dest)
+                try:
+                    run_owned(['python3',str(ROOT/'sup/safe-edit.py'),'--create',str(output),str(answer)],
+                              deadline=deadline,phase='publication',phase_timeout=30)
+                except BaseException:
+                    if not os.path.lexists(output):preserve_incomplete(evidence_dest,agent)
+                    raise
+            print(json.dumps(dict(position=str(output),evidence=str(evidence_dest),run_id=meta['run_id'],sha256=sha(output))))
+            return 0
+        finally:
+            answer.unlink(missing_ok=True)
 
 
 def main():
@@ -27,41 +108,20 @@ def main():
     p.add_argument('--directory', type=Path, required=True)
     p.add_argument('--repo', type=Path, required=True)
     p.add_argument('--model', required=True)
+    p.add_argument('--timeout', type=float, default=1800, help='overall acquisition deadline in seconds')
     a = p.parse_args()
-    inputs, _ = document(a.directory/'inputs.md')
-    base, ih = inputs['base'], sha(a.directory/'inputs.md')
-    output = a.directory/(a.agent.lower()+'-position.md')
-    evidence_dest = a.directory/(a.agent.lower()+'-isolation')
-    if output.exists() or evidence_dest.exists():
-        raise ValueError('positions are immutable; choose a new agreement round directory')
-    with tempfile.TemporaryDirectory(prefix='pilot-position-') as tmp:
-        work = Path(tmp)
-        shutil.copyfile(a.directory/'inputs.md',work/'inputs.md')
-        subprocess.run(git_command(['clone','-q','--no-hardlinks','--dissociate',str(a.repo),str(work/'repo')]),env=git_environment(),check=True)
-        subprocess.run(git_command(['-C',str(work/'repo'),'checkout','-q','--detach',base]),env=git_environment(),check=True)
-        # Answer is outside work: the position cannot access any output/evidence.
-        answer = work.parent/(work.name+'.answer')
-        try:
-            command = ['nice','-n','15','python3',str(ROOT/'sup/isolate.py'),'--profile','position',
-                       '--position-agent',a.agent,'--flow','position','--docs','--base',base,
-                       '--inputs-sha256',ih,'--','codex','exec','--skip-git-repo-check','-m',a.model,
-                       '-s','read-only','-C',str(work),'-o',str(answer),'-']
-            result = subprocess.run(command,stdin=subprocess.DEVNULL)
-            if result.returncode:
-                return result.returncode
-            meta, _ = document(answer)
-            evidence = ROOT/'baloot-state/isolation'/meta['run_id']
-            receipt = verify(evidence)
-            if (receipt['run_id'] != meta['run_id'] or meta.get('author') != a.agent or
-                    meta.get('inputs_sha256') != ih or (evidence/'answer.sha256').read_text().strip() != sha(answer)):
-                raise ValueError('position answer/evidence binding differs')
-            shutil.copytree(evidence,evidence_dest)
-            # Creation is exclusive and validated by the same safe editor used for live tooling.
-            subprocess.run(['python3',str(ROOT/'sup/safe-edit.py'),'--create',str(output),str(answer)],check=True)
-            print(json.dumps(dict(position=str(output),evidence=str(evidence_dest),run_id=meta['run_id'],sha256=sha(output))))
-            return 0
-        finally:
-            answer.unlink(missing_ok=True)
+    if not 0<a.timeout<=3600:raise ValueError('timeout must be positive and at most 3600 seconds')
+    deadline=time.monotonic()+a.timeout
+    # Independent agents keep independent locks, so parallel positions stay parallel.
+    fd=os.open(a.directory/('.'+a.agent.lower()+'-position.lock'),os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+    try:
+        fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        try:return acquire(a,deadline)
+        except (OSError,ValueError,subprocess.SubprocessError) as error:
+            (a.directory/('.'+a.agent.lower()+'-position-failure.json')).write_text(
+                json.dumps(dict(status='POSITION_FAILED',agent=a.agent,reason=str(error)))+'\n')
+            raise
+    finally:os.close(fd)
 
 
 if __name__ == '__main__':

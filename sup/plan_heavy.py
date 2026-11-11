@@ -61,6 +61,6 @@ def gate_pass(pr,rows,git,owner=None,excluded=(),disposition=False,exception=Fal
     if any(r['mode']=='heavy' and r['branch']==branch and merge_only(git,r['head'],head) for r in rows):return True
     if exception and not any(code and code in pr['title'] for code in excluded):return True
     if owner is not None:
-        if any(sha(block.encode())==CI_BASIS_SHA for _,block in owner.blocks()):return True
+        # Merge-slot CI authority does not waive completion/fix-round evidence.
         if light_basis(owner,pr,excluded):return True
     return bool(pr.get('merged_at') and (disposition or any(r['mode']=='post-merge-main' and r['branch']=='main' and r['head']==pr['merge_commit_sha'] for r in rows)))

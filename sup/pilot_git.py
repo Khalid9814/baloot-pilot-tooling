@@ -90,19 +90,21 @@ def operator_options():
 def command(args):
     from git_worktree_guard import worktree, refuse_nested, refuse_gitlinks
     args = list(args)
-    prefix=[]; i=0; cwd=Path.cwd(); explicit=None
+    prefix=[]; i=0; cwd=Path.cwd(); explicit=None; gitdir=False
     while i < len(args) and args[i].startswith('-'):
         a=args[i]
         if a in ('-C','-c','--git-dir','--work-tree'):
             if i+1 >= len(args): raise ValueError('missing Git option value')
             if a == '-C': cwd=(cwd / args[i+1]).resolve(strict=True)
             if a == '--work-tree': explicit=args[i+1]
+            if a == '--git-dir': gitdir=True
             # Caller argv is trusted. Configuration inspection sees only location
             # options; caller -c settings are never confused with repository keys.
             if a != '-c': prefix += args[i:i+2]
             i+=2
         elif a.startswith(('--git-dir=','--work-tree=')):
             prefix.append(a)
+            if a.startswith('--git-dir='): gitdir=True
             if a.startswith('--work-tree='): explicit=a.split('=',1)[1]
             i+=1
         elif a in ('--no-pager','--paginate','--no-optional-locks','--literal-pathspecs'):
@@ -120,8 +122,21 @@ def command(args):
         'check-ignore','switch','update-index','interpret-trailers'}:
         raise ValueError('unsupported pilot Git subcommand')
     root=worktree(cwd, (cwd / explicit) if explicit else None)
-    # This filesystem walk precedes even config/rev-parse/plumbing Git calls.
-    refuse_nested(root)
+    if gitdir:
+        # Discover the repository selected by argv, not the ambient cwd. This
+        # inert query cannot invoke hooks/filters; inspect config before work.
+        probe=subprocess.run(['/usr/bin/git',*SAFE,*prefix,'rev-parse','--show-toplevel'],
+                             env=environment(),capture_output=True)
+        if probe.returncode:
+            raise ValueError('unsupported explicit Git directory without a worktree')
+        root=Path(os.fsdecode(probe.stdout).strip()).resolve(strict=True)
+    # Immutable object/ref queries never enter nested worktrees. Retain config,
+    # index/gitlink and registered metadata checks on every read; mutations and
+    # worktree-reading commands still perform the filesystem boundary scan.
+    objects={'--version','cat-file','merge-base','rev-list','rev-parse','ls-tree',
+             'show-ref','for-each-ref','describe','name-rev','count-objects',
+             'symbolic-ref','check-ref-format'}
+    if args[i] not in objects:refuse_nested(root)
     identity=operator_options()
     if root is not None:
         inspection=subprocess.run(['/usr/bin/git',*prefix,'config','--local','--no-includes','--null','--list'],

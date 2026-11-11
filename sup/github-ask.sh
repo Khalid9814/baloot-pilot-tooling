@@ -24,7 +24,6 @@ echo "$REQUIRED" | jq -e 'type=="array" and length>0 and all(.[]; type=="string"
 while read -r pr head; do
   [[ "$pr" =~ ^[0-9]+$ && "$head" =~ ^[0-9a-f]{40}$ ]] || continue
   mk="$S/github-asked/$pr-$head"; [ -e "$mk" ] && continue
-  [ "$(awk '{print $3; exit}' "$S/owner-approved-github-$pr" 2>/dev/null)" = "$head" ] && continue   # approval already recorded
   git -C "$repo" fetch -q origin main "pull/$pr/head:refs/remotes/pr/$pr" 2>/dev/null || continue
   [ "$(git -C "$repo" rev-parse "pr/$pr")" = "$head" ] || continue
   python3 "$D/sup/merge_slot.py" owner-paths --repo "$repo" --head "$head" || continue
@@ -41,6 +40,18 @@ while read -r pr head; do
   [ -z "$miss" ] || continue
   # exactly sup/approve-github.sh: sha256 of git diff --full-index origin/main...pr/<pr> -- .github
   h=$(git -C "$repo" diff --full-index origin/main..."pr/$pr" -- .github | sha256sum | cut -d" " -f1)
+  # Suppress only the same full approval predicate used at merge admission.
+  if python3 - "$D/sup" "$S" "$pr" "$head" "$h" <<'PYAPPROVAL'
+import sys
+sys.path.insert(0,sys.argv[1])
+from merge_enforcement import github_approval
+try:
+    ok=github_approval(sys.argv[2],int(sys.argv[3]),sys.argv[4],sys.argv[5])
+except (OSError,ValueError,TypeError):
+    ok=False
+sys.exit(0 if ok else 1)
+PYAPPROVAL
+  then continue; fi
   files=$(git -C "$repo" diff --numstat origin/main..."pr/$pr" -- .github | awk '{printf "%s%s (+%s/-%s)", (NR>1 ? ", " : ""), $3, $1, $2}')
   tot=$(git -C "$repo" diff --numstat origin/main..."pr/$pr" -- .github | awk '{a+=$1; d+=$2} END {printf "+%d/-%d", a, d}')
   ms=$(git -C "$repo" rev-parse origin/main)
@@ -50,7 +61,7 @@ while read -r pr head; do
 - Files ($tot): $files
 - Ready on this head: up to date with origin/main ${ms:0:12}; every reported check completed with no failure and all required contexts green; cloud review PASS recorded.
 - Question to ask: «توافق على تعديل .github في #$pr؟ الرأس ${head:0:12}، بصمة الفرق ${h:0:12}، الملفات: $files ($tot)»
-- Re-check head/diff right before asking (any new head voids it). Record the answer as: - <ts> OWNER chat GITHUB-APPROVAL pr=#$pr Question must name #$pr, the head first 12 and the diff first 12 (lesson 229): «…» Answer verbatim: «…», then sup/approve-github.sh $pr ${head:0:12} ledger:<ts>."
+- Re-check head/diff right before asking (any new head voids it). Record the answer as: - <ts> OWNER chat GITHUB-APPROVAL pr=#$pr head=$head diff=$h Question: «توافق على تعديل .github في #$pr؟ الرأس ${head:0:12}، بصمة الفرق ${h:0:12}، الملفات: $files ($tot)» Answer verbatim: «<owner verbatim answer>», then sup/approve-github.sh $pr ${head:0:12} ledger:<ts>."
   if [ -n "${DRYRUN:-}" ]; then printf 'DRYRUN would append:\n%s\n' "$block"; continue; fi
   question=$(mktemp "$S/.github-question.XXXXXX") || continue
   printf '%s\n' "$block" > "$question"

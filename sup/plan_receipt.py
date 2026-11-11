@@ -50,10 +50,25 @@ def verify(path,files,read=None,commit_exists=None):
         if set(cases)!=set('abcdefghijklmnopqrstuvwxyz'):raise ValueError('missing/extra acceptance case (a-z)')
         for case,halves in cases.items():
             if set(halves)!= {'positive','negative'}:raise ValueError('case lacks positive or negative evidence: '+case)
-            for half in halves.values():
+            for phase,half in halves.items():
                 if half.get('exit_code')!=0 or not half.get('evidence') or not HEX64.fullmatch(half.get('sha256','')):
                     raise ValueError('case evidence failed/missing: '+case)
-                if read and sha(read(half['evidence']))!=half['sha256']:raise ValueError('case evidence hash mismatch')
+                if read:
+                    raw=read(half['evidence'])
+                    if sha(raw)!=half['sha256']:raise ValueError('case evidence hash mismatch')
+                    actual=json.loads(raw)
+                    identity=sha(json.dumps(inventory,sort_keys=True,separators=(',',':')).encode())
+                    if (not isinstance(actual,dict) or actual.get('version')!=1 or
+                        actual.get('case')!=case or actual.get('phase')!=phase or
+                        actual.get('files_sha256')!=identity or
+                        actual.get('part_commits')!={p['id']:p['commit'] for p in parts} or
+                        actual.get('exit_code')!=0 or not isinstance(actual.get('command'),list) or
+                        not actual['command'] or not all(isinstance(x,str) and x.strip() for x in actual['command']) or
+                        not isinstance(actual.get('mutation'),str) or not actual['mutation'].strip() or
+                        not isinstance(actual.get('detector'),str) or not actual['detector'].strip() or
+                        actual.get('expected_consequence') not in ('allow','refuse','alert','complete') or
+                        actual.get('observed_consequence')!=actual['expected_consequence']):
+                        raise ValueError('case runner identity/probe/consequence mismatch: '+case+'/'+phase)
     except (OSError,ValueError,KeyError,TypeError) as e:errors.append(str(e))
     return errors
 
@@ -76,6 +91,14 @@ def inventory(pilot,legacy):
            'approve-github.sh','record-gate-pass.py','ensure-plan-token.py','enforcement-selftest.sh','merge-slot-yield.sh','plan-bind-locks.py',
            'ledger-approval-check.sh','owner-ledger-chain.py','checks-judge.sh','packet-hash.sh','packet-dryrun.sh',
            'accept-packet.sh','review.sh','patch-id.sh','digest.sh','selftest.sh','enforce-case-map.json')
-    return sorted(set([*legacy,*sorted((pilot/'sup').glob('plan_*.py')),
+    # Pin the complete production tooling tree rather than a manually curated
+    # import list. New launchers/helpers automatically invalidate qualification.
+    production=[p for base in (pilot,pilot/'sup',pilot/'hooks') if base.is_dir()
+                for p in (base.iterdir() if base==pilot else base.rglob('*')) if p.is_file() and
+                '__pycache__' not in p.parts and
+                (base!=pilot or p.parent==pilot) and
+                (p.suffix in ('.py','.sh','.json') or p.stat().st_mode & 0o111 or base==pilot/'hooks') and
+                (base!=pilot/'sup' or 'tests' not in p.relative_to(base).parts)]
+    return sorted(set([*production,*legacy,*sorted((pilot/'sup').glob('plan_*.py')),
                        *[pilot/name for name in ('prep.sh','baloot.sh','gate.sh','mergegate.sh','watchdog.sh')],
-                       *sorted((pilot/'sup/tests').glob('test_enforce_*.py')),*[pilot/'sup'/name for name in names]]))
+                       *sorted((pilot/'sup/tests').glob('test_enforce_*.py')),*sorted((pilot/'sup/tests').glob('test_audit8_*.py')),*[pilot/'sup'/name for name in names]]))

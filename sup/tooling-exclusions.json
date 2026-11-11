@@ -124,6 +124,10 @@
       "reason": "runtime/backup or sensitive file rule: *.bak*"
     },
     {
+      "path": "autoreview/cloud/pool.bak-1946",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
       "path": "autoreview/cloud/system.md.bak-l220",
       "reason": "runtime/backup or sensitive file rule: *.bak*"
     },

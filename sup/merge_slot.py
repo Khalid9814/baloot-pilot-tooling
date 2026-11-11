@@ -24,15 +24,24 @@ def ready(row):
             row.get('review_pass') is True and row.get('state','OPEN') == 'OPEN')
 
 
+def slot_ready(row):
+    # Lesson 325: entry into the merge slot (before Ready). 'no_red' = every completed check is success/neutral/skipped.
+    return (row.get('up_to_date') is True and row.get('no_red') is True and
+            row.get('review_pass') is True and row.get('state','OPEN') == 'OPEN')
+
+
 def askable(row, kind='GITHUB-APPROVAL'):
     return (ready(row) and ((kind=='MERGE-APPROVAL' and row.get('owner_merge') is True) or
             (kind=='GITHUB-APPROVAL' and row.get('github') is True and not row.get('owner_merge'))))
 
 
 def ordered(rows):
+    # Lesson 325: required contexts run only after the merge slot marks a draft Ready (AGENTS final-head ordering), so demanding
+    # 'green' before the slot deadlocked every .github PR (#1727 approved+PASS, slot idle). Slot entry needs up to date, review
+    # PASS, the exact owner approval and NO failed check; the full required-green gate stays in the slot after Ready (mergegate).
     eligible=[r for r in rows if r.get('prepared') and not r.get('held') and not r.get('owner_merge') and
-              (not r.get('github') or (r.get('approved') is True and ready(r)))]
-    return sorted(eligible,key=lambda r:(not (r.get('github') and r.get('approved') and ready(r)),
+              (not r.get('github') or (r.get('approved') is True and slot_ready(r)))]
+    return sorted(eligible,key=lambda r:(not (r.get('github') and r.get('approved') and slot_ready(r)),
                                         not r.get('priority'),not r.get('first'),r['number']))
 
 
@@ -87,6 +96,8 @@ def collect(repo, state):
             row['up_to_date']=check.returncode==0
             text=run(['bash',os.environ.get('GA_CHECKS_JUDGE',str(SUP/'checks-judge.sh')),row['head']])
             row['green']=required_green(text,required)
+            _rows=list(csv.reader(io.StringIO(text),delimiter='\t',strict=True))
+            row['no_red']=bool(_rows) and all(len(r)>=3 and not (r[1]=='completed' and r[2] not in ('success','neutral','skipped')) for r in _rows)
             row['ruleset_ready']=required_green(text,['classifier','game-protocol-contract-index'])
             comments=run(['gh','api',f'repos/{REPO}/issues/{p["number"]}/comments?per_page=100','--paginate','--jq','.[].body'])
             row['review_pass']=review_pass(state,p['number'],row['head'],comments)

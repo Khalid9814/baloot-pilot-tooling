@@ -61,13 +61,13 @@ class Completion:
         return out
 
     def deferred(self):
-        owners=self.deferred_owners();result=set(owners)
-        changed=True
-        while changed:
-            changed=False
-            for sid,s in self.slices.items():
-                if sid not in result and (sid.removesuffix('-EXECUTED') in owners or set(s.get('depends_on') or [])&result):
-                    result.add(sid);changed=True
+        # Only the adopted plan's named set may move after an optional deferral.
+        # Boundary edges remain live until a separately approved replan cuts them.
+        owners = self.deferred_owners(); result = set(owners)
+        sets = self.plan.get('deferral_sets', {})
+        for owner in owners:
+            declared = sets.get(owner, {}).get('deferred', [owner, owner + '-EXECUTED'])
+            result.update(sid for sid in declared if sid in self.slices)
         return result
 
     def deferral_effects(self):
@@ -121,12 +121,28 @@ class Completion:
             elif s['kind']=='OWNER':
                 if row['kind']!='OWNER':return False
                 if row['outcome']=='DEFERRED':result=sid in self.deferred_owners()
+                elif not all(self.dependency(d,sid) for d in (s.get('depends_on') or [])):result=False
                 elif sid.startswith('OWN-GH-'):result=self.provider.owner_gate(sid,row)
                 elif sid.startswith('OWN-MERGE-'):result=self.provider.owner_merge_gate(sid,row)
                 else:
                     a=self.provider.owner.answer(sid,row)
                     from plan_owner import AFFIRM
-                    result=a['answer'] in AFFIRM or a['answer'].lower() in self.provider.allowed_answers(sid)
+                    choices = self.provider.allowed_answers(sid)
+                    staging = {
+                        'OWN-LR062-STAGING-RUN': 'LR062-STAGING-RUN',
+                        'OWN-LR087-FCM-LIVE-CHECK-STAGING-AUTH': 'LR087-FCM-LIVE-CHECK',
+                        'OWN-LR164-EMAIL-STAGING-AUTH': 'LR164-EMAIL-STAGING-CHECK',
+                        'OWN-LR184-CAPACITY-QUAL-STAGING-AUTH': 'LR184-CAPACITY-QUAL',
+                    }
+                    if sid in staging:
+                        # Branch (a) names the action and full deployed target in
+                        # the owner's own answer. A bare yes supplies neither.
+                        result=bool(re.fullmatch(r'(?:authorize|أفوّض|افوض|أوافق|اوافق|اعتمد|اسمح)\s+' +
+                            re.escape(staging[sid]) + r'\s+(?:at\s+)?[0-9a-f]{40}', a['answer'], re.I))
+                    elif sid in ('OWN-BETA-ENV','OWN-SANDBOX-POLICY') or s.get('owner_gate_stage')=='decision':
+                        result=a['answer'].lower() in choices if choices else a['answer'] in AFFIRM
+                    else:
+                        result=a['answer'] in AFFIRM or a['answer'].lower() in choices
             else:result=row['kind']=='CHECK' and row['outcome']=='PASS' and self.check(s,row)
             self.cache[sid]=bool(result);return bool(result)
         except (ValueError,KeyError,TypeError,OSError) as e:
@@ -161,14 +177,14 @@ class Completion:
         return len(hits)==1 and ready(self.provider.pr(hits[0]['number']),self.provider)
 
     def local_exception(self,code,pr):
-        r=self.deciding(code,'LOCAL-GATE-EXCEPTION')
-        if not r or r['outcome']!='PASS':return False
+        r=self.deciding(code)
+        if not r or r['kind']!='LOCAL-GATE-EXCEPTION' or r['outcome']!='PASS':return False
         a=self.provider.owner.approved('#'+str(pr['number']),r)
         return 'LOCAL-GATE-EXCEPTION' in a['block']
 
     def local_disposition(self,code,pr):
-        r=self.deciding(code,'LOCAL-GATE-DISPOSITION')
-        if not r:return False
+        r=self.deciding(code)
+        if not r or r['kind']!='LOCAL-GATE-DISPOSITION' or r['outcome']!='PASS':return False
         a=self.provider.owner.approved('#'+str(pr['number']),r)
         return ('#'+str(pr['number'])) in a['question'] and pr['merge_commit_sha'] in a['question'] and self.provider.postmerge_attempted(pr['number'])
 

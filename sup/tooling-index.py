@@ -60,6 +60,8 @@ def snapshot(root, gd, message):
                         exclusions.append(dict(path=rel, reason=reason))
                     else:
                         sources.append(rel)
+        if root.name == 'codex-tasks':
+            sources += [p for p in ('owner-answers.chain.tsv', 'sol-libadmit.md') if (root / p).is_file()]
         tracked = set(filter(None, run('ls-files', '-z', capture_output=True).stdout.decode().split('\0')))
         clean = set(sources) | {record}
         dropped = [s for s in tracked - clean if (root / s).exists()]

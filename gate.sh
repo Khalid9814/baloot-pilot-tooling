@@ -106,7 +106,7 @@ local_gate() { # 0 = every check passed; output in $W/gate.log
 # Lesson 234 (plan v47/v48 heavy_gate_record): every passed local gate is recorded as
 # <utc> <head sha> <branch> <sha256 of gate.log> <mode heavy|light> in baloot-state/heavy-gate-pass.tsv (EXT completion evidence).
 record_gate_pass() {
-  python3 /home/khalid/work/baloot-autopilot3/sup/record-gate-pass.py --head "$(git rev-parse HEAD)" \
+  python3 "$D/sup/record-gate-pass.py" --state "$S" --head "$(git rev-parse HEAD)" \
     --branch "$(git rev-parse --abbrev-ref HEAD)" --log "$W/gate.log" --mode "${LAST_GATE_MODE:-heavy}" || return 1
   LAST_GATE_MODE=
 }

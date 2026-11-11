@@ -6,7 +6,7 @@
 # for 10+ min, or after 150 min (longest run) when sknana's list is not arriving (sync lag must not free a live claim);
 # (3) a release without the holder identity cannot remove a live sknana claim.
 set -u
-S=/home/khalid/work/baloot-autopilot3/baloot-state
+S=${BALOOT_STATE:-/home/khalid/work/baloot-autopilot3/baloot-state}
 op=${1:?op}; pr=${2:?pr}
 [[ "$pr" =~ ^[0-9]+$ ]] || exit 2
 L="$S/claimlock-$pr"

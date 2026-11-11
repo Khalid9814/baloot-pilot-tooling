@@ -52,7 +52,7 @@ def record(state,head,branch,log,mode,attempt_pr=None,exit_code=0):
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--state',default='/home/khalid/work/baloot-autopilot3/baloot-state')
+    p=argparse.ArgumentParser();p.add_argument('--state',required=True)
     p.add_argument('--head',required=True);p.add_argument('--branch',required=True);p.add_argument('--log',required=True)
     p.add_argument('--mode',choices=['heavy','light','post-merge-main'],required=True)
     p.add_argument('--attempt-pr',type=int);p.add_argument('--exit-code',type=int,default=0);a=p.parse_args()

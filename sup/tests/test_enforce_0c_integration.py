@@ -39,11 +39,11 @@ class ActualWriters(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);(root/'gate.log').write_text('gate PASS\n')
             # Execute the real shell function with temporary-path substitutes; no pilot state write.
-            body=script[start:end].replace(str(SUP/'record-gate-pass.py'),str(SUP/'record-gate-pass.py')+' --state "'+d+'/state"')
+            body=script[start:end]
             stub='git() { case "$*" in *--abbrev-ref*) echo topic;; *) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;; esac; }\n'
-            r=subprocess.run(['bash','-c',stub+body+'\nW="$1"; record_gate_pass','_',d],capture_output=True,text=True)
+            r=subprocess.run(['bash','-c',stub+body+'\nD="$2"; S="$1/state"; W="$1"; record_gate_pass','_',d,str(SUP.parent)],capture_output=True,text=True)
             self.assertEqual(r.returncode,0,r.stderr);self.assertTrue((root/'state/heavy-gate-pass.tsv').exists())
-            (root/'gate.log').unlink();r=subprocess.run(['bash','-c',stub+body+'\nW="$1"; record_gate_pass','_',d],capture_output=True)
+            (root/'gate.log').unlink();r=subprocess.run(['bash','-c',stub+body+'\nD="$2"; S="$1/state"; W="$1"; record_gate_pass','_',d,str(SUP.parent)],capture_output=True)
             self.assertNotEqual(r.returncode,0)
     def test_y_failed_postmerge_attempt_does_not_append_a_pass(self):
         with tempfile.TemporaryDirectory() as d:

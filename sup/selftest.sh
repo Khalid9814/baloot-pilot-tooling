@@ -2,6 +2,11 @@
 # Owner 2026-11-08 («الطيار يحتاج تطوير اكثر فيه ثغرات»): regression self-test of the pilot's decision logic on REAL past cases.
 # Read-only (GitHub GET + local temp files). Run after EVERY pilot change: bash sup/selftest.sh  -> exit 0 only if all cases pass.
 set -uo pipefail
+if [ -z "${PILOT_TEST_ROOT:-}" ]; then
+  exec bash "$(dirname "$(readlink -f "$0")")/test-isolated.sh" bash "$0" "$@"
+fi
+export BALOOT_STATE="$PILOT_TEST_ROOT/selftest-state"
+mkdir -p "$BALOOT_STATE"
 A=/home/khalid/work/baloot-autopilot3; export R=Khalid9814/baloot-platform
 pass=0; fail=0
 ok()  { pass=$((pass+1)); echo "PASS  $1"; }
@@ -37,11 +42,12 @@ bash "$A/sup/final-state-body.sh" 1687 0000000000000000000000000000000000000000 
 t=$(mktemp); for val in "2026-11-09T07:23Z" "1794208985000" "9999999999"; do echo "$val" > "$t"; _tu=$(head -1 "$t")
   if [[ $_tu =~ ^[0-9]{10}$ ]] && [ "$(date +%s)" -lt "$_tu" ] && [ "$_tu" -le $(( $(stat -c %Y "$t") + 86400 )) ]; then bad "trial parse accepted '$val'"; else ok "trial parse rejects '$val'"; fi; done; rm -f "$t"
 # 6. claim.sh: one holder; foreign identity cannot release; owner can
-S=$A/baloot-state; P=999999$$
+S=$BALOOT_STATE; P=999999$$
 bash "$A/sup/claim.sh" claim $P khalidWorks $$ && ! bash "$A/sup/claim.sh" claim $P khalidWorks $$ && ok "claim is exclusive" || bad "claim exclusivity"
 bash "$A/sup/claim.sh" release $P khalidWorks 1; [ -d "$S/claimlock-$P" ] && ok "foreign release refused" || bad "foreign release removed the lock"
 bash "$A/sup/claim.sh" release $P khalidWorks $$; [ ! -d "$S/claimlock-$P" ] && ok "owner release works" || { bad "owner release"; rm -rf "$S/claimlock-$P"; }
 # 7. .github approval marker for any open owner-approved PR matches the sha256 format
+S=$A/baloot-state
 for m in "$S"/owner-approved-github-*; do [ -e "$m" ] || continue; pr=${m##*-}; [[ $pr =~ ^[0-9]+$ ]] || continue
   [ "$(gh pr view "$pr" -R "$R" --json state --jq .state 2>/dev/null)" = OPEN ] || continue
   awk '{print $1; exit}' "$m" | grep -qE '^[0-9a-f]{64}$' && ok "approval marker #$pr is sha256" || bad "approval marker #$pr is not sha256 (patch-id format no longer accepted)"
@@ -71,5 +77,5 @@ bash "$(dirname "$0")/test-gpush.sh" >/dev/null 2>&1 && ok "gpush retries networ
 bash "$(dirname "$0")/test-guidance-check.sh" >/dev/null 2>&1 && ok "guidance-check G1-G4" || bad "guidance-check G1-G4"
 # 13. lesson 74: a repeated identical review finding is detected (escalate instead of looping)
 bash "$(dirname "$0")/test-block-sig.sh" >/dev/null 2>&1 && ok "repeat-finding signature" || bad "repeat-finding signature"
-bash "$A/sup/enforcement-selftest.sh" > /tmp/baloot-enforcement-selftest-$$.log 2>&1 && ok "enforcement and isolation offline regressions" || bad "enforcement/isolation regressions (/tmp/baloot-enforcement-selftest-$$.log)"
+bash "$A/sup/enforcement-selftest.sh" > ${TMPDIR:-/tmp}/baloot-enforcement-selftest-$$.log 2>&1 && ok "enforcement and isolation offline regressions" || bad "enforcement/isolation regressions (${TMPDIR:-/tmp}/baloot-enforcement-selftest-$$.log)"
 echo "selftest: $pass passed, $fail failed"; [ "$fail" = 0 ]

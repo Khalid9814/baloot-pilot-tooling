@@ -5,7 +5,7 @@
 # (implementing run, split slice, dedicated slot, adoption, Dependabot). Run at the start of every prep and merge-slot tick and by the selftest.
 # Qualifies: author app/dependabot (owner #1527 c6726573720), or a title carrying "(<TASK_CODE>)" of a github-ci-only-task-<TASK_CODE> marker.
 # (Two local timeouts -> marker is written by gate-summary.sh at that moment, lesson 93.) Markers are never removed here.
-S=/home/khalid/work/baloot-autopilot3/baloot-state
+S=${BALOOT_STATE:-/home/khalid/work/baloot-autopilot3/baloot-state}
 R=Khalid9814/baloot-platform
 # Lesson 139 (#1693 = slice B2a ran the heavy local gate and timed out: the split created new TASK_CODEs and nobody wrote their
 # github-ci-only-task-<CODE> markers): the task PACKET is the source. Any queued or in-flight packet that declares

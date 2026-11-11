@@ -1,0 +1,413 @@
+"""Security regression probes; fixtures never read login contents or call a model."""
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import socket
+import struct
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+SUP = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SUP))
+import isolate
+from isolation_policy import digest, sandbox, visible, TASK_HOSTS, POSITION_HOSTS
+from isolation_proxy import Proxy, authority, client_hello, public_addresses
+from isolation_audit import access_events, seal, trace_complete, verify
+
+
+def fixture_config(root):
+    return dict(version=1, cwd=str(root / 'task'), home='/home/agent',
+                profile='task', hosts=sorted(TASK_HOSTS), ro=['/usr', '/lib', '/cache/npm'],
+                login=['/home/agent/.codex/auth.json', '/home/agent/.codex/config.toml'],
+                dependency_trees=[], cli='/tools/codex.js', flags=[], sources={})
+
+
+def hello(host):
+    host = host.encode()
+    names = b'\x00' + len(host).to_bytes(2, 'big') + host
+    sni = len(names).to_bytes(2, 'big') + names
+    extensions = b'\x00\x00' + len(sni).to_bytes(2, 'big') + sni
+    body = b'\x03\x03' + b'\0'*32 + b'\0' + b'\0\x02\x13\x01' + b'\x01\0'
+    body += len(extensions).to_bytes(2, 'big') + extensions
+    handshake = b'\x01' + len(body).to_bytes(3, 'big') + body
+    return b'\x16\x03\x01' + len(handshake).to_bytes(2, 'big') + handshake
+
+
+class PolicyTests(unittest.TestCase):
+    def test_exact_hosts_only(self):
+        for value in ['evil.github.com:443', 'github.com.evil.test:443',
+                      'github.com:80', '127.0.0.1:443', 'github.com:443@evil.test',
+                      'github.com.:443', 'GITHUB.COM:0443', '[::1]:443']:
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                authority(value, TASK_HOSTS)
+        self.assertEqual(authority('GITHUB.COM:443', TASK_HOSTS), 'github.com')
+
+    def test_position_cannot_reach_github(self):
+        with self.assertRaises(ValueError):
+            authority('api.github.com:443', POSITION_HOSTS)
+        self.assertEqual(authority('pub.dev:443', POSITION_HOSTS), 'pub.dev')
+
+    def test_private_dns_denied(self):
+        for address in ('127.0.0.1', '10.0.0.1', '169.254.169.254', '::1', '192.168.1.1'):
+            with patch('socket.getaddrinfo', return_value=[(2, 1, 6, '', (address, 443))]):
+                with self.subTest(address=address), self.assertRaises(ValueError):
+                    public_addresses('github.com')
+
+    def test_mixed_dns_denied(self):
+        with patch('socket.getaddrinfo', return_value=[(2,1,6,'',('8.8.8.8',443)),
+                                                       (2,1,6,'',('127.0.0.1',443))]):
+            with self.assertRaises(ValueError):
+                public_addresses('github.com')
+
+    def test_mount_and_environment_boundary(self):
+        config = fixture_config(Path('/fixture'))
+        cmd = sandbox(config, '/transport/socket', '/transport/result', ['-'])
+        self.assertIn('--unshare-all', cmd)
+        self.assertIn('--clearenv', cmd)
+        self.assertNotIn('--share-net', cmd)
+        binds = [cmd[i+1:i+3] for i,x in enumerate(cmd) if x in ('--bind','--ro-bind')]
+        self.assertNotIn(['/','/'], binds)
+        self.assertNotIn(['/home/agent','/home/agent'], binds)
+        for login in config['login']:
+            i = cmd.index(login)
+            self.assertEqual(cmd[i-1], '--ro-bind')
+        self.assertFalse(visible('/home/agent/.ssh/id_ed25519', config))
+        self.assertFalse(visible('/home/agent/Downloads/candidate.md', config))
+        self.assertFalse(visible('/fixture/task_neighbor/candidate.md', config))
+        self.assertTrue(visible('/fixture/task/inputs.md', config))
+        self.assertTrue(visible('/cache/npm/package', config))
+
+    def test_dependency_aliases_readonly(self):
+        config = fixture_config(Path('/fixture'))
+        config['dependency_trees'] = ['/fixture/task/node_modules']
+        cmd = sandbox(config, '/socket', '/result', [])
+        i = cmd.index('/fixture/task/node_modules')
+        self.assertEqual(cmd[i-1], '--ro-bind')
+
+    def test_old_grants_not_forwarded(self):
+        cwd, out, args = isolate.command_options(['codex','exec','--add-dir','/home/agent',
+            '-c','mcp_servers.bad.command="gh"','-c','model_reasoning_effort=medium',
+            '-C','/task','-o','/answer','--skip-git-repo-check','-'])
+        self.assertEqual((cwd,out),('/task','/answer'))
+        self.assertNotIn('/home/agent',args)
+        self.assertFalse(any('mcp_servers' in v for v in args))
+        self.assertIn('model_reasoning_effort=medium',args)
+
+    def test_position_rejects_inline_prompt(self):
+        with self.assertRaises(ValueError):
+            isolate.command_options(['codex','exec','-C','/task','candidate contents'],position=True)
+
+    def test_position_mount_is_readonly(self):
+        config=fixture_config(Path('/fixture'));config['profile']='position'
+        cmd=sandbox(config,'/socket','/result',['-'])
+        i=cmd.index(config['cwd']);self.assertEqual(cmd[i-1],'--ro-bind')
+
+    def test_unknown_option_fails_closed(self):
+        with self.assertRaises(ValueError):
+            isolate.command_options(['codex','exec','--remote','unix:///host','-C','/task'])
+
+    def test_tls_sni_decoded_without_payload_logging(self):
+        class Input:
+            def __init__(self): self.stream = io.BytesIO(hello('registry.npmjs.org'))
+            def recv(self, size): return self.stream.read(size)
+        raw, host = client_hello(Input())
+        self.assertEqual(host,'registry.npmjs.org')
+        self.assertEqual(raw,hello(host))
+
+    def test_plaintext_not_tunneled(self):
+        class Input:
+            def __init__(self): self.stream = io.BytesIO(b'GET / HTTP/1.1\r\n')
+            def recv(self, size): return self.stream.read(size)
+        with self.assertRaises(ValueError):client_hello(Input())
+
+
+class EvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory(); self.root=Path(self.tmp.name)
+        self.config=fixture_config(self.root)
+        (self.root/'config.json').write_text(json.dumps(self.config))
+        self.trace=self.root/'trace.123'
+        self.trace.write_text('1.000 openat(AT_FDCWD, "/run/iso-agent-start", O_RDONLY) = 3</run/iso-agent-start>\n'
+            '2.000 openat(AT_FDCWD, "/home/agent/elsewhere/candidate-packet.md", O_RDONLY) = -1 ENOENT (No such file)\n'
+            '3.000 openat(AT_FDCWD, "'+self.config['cwd']+'/inputs.md", O_RDONLY) = 3<'+self.config['cwd']+'/inputs.md>\n'
+            '4.000 +++ exited with 0 +++\n')
+        rows=[dict(seq=1,run_id='test-run',config_hash=digest(self.config),event='start'),
+              dict(seq=2,run_id='test-run',config_hash=digest(self.config),event='complete',ok=True)]
+        (self.root/'proxy.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in rows))
+        self.reseal()
+
+    def tearDown(self):self.tmp.cleanup()
+
+    def reseal(self):
+        events, complete=access_events(self.root,self.config,'prove')
+        (self.root/'access.json').write_text(json.dumps(events))
+        seal(self.root,self.config,'test-run','prove',0,complete)
+
+    def test_complete_run_verifies(self):self.assertEqual(verify(self.root)['run_id'],'test-run')
+
+    def test_actual_forbidden_attempt_logged(self):
+        events,_=access_events(self.root,self.config,'prove')
+        candidate=[r for r in events if 'candidate-packet.md' in (r.get('path') or '')]
+        self.assertEqual(len(candidate),1)
+        self.assertTrue(candidate[0]['would_deny'])
+        self.assertFalse(candidate[0]['opened'])
+
+    def test_textual_mention_not_access(self):
+        self.trace.write_text(self.trace.read_text().replace('4.000 +++',
+            '3.500 clone(child_stack=NULL, flags=SIGCHLD) = 0\n4.000 +++'))
+        # Prompt/argv/echo text is never traced; only open and connect syscalls count.
+        events,_=access_events(self.root,self.config,'prove')
+        self.assertEqual(len(events),3)
+
+    def test_truncated_raw_log_refused(self):
+        self.trace.write_text(self.trace.read_text()[:-5])
+        with self.assertRaises(ValueError):verify(self.root)
+
+    def test_truncated_before_seal_refused(self):
+        self.trace.write_text(self.trace.read_text().split('4.000')[0])
+        self.reseal()
+        with self.assertRaises(ValueError):verify(self.root)
+
+    def test_later_start_marker_cannot_hide_an_open(self):
+        self.trace.write_text(self.trace.read_text().replace('4.000 +++',
+            '3.500 openat(AT_FDCWD, "/run/iso-agent-start", O_RDONLY) = 3</run/iso-agent-start>\n4.000 +++'))
+        events,_=access_events(self.root,self.config,'prove')
+        self.assertTrue(any('candidate-packet.md' in (e.get('path') or '') for e in events))
+
+    def test_untraced_clone_refused(self):
+        self.trace.write_text(self.trace.read_text().replace('4.000 +++',
+            '3.500 clone(child_stack=NULL, flags=CLONE_UNTRACED|SIGCHLD) = 0\n4.000 +++'))
+        self.reseal()
+        with self.assertRaises(ValueError):verify(self.root)
+
+    def test_successful_forbidden_open_refused(self):
+        self.trace.write_text(self.trace.read_text().replace(
+            '= -1 ENOENT (No such file)', '= 3</home/agent/elsewhere/candidate-packet.md>'))
+        self.reseal()
+        with self.assertRaises(ValueError):verify(self.root)
+
+    def test_missing_child_exit_refused(self):
+        (self.root/'trace.124').write_text('3.000 openat(AT_FDCWD, "/tmp/x", O_RDONLY) = -1 ENOENT\n')
+        self.reseal()
+        with self.assertRaises(ValueError):verify(self.root)
+
+    def test_config_tamper_refused(self):
+        self.config['hosts'].append('evil.test')
+        (self.root/'config.json').write_text(json.dumps(self.config))
+        with self.assertRaises(ValueError):verify(self.root)
+
+    def test_proxy_missing_complete_marker_refused(self):
+        p=self.root/'proxy.jsonl';p.write_text(p.read_text().splitlines()[0]+'\n')
+        self.reseal()
+        with self.assertRaises(ValueError):verify(self.root)
+
+    def test_shadow_never_proves_isolation(self):
+        seal(self.root,self.config,'test-run','shadow',0,True)
+        with self.assertRaises(ValueError):verify(self.root)
+
+    def test_uninventoried_evidence_refused(self):
+        (self.root/'trace.999').write_text('1.000 +++ exited with 0 +++\n')
+        with self.assertRaises(ValueError):verify(self.root)
+
+
+class RuntimeTests(unittest.TestCase):
+    def invoke(self,mode,preflight='blocked by host'):
+        temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup)
+        root=Path(temp.name);state=root/'state';state.mkdir()
+        (state/'isolation-mode').write_text(mode)
+        command=['codex','exec','-C',str(root/'task'),'-']
+        cfg=fixture_config(root)
+        with patch.object(isolate,'STATE',state),patch.object(sys,'argv',['isolate.py','--',*command]),\
+             patch.object(isolate,'configuration',return_value=cfg),\
+             patch.object(isolate,'preflight',return_value=preflight),\
+             patch('subprocess.call',return_value=0) as original,\
+             patch('subprocess.Popen') as launch,contextlib.redirect_stderr(io.StringIO()):
+            rc=isolate.main()
+        return rc,state,original,launch,command
+
+    def test_enforce_cannot_fall_back(self):
+        rc,state,original,launch,_=self.invoke('enforce')
+        self.assertEqual(rc,125);original.assert_not_called();launch.assert_not_called()
+        self.assertEqual(len(list(state.glob('ESCALATE-isolation-*'))),1)
+        receipt=json.loads(next(state.glob('isolation/*/receipt.json')).read_text())
+        self.assertFalse(receipt['launcher_complete'])
+
+    def test_shadow_keeps_exact_original_command(self):
+        rc,state,original,launch,command=self.invoke('shadow')
+        self.assertEqual(rc,0);original.assert_called_once_with(command);launch.assert_not_called()
+        receipt=json.loads(next(state.glob('isolation/*/receipt.json')).read_text())
+        self.assertFalse(receipt['launcher_complete'])
+        self.assertFalse(list(state.glob('ESCALATE-*')))
+
+    def test_shadow_option_error_still_runs_original_once(self):
+        temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup)
+        root=Path(temp.name);(root/'isolation-mode').write_text('shadow')
+        command=['codex','exec','--new-future-option','-C','/task']
+        with patch.object(isolate,'STATE',root),patch.object(sys,'argv',['isolate.py','--',*command]),\
+             patch('subprocess.call',return_value=7) as original,\
+             contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(isolate.main(),7)
+        original.assert_called_once_with(command)
+        self.assertFalse(list(root.glob('ESCALATE-*')))
+
+    def test_off_keeps_exact_original_command(self):
+        rc,state,original,launch,command=self.invoke('off')
+        self.assertEqual(rc,0);original.assert_called_once_with(command);launch.assert_not_called()
+        self.assertFalse((state/'isolation').exists())
+
+    def test_invalid_mode_denies(self):
+        rc,state,original,launch,_=self.invoke('enfore')
+        self.assertEqual(rc,125);original.assert_not_called();launch.assert_not_called()
+
+    def test_all_pilot_launch_sites_are_wrapped(self):
+        for name in ('prep.sh','baloot.sh','autopilot.sh','sup/packet-dryrun.sh'):
+            for line in (SUP.parent/name).read_text().splitlines():
+                if 'codex exec' in line and not line.lstrip().startswith('#'):
+                    self.assertIn('sup/isolate.py -- codex exec',line)
+
+
+class PositionTests(unittest.TestCase):
+    def setUp(self):
+        import hashlib
+        import subprocess
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.root=Path(self.tmp.name);self.repo=self.root/'repo';self.repo.mkdir()
+        (self.root/'inputs.md').write_text('shared fixture inputs')
+        self.inputs=hashlib.sha256((self.root/'inputs.md').read_bytes()).hexdigest()
+        (self.repo/'.gitignore').write_text('ignored-candidate.md\n')
+        env=dict(PATH='/usr/bin:/bin',HOME='/nonexistent',GIT_CONFIG_NOSYSTEM='1',GIT_CONFIG_GLOBAL='/dev/null')
+        def git(*args):
+            return subprocess.check_output(['git','-C',str(self.repo),*args],env=env,stderr=subprocess.DEVNULL,text=True).strip()
+        git('init','-q');git('add','.gitignore')
+        git('-c','user.name=fixture','-c','user.email=fixture@local','-c','commit.gpgsign=false','commit','-qm','fixture')
+        self.base=git('rev-parse','HEAD')
+
+    def test_clean_position_inputs_accepted(self):
+        self.assertEqual(isolate.position_inputs(self.root,self.base,self.inputs)['inputs_sha256'],self.inputs)
+
+    def test_wrong_inputs_hash_rejected(self):
+        with self.assertRaises(ValueError):isolate.position_inputs(self.root,self.base,'0'*64)
+
+    def test_ignored_candidate_rejected(self):
+        (self.repo/'ignored-candidate.md').write_text('fixture')
+        with self.assertRaises(ValueError):isolate.position_inputs(self.root,self.base,self.inputs)
+
+
+class SafeCreateTests(unittest.TestCase):
+    def test_invalid_and_existing_destinations_never_replace_live_file(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);target=root/'new.py';source=root/'source'
+            source.write_text('def broken(:')
+            run=subprocess.run([sys.executable,str(SUP/'safe-edit.py'),'--create',str(target),str(source)],capture_output=True)
+            self.assertNotEqual(run.returncode,0);self.assertFalse(target.exists())
+            target.write_text('original = True\n');source.write_text('replacement = True\n')
+            run=subprocess.run([sys.executable,str(SUP/'safe-edit.py'),'--create',str(target),str(source)],capture_output=True)
+            self.assertNotEqual(run.returncode,0);self.assertEqual(target.read_text(),'original = True\n')
+
+
+class FilesystemIntegrationTests(unittest.TestCase):
+    def test_filesystem_only_mount_boundary(self):
+        import subprocess
+        import shutil
+        from isolation_policy import configuration
+        if not shutil.which('bwrap'):
+            self.skipTest('bwrap unavailable')
+        with tempfile.TemporaryDirectory(prefix='sol-iso-fs-') as tmp:
+            root=Path(tmp);task=root/'task';task.mkdir()
+            (task/'inputs.md').write_text('fixture')
+            candidate=root/'candidate-packet.md';candidate.write_text('outside fixture')
+            cached=root/'cached-module';cached.write_text('cache fixture')
+            modules=task/'node_modules';modules.mkdir()
+            os.link(cached,modules/'fixture.js')
+            result=root/'result';result.mkdir();transport=root/'socket';transport.touch()
+            try:
+                config=configuration(task)
+            except ValueError as error:
+                self.skipTest(str(error))
+            cmd=sandbox(config,str(transport),str(result),[])
+            i=cmd.index('--unshare-all')
+            cmd[i:i+1]=['--unshare-user','--unshare-pid','--unshare-ipc','--unshare-uts']
+            # A filesystem probe only: it never certifies network isolation or access logs.
+            probe="""import os
+f=open(%r); f.close()
+try:
+    open(%r)
+    raise AssertionError('outside candidate became readable')
+except FileNotFoundError:
+    pass
+assert not os.path.exists('/home/khalid/.ssh')
+assert not os.path.exists('/home/khalid/work')
+assert all(os.statvfs(p).f_flag & os.ST_RDONLY for p in %r)
+try:
+    open(%r,'w')
+    raise AssertionError('shared dependency became writable')
+except OSError as error:
+    assert error.errno == 30
+print('FS_PROBE_OK')
+""" % (str(task/'inputs.md'),str(candidate),config['login'],str(modules/'fixture.js'))
+            cmd=cmd[:cmd.index('/bin/sh')]+['/usr/bin/python3','-c',probe]
+            run=subprocess.run(cmd,capture_output=True,text=True)
+            if run.returncode and 'Operation not permitted' in run.stderr:
+                self.skipTest('host denies filesystem namespaces: '+run.stderr.strip())
+            self.assertEqual(run.returncode,0,run.stderr)
+            self.assertEqual(run.stdout.strip(),'FS_PROBE_OK')
+            self.assertEqual(cached.read_text(),'cache fixture')
+
+
+class ProxyIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name)
+        try:
+            self.proxy=Proxy(self.root/'socket',self.root/'proxy.jsonl','run','hash',TASK_HOSTS)
+        except PermissionError as error:
+            self.tmp.cleanup()
+            self.skipTest('host policy denies proxy socket bind: ' + str(error))
+        threading.Thread(target=self.proxy.serve_forever,daemon=True).start()
+
+    def tearDown(self):self.proxy.stop();self.tmp.cleanup()
+
+    def connect(self,host):
+        client=socket.socket(socket.AF_UNIX);client.settimeout(5)
+        client.connect(str(self.root/'socket'))
+        client.sendall(('CONNECT '+host+':443 HTTP/1.1\r\nHost: '+host+':443\r\n\r\n').encode())
+        return client
+
+    def test_unknown_host_denied_and_logged(self):
+        with self.connect('example.com') as client:
+            self.assertIn(b'403',client.recv(4096))
+        rows=[json.loads(x) for x in (self.root/'proxy.jsonl').read_text().splitlines()]
+        self.assertTrue(any(x.get('decision')=='deny' and x.get('host')=='example.com' for x in rows))
+
+    def test_allowlisted_registry_reaches_validated_socket(self):
+        listener=socket.socket();listener.bind(('127.0.0.1',0));listener.listen(1)
+        port=listener.getsockname()[1]
+        observed=[]
+        def remote():
+            conn,_=listener.accept()
+            with conn:
+                data=conn.recv(4096);observed.append(data);conn.sendall(b'registry-response')
+            listener.close()
+        worker=threading.Thread(target=remote);worker.start()
+        with patch('isolation_proxy.public_addresses',return_value=[(socket.AF_INET,socket.SOCK_STREAM,6,'',('127.0.0.1',port))]):
+            with self.connect('registry.npmjs.org') as client:
+                self.assertIn(b'200',client.recv(4096))
+                client.sendall(hello('registry.npmjs.org'))
+                self.assertEqual(client.recv(4096),b'registry-response')
+        worker.join(5);self.assertFalse(worker.is_alive())
+        self.assertEqual(observed,[hello('registry.npmjs.org')])
+
+    def test_sni_domain_fronting_denied(self):
+        with patch('isolation_proxy.public_addresses',return_value=[(2,1,6,'',('8.8.8.8',443))]):
+            with self.connect('github.com') as client:
+                self.assertIn(b'200',client.recv(4096))
+                client.sendall(hello('example.com'))
+                self.assertIn(b'403',client.recv(4096))
+
+
+if __name__=='__main__':unittest.main()

@@ -61,7 +61,7 @@ $body
 
 Run npm test and make sure it passes. Do not commit; leave the changes in the working tree. Finish with a two-line summary.
 EOF
-timeout 1800 codex exec --skip-git-repo-check -m "$MODEL" -c model_reasoning_effort=medium \
+timeout 1800 nice -n 15 python3 /home/khalid/work/baloot-autopilot3/sup/isolate.py -- codex exec --skip-git-repo-check -m "$MODEL" -c model_reasoning_effort=medium \
   -s workspace-write -C "$W/repo" -o "$W/codex-out.md" - < "$W/task.md" > "$W/codex.log" 2>&1
 rc=$?
 if [ "$rc" != 0 ]; then fail_issue "$n" autopilot:failed "Autopilot: Codex stopped (exit $rc)."; exit 0; fi
@@ -102,7 +102,7 @@ $body
 The diff is in $W/diff.patch. Block only for real problems: wrong behaviour vs the issue, missing tests for required cases, changes outside the task, broken existing behaviour.
 The FIRST line of your answer must be exactly "VERDICT: APPROVE" or "VERDICT: BLOCK", then short reasons.
 EOF
-timeout 900 codex exec --skip-git-repo-check -m "$MODEL" -c model_reasoning_effort=medium \
+timeout 900 nice -n 15 python3 /home/khalid/work/baloot-autopilot3/sup/isolate.py -- codex exec --skip-git-repo-check -m "$MODEL" -c model_reasoning_effort=medium \
   -s read-only -C "$W/repo" -o "$W/review-out.md" - < "$W/review.md" > "$W/review.log" 2>&1
 verdict=$(head -1 "$W/review-out.md" 2>/dev/null | tr -d '\r')
 gh pr comment "$pr" -R "$R" --body "Codex review:

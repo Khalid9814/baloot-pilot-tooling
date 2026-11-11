@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+"""Pilot codex exec entry point. Enforce never retries outside the sandbox.
+
+Usage: nice -n 15 python3 sup/isolate.py [--prove] [--profile position
+       --base SHA --inputs-sha256 SHA] -- codex exec ...
+       python3 sup/isolate.py --verify EVIDENCE_DIR
+
+Off preserves the original command. Shadow observes exactly that command without
+changing env, mounts, arguments or network routing. If tracing is unavailable it
+records INCOMPLETE and still runs once, as shadow promises. Prove uses the exact
+enforce path without switching rollout mode. Evidence lives outside the task.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+
+from isolation_policy import configuration, digest, sandbox
+from isolation_proxy import Proxy
+from isolation_audit import access_events, seal, verify
+
+ROOT = Path(__file__).resolve().parent.parent
+STATE = ROOT / 'baloot-state'
+
+
+def write(path, data):
+    path.write_text(json.dumps(data, indent=2) + '\n')
+
+
+def escalate(run_id, reason):
+    path = STATE / ('ESCALATE-isolation-' + run_id)
+    path.write_text('Isolation failed closed; no unsandboxed retry.\n' + reason + '\n')
+    print('ISOLATION ESCALATE ' + str(path), file=sys.stderr)
+
+
+def command_options(command, position=False):
+    if len(command) < 2 or Path(command[0]).name != 'codex' or command[1] != 'exec':
+        raise ValueError('only codex exec commands are accepted')
+    cwd, output, args = None, None, []
+    i = 2
+    while i < len(command):
+        arg = command[i]
+        if arg in ('-C', '--cd', '-o', '--output-last-message', '--add-dir'):
+            value = command[i+1]; i += 2
+            if arg in ('-C', '--cd'):
+                cwd = value
+            elif arg in ('-o', '--output-last-message'):
+                output = value
+            # Old add-dir grants do not widen the outer sandbox.
+            continue
+        if arg in ('-c', '--config'):
+            value = command[i+1]; i += 2
+            key = value.split('=', 1)[0]
+            # Only model parameters survive. Config/MCP overrides could reintroduce
+            # telemetry, remote tools or credentials; task has only local shell tools.
+            if key in ('model_reasoning_effort',):
+                args += [arg, value]
+            continue
+        if arg in ('-m', '--model', '-s', '--sandbox'):
+            args += command[i:i+2]; i += 2; continue
+        if arg == '--skip-git-repo-check' or arg == '-':
+            args.append(arg); i += 1; continue
+        if arg.startswith('-'):
+            raise ValueError('unsupported pilot Codex option: ' + arg)
+        if position:
+            raise ValueError('position prompt comes only from verified inputs.md')
+        args.append(arg); i += 1
+    if cwd is None:
+        raise ValueError('explicit task directory (-C) is required')
+    if position and (not args or args[-1] != '-'):
+        raise ValueError('position generation requires stdin prompt marker')
+    return cwd, output, args
+
+
+def preflight(directory, network=True):
+    for name in ('strace', 'bwrap', 'socat', 'node'):
+        if not shutil.which(name):
+            return 'required executable unavailable: ' + name
+    trace = directory / 'probe.trace'
+    result = subprocess.run(['strace', '-o', str(trace), '-e', 'trace=openat,connect',
+                             '/usr/bin/true'], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    (directory / 'probe.stderr').write_bytes(result.stderr)
+    if result.returncode:
+        return 'strace preflight failed (exit %s); see probe.stderr' % result.returncode
+    if network:
+        result = subprocess.run(['bwrap', '--unshare-all', '--die-with-parent',
+                                 '--ro-bind', '/usr', '/usr', '--ro-bind', '/lib', '/lib',
+                                 '--ro-bind', '/lib64', '/lib64', '--proc', '/proc',
+                                 '--dev', '/dev', '/usr/bin/true'],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        (directory / 'bwrap.stderr').write_bytes(result.stderr)
+        if result.returncode:
+            return 'bwrap namespace preflight failed (exit %s)' % result.returncode
+    return None
+
+
+def position_inputs(cwd, base, expected):
+    if not base or not expected or len(base) != 40:
+        raise ValueError('position requires base SHA and inputs sha256')
+    root = Path(cwd)
+    if {p.name for p in root.iterdir()} != {'inputs.md', 'repo'}:
+        raise ValueError('position directory may hold only inputs.md and repo')
+    actual = hashlib.sha256((root / 'inputs.md').read_bytes()).hexdigest()
+    if actual != expected:
+        raise ValueError('position inputs sha256 differs')
+    repo = root / 'repo'
+    if not (repo / '.git').is_dir() or (repo / '.git/objects/info/alternates').exists():
+        raise ValueError('position requires a clean standalone checkout')
+    def git(*args):
+        return subprocess.check_output(['git', '-c', 'core.fsmonitor=false', '-C', str(repo), *args],
+            env=dict(PATH='/usr/bin:/bin', HOME='/nonexistent', GIT_CONFIG_NOSYSTEM='1',
+                     GIT_CONFIG_GLOBAL='/dev/null', GIT_OPTIONAL_LOCKS='0'), text=True).strip()
+    if git('rev-parse', 'HEAD') != base or git('status', '--porcelain', '--untracked-files=all'):
+        raise ValueError('position checkout is dirty or at a different base')
+    if git('ls-files', '--others', '--ignored', '--exclude-standard'):
+        raise ValueError('position checkout contains ignored material')
+    return dict(base=base, inputs_sha256=actual)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--prove', action='store_true')
+    parser.add_argument('--verify')
+    parser.add_argument('--profile', choices=['task', 'position'], default='task')
+    parser.add_argument('--base')
+    parser.add_argument('--inputs-sha256')
+    parser.add_argument('command', nargs=argparse.REMAINDER)
+    options = parser.parse_args()
+    if options.verify:
+        print(json.dumps(verify(options.verify), indent=2)); return 0
+    command = options.command
+    if command[:1] == ['--']:
+        command = command[1:]
+    STATE.mkdir(exist_ok=True)
+    mode_path = STATE / 'isolation-mode'
+    mode = mode_path.read_text().strip() if mode_path.exists() else 'shadow'
+    if options.prove:
+        mode = 'prove'
+    if mode == 'off':
+        return subprocess.call(command)
+    run_id = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime()) + '-' + uuid.uuid4().hex[:12]
+    evidence = STATE / 'isolation' / run_id
+    evidence.mkdir(parents=True, mode=0o700)
+    print('ISOLATION mode=%s run=%s evidence=%s' % (mode, run_id, evidence), file=sys.stderr)
+    config = dict(version=1, sources={}, mode=mode)
+    complete, rc, reason, proxy, process, transport = False, 125, None, None, None, None
+    output, result = None, None
+    try:
+        if mode not in ('shadow', 'enforce', 'prove'):
+            raise ValueError('invalid isolation-mode; expected off|shadow|enforce')
+        try:
+            cwd, output, args = command_options(command, position=options.profile == 'position')
+            config = configuration(cwd, options.profile)
+            config['invocation_sha256'] = digest(args)
+            if evidence.is_relative_to(Path(config['cwd'])):
+                raise ValueError('task directory must not expose launcher evidence')
+            if mode != 'shadow' and config.get('unsafe_git_metadata'):
+                raise ValueError('isolation requires standalone git metadata inside the task')
+            if options.profile == 'position':
+                config['position'] = position_inputs(cwd, options.base, options.inputs_sha256)
+        except (OSError, ValueError, IndexError) as error:
+            if mode != 'shadow':
+                raise
+            reason = str(error)
+        write(evidence / 'config.json', config)
+        if reason is None:
+            reason = preflight(evidence, network=mode != 'shadow')
+        if mode == 'shadow' and reason:
+            # This is the requested observation-only mode, never an enforce fallback.
+            print('ISOLATION SHADOW INCOMPLETE: ' + reason, file=sys.stderr)
+            rc = subprocess.call(command)
+        else:
+            if reason:
+                raise RuntimeError(reason)
+            if mode == 'shadow':
+                launch = command
+            else:
+                if output and Path(output).is_symlink():
+                    raise ValueError('output destination may not be a symlink')
+                # Separate transport mount exposes a socket, never the evidence directory.
+                transport = tempfile.TemporaryDirectory(prefix='sol-iso-')
+                work = Path(transport.name)
+                result = work / 'result'; result.mkdir(mode=0o700)
+                proxy = Proxy(work / 'egress.sock', evidence / 'proxy.jsonl', run_id,
+                              digest(config), set(config['hosts']))
+                threading.Thread(target=proxy.serve_forever, daemon=True).start()
+                launch = sandbox(config, str(work / 'egress.sock'), str(result),
+                                 [*args, '-C', config['cwd'], '-o', '/run/result/answer'])
+            traced = ['strace', '-ff', '-ttt', '-yy', '--decode-pids=pidns', '-s', '4096', '-o', str(evidence / 'trace'),
+                      '-e', 'trace=open,openat,openat2,connect,clone,clone3,fork,vfork', *launch]
+            def interrupted(signum, frame):
+                raise InterruptedError('launcher interrupted by signal %s' % signum)
+            for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+                signal.signal(sig, interrupted)
+            if mode == 'shadow':
+                process = subprocess.Popen(traced, start_new_session=True)
+                rc = process.wait()
+            else:
+                # A regular inherited stdin/stdout/stderr could be reopened through
+                # /proc/self/fd and expose a host file. Only anonymous pipes cross.
+                process = subprocess.Popen(traced, start_new_session=True, stdin=subprocess.PIPE,
+                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                errors = []
+                def pump(source, dest, close=False):
+                    try:
+                        while True:
+                            data = source.read1(65536) if hasattr(source, 'read1') else source.read(65536)
+                            if not data:
+                                break
+                            dest.write(data); dest.flush()
+                    except BrokenPipeError:
+                        pass
+                    except OSError as error:
+                        errors.append(str(error))
+                    finally:
+                        if close:
+                            try:
+                                dest.close()
+                            except BrokenPipeError:
+                                pass
+                input_stream = (open(Path(cwd) / 'inputs.md', 'rb') if options.profile == 'position'
+                                else sys.stdin.buffer)
+                readers = [threading.Thread(target=pump, args=(process.stdout, sys.stdout.buffer)),
+                           threading.Thread(target=pump, args=(process.stderr, sys.stderr.buffer))]
+                for thread in readers:
+                    thread.start()
+                writer = threading.Thread(target=pump, args=(input_stream, process.stdin, True), daemon=True)
+                writer.start()
+                rc = process.wait()
+                for thread in readers:
+                    thread.join()
+                process.stdout.close(); process.stderr.close()
+                if options.profile == 'position':
+                    writer.join(timeout=1)
+                    input_stream.close()
+                if errors:
+                    raise RuntimeError('launcher pipe forwarding failed')
+            if proxy:
+                proxy.stop(); proxy = None
+            events, complete = access_events(evidence, config, mode)
+            write(evidence / 'access.json', events)
+            if mode != 'shadow' and (rc != 0 or not complete):
+                raise RuntimeError('sandbox task failed or syscall evidence incomplete (exit %s)' % rc)
+            if mode != 'shadow' and output:
+                answer = result / 'answer'
+                if not answer.is_file() or answer.is_symlink():
+                    raise RuntimeError('sandbox task produced no answer')
+                # Publish only after the sealed evidence has been verified below.
+        write(evidence / 'config.json', config)
+        seal(evidence, config, run_id, mode, rc, complete, reason)
+        if mode != 'shadow':
+            verify(evidence)
+            if output:
+                dest = Path(output)
+                fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix='.iso-answer-')
+                with os.fdopen(fd, 'wb') as stream:
+                    stream.write((result / 'answer').read_bytes())
+                os.replace(tmp, dest)
+        return rc
+    except (OSError, ValueError, RuntimeError, IndexError) as error:
+        reason = str(error)
+        if process and process.poll() is None:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+        if proxy:
+            proxy.stop(); proxy = None
+        write(evidence / 'config.json', config)
+        seal(evidence, config, run_id, mode, 125, False, reason)
+        escalate(run_id, reason)
+        return 125
+    finally:
+        if transport:
+            transport.cleanup()
+
+
+if __name__ == '__main__':
+    sys.exit(main())

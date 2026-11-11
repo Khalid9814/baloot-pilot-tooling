@@ -140,7 +140,7 @@ if [ -s /home/khalid/work/baloot-docs-mcp/store/documents.db ] && [ ! -e "$S/doc
     -c 'mcp_servers.docs.default_tools_approval_mode="approve"' -c 'mcp_servers.docs.startup_timeout_sec=60')
 fi
 codex_run() { # dir, prompt-file, out-file, sandbox
-  timeout 5400 codex exec --skip-git-repo-check -m "${CODEX_MODEL:-$MODEL}" -c model_reasoning_effort=medium 9>&- \
+  timeout 5400 nice -n 15 python3 /home/khalid/work/baloot-autopilot3/sup/isolate.py -- codex exec --skip-git-repo-check -m "${CODEX_MODEL:-$MODEL}" -c model_reasoning_effort=medium 9>&- \
     -c sandbox_workspace_write.network_access=true --add-dir "$W/gitdir" --add-dir "$HOME/.cache/baloot-gate-slots" "${DOCS_FLAGS[@]}" \
     -s "$4" -C "$1" -o "$3" - < <(cat "$2" "$D/rules/reuse-before-invent.md" "$D/rules/library-docs.md" "$D/rules/heavy-check-lock.md" "$D/rules/standing-lessons.md" $( [ -s "$S/ci-feedback-learned.md" ] && echo "$S/ci-feedback-learned.md" )) >> "$3.log" 2>&1
 }
@@ -568,7 +568,15 @@ done
 W=$(mktemp -d "$D/baloot-runs/merge.XXXX")
 # Supervisor 2026-10-30 (root fix): one transient HTTP/2 stream reset (10:50:07Z, curl 92) failed the merge-slot clone with
 # no retry and no reason in the log. Retry once after 15 s like prep.sh, log the git error, and remove the empty run dir.
-clone_slot() { rm -rf "$W/repo" "$W/gitdir"; gh repo clone "$R" "$W/repo" -- -q --reference /home/khalid/work/baloot-platform --dissociate --separate-git-dir "$W/gitdir" > "$W/clone.log" 2>&1; }
+clone_slot() {
+  rm -rf "$W/repo" "$W/gitdir"
+  if [ "$(cat "$S/isolation-mode" 2>/dev/null)" = enforce ]; then
+    # Keep task metadata inside its readable working directory in enforce mode.
+    gh repo clone "$R" "$W/repo" -- -q --reference /home/khalid/work/baloot-platform --dissociate > "$W/clone.log" 2>&1 && ln -s repo/.git "$W/gitdir"
+  else
+    gh repo clone "$R" "$W/repo" -- -q --reference /home/khalid/work/baloot-platform --dissociate --separate-git-dir "$W/gitdir" > "$W/clone.log" 2>&1
+  fi
+}
 clone_slot || { sleep 15; clone_slot; } || { log "clone failed (after retry): $(grep -v '^$' "$W/clone.log" | tail -2 | tr '\n' ' ' | head -c 200)"; rm -rf "$W"; exit 0; }
 cd "$W/repo" || exit 0
 mkdir -p .autopilot "$W/gitdir/info" && echo ".autopilot/" >> "$W/gitdir/info/exclude"

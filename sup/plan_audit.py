@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 from plan_records import sha,HEX40,independent
 from plan_evidence import Provider
 
@@ -79,7 +80,11 @@ def mechanical(root,a):
 
 def code_valid(root,a):
     entries=a['code'];names={r['file'] for r in entries}
-    if names!=set(CODE) or not HEX40.fullmatch(a.get('pilot_commit','')):return False
+    if names!=set(CODE) or len(entries)!=len(CODE) or not HEX40.fullmatch(a.get('pilot_commit','')):return False
+    code=Path(root)/'code'
+    # Reject unmanifested source, bytecode, packages and import hooks. The replay
+    # also copies verified bytes into a private directory to close import races.
+    if code.is_symlink() or {p.name for p in code.iterdir()}!=set(CODE):return False
     for row in entries:
         path=Path(root)/'code'/row['file']
         if path.is_symlink() or sha(path.read_bytes())!=row['sha256']:return False
@@ -116,7 +121,18 @@ def verify_artifact(a,receipt,root,scope,resolve,code_check=code_valid,recompute
         # Execute only bytes just matched to the immutable tooling commit. Replay
         # provider serves saved inputs and never falls back to live GitHub/files.
         if json.loads((Path(root)/'artifact.json').read_text())!=a:raise ValueError('replay artifact changed')
-        result=subprocess.run([sys.executable,str(Path(root)/'code/plan_audit.py'),'--replay',str(root)],capture_output=True,timeout=600)
+        with tempfile.TemporaryDirectory(prefix='pilot-audit-replay-') as tmp:
+            code=Path(tmp)
+            for row in a['code']:
+                if row['file'] not in CODE:raise ValueError('unmanifested replay module')
+                raw=(Path(root)/'code'/row['file']).read_bytes()
+                if sha(raw)!=row['sha256']:raise ValueError('snapshot code changed before replay')
+                (code/row['file']).write_bytes(raw)
+            # -I ignores inherited PYTHONPATH/user-site; -S disables site hooks.
+            # Only the closed verified directory and trusted stdlib are searched.
+            wrapper='import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); runpy.run_module("plan_audit",run_name="__main__")'
+            result=subprocess.run([sys.executable,'-I','-S','-B','-c',wrapper,str(code),
+                                   '--replay',str(Path(root).resolve())],capture_output=True,timeout=600,cwd=tmp)
         if result.returncode:raise ValueError('snapshot completion replay failed')
         computed=result.stdout.rstrip(b'\n')
     else:computed=recompute(root,a)

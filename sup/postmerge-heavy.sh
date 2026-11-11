@@ -18,11 +18,18 @@ git -C "$repo" fetch -q origin main || exit 3
 git -C "$repo" merge-base --is-ancestor "$sha" origin/main || { echo "$sha is not on origin/main" >&2; exit 2; }
 wt=$(mktemp -d /tmp/postmerge-$pr.XXXX); trap 'git -C "$repo" worktree remove --force "$wt/r" >/dev/null 2>&1; rm -rf "$wt"' EXIT
 git -C "$repo" worktree add -q --detach "$wt/r" "$sha" || exit 3
-L="$wt/postmerge.log"; rc=0
+L="$wt/postmerge.log"; rc=0; attempt=()
+# One deadline for all setup, including nested reinstall commands. Match the
+# existing gate launcher cache preference and bounded network fetch policy.
+setup_deadline=$((SECONDS + 900))
+export NPM_CONFIG_PREFER_OFFLINE=true NPM_CONFIG_FETCH_TIMEOUT=60000 NPM_CONFIG_FETCH_RETRIES=2
+export NPM_CONFIG_AUDIT=false NPM_CONFIG_FUND=false
 step() {  # step <label> <dir> <cmd...>: runs, records command + exit code + output in the archived log
   local label=$1 dir=$2; shift 2
   echo "=== INSTALL $label: (cd $dir && $*)" >> "$L"
-  (cd "$wt/r/$dir" && "$@") >> "$L" 2>&1; local r=$?
+  local remaining=$((setup_deadline - SECONDS)) r
+  if [ "$remaining" -le 0 ]; then r=124
+  else (cd "$wt/r/$dir" && timeout -k 5 "$remaining" "$@") >> "$L" 2>&1; r=$?; fi
   echo "=== INSTALL $label EXIT $r" >> "$L"; return $r
 }
 step npm-root . npm ci --ignore-scripts --no-audit --no-fund || rc=10
@@ -32,9 +39,15 @@ if [ "$rc" = 0 ] && [ -f "$wt/r/apps/mobile/pubspec.yaml" ]; then
   [ "$rc" = 0 ] && { step flutter-pub-get apps/mobile timeout 600 flutter pub get --enforce-lockfile || rc=12; }
 fi
 if [ "$rc" = 0 ]; then
+  attempt=(--attempt-pr "$pr")
   echo "=== GATE: gate.py --base $sha~1" >> "$L"
   timeout 5400 /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate.py "$wt/r" --base "$sha~1" >> "$L" 2>&1; rc=$?
   echo "=== GATE EXIT $rc" >> "$L"
+fi
+if [ "${#attempt[@]}" = 0 ]; then
+  echo "=== SETUP_FAILED rc=$rc; gate not started" >> "$L"
+else
+  echo "=== GATE_COMPLETED rc=$rc" >> "$L"
 fi
 h=$(sha256sum "$L" | cut -c1-64); a=$S/gate-logs/$h.log; mkdir -p "$S/gate-logs"
 # Diagnosis of POSTMERGE-HEAVY-1714 (2026-11-11): gate.py writes its per-command logs (gate-<sha12>-logs/), report
@@ -45,7 +58,7 @@ if compgen -G "$wt/gate-*" > /dev/null; then
   mkdir -p "$S/gate-logs/$h" && cp -a "$wt"/gate-* "$S/gate-logs/$h/" 2>/dev/null \
     && echo "gate per-command logs and report: $S/gate-logs/$h/" >&2 || echo "warning: could not copy gate logs to $S/gate-logs/$h/" >&2
 fi
-python3 /home/khalid/work/baloot-autopilot3/sup/record-gate-pass.py --state "$S" --head "$sha" --branch main --log "$L" --mode post-merge-main --attempt-pr "$pr" --exit-code "$rc" || exit 4
+python3 /home/khalid/work/baloot-autopilot3/sup/record-gate-pass.py --state "$S" --head "$sha" --branch main --log "$L" --mode post-merge-main "${attempt[@]}" --exit-code "$rc" || exit 4
 if [ "$rc" = 0 ]; then
   echo "POSTMERGE-HEAVY-$pr PASS at $sha (log $a)"; exit 0
 fi

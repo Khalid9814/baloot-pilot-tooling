@@ -582,3 +582,5 @@ STANDING LESSONS (Baloot; read /home/khalid/work/codex-tasks/BRIEF-CORE.md too â
 276. P2-10: Reopening /dev/fd/N or /proc/self/fd/N is inherited IPC only when the successful strace result is a known pipe, socket or anon_inode object. Keep the result annotation authoritative for real files and refuse every outside-surface file reopen; test the exact production trace. (2026-11-11)
 
 277. P2-11: Trace completeness exceptions must match the exact strace terminal dialect. Accept a timestamped unknown unfinished syscall only immediately before a clean zero exit trailer; earlier unfinished open/connect attempts, resumed calls, missing newlines and every near miss must still refuse certification. (2026-11-11)
+
+278. P3-10: A structured CLI event stream can carry full command output even when retained evidence stores only exit codes. Drain enforce stdout into the evidence parser without forwarding JSON to caller logs, preserve stderr diagnostics, and continue withholding results on malformed evidence. (2026-11-11)

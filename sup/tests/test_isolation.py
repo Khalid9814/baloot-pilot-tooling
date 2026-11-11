@@ -591,10 +591,11 @@ class PublicationFlowTests(unittest.TestCase):
                     with self.log.open('a') as f:f.write(json.dumps(row)+'\n')
             def fake_sandbox(cfg,socket_path,result,args):
                 events=[dict(type='item.completed',item=dict(type='command_execution',exit_code=code,
-                    status='completed' if code==0 else 'failed')) for code in command_codes]
+                    status='completed' if code==0 else 'failed',
+                    aggregated_output='private command output fixture')) for code in command_codes]
                 data='not-json\n' if malformed else ''.join(json.dumps(e)+'\n' for e in events)
                 script=('from pathlib import Path; import sys; Path('+repr(str(Path(result)/'answer'))+
-                    ').write_text("verified fixture answer"); sys.stdout.write('+repr(data)+'); sys.exit('+str(cli_code)+')')
+                    ').write_text("verified fixture answer"); sys.stdout.write('+repr(data)+'); sys.stderr.write('+repr('CLI diagnostic fixture\n')+'); sys.exit('+str(cli_code)+')')
                 return [sys.executable,'-c',script]
             original_guard=isolate.guarded_popen
             def fake_trace(command,**kwargs):
@@ -604,16 +605,28 @@ class PublicationFlowTests(unittest.TestCase):
                 return original_guard(command[start:],**kwargs)
             class Sink(io.StringIO):
                 def __init__(self):super().__init__();self.buffer=io.BytesIO()
+            caller_stdout, caller_stderr = Sink(), Sink()
             with patch.object(isolate,'STATE',state),patch.object(sys,'argv',['isolate.py','--prove','--','codex','exec','-s','read-only','-C',str(task),'-o',str(output),'-']), \
                  patch.object(isolate,'configuration',return_value=config),patch.object(isolate,'preflight',return_value=None), \
                  patch.object(isolate,'Proxy',FakeProxy),patch.object(isolate,'sandbox',side_effect=fake_sandbox), \
                  patch.object(isolate,'guarded_popen',side_effect=fake_trace), \
-                 patch.object(sys,'stdin',Sink()),patch.object(sys,'stdout',Sink()),patch.object(sys,'stderr',Sink()):
+                 patch.object(sys,'stdin',Sink()),patch.object(sys,'stdout',caller_stdout),patch.object(sys,'stderr',caller_stderr):
                 rc=isolate.main()
+            self.caller_stdout = caller_stdout.buffer.getvalue()
+            self.caller_stderr = caller_stderr.buffer.getvalue()
             evidence=next(state.glob('isolation/*'))
             receipt=json.loads((evidence/'receipt.json').read_text())
             if rc==0:verify(evidence)
             return rc,output.read_text() if output.exists() else None,len(list(state.glob('ESCALATE-*'))),receipt
+
+    def test_enforce_json_command_output_stays_out_of_caller_log(self):
+        rc, answer, _, receipt = self.invoke([0])
+        self.assertEqual(rc, 0)
+        self.assertEqual(answer, 'verified fixture answer')
+        self.assertTrue(receipt['launcher_complete'])
+        self.assertEqual(self.caller_stdout, b'')
+        self.assertIn(b'CLI diagnostic fixture', self.caller_stderr)
+        self.assertNotIn(b'private command output fixture', self.caller_stderr)
 
     def test_full_success_publishes_only_verified_answer(self):
         rc,answer,escalations,receipt=self.invoke([0,2,1])

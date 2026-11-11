@@ -331,7 +331,8 @@ def main():
                                 except (ValueError, TypeError, AttributeError) as error:
                                     errors.append(str(error))
                                     observe = False  # drain remaining pipe; never deadlock the child
-                            dest.write(data); dest.flush()
+                            if dest is not None:
+                                dest.write(data); dest.flush()
                     except BrokenPipeError:
                         pass
                     except (OSError, ValueError, TypeError, AttributeError) as error:
@@ -344,7 +345,9 @@ def main():
                                 pass
                 input_stream = (open(Path(cwd) / 'inputs.md', 'rb') if options.profile == 'position'
                                 else sys.stdin.buffer)
-                readers = [threading.Thread(target=pump, args=(process.stdout, sys.stdout.buffer, False, True)),
+                # Enforce JSON carries full command output. Consume it for exit
+                # evidence only; the verified answer is published via the result file.
+                readers = [threading.Thread(target=pump, args=(process.stdout, None, False, True)),
                            threading.Thread(target=pump, args=(process.stderr, sys.stderr.buffer))]
                 for thread in readers:
                     thread.start()

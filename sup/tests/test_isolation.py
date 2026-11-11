@@ -15,9 +15,9 @@ from unittest.mock import patch
 SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
 import isolate
-from isolation_policy import digest, sandbox, visible, TASK_HOSTS, POSITION_HOSTS, BWRAP_FLAGS
+from isolation_policy import digest, sandbox, visible, TASK_HOSTS, POSITION_HOSTS, BWRAP_FLAGS, outer_arguments
 from isolation_proxy import Proxy, authority, client_hello, public_addresses
-from isolation_audit import access_events, seal, trace_complete, verify
+from isolation_audit import access_events, seal, trace_complete, verify, verify_commands
 
 
 def fixture_config(root):
@@ -97,6 +97,18 @@ class PolicyTests(unittest.TestCase):
             flags = run.call_args_list[-1].args[0]
             self.assertEqual(flags[1:1+len(BWRAP_FLAGS)], list(BWRAP_FLAGS))
 
+    def test_inner_sandbox_disabled_only_by_outer_launcher(self):
+        for flag in ('-s', '--sandbox'):
+            original=['-m','model',flag,'read-only','-']
+            args, requested=outer_arguments(original)
+            self.assertEqual(original,['-m','model',flag,'read-only','-'])
+            self.assertEqual(requested,'read-only')
+            self.assertEqual(args,['-m','model','-','-s','danger-full-access'])
+            cmd=sandbox(fixture_config(Path('/fixture')),'/socket','/result',original)
+            self.assertEqual(cmd[-2:],['-s','danger-full-access'])
+            self.assertNotIn('read-only',cmd)
+            self.assertIn('--json',cmd)
+
     def test_dependency_aliases_readonly(self):
         config = fixture_config(Path('/fixture'))
         config['dependency_trees'] = ['/fixture/task/node_modules']
@@ -154,6 +166,7 @@ class EvidenceTests(unittest.TestCase):
         rows=[dict(seq=1,run_id='test-run',config_hash=digest(self.config),event='start'),
               dict(seq=2,run_id='test-run',config_hash=digest(self.config),event='complete',ok=True)]
         (self.root/'proxy.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in rows))
+        (self.root/'commands.json').write_text(json.dumps(dict(version=1,agent_failed=False,commands=[dict(exit_code=0,status='completed')])))
         self.reseal()
 
     def tearDown(self):self.tmp.cleanup()
@@ -162,6 +175,26 @@ class EvidenceTests(unittest.TestCase):
         events, complete=access_events(self.root,self.config,'prove')
         (self.root/'access.json').write_text(json.dumps(events))
         seal(self.root,self.config,'test-run','prove',0,complete)
+
+    def test_cli_zero_with_every_shell_command_failed_refuses(self):
+        (self.root/'commands.json').write_text(json.dumps(dict(version=1,agent_failed=False,
+            commands=[dict(exit_code=1,status='failed')]*6)))
+        self.reseal()
+        with self.assertRaisesRegex(ValueError,'every shell command failed'):verify(self.root)
+
+    def test_mixed_success_and_failed_probes_can_verify(self):
+        (self.root/'commands.json').write_text(json.dumps(dict(version=1,agent_failed=False,
+            commands=[dict(exit_code=0,status='completed'),dict(exit_code=2,status='failed')])))
+        self.reseal();verify(self.root)
+
+    def test_json_command_evidence_split_frames(self):
+        collector=isolate.CommandEvidence()
+        line=json.dumps(dict(type='item.completed',item=dict(type='command_execution',exit_code=1,status='failed'))).encode()+b'\n'
+        for byte in line:collector.feed(bytes([byte]))
+        self.assertEqual(collector.finish()['commands'],[dict(exit_code=1,status='failed')])
+        collector.feed(b'{')
+        with self.assertRaises(ValueError):collector.finish()
+        with self.assertRaises(ValueError):isolate.CommandEvidence().feed(b'not-json\n')
 
     def test_complete_run_verifies(self):self.assertEqual(verify(self.root)['run_id'],'test-run')
 

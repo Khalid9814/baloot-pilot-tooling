@@ -556,3 +556,5 @@ STANDING LESSONS (Baloot; read /home/khalid/work/codex-tasks/BRIEF-CORE.md too â
 263. P2-4: Bubblewrap --disable-userns requires explicit --unshare-user. Share one immutable namespace flag list between production and preflight, and execute integration probes with those exact flags so test-only substitutions cannot mask invalid argv. (2026-11-11)
 
 264. P2-5: A sandbox start marker must be an empty regular file on its private transport mount. Device binds such as /dev/null become unreadable under nodev tmpfs; integration probes must open and inspect the real marker. (2026-11-11)
+
+265. P2-6: Disable Codex inner sandbox only in the actual bwrap launch; off and shadow retain caller argv. Preserve read-only requests in the outer mount, and verify structured per-command exit evidence because CLI exit zero can hide total shell failure. (2026-11-11)

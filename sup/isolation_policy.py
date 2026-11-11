@@ -24,7 +24,7 @@ BWRAP_FLAGS = ('--unshare-all', '--unshare-user', '--die-with-parent', '--new-se
                '--cap-drop', 'ALL', '--disable-userns', '--clearenv')
 
 CLI_FLAGS = [
-    '--no-daemon', 'exec', '--ignore-user-config', '--ignore-rules', '--ephemeral',
+    '--no-daemon', 'exec', '--json', '--ignore-user-config', '--ignore-rules', '--ephemeral',
     '-c', 'analytics.enabled=false', '-c', 'feedback.enabled=false',
     '-c', 'check_for_update_on_startup=false', '-c', 'web_search="disabled"',
     '-c', 'sandbox_workspace_write.network_access=true',
@@ -88,6 +88,20 @@ def visible(path, config):
     return any(contained(path, p) for p in roots) or path in config['login']
 
 
+def outer_arguments(args):
+    """Only the caller *inside* bwrap may disable Codex's nested sandbox."""
+    result, requested, i = [], None, 0
+    while i < len(args):
+        if args[i] in ('-s', '--sandbox'):
+            requested = args[i + 1]
+            if requested not in ('read-only', 'workspace-write', 'danger-full-access'):
+                raise ValueError('invalid requested sandbox mode')
+            i += 2
+        else:
+            result.append(args[i]); i += 1
+    return [*result, '-s', 'danger-full-access'], requested
+
+
 def sandbox(config, socket_path, answer_dir, args):
     """No host root/home/tmp/run bind; the only egress is a Unix proxy socket."""
     if config.get('unsafe_git_metadata'):
@@ -98,7 +112,7 @@ def sandbox(config, socket_path, answer_dir, args):
            '--dir', config['home'] + '/.codex']
     for p in config['ro'] + config['login']:
         cmd += ['--ro-bind', p, p]
-    cmd += ['--ro-bind' if config['profile'] == 'position' else '--bind', config['cwd'], config['cwd']]
+    cmd += ['--ro-bind' if config['profile'] == 'position' or config.get('task_readonly') else '--bind', config['cwd'], config['cwd']]
     for path in config['dependency_trees']:
         cmd += ['--ro-bind', path, path]
     for p in ('/usr/bin/gh', '/usr/bin/ssh', '/usr/bin/scp', '/usr/bin/sftp'):
@@ -123,5 +137,5 @@ def sandbox(config, socket_path, answer_dir, args):
               'socat TCP4-LISTEN:3128,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/run/egress.sock & '
               'exec "$@"')
     cmd += ['/bin/sh', '-eu', '-c', script, 'isolation', '/usr/bin/node', config['cli'],
-            *CLI_FLAGS, *args]
+            *CLI_FLAGS, *outer_arguments(args)[0]]
     return cmd

@@ -24,7 +24,7 @@ import threading
 import time
 import uuid
 
-from isolation_policy import configuration, digest, sandbox, BWRAP_FLAGS
+from isolation_policy import configuration, digest, sandbox, BWRAP_FLAGS, outer_arguments
 from isolation_proxy import Proxy
 from isolation_audit import access_events, seal, verify
 
@@ -126,6 +126,37 @@ def position_inputs(cwd, base, expected):
     return dict(base=base, inputs_sha256=actual)
 
 
+class CommandEvidence:
+    """Decode CLI JSON with the standard library; retain exit evidence only."""
+    def __init__(self):
+        self.buffer = b''
+        self.rows = []
+        self.failed = False
+
+    def feed(self, data):
+        self.buffer += data
+        if len(self.buffer) > 8 * 1024 * 1024:
+            raise ValueError('oversized Codex JSON event')
+        while b'\n' in self.buffer:
+            line, self.buffer = self.buffer.split(b'\n', 1)
+            if not line.strip():
+                continue
+            event = json.loads(line)
+            if event.get('type') in ('error', 'turn.failed'):
+                self.failed = True
+            item = event.get('item', {})
+            if event.get('type') == 'item.completed' and item.get('type') == 'command_execution':
+                code = item.get('exit_code')
+                if type(code) is not int or item.get('status') not in ('completed', 'failed'):
+                    raise ValueError('invalid command exit evidence')
+                self.rows.append(dict(exit_code=code, status=item['status']))
+
+    def finish(self):
+        if self.buffer.strip():
+            raise ValueError('truncated Codex JSON event')
+        return dict(version=1, commands=self.rows, agent_failed=self.failed)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--prove', action='store_true')
@@ -161,6 +192,7 @@ def main():
             cwd, output, args = command_options(command, position=options.profile == 'position')
             config = configuration(cwd, options.profile)
             config['invocation_sha256'] = digest(args)
+            config['task_readonly'] = outer_arguments(args)[1] == 'read-only'
             if evidence.is_relative_to(Path(config['cwd'])):
                 raise ValueError('task directory must not expose launcher evidence')
             if mode != 'shadow' and config.get('unsafe_git_metadata'):
@@ -212,16 +244,19 @@ def main():
                 process = subprocess.Popen(traced, start_new_session=True, stdin=subprocess.PIPE,
                                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 errors = []
-                def pump(source, dest, close=False):
+                commands = CommandEvidence()
+                def pump(source, dest, close=False, observe=False):
                     try:
                         while True:
                             data = source.read1(65536) if hasattr(source, 'read1') else source.read(65536)
                             if not data:
                                 break
+                            if observe:
+                                commands.feed(data)
                             dest.write(data); dest.flush()
                     except BrokenPipeError:
                         pass
-                    except OSError as error:
+                    except (OSError, ValueError, TypeError, AttributeError) as error:
                         errors.append(str(error))
                     finally:
                         if close:
@@ -231,7 +266,7 @@ def main():
                                 pass
                 input_stream = (open(Path(cwd) / 'inputs.md', 'rb') if options.profile == 'position'
                                 else sys.stdin.buffer)
-                readers = [threading.Thread(target=pump, args=(process.stdout, sys.stdout.buffer)),
+                readers = [threading.Thread(target=pump, args=(process.stdout, sys.stdout.buffer, False, True)),
                            threading.Thread(target=pump, args=(process.stderr, sys.stderr.buffer))]
                 for thread in readers:
                     thread.start()
@@ -245,7 +280,8 @@ def main():
                     writer.join(timeout=1)
                     input_stream.close()
                 if errors:
-                    raise RuntimeError('launcher pipe forwarding failed')
+                    raise RuntimeError('launcher pipe forwarding or command evidence failed: ' + '; '.join(errors))
+                write(evidence / 'commands.json', commands.finish())
             if proxy:
                 proxy.stop(); proxy = None
             events, complete = access_events(evidence, config, mode)

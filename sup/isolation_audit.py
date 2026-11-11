@@ -77,6 +77,19 @@ def seal(directory, config, run_id, mode, rc, complete, reason=None):
     return receipt
 
 
+def verify_commands(path):
+    data = json.loads(Path(path).read_text())
+    rows = data['commands']
+    if data.get('version') != 1 or type(data.get('agent_failed')) is not bool or not isinstance(rows, list):
+        raise ValueError('invalid command evidence')
+    if any(not isinstance(r, dict) or type(r.get('exit_code')) is not int or
+           r.get('status') not in ('completed', 'failed') for r in rows):
+        raise ValueError('invalid command exit evidence')
+    if data['agent_failed'] or (rows and not any(r['exit_code'] == 0 and r['status'] == 'completed' for r in rows)):
+        raise ValueError('FAILED: Codex error or every shell command failed despite CLI exit 0')
+    return data
+
+
 def verify(directory, require_enforce=True):
     directory = Path(directory)
     receipt = json.loads((directory / 'receipt.json').read_text())
@@ -99,6 +112,7 @@ def verify(directory, require_enforce=True):
     if events != json.loads((directory / 'access.json').read_text()):
         raise ValueError('derived access log differs from raw syscalls')
     if receipt['mode'] != 'shadow':
+        verify_commands(directory / 'commands.json')
         if any(e['would_deny'] and (e.get('opened') or e.get('connected')) for e in events):
             raise ValueError('actual access escaped the declared sandbox surface')
         proxy = [json.loads(s) for s in (directory / 'proxy.jsonl').read_text().splitlines()]

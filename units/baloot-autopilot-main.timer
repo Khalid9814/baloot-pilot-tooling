@@ -1,0 +1,10 @@
+# /home/khalid/.config/systemd/user/baloot-autopilot-main.timer
+[Unit]
+Description=Run the Baloot autopilot every minute
+
+[Timer]
+OnCalendar=*:*:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

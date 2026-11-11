@@ -1,0 +1,108 @@
+# Sourced by gate.sh (owner 2026-11-02 ~20:30Z: «نخفف الضغط»). Two things:
+# 1. gate_summary: a SHORT file (<= 200 lines) per gate run: one line per command (PASS/FAIL/INFRA + duration),
+#    and for each failure only its first 15 and last 25 output lines, plus the path of the full log. Agents read it first.
+# 2. Infrastructure failures (a command killed by the 2400 s timeout, or the gate-lock wait timing out) are NOT code
+#    failures: they are retried once without Codex instead of costing a Codex fix round.
+gate_summary() { # $1 = gate.log -> stdout (<= 200 lines)
+  awk -v LOG="$1" '
+    function flush(   i, s, e) {
+      if (cmd == "") return
+      st = failed ? (timedout || cmd ~ /gate lock/ ? "INFRA" : "FAIL") : "PASS"
+      line[++L] = sprintf("%-5s %5ss  %s", st, dur, substr(cmd, 1, 150))
+      if (failed) {
+        det[++D] = "## " st ": " substr(cmd, 1, 150)
+        e = (n < 15 ? n : 15); for (i = 1; i <= e; i++) det[++D] = "  " substr(buf[i], 1, 220)
+        if (n > 40) det[++D] = "  ... (" (n - 40) " lines omitted; full output in " LOG ")"
+        s = (n > 40 ? n - 24 : 16); for (i = s; i <= n; i++) if (i > 15) det[++D] = "  " substr(buf[i], 1, 220)
+      }
+      cmd = ""; failed = 0; timedout = 0; dur = 0; n = 0; delete buf
+    }
+    /^### TIMEOUT/ { timedout = 1; next }  # lesson 41: explicit exit-124 marker from gate_run
+    /^### FAILED/ { failed = 1; next }
+    /^### took / { dur = $3; sub(/s$/, "", dur); dur = dur + 0; flush(); next }  # numeric (string compare made "5" >= 2395)
+    /^### / { flush(); cmd = substr($0, 5); next }
+    { buf[++n] = $0 }
+    END {
+      flush()
+      p = 0; f = 0; inf = 0
+      for (i = 1; i <= L; i++) { if (line[i] ~ /^PASS/) p++; else if (line[i] ~ /^INFRA/) inf++; else f++ }
+      print "# Local CI gate summary: " p " passed, " f " failed, " inf " infrastructure"
+      print "Full log (read only the section you need): " LOG
+      print ""
+      for (i = 1; i <= L; i++) print line[i]
+      if (D) { print ""; print "# Failures (first 15 + last 25 lines each)" }
+      for (i = 1; i <= D; i++) print det[i]
+    }' "$1" | head -200
+}
+
+gate_only_infra() { # $1 = gate.log -> 0 when every failure is an infrastructure failure
+  local s; s=$(gate_summary "$1")
+  echo "$s" | grep -q '^INFRA' && ! echo "$s" | grep -q '^FAIL '
+}
+
+gate_and_fix() { # after the commit, before the push: 0 = gate passes, possibly after one Codex fix round
+  if declare -F regen_generated > /dev/null && regen_generated; then
+    git diff --cached --quiet || git commit -q -m "chore: regenerate generated artifacts (autopilot)"
+  fi
+  local_gate && { log "local CI gate passed"; return 0; }
+  if gate_only_infra "$W/gate.log"; then
+    # Lesson 48 (slot 1 queued 86 min): the in-place retry kept the heavy-check slot for a second 40 min run while every other
+    # slot waited. An infra-only result now ends the round at once: gate_failed records "(checks-infra" (not a fix round,
+    # lesson 41) and the PR re-queues behind the others (fair order, lesson 36).
+    log "local CI gate hit only infrastructure failures (timeout/lock); freeing the heavy-check slot and re-queueing (no Codex, not a fix round)"
+    return 1
+  fi
+  log "local CI gate failed ($(grep -c '^### FAILED' "$W/gate.log") checks); Codex fixing"
+  gate_summary "$W/gate.log" > .autopilot/local-gate-summary.md
+  cp "$W/gate.log" .autopilot/local-gate-full.log
+  gate_failures "$W/gate.log" | tail -400 > .autopilot/local-gate.log
+  local GATE_RERUN_LINE="After all edits: git add -A; if you changed packages/game-protocol/src run npm run generate:game-protocol; git add -A; re-run each command marked ### FAILED (heavy ones through bash /home/khalid/work/baloot-autopilot3/heavy.sh) LAST; do not run the full gate.py (the autopilot re-runs it right after you, lesson 42)."
+  local _cp=${pr:-${fixpr:-${adopt:-}}}
+  [ -n "$_cp" ] && [ -f "/home/khalid/work/baloot-autopilot3/baloot-state/github-ci-only-$_cp" ] && GATE_RERUN_LINE="Owner exception (#1527 c6699296350) for this PR: do NOT run gate.py or any heavy suite locally. Re-run only the failing light command(s) and the focused tests of files you changed, plus git diff --check; GitHub CI judges heavy lanes after push."
+  printf '%s\n' \
+    "The local CI gate failed on your commit. These are the same commands as the GitHub CI jobs that need no database." \
+    "READ FIRST: .autopilot/local-gate-summary.md (<= 200 lines: every command with PASS/FAIL and duration, first+last lines of each failure)." \
+    "Only if you need more, open the matching section of .autopilot/local-gate.log (failing sections) or .autopilot/local-gate-full.log (everything) with a bounded read (grep -n / sed -n ranges), never the whole file." \
+    "Read AGENTS.md and run its Git checks. Fix the ROOT cause of every failure properly: never skip or disable tests," \
+    "never weaken checks, lint rules, types or assertions. Re-run each failing command to prove it passes (heavy commands through the gate lock), then commit." \
+    "Never create an evidence/admission file in the repository for a gate repair; record LIBRARY_ADMISSION and the repair note in the PR body." \
+    "$GATE_RERUN_LINE" \
+    "Do not push." > "$W/gate-fix.md"
+  codex_run "$W/repo" "$W/gate-fix.md" "$W/gate-fix.out"
+  rm -f .autopilot/local-gate-full.log
+  if [ -n "$(git diff --name-only --diff-filter=U)" ] || [ -e "$(git rev-parse --git-dir)/MERGE_HEAD" ]; then git merge --abort 2>/dev/null; fi
+  git add -A; git diff --cached --quiet || git commit -q -m "fix: local CI gate findings (autopilot)" || git reset -q --hard HEAD
+  local_gate && { log "local CI gate passed after fix"; return 0; }
+  return 1
+}
+
+gate_failed() { # pr: pushed but the local gate still fails -> back to needs-fix with the SHORT summary as evidence
+  local pr=$1
+  if gate_only_infra "$W/gate.log"; then
+    # Lesson 41: only infrastructure failures (timeout / gate lock): NOT a PR defect. "(checks-infra" is not counted as a fix
+    # round (prep.sh) and a no-change round re-queues it so the gate simply runs again.
+    { echo "# Why PR #$pr left the queue (checks-infra: local CI gate timed out, NOT a code failure, $(date -u +%FT%TZ))"
+      echo "Every real check passed or did not run; the gate hit only infrastructure limits. Make NO code change for this."
+      echo; gate_summary "$W/gate.log"; } > "$S/evidence-$pr.md"
+    # Lesson 93 (owner 2026-11-09 «اعتمد الفحص الخفيف بعد انقطاعين»): after the 2nd infrastructure-only timeout of this PR, its
+    # local gate becomes the light gate; the heavy lanes are judged by the FULL GitHub CI, which stays required before merge.
+    local _it; _it=$(( $(cat "$S/infra-timeouts-$pr" 2>/dev/null || echo 0) + 1 )); echo "$_it" > "$S/infra-timeouts-$pr"
+    local _nlt; _nlt=$(gh pr view "$pr" -R "$R" --json title -q .title 2>/dev/null)
+    for _c in $(cat "$S/no-light-gate-codes" 2>/dev/null); do case "$_nlt" in *"($_c"*) _it=0 ;; esac; done  # lesson 118: never for HIGH-risk families
+    # Lesson 239: two independent reviews (Claude v49, Codex v50) read the owner's 2026-11-09 answer as possibly scoped to the four PRs
+    # named in the question; until OWN-PAST-CONFIRM (20b) is answered in chat (ledger line "OWNER chat LIGHT-GATE-2T"), fail closed:
+    # no automatic light gate after two timeouts (the PR keeps re-running the heavy gate; timeouts stay non-counting infra).
+    grep -qE "^- 20[0-9-]+T[0-9:]+Z OWNER chat LIGHT-GATE-2T Question: «[^»]+» Answer verbatim: «(نعم|اعتمد|اعتمده|موافق)»" /home/khalid/work/codex-tasks/claude-ledger.md 2>/dev/null || _it=0
+    if [ "$_it" -ge 2 ] && [ ! -e "$S/github-ci-only-$pr" ]; then
+      echo "owner 2026-11-09 light gate after 2 local timeouts (lesson 93); full GitHub CI still required" > "$S/github-ci-only-$pr"
+      log "PR #$pr: 2 local gate timeouts; light local gate from now on, heavy lanes judged by GitHub CI (owner 2026-11-09)"
+    fi
+  else
+    rm -f "$S/infra-timeouts-$pr"
+  { echo "# Why PR #$pr left the queue (checks: local CI gate, $(date -u +%FT%TZ))"
+    echo "The local CI gate (GitHub CI commands that need no database) still fails after one fix round:"
+    echo; gate_summary "$W/gate.log"; } > "$S/evidence-$pr.md"
+  fi
+  gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null
+  log "PR #$pr local CI gate still failing; back to needs-fix"
+}

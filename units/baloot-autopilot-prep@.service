@@ -1,0 +1,24 @@
+# /home/khalid/.config/systemd/user/baloot-autopilot-prep@.service
+[Unit]
+Description=Baloot autopilot preparation slot %i
+
+[Service]
+Type=oneshot
+ExecStart=/home/khalid/work/baloot-autopilot3/prep.sh %i
+TimeoutStartSec=infinity
+
+# /home/khalid/.config/systemd/user/baloot-autopilot-prep@.service.d/limits.conf
+# Supervisor 2026-10-30 (owner approved): preparation slots yield to interactive work and to the merge slot when the machine is busy.
+# Load was 17-27 on 16 cores; this does not reduce the work, it keeps the machine responsive and gives the merge slot priority.
+[Service]
+Nice=10
+CPUWeight=50
+IOWeight=50
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+
+# /home/khalid/.config/systemd/user/baloot-autopilot-prep@.service.d/tz-utc.conf
+[Service]
+# Supervisor 2026-11-05 (root fix, #1942 PASS locally then CI red): the machine is Asia/Riyadh but GitHub CI runs in UTC, so
+# timezone-dependent tests passed locally and failed in CI. Local gate, Codex runs and the auto-reviewer use UTC like CI.
+Environment=TZ=UTC

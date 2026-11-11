@@ -1,0 +1,9 @@
+# /home/khalid/.config/systemd/user/aqar-watchdog.service
+[Unit]
+Description=Baloot watchdog (stuck run / looping PR detector, notify-only)
+
+[Service]
+Type=oneshot
+ExecStart=/home/khalid/work/baloot-autopilot3/watchdog.sh
+Nice=15
+TimeoutStartSec=300

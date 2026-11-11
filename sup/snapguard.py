@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""Insert the snapshot guard after the shebang of the given scripts; atomic replace (new inode)."""
+import os, sys, shutil, time
+
+GUARD = '''# Supervisor 2026-11-04 (ROOT FIX): bash reads a running script from disk as it executes, so ANY in-place edit of this
+# file while a slot runs it shifts the bytes under it (slot 6 died with a syntax error at 08:43Z right after its gate passed,
+# and the finished CI-NIGHTLY-SECURITY task was lost before push). Every run now executes a private, immutable snapshot.
+if [ -z "${BALOOT_SNAPSHOT:-}" ]; then
+  find /tmp -maxdepth 1 -name 'baloot-snap-*' -mmin +1440 -delete 2>/dev/null
+  _snap=$(mktemp /tmp/baloot-snap-XXXXXX.sh) && cp "$0" "$_snap" && BALOOT_SNAPSHOT="$_snap" exec bash "$_snap" "$@"
+  echo "snapshot guard failed; refusing to run the live file" >&2; exit 1
+fi
+'''
+
+for p in sys.argv[1:]:
+    s = open(p).read()
+    if 'BALOOT_SNAPSHOT' in s:
+        print(p, 'already guarded'); continue
+    first, rest = s.split('\n', 1)
+    assert first.startswith('#!'), p
+    shutil.copy2(p, p + '.bak-snap-' + time.strftime('%m%d%H%M', time.gmtime()))
+    tmp = p + '.tmp-snap'
+    with open(tmp, 'w') as f:
+        f.write(first + '\n' + GUARD + rest)
+    os.chmod(tmp, os.stat(p).st_mode)
+    os.replace(tmp, p)
+    print(p, 'guarded')

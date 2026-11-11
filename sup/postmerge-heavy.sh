@@ -1,0 +1,52 @@
+#!/bin/bash
+# Lesson 237 (plan v50 postmerge_heavy_rule): the ONE executor of a POSTMERGE-HEAVY-<pr> check. Runs the full local gate on a clean
+# detached worktree at the merge SHA on main and, only on a pass, archives the log and appends the post-merge-main row to
+# baloot-state/heavy-gate-pass.tsv (utc, head=merge sha, branch=main, sha256, mode=post-merge-main, archived path).
+# Lesson 246 (plan v52 review P2-1): installs were silent (errors ignored, flutter skipped when not on PATH, logs deleted), so the
+# archived log could never prove them. Now: flutter PATH as prep.sh, every install must exit 0, each install's command + exit code
+# + output is part of the ONE archived log, and the merge SHA must be the PR's GitHub mergeCommit.
+# Usage: sup/postmerge-heavy.sh <pr> <merge-sha>   exit 0 = recorded pass
+set -uo pipefail
+pr=$1; sha=$2; repo=/home/khalid/work/baloot-platform; S=/home/khalid/work/baloot-autopilot3/baloot-state
+[[ "$pr" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "usage: <pr> <full 40-hex merge sha>" >&2; exit 2; }
+mc=$(gh pr view "$pr" -R Khalid9814/baloot-platform --json state,mergeCommit --jq 'select(.state=="MERGED") | .mergeCommit.oid' 2>/dev/null)
+[ "$mc" = "$sha" ] || { echo "PR #$pr mergeCommit is '${mc:-none}', not $sha; refusing" >&2; exit 2; }
+for _fr in "$HOME/development/flutter" "$HOME/flutter" /opt/flutter; do
+  [ -x "$_fr/bin/flutter" ] && { export FLUTTER_ROOT="$_fr"; export PATH="$_fr/bin:$_fr/bin/cache/dart-sdk/bin:$PATH"; break; }
+done
+git -C "$repo" fetch -q origin main || exit 3
+git -C "$repo" merge-base --is-ancestor "$sha" origin/main || { echo "$sha is not on origin/main" >&2; exit 2; }
+wt=$(mktemp -d /tmp/postmerge-$pr.XXXX); trap 'git -C "$repo" worktree remove --force "$wt/r" >/dev/null 2>&1; rm -rf "$wt"' EXIT
+git -C "$repo" worktree add -q --detach "$wt/r" "$sha" || exit 3
+L="$wt/postmerge.log"; rc=0
+step() {  # step <label> <dir> <cmd...>: runs, records command + exit code + output in the archived log
+  local label=$1 dir=$2; shift 2
+  echo "=== INSTALL $label: (cd $dir && $*)" >> "$L"
+  (cd "$wt/r/$dir" && "$@") >> "$L" 2>&1; local r=$?
+  echo "=== INSTALL $label EXIT $r" >> "$L"; return $r
+}
+step npm-root . npm ci --ignore-scripts --no-audit --no-fund || rc=10
+[ "$rc" = 0 ] && { step npm-api apps/api npm ci --ignore-scripts || rc=11; }
+if [ "$rc" = 0 ] && [ -f "$wt/r/apps/mobile/pubspec.yaml" ]; then
+  command -v flutter >/dev/null || { echo "=== INSTALL flutter-pub-get EXIT 127 (flutter not found)" >> "$L"; rc=12; }
+  [ "$rc" = 0 ] && { step flutter-pub-get apps/mobile timeout 600 flutter pub get --enforce-lockfile || rc=12; }
+fi
+if [ "$rc" = 0 ]; then
+  echo "=== GATE: gate.py --base $sha~1" >> "$L"
+  timeout 5400 /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate.py "$wt/r" --base "$sha~1" >> "$L" 2>&1; rc=$?
+  echo "=== GATE EXIT $rc" >> "$L"
+fi
+h=$(sha256sum "$L" | cut -c1-64); a=$S/gate-logs/$h.log; mkdir -p "$S/gate-logs"; cp -n "$L" "$a"
+# Diagnosis of POSTMERGE-HEAVY-1714 (2026-11-11): gate.py writes its per-command logs (gate-<sha12>-logs/), report
+# (gate-<sha12>.md) and summary next to the worktree, i.e. inside $wt, which the EXIT trap deletes; the archived log held only
+# truncated excerpts, so the real error ("Cannot find module '.prisma/client/default'") was lost. Keep them under
+# baloot-state/gate-logs/<sha256 of the archived log>/ before the trap runs.
+if compgen -G "$wt/gate-*" > /dev/null; then
+  mkdir -p "$S/gate-logs/$h" && cp -a "$wt"/gate-* "$S/gate-logs/$h/" 2>/dev/null \
+    && echo "gate per-command logs and report: $S/gate-logs/$h/" >&2 || echo "warning: could not copy gate logs to $S/gate-logs/$h/" >&2
+fi
+if [ "$rc" = 0 ]; then
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$sha" main "$h" post-merge-main "$a" >> "$S/heavy-gate-pass.tsv"
+  echo "POSTMERGE-HEAVY-$pr PASS at $sha (log $a)"; exit 0
+fi
+echo "POSTMERGE-HEAVY-$pr FAILED rc=$rc at $sha (log $a)"; exit 1

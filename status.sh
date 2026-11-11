@@ -1,0 +1,13 @@
+#!/bin/bash
+# Lightweight supervisor status snapshot (read-only).
+S=/home/khalid/work/baloot-autopilot3/baloot-state; L=/home/khalid/work/baloot-autopilot3/baloot-log.txt; R=Khalid9814/baloot-platform
+echo "now $(date -u +%FT%H:%MZ) merged_total=$(cat $S/merged)"
+gh pr list -R $R --state merged --limit 8 --json number,mergedAt --jq 'sort_by(.mergedAt)|reverse|.[:3][]|"merged #\(.number) \(.mergedAt)"'
+gh pr list -R $R --state open --limit 50 --json number,title,labels --jq '.[]|"#\(.number) \(.title[:42]) [\(.labels|map(.name|sub("autopilot:";""))|join(","))]"'
+echo "escalated: $(ls $S | grep ESCALATE | tr '\n' ' ')"
+echo "priority-task pending: $(ls $S | grep -c '^priority-task.md$')"
+echo "claims: $(ls $S/claims 2>/dev/null | tr '\n' ' ')"
+echo "--- slot"; grep -a -E 'PR #' $L | grep -v prep | tail -2 | cut -c1-150
+echo "--- prep"; grep -a '\[prep' $L | tail -3 | cut -c1-150
+journalctl --user --since "-6min" --no-pager 2>/dev/null | grep -c 'syntax error' | sed 's/^/syntax_errors_6min=/'
+uptime | sed 's/.*load/load/'

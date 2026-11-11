@@ -1,0 +1,12 @@
+# /home/khalid/.config/systemd/user/baloot-autopilot-prep1.timer
+[Unit]
+Description=Run Baloot autopilot preparation slot 1 every 5 minutes
+
+[Timer]
+OnCalendar=*:0/5
+RandomizedDelaySec=60
+Persistent=true
+Unit=baloot-autopilot-prep@1.service
+
+[Install]
+WantedBy=timers.target

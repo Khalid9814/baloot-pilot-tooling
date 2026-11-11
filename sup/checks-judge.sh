@@ -1,0 +1,24 @@
+#!/bin/bash
+# Supervisor 2026-11-08 (deep review P1: judging check runs by display name let a failed job in workflow A be hidden by a same-named
+# success in workflow B; queued workflow runs with no jobs yet were invisible). Judge per WORKFLOW instead:
+#   GitHub Actions: for each (workflow_id, event) take the NEWEST workflow run on <sha>; a run not completed -> "pending";
+#   otherwise every job of its latest attempt is reported. Other apps' check runs: newest per (app, name).
+# Output TSV: <key> <status> <conclusion> <url>    (key = "<workflow name> / <job name>" or "<app> / <check name>")
+# Exit 2 if the GitHub API could not be read (callers must fail closed).
+set -uo pipefail
+R=${R:-Khalid9814/baloot-platform}; sha=$1
+runs=$(gh api "repos/$R/actions/runs?head_sha=$sha&per_page=100" --paginate \
+  --jq '.workflow_runs[] | [.id, .workflow_id, .event, .created_at, .status, (.conclusion // ""), .name, .html_url] | @tsv' 2>/dev/null) || exit 2
+latest=$(printf '%s\n' "$runs" | awk -F'\t' 'NF {k=$2 "/" $3; if (!(k in t) || $4 > t[k]) {t[k]=$4; r[k]=$0}} END {for (k in r) print r[k]}')
+while IFS=$'\t' read -r id wf ev ca st co name url; do
+  [ -n "${id:-}" ] || continue
+  if [ "$st" != completed ]; then printf '%s\t%s\t%s\t%s\n' "$name ($ev) / (workflow run)" "$st" "" "$url"; continue; fi
+  jobs=$(gh api "repos/$R/actions/runs/$id/jobs?per_page=100&filter=latest" --paginate \
+    --jq '.jobs[] | [.name, .status, (.conclusion // ""), .html_url] | @tsv' 2>/dev/null) || exit 2
+  if [ -z "$jobs" ]; then printf '%s\t%s\t%s\t%s\n' "$name ($ev) / (no jobs)" completed "$co" "$url"; continue; fi
+  printf '%s\n' "$jobs" | awk -F'\t' -v p="$name ($ev) / " 'NF {print p $1 "\t" $2 "\t" $3 "\t" $4}'
+done <<< "$latest"
+other=$(gh api "repos/$R/commits/$sha/check-runs?per_page=100" --paginate \
+  --jq '.check_runs[] | select(.app.slug != "github-actions") | [(.app.slug + " / " + .name), .status, (.conclusion // ""), .html_url, (.started_at // "9999")] | @tsv' 2>/dev/null) || exit 2
+printf '%s\n' "$other" | awk -F'\t' 'NF {if (!($1 in t) || $5 > t[$1]) {t[$1]=$5; r[$1]=$1 "\t" $2 "\t" $3 "\t" $4}} END {for (k in r) print r[k]}'
+exit 0

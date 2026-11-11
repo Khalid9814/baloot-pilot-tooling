@@ -1,0 +1,14 @@
+# /home/khalid/.config/systemd/user/baloot-autopilot-main.service
+[Unit]
+Description=Baloot autopilot on Khalid9814/baloot-platform (Codex, 10 PRs)
+
+[Service]
+Type=oneshot
+ExecStart=/home/khalid/work/baloot-autopilot3/baloot.sh
+TimeoutStartSec=infinity
+
+# /home/khalid/.config/systemd/user/baloot-autopilot-main.service.d/tz-utc.conf
+[Service]
+# Supervisor 2026-11-05 (root fix, #1942 PASS locally then CI red): the machine is Asia/Riyadh but GitHub CI runs in UTC, so
+# timezone-dependent tests passed locally and failed in CI. Local gate, Codex runs and the auto-reviewer use UTC like CI.
+Environment=TZ=UTC

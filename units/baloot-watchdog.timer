@@ -1,0 +1,11 @@
+# /home/khalid/.config/systemd/user/aqar-watchdog.timer
+[Unit]
+Description=Run the Baloot watchdog every 10 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=10min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

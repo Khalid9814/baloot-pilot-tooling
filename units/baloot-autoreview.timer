@@ -1,0 +1,8 @@
+# /home/khalid/.config/systemd/user/baloot-autoreview.timer
+[Unit]
+Description=Baloot auto-review every 5 min
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+[Install]
+WantedBy=timers.target

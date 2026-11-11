@@ -57,7 +57,20 @@ PATH = re.compile(r'(?<![\w/])(?:\./)?(?:[\w.@+-]+/)*[\w.@+-]+\.(?:[cm]?[jt]sx?|
 def cited_paths(text, repo):
     out = set()
     text = text.replace(str(repo.resolve()) + '/', '')
+    in_thread = False
     for line in text.splitlines():
+        # Lesson 333 (#1728, 22:11Z): a review thread's body cites policy references ("AGENTS.md reference:
+        # [AGENTS.md:L57-L63](...)") and neighbouring files as prose; only the thread's anchored path is a file
+        # the finding asks to change. Inside a "## THREAD <id> (<path>:<line>)" section, cite only that anchor.
+        _t = re.match(r'#{1,6} THREAD \S+ \(([^():\s]+)(?::\d+)?\)', line.strip())
+        if _t:
+            in_thread = True
+            out.add(_t[1].removeprefix('./'))
+            continue
+        if re.match(r'#{1,6} ', line.strip()):
+            in_thread = False
+        if in_thread:
+            continue
         # Lesson 331 (#1726, 21:20Z): the gate summary lists every pinned test that RAN ("pinned contract tests (17): a b c",
         # "PASS ..."/"FAIL ...: <list>", "ok N - ...", "# Subtest"); those are not failures and must not trigger a scope
         # escalation. Only failure lines (not ok, ✖, Error, stack frames, file:line findings) can cite an out-of-scope path.

@@ -410,6 +410,20 @@ class RuntimeTests(unittest.TestCase):
         receipt=json.loads(next(state.glob('isolation/*/receipt.json')).read_text())
         self.assertFalse(receipt['launcher_complete'])
 
+    def test_ordinary_task_failure_has_no_isolation_escalation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);(root/'isolation-mode').write_text('enforce')
+            cfg=fixture_config(root)
+            with patch.object(isolate,'STATE',root),patch.object(sys,'argv',['isolate.py','--','codex','exec','-C',str(root/'task'),'-']), \
+                 patch.object(isolate,'configuration',return_value=cfg), \
+                 patch.object(isolate,'preflight',side_effect=isolate.TaskFailed('ordinary task failure',7)), \
+                 patch('subprocess.call') as original, patch('subprocess.Popen') as launch, \
+                 contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(isolate.main(),7)
+            self.assertFalse(list(root.glob('ESCALATE-*')))
+            self.assertFalse(json.loads(next(root.glob('isolation/*/receipt.json')).read_text())['launcher_complete'])
+            original.assert_not_called();launch.assert_not_called()
+
     def test_shadow_keeps_exact_original_command(self):
         rc,state,original,launch,command=self.invoke('shadow')
         self.assertEqual(rc,0);original.assert_called_once_with(command);launch.assert_not_called()

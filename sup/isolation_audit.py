@@ -9,6 +9,12 @@ import re
 from isolation_policy import digest, visible
 
 
+class TaskFailed(ValueError):
+    def __init__(self, message, code=1):
+        super().__init__(message)
+        self.code = code if code > 0 else 128 - code
+
+
 def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
@@ -108,7 +114,7 @@ def verify_commands(path):
            r.get('status') not in ('completed', 'failed') for r in rows):
         raise ValueError('invalid command exit evidence')
     if data['agent_failed'] or (rows and not any(r['exit_code'] == 0 and r['status'] == 'completed' for r in rows)):
-        raise ValueError('FAILED: Codex error or every shell command failed despite CLI exit 0')
+        raise TaskFailed('FAILED: Codex error or every shell command failed despite CLI exit 0')
     return data
 
 

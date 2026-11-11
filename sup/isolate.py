@@ -27,7 +27,7 @@ import uuid
 
 from isolation_policy import configuration, digest, sandbox, BWRAP_FLAGS, outer_arguments, surface
 from isolation_proxy import Proxy
-from isolation_audit import access_events, seal, verify
+from isolation_audit import access_events, seal, verify, TaskFailed
 
 ROOT = Path(__file__).resolve().parent.parent
 STATE = ROOT / 'baloot-state'
@@ -242,7 +242,7 @@ def main():
             traced = ['strace', '-ff', '-ttt', '-yy', '--decode-pids=pidns', '-s', '4096', '-o', str(evidence / 'trace'),
                       '-e', 'trace=open,openat,openat2,connect,clone,clone3,fork,vfork', *launch]
             def interrupted(signum, frame):
-                raise InterruptedError('launcher interrupted by signal %s' % signum)
+                raise TaskFailed('launcher interrupted by signal %s' % signum, 128 + signum)
             for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
                 signal.signal(sig, interrupted)
             if mode == 'shadow':
@@ -262,7 +262,11 @@ def main():
                             if not data:
                                 break
                             if observe:
-                                commands.feed(data)
+                                try:
+                                    commands.feed(data)
+                                except (ValueError, TypeError, AttributeError) as error:
+                                    errors.append(str(error))
+                                    observe = False  # drain remaining pipe; never deadlock the child
                             dest.write(data); dest.flush()
                     except BrokenPipeError:
                         pass
@@ -296,12 +300,15 @@ def main():
                 proxy.stop(); proxy = None
             events, complete = access_events(evidence, config, mode)
             write(evidence / 'access.json', events)
-            if mode != 'shadow' and (rc != 0 or not complete):
-                raise RuntimeError('sandbox task failed or syscall evidence incomplete (exit %s)' % rc)
+            if mode != 'shadow':
+                if rc != 0:
+                    raise TaskFailed('sandbox task exited %s' % rc, rc)
+                if not complete:
+                    raise RuntimeError('syscall evidence incomplete')
             if mode != 'shadow' and output:
                 answer = result / 'answer'
                 if not answer.is_file() or answer.is_symlink():
-                    raise RuntimeError('sandbox task produced no answer')
+                    raise TaskFailed('sandbox task produced no answer')
                 # Publish only after the sealed evidence has been verified below.
         write(evidence / 'config.json', config)
         seal(evidence, config, run_id, mode, rc, complete, reason)
@@ -322,9 +329,13 @@ def main():
         if proxy:
             proxy.stop(); proxy = None
         write(evidence / 'config.json', config)
-        seal(evidence, config, run_id, mode, 125, False, reason)
-        escalate(run_id, reason)
-        return 125
+        failure_code = error.code if isinstance(error, TaskFailed) else 125
+        seal(evidence, config, run_id, mode, failure_code, False, reason)
+        if isinstance(error, TaskFailed):
+            print('ISOLATION TASK FAILED: ' + reason, file=sys.stderr)
+        elif mode != 'shadow':
+            escalate(run_id, reason)
+        return failure_code
     finally:
         if transport:
             transport.cleanup()

@@ -564,3 +564,5 @@ STANDING LESSONS (Baloot; read /home/khalid/work/codex-tasks/BRIEF-CORE.md too â
 267. P2-8: Isolation mode is required policy, never a default. Missing, empty, malformed or non-regular mode files must refuse before any launch, including prove, so deleting enforce policy cannot silently downgrade to shadow. (2026-11-11)
 
 268. P2-9: A missing protocol or trace-parser library is not permission to invent a security parser silently. Inventory installed packages first, cite exact protocol/version documentation, record a bounded exception with edge and bypass tests, and leave non-author approval explicit. (2026-11-11)
+
+269. P3-2: Task exit failures, timeout signals and all-failed shell work are FAILED task evidence, not isolation breaches. Withhold publication and preserve the task exit code; reserve ESCALATE-isolation for boundary or evidence failures in enforced runs. (2026-11-11)

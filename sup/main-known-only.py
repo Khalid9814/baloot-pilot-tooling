@@ -13,6 +13,14 @@ try:
            if l.strip() and not l.lstrip().startswith("#") and l.count("|") == 2]
 except OSError:
     sys.exit(1)
+# Owner 2026-11-11 DAILY-POLISH F2: also read the AUTO registry written after every main baseline (sup/main-known-auto.py: exact
+# failing test names on clean origin/main), same format, beside the manual file. A missing auto file adds nothing.
+import os
+try:
+    reg += [l.split("|")[0].strip() for l in open(os.path.join(os.path.dirname(os.path.abspath(reg_path)), "main-known-failures.auto.txt"), encoding="utf-8")
+            if l.strip() and not l.lstrip().startswith("#") and l.count("|") == 2]
+except OSError:
+    pass
 reg = [r for r in reg if len(r) >= 20]
 if not reg:
     sys.exit(1)

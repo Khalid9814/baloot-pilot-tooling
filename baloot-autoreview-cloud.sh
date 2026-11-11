@@ -163,8 +163,16 @@ while read -r n h l; do
   rounds=$(grep -ac "fixing PR #$n " "$A/baloot-log.txt")
   # Owner 2026-11-08 («اي مشكلة تصير للوكلاء ... لازم نعكسها بالقواعد»): the cloud reviewers' system prompt is fixed at session
   # creation, so every job carries the CURRENT standing lessons; the reviewer enforces them as review criteria (a violation is a finding).
-  jobmsg=$(printf 'Claude review job pr=%s sha=%s rounds=%s\n\nFOLLOWUP RULE (lesson 107): every "## FOLLOWUP <slug>" block you write MUST contain a line "THREAD-ID: <the GitHub review thread id PRRT_...>" it defers, and after deferring you MUST reply to and RESOLVE that thread so no later pass defers it again.\n\nSTANDING LESSONS (supervisor, current; enforce as review criteria, a violation is a finding):\n%s\n' \
-    "$n" "$h" "$rounds" "$(cat "$A/rules/standing-lessons.md" 2>/dev/null)")
+  # Owner 2026-11-11 DAILY-POLISH P1: the job carries a DIGEST of the lessons (number + first 220 characters each, sup/lessons-digest.py,
+  # rebuilt here every run) instead of the full ~140 KB file; the reviewer asks the supervisor for any full text. If no digest can be
+  # read, the full file is sent as before (fail safe, never an empty lesson block).
+  /usr/bin/python3 "$A/sup/lessons-digest.py" "$A/rules/standing-lessons.md" "$A/rules/standing-lessons.digest.md" > /dev/null 2>&1 \
+    || log "lessons digest not rebuilt (using the previous digest or the full lessons)"
+  _lessons=$(cat "$A/rules/standing-lessons.digest.md" 2>/dev/null)
+  _lhead="STANDING LESSONS DIGEST (supervisor, current; each line = a lesson number + its first 220 characters; enforce them as review criteria, a violation is a finding). The full text of any lesson is kept in the repo-independent pilot (baloot-autopilot3/rules/standing-lessons.md, not in the PR repository); the supervisor will provide it on request: name the lesson number you need."
+  [ -n "$_lessons" ] || { _lessons=$(cat "$A/rules/standing-lessons.md" 2>/dev/null); _lhead="STANDING LESSONS (supervisor, current; enforce as review criteria, a violation is a finding):"; }
+  jobmsg=$(printf 'Claude review job pr=%s sha=%s rounds=%s\n\nFOLLOWUP RULE (lesson 107): every "## FOLLOWUP <slug>" block you write MUST contain a line "THREAD-ID: <the GitHub review thread id PRRT_...>" it defers, and after deferring you MUST reply to and RESOLVE that thread so no later pass defers it again.\n\n%s\n%s\n' \
+    "$n" "$h" "$rounds" "$_lhead" "$_lessons")
   # Lesson 282: the job message embeds the standing lessons (133 KB > Linux MAX_ARG_STRLEN 128 KiB), so passing it as one argv
   # element failed with E2BIG ("Argument list too long") and no cloud review was dispatched for hours. Feed it on stdin instead.
   if printf '%s' "$jobmsg" | claude -p --cloud "$sid" >> "$C/dispatch.log" 2>&1; then

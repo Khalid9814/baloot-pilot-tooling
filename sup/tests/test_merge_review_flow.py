@@ -21,4 +21,4 @@ class MergeReviewTests(unittest.TestCase):
    subprocess.run(['bash','-c',script],env=env,check=True)
    argv=Path(t+'/args').read_text().splitlines()
    self.assertEqual(argv[argv.index('--flow')+1],'prep-review')
-   self.assertEqual(argv[argv.index('-s')+1],'read-only')
+   self.assertEqual(argv[argv.index('-s')+1],'workspace-write')

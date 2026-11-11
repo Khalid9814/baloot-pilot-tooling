@@ -13,7 +13,10 @@
     "units/*.service",
     "units/*.timer",
     "sup/tests/fixtures/**",
+    "sup/enforce-*.json",
+    "sup/enforcement-evidence.md",
     "hooks/*",
+    "sup/git-bin/git",
     "LESSONS.md",
     "SUPERVISOR.md",
     "SUPERVISOR_CHECK.md",
@@ -31,6 +34,10 @@
     {
       "path": ".gate.lock.2",
       "reason": "outside declared source inventory"
+    },
+    {
+      "path": ".github-ask.lock",
+      "reason": "runtime/backup or sensitive file rule: *.lock"
     },
     {
       "path": ".main-baseline.lock",
@@ -102,6 +109,10 @@
     },
     {
       "path": "autoreview/cloud/pool.bak-0952",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "autoreview/cloud/pool.bak-1346",
       "reason": "runtime/backup or sensitive file rule: *.bak*"
     },
     {
@@ -489,6 +500,10 @@
       "reason": "runtime/backup or sensitive file rule: *.bak*"
     },
     {
+      "path": "baloot-autoreview-cloud.sh.bak-polish-p1.1794407696",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
       "path": "baloot-log.txt",
       "reason": "outside declared source inventory"
     },
@@ -555,6 +570,10 @@
     {
       "path": "clean-runs.log",
       "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "clean-runs.sh.bak-polish-p3.1794407999",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
     },
     {
       "path": "deferred-release.sh.bak-152943",
@@ -654,6 +673,10 @@
     },
     {
       "path": "mergegate.sh.bak-pid0020",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "mergegate.sh.bak-polish-p2.1794407841",
       "reason": "runtime/backup or sensitive file rule: *.bak*"
     },
     {
@@ -873,6 +896,14 @@
       "reason": "outside declared source inventory"
     },
     {
+      "path": "sup/accept-packet.sh.bak-polish-f3.1794407443",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "sup/accept-packet.sh.bak-polish-f3x.1794407533",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
       "path": "sup/ack.sh.bak-98.1794231739",
       "reason": "runtime/backup or sensitive file rule: *.bak*"
     },
@@ -941,11 +972,27 @@
       "reason": "runtime/backup or sensitive file rule: *.bak*"
     },
     {
+      "path": "sup/main-baseline.sh.bak-polish-f2.1794407347",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "sup/main-known-only.py.bak-polish-f2.1794407347",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
       "path": "sup/p2defer.log",
       "reason": "runtime/backup or sensitive file rule: *.log"
     },
     {
       "path": "sup/postmerge-heavy.sh.bak-diag1714.1794387226",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "sup/queue-gate.sh.bak-polish-f3.1794407443",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "sup/queue-gate.sh.bak-polish-f3x.1794407533",
       "reason": "runtime/backup or sensitive file rule: *.bak*"
     },
     {
@@ -967,6 +1014,14 @@
     {
       "path": "sup/stack-1675.md",
       "reason": "outside declared source inventory"
+    },
+    {
+      "path": "sup/tests/test_verifier_slice.py.bak-polish-f3x.1794407533",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "sup/verifier-slice-check.py.bak-polish-f3x.1794407533",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
     },
     {
       "path": "tracker.log",
@@ -997,27 +1052,19 @@
       "reason": "runtime/backup or sensitive file rule: *.bak*"
     },
     {
+      "path": "watchdog.py.bak-polish-f1.1794407292",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
       "path": "watchdog.py.bak-prerev.1794183448",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "watchdog.sh.bak-polish-f4.1794407629",
       "reason": "runtime/backup or sensitive file rule: *.bak*"
     }
   ],
   "excluded_trees": [
-    {
-      "path": ".agents/",
-      "reason": "runtime/non-tooling tree"
-    },
-    {
-      "path": ".aws/",
-      "reason": "runtime/non-tooling tree"
-    },
-    {
-      "path": ".codex/",
-      "reason": "runtime/non-tooling tree"
-    },
-    {
-      "path": ".git/",
-      "reason": "runtime/non-tooling tree"
-    },
     {
       "path": "__pycache__/",
       "reason": "runtime/non-tooling tree"

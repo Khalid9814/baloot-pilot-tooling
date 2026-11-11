@@ -3,7 +3,7 @@
 # before the supervisor queues a hand-written packet, a read-only Codex dry run on fresh main lists every repository rule that would need
 # a path outside EXPECTED_FILES. Usage: sup/packet-dryrun.sh <packet.md>   -> prints the report; exit 0 = SCOPE_OK, 2 = SCOPE_GAPS.
 set -uo pipefail
-source /home/khalid/work/baloot-autopilot3/sup/pilot-git.sh
+# source /home/khalid/work/baloot-autopilot3/sup/pilot-git.sh  # disabled with prep.sh/baloot.sh (lessons 301, round-5 P2-21) until re-qualified
 pk=$1; D=/home/khalid/work/baloot-autopilot3; base=/home/khalid/work/baloot-platform  # lesson 148: main-baseline/repo is rebuilt and may not exist
 wt=$(mktemp -d /tmp/dryrun.XXXX); out=$wt.out
 git -C "$base" fetch -q origin main || exit 1

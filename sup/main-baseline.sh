@@ -40,6 +40,10 @@ if [ -s "$W/baseline.json" ]; then
   cp "$W/baseline.json" "$S/main-baseline.json.tmp" && mv "$S/main-baseline.json.tmp" "$S/main-baseline.json"
   python3 -c "import json;d=json.load(open('$S/main-baseline.json'));print('\n'.join(k for k,v in d['steps'].items() if v not in (0,None)))" > "$S/main-baseline-failing.txt"
   log "main baseline on ${sha:0:8}: gate rc=$rc, $(grep -c . "$S/main-baseline-failing.txt") step(s) failing on main"
+  # Owner 2026-11-11 DAILY-POLISH F2: the EXACT names of the tests failing on this clean main -> main-known-failures.auto.txt (replaced
+  # each baseline; read by sup/main-known-only.py beside the manual registry). Exact names only, never broadened.
+  _mk=$(/usr/bin/python3 "$D/sup/main-known-auto.py" "$sha" "$S/main-known-failures.auto.txt" "$W/gate.log" "$W"/gate-*-logs/*.log 2>&1) \
+    && log "auto main-known registry: $_mk" || log "auto main-known registry NOT written: ${_mk:0:200}"
 else
   log "main baseline on ${sha:0:8}: no result (gate rc=$rc); previous baseline kept"
 fi

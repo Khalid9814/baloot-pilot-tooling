@@ -69,5 +69,8 @@ if [ -z "$(find "$stamp" -mmin -1440 2>/dev/null)" ]; then
   echo "$(date -u +%FT%TZ) deep-clean runs=$r tmp_worktrees=$w nm_cache=$c avail_before=$b2 avail_after=$a2" >> "$out"
 fi
 
+# Owner 2026-11-11 DAILY-POLISH P3/P4 (disk 79%): whole run dirs and Baloot /tmp worktrees idle > 24 h and unused, and pilot test
+# runners / codex exec older than 6 h whose run is gone (explicit PIDs, SIGTERM). Each removal/kill is logged (sup/reap.py).
+timeout 900 /usr/bin/python3 /home/khalid/work/baloot-autopilot3/sup/reap.py orphans disk > /dev/null 2>> "$out"
 # lesson 67: sweep stale Baloot test temp dirs (>2h) from /tmp
 /home/khalid/work/baloot-autopilot3/sup/tmp-clean.sh

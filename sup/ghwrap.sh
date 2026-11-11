@@ -39,9 +39,11 @@ _gh_call() {
   [ "$ro" = 0 ] && rm -rf "$d" 2>/dev/null
   printf '%s %s %s %s %s\n' "$now" "${BALOOT_HOST:-khalidWorks}" "${GH_ROLE:-?}/$(basename "${BASH_SOURCE[2]:-$0}" | sed s/^baloot-snap-.*/main/)" "${1:-}" "${2:-} $(printf '%s' "$*" | grep -oE -- '--json [A-Za-z,]+' | tr ' ' '=')" >> /home/khalid/work/baloot-autopilot3/baloot-state/gh-calls.log 2>/dev/null
   if [ "$ro" = 1 ] && [ -z "${GH_NOCACHE:-}" ]; then
-    mkdir -p "$d"; out=$(command gh "$@"; echo x); rc=$?; out=${out%x}
+    # lesson 316: rc must be gh's own exit (the old "; echo x" made it always 0, so failed calls were cached and
+    # reported as success); a concurrent write call may rm -rf "$d" mid-read: recreate it, never fail on the cache write.
+    mkdir -p "$d"; out=$(command gh "$@"; r=$?; echo x; exit "$r"); rc=$?; out=${out%x}
     printf '%s' "$out"
-    [ "$rc" = 0 ] && printf '%s' "$out" > "$f.$$" && mv -f "$f.$$" "$f"
+    [ "$rc" = 0 ] && mkdir -p "$d" && { printf '%s' "$out" > "$f.$$" && mv -f "$f.$$" "$f"; } 2>/dev/null
     return "$rc"
   fi
   command gh "$@"

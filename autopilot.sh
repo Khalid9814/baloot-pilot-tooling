@@ -10,7 +10,7 @@ D=/home/khalid/work/baloot-autopilot3
 LOG=$D/baloot-log.txt
 MODEL=gpt-6.1-terra  # OWNER 2026-11-03: sol stopped, terra for all reviews
 export PATH=/home/khalid/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
-source /home/khalid/work/baloot-autopilot3/sup/pilot-git.sh
+# source /home/khalid/work/baloot-autopilot3/sup/pilot-git.sh  # disabled with prep.sh/baloot.sh (lessons 301, round-5 P2-21) until re-qualified
 log() { echo "$(date -u +%FT%TZ) $*" >> "$LOG"; }
 SHADOW_LOG=$LOG; export SHADOW_LOG
 . "$D/sup/shadow.sh"

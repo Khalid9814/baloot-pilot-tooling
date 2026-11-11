@@ -88,7 +88,17 @@ def command_options(command, position=False):
     return cwd, output, args
 
 
+def descendant_environment():
+    env = dict(os.environ)
+    env.pop('BASH_FUNC_git%%', None)
+    env.pop('BASH_FUNC_gh%%', None)
+    shim = str(ROOT / 'sup/git-bin')
+    env['PATH'] = ':'.join(p for p in env.get('PATH', '').split(':') if p.rstrip('/') != shim)
+    return env
+
+
 def guarded_popen(command, shadow=False, **kwargs):
+    kwargs.setdefault('env', descendant_environment())
     read_fd, write_fd = os.pipe()
     try:
         process = subprocess.Popen([sys.executable, str(ROOT / 'sup/isolation_guard.py'),
@@ -283,7 +293,7 @@ def main():
     if options.prove or options.profile == 'position':
         mode = 'prove' if mode != 'enforce' else mode
     if mode == 'off':
-        return subprocess.call(command)
+        return subprocess.call(command, env=descendant_environment())
     run_id = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime()) + '-' + uuid.uuid4().hex[:12]
     evidence = STATE / 'isolation' / run_id
     evidence.mkdir(parents=True, mode=0o700)
@@ -357,7 +367,7 @@ def main():
                 launch = sandbox(config, str(work / 'egress.sock'), str(result),
                                  [*args, '-C', config['cwd'], '-o', '/run/result/answer'])
             traced = ['strace', '-ff', '-ttt', '-yy', '--decode-pids=pidns', '-s', '4096', '-o', str(evidence / 'trace'),
-                      '-e', 'trace=open,openat,openat2,connect,clone,clone3,fork,vfork', *launch]
+                      '-e', 'trace=open,openat,openat2,connect,clone,clone3,fork,vfork,execve,execveat,kill,tkill,tgkill,pidfd_send_signal', *launch]
             def interrupted(signum, frame):
                 raise TaskFailed('launcher interrupted by signal %s' % signum, 128 + signum)
             for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
@@ -450,7 +460,13 @@ def main():
                     stamp_position_time(answer, config)
                 (evidence / 'answer.sha256').write_text(hashlib.sha256(answer.read_bytes()).hexdigest() + '\n')
                 # Publish only after the sealed evidence has been verified below.
-        verify_git_config(config)
+        try:
+            verify_git_config(config)
+        except ValueError as error:
+            if mode != 'shadow':
+                raise
+            config['git_config_observation'] = str(error)
+            print('ISOLATION SHADOW OBSERVED: ' + str(error), file=sys.stderr)
         write(evidence / 'config.json', config)
         seal(evidence, config, run_id, mode, rc, complete, reason)
         if mode != 'shadow':

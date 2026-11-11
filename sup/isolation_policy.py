@@ -85,9 +85,15 @@ def configuration(cwd, profile='task'):
         raise ValueError('read-only CLI login/config bind sources unavailable')
     # Enforce never adds the old sibling gitdir to the task's readable surface.
     dotgit = cwd / '.git'
-    unsafe_git_metadata = (dotgit.is_file() or dotgit.is_symlink() or
-                           (dotgit / 'commondir').exists() or
-                           (dotgit / 'objects/info/alternates').exists())
+    metadata = dotgit
+    if dotgit.is_file() and not dotgit.is_symlink():
+        value = dotgit.read_text().strip()
+        if not value.startswith('gitdir: '): raise ValueError('invalid gitdir pointer')
+        metadata = (dotgit.parent / value[8:]).resolve(strict=True)
+    unsafe_git_metadata = (dotgit.is_symlink() or
+                           (dotgit.is_file() and metadata.parent != cwd.parent) or
+                           (metadata / 'commondir').exists() or
+                           (metadata / 'objects/info/alternates').exists())
     # nm-cache uses hard links. Read-only mounts prevent writes through those
     # aliases from mutating the host caches or another task's dependencies.
     dependency_trees = []
@@ -103,7 +109,7 @@ def configuration(cwd, profile='task'):
                for p in Path(__file__).parent.glob('isola*.py')}
     controls = git_config_snapshot(cwd)
     for name in ('config', 'hooks', 'info', 'config.worktree'):
-        path = dotgit / name
+        path = metadata / name
         if path.is_symlink():
             raise ValueError('git control metadata may not be a symlink')
     codex_home = '/run/sol-codex-' + uuid.uuid4().hex
@@ -141,6 +147,11 @@ def surface(config):
         if contained(mount['target'], config['cwd']):
             mounts.append(mount)
     dotgit = Path(config['cwd']) / '.git'
+    if dotgit.is_file() and not dotgit.is_symlink():
+        bind('ro-bind', str(dotgit))
+        value = dotgit.read_text().strip()
+        if not value.startswith('gitdir: '): raise ValueError('invalid gitdir pointer')
+        dotgit = (dotgit.parent / value[8:]).resolve(strict=True)
     if dotgit.is_dir() and not dotgit.is_symlink():
         # Pin the directory itself so its protected child mountpoints cannot
         # be bypassed by replacing the whole .git directory.
@@ -194,7 +205,7 @@ def outer_arguments(args):
 def sandbox(config, socket_path, answer_dir, args):
     """No host root/home/tmp/run bind; the only egress is a Unix proxy socket."""
     if config.get('unsafe_git_metadata'):
-        raise ValueError('sandbox refuses external or shared git metadata')
+        raise ValueError('sandbox refuses unscoped external or shared git metadata')
     if surface(config) != {k: config[k] for k in ('mounts', 'skeleton_dirs')}:
         raise ValueError('recorded mount table differs from sandbox policy')
     dynamic = {'{socket}': socket_path, '{answer}': answer_dir,

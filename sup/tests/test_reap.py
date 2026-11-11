@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Tests for DAILY-POLISH P3/P4 sup/reap.py with synthetic process tables and temp dirs. Run: python3 -m unittest sup/tests/test_reap.py"""
+import importlib.util, os, subprocess, tempfile, time, unittest
+
+SUP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+_s = importlib.util.spec_from_file_location("reap", os.path.join(SUP, "reap.py")); reap = importlib.util.module_from_spec(_s); _s.loader.exec_module(reap)
+UNIT = "/user.slice/user-1000.slice/user@1000.service/app.slice/app-baloot\\x2dautopilot\\x2dprep.slice/baloot-autopilot-prep@7.service"
+AQAR = "/user.slice/user-1000.slice/user@1000.service/app.slice/app-aqar\\x2dautopilot\\x2dprep.slice/aqar-autopilot-prep@2.service"
+OLD = 3 * 24 * 3600
+
+
+def age(path, secs):
+    t = time.time() - secs
+    for root, dirs, files in os.walk(path):
+        for n in dirs + files:
+            os.utime(os.path.join(root, n), (t, t), follow_symlinks=False)
+    os.utime(path, (t, t))
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.t = tempfile.TemporaryDirectory(); d = self.d = self.t.name
+        self.runs = f"{d}/baloot-runs"; os.makedirs(self.runs)
+        reap.RUNS, reap.LOG, reap.CLOG = self.runs, f"{d}/log.txt", f"{d}/clean.log"
+
+    def tearDown(self):
+        self.t.cleanup()
+
+    def run_dir(self, name, secs):
+        p = f"{self.runs}/{name}"; os.makedirs(f"{p}/repo/x"); open(f"{p}/task.md", "w").close(); age(p, secs); return p
+
+
+class Disk(Base):
+    def test_removes_only_idle_unused_run_dirs(self):
+        old, new, used, base = self.run_dir("prep1.aaaa", OLD), self.run_dir("prep1.bbbb", 3600), self.run_dir("prep2.cccc", OLD), self.run_dir("main-baseline", OLD)
+        ps = [(1, f"{used}/repo", ["node", "x"], UNIT, 0)]
+        removed, _ = reap.disk(False, ps=ps, runs=self.runs, repo=f"{self.d}/none")
+        self.assertEqual(removed, [old])
+        self.assertFalse(os.path.exists(old)); self.assertTrue(os.path.exists(new) and os.path.exists(used) and os.path.exists(base))
+        self.assertIn(f"removed run dir {old}", open(reap.CLOG).read()); self.assertIn("disk cleanup: removed 1 run dir", open(reap.LOG).read())
+
+    def test_fresh_file_inside_keeps_dir(self):
+        p = self.run_dir("prep3.dddd", OLD); open(f"{p}/new.log", "w").close()
+        self.assertEqual(reap.disk(False, ps=[], runs=self.runs, repo=f"{self.d}/none")[0], [])
+
+    def test_argv_reference_keeps_dir(self):
+        p = self.run_dir("prep3.eeee", OLD)
+        self.assertEqual(reap.disk(False, ps=[(1, "/", ["bash", f"{p}/task.md"], "", 0)], runs=self.runs, repo=f"{self.d}/none")[0], [])
+
+    def test_dry_run_changes_nothing(self):
+        p = self.run_dir("prep1.ffff", OLD)
+        self.assertEqual(reap.disk(True, ps=[], runs=self.runs, repo=f"{self.d}/none")[0], [p])
+        self.assertTrue(os.path.exists(p)); self.assertFalse(os.path.exists(reap.LOG))
+
+    def test_tmp_worktrees_idle_unlocked_only(self):
+        repo = f"{self.d}/repo"; env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+        g = lambda *a: subprocess.run(["git", "-C", repo, *a], check=True, capture_output=True, env=env)
+        os.makedirs(repo); g("init", "-q"); open(f"{repo}/f", "w").close(); g("add", "f"); g("commit", "-qm", "x")
+        idle, locked, fresh = f"{self.d}/wt-idle", f"{self.d}/wt-locked", f"{self.d}/wt-fresh"
+        for w in (idle, locked, fresh):
+            g("worktree", "add", "-q", "--detach", w)
+        g("worktree", "lock", locked)
+        age(idle, OLD); age(locked, OLD)
+        _, wts = reap.disk(False, ps=[], runs=self.runs, repo=repo)
+        self.assertEqual(wts, [idle]); self.assertFalse(os.path.exists(idle)); self.assertTrue(os.path.exists(locked) and os.path.exists(fresh))
+
+
+class Orphans(Base):
+    def go(self, ps, state=(True, 0.0)):
+        killed = []
+        res = reap.orphans(False, now=time.time(), ps=ps, unit_state=lambda u: state, kill=lambda p, s: killed.append(p))
+        self.assertEqual(res, killed)
+        return killed
+
+    def test_runner_classification(self):
+        for argv, want in ((["node", "--test", "a.test.mjs"], True), (["/usr/bin/node", "--test-concurrency=0", "x"], True),
+                           (["node", "/x/.npm-global/bin/codex", "exec", "-m", "m"], True), (["codex", "exec"], True),
+                           (["/x/codex-linux-x64/vendor/codex", "exec", "--json"], True), (["node", "node_modules/.bin/vitest", "run"], True),
+                           (["node", "server.js"], False), (["codex", "login"], False), (["bash", "prep.sh"], False)):
+            self.assertEqual(reap.is_runner(argv), want, argv)
+
+    def test_active_unit_same_run_kept(self):
+        cwd = self.run_dir("prep7.aaaa", 0)
+        start = time.time() - 7 * 3600
+        boot = time.time() - time.monotonic()
+        self.assertEqual(self.go([(10, cwd, ["node", "--test", "a"], UNIT, start)], state=(True, start - 100 - boot)), [])
+
+    def test_unit_restarted_after_process_killed(self):
+        cwd = self.run_dir("prep7.bbbb", 0); start = time.time() - 7 * 3600; boot = time.time() - time.monotonic()
+        self.assertEqual(self.go([(11, cwd, ["node", "--test", "a"], UNIT, start)], state=(True, start + 3600 - boot)), [11])
+        self.assertIn("killed PID 11", open(reap.LOG).read())
+
+    def test_inactive_unit_killed(self):
+        cwd = self.run_dir("prep7.cccc", 0)
+        self.assertEqual(self.go([(12, cwd, ["codex", "exec"], UNIT, time.time() - 7 * 3600)], state=(False, 0.0)), [12])
+
+    def test_deleted_cwd_killed(self):
+        self.assertEqual(self.go([(13, f"{self.runs}/prep1.gone/repo (deleted)", ["node", "--test", "a"], UNIT, time.time() - 7 * 3600)]), [13])
+
+    def test_young_and_non_pilot_never_killed(self):
+        cwd = self.run_dir("prep7.dddd", 0)
+        ps = [(14, cwd, ["node", "--test"], UNIT, time.time() - 3600),                         # younger than 6 h
+              (15, "/home/khalid/work/aqar-autopilot/aqar-runs/p/repo (deleted)", ["codex", "exec"], AQAR, 0),   # Aqar
+              (16, "/tmp", ["node", "--test"], "/user.slice/session-1.scope", 0),                # not started by the pilot
+              (17, cwd, ["node", "server.js"], UNIT, 0)]                                          # not a runner
+        self.assertEqual(self.go(ps, state=(False, 0.0)), [])
+
+    def test_outside_unit_needs_a_live_pilot_driver(self):
+        cwd = self.run_dir("prep2.eeee", 0); old = time.time() - 7 * 3600
+        runner = (20, f"{cwd}/repo", ["node", "--test", "a"], "/user.slice/run-x.scope", old)
+        self.assertEqual(self.go([runner]), [20])
+        driver = (21, "/", ["bash", "/x/prep.sh", f"{cwd}/task.md"], UNIT, old)
+        os.remove(reap.LOG)
+        self.assertEqual(self.go([runner, driver]), [])
+
+    def test_dry_run_kills_nothing(self):
+        killed = []
+        cwd = self.run_dir("prep7.ffff", 0)
+        reap.orphans(True, now=time.time(), ps=[(30, cwd, ["codex", "exec"], UNIT, 0)], unit_state=lambda u: (False, 0.0), kill=lambda p, s: killed.append(p))
+        self.assertEqual(killed, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

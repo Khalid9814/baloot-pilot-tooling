@@ -175,6 +175,15 @@ try:
         alerts["review-dispatch"] = ("CRIT", f"cloud review dispatch failed {_nf} times in 30 min (see autoreview/cloud/dispatch.log): PRs wait for reviews that are never sent (lesson 282)")
 except Exception:
     pass
+# ---- Owner 2026-11-11 DAILY-POLISH F1 (one health-invariant block) + F5: (a) review dispatch = the lesson-282 block above;
+# (b) host tool parity khalidWorks vs sknana, (c) standing lessons with no real text, (d) owner ledger chain verify -> CRIT;
+# F5 agent *-result.md newer than baloot-state/sup-results-seen -> WARN. Logic + tests: sup/health_invariants.py. Fail closed.
+try:
+    import importlib.util as _ilu
+    _hs = _ilu.spec_from_file_location("health_invariants", A + "/sup/health_invariants.py"); _hm = _ilu.module_from_spec(_hs); _hs.loader.exec_module(_hm)
+    alerts.update(_hm.check(now.timestamp()))
+except Exception as _e:  # noqa: BLE001
+    alerts["health-invariants"] = ("CRIT", f"health invariant block failed to run: {type(_e).__name__}: {str(_e)[:120]}")
 esc = collections.Counter()
 for name in os.listdir(S):
     m = re.match(r"ESCALATE-(?:resolved-)?(\d+)[.-]", name)

@@ -1,4 +1,5 @@
 #!/bin/bash
+source /home/khalid/work/baloot-autopilot3/sup/patch-id.sh
 # Supervisor one-page review of an Aqar PR (supervisor 2026-10-30, token reduction).
 # Usage: review.sh <pr>          -> all mechanical checks + what changed since the last reviewed head
 #        review.sh <pr> --mark   -> record the current head/net-diff as supervisor-reviewed (approval bookkeeping)
@@ -10,7 +11,7 @@ cd "$REPO" || exit 1
 git fetch -q origin main "+pull/$pr/head:refs/sup/pr$pr" 2>/dev/null || { echo "fetch failed for #$pr"; exit 1; }
 head=$(git rev-parse "refs/sup/pr$pr"); mb=$(git merge-base origin/main "$head")
 EXCL=(':!.autopilot' ':!docs/code-map' ':!contracts/package_file_manifest.json' ':!README.md' ':!docs/architecture/module-inventory.json' ':!app/__tests__/fixtures/theme-paint-inventory.json' ':!admin-web/src/tests/fixtures/theme-paint-inventory.json' ':!test/fixtures/feedback-role-inventory.json')
-pid=$(git diff "$mb" "$head" -- . "${EXCL[@]}" | git patch-id --stable | cut -d' ' -f1)
+pid=$(pilot_patch_id "$mb" "$head" -- . "${EXCL[@]}") || exit 1
 if [ "$mode" = --check ]; then
   # exit 0 only when this exact head, or the same net diff (stable patch-id), carries a recorded review PASS
   rec=$(awk -v p="$pr" '$1==p{print $2" "$3}' "$REV" 2>/dev/null)

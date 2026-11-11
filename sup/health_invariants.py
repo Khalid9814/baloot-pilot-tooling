@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Owner 2026-11-11 DAILY-POLISH F1/F5 (claude-ledger "OWNER chat DAILY-POLISH"): pilot health invariants, read-only.
+check() returns {key: (severity, message)} for watchdog.py. Each invariant fails CLOSED: an error while evaluating it is itself an alert.
+  F1(a) cloud review dispatch failures: stays in watchdog.py (lesson 282 block), unchanged.
+  F1(b) host dependency parity: the required tool set on khalidWorks (sup/host-deps.sh run here) must equal sknana's, which sknana
+        writes to baloot-state/host-deps-sknana.txt during every ap3-sync (sknana-tools/cmdlink.sh). Differ -> CRIT; missing/stale -> WARN.
+  F1(c) rules/standing-lessons.md: a lesson whose text is only its own number, or shorter than 40 characters -> CRIT.
+  F1(d) python3 sup/owner-ledger-chain.py verify must exit 0 -> else CRIT.
+  F5    a /home/khalid/work/codex-tasks/*-result.md newer than baloot-state/sup-results-seen -> WARN (the supervisor touches the marker
+        after reading the results)."""
+import glob, os, re, subprocess, sys, time
+
+A = "/home/khalid/work/baloot-autopilot3"
+S = A + "/baloot-state"
+TASKS = "/home/khalid/work/codex-tasks"
+SKNANA_STALE_S = 45 * 60   # ap3-sync runs every ~5 min; 45 min without a refresh means the sync itself is not running
+
+
+def parse_deps(text):
+    """'<tool> present|missing' lines -> {tool: state}. Unknown lines are ignored; an empty result means unreadable."""
+    out = {}
+    for ln in text.splitlines():
+        m = re.fullmatch(r"([A-Za-z0-9._-]+) (present|missing)", ln.strip())
+        if m:
+            out[m.group(1)] = m.group(2)
+    return out
+
+
+def deps_alerts(local_text, remote_text, remote_age_s):
+    a = {}
+    loc, rem = parse_deps(local_text), parse_deps(remote_text or "")
+    if not loc:
+        a["host-deps"] = ("CRIT", "host dependency check could not read khalidWorks' own tool list (sup/host-deps.sh produced nothing)")
+        return a
+    if not rem:
+        a["host-deps"] = ("WARN", "sknana host dependency list missing (baloot-state/host-deps-sknana.txt is written by ap3-sync); parity unknown")
+        return a
+    missing_kw = sorted(t for t, s in loc.items() if s == "missing")
+    diff = sorted(t for t in set(loc) | set(rem) if loc.get(t) != rem.get(t))
+    if diff:
+        a["host-deps"] = ("CRIT", "host dependency parity broken: " + ", ".join(f"{t} kW={loc.get(t, 'unknown')} sknana={rem.get(t, 'unknown')}" for t in diff)
+                          + " (a slot on the other host fails differently; install the tool, do not route around it)")
+    elif missing_kw:
+        a["host-deps"] = ("CRIT", "required tool(s) missing on BOTH hosts: " + ", ".join(missing_kw))
+    if "host-deps" not in a and remote_age_s is not None and remote_age_s > SKNANA_STALE_S:
+        a["host-deps"] = ("WARN", f"sknana host dependency list is {remote_age_s // 60:.0f} min old (ap3-sync refreshes it every ~5 min); parity unverified")
+    return a
+
+
+def bad_lessons(text):
+    """Lessons start at '^<n>. ' with n greater than every earlier lesson number (a numbered list inside a lesson is a continuation).
+    Returns [(n, text)] whose text, without the trailing '(YYYY-MM-DD)', is numeric-only or shorter than 40 characters."""
+    bad, cur_n, cur, top = [], None, [], 0
+    def flush():
+        if cur_n is not None:
+            t = re.sub(r"\s*\(\d{4}-\d{2}-\d{2}\)\s*$", "", " ".join(x.strip() for x in cur).strip())
+            if re.fullmatch(r"[\d\s.]*", t) or len(t) < 40:
+                bad.append((cur_n, t))
+    for ln in text.splitlines():
+        m = re.match(r"^(\d+)\.(?:\s+|$)(.*)$", ln)
+        if m and int(m.group(1)) > top:
+            flush()
+            cur_n, cur, top = int(m.group(1)), [m.group(2)], int(m.group(1))
+        elif cur_n is not None:
+            cur.append(ln)
+    flush()
+    return bad
+
+
+def lessons_alerts(path):
+    try:
+        text = open(path, encoding="utf-8").read()
+    except OSError as e:
+        return {"lessons-text": ("CRIT", f"standing lessons unreadable: {e}")}
+    bad = bad_lessons(text)
+    if not bad:
+        return {}
+    return {"lessons-text": ("CRIT", f"{len(bad)} standing lesson(s) have no real text (numeric-only or < 40 chars): "
+                             + ", ".join(f"{n} «{t[:30]}»" for n, t in bad[:8]) + " (lesson 247: add lessons only via sup/add-lesson.sh \"<text>\")")}
+
+
+def ledger_alerts(run=subprocess.run):
+    try:
+        r = run([sys.executable, A + "/sup/owner-ledger-chain.py", "verify"], capture_output=True, text=True, timeout=60)
+        if r.returncode == 0:
+            return {}
+        why = (r.stdout + r.stderr).strip().splitlines()
+        return {"ledger-chain": ("CRIT", f"owner ledger chain verify FAILED (rc={r.returncode}): {(why[-1] if why else '')[:160]}")}
+    except Exception as e:  # noqa: BLE001 - fail closed
+        return {"ledger-chain": ("CRIT", f"owner ledger chain verify could not run: {type(e).__name__}")}
+
+
+def results_alerts(tasks_dir, marker):
+    files = glob.glob(os.path.join(tasks_dir, "*-result.md"))
+    try:
+        seen = os.path.getmtime(marker)
+    except OSError:
+        seen = 0
+    new = sorted((f for f in files if os.path.getmtime(f) > seen), key=os.path.getmtime, reverse=True)
+    if not new:
+        return {}
+    names = ", ".join(os.path.basename(f) for f in new[:5])
+    return {"unread-results": ("WARN", f"{len(new)} agent result file(s) newer than the supervisor's last read: {names}{' ...' if len(new) > 5 else ''}"
+                               f" (read them, then touch {marker})")}
+
+
+def check(now=None):
+    now = now or time.time()
+    alerts = {}
+    try:
+        loc = subprocess.run(["bash", A + "/sup/host-deps.sh"], capture_output=True, text=True, timeout=60).stdout
+        rf = S + "/host-deps-sknana.txt"
+        rem = open(rf).read() if os.path.exists(rf) else ""
+        age = int(now - os.path.getmtime(rf)) if rem else None
+        alerts.update(deps_alerts(loc, rem, age))
+    except Exception as e:  # noqa: BLE001
+        alerts["host-deps"] = ("CRIT", f"host dependency check failed: {type(e).__name__}")
+    alerts.update(lessons_alerts(A + "/rules/standing-lessons.md"))
+    alerts.update(ledger_alerts())
+    try:
+        alerts.update(results_alerts(TASKS, S + "/sup-results-seen"))
+    except Exception as e:  # noqa: BLE001
+        alerts["unread-results"] = ("WARN", f"result-file check failed: {type(e).__name__}")
+    return alerts
+
+
+if __name__ == "__main__":
+    for k, (sev, msg) in sorted(check().items()):
+        print(f"{sev} {k}: {msg}")

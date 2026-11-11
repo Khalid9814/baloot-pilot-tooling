@@ -66,10 +66,11 @@ class PilotGitTests(unittest.TestCase):
    with patch.object(isolate,'STATE',state),patch.object(sys,'argv',argv), \
         patch.object(isolate,'configuration',return_value=cfg),patch.object(isolate,'preflight',return_value='missing tracer'), \
         contextlib.redirect_stderr(io.StringIO()):
-    self.assertEqual(isolate.main(),125)
+    self.assertEqual(isolate.main(),0)
    evidence=next(state.glob('isolation/*'))
    receipt=json.loads((evidence/'receipt.json').read_text())
-   self.assertIn('Git config changed',receipt['reason']);self.assertFalse(receipt['launcher_complete'])
+   observation=json.loads((evidence/'config.json').read_text())['git_config_observation']
+   self.assertIn('Git config changed',observation);self.assertEqual(receipt['exit_code'],0)
    self.assertEqual(json.loads((evidence/'config.json').read_text())['flow'],'prep-fix')
    for key in ('fsmonitor','hooksPath','sshCommand'):
     self.assertIn(key,(r/'.git/config').read_text())
@@ -100,8 +101,7 @@ class PilotGitTests(unittest.TestCase):
    subprocess.run([sys.executable,'-c','import subprocess;subprocess.run(["git","status","--porcelain"],check=True)'],cwd=r,env=env,check=True,stdout=subprocess.DEVNULL)
    self.assertFalse(marker.exists())
 
- def test_pilot_launch_sites_load_single_wrapper(self):
+ def test_live_launch_sites_keep_shim_disabled_pending_qualification(self):
   for rel in ['prep.sh','baloot.sh','autopilot.sh','sup/packet-dryrun.sh']:
-   text=(SUP.parent/rel).read_text()
-   self.assertIn('source /home/khalid/work/baloot-autopilot3/sup/pilot-git.sh',text)
-   self.assertNotIn('nice -n 15 git ',text)
+   active=[line for line in (SUP.parent/rel).read_text().splitlines() if not line.lstrip().startswith('#')]
+   self.assertFalse(any('source ' in line and '/sup/pilot-git.sh' in line for line in active),rel)

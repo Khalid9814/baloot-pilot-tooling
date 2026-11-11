@@ -13,6 +13,18 @@ if [ ! -e "$S/packet-ok/$h" ]; then
   mkdir -p "$S/packet-noreceipt"; [ -e "$S/packet-noreceipt/$h" ] || { touch "$S/packet-noreceipt/$h"; echo "$(date -u +%FT%TZ) [queue-gate] $(basename "$pk") held: no dry-run receipt (lesson 158)" >> "$D/baloot-log.txt"; }
   exit 1
 fi
+# Owner 2026-11-11 DAILY-POLISH F3: a verifier slice (EXPECTED_FILES under scripts/verify-*, scripts/move-identity/ or with "verifier" in
+# the path) stays queued unless its REQUIRED PROPERTIES state a closed-world classification AND a generated/exhaustive negative test.
+vs=$(/usr/bin/python3 "$D/sup/verifier-slice-check.py" "$pk" 2>&1); vrc=$?
+if [ "$vrc" != 0 ]; then
+  echo "$vs"
+  mkdir -p "$S/packet-verifierheld"
+  [ -e "$S/packet-verifierheld/$h" ] || { touch "$S/packet-verifierheld/$h"; echo "$(date -u +%FT%TZ) [queue-gate] $(basename "$pk") held: $vs" >> "$D/baloot-log.txt"
+    [ "${BALOOT_HOST:-khalidWorks}" = sknana ] || systemd-run --user --collect --quiet bash "$D/sup/wake-supervisor.sh" "f3-$h" "Packet $(basename "$pk") held by the verifier-slice rule (DAILY-POLISH F3): ${vs//\'/}. State both properties in its REQUIRED PROPERTIES, then re-run sup/packet-dryrun.sh." > /dev/null 2>&1 || true; }
+  exit 1
+fi
+# F3 exemption (VERIFIER-SCOPE: refactor-only ...) is logged once per packet hash.
+case "$vs" in EXEMPT*) mkdir -p "$S/packet-verifierexempt"; [ -e "$S/packet-verifierexempt/$h" ] || { touch "$S/packet-verifierexempt/$h"; echo "$(date -u +%FT%TZ) [queue-gate] $(basename "$pk") $vs (DAILY-POLISH F3 exemption)" >> "$D/baloot-log.txt"; } ;; esac
 code=$(grep -m1 '^TASK_CODE:' "$pk" | sed 's/^TASK_CODE:[[:space:]]*//' | tr -cd 'A-Za-z0-9._-')
 paths=$(awk '/^EXPECTED_FILES:/{on=1} on && /^[A-Z][A-Z_ -]*:/ && !/^EXPECTED_FILES:/{exit} on' "$pk" \
         | grep -oE '[A-Za-z0-9_.-]+(/[A-Za-z0-9_.*-]+)+\.(ts|mts|cts|mjs|cjs|js|json|yml|yaml|md|sh|py|dart|toml|txt)' | grep -v '\*' | sort -u)

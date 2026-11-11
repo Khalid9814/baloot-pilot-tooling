@@ -1,4 +1,5 @@
 #!/bin/bash
+source /home/khalid/work/baloot-autopilot3/sup/patch-id.sh
 # Supervisor digest: only what changed since the previous run, plus a to-do list (supervisor 2026-10-30, token reduction).
 # Auto-skips review of prepared PRs whose net diff equals the last supervisor-reviewed net diff (only main moved).
 set -u
@@ -24,8 +25,8 @@ while read -r n h l t; do
   if [ -n "$rp" ]; then
     git fetch -q origin main "pull/$n/head:refs/sup/pr$n" 2>/dev/null
     mb=$(git merge-base origin/main "$h" 2>/dev/null)
-    pid=$(git diff "$mb" "$h" -- . ':!.autopilot' ':!docs/code-map' ':!contracts/package_file_manifest.json' ':!README.md' ':!docs/architecture/module-inventory.json' ':!app/__tests__/fixtures/theme-paint-inventory.json' ':!admin-web/src/tests/fixtures/theme-paint-inventory.json' ':!test/fixtures/feedback-role-inventory.json' | git patch-id --stable | cut -d' ' -f1)
-    if [ "$pid" = "$rp" ]; then
+    pid=$(pilot_patch_id "$mb" "$h" -- . ':!.autopilot' ':!docs/code-map' ':!contracts/package_file_manifest.json' ':!README.md' ':!docs/architecture/module-inventory.json' ':!app/__tests__/fixtures/theme-paint-inventory.json' ':!admin-web/src/tests/fixtures/theme-paint-inventory.json' ':!test/fixtures/feedback-role-inventory.json') || pid=
+    if [ -n "$pid" ] && [ "$pid" = "$rp" ]; then
       grep -v "^$n " "$REV" > "$REV.tmp"; echo "$n $h $pid" >> "$REV.tmp"; mv "$REV.tmp" "$REV"
       echo "AUTO-OK #$n ${h:0:8}: same net diff as reviewed head (only main moved)"; continue
     fi

@@ -5,11 +5,11 @@ import os
 import uuid
 from pathlib import Path
 
-# Requested by the owner. Model hosts are provisional until observed in a real run.
+# Task destinations requested by the owner; only chatgpt.com was observed for model traffic in Claude qualification.
 TASK_HOSTS = {
     'github.com', 'api.github.com', 'codeload.github.com',
     'objects.githubusercontent.com', 'registry.npmjs.org', 'pub.dev',
-    'storage.googleapis.com', 'api.openai.com', 'chatgpt.com', 'auth.openai.com',
+    'storage.googleapis.com', 'chatgpt.com',
 }
 # Position generation cannot reach GitHub, even though ordinary pilot tasks can.
 POSITION_HOSTS = TASK_HOSTS - {
@@ -83,7 +83,7 @@ def configuration(cwd, profile='task'):
                 ro=sorted(set(ro)), login=login, dependency_trees=dependency_trees,
                 unsafe_git_metadata=unsafe_git_metadata,
                 cli=str(cli / 'bin/codex.js'), flags=CLI_FLAGS, sources=sources,
-                model_hosts_status='PROVISIONAL_UNTIL_REAL_TRAFFIC_VALIDATION')
+                model_hosts_status='CHATGPT_ONLY_OBSERVED_20261111_HARNESS_PRODUCT_REQUAL_PENDING')
     config.update(surface(config))
     return config
 

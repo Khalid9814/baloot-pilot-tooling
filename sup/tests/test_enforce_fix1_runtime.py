@@ -102,7 +102,10 @@ GH_STUB=r'''import json,os,sys
 from pathlib import Path
 a=sys.argv[1:]
 if "PUT" in a:Path(os.environ["PUT_MARKER"]).write_text("fake PUT");sys.exit(0)
-d=json.loads(Path(os.environ["FIXTURE_DATA"]).read_text());path=next((x for x in a if x.startswith("repos/")),"")
+d=json.loads(Path(os.environ["FIXTURE_DATA"]).read_text())
+if "graphql" in a:
+ print(json.dumps(dict(data=dict(repository=dict(pullRequest=dict(reviewThreads=d.get("threads",dict(pageInfo=dict(hasNextPage=False),nodes=[]))))))));sys.exit(0)
+path=next((x for x in a if x.startswith("repos/")),"")
 method=a[a.index("--method")+1] if "--method" in a else "GET"
 if method=="POST" and path.endswith("/issues/7/comments"):
  value=json.load(sys.stdin);cid=max([c["id"] for c in d["comments"].values()]+[100])+1
@@ -118,7 +121,7 @@ elif "/rules/branches/main" in path:print(json.dumps([dict(type="required_status
 elif "/issues/7/comments?" in path:print(json.dumps([d.get("head_comments",[])+[c for c in d["comments"].values() if c["issue_url"].endswith("/issues/7")]]))
 elif "/issues/comments/" in path:
  n=path.split("/issues/comments/")[1].split("?")[0];print(json.dumps(next(c for u,c in d["comments"].items() if u.endswith("issuecomment-"+n))))
-elif "/pulls/7/files" in path:print(json.dumps(d["files"]))
+elif "/pulls/7/files" in path:print(json.dumps([d["files"]] if "--slurp" in a else d["files"]))
 elif "/pulls/7" in path:print(json.dumps(d["pr"]))
 elif "/pulls?state=open" in path:print(json.dumps([[d["pr"]]] if "--slurp" in a else [d["pr"]]))
 else:sys.stderr.write("unexpected fixture GH read: "+str(a));sys.exit(1)

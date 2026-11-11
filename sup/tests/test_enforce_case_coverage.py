@@ -25,5 +25,5 @@ class PlanCaseInventory(unittest.TestCase):
         root=Path(__file__).resolve().parents[2];sys.path.insert(0,str(root/'sup'))
         from plan_receipt import inventory
         pinned=set(inventory(root,[]))
-        for name in ['ledger-approval-check.sh','owner-ledger-chain.py','checks-judge.sh','packet-hash.sh','packet-dryrun.sh','selftest.sh','enforce-case-map.json']:
+        for name in ['ledger-approval-check.sh','owner-ledger-chain.py','checks-judge.sh','packet-hash.sh','packet-dryrun.sh','selftest.sh','enforce-case-map.json','merge_producer.py','merge_record.py','merge_independent.py']:
             self.assertIn(root/'sup'/name,pinned)

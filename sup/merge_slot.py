@@ -89,6 +89,15 @@ def review_pass(state, pr, head, comments, collector_text=None):
                for line in collector_text.splitlines() for r in [line.split()])
 
 
+def threads_resolved(pr):
+    # Same conservative page-boundary rule as threads.sh: unreadable or truncated
+    # thread inventories never establish a fully resolved review.
+    query='query($n:Int!){repository(owner:"Khalid9814",name:"baloot-platform"){pullRequest(number:$n){reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved}}}}}'
+    result=json.loads(run(['gh','api','graphql','-f','query='+query,'-F','n='+str(pr)]))
+    threads=result['data']['repository']['pullRequest']['reviewThreads']
+    return threads['pageInfo']['hasNextPage'] is False and all(t['isResolved'] is True for t in threads['nodes'])
+
+
 def pages(endpoint):
     data=json.loads(run(['gh','api',f'repos/{REPO}/'+endpoint,'--paginate','--slurp']))
     if not isinstance(data,list) or any(not isinstance(p,list) for p in data):raise ValueError('incomplete API pages')

@@ -61,18 +61,17 @@ def identity(pr,provider):
 def completion_enforced(state):
     root=Path(state);root.mkdir(parents=True,exist_ok=True)
     marker=root/'enforce-merge-record'
-    if marker.exists() or marker.is_symlink():
-        if marker.is_symlink() or marker.read_text().strip()!='enforce':
-            raise ValueError('invalid enforce-merge-record marker; merge refused')
-        return True
-    reason='WARN UNENFORCED_MERGE_RECORD: completion producer not proven; supervisor activation required; other independent gates remain enforced'
-    print(reason,file=sys.stderr)
+    if not marker.exists() and not marker.is_symlink():return True
+    if marker.is_symlink():raise ValueError('invalid enforce-merge-record marker; merge refused')
+    mode=marker.read_text().strip()
+    if mode=='enforce':return True  # compatible with an existing explicit activation
+    if mode!='staged':raise ValueError('invalid enforce-merge-record marker; merge refused')
+    print('CRIT UNENFORCED_MERGE_RECORD: emergency staged kill switch is set',file=sys.stderr)
     return False
 
 
 def merge(repo,state,n):
-    # Candidate head/path and exact .github approval always enforce. The additional
-    # completion check activates only after supervisor proof of its producer.
+    # Default completion enforcement is independent of plan installation.
     candidate(repo,state,n)
     if not completion_enforced(state):return
     from plan_evidence import Provider

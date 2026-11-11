@@ -76,8 +76,8 @@ class Provider:
             if record.get('issue_url')!=f'https://api.github.com/repos/{REPO}/issues/{m[1]}':
                 raise ValueError('evidence comment belongs to another repository')
             from merge_slot import review_reference
-            if review_reference(record,int(m[1]))[0]!=url:
-                raise ValueError('evidence comment URL differs')
+            if review_reference(record,int(m[1]))[1]!=int(c[1]):
+                raise ValueError('evidence comment id differs')
             return record['body'].encode()
         m=re.fullmatch('/'+REPO+r'/blob/([0-9a-f]{40})/(.+)',u.path)
         if not m or u.fragment or '..' in m[2].split('/'):raise ValueError('artifact URL must pin a full commit')
@@ -85,19 +85,33 @@ class Provider:
         if r.returncode:raise ValueError('artifact missing at cited commit')
         return r.stdout.encode()
 
-    def published(self,ref):
+    def source_comment(self,ref):
         from merge_slot import review_reference
-        from merge_enforcement import published_document
         u=urlparse(ref['published_url'])
         m=re.fullmatch('/'+REPO+r'/(?:issues|pull)/([1-9][0-9]*)',u.path)
         c=re.fullmatch(r'issuecomment-([1-9][0-9]*)',u.fragment)
         if u.scheme!='https' or u.netloc!='github.com' or u.query or not m or not c:
             raise ValueError('published review/decision requires exact GitHub comment URL')
         source=self.api('issues/comments/'+c[1])
-        url,cid,stamp=review_reference(source,int(m[1]))
-        if url!=ref['published_url'] or cid!=ref.get('comment_id') or stamp!=ref.get('updated_at'):
+        _,cid,stamp=review_reference(source,int(m[1]))
+        if cid!=int(c[1]) or cid!=ref.get('comment_id') or stamp!=ref.get('updated_at'):
             raise ValueError('published comment id/updated_at differs')
-        return published_document(ref,self.read)
+        if sha(source['body'].encode())!=ref.get('published_sha256'):
+            raise ValueError('published evidence hash differs')
+        return source
+
+    def published(self,ref):
+        source=self.source_comment(ref)
+        value=json.loads(source['body'])
+        if not isinstance(value,dict):raise ValueError('published evidence is not an object')
+        if value.get('kind')=='pilot-review-decision':
+            from merge_producer import source_pass
+            original=self.source_comment(value['source'])
+            from merge_slot import review_reference
+            review_reference(original,value['pr'])
+            if value.get('verdict')!='PASS' or not source_pass(original,value['head'],value['model']):
+                raise ValueError('translated review no longer PASS')
+        return value
 
     def archive(self,path):
         p=Path(path);root=self.state/'gate-logs'

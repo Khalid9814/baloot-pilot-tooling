@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Publish a head-bound author assessment and fetched decisions before final guard.
 
-Input is one MERGE_ASSESSMENT JSON line in the PR body, or a retained
+With --produce, translate collected review comments first. Otherwise input is
+one MERGE_ASSESSMENT JSON line in the PR body, or a retained
 state/merge-assessments/<pr>-<head>.json from the author. Decisions and the
 independent review are exact GitHub comment references, never invented verdicts.
 """
@@ -109,7 +110,9 @@ def write_record(state,n,head):
     if latest['head']['sha']!=head or latest['state']!='open':raise ValueError('head changed before record publication')
     old=latest.get('body') or ''
     body=re.sub(r'^MERGE_RECORD:.*(?:\n|$)','',old,flags=re.M).rstrip()+'\n'+line+'\n'
-    if body!=old:api(f'pulls/{n}','PATCH',dict(body=body))
+    if body!=old:
+        (Path(state)/f'evidence-wait-{n}-{head}').unlink(missing_ok=True)
+        api(f'pulls/{n}','PATCH',dict(body=body))
     published=api(f'pulls/{n}')
     if published['head']['sha']!=head:raise ValueError('head changed after record publication')
     merge_document(published.get('body',''),head,p.read,p.published)
@@ -119,13 +122,48 @@ def write_record(state,n,head):
     return record
 
 
+class DryRun:
+    """Local publication overlay. The transport is called only for GET requests."""
+    def __init__(self,read):
+        self.read=read;self.comments={};self.prs={};self.counter=900000000000
+
+    def __call__(self,path,method='GET',value=None):
+        if method=='POST' and re.fullmatch(r'issues/[1-9][0-9]*/comments',path):
+            n=int(path.split('/')[1]);self.counter+=1
+            c=dict(id=self.counter,html_url=f'https://github.com/{REPO}/pull/{n}#issuecomment-{self.counter}',
+                issue_url=f'https://api.github.com/repos/{REPO}/issues/{n}',user=dict(login='DRY-RUN'),
+                created_at='2026-11-11T00:00:00Z',updated_at='2026-11-11T00:00:00Z',body=value['body'])
+            self.comments['issues/comments/'+str(self.counter)]=c
+            return c
+        if method=='PATCH' and re.fullmatch(r'pulls/[1-9][0-9]*',path):
+            pr=dict(self(path));pr.update(value);self.prs[path]=pr;return pr
+        if method!='GET':raise ValueError('DRY-RUN refuses external mutation')
+        if path in self.comments:return self.comments[path]
+        if path in self.prs:return self.prs[path]
+        return self.read(path)
+
+
 def main():
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--state',required=True)
-    ap.add_argument('--pr',type=int,required=True);ap.add_argument('--head',required=True)
+    ap.add_argument('--pr',type=int,required=True);ap.add_argument('--head')
+    ap.add_argument('--produce',action='store_true');ap.add_argument('--dry-run',action='store_true')
     a=ap.parse_args()
-    try:write_record(a.state,a.pr,a.head);return 0
+    global api
+    original=api
+    try:
+        if a.dry_run:api=DryRun(original)
+        head=a.head or api(f'pulls/{a.pr}')['head']['sha']
+        if a.produce:
+            from merge_producer import produce
+            produce(a.state,a.pr,head)
+        write_record(a.state,a.pr,head)
+        if a.dry_run:print('DRY-RUN producer/writer/checker PASS; GitHub writes: 0')
+        return 0
     except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as error:
         print('merge-record writer refused: '+str(error),file=sys.stderr);return 1
+    finally:api=original
 
 
-if __name__=='__main__':sys.exit(main())
+if __name__=='__main__':
+    sys.modules['merge_record']=sys.modules[__name__]
+    sys.exit(main())

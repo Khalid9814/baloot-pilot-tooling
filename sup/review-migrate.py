@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from merge_slot import pages, review_verdict
+from merge_slot import pages, review_verdict, threads_resolved
 
 
 def migrate(state, repo):
@@ -15,7 +15,7 @@ def migrate(state, repo):
         n=pr['number'];head=pr['head']['sha']
         try:
             comments=pages(f'issues/{n}/comments?per_page=100')
-            if review_verdict(comments,head,n)[0]!='PASS':continue
+            if review_verdict(comments,head,n)[0]!='PASS' or not threads_resolved(n):continue
             # --mark fetches the head and verdict again; a race cannot mark stale evidence.
             result=subprocess.run(['bash',str(Path(__file__).with_name('review.sh')),str(n),'--mark'],env=env,check=False)
             if result.returncode:failed=True

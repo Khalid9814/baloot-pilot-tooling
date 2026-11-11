@@ -150,6 +150,8 @@ while read -r n h l; do
   # Supervisor 2026-11-06: merge_gate now requires a Claude review PASS line on the EXACT merge-slot head (owner report on
   # #1965/#1972). The slot head usually changes in the slot (merge with main + regenerated files), so the slot PR is reviewed
   # again unless a marker for that exact head already exists; the net-diff shortcuts below only apply outside the slot.
+  # A pending PASS must be settled by the thread-resolution loop above.
+  [ -e "$C/passpending-$n-$h" ] && continue
   # Re-fetch and re-mark legacy or edited evidence before any dispatch shortcut.
   # A three-column row or a completed cloud job never substitutes for this check.
   if bash "$A/sup/review.sh" "$n" --check > /dev/null 2>&1; then continue; fi

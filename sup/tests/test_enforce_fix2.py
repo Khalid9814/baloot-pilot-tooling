@@ -283,17 +283,18 @@ class RuntimeFix2(unittest.TestCase):
     reference=runtime.RuntimeMerge.reference
     publish=runtime.RuntimeMerge.publish
     gate_then_fake_put=runtime.RuntimeMerge.gate_then_fake_put
-    def test_unproven_record_does_not_halt_merge_and_warns_in_alerts(self):
+    def test_default_requires_record_and_explicit_emergency_staged_is_crit(self):
         (self.state/'enforce-merge-record').unlink()
         self.pr['body']='(S)';(self.root/'data.json').write_text(json.dumps(self.data))
+        p=self.gate_then_fake_put();self.assertNotEqual(p.returncode,0);self.assertFalse((self.root/'put').exists())
+        self.assertNotIn('enforcement-merge-record',plan_alerts(self.state,self.root/'missing'))
+        (self.state/'enforce-merge-record').write_text('staged\n')
         p=self.gate_then_fake_put();self.assertEqual(p.returncode,0,p.stderr)
         self.assertIn('UNENFORCED_MERGE_RECORD',p.stderr)
-        self.assertEqual(plan_alerts(self.state,self.root/'missing')['enforcement-merge-record'][0],'WARN')
-        (self.root/'put').unlink();(self.state/'enforce-merge-record').write_text('enforce\n')
-        p=self.gate_then_fake_put();self.assertNotEqual(p.returncode,0);self.assertFalse((self.root/'put').exists())
+        self.assertEqual(plan_alerts(self.state,self.root/'missing')['enforcement-merge-record'][0],'CRIT')
 
     def test_staged_completion_keeps_candidate_and_lost_plan_gates(self):
-        (self.state/'enforce-merge-record').unlink()
+        (self.state/'enforce-merge-record').write_text('staged\n')
         self.git('checkout','-q','topic');(self.repo/'AGENTS.md').write_text('reserved\n')
         self.git('add','AGENTS.md');self.git('commit','-qm','reserved')
         self.pr['head']['sha']=self.git('rev-parse','HEAD').strip()

@@ -16,53 +16,80 @@ This is NON_ACTIONABLE BY DESIGN for this round. After a valid plan is observed,
 loss or invalidity fails closed with CRIT / `LOST_INSTALLED_PLAN`; installing or
 removing unrelated feature markers cannot override that refusal.
 
-## Round 3 writer and staged rollout
+## Round 4 producer and enforced landing
 
-`sup/merge_record.py` is now called by the live slot after the final exact-head
-review check, before the completion checker, owner-request guard and SHA-bound
-PUT, all under the slot's merge lock. The earlier mergegate call checks only the
-candidate; the completion checker runs after publication. The writer fetches
-both source decisions and the independent review, validates their head and
-metadata, publishes JSON comments, stores their URL/id/update/hash references,
-publishes the merge-record JSON, updates the PR body with one
-`MERGE_RECORD: <url> <sha256>` line, and verifies the published bytes again.
-Local JSON and publication receipts are retained under `state/merge-records/`.
-Fetch-first content deduplication recovers retries after a successful POST or
-body update. Head changes refuse publication/merge; the final PUT is SHA-bound.
+At landing, merge-record completion is **ENFORCE by default**, including when
+no plan has ever been installed. An absent `enforce-merge-record` marker means
+enforce. Existing explicit `enforce` is compatible. Invalid, empty, unreadable or
+symlinked markers refuse merges. Installed-plan checks remain enforced.
 
-The author supplies one `MERGE_ASSESSMENT: <JSON>` line in the PR body, or
-`state/merge-assessments/<pr>-<head>.json`. Required fields are `pr`, `head`,
-`slice_id`, `objective`, `finding_sha256`, `author` (agent/model/instance),
-`author_assessment` (`complete: true`), `agreement` (url/sha256), `decisions`
-(two exact published references with models Claude and Codex), and
-`independent_review` (an exact published reference). Each published reference
-contains `published_url`, `published_sha256`, `comment_id`, and `updated_at`.
-Source decisions have head/model/verdict PASS; the independent review has
-head/slice_id/objective/sha256/outcome PASS and a reviewer agent/model/instance
-different from the author instance. Existing .github or owner-merge evidence is
-carried in `github_approval` / `owner_merge_approval`. The writer does not infer
-missing assessments or agent assents from a prose PASS. Original source
-references are also retained in the record. These author inputs must be updated
-for a new head; missing evidence is an actionable writer refusal.
+`mergegate.sh` calls `sup/merge_record.py --produce` after the exact-head bot and
+Claude review gates and before final-state description publication and the final
+all-checks wait. `sup/merge_producer.py` translates the evidence already collected:
 
-**At landing leave `enforce-merge-record` unset, with its persistent WARN.**
-Only the additional plan-independent queue/EXT completion check is staged.
-While staged, a writer failure also logs `WARN UNENFORCED_MERGE_RECORD` and the
-slot continues through all other independent gates. Invalid/symlinked markers
-refuse merges. Installed-plan completion is never staged by this switch.
-After the first real merge record is written by the live slot, the supervisor
-checks its published record and checker result and sets the rollout marker:
+- The newest fetched exact-head Claude cloud verdict must be PASS.
+- Codex must have a real posted exact-head pre-review APPROVE, head-bound slot
+  review APPROVE, or completed clean bot state/receipt. Disabled-review
+  placeholders and local APPROVE markers alone never count.
+- The slot's current-head assessment carries the actual Codex assessment text,
+  both original review references, changed-file scope and author PR-body digest.
+  Its identity is explicitly the pilot merge slot, not an invented human/model
+  session. It is an author assessment, separate from the Claude review.
+- Published decision JSON identifies itself as an attributed translation, with
+  source URL, comment ID, update timestamp and content digest. Claude's normalized
+  independent review retains that same source and finding digest. The checker
+  re-fetches original sources as well as JSON documents; editing the original
+  prose invalidates completion even if the translation is unchanged.
+- A published merge agreement records the exact scope/head and both decisions.
+  Installed-plan packet agreement verification still runs independently; this
+  merge agreement does not create supervisor packet admission or owner approval.
+
+The producer saves `state/merge-assessments/<pr>-<head>.json`, with no new human
+step. The writer validates it, fetches both published source decisions and
+independent review, deduplicates JSON publication, PATCHes the PR body with one
+`MERGE_RECORD: <url> <sha256>` line, and checks the published round trip. Local
+JSON and receipts remain under `state/merge-records/`. `.github` approval is
+carried only from the existing exact-head ledger-bound marker, and is verified
+by the final checker. No approval is manufactured.
+
+Both merge-record and final-state body edits precede the final all-checks wait.
+A body mutation invalidates the wait receipt before PATCH; the slot yields at
+least one tick, then fetches and judges every check/workflow run on the final
+head. Queued/in-progress, failed, unreadable and missing required checks hold
+or send back through the existing gate. Idempotent retries do not edit the body
+again. The final completion checker, owner-request guard and SHA-bound PUT stay
+under the same merge lock. A new-head review is always required.
+
+The marker is only an **emergency kill switch**. To temporarily bypass the
+additional independent completion/writer requirement, explicitly write:
 
 ```sh
-printf 'enforce\n' > "$pilot/baloot-state/enforce-merge-record"
+printf 'staged\n' > "$pilot/baloot-state/enforce-merge-record"
 ```
 
-With the marker set, any writer or completion failure holds the merge. Until
-then the agreement/assessment/both-decisions completion requirement is staged,
-not fully enforced. The author regression executes the real writer and checker
-against an isolated GitHub fixture starting without a MERGE_RECORD body line;
-it is not evidence of a real GitHub publication. Requested live #1726/#1727
-probes and access limitations are reported separately in the round-3 handoff.
+While set, `health_invariants` reports persistent **CRIT
+UNENFORCED_MERGE_RECORD**, and the merge path logs CRIT on bypass. Other gates,
+including installed-plan completion, remain enforced. To restore default
+enforcement, remove the marker; no activation milestone or staged rollout is
+required. Do not set `staged` for ordinary landing.
+
+The supervisor must run this read-only publication probe on an OPEN PR whose
+current-head reviews have passed (example #1726; substitute an open passing PR
+if it has since merged). It reads GitHub and writes only a fresh temporary state
+folder; the publication overlay permits network GET only. Expected rc **0** and
+`DRY-RUN producer/writer/checker PASS; GitHub writes: 0`:
+
+```sh
+python3 /home/khalid/work/sol-wt/sup/merge_record.py --produce --dry-run --pr 1726 --state "$(mktemp -d /tmp/sol-fix4-live-probe.XXXXXX)"
+```
+
+This runs the real producer and writer with local simulated comment/body writes,
+then the writer's real `merge_document`/published-source round trip. It does not
+claim full live completion (local heavy-gate archives/owner evidence may be absent
+in the fresh directory), nor prove actual GitHub writes. The fixture regression
+additionally runs the real completion checker against a temporary Git graph and
+stubbed GitHub, starting with raw real-shaped comments and no assessment/JSON
+inputs. The sandbox has no GitHub; live probe execution belongs to the supervisor.
 
 The supervisor deliberately retains merge-slot `workspace-write prep-review`
 (lesson 311) so that review can run tests. Claude P2-2 is ACCEPTED; this round
@@ -85,8 +112,10 @@ asker or collector. Timeouts and nonzero wakes remain pending. A health WARN
 appears on the first failure and CRIT after three failures; success clears it.
 An outbox token deduplicates append after crashes, and retired requests are not
 re-woken. The merge lock prevents retirement/PUT from interleaving with delivery.
-An error before durable publication intent exists releases the reservation for
-retry on the next tick. Durable pending publication retains the pause and retries
+An ordinary error before durable intent releases the reservation immediately.
+If the process dies between reservation and intent, the independent watchdog
+releases the active no-intent reservation under both locks, raises CRIT, and
+allows the same head to be requested again (without retiring it). Durable pending publication retains the pause and retries
 rather than silently waiting twelve hours. The two-second reservation lock wait
 (N11) is still a bounded defer; changing the full tick lock lifetime is deferred.
 
@@ -106,7 +135,9 @@ PR, URL, id, account and UTC timestamps. `review.sh --mark` stores six columns:
 Legacy three-column rows now expire and force a fresh fetched mark/review for
 that exact head. The collector tries a fetched re-mark before its slot/done/head
 shortcuts, so a legacy three-column row becomes six columns without requiring a
-new review dispatch. Patch-id never establishes another head's review. Both
+new review dispatch. Pending-PASS markers skip the shortcut. Migration and fetched
+marking also require a complete resolved-thread inventory; unresolved or truncated
+thread lists never re-mark a PASS. Patch-id never establishes another head's review. Both
 `/pull/<n>#issuecomment-<id>` and `/issues/<n>#issuecomment-<id>` URLs are accepted;
 GitHub `issue_url` must still name exactly that repository and PR number.
 

@@ -4,7 +4,7 @@ import argparse
 import json
 import subprocess
 import sys
-from merge_slot import REPO,run,review_verdict,review_pass,review_reference
+from merge_slot import REPO,run,review_verdict,review_pass,review_reference,threads_resolved
 
 
 def main():
@@ -16,7 +16,7 @@ def main():
         comments=[c for page in pages for c in page]
         verdict,url=review_verdict(comments,a.head,a.pr)
         if a.reference:
-            if verdict!='PASS':return 1
+            if verdict!='PASS' or not threads_resolved(a.pr):return 1
             c=next(c for c in comments if c.get('html_url')==url)
             print(' '.join(str(x) for x in review_reference(c,a.pr)));return 0
         print(verdict+' '+url)

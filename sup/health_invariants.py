@@ -97,10 +97,11 @@ def plan_alerts(state,plan=None):
     alerts={}
     marker=root/'enforce-merge-record'
     try:
-        if not marker.exists() and not marker.is_symlink():
-            alerts['enforcement-merge-record']=('WARN','UNENFORCED_MERGE_RECORD: producer not proven; supervisor activation required; other independent gates enforce')
-        elif marker.is_symlink() or marker.read_text().strip()!='enforce':
-            alerts['enforcement-merge-record']=('CRIT','invalid enforce-merge-record marker; merges refused')
+        if marker.exists() or marker.is_symlink():
+            if marker.is_symlink() or marker.read_text().strip() not in ('enforce','staged'):
+                alerts['enforcement-merge-record']=('CRIT','invalid enforce-merge-record marker; merges refused')
+            elif marker.read_text().strip()=='staged':
+                alerts['enforcement-merge-record']=('CRIT','UNENFORCED_MERGE_RECORD: emergency staged kill switch is set')
     except OSError:alerts['enforcement-merge-record']=('CRIT','unreadable merge-record enforcement marker')
     question=root/'enforcement-question-alert.json'
     if question.exists():

@@ -138,7 +138,7 @@ class CollectorMigration(unittest.TestCase):
             if '/8/' in path:return [dict(comment(),body='Claude review PASS at head '+'b'*40)]
             return [dict(comment(),body='Claude review CHANGES REQUESTED at head '+H,
                 html_url=comment()['html_url'].replace('/7#','/9#'),issue_url=comment()['issue_url'].replace('/7','/9'))]
-        with patch.object(m,'pages',side_effect=pages),patch.object(m.subprocess,'run') as run:
+        with patch.object(m,'pages',side_effect=pages),patch.object(m,'threads_resolved',return_value=True),patch.object(m.subprocess,'run') as run:
             run.return_value.returncode=0
             self.assertEqual(m.migrate('/fixture/state','/fixture/repo'),0)
             self.assertEqual(run.call_count,1);self.assertEqual(run.call_args.args[0][-2:],['7','--mark'])
@@ -207,24 +207,23 @@ class WriterE2E(unittest.TestCase):
         self.assertEqual(after['pr']['body'],before['pr']['body']);self.assertEqual(len(after['comments']),len(before['comments']))
 
     def test_live_slot_order_writer_checker_guard_put_and_staging_switch(self):
-        text=(SUP.parent/'baloot.sh').read_text()
-        writer=text.index('python3 "$D/sup/merge_record.py"');checker=text.index('python3 "$D/sup/merge_enforcement.py" merge')
+        text=(SUP.parent/'baloot.sh').read_text();gate=(SUP.parent/'mergegate.sh').read_text()
+        checker=text.index('python3 "$D/sup/merge_enforcement.py" merge')
         guard=text.index('  merge_slot_yield || exit 0',checker);put=text.index('  if gh api -X PUT',guard)
-        self.assertLess(writer,checker);self.assertLess(checker,guard);self.assertLess(guard,put)
-        self.assertIn('enforce-merge-record',text[writer:checker])
-        # Execute the real writer+checker block with failed sources and with staging/enforcement.
-        f=self.flow;block=text[text.rfind('  # Publish evidence',0,writer):guard]
-        for enforce in (False,True):
-            with self.subTest(enforce=enforce):
+        self.assertLess(text.index('  merge_gate "$pr" "$hbr"'),checker)
+        self.assertLess(checker,guard);self.assertLess(guard,put)
+        self.assertLess(gate.index('merge_record.py'),gate.index('  # 1b. Supervisor'))
+        # Run the real publication-failure branch: only explicit staged bypasses it.
+        f=self.flow;start=gate.index('  # Publish both collected decisions');end=gate.index('  # Supervisor 2026-11-08 (AGENTS "update',start)
+        block=gate[start:end]
+        for mode in (None,'staged','invalid'):
+            with self.subTest(mode=mode):
                 marker=f.state/'enforce-merge-record'
-                if enforce:marker.write_text('enforce\n')
+                if mode:marker.write_text(mode+'\n')
                 else:marker.unlink(missing_ok=True)
-                stored=json.loads((f.root/'data.json').read_text());stored['pr']['body']='(S)'
-                (f.root/'data.json').write_text(json.dumps(stored))
-                script='D="$1"; W="$2"; S="$2/state"; pr=7; GATE_SHA="$3"; log() { echo "$*"; };\n'+block+'\necho REACHED_FINAL_GUARD'
+                script='D="$1"; S="$2/state"; pr=7; GATE_SHA="$3"; log() { echo "$*"; }; gate() {\n'+block+'\necho REACHED_CHECK_WAIT; }; gate'
                 result=subprocess.run(['bash','-c',script,'_',str(SUP.parent),str(f.root),f.head],env=f.env,capture_output=True,text=True)
-                self.assertEqual(result.returncode,0,result.stderr)
-                self.assertEqual('REACHED_FINAL_GUARD' in result.stdout,not enforce)
+                self.assertEqual('REACHED_CHECK_WAIT' in result.stdout,mode=='staged',result.stderr)
 
     def test_actual_review_mark_check_and_landing_migration(self):
         f=self.flow;c=comment(f.head);f.data['head_comments']=[c]

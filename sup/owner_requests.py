@@ -220,6 +220,12 @@ def _deliver(q):
             data['retired'].append(dict(active,reason='12h expired',ended=q.now))
             data['active']=None;q.save(data);alert.unlink(missing_ok=True);return 0
         delivery=active.get('delivery') if active else None
+        if active and not delivery:
+            # Recovery for a killed publisher between reservation and intent.
+            # Release without retiring: the same exact head can be requested again.
+            alert.write_text(json.dumps(dict(severity='CRIT',reason=
+                f"owner reservation without delivery intent released for retry: {active['kind']} #{active['pr']} {active['head']}"))+'\n')
+            data['active']=None;q.save(data);return 1
         if not delivery or delivery['woken']:
             alert.unlink(missing_ok=True);return 0
         if delivery['next_retry']>q.now:return 0

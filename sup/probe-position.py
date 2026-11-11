@@ -73,7 +73,7 @@ def main():
             (work/'inputs.md').write_text(prompt+'\n')
             ih=hashlib.sha256((work/'inputs.md').read_bytes()).hexdigest()
             command=['nice','-n','15','python3',str(ROOT/'sup/isolate.py'),'--profile','position','--flow','position','--docs',
-                     '--base',base,'--inputs-sha256',ih,'--','codex','exec','-m','gpt-6-luna','-c','model_reasoning_effort=low',
+                     '--base',base,'--inputs-sha256',ih,'--','codex','exec','--skip-git-repo-check','-m','gpt-6-luna','-c','model_reasoning_effort=low',
                      '-s','read-only','-C',str(work),'-o',str(a.output/'answer.md'),'-']
             with (a.output/'launcher.stderr').open('w') as log:
                 result=subprocess.run(command,stdin=subprocess.DEVNULL,stderr=log)

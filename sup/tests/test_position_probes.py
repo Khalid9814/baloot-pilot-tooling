@@ -30,6 +30,22 @@ class ProbeTests(unittest.TestCase):
             (d/'proxy.jsonl').write_text(json.dumps(dict(event='connect',host='mcp.context7.com',decision='allow'))+'\n')
             with patch.object(probe,'verify',return_value=dict(run_id='probe',config_hash='hash')):
                 with self.assertRaisesRegex(ValueError,'both return a successful result'):probe.check('context7',d,answer)
+    def test_product_probe_passes_trust_flag_to_real_launcher_command(self):
+        import subprocess
+        run=subprocess.run
+        seen=[]
+        def launch(cmd,**kwargs):
+            if 'codex' in cmd:
+                seen.append(cmd)
+                return subprocess.CompletedProcess(cmd,1)
+            return run(cmd,**kwargs)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(sys,'argv',
+                ['probe-position.py','github-blocked','--output',str(Path(tmp)/'out')]), \
+                patch.object(probe.subprocess,'run',side_effect=launch):
+            self.assertEqual(probe.main(),1)
+        self.assertEqual(len(seen),1)
+        self.assertIn('--skip-git-repo-check',seen[0])
+
     def test_position_never_uses_off_unsandboxed_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             d=Path(tmp);(d/'isolation-mode').write_text('off')

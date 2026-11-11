@@ -45,14 +45,43 @@ def required_green(check_text, required):
     return all(any((r[0]==name or r[0].endswith(' / '+name)) and r[2]=='success' for r in rows) for name in required)
 
 
-def review_pass(state, pr, head, text, collector_text=None):
+def review_reference(comment,pr):
+    from plan_records import utc
+    cid=comment.get('id');url=comment.get('html_url');stamp=comment.get('updated_at')
+    if (type(cid)!=int or cid<=0 or url!=f'https://github.com/{REPO}/issues/{pr}#issuecomment-{cid}' or
+        comment.get('issue_url')!=f'https://api.github.com/repos/{REPO}/issues/{pr}' or not comment.get('user',{}).get('login')):
+        raise ValueError('review comment metadata missing or mismatched')
+    utc(stamp)
+    return url,cid,stamp
+
+
+def review_verdict(comments,head,pr):
+    if not isinstance(comments,list):return ('none','')
+    found=[]
+    for c in comments:
+        # Only fetched GitHub metadata and a full exact-head verdict count. The
+        # account can still impersonate a reviewer: signing is owner-deferred.
+        verdicts=re.findall(r'^Claude review (PASS|CHANGES REQUESTED) at head '+re.escape(head)+r'\b',c.get('body',''),re.M)
+        if not verdicts:continue
+        url,cid,stamp=review_reference(c,pr)
+        found.append((stamp,cid,'PASS' if verdicts[-1]=='PASS' else 'CHANGES',url))
+    if not found:return ('none','')
+    last=max(found)
+    return last[2],last[3]
+
+
+def review_pass(state, pr, head, comments, collector_text=None):
     if collector_text is None:
         if not (Path(state)/'sup-reviewed').is_file():return False
         collector_text=(Path(state)/'sup-reviewed').read_text()
-    recorded=any(len(r)>=2 and r[:2]==[str(pr),head] for r in collector_text.splitlines()
-                 for r in [r.split()])
-    verdicts=re.findall(r'^Claude review (PASS|CHANGES REQUESTED) at head '+re.escape(head)+r'\b',text,re.M)
-    return recorded and bool(verdicts) and verdicts[-1]=='PASS'
+    verdict,url=review_verdict(comments,head,pr)
+    if verdict!='PASS':return False
+    c=next(c for c in comments if c.get('html_url')==url)
+    reference=[str(x) for x in review_reference(c,pr)]
+    # Legacy exact-head collector rows remain usable with fresh GitHub metadata;
+    # newly marked rows pin all three source fields and edits require re-marking.
+    return any(len(r)>=3 and r[:2]==[str(pr),head] and (len(r)==3 or r[3:]==reference)
+               for line in collector_text.splitlines() for r in [line.split()])
 
 
 def collect(repo, state):
@@ -88,7 +117,7 @@ def collect(repo, state):
             text=run(['bash',os.environ.get('GA_CHECKS_JUDGE',str(SUP/'checks-judge.sh')),row['head']])
             row['green']=required_green(text,required)
             row['ruleset_ready']=required_green(text,['classifier','game-protocol-contract-index'])
-            comments=run(['gh','api',f'repos/{REPO}/issues/{p["number"]}/comments?per_page=100','--paginate','--jq','.[].body'])
+            comments=[c for page in json.loads(run(['gh','api',f'repos/{REPO}/issues/{p["number"]}/comments?per_page=100','--paginate','--slurp'])) for c in page]
             row['review_pass']=review_pass(state,p['number'],row['head'],comments)
             if row['github'] and not row['owner_merge']:
                 diff=git(repo,'diff','--no-ext-diff','--no-textconv','--full-index','origin/main...'+row['head'],'--','.github')
@@ -98,12 +127,14 @@ def collect(repo, state):
     return rows
 
 
-def ruleset_execution(state,repo):
-    plan=Path('/home/khalid/work/codex-tasks/master-plan.json')
-    if not plan.exists():return None
+def ruleset_execution(state,repo,plan=None):
+    plan=Path(plan or os.environ.get('PILOT_PLAN','/home/khalid/work/codex-tasks/master-plan.json'))
+    from enforce_plan import load
+    if load(plan,state) is None:return None
     from plan_completion import live_completion
     engine=live_completion(plan,state,repo)
-    return engine.ruleset_execution()
+    from owner_requests import Requests
+    return Requests(state,time.time()).valid_execution(engine.ruleset_execution())
 
 
 def main(argv=None):
@@ -122,12 +153,12 @@ def main(argv=None):
         if a.command=='reserve':
             row=next((r for r in rows if r['number']==a.pr and r['head']==a.head),None)
             if row is None:raise ValueError('request head changed')
-            execution=ruleset_execution(a.state,a.repo)
+            execution=requests.current_execution(rows,ruleset_execution(a.state,a.repo))
             if row.get('task_code')=='CI-READY-2-P1B3B' and a.kind=='GITHUB-APPROVAL' and (not execution or execution.get('head')!=row['head']):
                 raise ValueError('B3B ruleset execution for this head is required before github approval request')
-            requests.reserve(row,a.kind,rows,execution)
+            requests.reserve(row,a.kind,rows,execution,recollect=lambda:(collect(a.repo,a.state),ruleset_execution(a.state,a.repo)))
             return 0
-        execution=ruleset_execution(a.state,a.repo)
+        execution=requests.current_execution(rows,ruleset_execution(a.state,a.repo))
         decision=requests.decision(rows,execution)
         if decision['pause']:
             if a.command=='guard':return 13
@@ -138,7 +169,7 @@ def main(argv=None):
         priority=next((r for r in result if r.get('github') and r.get('approved') and ready(r)),None)
         if a.command=='guard':
             return 12 if ((decision['next'] and decision['next']!=a.pr) or (not decision['next'] and priority and priority['number']!=a.pr)) else 0
-        (Path(a.state)/'owner-merge-priority').write_text(str(priority['number'])+'\n' if priority else '')
+        (Path(a.state)/'owner-merge-priority').write_text(str(decision['next'] or (priority['number'] if priority else ''))+'\n')
         print(' '.join(str(r['number']) for r in result))
         return 0
     except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as error:

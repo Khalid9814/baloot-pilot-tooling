@@ -1,11 +1,12 @@
 """Shared deterministic admission-to-merge policy. No GitHub mutation commands.
 
-Optional master-plan.json is installed separately. Its absence leaves legacy
-queue dispatch working. No absent plan ever authorizes a plan admission.
+The master plan is installed separately. Independent merge gates always run.
+Missing plan policy is loud, and loss after installation refuses all merges.
 """
 import argparse
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -45,22 +46,41 @@ def github_approval(state, pr, head, diff):
                           capture_output=True, timeout=30).returncode == 0
 
 
-def published_evidence(body, head, load):
-    # The merge record is JSON, linked by the PR body and verified by hash.
-    m = re.findall(r'^MERGE_RECORD: (\S+) ([0-9a-f]{64})$', body, re.M)
-    if len(m) != 1:
-        return False
-    import hashlib
-    raw = load(m[0][0])
-    if hashlib.sha256(raw).hexdigest() != m[0][1]:
-        return False
-    r = json.loads(raw)
-    decisions = r.get('decisions', [])
-    return (r.get('head') == head and r.get('author_assessment',{}).get('complete') is True and
-            bool(r.get('agreement')) and len(decisions) == 2 and
-            {d.get('model') for d in decisions} == {'Claude','Codex'} and
-            all(d.get('head') == head and d.get('verdict') == 'PASS' and d.get('published_url','').startswith('https://github.com/')
-                for d in decisions))
+def published_document(ref,load):
+    from plan_records import sha
+    raw=load(ref['published_url'])
+    if sha(raw)!=ref.get('published_sha256'):raise ValueError('published evidence hash differs')
+    value=json.loads(raw)
+    if not isinstance(value,dict):raise ValueError('published evidence is not an object')
+    return value
+
+
+def merge_document(body,head,load,published=None):
+    from plan_records import sha
+    refs=re.findall(r'^MERGE_RECORD: (\S+) ([0-9a-f]{64})$',body,re.M)
+    if len(refs)!=1:raise ValueError('one merge record required')
+    raw=load(refs[0][0])
+    if sha(raw)!=refs[0][1]:raise ValueError('merge record hash differs')
+    r=json.loads(raw);decisions=r.get('decisions',[])
+    if (r.get('head')!=head or r.get('author_assessment',{}).get('complete') is not True or
+        not r.get('agreement') or len(decisions)!=2):raise ValueError('merge assessment/agreement/decisions incomplete')
+    published=published or (lambda ref:published_document(ref,load))
+    people=[]
+    for ref in decisions:
+        d=published(ref)
+        if d.get('head')!=head or d.get('verdict')!='PASS' or d.get('model')!=ref.get('model'):
+            raise ValueError('published decision head/model/verdict differs')
+        people.append(d.get('model'))
+    if set(people)!={'Claude','Codex'}:raise ValueError('both agents must publish decisions')
+    review=published(r['independent_review'])
+    if review.get('head')!=head:raise ValueError('published independent review is stale')
+    r['independent_review']=review
+    return r
+
+
+def published_evidence(body,head,load,published=None):
+    try:merge_document(body,head,load,published);return True
+    except (ValueError,KeyError,TypeError,OSError,subprocess.SubprocessError):return False
 
 
 def policy_gate(plan, state, pr, sid, started, done, exception=False):
@@ -80,6 +100,11 @@ def candidate(repo, state, pr):
     if git(repo,'rev-parse',f'pr/{pr}').strip() != head:
         raise ValueError('candidate head changed during fetch')
     paths = git(repo,'diff','--no-ext-diff','--no-textconv','--name-only','origin/main...'+head).splitlines()
+    if '(CI-READY-2-P1B3B)' in row.get('title',''):
+        from merge_slot import ruleset_execution
+        execution=ruleset_execution(state,repo)
+        if not execution or execution.get('pr')!=pr or execution.get('head')!=head:
+            raise ValueError('B3B needs verified ruleset execution for this exact head')
     if not paths or owner_merge(paths):
         raise ValueError('owner merges governance paths; candidate cannot occupy the slot')
     if any(p.startswith('.github/') for p in paths):
@@ -89,49 +114,53 @@ def candidate(repo, state, pr):
     return row
 
 
+def plan_environment(a,plan,pn=None):
+    if pn is None:
+        spec=importlib.util.spec_from_file_location('plan_next_merge',SUP/'plan-next.py')
+        pn=importlib.util.module_from_spec(spec);spec.loader.exec_module(pn)
+    plan=pn.load_plan(a.plan)
+    ns=argparse.Namespace(state=a.state,repo=a.repo,prs_json=None,merged_json=None,merged_since=None,
+        plan_obj=plan,agreements=str(TASKS/'packet-agreements'),plan=a.plan,completions=str(TASKS/'plan-completions.tsv'))
+    return pn.real_env(ns)
+
+
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument('command', choices=['candidate','merge','observe'])
-    ap.add_argument('--pr', type=int)
-    ap.add_argument('--repo', default='/home/khalid/work/baloot-platform')
-    ap.add_argument('--state', default=str(PILOT/'baloot-state'))
-    ap.add_argument('--plan', default=str(TASKS/'master-plan.json'))
-    a = ap.parse_args()
+    ap=argparse.ArgumentParser()
+    ap.add_argument('command',choices=['candidate','merge','observe'])
+    ap.add_argument('--pr',type=int)
+    ap.add_argument('--repo',default='/home/khalid/work/baloot-platform')
+    ap.add_argument('--state',default=str(PILOT/'baloot-state'))
+    ap.add_argument('--plan',default=os.environ.get('PILOT_PLAN',str(TASKS/'master-plan.json')))
+    a=ap.parse_args()
+    from plan_errors import Fatal
     try:
-        if a.command == 'candidate':
+        if a.command=='candidate':
+            candidate(a.repo,a.state,a.pr);return 0
+        from enforce_plan import load
+        import merge_independent
+        try:plan=load(a.plan,a.state)
+        except (OSError,ValueError):
+            if a.command=='observe':merge_independent.observe(a.repo,a.state)
+            raise
+        if a.command=='observe':merge_independent.observe(a.repo,a.state)
+        if plan is None:
+            if a.command=='merge':merge_independent.merge(a.repo,a.state,a.pr)
+            return 0
+        env=plan_environment(a,plan)
+        if not hasattr(env,'completion'):raise ValueError('completion verifier unavailable')
+        if a.command=='merge':
             candidate(a.repo,a.state,a.pr)
-        elif Path(a.plan).exists():
-            spec = importlib.util.spec_from_file_location('plan_next_merge',SUP/'plan-next.py')
-            pn = importlib.util.module_from_spec(spec); spec.loader.exec_module(pn)
-            plan = pn.load_plan(a.plan)
-            # Reuse the chooser's complete evidence environment at the merge boundary.
-            ns = argparse.Namespace(state=a.state,repo=a.repo,prs_json=None,merged_json=None,merged_since=None,
-                                    plan_obj=plan,agreements=str(TASKS/'packet-agreements'))
-            env = pn.real_env(ns)
-            if not hasattr(env,'completion'):
-                raise ValueError('completion verifier unavailable: no plan merge')
-            if a.command == 'merge':
-                sid = env.completion.identity_for(a.pr)
-                policy_gate(plan,a.state,a.pr,sid,env.started,env.completion.done,env.completion.freeze_exception(a.pr))
-            if a.command == 'merge' and not env.completion.merge_ready(a.pr):
-                raise ValueError('current-head merge evidence incomplete')
-            if a.command == 'observe':
-                for pr in env.open_prs:
-                    # Actual main graph movement, including merges outside the slot.
-                    head = pr.get('headRefOid')
-                    git(a.repo,'fetch','-q','origin',f'pull/{pr["number"]}/head:refs/remotes/pr/{pr["number"]}')
-                rg = importlib.util.spec_from_file_location('regate_observe',SUP/'plan-regate-check.py')
-                m = importlib.util.module_from_spec(rg); rg.loader.exec_module(m)
-                m.all_open(a.repo,a.state,env.open_prs,a.state)
-                from plan_observe import observe
-                observe(plan,a.state,git(a.repo,'rev-parse','origin/main').strip(), env.completion.merged,
-                        env.started,env.completion.done,
-                        lambda old,new:git(a.repo,'rev-list',old+'..'+new).splitlines(),env.completion.identity_for)
+            sid=env.completion.identity_for(a.pr)
+            policy_gate(plan,a.state,a.pr,sid,env.started,env.completion.done,env.completion.freeze_exception(a.pr))
+            if not env.completion.merge_ready(a.pr):raise ValueError('current-head merge evidence incomplete')
+        else:
+            from plan_observe import observe
+            observe(plan,a.state,git(a.repo,'rev-parse','origin/main').strip(),env.completion.merged,
+                    env.started,env.completion.done,
+                    lambda old,new:git(a.repo,'rev-list',old+'..'+new).splitlines(),env.completion.identity_for)
         return 0
-    except (ValueError,KeyError,TypeError,OSError,subprocess.SubprocessError) as exc:
-        print('enforcement refused: '+str(exc),file=sys.stderr)
-        return 1
+    except (Fatal,ValueError,KeyError,TypeError,OSError,subprocess.SubprocessError) as exc:
+        print('enforcement refused: '+str(exc),file=sys.stderr);return 1
 
 
-if __name__ == '__main__':
-    sys.exit(main())
+if __name__=='__main__':sys.exit(main())

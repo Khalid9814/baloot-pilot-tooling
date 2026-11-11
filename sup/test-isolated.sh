@@ -9,4 +9,5 @@ A=$(dirname "$(dirname "$(readlink -f "$0")")")
 bwrap --ro-bind / / --tmpfs /tmp --ro-bind "$A" "$A" --bind "$T" "$T" --dev /dev --proc /proc \
   --setenv TMPDIR "$T/tmp" --setenv PYTHONPYCACHEPREFIX "$T/cache" \
   --setenv PYTHONDONTWRITEBYTECODE 1 --setenv PILOT_TEST_ROOT "$T" \
-  -- bash -c 'if touch /home/khalid/work/baloot-autopilot3/.test-outside-write-probe 2>/dev/null; then echo "test write boundary failed" >&2; exit 125; fi; exec "$@"' _ "$@"
+  --setenv PILOT_READONLY_ROOT "$A" \
+  -- bash -c 'if touch "$PILOT_READONLY_ROOT/.test-outside-write-probe" 2>/dev/null; then echo "test write boundary failed" >&2; exit 125; fi; exec "$@"' _ "$@"

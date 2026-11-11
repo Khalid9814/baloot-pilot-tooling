@@ -3,7 +3,7 @@ import json
 import re
 from plan_records import artifact, independent, sha, HEX40
 from plan_heavy import gate_pass
-from merge_enforcement import owner_merge, published_evidence
+from merge_enforcement import owner_merge, merge_document
 
 
 def identifies(pr,code,ext=False,marker=None):
@@ -18,10 +18,7 @@ def identifies(pr,code,ext=False,marker=None):
 
 
 def merge_record(pr,provider):
-    if not published_evidence(pr.get('body',''),pr['head']['sha'],provider.read):
-        raise ValueError('missing agreement, complete author assessment or published both-agents merge decision')
-    url,digest=re.findall(r'^MERGE_RECORD: (\S+) ([0-9a-f]{64})$',pr['body'],re.M)[0]
-    return json.loads(provider.read(url))
+    return merge_document(pr.get('body',''),pr['head']['sha'],provider.read,getattr(provider,'published',None))
 
 
 def ready(pr,provider):
@@ -38,7 +35,8 @@ def complete(pr,slice_,engine,ext=False,require_merged=True):
     expected=slice_.get('expected_files') or p.packet_paths(code)
     if not expected or not set(paths)&set(expected):return False
     if not p.ci_green(head):return False
-    r=merge_record(pr,p)
+    try:r=merge_record(pr,p)
+    except (ValueError,KeyError,TypeError,OSError):return False
     if not p.verify_agreement(r.get('agreement'),code,pr):return False
     target=code if pr.get('pre_plan') else slice_.get('objective')
     review=r.get('independent_review',{})

@@ -161,7 +161,7 @@ tg() {
       --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" --data-urlencode "text=Baloot: $1" )
 }
 prereview() { # pr -> 0 approved, 1 blocked (evidence written), 2 review could not run
-  local pr=$1 v pid base
+  local pr=$1 v pid base review_head
   git fetch -q origin main
   # Main may have moved while the PR was being fixed; the review's Git checks need it merged in first.
   if ! git merge-base --is-ancestor origin/main HEAD; then
@@ -169,6 +169,7 @@ prereview() { # pr -> 0 approved, 1 blocked (evidence written), 2 review could n
       gpush -q origin "HEAD:$(git rev-parse --abbrev-ref HEAD)" || { log "PR #$pr: push of the main merge failed; not reviewing an unpublished head"; return 2; }
     else log "PR #$pr: main moved with real conflicts; the merge slot sends it back"; return 2; fi
   fi
+  review_head=$(git rev-parse HEAD)
   base=$(git merge-base origin/main HEAD)
   git diff "$base" HEAD > "$W/diff.patch" && [ -s "$W/diff.patch" ] || { log "PR #$pr: empty or failed review diff"; return 2; }
   pid=$(pilot_patch_id "$base" HEAD) || { log "PR #$pr: invalid review patch-id"; return 2; }
@@ -242,8 +243,8 @@ prereview() { # pr -> 0 approved, 1 blocked (evidence written), 2 review could n
   fi  # internal-review-off
   git reset -q --hard HEAD; git clean -qfd -e .autopilot
   v=$(head -1 "$W/review.out" 2>/dev/null | tr -d '\r')
-  if [ "$v" = "VERDICT: APPROVE" ] && [[ "$pid" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
-    echo "$pid" > "$S/approved-$pr"; cp "$W/review.out" "$S/approved-review-$pr.md"
+  if [ "$v" = "VERDICT: APPROVE" ] && [ "$(git rev-parse HEAD)" = "$review_head" ] && [[ "$pid" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
+    echo "$review_head $pid" > "$S/approved-$pr"; cp "$W/review.out" "$S/approved-review-$pr.md"
     rm -f "$S/last-block-$pr.md"
     # Evidence rule (supervisor 2026-10-25): publish every verdict, APPROVE included, so merge receipts cite a posted original.
     rsha=$(git -C "$W/repo" rev-parse HEAD 2>/dev/null)

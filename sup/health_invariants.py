@@ -90,6 +90,24 @@ def ledger_alerts(run=subprocess.run):
         return {"ledger-chain": ("CRIT", f"owner ledger chain verify could not run: {type(e).__name__}")}
 
 
+def plan_alerts(state,plan=None):
+    import json
+    from pathlib import Path
+    root=Path(state);plan=Path(plan or TASKS+'/master-plan.json')
+    alerts={}
+    outside=root/'enforcement-outside-merges.json'
+    if outside.exists():alerts['enforcement-outside-merges']=('CRIT','outside-slot main movement detected: '+outside.read_text()[:200])
+    path=root/'enforcement-plan-alert.json'
+    try:
+        if path.exists():
+            r=json.loads(path.read_text());alerts['enforcement-plan']=(r['severity'],r['reason'])
+        elif not plan.exists():
+            lost=(root/'enforcement-plan-installed').exists()
+            alerts['enforcement-plan']=('CRIT' if lost else 'WARN','installed plan lost; merges refused' if lost else 'plan not installed: plan-dependent gates unavailable; independent gates enforce')
+    except (OSError,ValueError,KeyError,TypeError):alerts['enforcement-plan']=('CRIT','unreadable plan enforcement state')
+    return alerts
+
+
 def results_alerts(tasks_dir, marker):
     files = glob.glob(os.path.join(tasks_dir, "*-result.md"))
     try:
@@ -117,6 +135,7 @@ def check(now=None):
         alerts["host-deps"] = ("CRIT", f"host dependency check failed: {type(e).__name__}")
     alerts.update(lessons_alerts(A + "/rules/standing-lessons.md"))
     alerts.update(ledger_alerts())
+    alerts.update(plan_alerts(S))
     try:
         alerts.update(results_alerts(TASKS, S + "/sup-results-seen"))
     except Exception as e:  # noqa: BLE001

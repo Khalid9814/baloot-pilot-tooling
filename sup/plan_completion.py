@@ -183,6 +183,8 @@ class Completion:
         item=s.get('owner_gate_item')
         if s.get('owner_gate') and not item and s.get('owner_gate_stage') not in ('decided','conditional'):return False
         if s.get('owner_gate_stage')=='merge' and (not item or not self.done(item)):return False
+        if s.get('owner_gate_stage')=='merge' and item.startswith('OWN-GH-'):
+            if not self.provider.owner_gate(item,self.deciding(item),pr['number']):return False
         return True
 
     def merge_ready(self,n):
@@ -251,7 +253,8 @@ class Completion:
         if not self.done(sid):return None
         a=artifact(self.deciding(sid),self.provider.read)
         if not self.provider.ruleset_proof(a):return None
-        return dict(pr=a['pr'],head=a['head'])
+        from plan_records import utc
+        return dict(pr=a['pr'],head=a['head'],recorded_at=utc(self.deciding(sid)['utc_date']))
 
 
 def live_completion(plan,state,repo):

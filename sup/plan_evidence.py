@@ -73,7 +73,7 @@ class Provider:
         c=re.fullmatch(r'issuecomment-([0-9]+)',u.fragment)
         if m and c:
             record=self.api('issues/comments/'+c[1])
-            if not record.get('issue_url','').startswith('https://api.github.com/repos/'+REPO+'/issues/'):
+            if record.get('issue_url')!='https://api.github.com/repos'+u.path:
                 raise ValueError('evidence comment belongs to another repository')
             return record['body'].encode()
         m=re.fullmatch('/'+REPO+r'/blob/([0-9a-f]{40})/(.+)',u.path)
@@ -81,6 +81,20 @@ class Provider:
         r=self.git('show',m[1]+':'+m[2])
         if r.returncode:raise ValueError('artifact missing at cited commit')
         return r.stdout.encode()
+
+    def published(self,ref):
+        from merge_slot import review_reference
+        from merge_enforcement import published_document
+        u=urlparse(ref['published_url'])
+        m=re.fullmatch('/'+REPO+r'/issues/([1-9][0-9]*)',u.path)
+        c=re.fullmatch(r'issuecomment-([1-9][0-9]*)',u.fragment)
+        if u.scheme!='https' or u.netloc!='github.com' or u.query or not m or not c:
+            raise ValueError('published review/decision requires exact GitHub comment URL')
+        source=self.api('issues/comments/'+c[1])
+        url,cid,stamp=review_reference(source,int(m[1]))
+        if url!=ref['published_url'] or cid!=ref.get('comment_id') or stamp!=ref.get('updated_at'):
+            raise ValueError('published comment id/updated_at differs')
+        return published_document(ref,self.read)
 
     def archive(self,path):
         p=Path(path);root=self.state/'gate-logs'
@@ -117,7 +131,7 @@ class Provider:
         return self.memo[key]
 
     def independent_head(self,pr):
-        text='\n'.join(c['body'] for c in self.api(f'issues/{pr["number"]}/comments?per_page=100',pages=True))
+        text=self.api(f'issues/{pr["number"]}/comments?per_page=100',pages=True)
         # Include the exact local collector bytes in the snapshot inventory.
         self.file(self.state/'sup-reviewed',missing=b'')
         return review_pass(self.state,pr['number'],pr['head']['sha'],text,self.file(self.state/'sup-reviewed',missing=b'').decode())
@@ -150,10 +164,19 @@ class Provider:
         # Branch-specific owners remain closed to other arbitrary words.
         return {'OWN-BETA-ENV':{'staging','production'},'OWN-SANDBOX-POLICY':{'no reset','reset'}}.get(sid,set())
 
-    def owner_gate(self,sid,row):
+    def owner_gate(self,sid,row,intended_pr=None):
         raw=self.read(row['evidence_url'])
         if sha(raw)!=row['evidence_sha256']:return False
         r=json.loads(raw);pr=self.pr(r['pr'])
+        from plan_pr import identifies
+        item=next((s for s in self.plan['slices'] if s['slice_id']==sid and s['kind']=='OWNER'),None)
+        targets={s['slice_id'] for s in self.plan['slices'] if s.get('owner_gate_item')==sid}
+        if not targets:targets={sid.removeprefix('OWN-GH-')}
+        if not item or not sid.startswith('OWN-GH-') or sum(identifies(pr,t,True,pr.get('task_marker')) for t in targets)!=1:return False
+        numbers={s['pr'] for s in self.plan['slices'] if s['slice_id'] in targets and s.get('pr')}
+        if item.get('pr'):numbers.add(item['pr'])
+        if numbers and numbers!={r['pr']}:return False
+        if intended_pr is not None and r['pr']!=intended_pr:return False
         return r.get('head')==pr['head']['sha'] and r.get('diff')==self.github_diff(pr) and self.owner.exact('GITHUB-APPROVAL',r['pr'],r['head'],r['diff'],r['ledger'])
 
     def owner_merge_gate(self,sid,row):

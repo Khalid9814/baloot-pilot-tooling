@@ -39,19 +39,10 @@ print(state)' "$2"
 }
 
 review_state() { # pr sha -> "PASS <url>" | "CHANGES <url>" | "none" | "error" (latest independent marker for the exact sha)
-  gh api "repos/$R/issues/$1/comments?per_page=100" --paginate --slurp 2>/dev/null | python3 -c '
-import json, re, sys
-sha = sys.argv[1]
-try: pages = json.load(sys.stdin)
-except Exception: print("error"); sys.exit()
-last = None
-for page in pages:
-    for c in page:
-        # deep review 2026-11-08: only a verdict LINE for this exact sha counts (a quoted older PASS inside a CHANGES body does not)
-        for m in re.finditer(r"(?m)^Claude review (PASS|CHANGES REQUESTED) at head ([0-9a-f]{40})\b", c.get("body") or ""):
-            if m.group(2) == sha:
-                last = ("PASS" if m.group(1) == "PASS" else "CHANGES", c.get("html_url", ""))
-print("none" if last is None else f"{last[0]} {last[1]}")' "$2" || echo error
+  local result
+  if result=$(python3 "$D/sup/review-evidence.py" --state "$S" --pr "$1" --head "$2"); then
+    printf '%s\n' "$result"
+  else echo error; fi
 }
 
 codeql_state() { # sha -> "<run id> <status> <codeql job conclusion>" of the newest dispatched Security Scans run, or "none"

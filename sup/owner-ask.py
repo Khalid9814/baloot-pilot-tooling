@@ -4,6 +4,7 @@
 The ruleset operation itself is owner-only. This tool just reserves the merge
 pause and records the exact ready question. It runs as part of the watchdog.
 """
+import argparse
 import json
 from pathlib import Path
 import subprocess
@@ -14,27 +15,33 @@ from owner_requests import Requests
 
 
 def main():
-    plan=Path('/home/khalid/work/codex-tasks/master-plan.json')
-    if not plan.exists():
-        return subprocess.call(['bash',str(SUP/'github-ask.sh')])
-    state=SUP.parent/'baloot-state';repo='/home/khalid/work/baloot-platform'
+    ap=argparse.ArgumentParser()
+    ap.add_argument('--plan',default='/home/khalid/work/codex-tasks/master-plan.json')
+    ap.add_argument('--state',default=str(SUP.parent/'baloot-state'))
+    ap.add_argument('--repo',default='/home/khalid/work/baloot-platform')
+    ap.add_argument('--outbox',default='/home/khalid/work/codex-tasks/owner-morning-requests.md')
+    a=ap.parse_args();plan=Path(a.plan);state=Path(a.state);repo=a.repo
     try:
-        rows=collect(repo,state);q=Requests(state,time.time());execution=ruleset_execution(state,repo)
+        from enforce_plan import load
+        installed=load(plan,state)
+        rows=collect(repo,state);q=Requests(state,time.time())
+        execution=ruleset_execution(state,repo,plan) if installed is not None else None
         q.decision(rows,execution)
+        execution=q.current_execution(rows,execution)
         candidates=[]
         for row in rows:
-            if row.get('task_code')=='CI-READY-2-P1B3B' and not execution and row.get('ruleset_ready') and ready(row):
+            if installed is not None and row.get('task_code')=='CI-READY-2-P1B3B' and not execution and row.get('ruleset_ready') and ready(row):
                 candidates.append((0,row,'OWN-RULESET-PRE'))
             elif row.get('owner_merge') and ready(row):
                 candidates.append((1,row,'MERGE-APPROVAL'))
         for _,row,kind in sorted(candidates,key=lambda x:(x[0],x[1]['number'])):
-            try:q.reserve(row,kind,rows,execution)
+            try:q.reserve(row,kind,rows,execution,recollect=lambda:(collect(repo,state),ruleset_execution(state,repo,plan) if installed is not None else None))
             except ValueError:continue
             pr,head=row['number'],row['head']
             question=(f'تدمج #{pr} head={head[:12]} بنفسك؟' if kind=='MERGE-APPROVAL' else
                       f'OWN-RULESET-PRE: تضيف classifier بجانب game-protocol-contract-index قبل دمج #{pr} head={head[:12]}؟')
             block=f'\n## {kind} ready request — #{pr}\n- Head: {head}\n- Question: «{question}»\n- Pause: 12 hours maximum; only the supervisor records the owner answer.\n'
-            with (plan.parent/'owner-morning-requests.md').open('a') as f:f.write(block)
+            with Path(a.outbox).open('a') as f:f.write(block)
             # This existing local supervisor wake is part of the pilot workflow.
             subprocess.run(['systemd-run','--user','--collect','--quiet','bash',str(SUP/'wake-supervisor.sh'),
                             f'ownerask-{pr}-{head[:12]}',block],check=False,capture_output=True)

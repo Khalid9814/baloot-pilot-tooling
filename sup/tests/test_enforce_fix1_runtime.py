@@ -1,0 +1,117 @@
+"""Actual mergegate command, temp Git graph and fetched plain comment evidence."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+
+from plan_records import sha
+SUP=Path(__file__).resolve().parents[1]
+BASE='https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-'
+
+class RuntimeMerge(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.root=Path(self.temp.name)
+        self.env=dict(os.environ,GIT_AUTHOR_NAME='fixture',GIT_AUTHOR_EMAIL='fixture@local',GIT_COMMITTER_NAME='fixture',GIT_COMMITTER_EMAIL='fixture@local')
+        self.git('init','-q','--bare','-b','main',str(self.root/'origin.git'),cwd=self.root)
+        self.git('clone','-q',str(self.root/'origin.git'),str(self.root/'repo'),cwd=self.root)
+        self.repo=self.root/'repo';(self.repo/'a.txt').write_text('base\n');self.git('add','.');self.git('commit','-qm','base');self.git('push','-q','origin','HEAD:main')
+        self.git('checkout','-qb','topic');(self.repo/'a.txt').write_text('feature\n');self.git('commit','-qam','feature');self.head=self.git('rev-parse','HEAD').strip()
+        self.git('push','-q','origin','HEAD:refs/pull/7/head')
+        self.state=self.root/'state';self.state.mkdir();(self.state/'plan-packets').mkdir()
+        (self.state/'plan-packets/S.md').write_text('TASK_CODE: S\nEXPECTED_FILES: ["a.txt"]\n')
+        self.comments={}
+        self.pr=dict(number=7,state='open',title='fix (S)',body='(S)',created_at='2026-11-10T00:00:00Z',head=dict(sha=self.head,ref='topic'),base=dict(sha=self.git('rev-parse','origin/main').strip()))
+        self.data=dict(pr=self.pr,comments={},files=[dict(filename='a.txt')])
+        self.bin=self.root/'bin';self.bin.mkdir()
+        gh=self.bin/'gh';gh.write_text('#!'+sys.executable+'\n'+GH_STUB);gh.chmod(0o755)
+        self.env.update(PATH=str(self.bin)+':'+os.environ['PATH'],FIXTURE_DATA=str(self.root/'data.json'),PUT_MARKER=str(self.root/'put'),PILOT_PLAN=str(self.root/'missing'))
+        self.publish()
+    def git(self,*args,cwd=None):
+        return subprocess.run(['git',*args],cwd=cwd or self.repo,env=self.env,check=True,capture_output=True,text=True).stdout
+    def publish_comment(self,value,url,*ignored):
+        raw=json.dumps(value).encode();cid=int(url.rsplit('-',1)[1])
+        self.comments[url]=dict(id=cid,html_url=url,issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/1527',updated_at='2026-11-11T00:00:00Z',user=dict(login='fixture'),body=raw.decode())
+        return raw
+    def reference(self,url,raw,**kw):
+        return dict(published_url=url,published_sha256=sha(raw),comment_id=self.comments[url]['id'],updated_at=self.comments[url]['updated_at'],**kw)
+    def publish(self):
+        h=self.head;person=lambda agent,instance:dict(agent=agent,model=agent+'-fixture',instance=instance)
+        record=dict(head=h,slice_id='S',objective='S',finding_sha256='c'*64,author=person('Codex','writer'),author_assessment=dict(complete=True),decisions=[])
+        for n,agent,instance in [(1,'Claude','reader'),(2,'Codex','reader2')]:
+            raw=self.publish_comment(dict(head=h,verdict='PASS',model=agent,reviewer=person(agent,instance)),BASE+str(n),'merge-decision',agent+':'+instance)
+            record['decisions'].append(self.reference(BASE+str(n),raw,model=agent))
+        raw=self.publish_comment(dict(head=h,slice_id='S',objective='S',sha256='c'*64,outcome='PASS',reviewer=person('Claude','reader')),BASE+'3','review','Claude:reader')
+        record['independent_review']=self.reference(BASE+'3',raw)
+        raw=self.publish_comment(dict(author=person('supervisor','sup'),scope=['a.txt']),BASE+'5','agreement','supervisor:sup')
+        record['agreement']=dict(url=BASE+'5',sha256=sha(raw))
+        raw=self.publish_comment(record,BASE+'4','merge-record','Codex:writer')
+        self.pr['body']='(S)\nMERGE_RECORD: '+BASE+'4 '+sha(raw)
+        self.data['comments']=self.comments
+        (self.root/'data.json').write_text(json.dumps(self.data))
+        log=self.root/'gate.log';log.write_text('actual fixture local gate pass\n')
+        subprocess.run([sys.executable,str(SUP/'record-gate-pass.py'),'--state',str(self.state),'--head',h,'--branch','topic','--log',str(log),'--mode','heavy'],check=True,capture_output=True)
+    def gate_then_fake_put(self):
+        # This is the exact live mergegate command, executed as a shell gate.
+        line=next(l for l in (SUP.parent/'mergegate.sh').read_text().splitlines() if 'merge_enforcement.py" merge ' in l)
+        script='D="$1"; W="$2"; S="$2/state"; pr=7; before_put() {\n'+line+'\n}; before_put || exit 1; gh api -X PUT fixture'
+        return subprocess.run(['bash','-c',script,'_',str(SUP.parent),str(self.root)],env=self.env,capture_output=True,text=True)
+    def test_missing_plan_full_current_head_completion_then_stale_review_refusal(self):
+        result=self.gate_then_fake_put();self.assertEqual(result.returncode,0,result.stderr);self.assertTrue((self.root/'put').exists())
+        (self.root/'put').unlink()
+        self.git('commit','-q','--allow-empty','-m','same patch new head');self.head=self.git('rev-parse','HEAD').strip();self.git('push','-q','origin','HEAD:refs/pull/7/head')
+        self.pr['head']['sha']=self.head;(self.root/'data.json').write_text(json.dumps(self.data))
+        result=self.gate_then_fake_put();self.assertNotEqual(result.returncode,0);self.assertFalse((self.root/'put').exists())
+    def test_actual_review_state_refuses_comment_edited_after_mark(self):
+        url='https://github.com/Khalid9814/baloot-platform/issues/7#issuecomment-18'
+        stamp='2026-11-11T00:00:00Z'
+        c=dict(id=18,html_url=url,issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/7',updated_at=stamp,user=dict(login='fixture'),body='Claude review PASS at head '+self.head)
+        self.data['head_comments']=[c]
+        (self.state/'sup-reviewed').write_text(f'7 {self.head} pid {url} 18 {stamp}\n')
+        script='D="$1"; S="$2"; source "$D/mergegate.sh"; review_state 7 "$3"'
+        def state():
+            (self.root/'data.json').write_text(json.dumps(self.data))
+            return subprocess.run(['bash','-c',script,'_',str(SUP.parent),str(self.state),self.head],env=self.env,capture_output=True,text=True).stdout.strip()
+        self.assertEqual(state(),'PASS '+url)
+        c['updated_at']='2026-11-11T00:01:00Z'
+        self.assertEqual(state(),'error')
+    def test_lost_installed_plan_refuses_put(self):
+        from enforce_plan import load
+        path=Path(self.env['PILOT_PLAN']);path.write_text(json.dumps(dict(slices=[],execution_policy={})))
+        load(path,self.state);path.unlink()
+        result=self.gate_then_fake_put();self.assertNotEqual(result.returncode,0);self.assertFalse((self.root/'put').exists())
+        self.assertEqual(json.loads((self.state/'enforcement-plan-alert.json').read_text())['severity'],'CRIT')
+    def test_published_comment_edit_refuses_put(self):
+        c=self.data['comments'][BASE+'1'];c['updated_at']='2026-11-11T00:01:00Z'
+        (self.root/'data.json').write_text(json.dumps(self.data))
+        result=self.gate_then_fake_put();self.assertNotEqual(result.returncode,0);self.assertFalse((self.root/'put').exists())
+    def test_missing_plan_observe_detects_outside_main_and_any_diff_regate(self):
+        def observe():
+            return subprocess.run([sys.executable,str(SUP/'merge_enforcement.py'),'observe','--repo',str(self.repo),'--state',str(self.state),'--plan',str(self.root/'missing')],env=self.env,capture_output=True,text=True)
+        first=observe();self.assertEqual(first.returncode,0,first.stderr)
+        self.git('checkout','-q','main');(self.repo/'a.txt').write_text('outside change\n');self.git('commit','-qam','outside');self.git('push','-q','origin','main')
+        second=observe();self.assertEqual(second.returncode,0,second.stderr)
+        self.assertTrue((self.state/'regate-7').exists())
+        self.assertTrue((self.state/'enforcement-outside-merges.json').exists())
+
+GH_STUB=r'''import json,os,sys
+from pathlib import Path
+a=sys.argv[1:]
+if "PUT" in a:Path(os.environ["PUT_MARKER"]).write_text("fake PUT");sys.exit(0)
+d=json.loads(Path(os.environ["FIXTURE_DATA"]).read_text());path=a[1] if len(a)>1 else ""
+if "/actions/runs?" in path:print("1\t10\tpull_request\t2026-11-11T00:00:00Z\tcompleted\tsuccess\tCI\turl".replace("\t","\t"))
+elif "/actions/runs/1/jobs?" in path:print("quality\tcompleted\tsuccess\turl".replace("\t","\t"))
+elif "/check-runs?" in path:pass
+elif "/rules/branches/main" in path:print(json.dumps([dict(type="required_status_checks",parameters=dict(required_status_checks=[dict(context="quality")]))]))
+elif "/issues/7/comments?" in path:print(json.dumps([d.get("head_comments",[])]))
+elif "/issues/comments/" in path:
+ n=path.split("/issues/comments/")[1].split("?")[0];print(json.dumps(next(c for u,c in d["comments"].items() if u.endswith("issuecomment-"+n))))
+elif "/pulls/7/files" in path:print(json.dumps(d["files"]))
+elif "/pulls/7" in path:print(json.dumps(d["pr"]))
+elif "/pulls?state=open" in path:print(json.dumps([[d["pr"]]] if "--slurp" in a else [d["pr"]]))
+else:sys.stderr.write("unexpected fixture GH read: "+str(a));sys.exit(1)
+'''

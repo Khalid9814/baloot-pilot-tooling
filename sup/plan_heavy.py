@@ -42,13 +42,13 @@ def merge_only(git,base,head):
 
 def light_basis(owner,pr,excluded):
     if any(code and code in pr['title'] for code in excluded):return False
-    for _,block in owner.blocks():
+    for span,block in owner.blocks():
+        if span=='2242-2242' and sha(block.encode())=='8ffd5bcc9a2e2b6b6566e280cfd41eca2d2337155cdfd1683149106623d20988' and pr.get('user',{}).get('login')=='dependabot[bot]':return True
         q=re.search(r' Question: «([^»]+)» Answer verbatim: «([^»]+)»',block)
         if not q:continue
         if q[2].strip() not in {'نعم','اعتمد','موافق','أوافق','نعم موافق'}:continue
         header=block.split(' Question:')[0]
         if re.fullmatch(r'- [0-9TZ:-]+ OWNER chat LIGHT-GATE',header) and '(20a)' in q[1] and '(20b)' not in q[1]:return True
-        if 'Dependabot' in header+q[1] and pr.get('user',{}).get('login')=='dependabot[bot]':return True
     return False
 
 

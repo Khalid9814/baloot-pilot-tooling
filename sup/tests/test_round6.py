@@ -136,7 +136,8 @@ class Round6(unittest.TestCase):
   # Execute the actual driver with a temporary runner replacing nice only.
   fake=self.root/'bin';fake.mkdir();nice=fake/'nice'
   nice.write_text('#!/bin/sh\necho "$*" >> "$CALLS"\ncase "$*" in *regressions*|*test_pilot_git*|*Codex*github-blocked*) exit 9;; esac\nexit 0\n');nice.chmod(0o755)
-  env=dict(os.environ,PATH=str(fake)+':'+os.environ['PATH'],CALLS=str(self.root/'calls'))
+  state=self.root/'state';state.mkdir();(state/'isolation-mode').write_text('shadow')
+  env=dict(os.environ,PATH=str(fake)+':'+os.environ['PATH'],CALLS=str(self.root/'calls'),PILOT_ISOLATION_STATE=str(state))
   out=self.root/'qualification'
   p=subprocess.run(['bash',str(SUP/'round4-rerun.sh'),str(out)],env=env,capture_output=True,text=True)
   self.assertEqual(p.returncode,1,p.stderr)

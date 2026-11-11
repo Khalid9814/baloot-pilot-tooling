@@ -39,7 +39,7 @@ case "$*" in
     if [[ "$*" == *--jq* ]]; then echo "{PR} {self.head}";
     else echo '{json.dumps([dict(number=int(PR),title="fix (S)",headRefOid=self.head,headRefName="pr",files=[dict(path=".github/workflows/ci.yml")],labels=[dict(name="autopilot:prepared")])])}'; fi ;;
   *rules/branches/main*) echo '["test"]' ;;
-  *issues/{PR}/comments*) printf '%s\\n' "> Claude review PASS at head 0000000000000000000000000000000000000000" "Claude review {self.verdict} at head {self.head}" ;;
+  *issues/{PR}/comments*) echo '{json.dumps([[dict(id=8,html_url="https://github.com/Khalid9814/baloot-platform/issues/7#issuecomment-8",issue_url="https://api.github.com/repos/Khalid9814/baloot-platform/issues/7",updated_at="2026-11-11T00:00:00Z",user=dict(login="fixture"),body="Claude review "+self.verdict+" at head "+self.head)]])}' ;;
   *) exit 1 ;;
 esac
 """)

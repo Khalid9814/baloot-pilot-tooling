@@ -1,11 +1,12 @@
 #!/bin/bash
-source /home/khalid/work/baloot-autopilot3/sup/patch-id.sh
+A=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+source "$A/sup/patch-id.sh"
 # Supervisor one-page review of an Aqar PR (supervisor 2026-10-30, token reduction).
 # Usage: review.sh <pr>          -> all mechanical checks + what changed since the last reviewed head
 #        review.sh <pr> --mark   -> record the current head/net-diff as supervisor-reviewed (approval bookkeeping)
 set -u
 pr=$1; mode=${2:-}
-A=/home/khalid/work/baloot-autopilot3; S=$A/baloot-state; R=Khalid9814/baloot-platform; REPO=/home/khalid/work/baloot-platform
+S=${REVIEW_STATE:-$A/baloot-state}; R=Khalid9814/baloot-platform; REPO=${REVIEW_REPO:-/home/khalid/work/baloot-platform}
 REV=$S/sup-reviewed   # lines: <pr> <head> <net-patch-id>
 cd "$REPO" || exit 1
 git fetch -q origin main "+pull/$pr/head:refs/sup/pr$pr" 2>/dev/null || { echo "fetch failed for #$pr"; exit 1; }
@@ -13,13 +14,14 @@ head=$(git rev-parse "refs/sup/pr$pr"); mb=$(git merge-base origin/main "$head")
 EXCL=(':!.autopilot' ':!docs/code-map' ':!contracts/package_file_manifest.json' ':!README.md' ':!docs/architecture/module-inventory.json' ':!app/__tests__/fixtures/theme-paint-inventory.json' ':!admin-web/src/tests/fixtures/theme-paint-inventory.json' ':!test/fixtures/feedback-role-inventory.json')
 pid=$(pilot_patch_id "$mb" "$head" -- . "${EXCL[@]}") || exit 1
 if [ "$mode" = --check ]; then
-  # exit 0 only when this exact head, or the same net diff (stable patch-id), carries a recorded review PASS
-  rec=$(awk -v p="$pr" '$1==p{print $2" "$3}' "$REV" 2>/dev/null)
-  [ -n "$rec" ] && { [ "${rec%% *}" = "$head" ] || [ "${rec#* }" = "$pid" ]; } && exit 0
+  # Patch equality never establishes a review on a different head.
+  rec=$(awk -v p="$pr" '$1==p{print $2}' "$REV" 2>/dev/null)
+  [ -n "$rec" ] && [ "$rec" = "$head" ] && python3 "$A/sup/review-evidence.py" --state "$S" --pr "$pr" --head "$head" && exit 0
   exit 1
 fi
 if [ "$mode" = --mark ]; then
-  grep -v "^$pr " "$REV" 2>/dev/null > "$REV.tmp"; echo "$pr $head $pid" >> "$REV.tmp"; mv "$REV.tmp" "$REV"
+  reference=$(python3 "$A/sup/review-evidence.py" --state "$S" --pr "$pr" --head "$head" --reference) || exit 1
+  grep -v "^$pr " "$REV" 2>/dev/null > "$REV.tmp"; echo "$pr $head $pid $reference" >> "$REV.tmp"; mv "$REV.tmp" "$REV"
   echo "#$pr marked reviewed at ${head:0:8} (patch-id ${pid:0:12})"; exit 0
 fi
 title=$(gh pr view "$pr" -R "$R" --json title,labels --jq '.title+"  ["+([.labels[].name|sub("autopilot:";"")]|join(","))+"]"' 2>/dev/null)

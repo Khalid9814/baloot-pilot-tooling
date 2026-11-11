@@ -59,7 +59,7 @@ class Provider:
     def changed_files(self,n):return self.paths
     def packet_paths(self,c):return ['a.txt']
     def allowed_answers(self,sid):return {'staging','production','no reset'}
-    def owner_gate(self,sid,r):return self.owner.exact_ok
+    def owner_gate(self,sid,r,intended_pr=None):return self.owner.exact_ok
     def owner_merge_gate(self,sid,r):return self.owner.exact_ok
     def pure_split(self,s):return False
     def github_diff(self,p):return 'b'*64
@@ -89,6 +89,12 @@ class Core(unittest.TestCase):
         self.p.gate_rows=[dict(head=h,branch='topic',mode='heavy')]
         return p,r
     def publish(self,p,r):
+        r=copy.deepcopy(r)
+        for i,d in enumerate(r.get('decisions',[])):
+            url='decision'+str(i);raw=json.dumps(d).encode();self.p.raw[url]=raw
+            r['decisions'][i]=dict(model=d['model'],published_url=url,published_sha256=sha(raw))
+        review=r.get('independent_review',{});raw=json.dumps(review).encode();self.p.raw['review']=raw
+        r['independent_review']=dict(published_url='review',published_sha256=sha(raw))
         raw=json.dumps(r).encode();self.p.raw['record']=raw
         p['body']='('+r['slice_id']+')\nMERGE_RECORD: record '+sha(raw)
     def test_completion_attempt_chain_bad_later_row_invalidates_old_pass(self):

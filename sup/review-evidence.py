@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Fetch an exact-head comment with immutable source coordinates; no keys."""
+import argparse
+import json
+import subprocess
+import sys
+from merge_slot import REPO,run,review_verdict,review_pass,review_reference
+
+
+def main():
+    ap=argparse.ArgumentParser();ap.add_argument('--state',required=True);ap.add_argument('--pr',type=int,required=True);ap.add_argument('--head',required=True);ap.add_argument('--verdict-only',action='store_true');ap.add_argument('--reference',action='store_true')
+    a=ap.parse_args()
+    try:
+        pages=json.loads(run(['gh','api',f'repos/{REPO}/issues/{a.pr}/comments?per_page=100','--paginate','--slurp']))
+        if not isinstance(pages,list) or any(not isinstance(p,list) for p in pages):raise ValueError('incomplete review pages')
+        comments=[c for page in pages for c in page]
+        verdict,url=review_verdict(comments,a.head,a.pr)
+        if a.reference:
+            if verdict!='PASS':return 1
+            c=next(c for c in comments if c.get('html_url')==url)
+            print(' '.join(str(x) for x in review_reference(c,a.pr)));return 0
+        print(verdict+' '+url)
+        return 0 if (a.verdict_only and verdict!='none') or review_pass(a.state,a.pr,a.head,comments) else 1
+    except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError) as e:
+        print('review evidence refused: '+str(e),file=sys.stderr);return 1
+
+
+if __name__=='__main__':sys.exit(main())

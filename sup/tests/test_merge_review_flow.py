@@ -1,0 +1,20 @@
+from pathlib import Path
+import os
+import subprocess
+import tempfile
+import unittest
+
+ROOT=Path(__file__).resolve().parents[2]
+class MergeReviewTests(unittest.TestCase):
+ def test_actual_review_dispatch_uses_readonly_flow(self):
+  text=(ROOT/'baloot.sh').read_text()
+  function=text[text.index('codex_run() {'):text.index('\n}\n',text.index('codex_run() {'))+3]
+  line=next(l.strip() for l in text.splitlines() if 'CODEX_MODEL=$rm_try codex_run' in l)
+  with tempfile.TemporaryDirectory() as t:
+   p=Path(t)/'timeout';p.write_text('#!/bin/sh\nprintf "%s\n" "$@" > "$CAPTURE"\n');p.chmod(0o755)
+   env=dict(os.environ,PATH=t+':'+os.environ['PATH'],CAPTURE=t+'/args')
+   script='W='+t+'; D='+t+'; S='+t+'; MODEL=fixture; rm_try=fixture; DOCS_FLAGS=(); '+function+'\n'+line
+   subprocess.run(['bash','-c',script],env=env,check=True)
+   argv=Path(t+'/args').read_text().splitlines()
+   self.assertEqual(argv[argv.index('--flow')+1],'prep-review')
+   self.assertEqual(argv[argv.index('-s')+1],'read-only')

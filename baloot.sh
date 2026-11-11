@@ -140,8 +140,8 @@ if [ -s /home/khalid/work/baloot-docs-mcp/store/documents.db ] && [ ! -e "$S/doc
     -c 'mcp_servers.docs.enabled_tools=["search_docs","read_page","list_pages","list_libraries","find_version"]'
     -c 'mcp_servers.docs.default_tools_approval_mode="approve"' -c 'mcp_servers.docs.startup_timeout_sec=60')
 fi
-codex_run() { # dir, prompt-file, out-file, sandbox
-  timeout 5400 nice -n 15 python3 /home/khalid/work/baloot-autopilot3/sup/isolate.py --flow merge-slot --workspace "$W" --docs -- codex exec --skip-git-repo-check -m "${CODEX_MODEL:-$MODEL}" -c model_reasoning_effort=medium 9>&- \
+codex_run() { # dir, prompt-file, out-file, sandbox, optional flow
+  timeout 5400 nice -n 15 python3 /home/khalid/work/baloot-autopilot3/sup/isolate.py --flow "${5:-merge-slot}" --workspace "$W" --docs -- codex exec --skip-git-repo-check -m "${CODEX_MODEL:-$MODEL}" -c model_reasoning_effort=medium 9>&- \
     -c sandbox_workspace_write.network_access=true --add-dir "$W/gitdir" --add-dir "$HOME/.cache/baloot-gate-slots" "${DOCS_FLAGS[@]}" \
     -s "$4" -C "$1" -o "$3" - < <(cat "$2" "$D/rules/reuse-before-invent.md" "$D/rules/library-docs.md" "$D/rules/heavy-check-lock.md" "$D/rules/standing-lessons.md" $( [ -s "$S/ci-feedback-learned.md" ] && echo "$S/ci-feedback-learned.md" )) >> "$3.log" 2>&1
 }
@@ -399,7 +399,7 @@ EOF
       { echo; echo "PREVIOUS REVIEW STATE (earlier BLOCK on $(head -1 "$S/last-block-$pr.md")): start your answer after the VERDICT line with a table: each previous finding -> FIXED or STILL OPEN. A pre-review APPROVE already covers unchanged code; do not reopen settled items."
         tail -n +2 "$S/last-block-$pr.md" | head -c 6000; } >> "$W/review.md"
     fi
-    # Review needs network for the AGENTS.md Git checks, so it runs in workspace-write; any file change is discarded.
+    # The outer review flow grants network through the proxy and read-only repo access.
     rm -f "$W/review.out"
     # Owner 2026-10-30: route-model.sh picks gpt-6.1-sol for sensitive PRs and gpt-6.1-terra for routine ones; no verdict -> repeat with sol.
     rmodel=$(bash "$D/route-model.sh" "$W/repo" 2> "$W/route.why"); rmodel=${rmodel:-$MODEL}
@@ -413,7 +413,7 @@ EOF
       rattempt=$((rattempt+1))
       if [ "$rattempt" -gt 1 ]; then log "PR #$pr review attempt $rattempt with $rm_try (previous attempt gave no verdict: $(grep -a -m1 -i 'capacity\|rate limit\|overloaded' "$W/review.out.log" 2>/dev/null | head -c 90))"; sleep $((rattempt*40)); fi
       rm -f "$W/review.out"
-      CODEX_MODEL=$rm_try codex_run "$W/repo" "$W/review.md" "$W/review.out" workspace-write
+      CODEX_MODEL=$rm_try codex_run "$W/repo" "$W/review.md" "$W/review.out" read-only prep-review
       head -1 "$W/review.out" 2>/dev/null | tr -d '\r' | grep -qE '^VERDICT: (APPROVE|BLOCK)$' && break
     done
     fi  # internal-review-off

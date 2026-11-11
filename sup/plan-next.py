@@ -696,7 +696,8 @@ def write_handoff(directory, admitted, env):
     title = admitted['title'].replace('\n', ' ').replace('\r', ' ')
     for name, body in [('task-packet.md', data), ('chosen-item.txt', f'{sid}\n{title}\n'.encode('utf-8'))]:
         path = directory / name
-        backup = Path('/tmp/sol-bak-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')) / path.resolve().relative_to('/')
+        backup_root = Path('/tmp/sol-bak-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ'))
+        backup = backup_root / path.resolve().relative_to('/')
         backup.parent.mkdir(parents=True, exist_ok=True)
         if path.exists():
             backup.write_bytes(path.read_bytes())
@@ -709,6 +710,8 @@ def write_handoff(directory, admitted, env):
                 out.flush()
                 os.fsync(out.fileno())
             os.replace(tmp, path)
+            import shutil
+            shutil.rmtree(backup_root)
         finally:
             if os.path.exists(tmp):
                 os.unlink(tmp)

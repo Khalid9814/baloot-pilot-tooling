@@ -568,3 +568,5 @@ STANDING LESSONS (Baloot; read /home/khalid/work/codex-tasks/BRIEF-CORE.md too â
 269. P3-2: Task exit failures, timeout signals and all-failed shell work are FAILED task evidence, not isolation breaches. Withhold publication and preserve the task exit code; reserve ESCALATE-isolation for boundary or evidence failures in enforced runs. (2026-11-11)
 
 270. P3-3: Shadow observation needs explicit retention. Cap completed raw traces, mark discarded evidence INCOMPLETE, and rotate only sealed shadow runs by count and bytes; never remove active runs or enforce/prove evidence. (2026-11-11)
+
+271. P3-7: Temporary rollback copies belong to the operation that created them. Remove that unique backup root only after atomic installation succeeds, retain it on failure, and archive accumulated historical copies before cleaning them. (2026-11-11)

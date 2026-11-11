@@ -153,7 +153,8 @@ def verify(text, expected, allow_prefix=False, expected_head=None):
 
 def install(path, text):
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
-    backup = Path('/tmp/sol-bak-' + stamp) / path.resolve().relative_to('/')
+    backup_root = Path('/tmp/sol-bak-' + stamp)
+    backup = backup_root / path.resolve().relative_to('/')
     backup.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
         shutil.copy2(path, backup)
@@ -169,6 +170,7 @@ def install(path, text):
         else:
             args = [str(safe), '--create', str(path), str(new)]
         subprocess.run([sys.executable, *args], check=True, stdout=subprocess.DEVNULL)
+    shutil.rmtree(backup_root)  # only this successful operation's backup
 
 
 def append_one(text, expected, line, timestamp, expected_head=None):

@@ -1,4 +1,5 @@
 #!/bin/bash
+source /home/khalid/work/baloot-autopilot3/sup/patch-id.sh
 # Supervisor 2026-11-04 (ROOT FIX): bash reads a running script from disk as it executes, so ANY in-place edit of this
 # file while a slot runs it shifts the bytes under it (slot 6 died with a syntax error at 08:43Z right after its gate passed,
 # and the finished CI-NIGHTLY-SECURITY task was lost before push). Every run now executes a private, immutable snapshot.
@@ -38,7 +39,8 @@ GOAL=1000
 MODEL=gpt-6-luna
 REVIEW_MODEL=gpt-6.1-terra  # OWNER 2026-11-03: sol stopped, terra for all reviews
 export PATH=${BALOOT_BIN_DIR:-/home/khalid/.npm-global/bin}:/usr/local/bin:/usr/bin:/bin
-source /home/khalid/work/baloot-autopilot3/sup/pilot-git.sh
+# Lesson 301 (2026-11-11 13:15-13:45Z): the P1-5 Git shim refused the pilot's own `git -c` clone options, so every clone failed (22x) and no slot could work. Disabled until the shim is qualified on real pilot flows (isolation is shadow; P1-5 matters only under enforce).
+# source /home/khalid/work/baloot-autopilot3/sup/pilot-git.sh
 # Root cause (2026-11-01): python runs inside run clones left scripts/__pycache__, which made readiness validators exit 1 in the merge-slot review.
 export PYTHONDONTWRITEBYTECODE=1
 
@@ -168,8 +170,8 @@ prereview() { # pr -> 0 approved, 1 blocked (evidence written), 2 review could n
     else log "PR #$pr: main moved with real conflicts; the merge slot sends it back"; return 2; fi
   fi
   base=$(git merge-base origin/main HEAD)
-  git diff "$base" HEAD > "$W/diff.patch"
-  pid=$(git diff "$base" HEAD | git patch-id --stable | cut -d' ' -f1)
+  git diff "$base" HEAD > "$W/diff.patch" && [ -s "$W/diff.patch" ] || { log "PR #$pr: empty or failed review diff"; return 2; }
+  pid=$(pilot_patch_id "$base" HEAD) || { log "PR #$pr: invalid review patch-id"; return 2; }
   # Lesson 204: the cloud auto-review and the Codex bot start on this same published head now, in parallel with this pre-review.
   RB_HEAD=""; RB_LUNA=""; rb_start "$pr" "$(git rev-parse HEAD)"
   printf '%s\n' \
@@ -240,7 +242,7 @@ prereview() { # pr -> 0 approved, 1 blocked (evidence written), 2 review could n
   fi  # internal-review-off
   git reset -q --hard HEAD; git clean -qfd -e .autopilot
   v=$(head -1 "$W/review.out" 2>/dev/null | tr -d '\r')
-  if [ "$v" = "VERDICT: APPROVE" ]; then
+  if [ "$v" = "VERDICT: APPROVE" ] && [[ "$pid" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
     echo "$pid" > "$S/approved-$pr"; cp "$W/review.out" "$S/approved-review-$pr.md"
     rm -f "$S/last-block-$pr.md"
     # Evidence rule (supervisor 2026-10-25): publish every verdict, APPROVE included, so merge receipts cite a posted original.
@@ -1154,8 +1156,6 @@ fi
 if [ -z "$DED_PRIO" ] && [ -n "$(find "$S/pause-new-prs" -mmin -360 2>/dev/null)" ]; then
   ls "$S/priority-queue"/0[01]-*.md > /dev/null 2>&1 || { log "new PRs paused (focus mode)"; exit 0; }
 fi
-# Several slots may implement roadmap items in parallel (owner: up to 6 open PRs). The short CHOOSE step runs under a
-# lock and records a claim, so two slots never pick the same item; the long implementation runs without the lock.
 mkdir -p "$S/claims"
 exec 7> "$D/.prep-roadmap.lock"
 flock -w 600 7 || { log "roadmap choose lock busy"; exit 0; }
@@ -1532,7 +1532,8 @@ if [ -z "$url" ]; then
   echo "$(date -u +%FT%TZ) $(git branch --show-current) $(head -1 .autopilot/pr-title.txt) :: $(head -c 300 "$W/pr-create.err" | tr '\n' ' ')" >> "$S/orphan-branches.md"
   log "PR creation failed 3 times for $(git branch --show-current); recorded in orphan-branches.md for the supervisor"; exit 0
 fi
-newpr=${url##*/}; echo $$ > "$S/working-$newpr"  # the watchdog must see this slot behind the new PR
+newpr=${url##*/}; echo $$ > "$S/working-$newpr"
+[ -z "${PLAN_NEXT:-}" ] || python3 "$D/sup/plan-bind-locks.py" "$PLAN_NEXT" "$newpr" || { log "lock binding failed for #$newpr; supervisor intervention required"; exit 0; }
 if [ -n "${LA_SHA:-}" ]; then  # lesson 209: map the PR to its admission record (fix rounds) and publish the record with the ordering proof
   printf '%s\n' "$LA_TC" > "$W/libadmit-pr" && la_put "$W/libadmit-pr" "by-pr/$newpr" || log "PR #$newpr: could not record by-pr/$newpr in the admission archive"
   cp "$W/libadmit-A.md" "$W/libadmit-snap.md"

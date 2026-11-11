@@ -72,7 +72,9 @@ merge_gate() { # pr branch
   # deep review 2026-11-08 (TOCTOU): every local check below runs on EXACTLY GATE_SHA, never on a checkout taken minutes earlier.
   git -C "$W/repo" fetch -q origin "+refs/heads/$br:refs/remotes/origin/$br" main 2>/dev/null && git -C "$W/repo" reset -q --hard "$GATE_SHA" 2>/dev/null \
     && [ "$(git -C "$W/repo" rev-parse HEAD 2>/dev/null)" = "$GATE_SHA" ] || { log "PR #$pr gate: could not check out exact head ${GATE_SHA:0:8}; retrying next tick"; return 1; }
-  # Baloot port: owner-reserved paths always require a human merge decision.
+  # Deterministic plan gates apply to queue/EXT merges too, once separately installed.
+  python3 "$D/sup/merge_enforcement.py" merge --pr "$pr" --repo "$W/repo" --state "$S" || return 1
+
   local paths=() path task=${BALOOT_TASK:-port-aqar-autopilot-r26}
   # deep review 2026-11-08: gh pr view --json files stops at 100 files; take the full list from the exact-head checkout
   mapfile -t paths < <(git -C "$W/repo" diff --name-only origin/main...HEAD 2>/dev/null)
@@ -80,7 +82,7 @@ merge_gate() { # pr branch
   # Supervisor 2026-11-07: an owner pre-approval of an EXACT .github diff is honoured only while the PR's .github diff is
   # byte-identical to the approved one: baloot-state/owner-approved-github-<pr> holds "<sha256 of git diff --full-index origin/main...HEAD -- .github> <approval link>", written ONLY by sup/approve-github.sh (lesson 94).
   local _ghok=""
-  if [ -s "$S/owner-approved-github-$pr" ] && [ -d "$W/repo" ]; then
+  if [ -s "$S/owner-approved-github-$pr" ] && [ -d "$W/repo" ] && [ "$(wc -w < "$S/owner-approved-github-$pr")" = 3 ] && ! grep -q REBASED_FROM "$S/owner-approved-github-$pr"; then
     local _want _have
     _want=$(awk '{print $1; exit}' "$S/owner-approved-github-$pr")
     # deep review 2026-11-08: patch-id ignores whitespace (YAML indentation is semantic); approvals bind the sha256 of the exact diff bytes
@@ -117,7 +119,7 @@ merge_gate() { # pr branch
   # Lesson 114/223 (owner chat 2026-11-09T15:57:53Z «اعتمد التخطي الدائم», claude-ledger 2026-11-11T02:23:25Z; #1527 c6744629902 is context only): the trial is permanent while this decision file exists.
   local _perm=0; [ -s "$S/merge-gate-github-authoritative" ] && { _perm=1; _trial=1; }
   local _gmode="local full gate (devtools/gate.py) passed on this sha"
-  if [ -e "$S/github-ci-only-$pr" ] || [ "$_trial" = 1 ]; then
+  if [ ! -e "$S/regate-$pr" ] && { [ -e "$S/github-ci-only-$pr" ] || [ "$_trial" = 1 ]; }; then
     # Owner exception (#1527 c6699296350): this PR's heavy lanes are judged by GitHub CI (required + every reported check on the
     # exact head, verified below/at merge); the local full gate is not re-run in the merge slot. Whitespace stays local.
     git -C "$W/repo" diff --check origin/main...HEAD > /dev/null || { log "PR #$pr merge held: git diff --check failed"; return 1; }
@@ -140,8 +142,21 @@ merge_gate() { # pr branch
       send_back local-gate "$_ev"; return 1
     fi
     [ -n "$_main_sha" ] && touch "$_gp"
+    rm -f "$S/regate-$pr"  # only a real local pass consumes an observed overlap
   fi
-  /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/overlapcheck.py --self-task "$task" --self-pr "$pr" "${paths[@]}" || { log "PR #$pr merge held: Baloot overlap check failed"; return 1; }
+  # Owner 2026-11-11 DAILY-POLISH P2 (lesson 300 deadlock: #1723/#1724 each held the other at merge time): a CONFLICT (exit 3) made ONLY of
+  # other OPEN PRs whose hunks in every shared file are disjoint (no overlap, more than 3 lines apart, file identical at both merge bases)
+  # is exempt here at merge time (sup/overlap-hunks.py, fail closed). Every other result holds exactly as before. The queue gate is unchanged.
+  local _ov _orc _ex=""
+  _ov=$(/usr/bin/python3 /home/khalid/work/codex-tasks/devtools/overlapcheck.py --self-task "$task" --self-pr "$pr" "${paths[@]}" 2>&1); _orc=$?
+  printf '%s\n' "$_ov"
+  if [ "$_orc" != 0 ]; then
+    if [ "$_orc" = 3 ] && _ex=$(printf '%s\n' "$_ov" | /usr/bin/python3 "$D/sup/overlap-hunks.py" "$W/repo" "$GATE_SHA" 2>&1); then
+      log "PR #$pr gate: $_ex"
+    else
+      log "PR #$pr merge held: Baloot overlap check failed${_ex:+ (${_ex:0:200})}"; return 1
+    fi
+  fi
   # 2. Codex bot on this exact sha
   bs=$(bot_state "$pr" "$GATE_SHA"); local _botnote="finished on this sha with no unresolved findings (codex-review-state marker or receipt)"
   case "$bs" in

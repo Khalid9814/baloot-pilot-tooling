@@ -1,4 +1,5 @@
 #!/bin/bash
+source /home/khalid/work/baloot-autopilot3/sup/patch-id.sh
 # Supervisor 2026-11-04 (ROOT FIX): bash reads a running script from disk as it executes, so ANY in-place edit of this
 # file while a slot runs it shifts the bytes under it (slot 6 died with a syntax error at 08:43Z right after its gate passed,
 # and the finished CI-NIGHTLY-SECURITY task was lost before push). Every run now executes a private, immutable snapshot.
@@ -43,7 +44,8 @@ REQUIRED=$(gh api "repos/$R/rules/branches/main" --jq '[.[] | select(.type=="req
 # deep review 2026-11-08: an error body (JSON or HTML) is not a ruleset; validate the shape, keep the fail-closed sentinel
 echo "$REQUIRED" | jq -e 'type=="array" and length>0 and all(.[]; type=="string")' > /dev/null 2>&1 || REQUIRED='["__ruleset_unreadable__"]'
 export PATH=/home/khalid/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
-source /home/khalid/work/baloot-autopilot3/sup/pilot-git.sh
+# Lesson 301 (2026-11-11 13:15-13:45Z): the P1-5 Git shim refused the pilot's own `git -c` clone options, so every clone failed (22x) and no slot could work. Disabled until the shim is qualified on real pilot flows (isolation is shadow; P1-5 matters only under enforce).
+# source /home/khalid/work/baloot-autopilot3/sup/pilot-git.sh
 # Root cause (2026-11-01): python runs inside run clones left scripts/__pycache__, which made readiness validators exit 1 in the merge-slot review.
 export PYTHONDONTWRITEBYTECODE=1
 log() { echo "$(date -u +%FT%TZ) $*" >> "$LOG"; }
@@ -153,8 +155,8 @@ flock -n 9 || exit 0
 paused=$(gh issue list -R "$R" --label autopilot:pause --state open --json number --jq length 2>/dev/null) || paused=unknown  # deep review: owner stop fails closed
 [ "$paused" != 0 ] && { log "paused"; exit 0; }
 merged=$(cat "$S/merged" 2>/dev/null || echo 0)
+python3 "$D/sup/merge_enforcement.py" observe --state "$S" >> "$D/baloot-log.txt" 2>&1 || exit 0
 
-# ---------- an autopilot PR is open: drive it ----------
 if [ -s "$S/current" ]; then
   read -r pr W < "$S/current"
   # Supervisor 2026-10-25: a hold label set while the PR is in the slot must free the slot (never merge a held PR).
@@ -376,9 +378,9 @@ if [ -s "$S/current" ]; then
     log "PR #$pr waiting for checks"; exit 0
   fi
   if [ ! -e "$S/reviewed" ]; then
-    cd "$W/repo" && git fetch -q origin && git reset -q --hard "origin/$hbr" && git diff origin/main...HEAD > "$W/diff.patch"
-    pid=$(git diff "$(git merge-base origin/main HEAD)" HEAD | git patch-id --stable | cut -d' ' -f1)
-    if [ -s "$S/approved-$pr" ] && [ "$(cat "$S/approved-$pr")" = "$pid" ]; then
+    cd "$W/repo" && git fetch -q origin && git reset -q --hard "origin/$hbr" && git diff origin/main...HEAD > "$W/diff.patch" && [ -s "$W/diff.patch" ] || { log "PR #$pr: empty or failed review diff"; exit 1; }
+    pid=$(pilot_patch_id "$(git merge-base origin/main HEAD)" HEAD) || { log "PR #$pr: invalid review patch-id"; exit 1; }
+    if [ -n "$pid" ] && [ -s "$S/approved-$pr" ] && [ "$(cat "$S/approved-$pr")" = "$pid" ]; then
       touch "$S/reviewed"; log "PR #$pr pre-review still valid (same net diff)"
       # Evidence rule (supervisor 2026-10-25): state on the PR which posted approval is reused for this head.
       gh pr comment "$pr" -R "$R" --body "Merge slot: reusing the posted Codex autopilot pre-review APPROVE for head \`$(git rev-parse HEAD)\`. Its net diff against main has the same stable patch-id \`${pid}\` as the reviewed head (only the base moved)." > /dev/null
@@ -413,7 +415,8 @@ EOF
       rattempt=$((rattempt+1))
       if [ "$rattempt" -gt 1 ]; then log "PR #$pr review attempt $rattempt with $rm_try (previous attempt gave no verdict: $(grep -a -m1 -i 'capacity\|rate limit\|overloaded' "$W/review.out.log" 2>/dev/null | head -c 90))"; sleep $((rattempt*40)); fi
       rm -f "$W/review.out"
-      CODEX_MODEL=$rm_try codex_run "$W/repo" "$W/review.md" "$W/review.out" read-only prep-review
+      # round-5 P2-20: read-only has no network (Codex docs), so the merge-slot review could not run gh/fetch; same mode as prep.sh review.
+      CODEX_MODEL=$rm_try codex_run "$W/repo" "$W/review.md" "$W/review.out" workspace-write prep-review
       head -1 "$W/review.out" 2>/dev/null | tr -d '\r' | grep -qE '^VERDICT: (APPROVE|BLOCK)$' && break
     done
     fi  # internal-review-off
@@ -493,7 +496,6 @@ fi
 bash "$D/sup/light-gate-sync.sh"  # lesson 110
 # lesson 213: preapproved-github.sh DISABLED. Its rows cite #1527 GitHub comments, which are agent-posted (owner-evidence model: only a chat answer
 # recorded in claude-ledger.md counts). It wrote owner-approved-github-1714 at 20:49Z with no chat approval. .github approvals go only through approve-github.sh with a ledger: link.
-# lesson 192: the #1527 roadmap body is regenerated after every merge and at least every 30 min (one pr list call)
 if [ -n "$(find "$S" -maxdepth 1 -name roadmap-body.stamp -mmin -30 2>/dev/null)" ] && [ ! "$(ls -t "$S" | grep -m1 -x 'merged-.*')" ]; then :; else python3 "$D/sup/roadmap-body.py" --write > /dev/null 2>&1 && touch "$S/roadmap-body.stamp"; fi
 bash "$D/sup/stack-sync.sh"  # lesson 182: open PRs of stacked tasks join their overlap stack
 # lesson 216: rebase-approval.sh DISABLED. Carrying an owner exact-diff .github approval to a new diff by agent check weakens owner-reserved
@@ -563,6 +565,7 @@ for cand in $(gh pr list -R "$R" --state open --limit 200 --label autopilot:prep
       continue
     fi
   fi
+  python3 "$D/sup/merge_enforcement.py" candidate --pr "$cand" --state "$S" >> "$D/baloot-log.txt" 2>&1 || continue
   next=$cand; break
 done
 [ -z "$next" ] && { log "merge slot idle; waiting for a prepared PR"; exit 0; }

@@ -1,0 +1,31 @@
+{
+  "author": "Codex Sol",
+  "note": "Pre-Sol bytes include accepted 0A and concurrent supervisor changes; this commit preserves those inherited bytes.",
+  "files": [
+    {
+      "path": "sup/plan-next.py",
+      "pre_sol_sha256": "f9d07db127c15d5e4c936065b73c64e7bc3b9318ecb31ca46e6e0f1b4dd4af54",
+      "current_sha256": "04c5360152e007144232db0a18ca0b15f8c23df24f983d118d1bbf94f7dd1ec8"
+    },
+    {
+      "path": "prep.sh",
+      "pre_sol_sha256": "26aab9e178172b31fb770d269060f3dc7e54aec71a61cefe49b60958bed0c1cd",
+      "current_sha256": "03c68349ae927ae841f9129ee55924fd880132a650f141528432de93c5c2f499"
+    },
+    {
+      "path": "baloot.sh",
+      "pre_sol_sha256": "6e989d181d4ef3356ed0a71a01530d41dea95e6c40e5f67531908ed5c91bcad7",
+      "current_sha256": "011b0f0b5df64d73f2b24f40fe6b883a91dc09b8f97d90147954ec582be9d893"
+    },
+    {
+      "path": "mergegate.sh",
+      "pre_sol_sha256": "a7044a8797496f4fdbeab6bfd03cf314dd8bafa40575df590499d3597e69519f",
+      "current_sha256": "8f6e41bda340cf3d6d303a0a57e05f3b665b808d898334be5623cc39e1666ad7"
+    },
+    {
+      "path": "sup/tests/test_isolation.py",
+      "pre_sol_sha256": "e64f80f959266474bcd03095a15fc660c1c2c137be45f7fe9008f1e603171efa",
+      "current_sha256": "b601c606e39ecdd0fe14aafb63203591fc528c7acc73622db40256d940e3a803"
+    }
+  ]
+}

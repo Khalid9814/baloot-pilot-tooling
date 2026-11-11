@@ -562,7 +562,7 @@ class RuntimeTests(unittest.TestCase):
 
     def test_off_keeps_exact_original_command(self):
         rc,state,original,launch,command=self.invoke('off')
-        self.assertEqual(rc,0);original.assert_called_once_with(command);launch.assert_not_called()
+        self.assertEqual(rc,0);original.assert_called_once_with(command,env=isolate.descendant_environment());launch.assert_not_called()
         self.assertFalse((state/'isolation').exists())
 
     def test_invalid_mode_denies(self):
@@ -616,7 +616,7 @@ class PublicationFlowTests(unittest.TestCase):
             def fake_trace(command,**kwargs):
                 trace=Path(command[command.index('-o')+1]+'.123')
                 trace.write_text('1.000 openat(AT_FDCWD, "/run/iso-agent-start", O_RDONLY) = 3</run/iso-agent-start>\n2.000 +++ exited with 0 +++\n')
-                start=command.index('trace=open,openat,openat2,connect,clone,clone3,fork,vfork')+1
+                start=next(i for i,arg in enumerate(command) if arg.startswith('trace=open,'))+1
                 return original_guard(command[start:],**kwargs)
             class Sink(io.StringIO):
                 def __init__(self):super().__init__();self.buffer=io.BytesIO()

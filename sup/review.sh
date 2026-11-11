@@ -6,13 +6,17 @@ source "$A/sup/patch-id.sh"
 #        review.sh <pr> --mark   -> record the current head/net-diff as supervisor-reviewed (approval bookkeeping)
 set -u
 pr=$1; mode=${2:-}
+[[ "$pr" =~ ^[1-9][0-9]*$ ]] || { echo 'invalid PR number' >&2; exit 1; }
 S=${REVIEW_STATE:-$A/baloot-state}; R=Khalid9814/baloot-platform; REPO=${REVIEW_REPO:-/home/khalid/work/baloot-platform}
 REV=$S/sup-reviewed   # lines: <pr> <head> <net-patch-id>
 cd "$REPO" || exit 1
 git fetch -q origin main "+pull/$pr/head:refs/sup/pr$pr" 2>/dev/null || { echo "fetch failed for #$pr"; exit 1; }
-head=$(git rev-parse "refs/sup/pr$pr"); mb=$(git merge-base origin/main "$head")
+head=$(git rev-parse "refs/sup/pr$pr") || exit 1
+mb=$(git merge-base origin/main "$head") || exit 1
 EXCL=(':!.autopilot' ':!docs/code-map' ':!contracts/package_file_manifest.json' ':!README.md' ':!docs/architecture/module-inventory.json' ':!app/__tests__/fixtures/theme-paint-inventory.json' ':!admin-web/src/tests/fixtures/theme-paint-inventory.json' ':!test/fixtures/feedback-role-inventory.json')
-pid=$(pilot_patch_id "$mb" "$head" -- . "${EXCL[@]}") || exit 1
+# The complete PR must be nonempty. Exclusions are for display only: a valid
+# documentation/artifact-only PR still has exact-head review evidence.
+pid=$(pilot_patch_id "$mb" "$head" -- .) || exit 1
 if [ "$mode" = --check ]; then
   # Patch equality never establishes a review on a different head.
   rec=$(awk -v p="$pr" '$1==p{print $2}' "$REV" 2>/dev/null)
@@ -21,7 +25,16 @@ if [ "$mode" = --check ]; then
 fi
 if [ "$mode" = --mark ]; then
   reference=$(python3 "$A/sup/review-evidence.py" --state "$S" --pr "$pr" --head "$head" --reference) || exit 1
-  grep -v "^$pr " "$REV" 2>/dev/null > "$REV.tmp"; echo "$pr $head $pid $reference" >> "$REV.tmp"; mv "$REV.tmp" "$REV"
+  (
+    flock -x 9 || exit 1
+    tmp=$(mktemp "$REV.tmp.XXXXXX") || exit 1
+    trap 'rm -f -- "$tmp"' EXIT
+    if [ -e "$REV" ]; then awk -v p="$pr" '$1!=p' "$REV" > "$tmp" || exit 1; fi
+    row="$pr $head $pid $reference"
+    printf '%s\n' "$row" >> "$tmp" || exit 1
+    mv -- "$tmp" "$REV" || exit 1
+    grep -Fxq -- "$row" "$REV" || exit 1
+  ) 9>"$REV.lock" || { echo 'review registry publication failed' >&2; exit 1; }
   echo "#$pr marked reviewed at ${head:0:8} (patch-id ${pid:0:12})"; exit 0
 fi
 title=$(gh pr view "$pr" -R "$R" --json title,labels --jq '.title+"  ["+([.labels[].name|sub("autopilot:";"")]|join(","))+"]"' 2>/dev/null)

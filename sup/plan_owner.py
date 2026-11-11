@@ -16,6 +16,16 @@ spec=importlib.util.spec_from_file_location('owner_chain_evidence',SUP/'owner-le
 CHAIN=importlib.util.module_from_spec(spec);spec.loader.exec_module(CHAIN)
 AFFIRM={'نعم','موافق','أوافق','اوافق','اعتمد','اعتمده','اعتمدها','اعتمد الخطة','نعم اعتمده','نعم موافق','نعم أوافق','نعم اوافق','موافق ادمج','ادمج','نعم ادمج','yes','approve','approved'}
 
+BRANCH_ANSWERS={
+    'OWN-BETA-ENV':{'staging':'staging','ستيجنق':'staging','التجريبية':'staging',
+                    'production':'production','الإنتاج':'production','الانتاج':'production'},
+    'OWN-SANDBOX-POLICY':{'no reset':'no reset','لا إعادة ضبط':'no reset','بدون تصفير':'no reset','reset':'reset'},
+}
+
+
+def branch_answer(sid,answer):
+    return BRANCH_ANSWERS.get(sid,{}).get(answer.lower(),answer)
+
 
 class Owner:
     def __init__(self,plan,ledger,chain,expected_head=None):
@@ -40,13 +50,19 @@ class Owner:
 
     def answer(self,sid,row):
         block=self.block(row['evidence_url'],row.get('evidence_sha256'))
-        # Item is named by header or the exact recorded question, never just an agent comment.
-        q=re.search(r' Question: «([^»]+)» Answer verbatim: «([^»]+)»',block)
-        if not q or not q[1].strip() or not re.search(r'(?<![A-Za-z0-9_-])'+re.escape(sid)+r'(?![A-Za-z0-9_-])',block.split(' Answer verbatim:')[0]):
+        # One complete pair only. A header naming an item cannot bind an unrelated
+        # question (or the first answer of a bulk record) to that item.
+        q=re.fullmatch(r'[^\n]*? OWNER chat ([^«»\n]*?) Question: «([^«»]+)» Answer verbatim: «([^«»]+)»\s*',block)
+        token=lambda name,text: bool(re.search(r'(?<![A-Za-z0-9_-])'+re.escape(name)+r'(?![A-Za-z0-9_-])',text))
+        item=next((s for s in self.plan.get('slices',[]) if s['slice_id']==sid),{})
+        adopted=bool(q and q[2] in {item.get('question_ar'),item.get('question_en')})
+        if not q or not q[2].strip() or not (token(sid,q[2]) or (token(sid,q[1]) and adopted)):
             raise ValueError('owner question missing or not about this item')
-        answer=q[2].strip().rstrip('.!،')
+        if not adopted and any(s['slice_id']!=sid and s.get('kind')=='OWNER' and token(s['slice_id'],q[2]) for s in self.plan.get('slices',[])):
+            raise ValueError('owner question names multiple items')
+        answer=q[3].strip().rstrip('.!،')
         if '?' in answer or '؟' in answer:raise ValueError('answer is a question')
-        return dict(**{'class':'a'},answer=answer,question=q[1],block=block,source=row['evidence_url'])
+        return dict(**{'class':'a'},answer=branch_answer(sid,answer),question=q[2],block=block,source=row['evidence_url'])
 
     def approved(self,sid,row):
         a=self.answer(sid,row)
@@ -76,8 +92,8 @@ def other_branch(sid,answers):
     base=sid.removesuffix('-EXECUTED')
     beta=answers.get('OWN-BETA-ENV')
     if beta and beta.get('class')=='a':
-        branch=beta['answer'].lower()
-        if branch in ('staging','ستيجنق','التجريبية') and base in {'OWN-BETA-PROD-BRANCH','OWN-BETA-PROD-SETUP','OWN-BETA-SANDBOX-RESET'}:return True
-        if branch in ('production','الإنتاج','الانتاج') and base in {'OWN-PROD-ADMIN-BOOTSTRAP','OWN-PROD-DATA','OWN-STORE-URLS-PROD'}:return True
+        branch=branch_answer('OWN-BETA-ENV',beta['answer'])
+        if branch=='staging' and base in {'OWN-BETA-PROD-BRANCH','OWN-BETA-PROD-SETUP','OWN-BETA-SANDBOX-RESET'}:return True
+        if branch=='production' and base in {'OWN-PROD-ADMIN-BOOTSTRAP','OWN-PROD-DATA','OWN-STORE-URLS-PROD'}:return True
     reset=answers.get('OWN-SANDBOX-POLICY')
-    return bool(base=='OWN-BETA-SANDBOX-RESET' and reset and reset.get('class')=='a' and reset['answer'].lower() in ('no reset','لا إعادة ضبط','بدون تصفير'))
+    return bool(base=='OWN-BETA-SANDBOX-RESET' and reset and reset.get('class')=='a' and branch_answer('OWN-SANDBOX-POLICY',reset['answer'])=='no reset')

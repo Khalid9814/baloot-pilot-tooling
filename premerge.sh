@@ -1,7 +1,7 @@
 # Sourced by prep.sh. Brings origin/main into the checked-out PR branch before Codex runs.
 # AGENTS.md §0 makes Codex stop when the branch lacks the latest main, so the merge must happen here.
 # Conflicts limited to generated files are resolved by taking main's copy and regenerating with the repo tools.
-GENERATED_RE='^(packages/game-protocol/generated/.*|contracts/package_file_manifest\.json|docs/architecture/module-inventory\.json|docs/code-map/.*|app/__tests__/fixtures/theme-paint-inventory\.json|admin-web/src/tests/fixtures/theme-paint-inventory\.json|test/fixtures/feedback-role-inventory\.json|docs/roadmap/SUMMARY\.md|docs/roadmap/UNFINISHED_WORK\.md|docs/roadmap/DB_ADMIN_WIRING\.(json|md)|contracts/api_surface\.openapi\.json)$'
+GENERATED_RE='^(packages/game-protocol/generated/.*|apps/mobile/lib/protocol/game_protocol_contract\.g\.dart|contracts/package_file_manifest\.json|docs/architecture/module-inventory\.json|docs/code-map/.*|app/__tests__/fixtures/theme-paint-inventory\.json|admin-web/src/tests/fixtures/theme-paint-inventory\.json|test/fixtures/feedback-role-inventory\.json|docs/roadmap/SUMMARY\.md|docs/roadmap/UNFINISHED_WORK\.md|docs/roadmap/DB_ADMIN_WIRING\.(json|md)|contracts/api_surface\.openapi\.json)$'
 # Supervisor 2026-11-05 (root fix, #1950 escalated: Codex refused to hand-merge docs/roadmap/SUMMARY.md + UNFINISHED_WORK.md, which the readiness
 # summary generator writes, and DB_ADMIN_WIRING.* written by db-admin-wiring:generate): these are fully generated, take main's copy and regenerate.
 
@@ -152,7 +152,14 @@ unpark() { # br: after Codex resolved the markers, record the result as a proper
     [ -e "$f" ] && grep -qE '^(<<<<<<<|=======|>>>>>>>|\|\|\|\|\|\|\|)( |$)' "$f" && left="$left $f"
   done
   [ -n "$left" ] && { PREMERGE_CONFLICTS="markers left in:$left"; return 1; }
-  git reset -q --hard "$(git commit-tree "HEAD^{tree}" -p "$PARK_BASE" -p origin/main -m "Merge origin/main into $br (conflicts resolved by the Codex autopilot)")"
+  # commit-tree bypasses both commit hooks; construct and validate the mandated
+  # final paragraph before moving HEAD to the publishable merge.
+  local trailers=$'Co-Authored-By: Codex <noreply@openai.com>\nAuthored-by-agent: Codex' merged message
+  merged=$(git commit-tree "HEAD^{tree}" -p "$PARK_BASE" -p origin/main \
+    -m "Merge origin/main into $br (conflicts resolved by the Codex autopilot)" -m "$trailers") || return 1
+  message=$(git show -s --format=%B "$merged") || return 1
+  [[ "$message" == *$'\n\n'"$trailers" ]] || { PREMERGE_CONFLICTS="(merge trailers invalid)"; return 1; }
+  git reset -q --hard "$merged" || return 1
   drop_autopilot_meta
   regen_generated || return 1
   git diff --cached --quiet || git commit -q -m "chore: regenerate generated artifacts after merging main (autopilot)" || return 1

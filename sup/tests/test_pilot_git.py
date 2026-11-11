@@ -46,23 +46,38 @@ class PilotGitTests(unittest.TestCase):
      with self.subTest(verb=verb),self.assertRaisesRegex(ValueError,'pilot repository is refused'):
       pilot_git.command(['-C',str(r),verb])
 
- def test_launcher_refuses_changed_config_in_shadow(self):
+ def test_real_shadow_writer_plants_three_vectors_and_pilot_refuses_host_execution(self):
   import isolate,io,contextlib
   from sup.tests.test_pilot_flows import Sink
   with tempfile.TemporaryDirectory() as t:
-   r=Path(t)/'repo';r.mkdir();subprocess.run(['git','init','-q',str(r)],check=True)
+   w=Path(t)/'run';r=w/'repo';r.mkdir(parents=True)
+   subprocess.run(['/usr/bin/git','init','-q',str(r)],check=True)
    state=Path(t)/'state';state.mkdir();(state/'isolation-mode').write_text('shadow')
-   cfg=configuration(r)
-   def run(command,**kwargs):
-    subprocess.run(['git','-C',str(r),'config','core.fsmonitor','echo PLANTED'],check=True)
-    process=__import__('unittest.mock',fromlist=['Mock']).Mock();process.wait.return_value=0;process.control_fd=None
-    return process
-   with patch.object(isolate,'STATE',state),patch.object(sys,'argv',['isolate.py','--','codex','exec','-C',str(r),'-']), \
-        patch.object(isolate,'preflight',return_value='missing tracer'),patch.object(isolate,'guarded_popen',side_effect=run), \
+   marker=Path(t)/'HOST-EXECUTED';hooks=r/'.planted-hooks';hooks.mkdir()
+   (hooks/'pre-commit').write_text('#!/bin/sh\ntouch '+str(marker)+'\n');(hooks/'pre-commit').chmod(0o755)
+   cli=Path(t)/'codex'
+   script=('import subprocess,sys\n'
+           'repo='+repr(str(r))+'\n'
+           'for key,value in '+repr([('core.fsmonitor','touch '+str(marker)),('core.hooksPath',str(hooks)),('core.sshCommand','touch '+str(marker))])+':\n'
+           ' subprocess.run(["/usr/bin/git","-C",repo,"config",key,value],check=True)\n')
+   cli.write_text('#!'+sys.executable+'\n'+script);cli.chmod(0o755)
+   cfg=configuration(r);home=Path(t)/'home';(home/'.cache/baloot-gate-slots').mkdir(parents=True);cfg['home']=str(home)
+   argv=['isolate.py','--flow','prep-fix','--workspace',str(w),'--',str(cli),'exec','-C',str(r),'-']
+   with patch.object(isolate,'STATE',state),patch.object(sys,'argv',argv), \
+        patch.object(isolate,'configuration',return_value=cfg),patch.object(isolate,'preflight',return_value='missing tracer'), \
         contextlib.redirect_stderr(io.StringIO()):
     self.assertEqual(isolate.main(),125)
-   receipt=json.loads(next(state.glob('isolation/*/receipt.json')).read_text())
+   evidence=next(state.glob('isolation/*'))
+   receipt=json.loads((evidence/'receipt.json').read_text())
    self.assertIn('Git config changed',receipt['reason']);self.assertFalse(receipt['launcher_complete'])
+   self.assertEqual(json.loads((evidence/'config.json').read_text())['flow'],'prep-fix')
+   for key in ('fsmonitor','hooksPath','sshCommand'):
+    self.assertIn(key,(r/'.git/config').read_text())
+   with patch.object(pilot_git,'GUARDS',state/'git-config-guards'):
+    for verb in ('status','commit','push'):
+     with self.subTest(verb=verb),self.assertRaisesRegex(ValueError,'pilot repository is refused'):
+      pilot_git.command(['-C',str(r),verb])
+   self.assertFalse(marker.exists())
 
  def test_writer_controls_are_narrow_readonly_mounts(self):
   with tempfile.TemporaryDirectory() as t:

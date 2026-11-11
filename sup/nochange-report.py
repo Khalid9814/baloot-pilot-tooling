@@ -18,6 +18,8 @@ def main():
             parser.error(f'log missing: {path}')
     now = datetime.now(timezone.utc)
     today = collect(paths, now)
+    rate = f"{100 * today['nochange_rate']:.1f}%" if today['nochange_rate'] is not None else 'unknown'
+    print(f"Last 24h totals: rounds={today['rounds']} nochange={today['nochange']} nochange_rate={rate} unclassified={today['unclassified']} preventable={today['preventable']} prevented={today['prevented']}")
     print('Last 24h: class | PR | rounds | agent-minutes (unknown count)')
     for (cls, pr), row in sorted(today['by_pair'].items()):
         print(f"{cls} | {pr} | {row['count']} | {row['minutes']:.1f} ({row['missing_minutes']})")

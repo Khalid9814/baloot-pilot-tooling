@@ -6,18 +6,19 @@ import re
 STAMP = re.compile(r'^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)')
 START = re.compile(r'fixing PR #(\d+) \(round (\d+)\b')
 EVENT = re.compile(r'\bNOCHANGE class=([\w-]+) pr=(\d+) round=(\d+)(?: agent_minutes=([\d.]+))?')
+PREVENTED = re.compile(r'\bNOCHANGE-PREVENTED reason=([\w-]+) pr=(\d+)')
+NOT_RUN = re.compile(r'PR #(\d+).*fix agent did not run')
 LEGACY = re.compile(r'PR #(\d+) fix round (\d+) produced no change')
 
 
 def collect(paths, now=None, hours=24):
     now = now or datetime.now(timezone.utc)
-    result = {'rounds': 0, 'nochange': 0, 'unclassified': 0, 'preventable': 0,
+    result = {'rounds': 0, 'nochange': 0, 'unclassified': 0, 'preventable': 0, 'prevented': 0,
               'by_pair': defaultdict(lambda: {'count': 0, 'minutes': 0.0, 'missing_minutes': 0}),
               'by_class': defaultdict(lambda: {'count': 0, 'minutes': 0.0, 'missing_minutes': 0}),
               'by_pr': defaultdict(lambda: {'count': 0, 'minutes': 0.0, 'missing_minutes': 0})}
     # Structured and historical events for the same round must not be counted twice.
     events = {}
-    started = set()
     serial = 0
     for path in paths:
         try:
@@ -25,6 +26,7 @@ def collect(paths, now=None, hours=24):
         except FileNotFoundError:
             continue
         active = {}
+        latest = {}
         for line in lines:
             stamp = STAMP.match(line)
             if not stamp:
@@ -37,7 +39,20 @@ def collect(paths, now=None, hours=24):
                 result['rounds'] += 1
                 serial += 1
                 active[(start[1], start[2])] = serial
-                started.add(serial)
+                latest[start[1]] = (start[2], serial)
+            prevented = PREVENTED.search(line)
+            if prevented:
+                result['prevented'] += 1
+                continue
+            not_run = NOT_RUN.search(line)
+            if not_run:
+                pr = not_run[1]
+                rnd, key = latest.get(pr, ('0', None))
+                if key is None:
+                    serial += 1
+                    key = serial
+                events[key] = (pr, rnd, 'agent-not-run', None)
+                continue
             match = EVENT.search(line)
             legacy = LEGACY.search(line)
             if match:
@@ -59,7 +74,7 @@ def collect(paths, now=None, hours=24):
     for key, (pr, rnd, cls, minutes) in events.items():
         result['nochange'] += 1
         result['unclassified'] += cls == 'unclassified'
-        result['preventable'] += cls in {'main', 'stale', 'agent-not-run'} and key in started
+        result['preventable'] += cls in {'main', 'main-defect', 'stale', 'stale-head', 'same-evidence', 'scope', 'agent-not-run'}
         for item in (result['by_class'][cls], result['by_pr'][pr], result['by_pair'][(cls, pr)]):
             item['count'] += 1
             if minutes is None:

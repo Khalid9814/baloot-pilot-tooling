@@ -83,6 +83,178 @@ nochange_job_evidence() { # Enrich merge-slot checks before classifying evidence
   rm -f "$tmp" "$raw"
 }
 # END nochange_job_evidence
+# BEGIN nochange_partBC
+nochange_store_signature() {
+  local pr=$1 branch=$2 head
+  head=$(git rev-parse "origin/$branch") || return 1
+  python3 "$D/sup/nochange_preflight.py" signature .autopilot/fix-evidence.md --head "$head" > "$S/nochange-sig-$pr"
+}
+
+nochange_record_round() {
+  local pr=$1 branch=$2 n
+  nochange_store_signature "$pr" "$branch" || return 1
+  n=$(( $(cat "$S/nochange-count-$pr" 2>/dev/null || echo 0) + 1 ))
+  echo "$n" > "$S/nochange-count-$pr"
+  if [ "$n" -ge 2 ]; then
+    echo "$pr nochange-owner $S/evidence-$pr.md" > "$S/ESCALATE-$pr"
+    log "ESCALATE $pr nochange-owner"; mirror_esc "$pr"
+    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+  fi
+}
+
+nochange_verdict_round() { # early terminal verdicts also spent a no-change round
+  local pr=$1 branch=$2 class=${3,,}
+  class=${class/main_defect/main}
+  if [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$branch")" ] && git diff --quiet && git diff --cached --quiet && [ ! -s .autopilot/pr-body-update.md ]; then
+    log "NOCHANGE class=$class pr=$pr round=$((cnt + 1))"
+    nochange_record_round "$pr" "$branch"
+  fi
+  return 0
+}
+
+nochange_main_defect() { # 0 ONLY for complete recognised evidence reproduced on clean origin/main
+  local ev=$1 plan kind file rc
+  plan=$(python3 "$D/sup/nochange_preflight.py" plan "$ev") || return 1
+  [ -n "$plan" ] || return 1
+  : > "$W/pin-all-base.tap"
+  while read -r kind file; do
+    case "$kind" in
+      pin)
+        timeout 300 node --test --test-reporter=tap "$file" > "$W/pin-head.tap" 2>&1; rc=$?
+        [ "$rc" != 0 ] && [ "$rc" != 124 ] && [ "$rc" != 137 ] || return 1
+        gate_pinned_on_base origin/main "$file" "$W/pin-head.tap" || return 1
+        cat "$W/pin-base.tap" >> "$W/pin-all-base.tap" ;;
+      known)
+        # Registry recognition is necessary, but stale registry entries alone are never proof.
+        python3 "$D/sup/main-known-only.py" "$ev" "$S/main-known-failures.txt" || return 1
+        git diff --name-only "$(git merge-base origin/main HEAD)" HEAD | python3 -c 'import json,sys; json.dump(sys.stdin.read().splitlines(),sys.stdout)' > "$W/nochange-changed.json"
+        gate_base_run origin/main "$W/known-main-wrapper.log" gate_known_main_run "$W/known-main.log"; rc=$?
+        [ "$rc" != 0 ] && [ "$rc" != 124 ] && [ "$rc" != 137 ] && [ "$rc" != 2 ] || return 1
+        mkdir -p "$W/main-known-fresh"
+        python3 "$D/sup/main-known-auto.py" "$(git rev-parse origin/main)" "$W/main-known-fresh/main-known-failures.auto.txt" "$W/known-main.log" > /dev/null || return 1
+        : > "$W/main-known-fresh/main-known-failures.txt"
+        python3 "$D/sup/main-known-only.py" "$ev" "$W/main-known-fresh/main-known-failures.txt" || return 1
+        cat "$W/known-main.log" >> "$W/pin-all-base.tap" ;;
+      *) return 1 ;;
+    esac
+  done <<< "$plan"
+  if grep -qE '^ *not ok [0-9]+ - ' "$ev"; then
+    gate_tap_same_failures "$ev" "$W/pin-all-base.tap" || return 1
+  fi
+  return 0
+}
+
+nochange_regate() { # refresh evidence without gate_and_fix's author repair launch
+  if local_gate; then
+    record_gate_pass || return 1
+    mark_prepared "$1"
+  else
+    gate_failed "$1"
+  fi
+}
+
+nochange_prelaunch() { # copied evidence + repair packet exist; 0 launch, 1 escalated/error, 2 re-gate
+  local pr=$1 branch=$2 head sig paths reason=""
+  head=$(git rev-parse "origin/$branch") || return 1
+  if nochange_main_defect .autopilot/fix-evidence.md; then
+    { echo "# PR #$pr (checks-infra main-defect)"; cat .autopilot/fix-evidence.md; } > "$S/evidence-$pr.md"
+    cp "$S/evidence-$pr.md" .autopilot/fix-evidence.md
+    log "NOCHANGE-PREVENTED reason=main-defect pr=$pr"
+    echo "$pr main-defect $S/evidence-$pr.md" > "$S/ESCALATE-$pr"; mirror_esc "$pr"
+    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+    return 1
+  fi
+  sig=$(python3 "$D/sup/nochange_preflight.py" signature .autopilot/fix-evidence.md --head "$head") || return 1
+  if python3 "$D/sup/nochange_preflight.py" stale .autopilot/fix-evidence.md --head "$head"; then
+    reason=stale-head
+  elif [ "$sig" = "$(cat "$S/nochange-sig-$pr" 2>/dev/null)" ]; then
+    reason=same-evidence
+  fi
+  if [ -n "$reason" ]; then
+    _infra_only=1
+    log "NOCHANGE-PREVENTED reason=$reason pr=$pr"
+    log "PR #$pr: regate without agent"
+    return 2
+  fi
+  paths=$(python3 "$D/sup/nochange_preflight.py" scope .autopilot/fix-evidence.md --packet .autopilot/task-packet.md --guidance .autopilot/supervisor-guidance.md) || return 1
+  if [ -n "$paths" ]; then
+    { echo "# SCOPE_UPDATE_REQUIRED PR #$pr"; printf '%s\n' "$paths"; cat .autopilot/fix-evidence.md; } > "$S/evidence-$pr.md"
+    echo "$pr SCOPE_UPDATE_REQUIRED $paths" > "$S/ESCALATE-$pr"
+    log "NOCHANGE-PREVENTED reason=scope pr=$pr SCOPE_UPDATE_REQUIRED $paths"; mirror_esc "$pr"
+    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+    return 1
+  fi
+}
+
+author_selfcheck_once() {
+  local packet=$1 body=$2 admission=$3 base file rc=0
+  python3 "$D/sup/author_selfcheck.py" "$PWD" "$packet" "$body" "$admission" .autopilot/supervisor-guidance.md || rc=1
+  base=$(git merge-base origin/main HEAD) || return 1
+  local pins=() specs=()
+  mapfile -t pins < <(gate_pinned_tests "$base")
+  for file in "${pins[@]}"; do
+    case "$file" in
+      apps/api/*) specs+=("${file#apps/api/}") ;;
+      *) timeout 300 node --test --test-reporter=tap "$file" || rc=1 ;;
+    esac
+  done
+  if [ "${#specs[@]}" -gt 0 ]; then
+    (cd apps/api && timeout 900 npx vitest run --maxWorkers=2 --minWorkers=1 "${specs[@]}") || rc=1
+  fi
+  return "$rc"
+}
+
+author_selfcheck() { # one repair opportunity per run, at every publication/review boundary
+  local pr=${1:-} t0=$SECONDS packet=.autopilot/task-packet.md body admission rc=1
+  mkdir -p .autopilot
+  if [ -n "$pr" ]; then
+    [ -s .autopilot/pr-body-current.md ] || gh pr view "$pr" -R "$R" --json body --jq .body > .autopilot/pr-body-current.md
+    body=.autopilot/pr-body-current.md
+    [ ! -s .autopilot/pr-body-update.md ] || body=.autopilot/pr-body-update.md
+    if [ ! -s "$packet" ]; then
+      { echo 'EXPECTED_FILES:'; gh api "repos/$R/pulls/$pr/files?per_page=100" --paginate --jq '.[].filename' | sed 's/^/- /'; echo 'SAFETY_CHECK: same PR'; } > "$W/selfcheck-packet.md"
+      packet="$W/selfcheck-packet.md"
+    fi
+  else
+    body=.autopilot/pr-body.md
+    [ -s "$packet" ] || packet="$W/task.md"
+  fi
+  [ ! -s "$W/author-packet.md" ] || packet="$W/author-packet.md"
+  admission="$W/libadmit-A.md"
+  [ ! -s "$W/libadmit-frozen.md" ] || admission="$W/libadmit-frozen.md"
+  if author_selfcheck_once "$packet" "$body" "$admission" > "$W/selfcheck.log" 2>&1; then rc=0
+  elif [ ! -e "$W/selfcheck-repair-used" ]; then
+    touch "$W/selfcheck-repair-used"
+    cp "$W/selfcheck.log" .autopilot/selfcheck-evidence.md
+    printf '%s\n' 'Author self-check failed. Fix the root causes in .autopilot/selfcheck-evidence.md within this same round. Respect EXPECTED_FILES and the frozen LIBRARY_ADMISSION record, repeat its entries in the PR body. For an existing PR write the complete corrected body to .autopilot/pr-body-update.md; for new work use .autopilot/pr-body.md. Run focused failing tests. Do not push or dispatch review. This is the one self-check repair attempt.' > "$W/selfcheck-fix.md"
+    ISOLATION_FLOW=prep-fix EFFORT=high codex_run "$W/repo" "$W/selfcheck-fix.md" "$W/selfcheck-fix.out"
+    git add -A; git diff --cached --quiet || git commit -q -m 'fix: author self-check findings (autopilot)'
+    [ -z "$pr" ] || { [ ! -s .autopilot/pr-body-update.md ] || body=.autopilot/pr-body-update.md; }
+    if author_selfcheck_once "$packet" "$body" "$admission" > "$W/selfcheck.log" 2>&1; then
+      if git diff --quiet && git diff --cached --quiet; then rc=0
+      else echo 'Self-check repair is not committed on HEAD (commit rejected); no handover.' >> "$W/selfcheck.log"; fi
+    fi
+  fi
+  if [ "$rc" = 0 ]; then
+    if [ -n "$pr" ] && [ "$body" = .autopilot/pr-body-update.md ]; then
+      gh pr edit "$pr" -R "$R" --body-file "$body" > /dev/null || rc=1
+    fi
+  fi
+  if [ "$rc" = 0 ]; then log "SELFCHECK seconds=$((SECONDS - t0)) result=pass"; return 0; fi
+  log "SELFCHECK seconds=$((SECONDS - t0)) result=fail"
+  if [ -n "$pr" ]; then
+    { echo "# Author self-check needs-fix PR #$pr"; cat "$W/selfcheck.log"; } > "$S/evidence-$pr.md"
+    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null
+  else
+    cp "$W/selfcheck.log" "$S/selfcheck-needs-fix-${SLOT:-new}.md"
+    # Preserve the initial task and its patch, since no PR exists to carry needs-fix yet.
+    git diff origin/main > "$S/selfcheck-needs-fix-${SLOT:-new}.patch"
+    [ ! -s "${PRIO_TAKEN:-${PRIO_FILE:-/nonexistent}}" ] || cp "${PRIO_TAKEN:-$PRIO_FILE}" "$S/selfcheck-needs-fix-${SLOT:-new}-packet.md"
+  fi
+  return 1
+}
+# END nochange_partBC
+
 . /home/khalid/work/baloot-autopilot3/premerge.sh
 # Lesson 102 (#1681 escalated on sknana at 13:22Z by the repeat-finding breaker; khalidWorks never saw it): EVERY escalation written
 # on sknana is mirrored to khalidWorks (marker + evidence), where the watchdog and the supervisor read them.
@@ -196,6 +368,13 @@ prereview() { # pr -> 0 approved, 1 blocked (evidence written), 2 review could n
   git diff "$base" HEAD > "$W/diff.patch" && [ -s "$W/diff.patch" ] || { log "PR #$pr: empty or failed review diff"; return 2; }
   pid=$(pilot_patch_id "$base" HEAD) || { log "PR #$pr: invalid review patch-id"; return 2; }
   # Lesson 204: the cloud auto-review and the Codex bot start on this same published head now, in parallel with this pre-review.
+  author_selfcheck "$pr" || return 1
+  # A successful same-round repair must be published before any reviewer sees this head.
+  local checked_branch
+  checked_branch=$(git branch --show-current)
+  if [ "$(git rev-parse HEAD)" != "$(git rev-parse "origin/$checked_branch")" ]; then
+    gpush -q origin "HEAD:$checked_branch" || return 2
+  fi
   RB_HEAD=""; RB_LUNA=""; rb_start "$pr" "$(git rev-parse HEAD)"
   printf '%s\n' \
     "Independent review of pull request #$pr in Khalid9814/baloot-platform. The diff against main is in $W/diff.patch." \
@@ -303,6 +482,7 @@ $(head -c 6000 "$W/review.out")" > /dev/null
 }
 mark_prepared() { # pr: pre-review, then prepared (draft) or back to needs-fix
   local pr=$1 rc
+  author_selfcheck "$pr" || return 1
   prereview "$pr"; rc=$?
   if [ "$rc" = 1 ]; then
     gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null
@@ -365,6 +545,7 @@ PYVERDICT
 
 fix_escalate() {
   local kind="$1" detail="$2"
+  if declare -F nochange_verdict_round > /dev/null; then nochange_verdict_round "$fixpr" "$br" scope; fi
   { echo "# Why PR #$fixpr needs the supervisor ($kind, $(date -u +%FT%TZ))"; printf '%s\n' "$detail"; } > "$S/evidence-$fixpr.md"
   gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
   echo "$fixpr decision-needed $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
@@ -421,6 +602,7 @@ fi
 # threw away a whole round (hours of agent work). gpush retries ONLY network/transport errors with backoff (15,30,60,120,240 s);
 # hook rejections, non-fast-forward and lease failures return at once with the same output, so their existing handling is unchanged.
 gpush() {
+  author_selfcheck "${fixpr:-${adopt:-${newpr:-}}}" || return 1
   local out rc i d
   # Lesson 129 (#1665: a gate-fix round pushed without the owner-approved line; lesson 128 only checked the fix.md path): EVERY push of a
   # PR head checks its baloot-state/required-<pr>.txt against the committed HEAD. Unmet -> no push (fail closed, logged, not network).
@@ -839,6 +1021,42 @@ if [ -n "$fixpr" ]; then
     wake_sup "esc-$fixpr" "PR #$fixpr: published commits fail commit-trailers; queue a clean-history replacement (lesson 169). Evidence: baloot-state/evidence-$fixpr.md"
     log "PR #$fixpr: published commits fail commit-trailers; held and escalated for a clean-history replacement (lesson 169)"; exit 0
   fi
+  cp "$S/evidence-$fixpr.md" .autopilot/fix-evidence.md 2>/dev/null
+  if [ -s "$S/guidance-$fixpr.md" ]; then
+    mv "$S/guidance-$fixpr.md" "$S/guidance-used-$fixpr-$(date -u +%m%d%H%M).md"
+  fi
+  standing_guidance "$fixpr" .autopilot/supervisor-guidance.md || true
+  # Supervisor 2026-11-08 (root fix, #1675 rounds 2-5 at medium left the same four P1 open and round 5 gave up): a PR that already
+  # used 3+ fix rounds, or that carries a supervisor guidance file, is fixed at high effort. Conflict-only rounds stay medium (below).
+  { [ "${cnt:-0}" -ge 3 ] || [ -n "${_gfresh:-}" ]; } && EFFORT=high  # deep review: guidance file is renamed before this line
+  head -1 "$S/evidence-$fixpr.md" 2>/dev/null | grep -q '(conflicts' && EFFORT=medium
+  [ -s "$S/nochange-real-$fixpr" ] && EFFORT=high  # lesson 92
+  # Lesson 72 (owner 2026-11-09: CI cost very high): a PR being fixed must be a DRAFT, or every fix push runs all heavy lanes on
+  # GitHub (#1659 stayed ready: 53 runs/day). Only the merge slot marks a PR ready, at its turn.
+  [ "$(gh pr view "$fixpr" -R "$R" --json isDraft --jq .isDraft 2>/dev/null)" = false ] && \
+    gh pr ready "$fixpr" -R "$R" --undo > /dev/null 2>&1 && log "PR #$fixpr: was ready while being fixed; converted back to draft (CI cost)"
+  # Supervisor 2026-11-08 (root fix: 64 no-change rounds; agents stopped for a missing task packet / SAFETY_CHECK on an EXISTING PR):
+  # the same-task repair packet is reconstructed from the PR itself (AGENTS "Repair Cycles": same ISSUE/TASK, same EXPECTED_FILES).
+  _pb=$(gh pr view "$fixpr" -R "$R" --json body,title --jq '.title + "\n" + .body' 2>/dev/null)
+  _tc=$(printf '%s\n' "$_pb" | grep -m1 -oE 'TASK_CODE:? *`?[A-Za-z0-9._-]+' | sed -E 's/TASK_CODE:? *`?//')
+  { echo "# Same-task repair packet for PR #$fixpr (issued by the autopilot supervisor; AGENTS Repair Cycles)"
+    echo "ISSUE_NUMBER: as recorded in the PR body (default 1527)"
+    echo "TASK_CODE: ${_tc:-PR-$fixpr}"
+    echo "TASK_TITLE: $(printf '%s\n' "$_pb" | head -1)"
+    echo "BASE_BRANCH: main"; echo "WORK_BRANCH: $br"
+    echo "EXPECTED_FILES (the PR's current changed files; add a path ONLY if supervisor-guidance.md names it):"
+    gh api "repos/$R/pulls/$fixpr/files?per_page=100" --paginate --jq '.[].filename' 2>/dev/null | sed 's/^/- /'
+    echo "SAFETY_CHECK: no change outside EXPECTED_FILES; no runtime/rules/migration/workflow/package change unless already in EXPECTED_FILES;"
+    echo "  server authority, hidden information, stateVersion, timers and rules_version behaviour unchanged; no test skipped/weakened;"
+    echo "  git diff --check clean. VERIFICATION: the failing check(s) in fix-evidence.md, re-run locally, plus the focused tests of changed files."
+    echo "COMMIT MESSAGE: fix: <what> (#$fixpr). PR: same PR, keep draft. MERGE POLICY: standing authorization via the merge gate."
+    echo "README_IMPACT: as in the PR body (NONE unless the PR changes a README-facing fact)."
+    echo "OVERLAP: paths this PR ALREADY changes are its own scope; another open PR touching the same path is coordinated by the merge"
+    echo "  order (registered stacks), not a blocker for this repair. Only a NEW path needs a clear overlap check."; } > .autopilot/task-packet.md
+  cp .autopilot/task-packet.md "$W/author-packet.md"
+  nochange_prelaunch "$fixpr" "$br"; _prelaunch_rc=$?
+  case "$_prelaunch_rc" in 0) ;; 2) nochange_regate "$fixpr"; exit 0 ;; *) exit 0 ;; esac
+  if [ -n "${_infra_only:-}" ]; then log "re-gating PR #$fixpr (infrastructure-only evidence; not a fix round, still $cnt rounds) in $W"; else log "fixing PR #$fixpr (round $((cnt + 1)), effort ${EFFORT:-medium}) in $W"; fi  # lesson 165: the log must not count re-gates as rounds
   # AGENTS.md §0 stops Codex on a branch lacking main, so main is merged here first (generated-file conflicts regenerated).
   RESOLVED=0
   if ! premerge_main; then
@@ -898,39 +1116,12 @@ if [ -n "$fixpr" ]; then
       gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0
     fi
   fi
-  cp "$S/evidence-$fixpr.md" .autopilot/fix-evidence.md 2>/dev/null
-  if [ -s "$S/guidance-$fixpr.md" ]; then
-    mv "$S/guidance-$fixpr.md" "$S/guidance-used-$fixpr-$(date -u +%m%d%H%M).md"
+  # A failed push hook may have replaced the evidence after the pre-launch proof.
+  if ! cmp -s "$S/evidence-$fixpr.md" .autopilot/fix-evidence.md; then
+    cp "$S/evidence-$fixpr.md" .autopilot/fix-evidence.md
+    nochange_prelaunch "$fixpr" "$br"; _prelaunch_rc=$?
+    case "$_prelaunch_rc" in 0) ;; 2) nochange_regate "$fixpr"; exit 0 ;; *) exit 0 ;; esac
   fi
-  standing_guidance "$fixpr" .autopilot/supervisor-guidance.md || true
-  # Supervisor 2026-11-08 (root fix, #1675 rounds 2-5 at medium left the same four P1 open and round 5 gave up): a PR that already
-  # used 3+ fix rounds, or that carries a supervisor guidance file, is fixed at high effort. Conflict-only rounds stay medium (below).
-  { [ "${cnt:-0}" -ge 3 ] || [ -n "${_gfresh:-}" ]; } && EFFORT=high  # deep review: guidance file is renamed before this line
-  head -1 "$S/evidence-$fixpr.md" 2>/dev/null | grep -q '(conflicts' && EFFORT=medium
-  [ -s "$S/nochange-real-$fixpr" ] && EFFORT=high  # lesson 92
-  if [ -n "${_infra_only:-}" ]; then log "re-gating PR #$fixpr (infrastructure-only evidence; not a fix round, still $cnt rounds) in $W"; else log "fixing PR #$fixpr (round $((cnt + 1)), effort ${EFFORT:-medium}) in $W"; fi  # lesson 165: the log must not count re-gates as rounds
-  # Lesson 72 (owner 2026-11-09: CI cost very high): a PR being fixed must be a DRAFT, or every fix push runs all heavy lanes on
-  # GitHub (#1659 stayed ready: 53 runs/day). Only the merge slot marks a PR ready, at its turn.
-  [ "$(gh pr view "$fixpr" -R "$R" --json isDraft --jq .isDraft 2>/dev/null)" = false ] && \
-    gh pr ready "$fixpr" -R "$R" --undo > /dev/null 2>&1 && log "PR #$fixpr: was ready while being fixed; converted back to draft (CI cost)"
-  # Supervisor 2026-11-08 (root fix: 64 no-change rounds; agents stopped for a missing task packet / SAFETY_CHECK on an EXISTING PR):
-  # the same-task repair packet is reconstructed from the PR itself (AGENTS "Repair Cycles": same ISSUE/TASK, same EXPECTED_FILES).
-  _pb=$(gh pr view "$fixpr" -R "$R" --json body,title --jq '.title + "\n" + .body' 2>/dev/null)
-  _tc=$(printf '%s\n' "$_pb" | grep -m1 -oE 'TASK_CODE:? *`?[A-Za-z0-9._-]+' | sed -E 's/TASK_CODE:? *`?//')
-  { echo "# Same-task repair packet for PR #$fixpr (issued by the autopilot supervisor; AGENTS Repair Cycles)"
-    echo "ISSUE_NUMBER: as recorded in the PR body (default 1527)"
-    echo "TASK_CODE: ${_tc:-PR-$fixpr}"
-    echo "TASK_TITLE: $(printf '%s\n' "$_pb" | head -1)"
-    echo "BASE_BRANCH: main"; echo "WORK_BRANCH: $br"
-    echo "EXPECTED_FILES (the PR's current changed files; add a path ONLY if supervisor-guidance.md names it):"
-    gh api "repos/$R/pulls/$fixpr/files?per_page=100" --paginate --jq '.[].filename' 2>/dev/null | sed 's/^/- /'
-    echo "SAFETY_CHECK: no change outside EXPECTED_FILES; no runtime/rules/migration/workflow/package change unless already in EXPECTED_FILES;"
-    echo "  server authority, hidden information, stateVersion, timers and rules_version behaviour unchanged; no test skipped/weakened;"
-    echo "  git diff --check clean. VERIFICATION: the failing check(s) in fix-evidence.md, re-run locally, plus the focused tests of changed files."
-    echo "COMMIT MESSAGE: fix: <what> (#$fixpr). PR: same PR, keep draft. MERGE POLICY: standing authorization via the merge gate."
-    echo "README_IMPACT: as in the PR body (NONE unless the PR changes a README-facing fact)."
-    echo "OVERLAP: paths this PR ALREADY changes are its own scope; another open PR touching the same path is coordinated by the merge"
-    echo "  order (registered stacks), not a blocker for this repair. Only a NEW path needs a clear overlap check."; } > .autopilot/task-packet.md
   # Supervisor 2026-11-08 (lesson 34, #1659): findings that require a PR-description change (LIBRARY_ADMISSION receipts, README_IMPACT,
   # authorship, scope records) had no channel in fix rounds, so every such round ended "no change". The agent now edits a copy of the body.
   rm -f .autopilot/pr-body-update.md
@@ -1010,6 +1201,7 @@ if [ -n "$fixpr" ]; then
     case "$_verdict" in
       SCOPE_UPDATE_REQUIRED|NEEDS_SUPERVISOR|AUTHORITY) fix_escalate "$_verdict" "$_detail"; exit 0 ;;
       MAIN_DEFECT|STALE)
+        if declare -F nochange_verdict_round > /dev/null; then nochange_verdict_round "$fixpr" "$br" "$_verdict"; fi
         { echo "# PR #$fixpr (checks-infra: $_verdict; re-gate required, $(date -u +%FT%TZ))"; printf '%s\n' "$_detail"; cat "$S/evidence-$fixpr.md" 2>/dev/null; } > "$S/evidence-$fixpr.md.tmp"
         mv "$S/evidence-$fixpr.md.tmp" "$S/evidence-$fixpr.md"
         log "PR #$fixpr: $_verdict (checks-infra); re-gate, not counted"
@@ -1075,7 +1267,7 @@ if [ -n "$fixpr" ]; then
     log "NOCHANGE class=UNCLASSIFIED pr=$fixpr round=$((cnt + 1))"
   fi
   # Conflicts caused by main moving are not failures of the PR: they do not count toward escalation.
-  [ -n "${_infra_only:-}" ] || { head -1 "$S/evidence-$fixpr.md" 2>/dev/null | grep -qE '\((conflicts|checks-infra)' || grep -qE '^# Local CI gate summary: [0-9]+ passed, 0 failed, [1-9]' "$S/evidence-$fixpr.md" 2>/dev/null || python3 -B /home/khalid/work/baloot-autopilot3/sup/main-known-only.py "$S/evidence-$fixpr.md" "$S/main-known-failures.txt"; } || echo $((cnt + 1)) > "$S/fixcount-$fixpr"  # lessons 41, 49, 240 (failures all known-on-main: not a PR round)
+  [ -n "${_infra_only:-}" ] || { head -1 "$S/evidence-$fixpr.md" 2>/dev/null | grep -qE '\((conflicts|checks-infra)' || grep -qE '^# Local CI gate summary: [0-9]+ passed, 0 failed, [1-9]' "$S/evidence-$fixpr.md" 2>/dev/null; } || echo $((cnt + 1)) > "$S/fixcount-$fixpr"  # lessons 41, 49, 240 (failures all known-on-main: not a PR round)
   # Supervisor 2026-11-07: an already-done squash (one commit on origin/main carrying the Codex trailers) retires the marker,
   # wherever the squash ran (the marker is synced kW -> sknana, so a sknana squash cannot delete the kW copy).
   if [ -e "$S/squash-$fixpr" ] && [ "$(git rev-list --count origin/main..origin/$br 2>/dev/null)" = 1 ] && \
@@ -1085,6 +1277,8 @@ if [ -n "$fixpr" ]; then
   # A pending squash marker is work by itself: do not take the no-change exit.
   if [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$br")" ] && [ ! -e "$S/squash-$fixpr" ] && [ -z "$bodyupd" ] && [ -z "${_infra_only:-}" ]; then
     log "PR #$fixpr fix round $((cnt + 1)) produced no change"
+    nochange_record_round "$fixpr" "$br"
+    [ ! -e "$S/ESCALATE-$fixpr" ] || exit 0
     # Lesson 322 (#1726 rounds 3-4): the fix phase stopped with LIBRARY_ADMISSION_MISSING as instructed, but that statement never
     # reached the next round's phase A (it reads only the evidence), so phase A admitted nothing and the fix stopped again. Carry it
     # into the evidence as an explicit admission request so the next phase A appends it before any code.
@@ -1460,6 +1654,7 @@ if [ ! -e .autopilot/NO_TASK.md ]; then
 fi
 if [ ! -e .autopilot/NO_TASK.md ]; then
   printf '\nPHASE B (implementation; lesson 209). The LIBRARY_ADMISSION artifact .autopilot/%s-libadmit.md was written in phase A and archived by the pilot (sha256 %s, %s UTC) BEFORE any code: it is the pre-code record. Use exactly the admitted libraries and APIs and do NOT edit that file. Repeat its entries in .autopilot/pr-body.md under "LIBRARY_ADMISSION" (the pilot also appends the archived record and posts it as a PR comment). If the work needs a library or API that is NOT admitted, never hand-write a substitute and never add it silently: write .autopilot/NO_TASK.md whose first line is "LIBRARY_ADMISSION_MISSING: <need> | <library>" and change nothing else, so the item is retried with a new phase A.\n' "$LA_TC" "$LA_SHA" "$LA_AT" >> "$W/task.md"
+  if [ -s .autopilot/task-packet.md ]; then cp .autopilot/task-packet.md "$W/author-packet.md"; else cp "$W/task.md" "$W/author-packet.md"; fi
   log "implementing next roadmap item in $W"
   ISOLATION_FLOW=${PILOT_TASK_FLOW:-prep-implementation} EFFORT=high codex_run "$W/repo" "$W/task.md" "$W/task.out"
   if ! printf '%s  %s\n' "$LA_SHA" ".autopilot/$LA_TC-libadmit.md" | sha256sum -c --status 2>/dev/null; then
@@ -1611,6 +1806,7 @@ if [ -n "${LA_SHA:-}" ] && [ -s "$W/libadmit-A.md" ]; then
     head -c 20000 "$W/libadmit-A.md"; printf '\n````\n'; [ -n "${LA_NOTE:-}" ] && printf '\n%s\n' "$LA_NOTE"; } >> .autopilot/pr-body.md
 fi
 [ -z "${PLAN_NEXT:-}" ] || python3 "$D/sup/ensure-plan-token.py" "$PLAN_NEXT" .autopilot/pr-title.txt .autopilot/pr-body.md || { log "admitted plan token mismatch; PR not opened"; exit 0; }
+author_selfcheck "" || exit 0
 url=""
 for try in 1 2 3; do
   url=$(gh pr create -R "$R" --base main --draft --label autopilot --label autopilot:preparing ${PRIO_LABEL:-} \

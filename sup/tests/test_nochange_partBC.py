@@ -1,0 +1,425 @@
+"""Author route tests: execute the functions prep.sh actually calls, in private run dirs."""
+import datetime as dt
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class Routes(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.w = Path(self.tmp.name)
+        self.repo = self.w / 'repo'
+        self.repo.mkdir()
+        (self.w / 'state').mkdir()
+        (self.w / 'bin').mkdir()
+        # Node 24's isolated child runner loses TAP in this container. Run the real tests in process.
+        shim = self.w / 'bin/node'
+        shim.write_text('#!/bin/bash\nif [ "${1:-}" = --test ]; then exec /usr/bin/node --test-isolation=none "$@"; else exec /usr/bin/node "$@"; fi\n')
+        shim.chmod(0o755)
+        self.auto = self.repo / '.autopilot'
+        self.auto.mkdir()
+        self.git('init', '-q')
+        self.git('config', 'user.email', 'test@example.com')
+        self.git('config', 'user.name', 'Test')
+        self.write('.gitignore', '.autopilot/\n')
+        (self.repo / 'scripts').mkdir()
+        self.write('scripts/tool.mjs', 'export const x = 1;\n')
+        self.write('scripts/check.test.mjs', "import test from 'node:test'; import assert from 'node:assert/strict';\ntest('a sufficiently long known main assertion', () => assert.equal(1, 2));\n")
+        self.write('other.js', 'const other = 1;\n')
+        self.write('package.json', json.dumps({'scripts': {'verify:source-file-size': 'node -e "process.exit(0)"'}}))
+        self.git('add', '.')
+        self.git('commit', '-qm', 'base')
+        self.git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+        self.write('scripts/tool.mjs', 'export const x = 2;\n')
+        self.git('add', '.')
+        self.git('commit', '-qm', 'change')
+        self.git('update-ref', 'refs/remotes/origin/fix', 'HEAD')
+        self.head = self.git('rev-parse', 'HEAD').strip()
+        self.ev = self.w / 'state/evidence-42.md'
+        self.ev.write_text('# review\nscripts/tool.mjs:1: fix this\n')
+        (self.auto / 'fix-evidence.md').write_text(self.ev.read_text())
+        (self.auto / 'task-packet.md').write_text('EXPECTED_FILES:\n- scripts/tool.mjs\nSAFETY_CHECK: safe\n')
+        (self.auto / 'pr-body-current.md').write_text('## LIBRARY_ADMISSION\nNONE: no generic logic\n')
+        (self.w / 'libadmit-A.md').write_text('NONE: no generic logic\n')
+
+    def write(self, path, value):
+        dest = self.repo / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(value)
+
+    def git(self, *args):
+        return subprocess.check_output(['git', '-C', str(self.repo), *args], text=True, stderr=subprocess.DEVNULL)
+
+    def run_shell(self, body, extra=''):
+        (self.w / 'events').unlink(missing_ok=True)
+        prep = (ROOT / 'prep.sh').read_text()
+        marker = '# BEGIN nochange_partBC'
+        self.assertTrue(marker in prep, 'missing real prep.sh BC seams')
+        block = prep.split(marker, 1)[1].split('# END nochange_partBC', 1)[0]
+        shell = '''set -uo pipefail
+W=$CASE; S=$W/state; D=$ROOT; R=owner/repo; fixpr=42; br=fix; cnt=0
+cd "$W/repo"
+export PATH="$W/bin:$PATH"
+log() { echo "$*" >> "$W/events"; }
+mirror_esc() { :; }
+gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/pr-body-current.md;; *'/files?'*) echo scripts/tool.mjs;; esac; }
+''' + '\n. "$ROOT/gate.sh"\n' + block + '\n' + extra + '\n' + body
+        p = subprocess.run(['bash', '-c', shell], env=dict(os.environ, CASE=str(self.w), ROOT=str(ROOT)), capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return (self.w / 'events').read_text() if (self.w / 'events').exists() else ''
+
+    def evidence(self, value):
+        self.ev.write_text(value)
+        (self.auto / 'fix-evidence.md').write_text(value)
+
+    def prelaunch(self):
+        return self.run_shell('if nochange_prelaunch 42 fix; then echo launch >> "$W/events"; fi')
+
+    def pinned(self):
+        self.evidence('# checks: local\n### node --test scripts/check.test.mjs\nnot ok 1 - a sufficiently long known main assertion\n### FAILED: node --test scripts/check.test.mjs\n')
+        (self.auto / 'task-packet.md').write_text('EXPECTED_FILES:\n- scripts/tool.mjs\n- scripts/check.test.mjs\nSAFETY_CHECK: safe\n')
+
+    def test_main_pinned_failure_prevents_launch_and_escalates(self):
+        self.pinned()
+        events = self.prelaunch()
+        self.assertNotIn('launch\n', events)
+        self.assertIn('NOCHANGE-PREVENTED reason=main-defect pr=42', events)
+        self.assertIn('checks-infra main-defect', self.ev.read_text())
+        self.assertIn('42 main-defect', (self.w / 'state/ESCALATE-42').read_text())
+        self.assertFalse(list(self.w.glob('baseline-*/checkout')))
+
+    def test_head_only_pinned_failure_launches(self):
+        self.pinned()
+        self.git('checkout', '-q', 'origin/main')
+        self.write('scripts/check.test.mjs', "import test from 'node:test'; test('passes', () => {});\n")
+        self.git('add', '.')
+        self.git('commit', '-qm', 'main fixed')
+        self.git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+        self.git('checkout', '-q', self.head)
+        self.assertIn('launch', self.prelaunch())
+
+    def test_different_base_failure_launches(self):
+        self.pinned()
+        self.write('scripts/check.test.mjs', "import test from 'node:test'; import assert from 'node:assert/strict'; test('new head assertion', () => assert.fail('new'));\n")
+        self.assertIn('launch', self.prelaunch())
+
+    def test_no_tap_timeout_is_not_main_defect(self):
+        self.pinned()
+        self.write('scripts/check.test.mjs', 'throw new Error("loader failure");\n')
+        self.assertIn('launch', self.prelaunch())
+
+    def test_review_and_github_are_unmapped_even_with_known_failure(self):
+        for suffix in ['\nP1 | scripts/tool.mjs:1 | fix it\n', '\n## job 123\n✖ a sufficiently long known main assertion\n']:
+            with self.subTest(suffix=suffix):
+                self.pinned()
+                self.evidence(self.ev.read_text() + suffix)
+                self.assertIn('launch', self.prelaunch())
+
+    def test_known_registry_requires_fresh_base_reproduction(self):
+        # The shell uses the same gate command on base; only its expensive execution is replaced.
+        self.evidence(f'# Local CI gate summary: 2 passed, 1 failed\nFull log (read only the section you need): {self.w}/full.log\n')
+        (self.w / 'full.log').write_text('### /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate.py "$PWD" --base origin/main\n✖ a sufficiently long known main assertion (2ms)\n### FAILED: /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate.py "$PWD" --base origin/main\n')
+        (self.w / 'state/main-known-failures.txt').write_text('a sufficiently long known main assertion | FIX | abcdef123456\n')
+        events = self.run_shell('if nochange_prelaunch 42 fix; then echo launch >> "$W/events"; fi', '''gate_known_main_run() { echo "$(git rev-parse HEAD) $PWD" > "$W/base-called"; echo '✖ a sufficiently long known main assertion (2ms)' > "$1"; return 1; }''')
+        self.assertIn('main-defect', events)
+        self.assertIn(self.git('rev-parse', 'origin/main').strip(), (self.w / 'base-called').read_text())
+
+    def test_registry_alone_does_not_skip_unrecognised_check(self):
+        self.pinned()
+        self.evidence(self.ev.read_text() + '\n### FAILED: npm run unknown\n')
+        self.assertIn('launch', self.prelaunch())
+
+    def test_same_evidence_regates_without_launch(self):
+        self.run_shell('nochange_store_signature 42 fix')
+        events = self.prelaunch()
+        self.assertIn('reason=same-evidence', events)
+        self.assertIn('regate', events)
+        self.assertNotIn('launch\n', events)
+
+    def test_signature_normalises_timestamps_and_tracks_head(self):
+        self.evidence('# review 2026-11-11T10:00:00Z\nscripts/tool.mjs:1: fix this\n')
+        self.run_shell('nochange_store_signature 42 fix')
+        self.evidence('# review 2026-11-11T11:00:00Z\nscripts/tool.mjs:1: fix this\n')
+        self.assertIn('same-evidence', self.prelaunch())
+        self.git('commit', '--allow-empty', '-qm', 'new head')
+        self.git('update-ref', 'refs/remotes/origin/fix', 'HEAD')
+        self.assertIn('launch', self.prelaunch())
+
+    def test_stale_evidence_regates(self):
+        self.evidence('# review\nHEAD: ' + 'a' * 40 + '\nscripts/tool.mjs:1: fix this\n')
+        events = self.prelaunch()
+        self.assertIn('reason=stale-head', events)
+        self.assertNotIn('launch\n', events)
+
+    def test_current_head_and_changed_findings_launch(self):
+        self.evidence(f'# review\nHEAD: {self.head}\nscripts/tool.mjs:1: fix this\n')
+        self.run_shell('nochange_store_signature 42 fix')
+        self.evidence(f'# review\nHEAD: {self.head}\nscripts/tool.mjs:1: another finding\n')
+        self.assertIn('launch', self.prelaunch())
+
+    def test_outside_scope_citations_escalate(self):
+        for citation in ['other.js:1: wrong', 'at fn (other.js:1:2)', 'not ok 1 - scripts/check.test.mjs']:
+            with self.subTest(citation=citation):
+                self.evidence('# review\n' + citation + '\n')
+                events = self.prelaunch()
+                self.assertIn('SCOPE_UPDATE_REQUIRED', events)
+                self.assertNotIn('launch\n', events)
+                self.assertIn(citation.split('(')[-1].split(':')[0].split()[-1], (self.w / 'state/ESCALATE-42').read_text())
+
+    def test_guidance_authorises_scope(self):
+        self.evidence('# review\nother.js:1: wrong\n')
+        (self.auto / 'supervisor-guidance.md').write_text('AUTHORIZED: add other.js to scope\n')
+        self.assertIn('launch', self.prelaunch())
+
+    def test_mention_in_guidance_does_not_authorise(self):
+        self.evidence('# review\nother.js:1: wrong\n')
+        (self.auto / 'supervisor-guidance.md').write_text('Do not modify other.js\n')
+        self.assertIn('SCOPE_UPDATE_REQUIRED', self.prelaunch())
+
+    def selfcheck(self, extra=''):
+        return self.run_shell('if author_selfcheck 42; then echo handover >> "$W/events"; else echo needs-fix >> "$W/events"; fi', extra)
+
+    def test_selfcheck_pass(self):
+        events = self.selfcheck()
+        self.assertIn('result=pass', events)
+        self.assertIn('handover', events)
+
+    def test_selfcheck_repairs_once(self):
+        self.write('package.json', json.dumps({'scripts': {'verify:source-file-size': 'node -e "process.exit(1)"'}}))
+        # package.json is intentionally in scope for this fixture.
+        with (self.auto / 'task-packet.md').open('a') as f:
+            f.write('')
+        self.git('add', 'package.json')
+        self.git('commit', '-qm', 'budget failure')
+        events = self.selfcheck('''codex_run() { echo repair >> "$W/events"; git checkout origin/main -- package.json; git commit -qm repair; }''')
+        self.assertEqual(events.count('repair\n'), 1)
+        self.assertIn('result=pass', events)
+
+    def test_selfcheck_persistent_budget_failure_stops(self):
+        self.write('package.json', json.dumps({'scripts': {'verify:source-file-size': 'node -e "process.exit(1)"'}}))
+        events = self.selfcheck('codex_run() { echo repair >> "$W/events"; }')
+        self.assertEqual(events.count('repair\n'), 1)
+        self.assertIn('result=fail', events)
+        self.assertNotIn('handover', events)
+        self.assertIn('file-size', self.ev.read_text())
+
+    def test_missing_budget_script_stops(self):
+        self.write('package.json', '{"scripts":{}}')
+        self.assertIn('result=fail', self.selfcheck('codex_run() { :; }'))
+
+    def test_selfcheck_missing_or_unrepeated_admission_stops(self):
+        for body in ['no admission', '## LIBRARY_ADMISSION\nNONE: something else\n']:
+            with self.subTest(body=body):
+                (self.auto / 'pr-body-current.md').write_text(body)
+                self.assertIn('result=fail', self.selfcheck('codex_run() { :; }'))
+                self.assertIn('LIBRARY_ADMISSION', self.ev.read_text())
+
+    def test_selfcheck_outside_expected_paths_stops(self):
+        self.write('other.js', 'const other = 2;\n')
+        self.git('add', '.')
+        self.git('commit', '-qm', 'outside scope')
+        self.assertIn('result=fail', self.selfcheck('codex_run() { :; }'))
+        self.assertIn('other.js', self.ev.read_text())
+
+    def test_selfcheck_discovers_and_runs_pinned_test(self):
+        # Test pins tool by basename, through the real gate discovery.
+        self.write('scripts/check.test.mjs', (self.repo / 'scripts/check.test.mjs').read_text() + '\n// tool.mjs\n')
+        events = self.selfcheck('codex_run() { echo repair >> "$W/events"; }')
+        self.assertIn('result=fail', events)
+        self.assertIn('known main assertion', self.ev.read_text())
+
+    def test_owner_escalation_after_two_nochange_rounds(self):
+        events = self.run_shell('nochange_record_round 42 fix; nochange_record_round 42 fix')
+        self.assertIn('ESCALATE 42 nochange-owner', events)
+        self.assertIn('42 nochange-owner', (self.w / 'state/ESCALATE-42').read_text())
+
+    def test_real_push_boundary_refuses_failed_selfcheck(self):
+        prep = (ROOT / 'prep.sh').read_text()
+        push = prep.split('gpush() {', 1)[1].split('\n}\n', 1)[0]
+        events = self.run_shell('if gpush origin HEAD; then echo pushed >> "$W/events"; fi',
+            'gpush() {' + push + '\n}\n' + 'author_selfcheck() { echo checked >> "$W/events"; return 1; }\n' +
+            'git() { echo git-$* >> "$W/events"; return 0; }')
+        self.assertIn('checked', events)
+        self.assertNotIn('git-push', events)
+        self.assertNotIn('pushed', events)
+
+    def test_real_review_boundary_refuses_failed_selfcheck(self):
+        prep = (ROOT / 'prep.sh').read_text()
+        review = 'prereview() {' + prep.split('prereview() {', 1)[1].split('\n}\nmark_prepared()', 1)[0] + '\n}'
+        extra = review + '\n' + \
+            'author_selfcheck() { echo checked >> "$W/events"; return 1; }\n' + \
+            'pilot_patch_id() { echo pid; }; rb_start() { echo dispatched >> "$W/events"; exit 0; }\n' + \
+            'git() { case "$1" in fetch) return 0;; *) command git "$@";; esac; }'
+        events = self.run_shell('prereview 42 || :', extra)
+        self.assertIn('checked', events)
+        self.assertNotIn('dispatched', events)
+
+    def test_second_handover_does_not_get_another_repair(self):
+        (self.auto / 'pr-body-current.md').write_text('missing admission')
+        events = self.run_shell('author_selfcheck 42 || :; author_selfcheck 42 || :', 'codex_run() { echo repair >> "$W/events"; }')
+        self.assertEqual(events.count('repair\n'), 1)
+        self.assertEqual(events.count('result=fail'), 2)
+
+    def test_pinned_report_is_reproduced_rather_than_trusted(self):
+        self.pinned()
+        self.evidence('PR #42 light gate: pinned tests also failing on base: scripts/check.test.mjs\n')
+        self.assertIn('main-defect', self.prelaunch())
+
+    def test_evidence_failure_names_must_also_match_base(self):
+        self.pinned()
+        self.evidence(self.ev.read_text().replace('not ok 1 - a sufficiently long known main assertion', 'not ok 1 - an old failure absent on current main'))
+        self.assertIn('launch', self.prelaunch())
+
+    def test_packet_inline_and_glob_scope(self):
+        (self.auto / 'task-packet.md').write_text('EXPECTED_FILES: scripts/* other.js\nSAFETY_CHECK: safe\n')
+        self.evidence('# review\nother.js:1: fix this\n')
+        self.assertIn('launch', self.prelaunch())
+
+    def test_main_gate_reuses_original_affected_input_selection(self):
+        fake = self.w / 'devtools'
+        fake.mkdir()
+        (fake / 'gate.py').write_text('def main(argv):\n assert git_changed_files(None, None) == (["scripts/tool.mjs"], None)\n print("original selection reused")\n return 0\n')
+        changed = self.w / 'changed.json'
+        changed.write_text('["scripts/tool.mjs"]')
+        p = subprocess.run(['python3', str(ROOT / 'sup/nochange_main_gate.py'), str(changed)], cwd=self.repo,
+            env=dict(os.environ, CODEX_TASKS_DEVTOOLS=str(fake)), text=True, capture_output=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn('original selection reused', p.stdout)
+
+    def test_mark_prepared_checks_even_when_prereview_cannot_run(self):
+        prep = (ROOT / 'prep.sh').read_text()
+        mark = 'mark_prepared() {' + prep.split('mark_prepared() {', 1)[1].split('\n}\n', 1)[0] + '\n}'
+        events = self.run_shell('mark_prepared 42 || :', mark + '\n' +
+            'author_selfcheck() { echo checked >> "$W/events"; return 1; }; prereview() { return 2; }')
+        self.assertIn('checked', events)
+        self.assertNotIn('autopilot:prepared', events)
+
+    def test_selfcheck_uses_frozen_task_packet(self):
+        (self.w / 'author-packet.md').write_text((self.auto / 'task-packet.md').read_text())
+        (self.auto / 'task-packet.md').write_text('EXPECTED_FILES: scripts/tool.mjs other.js\nSAFETY_CHECK: safe\n')
+        self.write('other.js', 'changed outside original scope\n')
+        events = self.selfcheck('codex_run() { :; }')
+        self.assertIn('result=fail', events)
+        self.assertIn('other.js', self.ev.read_text())
+
+    def test_signature_regate_does_not_run_gate_repair_agent(self):
+        events = self.run_shell('nochange_regate 42',
+            'local_gate() { echo gated >> "$W/events"; return 1; }; gate_failed() { echo needs-fix >> "$W/events"; }; codex_run() { echo agent >> "$W/events"; }')
+        self.assertIn('gated', events)
+        self.assertIn('needs-fix', events)
+        self.assertNotIn('agent', events)
+
+    def test_prelaunch_precedes_conflict_writer(self):
+        prep = (ROOT / 'prep.sh').read_text()
+        actual = prep.index('  nochange_prelaunch "$fixpr" "$br"')
+        conflict = prep.index('EFFORT=high ISOLATION_FLOW=prep-fix codex_run "$W/repo" "$W/conflict.md"')
+        self.assertLess(actual, conflict)
+
+    def test_github_log_is_attached_before_unmapped_job_launch(self):
+        self.evidence('# Why PR #42 (checks, now)\n- job 123 contracts\n')
+        prep = (ROOT / 'prep.sh').read_text()
+        enrich = 'nochange_job_evidence() {' + prep.split('nochange_job_evidence() {', 1)[1].split('# END nochange_job_evidence', 1)[0]
+        events = self.run_shell('nochange_job_evidence 42 || exit 1; cp "$S/evidence-42.md" .autopilot/fix-evidence.md; if nochange_prelaunch 42 fix; then echo launch >> "$W/events"; fi',
+            enrich + '\n' + 'gh() { echo "gh $*" >> "$W/events"; echo "✖ a GitHub-only failing assertion"; }')
+        self.assertIn('✖ a GitHub-only failing assertion', (self.auto / 'fix-evidence.md').read_text())
+        self.assertIn('launch', events)
+        self.assertLess(events.index('run view --job 123 --log'), events.index('launch'))
+        self.assertNotIn('main-defect', events)
+
+    def test_unmapped_plain_review_finding_does_not_become_main_defect(self):
+        self.pinned()
+        self.evidence(self.ev.read_text() + '\nscripts/tool.mjs:1: incorrect calculation needs repair\n')
+        self.assertIn('launch', self.prelaunch())
+
+    def test_early_main_and_stale_verdicts_store_signature_and_count(self):
+        prep = (ROOT / 'prep.sh').read_text()
+        flow = 'case "$_verdict" in' + prep.split('    case "$_verdict" in', 1)[1].split('    esac', 1)[0] + 'esac'
+        for verdict in ['MAIN_DEFECT', 'STALE']:
+            with self.subTest(verdict=verdict):
+                events = self.run_shell(f'_verdict={verdict}; _detail=reason; ' + flow)
+                self.assertTrue((self.w / 'state/nochange-sig-42').is_file())
+                self.assertIn('NOCHANGE class=', events)
+        self.assertIn('42 nochange-owner', (self.w / 'state/ESCALATE-42').read_text())
+
+    def test_changed_head_is_not_recorded_as_early_nochange(self):
+        self.git('commit', '--allow-empty', '-qm', 'agent changed head')
+        events = self.run_shell('nochange_verdict_round 42 fix main')
+        self.assertFalse((self.w / 'state/nochange-sig-42').exists())
+        self.assertNotIn('NOCHANGE class=', events)
+
+    def test_early_scope_decision_also_stores_nochange_signature(self):
+        prep = (ROOT / 'prep.sh').read_text()
+        escalate = 'fix_escalate() {' + prep.split('fix_escalate() {', 1)[1].split('\n}\n', 1)[0] + '\n}'
+        events = self.run_shell('fix_escalate SCOPE_UPDATE_REQUIRED scope', escalate + '\nwake_sup() { :; }')
+        self.assertTrue((self.w / 'state/nochange-sig-42').is_file())
+        self.assertIn('NOCHANGE class=scope', events)
+
+    def test_selfcheck_repair_commit_rejection_prevents_handover(self):
+        (self.auto / 'task-packet.md').write_text('EXPECTED_FILES: scripts/tool.mjs package.json\nSAFETY_CHECK: safe\n')
+        self.write('package.json', json.dumps({'scripts': {'verify:source-file-size': 'node -e "process.exit(1)"'}}))
+        self.git('add', 'package.json')
+        self.git('commit', '-qm', 'budget failure')
+        (self.w / 'fixed-package.json').write_text(json.dumps({'scripts': {'verify:source-file-size': 'node -e "process.exit(0)"'}}))
+        events = self.selfcheck('codex_run() { cp "$W/fixed-package.json" package.json; }; git() { if [ "$1" = commit ]; then return 1; else command git "$@"; fi; }')
+        self.assertIn('result=fail', events)
+        self.assertNotIn('handover', events)
+
+    def test_handover_sites_are_guarded(self):
+        prep = (ROOT / 'prep.sh').read_text()
+        self.assertIn('author_selfcheck "${fixpr:-${adopt:-${newpr:-}}}" || return 1', prep)
+        self.assertIn('author_selfcheck "$pr" || return 1', prep)
+        self.assertIn('author_selfcheck "" || exit 0', prep)
+        self.assertIn('nochange_prelaunch "$fixpr" "$br"', prep)
+        self.assertIn('nochange_record_round "$fixpr" "$br"', prep)
+
+
+class Monitoring(unittest.TestCase):
+    def test_both_logs_legacy_not_run_and_prevented(self):
+        from sup import nochange_metrics as m
+        now = dt.datetime(2026, 11, 11, 12, tzinfo=dt.timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = Path(tmp) / 'a', Path(tmp) / 'b'
+            a.write_text('2026-11-11T10:00:00Z [prep1] fixing PR #42 (round 1, effort high) in /tmp/a\n2026-11-11T10:01:00Z [prep1] PR #42: fix agent did not run (INFRA, not counted)\n2026-11-11T10:02:00Z [prep1] NOCHANGE-PREVENTED reason=same-evidence pr=43\n')
+            b.write_text('2026-11-11T11:00:00Z [prep2] fixing PR #42 (round 2, effort high) in /tmp/b\n2026-11-11T11:01:00Z [prep2] PR #42 fix round 2 produced no change\n2026-11-11T11:01:01Z [prep2] NOCHANGE class=UNCLASSIFIED pr=42 round=2\n')
+            r = m.collect([a, b], now)
+            self.assertEqual((r['rounds'], r['nochange'], r['unclassified'], r['preventable'], r['prevented']), (2, 2, 1, 1, 1))
+            self.assertEqual(r['nochange_rate'], 1)
+            from sup import health_invariants as h
+            alerts = h.nochange_alerts([a, b], now, state=Path(tmp))
+            self.assertIn('nochange-unclassified', alerts)
+            self.assertIn('nochange-preventable', alerts)
+            self.assertIn('42 nochange-owner', (Path(tmp) / 'ESCALATE-42').read_text())
+
+    def test_report_daily_totals_and_seven_day_trend(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / 'log'
+            stamp = dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+            log.write_text(f'{stamp} [prep1] NOCHANGE-PREVENTED reason=main-defect pr=42\n')
+            p = subprocess.run(['python3', str(ROOT / 'sup/nochange-report.py'), str(log)], capture_output=True, text=True)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertIn('prevented=1', p.stdout)
+            self.assertIn('unclassified=0', p.stdout)
+            self.assertIn('7-day trend', p.stdout)
+
+    def test_rate_threshold_and_warns(self):
+        from sup import nochange_metrics as m
+        now = dt.datetime(2026, 11, 11, 12, tzinfo=dt.timezone.utc)
+        starts = ''.join(f'2026-11-11T10:{i:02}:00Z [prep1] fixing PR #{i} (round 1, effort high) in /tmp/run\n' for i in range(10))
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / 'log'
+            log.write_text(starts + '2026-11-11T11:00:00Z [prep1] PR #0: fix agent did not run (INFRA, not counted)\n')
+            r = m.collect([log], now)
+            self.assertNotIn('nochange-rate', m.alerts(r))
+            self.assertEqual(m.alerts(r)['nochange-preventable'][0], 'WARN')
+            with log.open('a') as out:
+                out.write('2026-11-11T11:01:00Z [prep1] PR #1 fix round 1 produced no change\n')
+            r = m.collect([log], now)
+            self.assertEqual(m.alerts(r)['nochange-rate'][0], 'CRIT')
+            self.assertEqual(m.alerts(r)['nochange-unclassified'][0], 'WARN')

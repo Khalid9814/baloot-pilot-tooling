@@ -1,3 +1,68 @@
+# Shared by the light gate, pre-launch baseline and author self-check. No second test mapper.
+gate_pinned_tests() { # base; include staged/unstaged new paths for the author self-check
+  local base=$1 path name
+  local changed
+  changed=$({ git diff --name-only "$base"; git ls-files --others --exclude-standard; } | sort -u)
+  { while IFS= read -r path; do
+      case "$path" in .github/workflows/*.yml|.github/workflows/*.yaml|scripts/*.mjs|scripts/*.sh)
+        name=${path##*/}
+        git grep -l -F "$name" -- 'scripts/*.test.mjs' 'scripts/**/*.test.mjs' 'apps/api/src/**/*.ci.spec.ts' 2>/dev/null ;;
+      esac
+    done <<< "$changed"
+    printf '%s\n' "$changed" | grep -E '(^scripts/.+\.test\.mjs|\.ci\.spec\.ts)$'
+  } | sort -u | while IFS= read -r path; do [ -f "$path" ] && echo "$path"; done | head -60
+}
+
+gate_base_run() { # base, output, argv...; clean checkout INSIDE this run, never the live checkout
+  local base=$1 output=$2 root repo=$PWD rc path
+  shift 2
+  root=$(mktemp -d "$W/baseline-XXXXXX") || return 2
+  if ! git worktree add -q --detach "$root/checkout" "$base" 2> "$root/setup.log"; then
+    cat "$root/setup.log" > "$output"; rm -rf "$root"; return 2
+  fi
+  # Same dependency sharing as the original pinned-base comparison, including API workspace deps.
+  for path in node_modules apps/api/node_modules; do
+    [ "${1:-}" != gate_known_main_run ] || continue
+    [ ! -d "$repo/$path" ] || { mkdir -p "$root/checkout/$(dirname "$path")"; ln -s "$repo/$path" "$root/checkout/$path" 2>/dev/null; }
+  done
+  (cd "$root/checkout" && "$@") > "$output" 2>&1; rc=$?
+  git worktree remove --force "$root/checkout" 2>/dev/null
+  rm -rf "$root"
+  return "$rc"
+}
+
+gate_tap_same_failures() { # a timeout/loader error without named TAP assertions proves nothing
+  python3 - "$1" "$2" <<'TAP'
+import re, sys
+from pathlib import Path
+def failures(path):
+    text = Path(path).read_text(errors='replace')
+    if re.search(r'ERR_MODULE_NOT_FOUND|ERR_TEST_FAILURE|SyntaxError|Cannot find module', text):
+        return set()
+    return set(re.findall(r'^\s*not ok \d+ - (.+)', text, re.M))
+a, b = map(failures, sys.argv[1:])
+sys.exit(0 if a and a <= b else 1)
+TAP
+}
+
+gate_pinned_on_base() { # base, file, head TAP; reused verbatim by pre-launch
+  local rc
+  gate_base_run "$1" "$W/pin-base.tap" timeout 300 node --test --test-reporter=tap "$2"; rc=$?
+  [ "$rc" != 0 ] && [ "$rc" != 124 ] && [ "$rc" != 137 ] && [ "$rc" != 2 ] || return 1
+  gate_tap_same_failures "$3" "$W/pin-base.tap"
+}
+
+gate_known_main_run() { # output; keep the gate's discovery/commands authoritative
+  local output=$1
+  shift
+  # Own installs, as required by gate.py (which rejects shared node_modules symlinks).
+  bash "$D/nm-cache.sh" "$PWD" root > "$output.setup" 2>&1 || return 2
+  [ ! -f apps/api/package.json ] || bash "$D/nm-cache.sh" "$PWD/apps/api" api >> "$output.setup" 2>&1 || return 2
+  BALOOT_GATE_BASELINE_OUT="$W/nochange-baseline.json" BALOOT_GATE_NO_CACHE=1 \
+    python3 /home/khalid/work/codex-tasks/devtools/gate_slot_run.py -- timeout 2400 \
+    python3 "$D/sup/nochange_main_gate.py" "$W/nochange-changed.json" > "$output" 2>&1
+}
+
 # Sourced by prep.sh. Local CI gate: the GitHub CI commands that need no database, run on the committed
 # HEAD before pushing, so a broken commit costs minutes here instead of a full CI cycle.
 # Supervisor 2026-11-08 (lesson 42, slot 2 ran 153 min on #1647): agents ran the FULL gate.py themselves and the pilot then ran the
@@ -179,12 +244,8 @@ local_gate() { # owner 2026-11-02 ~21:55Z: TWO heavy checks at a time (slots .ga
     # the light gate skips HEAVY lanes only. Every fast contract test that pins a file this PR changes runs here: node tests under
     # scripts/ and apps/api *.ci.spec.ts files that name a changed .github/workflows file or a changed script (git grep, the same rule
     # as lesson 116), plus the tests the PR itself changes. Bounded to 60 files, 15 min.
-    local _ch _pin=() _f _spec=()
-    _ch=$(git diff --name-only "$_cb" HEAD)
-    while IFS= read -r _f; do [ -n "$_f" ] && _pin+=("$_f"); done < <(
-      { for _w in $(printf '%s\n' "$_ch" | grep -E '^\.github/workflows/.+\.ya?ml$|^scripts/.+\.(mjs|sh)$' | xargs -r -n1 basename); do
-          git grep -l -F "$_w" -- 'scripts/*.test.mjs' 'scripts/**/*.test.mjs' 'apps/api/src/**/*.ci.spec.ts' 2>/dev/null; done
-        printf '%s\n' "$_ch" | grep -E '(^scripts/.+\.test\.mjs|\.ci\.spec\.ts)$'; } | sort -u | while read -r _x; do [ -f "$_x" ] && echo "$_x"; done | head -60)
+    local _pin=() _f _spec=()
+    mapfile -t _pin < <(gate_pinned_tests "$_cb")
     if [ "${#_pin[@]}" -gt 0 ]; then
       for _f in "${_pin[@]}"; do case "$_f" in apps/api/*) _spec+=("${_f#apps/api/}") ;; esac; done
       local _nt=(); for _f in "${_pin[@]}"; do case "$_f" in scripts/*) _nt+=("$_f") ;; esac; done
@@ -192,19 +253,14 @@ local_gate() { # owner 2026-11-02 ~21:55Z: TWO heavy checks at a time (slots .ga
       # Lesson 127 (#1691: the pinned set included ci-parity lifecycle tests that also fail on main, e.g. "stab-001a-qualification did not
       # run" without real PostgreSQL lanes): each pinned file runs alone; a file that fails is re-run on the merge-base. Failing there too =
       # pre-existing (logged, not the PR's); failing only on the PR head = the PR's failure.
-      local _bad=() _pre=() _wt=""
+      local _bad=() _pre=()
       for _f in "${_nt[@]}"; do
-        timeout 300 node --test --test-reporter=tap "$_f" > "$W/pin-head.tap" 2>&1 && { cat "$W/pin-head.tap" >> "$W/gate.log"; continue; }
+        if timeout 300 node --test --test-reporter=tap "$_f" > "$W/pin-head.tap" 2>&1; then
+          cat "$W/pin-head.tap" >> "$W/gate.log"; continue
+        fi
         cat "$W/pin-head.tap" >> "$W/gate.log"
-        if [ -z "$_wt" ]; then _wt=$(mktemp -d); git worktree add -q --detach "$_wt/b" "$_cb" 2>/dev/null; ln -s "$PWD/node_modules" "$_wt/b/node_modules" 2>/dev/null; fi
-        # Lesson 191: "fails on base too" must mean the SAME failures. Compare the failing subtest names (TAP "not ok" lines); any failure
-        # on the head that the base does not have is this PR's, even when the file also fails on the base for another reason.
-        if [ -f "$_wt/b/$_f" ] && ! (cd "$_wt/b" && timeout 300 node --test --test-reporter=tap "$_f" > "$W/pin-base.tap" 2>&1); then
-          _new=$(comm -23 <(grep -E '^ *not ok [0-9]+ - ' "$W/pin-head.tap" | sed -E 's/^ *not ok [0-9]+ - //' | sort -u) <(grep -E '^ *not ok [0-9]+ - ' "$W/pin-base.tap" | sed -E 's/^ *not ok [0-9]+ - //' | sort -u))
-          if [ -z "$_new" ]; then _pre+=("$_f"); else _bad+=("$_f"); echo "#   (lesson 299) $_f: failures on this head that the base does not have: $(printf '%s' "$_new" | tr '\n' ';' | head -c 600)" >> "$W/gate.log"; fi
-        else _bad+=("$_f"); fi
+        if gate_pinned_on_base "$_cb" "$_f" "$W/pin-head.tap"; then _pre+=("$_f"); else _bad+=("$_f"); fi
       done
-      [ -n "$_wt" ] && { git worktree remove --force "$_wt/b" 2>/dev/null; rm -rf "$_wt"; }
       [ "${#_pre[@]}" -gt 0 ] && { echo "#   (lesson 299) PRE-EXISTING on base ${_cb:0:8} (not this PR): ${_pre[*]}" >> "$W/gate.log"; log "PR #$_cp light gate: pinned tests also failing on base: ${_pre[*]}"; }
       if [ "${#_bad[@]}" -gt 0 ]; then
         echo "### FAILED: node --test ${_bad[*]} (pass on base ${_cb:0:8}, fail on this head)" >> "$W/gate.log"; log "PR #$_cp light gate failed (pinned contract tests: ${_bad[*]})"; return 1

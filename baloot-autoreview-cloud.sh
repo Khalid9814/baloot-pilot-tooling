@@ -165,7 +165,9 @@ while read -r n h l; do
   # creation, so every job carries the CURRENT standing lessons; the reviewer enforces them as review criteria (a violation is a finding).
   jobmsg=$(printf 'Claude review job pr=%s sha=%s rounds=%s\n\nFOLLOWUP RULE (lesson 107): every "## FOLLOWUP <slug>" block you write MUST contain a line "THREAD-ID: <the GitHub review thread id PRRT_...>" it defers, and after deferring you MUST reply to and RESOLVE that thread so no later pass defers it again.\n\nSTANDING LESSONS (supervisor, current; enforce as review criteria, a violation is a finding):\n%s\n' \
     "$n" "$h" "$rounds" "$(cat "$A/rules/standing-lessons.md" 2>/dev/null)")
-  if claude -p "$jobmsg" --cloud "$sid" < /dev/null >> "$C/dispatch.log" 2>&1; then
+  # Lesson 282: the job message embeds the standing lessons (133 KB > Linux MAX_ARG_STRLEN 128 KiB), so passing it as one argv
+  # element failed with E2BIG ("Argument list too long") and no cloud review was dispatched for hours. Feed it on stdin instead.
+  if printf '%s' "$jobmsg" | claude -p --cloud "$sid" >> "$C/dispatch.log" 2>&1; then
     echo "$n $h $now" > "$C/busy/$sid"
     log "launch review #$n ${h:0:8} cloud=$sid rounds=$rounds"
     free=$(printf '%s\n' "$free" | grep -vx "$sid")

@@ -772,9 +772,19 @@ def real_env(a):
                     raise Fatal('primary evidence missing at base: '+path)
                 return result.stdout
             return owner_source(source)
+        candidate_source = None
+        if s.get('packet_state') == 'EXISTING':
+            ref = re.fullmatch(r'#1527 c([0-9]+)', s.get('packet_ref') or '')
+            if not ref:
+                raise Fatal('EXISTING packet needs an exact #1527 comment reference')
+            def candidate_source():
+                row = comment(int(ref[1]))
+                if row.get('issue_url') != f'https://api.github.com/repos/{REPO}/issues/1527':
+                    raise Fatal('candidate source is not on #1527')
+                return row['body']
         return check_agreement(Path(a.agreements) / s['slice_id'], s['slice_id'], path, base,
-                               comment, owner_source, require_candidate=s.get('packet_state') != 'TO_WRITE',
-                               primary_source=primary_source, slice_intent=s)
+                               comment, owner_source, require_candidate=s.get('packet_state') != 'TO_WRITE' or bool(s.get('packet_source')),
+                               primary_source=primary_source, slice_intent=s, candidate_source=candidate_source)
     env.agreement = agreement
     return env
 

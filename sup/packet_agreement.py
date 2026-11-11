@@ -63,7 +63,7 @@ def complete_packet(text, sid):
     require(re.search(r'^TASK_CODE: ' + re.escape(sid) + r'$', text, re.M), 'packet task code differs')
 
 
-def check(directory, sid, packet, base, comment, owner_source, require_candidate=False, primary_source=None, slice_intent=None):
+def check(directory, sid, packet, base, comment, owner_source, require_candidate=False, primary_source=None, slice_intent=None, candidate_source=None):
     """Callbacks read authoritative GitHub/owner records; no network inside positions.
 
     The caller controls the evidence directory and comment acquisition. Never
@@ -149,6 +149,13 @@ def check(directory, sid, packet, base, comment, owner_source, require_candidate
     require(not require_candidate or candidate.is_file(), 'existing/queue packet needs a candidate')
     if candidate.exists():
         expected_compared[candidate.name] = sha(candidate)
+        if candidate_source is not None:
+            original = directory/'original-packet.md'
+            original = original if original.exists() else candidate
+            require(bool(original.read_text().strip()) and original.read_text().strip() in candidate_source(),
+                    'original candidate is not the plan-referenced packet')
+            if original != candidate:
+                require(comparison.get('original_packet_sha256') == sha(original), 'original packet evidence hash differs')
     require(comparison.get('compared') == expected_compared, 'comparison must cover both positions and candidate')
     require(comparison.get('resolution') in ('consensus', 'owner'), 'unresolved disagreement')
     if comparison['resolution'] == 'owner':

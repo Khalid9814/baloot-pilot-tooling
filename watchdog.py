@@ -165,6 +165,16 @@ try:
         alerts["sknana-down"] = ("CRIT", f"Suknana answers no commands: {len(_pend)} pending, newest answer {int((now.timestamp() - _newest_out) // 60)} min ago; sync-gated releases (unhold) cannot complete: ask the owner to wake/restart Suknana (lesson 243)")
 except Exception:
     pass
+# ---- lesson 282 (2026-11-11): cloud review dispatch failed for hours (E2BIG: job message > 128 KiB argv) and nothing alerted;
+# PRs waited on a review that was never sent. >= 2 dispatch failures in the last 30 min of autoreview.log = CRIT.
+try:
+    _arl = "/home/khalid/work/baloot-autopilot3/autoreview/autoreview.log"
+    _cut = (now - dt.timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    _nf = sum(1 for _l in open(_arl, errors="replace").read().splitlines()[-3000:] if " failed for #" in _l and _l[:20] >= _cut)
+    if _nf >= 2:
+        alerts["review-dispatch"] = ("CRIT", f"cloud review dispatch failed {_nf} times in 30 min (see autoreview/cloud/dispatch.log): PRs wait for reviews that are never sent (lesson 282)")
+except Exception:
+    pass
 esc = collections.Counter()
 for name in os.listdir(S):
     m = re.match(r"ESCALATE-(?:resolved-)?(\d+)[.-]", name)

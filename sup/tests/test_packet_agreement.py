@@ -82,6 +82,21 @@ class AgreementTests(unittest.TestCase):
         (self.d/'candidate-packet.md').write_text(self.final);self.reconcile();self.check(require_candidate=True)
     def test_queue_agreed_installed_bytes_admit(self):
         (self.d/'candidate-packet.md').write_text('supervisor amended SIDECAR module path');self.reconcile();self.check(require_candidate=True)
+    def test_existing_candidate_source_must_match_plan_comment(self):
+        (self.d/'candidate-packet.md').write_text(self.final);self.reconcile()
+        self.check(require_candidate=True,candidate_source=lambda:'original comment containing '+self.final)
+        with self.assertRaisesRegex(ValueError,'plan-referenced packet'):
+            self.check(require_candidate=True,candidate_source=lambda:'a different original packet')
+
+    def test_supervisor_amended_candidate_preserves_bound_original(self):
+        (self.d/'candidate-packet.md').write_text('supervisor amended candidate with SIDECAR module')
+        (self.d/'original-packet.md').write_text('original #1527 packet')
+        self.reconcile(original_packet_sha256=pa.sha(self.d/'original-packet.md'))
+        self.check(require_candidate=True,candidate_source=lambda:'original #1527 packet')
+        (self.d/'original-packet.md').write_text('changed original')
+        with self.assertRaisesRegex(ValueError,'plan-referenced packet'):
+            self.check(require_candidate=True,candidate_source=lambda:'original #1527 packet')
+
     def test_missing_agreement(self):
         (self.d/'agreement.md').unlink()
         with self.assertRaises(ValueError):self.check()

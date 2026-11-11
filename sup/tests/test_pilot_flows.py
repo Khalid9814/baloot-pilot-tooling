@@ -159,6 +159,19 @@ class FlowTests(unittest.TestCase):
                 denied=json.loads((evidence/'access.json').read_text())
                 self.assertTrue(any(e.get('path')==str(decoy) and not e.get('opened') for e in denied))
 
+    def test_prompt_referenced_rules_are_exact_readonly_files(self):
+        from sup.tests.test_isolation import fixture_config
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);tools=root/'pilot';(tools/'rules').mkdir(parents=True)
+            tasks=root/'codex-tasks';tasks.mkdir();sr=tasks/'SUPERVISOR_RULES.md';sr.write_text('review rules')
+            rule=tools/'rules/standing-lessons.md';rule.write_text('lesson')
+            w=root/'run';(w/'repo').mkdir(parents=True)
+            c=fixture_config(root);c['cwd']=str(w/'repo')
+            with patch.object(flows,'ROOT',tools):flows.configure(c,'prep-review',str(w))
+            self.assertIn(dict(kind='ro-bind',source=str(rule),target=str(rule)),c['mounts'])
+            self.assertIn(dict(kind='ro-bind',source=str(sr),target=str(sr)),c['mounts'])
+            self.assertNotIn(str(tasks),[m.get('source') for m in c['mounts']])
+
     def test_declared_flow_rejects_wrong_workspace(self):
         with self.assertRaises(ValueError):
             flows.configure(dict(profile='task',cwd='/task',home='/home/agent'),'prep-fix','/tmp')

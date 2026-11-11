@@ -33,6 +33,17 @@ def configure(config, flow, workspace=None, docs=False):
             raise ValueError('workspace must be the isolated run parent of repo')
         # The parent contains prompt/diff/admission snapshots; only repo is writable.
         mount(w)
+    if flow != 'position':
+        # These exact files are named by the pilot prompts; never expose the
+        # surrounding supervisor/task archive or the whole pilot directory.
+        for name in ('reuse-before-invent.md','library-docs.md','before-push.md',
+                     'heavy-check-lock.md','standing-lessons.md'):
+            path = ROOT/'rules'/name
+            if path.is_file():
+                mount(path)
+        supervisor_rules = ROOT.parent/'codex-tasks/SUPERVISOR_RULES.md'
+        if supervisor_rules.is_file():
+            mount(supervisor_rules)
     config['task_readonly'] = config.get('task_readonly', False) or flow not in WRITERS
     if flow in WRITERS:
         mount(ROOT / 'heavy.sh')

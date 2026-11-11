@@ -96,6 +96,19 @@ class SliceOutput(Base):
             result = subprocess.run(command, capture_output=True, text=True)
             self.assertEqual((result.returncode, result.stdout), (2, 'NO_TASK\n'))
 
+    def test_revoked_pilot_dryrun_receipt_refuses_handoff(self):
+        self.receipt_ok();packet=self.packet(self.plan['slices'][1]);env=self.env()
+        original=env.packet_hash;calls=[]
+        def revoke(path):
+            calls.append(path)
+            result=original(path)
+            if len(calls)>1:(self.state/'packet-ok'/result).unlink(missing_ok=True)
+            return result
+        env.packet_hash=revoke
+        rc,out,err,_=self.choose(env)
+        self.assertEqual((rc,out),(2,'NO_TASK\n'));self.assertIn('dry-run receipt missing',err)
+        self.assertEqual(list(self.handoff.iterdir()),[])
+
     def test_changed_packet_refuses_handoff(self):
         self.receipt_ok()
         self.packet(self.plan['slices'][1])

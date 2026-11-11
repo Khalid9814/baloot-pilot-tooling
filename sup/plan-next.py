@@ -808,6 +808,9 @@ def write_handoff(directory, admitted, env):
             raise Fatal('agreement changed after admission')
         if sha(packet) != admitted['agreement']['packet_sha256']:
             raise Fatal('packet changed after agreement')
+    receipt = env.state / 'packet-ok' / admitted['packet_hash']
+    if receipt.is_symlink() or not receipt.is_file():
+        raise Fatal('pilot final-packet dry-run receipt missing at handoff')
     title = admitted['title'].replace('\n', ' ').replace('\r', ' ')
     for name, body in [('task-packet.md', data), ('chosen-item.txt', f'{sid}\n{title}\n'.encode('utf-8'))]:
         path = directory / name

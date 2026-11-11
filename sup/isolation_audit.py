@@ -22,9 +22,16 @@ def sha(path):
 def trace_complete(path):
     data = Path(path).read_text()
     lines = data.splitlines()
+    checked = data
+    # strace 6.8 can lose a thread's syscall identity during process exit.
+    # Exempt only this exact final pair; earlier unfinished calls still refuse.
+    if (len(lines) >= 2 and
+            re.fullmatch(r'[0-9]+\.[0-9]+ \?\?\?\( <unfinished \.\.\.>', lines[-2]) and
+            re.fullmatch(r'[0-9]+\.[0-9]+ \+\+\+ exited with 0 \+\+\+', lines[-1])):
+        checked = '\n'.join(lines[:-2])
     return bool(data.endswith('\n') and lines and
                 re.search(r'\+\+\+ (exited with \d+|killed by SIG[A-Z0-9]+.*?) \+\+\+$', lines[-1]) and
-                not any(x in data for x in ('strace: ', 'detached', '???', '<unavailable>', '<unfinished ...>', ' resumed>')))
+                not any(x in checked for x in ('strace: ', 'detached', '???', '<unavailable>', '<unfinished ...>', ' resumed>')))
 
 
 def access_events(directory, config, mode):

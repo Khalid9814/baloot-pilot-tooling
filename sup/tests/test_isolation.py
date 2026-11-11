@@ -339,6 +339,55 @@ class EvidenceTests(unittest.TestCase):
             self.trace.write_text(original);self.add_trace_line(line);self.reseal()
             with self.subTest(line=line),self.assertRaises(ValueError):verify(self.root)
 
+    # P2-11: verbatim final lines of the review's trace.2638214.
+    EXITING_THREAD = ('1794395148.340800 ???( <unfinished ...>\n'
+                      '1794395148.340986 +++ exited with 0 +++\n')
+
+    def test_review_terminal_unknown_syscall_at_clean_exit_verifies(self):
+        child = self.root / 'trace.124'
+        child.write_text(self.EXITING_THREAD)
+        self.assertTrue(trace_complete(child))
+        self.reseal(); verify(self.root)
+
+    def test_terminal_unknown_syscall_exception_is_exact(self):
+        child = self.root / 'trace.124'
+        cases = [self.EXITING_THREAD[:-1],
+                 self.EXITING_THREAD.splitlines()[0] + '\n',
+                 self.EXITING_THREAD.replace('exited with 0', 'exited with 1'),
+                 self.EXITING_THREAD.replace('exited with 0', 'killed by SIGKILL'),
+                 self.EXITING_THREAD + '1794395148.341000 +++ exited with 0 +++\n',
+                 self.EXITING_THREAD.replace('???(', '???(0,'),
+                 self.EXITING_THREAD.replace('1794395148.340800 ', ''),
+                 self.EXITING_THREAD.replace('1794395148.340986 ', ''),
+                 self.EXITING_THREAD.replace('<unfinished ...>', '<unfinished ...> extra'),
+                 self.EXITING_THREAD.replace('\n1794395148.340986', '\n\n1794395148.340986'),
+                 '1794395148.340700 ???\n' + self.EXITING_THREAD,
+                 '1794395148.340700 <... openat resumed> ) = 3</outside>\n' + self.EXITING_THREAD,
+                 'strace: detached\n' + self.EXITING_THREAD]
+        for data in cases:
+            with self.subTest(data=data):
+                child.write_text(data)
+                self.assertFalse(trace_complete(child))
+                self.reseal()
+                with self.assertRaises(ValueError): verify(self.root)
+
+    def test_unfinished_open_and_connect_remain_incomplete_attempts(self):
+        child = self.root / 'trace.124'
+        for line, syscall in [
+                ('1794395148.340700 openat(AT_FDCWD</task>, "/outside/decoy", O_RDONLY <unfinished ...>', 'openat'),
+                ('1794395148.340700 connect(3<socket:[123]>, {sa_family=AF_INET, sin_port=htons(443), sin_addr=inet_addr("8.8.8.8")}, 16 <unfinished ...>', 'connect')]:
+            with self.subTest(syscall=syscall):
+                child.write_text(line + '\n' + self.EXITING_THREAD)
+                events, complete = access_events(self.root, self.config, 'prove')
+                self.assertFalse(complete)
+                row = next(e for e in events if e['raw'] == line)
+                self.assertEqual(row['syscall'], syscall)
+                self.assertTrue(row['would_deny'])
+                self.assertFalse(row.get('opened', row.get('connected')))
+                if syscall == 'openat': self.assertEqual(row['path'], '/outside/decoy')
+                self.reseal()
+                with self.assertRaises(ValueError): verify(self.root)
+
     def test_private_tmpfs_and_skeleton_opens_verify(self):
         self.add_trace_line('3.100 openat(AT_FDCWD, "'+self.config['codex_home']+'/cache", O_CREAT|O_RDWR) = 3<'+self.config['codex_home']+'/cache>')
         self.add_trace_line('3.200 openat(AT_FDCWD, "/home/agent", O_DIRECTORY) = 3</home/agent>')

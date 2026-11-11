@@ -580,3 +580,5 @@ STANDING LESSONS (Baloot; read /home/khalid/work/codex-tasks/BRIEF-CORE.md too â
 275. P3-8: A CONNECT proxy sees authority and cleartext TLS SNI, not encrypted HTTP Host or HTTP/2 authority. Document shared-CDN fronting as a reviewed limitation; never describe matching SNI as application-layer destination isolation. (2026-11-11)
 
 276. P2-10: Reopening /dev/fd/N or /proc/self/fd/N is inherited IPC only when the successful strace result is a known pipe, socket or anon_inode object. Keep the result annotation authoritative for real files and refuse every outside-surface file reopen; test the exact production trace. (2026-11-11)
+
+277. P2-11: Trace completeness exceptions must match the exact strace terminal dialect. Accept a timestamped unknown unfinished syscall only immediately before a clean zero exit trailer; earlier unfinished open/connect attempts, resumed calls, missing newlines and every near miss must still refuse certification. (2026-11-11)

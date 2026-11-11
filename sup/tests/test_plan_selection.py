@@ -38,6 +38,18 @@ class SliceOutput(Base):
                           '--completions', str(self.root / 'completions.tsv'), '--handoff-dir', str(self.handoff)])
         return rc, stdout.getvalue(), stderr.getvalue(), live
 
+    def test_fractional_orders_sort_numerically(self):
+        self.plan['slices'][0]['order']=1.25
+        self.plan['slices'][1]['order']=1.125
+        self.receipt_ok();self.packet(self.plan['slices'][1])
+        rc,out,err,_=self.choose()
+        self.assertEqual((rc,out),(0,'S2\n'),err)
+
+    def test_invalid_or_duplicate_numeric_orders_refuse(self):
+        for value in (True,'1.1',float('nan'),float('inf'),float('-inf'),2.0):
+            self.plan['slices'][0]['order']=value;self.save()
+            with self.subTest(value=value),self.assertRaises(PN.Fatal):PN.load_plan(self.plan_path)
+
     def test_not_verified_is_no_task_before_live_inputs(self):
         self.plan['enforcement_status'] = 'PENDING_PILOT_CHANGE'
         self.receipt_ok()

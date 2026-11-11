@@ -48,6 +48,7 @@ import argparse
 import fnmatch
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -113,7 +114,8 @@ def load_plan(path):
         sid, order, kind = s.get('slice_id'), s.get('order'), s.get('kind')
         if not isinstance(sid, str) or not re.fullmatch(ID, sid) or sid in ids:
             raise Fatal(f'bad or duplicate slice_id {sid!r}')
-        if not isinstance(order, int) or isinstance(order, bool) or order in orders:
+        if (not isinstance(order, (int, float)) or isinstance(order, bool) or
+                (isinstance(order, float) and not math.isfinite(order)) or order in orders):
             raise Fatal(f'bad or duplicate order for {sid}')
         if kind not in ('PR', 'CHECK', 'OWNER'):
             raise Fatal(f'bad kind {kind!r} for {sid}')

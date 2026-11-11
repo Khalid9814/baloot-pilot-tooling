@@ -574,3 +574,5 @@ STANDING LESSONS (Baloot; read /home/khalid/work/codex-tasks/BRIEF-CORE.md too â
 272. P3-1: A new child session must have an owner that survives launcher SIGKILL. Use a private pipe watchdog and Linux subreaper adoption, then PID-safe psutil descendant kills and waitpid reaping; never use process-name matching for cleanup. (2026-11-11)
 
 273. P3-5: Destination allowlists must follow observed required traffic. Remove provisional model hosts that qualification never contacts, keep denied optional hosts denied, and require fresh product qualification before widening the network surface. (2026-11-11)
+
+274. P3-9/PILOT-ENFORCE-0A: Plan order is a finite numeric sort key, not an integer-only identifier. Accept fractional values while refusing booleans, strings, nonfinite values and numerically duplicate orders. (2026-11-11)

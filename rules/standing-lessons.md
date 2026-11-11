@@ -548,3 +548,5 @@ STANDING LESSONS (Baloot; read /home/khalid/work/codex-tasks/BRIEF-CORE.md too â
 259. Isolation hardening before review: enforce uses anonymous standard-stream pipes, an immutable position checkout and verified-input stdin, and refuses shared git metadata and symlinked dependency mounts. Evidence rejects successful out-of-scope accesses and ptrace-evading clones; shadow parse/preflight errors preserve the original command exactly once and remain INCOMPLETE. A successful filesystem-only probe is never sufficient to enable enforce; full model traffic and a complete real sandboxed task are still required. (2026-11-11)
 
 260. P2-1: Source history must never depend on prose words such as token or BEGIN. Scan precise credential formats, refuse the whole commit on a secret, and commit explicit path/reason exclusions; never silently untrack existing source. (2026-11-11)
+
+261. P2-2: Evidence chains must protect every OWNER chat block as exact text, including plural questions, answer-only and multiline records. Never use a Q&A grammar to skip decisions; verification must name every missing ledger span. (2026-11-11)

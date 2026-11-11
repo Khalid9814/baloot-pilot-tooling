@@ -82,9 +82,30 @@ class OwnerChain(unittest.TestCase):
             CHAIN.verify(self.text, rows)
         self.assertEqual(CHAIN.verify(self.text, rows, allow_prefix=True), CHAIN.SEED_HEAD)
 
-    def test_quoted_format_and_incomplete_chat_do_not_authorize(self):
+    def test_quoted_format_ignored_but_all_owner_formats_chained(self):
         rows = CHAIN.inventory(self.ledger + '> - 2026-11-11T09:00:00Z OWNER chat S1 Question: «S1?» Answer verbatim: «yes»\n- 2026-11-11T09:00:00Z OWNER chat «yes»\n', self.plan)
-        self.assertEqual(rows, self.rows)
+        self.assertEqual(len(rows), 15)
+        self.assertIn('OWNER chat «yes»', json.loads(rows[-1][4]))
+
+    def test_plural_questions_and_multiline_exact_bytes(self):
+        later = '- 2026-11-11T09:00:00Z OWNER chat Questions: «one?» «two?» Answer: «yes»\n  continuation «three»'
+        rows = CHAIN.inventory(self.ledger + later + '\n\n- 2026-11-11T09:01:00Z SUPERVISOR context\n', self.plan)
+        self.assertEqual(rows[-1][1], '2312-2313')
+        self.assertEqual(json.loads(rows[-1][4]), later)
+        with self.assertRaisesRegex(CHAIN.Refused, '2312-2313'):
+            CHAIN.verify(self.text, rows)
+
+    def test_malformed_owner_header_names_line(self):
+        with self.assertRaisesRegex(CHAIN.Refused, 'ledger line 2312'):
+            CHAIN.inventory(self.ledger + '- invalid OWNER chat answer\n', self.plan)
+
+    def test_historical_omission_appends_without_rewriting_echoed_head(self):
+        a = '- 2026-11-11T09:00:00Z OWNER chat first'
+        b = '- 2026-11-11T09:01:00Z OWNER chat second'
+        expected = CHAIN.inventory(self.ledger + a + '\n' + b + '\n', self.plan)
+        blocks = [(r[1], json.loads(r[4])) for r in self.rows] + [(expected[-1][1], b), (expected[-2][1], a)]
+        rows = CHAIN.chain_rows(blocks)
+        self.assertEqual(CHAIN.verify(CHAIN.encode(rows), expected), rows[-1][3])
 
     def test_expected_head_mismatch(self):
         with self.assertRaises(CHAIN.Refused):

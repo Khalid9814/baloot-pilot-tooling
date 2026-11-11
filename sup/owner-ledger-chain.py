@@ -5,7 +5,8 @@ TSV columns: row, ledger_lines (1-based inclusive), block_sha256, chain_sha256,
 block_json. JSON preserves exact multiline text on one TSV row. Formula:
 sha256(previous lowercase hex + block without its final newline), initially ''.
 The fixed v53 seed is checked before either verification or extension. Verification
-also compares every row with the current ledger inventory, detecting a lost tail.
+also compares every row with the current ledger inventory and names every omission.
+Post-seed rows use append order; blocks retain exact ledger line spans.
 Use seed once, then append after recording new owner chat, and echo stdout to the
 owner. verify --expected-head accepts a previously echoed full digest as an anchor.
 No command records an owner answer or grants any approval.
@@ -29,7 +30,7 @@ SEED_HEAD = '0a544b9fbec896de6629e9ac593b6037fa060ac53f6282ed942142c97f4a3e06'
 COLUMNS = ['row', 'ledger_lines', 'block_sha256', 'chain_sha256', 'block_json']
 STAMP = r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
 OWNER = re.compile(r'- (' + STAMP + r') OWNER (?:chat(?:\s|$)|\(chat, verbatim\) )')
-QA = re.compile(r'Question(?: \([^\n]+?\))?: «[^«»]+»[ .]* Answer verbatim: «[^«»]+»', re.S)
+OWNER_CANDIDATE = re.compile(r'^- \S+ OWNER (?:chat\b|\(chat, verbatim\))')
 
 
 class Refused(ValueError):
@@ -66,15 +67,31 @@ def inventory(ledger, plan):
     rows = chain_rows(blocks)
     if rows[-1][3] != SEED_HEAD or any(r[3] != s['chain_sha256'] for r, s in zip(rows, seeds)):
         raise Refused('seed differs from the owner-approved v53 anchor')
-    # The seed deliberately includes the historical (20a) non-answer without a
-    # question. Later incomplete records remain context and can authorize nothing.
-    for i in range(previous_end, len(lines)):
+    # Representation: exact header plus every continuation line up to the next
+    # top-level ledger entry (or EOF), excluding trailing blank separators. It
+    # deliberately does not parse questions or infer approval from this evidence.
+    i = previous_end
+    while i < len(lines):
         line = lines[i]
-        match = OWNER.match(line)
-        if not match or not QA.search(line):
+        if not OWNER_CANDIDATE.match(line):
+            i += 1
             continue
-        datetime.strptime(match[1], '%Y-%m-%dT%H:%M:%SZ')
-        blocks.append((f'{i + 1}-{i + 1}', line))
+        match = OWNER.match(line)
+        try:
+            if not match:
+                raise ValueError('malformed OWNER header')
+            datetime.strptime(match[1], '%Y-%m-%dT%H:%M:%SZ')
+        except ValueError as error:
+            raise Refused(f'ledger line {i + 1}: {error}') from error
+        end = i + 1
+        while end < len(lines) and not lines[end].startswith('- '):
+            end += 1
+        trimmed = end
+        while trimmed > i + 1 and not lines[trimmed - 1].strip():
+            trimmed -= 1
+        blocks.append((f'{i + 1}-{trimmed}', '\n'.join(lines[i:trimmed])))
+        i = end
+
     return chain_rows(blocks)
 
 
@@ -114,10 +131,20 @@ def decode(text):
 
 def verify(text, expected, allow_prefix=False, expected_head=None):
     rows = decode(text)
-    if len(rows) < 14 or len(rows) > len(expected) or (not allow_prefix and len(rows) != len(expected)):
-        raise Refused('missing or extra ledger chain row')
-    if rows != expected[:len(rows)]:
-        raise Refused('chain rows differ from the verbatim OWNER ledger inventory')
+    if len(rows) < 14 or rows[:14] != expected[:14]:
+        raise Refused('missing or altered fixed seed rows')
+    # Extension order is append order. This preserves previously echoed heads
+    # when an explicitly identified historical omission is added later.
+    known = {r[1]: r for r in expected}
+    seen = set()
+    for row in rows:
+        reference = known.get(row[1])
+        if row[1] in seen or reference is None or row[2] != reference[2] or row[4] != reference[4]:
+            raise Refused('chain differs from verbatim ledger block at lines ' + row[1])
+        seen.add(row[1])
+    missing = [r[1] for r in expected if r[1] not in seen]
+    if missing and not allow_prefix:
+        raise Refused('unchained OWNER chat ledger lines: ' + ', '.join(missing))
     if expected_head is not None and rows[-1][3] != expected_head:
         raise Refused('chain head differs from the echoed digest')
     return rows[-1][3]

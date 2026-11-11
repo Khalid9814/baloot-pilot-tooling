@@ -56,10 +56,15 @@ class Owner:
         args=['--merge',str(pr),head,ts] if kind=='MERGE-APPROVAL' else [str(pr),head,diff,ts]
         # The ledger snapshot is supplied by the caller; no owner ledger writes.
         import tempfile
-        with tempfile.NamedTemporaryFile(mode='w',prefix='owner-check-') as f:
-            f.write(self.ledger());f.flush()
+        with tempfile.TemporaryDirectory(prefix='owner-check-') as d:
+            root=Path(d)
+            (root/'ledger').write_text(self.ledger())
+            (root/'chain').write_text(self.chain())
+            (root/'plan').write_text(json.dumps(self.plan))
             import os
-            r=subprocess.run(['bash',str(SUP/'ledger-approval-check.sh'),*args],env=dict(os.environ,LEDGER=f.name),capture_output=True)
+            r=subprocess.run(['bash',str(SUP/'ledger-approval-check.sh'),*args],
+                env=dict(os.environ,LEDGER=str(root/'ledger'),OWNER_CHAIN=str(root/'chain'),
+                         OWNER_CHAIN_PLAN=str(root/'plan')),capture_output=True)
         return r.returncode==0
 
 

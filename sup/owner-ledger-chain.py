@@ -198,6 +198,7 @@ def main(argv=None):
     parser.add_argument('--plan', type=Path, default=TASKS / 'master-plan-v53.json')
     parser.add_argument('--chain', type=Path, default=TASKS / 'owner-answers.chain.tsv')
     parser.add_argument('--expected-head')
+    parser.add_argument('--block', help='verify requires this exact verbatim block in one chain row')
     parser.add_argument('--line', type=int, help='exact 1-based OWNER block header line (append only)')
     parser.add_argument('--timestamp', help='exact UTC timestamp on that header (append only)')
     args = parser.parse_args(argv)
@@ -210,7 +211,10 @@ def main(argv=None):
             ledger = args.ledger.read_bytes()
             expected = inventory(ledger.decode('utf-8'), json.loads(args.plan.read_text(encoding='utf-8')))
             if args.command == 'verify':
-                head = verify(args.chain.read_text(encoding='utf-8'), expected, expected_head=args.expected_head)
+                text = args.chain.read_text(encoding='utf-8')
+                head = verify(text, expected, expected_head=args.expected_head)
+                if args.block is not None and sum(json.loads(r[4]) == args.block for r in decode(text)) != 1:
+                    raise Refused('exact approval block missing or ambiguous in verified chain')
             else:
                 if args.command == 'seed' and args.chain.exists():
                     raise Refused('seed never overwrites an existing chain; use append')

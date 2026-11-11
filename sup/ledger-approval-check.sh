@@ -31,6 +31,11 @@ ans=$(printf '%s\n' "$lines" | grep -oP 'Answer verbatim: «\K[^»]*(?=»\s*$)' 
 expected="- $ts OWNER chat $KIND pr=#$pr head=$head"
 [ "$KIND" != GITHUB-APPROVAL ] || expected="$expected diff=$diff"
 [ "$lines" = "$expected Question: «$q» Answer verbatim: «$ans»" ] || { echo "noncanonical/ambiguous approval fields" >&2; exit 1; }
+# Every caller inherits the same full-chain and exact-block verification.
+python3 "$(dirname "$(readlink -f "$0")")/owner-ledger-chain.py" verify \
+  --ledger "$L" --chain "${OWNER_CHAIN:-/home/khalid/work/codex-tasks/owner-answers.chain.tsv}" \
+  --plan "${OWNER_CHAIN_PLAN:-/home/khalid/work/codex-tasks/master-plan-v53.json}" \
+  --block "$lines" >/dev/null || exit 1
 # Lesson 222: a question mark anywhere in the answer («نعم؟») is a question, not an approval.
 case "$ans" in *"?"*|*"؟"*) echo "answer contains a question mark: «$ans»" >&2; exit 1 ;; esac
 norm=$(printf '%s' "$ans" | sed -E 's/[[:space:][:punct:]،؟]+/ /g; s/^ +| +$//g')

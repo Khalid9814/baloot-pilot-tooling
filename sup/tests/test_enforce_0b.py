@@ -174,8 +174,9 @@ class ParserAmbiguity(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             ledger=Path(d)/'ledger'
             def check(line):
-                ledger.write_text(line+'\n')
-                return subprocess.run(['bash',str(SUP/'ledger-approval-check.sh'),'1800',h,diff,ts],env=dict(os.environ,LEDGER=str(ledger)),capture_output=True).returncode
+                from sup.tests.owner_fixture import write
+                evidence=write(d,line)
+                return subprocess.run(['bash',str(SUP/'ledger-approval-check.sh'),'1800',h,diff,ts],env=dict(os.environ,**evidence),capture_output=True).returncode
             for answer in ['نعم','موافق','أوافق','نعم موافق','نعم اعتمده','نعم أوافق','نعم ادمج','ادمج']:
                 self.assertEqual(check(header+' '+q+' Answer verbatim: «'+answer+'»'),0)
             for line in [header+' pr=#1801 '+q+' Answer verbatim: «نعم»',

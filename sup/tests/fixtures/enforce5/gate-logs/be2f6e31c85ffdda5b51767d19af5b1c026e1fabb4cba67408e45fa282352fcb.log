@@ -1,0 +1,435 @@
+=== INSTALL npm-root: (cd . && npm ci --ignore-scripts --no-audit --no-fund)
+
+added 12 packages in 756ms
+=== INSTALL npm-root EXIT 0
+=== INSTALL npm-api: (cd apps/api && npm ci --ignore-scripts)
+
+added 521 packages, and audited 522 packages in 10s
+
+109 packages are looking for funding
+  run `npm fund` for details
+
+7 vulnerabilities (2 low, 5 moderate)
+
+To address issues that do not require attention, run:
+  npm audit fix
+
+To address all issues (including breaking changes), run:
+  npm audit fix --force
+
+Run `npm audit` for details.
+=== INSTALL npm-api EXIT 0
+=== INSTALL flutter-pub-get: (cd apps/mobile && timeout 600 flutter pub get --enforce-lockfile)
+Resolving dependencies...
+Downloading packages...
+  cli_util 0.4.2 (0.6.0 available)
+  clock 1.1.2 (1.1.3 available)
+  code_assets 1.2.1 (2.2.0 available)
+  flutter_secure_storage 10.3.4 (11.2.0 available)
+  flutter_secure_storage_darwin 0.3.2 (0.4.3 available)
+  hooks 2.0.2 (2.2.0 available)
+  intl 0.20.2 (0.20.3 available)
+  matcher 0.12.19 (0.12.20 available)
+  material_color_utilities 0.13.0 (0.13.1 available)
+  meta 1.18.0 (1.19.0 available)
+  objective_c 9.5.0 (9.6.3 available)
+  petitparser 7.0.2 (7.1.0 available)
+  record_use 0.6.0 (1.1.1 available)
+  stack_trace 1.12.1 (1.12.2 available)
+  synchronized 3.6.1 (3.6.1+1 available)
+  test_api 0.7.11 (0.7.15 available)
+  vector_math 2.2.0 (2.4.4 available)
+  web 1.1.1 (1.1.2 available)
+  xml 7.0.1 (7.1.0 available)
+Got dependencies!
+19 packages have newer versions incompatible with dependency constraints.
+Try `flutter pub outdated` for more information.
+=== INSTALL flutter-pub-get EXIT 0
+=== GATE: gate.py --base 85361ed93d117453d6f03b688e91e962d0e242a0~1
+gate-slots: acquired slot 0/3
+DISCOVERY: package manifests and scripts
+  package.json
+    lint: node scripts/validate-bootstrap.mjs
+    ci:parity: bash scripts/ci-parity.sh
+    test:ci-parity-postgres: node --test scripts/ci-parity-postgres.test.mjs
+    test:ci-parity-report-gates: node --test scripts/ci-parity-report-gates.test.mjs
+    graphify:doctor: node scripts/graphify-task-gate.mjs doctor
+    graphify:bootstrap: node scripts/graphify-task-gate.mjs bootstrap
+    graphify:sync: node scripts/graphify-task-gate.mjs sync
+    graphify:coverage: node scripts/graphify-task-gate.mjs coverage
+    graphify:query: node scripts/graphify-task-gate.mjs query
+    graphify:pre: node scripts/graphify-task-gate.mjs pre
+    graphify:post: node scripts/graphify-task-gate.mjs post
+    test:graphify-gate: node --test scripts/graphify-task-gate.test.mjs
+    build:rule-engine: npm run build --workspace @baloot/rule-engine
+    build:shared-types: npm run build --workspace @baloot/shared-types
+    build:game-protocol: npm run build:shared-types && npm run build --workspace @baloot/game-protocol
+    generate:game-protocol: node scripts/generate-game-protocol-contract.mjs
+    verify:game-protocol: node scripts/verify-game-protocol-contracts.mjs
+    verify:dart-import-boundaries: node scripts/verify-dart-import-boundaries.mjs
+    test:dart-import-boundaries: node --test scripts/verify-dart-import-boundaries.test.mjs
+    generate:code-map: node scripts/generate-code-map.mjs --write
+    verify:game-protocol-contract-index: node scripts/generate-game-protocol-contract-index.mjs --check
+    test:game-protocol-contract-index: node --test scripts/generate-game-protocol-contract-index.test.mjs
+    verify:file-size-budget: node scripts/verify-file-size-budget.mjs
+    test:file-size-budget: node --test scripts/verify-file-size-budget.test.mjs
+    verify:launch-placeholders: node scripts/verify-no-launch-placeholders.mjs
+    verify:launch-placeholders:release: node scripts/verify-no-launch-placeholders.mjs --release
+    test:launch-placeholders: node --test scripts/verify-no-launch-placeholders.test.mjs
+    verify:policy-split: node scripts/verify-policy-split.mjs
+    test:policy-split: node --test scripts/verify-policy-split.test.mjs
+    verify:ts-import-boundaries: node scripts/verify-ts-import-boundaries.mjs
+    verify:move-identity: node scripts/verify-move-identity.mjs
+    verify:move-bodies: node scripts/verify-move-bodies.mjs
+    test:ts-import-boundaries: node --test scripts/verify-ts-import-boundaries.test.mjs
+    build:api: npm --prefix apps/api run build
+    start:api:prod: npm --prefix apps/api run start:prod
+    test:rule-engine: npm run build:rule-engine && node --test packages/rule-engine/test/*.test.mjs
+    verify:mg03-evidence-adoption: node scripts/mg03/verify-repository-adoption.mjs
+    test:mg03-evidence-adoption: node --test scripts/mg03/verify-repository-adoption.test.mjs
+    verify:verifier-targets: node scripts/verify-verifier-targets.mjs && node scripts/verify-draft-pr-workflows.mjs && node scripts/verify-db-session-timezone.mjs
+    test:verifier-targets: npm --prefix apps/api ci && node --test --test-concurrency=4 scripts/verify-verifier-targets.test.mjs scripts/verify-move-identity.test.mjs scripts/verify-move-identity-review.test.mjs scripts/verify-policy-split.test.mjs scripts/verify-move-bodies.test.mjs scripts/verify-move-bodies-completeness.test.mjs scripts/verify-move-bodies-forwarders.test.mjs scripts/verify-move-bodies-strictness.test.mjs scripts/verify-draft-pr-workflows.test.mjs scripts/ci/ci-cost-cache.test.mjs scripts/verify-db-session-timezone.test.mjs scripts/ci/repository-workflow-yaml.test.mjs scripts/ci-execution-plan.test.mjs scripts/ci-parity-report-gates.lifecycle.test.mjs scripts/ci-parity-report-gates.stab-publication.test.mjs scripts/ci/ready-classifier.test.mjs scripts/ci/docs-only-pr-classifier.test.mjs && node --test --test-name-pattern='sidecar fixture edit finds CLIENT_COMMANDS' scripts/verify-platform-v2-architecture.test.mjs
+  apps/api/package.json
+    start:dev: nest start --watch
+    prestart:prod: npm --prefix ../.. run build:rule-engine && npm --prefix ../.. run build:game-protocol
+    start:prod: node dist/main
+    prebuild: npm --prefix ../.. run build:rule-engine && npm --prefix ../.. run build:game-protocol
+    build: nest build
+    test: vitest run --exclude '**/*.smoke.spec.ts' --exclude '**/typecheck-specs*.test.mjs'
+    typecheck:specs: node typecheck-specs.mjs
+    test:typecheck-specs: node --test typecheck-specs*.test.mjs
+    db:generate: prisma generate
+    db:migrate: prisma migrate dev
+    db:migrate:deploy: prisma migrate deploy --config prisma.config.ts
+  packages/game-protocol/package.json
+    build: tsc -p tsconfig.json
+  packages/game-test-kit/package.json
+    build: tsc -p tsconfig.json
+    test: npm run build && node --test test/*.test.mjs
+  packages/rule-engine/package.json
+    build: tsc -p tsconfig.json
+  packages/shared-types/package.json
+    build: tsc -p tsconfig.json
+DISCOVERY: found 194 scripts/verify-*.mjs
+  scripts/verify-api-idempotency-coverage.mjs
+  scripts/verify-api-idempotency-coverage.purchase-scope.test.mjs
+  scripts/verify-api-idempotency-coverage.test.mjs
+  scripts/verify-api-idempotency-purchase-scope.mjs
+  scripts/verify-api-runtime-chaos-regression.mjs
+  scripts/verify-api-runtime-chaos-regression.test.mjs
+  scripts/verify-api-runtime.mjs
+  scripts/verify-api-runtime.test.mjs
+  scripts/verify-authoritative-bot-drain-ownership.mjs
+  scripts/verify-authoritative-bot-drain-ownership.test.mjs
+  scripts/verify-authoritative-room-action-boundary.mjs
+  scripts/verify-authoritative-room-action-boundary.test.mjs
+  scripts/verify-authoritative-room-connection-ownership-create-resync.test.mjs
+  scripts/verify-authoritative-room-connection-ownership.mjs
+  scripts/verify-authoritative-room-connection-ownership.test.mjs
+  scripts/verify-authoritative-timer-ownership.mjs
+  scripts/verify-authoritative-timer-ownership.test.mjs
+  scripts/verify-backup-restore-runbook.mjs
+  scripts/verify-bot-phase-4-evidence.mjs
+  scripts/verify-bot-runtime-coverage.mjs
+  scripts/verify-bot-runtime-coverage.test.mjs
+  scripts/verify-bot-warag-runtime.mjs
+  scripts/verify-bot-warag-runtime.test.mjs
+  scripts/verify-dart-import-boundaries.mjs
+  scripts/verify-dart-import-boundaries.test.mjs
+  scripts/verify-db-session-timezone.mjs
+  scripts/verify-db-session-timezone.test.mjs
+  scripts/verify-draft-pr-workflows.mjs
+  scripts/verify-draft-pr-workflows.test.mjs
+  scripts/verify-file-size-budget.mjs
+  scripts/verify-file-size-budget.test.mjs
+  scripts/verify-game-protocol-contracts-v14.test.mjs
+  scripts/verify-game-protocol-contracts.mjs
+  scripts/verify-game-protocol-contracts.test.mjs
+  scripts/verify-game-protocol-emitter-regressions.test.mjs
+  scripts/verify-game-protocol-opening-restriction.test.mjs
+  scripts/verify-game-protocol-recovery-emitter-regressions.test.mjs
+  scripts/verify-launch-no-transport-imports.mjs
+  scripts/verify-launch-no-transport-imports.test.mjs
+  scripts/verify-live-playtest-structured-evidence.mjs
+  scripts/verify-live-playtest-structured-evidence.test.mjs
+  scripts/verify-lobby-member-left-count.mjs
+  scripts/verify-lobby-member-left-count.test.mjs
+  scripts/verify-lobby-recovery-live-smoke.mjs
+  scripts/verify-lobby-recovery-live-smoke.test.mjs
+  scripts/verify-match-history-be.mjs
+  scripts/verify-match-history-be.test.mjs
+  scripts/verify-mobile-android-release-internet-permission.mjs
+  scripts/verify-mobile-app-shell.mjs
+  scripts/verify-mobile-arabic-rtl-product.mjs
+  scripts/verify-mobile-arabic-rtl-product.test.mjs
+  scripts/verify-mobile-auth-otp-api-client-contract.mjs
+  scripts/verify-mobile-auth-otp-api-client-dependency-gate.mjs
+  scripts/verify-mobile-auth-otp-api-client-endpoint-configuration-source-gate.mjs
+  scripts/verify-mobile-auth-otp-api-client-endpoint-source-approval-gate.mjs
+  scripts/verify-mobile-auth-otp-api-client-endpoint-source-runtime-approval-gate.mjs
+  scripts/verify-mobile-auth-otp-api-client-endpoint-source-runtime-contract-gate.mjs
+  scripts/verify-mobile-auth-otp-api-client-endpoint-source-runtime-implementation-approval-gate.mjs
+  scripts/verify-mobile-auth-otp-api-client-endpoint-source-runtime-implementation.mjs
+  scripts/verify-mobile-auth-otp-api-client-endpoint-source-selection-contract-gate.mjs
+  scripts/verify-mobile-auth-otp-api-client-endpoint-validation-diagnostics-contract-gate.mjs
+  scripts/verify-mobile-auth-otp-api-client-endpoint-validation-failure-handling-gate.mjs
+  scripts/verify-mobile-auth-otp-api-client-endpoint-validation-redaction-contract-gate.mjs
+  scripts/verify-mobile-auth-otp-api-client-endpoint-value-validation-contract-gate.mjs
+  scripts/verify-mobile-auth-otp-api-client-environment-source-approval-gate.mjs
+  scripts/verify-mobile-auth-otp-api-client-http-transport-dependency-gate.mjs
+  scripts/verify-mobile-auth-otp-api-client-placeholder-resolution-failure-gate.mjs
+  scripts/verify-mobile-auth-otp-api-client-real-client-contract-gate.mjs
+  scripts/verify-mobile-auth-otp-api-client-request-builder-boundary.mjs
+  scripts/verify-mobile-auth-otp-api-client-runtime-client-selection-gate.mjs
+  scripts/verify-mobile-auth-otp-api-client-runtime-config-gate.mjs
+  scripts/verify-mobile-auth-otp-api-client-runtime-config-source-contract-gate.mjs
+  scripts/verify-mobile-auth-otp-api-client-runtime-dependency-wiring.mjs
+  scripts/verify-mobile-auth-otp-api-client-runtime-implementation-gate.mjs
+  scripts/verify-mobile-auth-otp-api-client-safe-stub.mjs
+  scripts/verify-mobile-auth-otp-api-client-wiring-gate.mjs
+  scripts/verify-mobile-auth-otp-api-client-wiring-stub-hook.mjs
+  scripts/verify-mobile-auth-otp-contract-stub.mjs
+  scripts/verify-mobile-auth-otp-handoff-gate.mjs
+  scripts/verify-mobile-device-build-foundation.mjs
+  scripts/verify-mobile-email-password-auth-session-adapter.mjs
+  scripts/verify-mobile-email-password-auth-session-adapter.test.mjs
+  scripts/verify-mobile-email-password-auth-ui-wiring.mjs
+  scripts/verify-mobile-email-password-https-endpoint-integration.mjs
+  scripts/verify-mobile-env-config.mjs
+  scripts/verify-mobile-env-config.test.mjs
+  scripts/verify-mobile-flutter-app-scaffold.mjs
+  scripts/verify-mobile-flutter-platform-scaffold-gate.mjs
+  scripts/verify-mobile-four-player-e2e-release-candidate.mjs
+  scripts/verify-mobile-four-player-e2e-release-candidate.test.mjs
+  scripts/verify-mobile-game-snapshot-seat-adapter.mjs
+  scripts/verify-mobile-game-state-seat-mapping-card-redaction.mjs
+  scripts/verify-mobile-game-state-seat-mapping-card-redaction.test.mjs
+  scripts/verify-mobile-game-state-seat-mapping.mjs
+  scripts/verify-mobile-gameplay-phases-action-submission-ui.mjs
+  scripts/verify-mobile-gameplay-phases-ui-redaction.mjs
+  scripts/verify-mobile-gameplay-phases-ui-redaction.test.mjs
+  scripts/verify-mobile-gameplay-phases-ui.mjs
+  scripts/verify-mobile-gameplay-polish.mjs
+  scripts/verify-mobile-gameplay-polish.test.mjs
+  scripts/verify-mobile-legal-consent-ci.test.mjs
+  scripts/verify-mobile-legal-consent-cli-guards.test.mjs
+  scripts/verify-mobile-legal-consent-content-guards.test.mjs
+  scripts/verify-mobile-legal-consent-crash.mjs
+  scripts/verify-mobile-legal-consent-guard-fixtures.mjs
+  scripts/verify-mobile-legal-consent-privacy-auth.mjs
+  scripts/verify-mobile-legal-consent-privacy-guards.test.mjs
+  scripts/verify-mobile-legal-consent-scope-mode.test.mjs
+  scripts/verify-mobile-legal-consent-social.mjs
+  scripts/verify-mobile-legal-consent-social.test.mjs
+  scripts/verify-mobile-legal-consent.mjs
+  scripts/verify-mobile-legal-consent.test.mjs
+  scripts/verify-mobile-lobby-room-lifecycle.mjs
+  scripts/verify-mobile-lobby-room-lifecycle.test.mjs
+  scripts/verify-mobile-match-history.mjs
+  scripts/verify-mobile-match-history.test.mjs
+  scripts/verify-mobile-mvp-kickoff-gate.mjs
+  scripts/verify-mobile-production-live-smoke-release-gate.mjs
+  scripts/verify-mobile-production-live-smoke-release-gate.test.mjs
+  scripts/verify-mobile-reconnect-privacy-qa.mjs
+  scripts/verify-mobile-reconnect-resync-privacy-runtime.mjs
+  scripts/verify-mobile-reconnect-resync-privacy-runtime.test.mjs
+  scripts/verify-mobile-room-code-lobby-policy.mjs
+  scripts/verify-mobile-room-code-lobby-policy.test.mjs
+  scripts/verify-mobile-secure-session-persistence.mjs
+  scripts/verify-mobile-socket-io-client-auth-handshake.mjs
+  scripts/verify-mobile-socket-room-lifecycle.mjs
+  scripts/verify-mobile-support-surface.mjs
+  scripts/verify-mobile-support-surface.test.mjs
+  scripts/verify-mobile-support-surface.version.test.mjs
+  scripts/verify-mobile-table-ui-own-hand-rendering.mjs
+  scripts/verify-move-bodies-completeness.test.mjs
+  scripts/verify-move-bodies-forwarders.test.mjs
+  scripts/verify-move-bodies-strictness.mjs
+  scripts/verify-move-bodies-strictness.test.mjs
+  scripts/verify-move-bodies-test-support.mjs
+  scripts/verify-move-bodies.mjs
+  scripts/verify-move-bodies.test.mjs
+  scripts/verify-move-identity-review.test.mjs
+  scripts/verify-move-identity.mjs
+  scripts/verify-move-identity.test.mjs
+  scripts/verify-no-launch-placeholders.mjs
+  scripts/verify-no-launch-placeholders.test.mjs
+  scripts/verify-no-pass-without-evidence.mjs
+  scripts/verify-no-pass-without-evidence.test.mjs
+  scripts/verify-platform-v2-architecture-prisma-files.test.mjs
+  scripts/verify-platform-v2-architecture-prisma-folder.test.mjs
+  scripts/verify-platform-v2-architecture.mjs
+  scripts/verify-platform-v2-architecture.test.mjs
+  scripts/verify-policy-split-amendments.mjs
+  scripts/verify-policy-split-markdown.mjs
+  scripts/verify-policy-split.mjs
+  scripts/verify-policy-split.test.mjs
+  scripts/verify-production-deployment-gate.mjs
+  scripts/verify-production-smoke-runbook.mjs
+  scripts/verify-railway-readiness.mjs
+  scripts/verify-ranking-launch-policy.mjs
+  scripts/verify-ranking-launch-policy.test.mjs
+  scripts/verify-rec-01a-real-postgres.mjs
+  scripts/verify-rec-01a-real-postgres.test.mjs
+  scripts/verify-room-code-join-throttle.mjs
+  scripts/verify-room-code-join-throttle.test.mjs
+  scripts/verify-room-resync-handler-write-ownership.test.mjs
+  scripts/verify-rule-test-traceability.mjs
+  scripts/verify-rule-test-traceability.test.mjs
+  scripts/verify-runtime-recovery-007g-smoke-results.mjs
+  scripts/verify-runtime-recovery-007g-smoke-results.test.mjs
+  scripts/verify-sec04-private-delivery-boundary.classification.test.mjs
+  scripts/verify-sec04-private-delivery-boundary.matrix.mjs
+  scripts/verify-sec04-private-delivery-boundary.mjs
+  scripts/verify-sec04-private-delivery-boundary.ranking-entry.test.mjs
+  scripts/verify-sec04-private-delivery-boundary.test.mjs
+  scripts/verify-sec04-private-delivery-results.mjs
+  scripts/verify-sec04-private-delivery-results.test.mjs
+  scripts/verify-sec04-u-aggregation.test.mjs
+  scripts/verify-sensitive-log-redaction.mjs
+  scripts/verify-sensitive-log-redaction.test.mjs
+  scripts/verify-shuffle-material-privacy.mjs
+  scripts/verify-shuffle-material-privacy.test.mjs
+  scripts/verify-stab-001a-dormant.mjs
+  scripts/verify-stab-001a-dormant.test.mjs
+  scripts/verify-stab-001a-qualification-exclusions.test.mjs
+  scripts/verify-stab-001a-qualification.mjs
+  scripts/verify-stab-001a-qualification.test.mjs
+  scripts/verify-status-ledger.mjs
+  scripts/verify-task-lifecycle.mjs
+  scripts/verify-task-lifecycle.test.mjs
+  scripts/verify-ts-import-boundaries.mjs
+  scripts/verify-ts-import-boundaries.test.mjs
+  scripts/verify-two-process-fixture-guard.test.mjs
+  scripts/verify-verifier-consolidation.mjs
+  scripts/verify-verifier-consolidation.test.mjs
+  scripts/verify-verifier-targets.mjs
+  scripts/verify-verifier-targets.test.mjs
+DISCOVERY: selected 23 verification run steps from /tmp/postmerge-1720.ZGGv/r/.github/workflows/baloot-governance-ci.yml
+  governance-validators / Select legal-consent verification scope: decision=RUN
+if [[ "$LEGAL_CONSENT_BASE_SHA" =~ ^[0-9a-fA-F]{40}$ && "$LEGAL_CONSENT_HEAD_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
+  if selection="$(git diff --name-only --no-renames -z "$LEGAL_CONSENT_BASE_SHA...$LEGAL_CONSENT_HEAD_SHA" -- | node scripts/ci/select-mobile-legal-consent.mjs --stdin)" && [[ "$selection" == SKIP ]]; then
+    decision=SKIP
+  fi
+fi
+printf 'decision=%s\n' "$decision" >> "$GITHUB_OUTPUT"
+  governance-validators / Legal-consent selector regression tests: node --test scripts/ci/select-mobile-legal-consent.test.mjs scripts/ci-parity-report-gates.legal-consent-repair.test.mjs
+  governance-validators / Legal-consent verifier and test suite: node --test scripts/verify-mobile-legal-consent.test.mjs scripts/verify-mobile-legal-consent-ci.test.mjs
+  governance-validators / Governance evidence gate (#19): node scripts/verify-no-pass-without-evidence.mjs
+  governance-validators / Verifier hard-coded target existence (ARCH-GUARD-003, #721): npm run verify:verifier-targets
+  governance-validators / Verifier target checker tests (ARCH-GUARD-003, #721): npm run test:verifier-targets
+  governance-validators / Authoritative verifier regression suites (#721): node --test --test-concurrency=4 scripts/verify-authoritative-bot-drain-ownership.test.mjs scripts/verify-authoritative-room-action-boundary.test.mjs scripts/verify-authoritative-room-connection-ownership.test.mjs scripts/verify-authoritative-timer-ownership.test.mjs scripts/verify-room-code-join-throttle.test.mjs
+  governance-validators / Shared AST verifier core regression corpus (#929): node --test scripts/verifiers/ast-core/core.test.mjs
+  governance-validators / Shuffle material privacy verifier (#8): node scripts/verify-shuffle-material-privacy.mjs
+  governance-validators / Mobile platform-to-game import boundary ratchet (ARCH-GUARD-004, #721): npm run verify:dart-import-boundaries
+  governance-validators / Mobile import boundary verifier tests (ARCH-GUARD-004, #721): npm run test:dart-import-boundaries
+  governance-validators / SEC-04a private-delivery boundary census (#774): node scripts/verify-sec04-private-delivery-boundary.mjs
+  governance-validators / SEC-04a private-delivery boundary mutation tests (#774): node --test scripts/verify-sec04-private-delivery-boundary.test.mjs
+  governance-validators / Sensitive structured-log redaction gate (#18): node scripts/verify-sensitive-log-redaction.mjs
+  governance-validators / Production file-size budget ratchet (ARCH-GUARD-001, #721): npm run verify:file-size-budget
+  governance-validators / Production file-size budget verifier tests (ARCH-GUARD-001, #721): npm run test:file-size-budget
+  governance-validators / TypeScript import boundaries (ARCH-GUARD-002, #721): npm run verify:ts-import-boundaries
+  governance-validators / TypeScript import boundary verifier tests (ARCH-GUARD-002, #721): npm run test:ts-import-boundaries
+  governance-validators / Status ledger verifier and generated-status drift gate (#502): node scripts/verify-status-ledger.mjs
+  governance-validators / Status ledger fixture suite (#502): node scripts/verify-status-ledger.mjs --fixtures
+  governance-validators / Generated status drift comparison (#502): node scripts/status-ledger-generate.mjs > /tmp/status-generated-check.md
+node - <<'NODE'
+const fs = require('node:fs');
+const normalize = (value) => value.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+const generated = normalize(fs.readFileSync('/tmp/status-generated-check.md', 'utf8'));
+const committed = normalize(fs.readFileSync('docs/status/STATUS.generated.md', 'utf8'));
+if (generated !== committed) {
+  console.error('ERR_STATUS_GENERATED_DRIFT: docs/status/STATUS.generated.md is stale');
+  process.exit(1);
+}
+console.log('generated status comparison passed');
+NODE
+  game-protocol-contract-index / Declared contract index drift check: npm run verify:game-protocol-contract-index
+  game-protocol-contract-index / Declared contract index generator tests: npm run test:game-protocol-contract-index
+SPEED: area skip marked 4 server-side lane(s) NOT_APPLICABLE (mobile/docs-only change)
+SPEED: cached PASS on identical tree f3a2e77376f3: Prisma client generation prerequisite
+SPEED: cached PASS on identical tree f3a2e77376f3: lint
+SPEED: cached PASS on identical tree f3a2e77376f3: file-size: verify:file-size-budget
+SPEED: cached PASS on identical tree f3a2e77376f3: file-size: test:file-size-budget
+SPEED: cached PASS on identical tree f3a2e77376f3: import-boundary: verify:dart-import-boundaries
+SPEED: cached PASS on identical tree f3a2e77376f3: import-boundary: test:dart-import-boundaries
+SPEED: cached PASS on identical tree f3a2e77376f3: import-boundary: verify:ts-import-boundaries
+SPEED: cached PASS on identical tree f3a2e77376f3: import-boundary: test:ts-import-boundaries
+
+COMMAND [typecheck:specs]: npm --prefix apps/api run typecheck:specs
+SPEED: cached PASS on identical tree f3a2e77376f3: game-protocol contract index: verify:game-protocol-contract-index
+SPEED: cached PASS on identical tree f3a2e77376f3: game-protocol contract index: test:game-protocol-contract-index
+SPEED: cached PASS on identical tree f3a2e77376f3: governance workflow · governance-validators · Select legal-consent verification scope
+SPEED: cached PASS on identical tree f3a2e77376f3: governance workflow · governance-validators · Legal-consent selector regression tests
+SPEED: cached PASS on identical tree f3a2e77376f3: governance workflow · governance-validators · Legal-consent verifier and test suite
+SPEED: cached PASS on identical tree f3a2e77376f3: governance workflow · governance-validators · Governance evidence gate (#19)
+SPEED: cached PASS on identical tree f3a2e77376f3: governance workflow · governance-validators · Verifier hard-coded target existence (ARCH-GUARD-003, #721)
+SPEED: cached PASS on identical tree f3a2e77376f3: governance workflow · governance-validators · Verifier target checker tests (ARCH-GUARD-003, #721)
+
+COMMAND [governance workflow · governance-validators · Authoritative verifier regression suites (#721)]: node --test --test-concurrency=4 scripts/verify-authoritative-bot-drain-ownership.test.mjs scripts/verify-authoritative-room-action-boundary.test.mjs scripts/verify-authoritative-room-connection-ownership.test.mjs scripts/verify-authoritative-timer-ownership.test.mjs scripts/verify-room-code-join-throttle.test.mjs
+SPEED: cached PASS on identical tree f3a2e77376f3: governance workflow · governance-validators · Shared AST verifier core regression corpus (#929)
+SPEED: cached PASS on identical tree f3a2e77376f3: governance workflow · governance-validators · Shuffle material privacy verifier (#8)
+SPEED: cached PASS on identical tree f3a2e77376f3: governance workflow · governance-validators · SEC-04a private-delivery boundary census (#774)
+
+COMMAND [governance workflow · governance-validators · SEC-04a private-delivery boundary mutation tests (#774)]: /home/khalid/work/codex-tasks/heavy.sh bash -lc 'node --test scripts/verify-sec04-private-delivery-boundary.test.mjs'
+SPEED: cached PASS on identical tree f3a2e77376f3: governance workflow · governance-validators · Sensitive structured-log redaction gate (#18)
+SPEED: cached PASS on identical tree f3a2e77376f3: governance workflow · governance-validators · Status ledger verifier and generated-status drift gate (#502)
+SPEED: cached PASS on identical tree f3a2e77376f3: governance workflow · governance-validators · Status ledger fixture suite (#502)
+SPEED: cached PASS on identical tree f3a2e77376f3: governance workflow · governance-validators · Generated status drift comparison (#502)
+
+COMMAND [commit trailers]: /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate.py commit-trailers /tmp/postmerge-1720.ZGGv/r
+EXIT CODE: 0 | DURATION: 0.15s | COMMAND: /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate.py commit-trailers /tmp/postmerge-1720.ZGGv/r
+
+COMMAND [git diff --check]: git diff --check '85361ed93d117453d6f03b688e91e962d0e242a0~1...HEAD'
+EXIT CODE: 0 | DURATION: 0.01s | COMMAND: git diff --check '85361ed93d117453d6f03b688e91e962d0e242a0~1...HEAD'
+SPEED: cached PASS on identical tree f3a2e77376f3: git diff --check
+SPEED: cached PASS on identical tree f3a2e77376f3: git diff --check
+SPEED: cached PASS on identical tree f3a2e77376f3: affected Dart analyze
+SPEED: cached PASS on identical tree f3a2e77376f3: affected Dart tests
+
+COMMAND [affected node:test tests]: node --test apps/api/typecheck-specs-moves.test.mjs packages/game-protocol/test/server-event-payload-size-evidence.test.mjs packages/rule-engine/test/rul001-give-three.test.mjs scripts/ci-parity-report-gates.legal-consent-repair.test.mjs scripts/ci-parity-report-gates.stab-publication.test.mjs scripts/ci-parity-report-gates.workflow-regression.test.mjs scripts/generate-game-protocol-contract-index.test.mjs scripts/move-identity/real-spec-acceptance.test.mjs scripts/move-identity/real-spec-provenance.test.mjs scripts/ops/check-alert-routing-evidence.test.mjs scripts/ops/check-restore-drill-evidence.test.mjs scripts/status-ledger-fixtures/runtime-behavioral-ledger-close.test.mjs scripts/verify-api-idempotency-coverage.test.mjs scripts/verify-api-runtime.test.mjs scripts/verify-game-protocol-contracts-v14.test.mjs scripts/verify-game-protocol-contracts.test.mjs scripts/verify-game-protocol-emitter-regressions.test.mjs scripts/verify-game-protocol-opening-restriction.test.mjs scripts/verify-game-protocol-recovery-emitter-regressions.test.mjs scripts/verify-move-identity-review.test.mjs scripts/verify-sec04-private-delivery-boundary.test.mjs scripts/verify-stab-001a-qualification.test.mjs scripts/verify-two-process-fixture-guard.test.mjs
+
+# gate summary 85361ed93d11
+
+GATE EXIT CODE: 0 | commands 33 | failed 0 | NOT_RUN 0
+Full report: /tmp/postmerge-1720.ZGGv/gate-85361ed93d11.md | full logs: /tmp/postmerge-1720.ZGGv/gate-85361ed93d11-logs
+
+001 | 0 | 0.0s | Prisma client generation prerequisite
+002 | 0 | 0.0s | lint
+003 | 0 | 0.0s | file-size: verify:file-size-budget
+004 | 0 | 0.0s | file-size: test:file-size-budget
+005 | 0 | 0.0s | import-boundary: verify:dart-import-boundaries
+006 | 0 | 0.0s | import-boundary: test:dart-import-boundaries
+007 | 0 | 0.0s | import-boundary: verify:ts-import-boundaries
+008 | 0 | 0.0s | import-boundary: test:ts-import-boundaries
+009 | NOT_APPLICABLE | 0 | 0.0s | typecheck:specs
+010 | 0 | 0.0s | game-protocol contract index: verify:game-protocol-contract-index
+011 | 0 | 0.0s | game-protocol contract index: test:game-protocol-contract-index
+012 | 0 | 0.0s | governance workflow · governance-validators · Select legal-consent verification scope
+013 | 0 | 0.0s | governance workflow · governance-validators · Legal-consent selector regression tests
+014 | 0 | 0.0s | governance workflow · governance-validators · Legal-consent verifier and test suite
+015 | 0 | 0.0s | governance workflow · governance-validators · Governance evidence gate (#19)
+016 | 0 | 0.0s | governance workflow · governance-validators · Verifier hard-coded target existence (ARCH-GUARD-003, #721)
+017 | 0 | 0.0s | governance workflow · governance-validators · Verifier target checker tests (ARCH-GUARD-003, #721)
+018 | NOT_APPLICABLE | 0 | 0.0s | governance workflow · governance-validators · Authoritative verifier regression suites (#721)
+019 | 0 | 0.0s | governance workflow · governance-validators · Shared AST verifier core regression corpus (#929)
+020 | 0 | 0.0s | governance workflow · governance-validators · Shuffle material privacy verifier (#8)
+021 | 0 | 0.0s | governance workflow · governance-validators · SEC-04a private-delivery boundary census (#774)
+022 | NOT_APPLICABLE | 0 | 0.0s | governance workflow · governance-validators · SEC-04a private-delivery boundary mutation tests (#774)
+023 | 0 | 0.0s | governance workflow · governance-validators · Sensitive structured-log redaction gate (#18)
+024 | 0 | 0.0s | governance workflow · governance-validators · Status ledger verifier and generated-status drift gate (#502)
+025 | 0 | 0.0s | governance workflow · governance-validators · Status ledger fixture suite (#502)
+026 | 0 | 0.0s | governance workflow · governance-validators · Generated status drift comparison (#502)
+027 | 0 | 0.2s | commit trailers
+028 | 0 | 0.0s | git diff --check
+029 | 0 | 0.0s | git diff --check
+030 | 0 | 0.0s | git diff --check
+031 | 0 | 0.0s | affected Dart analyze
+032 | 0 | 0.0s | affected Dart tests
+033 | NOT_APPLICABLE | 0 | 0.0s | affected node:test tests
+
+
+REPORT: /tmp/postmerge-1720.ZGGv/gate-85361ed93d11.md
+SUMMARY: /tmp/postmerge-1720.ZGGv/gate-85361ed93d11-summary.md  (read this first; open full logs only for a specific failure)
+GATE EXIT CODE: 0
+=== GATE EXIT 0

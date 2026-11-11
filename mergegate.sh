@@ -54,6 +54,39 @@ codeql_state() { # sha -> "<run id> <status> <codeql job conclusion>" of the new
   echo "$1 $2 $(gh api "repos/$R/actions/runs/$1/jobs" --jq '[.jobs[] | select(.name == "CodeQL")] | first | .conclusion // "pending"')"
 }
 
+merge_check_evidence() { # exact head, failed TSV rows -> bounded failure logs
+  local head=$1 bad=$2 name status conclusion url id logs cmd fetched=0
+  local fetch_args=()
+  echo "Merge gate failures on exact head $head:"
+  while IFS=$'\t' read -r name status conclusion url; do
+    [ -n "$name" ] || continue
+    printf '%s\n' "## $name $conclusion $url"
+    cmd=""
+    if [[ "$url" =~ ^https://github.com/$R/actions/runs/[0-9]+/job/([0-9]+) ]]; then
+      id=${BASH_REMATCH[1]}; cmd="gh run view -R $R --job $id --log-failed"
+      fetch_args=(--job "$id")
+    elif [[ "$url" =~ ^https://github.com/$R/actions/runs/([0-9]+) ]]; then
+      id=${BASH_REMATCH[1]}; cmd="gh run view -R $R $id --log-failed"
+      fetch_args=("$id")
+    else
+      echo "Failure logs unavailable from this provider; inspect $url and reproduce the failed check's workflow command on $head."
+      continue
+    fi
+    if [ "$fetched" -ge 4 ]; then
+      printf '%s\n' "Failure logs unavailable in bounded collection; retrieve with: $cmd"
+      continue
+    fi
+    fetched=$((fetched+1))
+    logs=$(timeout --kill-after=5 30 gh run view -R "$R" "${fetch_args[@]}" --log-failed 2>&1)
+    if [ "$?" != 0 ] || [ -z "$logs" ]; then
+      printf '%s\n' "Failure logs unavailable; retrieve with: $cmd" "$logs" | tail -80
+    else
+      printf '%s\n' "$logs" | tail -160
+      printf '%s\n' "Full failure logs: $cmd (reproduce the failing step command from these logs on $head)."
+    fi
+  done <<< "$bad"
+}
+
 merge_gate() { # pr branch
   local pr=$1 br bs q id st cq info
   # Read branch and sha together, fresh; a transient API failure must never dispatch on the wrong ref (it once hit main).
@@ -119,17 +152,21 @@ merge_gate() { # pr branch
     log "PR #$pr gate: local gate already passed on ${GATE_SHA:0:8} with main ${_main_sha:0:8}; not re-run"
     _gmode="local full gate passed earlier on this exact sha with main ${_main_sha:0:8} (cached)"
   else
-    if ! /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate.py "$W/repo" --base origin/main > "$W/enforce-regate.log" 2>&1; then
-      # Supervisor 2026-11-08 (root fix, #1682 held the slot after a real gate failure; every tick re-ran the ~25 min gate
-      # because failures are never cached): a failed gate sends the PR back with the summary and failing logs, like failed CI.
-      local _gs _ev="$W/gate-failure.log" _f _l
-      _gs=$(ls -t "$W"/gate-*-summary.md 2>/dev/null | head -1)
-      { echo "Baloot local gate failed in the merge slot on ${GATE_SHA:0:8} (main ${_main_sha:0:8})."; cat "$_gs" 2>/dev/null
-        for _f in $(awk -F' [|] ' '$1 ~ /^[0-9]+$/ && $2 != "0" {print $1}' "$_gs" 2>/dev/null); do
-          for _l in "${_gs%-summary.md}-logs/$_f"-*.log; do echo "## $_l"; grep -a -E -B2 -A12 'not ok|AssertionError|Error:|FAIL' "$_l" | tail -60; done
-        done; } > "$_ev"
+    local _grc _ev="$W/gate-failure.log"
+    python3 "$D/sup/merge_enforcement.py" regate --repo "$W/repo" --log "$W/enforce-regate.log"
+    _grc=$?
+    if [ "$_grc" != 0 ]; then
+      # Only this invocation's output is evidence. gate.py prints its own current
+      # exact-head summary; never select a previous summary from the run directory.
+      { echo "Baloot local gate rc=$_grc on $GATE_SHA (main $_main_sha)."
+        cat "$W/enforce-regate.log"; } > "$_ev"
+      . "$D/gate-summary.sh"
+      if [ "$_grc" = 75 ] || gate_only_infra "$W/enforce-regate.log"; then
+        log "PR #$pr local gate infrastructure/capacity unavailable; non-counting re-gate, merge slot freed; evidence $_ev"
+        send_back checks-infra "$_ev" "$GATE_SHA"; return 2
+      fi
       log "PR #$pr merge held: Baloot local gate failed"
-      send_back local-gate "$_ev"; return 1
+      send_back local-gate "$_ev" "$GATE_SHA"; return 1
     fi
     [ -n "$_main_sha" ] && touch "$_gp"
     python3 "$D/sup/record-gate-pass.py" --state "$S" --head "$GATE_SHA" --branch "$br" --log "$W/enforce-regate.log" --mode heavy || return 1
@@ -239,8 +276,7 @@ PYMODE
   [ "$_pending" = 0 ] || { log "PR #$pr gate: $_pending of $_total checks/workflow runs not completed on ${GATE_SHA:0:8}; waiting"; return 1; }
   _bad=$(printf '%s\n' "$_cr" | awk -F'\t' 'NF && $3 != "success" && $3 != "skipped" && $3 != "neutral"')
   if [ -n "$_bad" ]; then
-    { echo "Merge gate (AGENTS step 3): checks on ${GATE_SHA:0:8} that did not succeed (every reported check must pass, not only required ones):"
-      printf '%s\n' "$_bad" | awk -F'\t' '{print "- " $1 " " $3 " " $4}'; } > "$_ev2"
+    merge_check_evidence "$GATE_SHA" "$_bad" > "$_ev2"
     log "PR #$pr merge held: $(printf '%s\n' "$_bad" | wc -l) reported check(s) not successful on ${GATE_SHA:0:8}"
     send_back checks "$_ev2" "$GATE_SHA"; return 2
   fi

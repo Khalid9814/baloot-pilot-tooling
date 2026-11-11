@@ -20,6 +20,9 @@ SYSTEM_FILES = ('/etc/ld.so.cache', '/etc/localtime')
 CACHE_NAMES = ('.npm/_cacache', '.pub-cache', '.cache/baloot-npm',
                '.cache/baloot-pub', '.cache/baloot-prisma',
                'development/flutter', 'flutter', 'opt/pg18')
+BWRAP_FLAGS = ('--unshare-all', '--unshare-user', '--die-with-parent', '--new-session',
+               '--cap-drop', 'ALL', '--disable-userns', '--clearenv')
+
 CLI_FLAGS = [
     '--no-daemon', 'exec', '--ignore-user-config', '--ignore-rules', '--ephemeral',
     '-c', 'analytics.enabled=false', '-c', 'feedback.enabled=false',
@@ -89,8 +92,7 @@ def sandbox(config, socket_path, answer_dir, args):
     """No host root/home/tmp/run bind; the only egress is a Unix proxy socket."""
     if config.get('unsafe_git_metadata'):
         raise ValueError('sandbox refuses external or shared git metadata')
-    cmd = ['bwrap', '--unshare-all', '--die-with-parent', '--new-session',
-           '--cap-drop', 'ALL', '--disable-userns', '--clearenv',
+    cmd = ['bwrap', *BWRAP_FLAGS,
            '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp',
            '--dir', '/run', '--dir', '/etc', '--dir', config['home'],
            '--dir', config['home'] + '/.codex']

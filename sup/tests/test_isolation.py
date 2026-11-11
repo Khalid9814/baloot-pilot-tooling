@@ -15,7 +15,7 @@ from unittest.mock import patch
 SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
 import isolate
-from isolation_policy import digest, sandbox, visible, TASK_HOSTS, POSITION_HOSTS
+from isolation_policy import digest, sandbox, visible, TASK_HOSTS, POSITION_HOSTS, BWRAP_FLAGS
 from isolation_proxy import Proxy, authority, client_hello, public_addresses
 from isolation_audit import access_events, seal, trace_complete, verify
 
@@ -67,7 +67,9 @@ class PolicyTests(unittest.TestCase):
     def test_mount_and_environment_boundary(self):
         config = fixture_config(Path('/fixture'))
         cmd = sandbox(config, '/transport/socket', '/transport/result', ['-'])
-        self.assertIn('--unshare-all', cmd)
+        self.assertEqual(cmd[1:1+len(BWRAP_FLAGS)], list(BWRAP_FLAGS))
+        self.assertIn('--unshare-user', BWRAP_FLAGS)
+        self.assertIn('--disable-userns', BWRAP_FLAGS)
         self.assertIn('--clearenv', cmd)
         self.assertNotIn('--share-net', cmd)
         binds = [cmd[i+1:i+3] for i,x in enumerate(cmd) if x in ('--bind','--ro-bind')]
@@ -81,6 +83,14 @@ class PolicyTests(unittest.TestCase):
         self.assertFalse(visible('/fixture/task_neighbor/candidate.md', config))
         self.assertTrue(visible('/fixture/task/inputs.md', config))
         self.assertTrue(visible('/cache/npm/package', config))
+
+    def test_preflight_uses_production_namespace_flags(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('subprocess.run') as run:
+            run.return_value.returncode = 0
+            run.return_value.stderr = b''
+            isolate.preflight(Path(tmp))
+            flags = run.call_args_list[-1].args[0]
+            self.assertEqual(flags[1:1+len(BWRAP_FLAGS)], list(BWRAP_FLAGS))
 
     def test_dependency_aliases_readonly(self):
         config = fixture_config(Path('/fixture'))
@@ -331,8 +341,6 @@ class FilesystemIntegrationTests(unittest.TestCase):
             except ValueError as error:
                 self.skipTest(str(error))
             cmd=sandbox(config,str(transport),str(result),[])
-            i=cmd.index('--unshare-all')
-            cmd[i:i+1]=['--unshare-user','--unshare-pid','--unshare-ipc','--unshare-uts']
             # A filesystem probe only: it never certifies network isolation or access logs.
             probe="""import os
 f=open(%r); f.close()

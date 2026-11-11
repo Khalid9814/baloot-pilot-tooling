@@ -24,7 +24,7 @@ import threading
 import time
 import uuid
 
-from isolation_policy import configuration, digest, sandbox
+from isolation_policy import configuration, digest, sandbox, BWRAP_FLAGS
 from isolation_proxy import Proxy
 from isolation_audit import access_events, seal, verify
 
@@ -92,7 +92,7 @@ def preflight(directory, network=True):
     if result.returncode:
         return 'strace preflight failed (exit %s); see probe.stderr' % result.returncode
     if network:
-        result = subprocess.run(['bwrap', '--unshare-all', '--die-with-parent',
+        result = subprocess.run(['bwrap', *BWRAP_FLAGS,
                                  '--ro-bind', '/usr', '/usr', '--ro-bind', '/lib', '/lib',
                                  '--ro-bind', '/lib64', '/lib64', '--proc', '/proc',
                                  '--dev', '/dev', '/usr/bin/true'],

@@ -552,3 +552,5 @@ STANDING LESSONS (Baloot; read /home/khalid/work/codex-tasks/BRIEF-CORE.md too â
 261. P2-2: Evidence chains must protect every OWNER chat block as exact text, including plural questions, answer-only and multiline records. Never use a Q&A grammar to skip decisions; verification must name every missing ledger span. (2026-11-11)
 
 262. P2-3: A supervisor append must select one exact OWNER ledger block by header line, timestamp and previous head. Other pending owner lines must stay unchained and verification must name them, so an unrelated forged line cannot ride along. (2026-11-11)
+
+263. P2-4: Bubblewrap --disable-userns requires explicit --unshare-user. Share one immutable namespace flag list between production and preflight, and execute integration probes with those exact flags so test-only substitutions cannot mask invalid argv. (2026-11-11)

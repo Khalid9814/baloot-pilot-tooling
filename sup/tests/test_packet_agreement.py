@@ -239,7 +239,7 @@ class PlanAgreementTests(Base):
         env.agreement=lambda *a:calls.append(a) or dict(dry_run='SCOPE_OK')
         plan=dict(slices=[s],execution_policy=dict(packet_agreement='required'))
         out=PN.evaluate(plan,[],env)
-        self.assertEqual(out['result'],'NONE')
+        self.assertEqual(out['result'],'PACKET_REQUEST')
         self.assertEqual(out['packet_requests'][0]['request'],'DRY_RUN');self.assertEqual(calls,[])
         (self.state/'packet-ok'/self.phash(pk)).write_text('pilot dry run SCOPE_OK')
         self.assertEqual(PN.evaluate(plan,[],env)['result'],'ADMIT')

@@ -374,13 +374,27 @@ class Bridge:
                 raise Refused('regular open escalation required; handled destination must be absent')
             if operation == 'continue':
                 binding = self.continue_release_binding(q, pr)
-                if q.get('release_binding', binding) != binding:
+                if (q.get('release_binding', binding) != binding or
+                        q.get('handled', str(handled)) != str(handled)):
                     raise Refused('deferred continuation epoch/grant/escalation changed')
                 q['release_binding'] = binding
+                generation = self.release_generation()
+                generations = q.setdefault('release_generations', [])
+                previous = self.attempt_generation(q)
+                if previous and previous not in generations: generations.append(previous)
+                if q.get('release_attempts', 0) >= 3:
+                    if not self.renewable_release(q, generation):
+                        raise Refused('continuation release retries exhausted')
+                    q.update(release_attempts=0, release_exhausted_notice=False)
+                if generation not in generations: generations.append(generation)
+                q['release_generation'] = generation
             # Persist before the external release. Only an explicit pre-mutation
             # deferral can retry; process death during a label edit stays ambiguous.
             q.update(application='releasing', handled=str(handled),
                      release_attempts=q.get('release_attempts', 0)+1); self.save(data)
+            if operation == 'continue':
+                self.audit('release-attempt', line=q['receipt']['line'], update_id=q['pending']['update_id'],
+                           generation=generation, attempt=q['release_attempts'])
             escalation.rename(handled); syncdir(self.state)
         try:
             if operation == 'continue': self.unhold(pr, dict(q['release_binding'], handled=handled.name))
@@ -421,9 +435,32 @@ class Bridge:
             raise Refused('regular open escalation required')
         return dict(grant=identity, epoch=row['epoch'], escalation_sha256=hashlib.sha256(escalation.read_bytes()).hexdigest())
 
+    def release_generation(self):
+        from code_generation import source_generation
+        try: return source_generation(SUP.parent.parent)['generation']
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+            raise ReleaseDeferred('tooling code generation unavailable; release deferred') from None
+
+    def attempt_generation(self, q):
+        if q.get('release_generation'): return q['release_generation']
+        # Pre-upgrade exact-sync diagnostics include unhold.sh's source generation.
+        match = re.search(r'expected_generation=([0-9a-f]{64})(?:;|\s|$)', q.get('release_error', ''))
+        return match[1] if match else None
+
+    def renewable_release(self, q, generation):
+        # Legacy release-deferred was written only for an explicit exit 3.
+        return (q.get('application') == 'release-deferred' and q.get('release_exit_code', 3) == 3
+                and bool(q.get('release_binding')) and bool(q.get('handled'))
+                and generation != self.attempt_generation(q)
+                and generation not in q.get('release_generations', []))
+
     def deferred_continue(self, q):
         if continue_grant(q['question']) is None: return False
-        if q.get('application') == 'release-deferred': return q.get('release_attempts', 0) < 3
+        if q.get('application') == 'release-deferred':
+            if q.get('release_exit_code', 3) != 3: return False
+            if q.get('release_attempts', 0) < 3: return True
+            try: return self.renewable_release(q, self.release_generation())
+            except ReleaseDeferred: return False
         # Upgrade the old, explicitly deferred transaction (including L3000).
         # The release path still verifies chain, receipt, lifecycle and incident.
         fields = continue_grant(q['question'])
@@ -478,7 +515,7 @@ class Bridge:
         self.release(data, q, pr, 'continue')
 
     def release_deferred(self, q, error):
-        q.update(application='release-deferred', release_error=str(error),
+        q.update(application='release-deferred', release_error=str(error), release_exit_code=3,
                  application_message=f'تم تسجيل الاعتماد؛ أُجّل التحرير وسيُعاد التحقق: {error}')
         self.failure('release-deferred', q, str(error))
 
@@ -549,7 +586,9 @@ class Bridge:
             q.update(release_error=reason, release_exhausted_notice=True)
             q['application_message'] = (f"PR #{pr} — ledger line {q['receipt']['line']}: "
                 f'تم حفظ الاعتماد؛ بقي التحرير مؤجلاً بعد ثلاث محاولات والتصعيد مفتوح. السبب: {reason}')
-        q['result_notification_pending'] = 'application_message' in q
+            self.audit('release-exhausted', line=q['receipt']['line'], update_id=q['pending']['update_id'],
+                       generation=q.get('release_generation'), reason=reason)
+        q['result_notification_pending'] = ('application_message' in q and not q['completion_pending'])
         q['notification_pending'] = True
         self.save(data)
 
@@ -558,6 +597,8 @@ class Bridge:
             try:
                 self.call('sendMessage', dict(chat_id=q['chat_id'], text=q['application_message']))
                 q['result_notification_pending'] = False; self.save(data)
+                self.audit('result-notified', line=q['receipt']['line'], update_id=q['pending']['update_id'],
+                           application=q.get('application'), generation=q.get('release_generation'))
             except Refused:
                 self.audit('notification-failed', method='sendMessage', update_id=q['pending']['update_id'])
 
@@ -604,7 +645,7 @@ class Bridge:
             else:
                 if ref in backfills:
                     q = backfills[ref]
-                    if q.get('completion_pending') or self.exhausted_notice_pending(q):
+                    if q.get('completion_pending') or self.deferred_continue(q) or self.exhausted_notice_pending(q):
                         self.complete(data, q)
                     self.notify_result(data, q)
                     continue

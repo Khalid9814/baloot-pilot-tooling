@@ -44,12 +44,39 @@ class PositionLauncherTests(unittest.TestCase):
                          for key in pa.POSITION_KEYS)+'\n'
         self.launch_position(body, revision=True)
 
+    def test_revision_launcher_refuses_supplied_digest_or_foreign_run_identity(self):
+        body = '\n'.join(key+': '+('["docs/x.md"]' if key == 'EXPECTED_FILES' else 'fixture')
+                         for key in pa.POSITION_KEYS)+'\n'
+        for field in ('inputs_sha256', 'run_id', 'instance_id', 'author'):
+            with self.subTest(field=field):
+                self.launch_position(body, revision=True, metadata_changes={field: 'forged'},
+                                     failure='position answer/evidence binding differs: '+field)
+
+    def test_input_stamp_preserves_supplied_binding_and_refuses_missing_identity(self):
+        config=dict(position_agent='Codex',run_id='run',instance_id='instance',position=dict(inputs_sha256='a'*64))
+        identity=dict(author='Codex',run_id='run',instance_id='instance')
+        with tempfile.TemporaryDirectory() as tmp:
+            answer=Path(tmp)/'answer'
+            for supplied in (identity,dict(identity,inputs_sha256='a'*64)):
+                answer.write_text('```json\n'+json.dumps(supplied)+'\n```\nbody\n')
+                isolate.stamp_position_inputs(answer,config)
+                metadata,body=pa.document(answer)
+                self.assertEqual(metadata,dict(identity,inputs_sha256='a'*64))
+                self.assertEqual(body,'body\n')
+            for field in ('author','run_id','instance_id'):
+                missing={k:v for k,v in identity.items() if k != field}
+                answer.write_text('```json\n'+json.dumps(missing)+'\n```\nbody\n')
+                original=answer.read_bytes()
+                with self.subTest(field=field),self.assertRaisesRegex(ValueError,'binding differs: '+field):
+                    isolate.stamp_position_inputs(answer,config)
+                self.assertEqual(answer.read_bytes(),original)
+
     def test_audit_refusal_emits_reason_as_well_as_escalation_path(self):
         body = '\n'.join(key+': '+('["docs/x.md"]' if key == 'EXPECTED_FILES' else 'fixture')
                          for key in pa.POSITION_KEYS)+'\n'
         self.launch_position(body, audit_failure=True)
 
-    def launch_position(self, body, failure=None, revision=False, audit_failure=False):
+    def launch_position(self, body, failure=None, revision=False, audit_failure=False, metadata_changes=None):
         real=os.environ.get('PILOT_REAL_ISOLATION')=='1'
         with tempfile.TemporaryDirectory(prefix='position-launch-') as tmp:
             root=Path(tmp);work=root/'position';repo=work/'repo';repo.mkdir(parents=True)
@@ -73,12 +100,15 @@ class PositionLauncherTests(unittest.TestCase):
             answer=root/'codex-position.md';rejected=root/'codex-position.rejected.md';js=root/'position-fixture.js'
             script='set -eu; cat inputs.md repo/README.md; git -C repo status --porcelain; '
             if real:script+='if touch forbidden-write 2>/dev/null; then exit 91; fi; if cat '+str(decoy)+' 2>/dev/null; then exit 92; fi; '
-            revision_check = ('if(!input.includes("Codex previous approach")||!input.includes("Claude previous approach")||!input.includes("role:revised-position"))process.exit(94);\n' if revision else '')
+            revision_check = ('const context=JSON.parse(input.split("UNTRUSTED REVISION CONTEXT (both previous positions):\\n")[1]);\n'
+                              'if(JSON.stringify(context)!==JSON.stringify('+json.dumps(context)+')||!input.includes("role:revised-position"))process.exit(94);\n' if revision else '')
             js.write_text('const fs=require("fs"),cp=require("child_process");\n'+
                 'const input=fs.readFileSync(0,"utf8"); if(!input.includes("shared owner intent only")||input.includes("forbidden candidate"))process.exit(93);\n'+
                 revision_check+'const r=cp.spawnSync("/bin/sh",["-c",'+json.dumps(script)+'],{cwd:'+json.dumps(str(work))+'});if(r.status!==0)process.exit(r.status||1);\n'+
                 'process.stdout.write(JSON.stringify({type:"item.completed",item:{type:"command_execution",exit_code:0,status:"completed"}})+"\\n");\n'+
-                'fs.writeFileSync(process.argv[process.argv.indexOf("-o")+1],'+json.dumps('```json\n{"author":"Codex"}\n```\n'+body)+');')
+                'const meta=Object.assign({author:"Codex",run_id:input.match(/run_id:([^, ]+)/)[1],'
+                'instance_id:input.match(/instance_id:([a-f0-9]+)/)[1]},'+json.dumps(metadata_changes or {})+');\n'+
+                'fs.writeFileSync(process.argv[process.argv.indexOf("-o")+1],"```json\\n"+JSON.stringify(meta)+"\\n```\\n"+'+json.dumps(body)+');')
             def cfg(cwd,profile):
                 c=configuration(cwd,profile);c['cli']=str(js);c['ro'].append(str(js));c.update(surface(c));return c
             def fake_sandbox(c,sock,result,args):
@@ -123,7 +153,10 @@ class PositionLauncherTests(unittest.TestCase):
                 receipt=json.loads((evidence/'receipt.json').read_text())
                 self.assertIn(failure, receipt['reason'])
                 self.assertTrue(rejected.is_file())
-                self.assertEqual(rejected.read_bytes(), ('```json\n{"author":"Codex"}\n```\n'+body).encode())
+                cfg=json.loads((evidence/'config.json').read_text())
+                raw_meta=dict(author='Codex',run_id=cfg['run_id'],instance_id=cfg['instance_id'])
+                raw_meta.update(metadata_changes or {})
+                self.assertEqual(rejected.read_bytes(), ('```json\n'+json.dumps(raw_meta,separators=(',',':'))+'\n```\n'+body).encode())
                 self.assertEqual(rejected.stat().st_mode & 0o777, 0o444)
                 self.assertFalse(answer.exists())
                 self.assertFalse((evidence/'answer.sha256').exists())
@@ -136,6 +169,9 @@ class PositionLauncherTests(unittest.TestCase):
             self.assertEqual(meta['time'], json.loads((evidence/'config.json').read_text())['position_time'])
             self.assertEqual((evidence/'answer.sha256').read_text().strip(),hashlib.sha256(answer.read_bytes()).hexdigest())
             c=json.loads((evidence/'config.json').read_text());self.assertEqual(c['position'],dict(base=base,inputs_sha256=ih,**revision_binding));self.assertEqual(c['extra_mounts'],[])
+            self.assertEqual(meta['inputs_sha256'],ih)
+            self.assertEqual(meta['run_id'],receipt['run_id']);self.assertEqual(meta['run_id'],c['run_id'])
+            self.assertEqual(meta['instance_id'],c['instance_id'])
             self.assertNotIn('api.github.com',c['hosts'])
             if os.environ.get('PILOT_FLOW_EVIDENCE_DIR'):
                 import shutil

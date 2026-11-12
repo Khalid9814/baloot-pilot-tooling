@@ -45,13 +45,12 @@ class Coverage(unittest.TestCase):
     def test_G098_acquisition_keeps_real_owned_runner_and_one_overall_budget(self):
         fixture = position_fixture.Position(); fixture.setUp(); self.addCleanup(fixture.doCleanups)
         position = position_fixture.position
-        ih = position.sha(fixture.inputs)
         def external(command, **kwargs):
             command = list(map(str, command))
             code = 'pass'
             if any('isolate.py' in a for a in command):
                 answer = command[command.index('-o')+1]
-                meta = dict(base='a'*40, run_id='run1', author='Codex', inputs_sha256=ih)
+                meta = fixture.metadata
                 code = ('from pathlib import Path; import hashlib; p=Path('+repr(answer)+'); '
                         'p.write_text('+repr('```json\n'+json.dumps(meta)+'\n```\nPosition\n')+'); '
                         'Path('+repr(str(fixture.evidence/'answer.sha256'))+').write_text(hashlib.sha256(p.read_bytes()).hexdigest())')

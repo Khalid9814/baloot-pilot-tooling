@@ -59,6 +59,35 @@ def preserve_incomplete(path, agent):
     path.rename(path.parent/('.'+agent+'-isolation-incomplete-'+uuid.uuid4().hex))
 
 
+def verify_position_answer(answer, evidence, directory, agent):
+    """Bind the sealed answer to this run and the exact current round context."""
+    receipt = verify(evidence)
+    meta, _ = document(answer)
+    cfg = json.loads((evidence/'config.json').read_text())
+    inputs, _ = document(directory/'inputs.md')
+    binding = dict(base=inputs['base'], inputs_sha256=sha(directory/'inputs.md'))
+    revision = directory/'revision.json'
+    if revision.exists() or revision.is_symlink():
+        from agreement_sources import read_regular
+        import hashlib
+        raw = read_regular(directory, 'revision.json')
+        context = json.loads(raw)
+        if type(context.get('round')) is not int or not 2 <= context['round'] <= 5:
+            raise ValueError('malformed revision context')
+        binding.update(round=context['round'], revision_sha256=hashlib.sha256(raw).hexdigest())
+    checks = dict(run_id=meta.get('run_id') == receipt['run_id'] == cfg.get('run_id'),
+                  author=meta.get('author') == agent == cfg.get('position_agent'),
+                  instance_id=bool(meta.get('instance_id')) and meta['instance_id'] == cfg.get('instance_id'),
+                  inputs_sha256=meta.get('inputs_sha256') == binding['inputs_sha256'],
+                  position=cfg.get('profile') == 'position' and cfg.get('position') == binding,
+                  time=bool(meta.get('time')) and meta['time'] == cfg.get('position_time'),
+                  answer_sha256=(evidence/'answer.sha256').read_text().strip() == sha(answer))
+    for field, valid in checks.items():
+        if not valid:
+            raise ValueError('position answer/evidence binding differs: '+field)
+    return receipt
+
+
 def acquire(a, deadline):
     inputs, _ = document(a.directory/'inputs.md')
     base, ih = inputs['base'], sha(a.directory/'inputs.md')
@@ -94,16 +123,13 @@ def acquire(a, deadline):
             run_owned(command,deadline=deadline,phase='position',stdin=subprocess.DEVNULL)
             meta, _ = document(answer)
             evidence = Path(os.environ.get('PILOT_ISOLATION_STATE', str(ROOT/'baloot-state')))/'isolation'/meta['run_id']
-            receipt = verify(evidence)
-            if (receipt['run_id'] != meta['run_id'] or meta.get('author') != a.agent or
-                    meta.get('inputs_sha256') != ih or (evidence/'answer.sha256').read_text().strip() != sha(answer)):
-                raise ValueError('position answer/evidence binding differs')
+            verify_position_answer(answer, evidence, a.directory, a.agent)
             # Stage on the destination filesystem. Answer creation commits the
             # pair; absence of an answer identifies recoverable partial copies.
             with tempfile.TemporaryDirectory(prefix='.'+agent+'-publication-',dir=a.directory) as stage:
                 staged=Path(stage)/'evidence'
                 shutil.copytree(evidence,staged)
-                verify(staged)
+                verify_position_answer(answer, staged, a.directory, a.agent)
                 if evidence_dest.exists():raise ValueError('position evidence appeared during acquisition')
                 staged.rename(evidence_dest)
                 try:

@@ -20,16 +20,22 @@ class Position(unittest.TestCase):
         self.directory=self.root/'agreement';self.directory.mkdir();self.repo=self.root/'repo';self.repo.mkdir()
         self.inputs=self.directory/'inputs.md';self.inputs.write_text('```json\n'+json.dumps(dict(base='a'*40, primary_evidence=[]))+'\n```\n')
         self.evidence=self.root/'baloot-state/isolation/run1';self.evidence.mkdir(parents=True)
+        self.metadata=dict(base='a'*40,run_id='run1',author='Codex',inputs_sha256=position.sha(self.inputs),
+                           instance_id='instance1',time='2026-11-12T20:41:04Z')
+        self.config=dict(profile='position',run_id='run1',position_agent='Codex',instance_id='instance1',
+                         position_time=self.metadata['time'],position=dict(base='a'*40,inputs_sha256=position.sha(self.inputs)))
+        (self.evidence/'config.json').write_text(json.dumps(self.config))
         self.fail_publish=True
     def argv(self,*extra):
         return ['packet-position.py','--agent','Codex','--directory',str(self.directory),'--repo',str(self.repo),'--model','fixture',*extra]
     def command(self,argv,**kw):
         argv=list(map(str,argv))
         if any('isolate.py' in a for a in argv):
-            answer=Path(argv[argv.index('-o')+1]);meta=dict(base='a'*40,run_id='run1',author='Codex',inputs_sha256=position.sha(self.inputs))
+            answer=Path(argv[argv.index('-o')+1]);meta=self.metadata
             answer.write_text('```json\n'+json.dumps(meta)+'\n```\nPosition\n')
             (self.evidence/'answer.sha256').write_text(position.sha(answer))
             (self.evidence/'receipt.json').write_text('{}')
+            (self.evidence/'config.json').write_text(json.dumps(self.config))
         elif any('safe-edit.py' in a for a in argv):
             if self.fail_publish:raise subprocess.CalledProcessError(1,argv)
             output,source=map(Path,argv[-2:])
@@ -78,6 +84,29 @@ class Position(unittest.TestCase):
         self.assertEqual(rejected.stat().st_mode & 0o777, 0o444)
         self.assertFalse((self.directory/'codex-position.md').exists())
         self.assertFalse((self.directory/'codex-isolation').exists())
+
+    def test_revision_publication_checks_its_own_context_and_run(self):
+        context=dict(round=2,positions=dict(Codex='my previous position',Claude='other previous position'),pilot_scope={})
+        revision=self.directory/'revision.json';revision.write_text(json.dumps(context))
+        self.config['position'].update(round=2,revision_sha256=position.sha(revision))
+        (self.evidence/'config.json').write_text(json.dumps(self.config))
+        self.fail_publish=False
+        self.assertEqual(self.invoke(),0)
+        output=self.directory/'codex-position.md'
+        # A correctly hashed answer still cannot claim another run, instance,
+        # agent, time or input digest, or consume changed previous positions.
+        for field in ('run_id','instance_id','author','time','inputs_sha256'):
+            with self.subTest(field=field):
+                original=output.read_bytes();meta=dict(self.metadata,**{field:'forged'})
+                output.write_text('```json\n'+json.dumps(meta)+'\n```\nPosition\n')
+                (self.evidence/'answer.sha256').write_text(position.sha(output))
+                with patch.object(position,'verify',return_value={'run_id':'run1'}), self.assertRaisesRegex(ValueError,'binding differs: '+field):
+                    position.verify_position_answer(output,self.evidence,self.directory,'Codex')
+                output.write_bytes(original)
+        (self.evidence/'answer.sha256').write_text(position.sha(output))
+        context['positions']['Claude']='changed other position';revision.write_text(json.dumps(context))
+        with patch.object(position,'verify',return_value={'run_id':'run1'}), self.assertRaisesRegex(ValueError,'binding differs: position'):
+            position.verify_position_answer(output,self.evidence,self.directory,'Codex')
 
     def test_repeated_rejections_never_overwrite_evidence(self):
         source = self.root/'answer'

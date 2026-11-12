@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_sha256": "b46128843936e92dcd54a3e3e258c3f144866e06c789f33f15a0904aa5cc3549",
+  "source_sha256": "aac8127f453fb2994a0c6012be6d653b8a22e8e8f5c4bf2f81b02b6a4b0d99a2",
   "preamble": "\nSTANDING LESSONS (Baloot; read /home/khalid/work/codex-tasks/BRIEF-CORE.md too — C19-C27 are binding):\n",
   "lessons": [
     {
@@ -9077,8 +9077,32 @@
     },
     {
       "id": 380,
-      "source_sha256": "6eccfe8cf5e4a58cf3a386ebc1371c1fdc52719ad071e5919efe5906ebf1e7a2",
-      "source_text": "380. 380: Owner questions that grant authority must be produced by the pilot from the same builder its verifier uses; a supervisor-typed question (CONTINUE-1726-C10, L2999) omitted the incident hash and the owner's approval could not be applied. Fixed in f276996: the pilot asks canonically once per incident and applies the Telegram answer itself. (2026-11-12)\n",
+      "source_sha256": "5114777bd36a6dec27d4583ed3c1b456e4a63eb5fb553b9b66001c86328a85af",
+      "source_text": "380. 380: Owner questions that grant authority must be produced by the pilot from the same builder its verifier uses; a supervisor-typed question (CONTINUE-1726-C10, L2999) omitted the incident hash and the owner's approval could not be applied. Fixed in f276996: the pilot asks canonically once per incident and applies the Telegram answer itself. (2026-11-12)\n\n",
+      "tags": [],
+      "applicability": {
+        "roles": [
+          "implementer",
+          "reviewer",
+          "supervisor"
+        ],
+        "flows": [
+          "*"
+        ]
+      },
+      "state": "behaviour",
+      "review_status": "unreviewed",
+      "delivery": "full-text",
+      "dependencies": [],
+      "operative": [],
+      "coverage": [],
+      "enforcement": null,
+      "replacement": null
+    },
+    {
+      "id": 381,
+      "source_sha256": "8305fd876ff533f70eb9c3b5c93384df9b96525924ff15a67b9df66c082f6c47",
+      "source_text": "381. 381: A release guard must compare only authoritative state. unhold.sh compared a revision that included derived bookkeeping (decision-inventory.json churn, owner-* delivery files), so a valid owner continue (L3000, #1726) was deferred and the escalation restored. Fixed in 48d0066: authority-only revision plus pilot retry of the same-grant release; #1726 released without supervisor hands. (2026-11-12)\n",
       "tags": [],
       "applicability": {
         "roles": [

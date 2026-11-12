@@ -323,6 +323,7 @@ queue_publish() { # Complete stdin becomes visible at one exact destination, ato
   rm -f "$tmp"; return "$rc"
 }
 packet_admit() { # Every route checks the exact reserved bytes at the final handoff.
+  PACKET_ADMISSION_GATES=""
   local pause_source=${PACKET_RESERVATION_SOURCE:-$1}
   if [ -z "${DED:-}" ] && [ -n "$(find "$S/pause-new-prs" -mmin -360 2>/dev/null)" ]; then
     case "${pause_source##*/}" in 00-*.md|01-*.md) ;; *) return 1 ;; esac
@@ -370,11 +371,35 @@ packet_admit() { # Every route checks the exact reserved bytes at the final hand
     titles=$(gh pr list -R "$R" --state open --limit 200 --json title --jq '.[].title') || return 1
     printf '%s\n' "$titles" | grep -q "FOLLOWUP-$src" && return 1
   fi
-  bash "$D/sup/queue-gate.sh" "$packet" > /dev/null
+  # queue-gate's legacy writer runs on a private observation copy. It cannot
+  # mutate the admitted packet; only a validated additive wait gate is returned.
+  local observation rc
+  observation=$(mktemp "$S/.admission-observation.XXXXXX") || return 1
+  cp "$packet" "$observation" || { rm -f "$observation"; return 1; }
+  bash "$D/sup/queue-gate.sh" "$observation" > /dev/null; rc=$?
+  PACKET_ADMISSION_GATES=$(python3 - "$packet" "$observation" <<'PYOBSERVATION'
+from pathlib import Path
+import re, sys
+def parts(name):
+    lines = Path(name).read_bytes().splitlines(keepends=True)
+    gates = [line for line in lines if line.startswith(b'GATE-MERGED:')]
+    if len(gates) > 1 or any(not re.fullmatch(rb'GATE-MERGED: *(?:[1-9][0-9]* *)+\n?', line) for line in gates):
+        raise ValueError('invalid prerequisite observation')
+    return b''.join(line for line in lines if not line.startswith(b'GATE-MERGED:')), set(gates[0][12:].split()) if gates else set()
+try:
+    before, old = parts(sys.argv[1]); after, new = parts(sys.argv[2])
+    if before != after or not old <= new: raise ValueError('admission changed task bytes or removed prerequisites')
+    if new != old: print(' '.join(n.decode() for n in sorted(new, key=int)))
+except (OSError, ValueError) as error:
+    sys.exit(str(error))
+PYOBSERVATION
+  ) || { rm -f "$observation"; return 1; }
+  rm -f "$observation"; return "$rc"
 }
 packet_reserve() { # Serialize only packet reservations; PR selection uses claim.sh.
   local source=$1 family=${2:-} dest snap
   local PACKET_RESERVATION_SOURCE=$1
+  local PACKET_ADMISSION_GATES=""
   (
     flock -w 30 6 || exit 1
     if [ -z "${DED:-}" ] && [ -n "$(find "$S/pause-new-prs" -mmin -360 2>/dev/null)" ]; then
@@ -385,6 +410,9 @@ packet_reserve() { # Serialize only packet reservations; PR selection uses claim
     snap=$(mktemp "$S/.reserved.XXXXXX") || exit 1
     cp "$dest" "$snap" || exit 1
     if ! packet_admit "$dest" "$family" || ! cmp -s "$dest" "$snap"; then
+      if [ -n "${PACKET_ADMISSION_GATES:-}" ] && cmp -s "$dest" "$snap"; then
+        { head -1 "$dest"; printf 'GATE-MERGED: %s\n' "$PACKET_ADMISSION_GATES"; tail -n +2 "$dest" | sed '/^GATE-MERGED:/d'; } > "$snap" || exit 1
+      fi
       # Return the original bytes if an admission tool changed its input.
       if [ ! -e "$source" ]; then mv -T "$snap" "$source"
       else queue_publish "$(rq_dir "$snap")/00-admission-held-slot$SLOT-$(basename "$dest")" < "$snap"; fi
@@ -490,7 +518,16 @@ c21_review() { # pr, immutable reviewed head; failure is infrastructure, never a
     "Adversarial pre-push review of git diff origin/main...HEAD in this worktree (Khalid9814/baloot-platform). Read AGENTS.md. Find only concrete P0/P1/P2 defects with a reproduction for each. Do not modify files. Output: one line per finding 'Pn | path:line | defect | reproduction', or exactly 'NO FINDINGS'." > "$lfile.log" 2>&1
   rc=$?
   if [ "$rc" != 0 ] || [ ! -s "$lfile" ] || ! python3 "$D/sup/launch_accounting.py" --session-ran "$lfile.log" 0 "$rc" || \
-      [ "$(git rev-parse HEAD)" != "$head" ] || ! grep -qE '^(NO FINDINGS|P[0-2] \| .+)$' "$lfile"; then
+      [ "$(git rev-parse HEAD)" != "$head" ] || ! python3 - "$lfile" <<'PYREVIEW'
+from pathlib import Path
+import re, sys
+text = Path(sys.argv[1]).read_text().strip()
+# Every line belongs to the closed result grammar. Prose qualifications and
+# mixed success/finding results cannot attest a completed review.
+finding = r'P[0-2] \| [^\s|]+:[1-9][0-9]* \| [^|\n]*\S[^|\n]* \| [^|\n]*\S[^|\n]*'
+sys.exit(0 if text == 'NO FINDINGS' or (text and all(re.fullmatch(finding, line) for line in text.splitlines())) else 1)
+PYREVIEW
+  then
     log "PR #$pr C21b infrastructure failure; no handoff; see $lfile.log"
     return 2
   fi
@@ -975,6 +1012,105 @@ PYINSTALL
   rc=$?; rm -f "$snapshot"; return "$rc"
 }
 # Lesson 209: archive and verify admission on khalidWorks before implementation; preserve append-only records.
+owner_grant() { # Central claim-held owner action: operation, PR, exact head/checkpoint, allowance cap.
+  local -a runner=(python3 -)
+  local state=$S
+  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then runner=($KW_SSH python3 -); state=$KW_S; fi
+  "${runner[@]}" "$D/sup" "$state" "$R" "$1" "$2" "$3" "$4" \
+    "${BALOOT_OWNER_LEDGER:-/home/khalid/work/codex-tasks/claude-ledger.md}" \
+    "${OWNER_CHAIN:-/home/khalid/work/codex-tasks/owner-answers.chain.tsv}" <<'PYGRANT'
+import fcntl, hashlib, json, os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from plan_owner import Owner, PAIR, AFFIRM
+state, repo, operation, pr, binding, cap, ledger, chain = sys.argv[2:]
+try:
+    if operation not in {'squash', 'continue'} or not pr.isdecimal(): raise ValueError('invalid owner action')
+    state = Path(state)
+    marker = state / (('squash-' if operation == 'squash' else 'owner-continue-')+pr)
+    with (state/'.owner-grant.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if marker.is_symlink() or not marker.is_file(): raise ValueError('regular grant record required')
+        raw = marker.read_bytes(); record = json.loads(raw)
+        if not isinstance(record, dict) or record.get('operation') != operation or record.get('repo') != repo or type(record.get('pr')) is not int or record['pr'] != int(pr):
+            raise ValueError('grant repository/PR/action mismatch; migrate legacy markers through verified owner evidence')
+        if operation == 'squash':
+            if record.get('head') != binding or len(binding) != 40 or any(c not in '0123456789abcdef' for c in binding): raise ValueError('grant is not for the current published head')
+            question = f'Squash published history for {repo} #{pr} head={binding}?'
+            subject = question
+            ceiling = binding
+        else:
+            checkpoint, allowance = record.get('checkpoint'), record.get('allowance')
+            if type(checkpoint) is not int or type(allowance) is not int or checkpoint < 0 or not 1 <= allowance <= int(cap): raise ValueError('bounded integer checkpoint/allowance required')
+            if int((state/f'fixcount-{pr}').read_text()) != int(binding): raise ValueError('central checkpoint changed')
+            if not checkpoint <= int(binding) <= checkpoint+allowance: raise ValueError('grant checkpoint is stale')
+            question = f'Continue repairs for {repo} #{pr} after checkpoint={checkpoint} for {allowance} additional rounds?'
+            subject = f'Continue repairs for {repo} #{pr} after checkpoint={checkpoint} for '
+            ceiling = checkpoint+allowance
+        owner = Owner({}, lambda: Path(ledger).read_text(), lambda: Path(chain).read_text())
+        blocks = [b for _, b in owner.blocks()]
+        block = owner.block(record['evidence_url']); pair = PAIR.fullmatch(block)
+        if not pair or pair[2] != question or pair[3].strip().rstrip('.!،').lower() not in AFFIRM: raise ValueError('no verified positive owner action')
+        if any(subject in later.split('Answer verbatim:', 1)[0] for later in blocks[blocks.index(block)+1:]): raise ValueError('owner grant superseded')
+        identity = hashlib.sha256(block.encode()).hexdigest()
+        directory = state/'owner-grants'
+        if directory.is_symlink(): raise ValueError('symlink grant receipt directory')
+        receipt = directory/f'{operation}-{pr}-{identity}.json'
+        if receipt.is_symlink(): raise ValueError('symlink grant receipt')
+        if receipt.exists():
+            saved = json.loads(receipt.read_bytes())
+            if operation == 'squash' or saved != record: raise ValueError('owner action already consumed or receipt changed')
+        else:
+            if operation == 'continue' and checkpoint != int(binding): raise ValueError('first consumption must match the actual checkpoint')
+            if marker.read_bytes() != raw: raise ValueError('grant changed during verification')
+            directory.mkdir(exist_ok=True)
+            with receipt.open('x') as stream:
+                json.dump(record, stream, sort_keys=True); stream.flush(); os.fsync(stream.fileno())
+            fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+            try: os.fsync(fd)
+            finally: os.close(fd)
+        if operation == 'squash': marker.unlink()
+        fd = os.open(state, os.O_RDONLY | os.O_DIRECTORY)
+        try: os.fsync(fd)
+        finally: os.close(fd)
+        print(ceiling)
+except Exception as error:
+    print(f'owner action refused: {error}', file=sys.stderr)
+    sys.exit(1)
+PYGRANT
+}
+phase_a_identity() { # Immutable input bytes, including ignored authority and already-dirty source.
+  python3 - "$W" "$@" <<'PYPURITY'
+import hashlib, json, os, stat, subprocess, sys
+from pathlib import Path
+def git(*args):
+    return subprocess.check_output(['git', '-c', 'core.fsmonitor=false', *args])
+allowed = set(sys.argv[2:])
+outputs = ('node_modules','build','dist','coverage','out','.next','.dart_tool','.pub-cache','.pub','.gradle')
+paths = set(git('ls-files', '-z', '--cached', '--others', '--exclude-standard').split(b'\0'))
+paths.update(git('ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--', '.',
+                 *[':(exclude,glob)**/'+d+'/**' for d in outputs],
+                 ':(exclude,glob).autopilot/npm-cache/**').split(b'\0'))
+inputs = [(os.fsdecode(p), Path(os.fsdecode(p))) for p in sorted(paths) if p and os.fsdecode(p) not in allowed]
+for name in ('config', 'config.worktree', 'info/exclude', 'HEAD'):
+    inputs.append(('git:'+name, Path(os.fsdecode(git('rev-parse', '--git-path', name).strip()))))
+work = Path(sys.argv[1])
+inputs.extend(('pilot:'+path.name, path) for path in sorted({*work.glob('*.md'), *work.glob('*.json')}))
+inputs.append(('pilot:setup-tree', work/'setup-tree'))
+rows = []
+for name, path in inputs:
+    try:
+        mode = path.lstat().st_mode
+        if stat.S_ISLNK(mode): data = os.fsencode(os.readlink(path))
+        elif stat.S_ISREG(mode): data = path.read_bytes()
+        else: raise ValueError('non-file input: '+name)
+        rows.append((name, mode, hashlib.sha256(data).hexdigest()))
+    except FileNotFoundError: rows.append((name, 'missing'))
+rows.append(('refs', os.fsdecode(git('show-ref', '--head'))))
+rows.append(('index', os.fsdecode(git('ls-files', '--stage', '-z')), os.fsdecode(git('ls-files', '-v', '-z'))))
+print(hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest())
+PYPURITY
+}
 LA_ARCH=${LA_ARCH:-/home/khalid/work/codex-tasks/libadmit-archive}
 la_put() { # <local file> <path relative to LA_ARCH>: the archive always lands on khalidWorks (sknana writes over KW_SSH, like mirror_esc)
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
@@ -1031,6 +1167,56 @@ PYADMISSION
   [ "$?" = 0 ] || return 1
   cp "$W/libadmit-retrieved.md" ".autopilot/$tc-libadmit.md" || return 1
   LA_TC=$tc
+}
+la_transition_pr() { # Explicit initial admission for adopted or already-verified legacy work.
+  local pr=$1 mode=$2 lookup before tc
+  LA_TRANSITION_NEW=""
+  la_get "by-pr/$pr" > "$W/transition-mapping"; lookup=$?
+  if [ "$lookup" = 0 ]; then
+    la_load_pr "$pr" && cp ".autopilot/$LA_TC-libadmit.md" "$W/libadmit-frozen.md"; return
+  fi
+  [ "$lookup" = 44 ] || return 1
+  case "$mode" in
+    adoption) [ "${adopt:-}" = "$pr" ] || return 1 ;;
+    legacy) [ -s "$W/admission-legacy-$pr" ] || return 1 ;;
+    *) return 1 ;;
+  esac
+  if [ ! -s .autopilot/task-packet.md ]; then
+    gh api "repos/$R/pulls/$pr/files?per_page=100" --paginate --slurp --jq '[.[][] | .filename]' > "$W/transition-files.json" || return 1
+    python3 - "$W/transition-files.json" > .autopilot/task-packet.md <<'PYTRANSITION'
+import json, sys
+from pathlib import Path
+files = json.loads(Path(sys.argv[1]).read_text())
+if not isinstance(files, list) or not files or any(not isinstance(p, str) or not p for p in files): sys.exit(1)
+print('EXPECTED_FILES: '+json.dumps(files))
+print('SAFETY_CHECK: same PR preparation, no edits outside EXPECTED_FILES; focused verification; keep draft.')
+PYTRANSITION
+    [ "$?" = 0 ] || return 1
+  fi
+  gh pr view "$pr" -R "$R" --json body --jq .body > .autopilot/pr-body-current.md || return 1
+  tc="ADOPT-PR-$pr"; LA_TC=$tc; LA_RB=$(git rev-parse HEAD) || return 1
+  printf 'PHASE A: establish admission for future %s work on PR #%s. Read AGENTS.md, .autopilot/task-packet.md, the current body and code. Write ONLY .autopilot/%s-libadmit.md: LIBRARY_ADMISSION entries for the preparation/repair APIs, NONE: with a specific reason, or STATE: DEPENDENCY_REQUEST. No other edits, body updates or commits. This transition does not attest that legacy commits had pre-code admission.\n' "$mode" "$pr" "$tc" > "$W/transition.md"
+  before=$(phase_a_identity ".autopilot/$tc-libadmit.md") || return 1
+  ISOLATION_FLOW=prep-library EFFORT=medium codex_run "$W/repo" "$W/transition.md" "$W/transition.out"
+  [ "$(phase_a_identity ".autopilot/$tc-libadmit.md")" = "$before" ] && [ -s ".autopilot/$tc-libadmit.md" ] || return 1
+  ! grep -qE '^\**STATE:|^\**(SCOPE_UPDATE_REQUIRED|LIBRARY_ADMISSION_MISSING):' "$W/transition.out" || return 1
+  grep -qE '^(LIBRARY_ADMISSION:|NONE:).+' ".autopilot/$tc-libadmit.md" && ! grep -qE '^STATE:' ".autopilot/$tc-libadmit.md" || return 1
+  la_archive "$tc" "$mode-transition" "$pr" || return 1
+  printf '%s\n' "$tc" > "$W/transition-mapping"
+  la_put "$W/transition-mapping" "by-pr/$pr" || return 1
+  cp "$W/libadmit-snap.md" "$W/libadmit-frozen.md" || return 1
+  LA_TRANSITION_NEW=1
+}
+la_transition_hold() { # Failed adoption/legacy migration needs a repairable, per-PR disposition.
+  local pr=$1
+  { echo "# PR #$pr admission transition failed before implementation"
+    echo "Inspect $W/transition.out and the archive/mapping; source work has not been authorized."
+    cat "$W/transition.out" 2>/dev/null; } > "$S/evidence-$pr.md"
+  printf '%s admission-transition %s\n' "$pr" "$S/evidence-$pr.md" > "$S/ESCALATE-$pr"
+  gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+  mirror_esc "$pr"; wake_sup "admission-$pr" "PR #$pr needs admission transition recovery: $S/evidence-$pr.md"
+  log "PR #$pr: admission transition held for recovery; no implementation writer"
+  exit 0
 }
 la_tc() { # TASK_CODE of the claimed item, reduced to a safe path component
   local tc
@@ -1241,9 +1427,14 @@ if [ -n "$fixpr" ]; then
   # granted at; the next checkpoint is 10 rounds later.
   # Lesson 132 (owner 2026-11-09 «الحد من الان 5 جولات ثم تقسيم»): the limit is baloot-state/fix-round-limit (single decision point,
   # default 5) and reaching it means SPLIT (owner pre-decided); the supervisor splits without asking. owner-continue-<pr> still extends.
-  _oc=$(cat "$S/owner-continue-$fixpr" 2>/dev/null || echo 0)
   _lim=$(cat "$S/fix-round-limit" 2>/dev/null | tr -dc 0-9); _lim=${_lim:-5}
-  if [ -z "$_infra_only" ] && [ "$cnt" -ge "$_lim" ] && [ $((cnt - _oc)) -ge "$_lim" ]; then  # lesson 142: an infra-only re-gate (no Codex) is not a fix round
+  _ceiling=$_lim
+  if [ "$cnt" -ge "$_lim" ] && [ -e "$S/owner-continue-$fixpr" ]; then
+    _ceiling=$(owner_grant continue "$fixpr" "$cnt" "$_lim") || {
+      _ceiling=$_lim; log "PR #$fixpr: continuation invalid; migrate owner-continue-$fixpr to a bound, chained checkpoint grant"
+    }
+  fi
+  if [ -z "$_infra_only" ] && [ "$cnt" -ge "$_ceiling" ]; then  # infrastructure-only execution consumes no writer allowance
     gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
     echo "$fixpr split-checkpoint rounds=$cnt limit=$_lim: SPLIT (owner rule lesson 132) $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
     log "PR #$fixpr: $cnt fix rounds (limit $_lim); SPLIT CHECKPOINT (lessons 115/132), paused until the supervisor splits it"
@@ -1537,8 +1728,10 @@ if [ -n "$fixpr" ]; then
     setup_tree || bail "integrated tree setup failed"
     REPAIR_TREE=$(nochange_snapshot_tree) || bail "cannot capture pre-writer tree"
     la_load_pr "$fixpr" || { log "INFRA: PR #$fixpr admission archive invalid/unavailable; no writer"; exit 0; }
+    if [ -z "$LA_TC" ]; then la_transition_pr "$fixpr" legacy || la_transition_hold "$fixpr"; fi
     LA_EXPECTED_TC=$LA_TC
     LA_NEW=""; _admission_retry=0
+    [ -z "${LA_TRANSITION_NEW:-}" ] || LA_NEW=1
     while :; do
     LA_TC=$(la_get "by-pr/$fixpr")
     if [ -n "${LA_EXPECTED_TC:-}" ] && { [ "$LA_TC" != "$LA_EXPECTED_TC" ] || ! la_get "$LA_TC/latest.md" > ".autopilot/$LA_TC-libadmit.md" || [ ! -s ".autopilot/$LA_TC-libadmit.md" ]; }; then
@@ -1554,7 +1747,12 @@ if [ -n "$fixpr" ]; then
         "(or STATE: DEPENDENCY_REQUEST with package@version, need, why installed libraries do not cover it, licence, official docs). If not, leave the file unchanged." \
         "Change NOTHING else: no source, test, doc or generated file, no merge, no commit. The pilot archives an appended version before the fix phase starts." > "$W/libadmit-fix.md"
       log "PR #$fixpr: fix-round phase A (library admission, $LA_TC)"
+      la_inputs=$(phase_a_identity ".autopilot/$LA_TC-libadmit.md") || bail "cannot capture phase A inputs"
       ISOLATION_FLOW=prep-library EFFORT=medium codex_run "$W/repo" "$W/libadmit-fix.md" "$W/libadmit-fix.out"
+      [ "$(phase_a_identity ".autopilot/$LA_TC-libadmit.md")" = "$la_inputs" ] || {
+        fix_escalate LIBADMIT_INPUT_CHANGED "Phase A changed immutable task/index/source/input bytes; no writer or archive."
+        exit 0
+      }
       if grep -qE '^STATE: *DEPENDENCY_REQUEST' ".autopilot/$LA_TC-libadmit.md" "$W/libadmit-fix.out"; then
         fix_escalate DEPENDENCY_REQUEST "$(cat ".autopilot/$LA_TC-libadmit.md"; cat "$W/libadmit-fix.out")"
         exit 0
@@ -1594,7 +1792,7 @@ if [ -n "$fixpr" ]; then
       exit 0
     fi
     _detail=""; [ -n "$_verdict" ] && _detail=$(cat .autopilot/round-verdict.json)
-    _legacy=$({ cat "$W/fix.out"; tail -c +"$((CODEX_LOG_OFFSET + 1))" "$W/fix.out.log"; } 2>/dev/null | grep -E '^\**STATE: *(SCOPE_UPDATE_REQUIRED|DEPENDENCY_REQUEST|BLOCKED|NEEDS_SUPERVISOR|AUTHORITY)|^\*\*SCOPE_UPDATE_REQUIRED:\*\*' || true)
+    _legacy=$(grep -E '^\**STATE: *(SCOPE_UPDATE_REQUIRED|DEPENDENCY_REQUEST|BLOCKED|NEEDS_SUPERVISOR|AUTHORITY)|^\*\*SCOPE_UPDATE_REQUIRED:\*\*|^\**LIBRARY_ADMISSION_MISSING:' "$W/fix.out" || true)
     case "$_verdict" in
       SCOPE_UPDATE_REQUIRED|NEEDS_SUPERVISOR|AUTHORITY) fix_escalate "$_verdict" "$_detail"; exit 0 ;;
       MAIN_DEFECT|STALE)
@@ -1612,13 +1810,19 @@ if [ -n "$fixpr" ]; then
         log "PR #$fixpr: $_verdict (checks-infra); re-gate, not counted"
         gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0 ;;
     esac
-    if [ -n "$_legacy" ]; then fix_escalate "decision needed" "$_legacy"; exit 0; fi
+    # A legacy final-answer assertion can contradict the structured result;
+    # arbitrary command transcripts never classify the task.
+    if [ -n "$_legacy" ] && [ "$_verdict" = CHANGED ]; then fix_escalate CONTRADICTORY_FINAL_ANSWER "$_legacy"; exit 0; fi
     _missing=""; [ "$_verdict" = LIBRARY_ADMISSION_MISSING ] && _missing=$_detail
     _first=$(head -1 "$W/fix.out")
     [[ "$_first" =~ ^\**LIBRARY_ADMISSION_MISSING: ]] && _missing=$_first
     if [ -n "$_missing" ]; then
       if [ "$_admission_retry" = 1 ] || [ -z "$LA_TC" ] || [ ! -s "$W/libadmit-frozen.md" ]; then
         fix_escalate DEPENDENCY_REQUEST "$_missing"; exit 0
+      fi
+      if nochange_has_repair "$fixpr" "$br"; then
+        fix_escalate ADMISSION_RETRY_DIRTY "Missing admission after source edits; retain the repair for supervised recovery to the verified baseline."
+        exit 0
       fi
       { echo; echo "## PHASE A MUST ADMIT (same-round request)"; printf '%s\n' "$_missing"; } >> "$S/evidence-$fixpr.md"
       cp "$S/evidence-$fixpr.md" .autopilot/fix-evidence.md
@@ -1673,12 +1877,6 @@ if [ -n "$fixpr" ]; then
   fi
   # Conflicts caused by main moving are not failures of the PR: they do not count toward escalation.
   [ -n "${_infra_only:-}" ] || { head -1 "$S/evidence-$fixpr.md" 2>/dev/null | grep -qE '\((conflicts|checks-infra)' || grep -qE '^# Local CI gate summary: [0-9]+ passed, 0 failed, [1-9]' "$S/evidence-$fixpr.md" 2>/dev/null; } || echo $((cnt + 1)) > "$S/fixcount-$fixpr"  # lessons 41, 49, 240 (failures all known-on-main: not a PR round)
-  # Supervisor 2026-11-07: an already-done squash (one commit on origin/main carrying the Codex trailers) retires the marker,
-  # wherever the squash ran (the marker is synced kW -> sknana, so a sknana squash cannot delete the kW copy).
-  if [ -e "$S/squash-$fixpr" ] && [ "$(git rev-list --count origin/main..origin/$br 2>/dev/null)" = 1 ] && \
-     git merge-base --is-ancestor origin/main "origin/$br" && git log -1 --format=%B "origin/$br" | grep -qx "Authored-by-agent: Codex"; then
-    rm -f "$S/squash-$fixpr"; log "PR #$fixpr: squash already done on the remote branch; marker retired"
-  fi
   # A pending squash marker is work by itself: do not take the no-change exit.
   if ! nochange_has_repair "$fixpr" "$br" && [ ! -e "$S/squash-$fixpr" ] && [ -z "$bodyupd" ] && [ -z "${_infra_only:-}" ]; then
     log "PR #$fixpr fix round $((cnt + 1)) produced no change"
@@ -1692,15 +1890,6 @@ if [ -n "$fixpr" ]; then
         echo "The previous fix phase needed an API that is not in the admission record. Phase A of the next round must APPEND a LIBRARY_ADMISSION line for it (installed library/API only; otherwise STATE: DEPENDENCY_REQUEST):"
         printf '%s\n' "$_lam"; } >> "$S/evidence-$fixpr.md"
       log "PR #$fixpr: LIBRARY_ADMISSION_MISSING carried into the evidence for the next phase A (lesson 322)"
-    fi
-    # Polish fix 2 (lesson 185, extends lesson 167 to fix rounds): a no-change round that reports a decision it cannot take
-    # (scope, dependency, history rewrite, policy) cannot be fixed by repeating it: escalate now with the agent's statement.
-    if grep -qE '^\**STATE: *(SCOPE_UPDATE_REQUIRED|DEPENDENCY_REQUEST|BLOCKED)' "$W/fix.out" "$W/fix.out.log" 2>/dev/null; then
-      { echo "# Why PR #$fixpr needs the supervisor (no-change round reports a decision it cannot take, $(date -u +%FT%TZ))"; grep -hE -A12 '^\**STATE: *(SCOPE_UPDATE_REQUIRED|DEPENDENCY_REQUEST|BLOCKED)' "$W/fix.out" "$W/fix.out.log" 2>/dev/null | head -40; } > "$S/evidence-$fixpr.md"
-      gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
-      echo "$fixpr decision-needed $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
-      wake_sup "esc-$fixpr" "PR #$fixpr: no-change round reports a scope/dependency/policy decision (lesson 185). Evidence: baloot-state/evidence-$fixpr.md"
-      log "PR #$fixpr: no-change round needs a supervisor decision; escalated (lesson 185)"; exit 0
     fi
     # A check failure with nothing to fix (transient) goes back to the queue: turning it ready again re-runs the CI.
     # Lesson 92 (owner 2026-11-09 "how did it find nothing?!", #1688): a no-change round is NOT proof of a transient failure.
@@ -1727,30 +1916,30 @@ if [ -n "$fixpr" ]; then
     gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0
   fi
   prep_gate_and_fix; gate=$?
-  # Supervisor 2026-10-31 (root fix, #1794: a private test key was removed from the tree but the secret scan walks REACHABLE HISTORY and the branch
-  # still carried the commit that added it; no plain push can fix that). Marker file baloot-state/squash-<pr> (written by the supervisor only) makes this
-  # slot collapse the branch into ONE commit on top of the already merged origin/main and push it with --force-with-lease. Safe by construction:
-  # only when origin/main is an ancestor of HEAD (the squash cannot revert main), only for this PR branch, lease protects against foreign pushes.
   sq=""
   if [ -e "$S/squash-$fixpr" ]; then
-    # main moves between rounds (2026-10-31 15:59Z: #1794 skipped because #1792 had just merged): bring it in first, exactly like the merge path does.
     git fetch -q origin main
     git merge-base --is-ancestor origin/main HEAD || premerge_main || true
     if git merge-base --is-ancestor origin/main HEAD; then
+      sqhead=$(git rev-parse "origin/$br") || exit 0
+      owner_grant squash "$fixpr" "$sqhead" 1 > "$W/squash-authorized-head" || {
+        fix_escalate AUTHORITY "Squash refused: need a fresh chained owner grant for $R #$fixpr head=$sqhead; bare/stale markers cannot authorize history rewrites."
+        exit 0
+      }
       sqmsg=$(gh pr view "$fixpr" -R "$R" --json title -q .title 2>/dev/null); sqmsg=${sqmsg:-"squashed PR #$fixpr"}
-      if git reset -q --soft origin/main && git commit -q --no-verify -m "$sqmsg" -m "Squashed by the autopilot (supervisor marker squash-$fixpr): reachable history had to be rewritten." -m "Co-Authored-By: Codex <noreply@openai.com>
+      if git reset -q --soft origin/main && git commit -q -m "$sqmsg" -m "Squashed by the autopilot under a one-shot exact-head owner grant." -m "Co-Authored-By: Codex <noreply@openai.com>
 Authored-by-agent: Codex"; then
-        sq=1; log "PR #$fixpr: branch squashed into one commit on origin/main (history rewrite requested by the supervisor)"
+        sq=1; log "PR #$fixpr: branch squashed under a consumed exact-head owner grant"
         prep_gate_and_fix; gate=$?   # deep review 2026-11-08: the squash brought in main and regenerated files; gate THAT tree
       else
-        log "PR #$fixpr: squash FAILED, pushing normally"
+        task_incident owner-squash-commit-rejected "$sqhead"; exit 0
       fi
     else
       log "PR #$fixpr: squash requested but origin/main is not merged yet; skipping this round"
     fi
   fi
   [ "$gate" = 0 ] || { gate_failed "$fixpr"; exit 0; }
-  pe=$(gpush -q ${sq:+--force-with-lease="$br:$(git rev-parse "origin/$br")"} origin "HEAD:$br" 2>&1) || {
+  pe=$(gpush -q ${sq:+--force-with-lease="$br:$sqhead"} origin "HEAD:$br" 2>&1) || {
     log "push failed for #$fixpr: $(printf '%s' "$pe" | sed 's/\x1b\[[0-9;]*m//g' | tr '\n' ' ' | head -c 400)"
     # Lesson 50 (#1672: round 4 fixed the finding but the push died in a network outage; the lost round still counted and the PR
     # escalated): a round whose push failed for a NETWORK reason (after gpush's retries) is not counted toward escalation.
@@ -1809,6 +1998,7 @@ if [ -n "$adopt" ]; then
     gh pr edit "$adopt" -R "$R" --remove-label autopilot --remove-label autopilot:preparing --add-label autopilot:hold > /dev/null; exit 0
   fi
   setup_tree || bail "integrated adoption tree setup failed"
+  la_transition_pr "$adopt" adoption || la_transition_hold "$adopt"
   log "preparing open PR #$adopt ($br, effort ${EFFORT:-medium}) in $W"
   cat > "$W/prep.md" <<EOF
 You are preparing pull request #$adopt (branch $br) of Khalid9814/baloot-platform so it can be merged next. Work in this checkout.
@@ -1820,6 +2010,7 @@ them by hand. Make sure the PR still does what its title says and nothing else. 
 $GATE_PROMPT
 Commit your work (merge commit plus any fix commits). Do not push.
 EOF
+  printf '\nUse the pilot-established admission .autopilot/%s-libadmit.md for future preparation edits. Repeat its entries under LIBRARY_ADMISSION in the complete corrected .autopilot/pr-body-update.md. Existing commits predate this transition; never claim otherwise.\n' "$LA_TC" >> "$W/prep.md"
   codex_run "$W/repo" "$W/prep.md" "$W/prep.out"
   if [ -n "$(git diff --name-only --diff-filter=U)" ] || [ -e "$(git rev-parse --git-dir)/MERGE_HEAD" ]; then
     git merge --abort 2>/dev/null; log "PR #$adopt preparation left conflicts; will retry"
@@ -1943,7 +2134,6 @@ if [ -n "$a1_id" ]; then
   fi
 fi
 { echo "slot $SLOT $(date -u +%FT%TZ): $(head -2 .autopilot/chosen-item.txt | tr '\n' ' ')"; } > "$S/claims/slot$SLOT"
-trap 'pg_stop; rm -f "$S/claims/slot$SLOT" ${fixpr:+"$S/working-$fixpr"} ${adopt:+"$S/working-$adopt"} ${newpr:+"$S/working-$newpr"}; release_pr "${fixpr:-}"; release_pr "${adopt:-}"' EXIT
 flock -u 7
 log "claimed roadmap item: $(head -1 .autopilot/chosen-item.txt)"
 # Branch from the freshest main right before implementing: main moves while slots choose (AGENTS.md section 0 stops
@@ -2002,7 +2192,9 @@ EOF
   cat "$W/task.md"
   echo "----- END OF TASK. PHASE A: write ONLY .autopilot/$LA_TC-libadmit.md (or .autopilot/NO_TASK.md). -----"; } > "$W/libadmit.md"
 log "phase A: library admission for $LA_TC in $W"
+LA_INPUTS=$(phase_a_identity ".autopilot/$LA_TC-libadmit.md" .autopilot/NO_TASK.md) || la_stop "cannot capture phase A inputs"
 ISOLATION_FLOW=prep-library EFFORT=medium codex_run "$W/repo" "$W/libadmit.md" "$W/libadmit.out"
+[ "$(phase_a_identity ".autopilot/$LA_TC-libadmit.md" .autopilot/NO_TASK.md)" = "$LA_INPUTS" ] || la_stop "phase A changed immutable task/index/source/input bytes"
 if [ ! -e .autopilot/NO_TASK.md ]; then
   [ "$(git rev-parse HEAD)" = "$LA_HEAD" ] || la_stop "phase A moved HEAD (it must not commit)"
   la_st=$(git status --porcelain --untracked-files=all)

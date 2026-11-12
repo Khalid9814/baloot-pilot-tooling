@@ -92,13 +92,13 @@ class PositionContractTests(unittest.TestCase):
 
     def test_heading_bullet_and_prose_before_block_still_refused(self):
         for prefix in ('# Position', '- Position', 'Here is my position:'):
-            with self.subTest(prefix=prefix), self.assertRaisesRegex(ValueError, 'BASE_BRANCH'):
+            with self.subTest(prefix=prefix), self.assertRaisesRegex(ValueError, 'EXPECTED_FILES'):
                 pa.validate_position(' \n'+prefix+'\n'+self.compliant())
 
     def test_blank_line_inside_block_still_refused(self):
         for blank in ('', ' \t'):
-            with self.subTest(blank=blank), self.assertRaisesRegex(ValueError, 'WORK_BRANCH'):
-                pa.validate_position(self.compliant().replace('WORK_BRANCH:', blank+'\nWORK_BRANCH:'))
+            with self.subTest(blank=blank), self.assertRaisesRegex(ValueError, 'SAFETY_CHECK'):
+                pa.validate_position(self.compliant().replace('SAFETY_CHECK:', blank+'\nSAFETY_CHECK:'))
 
     def test_json_bad_paths_refused_by_the_producer_parser(self):
         for paths in (['../escape.md'], ['/absolute.md'], ['docs/*.md'], ['docs/./x.md'],
@@ -111,9 +111,9 @@ class PositionContractTests(unittest.TestCase):
     def test_no_missing_duplicate_reordered_or_multiline_single_line_headers(self):
         body = self.compliant()
         lines = body.splitlines()
-        cases = [body.replace('BASE_BRANCH: fixture\n', ''),
-                 body.replace('BASE_BRANCH: fixture', 'BASE_BRANCH: '),
-                 body.replace('BASE_BRANCH: fixture', 'BASE_BRANCH:fixture'),
+        cases = [body.replace('SAFETY_CHECK: fixture\n', ''),
+                 body.replace('SAFETY_CHECK: fixture', 'SAFETY_CHECK: '),
+                 body.replace('SAFETY_CHECK: fixture', 'SAFETY_CHECK:fixture'),
                  '\n'.join([lines[1], lines[0], *lines[2:]]),
                  body+'\nEXPECTED_FILES: ["docs/x.md"]\n',
                  body.replace('EXPECTED_FILES: ["docs/x.md"]\n', ''),
@@ -139,7 +139,7 @@ class PositionContractTests(unittest.TestCase):
             self.assertIn(rule, contract)
 
     def test_owner_fields_are_pilot_supplied_in_the_shared_contract(self):
-        for key in ('ISSUE_NUMBER', 'TASK_CODE', 'TASK_TITLE', 'OBJECTIVE'):
+        for key in ('ISSUE_NUMBER', 'TASK_CODE', 'TASK_TITLE', 'OBJECTIVE', 'BASE_BRANCH', 'WORK_BRANCH'):
             self.assertNotIn(key, pa.POSITION_KEYS)
             self.assertIn(key, pa.position_contract())
         self.assertIn('pilot supplies', pa.position_contract())
@@ -149,7 +149,7 @@ class PositionContractTests(unittest.TestCase):
         keys = tuple(line.partition(':')[0] for line in pa.position_template().splitlines())
         self.assertEqual(keys, pa.POSITION_KEYS)
         self.assertEqual(tuple(key for key in pa.COMPLETE if key not in
-                               ('ISSUE_NUMBER', 'TASK_CODE', 'TASK_TITLE', 'OBJECTIVE')),
+                               ('ISSUE_NUMBER', 'TASK_CODE', 'TASK_TITLE', 'OBJECTIVE', 'BASE_BRANCH', 'WORK_BRANCH')),
                          pa.POSITION_KEYS[:-3])
         with patch.object(ap.chooser(), 'parse_expected', wraps=ap.chooser().parse_expected) as parser:
             # The function shared by the chooser is also used for position validation.

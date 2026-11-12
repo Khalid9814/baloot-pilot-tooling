@@ -22,6 +22,7 @@ from plan_errors import Fatal
 from plan_live_inputs import gh
 from plan_owner import Owner
 from pilot_git import command as git_command, environment as git_environment
+from packet_fields import BRANCH_RULE, PILOT_KEYS, position_content
 
 ROOT = Path(__file__).resolve().parent.parent
 TASKS = Path('/home/khalid/work/codex-tasks')
@@ -45,9 +46,13 @@ def review_live(directory, agent, packet, model):
     documents = {name:(directory/name).read_text() for name in
                  ('inputs.md', 'codex-position.md', 'claude-position.md', 'candidate-packet.md', 'original-packet.md')
                  if (directory/name).exists()}
+    documents = {name:position_content(text) if name.endswith('-position.md') else text
+                 for name, text in documents.items()}
     prompt = ('You are '+agent+' reviewing FIXED independent positions for packet agreement. '
               'The positions were independently isolated; this reconciliation session is not a position. '
               'Compare BOTH positions, the owner inputs and any existing candidate against the proposed final. '
+              'The pilot supplies '+', '.join(PILOT_KEYS)+'; branch defaults: '+BRANCH_RULE+'. '
+              'Ignore copies of these keys in positions and candidates; the final uses pilot authority. '
               'Agree only if ALL substantive scope, approach, safety, verification and README choices are equivalent. '
               'Differences in prose alone can be reconciled. Any material disagreement, missing owner intent or '
               'game-rule question MUST be disagree and questions must name it. Do not settle differences, rewrite '

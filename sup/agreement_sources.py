@@ -10,14 +10,14 @@ from pathlib import Path
 import re
 import stat
 
-from packet_fields import EXACT_PATH, section
+from packet_fields import BRANCH_RULE, EXACT_PATH, section
 
 TASKS = Path('/home/khalid/work/codex-tasks')
 ADMIN_SOURCE = 'pilot:plan-administration'
 # Extracted from prep.sh's recorded administrative defaults, owner #1527 c6769881753.
 PLAN_ISSUE = '1527'
-ADMIN_DEFAULTS = ('Plan administrative defaults (owner #1527 c6769881753): ISSUE 1527, BASE main, '
-                  'WORK_BRANCH codex/<task-code lowercase>, draft PR, merge gate, README gate.')
+ADMIN_DEFAULTS = ('Plan administrative defaults (owner #1527 c6769881753): ISSUE 1527, '+
+                  BRANCH_RULE+', draft PR, merge gate, README gate.')
 HEX = re.compile(r'[0-9a-f]{64}')
 
 

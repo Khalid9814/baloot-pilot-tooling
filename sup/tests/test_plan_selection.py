@@ -90,12 +90,40 @@ class SliceOutput(Base):
 
     def test_unreadable_or_malformed_plan_cli(self):
         self.plan_path.write_text('{')
-        command = ['python3', str(SUP / 'plan-next.py'), '--slice-id', '--plan', str(self.plan_path)]
+        # The real CLI publishes durable errors. Its subprocess may write only
+        # under this fixture, even if a later regression drops --state again.
+        guard = self.root / 'sitecustomize.py'
+        guard.write_text("""import os, sys
+from pathlib import Path
+root = Path(os.environ['PLAN_TEST_WRITE_ROOT']).resolve()
+def inside(path):
+    if isinstance(path, int): return
+    p = Path(os.fsdecode(path)).resolve()
+    if p != root and root not in p.parents:
+        raise PermissionError('chooser test write outside fixture: ' + str(p))
+def audit(event, args):
+    if event == 'open':
+        mode, flags = args[1:3]
+        if (isinstance(mode, str) and any(c in mode for c in 'wax+')) or (isinstance(flags, int) and flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC)):
+            inside(args[0])
+    elif event in ('os.mkdir', 'os.remove', 'os.rmdir', 'os.chmod'):
+        inside(args[0])
+    elif event in ('os.rename', 'os.link', 'os.symlink'):
+        inside(args[0]); inside(args[1])
+sys.addaudithook(audit)
+""")
+        env = dict(os.environ, PLAN_TEST_WRITE_ROOT=str(self.root),
+                   PYTHONPATH=str(self.root), PYTHONDONTWRITEBYTECODE='1')
+        command = ['python3', '-B', str(SUP / 'plan-next.py'), '--slice-id', '--plan', str(self.plan_path),
+                   '--state', str(self.state)]
         for missing in (False, True):
             if missing:
                 self.plan_path.unlink()
-            result = subprocess.run(command, capture_output=True, text=True)
-            self.assertEqual((result.returncode, result.stdout), (2, 'NO_TASK\n'))
+            result = subprocess.run(command, capture_output=True, text=True, env=env, timeout=10)
+            self.assertEqual((result.returncode, result.stdout), (2, 'NO_TASK\n'), result.stderr)
+            action = json.loads((self.state / 'plan-next-action.json').read_text())
+            self.assertEqual(action['severity'], 'CRIT')
+            self.assertEqual(action['details']['result'], 'ERROR')
 
     def test_revoked_pilot_dryrun_receipt_refuses_handoff(self):
         self.receipt_ok();packet=self.packet(self.plan['slices'][1]);env=self.env()

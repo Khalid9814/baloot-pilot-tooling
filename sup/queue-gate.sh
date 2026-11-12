@@ -38,14 +38,18 @@ import sys
 sys.path.insert(0, sys.argv[1])
 from nochange_preflight import packet_paths
 text = Path(sys.argv[2]).read_text()
-headers = list(re.finditer(r'^EXPECTED_FILES:(.*(?:\n(?![A-Z][A-Z_ ]*:).*)*)', text, re.M))
+# A field ends at either the next canonical field or a Markdown section.
+# Count declarations independently so a later section cannot hide duplicates.
+headers = list(re.finditer(r'^EXPECTED_FILES:', text, re.M))
 if len(headers) != 1:
     sys.exit('scope unavailable: need one EXPECTED_FILES section')
-section = headers[0][1].strip()
+tail = text[headers[0].end():]
+boundary = re.search(r'\n(?=[A-Z][A-Z_ ]*:|#{1,6}\s)', tail)
+section = tail[:boundary.start() if boundary else len(tail)].strip()
 if section.startswith('['):
     paths = json.loads(section)
 else:
-    paths = packet_paths(text)
+    paths = packet_paths('EXPECTED_FILES: ' + section)
 if (not isinstance(paths, list) or not paths or
         any(not isinstance(p, str) or not p or p.startswith('-') or
             PurePosixPath(p).is_absolute() or str(PurePosixPath(p)) != p or

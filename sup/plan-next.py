@@ -16,6 +16,7 @@ from contextlib import contextmanager, nullcontext
 import hashlib
 import json
 import math
+import signal
 import os
 import re
 import subprocess
@@ -151,7 +152,7 @@ def section(lines, name):
     i = idx[0]
     body = [lines[i][len(name) + 1:]]
     for l in lines[i + 1:]:
-        if HEADER.match(l):
+        if HEADER.match(l) or re.match(r'^#{1,6}\s', l):
             break
         body.append(l)
     return '\n'.join(body)
@@ -159,8 +160,7 @@ def section(lines, name):
 def parse_expected(lines):
     """Exact path list of a packet; any token that is not an exact path makes it unparseable."""
     sec = section(lines, 'EXPECTED_FILES')
-    if sec is None:
-        return None, ['EXPECTED_FILES missing or repeated']
+    if sec is None:return None, ['EXPECTED_FILES missing or repeated']
     if sec.lstrip().startswith(('[', '{')):
         try:
             paths = json.loads(sec)
@@ -170,24 +170,18 @@ def parse_expected(lines):
                 any(not isinstance(path, str) or not EXACT_PATH.fullmatch(path) or
                     any(part in ('.', '..') for part in path.split('/')) for path in paths)):
             return None, ['EXPECTED_FILES JSON must be a nonempty exact-path array']
+        if len(set(paths)) != len(paths):return None, ['EXPECTED_FILES duplicate paths']
         return paths, []
-    # Retained pre-JSON packets keep their existing explicit legacy parser.
-    paths, bad = [], []
-    for tok in re.split(r'[,\s]+', sec):
-        tok = tok.strip('`"\'').rstrip('.;')
-        if tok in ('', '-', '*'):
-            continue
-        if EXACT_PATH.fullmatch(tok) and '..' not in tok.split('/') and ('/' in tok or re.search(r'\.[A-Za-z0-9]+$', tok)):
-            paths.append(tok)
-        else:
-            bad.append(tok)
-    return paths, bad
+    from nochange_preflight import packet_paths
+    paths = packet_paths('EXPECTED_FILES: ' + sec)
+    tokens = [t.strip('`\"\'').rstrip('.;') for t in re.split(r'[,\s]+',sec) if t not in ('','-','*')]
+    bad = [t for t in tokens if t not in paths] + [p for p in paths if not EXACT_PATH.fullmatch(p) or any(x in ('.','..') for x in p.split('/'))]
+    return (paths, bad) if paths else (None, ['EXPECTED_FILES empty'])
 
 def task_code(text):
     m = re.search(r'^TASK_CODE:\s*(\S+)', text, re.M)
     return m.group(1) if m else None
 
-# ---------------------------------------------------------------- live environment
 class Env:
     """Every live input. main() fills it from GitHub, git and disk; tests inject fakes."""
 
@@ -214,7 +208,6 @@ class Env:
         self.round3_failed = False
         self.claim_live = lambda sid: False
 
-# ---------------------------------------------------------------- decision
 def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
     slices = sorted(plan['slices'], key=lambda s: s['order'])
     by_id = {s['slice_id']: s for s in slices}
@@ -304,6 +297,20 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
                 raw.append(x.split()[0] if key == 'serialized_after' and isinstance(x, str) and x.split() else x)
         return list(dict.fromkeys(raw)) if all(isinstance(x, str) for x in raw) else None
 
+    # Maintenance must run even when every eligible slice waits on an open holder.
+    if env.locks is not None and env.reserve and not agreement_report:
+        try:
+            if any(signal.getitimer(signal.ITIMER_REAL)):raise LockRefused('maintenance timer already in use')
+            def expired(*_):raise LockRefused('lock maintenance deadline exhausted')
+            handler=signal.signal(signal.SIGALRM,expired)
+            try:
+                signal.setitimer(signal.ITIMER_REAL,1)
+                with env.locks.transaction():env.locks.recover()
+            finally:
+                signal.setitimer(signal.ITIMER_REAL,0);signal.signal(signal.SIGALRM,handler)
+            lock_recovery += env.locks.log + ['blocked lock: '+r['path']+' held by '+r['slice_id'] for r in env.locks.blocked]
+        except (LockRefused, OSError, ValueError) as error:
+            lock_recovery.append('lock maintenance unavailable: '+str(error))
     # lock holders over all open PRs and live claims (case f); two holders of one lock = ambiguous
     lock_holders = {}
     for s in slices:
@@ -413,7 +420,7 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
             return [l[len('CONFLICT'):].strip() for l in out.splitlines() if l.startswith('CONFLICT')] or ['overlapcheck CONFLICT']
         raise Fatal(f'overlapcheck --self-task {sid} failed (rc={rc}): {out.strip()[-300:]}')
 
-    skipped, packet_requests, waiting_owner, checks_ready = [], [], [], []
+    skipped, packet_requests, waiting_owner, checks_ready, lock_waits = [], [], [], [], []
     admit = None
     agreement_ready = []
 
@@ -429,7 +436,7 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
             skip(sid, 'DONE')
             continue
         if strict and kind!='OWNER':
-            problem=completion.admission_problem(s)
+            problem=completion.admission_problem(s,new_admission=True,started=env.started | claimed)
             if problem:skip(sid,problem);continue
         gen = [k for k in GENERATED_KEYS if k in s]
         if gen:
@@ -476,6 +483,7 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
             continue
         held = [f'{x} <- {h}' for x in lf for h in sorted(lock_holders.get(x, ()))]
         if held:
+            lock_waits.append(dict(slice_id=sid,holders=held))
             skip(sid, 'lock held: ' + '; '.join(held))
             continue
         packet, req = packet_check(s)
@@ -511,7 +519,7 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
                      claim_line=f'{sid}: {s.get("title", "")}'[:300])
         break
 
-    out = dict(skipped=skipped[:max_reasons], skipped_total=len(skipped), packet_requests=packet_requests,
+    out = dict(lock_waits=lock_waits[:max(1,max_reasons)],lock_wait_total=len(lock_waits),skipped=skipped[:max_reasons], skipped_total=len(skipped), packet_requests=packet_requests,
                waiting_for_owner=waiting_owner, checks_ready=checks_ready, lock_violations=lock_violations,
                lock_recovery=lock_recovery, ambiguous_completions=sorted(set(ambiguous)), ignored_records=ignored, completion_problems=completion.problems if strict else {},
                deferral_effects=completion.deferral_effects() if strict else {})
@@ -527,7 +535,6 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
         out.update(result='NONE')
     return out
 
-# ---------------------------------------------------------------- case g: receipt
 def sha256_file(p):
     return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 
@@ -543,11 +550,7 @@ def verify_receipt(path, files=None):
     return legacy_verify(path,files or RECEIPT_FILES,CASES)
 
 def owner_start_override(plan):
-    """Lesson 328 waives the a-z receipt for the approved v53 bytes only.
-
-    Both the plan approval and the start answer use the existing full-chain
-    verifier. A timestamp appearing in an unverified chain is not authority.
-    """
+    """Lesson 328 waiver binds approved bytes and the latest chained decisions."""
     from plan_receipt import APPROVED
     from plan_owner import Owner
     if plan.get('_source_sha256') != APPROVED:
@@ -563,7 +566,9 @@ def owner_start_override(plan):
         if (len(approvals) != 1 or APPROVED not in approvals[0] or
                 'Answer verbatim: «اعتمد الخطة»' not in approvals[0]):
             return False
+        owner.current('PLAN-APPROVAL', {}, approvals[0], {})
         block = owner.block('ledger:' + stamp)
+        owner.current('PLAN-START-WITHOUT-RECEIPT', {}, block, {})
         return bool(re.fullmatch(r'- ' + re.escape(stamp) +
             r' OWNER chat PLAN-START-WITHOUT-RECEIPT Question: «[^»]+» Answer verbatim: «نعم»', block))
     except (OSError, ValueError, KeyError, TypeError, IndexError):
@@ -619,7 +624,6 @@ def executable_problems(plan, receipt, files=None):
         probs += verify_receipt(receipt, files)
     return probs
 
-# ---------------------------------------------------------------- real environment
 from plan_live_inputs import gh_log, gh, snapshot
 
 def norm_open(prs):
@@ -689,15 +693,10 @@ def git_merges_since(repo, base, merged_prs=None, index=None):
 
 
 def fetch_all_merged(state):
-    """All REST pages, base main, explicit shape validation; memoized per exact GitHub main head.
-
-    Lesson 349: every main tick re-paged the whole closed-PR history (about 18 calls), which with the agreement
-    producer exhausted the 5000/h API budget. The merged-into-main set changes only when main moves, so the full
-    listing is reused while GitHub's main head SHA (one call, read fresh every time) is unchanged."""
+    """Complete main REST inventory cached outside /tmp by exact main SHA (lesson 349)."""
     head = gh(state, ['api', f'repos/{REPO}/branches/main', '--jq', '.commit.sha']).strip()
     if not re.fullmatch(r'[0-9a-f]{40}', head):
         raise Fatal('main head unreadable for the merged-PR listing')
-    # Not under /tmp/ghcache-*: that directory is wiped by another cleaner, which defeated the memo (lesson 349).
     import gzip
     memo = Path.home() / '.cache' / 'baloot-merged' / f'plan-next-{head}.json.gz'
     if memo.is_file() and not memo.is_symlink():
@@ -1014,8 +1013,9 @@ def publish_action(state, plan, out, input_identity=None):
     """Durable, deduplicated supervisor diagnostic; stdout stays NO_TASK."""
     path = Path(state)/'plan-next-action.json'
     actionable = out.get('result') in ('ERROR', 'NOT_EXECUTABLE') or any(out.get(key) for key in
-        ('packet_requests', 'checks_ready', 'waiting_for_owner', 'completion_problems', 'lock_violations', 'ambiguous_completions'))
-    actionable = actionable or any(any(word in item.get('reason', '') for word in ('lock acquisition refused', 'evidence unresolved', 'malformed', 'lock held; actual admission')) for item in out.get('skipped', []))
+        ('packet_requests', 'checks_ready', 'waiting_for_owner', 'completion_problems', 'lock_violations', 'lock_wait_total', 'ambiguous_completions'))
+    actionable = actionable or any(any(word in item.get('reason', '') for word in ('lock acquisition refused', 'evidence unresolved', 'malformed', 'lock held:')) for item in out.get('skipped', []))
+    actionable = actionable or any(r.startswith(('blocked lock:', 'lock maintenance unavailable:')) for r in out.get('lock_recovery', []))
     if not actionable:
         path.unlink(missing_ok=True)
         return

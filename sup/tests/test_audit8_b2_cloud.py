@@ -9,6 +9,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path(os.environ.get('AUDIT8_B2_CLOUD', ROOT / 'baloot-autoreview-cloud.sh'))
 HEAD = 'a' * 40
+ATTEMPT = 'audit8-fixture-attempt'
+INPUT = 'd' * 64
 
 
 class Cloud(unittest.TestCase):
@@ -22,6 +24,10 @@ class Cloud(unittest.TestCase):
         self.c = self.root / 'autoreview/cloud'
         self.s = self.root / 'baloot-state'
         (self.c / 'pool').write_text('session\n')
+        # G120: dispatch includes current permanent system policy.
+        (self.c / 'system.md').write_text('CURRENT SYSTEM POLICY\n')
+        # G110: guidance must pass the shared publisher before installation.
+        (self.root / 'sup/publish-guidance.sh').write_text('cp "$2" "$FIXTURE/baloot-state/guidance-$1.md"\n')
         (self.root / 'rules/standing-lessons.md').write_text('CURRENT POLICY\n')
         (self.root / 'sup/ghwrap.sh').write_text('_gh_call(){ command gh "$@"; }; export -f _gh_call\n')
         shadow = (ROOT / 'sup/shadow.sh').read_text().replace('/home/khalid/work/baloot-autopilot3', str(self.root))
@@ -49,7 +55,7 @@ if a[:2]==['pr','edit']:
 if a[:2]==['pr','list']:
  print(('8 '+s['pr']['head']['sha']+' unrelated') if s.get('saturated') else ('7 '+s['pr']['head']['sha']+' autopilot:prepared'));sys.exit()
 if a[:2]==['api','graphql']:
- print(s['threads']);sys.exit()
+ print(s['threads'] if '--jq' in a else json.dumps({'nodes': [{'isResolved': False}] * s['threads'], 'pageInfo': {'hasNextPage': False}}));sys.exit()
 if a and a[0]=='api':
  endpoint=next((x for x in a if x.startswith('repos/')), '')
  if 'comments' in endpoint:
@@ -78,11 +84,17 @@ exit "${DISPATCH_RC:-0}"
 
     def comment(self, verdict='CHANGES REQUESTED', cid=1, extra=''):
         return {'id': cid, 'created_at': '2026-11-12T00:00:00Z',
-                'body': f'Claude review {verdict} at head {HEAD}\n## Blocking findings\nFix body\n'+extra}
+                # G105/G109: result coordinates and actionable structured findings.
+                'body': (f'Claude review {verdict} at head {HEAD}\n'
+                         f'REVIEW-ATTEMPT: {ATTEMPT}\nREVIEW-INPUT: {INPUT}\n'
+                         '## Blocking findings\nsup/example.py:12 causes a concrete failure\n'
+                         '## Repair guidance\nRepair the concrete failure with a failing-first test.\n'
+                         'REVIEW-FINDINGS: [{"path":"sup/example.py","line":12,"reason":"Concrete failure"}]\n'+extra)}
 
     def busy(self, age=0):
         import time
-        p = self.c / 'busy/session'; p.write_text(f'7 {HEAD} {int(time.time())-age}\n'); return p
+        # G105: bind fetched results to this acknowledged job, never a legacy head alone.
+        p = self.c / 'busy/session'; p.write_text(f'7 {HEAD} {int(time.time())-age} 0 acknowledged {ATTEMPT} {INPUT} session\n'); return p
 
     def run_bridge(self, **env):
         (self.root / 'state.json').write_text(json.dumps(self.state))
@@ -170,7 +182,9 @@ exit "${DISPATCH_RC:-0}"
         self.run_bridge(NODISPATCH='1')
         self.assertFalse((self.c / f'deferred/7-{HEAD}').exists())
         self.assertTrue((self.s / 'ESCALATE-reviewdeferred-7').exists())
-        self.assertTrue((self.c / f'expired-7-{HEAD}').exists())
+        # G105/G106: timeout retains session custody in quarantine.
+        self.assertTrue((self.c / 'uncertain/session').exists())
+        self.assertFalse((self.root / 'dispatched').exists())
 
     def test_f125_followups_are_proposals_outside_executable_queues(self):
         self.busy(); self.state['comments'] = [self.comment(extra='## FOLLOWUP sample\nTHREAD-ID: PRRT_sample\nImplement later\n')]
@@ -220,11 +234,11 @@ exit "${DISPATCH_RC:-0}"
         a = source.index('SHADOW_LOG='); b = source.index('exec 8>', a)
         setup = source[a:b].replace('/home/khalid/work/baloot-autopilot3', str(self.root))
         (self.root / 'state.json').write_text(json.dumps(self.state))
-        r = subprocess.run(['bash', '-c', 'A="$FIXTURE"; BALOOT2_SHADOW=1; '+setup+'\ngh api graphql -f query=query -F n=7'], env=self.env, text=True, capture_output=True)
+        r = subprocess.run(['bash', '-c', 'A="$FIXTURE"; BALOOT2_SHADOW=1; '+setup+'\ngh api graphql -f query=query -F n=7 --jq fixture-count'], env=self.env, text=True, capture_output=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.strip(), '0')
         self.adapter('gh', '#!/bin/bash\necho QUERY_ERROR >&2\nexit 9\n')
-        r = subprocess.run(['bash', '-c', 'A="$FIXTURE"; BALOOT2_SHADOW=1; '+setup+'\ngh api graphql -f query=query -F n=7'], env=self.env, text=True, capture_output=True)
+        r = subprocess.run(['bash', '-c', 'A="$FIXTURE"; BALOOT2_SHADOW=1; '+setup+'\ngh api graphql -f query=query -F n=7 --jq fixture-count'], env=self.env, text=True, capture_output=True)
         self.assertEqual(r.returncode, 9)
         self.assertIn('QUERY_ERROR', r.stderr)
 

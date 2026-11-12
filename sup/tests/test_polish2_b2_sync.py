@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 SOURCE = Path(os.environ.get('B2_CMDLINK', str(Path(os.environ.get(
-    'PILOT_TEST_TOOLS_ROOT', '/home/khalid/work/devtools2-wt')) / 'sknana-tools/cmdlink.sh')))
+    'PILOT_TEST_TOOLS_ROOT', '/home/khalid/work/codex-tasks')) / 'sknana-tools/cmdlink.sh')))
 
 
 class ManagedSync(unittest.TestCase):

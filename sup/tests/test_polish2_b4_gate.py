@@ -12,7 +12,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-TOOLS = Path(os.environ.get('PILOT_TEST_TOOLS_ROOT', '/home/khalid/work/devtools2-wt'))/'devtools'
+TOOLS = Path(os.environ.get('PILOT_TEST_TOOLS_ROOT', '/home/khalid/work/codex-tasks'))/'devtools'
 sys.path.insert(0, str(TOOLS))
 spec = importlib.util.spec_from_file_location('polish2_b4_gate', TOOLS/'gate.py')
 g = importlib.util.module_from_spec(spec);sys.modules[spec.name] = g;spec.loader.exec_module(g)
@@ -65,14 +65,8 @@ class Gate(unittest.TestCase):
 
     def test_G026_committed_fixture_preserves_setup_and_mutation_guarantees(self):
         from sup.tests import test_audit8_b6_gate as previous
-        actual=previous.g.main
-        def committed_fixture(argv):
-            repo=Path(argv[0])
-            for args in [('add','workflow.yml'),('-c','user.name=fixture','-c','user.email=fixture@example.invalid','commit','-qm','workflow fixture')]:
-                subprocess.run(['git',*args],cwd=repo,check=True,capture_output=True)
-            return actual(argv)
         for mutate in (False,True):
-            with tempfile.TemporaryDirectory() as d,patch.object(previous.g,'main',side_effect=committed_fixture):
+            with tempfile.TemporaryDirectory() as d:
                 rc,seen,cache,baseline=previous.GateInputs().run_gate(d,mutate=mutate)
             if mutate:
                 self.assertNotEqual(rc,0);cache.assert_not_called();baseline.assert_not_called()

@@ -119,7 +119,7 @@ if method=="PATCH" and path.endswith("/pulls/7"):
 if "/actions/runs?" in path:print("1\t10\tpull_request\t2026-11-11T00:00:00Z\tcompleted\tsuccess\tCI\turl".replace("\t","\t"))
 elif "/actions/runs/1/jobs?" in path:print("quality\tcompleted\t"+d.get("ci_conclusion","success")+"\turl")
 elif "/statuses?" in path:pass
-elif "/check-runs?" in path:pass
+elif "/check-runs?" in path:print("[]")  # G010: complete empty external-check page
 elif "/rules/branches/main" in path:print(json.dumps([dict(type="required_status_checks",parameters=dict(required_status_checks=[dict(context="quality")]))]))
 elif "/issues/7/comments?" in path:print(json.dumps([d.get("head_comments",[])+[c for c in d["comments"].values() if c["issue_url"].endswith("/issues/7")]] if "--slurp" in a else d.get("head_comments",[])+[c for c in d["comments"].values() if c["issue_url"].endswith("/issues/7")]))
 elif "/issues/comments/" in path:

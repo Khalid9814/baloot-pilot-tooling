@@ -179,9 +179,10 @@ cp "$2" "$FIXTURE/baloot-state/guidance-$1.md"
         source = (fixture.ROOT/'watchdog.py').read_text().replace(
             '/home/khalid/work/baloot-autopilot3', str(self.root))
         tree = ast.parse(source)
-        start = source[:source.index('# ---- lesson 282')].count('\n')+1
+        start = source[:source.index('# Detector 7: review dispatch.')].count('\n')+1
         detector = next(n for n in tree.body if isinstance(n, ast.Try) and n.lineno > start)
         ns = dict(now=dt.datetime.now(dt.timezone.utc), dt=dt, alerts={},
+                  checkpoint=lambda: None, DetectorDeadline=TimeoutError,
                   tail_lines=lambda path, limit: Path(path).read_text().splitlines()[-limit:])
         exec(compile(ast.Module(body=[detector], type_ignores=[]), '<actual-dispatch-detector>', 'exec'), ns)
         return ns['alerts']

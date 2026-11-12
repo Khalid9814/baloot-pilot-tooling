@@ -57,6 +57,10 @@ class CapturedCompletion(unittest.TestCase):
         self.data['pr']=self.pr
         (self.root/'data.json').write_text(json.dumps(self.data))
         self.env['PILOT_PLAN']=str(self.root/'missing')
+        # G047: retained prose cannot authorize unrestricted completion.
+        # This fixture's supervisor admits the actual exact scope separately.
+        (self.state/'plan-packets').mkdir(exist_ok=True)
+        (self.state/'plan-packets'/f'{CODE}.md').write_text('TASK_CODE: '+CODE+'\nEXPECTED_FILES: '+json.dumps([self.fixture_path])+'\n')
 
     def writer(self,*extra):
         return subprocess.run([sys.executable,str(SUP/'merge_record.py'),'--produce',
@@ -74,7 +78,9 @@ class CapturedCompletion(unittest.TestCase):
             self.assertEqual(sha((CAPTURE/name).read_bytes()),digest,name)
         self.assertEqual(len(list(self.state.glob('priority-task.taken-*'))),97)
         p=Provider.__new__(Provider);p.state=self.state;p.inputs={}
-        self.assertEqual(p.packet_paths(CODE),[],'real packets must stay prose')
+        self.assertEqual(p.packet_paths(CODE),[self.fixture_path])
+        captured = Provider.__new__(Provider);captured.state=CAPTURE;captured.inputs={}
+        self.assertEqual(captured.packet_paths(CODE),[],'real captured packets stay byte-identical prose')
         before=(self.root/'data.json').read_bytes()
         dry=self.writer('--dry-run');self.assertEqual(dry.returncode,0,dry.stderr)
         self.assertIn('Completion.merge_ready) PASS',dry.stdout)

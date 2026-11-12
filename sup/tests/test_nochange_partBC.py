@@ -177,9 +177,14 @@ gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/p
                 self.assertNotIn('launch\n', events)
                 self.assertIn(citation.split('(')[-1].split(':')[0].split()[-1], (self.w / 'state/ESCALATE-42').read_text())
 
-    def test_guidance_authorises_scope(self):
+    def test_guidance_requires_admitted_scope_update(self):
         self.evidence('# review\nother.js:1: wrong\n')
         (self.auto / 'supervisor-guidance.md').write_text('AUTHORIZED: add other.js to scope\n')
+        # G018: prose guidance cannot expand the authoritative packet scope.
+        self.assertIn('SCOPE_UPDATE_REQUIRED', self.prelaunch())
+        self.assertNotIn('launch\n', self.prelaunch())
+        packet = self.auto / 'task-packet.md'
+        packet.write_text(packet.read_text().replace('- scripts/tool.mjs', '- scripts/tool.mjs\n- other.js'))
         self.assertIn('launch', self.prelaunch())
 
     def test_mention_in_guidance_does_not_authorise(self):

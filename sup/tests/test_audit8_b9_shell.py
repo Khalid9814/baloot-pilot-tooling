@@ -104,6 +104,10 @@ log(){ echo "$*" >> "$AR/events"; }
 gh(){ [ "$CURRENT" = yes ] && echo 'open head'; }
 python3(){ [ -n "$VERDICT" ] && echo "$VERDICT url"; }
 bash(){ return 0; }
+# G111/G114: local completion must pass bot/thread checks and bind current input.
+review_pass_ready(){ return 0; }
+review_changes_ready(){ return 0; }
+review_input(){ echo fixture-input; }
 '''+block
         result=subprocess.run(['bash','-c',script,'_',str(d),str(rc)],env=dict(os.environ,VERDICT=verdict,CURRENT='yes' if current else 'no'),capture_output=True,text=True)
         self.assertEqual(result.returncode,0,result.stderr);return d

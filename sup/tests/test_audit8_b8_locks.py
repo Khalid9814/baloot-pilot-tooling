@@ -42,11 +42,13 @@ os.replace=crash
         result = subprocess.run([sys.executable, '-c', script, str(SUP), str(self.root)], capture_output=True, text=True)
         self.assertEqual(result.returncode, -9, result.stderr)
 
-    def test_F186_killed_acquisition_restarts_with_whole_reserved_set(self):
+    def test_F186_killed_acquisition_restarts_without_uncommitted_reservation(self):
         self.crash_after_first_record("locks.acquire('S',['A','B'])\n")
         rows = self.make().records()
-        self.assertEqual({row['path'] for _, row in rows}, {'A', 'B'})
-        self.assertTrue(all(row['slice_id'] == 'S' for _, row in rows))
+        # G144: a crash before reservation commit cannot admit either path.
+        self.assertEqual(rows, [])
+        self.assertFalse((self.root / '.pending').exists())
+        self.assertTrue(self.make().acquire('NEXT', ['A', 'B']))
 
     def test_F186_killed_binding_restarts_with_whole_binding(self):
         self.locks.acquire('S', ['A', 'B'])

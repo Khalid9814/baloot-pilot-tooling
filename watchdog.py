@@ -61,7 +61,7 @@ def publish(final=False):
     except (OSError, ValueError):
         state = None
     if not isinstance(state, dict):
-        observed['watchdog-state'] = ('CRIT', 'watchdog state.json is unreadable or not an object; dedup state reset')
+        alerts['watchdog-state'] = observed['watchdog-state'] = ('CRIT', 'watchdog state.json is unreadable or not an object; dedup state reset')
         state = {}
     for key, row in list(state.items()):
         try:
@@ -71,7 +71,7 @@ def publish(final=False):
             if stamp > now:
                 raise ValueError('future delivery timestamp')
         except (ValueError, KeyError, TypeError):
-            observed['watchdog-state'] = ('CRIT', 'watchdog saved alert record is malformed; invalid dedup record discarded')
+            alerts['watchdog-state'] = observed['watchdog-state'] = ('CRIT', 'watchdog saved alert record is malformed; invalid dedup record discarded')
             del state[key]
     cool = {"WARN": 180, "CRIT": 60}
     outbox, new_state = [], {} if final else dict(state)

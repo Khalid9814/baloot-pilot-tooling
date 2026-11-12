@@ -75,7 +75,8 @@ class Cases(unittest.TestCase):
         for part in sorted(receipt.PARTS):
             reviews=[]
             for agent in ['Claude','Codex']:
-                review=dict(commit='a'*40,outcome='PASS',reviewer=dict(agent=agent,model=agent,instance=agent+' reader'))
+                # G148: fetched citation and receipt both bind final inventory.
+                review=dict(commit='a'*40,outcome='PASS',files_sha256=sha(json.dumps(files,sort_keys=True,separators=(',',':')).encode()),reviewer=dict(agent=agent,model=agent,instance=agent+' reader'))
                 raw=json.dumps(review).encode();sources[part+agent]=raw
                 review['evidence']=dict(url=part+agent,sha256=sha(raw));reviews.append(review)
             r['parts'].append(dict(id=part,commit='a'*40,author=dict(agent='Codex',model='sol',instance='writer'),

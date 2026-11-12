@@ -233,8 +233,9 @@ class CaseG(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             tool=Path(d)/'tool';tool.write_text('source');path=Path(d)/'receipt.json'
             r=dict(status='FINAL',plan_sha256=APPROVED,files={str(tool):sha(tool.read_bytes())},parts=[],cases={c:{h:dict(exit_code=0,evidence='log',sha256='a'*64) for h in ['positive','negative']} for c in 'abcdefghijklmnopqrstuvwxyz'})
+            # G148: reviews certify this exact final file inventory.
             for part in sorted(PARTS):
-                r['parts'].append(dict(id=part,commit='a'*40,author={'agent':'Codex','model':'sol','instance':'writer'},assessment={'commit':'a'*40,'instance':'writer','complete':True},reviews=[dict(commit='a'*40,outcome='PASS',evidence={'url':'review','sha256':'a'*64},reviewer={'agent':agent,'model':agent+' model','instance':agent+' reader'}) for agent in ['Claude','Codex']]))
+                r['parts'].append(dict(id=part,commit='a'*40,author={'agent':'Codex','model':'sol','instance':'writer'},assessment={'commit':'a'*40,'instance':'writer','complete':True},reviews=[dict(commit='a'*40,outcome='PASS',files_sha256=sha(json.dumps(r['files'],sort_keys=True,separators=(',',':')).encode()),evidence={'url':'review','sha256':'a'*64},reviewer={'agent':agent,'model':agent+' model','instance':agent+' reader'}) for agent in ['Claude','Codex']]))
             def check(x):path.write_text(json.dumps(x));return verify_receipt(path,[tool])
             self.assertEqual(check(r),[])
             changes=[lambda x:x['cases'].pop('k'),lambda x:x['cases']['g'].pop('negative'),lambda x:x['parts'][0]['reviews'].pop(),

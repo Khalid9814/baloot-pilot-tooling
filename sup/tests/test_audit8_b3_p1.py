@@ -67,6 +67,11 @@ class CorruptWatchdog(WatchdogFixture):
         self.run_watchdog()
         self.assertTrue((self.state / 'ALERTS.open').is_file())
         self.assertIn('state', (self.state / 'ALERTS.open').read_text())
+        # G057: early publication must keep corruption visible until the final
+        # publication; a later invocation with repaired state clears it.
+        self.assertIn('watchdog-state', (self.state / 'ALERTS.open').read_text())
+        self.run_watchdog()
+        self.assertNotIn('watchdog-state', (self.state / 'ALERTS.open').read_text())
 
 
 class OwnerAndAdoption(unittest.TestCase):

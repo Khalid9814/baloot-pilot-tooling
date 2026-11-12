@@ -27,11 +27,16 @@ class ReviewFlow(unittest.TestCase):
 
     def test_a4_6_local_reviewer_selects_unlabelled_new_slot_head(self):
         text = (ROOT / 'baloot-autoreview.sh').read_text()
-        start = text.index('  case ",$l,"'); end = text.index('  touch "$AR/run-', start)
+        start = text.index('  case ",$l,"'); end = text.index('  log "launch review', start)
         block = text[start:end]
         with tempfile.TemporaryDirectory() as d:
             root = Path(d); (root / 'done').mkdir()
             script = '''AR="$1"; A="$1"; S="$1"; slot=7
+# G111/G114/G115/G116: current shared predicates and kernel job lock.
+review_pass_ready() { return 0; }
+review_input() { echo current-input; }
+review_changes_ready() { return 1; }
+log() { :; }
 bash() { return 1; }
 while read -r n h l; do
 ''' + block + '\necho selected-$n; done <<< "7 ' + 'a'*40 + ' other"\n'
@@ -40,28 +45,32 @@ while read -r n h l; do
             self.assertEqual(result.stdout.strip(), 'selected-7')
 
     def test_a4_10_stale_changes_is_discarded_before_any_label_or_evidence_write(self):
-        text = (ROOT / 'baloot-autoreview-cloud.sh').read_text()
-        start = text.index('for b in "$C"/busy/*'); end = text.index('  v=$(printf', start)
-        block = text[start:end]
-        with tempfile.TemporaryDirectory() as d:
-            root = Path(d); (root / 'busy').mkdir(); (root / 'deferred').mkdir(); (root / 'done').mkdir()
-            busy = root / 'busy/session'; busy.write_text('7 ' + 'a'*40 + ' 1\n')
-            script = '''C="$1"; AR="$1"; R=fixture; now=2
-log() { :; }
-gh() { case "$*" in *comments*) printf '%s' '[[{"body":"Claude review CHANGES REQUESTED at head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]]';; *) printf '%s' '{"state":"closed","head":{"sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}' | jq -r "${@: -1}";; esac; }
-''' + block + '\necho APPLIED; done\n'
-            result = subprocess.run(['bash', '-c', script, '_', d], capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertNotIn('APPLIED', result.stdout)
-            self.assertFalse(busy.exists())
+        # G105/G106: use the full controller so current attempt and claim helpers run.
+        from sup.tests.test_audit8_b2_cloud import Cloud
+        case = Cloud(); case.setUp(); self.addCleanup(case.doCleanups)
+        busy = case.busy()
+        case.state['comments'] = [case.comment()]
+        case.state['pr'].update(state='closed', head={'sha': 'b'*40})
+        case.run_bridge(NODISPATCH='1')
+        self.assertFalse(busy.exists())
+        self.assertFalse((case.s / 'evidence-7.md').exists())
+        self.assertFalse((case.s / 'guidance-7.md').exists())
+        import json
+        calls = [json.loads(row) for row in (case.root / 'calls').read_text().splitlines()]
+        self.assertFalse(any(row[:2] == ['pr', 'edit'] for row in calls))
 
     def test_a4_7_rejected_evidence_is_not_accepted_by_a_bare_cached_head(self):
         text = (ROOT / 'baloot-autoreview.sh').read_text()
-        start = text.index('  case ",$l,"'); end = text.index('  touch "$AR/run-', start)
+        start = text.index('  case ",$l,"'); end = text.index('  log "launch review', start)
         with tempfile.TemporaryDirectory() as d:
             root = Path(d); (root / 'done').mkdir()
             (root / 'sup-reviewed').write_text('7 ' + 'a'*40 + ' legacy-cache\n')
             script = '''AR="$1"; A="$1"; S="$1"; slot=99
+# G111/G114/G115/G116: current shared predicates and kernel job lock.
+review_pass_ready() { return 0; }
+review_input() { echo current-input; }
+review_changes_ready() { return 1; }
+log() { :; }
 bash() { return 1; }
 while read -r n h l; do
 ''' + text[start:end] + '\necho selected-$n; done <<< "7 ' + 'a'*40 + ' autopilot:prepared"\n'

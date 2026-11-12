@@ -120,6 +120,9 @@ class GateInputs(unittest.TestCase):
             return g.CommandResult(spec,0,.1,'PASS')
         workflow=[g.WorkflowStep('governance-validators','probe','verify-sec04-private-delivery-boundary.mjs verify-sensitive-log-redaction.mjs')]
         wf=repo/'workflow.yml';wf.write_text('jobs: {}')
+        # G026: every execution input belongs to the committed fixture tree.
+        subprocess.run(['git','-C',str(repo),'add','workflow.yml'],check=True)
+        subprocess.run(['git','-C',str(repo),'-c','user.name=fixture','-c','user.email=fixture@example.invalid','commit','-qm','workflow fixture'],check=True)
         with contextlib.ExitStack() as stack, contextlib.redirect_stdout(io.StringIO()):
             for name,value in [('governance_steps',(wf,workflow)),('workflow_specs',[]),('gate_commands',[]),('discover_package_checks',([g.CommandSpec('consumer','true',argv=['true'])],[])),('git_changed_files',(['scripts/fixture.test.mjs'],None)),('workflow_test_coverage',set()),('add_test_specs',[])]:
                 stack.enter_context(patch.object(g,name,return_value=value))

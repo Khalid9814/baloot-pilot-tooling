@@ -1,6 +1,10 @@
 """Read-only evidence provider; every consumed byte is inventoried for audit replay."""
 import csv
+from datetime import datetime,timezone
+from email.utils import parsedate_to_datetime
+import gzip
 import hashlib
+from http.client import parse_headers,HTTPException
 import importlib.util
 import io
 import json
@@ -8,6 +12,9 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
+import time
+import zlib
 from urllib.parse import urlparse
 from plan_owner import Owner
 from plan_records import sha,HEX40
@@ -17,6 +24,35 @@ from merge_slot import required_green,review_pass
 SUP=Path(__file__).resolve().parent
 TASKS=Path('/home/khalid/work/codex-tasks')
 REPO='Khalid9814/baloot-platform'
+
+
+def stderr_excerpt(stderr):
+    text=stderr.decode('utf-8','replace') if isinstance(stderr,bytes) else (stderr or '')
+    text=re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]','',text)
+    text=re.sub(r'(?im)(authorization\s*:\s*|(?:token|password|secret)\s*[=:]\s*)[^\r\n]+',r'\1[redacted]',text)
+    text=re.sub(r'(?i)\b(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|bearer\s+\S+)', '[redacted]',text)
+    text=re.sub(r'https?://\S+','[url]',text)
+    return ' '.join(''.join(c if c.isprintable() else ' ' for c in text).split())[:240] or '(no stderr)'
+
+
+def retry_delay(stderr,attempt):
+    text=stderr.decode('utf-8','replace') if isinstance(stderr,bytes) else (stderr or '')
+    status=re.search(r'\bHTTP(?:/\d(?:\.\d)?)?\s+(\d{3})\b',text,re.I)
+    code=int(status[1]) if status else None
+    rate=bool(re.search(r'\b(?:secondary rate limit|rate limit exceeded|abuse detection)\b',text,re.I))
+    # An explicit non-retryable HTTP status takes precedence over incidental text.
+    if code is not None:
+        transient=500<=code<=599 or code==429 or (code==403 and rate)
+    else:transient=rate or bool(re.search(r'connection reset|timed? out|timeout',text,re.I))
+    if not transient:return None
+    delay=min(5,2**(attempt-1))
+    after=re.search(r'(?im)^\s*Retry-After:\s*([^\r\n]+)',text)
+    if after:
+        try:
+            value=after[1].strip()
+            delay=int(value) if value.isdecimal() else (parsedate_to_datetime(value)-datetime.now(timezone.utc)).total_seconds()
+        except (ValueError,TypeError,OverflowError):pass
+    return max(0,min(5,delay))
 
 
 class Provider:
@@ -40,17 +76,13 @@ class Provider:
     def api(self,path,pages=False,fresh=False):
         key='github:'+path+(':pages' if pages else '')
         if not fresh and key in self.memo:return self.memo[key]
+        if not fresh:
+            cached=self.merged_memo(path,pages,key)
+            if cached is not None:return cached
         chunks=[];page=1
         while True:
-            self.api_budget=getattr(self,'api_budget',500)
-            if self.api_budget<=0:raise ValueError('REST evidence budget exhausted')
-            self.api_budget-=1
             target=path+('&' if '?' in path else '?')+'page='+str(page) if pages else path
-            r=subprocess.run(['bash','-c','source "$1" || exit; export GH_NOCACHE=1; _gh_call "${@:2}"',
-                              'plan-evidence',str(SUP/'ghwrap.sh'),'api',f'repos/{REPO}/{target}'],
-                             capture_output=True,timeout=120)
-            if r.returncode:raise ValueError('GitHub evidence unreadable: '+target)
-            value=json.loads(r.stdout)
+            r,value=self.api_page(target)
             if not pages:
                 data=value;self.inputs[key]=r.stdout;break
             if not isinstance(value,list) or len(value)>100:raise ValueError('incomplete API page')
@@ -58,7 +90,88 @@ class Provider:
             if len(value)<100:
                 self.inputs[key]=json.dumps(chunks).encode();data=[row for chunk in chunks for row in chunk];break
             page+=1
-        self.memo[key]=data;return data
+        if re.fullmatch(r'pulls/[1-9][0-9]*',path) and self.memo.get(key)!=data:
+            self.memo.pop(key+'/files?per_page=100:pages',None)
+        self.memo[key]=data
+        self.merged_memo(path,pages,key,write=True)
+        return data
+
+    def api_page(self,target):
+        for attempt in range(1,4):
+            self.api_budget=getattr(self,'api_budget',500)
+            if self.api_budget<=0:raise ValueError('REST evidence budget exhausted')
+            self.api_budget-=1
+            try:
+                r=subprocess.run(['bash','-c','source "$1" || exit; export GH_NOCACHE=1; _gh_call "${@:2}"',
+                                  'plan-evidence',str(SUP/'ghwrap.sh'),'api',f'repos/{REPO}/{target}','--include'],
+                                 capture_output=True,timeout=120)
+                stderr=r.stderr or b''
+                if r.stdout.startswith(b'HTTP/'):
+                    response=io.BytesIO(r.stdout);status=response.readline()
+                    try:headers=parse_headers(response)
+                    except HTTPException:
+                        raise ValueError(f'GitHub evidence unreadable: {target} ({attempt} attempts): malformed headers; {stderr_excerpt(stderr)}') from None
+                    r.stdout=response.read()
+                    stderr+=b'\n'+status
+                    if headers.get('Retry-After') is not None:
+                        stderr+=b'\nRetry-After: '+headers['Retry-After'].encode()
+                delay=retry_delay(stderr,attempt) if r.returncode==1 else None
+            except subprocess.TimeoutExpired as exc:
+                stderr=b'gh subprocess timeout\n'+(exc.stderr or b'');delay=min(5,2**(attempt-1))
+                r=None
+            message=f'GitHub evidence unreadable: {target} ({attempt} attempts): {stderr_excerpt(stderr)}'
+            if r is not None and not r.returncode:
+                try:return r,json.loads(r.stdout)
+                except ValueError:raise ValueError(message+'; malformed JSON') from None
+            if delay is None or attempt==3:raise ValueError(message)
+            if self.api_budget<=0:raise ValueError('REST evidence budget exhausted; '+message)
+            time.sleep(delay)
+
+    @staticmethod
+    def merged_binding(pr):
+        if not isinstance(pr,dict) or not pr.get('merged_at'):return None
+        merge=pr.get('merge_commit_sha');head=pr.get('head')
+        head=head.get('sha') if isinstance(head,dict) else None
+        if all(isinstance(s,str) and HEX40.fullmatch(s) for s in (merge,head)):return [merge,head]
+
+    def merged_memo(self,path,pages,key,write=False):
+        match=re.fullmatch(r'pulls/([1-9][0-9]*)(/files\?per_page=100)?',path)
+        if not match or pages!=bool(match[2]):return None
+        n=int(match[1]);prkey=f'github:pulls/{n}'
+        # A current PR observation (including an unmerged one) supersedes the list.
+        pr=self.memo.get(prkey)
+        if pr is None:
+            if any(p.get('number')==n for p in getattr(self,'open_prs',[])):return None
+            pr=next((p for p in getattr(self,'merged',[]) if p.get('number')==n),None)
+        binding=self.merged_binding(pr)
+        if binding is None:return None
+        memo=Path.home()/'.cache'/'baloot-merged'/f'pr-{n}-{binding[0]}-{binding[1]}-{"files" if pages else "record"}.json.gz'
+        try:
+            if not write:
+                if memo.is_symlink():return None
+                record=json.loads(gzip.decompress(memo.read_bytes()))
+                if not isinstance(record,dict) or record.get('key')!=key or record.get('binding')!=binding:return None
+                raw=record['raw'].encode();value=json.loads(raw)
+                if pages:
+                    if (not isinstance(value,list) or not value or
+                        any(not isinstance(chunk,list) or len(chunk)!=100 for chunk in value[:-1]) or
+                        not isinstance(value[-1],list) or len(value[-1])>=100):return None
+                    value=[row for chunk in value for row in chunk]
+                    if any(not isinstance(row,dict) or not isinstance(row.get('filename'),str) for row in value):return None
+                elif (not isinstance(value,dict) or value.get('number')!=n or self.merged_binding(value)!=binding):return None
+                self.inputs[key]=raw;self.memo[key]=value
+                return value
+            raw=self.inputs[key]
+            record=dict(key=key,binding=binding,raw=raw.decode())
+            memo.parent.mkdir(parents=True,exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=memo.parent,delete=False) as tmp:
+                try:
+                    tmp.write(gzip.compress(json.dumps(record).encode()));tmp.close();os.replace(tmp.name,memo)
+                finally:
+                    Path(tmp.name).unlink(missing_ok=True)
+        except (OSError,ValueError,TypeError,KeyError,AttributeError,EOFError,zlib.error):
+            # A memo is optional; corrupt/unreadable records always fall back to gh.
+            return None
 
     def git(self,*args):
         # Git graph/diff evidence never executes repository hooks, textconv or external diff.
@@ -149,7 +262,6 @@ class Provider:
         # on every merge-record attempt (every main tick) and, unlogged, drained the API budget.
         head=self.api('branches/main',fresh=True).get('commit',{}).get('sha','')
         if not isinstance(head,str) or not re.fullmatch(r'[0-9a-f]{40}',head):raise ValueError('GitHub main head unreadable')
-        import gzip
         memo=Path.home()/'.cache'/'baloot-merged'/f'plan-evidence-{head}.json.gz'
         if memo.is_file() and not memo.is_symlink():
             try:return json.loads(gzip.decompress(memo.read_bytes()))

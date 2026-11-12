@@ -1,8 +1,8 @@
 """Packet agreement production. All admission remains in packet_agreement.check.
 
-Positions are immutable. Reviewers may see fixed positions, but are never counted
-as independent positions. A reviewer cannot rewrite the proposal or resolve an
-owner/game question. Only two explicit assents to identical final bytes publish.
+Round 1 remains independent and immutable. Later isolated revisions consume both
+previous positions. Only normalized strict-field consensus or a verified owner
+selection proceeds to two explicit assents to identical final bytes and publication.
 """
 import hashlib
 from functools import lru_cache
@@ -22,7 +22,7 @@ from plan_errors import Fatal
 from isolation_audit import verify
 from isolation_policy import surface, POSITION_HOSTS
 from plan_scope import effective_expected_files
-from packet_fields import pilot_branches
+import agreement_debate as debate
 
 ISSUE_URL = 'https://api.github.com/repos/Khalid9814/baloot-platform/issues/1527'
 COMMENT_URL = 'https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-'
@@ -168,7 +168,7 @@ def exact_files(body):
     return set(paths)
 
 
-def position_checks(directory, base):
+def position_checks(directory, base, number=1, reject=True):
     """Verify launcher proof before any reconciliation; full check runs before posting."""
     ih = pa.sha(directory/'inputs.md'); runs = set(); instances = set(); bodies = {}
     for agent in ('Codex', 'Claude'):
@@ -178,9 +178,12 @@ def position_checks(directory, base):
             ev = directory/(agent.lower()+'-isolation'); receipt = verify(ev)
             cfg = json.loads((ev/'config.json').read_text())
             pa.require(meta.get('author') == agent and meta.get('fresh') is True and
-                       meta.get('role') == 'independent-position' and meta.get('attestation') == pa.ATTESTATION,
+                       meta.get('role') == ('independent-position' if number == 1 else 'revised-position') and
+                       meta.get('attestation') == (pa.ATTESTATION if number == 1 else debate.REVISION_ATTESTATION) and
+                       'dry_run' not in meta,
                        'fresh independent position required')
-            pa.require(meta.get('inputs_sha256') == ih and cfg.get('position') == dict(base=base, inputs_sha256=ih),
+            pa.require(meta.get('inputs_sha256') == ih and cfg.get('position') == dict(base=base, inputs_sha256=ih, **({} if number == 1 else
+                           dict(round=number, revision_sha256=pa.sha(directory/'revision.json')))),
                        'position inputs/base differs')
             pa.require(meta.get('run_id') == receipt['run_id'] and receipt['run_id'] not in runs,
                        'position run reused/differs')
@@ -197,9 +200,14 @@ def position_checks(directory, base):
                 pa.validate_position(body)
             except ValueError as error:
                 raise ValueError(agent+' malformed position: '+str(error)) from error
+            if sources.packet_evidence(body):
+                raise ValueError('EVIDENCE_FILE is supplied by the pilot only')
+            measured = headers(body)
+            if 'MEASURED_BASE' in measured and (measured['MEASURED_BASE'] is None or measured['MEASURED_BASE'].strip() != base):
+                raise ValueError('position measured base differs')
             runs.add(receipt['run_id']); instances.add(meta['instance_id']); bodies[agent] = body
         except (OSError, ValueError, KeyError, TypeError):
-            rejected = pa.retain_rejected(directory/name, directory/(agent.lower()+'-position.rejected.md'))
+            rejected = pa.retain_rejected(directory/name, directory/(agent.lower()+'-position.rejected.md')) if reject else None
             if rejected is not None:
                 (directory/name).unlink()
             raise
@@ -216,12 +224,13 @@ class PublicationPending(Exception):
 
 class Producer:
     def __init__(self, state, agreements, base, owner_source, primary_source,
-                 launch, review, publish, comment, dry_run, candidate_source=None, owner=None):
+                 launch, review, publish, comment, dry_run, candidate_source=None, owner=None, ask_owner=None):
         self.state, self.agreements, self.base = Path(state), Path(agreements), base
         self.owner_source, self.primary_source = owner_source, primary_source
         self.launch, self.review, self.publish = launch, review, publish
         self.comment, self.dry_run, self.candidate_source = comment, dry_run, candidate_source
         self.owner = owner
+        self.ask_owner = ask_owner
 
     def validate(self, directory, s, packet, comment=None):
         scope = effective_expected_files(s,self.owner)
@@ -234,7 +243,7 @@ class Producer:
         return pa.check(directory, s['slice_id'], packet, self.base, comment or self.comment,
                         self.owner_source, require_candidate=s.get('packet_state') != 'TO_WRITE' or bool(s.get('packet_source')),
                         primary_source=self.primary_source, slice_intent=s,
-                        candidate_source=self.candidate_source if s.get('packet_state') == 'EXISTING' else None)
+                        candidate_source=self.candidate_source if s.get('packet_state') == 'EXISTING' else None, owner=self.owner)
 
     def local_validate(self, directory, s, metadata):
         # The unchanged validator checks ALL local evidence before the first API
@@ -270,69 +279,105 @@ class Producer:
             except (OSError, ValueError, KeyError, TypeError):
                 pass
         last = rounds/'last.json'
-        if last.exists() and not retry:
-            previous = json.loads(last.read_text())
-            # Execution failures get a fresh immutable round on the next tick.
-            # Only a disagreement or malformed owner input awaits correction/retry.
-            if previous['signature'] == signature and previous['status'] == 'escalated':
-                return previous
-        directory = rounds/('round-'+uuid.uuid4().hex); directory.mkdir()
-        status = dict(status='failed', directory=str(directory), signature=signature, slice_id=sid, plan_scope=scope)
+        previous = json.loads(last.read_text()) if last.exists() else None
+        resume = bool(previous and previous['signature'] == signature and previous['status'] == 'owner-decision')
+        if previous and not retry and previous['signature'] == signature and previous['status'] == 'escalated':
+            return previous
+        directory = Path(previous['directory']) if resume else rounds/('round-'+uuid.uuid4().hex)
+        if resume and (directory.parent != rounds or directory.is_symlink() or
+                       not re.fullmatch(r'round-[0-9a-f]{32}', directory.name)):
+            raise ValueError('unsafe saved debate directory')
+        if not resume: directory.mkdir()
+        status = dict(previous) if resume else dict(status='failed', directory=str(directory), signature=signature,
+                                                   slice_id=sid, plan_scope=scope, rounds=[])
+        active = directory
+        awaiting_owner = resume
         try:
-            if scope['error']:raise Disagreement(scope['error'])
+            if scope['error']: raise Disagreement(scope['error'])
             inputs = build_inputs(s, evidence, self.base, self.owner_source, self.primary_source)
-            write_doc(directory/'inputs.md', inputs)
-            sources.snapshot_evidence(directory, inputs, self.primary_source)
-            for agent in ('Codex', 'Claude'):
-                try:
-                    self.launch(directory, agent)
-                except (OSError, ValueError, KeyError, TypeError, RuntimeError, Fatal, subprocess.SubprocessError):
-                    position = directory/(agent.lower()+'-position.md')
-                    rejected = pa.retain_rejected(position, directory/(agent.lower()+'-position.rejected.md'))
-                    if rejected is not None:
-                        position.unlink()
-                    raise
-            bodies = position_checks(directory, self.base)
-            if inputs['open_questions']:
-                raise Disagreement('open owner intent/game-rule questions: '+repr(inputs['open_questions']))
-            if exact_files(bodies['Codex']) != exact_files(bodies['Claude']):
-                raise Disagreement('positions disagree on exact files')
-            if scope['expected_files'] and exact_files(bodies['Codex']) != set(scope['expected_files']):
-                raise Disagreement('independent files differ from the plan; owner/plan correction required')
-            for agent, body in bodies.items():
-                fields = pa.validate_position(body)
-                question = fields['UNRESOLVED_QUESTIONS']
-                if question is None or question.strip().lower() not in ('none', '[]', 'no', 'لا يوجد'):
-                    raise Disagreement(agent+' has unresolved owner/game questions: '+str(question))
+            if not scope['expected_files']:
+                raise Disagreement('pilot requires effective expected_files before debate')
+            if resume:
+                audit = json.loads((directory/'debate.json').read_text())
+                awaiting_owner = False
+                debate.verify_audit(directory, sid, self.base, scope, None)
+                awaiting_owner = True
+                decision = debate.selection(self.owner, sid, directory)
+                if decision is None:
+                    self.queue_owner(directory, sid, status)
+                    atomic_json(directory/'status.json', status); atomic_json(last, status)
+                    return status
+                awaiting_owner = False
+                bodies = position_checks(directory/'round-5', self.base, 5, reject=False)
+            else:
+                write_doc(directory/'inputs.md', inputs)
+                sources.snapshot_evidence(directory, inputs, self.primary_source)
+                for number in range(1, debate.MAX_ROUNDS+1):
+                    active = directory if number == 1 else directory/f'round-{number}'
+                    if number > 1:
+                        active.mkdir()
+                        shutil.copyfile(directory/'inputs.md', active/'inputs.md')
+                        sources.snapshot_evidence(active, inputs, self.primary_source)
+                        with (active/'revision.json').open('x') as out:
+                            json.dump(dict(round=number, positions=bodies, pilot_scope=scope), out, ensure_ascii=False, indent=2)
+                    # Both launches consume exactly the same previous-round context.
+                    fixed = debate.inventory(directory)
+                    for agent in ('Codex', 'Claude'):
+                        try:
+                            self.launch(active, agent)
+                        except (OSError, ValueError, KeyError, TypeError, RuntimeError, Fatal, subprocess.SubprocessError):
+                            position = active/(agent.lower()+'-position.md')
+                            rejected = pa.retain_rejected(position, active/(agent.lower()+'-position.rejected.md'))
+                            if rejected is not None: position.unlink()
+                            raise
+                        for name, digest in fixed.items():
+                            if pa.sha(directory/name) != digest:
+                                raise ValueError('fixed debate file changed during launch: '+name)
+                        # The second launcher cannot change the first launcher's answer/evidence.
+                        fixed = debate.inventory(directory)
+                    bodies = position_checks(active, self.base, number)
+                    d = directory/f'round-{number}'
+                    if number == 1:
+                        shutil.copytree(directory, d, ignore=shutil.ignore_patterns('round-*'))
+                    delta = debate.differences(bodies, scope)
+                    row = dict(round=number, status='agreed' if not delta and debate.resolved(bodies, scope) else 'disagreed',
+                               differences=delta, files=debate.inventory(d))
+                    status['rounds'].append(row)
+                    atomic_json(d/'status.json', row)
+                    audit = dict(slice=s, rounds=status['rounds'], resolution='consensus')
+                    atomic_json(directory/'debate.json', audit)
+                    if inputs['open_questions']:
+                        raise Disagreement('open owner intent/game-rule questions: '+repr(inputs['open_questions']))
+                    if row['status'] == 'agreed': break
+                decision = None
+                if status['rounds'][-1]['status'] != 'agreed':
+                    for choice, agent in (('A', 'Codex'), ('B', 'Claude')):
+                        text = debate.proposal(s, scope, bodies[agent], self.base, inputs)
+                        with (directory/('owner-'+choice+'.md')).open('x') as out: out.write(text)
+                    atomic_json(directory/'owner-candidates.json', dict(slice_id=sid, base=self.base,
+                                inputs_sha256=pa.sha(directory/'inputs.md'),
+                                packets={c:pa.sha(directory/('owner-'+c+'.md')) for c in ('A', 'B')}))
+                    audit['resolution'] = 'owner-decision'
+                    atomic_json(directory/'debate.json', audit)
+                    status.update(status='owner-decision', reason='no agreement after round 5')
+                    self.owner_question(directory, sid, bodies, scope)
+                    self.queue_owner(directory, sid, status)
+                    atomic_json(directory/'status.json', status); atomic_json(last, status)
+                    return status
+            chosen = bodies['Codex'] if decision is None else bodies[{'A':'Codex', 'B':'Claude'}[decision['choice']]]
+            if not debate.resolved(bodies, scope):
+                raise Disagreement('latest positions have unresolved owner/game questions')
+            audit.update(resolution='owner' if decision else 'consensus')
+            if decision: audit['owner_selection'] = decision
+            atomic_json(directory/'debate.json', audit)
             # Candidates enter only AFTER both isolated positions have been fixed.
             if candidate is not None:
                 shutil.copyfile(candidate, directory/'candidate-packet.md')
             if original is not None:
                 (directory/'original-packet.md').write_text(original)
-            # Owner intent and administrative identity are never model-authored.
-            # Keep the immutable positions, but exclude any copies of these
-            # headers before composing the final packet from plan authority.
-            pilot = dict(ISSUE_NUMBER=sources.PLAN_ISSUE, TASK_CODE=sid,
-                         TASK_TITLE=s['title'], OBJECTIVE=s['objective'], **pilot_branches(sid))
-            for key, value in pilot.items():
-                if not isinstance(value, str) or not value.strip() or len(value.splitlines()) != 1:
-                    raise ValueError('plan '+key+' must be a nonempty single line')
-            proposal = ''.join(key+': '+value+'\n' for key, value in pilot.items())
-            proposal += pa.position_content(bodies['Codex']).strip()+'\n'
+            proposal = debate.proposal(s, scope, chosen, self.base, inputs)
             pa.complete_packet(proposal, sid)
-            fields = headers(proposal)
-            if fields.get('ISSUE_NUMBER', '').strip() != sources.PLAN_ISSUE:
-                raise Disagreement('proposal issue differs from plan administrative constraint')
-            if sources.packet_evidence(proposal):
-                raise ValueError('EVIDENCE_FILE is supplied by the pilot only')
-            if sources.descriptors(inputs):
-                proposal += 'EVIDENCE_FILE: '+json.dumps(sources.descriptors(inputs))+'\n'
-            if 'MEASURED_BASE' in fields and fields['MEASURED_BASE'] is None:
-                raise Disagreement('duplicate measured base in proposal')
-            if fields.get('MEASURED_BASE') is None:
-                proposal += 'MEASURED_BASE: '+self.base+'\n'
-            elif fields['MEASURED_BASE'].strip() != self.base:
-                raise Disagreement('proposal measured base differs')
+            debate.verify_audit(directory, sid, self.base, scope, proposal, self.owner)
             proposed = directory/'proposed-packet.md'; proposed.write_text(proposal)
             before = {str(p.relative_to(directory)):pa.sha(p) for p in directory.rglob('*') if p.is_file()}
             reviews = []
@@ -351,7 +396,10 @@ class Producer:
             compared = {name:pa.sha(directory/name) for name in ('codex-position.md', 'claude-position.md', 'candidate-packet.md') if (directory/name).exists()}
             comparison = dict(inputs_sha256=pa.sha(directory/'inputs.md'), packet_sha256=pa.sha(proposed),
                               positions={k:v for k,v in compared.items() if k != 'candidate-packet.md'},
-                              compared=compared, resolution='consensus', reviews=reviews)
+                              compared=compared, resolution='owner' if decision else 'consensus', reviews=reviews,
+                              debate_sha256=pa.sha(directory/'debate.json'))
+            if decision:
+                comparison['owner_selection'] = decision
             if original is not None: comparison['original_packet_sha256'] = pa.sha(directory/'original-packet.md')
             write_doc(directory/'comparison.md', comparison, 'Both fixed positions and any candidate were compared against the proposed final.\n'+
                       '\n'.join(r['author']+': '+r['reason'] for r in reviews)+'\n')
@@ -377,20 +425,65 @@ class Producer:
                 Path(tmp).unlink(missing_ok=True)
             self.validate(current, s, installed)
             status['status'] = 'agreed'
+            status.pop('reason', None)
             (self.state/('ESCALATE-agreement-'+sid)).unlink(missing_ok=True)
         except (OSError, ValueError, KeyError, TypeError, RuntimeError, Fatal, subprocess.SubprocessError) as error:
             input_error = not (directory/'inputs.md').exists() and isinstance(error, (ValueError, KeyError, TypeError, Fatal))
             status.update(status='escalated' if isinstance(error, Disagreement) or input_error else 'failed', reason=str(error))
+            if resume and awaiting_owner:
+                status['status'] = 'owner-decision'
+            elif active == directory and not (directory/'round-1').exists():
+                d = directory/'round-1'
+                shutil.copytree(directory, d, ignore=shutil.ignore_patterns('round-*'))
+                row = dict(round=1, status='failed', differences=[], reason=str(error), files=debate.inventory(d))
+                status['rounds'].append(row)
+                atomic_json(d/'status.json', row)
+            elif active != directory and len(status['rounds']) < int(active.name.split('-')[-1]):
+                row = dict(round=int(active.name.split('-')[-1]), status='failed', differences=[], reason=str(error),
+                           files=debate.inventory(active))
+                status['rounds'].append(row)
+                atomic_json(active/'status.json', row)
             escalation = self.state/('ESCALATE-agreement-'+sid)
+            if resume:
+                with escalation.open('a') as out: out.write('\nSelection refused: '+str(error)+'\n')
+                atomic_json(directory/'status.json', status); atomic_json(last, status)
+                return status
             parts = [sid+' '+status['status']+': '+str(error), 'Round: '+str(directory)]
             for agent in ('Codex', 'Claude'):
                 p = directory/(agent.lower()+'-position.md')
                 parts.append('\n## '+agent+' position\n'+(p.read_text() if p.exists() else 'Not available; no position was invented.'))
             escalation.write_text('\n'.join(parts)+'\n')
-        status['rejected_answers'] = {p.name: pa.sha(p) for p in sorted(directory.glob('*-position.rejected*.md'))
-                                      if p.is_file() and not p.is_symlink()}
+        status['rejected_answers'] = {str(p.relative_to(directory)): pa.sha(p) for p in sorted(directory.rglob('*-position.rejected*.md'))
+                                      if p.is_file() and not p.is_symlink() and ('round-1' not in p.relative_to(directory).parts)}
         atomic_json(directory/'status.json', status); atomic_json(last, status)
+        if status['status'] == 'agreed': atomic_json(current/'status.json', status)
         return status
+
+    def queue_owner(self, directory, sid, status):
+        if status.get('owner_question_queued'): return
+        try:
+            if self.ask_owner is None: raise ValueError('owner Telegram outbox callback unavailable')
+            self.ask_owner(debate.selection_key(sid, pa.sha(directory/'owner-candidates.json')), debate.selection_question(sid))
+            status['owner_question_queued'] = True
+            status.pop('owner_delivery_error', None)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            status['owner_delivery_error'] = str(error)
+
+    def owner_question(self, directory, sid, bodies, scope):
+        labels = dict(APPROACH='النهج', RISKS='المخاطر', SAFETY_CHECK='فحص السلامة', VERIFICATION='التحقق',
+                      UNRESOLVED_QUESTIONS='أسئلة لم تحسم', README_IMPACT='أثر README',
+                      README_IMPACT_REASON='سبب أثر README', LIBRARY_ADMISSION='قبول المكتبات',
+                      MEASURED_SIZE='حجم التغيير', COMMIT_MESSAGE='رسالة الحفظ', PR_TITLE='عنوان الطلب',
+                      PR_BODY='وصف الطلب', MERGE_POLICY='سياسة الدمج', NEXT_TASK='المهمة التالية')
+        fields = {agent:debate.normalized(body, scope) for agent, body in bodies.items()}
+        parts = [debate.selection_question(sid), 'الاختلافات بعد خمس جولات؛ اختر الحزمة A أو B.',
+                 'Candidates: '+str(directory/'owner-candidates.json'),
+                 '| الحقل | Codex (A) | Claude (B) |', '| --- | --- | --- |']
+        for key in debate.differences(bodies, scope):
+            def brief(agent): return fields[agent][key].replace('|', '&#124;')[:240]
+            parts.append('| اختلاف في '+labels.get(key, key)+' | '+brief('Codex')+' | '+brief('Claude')+' |')
+        for agent, body in bodies.items(): parts.append('\n## '+agent+' latest position\n'+body)
+        (self.state/('ESCALATE-agreement-'+sid)).write_text('\n'.join(parts)+'\n')
 
     def packet_path(self, s):
         src = s.get('packet_source')

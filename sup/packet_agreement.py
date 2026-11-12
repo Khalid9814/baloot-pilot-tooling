@@ -75,7 +75,7 @@ def complete_packet(text, sid):
     require(re.search(r'^TASK_CODE: ' + re.escape(sid) + r'$', text, re.M), 'packet task code differs')
 
 
-def check(directory, sid, packet, base, comment, owner_source, require_candidate=False, primary_source=None, slice_intent=None, candidate_source=None):
+def check(directory, sid, packet, base, comment, owner_source, require_candidate=False, primary_source=None, slice_intent=None, candidate_source=None, owner=None):
     """Callbacks read authoritative GitHub/owner records; no network inside positions.
 
     The caller controls the evidence directory and comment acquisition. Never
@@ -176,7 +176,23 @@ def check(directory, sid, packet, base, comment, owner_source, require_candidate
                 require(comparison.get('original_packet_sha256') == sha(original), 'original packet evidence hash differs')
     require(comparison.get('compared') == expected_compared, 'comparison must cover both positions and candidate')
     require(comparison.get('resolution') in ('consensus', 'owner'), 'unresolved disagreement')
-    if comparison['resolution'] == 'owner':
+    if comparison.get('debate_sha256') is not None:
+        from agreement_debate import verify_audit
+        from plan_scope import effective_expected_files
+        require(sha(directory/'debate.json') == comparison['debate_sha256'], 'debate audit hash differs')
+        audit = json.loads((directory/'debate.json').read_text())
+        require(slice_intent is not None and audit['slice'] == slice_intent, 'debate slice differs from plan')
+        scope = effective_expected_files(slice_intent, owner)
+        require(not scope['error'], 'debate scope verification failed')
+        decision = verify_audit(directory, sid, base, scope, final.read_text(), owner)
+        require(comparison['resolution'] == ('owner' if decision else 'consensus'), 'debate resolution differs')
+        require(comparison.get('owner_selection') == decision, 'owner selection receipt differs')
+        for agent in ('Codex', 'Claude'):
+            assent, _ = document(directory/(agent.lower()+'-assent.md'))
+            require(assent.get('author') == agent and assent.get('verdict') == 'agree' and
+                    assent.get('packet_sha256') == ph and assent.get('questions') == [] and assent.get('reason'),
+                    'invalid exact-byte assent')
+    elif comparison['resolution'] == 'owner':
         source = comparison.get('owner_resolution', {})
         owner_text = owner_source(source.get('source',''))
         require(source.get('verbatim') and source['verbatim'] in owner_text and

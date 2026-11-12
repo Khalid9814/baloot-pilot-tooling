@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 
 from owner_record import atomic, locked, record, safe_fields, syncdir
-from owner_channel import state_root
+from owner_channel import state_root, callback_answers
 
 CONFIG = Path('/home/khalid/.config/baloot-autopilot/telegram.env')
 TASKS = Path('/home/khalid/work/codex-tasks')
@@ -194,8 +194,8 @@ class Bridge:
             data['questions'][qid] = q; self.save(data)  # durable intent BEFORE sending
             try:
                 response = self.call('sendMessage', dict(chat_id=self.chat, text=question,
-                    reply_markup=dict(inline_keyboard=[[dict(text='اعتمد', callback_data='ot:'+q['nonce']+':a'),
-                                                        dict(text='لا', callback_data='ot:'+q['nonce']+':r')]])))
+                    reply_markup=dict(inline_keyboard=[[dict(text=({'A':'A (Codex)', 'B':'B (Claude)'}.get(code, text)),
+                        callback_data='ot:'+q['nonce']+':'+code) for code, text in callback_answers(question).items()]])))
                 if (type(response.get('message_id')) is not int or response['message_id'] <= 0 or
                     response.get('chat', {}).get('id') != self.chat or response.get('text') != question):
                     raise Refused('unexpected sent message identity/bytes')
@@ -262,11 +262,12 @@ class Bridge:
                     self.audit('refused', reason='replay', update_id=uid); continue
                 try:
                     c = update['callback_query']; message = c['message']
-                    match = re.fullmatch(r'ot:([0-9a-f]{32}):([ar])', c['data'])
+                    match = re.fullmatch(r'ot:([0-9a-f]{32}):([arAB])', c['data'])
                     if not match: raise Refused('nonce')
                     matches = [q for q in data['questions'].values() if q['nonce'] == match[1]]
                     if len(matches) != 1: raise Refused('nonce')
                     q = matches[0]
+                    if match[2] not in callback_answers(q['question']): raise Refused('answer-contract')
                     if (type(c['from']['id']) is not int or c['from']['id'] != self.chat or
                         type(message['chat']['id']) is not int or message['chat']['id'] != self.chat or q['chat_id'] != self.chat):
                         raise Refused('owner-or-chat')
@@ -280,7 +281,7 @@ class Bridge:
                 else:
                     raw = getattr(update, 'raw', json.dumps(update, ensure_ascii=False, separators=(',', ':')).encode())
                     q['pending'] = dict(raw=raw.decode('utf-8'), update_id=uid,
-                                        callback_id=c['id'], answer={'a': 'اعتمد', 'r': 'لا'}[match[2]])
+                                        callback_id=c['id'], answer=callback_answers(q['question'])[match[2]])
                     q['status'] = 'recording'; self.save(data)
                     self.finish(data, q)
                 data['offset'] = uid+1; self.save(data)

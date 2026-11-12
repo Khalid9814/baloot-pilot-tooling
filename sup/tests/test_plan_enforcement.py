@@ -24,6 +24,9 @@ def load(name, file):
 
 
 PN = load('plan_next', 'plan-next.py')
+# Qualification fixtures pin the checkout under test, never an installed pilot.
+PN.RECEIPT_FILES = [SUP.parent / path.relative_to(PN.PILOT) for path in PN.RECEIPT_FILES]
+PN.PILOT = SUP.parent
 RG = load('plan_regate', 'plan-regate-check.py')
 BASE = 'a' * 40
 OWNER_URL = 'https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6772156567'

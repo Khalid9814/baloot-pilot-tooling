@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Acquire a bounded isolated position and publish immutable answer/evidence.
 
-No candidate/previous position enters the launch directory. Positions always
+Round 1 admits no candidate or previous position. Revisions admit only the
+explicit hash-bound revision.json context; no candidate ever enters. Positions always
 prove/enforce while live rollout remains shadow. Failed publication is retained
 as incomplete evidence and can be retried; a published answer stays immutable.
 """
@@ -62,6 +63,10 @@ def acquire(a, deadline):
     with tempfile.TemporaryDirectory(prefix='pilot-position-') as tmp:
         work = Path(tmp)
         shutil.copyfile(a.directory/'inputs.md',work/'inputs.md')
+        revision = a.directory/'revision.json'
+        if revision.exists():
+            from agreement_sources import read_regular
+            (work/'revision.json').write_bytes(read_regular(a.directory, 'revision.json'))
         from agreement_sources import copy_position_evidence
         copy_position_evidence(a.directory, work, inputs)
         # Run the wrapper itself inside the owned deadline, including its config

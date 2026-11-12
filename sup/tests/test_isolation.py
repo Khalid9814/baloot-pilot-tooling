@@ -755,6 +755,24 @@ class PositionTests(unittest.TestCase):
     def test_clean_position_inputs_accepted(self):
         self.assertEqual(isolate.position_inputs(self.root,self.base,self.inputs)['inputs_sha256'],self.inputs)
 
+    def test_revision_inputs_are_explicit_bounded_and_hash_bound(self):
+        from packet_fields import POSITION_KEYS
+        from packet_agreement import sha
+        body = ''.join(key+': '+('["docs/x.md"]' if key == 'EXPECTED_FILES' else 'fixture')+'\n' for key in POSITION_KEYS)
+        context = dict(round=2, positions=dict(Codex=body, Claude=body),
+                       pilot_scope=dict(expected_files=['docs/x.md'], evidence_url=None, error=None))
+        path = self.root/'revision.json'; path.write_text(json.dumps(context))
+        binding = isolate.position_inputs(self.root, self.base, self.inputs)
+        self.assertEqual(binding, dict(base=self.base, inputs_sha256=self.inputs, round=2, revision_sha256=sha(path)))
+        prompt = isolate.position_instructions(dict(position=binding, position_agent='Claude', instance_id='fresh'), 'run')
+        self.assertIn('BOTH agents latest positions including your own', prompt)
+        self.assertIn('role:revised-position', prompt)
+        self.assertNotIn('Never read other positions', prompt)
+        context['round'] = 6; path.write_text(json.dumps(context))
+        with self.assertRaises(ValueError): isolate.position_inputs(self.root, self.base, self.inputs)
+        path.unlink(); path.symlink_to(self.root/'inputs.md')
+        with self.assertRaises((OSError, ValueError)): isolate.position_inputs(self.root, self.base, self.inputs)
+
     def test_wrong_inputs_hash_rejected(self):
         with self.assertRaises(ValueError):isolate.position_inputs(self.root,self.base,'0'*64)
 

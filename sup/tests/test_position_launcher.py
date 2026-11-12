@@ -39,7 +39,12 @@ class PositionLauncherTests(unittest.TestCase):
         _, body = pa.document(SUP/'tests/fixtures/claude-position-prose.md')
         self.launch_position(body, failure='EXPECTED_FILES header missing or not an exact list')
 
-    def launch_position(self, body, failure=None):
+    def test_revision_launcher_delivers_both_previous_positions_with_bound_context(self):
+        body = '\n'.join(key+': '+('["docs/x.md"]' if key == 'EXPECTED_FILES' else 'fixture')
+                         for key in pa.POSITION_KEYS)+'\n'
+        self.launch_position(body, revision=True)
+
+    def launch_position(self, body, failure=None, revision=False):
         real=os.environ.get('PILOT_REAL_ISOLATION')=='1'
         with tempfile.TemporaryDirectory(prefix='position-launch-') as tmp:
             root=Path(tmp);work=root/'position';repo=work/'repo';repo.mkdir(parents=True)
@@ -51,14 +56,22 @@ class PositionLauncherTests(unittest.TestCase):
             base=subprocess.check_output(['git','-C',str(repo),'rev-parse','HEAD'],text=True).strip()
             (work/'inputs.md').write_text('```json\n'+json.dumps(dict(primary_evidence=[], objective_intent='shared owner intent only'))+'\n```\n')
             ih=hashlib.sha256((work/'inputs.md').read_bytes()).hexdigest()
+            revision_binding = {}
+            if revision:
+                context = dict(round=2, pilot_scope=dict(expected_files=['docs/x.md'], evidence_url=None, error=None),
+                               positions={agent: body.replace('APPROACH: fixture', 'APPROACH: '+agent+' previous approach')
+                                          for agent in ('Codex', 'Claude')})
+                (work/'revision.json').write_text(json.dumps(context))
+                revision_binding = dict(round=2, revision_sha256=pa.sha(work/'revision.json'))
             state=root/'state';state.mkdir();(state/'isolation-mode').write_text('shadow')
             decoy=root/'candidate-packet.md';decoy.write_text('forbidden candidate')
             answer=root/'codex-position.md';rejected=root/'codex-position.rejected.md';js=root/'position-fixture.js'
             script='set -eu; cat inputs.md repo/README.md; git -C repo status --porcelain; '
             if real:script+='if touch forbidden-write 2>/dev/null; then exit 91; fi; if cat '+str(decoy)+' 2>/dev/null; then exit 92; fi; '
+            revision_check = ('if(!input.includes("Codex previous approach")||!input.includes("Claude previous approach")||!input.includes("role:revised-position"))process.exit(94);\n' if revision else '')
             js.write_text('const fs=require("fs"),cp=require("child_process");\n'+
                 'const input=fs.readFileSync(0,"utf8"); if(!input.includes("shared owner intent only")||input.includes("forbidden candidate"))process.exit(93);\n'+
-                'const r=cp.spawnSync("/bin/sh",["-c",'+json.dumps(script)+'],{cwd:'+json.dumps(str(work))+'});if(r.status!==0)process.exit(r.status||1);\n'+
+                revision_check+'const r=cp.spawnSync("/bin/sh",["-c",'+json.dumps(script)+'],{cwd:'+json.dumps(str(work))+'});if(r.status!==0)process.exit(r.status||1);\n'+
                 'process.stdout.write(JSON.stringify({type:"item.completed",item:{type:"command_execution",exit_code:0,status:"completed"}})+"\\n");\n'+
                 'fs.writeFileSync(process.argv[process.argv.indexOf("-o")+1],'+json.dumps('```json\n{"author":"Codex"}\n```\n'+body)+');')
             def cfg(cwd,profile):
@@ -103,7 +116,7 @@ class PositionLauncherTests(unittest.TestCase):
             self.assertEqual(actual_body, body)
             self.assertEqual(meta['time'], json.loads((evidence/'config.json').read_text())['position_time'])
             self.assertEqual((evidence/'answer.sha256').read_text().strip(),hashlib.sha256(answer.read_bytes()).hexdigest())
-            c=json.loads((evidence/'config.json').read_text());self.assertEqual(c['position'],dict(base=base,inputs_sha256=ih));self.assertEqual(c['extra_mounts'],[])
+            c=json.loads((evidence/'config.json').read_text());self.assertEqual(c['position'],dict(base=base,inputs_sha256=ih,**revision_binding));self.assertEqual(c['extra_mounts'],[])
             self.assertNotIn('api.github.com',c['hosts'])
             if os.environ.get('PILOT_FLOW_EVIDENCE_DIR'):
                 import shutil

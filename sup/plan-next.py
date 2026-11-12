@@ -833,7 +833,10 @@ def real_env(a):
                 return row['body']
         return check_agreement(Path(a.agreements) / s['slice_id'], s['slice_id'], path, base,
                                comment, owner_source, require_candidate=s.get('packet_state') != 'TO_WRITE' or bool(s.get('packet_source')),
-                               primary_source=primary_source, slice_intent=s, candidate_source=candidate_source)
+                               primary_source=primary_source, slice_intent=s, candidate_source=candidate_source,
+                               owner=__import__('plan_owner').Owner(a.plan_obj,
+                                   lambda: (TASKS/'claude-ledger.md').read_text(),
+                                   lambda: (TASKS/'owner-answers.chain.tsv').read_text(), state=state))
     env.agreement = agreement
     from plan_locks import Locks
     def pr_state(n):

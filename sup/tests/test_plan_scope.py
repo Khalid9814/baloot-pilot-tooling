@@ -59,18 +59,26 @@ class PlanScope(unittest.TestCase):
         self.assertEqual(meta['plan_scope'], out['plan_scope'])
         self.assertEqual(json.dumps(self.plan, sort_keys=True), self.before)
 
-    def test_missing_approval_keeps_plan_and_producer_refusal(self):
+    def test_missing_approval_keeps_pilot_supplied_plan_scope(self):
         self.assertEqual(self.scope()['expected_files'], self.s['expected_files'])
         self.assertIsNone(self.scope()['evidence_url'])
         out = self.f.produce()
-        self.assertEqual(out['status'], 'escalated', out)
-        self.assertIn('independent files differ from the plan', out['reason'])
+        self.assertEqual(out['status'], 'agreed', out)
+        self.assertEqual(producer.ap.exact_files((self.f.agreements/'S1/packet.md').read_text()), set(self.s['expected_files']))
+        self.assertEqual(self.s['expected_files'], ['docs/original.md'])
+
+    def test_other_slices_approval_cannot_override_pilot_scope(self):
+        self.set_records([self.block(self.question(sid='OTHER'), subject='PLAN-SCOPE OTHER')])
+        self.assertEqual(self.scope()['expected_files'], self.s['expected_files'])
+        self.assertIsNone(self.scope()['evidence_url'])
+        out = self.f.produce()
+        self.assertEqual(out['status'], 'agreed', out)
+        self.assertEqual(producer.ap.exact_files((self.f.agreements/'S1/packet.md').read_text()), set(self.s['expected_files']))
 
     def test_invalid_decisions_keep_plan_and_refuse_producer(self):
         cases = {
             'wrong bytes': self.block(self.question().replace(', ', ',')),
             'negative': self.block(answer='no'),
-            'wrong slice': self.block(self.question(sid='OTHER'), subject='PLAN-SCOPE OTHER'),
             'unsorted': self.block(self.question(list(reversed(self.paths)))),
             'duplicate': self.block(self.question([self.paths[0]]*2)),
             'empty': self.block(self.question([])),
@@ -85,6 +93,7 @@ class PlanScope(unittest.TestCase):
                 scope = self.scope()
                 self.assertEqual(scope['expected_files'], self.s['expected_files'])
                 self.assertIsNone(scope['evidence_url'])
+                self.assertTrue(scope['error'])
                 out = self.f.produce(retry=True)
                 self.assertNotEqual(out['status'], 'agreed', out)
                 self.assertFalse(self.f.reviewed)

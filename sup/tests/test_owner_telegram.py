@@ -71,6 +71,27 @@ class Telegram(unittest.TestCase):
     def extra_blocks(self):
         return self.owner().blocks()[14:]
 
+    def test_packet_choice_buttons_record_verified_selection(self):
+        self.question = 'Choose packet for S1: A (Codex) or B (Claude)?'
+        request = self.bridge.ask('PACKET-SELECTION S1 sha256='+'a'*64, self.question)
+        keyboard = self.transport.calls[0][1]['reply_markup']['inline_keyboard'][0]
+        self.assertEqual([b['text'] for b in keyboard], ['A (Codex)', 'B (Claude)'])
+        self.deliver(self.update(request, answer='B'))
+        span, block = self.extra_blocks()[0]
+        self.assertIn('Answer verbatim: «B»', block)
+        ref = 'ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+span.split('-')[0]
+        self.assertEqual(self.owner().block(ref), block)
+
+    def test_packet_choice_rejects_approval_callback_and_normal_question_rejects_choice(self):
+        self.question = 'Choose packet for S1: A (Codex) or B (Claude)?'
+        request = self.request()
+        self.deliver(self.update(request, answer='a'))
+        self.assertEqual(self.extra_blocks(), [])
+        self.question = 'S2 approve?'
+        request = self.bridge.ask('S2', self.question)
+        self.deliver(self.update(request, n=11, answer='B'))
+        self.assertEqual(self.extra_blocks(), [])
+
     def test_happy_path_one_block_archive_offset_and_receipt(self):
         request = self.request()
         self.assertEqual(request['question_sha256'], hashlib.sha256(self.question.encode()).hexdigest())

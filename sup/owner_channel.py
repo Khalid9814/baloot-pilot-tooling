@@ -9,6 +9,12 @@ import stat
 MARKER = re.compile(r' TELEGRAM update_id=([0-9]+) message_id=([1-9][0-9]*) from=([1-9][0-9]*) raw_sha256=([0-9a-f]{64}) question_sha256=([0-9a-f]{64})(?= Question:)')
 
 
+def callback_answers(question):
+    if re.fullmatch(r'Choose packet for [A-Za-z0-9][A-Za-z0-9._-]*: A \(Codex\) or B \(Claude\)\?', question):
+        return {'A': 'A', 'B': 'B'}
+    return {'a': 'اعتمد', 'r': 'لا'}
+
+
 def state_root(state=None):
     return Path(state if state is not None else os.environ.get('OWNER_APPROVAL_STATE', Path(__file__).resolve().parent.parent/'baloot-state'))
 
@@ -58,6 +64,7 @@ def require(block, rows, state=None, read_file=None, selected_span=None):
     pair = PAIR.fullmatch(block)
     if not pair or hashlib.sha256(pair[2].encode()).hexdigest() != qhash or message.get('text') != pair[2]:
         raise ValueError('Telegram archived question mismatch')
-    callback = re.fullmatch(r'ot:([0-9a-f]{32}):([ar])', c['data'])
-    if not callback or pair[3] != {'a': 'اعتمد', 'r': 'لا'}[callback[2]]:
+    callback = re.fullmatch(r'ot:([0-9a-f]{32}):([arAB])', c['data'])
+    answers = callback_answers(pair[2])
+    if not callback or callback[2] not in answers or pair[3] != answers[callback[2]]:
         raise ValueError('Telegram archived answer mismatch')

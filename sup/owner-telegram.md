@@ -33,6 +33,46 @@ limit to leave room for the receipt. Ledger fields must be single lines without
 control characters or nested guillemets; they are refused rather than rewritten.
 Canonical positive-action validation remains in the existing gate consumers.
 
+## Packet debate choices
+
+The agreement producer keeps round 1 independent, then runs at most four isolated
+revision rounds. `revision.json` gives both writers the same previous positions
+and pilot scope. Contract values normalize whitespace; question-free aliases
+normalize to `none`. Pilot identity/branch keys and effective EXPECTED_FILES are
+excluded from debate. Missing effective scope fails closed.
+
+After round 5, `ESCALATE-agreement-<SID>` contains the canonical question, an Arabic
+field-by-field comparison and both latest positions. The immutable attempt contains
+`owner-A.md` (Codex), `owner-B.md` (Claude), and `owner-candidates.json`, which binds
+the slice, base, inputs hash and both packet sha256 values. The supervisor uses the
+same outbox API (never sends Bot API requests itself):
+
+```python
+Bridge(state, ledger, chain, plan).ask(
+    'PACKET-SELECTION <SID> sha256=<sha256 of owner-candidates.json>',
+    'Choose packet for <SID>: A (Codex) or B (Claude)?')
+```
+
+Equivalently, use `owner-ask.sh KEY QUESTION` with those exact bytes. The private
+chat displays **A (Codex)** / **B (Claude)**; it records verbatim `A` / `B` through
+the same nonce, message, archive and chained ledger path. Ordinary questions retain
+**اعتمد** / **لا**. Typed answers are still refused. The artifact hash lives in the
+immutable question key and chained subject; a later attempt requires its own key.
+Consult the escalation/candidate artifacts when deciding. No choice changes scope
+or authorizes a merge. The latest applicable chained selection must bind this exact
+artifact; malformed, superseded, wrong-hash or unverifiable records refuse.
+
+The next producer tick replays all five rounds and the selected packet, then asks
+both agents for explicit assent to its exact bytes and runs the unchanged local
+validation, dry run and publication. Unresolved owner/game questions still block
+publication. Outbox delivery failures retain `owner-decision` with a delivery error;
+normal repeated ticks reuse the durable key and never start a sixth round.
+
+Deployment note: existing legacy `escalated` entries keep their original cache
+hold. Use the producer's existing `--retry` once for such a slice to start its first
+debate after installing this tooling. An active `owner-decision` debate always
+resumes its five saved rounds, including with `--retry`; it cannot start round 6.
+
 ## Runtime configuration
 
 The operator provisions `/home/khalid/.config/baloot-autopilot/telegram.env`

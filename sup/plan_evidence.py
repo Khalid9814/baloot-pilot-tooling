@@ -37,16 +37,18 @@ class Provider:
         self.inputs[str(path)]=raw
         return raw
 
-    def api(self,path,pages=False):
+    def api(self,path,pages=False,fresh=False):
         key='github:'+path+(':pages' if pages else '')
-        if key in self.memo:return self.memo[key]
+        if not fresh and key in self.memo:return self.memo[key]
         chunks=[];page=1
         while True:
             self.api_budget=getattr(self,'api_budget',500)
             if self.api_budget<=0:raise ValueError('REST evidence budget exhausted')
             self.api_budget-=1
             target=path+('&' if '?' in path else '?')+'page='+str(page) if pages else path
-            r=subprocess.run(['gh','api',f'repos/{REPO}/{target}'],capture_output=True,timeout=120)
+            r=subprocess.run(['bash','-c','source "$1" || exit; export GH_NOCACHE=1; _gh_call "${@:2}"',
+                              'plan-evidence',str(SUP/'ghwrap.sh'),'api',f'repos/{REPO}/{target}'],
+                             capture_output=True,timeout=120)
             if r.returncode:raise ValueError('GitHub evidence unreadable: '+target)
             value=json.loads(r.stdout)
             if not pages:
@@ -139,9 +141,8 @@ class Provider:
     def all_merged(self):
         # Lesson 349: memoized per exact GitHub main head (one fresh call); the full closed-PR listing was re-paged
         # on every merge-record attempt (every main tick) and, unlogged, drained the API budget.
-        r=subprocess.run(['gh','api',f'repos/{REPO}/branches/main','--jq','.commit.sha'],capture_output=True,text=True,timeout=60)
-        head=r.stdout.strip()
-        if r.returncode or not re.fullmatch(r'[0-9a-f]{40}',head):raise ValueError('GitHub main head unreadable')
+        head=self.api('branches/main',fresh=True).get('commit',{}).get('sha','')
+        if not isinstance(head,str) or not re.fullmatch(r'[0-9a-f]{40}',head):raise ValueError('GitHub main head unreadable')
         import gzip
         memo=Path.home()/'.cache'/'baloot-merged'/f'plan-evidence-{head}.json.gz'
         if memo.is_file() and not memo.is_symlink():

@@ -34,10 +34,23 @@ fi
   # scripts, CI plans, workflows, registries or the size baseline is listed; the dry run must classify EACH one as in scope or as
   # "checked, no change needed" with a reason, so pinning tests and baselines are found before a run, not during it.
   echo; echo "## Reference census (mechanical; classify EVERY listed file: needs a change -> SCOPE_GAP, or no change needed -> say why)"
-  for _p in $(awk '/^EXPECTED_FILES/{on=1} on && /^[A-Z][A-Z_ -]*:/ && !/^EXPECTED_FILES/{exit} on' "$snapshot" | grep -oE '[A-Za-z0-9_.-]+(/[A-Za-z0-9_.*-]+)+\.[a-z]+' | grep -v '\*' | sort -u); do
-    _b=$(basename "$_p")
-    git -C "$wt" grep -l -F -e "$_p" -e "$_b" -- '*.test.*' '*.spec.*' 'scripts/**' '.github/**' '**/module.json' '**/AGENTS.md' 2>/dev/null | grep -vxF "$_p" | head -25 | sed "s|^|- $_p <- |"
-  done
+  python3 - "$D/sup" "$snapshot" "$wt" <<'PY'
+import sys, subprocess
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+try:
+    from agreement_producer import exact_files
+    paths=exact_files(Path(sys.argv[2]).read_text())
+    for path in sorted(paths):
+        result=subprocess.run(['git','-C',sys.argv[3],'grep','-z','-l','-F','-e',path,'-e',Path(path).name,'--'],
+                              capture_output=True)
+        if result.returncode not in (0,1):raise OSError('Git reference inventory unreadable')
+        for consumer in sorted(filter(None,result.stdout.decode().split('\0'))):
+            if consumer!=path:print('- '+path+' <- '+consumer)
+except (ImportError,OSError,ValueError,RuntimeError) as error:
+    print('CENSUS_INCOMPLETE: '+str(error))
+    print('No exhaustive census is certified. Resolve the missing inventory during this read-only review and report coverage explicitly.')
+PY
   echo; cat "$snapshot"; echo; echo "## Pilot rules given to every implementing agent (pilot-side, not in the repo):"; cat "$D/rules/library-docs.md"; echo; echo "## Open PRs and their changed files (lesson 141: name every open PR that touches an EXPECTED_FILES path as a gap: OVERLAP <pr> <path>)"; for _n in $(gh pr list -R Khalid9814/baloot-platform --state open --limit 50 --json number --jq ".[].number" 2>/dev/null); do echo "#$_n: $(gh pr view $_n -R Khalid9814/baloot-platform --json files --jq "[.files[].path]|join(\" \")" 2>/dev/null)"; done; } > "$wt.prompt"
 tool_rc=0
 timeout 1200 nice -n 15 python3 "$D/sup/isolate.py" --flow packet-dryrun --docs -- codex exec --skip-git-repo-check -m gpt-6.1-terra -c model_reasoning_effort=medium -s read-only -C "$wt" -o "$out" - < "$wt.prompt" > "$wt.err" 2>&1 || tool_rc=$?

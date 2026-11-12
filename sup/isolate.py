@@ -1,28 +1,15 @@
 """Pilot codex exec entry point. Enforce never retries outside the sandbox.
-Usage: nice -n 15 python3 sup/isolate.py [--prove] [--profile position
-       --base SHA --inputs-sha256 SHA] -- codex exec ...
+Usage: python3 sup/isolate.py [--prove] [--profile position --base SHA --inputs-sha256 SHA] -- codex exec ...
        python3 sup/isolate.py --verify EVIDENCE_DIR
 Off preserves the original command. Shadow observes exactly that command without
 changing env, mounts, arguments or network routing. If tracing is unavailable it
 records INCOMPLETE and still runs once, as shadow promises. Prove uses the exact
-enforce path without switching rollout mode. Evidence lives outside the task.
+enforce path without switching rollout mode. Evidence stays outside the task.
 """
-import argparse
-import hashlib
-import importlib
-import fcntl
-import json
-import os
+import argparse, hashlib, importlib, fcntl, json, os
 from pathlib import Path
-import shutil
-import signal
-import stat
-import subprocess
-import sys
-import tempfile
-import threading
-import time
-import uuid
+import shutil, signal, stat, subprocess, sys
+import tempfile, threading, time, uuid
 from isolation_policy import configuration, digest, sandbox, BWRAP_FLAGS, outer_arguments, surface, verify_git_config
 from isolation_flows import configure as configure_flow, FLOWS
 from isolation_proxy import Proxy
@@ -191,17 +178,23 @@ def preflight(directory, network=True):
         if not shutil.which(name):
             return 'required executable unavailable: ' + name
     trace = directory / 'probe.trace'
-    result = subprocess.run(tracer_command(trace,['/usr/bin/true'],shadow=not network),
-                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10)
+    def probe(command):
+        try:
+            return subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10)
+        except (OSError, subprocess.SubprocessError) as error:
+            (directory / 'probe.failure').write_text('preflight: ' + str(error))
+            return None
+    result = probe(tracer_command(trace,['/usr/bin/true'],shadow=not network))
+    if result is None:return 'preflight execution incomplete; see probe.failure'
     (directory / 'probe.stderr').write_bytes(result.stderr)
     if result.returncode:
         return 'strace preflight failed (exit %s); see probe.stderr' % result.returncode
     if network:
-        result = subprocess.run(['bwrap', *BWRAP_FLAGS,
+        result = probe(['bwrap', *BWRAP_FLAGS,
                                  '--ro-bind', '/usr', '/usr', '--ro-bind', '/lib', '/lib',
                                  '--ro-bind', '/lib64', '/lib64', '--proc', '/proc',
-                                 '--dev', '/dev', '/usr/bin/true'],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                                 '--dev', '/dev', '/usr/bin/true'])
+        if result is None:return 'preflight execution incomplete; see probe.failure'
         (directory / 'bwrap.stderr').write_bytes(result.stderr)
         if result.returncode:
             return 'bwrap namespace preflight failed (exit %s)' % result.returncode
@@ -415,7 +408,10 @@ def main():
         write(evidence / 'config.json', config)
         register_guard(config, STATE / 'git-config-guards')
         if reason is None:
-            reason = preflight(evidence, network=mode != 'shadow')
+            try:
+                reason = preflight(evidence, network=mode != 'shadow')
+            except (OSError, subprocess.SubprocessError) as error:
+                reason = 'preflight execution incomplete: ' + str(error)
         if mode == 'shadow' and reason:
             print('ISOLATION SHADOW INCOMPLETE: ' + reason, file=sys.stderr)
             process = guarded_popen(command, shadow=True)
@@ -467,7 +463,11 @@ def main():
                                     errors.append(str(error))
                                     observe = False  # drain remaining pipe; never deadlock the child
                             if dest is not None:
-                                dest.write(data); dest.flush()
+                                try:
+                                    dest.write(data); dest.flush()
+                                except (OSError, ValueError, TypeError, AttributeError) as error:
+                                    errors.append(str(error))
+                                    dest = None  # keep draining the owned pipe until child exit
                     except BrokenPipeError:
                         pass
                     except (OSError, ValueError, TypeError, AttributeError) as error:

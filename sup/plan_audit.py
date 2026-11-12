@@ -15,9 +15,11 @@ import tempfile
 from plan_records import sha,HEX40,independent
 from plan_evidence import Provider
 
-def runtime_code(directory):
+def runtime_code(directory,read=None,available=None):
     """Derive local imports, including lazy imports, from the verified roots."""
     directory=Path(directory)
+    read=read or (lambda name:(directory/name).read_bytes())
+    available=set(available) if available is not None else {p.name for p in directory.iterdir() if p.is_file()}
     pending=['plan_audit.py','plan_receipt.py','owner-ledger-chain.py','ledger-approval-check.sh']
     names=set()
     while pending:
@@ -25,17 +27,17 @@ def runtime_code(directory):
         if name in names:continue
         names.add(name)
         if not name.endswith('.py'):continue
-        tree=ast.parse((directory/name).read_bytes(),filename=name)
+        tree=ast.parse(read(name),filename=name)
         for node in ast.walk(tree):
             if isinstance(node,ast.Constant) and isinstance(node.value,str):
                 local=Path(node.value).name
-                if local.endswith(('.py','.sh')) and (directory/local).is_file():pending.append(local)
+                if local.endswith(('.py','.sh')) and local in available:pending.append(local)
             modules=([node.module] if isinstance(node,ast.ImportFrom) else
                      [n.name for n in node.names] if isinstance(node,ast.Import) else [])
             for module in modules:
                 if not module:continue
                 local=module.split('.')[0]+'.py'
-                if (directory/local).is_file():pending.append(local)
+                if local in available:pending.append(local)
     return sorted(names)
 
 
@@ -122,16 +124,30 @@ def mechanical(root,a):
 
 def code_valid(root,a):
     entries=a['code'];names={r['file'] for r in entries}
-    if names!=set(CODE) or len(entries)!=len(CODE) or not HEX40.fullmatch(a.get('pilot_commit','')):return False
+    if len(entries)!=len(names) or not HEX40.fullmatch(a.get('pilot_commit','')):return False
+    if any(not isinstance(n,str) or Path(n).name!=n or n in ('.','..') for n in names):return False
     code=Path(root)/'code'
+    # Reject unmanifested imports before consulting the pinned tooling tree.
+    if code.is_symlink() or {p.name for p in code.iterdir()}!=names:return False
+    # Discover the closure from the audit-time Git tree, never today's imports.
+    def git(*args):
+        return subprocess.run(['git','--git-dir=/home/khalid/work/ap3-tooling.git',*args],capture_output=True)
+    inventory=git('ls-tree','-r','--name-only',a['pilot_commit']+':sup')
+    if inventory.returncode:return False
+    available=set(inventory.stdout.decode().splitlines());committed={}
+    def read(name):
+        if name not in committed:
+            result=git('show',a['pilot_commit']+':sup/'+name)
+            if result.returncode:raise ValueError('missing historical replay module')
+            committed[name]=result.stdout
+        return committed[name]
+    if names!=set(runtime_code('.',read,available)):return False
     # Reject unmanifested source, bytecode, packages and import hooks. The replay
     # also copies verified bytes into a private directory to close import races.
-    if code.is_symlink() or {p.name for p in code.iterdir()}!=set(CODE):return False
     for row in entries:
         path=Path(root)/'code'/row['file']
         if path.is_symlink() or sha(path.read_bytes())!=row['sha256']:return False
-        result=subprocess.run(['git','--git-dir=/home/khalid/work/ap3-tooling.git','show',a['pilot_commit']+':sup/'+row['file']],capture_output=True)
-        if result.returncode or sha(result.stdout)!=row['sha256']:return False
+        if sha(read(row['file']))!=row['sha256']:return False
     return True
 
 
@@ -167,7 +183,7 @@ def verify_artifact(a,receipt,root,scope,resolve,code_check=code_valid,recompute
         with tempfile.TemporaryDirectory(prefix='pilot-audit-replay-') as tmp:
             code=Path(tmp)
             for row in a['code']:
-                if row['file'] not in CODE:raise ValueError('unmanifested replay module')
+                if Path(row['file']).name!=row['file']:raise ValueError('unmanifested replay module')
                 raw=(Path(root)/'code'/row['file']).read_bytes()
                 if sha(raw)!=row['sha256']:raise ValueError('snapshot code changed before replay')
                 (code/row['file']).write_bytes(raw)

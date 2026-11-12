@@ -140,7 +140,7 @@ def main():
             if not requests: return 0
             base = a.base or subprocess.check_output(git_command(['-C', str(a.repo), 'rev-parse', 'origin/main^{commit}']),
                                                      env=git_environment(), text=True).strip()
-            owner = Owner(plan, lambda:a.ledger.read_text(), lambda:a.chain.read_text())
+            owner = Owner(plan, lambda:a.ledger.read_text(), lambda:a.chain.read_text(),state=a.state)
             def comment(n):
                 if a.comment_command_json:
                     return json.loads(run(argv(a.comment_command_json, []), dict(comment_id=n), timeout=120))

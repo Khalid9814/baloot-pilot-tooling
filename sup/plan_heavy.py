@@ -52,7 +52,10 @@ def light_basis(owner,pr,excluded):
         if not q:continue
         if q[2].strip() not in {'نعم','اعتمد','موافق','أوافق','نعم موافق'}:continue
         header=block.split(' Question:')[0]
-        if re.fullmatch(r'- [0-9TZ:-]+ OWNER chat LIGHT-GATE',header) and '(20a)' in q[1] and '(20b)' not in q[1]:return True
+        if re.fullmatch(r'- [0-9TZ:-]+ OWNER chat LIGHT-GATE(?: TELEGRAM [^\n]+)?',header) and '(20a)' in q[1] and '(20b)' not in q[1]:
+            from plan_owner import CHAIN
+            owner.block('ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+span.split('-')[0])
+            return True
     return False
 
 

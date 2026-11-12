@@ -104,6 +104,7 @@ def approved_evidence(s, plan_path, owner, primary_source):
             if (span, block) not in selected: selected.append((span, block))
     instructions = []
     for span, block in selected:
+        owner.block('ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+span.split('-')[0])
         words = re.search(r' Question: «[^»]+» Answer verbatim: «[^»]+»', block)
         if not words: raise ValueError('referenced OWNER record has no verbatim question/answer')
         # Keep the record identity and owner's exact exchange; agent annotations
@@ -129,6 +130,7 @@ def approved_evidence(s, plan_path, owner, primary_source):
         if not any(start <= line <= end for line in cited_lines): continue
         words = re.search(r' Question: «[^»]+» Answer verbatim: «[^»]+»', block)
         if words:
+            owner.block('ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+str(start))
             primary.append(dict(source='ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+str(start),
                                 verbatim=block[:words.end()]))
     readme = primary_source('repo:README.md')

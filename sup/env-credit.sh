@@ -46,7 +46,7 @@ try:
     from plan_records import sha, utc
     ledger = Path(os.environ.get('LEDGER','/home/khalid/work/codex-tasks/claude-ledger.md'))
     chain = Path(os.environ.get('OWNER_CHAIN','/home/khalid/work/codex-tasks/owner-answers.chain.tsv'))
-    owner = Owner({}, ledger.read_text, chain.read_text)
+    owner = Owner({}, ledger.read_text, chain.read_text,state=state)
     blocks = owner.blocks()
     continued = []
     for stop in stops:
@@ -65,7 +65,7 @@ try:
         # Inspect the latest applicable candidate, not an earlier affirmative
         # that Owner.answer correctly refuses as superseded by its renewal.
         _,stamp,span,block,question = max(candidates)
-        verifier = Owner(dict(slices=[dict(slice_id=sid,question_en=question)]),ledger.read_text,chain.read_text)
+        verifier = Owner(dict(slices=[dict(slice_id=sid,question_en=question)]),ledger.read_text,chain.read_text,state=state)
         answer = verifier.answer(sid,dict(evidence_url='ledger:'+stamp+'#L'+span.split('-')[0],evidence_sha256=sha(block.encode())))
         if answer['answer'] not in AFFIRM:raise ValueError('continuation is not affirmative')
         continued.append(utc(stamp))

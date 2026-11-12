@@ -40,6 +40,7 @@ class FakeOwner:
         return a
     def exact(self,*a):return self.exact_ok
     def blocks(self):return [('1-1',x) for x in self.lines]
+    def block(self,reference):return self.lines[0]
 
 
 class Provider:

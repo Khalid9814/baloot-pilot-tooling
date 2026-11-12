@@ -410,6 +410,9 @@ else:sys.exit(9)
         block = '- 2026-11-11T08:05:41Z OWNER chat PLAN-APPROVAL v53 Question: «approve?» Answer verbatim: «اعتمد الخطة» '+hashlib.sha256(plan.read_bytes()).hexdigest()
         class OwnerStub:
             def blocks(self): return [('1-1', block)]
+            def block(self, reference):
+                assert reference == 'ledger:2026-11-11T08:05:41Z#L1'
+                return block
             def approved(self, sid, row):
                 assert sid == 'PLAN-APPROVAL' and row['evidence_url'] == 'ledger:2026-11-11T08:05:41Z#L1'
         def primary(source):
@@ -433,6 +436,9 @@ else:sys.exit(9)
         primary = '- 2026-11-10T08:05:41Z OWNER chat DECISION Question: «original question?» Answer verbatim: «original owner words» agent-added explanation'
         class OwnerStub:
             def blocks(self): return [('1-1', approval), ('8-8', primary)]
+            def block(self, reference):
+                return {'ledger:2026-11-11T08:05:41Z#L1': approval,
+                        'ledger:2026-11-10T08:05:41Z#L8': primary}[reference]
             def approved(self, *args): pass
         def repo(source, sha256=None):
             if source == 'tasks:index.md': return raw

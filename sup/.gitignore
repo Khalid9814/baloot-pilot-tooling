@@ -1,0 +1,8 @@
+# Keep this feature's deployment artifacts visible despite the tooling repo's
+# shared info/exclude rule for untracked sup files. No git metadata changes.
+!/.gitignore
+!/owner-telegram.md
+!/systemd/
+!/systemd/baloot-owner-telegram.service.in
+!/templates/
+!/templates/owner-approval-mode

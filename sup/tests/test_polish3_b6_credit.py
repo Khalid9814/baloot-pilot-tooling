@@ -16,7 +16,7 @@ class ContinuedCredit(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
         self.root=Path(self.tmp.name); self.state=self.root/'baloot-state'; self.state.mkdir()
         (self.root/'sup').mkdir()
-        for name in ('plan_owner.py','plan_records.py','owner-ledger-chain.py'):
+        for name in ('plan_owner.py','plan_records.py','owner-ledger-chain.py','owner_channel.py'):
             shutil.copyfile(ROOT/'sup'/name,self.root/'sup'/name)
         self.stop=self.state/'ESCALATE-7.handled-owner-continue'; self.stop.write_text('7 nochange-owner evidence-7.md\n')
         self.counter=self.state/'nochange-real-7'; self.counter.write_text('2\n')

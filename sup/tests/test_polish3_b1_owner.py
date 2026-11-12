@@ -12,7 +12,7 @@ from sup.tests import test_owner_ledger_chain as fixtures
 class Grants(Prep):
     def setUp(self):
         super().setUp()
-        for source in ('plan_owner.py', 'plan_records.py', 'owner-ledger-chain.py'):
+        for source in ('plan_owner.py', 'plan_records.py', 'owner-ledger-chain.py', 'owner_channel.py'):
             (self.root/'tools/sup'/source).symlink_to(ROOT/'sup'/source)
         (self.root/'state/fixcount-7').write_text('5\n')
         self.head = self.git('rev-parse', 'HEAD')

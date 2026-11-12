@@ -107,7 +107,7 @@ def evidence_context(p,state,repo=None,plan_path=None):
         try:p.plan=load_effective(path,state,repo or '/home/khalid/work/baloot-platform',tasks/'plan-completions.tsv')
         except Fatal as exc:raise ValueError('plan identity unresolved: '+str(exc)) from exc
     p.owner=Owner(p.plan,lambda:p.file(tasks/'claude-ledger.md').decode(),
-                  lambda:p.file(tasks/'owner-answers.chain.tsv').decode())
+                  lambda:p.file(tasks/'owner-answers.chain.tsv').decode(),state=state,read_file=p.file)
     return p
 
 

@@ -59,7 +59,8 @@ class Provider:
     def __init__(self,plan,state,repo,merged=None,open_prs=None):
         self.plan=plan;self.state=Path(state);self.repo=Path(repo);self.inputs={};self.memo={}
         self.owner=Owner(plan,lambda:self.file(Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))/'claude-ledger.md').decode(),
-                         lambda:self.file(Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))/'owner-answers.chain.tsv').decode())
+                         lambda:self.file(Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))/'owner-answers.chain.tsv').decode(),
+                         state=self.state,read_file=self.file)
         self.merged=merged if merged is not None else self.all_merged()
         self.open_prs=open_prs if open_prs is not None else self.api('pulls?state=open&per_page=100',pages=True)
         self.no_light_codes=self.file(self.state/'no-light-gate-codes',missing=b'').decode().splitlines()

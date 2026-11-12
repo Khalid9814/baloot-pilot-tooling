@@ -1064,7 +1064,7 @@ try:
             subject = f'Add to EXPECTED_FILES for {repo} #{pr}:'
             question = subject+' '+json.dumps(sorted(paths))+'?'
             ceiling = json.dumps(record)
-        owner = Owner({}, lambda: Path(ledger).read_text(), lambda: Path(chain).read_text())
+        owner = Owner({}, lambda: Path(ledger).read_text(), lambda: Path(chain).read_text(), state=state)
         blocks = [b for _, b in owner.blocks()]
         block = owner.block(record['evidence_url']); pair = PAIR.fullmatch(block)
         if not pair or pair[2] != question or pair[3].strip().rstrip('.!،').lower() not in AFFIRM: raise ValueError('no verified positive owner action')

@@ -792,7 +792,10 @@ def real_env(a):
     def owner_source(source):
         return packet_owner_source(a.plan_obj, source)
     def agreement(s, path, base):
-        def primary_source(source):
+        def primary_source(source, sha256=None):
+            from agreement_sources import primary_special
+            if source.startswith('tasks:') or source == 'pilot:plan-administration':
+                return primary_special(source, sha256)
             if source.startswith('repo:'):
                 path = source[5:]
                 if not EXACT_PATH.fullmatch(path) or '..' in path.split('/'):
@@ -904,7 +907,9 @@ def write_handoff(directory, admitted, env):
         raise Fatal('pilot final-packet dry-run receipt missing at handoff')
     env.revalidate()  # agreement reads can be slow; check freshness after them
     title = admitted['title'].replace('\n', ' ').replace('\r', ' ')
-    bodies = [('task-packet.md', data), ('chosen-item.txt', f'{sid}\n{title}\n'.encode('utf-8'))]
+    from agreement_sources import handoff_evidence
+    evidence_bodies = handoff_evidence(data.decode('utf-8'))
+    bodies = [*evidence_bodies, ('task-packet.md', data), ('chosen-item.txt', f'{sid}\n{title}\n'.encode('utf-8'))]
     with env.publication():
         originals = {name: (directory/name).read_bytes() if (directory/name).exists() else None for name, _ in bodies}
         changed = []
@@ -943,7 +948,9 @@ def release_attempt(env):
 
 def publish_admission(directory, admitted, env):
     directory = Path(directory) if directory else None
-    names = ('task-packet.md', 'chosen-item.txt')
+    from agreement_sources import packet_evidence
+    names = ('task-packet.md', 'chosen-item.txt',
+             *(Path(row['path']).name for row in packet_evidence(Path(admitted['packet']).read_text())))
     originals = {name: (directory/name).read_bytes() if (directory/name).exists() else None for name in names} if directory else {}
     try:
         if directory:

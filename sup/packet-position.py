@@ -62,6 +62,8 @@ def acquire(a, deadline):
     with tempfile.TemporaryDirectory(prefix='pilot-position-') as tmp:
         work = Path(tmp)
         shutil.copyfile(a.directory/'inputs.md',work/'inputs.md')
+        from agreement_sources import copy_position_evidence
+        copy_position_evidence(a.directory, work, inputs)
         # Run the wrapper itself inside the owned deadline, including its config
         # inspection. No unbounded parent-side Git discovery precedes the call.
         git=[sys.executable,str(ROOT/'sup/pilot_git.py')]

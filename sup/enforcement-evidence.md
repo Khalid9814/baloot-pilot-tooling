@@ -50,3 +50,41 @@ FINAL_AUDIT_LR130.md appends `AUDIT_BINDING: <JSON>` sections containing CLEAN, 
 
 
 Approved MINI-REPLAN-APPROVED rows carry a hash-bound artifact with the full child definitions, digest of their canonical JSON array, author, owner reference and both independent model reviews. plan_overlays applies these in memory only, validates exact definitions and fractional orders, and reorders GO/post-GO after newer audit loops. The original plan bytes stay the receipt trust root. Pure splits use one plan-splits/<child>.json per child; their supervisor_receipt is {url,sha256} for a #1527 PURE_SPLIT record with supervisor role, exact objective/children and both assents. Equal union and unchanged objective are mandatory. Parent completion waits for all children. Snapshot replay applies the same reviewed overlays and saved split inventory.
+
+## Pinned agreement source documents and issue constraint
+
+A slice can admit a document outside the repository only as a `primary_evidence`
+reference `{"source":"tasks:<relative path>","sha256":"<64 lowercase hex>"}`.
+The objective must explicitly name `codex-tasks/<relative path>`. The resolver's
+root is fixed to `/home/khalid/work/codex-tasks`; absolute paths, dot segments,
+symlinks in any component and non-regular files are refused. Each read checks
+SHA256 over the original bytes. A manifest cannot inline a `tasks:` document as
+a verbatim extract. Bootstrap uses only a document pin already present in the
+hash-approved plan; a missing pin becomes an owner open question.
+
+`inputs.md` carries the reference and hash, not the full document. The producer
+saves `evidence-<sha256>.md` beside it and the position launcher copies those
+verified bytes into each isolated position directory. Isolation admits exactly
+those named, verified references in addition to inputs.md and the clean repo.
+Both agents receive the same contract and reference access. References remain
+untrusted context, including agent-posted text; they do not authorize owner
+instructions. This preserves the typed, packet-free prompt design without
+inlining a 117 KB transcription into the prompt.
+
+After both positions are fixed, the pilot adds one `EVIDENCE_FILE: <JSON list>`
+header to the proposal before assent. Each entry has `source`, `sha256` and
+`path: ".autopilot/evidence-<sha256>.md"`. Agreement admission verifies the live
+source pin, the saved round bytes and the exact descriptor list. The prep-run
+chooser re-reads and verifies the same pinned bytes and copies them into the
+run's `.autopilot` before publishing task-packet.md and chosen-item.txt. Failed
+publication restores those files together. The implementer is told to read the
+packet's evidence files. A changed source fails admission or handoff; it never
+silently refreshes an agreed pin.
+
+`agreement_sources.py` holds the recorded plan administrative defaults previously
+embedded in prep.sh (owner #1527 c6769881753). Prep and agreement production now
+consume this same definition. Inputs carry its exact `pilot:plan-administration`
+scope constraint, including issue 1527; admission refuses a missing constraint
+or any independent position/final packet with another ISSUE_NUMBER. Roadmap row
+identifiers never supply the issue number. Existing agreement rounds without the
+constraint require a fresh round; retained rejected answers stay immutable.

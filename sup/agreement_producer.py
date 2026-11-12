@@ -17,6 +17,7 @@ import time
 import uuid
 
 import packet_agreement as pa
+import agreement_sources as sources
 from plan_errors import Fatal
 from isolation_audit import verify
 from isolation_policy import surface, POSITION_HOSTS
@@ -60,13 +61,14 @@ def build_inputs(s, evidence, base, owner_source, primary_source):
             raise ValueError('missing owner intent/evidence: '+key)
         source = owner_source if key == 'owner_instructions' else primary_source
         for row in rows:
-            if (not isinstance(row, dict) or set(row) != {'source', 'verbatim'} or
-                    not isinstance(row['verbatim'], str) or not row['verbatim'].strip()):
-                raise ValueError('malformed source-backed '+key)
-            if PACKET_HEADER.search(row['verbatim']):
+            sources.validate_row(key, row, s['objective'], source)
+            if 'verbatim' in row and PACKET_HEADER.search(row['verbatim']):
                 raise ValueError('packet leaked into inputs')
-            if row['verbatim'] not in source(row['source']):
-                raise ValueError('non-verbatim '+key)
+    # The same recorded administrative default is consumed by prep.sh. It is
+    # scope evidence, never inferred from a roadmap row or an agent's position.
+    evidence = dict(evidence, scope_constraints=list(evidence['scope_constraints']))
+    if sources.issue_constraint() not in evidence['scope_constraints']:
+        evidence['scope_constraints'].append(sources.issue_constraint())
     questions = evidence['open_questions']
     if not isinstance(questions, list) or not all(isinstance(q, str) for q in questions):
         raise ValueError('open_questions must be a list of strings')
@@ -111,10 +113,15 @@ def approved_evidence(s, plan_path, owner, primary_source):
     # citations to retrieve actual chained OWNER exchanges, excluding agent prose
     # and all packet/scope suggestions in the transcription itself.
     cited_lines = set()
+    documents, questions = [], list(s.get('open_questions', []))
     for name in re.findall(r'codex-tasks/([A-Za-z0-9_.-]+\.md)', s['objective']):
-        index = Path(plan_path).parent/name
-        if index.is_file() and not index.is_symlink():
-            cited_lines.update(int(n) for n in re.findall(r'claude-ledger\.md:([0-9]+)', index.read_text()))
+        if saved.get('owner_decisions_index') != 'codex-tasks/'+name or not saved.get('owner_decisions_index_sha256'):
+            questions.append('Owner must supply a sha256-pinned tasks:'+name+' source document.')
+            continue
+        row = dict(source='tasks:'+name, sha256=saved['owner_decisions_index_sha256'])
+        raw = sources.validate_row('primary_evidence', row, s['objective'], primary_source)
+        documents.append(row)
+        cited_lines.update(int(n) for n in re.findall(r'claude-ledger\.md:([0-9]+)', raw.decode('utf-8')))
     primary = []
     for span, block in blocks:
         start, end = map(int, span.split('-'))
@@ -131,9 +138,9 @@ def approved_evidence(s, plan_path, owner, primary_source):
     if not match: raise ValueError('missing repository scope constraints at the base')
     return dict(owner_instructions=instructions,
                 primary_evidence=primary+[dict(source='repo:README.md', verbatim='\n\n'.join(readme.split('\n\n')[:2])),
-                                  dict(source='repo:AGENTS.md', verbatim=agents.split('\n\n', 1)[0])],
+                                  dict(source='repo:AGENTS.md', verbatim=agents.split('\n\n', 1)[0])]+documents,
                 scope_constraints=[dict(source='repo:AGENTS.md', verbatim=match[0].rstrip())],
-                open_questions=s.get('open_questions', []))
+                open_questions=questions)
 
 
 @lru_cache(maxsize=1)
@@ -261,6 +268,7 @@ class Producer:
         try:
             inputs = build_inputs(s, evidence, self.base, self.owner_source, self.primary_source)
             write_doc(directory/'inputs.md', inputs)
+            sources.snapshot_evidence(directory, inputs, self.primary_source)
             for agent in ('Codex', 'Claude'):
                 try:
                     self.launch(directory, agent)
@@ -278,7 +286,10 @@ class Producer:
             if s.get('expected_files') and exact_files(bodies['Codex']) != set(s['expected_files']):
                 raise Disagreement('independent files differ from the plan; owner/plan correction required')
             for agent, body in bodies.items():
-                question = pa.validate_position(body)['UNRESOLVED_QUESTIONS']
+                fields = pa.validate_position(body)
+                if fields['ISSUE_NUMBER'] != sources.PLAN_ISSUE:
+                    raise Disagreement(agent+' issue differs from plan administrative constraint')
+                question = fields['UNRESOLVED_QUESTIONS']
                 if question is None or question.strip().lower() not in ('none', '[]', 'no', 'لا يوجد'):
                     raise Disagreement(agent+' has unresolved owner/game questions: '+str(question))
             # Candidates enter only AFTER both isolated positions have been fixed.
@@ -289,6 +300,12 @@ class Producer:
             proposal = bodies['Codex'].strip()+'\n'
             pa.complete_packet(proposal, sid)
             fields = headers(proposal)
+            if fields.get('ISSUE_NUMBER', '').strip() != sources.PLAN_ISSUE:
+                raise Disagreement('proposal issue differs from plan administrative constraint')
+            if sources.packet_evidence(proposal):
+                raise ValueError('EVIDENCE_FILE is supplied by the pilot only')
+            if sources.descriptors(inputs):
+                proposal += 'EVIDENCE_FILE: '+json.dumps(sources.descriptors(inputs))+'\n'
             if fields.get('OBJECTIVE', '').strip() != s['objective']:
                 raise Disagreement('Codex objective differs from owner plan intent')
             if 'MEASURED_BASE' in fields and fields['MEASURED_BASE'] is None:

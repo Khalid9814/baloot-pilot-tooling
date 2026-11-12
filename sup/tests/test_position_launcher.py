@@ -49,7 +49,7 @@ class PositionLauncherTests(unittest.TestCase):
             subprocess.run(['git','-C',str(repo),'add','.'],check=True)
             subprocess.run(['git','-C',str(repo),'commit','-qm','base'],check=True)
             base=subprocess.check_output(['git','-C',str(repo),'rev-parse','HEAD'],text=True).strip()
-            (work/'inputs.md').write_text('shared owner intent only\n')
+            (work/'inputs.md').write_text('```json\n'+json.dumps(dict(primary_evidence=[], objective_intent='shared owner intent only'))+'\n```\n')
             ih=hashlib.sha256((work/'inputs.md').read_bytes()).hexdigest()
             state=root/'state';state.mkdir();(state/'isolation-mode').write_text('shadow')
             decoy=root/'candidate-packet.md';decoy.write_text('forbidden candidate')

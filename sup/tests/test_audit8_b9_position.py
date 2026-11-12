@@ -18,7 +18,7 @@ class Position(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)
         self.directory=self.root/'agreement';self.directory.mkdir();self.repo=self.root/'repo';self.repo.mkdir()
-        self.inputs=self.directory/'inputs.md';self.inputs.write_text('```json\n'+json.dumps(dict(base='a'*40))+'\n```\n')
+        self.inputs=self.directory/'inputs.md';self.inputs.write_text('```json\n'+json.dumps(dict(base='a'*40, primary_evidence=[]))+'\n```\n')
         self.evidence=self.root/'baloot-state/isolation/run1';self.evidence.mkdir(parents=True)
         self.fail_publish=True
     def argv(self,*extra):

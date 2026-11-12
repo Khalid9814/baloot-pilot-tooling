@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 SUP=Path(__file__).resolve().parents[1];sys.path.insert(0,str(SUP))
 import packet_agreement as pa
+from agreement_sources import issue_constraint
 from isolation_policy import surface,POSITION_HOSTS
 from isolation_audit import access_events,seal
 from sup.tests.test_plan_enforcement import Base,sl,BASE,PN
@@ -27,10 +28,10 @@ class AgreementTests(unittest.TestCase):
         self.ihash=''
         self.inputs=dict(base=BASE,owner_instructions=[dict(source='owner:1',verbatim='do this exact task')],
             roadmap_row='S1 roadmap intent',objective_intent='objective of S1',primary_evidence=[dict(source='owner:1',verbatim='do this exact task')],
-            scope_constraints=[dict(source='owner:1',verbatim='do this exact task')],open_questions=[],
+            scope_constraints=[dict(source='owner:1',verbatim='do this exact task'), issue_constraint()],open_questions=[],
             provenance='owner/roadmap/primary evidence only; no packet-derived scope or approach')
         doc(self.d/'inputs.md',self.inputs);self.ihash=pa.sha(self.d/'inputs.md')
-        self.final='\n'.join(key+': '+('S1' if key=='TASK_CODE' else '["docs/x.md"]' if key=='EXPECTED_FILES' else 'fixture') for key in pa.COMPLETE)+'\n'
+        self.final='\n'.join(key+': '+('1527' if key=='ISSUE_NUMBER' else 'S1' if key=='TASK_CODE' else '["docs/x.md"]' if key=='EXPECTED_FILES' else 'fixture') for key in pa.COMPLETE)+'\n'
         (self.d/'packet.md').write_text(self.final);self.installed=self.root/'installed.md';self.installed.write_text(self.final)
         for agent in ('Claude','Codex'):
             meta=dict(author=agent,fresh=True,role='independent-position',attestation=pa.ATTESTATION,

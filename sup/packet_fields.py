@@ -66,14 +66,15 @@ def position_contract():
             'lines) may precede the header block. The answer body MUST start '
             'with the following literal header template. Replace every value; keep every key in exactly '
             'this order. Write one nonempty KEY: value line per key, with no blank lines, preamble, '
-            'Markdown headings, bullets or code fences inside the block. EXPECTED_FILES must be a '
+            'Markdown headings, bullets or code fences inside the block. The header block itself MUST NOT '
+            'be fenced; only the JSON metadata record is fenced. EXPECTED_FILES must be a '
             'single-line nonempty JSON list of exact repository-relative file paths, accepted by '
             'parse_expected; no globs, dot/dot-dot segments, absolute paths or prose. '
             'Use none for UNRESOLVED_QUESTIONS only when there are no questions. '
             'Prose may come only after the entire header block, separated by a blank line. '
             'Do not repeat header keys in prose. Malformed answers are execution failures and a fresh '
             'round will be required; the pilot never repairs answers or infers files from prose.\n'
-            '```text\n'+position_template()+'```\n')
+            +position_template())
 
 
 def validate_position(body):

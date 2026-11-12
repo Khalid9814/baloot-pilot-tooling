@@ -742,7 +742,7 @@ class PositionTests(unittest.TestCase):
         import subprocess
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         self.root=Path(self.tmp.name);self.repo=self.root/'repo';self.repo.mkdir()
-        (self.root/'inputs.md').write_text('shared fixture inputs')
+        (self.root/'inputs.md').write_text('```json\n'+json.dumps(dict(primary_evidence=[], objective_intent='fixture'))+'\n```\n')
         self.inputs=hashlib.sha256((self.root/'inputs.md').read_bytes()).hexdigest()
         (self.repo/'.gitignore').write_text('ignored-candidate.md\n')
         env=dict(PATH='/usr/bin:/bin',HOME='/nonexistent',GIT_CONFIG_NOSYSTEM='1',GIT_CONFIG_GLOBAL='/dev/null')

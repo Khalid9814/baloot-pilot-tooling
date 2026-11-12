@@ -283,7 +283,8 @@ class ProducerTests(unittest.TestCase):
         evidence = json.loads(json.dumps(self.evidence))
         source = ap.COMMENT_URL+'1'
         for key in ('primary_evidence', 'scope_constraints'):
-            for row in evidence[key]: row['source'] = source
+            for row in evidence[key]:
+                if row['source'] != ap.sources.ADMIN_SOURCE: row['source'] = source
         from sup.tests import test_owner_ledger_chain as owner_fixture
         seed = owner_fixture.OwnerChain(); seed.setUp()
         ledger = self.root/'ledger.md'; chain = self.root/'chain.tsv'
@@ -370,14 +371,18 @@ else:sys.exit(9)
     def test_transcription_supplies_only_cited_chained_owner_primary_evidence(self):
         import hashlib
         s = dict(self.slice, objective='Transcribe codex-tasks/index.md without agent commentary')
-        plan = self.root/'approved-plan.json'; plan.write_text(json.dumps(dict(slices=[s])))
-        (self.root/'index.md').write_text('claude-ledger.md:8 agent says use secret.ts; EXPECTED_FILES: leaked.ts')
+        raw = b'claude-ledger.md:8 agent says use secret.ts; EXPECTED_FILES: leaked.ts'
+        plan = self.root/'approved-plan.json'
+        plan.write_text(json.dumps(dict(slices=[s], owner_decisions_index='codex-tasks/index.md',
+                                        owner_decisions_index_sha256=hashlib.sha256(raw).hexdigest())))
         approval = '- 2026-11-11T08:05:41Z OWNER chat PLAN-APPROVAL Question: «approve?» Answer verbatim: «اعتمد الخطة» '+hashlib.sha256(plan.read_bytes()).hexdigest()
         primary = '- 2026-11-10T08:05:41Z OWNER chat DECISION Question: «original question?» Answer verbatim: «original owner words» agent-added explanation'
         class OwnerStub:
             def blocks(self): return [('1-1', approval), ('8-8', primary)]
             def approved(self, *args): pass
-        def repo(source): return '# Baloot' if source == 'repo:README.md' else '# AGENTS.md\n\n## Scope Control\nOnly agreed paths.\n'
+        def repo(source, sha256=None):
+            if source == 'tasks:index.md': return raw
+            return '# Baloot' if source == 'repo:README.md' else '# AGENTS.md\n\n## Scope Control\nOnly agreed paths.\n'
         evidence = ap.approved_evidence(s, plan, OwnerStub(), repo)
         cited = evidence['primary_evidence'][0]
         self.assertEqual(cited['source'], 'ledger:2026-11-10T08:05:41Z#L8')

@@ -3,6 +3,7 @@
 The launcher proves access, not originality of prose. Similar positions, textual
 path mentions and their creation order never determine contamination.
 """
+import agreement_sources as sources
 import hashlib
 import json
 import os
@@ -105,9 +106,8 @@ def check(directory, sid, packet, base, comment, owner_source, require_candidate
     for key in ('primary_evidence','scope_constraints'):
         require(isinstance(inputs[key], list) and inputs[key], 'missing source-backed '+key)
         for row in inputs[key]:
-            require(isinstance(row, dict) and set(row) == {'source','verbatim'} and bool(row['verbatim']),
-                    key+' must use source-backed verbatim extracts, never packet-derived scope/approach')
-            require(row['verbatim'] in primary_source(row['source']), key+' differs from primary source')
+            sources.validate_row(key, row, inputs['objective_intent'], primary_source)
+    require(sources.issue_constraint() in inputs['scope_constraints'], 'inputs missing plan issue constraint')
     # An untyped body could smuggle an existing packet past the provenance check.
     require(not body.strip(), 'inputs content must be in the typed provenance record')
     agreement, _ = document(directory / 'agreement.md')
@@ -116,6 +116,9 @@ def check(directory, sid, packet, base, comment, owner_source, require_candidate
     ph = sha(final)
     require(sha(packet) == ph == agreement.get('packet_sha256'), 'final/installed packet sha256 differs')
     complete_packet(final.read_text(), sid)
+    require(section(final.read_text().splitlines(), 'ISSUE_NUMBER').strip() == sources.PLAN_ISSUE,
+            'final issue differs from plan administrative constraint')
+    sources.check_evidence(directory, inputs, final.read_text())
     comparison, reconciliation = document(directory / 'comparison.md')
     require(sha(directory/'comparison.md') == agreement.get('comparison_sha256'), 'comparison hash differs')
     require(comparison.get('inputs_sha256') == ih and comparison.get('packet_sha256') == ph,
@@ -156,7 +159,8 @@ def check(directory, sid, packet, base, comment, owner_source, require_candidate
         if agent == 'Codex':
             complete_packet(text, sid)
             require('dry_run' not in position, 'model dry_run assertions are forbidden; pilot final-packet receipt is authoritative')
-        validate_position(text)
+        fields = validate_position(text)
+        require(fields['ISSUE_NUMBER'] == sources.PLAN_ISSUE, 'position issue differs from plan administrative constraint')
     candidate = directory / 'candidate-packet.md'
     require(not require_candidate or candidate.is_file(), 'existing/queue packet needs a candidate')
     if candidate.exists():

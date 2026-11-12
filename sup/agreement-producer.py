@@ -151,7 +151,10 @@ def main():
                 if not isinstance(source, str) or not source.startswith('ledger:'):
                     raise ValueError('owner instruction/resolution must cite chained owner chat; GitHub comments are context only')
                 return owner.block(source)
-            def primary_source(source):
+            def primary_source(source, sha256=None):
+                from agreement_sources import primary_special
+                if source.startswith('tasks:') or source == 'pilot:plan-administration':
+                    return primary_special(source, sha256)
                 if not source.startswith('repo:'):
                     match = re.fullmatch(r'https://github.com/Khalid9814/baloot-platform/issues/(1527|929)#issuecomment-([0-9]+)', source)
                     if match:

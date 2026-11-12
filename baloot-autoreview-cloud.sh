@@ -84,10 +84,22 @@ SHADOW_LOG=$A/baloot-log.txt; export SHADOW_LOG
 # Preview returned before this point. Preserve query results and failures; the
 # generic shadow wrapper mistakes GraphQL variables for a remote mutation.
 gh() { timeout --kill-after=5 120 bash -c '_gh_call "$@"' _ "$@"; }
+export -f gh
 exec 8> "$AR/.scan.lock"; flock -n 8 || exit 0
 [ -e "$AR/PAUSE" ] && exit 0
 export PATH=${BALOOT_BIN_DIR:-/home/khalid/.npm-global/bin}:/usr/local/bin:/usr/bin:/bin
 now=$(date +%s)
+if [ "${1:-}" = --reconcile-session ]; then
+  [[ "${2:-}" =~ ^[A-Za-z0-9_-]{1,128}$ ]] && [ "${3:-}" = --remote-complete ] || exit 2
+  _session=$2; _held="$C/uncertain/$_session"
+  [ -f "$_held" ] || exit 2
+  read -r _pr _head _ < "$_held"
+  mv "$_held" "$C/results/reconciled-$_session-$now" || exit 1
+  if [[ "$_pr" =~ ^[1-9][0-9]*$ && "$_head" =~ ^[0-9a-f]{40}$ ]]; then rm -f "$AR/done/$_pr-$_head"; fi
+  rm -f "$S/ESCALATE-reviewjob-$_session"
+  log "supervisor confirmed remote completion for $_session; custody archived and review rearmed"
+  exit 0
+fi
 
 # Use the same reservation as prep on the authoritative host. claim.sh holds its
 # global mutex only for the short reservation, never across a network operation.
@@ -107,6 +119,29 @@ trap review_release EXIT
 needs_fix() {
   gh pr edit "$1" -R "$R" --remove-label autopilot:prepared --add-label autopilot:needs-fix >/dev/null 2>&1 || return 1
   [ "$(GH_NOCACHE=1 gh api "repos/$R/pulls/$1" --jq '[.labels[].name] | (index("autopilot:needs-fix") != null and index("autopilot:prepared") == null)')" = true ]
+}
+
+review_pending_identity() {
+  local f
+  for f in "$S/evidence-$n.md" "$S/guidance-$n.md" "$S/required-$n.txt"; do
+    if [ -f "$f" ]; then sha256sum "$f" || return 1; else printf 'MISSING %s\n' "$f"; fi
+  done | sha256sum | cut -d' ' -f1
+}
+settle_pending_pass() { # Retire only this attempt's unchanged repair disposition.
+  local guard="$C/results/$attempt.pending-identity" current
+  [ "${phase:-}" = pending ] || return 0
+  current=$(review_pending_identity) || return 1
+  if [ ! -f "$guard" ] || [ "$(cat "$guard")" != "$current" ]; then
+    log "pending PASS #$n retains newer or unowned repair evidence"; return 1
+  fi
+  grep -qxF "REVIEW-PENDING: $attempt $h" "$S/evidence-$n.md" || return 1
+  current=$(GH_NOCACHE=1 gh api "repos/$R/pulls/$n" --jq ".state == \"open\" and .head.sha == \"$h\" and ([.labels[].name] | all(. != \"autopilot:hold\" and . != \"autopilot:escalated\" and . != \"autopilot:preparing\"))") || return 1
+  [ "$current" = true ] || return 1
+  gh pr edit "$n" -R "$R" --remove-label autopilot:needs-fix --add-label autopilot:prepared >/dev/null || return 1
+  current=$(GH_NOCACHE=1 gh api "repos/$R/pulls/$n" --jq ".head.sha == \"$h\" and ([.labels[].name] | index(\"autopilot:prepared\") != null and index(\"autopilot:needs-fix\") == null)") || return 1
+  [ "$current" = true ] && [ "$(review_pending_identity)" = "$(cat "$guard")" ] || return 1
+  mv "$S/evidence-$n.md" "$C/results/$attempt.pending-evidence.md" || return 1
+  rm -f "$guard"
 }
 
 save_review_evidence() {
@@ -139,12 +174,31 @@ publish_followups() ( # Proposal publication and registry acknowledgement are re
   local stage nf tid key dest tmp digest history
   stage=$(mktemp -d "$C/.followups.XXXXXX") || return 1
   trap 'rm -rf "$stage"' EXIT
-  printf '%s\n' "$body" | awk -v n="$n" -v q="$stage" '
-    /^## FOLLOWUP /{slug=$3; gsub(/[^a-z0-9-]/,"",slug); f=q "/02-followup-pr" n "-" slug ".md"; print "# FOLLOWUP PROPOSAL from cloud review of PR #" n ": " slug > f; print "GATE-MERGED: " n >> f; next}
-    /^## /{f=""} f!=""{print >> f}' || return 1
+  # Parse Markdown sections independently, then stage by their thread identity.
+  printf '%s\n' "$body" > "$stage/body.md" || return 1
+  python3 - "$stage" "$n" <<'FOLLOWUPS' || return 1
+import re,sys
+from pathlib import Path
+from markdown_it import MarkdownIt
+root=Path(sys.argv[1]);lines=(root/'body.md').read_text().splitlines(keepends=True)
+tokens=MarkdownIt().parse(''.join(lines));sections=[];seen=set()
+headings=[(t.map[0],tokens[i+1].content) for i,t in enumerate(tokens) if t.type=='heading_open' and t.tag=='h2']
+for i,(start,title) in enumerate(headings):
+    if not title.startswith('FOLLOWUP '):continue
+    end=headings[i+1][0] if i+1<len(headings) else len(lines)
+    block=''.join(lines[start+1:end]);ids=[line for line in block.splitlines() if line.startswith('THREAD-ID:')]
+    if len(ids)!=1 or not re.fullmatch(r'THREAD-ID: PRRT_[A-Za-z0-9_-]+',ids[0]):
+        raise ValueError('FOLLOWUP requires one unambiguous THREAD-ID')
+    tid=ids[0].removeprefix('THREAD-ID: ')
+    if tid in seen:raise ValueError('duplicate FOLLOWUP thread identity')
+    seen.add(tid);sections.append((tid,title,block))
+for tid,title,block in sections:
+    (root/(tid+'.md')).write_text('# FOLLOWUP PROPOSAL from cloud review of PR #'+sys.argv[2]+': '+title+'\nGATE-MERGED: '+sys.argv[2]+'\n'+block)
+FOLLOWUPS
+  rm -f "$stage/body.md"
   for nf in "$stage"/*.md; do
     [ -e "$nf" ] || continue
-    tid=$(grep -m1 -oE 'PRRT_[A-Za-z0-9_-]+' "$nf") || return 1
+    tid=${nf##*/}; tid=${tid%.md}
     key=$tid
     mkdir -p "$S/followup-proposals" || return 1
     exec 6> "$S/.followup-registry.lock"; flock -w 5 6 || return 1
@@ -190,7 +244,36 @@ for b in "$C"/busy/* "$C"/deferred/* "$C"/passpending-*; do
       continue
     fi
   fi
-  [[ "$n" =~ ^[0-9]+$ && "$h" =~ ^[0-9a-f]{40}$ && "$t0" =~ ^[0-9]+$ && "$cursor" =~ ^[0-9]+$ ]] || { log "malformed job retained: $b"; continue; }
+  _parsed=$(python3 - "$b" "$now" <<'JOB'
+import re,sys
+from pathlib import Path
+raw=Path(sys.argv[1]).read_bytes()
+if len(raw)>2048:raise ValueError('oversized review job')
+f=raw.decode().split()
+if len(f)!=8:raise ValueError('review job needs eight fields')
+n,h,t,c,phase,attempt,identity,sid=f
+if Path(sys.argv[1]).parent.name=='busy' and Path(sys.argv[1]).name!=sid:raise ValueError('job session differs from custody filename')
+for value in (n,t,c):
+    if not re.fullmatch(r'[0-9]{1,19}',value):raise ValueError('invalid bounded decimal job field')
+n,t,c=(int(v,10) for v in (n,t,c))
+if not (0<n<2**31 and 0<t<=int(sys.argv[2])+300 and 0<=c<2**63):raise ValueError('review job numeric domain')
+if not re.fullmatch('[0-9a-f]{40}',h) or not re.fullmatch('[0-9a-f]{64}',identity):raise ValueError('review job hashes')
+if phase not in ('reserved','acknowledged','uncertain','pending'):raise ValueError('unknown review job phase')
+if not all(re.fullmatch(r'[A-Za-z0-9_-]{1,128}',v) for v in (attempt,sid)):raise ValueError('invalid attempt/session')
+print(n,h,t,c,phase,attempt,identity,sid)
+JOB
+  ) || {
+    # Custody survives malformed metadata; only explicit remote reconciliation
+    # can free the named session. Preserve the exact original bytes.
+    if [[ "$b" = "$C"/busy/* ]]; then sid=${b##*/}; fi
+    [[ "$sid" =~ ^[A-Za-z0-9_-]{1,128}$ ]] || sid=${b##*/}
+    _quarantine="$C/uncertain/$sid"
+    [ ! -e "$_quarantine" ] || _quarantine="$C/results/malformed-$sid-$now"
+    mv "$b" "$_quarantine" || continue
+    printf 'malformed review job preserved at %s; verify remote session completion, then run --reconcile-session %s --remote-complete to rearm\n' "$_quarantine" "$sid" > "$S/ESCALATE-reviewjob-$sid"
+    log "malformed job quarantined: $_quarantine"; continue
+  }
+  read -r n h t0 cursor phase attempt input_id sid <<< "$_parsed"
   if [ $((now - t0)) -gt "${CLOUD_DEFER_SECONDS:-9000}" ]; then
     printf '%s review-reconciliation-timeout %s\n' "$n" "$b" > "$S/ESCALATE-reviewdeferred-$n"
     mv "$b" "$C/uncertain/$sid" || continue
@@ -207,12 +290,14 @@ for b in "$C"/busy/* "$C"/deferred/* "$C"/passpending-*; do
       | select((.body | split("\n") | index("REVIEW-ATTEMPT: " + $a)) != null)
       | select((.body | split("\n") | index("REVIEW-INPUT: " + $i)) != null)] | max_by(.id) // empty') || continue
   body=$(printf '%s' "$result" | jq -r '.body // empty') || continue
-  if [ "${phase:-}" = pending ]; then
-    latest=$(printf '%s' "$comments" | jq -r --arg h "$h" '[.[][] | select(.body | test("(?m)^Claude review (PASS|CHANGES REQUESTED) at head " + $h + "\\b"))] | max_by(.id) | if (.body // "" | contains("Claude review CHANGES REQUESTED at head " + $h)) then .id else 0 end') || continue
-    saved=$(jq -r '.id // 0' "$C/results/$attempt.json" 2>/dev/null) || saved=0
-    if [ "${latest:-0}" -gt "$saved" ] && [ "$(printf '%s' "$result" | jq -r '.id // 0')" != "$latest" ]; then
+  if [ -n "$body" ]; then
+    # Every owned phase obeys the current same-head disposition, rather than
+    # replaying a result superseded by another attempt or review channel.
+    latest=$(printf '%s' "$comments" | jq -r --arg h "$h" '[.[][] | select(.body | test("(?m)^Claude review (PASS|CHANGES REQUESTED) at head " + $h + "\\b"))] | max_by([.created_at // "", .id]) | .id // 0') || continue
+    if [ "$(printf '%s' "$result" | jq -r '.id // 0')" != "$latest" ]; then
+      printf '%s\n' "$result" > "$C/results/$attempt.superseded.json" || continue
       rm -f "$b" "$AR/done/$n-$h"
-      log "pending PASS #$n superseded by CHANGES comment $latest; review re-armed"
+      log "owned review #$n superseded by comment $latest; re-armed"
       continue
     fi
   fi
@@ -246,7 +331,7 @@ for b in "$C"/busy/* "$C"/deferred/* "$C"/passpending-*; do
   fi
   _result_tmp=$(mktemp "$C/results/.result.XXXXXX") || continue
   printf '%s\n' "$result" > "$_result_tmp" && mv -fT "$_result_tmp" "$C/results/$attempt.json" || { rm -f "$_result_tmp"; continue; }
-  v=$(printf '%s\n' "$body" | grep -m1 -oE "^Claude review (PASS|CHANGES REQUESTED) at head $h" | awk '{print ($3=="PASS") ? "PASS" : "CHANGES"}')
+  v=$(printf '%s\n' "$body" | grep -oE "^Claude review (PASS|CHANGES REQUESTED) at head $h" | tail -1 | awk '{print ($3=="PASS") ? "PASS" : "CHANGES"}')
   ts=$(date -u +%FT%TZ)
   # Lesson 204 (owner 2026-11-10 «طبقه»): a head in a review batch is reviewed while a prep slot still holds the PR (autopilot:preparing:
   # its pre-review or a fix round runs). Applying the verdict then would race the slot's own label/evidence writes, so it is DEFERRED:
@@ -277,7 +362,11 @@ for b in "$C"/busy/* "$C"/deferred/* "$C"/passpending-*; do
     ut=$(gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved}}}}}' -f o="${R%/*}" -f r="${R#*/}" -F n="$n" --jq 'if .data.repository.pullRequest.reviewThreads.pageInfo.hasNextPage then "many" else ([.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)] | length) end' 2>/dev/null)
     if [ -z "$ut" ]; then log "cloud #$n ${h:0:8} PASS but threads unreadable; will retry"; continue; fi
     if ! review_pass_ready "$n" "$h"; then
-      { echo "# Why PR #$n left the queue (review, $ts)"; echo "Cloud reviewer gave PASS on $h but $ut review thread(s) are unresolved. Answer each with evidence and resolve it, or fix it."; } | save_review_evidence || { log "evidence publication failed #$n; verdict retained"; continue; }
+      if [ ! -f "$C/results/$attempt.pending-identity" ]; then
+        { echo "# Why PR #$n left the queue (review, $ts)"; echo "REVIEW-PENDING: $attempt $h"; echo "Cloud reviewer gave PASS on $h but $ut review thread(s) are unresolved. Answer each with evidence and resolve it, or fix it."; } | save_review_evidence || { log "evidence publication failed #$n; verdict retained"; continue; }
+        review_pending_identity > "$C/results/$attempt.pending-identity" || continue
+      fi
+      [ "$(review_pending_identity)" = "$(cat "$C/results/$attempt.pending-identity")" ] || { log "pending PASS #$n retains a newer blocker"; continue; }
       needs_fix "$n" || { log "needs-fix transition failed #$n; verdict retained"; continue; }
       printf '%s\n' "$n $h $t0 $cursor pending $attempt $input_id $sid" > "$C/passpending-$n-$h" || continue
       [ "$b" = "$C/passpending-$n-$h" ] || rm -f "$b"
@@ -286,19 +375,53 @@ for b in "$C"/busy/* "$C"/deferred/* "$C"/passpending-*; do
     publish_followups || { log "follow-up publication failed #$n; reconciliation retained"; continue; }
     # deep review 2026-11-08: a failed mark must not be lost (keep the busy file; the next scan collects it again)
     if ! timeout 120 bash "$A/sup/review.sh" "$n" --mark >> "$LOG" 2>&1; then log "mark failed #$n ${h:0:8}; will retry"; continue; fi
+    settle_pending_pass || { log "pending PASS queue reconciliation deferred #$n"; continue; }
     alog "AUTOREVIEW #$n ${h:0:8} PASS (cloud $sid)"
   elif [ "$v" = CHANGES ]; then
     blk=$(printf '%s\n' "$body" | awk '/^## Blocking findings/{f=1;next} /^## /{f=0} f')
     rep=$(printf '%s\n' "$body" | awk '/^## Repair guidance/{f=1;next} /^## /{f=0} f')
     findings=$(printf '%s\n' "$body" | sed -n 's/^REVIEW-FINDINGS: //p')
-    if [ -z "$blk" ] || [ -z "$rep" ] || ! printf '%s' "$findings" | jq -e '
-      type == "array" and length > 0 and all(.[];
-        (.path | type == "string" and test("^[A-Za-z0-9_./-]+$") and
-          (startswith("/") | not) and (split("/") | all(. != ".." and . != ""))) and
-        (.line | type == "number" and . > 0 and floor == .) and
-        (.reason | type == "string" and test("\\S")))' > /dev/null 2>&1; then
+    printf '%s\n' "$findings" > "$C/results/$attempt.findings.json" || continue
+    if [ -z "$rep" ] || ! blk=$(python3 - "$C/results/$attempt.findings.json" "$R" "$n" "$h" <<'FINDINGS'
+import base64,json,subprocess,sys
+from pathlib import Path,PurePosixPath
+from urllib.parse import quote
+from jsonschema import Draft7Validator
+schema={"type":"array","minItems":1,"maxItems":100,"items":{"type":"object","required":["line","reason"],"properties":{
+    "path":{"type":"string","minLength":1},"target":{"enum":["file","pr-body","pr-title"]},
+    "line":{"type":"integer","minimum":1},"reason":{"type":"string","pattern":r"\S"}},"additionalProperties":False}}
+findings=json.loads(Path(sys.argv[1]).read_text());Draft7Validator(schema).validate(findings)
+repo,pr,head=sys.argv[2:]
+def get(endpoint):
+    p=subprocess.run(['bash','-c','gh api "$1"','_',f'repos/{repo}/'+endpoint],capture_output=True,text=True,timeout=125)
+    if p.returncode:raise ValueError('finding target unreadable: '+endpoint)
+    return json.loads(p.stdout)
+validated=[]
+for f in findings:
+    target=f.get('target','file');line=f['line']
+    if target=='file':
+        raw=f.get('path','');path=PurePosixPath(raw)
+        if (not path.parts or path.is_absolute() or raw!=str(path) or '..' in path.parts or
+            any(ord(c)<32 or ord(c)==127 for c in raw) or '\\' in raw):raise ValueError('unsafe finding path')
+        item=get('contents/'+quote(raw,safe='/')+'?ref='+head)
+        if item.get('type')!='file' or item.get('path')!=raw or item.get('encoding')!='base64':raise ValueError('finding target is not a readable file')
+        data=base64.b64decode(''.join(item['content'].split()),validate=True)
+        # Binary asset findings use line 1; text targets require a real source line.
+        limit=1 if b'\x00' in data else len(data.splitlines())
+        if not 1<=line<=limit:raise ValueError('finding source line is outside exact-head file')
+        location=raw+':'+str(line)
+    else:
+        item=get('pulls/'+pr)
+        if item.get('head',{}).get('sha')!=head:raise ValueError('metadata target head moved')
+        data=item.get('body' if target=='pr-body' else 'title')
+        if not isinstance(data,str) or line>len(data.splitlines()):raise ValueError('invalid PR metadata line')
+        location=target+':'+str(line)
+    validated.append(location+': '+f['reason'])
+print('\n'.join(validated))
+FINDINGS
+    ); then
       printf '%s malformed-review %s\n' "$n" "$C/results/$attempt.json" > "$S/ESCALATE-reviewinvalid-$n"
-      log "malformed CHANGES #$n; reviewer infrastructure, result retained"
+      log "unusable CHANGES #$n; reviewer infrastructure, result retained"
       continue
     fi
     { echo; echo "## AUTOREVIEW head $h job $t0 cursor $cursor"; echo "Collected $ts (cloud)"; echo "### Blocking findings"; printf '%s\n' "$blk"; echo "### Repair guidance"; printf '%s\n' "$rep"; } | save_review_guidance || { log "guidance publication failed #$n; verdict retained"; continue; }

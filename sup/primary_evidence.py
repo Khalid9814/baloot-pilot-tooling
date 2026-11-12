@@ -1,8 +1,45 @@
 """Primary repair evidence is nonempty and producer-bound to exact run/head."""
-import json,re,sys
+import fcntl,json,os,re,subprocess,sys
+from datetime import datetime, timezone
 from pathlib import Path
 from plan_records import sha
 from pr_lifecycle import load,save
+
+def tooling_generation():
+    """Reuse the worker's content/commit identity, including installed devtools."""
+    root=Path(__file__).resolve().parents[2]
+    manifest=root/'generation.json'
+    if manifest.exists():
+        generation=json.loads(manifest.read_text())['generation']
+    else:
+        from code_generation import source_generation
+        generation=source_generation(root)['generation']
+    if not re.fullmatch('[0-9a-f]{64}',generation):raise ValueError('invalid tooling generation')
+    return generation
+
+def failure_class(reason):
+    # Availability/publication failures only. Unknown and PR/test failures cannot
+    # earn another attempt merely because tooling changed.
+    if reason in ('cannot allocate GitHub evidence snapshot',
+                  'cannot read checked-out head',
+                  'cannot publish passing gate transcript',
+                  'cannot mirror passing gate evidence',
+                  'cannot record collection completion'):
+        return 'tooling'
+    if reason=='npm ci failed: ENOSPC':return 'tooling'
+    if re.search(r'(?i)assertion|test.*fail|compil.*error|analy[sz].*error',reason):return 'pr-failure'
+    return 'unknown'
+
+def flutter_helper():
+    return Path(__file__).resolve().parents[2]/'codex-tasks/devtools/gate_flutter_outputs.py'
+
+def escalation_text(pr,head,reason):
+    return f'{pr} primary-evidence-collection head={head}: {reason}\n'
+
+def escalation_identity(path):
+    if path.is_symlink():raise ValueError('symlink escalation')
+    stat=path.stat()
+    return dict(sha256=sha(path.read_bytes()),mtime_ns=stat.st_mtime_ns,inode=stat.st_ino)
 
 def seal(path,pr,head,run):
     path=Path(path);raw=path.read_bytes()
@@ -15,6 +52,12 @@ def verify(path,pr,head):
     return True
 
 def collection(path,pr,head,op,reason=''):
+    state=Path(path).parent
+    with (state/'.claimlock.mutex').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        return collection_locked(path,pr,head,op,reason)
+
+def collection_locked(path,pr,head,op,reason=''):
     """One evidence-only attempt per head/repair epoch; never touch round counts."""
     state=Path(path).parent
     if not re.fullmatch('[0-9a-f]{40}',head):raise ValueError('invalid collection head')
@@ -23,12 +66,27 @@ def collection(path,pr,head,op,reason=''):
     if dest.is_symlink():raise ValueError('symlink collection record')
     row=json.loads(dest.read_text()) if dest.exists() else {}
     same=row.get('head')==head and row.get('epoch')==epoch
+    retries=row.get('retry_generations',[]) if row.get('head')==head else []
     if op=='begin':
-        if same:raise ValueError(row.get('reason') or 'previous collection interrupted before producing fresh evidence')
-        row=dict(head=head,epoch=epoch,status='collecting',reason='')
+        if same:
+            if (row.get('status')!='retry-ready' or row.get('retry_generation')!=tooling_generation() or
+                    (state/f'ESCALATE-{pr}').exists()):
+                raise ValueError(row.get('reason') or 'previous collection interrupted before producing fresh evidence')
+        row=dict(head=head,epoch=epoch,status='collecting',reason='',retry_generations=retries)
     elif op=='fail':
         if same and row.get('status')=='failed':return False
-        row=dict(head=head,epoch=epoch,status='failed',reason=reason)
+        row=dict(head=head,epoch=epoch,status='failed',reason=reason,
+                 reason_class=failure_class(reason),generation=tooling_generation(),retry_generations=retries)
+        if reason=='Flutter generated outputs unavailable' and not flutter_helper().exists():
+            row.update(reason_class='tooling',missing_helper=str(flutter_helper()))
+    elif op=='published':
+        alert=state/f'ESCALATE-{pr}'
+        if (not same or row.get('status')!='failed' or alert.read_text()!=
+                escalation_text(pr,head,row['reason'])):raise ValueError('collection escalation changed')
+        # A legacy failure may have been acknowledged before this publication.
+        # Preserve its original failure/install ordering before save changes it.
+        legacy_failure(row,dest,alert,publishing=True)
+        row['escalation']=escalation_identity(alert)
     elif op=='done':
         if not same:raise ValueError('collection identity changed')
         row.update(status='complete',reason='collection already completed for this head/epoch; evidence invalidated again')
@@ -36,10 +94,102 @@ def collection(path,pr,head,op,reason=''):
     save(dest,row)
     return True
 
+def current_head(pr):
+    result=subprocess.run(['gh','pr','view',str(pr),'-R','Khalid9814/baloot-platform',
+                           '--json','headRefOid','--jq','.headRefOid'],
+                          capture_output=True,text=True,timeout=10,check=True,
+                          env=dict(os.environ,GH_NOCACHE='1'))
+    head=result.stdout.strip()
+    if not re.fullmatch('[0-9a-f]{40}',head):raise ValueError('PR head unavailable')
+    return head
+
+def release_escalation(pr):
+    # Prep excludes this label independently of the local escalation file.
+    subprocess.run(['gh','pr','edit',str(pr),'-R','Khalid9814/baloot-platform',
+                    '--remove-label','autopilot:escalated'],
+                   capture_output=True,text=True,timeout=10,check=True)
+
+def legacy_failure(row,record,alert,publishing=False):
+    """The pre-generation Flutter refusal can prove a subsequently installed tool.
+
+    No blanket migration of unknown old failures: require the exact availability
+    reason and a nonempty helper installed after both failure records.
+    """
+    if ('generation' in row or 'reason_class' in row or
+            row.get('reason')!='Flutter generated outputs unavailable'):return False
+    helper=flutter_helper()
+    failed_ns=record.stat().st_mtime_ns
+    if not publishing:failed_ns=max(failed_ns,alert.stat().st_mtime_ns)
+    if (helper.is_symlink() or not helper.is_file() or not helper.stat().st_size or
+            helper.stat().st_mtime_ns<=failed_ns):
+        return False
+    row.update(reason_class='tooling',generation=sha(b'legacy:missing:gate_flutter_outputs.py'),
+               escalation=escalation_identity(alert),
+               migration=dict(helper=str(helper),sha256=sha(helper.read_bytes()),
+                              installed_ns=helper.stat().st_mtime_ns))
+    return True
+
+def reconcile(state,now):
+    """Health tick grants one evidence-only retry per new tooling generation."""
+    state=Path(state);alerts={};generation=None
+    paths=[p for p in sorted(state.glob('ESCALATE-*')) if re.fullmatch(r'ESCALATE-[1-9][0-9]*',p.name)]
+    if not paths:return alerts
+    with (state/'.claimlock.mutex').open('a') as lock:
+        try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:return alerts
+        for alert in paths:
+            try:
+                pr=int(alert.name.removeprefix('ESCALATE-'))
+                record=state/f'primary-evidence-collection-{pr}.json'
+                if record.is_symlink() or alert.is_symlink() or not record.is_file():continue
+                row=json.loads(record.read_text());head=row.get('head','')
+                if (not re.fullmatch('[0-9a-f]{40}',head) or row.get('status') not in ('failed','retry-ready') or
+                        row.get('epoch')!=load(state,pr)['epoch'] or
+                        alert.read_text()!=escalation_text(pr,head,row.get('reason',''))):continue
+                migrated=legacy_failure(row,record,alert)
+                tooling_reason=(failure_class(row['reason'])=='tooling' or
+                    (row['reason']=='Flutter generated outputs unavailable' and
+                     (row.get('missing_helper')==str(flutter_helper()) or row.get('migration'))))
+                if (row.get('reason_class')!='tooling' or not tooling_reason or
+                        row.get('escalation')!=escalation_identity(alert)):continue
+                if (not re.fullmatch('[0-9a-f]{64}',row.get('generation','')) or
+                        not isinstance(row.get('retry_generations',[]),list) or
+                        any(not isinstance(g,str) or not re.fullmatch('[0-9a-f]{64}',g)
+                            for g in row.get('retry_generations',[]))):continue
+                if generation is None:generation=tooling_generation()
+                retries=row.get('retry_generations',[])
+                recovering=row['status']=='retry-ready' and row.get('retry_generation')==generation
+                if (row.get('generation')==generation or (generation in retries and not recovering) or
+                        current_head(pr)!=head):continue
+                identity=row['escalation']
+                stamp=datetime.fromtimestamp(now,timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+                handled=alert.with_name(alert.name+'.handled-tooling-'+stamp)
+                if handled.exists():raise FileExistsError('handled receipt already exists')
+                if migrated:save(record,row)
+                if not recovering:
+                    row.update(status='retry-ready',retry_generation=generation,
+                               retry_generations=retries+[generation])
+                    save(record,row)
+                # Persist proof and allowance before retiring the alert. A crash
+                # here can finish the rename, but cannot grant a second retry.
+                with (state.parent/'baloot-log.txt').open('a') as log:
+                    log.write(f'{stamp} [primary-evidence] {alert.name} handled-tooling '
+                              f'head={head} old_generation={row["generation"]} generation={generation} '
+                              f'evidence={record} escalation_sha256={identity["sha256"]} '
+                              f'destination={handled.name}\n')
+                if escalation_identity(alert)!=identity:raise ValueError('newer escalation exists')
+                release_escalation(pr)
+                if escalation_identity(alert)!=identity:raise ValueError('newer escalation exists')
+                alert.rename(handled)
+            except (OSError,ValueError,KeyError,TypeError,AttributeError,subprocess.SubprocessError) as error:
+                alerts['primary-evidence-escalation-proof']=('WARN',
+                    f'primary evidence escalation kept open: {alert.name}: {type(error).__name__}: {error}')
+    return alerts
+
 if __name__=='__main__':
     try:
         op,path,pr,head,*run=sys.argv[1:]
-        if op in ('begin','fail','done'):
+        if op in ('begin','fail','done','published'):
             if not collection(path,int(pr),head,op,run[0] if run else ''):sys.exit(2)
         else:seal(path,int(pr),head,run[0]) if op=='seal' else verify(path,int(pr),head)
     except (OSError,ValueError,KeyError,IndexError) as exc:print(str(exc),file=sys.stderr);sys.exit(1)

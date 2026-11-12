@@ -95,9 +95,14 @@ nochange_job_evidence() { # Enrich merge-slot checks before classifying evidence
 # BEGIN primary_evidence_collection
 primary_evidence_collection_failed() {
   local reason=$1 rc
+  # Another disposition must never be replaced by this collection failure.
+  if [ -e "$S/ESCALATE-$fixpr" ] &&
+     ! grep -Fqx "$fixpr primary-evidence-collection head=$_evidence_head: $reason" "$S/ESCALATE-$fixpr"; then return 1; fi
   python3 "$D/sup/primary_evidence.py" fail "$S/evidence-$fixpr.md" "$fixpr" "$_evidence_head" "$reason"; rc=$?
   if [ "$rc" = 2 ] && grep -Fq "primary-evidence-collection head=$_evidence_head:" "$S/ESCALATE-$fixpr" 2>/dev/null; then return 1; fi
+  [ "$rc" = 0 ] || [ "$rc" = 2 ] || return 1
   printf '%s\n' "$fixpr primary-evidence-collection head=$_evidence_head: $reason" > "$S/ESCALATE-$fixpr"
+  python3 "$D/sup/primary_evidence.py" published "$S/evidence-$fixpr.md" "$fixpr" "$_evidence_head" || return 1
   gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
   mirror_esc "$fixpr"
   wake_sup "esc-$fixpr" "PR #$fixpr primary evidence collection failed: $reason"

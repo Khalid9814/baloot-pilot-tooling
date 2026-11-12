@@ -7,10 +7,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'sup'))
 from primary_evidence import collection, seal, verify
+import primary_evidence
 
 
 def function(source, name):
@@ -139,6 +141,26 @@ echo repair >> "$S/events"
         self.shell()
         self.assertEqual(self.record()['reason'], 'npm ci failed: ENOSPC')
         self.assertEqual((self.state / 'events').read_text().count('\nwake\n'), 1)
+
+    def test_health_retry_allows_next_prep_tick_to_collect_without_round(self):
+        self.shell(body='bail "npm ci failed: ENOSPC"')
+        record=self.record()
+        # Simulate an older tooling generation; the retry executes the real
+        # installed generation in a subprocess, using the live prep functions.
+        record['generation']='0'*64
+        path=self.state/'primary-evidence-collection-1726.json'
+        path.write_text(json.dumps(record))
+        with patch.object(primary_evidence,'current_head',return_value=self.head), \
+             patch.object(primary_evidence,'release_escalation') as release:
+            self.assertEqual(primary_evidence.reconcile(self.state,1794528000),{})
+            release.assert_called_once_with(1726)
+        self.assertFalse((self.state/'ESCALATE-1726').exists())
+        events=self.shell()
+        self.assertIn('\ngate\n',events)
+        self.assertTrue(verify(self.ev,1726,self.head))
+        self.assertEqual(self.record()['status'],'complete')
+        self.assertEqual((self.state/'fixcount-1726').read_text(),'10\n')
+        self.assertEqual((self.state/'guidance-1726.md').read_text(),'standing guidance\n')
 
     def test_failure_record_without_escalation_recovers_publication(self):
         collection(self.ev, 1726, self.head, 'begin')

@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "source_sha256": "510a69bfc8af58404b6e5c2357f68365e4160d57eeee314e1ffd60820c0174ed",
+  "source_sha256": "653d2b3fd2467fc88dc3cfdf86d3c062e4749a118d7700fdfb68e2934f65a734",
   "preamble": "\nSTANDING LESSONS (Baloot; read /home/khalid/work/codex-tasks/BRIEF-CORE.md too — C19-C27 are binding):\n",
   "lessons": [
     {
@@ -9937,8 +9937,86 @@
     },
     {
       "id": 384,
-      "source_sha256": "18fc36bb2652758eb1623cd01a5e6bd2151898b88afa5ed76e283b4c41c3efad",
-      "source_text": "384. 384: An agreement comparator must give agents a defined way to converge. OWNER-INDEX-DOC rounds 1-2 'disagreed' on 13 fields whose substance matched (e.g. two PR titles worded differently) because prose was compared byte-for-byte with no adoption step, so every debate would reach round 5 and ask the owner about wording. Fixed by agent D: explicit ADOPT/OBJECTION per prose field and sequential revision contexts; binding fields stay exact. (2026-11-12)\n",
+      "source_sha256": "50a1936b7c13ba9b07f83405b77fe263684421090407c418ce3753bceda83f20",
+      "source_text": "384. 384: An agreement comparator must give agents a defined way to converge. OWNER-INDEX-DOC rounds 1-2 'disagreed' on 13 fields whose substance matched (e.g. two PR titles worded differently) because prose was compared byte-for-byte with no adoption step, so every debate would reach round 5 and ask the owner about wording. Fixed by agent D: explicit ADOPT/OBJECTION per prose field and sequential revision contexts; binding fields stay exact. (2026-11-12)\n\n",
+      "tags": [],
+      "applicability": {
+        "roles": [
+          "implementer",
+          "reviewer",
+          "supervisor"
+        ],
+        "flows": [
+          "*"
+        ]
+      },
+      "state": "behaviour",
+      "review_status": "unreviewed",
+      "delivery": "full-text",
+      "dependencies": [],
+      "operative": [],
+      "coverage": [],
+      "enforcement": null,
+      "replacement": null,
+      "review": null,
+      "superseded_by": []
+    },
+    {
+      "id": 385,
+      "source_sha256": "462acc062fecfa7ce5b182502cf2b6e660dbe54a3578b0c086e2208ac4a77493",
+      "source_text": "385. 385: When a change moves where files live, update every reader in the same step through one helper. Agent D nested revision-round positions under round-N/<agent>/ but the producer's finalization still read round-N/<agent>-position.md, so the first real consensus (OWNER-INDEX-DOC round 2) failed with ENOENT. Fixed by D2: all readers use position_directory(). (2026-11-12)\n\n",
+      "tags": [],
+      "applicability": {
+        "roles": [
+          "implementer",
+          "reviewer",
+          "supervisor"
+        ],
+        "flows": [
+          "*"
+        ]
+      },
+      "state": "behaviour",
+      "review_status": "unreviewed",
+      "delivery": "full-text",
+      "dependencies": [],
+      "operative": [],
+      "coverage": [],
+      "enforcement": null,
+      "replacement": null,
+      "review": null,
+      "superseded_by": []
+    },
+    {
+      "id": 386,
+      "source_sha256": "a7ad99c655334f962d31378d2506c1e14d7aba8dd795b3c5f8fc30005496d8e1",
+      "source_text": "386. 386: A failing self-test is a pilot defect, not background noise. The watchdog reported 'pilot self-test FAILED: 3 case(s)' at 2026-11-12T00:58Z and nobody acted for ~21 h; by 22:00Z it was 4 cases. A self-test CRIT must get an agent within the same watch tick. (2026-11-12)\n\n",
+      "tags": [],
+      "applicability": {
+        "roles": [
+          "implementer",
+          "reviewer",
+          "supervisor"
+        ],
+        "flows": [
+          "*"
+        ]
+      },
+      "state": "behaviour",
+      "review_status": "unreviewed",
+      "delivery": "full-text",
+      "dependencies": [],
+      "operative": [],
+      "coverage": [],
+      "enforcement": null,
+      "replacement": null,
+      "review": null,
+      "superseded_by": []
+    },
+    {
+      "id": 387,
+      "source_sha256": "0f2cfcfba9f3b8a76026a1b497fbfd7c53c78bc87936b252bb615a97c6f73ef6",
+      "source_text": "387. 387: Landing a tool batch means installing its whole file set and verifying the installed tree against the source tree, not copying named files. Devtools4 landing copied gate.py and gate_slot_run.py but not gate_flutter_outputs.py, which gate.py imports and prep.sh calls; #1726 evidence collection failed 'Flutter generated outputs unavailable' (2026-11-12T22:06Z) and gate_speed.py also stayed stale. After every tool landing: diff source vs installed and fail on MISSING/DIFF. (2026-11-12)\n",
       "tags": [],
       "applicability": {
         "roles": [

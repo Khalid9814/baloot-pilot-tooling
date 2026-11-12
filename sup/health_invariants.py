@@ -231,6 +231,8 @@ def plan_alerts(state,plan=None):
     root=Path(state);plan=Path(plan or TASKS+'/master-plan.json')
     from isolation_escalations import reconcile
     alerts=reconcile(root,time.time())
+    from primary_evidence import reconcile as reconcile_primary_evidence
+    alerts.update(reconcile_primary_evidence(root,time.time()))
     override=root/'plan-start-override-status.json'
     if override.exists() or override.is_symlink():
         alerts['plan-start-override']=persisted_alert(override)

@@ -254,6 +254,20 @@ class Telegram(unittest.TestCase):
             self.bridge.unhold(1726)
         command.assert_called_once_with(['bash', str(SUP/'unhold.sh'), '1726', 'needs-fix'], timeout=240)
 
+    def test_unhold_passes_consumed_grant_binding_to_final_release_guard(self):
+        binding = dict(grant='a'*64, epoch=1, handled='ESCALATE-1726.handled-telegram-10', escalation_sha256='b'*64)
+        with patch.object(self.bridge, 'command') as command: self.bridge.unhold(1726, binding)
+        command.assert_called_once_with(['bash', str(SUP/'unhold.sh'), '1726', 'needs-fix',
+                                        'a'*64, '1', binding['handled'], 'b'*64], timeout=240)
+
+    def test_only_unhold_pre_mutation_exit_3_is_a_retryable_deferral(self):
+        import subprocess
+        args = ['bash', str(SUP/'unhold.sh'), '1726', 'needs-fix']
+        for code, error in ((3, tg.ReleaseDeferred), (1, tg.Refused)):
+            with patch.object(tg.subprocess, 'run', return_value=subprocess.CompletedProcess(args, code, '', 'fixture failure')):
+                with self.assertRaises(error) as raised: self.bridge.command(args)
+            if code == 1: self.assertNotIsInstance(raised.exception, tg.ReleaseDeferred)
+
     def test_happy_path_one_block_archive_offset_and_receipt(self):
         request = self.request()
         self.assertEqual(request['question_sha256'], hashlib.sha256(self.question.encode()).hexdigest())
@@ -274,7 +288,9 @@ class Telegram(unittest.TestCase):
         self.assertEqual((self.state/'owner-telegram/10.json').stat().st_mode & 0o777, 0o600)
         self.assertEqual(json.loads((self.state/'owner-telegram-state.json').read_text())['offset'], 11)
         methods = [m for m, _ in self.transport.calls]
-        self.assertEqual(methods[-2:], ['answerCallbackQuery', 'editMessageText'])
+        self.assertEqual(methods.count('answerCallbackQuery'), 1)
+        self.assertLess(methods.index('answerCallbackQuery'), methods.index('sendMessage', 1))
+        self.assertEqual(methods[-1], 'editMessageText')
         self.assertIn('سُجّل: اعتمد', self.transport.calls[-1][1]['text'])
         self.assertIn(span.split('-')[0], self.transport.calls[-1][1]['text'])
 
@@ -468,6 +484,84 @@ class Telegram(unittest.TestCase):
         self.assertEqual(len(self.extra_blocks()), 1)
         self.assertIn('notification-failed', (self.state/'owner-telegram.audit.jsonl').read_text())
 
+    def test_callback_ack_precedes_ledger_and_failed_old_ack_is_never_retried(self):
+        r = self.request(); events = []
+        original_record = tg.record; original_transport = self.transport.__call__
+        def transport(method, payload):
+            if method == 'answerCallbackQuery':
+                events.append('ack')
+                self.assertEqual(payload['text'], 'تم الاستلام، جارٍ التسجيل والتطبيق')
+                raise tg.HTTPFailure(400, description='Bad Request: query is too old and response timeout expired')
+            return original_transport(method, payload)
+        def record(*args, **kwargs):
+            events.append('ledger')
+            self.assertEqual(events, ['ack', 'ledger'])
+            return original_record(*args, **kwargs)
+        self.bridge.injected_transport = transport
+        with patch.object(tg, 'record', side_effect=record): self.deliver(self.update(r))
+        self.bridge = self.make(); self.bridge.injected_transport = transport
+        self.deliver(self.update(r)); self.transport.updates = []; self.bridge.poll_once()
+        self.assertEqual(events, ['ack', 'ledger'])
+        self.assertFalse(self.stored_question(r)['notification_pending'])
+        self.assertEqual(len(self.extra_blocks()), 1)
+
+    def test_rejected_callback_ack_is_neutral_and_never_records(self):
+        r = self.request(); u = self.update(r); u['callback_query']['from']['id'] = 999
+        self.deliver(u); self.deliver(u)
+        acks = [p for m, p in self.transport.calls if m == 'answerCallbackQuery']
+        self.assertEqual([p['text'] for p in acks], ['تعذّر قبول هذا الرد.'])
+        self.assertEqual(self.extra_blocks(), [])
+
+    def test_all_accepted_callbacks_in_batch_ack_before_first_ledger_write(self):
+        r = self.request(); second = self.bridge.ask('S2', self.question)
+        self.transport.updates = [self.update(r, 10), self.update(second, 11)]
+        original_record = tg.record
+        def record(*args, **kwargs):
+            acks = [p['callback_query_id'] for m, p in self.transport.calls if m == 'answerCallbackQuery']
+            self.assertEqual(acks, ['cb10', 'cb11'])
+            return original_record(*args, **kwargs)
+        with patch.object(tg, 'record', side_effect=record): self.bridge.poll_once()
+        self.assertEqual(len(self.extra_blocks()), 2)
+
+    def test_ack_is_not_repeated_after_crash_during_record(self):
+        r = self.request(); u = self.update(r)
+        with patch.object(tg, 'record', side_effect=OSError('fixture crash')):
+            with self.assertRaises(OSError): self.deliver(u)
+        self.bridge = self.make(); self.deliver(u)
+        self.assertEqual(len([1 for m, _ in self.transport.calls if m == 'answerCallbackQuery']), 1)
+        self.assertEqual(len(self.extra_blocks()), 1)
+
+    def test_already_modified_edit_400_finishes_legacy_notification(self):
+        r = self.request(); self.deliver(self.update(r))
+        data = self.bridge.load(); q = data['questions'][r['id']]
+        q.pop('notified_text_sha256'); q['notification_pending'] = True
+        self.bridge.save(data); self.transport.updates = []
+        original = self.transport.__call__; edits = []
+        def transport(method, payload):
+            if method == 'editMessageText':
+                edits.append(payload)
+                raise tg.HTTPFailure(400, description='Bad Request: message is not modified: specified new message content is exactly the same')
+            return original(method, payload)
+        self.bridge.injected_transport = transport
+        self.bridge.poll_once(); self.bridge = self.make(); self.bridge.injected_transport = transport
+        self.bridge.poll_once()
+        self.assertEqual(len(edits), 1)
+        self.assertFalse(self.stored_question(r)['notification_pending'])
+
+    def test_successful_edit_not_retried_when_result_notification_retries(self):
+        r = self.scope_request(); original = self.transport.__call__; sends = []
+        def transport(method, payload):
+            if method == 'sendMessage' and payload['text'].startswith('تم تطبيق'):
+                sends.append(payload)
+                if len(sends) == 1: raise tg.HTTPFailure(400)
+            return original(method, payload)
+        self.bridge.injected_transport = transport
+        with patch.object(self.bridge, 'unhold'):
+            self.deliver(self.update(r)); self.transport.updates = []; self.bridge.poll_once()
+        self.assertEqual(len(sends), 2)
+        self.assertEqual(len([1 for m, _ in self.transport.calls if m == 'editMessageText']), 1)
+        self.assertFalse(self.stored_question(r)['notification_pending'])
+
     def test_telegram_only_fails_closed_without_boundary_or_on_archive_identity_change(self):
         from owner_record import record
         receipt = record(self.root/'ledger', self.root/'chain.tsv', self.root/'plan.json', 'S1', self.question, 'اعتمد')
@@ -649,6 +743,20 @@ class Telegram(unittest.TestCase):
         self.assertNotIn('FAKE_TOKEN', str(error.exception))
         self.assertNotIn('https://', str(error.exception))
 
+    def test_transport_classifies_edit_not_modified_from_HTTP_400_body_without_leaking_it(self):
+        import io
+        import urllib.error
+        transport = tg.Transport('FAKE_TOKEN')
+        body = json.dumps(dict(description='Bad Request: message is not modified')).encode()
+        failure = urllib.error.HTTPError('https://example.invalid/botFAKE_TOKEN/editMessageText', 400,
+                                         'bad request', {}, io.BytesIO(body))
+        transport.opener = type('Opener', (), {'open': lambda *_args, **_kw:
+                                 (_ for _ in ()).throw(failure)})()
+        with self.assertRaises(tg.HTTPFailure) as raised: transport('editMessageText', {})
+        self.assertTrue(raised.exception.not_modified)
+        self.assertNotIn('FAKE_TOKEN', str(raised.exception))
+        self.assertNotIn('message is not modified', str(raised.exception))
+
     def continuation_request(self, incident=True):
         from owner_continuation import question, incident_digest
         from pr_lifecycle import save
@@ -665,11 +773,17 @@ class Telegram(unittest.TestCase):
         self.question = question(tg.REPO, 1726, 10, 3, digest if incident else '')
         return self.bridge.ask('UNRELATED-KEY', self.question)
 
+    def assert_continue_release(self, release, update_id=10):
+        row = json.loads((self.state/'pr-lifecycle-1726.json').read_text())
+        release.assert_called_once_with(1726, dict(grant=row['grant'], epoch=1,
+            handled=f'ESCALATE-1726.handled-telegram-{update_id}',
+            escalation_sha256=hashlib.sha256(b'1726 nochange-owner incident\n').hexdigest()))
+
     def test_continue_canonical_accept_uses_real_verifier_and_central_lifecycle(self):
         request = self.continuation_request()
         with patch.object(self.bridge, 'unhold') as release:
             self.deliver(self.update(request))
-        release.assert_called_once_with(1726)
+        self.assert_continue_release(release)
         grant = json.loads((self.state/'owner-continue-1726').read_text())
         self.assertEqual(grant, dict(operation='continue', repo=tg.REPO, pr=1726, checkpoint=10,
             allowance=3, incident_sha256=tg.continue_grant(self.question)['incident_sha256'],
@@ -692,6 +806,71 @@ class Telegram(unittest.TestCase):
                      self.question.replace('for 3', 'for 03'), self.question.replace('repairs for', 'repairs  for'),
                      self.question.replace(tg.REPO, 'other/repo')]:
             self.assertIsNone(tg.continue_grant(text))
+
+    def defer_continue(self):
+        r = self.continuation_request()
+        with patch.object(self.bridge, 'unhold', side_effect=tg.ReleaseDeferred('PR state changed during sync; release deferred')):
+            self.deliver(self.update(r))
+        self.transport.updates = []
+        self.assertEqual(self.stored_question(r)['application'], 'release-deferred')
+        self.assertTrue((self.state/'ESCALATE-1726').is_file())
+        return r
+
+    def test_continue_deferred_release_retries_on_poll_without_replaying_grant(self):
+        r = self.defer_continue()
+        before = (self.state/'pr-lifecycle-1726.json').read_bytes()
+        receipt = next((self.state/'owner-grants').iterdir()).read_bytes()
+        self.bridge = self.make()
+        with patch.object(self.bridge, 'unhold') as release:
+            self.bridge.poll_once(); self.bridge.poll_once()
+        self.assert_continue_release(release)
+        self.assertEqual(self.stored_question(r)['application'], 'applied')
+        self.assertEqual((self.state/'pr-lifecycle-1726.json').read_bytes(), before)
+        self.assertEqual(next((self.state/'owner-grants').iterdir()).read_bytes(), receipt)
+        self.assertEqual(len(self.extra_blocks()), 1)
+
+    def test_continue_legacy_L3000_failed_deferral_is_recovered_by_next_poll(self):
+        r = self.defer_continue(); data = self.bridge.load(); q = data['questions'][r['id']]
+        q.update(application='failed', completion_pending=False,
+                 application_message='تم استلام الاعتماد لكن تعذّر تطبيقه: PR state changed during sync; release deferred')
+        for key in ('release_binding', 'release_attempts'): q.pop(key)
+        self.bridge.save(data); self.bridge = self.make()
+        with patch.object(self.bridge, 'apply_continue', side_effect=AssertionError('must not replay')), \
+             patch.object(self.bridge, 'unhold') as release:
+            self.bridge.poll_once(); self.bridge.poll_once()
+        self.assert_continue_release(release)
+        self.assertEqual(self.stored_question(r)['application'], 'applied')
+        self.assertEqual(json.loads((self.state/'pr-lifecycle-1726.json').read_text())['epoch'], 1)
+
+    def test_continue_release_retries_are_bounded_across_restarts(self):
+        r = self.defer_continue()
+        with patch.object(tg.Bridge, 'unhold', side_effect=tg.ReleaseDeferred('sync unavailable')) as release:
+            for _ in range(5): self.bridge = self.make(); self.bridge.poll_once()
+        self.assertEqual(release.call_count, 2)
+        q = self.stored_question(r)
+        self.assertEqual((q['application'], q['release_attempts'], q['completion_pending']), ('release-deferred', 3, False))
+        self.assertEqual(len(self.extra_blocks()), 1)
+
+    def test_continue_deferred_release_cannot_release_changed_incident_epoch_or_receipt(self):
+        for change in ('incident', 'epoch', 'receipt', 'stop'):
+            with self.subTest(change=change):
+                # Isolate each authorization change with a fresh fixture.
+                fixture = Telegram(); fixture.setUp()
+                try:
+                    r = fixture.defer_continue()
+                    if change == 'incident':
+                        path = fixture.state/'ESCALATE-1726'; path.write_text('new incident'); os.utime(path, (1, 1))
+                    elif change == 'receipt': next((fixture.state/'owner-grants').iterdir()).unlink()
+                    else:
+                        path = fixture.state/'pr-lifecycle-1726.json'; row = json.loads(path.read_text())
+                        if change == 'epoch': row['epoch'] += 1
+                        else: row['stopped'] = True
+                        path.write_text(json.dumps(row))
+                    with patch.object(fixture.bridge, 'unhold') as release: fixture.bridge.poll_once()
+                    release.assert_not_called()
+                    self.assertEqual(fixture.stored_question(r)['application'], 'failed')
+                    self.assertTrue((fixture.state/'ESCALATE-1726').is_file())
+                finally: fixture.doCleanups()
 
     def assert_continue_verification_rollback(self, previous):
         request = self.continuation_request()
@@ -728,7 +907,7 @@ class Telegram(unittest.TestCase):
             q['pending']['update_id'] = 'different-outbox-id'
             with self.assertRaisesRegex(ValueError, 'replay'):
                 self.bridge.apply_continue(self.bridge.load(), q, tg.continue_grant(self.question))
-        release.assert_called_once_with(1726)
+        self.assert_continue_release(release)
         self.assertEqual((self.state/'owner-continue-1726').read_bytes(), marker)
         self.assertEqual((self.state/'pr-lifecycle-1726.json').read_bytes(), before)
 
@@ -740,7 +919,7 @@ class Telegram(unittest.TestCase):
         self.transport.updates = []
         with patch.object(tg.Bridge, 'unhold') as release:
             self.bridge = self.make(); self.bridge.poll_once(); self.bridge.poll_once()
-        release.assert_called_once_with(1726)
+        self.assert_continue_release(release)
         self.assertEqual(self.stored_question(request)['application'], 'applied')
 
     def test_continue_backfills_ledger_without_outbox_and_never_replays(self):
@@ -751,7 +930,7 @@ class Telegram(unittest.TestCase):
         self.transport.updates = []
         with patch.object(tg.Bridge, 'unhold') as release:
             self.bridge.poll_once(); self.bridge = self.make(); self.bridge.poll_once()
-        release.assert_called_once_with(1726)
+        self.assert_continue_release(release, 'ledger-'+str(receipt['line']))
         self.assertEqual(json.loads((self.state/'owner-continue-1726').read_text())['evidence_url'], receipt['reference'])
 
     def test_continue_noncanonical_ledger_backfill_audits_once(self):

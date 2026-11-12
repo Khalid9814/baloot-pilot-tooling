@@ -12,6 +12,7 @@ case "$st" in prepared|needs-fix) ;; *) echo "destination must be prepared or ne
 # are old or equal. A generic success token cannot authorize label mutation.
 expected_generation=$(python3 "${S%/baloot-state}/sup/code_generation.py" --source "${S%/baloot-state}/.." | python3 -c 'import json,sys;print(json.load(sys.stdin)["generation"])') || exit 3
 revision=$(python3 "${S%/baloot-state}/sup/state_generation.py" revision "$S" "$pr") || exit 3
+escalation_revision=$(python3 "${S%/baloot-state}/sup/state_generation.py" escalation-revision "$S" "$pr") || exit 3
 c=$(mktemp "$S/.sync-release.XXXXXX")
 trap 'rm -f "$c.out" "$c"' EXIT
 python3 - "$S/sync-result.json" "$pr" "$revision" "$expected_generation" <<'CURRENT_SYNC' > "$c.out" || true
@@ -57,13 +58,25 @@ if [ -e "$S/claimlock-$pr" ] || [ -s "$S/working-$pr" ] ||
    grep -qx "$pr" "$S/sknana-working.txt" 2>/dev/null; then
   echo "PR #$pr has a worker/claim; release refused" >&2; exit 3
 fi
-python3 - "$S" "$pr" "${S%/baloot-state}/sup" <<'CONTINUE' || exit 3
-import sys
+python3 - "$S" "$pr" "${S%/baloot-state}/sup" "${3:-}" "${4:-}" "${5:-}" "${6:-}" <<'CONTINUE' || exit 3
+import hashlib,re,sys
+from pathlib import Path
 sys.path.insert(0,sys.argv[3])
-from pr_lifecycle import apply_locked
+from pr_lifecycle import apply_locked,load
+if sys.argv[4]:
+    # Recheck the poller's consumed-grant binding under the final release locks,
+    # including changes that preceded the initial sync revision read.
+    state,pr=Path(sys.argv[1]),sys.argv[2];row=load(state,int(pr))
+    handled=state/sys.argv[6]
+    if (row['stopped'] or row['grant']!=sys.argv[4] or str(row['epoch'])!=sys.argv[5] or
+        not re.fullmatch(r'ESCALATE-'+re.escape(pr)+r'\.handled-telegram-(?:[0-9]+|ledger-[0-9]+)',sys.argv[6]) or
+        handled.is_symlink() or not handled.is_file() or (state/f'ESCALATE-{pr}').exists() or
+        (state/f'ESCALATE-{pr}').is_symlink() or hashlib.sha256(handled.read_bytes()).hexdigest()!=sys.argv[7]):
+        raise ValueError('continuation release binding changed; release deferred')
 apply_locked(sys.argv[1],int(sys.argv[2]),'check')
 CONTINUE
 [ "$(python3 "${S%/baloot-state}/sup/state_generation.py" revision "$S" "$pr")" = "$revision" ] || { echo 'PR state changed during sync; release deferred' >&2; exit 3; }
+[ "$(python3 "${S%/baloot-state}/sup/state_generation.py" escalation-revision "$S" "$pr")" = "$escalation_revision" ] || { echo 'PR state changed during sync; release deferred' >&2; exit 3; }
 python3 - "$c.out" "$pr" "$revision" "${S%/baloot-state}/sup" "$expected_generation" <<'SYNC_FINAL' || exit 3
 import json,sys
 from pathlib import Path
@@ -76,5 +89,7 @@ labels=(--remove-label autopilot:hold --remove-label autopilot:escalated)
 for state in prepared needs-fix preparing ready; do
   [ "$state" = "$st" ] || labels+=(--remove-label "autopilot:$state")
 done
-gh pr edit "$pr" -R "$R" "${labels[@]}" --add-label "autopilot:$st" > /dev/null
-gh pr view "$pr" -R "$R" --json labels --jq '[.labels[].name] | join(",")'
+# Exit 3 is reserved for pre-mutation deferral. Any GitHub failure after this
+# boundary is uncertain and must never be automatically replayed by the poller.
+gh pr edit "$pr" -R "$R" "${labels[@]}" --add-label "autopilot:$st" > /dev/null || exit 1
+gh pr view "$pr" -R "$R" --json labels --jq '[.labels[].name] | join(",")' || exit 1

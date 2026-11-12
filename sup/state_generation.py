@@ -25,6 +25,13 @@ def sha(raw):return hashlib.sha256(raw).hexdigest()
 def sync_stage(path):
     with path.open('rb') as stream:os.fsync(stream.fileno())
 def revision(files):return sha(json.dumps({n:r['sha256'] for n,r in files.items()},sort_keys=True,separators=(',',':')).encode())
+def authoritative(name,pr):
+    # Source authority only. Inventories, delivery state, claim/fairness stamps
+    # and attempts are derived bookkeeping, even if their names contain the PR.
+    return (name.startswith('task-terminal') or name in {'fix-round-limit','no-light-gate-codes','focus-only.txt','prep-first.txt',
+                     'owner-approval-mode','owner-approval-cutover.json','owner-preapproved-github.tsv'} or
+        bool(re.fullmatch(r'(?:evidence|guidance|fixcount|last-block|nochange-real|nochange-count|nochange-sig|pr-lifecycle|owner-scope|owner-continue|owner-approved-github|github-ci-only|squash|packet-amendment|pending-squash|ESCALATE)-'+re.escape(str(pr))+r'(?:\.md(?:\.identity\.json)?|\.json|\.bundle)?',name)) or
+        bool(re.fullmatch(r'owner-grants/(?:continue|scope)-'+re.escape(str(pr))+r'-[0-9a-f]{64}\.json',name)))
 def snapshot(state):
     state=Path(state);files={}
     for parent,dirs,names in os.walk(state,followlinks=False):
@@ -39,12 +46,33 @@ def snapshot(state):
             except FileNotFoundError as exc:raise ValueError('source state disappeared during snapshot: '+name) from exc
             if (before.st_ino,before.st_size,before.st_mtime_ns,before.st_ctime_ns)!=(after.st_ino,after.st_size,after.st_mtime_ns,after.st_ctime_ns):raise ValueError('source state changed during snapshot: '+name)
             files[name]=dict(data=base64.b64encode(raw).decode(),sha256=sha(raw))
-    return dict(version=1,files=files,revision=revision(files))
+    # Some source decisions deliberately do not travel in
+    # the general state exchange. Include them in revision metadata, without
+    # changing the transfer inventory or importing another host's escalation.
+    authority={}
+    for path in state.iterdir():
+        if path.name in files or selected(path.name):continue
+        match=re.fullmatch(r'(?:github-ci-only|owner-approved-github)-([0-9]+)',path.name)
+        if not (match or authoritative(path.name,'')):continue
+        if path.is_symlink():raise ValueError('symlink authority: '+path.name)
+        if path.is_file():
+            before=path.stat();raw=path.read_bytes();after=path.stat()
+            if (before.st_ino,before.st_size,before.st_mtime_ns,before.st_ctime_ns)!=(after.st_ino,after.st_size,after.st_mtime_ns,after.st_ctime_ns):raise ValueError('source authority changed during snapshot: '+path.name)
+            authority[path.name]=dict(sha256=sha(raw))
+    return dict(version=1,files=files,authority=authority,revision=revision(files))
 def pr_revision(record,pr):
-    # Include global policy and every PR-specific state record. A deletion is
-    # represented by absence from this exact snapshot, never mtime ordering.
-    pr=str(pr)
-    return revision({n:r for n,r in record['files'].items() if re.search(r'(?:^|[-/])'+re.escape(pr)+r'(?:\D|$)',n) or n.startswith(('decision','no-light','focus','task-terminal','owner-'))})
+    # Presence/content/deletion of source authority counts, never cache churn.
+    files=dict(record['files'],**record.get('authority',{}))
+    return revision({n:r for n,r in files.items() if authoritative(n,pr)})
+def escalation_revision(state,pr):
+    # Escalations are central, host-local authority, never synchronized from a
+    # worker's old incident copies. Guard them separately across the same sync.
+    files={}
+    for path in Path(state).glob('ESCALATE-'+str(pr)+'*'):
+        if not re.fullmatch(r'ESCALATE-'+re.escape(str(pr))+r'(?:[.-].*)?',path.name):continue
+        if path.is_symlink() or not path.is_file():raise ValueError('invalid escalation authority: '+path.name)
+        files[path.name]=dict(sha256=sha(path.read_bytes()))
+    return revision(files)
 def install(state,incoming,baseline):
     state=Path(state);staged=[]
     if not isinstance(incoming,dict) or incoming.get('version')!=1 or not isinstance(incoming.get('files'),dict):raise ValueError('invalid state manifest')
@@ -108,6 +136,7 @@ def main():
     elif op=='receive':
         value=json.load(sys.stdin);print(json.dumps(install(state,value['incoming'],value['baseline'])))
     elif op=='revision':print(pr_revision(snapshot(state),rest[0]))
+    elif op=='escalation-revision':print(escalation_revision(state,rest[0]))
 
 def exchange(local,remote,previous=None):
     # cmdlink runs on the worker: remote is the central khalidWorks state.

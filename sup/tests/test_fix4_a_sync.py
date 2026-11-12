@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
-from state_generation import exchange, install, revision, snapshot
+from state_generation import exchange, install, revision, snapshot, pr_revision, escalation_revision
 from sync_result import publish
 from sup.tests.test_audit8_b4_sync import SyncTests
 
@@ -24,6 +24,60 @@ def record(values):
 
 
 class StateSync(unittest.TestCase):
+    def test_release_revision_excludes_bookkeeping_and_other_pr_grants(self):
+        base = record({'evidence-1726.md': b'evidence', 'owner-continue-1726': b'grant'})
+        expected = pr_revision(base, 1726)
+        for name in ('owner-telegram-state.json', 'owner-telegram.audit.jsonl',
+                     'owner-continue-ask-1726-abc.json', 'owner-request.json',
+                     'lastclaim-1726', 'review-batch-1726-abc', 'decision-inventory.json',
+                     'owner-continue-1727', 'owner-grants/continue-1727-'+('a'*64)+'.json'):
+            with self.subTest(name=name):
+                changed = record({'evidence-1726.md': b'evidence', 'owner-continue-1726': b'grant', name: b'new bookkeeping'})
+                self.assertEqual(pr_revision(changed, 1726), expected)
+
+    def test_release_revision_tracks_source_authority_content_and_deletion(self):
+        with tempfile.TemporaryDirectory() as d:
+            state = Path(d)
+            for name in ('evidence-1726.md', 'guidance-1726.md', 'owner-scope-1726',
+                         'owner-continue-1726', 'pr-lifecycle-1726.json', 'fixcount-1726',
+                         'fix-round-limit', 'focus-only.txt',
+                         'github-ci-only-1726', 'owner-approved-github-1726',
+                         'owner-approval-mode', 'no-light-gate-codes',
+                         'owner-grants/continue-1726-'+('a'*64)+'.json'):
+                with self.subTest(name=name):
+                    path = state/name; path.parent.mkdir(exist_ok=True); path.write_text('first')
+                    initial = pr_revision(snapshot(state), 1726)
+                    path.write_text('second')
+                    self.assertNotEqual(pr_revision(snapshot(state), 1726), initial)
+                    path.unlink()
+                    self.assertNotEqual(pr_revision(snapshot(state), 1726), initial)
+
+    def test_central_escalation_guard_tracks_open_and_archived_incidents_separately(self):
+        with tempfile.TemporaryDirectory() as d:
+            state = Path(d); before = escalation_revision(state, 1726)
+            path = state/'ESCALATE-1726'; path.write_text('incident')
+            self.assertNotEqual(escalation_revision(state, 1726), before)
+            opened = escalation_revision(state, 1726)
+            path.write_text('new incident')
+            self.assertNotEqual(escalation_revision(state, 1726), opened)
+            path.rename(state/'ESCALATE-1726.handled-old')
+            self.assertNotEqual(escalation_revision(state, 1726), before)
+            # The worker sync digest cannot certify local escalation archives.
+            self.assertEqual(pr_revision(snapshot(state), 1726), pr_revision(record({}), 1726))
+
+    def test_decision_inventory_refresh_after_new_grant_does_not_change_release_revision(self):
+        from decision_inventory import snapshot as decisions, reconcile
+        with tempfile.TemporaryDirectory() as d:
+            state = Path(d); (state/'owner-continue-1726').write_text('old grant')
+            reconcile(state, decisions(state))
+            (state/'owner-continue-1726').write_text('L3000 grant')
+            before = snapshot(state)
+            reconcile(state, decisions(state))
+            after = snapshot(state)
+            changed = {n for n in before['files'] | after['files'] if before['files'].get(n) != after['files'].get(n)}
+            self.assertEqual(changed, {'decision-inventory.json'})
+            self.assertEqual(pr_revision(before, 1726), pr_revision(after, 1726))
+
     def test_first_exchange_uses_central_guidance_and_claim_stamps(self):
         local = record({'guidance-7.md': b'old', 'lastclaim-7': b'999'})
         central = record({'guidance-7.md': b'new', 'lastclaim-7': b'100'})
@@ -194,6 +248,73 @@ ap3_sync || exit
 
 
 class UnholdSync(unittest.TestCase):
+    def test_bound_release_rejects_changes_even_before_first_sync_revision(self):
+        import hashlib
+        from sup.tests.test_audit8_b9_shell import Unhold as Fixture
+        for change in ('grant', 'epoch', 'open-incident', 'handled-bytes'):
+            with self.subTest(change=change):
+                fixture = Fixture(); fixture.setUp()
+                try:
+                    state = fixture.root/'baloot-state'; identity = 'a'*64
+                    row = dict(epoch=1, count=0, signature='', regate='', stopped=False, grant=identity)
+                    handled = state/'ESCALATE-7.handled-telegram-10'; handled.write_text('approved incident')
+                    digest = hashlib.sha256(handled.read_bytes()).hexdigest()
+                    if change == 'grant': row['grant'] = 'b'*64
+                    elif change == 'epoch': row['epoch'] = 2
+                    elif change == 'open-incident': (state/'ESCALATE-7').write_text('new incident')
+                    else: handled.write_text('new archived incident')
+                    (state/'pr-lifecycle-7.json').write_text(json.dumps(row))
+                    r = fixture.run_('7', 'needs-fix', identity, '1', handled.name, digest)
+                    self.assertEqual(r.returncode, 3, r.stdout+r.stderr)
+                    self.assertIn('continuation release binding changed', r.stderr)
+                    self.assertFalse((fixture.root/'calls').exists())
+                finally: fixture.doCleanups()
+
+    def test_github_exit_3_after_mutation_boundary_is_uncertain_not_retryable(self):
+        from sup.tests.test_audit8_b9_shell import Unhold as Fixture
+        fixture = Fixture(); fixture.setUp()
+        try:
+            gh = fixture.root/'bin/gh'; gh.write_text('#!/bin/bash\nexit 3\n')
+            r = fixture.run_('7', 'prepared')
+            self.assertEqual(r.returncode, 1, r.stdout+r.stderr)
+        finally: fixture.doCleanups()
+
+    def test_exact_sync_still_defers_real_authority_race_but_allows_bookkeeping(self):
+        from sup.tests.c2_fixture_runtime import install as runtime
+        for mutation, expected in (('evidence-7.md', 3), ('guidance-7.md', 3),
+                                   ('pr-lifecycle-7.json', 3), ('ESCALATE-7', 3),
+                                   ('owner-telegram-state.json', 0), ('decision-inventory.json', 0),
+                                   ('lastclaim-7', 0)):
+            with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as d:
+                root = Path(d); pilot = root/'baloot-autopilot3'; state = pilot/'baloot-state'
+                state.mkdir(parents=True); runtime(pilot/'sup')
+                commands = root/'codex-tasks/sknana-cmd'; commands.mkdir(parents=True)
+                bins = root/'bin'; bins.mkdir()
+                for name, body in {'git': 'echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n',
+                                   'gh': 'touch "$TEST_LABEL_WRITES"\n'}.items():
+                    p = bins/name; p.write_text('#!/bin/bash\n'+body); p.chmod(0o755)
+                sleeper = bins/'sleep'
+                sleeper.write_text('#!'+sys.executable+'\n'+'''import json,os,time
+from pathlib import Path
+for command in Path(os.environ['TEST_COMMANDS']).glob('*.cmd'):
+    _,pr,revision,generation=command.read_text().split()
+    row=dict(version=1,status='ok',observed=time.time(),state_revision='a'*64,code_generation=generation,pr_revisions={pr:revision})
+    command.with_suffix('.out').write_text('SYNC-RESULT: '+json.dumps(row)+'\\n')
+path=Path(os.environ['TEST_STATE'])/os.environ['TEST_MUTATION']
+if path.name.startswith('pr-lifecycle'):
+    path.write_text(json.dumps(dict(epoch=1,count=0,signature='',regate='',stopped=False,grant='')))
+else:path.write_text('changed during sync')
+'''); sleeper.chmod(0o755)
+                (state/'evidence-7.md').write_text('original')
+                script = root/'unhold.sh'
+                script.write_text((SUP/'unhold.sh').read_text().replace('/home/khalid/work', str(root)))
+                env = dict(os.environ, PATH=str(bins)+':'+os.environ['PATH'], TEST_COMMANDS=str(commands),
+                           TEST_STATE=str(state), TEST_MUTATION=mutation, TEST_LABEL_WRITES=str(root/'labels'))
+                r = subprocess.run(['bash', str(script), '7'], env=env, capture_output=True, text=True, timeout=15)
+                self.assertEqual(r.returncode, expected, r.stdout+r.stderr)
+                self.assertEqual((root/'labels').exists(), expected == 0)
+                if expected: self.assertIn('PR state changed during sync; release deferred', r.stderr)
+
     def test_generic_success_cannot_release_a_pr_without_exact_receipt(self):
         from sup.tests.c2_fixture_runtime import install as runtime
         with tempfile.TemporaryDirectory() as d:

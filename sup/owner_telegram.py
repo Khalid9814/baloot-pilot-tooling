@@ -51,10 +51,16 @@ APPLIERS = ((pr_scope, 'apply_scope'), (continue_grant, 'apply_continue'))
 class Refused(ValueError): pass
 
 
+class ReleaseDeferred(Refused): pass
+
+
 class HTTPFailure(Exception):
-    def __init__(self, status, retry_after=0):
+    def __init__(self, status, retry_after=0, description=''):
         self.status = status
         self.retry_after = retry_after
+        # Classify only; never retain or log a raw server description.
+        self.not_modified = status == 400 and isinstance(description, str) and description.lower().startswith(
+            'bad request: message is not modified')
         super().__init__('Telegram HTTP '+str(status))
 
 
@@ -133,15 +139,15 @@ class Transport:
         try:
             with self.opener.open(request, timeout=40) as r: raw = r.read()
         except urllib.error.HTTPError as e:
-            delay = 0
-            try: delay = json.loads(e.read()).get('parameters', {}).get('retry_after', 0)
+            error = {}
+            try: error = json.loads(e.read())
             except (ValueError, OSError): pass
-            raise HTTPFailure(e.code, delay) from None
+            raise HTTPFailure(e.code, error.get('parameters', {}).get('retry_after', 0), error.get('description', '')) from None
         except (OSError, urllib.error.URLError):
             raise Refused('Telegram transport outcome unknown') from None
         result = json.loads(raw)
         if result.get('ok') is not True:
-            raise HTTPFailure(result.get('error_code', 400), result.get('parameters', {}).get('retry_after', 0))
+            raise HTTPFailure(result.get('error_code', 400), result.get('parameters', {}).get('retry_after', 0), result.get('description', ''))
         return raw_updates(raw) if method == 'getUpdates' else result['result']
 
 
@@ -188,13 +194,15 @@ class Bridge:
 
     def save(self, data): atomic(self.store, json.dumps(data, ensure_ascii=False, sort_keys=True).encode())
 
-    def call(self, method, payload):
-        for attempt in range(4):
+    def call(self, method, payload, attempts=4):
+        for attempt in range(attempts):
             try: return self.transport(method, payload)
             except HTTPFailure as e:
+                if method == 'editMessageText' and e.not_modified:
+                    self.audit('edit-already-current'); return True
                 transient = e.status == 429 or 500 <= e.status <= 599
                 self.audit('http-failure', method=method, status=e.status)
-                if not transient or attempt == 3: raise Refused('Telegram HTTP request refused') from None
+                if not transient or attempt == attempts-1: raise Refused('Telegram HTTP request refused') from None
                 delay = e.retry_after if type(e.retry_after) in (int, float) and e.retry_after > 0 else 2**attempt
                 # Respect retry_after without one uninterruptible long sleep.
                 while delay > 0:
@@ -248,8 +256,20 @@ class Bridge:
         with os.fdopen(fd, 'wb') as f: f.write(raw); f.flush(); os.fsync(f.fileno())
         syncdir(root)
 
+    def acknowledge(self, data, callback_id, uid, accepted=False):
+        if not isinstance(callback_id, str) or not callback_id: return
+        done = data.setdefault('callback_acks', [])
+        if callback_id in done: return
+        # Reserve once before transport, including uncertain outcomes. Never put
+        # expiring callback acknowledgements in the durable notification retry.
+        done.append(callback_id); self.save(data)
+        text = 'تم الاستلام، جارٍ التسجيل والتطبيق' if accepted else 'تعذّر قبول هذا الرد.'
+        try: self.call('answerCallbackQuery', dict(callback_query_id=callback_id, text=text), attempts=1)
+        except Refused: self.audit('notification-failed', method='answerCallbackQuery', update_id=uid)
+
     def finish(self, data, q):
         pending = q['pending']; raw = pending['raw'].encode('utf-8'); uid = pending['update_id']
+        self.acknowledge(data, pending['callback_id'], uid, accepted=True)
         self.archive(uid, raw)
         marker = (f"TELEGRAM update_id={uid} message_id={q['message_id']} from={q['chat_id']} "
                   f"raw_sha256={hashlib.sha256(raw).hexdigest()} question_sha256={q['question_sha256']}")
@@ -274,6 +294,8 @@ class Bridge:
                    OWNER_CHAIN_CHECKPOINT=str(self.checkpoint_path()))
         result = subprocess.run(args, env=env, capture_output=True, text=True, **kwargs)
         if result.returncode:
+            if result.returncode == 3 and args[:2] == ['bash', str(SUP/'unhold.sh')]:
+                raise ReleaseDeferred(result.stderr.strip() or 'release deferred before label mutation')
             raise Refused(result.stderr.strip() or f'command failed rc={result.returncode}')
         return result.stdout
 
@@ -315,8 +337,11 @@ class Bridge:
         self.command([sys.executable, '-', str(SUP), str(self.state), REPO, 'scope', str(pr), '', '',
                       str(self.ledger), str(self.chain), '', '', '', ''], input=code, timeout=30)
 
-    def unhold(self, pr):
-        self.command(['bash', str(SUP/'unhold.sh'), str(pr), 'needs-fix'], timeout=240)
+    def unhold(self, pr, binding=None):
+        args = ['bash', str(SUP/'unhold.sh'), str(pr), 'needs-fix']
+        if binding:
+            args += [binding['grant'], str(binding['epoch']), binding['handled'], binding['escalation_sha256']]
+        self.command(args, timeout=240)
 
     def apply_scope(self, data, q, fields):
         pr = fields['pr']
@@ -337,19 +362,67 @@ class Bridge:
     def release(self, data, q, pr, operation):
         escalation = self.state/f'ESCALATE-{pr}'
         handled = self.state/f"ESCALATE-{pr}.handled-telegram-{q['pending']['update_id']}"
-        if escalation.is_symlink() or not escalation.is_file() or handled.exists() or handled.is_symlink():
-            raise Refused('regular open escalation required; handled destination must be absent')
-        # Persist before the external release. An interrupted release is ambiguous:
-        # never repeat it automatically after restart or unhold a new incident.
-        q.update(application='releasing', handled=str(handled)); self.save(data)
-        escalation.rename(handled); syncdir(self.state)
-        try: self.unhold(pr)
+        with locked(self.state/'.claimlock.mutex'):
+            if escalation.is_symlink() or not escalation.is_file() or handled.exists() or handled.is_symlink():
+                raise Refused('regular open escalation required; handled destination must be absent')
+            if operation == 'continue':
+                binding = self.continue_release_binding(q, pr)
+                if q.get('release_binding', binding) != binding:
+                    raise Refused('deferred continuation epoch/grant/escalation changed')
+                q['release_binding'] = binding
+            # Persist before the external release. Only an explicit pre-mutation
+            # deferral can retry; process death during a label edit stays ambiguous.
+            q.update(application='releasing', handled=str(handled),
+                     release_attempts=q.get('release_attempts', 0)+1); self.save(data)
+            escalation.rename(handled); syncdir(self.state)
+        try:
+            if operation == 'continue': self.unhold(pr, dict(q['release_binding'], handled=handled.name))
+            else: self.unhold(pr)
         except Exception:
-            if not escalation.exists() and not escalation.is_symlink():
-                handled.rename(escalation); syncdir(self.state)
+            with locked(self.state/'.claimlock.mutex'):
+                if not escalation.exists() and not escalation.is_symlink():
+                    handled.rename(escalation); syncdir(self.state)
             raise
         q['application'] = 'applied'; self.save(data)
         self.audit(operation+'-applied', pr=pr, line=q['receipt']['line'])
+
+    def continue_release_binding(self, q, pr):
+        """Revalidate the already consumed grant; never transact another epoch."""
+        from owner_continuation import verify_grant
+        from pr_lifecycle import load
+        row = load(self.state, pr)
+        fields = continue_grant(q['question'])
+        if fields is None or q['pending']['answer'] != 'اعتمد' or row['stopped']:
+            raise Refused('deferred continuation is no longer authorized')
+        identity = hashlib.sha256(q['receipt']['block'].encode()).hexdigest()
+        marker = self.state/f'owner-continue-{pr}'
+        receipt = self.state/'owner-grants'/f'continue-{pr}-{identity}.json'
+        if (marker.is_symlink() or receipt.is_symlink() or receipt.parent.is_symlink() or
+            row['grant'] != identity or receipt.read_bytes() != marker.read_bytes()):
+            raise Refused('deferred continuation grant/receipt differs')
+        grant = json.loads(marker.read_bytes())
+        if grant['evidence_url'] != q['receipt']['reference']:
+            raise Refused('deferred continuation belongs to another question')
+        current = int((self.state/f'fixcount-{pr}').read_text())
+        cap = self.state/'fix-round-limit'; cap = int(cap.read_text()) if cap.exists() else 5
+        verified, _ = verify_grant(self.state, pr, current, cap, row.get('incident_sha256', ''),
+                                   REPO, ledger=self.ledger, chain=self.chain)
+        if verified != identity or current != fields['checkpoint']:
+            raise Refused('deferred continuation checkpoint/grant differs')
+        escalation = self.state/f'ESCALATE-{pr}'
+        if escalation.is_symlink() or not escalation.is_file():
+            raise Refused('regular open escalation required')
+        return dict(grant=identity, epoch=row['epoch'], escalation_sha256=hashlib.sha256(escalation.read_bytes()).hexdigest())
+
+    def deferred_continue(self, q):
+        if continue_grant(q['question']) is None: return False
+        if q.get('application') == 'release-deferred': return q.get('release_attempts', 0) < 3
+        # Upgrade the old, explicitly deferred transaction (including L3000).
+        # The release path still verifies chain, receipt, lifecycle and incident.
+        fields = continue_grant(q['question'])
+        expected = str(self.state/f"ESCALATE-{fields['pr']}.handled-telegram-{q['pending']['update_id']}")
+        return (q.get('application') == 'failed' and q.get('handled') == expected and
+                q.get('application_message') == 'تم استلام الاعتماد لكن تعذّر تطبيقه: PR state changed during sync; release deferred')
 
     def apply_continue(self, data, q, fields):
         from owner_continuation import verify_grant, incident_digest, question
@@ -403,7 +476,18 @@ class Bridge:
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
                 self.failure('checkpoint-failed', q, str(error))
                 return  # remains pending; no grant or release before completed echo
-        if q.get('application') is None:
+        if self.deferred_continue(q):
+            fields = continue_grant(q['question'])
+            try:
+                self.release(data, q, fields['pr'], 'continue')
+                q['application_message'] = f"تم تطبيق اعتماد PR #{fields['pr']} وإرساله للإصلاح."
+            except ReleaseDeferred as error:
+                q.update(application='release-deferred', application_message=f'تم تسجيل الاعتماد؛ أُجّل التحرير وسيُعاد التحقق: {error}')
+                self.failure('release-deferred', q, str(error))
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+                q.update(application='failed', application_message=f'تم استلام الاعتماد لكن تعذّر تطبيقه: {error}')
+                self.failure('application-failed', q, str(error))
+        elif q.get('application') is None:
             if q['pending']['answer'] == 'لا':
                 q.update(application='refused', application_message='تم استلام الرفض؛ لم يُطبّق أي تغيير.')
             else:
@@ -413,6 +497,13 @@ class Bridge:
                         try:
                             getattr(self, method)(data, q, fields)
                             q['application_message'] = f"تم تطبيق اعتماد PR #{fields['pr']} وإرساله للإصلاح."
+                        except ReleaseDeferred as error:
+                            if method == 'apply_continue':
+                                q.update(application='release-deferred', application_message=f'تم تسجيل الاعتماد؛ أُجّل التحرير وسيُعاد التحقق: {error}')
+                                self.failure('release-deferred', q, str(error))
+                            else:
+                                q.update(application='failed', application_message=f'تم استلام الاعتماد لكن تعذّر تطبيقه: {error}')
+                                self.failure('application-failed', q, str(error))
                         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
                             q.update(application='failed', application_message=f'تم استلام الاعتماد لكن تعذّر تطبيقه: {error}')
                             self.failure('application-failed', q, str(error))
@@ -422,7 +513,9 @@ class Bridge:
             reason = 'release interrupted; operator reconciliation required (automatic replay refused)'
             q.update(application='failed', application_message='تم استلام الاعتماد لكن تعذّر تأكيد تطبيقه: '+reason)
             self.failure('application-failed', q, reason)
-        q['completion_pending'] = False
+        q['completion_pending'] = self.deferred_continue(q)
+        if q.get('application') == 'release-deferred' and not q['completion_pending']:
+            q['application_message'] = 'تم حفظ الاعتماد؛ بقي التحرير مؤجلاً بعد ثلاث محاولات. يلزم فحص المزامنة.'
         q['result_notification_pending'] = 'application_message' in q
         q['notification_pending'] = True
         self.save(data)
@@ -439,13 +532,18 @@ class Bridge:
                 self.audit('notification-failed', method='sendMessage', update_id=pending['update_id'])
         # The ledger is already durable. Notification failure never rolls it back.
         failed = False
-        for method, payload in [
-            ('answerCallbackQuery', dict(callback_query_id=pending['callback_id'], text=f"سُجّل: {pending['answer']}")),
-            ('editMessageText', dict(chat_id=q['chat_id'], message_id=q['message_id'], text=text,
-                                     reply_markup=dict(inline_keyboard=[])))]:
-            try: self.call(method, payload)
+        # Ack failure used to retry the already successful edit forever, yielding
+        # Telegram's 400 "message is not modified". Track the edit independently.
+        text_hash = hashlib.sha256(text.encode()).hexdigest()
+        if q.get('notified_text_sha256') != text_hash:
+            # Keep even a long application diagnostic inside Telegram's limit.
+            text = text.encode('utf-16-le')[:8192].decode('utf-16-le', errors='ignore')
+            try:
+                self.call('editMessageText', dict(chat_id=q['chat_id'], message_id=q['message_id'], text=text,
+                                                reply_markup=dict(inline_keyboard=[])))
+                q['notified_text_sha256'] = text_hash; self.save(data)
             except Refused:
-                failed = True; self.audit('notification-failed', method=method, update_id=pending['update_id'])
+                failed = True; self.audit('notification-failed', method='editMessageText', update_id=pending['update_id'])
         q['notification_pending'] = failed or q.get('result_notification_pending', False); self.save(data)
 
     def backfill_continuations(self, data):
@@ -505,16 +603,19 @@ class Bridge:
             for q in data['questions'].values():
                 if q['status'] == 'recording': self.finish(data, q)
                 elif q['status'] == 'answered':
-                    if q.get('completion_pending'): self.complete(data, q)
+                    if q.get('completion_pending') or self.deferred_continue(q): self.complete(data, q)
                     if q.get('notification_pending'): self.notify(data, q)
             self.backfill_continuations(data)
             updates = self.call('getUpdates', dict(offset=data['offset'], timeout=25,
                                 allowed_updates=['callback_query', 'message']))
+            accepted = []
             for update in updates:
                 uid = update.get('update_id')
                 if type(uid) is not int or uid < 0:
                     self.audit('refused', reason='invalid-update-id'); continue
                 if uid < data['offset']:
+                    callback = update.get('callback_query')
+                    if isinstance(callback, dict): self.acknowledge(data, callback.get('id'), uid)
                     self.audit('refused', reason='replay', update_id=uid); continue
                 try:
                     c = update['callback_query']; message = c['message']
@@ -532,15 +633,22 @@ class Bridge:
                     if hashlib.sha256(q['question'].encode()).hexdigest() != q['question_sha256'] or message.get('text') != q['question']:
                         raise Refused('question-bytes')
                     if not isinstance(c['id'], str) or not c['id']: raise Refused('callback-id')
+                    if c['id'] in data.get('callback_acks', []): raise Refused('callback-replay')
                 except (KeyError, TypeError, ValueError):
+                    callback = update.get('callback_query')
+                    if isinstance(callback, dict): self.acknowledge(data, callback.get('id'), uid)
                     self.audit('refused', reason='callback-validation', update_id=uid)
                 else:
                     raw = getattr(update, 'raw', json.dumps(update, ensure_ascii=False, separators=(',', ':')).encode())
                     q['pending'] = dict(raw=raw.decode('utf-8'), update_id=uid,
                                         callback_id=c['id'], answer=callback_answers(q['question'])[match[2]])
                     q['status'] = 'recording'; self.save(data)
-                    self.finish(data, q)
+                    self.acknowledge(data, c['id'], uid, accepted=True)
+                    accepted.append(q)
                 data['offset'] = uid+1; self.save(data)
+            # All callbacks in the received batch are acknowledged before any
+            # ledger/checkpoint/release can delay the next callback's spinner.
+            for q in accepted: self.finish(data, q)
         self.ask_stopped_continuations()
 
 

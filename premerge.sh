@@ -11,8 +11,8 @@ GENERATED_RE='^(packages/game-protocol/generated/.*|apps/mobile/lib/protocol/gam
 # recomputes (table + summary generators), but number-only conflict blocks in them were treated as real conflicts. Same rule as the proof counters: number-only -> keep our side, regenerate.
 COUNT_FILES='contracts/state_machine_test_bindings.json drafts/plan-100/PLAN-REMAINING-2026-10-28.json drafts/plan-100/PLAN-REMAINING-2026-10-28.md docs/roadmap/FUNCTIONAL_READINESS.md docs/roadmap/functional_readiness.json'
 # Lesson 108 (Aqar transfer item 8): hand-maintained JSON files (module.json registries, file-size/typecheck baselines, CI execution
-# plan, task lifecycle) conflict whenever two PRs add entries. They are merged by structure with resolve_json3.py (key by key, list
-# rows by id); only a key both sides changed differently stays a real conflict for Codex. package.json / lockfiles / generated
+# plan, task lifecycle) conflict whenever two PRs add entries. Object-only JSON is merged by structure with resolve_json3.py (key by key;
+# arrays remain real conflicts without schema-declared unordered semantics). Conflicting scalar keys stay for review. package.json / lockfiles / generated
 # files are never auto-merged (dependency changes are governed; generated files are regenerated).
 resolve_structured_conflicts() {
   local f d; d="$(dirname "${BASH_SOURCE[0]}")"
@@ -21,6 +21,14 @@ resolve_structured_conflicts() {
     case "$f" in
       package.json|*/package.json|package-lock.json|*/package-lock.json|*.lock|*/generated/*) continue ;;
       *.json)
+        # No schema declares arbitrary JSON arrays unordered. Keep their
+        # conflicts for review; the generic resolver treats arrays as sets.
+        (
+          set -o pipefail
+          for stage in 1 2 3; do
+            git show ":$stage:$f" | jq -e 'all(..; type != "array")' >/dev/null || exit 1
+          done
+        ) || continue
         python3 -B -S "$d/resolve_json3.py" "$f" 2>/dev/null | grep -q '^RESOLVED' && git add "$f" && STRUCT_RESOLVED="$STRUCT_RESOLVED $f" ;;
     esac
   done

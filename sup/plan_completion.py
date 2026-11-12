@@ -6,9 +6,23 @@ All input access is through the provider so audit snapshots can replay it exactl
 import json
 import re
 from pathlib import Path
-from plan_records import artifact, independent, sha
+from plan_records import artifact, independent, sha, utc
 from plan_owner import other_branch
 from plan_pr import identifies, complete, ready
+
+
+STAGING = {
+    'OWN-LR062-STAGING-RUN': 'LR062-STAGING-RUN',
+    'OWN-LR087-FCM-LIVE-CHECK-STAGING-AUTH': 'LR087-FCM-LIVE-CHECK',
+    'OWN-LR164-EMAIL-STAGING-AUTH': 'LR164-EMAIL-STAGING-CHECK',
+    'OWN-LR184-CAPACITY-QUAL-STAGING-AUTH': 'LR184-CAPACITY-QUAL',
+}
+
+
+def staging_choice(sid, answer):
+    # These are branch choices, never interchangeable grants of agent access.
+    return re.fullmatch(r'(authorize|أفوّض|افوض|أوافق|اوافق|اعتمد|اسمح|owner runs)\s+' +
+                        re.escape(STAGING[sid]) + r'\s+(?:at\s+)?([0-9a-f]{40})', answer, re.I)
 
 
 class Completion:
@@ -97,6 +111,24 @@ class Completion:
                 if not independent(review,a.get('author'),sid,row['evidence_sha256']):return False
                 if review.get('acceptance')!=s.get('acceptance'):return False
             else:return False
+        owner_sid=sid.removesuffix('-EXECUTED')
+        if sid.endswith('-EXECUTED') and owner_sid in STAGING:
+            owner_row=self.deciding(owner_sid)
+            choice=staging_choice(owner_sid,self.provider.owner.answer(owner_sid,owner_row)['answer'])
+            if not choice:return False
+            if choice[1].lower()=='owner runs':
+                # The DERIVED row must carry the cited owner-run artifact in
+                # branch (b), with a non-author review accepting this action.
+                a=artifact(row,self.provider.read)
+                if (a.get('slice_id')!=sid or a.get('outcome')!='PASS' or
+                    a.get('action')!=STAGING[owner_sid] or a.get('target_sha')!=choice[2] or
+                    a.get('owner_evidence_url')!=owner_row['evidence_url'] or
+                    a.get('owner_evidence_sha256')!=owner_row['evidence_sha256'] or
+                    not isinstance(a.get('record'),str) or not a['record'].strip()):return False
+                utc(a['run_utc'])
+                review=json.loads(self.provider.read(a['review_url']))
+                if (not independent(review,a.get('author'),sid,row['evidence_sha256']) or
+                    review.get('acceptance')!=s.get('acceptance')):return False
         if s.get('closure'):
             # Census closure is always all generated children, never a verdict line.
             children=[x for x in self.slices.values() if x.get('generated_by')==sid or x.get('mini_replan')==sid]
@@ -140,17 +172,10 @@ class Completion:
                     a=self.provider.owner.answer(sid,row)
                     from plan_owner import AFFIRM
                     choices = self.provider.allowed_answers(sid)
-                    staging = {
-                        'OWN-LR062-STAGING-RUN': 'LR062-STAGING-RUN',
-                        'OWN-LR087-FCM-LIVE-CHECK-STAGING-AUTH': 'LR087-FCM-LIVE-CHECK',
-                        'OWN-LR164-EMAIL-STAGING-AUTH': 'LR164-EMAIL-STAGING-CHECK',
-                        'OWN-LR184-CAPACITY-QUAL-STAGING-AUTH': 'LR184-CAPACITY-QUAL',
-                    }
-                    if sid in staging:
-                        # Branch (a) names the action and full deployed target in
-                        # the owner's own answer. A bare yes supplies neither.
-                        result=bool(re.fullmatch(r'(?:authorize|أفوّض|افوض|أوافق|اوافق|اعتمد|اسمح)\s+' +
-                            re.escape(staging[sid]) + r'\s+(?:at\s+)?[0-9a-f]{40}', a['answer'], re.I))
+                    if sid in STAGING:
+                        # Branch (a) permits credential-free work; branch (b)
+                        # admits only recording the owner's independently reviewed run.
+                        result=bool(staging_choice(sid, a['answer']))
                     elif sid in ('OWN-BETA-ENV','OWN-SANDBOX-POLICY') or s.get('owner_gate_stage')=='decision':
                         result=a['answer'].lower() in choices if choices else a['answer'] in AFFIRM
                     else:

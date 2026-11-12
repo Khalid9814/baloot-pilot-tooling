@@ -6,7 +6,7 @@
 set -u
 # Match prep.sh's final PATH assignment, which replaces the earlier SDK PATH.
 # FLUTTER_ROOT is still exported there, even when flutter is not resolvable.
-for _fr in "$HOME/development/flutter" "$HOME/flutter" /opt/flutter; do
+for _fr in "${FLUTTER_ROOT:-/nonexistent}" "$HOME/development/flutter" "$HOME/flutter" /opt/flutter; do
   [ -x "$_fr/bin/flutter" ] && { export FLUTTER_ROOT="$_fr"; break; }
 done
 export PATH=${BALOOT_BIN_DIR:-/home/khalid/.npm-global/bin}:/usr/local/bin:/usr/bin:/bin
@@ -15,7 +15,7 @@ for t in python3 strace socat bwrap node codex gh flutter; do
   executable=$(command -v "$t" 2>/dev/null || true)
   # Lesson 345: prep.sh (line ~1316) and devtools/gate_dart_inputs.py resolve flutter through FLUTTER_ROOT, not PATH;
   # check the tool the way its consumers find it.
-  if [ -z "$executable" ] && [ "$t" = flutter ] && [ -x "${FLUTTER_ROOT:-/nonexistent}/bin/flutter" ]; then executable=$FLUTTER_ROOT/bin/flutter; fi
+  if [ "$t" = flutter ] && [ -x "${FLUTTER_ROOT:-/nonexistent}/bin/flutter" ]; then executable=$FLUTTER_ROOT/bin/flutter; fi
   state=missing; version=unavailable
   if [ -n "$executable" ]; then
     option=--version

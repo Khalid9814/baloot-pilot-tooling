@@ -12,7 +12,11 @@ KIND=GITHUB-APPROVAL
 if [ "${1:-}" = --merge ]; then KIND=MERGE-APPROVAL; shift; set -- "$1" "$2" "$(printf '0%.0s' {1..64})" "$3"; fi
 pr=$1; head=$2; diff=$3; ts=$4; L=${LEDGER:-/home/khalid/work/codex-tasks/claude-ledger.md}
 [[ "$head" =~ ^[0-9a-f]{40}$ && "$diff" =~ ^[0-9a-f]{64}$ && "$ts" =~ ^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]] || { echo "bad arguments" >&2; exit 2; }
-lines=$(grep -F -- "- $ts OWNER chat $KIND " "$L" | grep -E "^- ${ts} OWNER chat ${KIND} ")   # lesson 219: anchored at line start
+identity="- $ts OWNER chat $KIND pr=#$pr head=$head"
+[ "$KIND" != GITHUB-APPROVAL ] || identity="$identity diff=$diff"
+# Timestamp is not a unique record identity. Select the complete immutable
+# tuple first; duplicates of that same identity still refuse.
+lines=$(grep -F -- "$identity Question: «" "$L" | grep -E "^- ${ts} OWNER chat ${KIND} ")   # lesson 219: anchored at line start
 [ "$(printf '%s\n' "$lines" | grep -c .)" = 1 ] || { echo "need exactly one $KIND line at $ts" >&2; exit 1; }
 # Lesson 225: a non-empty verbatim question shown to the owner is REQUIRED (an answer with no recorded question proves nothing).
 q=$(printf '%s\n' "$lines" | grep -oP ' Question: «\K[^»]+(?=» Answer verbatim: «)' | head -1)

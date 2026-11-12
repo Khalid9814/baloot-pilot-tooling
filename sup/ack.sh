@@ -13,8 +13,21 @@ case "$key" in cycling-*) [[ "$reason" =~ rounds=[0-9]+ ]] || { echo "cycling ac
 # can only be acked once baloot-state/split-<pr>.md records the owner-approved split plan.
 case "$key" in cycling-*)
   _pr=${key#cycling-}
-  if grep -E "CRIT cycling-$_pr .*SPLIT" "$S/ALERTS.log" 2>/dev/null | tail -1 | grep -q . && [ ! -s "$S/split-$_pr.md" ] && [ ! -s "$S/owner-continue-$_pr" ]; then  # lesson 123: an owner "continue" is also a decision
-    echo "REFUSED: #$_pr has a SPLIT alert (owner rule). Ask the owner (split / continue / stop) and record it: split-$_pr.md or owner-continue-$_pr." >&2; exit 3
+  if grep -E "CRIT cycling-$_pr .*SPLIT" "$S/ALERTS.log" 2>/dev/null | tail -1 | grep -q .; then
+    checkpoint="$S/ESCALATE-$_pr"
+    count=$(cat "$S/fixcount-$_pr" 2>/dev/null || true)
+    continuation=$(cat "$S/owner-continue-$_pr" 2>/dev/null || true)
+    resolved=0
+    # A continuation covers only the checkpoint round it actually extends.
+    if [[ "$count" =~ ^[0-9]+$ && "$continuation" =~ ^[0-9]+$ ]] &&
+       [ "$continuation" -ge "$count" ] && [ "$S/owner-continue-$_pr" -nt "$checkpoint" ]; then resolved=1; fi
+    # Split plans are incident records too. A leftover plan from a previous
+    # checkpoint cannot acknowledge a newly raised split boundary.
+    if [ -s "$S/split-$_pr.md" ] && [ "$S/split-$_pr.md" -nt "$checkpoint" ] &&
+       [[ "$count" =~ ^[0-9]+$ ]] && grep -qE "(^|[[:space:]])rounds=$count([^0-9]|$)" "$S/split-$_pr.md"; then resolved=1; fi
+    if [ "$resolved" != 1 ]; then
+      echo "REFUSED: #$_pr has an unresolved current SPLIT checkpoint (round $count); record its split plan or owner continuation." >&2; exit 3
+    fi
   fi ;;
 esac
 until=$(( $(date +%s) + h * 3600 ))

@@ -31,7 +31,7 @@ ALLOWED = re.compile(r'(?:core\.(?:repositoryformatversion|filemode|bare|logallr
 def environment():
     env = {k:v for k,v in os.environ.items() if not k.startswith('GIT_')}
     env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL='/dev/null',
-               GIT_TERMINAL_PROMPT='0', GIT_ASKPASS='/usr/bin/false',
+               GIT_NO_REPLACE_OBJECTS='1', GIT_TERMINAL_PROMPT='0', GIT_ASKPASS='/usr/bin/false',
                GIT_EDITOR='/usr/bin/false', GIT_SEQUENCE_EDITOR='/usr/bin/false')
     return env
 
@@ -152,6 +152,18 @@ def command(args):
                                env=environment(),stdout=subprocess.PIPE,stderr=subprocess.PIPE)
             if ext.returncode==1 and b'worktreeConfig is enabled' in wt.stderr.replace(b'\n',b' '):
                 wt=subprocess.CompletedProcess(wt.args,0,b'',b'')
+            elif ext.returncode == 0 and ext.stdout.strip().lower() == b'true' and b'No such file or directory' in wt.stderr:
+                config_path = subprocess.run(['/usr/bin/git', *prefix, 'rev-parse', '--git-path', 'config.worktree'],
+                                             env=environment(), capture_output=True, text=True)
+                location = Path(config_path.stdout.strip())
+                if not location.is_absolute(): location = cwd / location
+                try:
+                    location.lstat()
+                except FileNotFoundError:
+                    if config_path.returncode: raise ValueError('cannot locate worktree Git configuration')
+                    wt = subprocess.CompletedProcess(wt.args, 0, b'', b'')
+                else:
+                    raise ValueError('cannot inspect worktree Git configuration')
             else:
                 raise ValueError('cannot inspect worktree Git configuration')
         for record in (inspection.stdout + wt.stdout).decode().split('\0'):
@@ -161,6 +173,17 @@ def command(args):
                 raise ValueError('repository Git setting outside pilot allowlist: '+key)
             if key.lower().endswith(('.url','.pushurl')) and not (value.startswith('https://') or value.startswith('/') or value.startswith('./')):
                 raise ValueError('repository Git transport refused')
+        # Shallow boundaries and grafts rewrite ancestry independently of refs.
+        # Complete-history policy cannot give authoritative answers with either.
+        for metadata in ('shallow', 'info/grafts'):
+            probe = subprocess.run(['/usr/bin/git', *prefix, 'rev-parse', '--git-path', metadata],
+                                   env=environment(), capture_output=True, text=True)
+            if probe.returncode:
+                raise ValueError('cannot inspect Git history metadata')
+            location = Path(probe.stdout.strip())
+            if not location.is_absolute(): location = cwd / location
+            if location.exists() or location.is_symlink():
+                raise ValueError('unsupported Git history metadata: ' + metadata)
         refuse_gitlinks(prefix, SAFE, environment(), root)
         check_guard(prefix)
     # Trusted argv precedes fixed exec-vector overrides. Subcommand options stay

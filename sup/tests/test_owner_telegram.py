@@ -78,18 +78,166 @@ class Telegram(unittest.TestCase):
         self.question = 'LR119-F0: what measurable acceptance or cited primary source establishes completion of objective "repair"?'
         return self.bridge.ask(question_key('LR119-F0', self.question), self.question)
 
-    def typed_update(self, request, n=10, answer='  المصدر docs/acceptance.md، والنجاح 100%  ', mid=80, legacy=False):
+    def typed_update(self, request, n=10, answer='  المصدر docs/acceptance.md، والنجاح 100%  ', mid=80, legacy=False, hinted=False):
         return dict(update_id=n, message=dict(message_id=mid, chat=dict(id=123),
             **{'from': dict(id=123)}, text=answer,
             reply_to_message=dict(message_id=request['message_id'], chat=dict(id=123),
-                text=request['question']+('' if legacy else '\n\n'+tg.TEXT_REPLY_HINT))))
+                text=request['question']+('\n\n'+tg.TEXT_REPLY_HINT if hinted and not legacy else ''))))
+
+    def test_each_question_type_has_deterministic_arabic_explanation_before_exact_canonical(self):
+        from owner_continuation import question
+        cases = [
+            (question(tg.REPO, 1726, 10, 3, 'a'*64), ['PR #1726', 'نقطة التوقف 10', '3 جولات', '«اعتمد»', '«لا»']),
+            ('Add to EXPECTED_FILES for Khalid9814/baloot-platform #1726: ["scripts/a.py", "scripts/b.py"]?',
+             ['PR #1726', 'scripts/a.py', 'scripts/b.py', '«اعتمد»', '«لا»']),
+            ('LR119-F0: what measurable acceptance or cited primary source establishes completion?',
+             ['سؤال اتفاق للشريحة LR119-F0', 'معيار نجاح', 'مصدر', '«رد»', 'سطر واحد', 'حرفيًا']),
+            ('Choose packet for LR119-F0: A (Codex) or B (Claude)?', ['LR119-F0', 'A', 'B', 'Codex', 'Claude']),
+            ('Merge #1726 head=abcdef123456?', ['دمج PR #1726', 'abcdef123456', '«اعتمد»', '«لا»']),
+            ('Approve plan scope for LR119-F0 EXPECTED_FILES: ["scripts/a.py"]?',
+             ['نطاق الخطة', 'LR119-F0', 'scripts/a.py', '«اعتمد»', '«لا»']),
+            ('LR119-F0 authorize action?', ['LR119-F0', '«اعتمد»', '«لا»']),
+            ('Authorize an action?', ['طلب قرار', '«اعتمد»', '«لا»']),
+            ('What is the acceptance criterion?', ['جوابًا نصيًا', '«رد»', 'حرفيًا']),
+        ]
+        for n, (canonical, expected) in enumerate(cases):
+            with self.subTest(canonical=canonical):
+                before = len(self.transport.calls)
+                request = self.bridge.ask('arabic-'+str(n), canonical)
+                calls = self.transport.calls[before:]
+                self.assertEqual([m for m, _ in calls], ['sendMessage', 'sendMessage'])
+                explanation, original = [p for _, p in calls]
+                self.assertEqual(explanation['text'], tg.arabic_explanation(canonical))
+                self.assertNotIn('reply_markup', explanation)
+                for text in expected: self.assertIn(text, explanation['text'])
+                self.assertEqual(original['text'].encode(), canonical.encode())
+                self.assertEqual('reply_markup' in original, bool(tg.callback_answers(canonical)))
+                self.assertEqual(request['question'], canonical)
+                self.assertEqual(request['question_sha256'], hashlib.sha256(canonical.encode()).hexdigest())
+                self.assertEqual(self.bridge.ask(request['key'], canonical), request)
+                self.assertEqual(len(self.transport.calls), before+2)
+
+    def test_explanation_is_not_authority_and_canonical_receipt_still_verifies(self):
+        original = self.transport.__call__; sends = []
+        def transport(method, payload):
+            result = original(method, payload)
+            if method == 'sendMessage':
+                sends.append(payload)
+                result['message_id'] = 69+len(sends)
+            return result
+        self.bridge.injected_transport = transport
+        request = self.request()
+        self.assertEqual(request['message_id'], 71)
+        for n, mid, text in [(10, 70, sends[0]['text']), (11, 71, self.question+' ')]:
+            update = self.update(request, n)
+            update['callback_query']['message'].update(message_id=mid, text=text)
+            self.deliver(update)
+            self.assertEqual(self.extra_blocks(), [])
+        self.deliver(self.update(request, 12))
+        q = self.stored_question(request)
+        block = self.owner().block(q['receipt']['reference'])
+        self.assertIn('Question: «'+self.question+'» Answer verbatim: «اعتمد»', block)
+        self.assertNotIn(sends[0]['text'], block)
+
+    def test_explanation_or_canonical_delivery_uncertainty_blocks_resend(self):
+        original = self.transport.__call__
+        for fail_at in (1, 2):
+            with self.subTest(fail_at=fail_at):
+                sends = []
+                def transport(method, payload):
+                    sends.append(payload)
+                    if len(sends) == fail_at: raise OSError('fixture uncertain send')
+                    return original(method, payload)
+                self.bridge.injected_transport = transport
+                key = 'uncertain-'+str(fail_at)
+                with self.assertRaises(tg.Refused): self.bridge.ask(key, self.question)
+                self.assertEqual(len(sends), fail_at)
+                self.bridge = self.make()
+                with self.assertRaises(tg.Refused): self.bridge.ask(key, self.question)
+                self.assertEqual(len(sends), fail_at)
+
+    def test_long_scope_explanation_is_split_without_changing_question(self):
+        path = 'x'*3800+'.py'
+        canonical = f'Add to EXPECTED_FILES for {tg.REPO} #1726: '+json.dumps([path])+'?'
+        self.bridge.ask('long-scope', canonical)
+        messages = [p['text'] for m, p in self.transport.calls if m == 'sendMessage']
+        self.assertGreater(len(messages), 2)
+        self.assertEqual(''.join(messages[:-1]), tg.arabic_explanation(canonical))
+        self.assertEqual(messages[-1], canonical)
+        self.assertTrue(all(len(m.encode('utf-16-le'))//2 <= 4096 for m in messages))
+
+    def test_both_question_sends_require_exact_response_identity_and_bytes(self):
+        original = self.transport.__call__
+        for fail_at in (1, 2):
+            for field in ('text', 'chat'):
+                with self.subTest(fail_at=fail_at, field=field):
+                    sends = []
+                    def transport(method, payload):
+                        sends.append(payload)
+                        result = original(method, payload)
+                        if len(sends) == fail_at:
+                            if field == 'text': result['text'] += ' '
+                            else: result['chat']['id'] = 999
+                        return result
+                    self.bridge.injected_transport = transport
+                    key = 'bad-response-'+str(fail_at)+field
+                    with self.assertRaises(tg.Refused): self.bridge.ask(key, self.question)
+                    self.assertEqual(len(sends), fail_at)
+                    qid = hashlib.sha256(key.encode()).hexdigest()
+                    self.assertEqual(self.bridge.load()['questions'][qid]['status'], 'uncertain')
+                    with self.assertRaises(tg.Refused): self.bridge.ask(key, self.question)
+                    self.assertEqual(len(sends), fail_at)
+
+    def test_legacy_hinted_free_text_question_still_verifies(self):
+        request = self.free_request()
+        self.deliver(self.typed_update(request, hinted=True))
+        q = self.stored_question(request)
+        self.assertEqual(self.owner().block(q['receipt']['reference']), q['receipt']['block'])
+
+    def test_result_messages_are_arabic_and_never_forward_raw_diagnostics(self):
+        self.question = 'Continue repairs for Khalid9814/baloot-platform #1726 after checkpoint=10 for 3 additional rounds?'
+        request = self.request()
+        diagnostic = ('unhold.sh exit_code=3; stderr=SECRET_FIXTURE expected_revision='+('a'*64)+
+                      '; received_revision='+('b'*64)+'; expected_generation='+('c'*64))
+        for state, attempts, expected in [('applied', 1, 'تم تطبيق'), ('refused', 0, 'تم استلام الرفض'),
+                ('failed', 1, 'تعذّر تطبيقه'), ('release-deferred', 1, 'سيُعاد التحقق'),
+                ('release-deferred', 3, 'ثلاث محاولات')]:
+            with self.subTest(state=state, attempts=attempts):
+                q = dict(request, application=state, application_message=diagnostic,
+                         release_error=diagnostic*100, release_attempts=attempts,
+                         receipt=dict(line=2313), result_notification_pending=True,
+                         pending=dict(update_id=10))
+                self.bridge.notify_result(self.bridge.load(), q)
+                text = self.transport.calls[-1][1]['text']
+                self.assertIn(expected, text)
+                self.assertIn('PR #1726', text)
+                self.assertNotIn('SECRET_FIXTURE', text)
+                self.assertNotIn('stderr', text)
+                self.assertLess(len(text.encode('utf-16-le'))//2, 4096)
+                if state in ('failed', 'release-deferred'):
+                    self.assertIn('رمز الخروج: 3', text)
+                    self.assertIn('النسخة المطلوبة: '+'a'*64, text)
+                    self.assertIn('النسخة المستلمة: '+'b'*64, text)
+                    self.assertIn('جيل الشيفرة المطلوب: '+'c'*64, text)
+                    self.assertEqual(text.count('رمز الخروج'), 1)
+
+    def test_typed_receipt_does_not_echo_potentially_secret_answer_to_owner(self):
+        request = self.free_request()
+        self.transport.calls.clear()
+        self.deliver(self.typed_update(request, answer='SECRET_OWNER_ANSWER'))
+        q = self.stored_question(request)
+        self.assertIn('Answer verbatim: «SECRET_OWNER_ANSWER»', q['receipt']['block'])
+        messages = [p['text'] for m, p in self.transport.calls if m in ('sendMessage', 'editMessageText')]
+        self.assertIn('تم تسجيل جوابك.', messages)
+        self.assertTrue(all('SECRET_OWNER_ANSWER' not in text for text in messages))
 
     def test_free_text_reply_records_verbatim_chained_receipt_consumed_by_agreement_inputs(self):
         from agreement_inputs import answered_inputs
         request = self.free_request()
-        payload = self.transport.calls[0][1]
+        payload = self.transport.calls[1][1]
         self.assertNotIn('reply_markup', payload)
-        self.assertEqual(payload['text'], self.question+'\n\n'+tg.TEXT_REPLY_HINT)
+        self.assertEqual(payload['text'], self.question)
+        self.assertIn('سؤال اتفاق للشريحة LR119-F0', self.transport.calls[0][1]['text'])
         update = self.typed_update(request)
         raw = json.dumps(update, ensure_ascii=True, indent=2).encode()
         update = tg.RawUpdate(update, raw)
@@ -262,7 +410,7 @@ class Telegram(unittest.TestCase):
     def test_packet_choice_buttons_record_verified_selection(self):
         self.question = 'Choose packet for S1: A (Codex) or B (Claude)?'
         request = self.bridge.ask('PACKET-SELECTION S1 sha256='+'a'*64, self.question)
-        keyboard = self.transport.calls[0][1]['reply_markup']['inline_keyboard'][0]
+        keyboard = self.transport.calls[1][1]['reply_markup']['inline_keyboard'][0]
         self.assertEqual([b['text'] for b in keyboard], ['A (Codex)', 'B (Claude)'])
         self.deliver(self.update(request, answer='B'))
         span, block = self.extra_blocks()[0]
@@ -352,7 +500,9 @@ class Telegram(unittest.TestCase):
         self.assertIn(reason, (self.root/'baloot-log.txt').read_text())
         audit = [json.loads(line) for line in (self.state/'owner-telegram.audit.jsonl').read_text().splitlines()]
         self.assertEqual([r['reason'] for r in audit if r['event'] == 'application-failed'], [reason])
-        self.assertTrue(any(reason in p['text'] and 'تعذّر تطبيقه' in p['text'] for m, p in self.transport.calls if m == 'sendMessage'))
+        self.assertTrue(any(p['text'] == tg.result_message(self.stored_question(request)) and 'تعذّر تطبيقه' in p['text']
+                            for m, p in self.transport.calls if m == 'sendMessage'))
+        self.assertFalse(any(reason in p.get('text', '') for _, p in self.transport.calls))
 
     def test_scope_verification_failure_restores_previous_grant(self):
         request = self.scope_request()
@@ -370,7 +520,7 @@ class Telegram(unittest.TestCase):
         previous = (self.root/'chain.tsv.checkpoint.json').read_bytes()
         original = self.transport.__call__
         def fail_echo(method, payload):
-            if method == 'sendMessage' and payload['text'].startswith('ledger line '):
+            if method == 'sendMessage' and payload['text'].startswith('سطر السجل '):
                 raise tg.HTTPFailure(400)
             return original(method, payload)
         self.bridge.injected_transport = fail_echo
@@ -389,7 +539,7 @@ class Telegram(unittest.TestCase):
         self.assertEqual(echo['blocks'], 15)
         head = CHAIN.decode((self.root/'chain.tsv').read_text())[-1][3]
         self.assertEqual(echo['head'], head)
-        self.assertTrue(any(p['text'] == f"ledger line {self.stored_question(request)['receipt']['line']}\nblock count 15\nhead {head}"
+        self.assertTrue(any(p['text'] == f"سطر السجل {self.stored_question(request)['receipt']['line']}\nعدد الكتل 15\nبصمة السلسلة {head}"
                             for m, p in self.transport.calls if m == 'sendMessage'))
 
     def test_echo_success_checkpoint_failure_reuses_completed_send(self):
@@ -474,7 +624,7 @@ class Telegram(unittest.TestCase):
     def test_happy_path_one_block_archive_offset_and_receipt(self):
         request = self.request()
         self.assertEqual(request['question_sha256'], hashlib.sha256(self.question.encode()).hexdigest())
-        keyboard = self.transport.calls[0][1]['reply_markup']['inline_keyboard'][0]
+        keyboard = self.transport.calls[1][1]['reply_markup']['inline_keyboard'][0]
         self.assertEqual([b['text'] for b in keyboard], ['اعتمد', 'لا'])
         self.assertTrue(all(len(b['callback_data'].encode()) <= 64 and self.question not in b['callback_data'] for b in keyboard))
         update = self.update(request)
@@ -492,7 +642,7 @@ class Telegram(unittest.TestCase):
         self.assertEqual(json.loads((self.state/'owner-telegram-state.json').read_text())['offset'], 11)
         methods = [m for m, _ in self.transport.calls]
         self.assertEqual(methods.count('answerCallbackQuery'), 1)
-        self.assertLess(methods.index('answerCallbackQuery'), methods.index('sendMessage', 1))
+        self.assertLess(methods.index('answerCallbackQuery'), methods.index('sendMessage', 3))
         self.assertEqual(methods[-1], 'editMessageText')
         self.assertIn('سُجّل: اعتمد', self.transport.calls[-1][1]['text'])
         self.assertIn(span.split('-')[0], self.transport.calls[-1][1]['text'])
@@ -556,7 +706,7 @@ class Telegram(unittest.TestCase):
         r = self.request()
         self.assertEqual(self.request(), r)
         self.bridge = self.make(); self.assertEqual(self.request(), r)
-        self.assertEqual([m for m, _ in self.transport.calls].count('sendMessage'), 3)
+        self.assertEqual([m for m, _ in self.transport.calls].count('sendMessage'), 4)
         with self.assertRaises(tg.Refused): self.bridge.ask('S1', self.question+' ')
 
     def test_retry_after_respected_and_transient_exhaustion_is_bounded(self):
@@ -754,7 +904,7 @@ class Telegram(unittest.TestCase):
     def test_successful_edit_not_retried_when_result_notification_retries(self):
         r = self.scope_request(); original = self.transport.__call__; sends = []
         def transport(method, payload):
-            if method == 'sendMessage' and payload['text'].startswith('تم تطبيق'):
+            if method == 'sendMessage' and 'تم تطبيق' in payload['text']:
                 sends.append(payload)
                 if len(sends) == 1: raise tg.HTTPFailure(400)
             return original(method, payload)
@@ -1056,7 +1206,7 @@ class Telegram(unittest.TestCase):
         self.assertTrue((self.state/'ESCALATE-1726').is_file())
         self.assertIn('sync unavailable', q['application_message'])
         self.assertIn('PR #1726', q['application_message'])
-        terminal = [p for m,p in self.transport.calls if m == 'sendMessage' and p['text'] == q['application_message']]
+        terminal = [p for m,p in self.transport.calls if m == 'sendMessage' and p['text'] == tg.result_message(q)]
         self.assertEqual(len(terminal), 1)
 
     def exhaust_continue(self):
@@ -1081,7 +1231,7 @@ class Telegram(unittest.TestCase):
         self.assertEqual(next((self.state/'owner-grants').iterdir()).read_bytes(), receipt)
         self.assertEqual(len(self.extra_blocks()), 1)
         notices = [p for m,p in self.transport.calls[calls:] if m == 'sendMessage']
-        self.assertEqual([p['text'] for p in notices], [q['application_message']])
+        self.assertEqual([p['text'] for p in notices], [tg.result_message(q)])
         rows = [json.loads(s) for s in (self.state/'owner-telegram.audit.jsonl').read_text().splitlines()]
         attempts = [row for row in rows if row['event'] == 'release-attempt']
         self.assertEqual([(row['generation'], row['attempt']) for row in attempts],
@@ -1103,8 +1253,10 @@ class Telegram(unittest.TestCase):
         self.assertEqual(q['release_attempts'], 3)
         self.assertTrue((self.state/'ESCALATE-1726').is_file())
         notices = [p for m,p in self.transport.calls[calls:] if m == 'sendMessage']
-        self.assertEqual([p['text'] for p in notices], [q['application_message']])
-        self.assertIn(reason, notices[0]['text'])
+        self.assertEqual([p['text'] for p in notices], [tg.result_message(q)])
+        self.assertIn(reason, q['application_message'])
+        self.assertIn('رمز الخروج: 3', notices[0]['text'])
+        self.assertNotIn(reason, notices[0]['text'])
         rows = [json.loads(s) for s in (self.state/'owner-telegram.audit.jsonl').read_text().splitlines()]
         self.assertEqual(sum(row['event'] == 'release-exhausted' for row in rows), 2)
 
@@ -1191,7 +1343,7 @@ class Telegram(unittest.TestCase):
         self.assertIn('exit_code=3', q['application_message'])
         self.assertIn(stderr, q['application_message'])
         self.assertFalse(q['result_notification_pending'])
-        terminal = [p for m,p in self.transport.calls if m == 'sendMessage' and p['text'] == q['application_message']]
+        terminal = [p for m,p in self.transport.calls if m == 'sendMessage' and p['text'] == tg.result_message(q)]
         self.assertEqual(len(terminal), 1)
         rows = [json.loads(line) for line in (self.state/'owner-telegram.audit.jsonl').read_text().splitlines()]
         results = [row for row in rows if row['event'] == 'unhold-result']
@@ -1212,9 +1364,11 @@ class Telegram(unittest.TestCase):
         q = self.bridge.load()['continue_backfills'][q['receipt']['reference']]
         self.assertEqual(q['release_attempts'], 3)
         self.assertFalse(q['result_notification_pending'])
-        terminal = [p for m,p in self.transport.calls if m == 'sendMessage' and p['text'] == q['application_message']]
+        terminal = [p for m,p in self.transport.calls if m == 'sendMessage' and p['text'] == tg.result_message(q)]
         self.assertEqual(len(terminal), 1)
-        self.assertIn('exact sync mismatch', terminal[0]['text'])
+        self.assertIn('exact sync mismatch', q['release_error'])
+        self.assertIn('ثلاث محاولات', terminal[0]['text'])
+        self.assertNotIn('exact sync mismatch', terminal[0]['text'])
         self.assertTrue((self.state/'ESCALATE-1726').is_file())
 
     def test_legacy_exhausted_release_recovers_own_audit_reason_without_fourth_attempt(self):
@@ -1233,7 +1387,7 @@ class Telegram(unittest.TestCase):
         self.assertTrue(q['release_exhausted_notice'])
         self.assertEqual(q['release_error'], reason)
         self.assertIn(reason, q['application_message'])
-        terminal = [p for m,p in self.transport.calls if m == 'sendMessage' and p['text'] == q['application_message']]
+        terminal = [p for m,p in self.transport.calls if m == 'sendMessage' and p['text'] == tg.result_message(q)]
         self.assertEqual(len(terminal), 1)
         self.assertTrue((self.state/'ESCALATE-1726').is_file())
 
@@ -1244,7 +1398,7 @@ class Telegram(unittest.TestCase):
             self.transport.failures = [tg.HTTPFailure(400)]
             self.bridge.poll_once()
         self.assertEqual(release.call_count, 2)
-        q = self.stored_question(r); text = q['application_message']
+        q = self.stored_question(r); text = tg.result_message(q)
         self.assertTrue(q['result_notification_pending'])
         with patch.object(tg.Bridge, 'unhold', side_effect=AssertionError('no fourth attempt')):
             for _ in range(3): self.bridge = self.make(); self.bridge.poll_once()

@@ -48,6 +48,76 @@ def continue_grant(text):
 APPLIERS = ((pr_scope, 'apply_scope'), (continue_grant, 'apply_continue'))
 
 
+def arabic_explanation(question):
+    """Presentation only: authority and ledger bytes always use the original."""
+    fields = continue_grant(question)
+    if fields:
+        return (f"طلب متابعة إصلاح PR #{fields['pr']} بعد نقطة التوقف {fields['checkpoint']} "
+                f"لمدة {fields['allowance']} جولات إضافية.\n"
+                '«اعتمد» يسمح بهذه الجولات بعد التحقق؛ «لا» يرفض المتابعة ويبقي التوقف.')
+    fields = pr_scope(question)
+    if fields:
+        return (f"طلب توسيع الملفات المسموح تعديلها في PR #{fields['pr']}:\n"+
+                '\n'.join(fields['paths'])+'\n'
+                '«اعتمد» يسمح بإضافة هذه الملفات ومتابعة الإصلاح بعد التحقق؛ «لا» يبقي النطاق والتوقف.')
+    packet = re.fullmatch(r'Choose packet for ([A-Za-z0-9][A-Za-z0-9._-]*): A \(Codex\) or B \(Claude\)\?', question)
+    if packet:
+        return (f'اختر حزمة العمل للشريحة {packet[1]}: الزر A يختار Codex، والزر B يختار Claude. '
+                'يُسجّل اختيارك للحزمة؛ هذا السؤال لا يحتوي زر اعتماد أو رفض.')
+    merge = re.fullmatch(r'(?:Merge|تدمج) #([1-9][0-9]*) head=([0-9a-f]+)[?؟]', question)
+    if merge:
+        return (f'طلب موافقة على دمج PR #{merge[1]} عند النسخة {merge[2]}. '
+                '«اعتمد» يسجل إذن الدمج لهذه النسخة مع بقاء فحوص الدمج؛ «لا» يسجل الرفض.')
+    scope = re.fullmatch(r'Approve plan scope for ([A-Za-z0-9][A-Za-z0-9._-]*) EXPECTED_FILES: (.+)\?', question)
+    if scope:
+        try: paths = json.loads(scope[2])
+        except ValueError: paths = None
+        if isinstance(paths, list) and paths and all(isinstance(p, str) for p in paths):
+            return (f'طلب اعتماد نطاق الخطة للشريحة {scope[1]} والملفات التالية:\n'+'\n'.join(paths)+
+                    '\n«اعتمد» يسجل الموافقة على هذا النطاق بعد التحقق؛ «لا» يرفض توسيع النطاق.')
+    answers = callback_answers(question)
+    if answers:
+        slice_id = re.fullmatch(r'([A-Za-z0-9][A-Za-z0-9._-]*) (?:approve|authorize action)\?', question)
+        framing = f'طلب قرار للشريحة {slice_id[1]}.' if slice_id else 'طلب قرار بشأن الإجراء في السؤال الأصلي التالي.'
+        return (framing+' «اعتمد» يسجل موافقتك على هذا الطلب '
+                'فقط، ويخضع التطبيق للتحقق؛ «لا» يسجل الرفض ولا يمنح إذنًا بالتغيير.')
+    slice_id = re.match(r'([A-Za-z0-9][A-Za-z0-9._-]*): ', question)
+    framing = f'سؤال اتفاق للشريحة {slice_id[1]}.' if slice_id else 'سؤال يحتاج جوابًا نصيًا منك.'
+    return (framing+' المطلوب توضيح إجابتك على السؤال الأصلي في الرسالة التالية، '
+            'مع معيار نجاح قابل للقياس أو مصدر إن كان السؤال يطلب ذلك.\n'
+            'استخدم «رد» على رسالة السؤال الأصلي التالية واكتب جوابك في سطر واحد؛ '
+            'سيُحفظ حرفيًا ولا يُعد اعتمادًا لتغيير أو متابعة إصلاح.')
+
+
+def result_message(q):
+    """Never forward raw command diagnostics (including legacy outbox text)."""
+    fields = continue_grant(q['question']) or pr_scope(q['question'])
+    prefix = f"PR #{fields['pr']} — " if fields else ''
+    application = q.get('application')
+    if application == 'applied':
+        return prefix+'تم تطبيق الاعتماد وإرساله للإصلاح.'
+    if application == 'refused':
+        return prefix+'تم استلام الرفض؛ لم يُطبّق أي تغيير.'
+    if application == 'release-deferred':
+        text = ('تم حفظ الاعتماد؛ بقي التحرير مؤجلاً بعد ثلاث محاولات والتصعيد مفتوح.'
+                if q.get('release_attempts', 0) >= 3 else
+                'تم تسجيل الاعتماد؛ أُجّل التحرير وسيُعاد التحقق قبل متابعة الإصلاح.')
+    else:
+        text = 'تم استلام الاعتماد لكن تعذّر تطبيقه؛ يلزم فحص المشرف.'
+    # Only allowlisted numeric diagnostics cross the owner-message boundary.
+    # Full reasons remain available locally for reconciliation and retry logic.
+    reason = q.get('release_error') or q.get('application_message', '')
+    labels = dict(exit_code='رمز الخروج', expected_revision='النسخة المطلوبة',
+                  received_revision='النسخة المستلمة', expected_generation='جيل الشيفرة المطلوب')
+    seen = set()
+    for match in re.finditer(r'\b(exit_code)=([0-9]{1,3})\b|\b(expected_revision|received_revision|expected_generation)=([0-9a-f]{64})\b', reason):
+        key, value = (match[1], match[2]) if match[1] else (match[3], match[4])
+        if key in seen: continue
+        seen.add(key)
+        text += f'\n{labels[key]}: {value}'
+    return prefix+text
+
+
 class Refused(ValueError): pass
 
 
@@ -229,18 +299,20 @@ class Bridge:
                      nonce=secrets.token_hex(16), chat_id=self.chat, status='sending')
             data['questions'][qid] = q; self.save(data)  # durable intent BEFORE sending
             try:
+                # Same durable intent covers both sends. An uncertain explanation
+                # or question send blocks automatic replay, as before.
+                explanation = arabic_explanation(question)
+                while explanation:
+                    part = explanation.encode('utf-16-le')[:7800].decode('utf-16-le', errors='ignore')
+                    self.send_question(dict(chat_id=self.chat, text=part))
+                    explanation = explanation[len(part):]
                 answers = callback_answers(question)
                 payload = dict(chat_id=self.chat, text=question)
                 if answers:
                     payload['reply_markup'] = dict(inline_keyboard=[[dict(
                         text=({'A':'A (Codex)', 'B':'B (Claude)'}.get(code, text)),
                         callback_data='ot:'+q['nonce']+':'+code) for code, text in answers.items()]])
-                else:
-                    payload['text'] += '\n\n'+TEXT_REPLY_HINT
-                response = self.call('sendMessage', payload)
-                if (type(response.get('message_id')) is not int or response['message_id'] <= 0 or
-                    response.get('chat', {}).get('id') != self.chat or response.get('text') != payload['text']):
-                    raise Refused('unexpected sent message identity/bytes')
+                response = self.send_question(payload)
             except Exception:
                 q['status'] = 'uncertain'; self.save(data)
                 self.audit('refused', reason='delivery-uncertain', question_id=qid)
@@ -248,6 +320,13 @@ class Bridge:
             q.update(status='sent', message_id=response['message_id']); self.save(data)
             self.audit('sent', question_id=qid, message_id=q['message_id'])
             return q
+
+    def send_question(self, payload):
+        response = self.call('sendMessage', payload)
+        if (type(response.get('message_id')) is not int or response['message_id'] <= 0 or
+            response.get('chat', {}).get('id') != self.chat or response.get('text') != payload['text']):
+            raise Refused('unexpected sent message identity/bytes')
+        return response
 
     def archive(self, uid, raw):
         root = self.state/'owner-telegram'
@@ -325,7 +404,7 @@ class Bridge:
         count = len(CHAIN.decode(text))
         echo = q.get('echo')
         if not echo or echo['head'] != head:
-            message = f"ledger line {q['receipt']['line']}\nblock count {count}\nhead {head}"
+            message = f"سطر السجل {q['receipt']['line']}\nعدد الكتل {count}\nبصمة السلسلة {head}"
             response = self.call('sendMessage', dict(chat_id=q['chat_id'], text=message))
             if (type(response.get('message_id')) is not int or response['message_id'] <= 0 or
                 response.get('chat', {}).get('id') != q['chat_id'] or response.get('text') != message):
@@ -604,7 +683,7 @@ class Bridge:
     def notify_result(self, data, q):
         if q.get('result_notification_pending'):
             try:
-                self.call('sendMessage', dict(chat_id=q['chat_id'], text=q['application_message']))
+                self.call('sendMessage', dict(chat_id=q['chat_id'], text=result_message(q)))
                 q['result_notification_pending'] = False; self.save(data)
                 self.audit('result-notified', line=q['receipt']['line'], update_id=q['pending']['update_id'],
                            application=q.get('application'), generation=q.get('release_generation'))
@@ -619,8 +698,9 @@ class Bridge:
                 q['text_ack_pending'] = False; self.save(data)
             except Refused:
                 self.audit('notification-failed', method='sendMessage', update_id=pending['update_id'])
-        text = f"{q['question']}\n\nسُجّل: {pending['answer']}\nledger line {q['receipt']['line']}"
-        if q.get('application_message'): text += '\n'+q['application_message']
+        answer = 'تم تسجيل جوابك.' if pending.get('kind') == 'text' else f"سُجّل: {pending['answer']}"
+        text = f"{q['question']}\n\n{answer}\nسطر السجل {q['receipt']['line']}"
+        if q.get('application_message'): text += '\n'+result_message(q)
         self.notify_result(data, q)
         # The ledger is already durable. Notification failure never rolls it back.
         failed = False

@@ -3,15 +3,26 @@
 # Review status comes only from the authoritative exact-head evidence check.
 set -uo pipefail
 A=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# One collection deadline covers external reads and descendants, including lock
+# acquisition. Only the child can acknowledge a completely delivered report.
+if [ "${1:-}" != --collect ]; then
+  budget=${DIGEST_TIMEOUT:-100}
+  [[ "$budget" =~ ^[1-9][0-9]*$ ]] && [ "$budget" -le 110 ] || { echo 'invalid digest deadline' >&2; exit 2; }
+  timeout --kill-after=2 "$budget" bash "$A/sup/digest.sh" --collect
+  rc=$?
+  [ "$rc" = 0 ] || echo "digest collection failed (rc=$rc); inspect collection/lock diagnostics; pending events retained" >&2
+  exit "$rc"
+fi
 S=${DIGEST_STATE:-$A/baloot-state}; R=Khalid9814/baloot-platform; REPO=${DIGEST_REPO:-/home/khalid/work/baloot-platform}
 D=$S/sup-digest; mkdir -p "$D" || exit 1
 # Serialize cursor/table updates and buffer a complete report before acknowledging.
-exec 9>"$D/digest.lock"; flock -x 9 || exit 1
+exec 9>"$D/digest.lock"
+flock -x -w "${DIGEST_LOCK_TIMEOUT:-2}" 9 || { echo 'digest lock busy or unavailable; retry collection' >&2; exit 1; }
 report=$(mktemp "$D/report.XXXXXX") || exit 1
 trap 'rm -f -- "$report"' EXIT
 exec 3>&1 1>"$report"
 echo "$(TZ=Asia/Riyadh date '+RIYADH %A %Y-%m-%d %H:%M') | $(date -u +%H:%MZ) | load $(cut -d' ' -f1 /proc/loadavg)" || exit 1
-cd "$A" && bash deferred-release.sh > /dev/null 2>&1
+# Queue release is an explicit operation (deferred-release.sh / sup/chk.sh).
 merged=$(grep -acE 'PR #[0-9]+ merged \(' $A/baloot-log.txt); slot=$(awk '{print $1}' $S/current 2>/dev/null)
 # new important log lines since last run
 size=$(stat -c %s "$A/baloot-log.txt") || exit 1

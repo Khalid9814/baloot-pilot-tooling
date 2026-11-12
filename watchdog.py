@@ -221,31 +221,25 @@ except (Exception, DetectorDeadline) as error:  # One observation must never abo
 # Detector 6: pending remote commands.
 try:
     checkpoint()
-    try:
-        import glob as _g2
-        _cd = "/home/khalid/work/codex-tasks/sknana-cmd/"
-        _pend = [f for ext in ("*.cmd", "*.taking") for f in _g2.glob(_cd + ext) if not os.path.exists(os.path.splitext(f)[0] + ".out")]
-        _outs2 = _g2.glob(_cd + "*.out")
-        _newest_out = max((os.path.getmtime(f) for f in _outs2), default=0)
-        _oldest_pend = min((os.path.getmtime(f) for f in _pend), default=None)
-        if _oldest_pend is not None and now.timestamp() - _oldest_pend > 900:
-            alerts["sknana-down"] = ("CRIT", f"Suknana answers no commands: {len(_pend)} pending, newest answer {int((now.timestamp() - _newest_out) // 60)} min ago; sync-gated releases (unhold) cannot complete: ask the owner to wake/restart Suknana (lesson 243)")
-    except Exception:
-        pass
+    _cd = "/home/khalid/work/codex-tasks/sknana-cmd/"
+    entries = {p.name: p for p in Path(_cd).iterdir() if p.is_file()}
+    _pend = [p for name,p in entries.items() if p.suffix in (".cmd", ".taking") and p.stem+".out" not in entries]
+    _outs2 = [p for p in entries.values() if p.suffix == ".out"]
+    _newest_out = max((os.path.getmtime(f) for f in _outs2), default=0)
+    _oldest_pend = min((os.path.getmtime(f) for f in _pend), default=None)
+    if _oldest_pend is not None and now.timestamp() - _oldest_pend > 900:
+        alerts["sknana-down"] = ("CRIT", f"Suknana answers no commands: {len(_pend)} pending, newest answer {int((now.timestamp() - _newest_out) // 60)} min ago; sync-gated releases (unhold) cannot complete: ask the owner to wake/restart Suknana (lesson 243)")
 except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
     alerts['watchdog-detector-6'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
 
 # Detector 7: review dispatch.
 try:
     checkpoint()
-    try:
-        _arl = "/home/khalid/work/baloot-autopilot3/autoreview/autoreview.log"
-        _cut = (now - dt.timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        _nf = sum(1 for _l in tail_lines(_arl, 3000) if " failed for #" in _l and _l[:20] >= _cut)
-        if _nf >= 2:
-            alerts["review-dispatch"] = ("CRIT", f"cloud review dispatch failed {_nf} times in 30 min (see autoreview/cloud/dispatch.log): PRs wait for reviews that are never sent (lesson 282)")
-    except Exception:
-        pass
+    _arl = "/home/khalid/work/baloot-autopilot3/autoreview/autoreview.log"
+    _cut = (now - dt.timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    _nf = sum(1 for _l in tail_lines(_arl, 3000) if " failed for #" in _l and _l[:20] >= _cut)
+    if _nf >= 2:
+        alerts["review-dispatch"] = ("CRIT", f"cloud review dispatch failed {_nf} times in 30 min (see autoreview/cloud/dispatch.log): PRs wait for reviews that are never sent (lesson 282)")
 except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
     alerts['watchdog-detector-7'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
 

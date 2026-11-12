@@ -34,8 +34,18 @@ def pr_scope(question):
     return dict(pr=int(match[1]), paths=paths)
 
 
+def continue_grant(text):
+    from owner_continuation import question
+    match = re.fullmatch(r'Continue repairs for '+re.escape(REPO)+r' #([1-9][0-9]*) after checkpoint=([0-9]+) for ([1-9][0-9]*) additional rounds(?: incident sha256=([0-9a-f]{64}))?\?', text)
+    if not match: return None
+    pr, checkpoint, allowance = map(int, match.group(1, 2, 3))
+    incident = match[4] or ''
+    if text != question(REPO, pr, checkpoint, allowance, incident): return None
+    return dict(pr=pr, checkpoint=checkpoint, allowance=allowance, incident_sha256=incident)
+
+
 # Only canonical question bytes select an applier. Keys and typed replies do not.
-APPLIERS = ((pr_scope, 'apply_scope'),)
+APPLIERS = ((pr_scope, 'apply_scope'), (continue_grant, 'apply_continue'))
 
 
 class Refused(ValueError): pass
@@ -313,9 +323,18 @@ class Bridge:
         marker = self.state/f'owner-scope-{pr}'
         grant = dict(evidence_url=q['receipt']['reference'], operation='scope',
                      paths=fields['paths'], pr=pr, repo=REPO)
+        if marker.is_symlink(): raise Refused('symlink scope grant')
+        previous = marker.read_bytes() if marker.exists() else None
         atomic(marker, json.dumps(grant, sort_keys=True).encode())
-        self.verify_scope(pr)
+        try: self.verify_scope(pr)
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            if previous is None: marker.unlink(); syncdir(self.state)
+            else: atomic(marker, previous)
+            raise
         self.audit('scope-verified', pr=pr, line=q['receipt']['line'])
+        self.release(data, q, pr, 'scope')
+
+    def release(self, data, q, pr, operation):
         escalation = self.state/f'ESCALATE-{pr}'
         handled = self.state/f"ESCALATE-{pr}.handled-telegram-{q['pending']['update_id']}"
         if escalation.is_symlink() or not escalation.is_file() or handled.exists() or handled.is_symlink():
@@ -330,7 +349,53 @@ class Bridge:
                 handled.rename(escalation); syncdir(self.state)
             raise
         q['application'] = 'applied'; self.save(data)
-        self.audit('scope-applied', pr=pr, line=q['receipt']['line'])
+        self.audit(operation+'-applied', pr=pr, line=q['receipt']['line'])
+
+    def apply_continue(self, data, q, fields):
+        from owner_continuation import verify_grant, incident_digest, question
+        from pr_lifecycle import load, apply_locked
+        pr = fields['pr']; marker = self.state/f'owner-continue-{pr}'
+        with locked(self.state/'.claimlock.mutex'):
+            previous = None; written = False
+            try:
+                if q.get('application') is not None: raise Refused('continuation replay refused')
+                row = load(self.state, pr)
+                current = int((self.state/f'fixcount-{pr}').read_text())
+                cap = self.state/'fix-round-limit'; cap = int(cap.read_text()) if cap.exists() else 5
+                incident = incident_digest(self.state, pr, row.get('incident_sha256', ''))
+                if q['question'] != question(REPO, pr, fields['checkpoint'], fields['allowance'], incident):
+                    raise Refused('non-canonical continuation: required incident hash missing or different')
+                if not row['stopped'] or fields['checkpoint'] != current:
+                    raise Refused('continuation replay or checkpoint differs')
+                escalation = self.state/f'ESCALATE-{pr}'
+                if escalation.is_symlink() or not escalation.is_file(): raise Refused('regular open escalation required')
+                handled = self.state/f"ESCALATE-{pr}.handled-telegram-{q['pending']['update_id']}"
+                if handled.exists() or handled.is_symlink(): raise Refused('continuation replay refused: handled escalation exists')
+                if marker.is_symlink(): raise Refused('symlink continuation')
+                previous = marker.read_bytes() if marker.exists() else None
+                grant = dict(allowance=fields['allowance'], checkpoint=fields['checkpoint'],
+                             evidence_url=q['receipt']['reference'], operation='continue', pr=pr, repo=REPO)
+                if incident: grant['incident_sha256'] = incident
+                atomic(marker, json.dumps(grant, sort_keys=True).encode()); written = True
+                identity, _ = verify_grant(self.state, pr, current, cap, incident, REPO,
+                                           ledger=self.ledger, chain=self.chain)
+                receipts = self.state/'owner-grants'
+                if receipts.is_symlink(): raise Refused('symlink grant receipts')
+                receipt = receipts/f'continue-{pr}-{identity}.json'
+                if identity == row['grant'] or receipt.exists() or receipt.is_symlink():
+                    raise Refused('continuation replay refused')
+                # Reserve durably before the central lifecycle transaction. A crash
+                # cannot consume this decision for another epoch.
+                receipts.mkdir(exist_ok=True)
+                atomic(receipt, json.dumps(grant, sort_keys=True).encode())
+                apply_locked(self.state, pr, 'continue', grant=identity)
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                if written:
+                    if previous is None: marker.unlink(); syncdir(self.state)
+                    else: atomic(marker, previous)
+                self.audit('continue-refused', pr=pr, line=q['receipt']['line'], reason=str(error))
+                raise
+        self.release(data, q, pr, 'continue')
 
     def complete(self, data, q):
         if not q.get('checkpoint_recorded'):
@@ -347,7 +412,7 @@ class Bridge:
                     if fields is not None:
                         try:
                             getattr(self, method)(data, q, fields)
-                            q['application_message'] = f"تم تطبيق اعتماد نطاق PR #{fields['pr']} وإرساله للإصلاح."
+                            q['application_message'] = f"تم تطبيق اعتماد PR #{fields['pr']} وإرساله للإصلاح."
                         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
                             q.update(application='failed', application_message=f'تم استلام الاعتماد لكن تعذّر تطبيقه: {error}')
                             self.failure('application-failed', q, str(error))
@@ -383,6 +448,56 @@ class Bridge:
                 failed = True; self.audit('notification-failed', method=method, update_id=pending['update_id'])
         q['notification_pending'] = failed or q.get('result_notification_pending', False); self.save(data)
 
+    def backfill_continuations(self, data):
+        from plan_owner import CHAIN, PAIR
+        from owner_record import receipt
+        # Validate the inventory before considering ledger entries. complete()
+        # still echoes/checkpoints it, and verify_grant enforces channel evidence.
+        text = self.chain.read_text()
+        plan = json.loads(self.plan.read_text()) if self.plan.exists() else CHAIN.seed_plan(text)
+        inventory = CHAIN.inventory(self.ledger.read_text(), plan)
+        CHAIN.verify(text, inventory)
+        known = {q['receipt']['reference']: q for q in data['questions'].values() if 'receipt' in q}
+        backfills = data.setdefault('continue_backfills', {})
+        for row in inventory:
+            block = json.loads(row[4]); pair = PAIR.fullmatch(block)
+            if not pair or not pair[2].startswith('Continue repairs for '): continue
+            r = receipt(int(row[1].split('-')[0]), block); ref = r['reference']
+            q = known.get(ref)
+            if q is not None:
+                if q.get('application') != 'recorded-only': continue
+                q.pop('application'); q['completion_pending'] = True
+            else:
+                if ref in backfills:
+                    q = backfills[ref]
+                    if q.get('completion_pending'):
+                        self.complete(data, q)
+                    continue
+                q = dict(question=pair[2], receipt=r, chat_id=self.chat, completion_pending=True,
+                         pending=dict(update_id='ledger-'+str(r['line']), answer=pair[3]))
+                backfills[ref] = q
+                self.save(data)
+            # The applier is selected by bytes; a header such as CONTINUE-* is
+            # deliberately irrelevant. Non-positive historical answers never act.
+            from plan_owner import AFFIRM
+            if pair[3].strip().rstrip('.!،').lower() not in AFFIRM:
+                q.update(application='refused', completion_pending=False)
+            elif continue_grant(pair[2]) is None:
+                q.update(application='refused', completion_pending=False)
+                self.audit('continue-refused', line=r['line'], reason='non-canonical-question')
+            else:
+                self.complete(data, q)
+            self.save(data)
+
+    def ask_stopped_continuations(self):
+        from owner_continuation import ask_stopped
+        for path in self.state.glob('pr-lifecycle-*.json'):
+            match = re.fullmatch(r'pr-lifecycle-([1-9][0-9]*)\.json', path.name)
+            if not match or path.is_symlink(): continue
+            try: ask_stopped(self.state, int(match[1]))
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+                self.audit('continue-ask-refused', pr=int(match[1]))
+
     def poll_once(self):
         self.connect()
         with locked(self.state/'.owner-telegram.lock'):
@@ -392,6 +507,7 @@ class Bridge:
                 elif q['status'] == 'answered':
                     if q.get('completion_pending'): self.complete(data, q)
                     if q.get('notification_pending'): self.notify(data, q)
+            self.backfill_continuations(data)
             updates = self.call('getUpdates', dict(offset=data['offset'], timeout=25,
                                 allowed_updates=['callback_query', 'message']))
             for update in updates:
@@ -425,6 +541,7 @@ class Bridge:
                     q['status'] = 'recording'; self.save(data)
                     self.finish(data, q)
                 data['offset'] = uid+1; self.save(data)
+        self.ask_stopped_continuations()
 
 
 def main():

@@ -159,11 +159,23 @@ class Telegram(unittest.TestCase):
         self.assertTrue((self.state/'ESCALATE-1726').is_file())
         self.assertFalse(list(self.state.glob('ESCALATE-1726.handled-*')))
         self.assertFalse((self.state/'owner-grants').exists())
+        self.assertFalse((self.state/'owner-scope-1726').exists())
         self.assertEqual(self.stored_question(request)['application'], 'failed')
         self.assertIn(reason, (self.root/'baloot-log.txt').read_text())
         audit = [json.loads(line) for line in (self.state/'owner-telegram.audit.jsonl').read_text().splitlines()]
         self.assertEqual([r['reason'] for r in audit if r['event'] == 'application-failed'], [reason])
         self.assertTrue(any(reason in p['text'] and 'تعذّر تطبيقه' in p['text'] for m, p in self.transport.calls if m == 'sendMessage'))
+
+    def test_scope_verification_failure_restores_previous_grant(self):
+        request = self.scope_request()
+        marker = self.state/'owner-scope-1726'; previous = b'{"previous":"grant"}'
+        marker.write_bytes(previous)
+        with patch.object(self.bridge, 'verify_scope', side_effect=tg.Refused('fixture verify refused')), \
+             patch.object(self.bridge, 'unhold') as release:
+            self.deliver(self.update(request))
+        release.assert_not_called()
+        self.assertEqual(marker.read_bytes(), previous)
+        self.assertTrue((self.state/'ESCALATE-1726').is_file())
 
     def test_checkpoint_requires_successful_echo_then_retries_without_second_answer(self):
         request = self.scope_request()
@@ -217,7 +229,8 @@ class Telegram(unittest.TestCase):
                 self.question = question
                 request = self.bridge.ask('SCOPE-1726 '+str(n), question)
                 self.deliver(self.update(request, n))
-                self.assertEqual(self.stored_question(request)['application'], 'recorded-only')
+                self.assertEqual(self.stored_question(request)['application'],
+                                 'failed' if question.startswith('Continue repairs for ') else 'recorded-only')
         verify.assert_not_called(); unhold.assert_not_called()
         self.assertFalse((self.state/'owner-scope-1726').exists())
         self.assertEqual(len(self.extra_blocks()), len(questions))
@@ -635,6 +648,124 @@ class Telegram(unittest.TestCase):
         with self.assertRaises(tg.Refused) as error: transport('getUpdates', {})
         self.assertNotIn('FAKE_TOKEN', str(error.exception))
         self.assertNotIn('https://', str(error.exception))
+
+    def continuation_request(self, incident=True):
+        from owner_continuation import question, incident_digest
+        from pr_lifecycle import save
+        # Never invoke the live owner-ask subprocess from Telegram fixtures.
+        ask = patch.object(tg.Bridge, 'ask_stopped_continuations')
+        ask.start(); self.addCleanup(ask.stop)
+        (self.state/'fixcount-1726').write_text('10')
+        (self.state/'fix-round-limit').write_text('3')
+        escalation = self.state/'ESCALATE-1726'
+        escalation.write_text('1726 nochange-owner incident\n'); os.utime(escalation, (1, 1))
+        digest = incident_digest(self.state, 1726)
+        save(self.state/'pr-lifecycle-1726.json', dict(epoch=0, count=3, signature='', regate='',
+             stopped=True, grant='', incident_sha256=digest))
+        self.question = question(tg.REPO, 1726, 10, 3, digest if incident else '')
+        return self.bridge.ask('UNRELATED-KEY', self.question)
+
+    def test_continue_canonical_accept_uses_real_verifier_and_central_lifecycle(self):
+        request = self.continuation_request()
+        with patch.object(self.bridge, 'unhold') as release:
+            self.deliver(self.update(request))
+        release.assert_called_once_with(1726)
+        grant = json.loads((self.state/'owner-continue-1726').read_text())
+        self.assertEqual(grant, dict(operation='continue', repo=tg.REPO, pr=1726, checkpoint=10,
+            allowance=3, incident_sha256=tg.continue_grant(self.question)['incident_sha256'],
+            evidence_url=self.stored_question(request)['receipt']['reference']))
+        row = json.loads((self.state/'pr-lifecycle-1726.json').read_text())
+        self.assertEqual((row['stopped'], row['epoch'], row['count']), (False, 1, 0))
+        self.assertEqual((self.state/'nochange-count-1726').read_text(), '0\n')
+        self.assertTrue(list((self.state/'owner-grants').glob('continue-1726-*.json')))
+        self.assertIn('continue-applied', (self.state/'owner-telegram.audit.jsonl').read_text())
+
+    def test_continue_noncanonical_incident_missing_refuses_L2999_form(self):
+        request = self.continuation_request(incident=False)
+        with patch.object(self.bridge, 'unhold') as release:
+            self.deliver(self.update(request))
+        release.assert_not_called()
+        self.assertFalse((self.state/'owner-continue-1726').exists())
+        self.assertTrue(json.loads((self.state/'pr-lifecycle-1726.json').read_text())['stopped'])
+        self.assertIn('required incident hash missing', (self.root/'baloot-log.txt').read_text())
+        for text in [self.question.replace('#1726', '#01726'), self.question.replace('checkpoint=10', 'checkpoint=010'),
+                     self.question.replace('for 3', 'for 03'), self.question.replace('repairs for', 'repairs  for'),
+                     self.question.replace(tg.REPO, 'other/repo')]:
+            self.assertIsNone(tg.continue_grant(text))
+
+    def assert_continue_verification_rollback(self, previous):
+        request = self.continuation_request()
+        marker = self.state/'owner-continue-1726'
+        if previous is not None: marker.write_bytes(previous)
+        before = (self.state/'pr-lifecycle-1726.json').read_bytes()
+        with patch('owner_continuation.verify_grant', side_effect=ValueError('fixture verification refused')), \
+             patch.object(self.bridge, 'unhold') as release:
+            self.deliver(self.update(request))
+        release.assert_not_called()
+        self.assertEqual(marker.read_bytes() if marker.exists() else None, previous)
+        self.assertEqual((self.state/'pr-lifecycle-1726.json').read_bytes(), before)
+        self.assertIn('continue-refused', (self.state/'owner-telegram.audit.jsonl').read_text())
+
+    def test_continue_verify_failure_removes_new_grant(self):
+        self.assert_continue_verification_rollback(None)
+
+    def test_continue_verify_failure_restores_previous_grant(self):
+        self.assert_continue_verification_rollback(b'{"old":"grant"}')
+
+    def test_continue_replay_refuses_after_restart_and_new_stop(self):
+        request = self.continuation_request(); update = self.update(request)
+        with patch.object(tg.Bridge, 'unhold') as release:
+            self.deliver(update)
+            marker = (self.state/'owner-continue-1726').read_bytes()
+            from pr_lifecycle import transact
+            transact(self.state, 1726, 'stop')
+            escalation = self.state/'ESCALATE-1726'
+            escalation.write_text('1726 nochange-owner incident\n'); os.utime(escalation, (1, 1))
+            before = (self.state/'pr-lifecycle-1726.json').read_bytes()
+            self.bridge = self.make(); self.deliver(update)
+            q = self.stored_question(request)
+            q.pop('application')  # even a lost outbox application flag cannot reuse the receipt
+            q['pending']['update_id'] = 'different-outbox-id'
+            with self.assertRaisesRegex(ValueError, 'replay'):
+                self.bridge.apply_continue(self.bridge.load(), q, tg.continue_grant(self.question))
+        release.assert_called_once_with(1726)
+        self.assertEqual((self.state/'owner-continue-1726').read_bytes(), marker)
+        self.assertEqual((self.state/'pr-lifecycle-1726.json').read_bytes(), before)
+
+    def test_continue_backfills_preupgrade_recorded_only_approval_next_cycle(self):
+        request = self.continuation_request()
+        with patch.object(tg, 'APPLIERS', ((tg.pr_scope, 'apply_scope'),)):
+            self.deliver(self.update(request))
+        self.assertEqual(self.stored_question(request)['application'], 'recorded-only')
+        self.transport.updates = []
+        with patch.object(tg.Bridge, 'unhold') as release:
+            self.bridge = self.make(); self.bridge.poll_once(); self.bridge.poll_once()
+        release.assert_called_once_with(1726)
+        self.assertEqual(self.stored_question(request)['application'], 'applied')
+
+    def test_continue_backfills_ledger_without_outbox_and_never_replays(self):
+        self.continuation_request()
+        from owner_record import record
+        receipt = record(self.root/'ledger', self.root/'chain.tsv', self.root/'plan.json',
+                         'CONTINUE-1726', self.question, 'اعتمد')
+        self.transport.updates = []
+        with patch.object(tg.Bridge, 'unhold') as release:
+            self.bridge.poll_once(); self.bridge = self.make(); self.bridge.poll_once()
+        release.assert_called_once_with(1726)
+        self.assertEqual(json.loads((self.state/'owner-continue-1726').read_text())['evidence_url'], receipt['reference'])
+
+    def test_continue_noncanonical_ledger_backfill_audits_once(self):
+        self.continuation_request(incident=False)
+        from owner_record import record
+        receipt = record(self.root/'ledger', self.root/'chain.tsv', self.root/'plan.json',
+                         'CONTINUE-1726-C10', self.question, 'اعتمد')
+        self.transport.updates = []
+        with patch.object(tg.Bridge, 'unhold') as release:
+            self.bridge.poll_once(); self.bridge.poll_once()
+        release.assert_not_called()
+        self.assertFalse((self.state/'owner-continue-1726').exists())
+        audits = [json.loads(s) for s in (self.state/'owner-telegram.audit.jsonl').read_text().splitlines()]
+        self.assertEqual(len([a for a in audits if a['event']=='continue-refused' and a['line']==receipt['line']]), 1)
 
 
 if __name__ == '__main__': unittest.main()

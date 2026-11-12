@@ -110,6 +110,7 @@ nochange_record_round() {
   if [ "$n" -ge 2 ]; then
     echo "$pr nochange-owner $S/evidence-$pr.md" > "$S/ESCALATE-$pr"
     log "ESCALATE $pr nochange-owner"; mirror_esc "$pr"
+    lifecycle ask-continue "$pr" > /dev/null || log "PR #$pr: canonical owner continue request deferred"
     gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
   fi
 }
@@ -214,6 +215,7 @@ nochange_prelaunch() { # copied evidence + repair packet exist; 0 launch, 1 esca
       lifecycle stop "$pr" > /dev/null || return 1
       echo "$pr nochange-owner repeated-regate $S/evidence-$pr.md" > "$S/ESCALATE-$pr"
       mirror_esc "$pr"
+      lifecycle ask-continue "$pr" > /dev/null || log "PR #$pr: canonical owner continue request deferred"
       gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
       log "PR #$pr: repeated same-evidence re-gate stopped; owner disposition required"
       return 1
@@ -1194,6 +1196,13 @@ wake_sup() { # <dedupe-key> <message>
 }
 lifecycle() { # Authoritative host; each operation takes the central claim mutex.
   local op=$1 pr=$2 sig=${3:-}
+  # Ask only after the incident bytes have been published by the stop path.
+  if [ "$op" = ask-continue ]; then
+    if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+      $KW_SSH "python3 '$D/sup/owner_continuation.py' '$KW_S' '$pr'"
+    else python3 "$D/sup/owner_continuation.py" "$S" "$pr"; fi
+    return
+  fi
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
     $KW_SSH "python3 '$D/sup/pr_lifecycle.py' '$KW_S' '$pr' '$op' '$sig' sknana '$$' '${CLAIM_GENERATION:-}'"
   else python3 "$D/sup/pr_lifecycle.py" "$S" "$pr" "$op" "$sig" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi

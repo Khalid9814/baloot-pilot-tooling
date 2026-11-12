@@ -2,7 +2,42 @@
 import os,re
 from pathlib import Path
 
-def verify_grant(state,pr,current,cap,incident='',repo='Khalid9814/baloot-platform'):
+def question(repo,pr,checkpoint,allowance,incident=''):
+    return f'Continue repairs for {repo} #{pr} after checkpoint={checkpoint} for {allowance} additional rounds'+(f' incident sha256={incident}' if incident else '')+'?'
+
+def incident_digest(state,pr,incident=''):
+    import hashlib
+    if incident:return incident
+    checkpoints=[p for p in Path(state).glob(f'ESCALATE-{pr}*') if p.is_file() and not p.is_symlink() and re.fullmatch(r'ESCALATE-'+str(pr)+r'(?:[.-].*)?',p.name)]
+    return hashlib.sha256('\n'.join(sorted(hashlib.sha256(p.read_bytes()).hexdigest() for p in checkpoints)).encode()).hexdigest() if checkpoints else ''
+
+def ask_stopped(state,pr):
+    """Reserve one pilot request per stopped epoch/incident before delivery."""
+    import hashlib,json,subprocess
+    from owner_record import atomic,locked
+    from pr_lifecycle import load
+    state=Path(state)
+    with locked(state/'.claimlock.mutex'):
+        row=load(state,pr)
+        if not row['stopped']:return
+        current=int((state/f'fixcount-{pr}').read_text())
+        cap=state/'fix-round-limit';allowance=int(cap.read_text()) if cap.exists() else 5
+        if current<0 or allowance<1:raise ValueError('invalid continuation checkpoint/limit')
+        incident=incident_digest(state,pr,row.get('incident_sha256',''))
+        text=question('Khalid9814/baloot-platform',pr,current,allowance,incident)
+        identity=hashlib.sha256(f"{row['epoch']}\n{current}\n{incident}".encode()).hexdigest()
+        marker=state/f'owner-continue-ask-{pr}-{identity}.json'
+        if marker.is_symlink():raise ValueError('symlink continuation request')
+        if marker.exists():return
+        key=f'CONTINUE-{pr}-C{current}-{identity}'
+        atomic(marker,json.dumps(dict(key=key,question=text,status='requesting')).encode())
+    # Never hold the claim mutex while owner-ask acquires the Telegram mutex.
+    result=subprocess.run(['bash',str(Path(__file__).resolve().parent/'owner-ask.sh'),key,text],
+                          env=dict(os.environ,OWNER_APPROVAL_STATE=str(state)),capture_output=True,timeout=60)
+    atomic(marker,json.dumps(dict(key=key,question=text,status='sent' if result.returncode==0 else 'uncertain')).encode())
+    if result.returncode:raise ValueError('canonical continuation delivery uncertain; see owner outbox')
+
+def verify_grant(state,pr,current,cap,incident='',repo='Khalid9814/baloot-platform',*,ledger=None,chain=None):
     """The single JSON checkpoint/incident continuation authority for all actions.
 
     Caller holds the stable claim mutex; verification itself has no side effects.
@@ -10,9 +45,7 @@ def verify_grant(state,pr,current,cap,incident='',repo='Khalid9814/baloot-platfo
     import json,hashlib
     from plan_owner import Owner,PAIR,AFFIRM
     state=Path(state);path=state/f'owner-continue-{pr}'
-    if not incident:
-        checkpoints=[p for p in state.glob(f'ESCALATE-{pr}*') if p.is_file() and not p.is_symlink() and re.fullmatch(r'ESCALATE-'+str(pr)+r'(?:[.-].*)?',p.name)]
-        if checkpoints:incident=hashlib.sha256('\n'.join(sorted(hashlib.sha256(p.read_bytes()).hexdigest() for p in checkpoints)).encode()).hexdigest()
+    incident=incident_digest(state,pr,incident)
     if path.is_symlink():raise ValueError('symlink continuation')
     grant=json.loads(path.read_bytes())
     if not isinstance(grant,dict):raise ValueError('JSON continuation record required')
@@ -22,12 +55,11 @@ def verify_grant(state,pr,current,cap,incident='',repo='Khalid9814/baloot-platfo
         not checkpoint<=int(current)<=checkpoint+allowance or int((state/f'fixcount-{pr}').read_text())!=int(current)):
         raise ValueError('continuation checkpoint/repository/PR/allowance differs')
     if incident and grant.get('incident_sha256')!=incident:raise ValueError('continuation incident differs')
-    ledger=Path(os.environ.get('BALOOT_OWNER_LEDGER',os.environ.get('LEDGER','/home/khalid/work/codex-tasks/claude-ledger.md')))
-    chain=Path(os.environ.get('OWNER_CHAIN','/home/khalid/work/codex-tasks/owner-answers.chain.tsv'))
+    ledger=Path(ledger or os.environ.get('BALOOT_OWNER_LEDGER',os.environ.get('LEDGER','/home/khalid/work/codex-tasks/claude-ledger.md')))
+    chain=Path(chain or os.environ.get('OWNER_CHAIN','/home/khalid/work/codex-tasks/owner-answers.chain.tsv'))
     owner=Owner({},ledger.read_text,chain.read_text,state=state);blocks=[b for _,b in owner.blocks()]
     block=owner.block(grant['evidence_url'],grant.get('evidence_sha256'));pair=PAIR.fullmatch(block)
-    question=f'Continue repairs for {repo} #{pr} after checkpoint={checkpoint} for {allowance} additional rounds'+(f' incident sha256={incident}' if incident else '')+'?'
-    if not pair or pair[2]!=question or pair[3].strip().rstrip('.!،').lower() not in AFFIRM:raise ValueError('no positive chained continuation')
+    if not pair or pair[2]!=question(repo,pr,checkpoint,allowance,incident) or pair[3].strip().rstrip('.!،').lower() not in AFFIRM:raise ValueError('no positive chained continuation')
     for later in blocks[blocks.index(block)+1:]:
         subject=later.split('Answer verbatim:',1)[0]
         if not re.search(r'#'+str(pr)+r'(?![0-9])',subject):continue
@@ -39,3 +71,8 @@ def verify_grant(state,pr,current,cap,incident='',repo='Khalid9814/baloot-platfo
     for observed in [*state.glob(f'ESCALATE-{pr}*'),state/f'nochange-real-{pr}']:
         if observed.is_file() and re.fullmatch(r'(?:ESCALATE-'+str(pr)+r'(?:[.-].*)?|nochange-real-'+str(pr)+')',observed.name) and observed.stat().st_mtime>=stamp:raise ValueError('new incident/checkpoint observation after continuation')
     return hashlib.sha256(block.encode()).hexdigest(),checkpoint+allowance
+
+if __name__=='__main__':
+    import sys
+    try:ask_stopped(sys.argv[1],int(sys.argv[2]))
+    except (OSError,ValueError) as exc:print(str(exc),file=sys.stderr);sys.exit(1)

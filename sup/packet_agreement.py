@@ -8,14 +8,11 @@ import json
 from pathlib import Path
 import re
 from isolation_audit import verify
+from packet_fields import COMPLETE, POSITION_KEYS, section, position_template, position_contract, validate_position
 from isolation_policy import POSITION_HOSTS, surface
 
 HEX = re.compile(r'[0-9a-f]{64}')
 ATTESTATION = 'written from inputs.md only; I have not read any packet'
-COMPLETE = ('ISSUE_NUMBER', 'TASK_CODE', 'TASK_TITLE', 'OBJECTIVE', 'BASE_BRANCH',
-            'WORK_BRANCH', 'EXPECTED_FILES', 'SAFETY_CHECK', 'VERIFICATION',
-            'COMMIT_MESSAGE', 'PR_TITLE', 'PR_BODY', 'MERGE_POLICY', 'NEXT_TASK',
-            'README_IMPACT', 'README_IMPACT_REASON', 'LIBRARY_ADMISSION', 'MEASURED_SIZE')
 
 
 def sha(path):
@@ -53,13 +50,7 @@ def complete_packet(text, sid):
     for key in COMPLETE:
         found = [i for i,line in enumerate(lines) if line.startswith(key+':')]
         require(len(found) == 1, 'final/position packet missing or duplicate ' + key)
-        i = found[0]
-        value = [lines[i][len(key)+1:]]
-        for line in lines[i+1:]:
-            if re.match(r'^[A-Z][A-Z0-9_ -]*:', line):
-                break
-            value.append(line)
-        require(bool('\n'.join(value).strip()), 'final/position packet empty ' + key)
+        require(bool(section(lines, key).strip()), 'final/position packet empty ' + key)
     require(re.search(r'^TASK_CODE: ' + re.escape(sid) + r'$', text, re.M), 'packet task code differs')
 
 
@@ -145,9 +136,7 @@ def check(directory, sid, packet, base, comment, owner_source, require_candidate
         if agent == 'Codex':
             complete_packet(text, sid)
             require('dry_run' not in position, 'model dry_run assertions are forbidden; pilot final-packet receipt is authoritative')
-        else:
-            for key in ('EXPECTED_FILES','APPROACH','RISKS','SAFETY_CHECK','VERIFICATION','README_IMPACT','README_IMPACT_REASON','UNRESOLVED_QUESTIONS'):
-                require(re.search(r'^'+key+r':\s*\S',text,re.M), 'Claude position missing '+key)
+        validate_position(text)
     candidate = directory / 'candidate-packet.md'
     require(not require_candidate or candidate.is_file(), 'existing/queue packet needs a candidate')
     if candidate.exists():

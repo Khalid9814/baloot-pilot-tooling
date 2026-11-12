@@ -45,7 +45,6 @@ CASES = 'ABCDEFGH'
 MAX_PACKET_MERGES = 20
 STALE_CLAIM_S = 6 * 3600
 ID = r'[A-Za-z0-9][A-Za-z0-9._-]*'
-EXACT_PATH = re.compile(r'[A-Za-z0-9_.@\[\]-]+(?:/[A-Za-z0-9_.@\[\]-]+)*')
 HEX40 = re.compile(r'[0-9a-f]{40}')
 DATE = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}(?:T[0-9]{2}:[0-9]{2}(?::[0-9]{2})?Z)?')
 OWNER_EVIDENCE = re.compile(
@@ -55,10 +54,10 @@ URL = re.compile(r'https://\S+')
 KINDS = ('COMPLETION', 'OWNER-GATE-MET', 'MINI-REPLAN-APPROVED')
 GENERATED_KEYS = ('generated_by', 'mini_replan', 'added_via')
 PACKET_STATES = ('EXISTING', 'TO_WRITE', 'EXISTING_NEEDS_AMEND')
-HEADER = re.compile(r'^[A-Z][A-Z0-9_ -]*:')
 LOOSE_PATH = re.compile(r'[A-Za-z0-9_.@*-]+(?:/[A-Za-z0-9_.@*-]+)+/?|[A-Za-z0-9_@-][A-Za-z0-9_.@-]*\.[A-Za-z0-9]+')
 
 from plan_errors import Fatal
+from packet_fields import EXACT_PATH, HEADER, section, parse_expected
 
 def token_re(sid):
     return re.compile(r'(?<![A-Za-z0-9_.-])' + re.escape(sid) + r'(?![A-Za-z0-9_-]|\.[A-Za-z0-9])')
@@ -143,45 +142,6 @@ def load_records(path, ids):
     return recs
 
 from plan_inputs import read_texts, claim_files, queue_files
-
-def section(lines, name):
-    idx = [i for i, l in enumerate(lines) if l.startswith(name + ':')]
-    if len(idx) != 1:
-        return None
-    i = idx[0]
-    body = [lines[i][len(name) + 1:]]
-    for l in lines[i + 1:]:
-        if HEADER.match(l):
-            break
-        body.append(l)
-    return '\n'.join(body)
-
-def parse_expected(lines):
-    """Exact path list of a packet; any token that is not an exact path makes it unparseable."""
-    sec = section(lines, 'EXPECTED_FILES')
-    if sec is None:
-        return None, ['EXPECTED_FILES missing or repeated']
-    if sec.lstrip().startswith(('[', '{')):
-        try:
-            paths = json.loads(sec)
-        except ValueError:
-            return None, ['EXPECTED_FILES invalid JSON']
-        if (not isinstance(paths, list) or not paths or
-                any(not isinstance(path, str) or not EXACT_PATH.fullmatch(path) or
-                    any(part in ('.', '..') for part in path.split('/')) for path in paths)):
-            return None, ['EXPECTED_FILES JSON must be a nonempty exact-path array']
-        return paths, []
-    # Retained pre-JSON packets keep their existing explicit legacy parser.
-    paths, bad = [], []
-    for tok in re.split(r'[,\s]+', sec):
-        tok = tok.strip('`"\'').rstrip('.;')
-        if tok in ('', '-', '*'):
-            continue
-        if EXACT_PATH.fullmatch(tok) and '..' not in tok.split('/') and ('/' in tok or re.search(r'\.[A-Za-z0-9]+$', tok)):
-            paths.append(tok)
-        else:
-            bad.append(tok)
-    return paths, bad
 
 def task_code(text):
     m = re.search(r'^TASK_CODE:\s*(\S+)', text, re.M)

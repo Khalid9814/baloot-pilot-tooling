@@ -31,9 +31,8 @@ class ProducerTests(unittest.TestCase):
                             scope_constraints=f.inputs['scope_constraints'], open_questions=[])
         for agent in ('Codex', 'Claude'):
             meta, body = pa.document(f.d/(agent.lower()+'-position.md'))
-            if agent == 'Codex': body = body.replace('OBJECTIVE: fixture', 'OBJECTIVE: objective of S1')+'UNRESOLVED_QUESTIONS: none\n'
-            else: body = body.replace('UNRESOLVED_QUESTIONS: fixture', 'UNRESOLVED_QUESTIONS: none')
-            body = body.replace('EXPECTED_FILES: fixture', 'EXPECTED_FILES: docs/x.md')
+            body = body.replace('OBJECTIVE: fixture', 'OBJECTIVE: objective of S1')
+            body = body.replace('UNRESOLVED_QUESTIONS: fixture', 'UNRESOLVED_QUESTIONS: none')
             doc(f.d/(agent.lower()+'-position.md'), meta, body); f.reseal(agent)
         self.launched = []; self.reviewed = []; self.posted = {}; self.dryruns = []
         self.p = ap.Producer(self.state, self.agreements, f.inputs['base'],
@@ -86,6 +85,16 @@ class ProducerTests(unittest.TestCase):
         self.assertEqual(len(self.dryruns), 1)
         self.produce(); self.assertEqual(len(self.launched), 2)
 
+    def test_prose_after_header_does_not_become_unresolved_questions_or_files(self):
+        for agent in ('Codex', 'Claude'):
+            path = self.fixture.d/(agent.lower()+'-position.md')
+            meta, body = pa.document(path)
+            doc(path, meta, body+'\nReasoning can mention docs/other.md without changing the file set.\n')
+            self.fixture.reseal(agent)
+        out = self.produce()
+        self.assertEqual(out['status'], 'agreed', out)
+        self.assertEqual(ap.exact_files(self.dryruns[0]), {'docs/x.md'})
+
     def test_disagreement_escalates_both_positions_without_final(self):
         old = self.p.review
         self.p.review = lambda d,a,p:dict(old(d,a,p), verdict='disagree' if a=='Claude' else 'agree')
@@ -134,6 +143,35 @@ class ProducerTests(unittest.TestCase):
         self.assertEqual(self.produce()['status'], 'failed')
         self.assertFalse(self.reviewed); self.assertFalse(self.posted)
 
+    def test_malformed_position_is_execution_failure_and_automatically_retried(self):
+        original_launch = self.p.launch
+        _, malformed = pa.document(SUP/'tests/fixtures/claude-position-prose.md')
+        def launch(directory, agent):
+            original_launch(directory, agent)
+            if agent == 'Claude':
+                meta, _ = pa.document(directory/'claude-position.md')
+                doc(directory/'claude-position.md', meta, malformed)
+                old = self.fixture.d
+                try:
+                    self.fixture.d = directory
+                    self.fixture.reseal(agent)
+                finally:
+                    self.fixture.d = old
+        self.p.launch = launch
+        first = self.produce()
+        self.assertEqual(first['status'], 'failed')
+        self.assertIn('Claude', first['reason'])
+        self.assertIn('EXPECTED_FILES header missing or not an exact list', first['reason'])
+        self.assertFalse(self.reviewed)
+        self.assertFalse(self.posted)
+        self.assertEqual(pa.document(Path(first['directory'])/'claude-position.md')[1], malformed)
+        self.p.launch = original_launch
+        second = self.produce()  # No manual retry flag or corrected input required.
+        self.assertEqual(second['status'], 'agreed', second)
+        self.assertNotEqual(first['directory'], second['directory'])
+        self.assertEqual(self.launched, ['Codex', 'Claude', 'Codex', 'Claude'])
+        self.assertEqual(pa.document(Path(first['directory'])/'claude-position.md')[1], malformed)
+
     def test_first_executable_wait_warns_after_thirty_minutes_and_resets(self):
         report = dict(result='PACKET_REQUEST', packet_requests=[dict(slice_id='S1', request='AGREEMENT')])
         ap.observe_wait(self.state, report, now=1000)
@@ -157,7 +195,7 @@ class ProducerTests(unittest.TestCase):
             old(d, a)
             if a == 'Claude':
                 meta, body = pa.document(d/'claude-position.md')
-                doc(d/'claude-position.md', meta, body.replace('EXPECTED_FILES: docs/x.md', 'EXPECTED_FILES: other.ts'))
+                doc(d/'claude-position.md', meta, body.replace('EXPECTED_FILES: ["docs/x.md"]', 'EXPECTED_FILES: ["other.ts"]'))
                 original = self.fixture.d
                 try:
                     self.fixture.d = d; self.fixture.reseal(a)

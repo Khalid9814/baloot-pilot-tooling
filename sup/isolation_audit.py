@@ -62,6 +62,57 @@ def trace_complete(path):
                 re.search(r'\+\+\+ (exited with \d+|killed by SIG[A-Z0-9]+.*?) \+\+\+$', lines[-1]) and not bad)
 
 
+def bwrap_setup_records(paths):
+    """Recognize only the initial bwrap's direct namespace child, before handoff.
+
+    The production trace omits pivot_root. Its namespace child does setup,
+    then clones the command process. Never propagate setup status to that
+    command, or grant it to a later exec of bwrap inside the sandbox.
+    """
+    logs = {p.suffix[1:]: p.read_text().splitlines() for p in paths}
+    if not logs or any(not lines or not re.match(r'^\d+\.\d+ ', lines[0]) for lines in logs.values()):
+        return set()
+    launcher = min(logs, key=lambda pid: float(logs[pid][0].split()[0]))
+    if not re.fullmatch(r'\d+\.\d+ execve\("/(?:usr/)?bin/bwrap", .*\) = 0', logs[launcher][0]):
+        return set()
+    boundary = r'^\d+\.\d+ (clone3?|fork|vfork|execve|execveat|pivot_root|chroot)\('
+    for raw in logs[launcher][1:]:
+        line = record_fields(raw)
+        if not re.match(boundary, line):
+            continue
+        # Fail closed on any other launcher topology or ambiguous PID format.
+        child = re.fullmatch(r'\d+\.\d+ clone\(.*\) = ([1-9][0-9]*)', line)
+        if not child or not all(re.search(r'\b' + flag + r'\b', line)
+                                for flag in ('CLONE_NEWNS', 'CLONE_NEWUSER', 'CLONE_NEWPID')):
+            return set()
+        pid = child[1]
+        records = set()
+        for entry in logs.get(pid, []):
+            if re.match(boundary, record_fields(entry)):
+                break
+            records.add((pid, entry))
+        return records
+    return set()
+
+
+def setup_target(path, line, config):
+    """Only O_PATH mount handles at exact declared binds or bwrap's dev nodes."""
+    if not path or not path.startswith('/newroot/'):
+        return None
+    # Strings cannot impersonate flags, and data opens get no setup exception.
+    if not re.match(r'^\d+\.\d+ openat\(AT_FDCWD(?:<[^>\r\n]*>)?, "", '
+                    r'O_RDONLY\|O_CLOEXEC\|O_PATH\) = [0-9]+<', record_fields(line)):
+        return None
+    target = path[len('/newroot'):]
+    for mount in config['mounts']:
+        if mount['kind'] in ('bind', 'ro-bind') and target == mount['target']:
+            return target
+        if mount['kind'] == 'dev' and target in {
+                mount['target'] + '/' + name for name in ('null', 'zero', 'full', 'random', 'urandom', 'tty')}:
+            return target
+    return None
+
+
 def access_events(directory, config, mode):
     paths = sorted(Path(directory).glob('trace.*'))
     complete = bool(paths) and all(trace_complete(p) for p in paths)
@@ -76,6 +127,7 @@ def access_events(directory, config, mode):
                     start = timestamp if start is None else min(start, timestamp)
     if start is None:
         return [], False
+    setup_records = bwrap_setup_records(paths) if mode in ('enforce', 'prove') else set()
     events = []
     for p in paths:
         for line in p.read_text().splitlines():
@@ -133,6 +185,10 @@ def access_events(directory, config, mode):
                 if result is None:
                     complete = False
                 event.update(path=path, would_deny=path is None or not visible(path, config), opened=opened)
+                if opened and (event['pid'], line) in setup_records:
+                    target = setup_target(path, line, config)
+                    if target is not None:
+                        event.update(phase='bwrap-setup', setup_path=target, would_deny=False)
             events.append(event)
     return sorted(events, key=lambda x: (float(x['time']), x['pid'])), complete
 

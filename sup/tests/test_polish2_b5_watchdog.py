@@ -1,0 +1,115 @@
+"""Disposable watchdog delivery, restart and observation regressions."""
+import datetime as dt
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+import unittest
+from sup.tests.test_audit8_b3_watchdog import Watchdog as Fixture
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class Detector(Fixture):
+    # Inherit the production-shaped command adapter, not the prior test cases.
+    def test_g059_rerun_preserves_unclaimed_outbox(self):
+        out = self.state/'watchdog/outbox.txt'
+        out.write_text('CRITICAL: prior notification\n')
+        self.run_watchdog()
+        self.assertIn('prior notification', out.read_text())
+
+    def test_g160_sync_failure_survives_unrelated_traffic_and_missing_source(self):
+        commands = self.root/'commands'; commands.mkdir()
+        sync = commands/'old.out'; sync.write_text('ap3-sync done\nSYNC-MISMATCH: wrong bytes\n')
+        os.utime(sync, (time.time()-300,)*2)
+        for n in range(35): (commands/f'{n}.out').write_text('unrelated\n')
+        self.assertIn('sync-mismatch', self.run_watchdog()['alerts'])
+        sync.unlink()
+        self.assertIn('sync-mismatch', self.run_watchdog()['alerts'])
+        (commands/'success.out').write_text('ap3-sync done\nSYNC-VERIFY OK\n')
+        self.assertNotIn('sync-mismatch', self.run_watchdog()['alerts'])
+
+    def test_g161_adoption_uses_current_invocation(self):
+        self.active_minutes = 160
+        old = self.root/'baloot-runs/prep1.old'; old.mkdir(parents=True)
+        new = self.root/'baloot-runs/prep1.new'; new.mkdir()
+        self.logs([(200, f'[prep1] fixing PR #1 in {old}'),
+                   (155, f'[prep1] preparing open PR #2 in {new}')])
+        alerts = self.run_watchdog()['alerts']
+        self.assertIn('preparing open PR #2', alerts['slow-1'][1])
+        self.logs([(200, f'[prep1] fixing PR #1 in {old}')])
+        self.assertNotIn('fixing PR #1', self.run_watchdog()['alerts']['slow-1'][1])
+
+    def test_g057_local_alert_is_durable_before_slow_observer(self):
+        p = self.state/'ESCALATE-9'; p.touch(); os.utime(p, (time.time()-1200,)*2)
+        original = self.command
+        def command(cmd, **kw):
+            if isinstance(cmd, str) and 'systemctl --user list-units' in cmd:
+                self.assertIn('ESCALATE-9', (self.state/'watchdog/outbox.txt').read_text())
+            return original(cmd, **kw)
+        self.command = command
+        self.run_watchdog()
+
+    def test_g057_nested_observer_cannot_swallow_shared_deadline(self):
+        original=self.command
+        def command(cmd, **kw):
+            if isinstance(cmd,str) and 'systemctl --user list-units' in cmd:time.sleep(1)
+            return original(cmd,**kw)
+        self.command=command
+        from unittest.mock import patch
+        source=(ROOT/'watchdog.py').read_text();real_read=Path.read_text
+        began=time.monotonic()
+        with patch.object(Path,'read_text',autospec=True,side_effect=lambda path,*a,**kw: source.replace('time.monotonic()+40','time.monotonic()+.15') if path==ROOT/'watchdog.py' else real_read(path,*a,**kw)):
+            result=self.run_watchdog()
+        self.assertLess(time.monotonic()-began,.9)
+        self.assertTrue(any('deadline' in msg for _,msg in result['alerts'].values()))
+
+    def test_g059_spool_commits_before_cooldown_replacement(self):
+        from unittest.mock import patch
+        original=os.replace
+        def replace(source,dest):
+            if str(dest).endswith('/watchdog/state.json'):raise OSError('simulated crash saving cooldown')
+            return original(source,dest)
+        with patch('os.replace',side_effect=replace),self.assertRaises(OSError):self.run_watchdog()
+        self.assertIn('CRITICAL:',(self.state/'watchdog/outbox.txt').read_text())
+
+
+class Shell(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name); self.w = self.root/'baloot-state/watchdog'
+        self.w.mkdir(parents=True); (self.root/'sup').mkdir(); (self.root/'bin').mkdir()
+        self.script = self.root/'watchdog.sh'
+        self.script.write_text((ROOT/'watchdog.sh').read_text().replace('/home/khalid/work/baloot-autopilot3', str(self.root)))
+        (self.root/'baloot.sh').write_text('tg(){\n return 1\n}\n')
+        (self.root/'sup/wake-supervisor.sh').write_text('exit 1\n')
+        stub = self.root/'bin/systemd-run'; stub.write_text('#!/bin/bash\nexit 0\n'); stub.chmod(0o755)
+        self.env = dict(os.environ, PATH=str(self.root/'bin')+':'+os.environ['PATH'])
+
+    def tick(self, *args):
+        return subprocess.run(['bash', str(self.script), *args], env=self.env, capture_output=True, text=True, timeout=10)
+
+    def test_g059_handoff_precedes_next_producer(self):
+        (self.w/'outbox.txt').write_text('CRITICAL: retained before crash\n')
+        (self.root/'watchdog.py').write_text('from pathlib import Path\nPath('+repr(str(self.w/'outbox.txt'))+').write_text("")\n')
+        self.assertEqual(self.tick().returncode, 0)
+        self.assertIn('retained before crash', (self.w/'pending.txt').read_text())
+
+    def test_g057_detector_failure_enters_durable_retry(self):
+        (self.root/'watchdog.py').write_text('raise SystemExit(124)\n')
+        self.assertEqual(self.tick().returncode, 0)
+        self.assertIn('detector', (self.w/'pending.txt').read_text())
+
+    def test_g165_selftest_failure_is_durable_and_has_completed_stamp(self):
+        (self.root/'sup/selftest.sh').write_text('echo FAIL fixture\nexit 1\n')
+        self.tick('--selftest')
+        self.assertTrue((self.root/'baloot-state/selftest.completed').exists())
+        self.assertTrue(list((self.w/'spool').glob('*.txt')))
+        self.assertFalse((self.root/'baloot-state/selftest.running').exists())
+
+    def test_g165_abandoned_selftest_is_reported(self):
+        (self.root/'baloot-state/selftest.running').write_text('interrupted invocation\n')
+        (self.root/'sup/selftest.sh').write_text('exit 0\n')
+        self.tick('--selftest')
+        self.assertTrue(any('abandoned' in p.read_text() for p in (self.w/'spool').glob('*.txt')))

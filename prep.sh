@@ -1014,24 +1014,26 @@ PYINSTALL
   rc=$?; rm -f "$snapshot"; return "$rc"
 }
 # Lesson 209: archive and verify admission on khalidWorks before implementation; preserve append-only records.
-owner_grant() { # Central claim-held owner action: operation, PR, exact head/checkpoint, allowance cap.
+owner_grant() { # Central claim-held owner action: operation, PR, exact head/checkpoint, allowance cap (scope uses empty bindings).
   local -a runner=(python3 -)
   local state=$S
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then runner=($KW_SSH python3 -); state=$KW_S; fi
   "${runner[@]}" "$D/sup" "$state" "$R" "$1" "$2" "$3" "$4" \
     "${BALOOT_OWNER_LEDGER:-/home/khalid/work/codex-tasks/claude-ledger.md}" \
     "${OWNER_CHAIN:-/home/khalid/work/codex-tasks/owner-answers.chain.tsv}" <<'PYGRANT'
-import fcntl, hashlib, json, os, sys
-from pathlib import Path
+import fcntl, hashlib, json, os, re, sys
+from pathlib import Path, PurePosixPath
 sys.path.insert(0, sys.argv[1])
 from plan_owner import Owner, PAIR, AFFIRM
 state, repo, operation, pr, binding, cap, ledger, chain = sys.argv[2:]
 try:
-    if operation not in {'squash', 'continue'} or not pr.isdecimal(): raise ValueError('invalid owner action')
+    if operation not in {'squash', 'continue', 'scope'} or not pr.isdecimal(): raise ValueError('invalid owner action')
     state = Path(state)
-    marker = state / (('squash-' if operation == 'squash' else 'owner-continue-')+pr)
+    marker = state / ({'squash': 'squash-', 'continue': 'owner-continue-', 'scope': 'owner-scope-'}[operation]+pr)
     with (state/'.owner-grant.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if operation == 'scope' and not marker.exists() and not marker.is_symlink():
+            print(json.dumps({'paths': []})); sys.exit(0)
         if marker.is_symlink() or not marker.is_file(): raise ValueError('regular grant record required')
         raw = marker.read_bytes(); record = json.loads(raw)
         if not isinstance(record, dict) or record.get('operation') != operation or record.get('repo') != repo or type(record.get('pr')) is not int or record['pr'] != int(pr):
@@ -1041,7 +1043,7 @@ try:
             question = f'Squash published history for {repo} #{pr} head={binding}?'
             subject = question
             ceiling = binding
-        else:
+        elif operation == 'continue':
             checkpoint, allowance = record.get('checkpoint'), record.get('allowance')
             if type(checkpoint) is not int or type(allowance) is not int or checkpoint < 0 or not 1 <= allowance <= int(cap): raise ValueError('bounded integer checkpoint/allowance required')
             if int((state/f'fixcount-{pr}').read_text()) != int(binding): raise ValueError('central checkpoint changed')
@@ -1049,6 +1051,19 @@ try:
             question = f'Continue repairs for {repo} #{pr} after checkpoint={checkpoint} for {allowance} additional rounds?'
             subject = f'Continue repairs for {repo} #{pr} after checkpoint={checkpoint} for '
             ceiling = checkpoint+allowance
+        else:
+            paths = record.get('paths')
+            def canonical(p):
+                return (isinstance(p, str) and p not in {'', '.'} and not PurePosixPath(p).is_absolute()
+                        and str(PurePosixPath(p)) == p and '..' not in PurePosixPath(p).parts
+                        and not any(c in p for c in '*?[]\\') and not any(ord(c) < 32 or ord(c) == 127 for c in p))
+            if repo != 'Khalid9814/baloot-platform' or not isinstance(paths, list) or not paths or not all(canonical(p) for p in paths) or len(set(paths)) != len(paths):
+                raise ValueError('exact canonical repository-relative scope paths required')
+            if not isinstance(record.get('evidence_url'), str) or not re.fullmatch(r'ledger:[^#]+#L[1-9][0-9]*', record['evidence_url']):
+                raise ValueError('scope evidence must pin a chained owner ledger line')
+            subject = f'Add to EXPECTED_FILES for {repo} #{pr}:'
+            question = subject+' '+json.dumps(sorted(paths))+'?'
+            ceiling = json.dumps(record)
         owner = Owner({}, lambda: Path(ledger).read_text(), lambda: Path(chain).read_text())
         blocks = [b for _, b in owner.blocks()]
         block = owner.block(record['evidence_url']); pair = PAIR.fullmatch(block)
@@ -1080,6 +1095,20 @@ except Exception as error:
     print(f'owner action refused: {error}', file=sys.stderr)
     sys.exit(1)
 PYGRANT
+}
+repair_expected_files() { # PR files plus centrally verified owner scope; guidance prose grants no authority.
+  local grant files
+  grant=$(owner_grant scope "$1" "" "") || return 1
+  files=$(gh api "repos/$R/pulls/$1/files?per_page=100" --paginate --jq '.[].filename') || return 1
+  python3 - "$grant" "$files" <<'PYSCOPE'
+import json, sys
+grant = json.loads(sys.argv[1])
+files = sys.argv[2].splitlines()
+if not files: raise SystemExit('PR files unavailable')
+print('EXPECTED_FILES: '+json.dumps(sorted(set(files) | set(grant['paths']))))
+for path in sorted(grant['paths']):
+    print('OWNER_SCOPE_GRANT: '+json.dumps(path)+' '+grant['evidence_url'])
+PYSCOPE
 }
 phase_a_identity() { # Immutable input bytes, including ignored authority and already-dirty source.
   python3 - "$W" "$@" <<'PYPURITY'
@@ -1608,13 +1637,17 @@ if [ -n "$fixpr" ]; then
   # the same-task repair packet is reconstructed from the PR itself (AGENTS "Repair Cycles": same ISSUE/TASK, same EXPECTED_FILES).
   _pb=$(gh pr view "$fixpr" -R "$R" --json body,title --jq '.title + "\n" + .body' 2>/dev/null)
   _tc=$(printf '%s\n' "$_pb" | grep -m1 -oE 'TASK_CODE:? *`?[A-Za-z0-9._-]+' | sed -E 's/TASK_CODE:? *`?//')
+  repair_expected_files "$fixpr" > "$W/repair-scope.md" || {
+    fix_escalate SCOPE_UPDATE_REQUIRED "Repair scope refused: need a valid chained owner-scope-$fixpr grant; guidance prose grants no authority."
+    exit 0
+  }
   { echo "# Same-task repair packet for PR #$fixpr (issued by the autopilot supervisor; AGENTS Repair Cycles)"
     echo "ISSUE_NUMBER: as recorded in the PR body (default 1527)"
     echo "TASK_CODE: ${_tc:-PR-$fixpr}"
     echo "TASK_TITLE: $(printf '%s\n' "$_pb" | head -1)"
     echo "BASE_BRANCH: main"; echo "WORK_BRANCH: $br"
-    echo "EXPECTED_FILES (the PR's current changed files; add a path ONLY if supervisor-guidance.md names it):"
-    gh api "repos/$R/pulls/$fixpr/files?per_page=100" --paginate --jq '.[].filename' 2>/dev/null | sed 's/^/- /'
+    cat "$W/repair-scope.md"
+    echo "SCOPE_AUTHORITY: PR changed files plus verified chained owner scope grants only; supervisor-guidance.md prose cannot add paths."
     echo "SAFETY_CHECK: no change outside EXPECTED_FILES; no runtime/rules/migration/workflow/package change unless already in EXPECTED_FILES;"
     echo "  server authority, hidden information, stateVersion, timers and rules_version behaviour unchanged; no test skipped/weakened;"
     echo "  git diff --check clean. VERIFICATION: the failing check(s) in fix-evidence.md, re-run locally, plus the focused tests of changed files."

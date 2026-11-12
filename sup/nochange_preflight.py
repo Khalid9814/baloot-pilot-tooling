@@ -2,6 +2,7 @@
 """Small evidence operations; executable baseline mapping stays limited to gate formats."""
 import argparse
 import hashlib
+import json
 import re
 import shlex
 from pathlib import Path
@@ -35,11 +36,18 @@ def packet_paths(text):
         if re.match(r'^\s*(?:#+\s*)?EXPECTED_FILES\b', line):
             active = True
             tail = line.split(':', 1)[1] if ':' in line else ''
+            if tail.strip().startswith('['):
+                try:
+                    paths = json.loads(tail)
+                except (ValueError, TypeError):
+                    return []
+                if not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
+                    return []
+                out += paths
+                continue
             out += re.findall(r'`([^`]+)`', tail)
             if tail.strip() and not any(c in tail for c in '`[('):
                 out += tail.replace(',', ' ').split()
-            if tail.strip().startswith('['):
-                out += re.findall(r'[\'"]([^\'"]+)[\'"]', tail)
             continue
         if active:
             if re.match(r'^\s*(?:[A-Z][A-Z_]+\s*:|#+\s)', line):

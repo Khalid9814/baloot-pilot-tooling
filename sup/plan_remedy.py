@@ -29,6 +29,10 @@ ROOT = Path(__file__).resolve().parents[1]
 TASKS = Path('/home/khalid/work/codex-tasks')
 ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*')
 HEARTBEAT_SECONDS = 10
+STARVATION_SECONDS = 3600
+AGREEMENT_TOOLING = ('agreement-producer.py', 'agreement_producer.py',
+                     'packet-position.py', 'isolate.py', 'isolation_audit.py',
+                     'packet_agreement.py', 'agreement_debate.py')
 
 
 def digest(value):
@@ -121,13 +125,53 @@ def reservation(state, sid):
                 lock.close()
 
 
-def load_allowed(state):
+def load_allowed(state, remedy, sid):
     from governor_snapshot import decision
-    # Heavy remedies wait for green, including the governor's hysteresis.
-    if decision(state/'load-level')['level'] != 'green':
-        return False
-    # Also check the live load against the governor's first pressure threshold.
-    return os.getloadavg()[0] < 1.5 * len(os.sched_getaffinity(0))
+    level = decision(state/'load-level')['level']
+    if remedy == 'DRY_RUN':
+        return level in ('green', 'yellow')
+    if level == 'green':
+        return True
+    # Called under reservation: one durable clock per deferred slice/remedy.
+    # Use the governor's levels (including its fail-closed red fallback).
+    path = state/'plan-remedy-deferred.json'
+    deferred = json.loads(path.read_text()) if path.exists() else {}
+    key, now = sid+':'+remedy, time.time()
+    since = deferred.get(key)
+    if not isinstance(since, (int, float)) or not 0 < since <= now:
+        deferred[key] = since = now
+        atomic_json(path, deferred)
+    return level == 'yellow' and now-since >= STARVATION_SECONDS
+
+
+def clear_deferral(state, sid, remedy):
+    path = state/'plan-remedy-deferred.json'
+    if path.exists():
+        deferred = json.loads(path.read_text())
+        deferred.pop(sid+':'+remedy, None)
+        atomic_json(path, deferred)
+
+
+def agreement_tooling(root):
+    return {name: hashlib.sha256((root/'sup'/name).read_bytes()).hexdigest()
+            for name in AGREEMENT_TOOLING}
+
+
+def agreement_error(previous):
+    """Only errors may be retried for tooling changes, never a real dispute.
+
+    Producer classifies all post-input non-Disagreement errors as failed.
+    Escalated pre-input validation errors have no inputs.md in round inventory.
+    Unknown legacy escalations remain held rather than guessing their cause.
+    """
+    if previous.get('status') == 'failed':
+        return True
+    rounds = previous.get('rounds', [])
+    return (previous.get('status') == 'escalated' and bool(rounds)
+            and all(row.get('status') == 'failed' and
+                    'inputs.md' not in row.get('files', {}) for row in rounds)
+            and not previous.get('plan_scope', {}).get('error')
+            and previous.get('reason') != 'pilot requires effective expected_files before debate')
 
 
 def packet_path(state, s, request):
@@ -208,9 +252,6 @@ def tick(report, a):
         if fd is None:
             log(a.root, sid, 'SKIP claim/remedy lock busy')
             return 0
-        if not load_allowed(a.state):
-            log(a.root, sid, 'SKIP governor pressure threshold')
-            return 0
         from plan_overlays import load_effective
         from plan_owner import Owner
         plan = load_effective(a.plan, a.state, a.repo, a.completions)
@@ -229,6 +270,9 @@ def tick(report, a):
             if s.get('kind') != 'PR' or s.get('status') not in ('TODO', 'QUEUED'):
                 log(a.root, sid, 'SKIP slice no longer executable')
                 continue
+            if not load_allowed(a.state, remedy, sid):
+                log(a.root, sid, 'SKIP governor pressure threshold '+remedy)
+                continue
             path = packet_path(a.state, s, request)
             raw = path.read_bytes()
             scope = effective_expected_files(s, owner)
@@ -242,6 +286,7 @@ def tick(report, a):
             env = dict(os.environ, PILOT_ROOT=str(a.root), PILOT_REPO=str(a.repo),
                        BALOOT_STATE=str(a.state), PILOT_ISOLATION_STATE=str(a.state))
             evidence = None
+            tooling = None
             questions = []
             if remedy == 'AGREEMENT':
                 evidence_path = a.evidence_dir/(sid+'.json')
@@ -268,16 +313,40 @@ def tick(report, a):
                 questions = evidence.get('open_questions', [])
                 if not isinstance(questions, list) or not all(isinstance(q, str) for q in questions):
                     raise ValueError('open_questions must be a list of strings')
+                if questions:
+                    from agreement_inputs import answered_inputs
+                    refreshed = answered_inputs(sid, evidence, owner)
+                    if refreshed != evidence:
+                        atomic_json(evidence_path, refreshed)
+                        evidence = refreshed
+                        questions = evidence['open_questions']
                 signature = digest(dict(slice=s, evidence=evidence, base=base, plan_scope=scope))
                 last = a.agreements/'.rounds'/sid/'last.json'
                 previous = json.loads(last.read_text()) if last.exists() else {}
-                if not questions and previous.get('signature') == signature and previous.get('status') in ('owner-decision', 'escalated'):
+                if (not questions and previous.get('signature') == signature and
+                        (previous.get('status') == 'owner-decision' or
+                         (previous.get('status') == 'escalated' and not agreement_error(previous)))):
                     log(a.root, sid, 'SKIP unchanged agreement '+previous['status'])
                     continue
+                # The producer's semantic signature remains compatible with its
+                # saved rounds; the remedy's attempt signature also binds code.
+                tooling = agreement_tooling(a.root)
             identity = dict(slice=s, request=remedy, packet=hashlib.sha256(raw).hexdigest(),
                             scope=scope, base=base, evidence=evidence,
                             ledger=hashlib.sha256(a.ledger.read_bytes()).hexdigest(),
                             chain=hashlib.sha256(a.chain.read_bytes()).hexdigest())
+            guard = None
+            if tooling is not None:
+                # Retain the old input fence as well: tooling cannot retry a
+                # running/unknown outcome, successful ask, or real disagreement.
+                guard = attempts/(digest(identity)+'.json')
+                if guard.exists():
+                    prior = json.loads(guard.read_text())
+                    if (prior.get('status') != 'failed' or not agreement_error(previous) or
+                            prior.get('tooling') == tooling):
+                        log(a.root, sid, remedy+' SKIP input already attempted '+guard.stem)
+                        continue
+                identity['agreement_signature'] = digest(dict(signature=signature, tooling=tooling))
             key = digest(identity)
             if (attempts/(key+'.json')).exists():
                 log(a.root, sid, remedy+' SKIP input already attempted '+key)
@@ -294,8 +363,13 @@ def tick(report, a):
                     continue
             record = dict(slice_id=sid, request=remedy, input_sha256=key,
                           status='running', pid=os.getpid(), started=time.time())
-            receipts = [attempts/(key+'.json')]
-            atomic_json(receipts[0], record)  # crash/unknown outcome never silently retries
+            receipts = ([guard] if guard is not None else []) + [attempts/(key+'.json')]
+            if tooling is not None:
+                record['tooling'] = tooling
+                record['agreement_signature'] = identity['agreement_signature']
+            for receipt in receipts:
+                atomic_json(receipt, record)  # crash/unknown outcome never silently retries
+            clear_deferral(a.state, sid, remedy)
             log(a.root, sid, remedy+' START input='+key)
             rc = 1
             try:
@@ -303,8 +377,8 @@ def tick(report, a):
                     # The channel binds this stable key to the exact question
                     # bytes and handles deduplication/uncertain delivery durably.
                     for question in dict.fromkeys(questions):
-                        question_key = 'AGREEMENT-INPUTS '+sid+' question='+hashlib.sha256(question.encode()).hexdigest()
-                        command = ['bash', str(a.root/'sup/owner-ask.sh'), question_key, question]
+                        from agreement_inputs import question_key
+                        command = ['bash', str(a.root/'sup/owner-ask.sh'), question_key(sid, question), question]
                         log(a.root, sid, 'AGREEMENT OWNER-ASK EXEC '+json.dumps(command, ensure_ascii=False))
                         rc = 1
                         rc = run_child(command, env, fd, a.root, sid, 300)

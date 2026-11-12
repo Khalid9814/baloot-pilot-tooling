@@ -246,6 +246,74 @@ class AgreementInputs(unittest.TestCase):
         self.assertEqual(self.generate()['status'], 'existing')
         self.assertTrue(target.is_symlink())
 
+    def answer(self, question, answer, line=2330, key=None):
+        key = ai.question_key('S1', question) if key is None else key
+        block = ('- 2026-11-12T01:02:03Z OWNER chat '+key+
+                 ' Question: «'+question+'» Answer verbatim: «'+answer+'»')
+        self.blocks.append((f'{line}-{line}', block))
+        return block
+
+    def test_regeneration_consumes_exact_verified_free_text_answers(self):
+        question = 'S1: Which trace should establish acceptance?'
+        self.row['open_questions'] = [question]
+        self.save_plan()
+        self.generate()
+        self.assertEqual(self.manifest()['open_questions'], [question])
+        answer = 'Use docs/trace.md; احتفظ بالنص كما هو.'
+        block = self.answer(question, answer)
+        self.generate(output_dir=self.root/'regenerated')
+        evidence = self.manifest(self.root/'regenerated')
+        self.assertEqual(evidence['open_questions'], [])
+        self.assertIn(dict(source='ledger:2026-11-12T01:02:03Z#L2330', verbatim=block), evidence['owner_instructions'])
+        producer.build_inputs(self.row, evidence, self.base, self.owner.block, self.primary)
+
+    def test_unverified_wrong_question_and_wrong_key_never_close_question(self):
+        question = 'S1: exact question?'
+        manifest = dict(owner_instructions=[], open_questions=[question])
+        self.answer(question, 'Free text', key=ai.question_key('S10', question))
+        self.answer(question+' changed', 'Free text', key=ai.question_key('S1', question))
+        self.assertEqual(ai.answered_inputs('S1', manifest, self.owner), manifest)
+        self.answer(question, 'Free text', line=2331)
+        self.owner.block.side_effect = ValueError('TELEGRAM channel mismatch')
+        self.assertEqual(ai.answered_inputs('S1', manifest, self.owner), manifest)
+        self.owner.blocks.side_effect = ValueError('latest echoed checkpoint required')
+        self.assertEqual(ai.answered_inputs('S1', manifest, self.owner), manifest)
+
+    def test_latest_malformed_answer_does_not_revive_earlier_answer(self):
+        question = 'S1: exact question?'
+        manifest = dict(owner_instructions=[], open_questions=[question])
+        self.answer(question, 'Earlier answer')
+        self.answer(question, '   ', line=2331)
+        self.assertEqual(ai.answered_inputs('S1', manifest, self.owner), manifest)
+        self.blocks.pop()
+        later = self.answer(question, 'Replacement answer', line=2332)
+        result = ai.answered_inputs('S1', manifest, self.owner)
+        self.assertEqual(result['open_questions'], [])
+        self.assertEqual(result['owner_instructions'], [dict(source='ledger:2026-11-12T01:02:03Z#L2332', verbatim=later)])
+
+    def test_real_owner_record_requires_chain_checkpoint_and_untampered_ledger(self):
+        from sup.tests.test_owner_ledger_chain import OwnerChain
+        from owner_record import record
+        fixture = OwnerChain(); fixture.setUp()
+        ledger, chain, plan = (self.root/name for name in ('ledger', 'chain', 'plan'))
+        ledger.write_text(fixture.ledger); chain.write_text(fixture.text)
+        plan.write_text(json.dumps(fixture.plan))
+        state = self.root/'state'; state.mkdir()
+        (state/'owner-approval-mode').write_text('both\n')
+        question = 'S1: Which primary trace?'
+        receipt = record(ledger, chain, plan, ai.question_key('S1', question), question,
+                         'Use the complete measured trace.', timestamp='2026-11-12T01:02:03Z')
+        owner = Owner(fixture.plan, ledger.read_text, chain.read_text, state=state)
+        manifest = dict(owner_instructions=[], open_questions=[question])
+        self.assertEqual(ai.answered_inputs('S1', manifest, owner), manifest)
+        head = ai.CHAIN.decode(chain.read_text())[-1][3]
+        ai.CHAIN.record_checkpoint(ai.CHAIN.checkpoint_path(chain), head, 'fixture:completed-owner-echo')
+        resolved = ai.answered_inputs('S1', manifest, owner)
+        self.assertEqual(resolved['open_questions'], [])
+        self.assertEqual(resolved['owner_instructions'][0]['source'], receipt['reference'])
+        ledger.write_text(ledger.read_text().replace('complete measured trace', 'tampered trace'))
+        self.assertEqual(ai.answered_inputs('S1', manifest, owner), manifest)
+
     def test_racing_publication_never_overwrites_and_cleans_temporary_file(self):
         link = os.link
         def race(src, dst):

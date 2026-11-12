@@ -16,7 +16,7 @@ import sys
 import tempfile
 
 import agreement_sources as sources
-from plan_owner import CHAIN, Owner
+from plan_owner import CHAIN, Owner, PAIR
 from pilot_git import command, environment
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -26,6 +26,51 @@ PATH = r'[A-Za-z0-9_.@\[\]-]+(?:/[A-Za-z0-9_.@\[\]-]+)*'
 REFERENCE = re.compile(r'(?<![A-Za-z0-9_./-])(?:(tasks:|codex-tasks/|repo:)('+PATH+r')|((?:docs|apps|packages|scripts|sup)/'+PATH+r'\.[A-Za-z0-9]+))')
 LEDGER = re.compile(r'ledger:'+CHAIN.STAMP+r'(?:#L[1-9][0-9]*)?')
 POLICY_SECTIONS = {'Scope Control', 'Root-Cause Fixes', 'Library-First Implementation'}
+
+
+def question_key(sid, question):
+    return 'AGREEMENT-INPUTS '+sid+' question='+hashlib.sha256(question.encode()).hexdigest()
+
+
+def answered_inputs(sid, manifest, owner):
+    """Carry exact free-text answers through the existing owner verifier.
+
+    Like agreement_debate.selection, select the latest applicable record before
+    verifying it. A malformed/revoked latest answer never revives an older one.
+    No answer is interpreted as approval or used to fabricate primary evidence.
+    """
+    questions = manifest['open_questions']
+    if not isinstance(questions, list) or not all(isinstance(q, str) for q in questions):
+        raise ValueError('open_questions must be a list of strings')
+    if not questions:
+        return manifest
+    try:
+        blocks = owner.blocks()  # chain + independently echoed checkpoint
+    except (OSError, ValueError, KeyError, TypeError):
+        return manifest
+    remaining, instructions = [], list(manifest['owner_instructions'])
+    for question in questions:
+        key = question_key(sid, question)
+        subject = re.compile(r' OWNER chat '+re.escape(key)+r'(?= Question:| TELEGRAM |$)')
+        matches = [(span, block) for span, block in blocks
+                   if subject.search(block.split('Answer verbatim:', 1)[0])]
+        try:
+            if not matches:
+                raise ValueError('no owner answer')
+            span, block = matches[-1]
+            ref = 'ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+span.split('-')[0]
+            verified = owner.block(ref)  # also checks Telegram channel evidence
+            pair = PAIR.fullmatch(verified)
+            if (verified != block or not pair or
+                    pair[1].split(' TELEGRAM ', 1)[0] != key or
+                    pair[2] != question or not pair[3].strip()):
+                raise ValueError('owner answer does not bind the exact input question')
+            item = dict(source=ref, verbatim=verified)
+            if item not in instructions:
+                instructions.append(item)
+        except (OSError, ValueError, KeyError, TypeError):
+            remaining.append(question)
+    return dict(manifest, owner_instructions=instructions, open_questions=remaining)
 
 
 def git(repo, *args):
@@ -181,8 +226,8 @@ def build(sid, raw, owner, repo, base, tasks):
             questions.append(f'{sid}: supply verified cited owner source {ref} ({error}).')
     owners = instructions(owner, sid, hashlib.sha256(raw).hexdigest(), questions)
     scope = constraints(repo, base, sid, questions)
-    return dict(owner_instructions=owners, primary_evidence=evidence,
-                scope_constraints=scope, open_questions=list(dict.fromkeys(questions)))
+    return answered_inputs(sid, dict(owner_instructions=owners, primary_evidence=evidence,
+                                    scope_constraints=scope, open_questions=list(dict.fromkeys(questions))), owner)
 
 
 def generate(sid, *, tasks=TASKS, repo=Path('/home/khalid/work/baloot-platform'),

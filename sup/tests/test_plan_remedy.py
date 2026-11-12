@@ -16,6 +16,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import plan_remedy as R
 import plan_overlays
 import plan_owner
+import agreement_inputs
+import governor_snapshot
+
+ORIGINAL_LOAD_ALLOWED = R.load_allowed
 
 
 class RemedyTests(unittest.TestCase):
@@ -28,6 +32,9 @@ class RemedyTests(unittest.TestCase):
                                     evidence_dir=root/'inputs', agreements=root/'agreements',
                                     ledger=root/'ledger', chain=root/'chain')
         self.a.state.mkdir(); self.a.evidence_dir.mkdir()
+        (root/'sup').mkdir()
+        for name in R.AGREEMENT_TOOLING:
+            (root/'sup'/name).write_text('# isolated tooling fixture\n')
         self.a.ledger.write_text('owner'); self.a.chain.write_text('chain')
         self.base = 'a'*40
         self.slices = [dict(slice_id='X'+str(n), order=n, title='Title '+str(n),
@@ -37,9 +44,9 @@ class RemedyTests(unittest.TestCase):
         self.report = dict(result='PACKET_REQUEST', slice_id='X1', packet_requests=[])
         self.stack = ExitStack(); self.addCleanup(self.stack.close)
         self.stack.enter_context(patch.dict(os.environ, {'BALOOT_HOST': 'khalidWorks'}))
-        self.stack.enter_context(patch.object(R, 'load_allowed', return_value=True))
+        self.load = self.stack.enter_context(patch.object(R, 'load_allowed', return_value=True))
         self.stack.enter_context(patch.object(plan_overlays, 'load_effective', return_value=dict(slices=self.slices)))
-        self.stack.enter_context(patch.object(plan_owner, 'Owner'))
+        self.owner = self.stack.enter_context(patch.object(plan_owner, 'Owner')).return_value
         self.stack.enter_context(patch.object(R, 'effective_expected_files', return_value=self.scope))
         self.stack.enter_context(patch.object(R.subprocess, 'check_output', return_value=self.base+'\n'))
         self.real_child = R.run_child
@@ -178,7 +185,7 @@ class RemedyTests(unittest.TestCase):
             else:
                 self.assertEqual(command[1], str(self.a.root/'sup/agreement-producer.py'))
                 records = list((self.a.state/'plan-remedy-attempts').glob('*.json'))
-                self.assertEqual(len(records), 1)
+                self.assertEqual(len(records), 2)  # semantic fence + tooling-bound receipt
                 self.assertEqual(json.loads(records[0].read_text())['status'], 'running')
             return 0
         self.child.side_effect = execute
@@ -270,7 +277,7 @@ class RemedyTests(unittest.TestCase):
         self.assertEqual(self.run_tick(), 1)
         self.assertEqual(self.child.call_count, 2)
         records = list((self.a.state/'plan-remedy-attempts').glob('*.json'))
-        self.assertEqual(len(records), 1)
+        self.assertEqual(len(records), 2)  # semantic fence + tooling-bound receipt
         record = json.loads(records[0].read_text())
         self.assertEqual((record['status'], record['rc']), ('failed', 1))
         self.assertIn('AGREEMENT ERROR', self.logs())
@@ -303,14 +310,14 @@ class RemedyTests(unittest.TestCase):
 
     def test_generation_and_dispatch_with_real_children_in_temporary_root(self):
         self.request('AGREEMENT')
-        scripts = self.a.root/'sup'; scripts.mkdir()
+        scripts = self.a.root/'sup'
         (scripts/'agreement_inputs.py').write_text(
             'import argparse, json, os\nfrom pathlib import Path\n'
             'p = argparse.ArgumentParser()\n'
             'for flag in ("slice-id", "base", "repo", "tasks", "state", "output-dir"):\n'
             '    p.add_argument("--"+flag, required=True)\n'
             'a = p.parse_args()\n'
-            'data = {"open_questions": json.loads(os.environ["REMEDY_TEST_QUESTIONS"])}\n'
+            'data = {"owner_instructions": [], "open_questions": json.loads(os.environ["REMEDY_TEST_QUESTIONS"])}\n'
             '(Path(a.output_dir)/(a.slice_id+".json")).write_text(json.dumps(data))\n'
             'print("generated for base="+a.base)\n')
         (scripts/'agreement-producer.py').write_text(
@@ -363,6 +370,127 @@ class RemedyTests(unittest.TestCase):
         self.assertEqual(self.run_tick(), 0)
         self.child.assert_called_once()
         self.assertEqual(self.child.call_args.args[4], 'X1')
+
+    def test_deferred_heavy_slice_does_not_starve_later_dry_run(self):
+        self.request('AGREEMENT'); self.request('DRY_RUN', 2)
+        self.load.side_effect = lambda state, remedy, sid: remedy == 'DRY_RUN'
+        self.assertEqual(self.run_tick(), 0)
+        self.child.assert_called_once()
+        self.assertEqual(self.child.call_args.args[4], 'X2')
+        self.assertFalse((self.a.evidence_dir/'X1.json').exists())
+        self.assertIn('X1: SKIP governor', self.logs())
+
+    def test_yellow_starvation_guard_runs_one_heavy_action_under_lock(self):
+        self.request('AGREEMENT'); self.evidence()
+        self.request('REWRITE', 2)
+        self.load.side_effect = ORIGINAL_LOAD_ALLOWED
+        with patch.object(governor_snapshot, 'decision', return_value=dict(level='yellow')):
+            with patch.object(R.time, 'time', return_value=100):
+                self.assertEqual(self.run_tick(), 0)
+            self.child.assert_not_called()
+            def execute(*args):
+                with R.reservation(self.a.state, 'other') as fd:
+                    self.assertIsNone(fd)
+                return 0
+            self.child.side_effect = execute
+            with patch.object(R.time, 'time', return_value=100+R.STARVATION_SECONDS):
+                self.assertEqual(self.run_tick(), 0)
+            self.child.assert_called_once()
+            deferred = json.loads((self.a.state/'plan-remedy-deferred.json').read_text())
+            self.assertNotIn('X1:AGREEMENT', deferred)
+            self.assertIn('X2:REWRITE', deferred)
+
+    def test_tooling_changes_retry_failed_agreement_once_per_digest(self):
+        self.request('AGREEMENT'); self.evidence(); self.previous('failed', 'old')
+        self.child.return_value = 1
+        self.assertEqual(self.run_tick(), 1)
+        self.assertEqual(self.run_tick(), 0)
+        for n, name in enumerate(R.AGREEMENT_TOOLING, 2):
+            with self.subTest(tool=name):
+                path = self.a.root/'sup'/name
+                path.write_text(path.read_text()+'# tooling repaired\n')
+                self.assertEqual(self.run_tick(), 1)
+                self.assertEqual(self.run_tick(), 0)
+                self.assertEqual(self.child.call_count, n)
+
+    def test_tooling_change_cannot_retry_unknown_or_successful_agreement_outcome(self):
+        self.request('AGREEMENT'); self.evidence(); self.previous('failed', 'old')
+        self.assertEqual(self.run_tick(), 0)
+        receipts = list((self.a.state/'plan-remedy-attempts').glob('*.json'))
+        for status in ('running', 'succeeded'):
+            with self.subTest(status=status):
+                for receipt in receipts:
+                    record = json.loads(receipt.read_text()); record['status'] = status
+                    receipt.write_text(json.dumps(record))
+                path = self.a.root/'sup/isolate.py'
+                path.write_text(path.read_text()+'# changed\n')
+                self.assertEqual(self.run_tick(), 0)
+                self.child.assert_called_once()
+
+    def test_legacy_failed_receipt_gets_one_tooling_bound_retry(self):
+        packet = self.request('AGREEMENT'); evidence = self.evidence()
+        signature = R.digest(dict(slice=self.slices[0], evidence=evidence, base=self.base, plan_scope=self.scope))
+        self.previous('failed', signature)
+        identity = dict(slice=self.slices[0], request='AGREEMENT',
+                        packet=R.hashlib.sha256(packet.read_bytes()).hexdigest(),
+                        scope=self.scope, base=self.base, evidence=evidence,
+                        ledger=R.hashlib.sha256(self.a.ledger.read_bytes()).hexdigest(),
+                        chain=R.hashlib.sha256(self.a.chain.read_bytes()).hexdigest())
+        attempts = self.a.state/'plan-remedy-attempts'; attempts.mkdir()
+        legacy = attempts/(R.digest(identity)+'.json')
+        legacy.write_text(json.dumps(dict(status='failed', rc=1)))
+        self.child.return_value = 1
+        self.assertEqual(self.run_tick(), 1)
+        self.assertEqual(self.run_tick(), 0)
+        self.child.assert_called_once()
+        record = json.loads(legacy.read_text())
+        self.assertEqual(record['tooling'], R.agreement_tooling(self.a.root))
+        self.assertRegex(record['agreement_signature'], r'^[0-9a-f]{64}$')
+
+    def test_tooling_change_retries_preinput_error_escalation_but_holds_disagreement(self):
+        self.request('AGREEMENT'); evidence = self.evidence()
+        signature = R.digest(dict(slice=self.slices[0], evidence=evidence, base=self.base, plan_scope=self.scope))
+        self.previous('escalated', signature)
+        last = self.a.agreements/'.rounds'/'X1'/'last.json'
+        previous = json.loads(last.read_text())
+        previous.update(rounds=[dict(status='failed', files={})], reason='invalid evidence extract')
+        last.write_text(json.dumps(previous))
+        self.assertEqual(self.run_tick(), 0)
+        self.child.assert_called_once()
+        self.assertEqual(self.run_tick(), 0)
+        self.child.assert_called_once()
+        previous['rounds'][0]['files']['inputs.md'] = 'fixed inputs'
+        previous['reason'] = 'Codex did not explicitly assent to the final bytes'
+        last.write_text(json.dumps(previous))
+        (self.a.root/'sup/isolate.py').write_text('# repaired again\n')
+        self.assertEqual(self.run_tick(), 0)
+        self.child.assert_called_once()
+        self.previous('owner-decision', signature)
+        self.assertEqual(self.run_tick(), 0)
+        self.child.assert_called_once()
+
+    def test_verified_answer_refreshes_existing_inputs_and_unfences_owner_ask(self):
+        self.request('AGREEMENT'); evidence = self.evidence()
+        question, answer = 'X1: Which source?', 'Use the measured trace, including العربية.'
+        evidence['open_questions'] = [question]
+        path = self.a.evidence_dir/'X1.json'; path.write_text(json.dumps(evidence))
+        self.owner.blocks.return_value = []
+        self.assertEqual(self.run_tick(), 0)
+        self.assertEqual(self.child.call_args.args[0][1], str(self.a.root/'sup/owner-ask.sh'))
+        self.assertEqual(self.run_tick(), 0)
+        self.child.assert_called_once()
+        block = ('- 2026-11-12T01:02:03Z OWNER chat '+agreement_inputs.question_key('X1', question)+
+                 ' Question: «'+question+'» Answer verbatim: «'+answer+'»')
+        self.owner.blocks.return_value = [('10-10', block)]
+        self.owner.block.return_value = block
+        self.assertEqual(self.run_tick(), 0)
+        self.assertEqual(self.child.call_count, 2)
+        self.assertEqual(self.child.call_args.args[0][1], str(self.a.root/'sup/agreement-producer.py'))
+        refreshed = json.loads(path.read_text())
+        self.assertEqual(refreshed['open_questions'], [])
+        self.assertIn(dict(source='ledger:2026-11-12T01:02:03Z#L10', verbatim=block), refreshed['owner_instructions'])
+        self.assertEqual(self.run_tick(), 0)
+        self.assertEqual(self.child.call_count, 2)
 
     def test_no_work_when_busy_hot_or_other_host(self):
         self.request('DRY_RUN')
@@ -417,16 +545,20 @@ class BoundaryTests(unittest.TestCase):
                 self.assertIsNotNone(next_fd)
 
     def test_governor_snapshot_and_live_load_threshold(self):
-        import governor_snapshot
-        with patch.object(governor_snapshot, 'decision', return_value=dict(level='green')):
-            with patch.object(os, 'sched_getaffinity', return_value={0, 1}):
-                with patch.object(os, 'getloadavg', return_value=(2.99, 0, 0)):
-                    self.assertTrue(R.load_allowed(Path('/unused')))
-                with patch.object(os, 'getloadavg', return_value=(3, 0, 0)):
-                    self.assertFalse(R.load_allowed(Path('/unused')))
-        for level in ('yellow', 'red'):
-            with patch.object(governor_snapshot, 'decision', return_value=dict(level=level)):
-                self.assertFalse(R.load_allowed(Path('/unused')))
+        with tempfile.TemporaryDirectory() as directory, patch.object(os, 'getloadavg', side_effect=AssertionError('governor owns load math')):
+            state = Path(directory)
+            for level in ('green', 'yellow', 'red'):
+                with self.subTest(level=level), patch.object(governor_snapshot, 'decision', return_value=dict(level=level)):
+                    self.assertEqual(R.load_allowed(state, 'DRY_RUN', 'X'), level != 'red')
+                    for remedy in ('AGREEMENT', 'REWRITE', 'AMEND'):
+                        self.assertEqual(R.load_allowed(state, remedy, 'X'), level == 'green')
+            with patch.object(R.time, 'time', return_value=time.time()+2*R.STARVATION_SECONDS):
+                with patch.object(governor_snapshot, 'decision', return_value=dict(level='red')):
+                    self.assertFalse(R.load_allowed(state, 'AGREEMENT', 'X'))
+                with patch.object(governor_snapshot, 'decision', return_value=dict(level='yellow')):
+                    self.assertTrue(R.load_allowed(state, 'AGREEMENT', 'X'))
+            # The actual API maps missing/stale observations to red.
+            self.assertFalse(R.load_allowed(state, 'DRY_RUN', 'X'))
 
     def test_heartbeat_advances_while_reservation_is_held(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(R, 'HEARTBEAT_SECONDS', 0.01):

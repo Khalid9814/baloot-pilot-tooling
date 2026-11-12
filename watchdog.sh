@@ -24,16 +24,30 @@ if [ "${1:-}" = --wake ]; then
   done < "$2"
   exit "$rc"
 fi
+# Selftest and detector failures use the same durable spool as all alerts.
+spool="$A/baloot-state/watchdog/spool"; mkdir -p "$spool"
+spool_alert() {
+  local tmp
+  tmp=$(mktemp "$spool/new.XXXXXX") || return 1
+  printf '%s\n' "$*" > "$tmp" && mv "$tmp" "$tmp.txt"
+}
 if [ "${1:-}" = --selftest ]; then
-# Owner 2026-11-08: the pilot's regression self-test runs every 6 h; a failure wakes the supervisor (CRIT)
-st="$A/baloot-state/selftest.stamp"
-if [ -z "$(find "$st" -mmin -360 2>/dev/null)" ]; then
-  touch "$st"
-  if ! timeout 600 bash "$A/sup/selftest.sh" > "$A/baloot-state/selftest.last" 2>&1; then
-    echo "$(date -u +%FT%TZ) [watchdog] CRIT pilot self-test FAILED: $(grep -c '^FAIL' "$A/baloot-state/selftest.last") case(s); see baloot-state/selftest.last" >> "$A/baloot-log.txt"
-    bash "$A/sup/wake-supervisor.sh" "selftest-$(date -u +%m%d%H)" "Pilot self-test FAILED: $(grep '^FAIL' "$A/baloot-state/selftest.last" | head -5 | tr '\n' ';')"
+  exec 8> "$A/.watchdog-selftest.lock"; flock -n 8 || exit 0
+  st="$A/baloot-state/selftest.completed"
+  running="$A/baloot-state/selftest.running"
+  if [ -e "$running" ]; then
+    spool_alert "CRITICAL: pilot self-test abandoned; see baloot-state/selftest.running"
+  elif [ -n "$(find "$st" -mmin -360 2>/dev/null)" ]; then
+    exit 0
   fi
-fi
+  date -u +%FT%TZ > "$A/baloot-state/selftest.attempt"
+  cp "$A/baloot-state/selftest.attempt" "$running"
+  timeout -k 5 600 bash "$A/sup/selftest.sh" > "$A/baloot-state/selftest.last" 2>&1; rc=$?
+  printf '%s rc=%s\n' "$(date -u +%FT%TZ)" "$rc" > "$st.tmp"
+  if [ "$rc" != 0 ]; then
+    spool_alert "CRITICAL: pilot self-test FAILED rc=$rc; see baloot-state/selftest.last" || exit 1
+  fi
+  mv "$st.tmp" "$st"; rm -f "$running"
   exit 0
 fi
 exec 9> "$A/.watchdog.lock"; flock -n 9 || exit 0
@@ -47,17 +61,24 @@ deliver_pending() {
     echo "$(date -u +%FT%TZ) [watchdog] delivery pending; retained for retry" >> "$A/baloot-log.txt"
   fi
 }
-# Retry durable undelivered messages before a new detector can replace outbox.
+handoff() {
+  local item
+  # Import the prior producer output BEFORE invoking another producer. Only
+  # remove a source after the combined pending record has been installed.
+  for item in "$out" "$spool"/*.txt; do
+    [ -s "$item" ] || continue
+    if { [ ! -f "$pending" ] || cat "$pending"; cat "$item"; } | sort -u > "$pending.tmp" &&
+       mv "$pending.tmp" "$pending"; then
+      rm -f "$item"
+    fi
+  done
+}
+handoff
 deliver_pending
-timeout -k 5 60 python3 -B "$A/watchdog.py" || true
-if [ -s "$out" ]; then
-  # Publish pending before clearing the producer output. A crash may duplicate
-  # delivery, but cannot make cooldown timestamps lose undelivered alerts.
-  if { [ ! -f "$pending" ] || cat "$pending"; cat "$out"; } | sort -u > "$pending.tmp" &&
-     mv "$pending.tmp" "$pending"; then
-    : > "$out"
-  fi
+if timeout -k 5 50 python3 -B "$A/watchdog.py"; then :; else
+  rc=$?; spool_alert "CRITICAL: watchdog detector failed or exceeded observation deadline rc=$rc; local notifications retained"
 fi
+handoff
 deliver_pending
 submit() {
   local unit=$1 budget=$2; shift 2

@@ -16,7 +16,15 @@ for _fr in "$HOME/development/flutter" "$HOME/flutter" /opt/flutter; do
 done
 git -C "$repo" fetch -q origin main || exit 3
 git -C "$repo" merge-base --is-ancestor "$sha" origin/main || { echo "$sha is not on origin/main" >&2; exit 2; }
-wt=$(mktemp -d /tmp/postmerge-$pr.XXXX); trap 'git -C "$repo" worktree remove --force "$wt/r" >/dev/null 2>&1; rm -rf "$wt"' EXIT
+wt=$(mktemp -d /tmp/postmerge-$pr.XXXX); keep_evidence=0
+cleanup() {
+  if [ "$keep_evidence" = 1 ]; then
+    echo "evidence error: source worktree and logs retained at $wt" >&2
+  else
+    git -C "$repo" worktree remove --force "$wt/r" >/dev/null 2>&1; rm -rf "$wt"
+  fi
+}
+trap cleanup EXIT
 git -C "$repo" worktree add -q --detach "$wt/r" "$sha" || exit 3
 L="$wt/postmerge.log"; rc=0; attempt=()
 # One deadline for all setup, including nested reinstall commands. Match the
@@ -55,10 +63,31 @@ h=$(sha256sum "$L" | cut -c1-64); a=$S/gate-logs/$h.log; mkdir -p "$S/gate-logs"
 # truncated excerpts, so the real error ("Cannot find module '.prisma/client/default'") was lost. Keep them under
 # baloot-state/gate-logs/<sha256 of the archived log>/ before the trap runs.
 if compgen -G "$wt/gate-*" > /dev/null; then
-  mkdir -p "$S/gate-logs/$h" && cp -a "$wt"/gate-* "$S/gate-logs/$h/" 2>/dev/null \
-    && echo "gate per-command logs and report: $S/gate-logs/$h/" >&2 || echo "warning: could not copy gate logs to $S/gate-logs/$h/" >&2
+  keep_evidence=1
+  mkdir -p "$S/gate-logs/$h" && cp -a "$wt"/gate-* "$S/gate-logs/$h/" || exit 4
+  # Reconcile the complete source inventory and file hashes, including nested
+  # per-command logs. A successful cp exit alone is not evidence of preservation.
+  python3 - "$wt" "$S/gate-logs/$h" <<'PYARCHIVE' || exit 4
+from pathlib import Path
+import hashlib
+import sys
+source,dest=map(Path,sys.argv[1:])
+def inventory(root,paths):
+    result={}
+    for path in paths:
+        if path.is_symlink():raise ValueError('symlinked gate evidence')
+        if path.is_dir():result[str(path.relative_to(root))]=None
+        elif path.is_file():result[str(path.relative_to(root))]=hashlib.sha256(path.read_bytes()).hexdigest()
+        else:raise ValueError('unsupported gate evidence type')
+    return result
+paths=[p for top in source.glob('gate-*') for p in [top,*top.rglob('*')] ]
+a=inventory(source,paths); b=inventory(dest,dest.rglob('*'))
+if not a or a!=b:raise ValueError('gate archive inventory/hash differs')
+PYARCHIVE
+  echo "gate per-command logs and report verified: $S/gate-logs/$h/" >&2
 fi
-python3 /home/khalid/work/baloot-autopilot3/sup/record-gate-pass.py --state "$S" --head "$sha" --branch main --log "$L" --mode post-merge-main "${attempt[@]}" --exit-code "$rc" || exit 4
+python3 /home/khalid/work/baloot-autopilot3/sup/record-gate-pass.py --state "$S" --head "$sha" --branch main --log "$L" --mode post-merge-main "${attempt[@]}" --exit-code "$rc" || { keep_evidence=1; exit 4; }
+keep_evidence=0
 if [ "$rc" = 0 ]; then
   echo "POSTMERGE-HEAVY-$pr PASS at $sha (log $a)"; exit 0
 fi

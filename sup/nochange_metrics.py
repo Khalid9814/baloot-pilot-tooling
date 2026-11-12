@@ -6,7 +6,7 @@ import math
 
 STAMP = re.compile(r'^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)')
 START = re.compile(r'fixing PR #(\d+) \(round (\d+)\b')
-EVENT = re.compile(r'\bNOCHANGE class=([\w-]+) pr=(\d+) round=(\d+)(?: agent_minutes=([^\s]+))?')
+EVENT = re.compile(r'\bNOCHANGE class=([\w-]+) pr=(\d+) round=(\d+)(?=\s|$)(?: agent_minutes=([^\s]+))?[ \t]*$')
 PREVENTED = re.compile(r'\bNOCHANGE-PREVENTED reason=([\w-]+) pr=(\d+)')
 NOT_RUN = re.compile(r'PR #(\d+).*fix agent did not run')
 CHANGED = re.compile(r'PR #(\d+) fixed(?: \(push retried after the branch moved\))?; pre-reviewing')
@@ -24,6 +24,20 @@ def collect(paths, now=None, hours=24):
     serial = 0
     started, changed, prevented_keys = set(), set(), set()
     start_keys, orphan_keys = {}, {}
+    outcome_keys, aliases = {}, {}
+    def canonical(key):
+        while key in aliases:
+            key = aliases[key]
+        return key
+    def reconcile(line, key):
+        # The exact producer event is stable across mirrored partial histories.
+        # Link its orphan key to the attempt seen in any other input, regardless
+        # of input order, before deriving owner thresholds or incomplete counts.
+        previous = outcome_keys.setdefault(line, key)
+        left, right = canonical(previous), canonical(key)
+        if left != right:
+            aliases[max(left,right)] = min(left,right)
+        return key
     result.update(starts=0, completed=0, changes=0, incomplete=0, launch_failures=0, corrupt_records=[])
     for path in paths:
         try:
@@ -35,6 +49,8 @@ def collect(paths, now=None, hours=24):
         for offset, line in enumerate(lines, 1):
             stamp = STAMP.match(line)
             if not stamp:
+                if re.search(r'\bNOCHANGE(?:-PREVENTED)?\b', line):
+                    result['corrupt_records'].append(dict(path=str(path), line=offset, reason='telemetry timestamp missing/malformed'))
                 continue
             try:
                 ts = datetime.strptime(stamp[1], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
@@ -42,6 +58,10 @@ def collect(paths, now=None, hours=24):
                 result['corrupt_records'].append(dict(path=str(path), line=offset, reason='invalid UTC timestamp'))
                 continue
             if not now - timedelta(hours=hours) <= ts <= now:
+                continue
+            if (re.search(r'\bNOCHANGE\b(?!-PREVENTED)', line) and not EVENT.search(line) or
+                'NOCHANGE-PREVENTED' in line and not PREVENTED.search(line)):
+                result['corrupt_records'].append(dict(path=str(path), line=offset, reason='malformed no-change outcome'))
                 continue
             start = START.search(line)
             if start:
@@ -94,6 +114,7 @@ def collect(paths, now=None, hours=24):
                         orphan_keys[identity] = serial
                     key = orphan_keys[identity]
                     active[(pr, rnd)] = key
+                reconcile(line,key)
                 events[key] = (pr, rnd, cls.lower(), minutes)
             elif legacy:
                 pr, rnd = legacy.groups()
@@ -109,7 +130,14 @@ def collect(paths, now=None, hours=24):
                         orphan_keys[identity] = serial
                     key = orphan_keys[identity]
                     active[(pr, rnd)] = key
+                reconcile(line,key)
                 events.setdefault(key, (pr, rnd, 'unclassified', None))
+    collapsed = {}
+    for key, event in events.items():
+        key = canonical(key)
+        if key not in collapsed or event[2] != 'unclassified':collapsed[key] = event
+    events = collapsed
+    started, changed, prevented_keys = ({canonical(k) for k in keys} for keys in (started, changed, prevented_keys))
     completed = set(changed)
     for key, (pr, rnd, cls, minutes) in events.items():
         if cls == 'agent-not-run':

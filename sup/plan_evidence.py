@@ -137,7 +137,18 @@ class Provider:
         return self.file(p)
 
     def all_merged(self):
-        return [p for p in self.api('pulls?state=closed&base=main&per_page=100',pages=True) if p.get('merged_at')]
+        # Lesson 349: memoized per exact GitHub main head (one fresh call); the full closed-PR listing was re-paged
+        # on every merge-record attempt (every main tick) and, unlogged, drained the API budget.
+        r=subprocess.run(['gh','api',f'repos/{REPO}/branches/main','--jq','.commit.sha'],capture_output=True,text=True,timeout=60)
+        head=r.stdout.strip()
+        if r.returncode or not re.fullmatch(r'[0-9a-f]{40}',head):raise ValueError('GitHub main head unreadable')
+        memo=Path(f'/tmp/ghcache-{os.getuid()}')/f'plan-evidence-merged-{head}.json'
+        if memo.is_file() and not memo.is_symlink():
+            try:return json.loads(memo.read_text())
+            except ValueError:pass
+        rows=[p for p in self.api('pulls?state=closed&base=main&per_page=100',pages=True) if p.get('merged_at')]
+        memo.parent.mkdir(exist_ok=True);tmp=memo.with_suffix(f'.{os.getpid()}');tmp.write_text(json.dumps(rows));os.replace(tmp,memo)
+        return rows
 
     def pr(self,n):
         p=dict(self.api('pulls/'+str(n)))

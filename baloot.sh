@@ -133,6 +133,36 @@ send_back() { # kind, evidence-file, mandatory judged sha: free the merge slot; 
   rm -f "$S/current" "$S/fix" "$S/reviewed"
   log "PR #$pr sent back for fixing ($1); merge slot freed"
 }
+slot_checks() { # head, required JSON: one authoritative inventory for all early decisions
+  R=$R bash "$D/sup/checks-judge.sh" "$1" > "$W/checks-current.tsv" || return 2
+  python3 - "$D/sup" "$W/checks-current.tsv" "$2" <<'CHECKS'
+import csv,io,json,sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+from merge_slot import required_green
+try:
+    text=Path(sys.argv[2]).read_text();rows=list(csv.reader(io.StringIO(text),delimiter='\t',strict=True))
+    required=json.loads(sys.argv[3])
+    if (not rows or any(len(r)<4 or r[1] not in ('queued','in_progress','completed','waiting','pending','requested') for r in rows) or
+        not isinstance(required,list) or not required or not all(isinstance(r,str) and r for r in required)):raise ValueError('invalid CI inventory')
+    bad=[r for r in rows if r[1]=='completed' and r[2] not in ('success','skipped','neutral')]
+    print(len(bad),sum(r[2]!='cancelled' for r in bad),str(required_green(text,required)).lower())
+except (OSError,ValueError,TypeError,csv.Error) as error:
+    print('early CI evidence unreadable: '+str(error),file=sys.stderr);sys.exit(2)
+CHECKS
+}
+slot_findings_inventory() { # pr, judged head, output; count and evidence consume these same pages
+  local pages
+  pages=$(gh api "repos/$R/pulls/$1/comments?per_page=100" --paginate --slurp) || return 2
+  printf '%s\n' "$pages" | jq -e --arg head "$2" 'if type=="array" and all(.[]; type=="array") then [.[][] | select(.in_reply_to_id == null and .original_commit_id==$head)] else error("incomplete finding pages") end' > "$3"
+}
+slot_findings_evidence() { # pr, judged head, complete inventory
+  printf 'Findings on exact head %s (bounded body excerpt):\n' "$2"
+  jq -r '.[] | "### \(.path):\(.line // .original_line) (comment \(.id))\n\(.body)\n"' "$3" > "$3.excerpt" || return 2
+  head -c 12000 "$3.excerpt"
+  printf '\nComplete finding index; retrieve any omitted text with the named command:\n'
+  jq -r --arg repo "$R" '.[] | "- \(.path):\(.line // .original_line) comment \(.id): gh api repos/\($repo)/pulls/comments/\(.id)"' "$3"
+}
 # Persist the exact authorized head before PUT; reconcile before observing main.
 slot_merge_intent() { # pr, exact head
   python3 - "$S" "$1" "$2" <<'PY'
@@ -230,7 +260,7 @@ if [ -s "$S/current" ]; then
   # Supervisor 2026-11-02 (root fix): an environment escalation older than 15 min is retried automatically instead of freezing the merge lane.
   if [ -e "$S/ESCALATE" ] && grep -q ' env ' "$S/ESCALATE" && [ -n "$(find "$S/ESCALATE" -mmin +15 2>/dev/null)" ]; then log "PR #$pr environment escalation older than 15 min: clearing it and retrying"; rm -f "$S/ESCALATE"; fi
   if [ -e "$S/ESCALATE" ] && grep -q ' env ' "$S/ESCALATE"; then log "PR #$pr waiting for supervisor (environment)"; exit 0; fi
-  info=$(gh pr view "$pr" -R "$R" --json state,headRefOid,statusCheckRollup,mergeable) || { log "gh view failed"; exit 0; }
+  info=$(gh pr view "$pr" -R "$R" --json state,headRefOid,mergeable) || { log "gh view failed"; exit 0; }
   state=$(echo "$info" | jq -r .state)
   if [ "$state" = MERGED ]; then
     merged=$((merged + 1)); echo "$merged" > "$S/merged"; rm -f "$S/current" "$S/fix" "$S/reviewed"
@@ -281,12 +311,9 @@ if [ -s "$S/current" ]; then
         else log "PR #$pr draft: waiting for the Codex bot on ${dsha:0:8}"; fi
         exit 0 ;;
       findings)
-        # Supervisor 2026-11-01 (root fix, #1782/#1791 looped for rounds): GitHub moves commit_id of every still-valid inline comment to the
-        # NEWEST head, and the bot keeps reporting has_unresolved_findings while an OLD thread of its own stays unresolved. Old threads were only
-        # resolved after the bot is clean (handle_threads at the merge step), so an answered old thread sent the PR back on every new head.
-        # FRESH = comments the bot wrote on THIS head (original_commit_id == head). If there are none, only OLD threads hold the bot back:
-        # verify them against the head now; addressed ones get the evidence reply and are resolved, then the bot reviews the head again.
-        fresh_out=$(gh api "repos/$R/pulls/$pr/comments?per_page=100" --paginate --jq ".[] | select(.in_reply_to_id == null and .original_commit_id == \"$dsha\") | .id" 2>/dev/null) && fresh=$(printf "%s" "$fresh_out" | grep -c . || true) || fresh=1
+        # Fresh findings use original_commit_id; old threads are verified first.
+        slot_findings_inventory "$pr" "$dsha" "$W/bot-findings.json" || { log "PR #$pr: findings unreadable; waiting"; exit 0; }
+        fresh=$(jq length "$W/bot-findings.json")
         if [ "${fresh:-1}" = 0 ]; then
           cd "$W/repo" && git fetch -q origin && git reset -q --hard "origin/$hbr"
           handle_threads "$pr" || exit 0
@@ -301,10 +328,9 @@ if [ -s "$S/current" ]; then
           ra=$(date -u +%FT%TZ); gh pr ready "$pr" -R "$R" > /dev/null && echo "$dsha $ra" > "$S/ready-at-$pr" && log "PR #$pr marked ready (P2-only bot findings on ${dsha:0:8} deferred to follow-up, owner rule)"; exit 0
         fi
         { echo "The Codex bot reported findings on draft head $dsha before CI ran (SUPERVISOR_RULES section 4 item 2). Fix them; the review threads hold the details."
-          # Supervisor 2026-10-29 (root fix): the evidence used to stop at the line above (#1734), so the fixer had to rediscover
-          # the findings. Copy the bot's inline comments on this head verbatim.
+          # Include the findings verbatim (lesson 125).
           echo; echo "## Findings on ${dsha:0:8} (verbatim)"
-          gh api "repos/$R/pulls/$pr/comments?per_page=100" --jq ".[] | select(.in_reply_to_id == null and .original_commit_id == \"$dsha\") | \"### \\(.path):\\(.line // .original_line)\\n\\(.body)\\n\"" 2>/dev/null | sed 's/!\[P\([0-9]\) Badge\]([^)]*)/P\1/g' | head -c 12000
+          slot_findings_evidence "$pr" "$dsha" "$W/bot-findings.json"
         } > "$W/bot-findings.txt"
         send_back review "$W/bot-findings.txt" "$dsha"; exit 0 ;;
     esac
@@ -336,55 +362,29 @@ if [ -s "$S/current" ]; then
   if [ -n "$esha" ] && [ "$esha" != null ] && gh api "repos/$R/contents/.github/workflows/ci.yml?ref=$esha" --jq .content 2>/dev/null | base64 -d 2>/dev/null | grep -q '^    name: Python tests$'; then
     REQ=$(echo "$REQUIRED" | jq -c '. + ["Python tests"] | unique')
   fi
-  # Supervisor 2026-10-30 (root fix, #1761 looped 8x): the rollup also holds results of EARLIER attempts on the same head sha (old cancelled/failed jobs).
-  # Judging them one minute after marking ready sent the PR back to draft, which itself cancelled the fresh CI run. Only results that started
-  # at/after the moment this attempt was marked ready count (CI runs on ready PRs only); no stamp for this sha = old behaviour.
-  READY_AT=$(awk -v s="$(echo "$info" | jq -r .headRefOid)" '$1==s{print $2}' "$S/ready-at-$pr" 2>/dev/null); READY_AT=${READY_AT:-1970-01-01T00:00:00Z}
-  roll=$(echo "$info" | jq --argjson req "$REQ" --arg ra "$READY_AT" '[.statusCheckRollup[] | select(((.startedAt // "") == "") or (.startedAt >= $ra)) | {n: (.name // .context), c: (.conclusion // .state), s: .status}] | map(select(.n as $x | $req | index($x)))')
-  failed=$(echo "$roll" | jq '[.[] | select(.c == "FAILURE" or .c == "CANCELLED" or .c == "TIMED_OUT" or .c == "ERROR")] | length')
-  [[ $failed =~ ^[0-9]+$ ]] || { log "PR #$pr: CI rollup could not be evaluated; waiting"; exit 0; }  # deep review: never send back on a parse error
-  # GitHub semantics: a required check passes when it completed as SUCCESS, or when every run of it was SKIPPED/NEUTRAL
-  # (e.g. CodeQL only runs on main). Anything still running means wait.
-  green=$(echo "$roll" | jq --argjson req "$REQ" '
-    ([.[] | select(.s != null and .s != "COMPLETED")] | length == 0) and
-    ($req | all(. as $n | [$roll_in[] | select(.n == $n)] as $r |
-      ($r | length > 0) and (($r | any(.c == "SUCCESS")) or ($r | all(.c == "SKIPPED" or .c == "NEUTRAL")))))' --argjson roll_in "$roll")
+  _ci=$(slot_checks "$esha" "$REQ") || { log "PR #$pr: authoritative CI inventory unreadable; waiting"; exit 0; }
+  read -r failed real_fail green <<< "$_ci"
   fixes=$(cat "$S/fix" 2>/dev/null || echo 0)
   if [ "$failed" != 0 ]; then
     sha=$(echo "$info" | jq -r .headRefOid)
-    { echo "Failing runs on $sha (read full logs with: gh run view <id> -R $R --log-failed):"
-      # Failed check runs (jobs), even while their workflow run is still in progress.
-      gh api "repos/$R/commits/$sha/check-runs?per_page=100" --jq '.check_runs[] | select(.conclusion=="failure" or .conclusion=="timed_out") | "- job \(.id) \(.name) \(.html_url)"'
-      # Supervisor 2026-10-29 (root fix): a job killed by its timeout-minutes reports "cancelled", which the list above missed,
-      # so #1733 was sent back with an empty evidence file. Name cancelled jobs and their run time.
-      gh api "repos/$R/commits/$sha/check-runs?per_page=100" --jq '.check_runs[] | select(.conclusion=="cancelled" and .started_at != null and .completed_at != null and .completed_at > .started_at) | "- CANCELLED job \(.id) \(.name) ran \(.started_at) -> \(.completed_at) (cancelled: its timeout-minutes, OR superseded by a newer run / a draft toggle / a re-run of another run on this sha; never a pass, never by itself a code defect) \(.html_url)"'
-      gh api "repos/$R/commits/$sha/check-runs?per_page=100" --jq '.check_runs[] | select((.conclusion=="failure" or .conclusion=="timed_out") and (.html_url|test("/actions/runs/"))) | .id' | head -4 | \
-        while read -r id; do echo "## job $id"; gh run view -R "$R" --job "$id" --log-failed 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g; s/\^\[\[[0-9;]*m//g' | grep -v ' stderr ' | grep -E -B2 -A12 ' FAIL |^FAIL:|FAIL: |×|Failed Tests|Test Files .*failed|AssertionError|Error:|error TS|##\[error\]|✗' | grep -v "Process completed" | tail -80; done
-    } > "$W/ci-failure.log"
+    _bad=$(awk -F'\t' 'NF && $2=="completed" && $3!="success" && $3!="skipped" && $3!="neutral"' "$W/checks-current.tsv")
+    merge_check_evidence "$sha" "$_bad" > "$W/ci-failure.log"
+    awk -F'\t' '$2=="completed" && $3=="cancelled" {print "- CANCELLED job " $1 " " $4}' "$W/checks-current.tsv" >> "$W/ci-failure.log"
     # MERGE-SPEED cost guard: CI failed, so the early CodeQL run on this sha cannot be used; cancel it if still running.
     cq_now=$(codeql_state "$sha"); cq_id=${cq_now%% *}; cq_st=$(echo "$cq_now" | cut -d' ' -f2)
     if [ "$cq_now" != none ] && [ "$cq_st" != completed ]; then
       gh run cancel "$cq_id" -R "$R" > /dev/null 2>&1 && log "PR #$pr early CodeQL run $cq_id cancelled (CI failed on ${sha:0:8})"
       rm -f "$S/codeqlreq-$sha"
     fi
-    # Supervisor 2026-10-30 (root fix, ESCALATE-1743): a job cancelled by its timeout-minutes is CI capacity, not a code defect.
-    # Sending it back made Codex burn 3 fix rounds on correct code and escalate. When the ONLY failures are timeout-cancelled
-    # jobs, re-run those jobs once per head sha and keep the slot; a second timeout on the same sha goes back as before.
-    real_fail=$(gh api "repos/$R/commits/$sha/check-runs?per_page=100" --jq '[.check_runs[] | select(.conclusion=="failure" or .conclusion=="timed_out" or .conclusion=="action_required")] | length' 2>/dev/null || echo 1)
-    # Supervisor 2026-10-30 (#1745): a job that failed only because GitHub's API did not answer (ledger comment fetch HTTPError,
-    # 5xx/rate limit) is infrastructure, not code: treat it like a timeout (one re-run per sha) instead of a send-back.
+    # One controlled same-head rerun for cancellation/infra.
     if [ "$real_fail" != 0 ] && grep -qE 'cannot fetch source comment [0-9]+: [A-Za-z]*(Error|Timeout|Disconnected|Reset|Aborted|Closed|IncompleteRead)|HTTP Error (5[0-9]{2}|429)|API rate limit exceeded|secondary rate limit' "$W/ci-failure.log" && \
        ! grep -qE ' FAIL |AssertionError|error TS|Failed Tests' "$W/ci-failure.log"; then real_fail=0; echo "- CANCELLED job (infrastructure: GitHub API unavailable)" >> "$W/ci-failure.log"; fi
-    # Supervisor 2026-10-30 (#1760/#1761 were sent back for admin-real-wiring-smoke "Test timed out in 5000ms", a slow test from #1758;
-    # root fix queued as 00-fix-admin-wiring-smoke-timeout): when EVERY failure is a vitest time-budget error and there is no assertion
-    # or type error, it is CI load, not this PR. Re-run once per sha (same mechanism as timeout-cancelled jobs); a second failure goes back.
+    # Assertion/type failures remain repairs; time-budget-only failures get one rerun.
     nfail=$(grep -cE ' FAIL ' "$W/ci-failure.log"); ntmo=$(grep -cE 'Error: Test timed out in [0-9]+ ?ms' "$W/ci-failure.log")
     if [ "$real_fail" != 0 ] && [ "${nfail:-0}" -ge 1 ] && [ "$nfail" = "$ntmo" ] && ! grep -qE 'AssertionError|error TS|Hook timed out' "$W/ci-failure.log"; then
       real_fail=0; echo "- CANCELLED job (only vitest time-budget failures: CI load, re-run once)" >> "$W/ci-failure.log"
     fi
-    # Lesson 159 (owner 2026-11-10 «ابدا فيها كلها»; four flakes in one night were re-run by hand): a failure whose failing test files all live in
-    # an area (scripts/ | apps/<x>/ | packages/<x>/) this PR does not touch at all cannot be caused by it -> ONE controlled same-sha re-run (same
-    # mechanism as timeouts); the first failure is recorded in flaky-followups.md; a second failure on the sha goes back as before.
+    # Lesson 159: one controlled rerun for untouched-area failures, recorded for follow-up.
     if [ "$real_fail" != 0 ] && [ ! -e "$S/timeout-rerun-$sha" ]; then
       _ft=$(grep -oE '(scripts|apps/[a-z0-9_-]+|packages/[a-z0-9_-]+)/[A-Za-z0-9_./-]+\.(test|spec|ci\.spec|qual-spec|real-postgres\.spec)\.(mjs|cjs|js|ts|mts)' "$W/ci-failure.log" | sort -u)
       if [ -n "$_ft" ]; then
@@ -401,12 +401,11 @@ if [ -s "$S/current" ]; then
       fi
     fi
     if [ "$real_fail" = 0 ] && grep -q '^- CANCELLED job' "$W/ci-failure.log" && [ ! -e "$S/timeout-rerun-$sha" ]; then
-      # Supervisor 2026-10-31 (#1761 cancel storm): ci.yml cancels the running PR run when another run of the same group starts, so re-running OLD jobs
-      # while a newer run is queued/in progress on this sha cancels that newer run. Wait for it instead; a cancelled or skipped job is never counted as a pass.
+      # Lesson 1761: an active newer run must not be cancelled by rerunning an old one.
       busy=$(gh api "repos/$R/actions/runs?head_sha=$sha&per_page=30" --jq '[.workflow_runs[] | select(.status=="in_progress" or .status=="queued" or .status=="waiting" or .status=="pending")] | length' 2>/dev/null || echo 0)
       if [ "${busy:-0}" -gt 0 ]; then log "PR #$pr cancelled jobs on ${sha:0:8} but $busy run(s) are still active; not re-running (it would cancel them), waiting"; exit 0; fi
       touch "$S/timeout-rerun-$sha"
-      gh api "repos/$R/commits/$sha/check-runs?per_page=100" --jq '.check_runs[] | select(.conclusion=="cancelled" or .conclusion=="failure") | .html_url' | \
+      awk -F'\t' '$2=="completed" && ($3=="cancelled" || $3=="failure") {print $4}' "$W/checks-current.tsv" | \
         sed -n 's#.*/actions/runs/\([0-9]*\)/job/.*#\1#p' | sort -u | while read -r run; do gh run rerun "$run" -R "$R" --failed > /dev/null 2>&1; done
       log "PR #$pr only timeout-cancelled jobs on ${sha:0:8}; re-ran them once (CI capacity, not sent back)"; exit 0
     fi
@@ -414,8 +413,7 @@ if [ -s "$S/current" ]; then
     if [ "$real_fail" = 0 ] && [ -e "$S/timeout-rerun-$sha" ] && [ $(( $(date +%s) - $(stat -c %Y "$S/timeout-rerun-$sha") )) -lt 300 ]; then
       log "PR #$pr waiting for the timeout re-run on ${sha:0:8}"; exit 0
     fi
-    # Supervisor 2026-10-30 (root fix, #1757): a job that just failed may not have its log published yet, so the extract
-    # above came out empty and the fixer got no failure text. Keep the slot (up to 10 min per sha) until the log is readable.
+    # Wait briefly for newly failed jobs to publish their logs.
     if [ "$real_fail" != 0 ] && grep -q '^## job' "$W/ci-failure.log" && \
        [ -z "$(sed -n '/^## job/,$p' "$W/ci-failure.log" | grep -v '^## job' | tr -d '[:space:]')" ]; then
       [ -e "$S/evwait-$sha" ] || touch "$S/evwait-$sha"
@@ -528,9 +526,10 @@ $(head -c 6000 "$W/review.out")" > /dev/null
   # repository rules allow the squash (the REST merge with the same head sha succeeded at once). Use the REST merge bound to the
   # exact head, exactly like the previous Baloot merge train (merge.sh: PUT pulls/N/merge with sha).
   [ "$(cat "$S/reviewed" 2>/dev/null)" = "$GATE_SHA" ] || { rm -f "$S/reviewed"; log "PR #$pr needs review on final head $GATE_SHA"; exit 0; }
+  _judged_base=$(git -C "$W/repo" rev-parse origin/main) || { log "PR #$pr judged base unreadable"; exit 0; }
   python3 "$D/sup/merge_enforcement.py" merge --pr "$pr" --repo "$W/repo" --state "$S" || exit 0
   merge_slot_yield || exit 0
-  python3 "$D/sup/merge_slot.py" guard --state "$S" --pr "$pr" --head "$GATE_SHA" --repo "$W/repo" || exit 0
+  python3 "$D/sup/merge_slot.py" guard --state "$S" --pr "$pr" --head "$GATE_SHA" --base "$_judged_base" --repo "$W/repo" || exit 0
   slot_merge_intent "$pr" "$GATE_SHA" || { log "PR #$pr merge intent could not be persisted; this candidate waits"; exit 0; }
   if gh api -X PUT "repos/$R/pulls/$pr/merge" -f merge_method=squash -f sha="$GATE_SHA" > "$W/merge-response.json" 2>"$W/merge.err"; then
     _merged_sha=$(jq -er 'select(.merged == true) | .sha | select(test("^[0-9a-f]{40}$"))' "$W/merge-response.json") || { slot_merge_reconcile "$pr"; log "merge response incomplete; durable intent retained until reconciled"; exit 0; }
@@ -622,12 +621,13 @@ for cand in $_ordered; do
     continue
   fi
   if [ -n "$csha" ] && [ "$(bot_state "$cand" "$csha")" = findings ]; then
-    cfresh=$(gh api "repos/$R/pulls/$cand/comments?per_page=100" --paginate --jq ".[] | select(.in_reply_to_id == null and .original_commit_id == \"$csha\") | .id" 2>/dev/null | grep -c . || true)
+    slot_findings_inventory "$cand" "$csha" "$S/findings-$cand-$csha.json" || { log "PR #$cand: findings unreadable; retained in queue"; continue; }
+    cfresh=$(jq length "$S/findings-$cand-$csha.json")
     if [ "${cfresh:-0}" -gt 0 ] && ! bash "$D/sup/p2defer.sh" "$cand" "$csha" >> "$D/sup/p2defer.log" 2>&1; then
       { echo "# Why PR #$cand left the queue (early bot review, $(date -u +%FT%TZ))"
         echo "The Codex bot reported findings on head $csha while the PR waited for the merge slot. Fix them; the review threads hold the details."
         echo; echo "## Findings on ${csha:0:8} (verbatim)"
-        gh api "repos/$R/pulls/$cand/comments?per_page=100" --jq ".[] | select(.in_reply_to_id == null and .original_commit_id == \"$csha\") | \"### \\(.path):\\(.line // .original_line)\\n\\(.body)\\n\"" 2>/dev/null
+        slot_findings_evidence "$cand" "$csha" "$S/findings-$cand-$csha.json"
       } > "$S/evidence-$cand.md"
       [ "$(gh pr view "$cand" -R "$R" --json headRefOid --jq .headRefOid 2>/dev/null)" = "$csha" ] || { log "PR #$cand early findings stale; newer head retained"; continue; }
       gh pr edit "$cand" -R "$R" --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null

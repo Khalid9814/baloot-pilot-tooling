@@ -110,7 +110,22 @@ def threads_resolved(pr):
     return threads['pageInfo']['hasNextPage'] is False and all(t['isResolved'] is True for t in threads['nodes'])
 
 
-def final_authorization(state, pr, head):
+def validate_target(row,pr,head=None,branch=None,base=None):
+    """Canonical task target, shared by ordering and the final transaction."""
+    if not isinstance(row,dict):raise ValueError('candidate target is not an object')
+    h=row.get('head',{});b=row.get('base',{})
+    if not isinstance(h,dict) or not isinstance(b,dict):raise ValueError('candidate head/base unreadable')
+    if not all(isinstance(x.get('repo'),dict) for x in (h,b)):raise ValueError('candidate repositories unreadable')
+    if (row.get('number')!=pr or b.get('ref')!='main' or
+        (b.get('repo') or {}).get('full_name')!=REPO or (h.get('repo') or {}).get('full_name')!=REPO or
+        not isinstance(h.get('ref'),str) or not h['ref'] or h['ref']=='main' or
+        not re.fullmatch('[0-9a-f]{40}',h.get('sha') or '') or not re.fullmatch('[0-9a-f]{40}',b.get('sha') or '') or
+        (head is not None and h['sha']!=head) or (branch is not None and h['ref']!=branch) or
+        (base is not None and b['sha']!=base)):
+        raise ValueError('candidate repository/base/branch/head differs from the judged target')
+
+
+def final_authorization(state, pr, head, repo=None, base=None):
     """Refresh mutable owner/PR authorization immediately before the head-bound PUT.
 
     This runs after ordering under the existing merge/request lock. API failures
@@ -131,6 +146,12 @@ def final_authorization(state, pr, head):
     row = json.loads(run(['gh', 'api', f'repos/{REPO}/pulls/{pr}']))
     if row['state'] != 'open' or row['head']['sha'] != head:
         raise ValueError('final candidate is closed or its head changed')
+    if repo is not None:
+        # The checkout still names the branch and base used by the gate. A
+        # retarget or a moved main invalidates that evidence even on the same head.
+        if git(repo,'rev-parse','HEAD').strip()!=head:raise ValueError('judged checkout head changed')
+        validate_target(row,pr,head,git(repo,'rev-parse','--abbrev-ref','HEAD').strip(),
+                        base if base is not None else git(repo,'rev-parse','origin/main').strip())
     labels = row['labels']
     if not isinstance(labels, list) or any(not isinstance(l, dict) or not isinstance(l.get('name'), str) for l in labels):
         raise ValueError('final candidate labels unreadable')
@@ -152,7 +173,7 @@ def pages(endpoint):
 
 def api_candidate(p):
     return dict(number=p['number'],title=p['title'],headRefOid=p['head']['sha'],headRefName=p['head']['ref'],
-                labels=p['labels'],files=None,state=p['state'].upper())
+                labels=p['labels'],files=None,state=p['state'].upper(),target=p)
 
 
 def collect(repo,state,pr_number=None):
@@ -168,7 +189,10 @@ def collect(repo,state,pr_number=None):
         raise ValueError('required contexts unreadable')
     rows=[]
     for p in raw:
-        try:row=collect_row(repo,state,p,required)
+        try:
+            target=p.get('target') or json.loads(run(['gh','api',f'repos/{REPO}/pulls/{p["number"]}']))
+            validate_target(target,p['number'],p['headRefOid'],p['headRefName'])
+            row=collect_row(repo,state,p,required)
         except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as error:
             print(f"WARN owner-readiness #{p['number']} refused: {error}",file=sys.stderr)
             row=dict(number=p['number'],head=p['headRefOid'],prepared=False,held=True,
@@ -284,7 +308,9 @@ def main(argv=None):
             result=sorted(result,key=lambda r:r['number']!=decision['next'])
         priority=next((r for r in result if r.get('github') and r.get('approved') and slot_ready(r)),None)
         if a.command=='guard':
-            if a.head:final_authorization(a.state,a.pr,a.head)
+            if a.head:
+                if not re.fullmatch('[0-9a-f]{40}',a.base or ''):raise ValueError('final guard requires the judged base SHA')
+                final_authorization(a.state,a.pr,a.head,repo=a.repo,base=a.base)
             return 12 if ((decision['next'] and decision['next']!=a.pr) or (not decision['next'] and priority and priority['number']!=a.pr)) else 0
         (Path(a.state)/'owner-merge-priority').write_text(str(decision['next'] or (priority['number'] if priority else ''))+'\n')
         print(' '.join(str(r['number']) for r in result))

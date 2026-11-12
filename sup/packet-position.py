@@ -17,7 +17,7 @@ import sys
 import tempfile
 import time
 import uuid
-from packet_agreement import document, sha, retain_rejected
+from packet_agreement import document, sha, retain_rejected, failure_reason
 from isolation_audit import verify
 from pilot_git import environment as git_environment
 from isolate import guarded_popen, close_control
@@ -30,18 +30,27 @@ def run_owned(command, deadline, phase, phase_timeout=None, **kwargs):
     remaining=deadline-time.monotonic()
     limit=min(remaining,phase_timeout) if phase_timeout is not None else remaining
     if limit<=0:raise subprocess.TimeoutExpired(phase,0)
-    process=guarded_popen(command,**kwargs)
-    try:
-        rc=process.wait(timeout=limit)
-        if rc:raise subprocess.CalledProcessError(rc,command)
-        return subprocess.CompletedProcess(command,rc)
-    finally:
-        # EOF asks the existing guardian to reap its whole owned tree, including
-        # children that detached into new sessions. Never kill by process name.
-        close_control(process)
-        try:process.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            process.kill();process.wait(timeout=5)
+    # A file cannot fill a pipe and deadlock wait(). Keep it open through owned
+    # cleanup so even a timeout retains the launcher's final refusal/escalation.
+    with tempfile.TemporaryFile() as errors:
+        process=guarded_popen(command,stderr=errors,**kwargs)
+        try:
+            try:
+                rc=process.wait(timeout=limit)
+                if rc:raise subprocess.CalledProcessError(rc,command)
+            finally:
+                # EOF asks the existing guardian to reap its whole owned tree,
+                # including children that detached into new sessions.
+                close_control(process)
+                try:process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill();process.wait(timeout=5)
+        except (OSError, subprocess.SubprocessError) as error:
+            errors.seek(0)
+            error.stderr=errors.read().decode('utf-8',errors='replace')
+            raise
+        errors.seek(0)
+        return subprocess.CompletedProcess(command,rc,stderr=errors.read().decode('utf-8',errors='replace'))
 
 
 def preserve_incomplete(path, agent):
@@ -127,9 +136,9 @@ def main():
     try:
         fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
         try:return acquire(a,deadline)
-        except (OSError,ValueError,subprocess.SubprocessError) as error:
+        except (OSError,ValueError,KeyError,subprocess.SubprocessError) as error:
             (a.directory/('.'+a.agent.lower()+'-position-failure.json')).write_text(
-                json.dumps(dict(status='POSITION_FAILED',agent=a.agent,reason=str(error)))+'\n')
+                json.dumps(dict(status='POSITION_FAILED',agent=a.agent,reason=failure_reason(error)))+'\n')
             raise
     finally:os.close(fd)
 
@@ -138,5 +147,5 @@ if __name__ == '__main__':
     try:
         sys.exit(main())
     except (OSError,ValueError,KeyError,subprocess.SubprocessError) as error:
-        print('POSITION REFUSED: '+str(error),file=sys.stderr)
+        print('POSITION REFUSED: '+failure_reason(error),file=sys.stderr)
         sys.exit(125)

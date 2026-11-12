@@ -437,26 +437,27 @@ class Producer:
             (self.state/('ESCALATE-agreement-'+sid)).unlink(missing_ok=True)
         except (OSError, ValueError, KeyError, TypeError, RuntimeError, Fatal, subprocess.SubprocessError) as error:
             input_error = not (directory/'inputs.md').exists() and isinstance(error, (ValueError, KeyError, TypeError, Fatal))
-            status.update(status='escalated' if isinstance(error, Disagreement) or input_error else 'failed', reason=str(error))
+            reason = pa.failure_reason(error)
+            status.update(status='escalated' if isinstance(error, Disagreement) or input_error else 'failed', reason=reason)
             if resume and awaiting_owner:
                 status['status'] = 'owner-decision'
             elif active == directory and not (directory/'round-1').exists():
                 d = directory/'round-1'
                 shutil.copytree(directory, d, ignore=shutil.ignore_patterns('round-*'))
-                row = dict(round=1, status='failed', differences=[], reason=str(error), files=debate.inventory(d))
+                row = dict(round=1, status='failed', differences=[], reason=reason, files=debate.inventory(d))
                 status['rounds'].append(row)
                 atomic_json(d/'status.json', row)
             elif active != directory and len(status['rounds']) < int(active.name.split('-')[-1]):
-                row = dict(round=int(active.name.split('-')[-1]), status='failed', differences=[], reason=str(error),
+                row = dict(round=int(active.name.split('-')[-1]), status='failed', differences=[], reason=reason,
                            files=debate.inventory(active))
                 status['rounds'].append(row)
                 atomic_json(active/'status.json', row)
             escalation = self.state/('ESCALATE-agreement-'+sid)
             if resume:
-                with escalation.open('a') as out: out.write('\nSelection refused: '+str(error)+'\n')
+                with escalation.open('a') as out: out.write('\nSelection refused: '+reason+'\n')
                 atomic_json(directory/'status.json', status); atomic_json(last, status)
                 return status
-            parts = [sid+' '+status['status']+': '+str(error), 'Round: '+str(directory)]
+            parts = [sid+' '+status['status']+': '+reason, 'Round: '+str(directory)]
             for agent in ('Codex', 'Claude'):
                 p = directory/(agent.lower()+'-position.md')
                 parts.append('\n## '+agent+' position\n'+(p.read_text() if p.exists() else 'Not available; no position was invented.'))

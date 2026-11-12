@@ -514,6 +514,35 @@ class ProducerTests(unittest.TestCase):
         self.assertFalse(self.reviewed)
         self.assertFalse(self.posted)
 
+    def test_launcher_stderr_reaches_failed_round_and_escalation(self):
+        spec = importlib.util.spec_from_file_location('refusal_cli', SUP/'agreement-producer.py')
+        cli = importlib.util.module_from_spec(spec); spec.loader.exec_module(cli)
+        reason = 'ISOLATION REFUSED: actual access escaped the declared sandbox surface'
+        for number in (1, 2):
+            with self.subTest(round=number):
+                self.p.launch = self.launch
+                self.debate_launcher(converge=99)
+                launch = self.p.launch
+                def refuse(directory, agent):
+                    current = 2 if directory.name == 'round-2' else 1
+                    if current == number:
+                        # Use the CLI's real subprocess adapter; no model/network.
+                        cli.run([sys.executable, '-c', 'import sys;print('+repr(reason)+',file=sys.stderr);sys.exit(125)'])
+                    return launch(directory, agent)
+                self.p.launch = refuse
+                out = self.produce()
+                directory = Path(out['directory'])
+                self.assertEqual(out['status'], 'failed')
+                self.assertIn(reason, out['reason'])
+                row = out['rounds'][-1]
+                self.assertEqual(row['round'], number)
+                self.assertEqual(row['reason'], out['reason'])
+                self.assertEqual(json.loads((directory/'status.json').read_text())['reason'],out['reason'])
+                self.assertEqual(json.loads((directory/f'round-{number}/status.json').read_text())['reason'],out['reason'])
+                self.assertIn(reason,(self.state/'ESCALATE-agreement-S1').read_text())
+                self.assertFalse(self.reviewed)
+                self.assertFalse(self.posted)
+
     def test_first_executable_wait_warns_after_thirty_minutes_and_resets(self):
         report = dict(result='PACKET_REQUEST', packet_requests=[dict(slice_id='S1', request='AGREEMENT')])
         ap.observe_wait(self.state, report, now=1000)
@@ -662,6 +691,26 @@ else:sys.exit(9)
                  lambda n:json.loads(posts.read_text()), self.p.owner_source,
                  primary_source=self.p.primary_source, slice_intent=self.slice)
         self.assertFalse((self.state/'agreement-wait.json').exists())
+
+        # The real CLI launch/reporting boundary must retain stderr too. Every
+        # path and command remains in this test's temporary state/fixture tree.
+        failed_state = self.root/'refused-state'
+        failed_agreements = self.root/'refused-agreements'
+        failed_command = list(command)
+        failed_command[failed_command.index('--state')+1] = str(failed_state)
+        failed_command[failed_command.index('--agreements')+1] = str(failed_agreements)
+        refusal = 'ISOLATION REFUSED: actual access escaped the declared sandbox surface'
+        failed_command[failed_command.index('--position-command-json')+1] = json.dumps([
+            sys.executable, '-c', 'import sys;print('+repr(refusal)+',file=sys.stderr);sys.exit(125)'])
+        result = subprocess.run(failed_command,capture_output=True,text=True,timeout=20)
+        self.assertEqual(result.returncode,1,result.stdout+result.stderr)
+        failed = json.loads(result.stdout)[0]
+        directory = Path(failed['directory'])
+        self.assertIn(refusal,failed['reason'])
+        self.assertIn(refusal,failed['rounds'][0]['reason'])
+        self.assertIn(refusal,(directory/'codex-launcher.log').read_text())
+        self.assertIn(refusal,(failed_state/'ESCALATE-agreement-S1').read_text())
+        self.assertIn(refusal,json.loads((failed_state/'agreement-producer-alert.json').read_text())['reason'])
 
     def test_automatic_inputs_require_hash_bound_owner_approval(self):
         import hashlib

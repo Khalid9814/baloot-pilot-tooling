@@ -71,6 +71,59 @@ class SetupTests(unittest.TestCase):
                 self.assertEqual([e['setup_path'] for e in setup], ['/usr', '/dev/null'])
                 self.assertTrue(all(e['phase'] == 'bwrap-setup' and not e['would_deny'] for e in setup))
 
+    def staging_sequence(self):
+        # Exact bwrap setup from trace.3680739, before mounting /newroot.
+        return ('1.110 chdir("/tmp")         = 0\n'
+                '1.120 mkdir("newroot", 0755) = 0\n'
+                '1.130 mount("newroot", "newroot", NULL, MS_MGC_VAL|MS_BIND|MS_REC|MS_SILENT, NULL) = 0\n'
+                '1.140 mkdir("oldroot", 0755) = 0\n'
+                '1.150 pivot_root("/tmp", "oldroot") = 0\n'
+                '1.160 chdir("/")            = 0\n')
+
+    def test_staging_pivot_keeps_exact_declared_setup_until_final_pivot(self):
+        self.setup.write_text(self.staging_sequence()+self.setup.read_text().replace(
+            '1.500 clone', '1.450 pivot_root(".", ".")  = 0\n1.500 clone'))
+        events = self.certify()
+        verify(self.root)
+        self.assertEqual([e['setup_path'] for e in events if e.get('phase') == 'bwrap-setup'],
+                         ['/usr', '/dev/null'])
+
+    def test_staging_pivot_never_grants_agent_or_post_handoff_access(self):
+        setup = self.staging_sequence()+self.setup.read_text()
+        agent = self.agent.read_text()
+        outside = 'openat(AT_FDCWD, "/newroot/usr", O_RDONLY|O_CLOEXEC|O_PATH) = 3</newroot/usr>\n'
+        for phase in ('after-final-pivot', 'after-clone', 'command-before-exec', 'agent'):
+            with self.subTest(phase=phase):
+                self.setup.write_text(setup.replace('1.500 clone',
+                    '1.350 pivot_root(".", ".") = 0\n'+
+                    ('1.400 '+outside if phase == 'after-final-pivot' else '')+'1.500 clone'))
+                self.agent.write_text(agent)
+                if phase == 'after-clone':
+                    self.insert(self.setup, '1.550 '+outside.rstrip())
+                elif phase == 'command-before-exec':
+                    self.agent.write_text('1.550 '+outside+agent)
+                elif phase == 'agent':
+                    self.insert(self.agent, '2.000 openat(AT_FDCWD, "/etc/shadow", O_RDONLY) = 3</etc/shadow>')
+                events = self.certify()
+                denied = [e for e in events if e.get('opened') and e['would_deny']]
+                self.assertEqual(len(denied), 1)
+                self.assertNotIn('phase', denied[0])
+                with self.assertRaisesRegex(ValueError, 'escaped'): verify(self.root)
+
+    def test_staging_pivot_requires_exact_successful_sequence_once(self):
+        sequence = self.staging_sequence()
+        original = self.setup.read_text()
+        for bad in (sequence.replace('"/tmp", "oldroot"', '"/other", "oldroot"'),
+                    sequence.replace('pivot_root("/tmp", "oldroot") = 0',
+                                     'pivot_root("/tmp", "oldroot") = -1 EPERM'),
+                    sequence.replace('1.120 mkdir("newroot", 0755) = 0\n', ''),
+                    sequence.replace('chdir("/")            = 0', 'chdir("/") = -1 EPERM'),
+                    sequence+sequence):
+            with self.subTest(sequence=bad):
+                self.setup.write_text(bad+original)
+                self.certify()
+                with self.assertRaisesRegex(ValueError, 'escaped'): verify(self.root)
+
     def test_undeclared_setup_denies(self):
         self.setup.write_text(self.setup.read_text().replace('/newroot/usr', '/newroot/etc/shadow'))
         events = self.certify()

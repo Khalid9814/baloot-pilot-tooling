@@ -17,6 +17,14 @@ HEX = re.compile(r'[0-9a-f]{64}')
 ATTESTATION = 'written from inputs.md only; I have not read any packet'
 
 
+def failure_reason(error):
+    """Subprocess exception strings omit stderr, including isolation refusals."""
+    stderr = getattr(error, 'stderr', None)
+    if isinstance(stderr, bytes):
+        stderr = stderr.decode('utf-8', errors='replace')
+    return str(error) + ('\n'+stderr if stderr else '')
+
+
 def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 

@@ -196,8 +196,13 @@ def main():
             def launch(directory, agent):
                 command = argv(a.position_command_json, [sys.executable, str(ROOT/'sup/packet-position.py')])
                 model = a.codex_model if agent == 'Codex' else a.claude_model
-                output = run([*command, '--agent', agent, '--directory', str(directory), '--repo', str(a.repo), '--model', model],
-                             env=dict(os.environ, PILOT_ISOLATION_STATE=str(a.state)))
+                try:
+                    output = run([*command, '--agent', agent, '--directory', str(directory), '--repo', str(a.repo), '--model', model],
+                                 env=dict(os.environ, PILOT_ISOLATION_STATE=str(a.state)))
+                except subprocess.SubprocessError as error:
+                    from packet_agreement import failure_reason
+                    (directory/(agent.lower()+'-launcher.log')).write_text(failure_reason(error))
+                    raise
                 (directory/(agent.lower()+'-launcher.log')).write_text(output)
             def review(directory, agent, packet):
                 if a.review_command_json:

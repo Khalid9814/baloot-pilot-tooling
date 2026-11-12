@@ -644,6 +644,8 @@ def main():
         if isinstance(error, TaskFailed):
             print('ISOLATION TASK FAILED: ' + reason, file=sys.stderr)
         elif mode != 'shadow':
+            if options.profile == 'position':
+                print('ISOLATION REFUSED: ' + reason, file=sys.stderr)
             escalate(run_id, reason)
         return failure_code
     finally:

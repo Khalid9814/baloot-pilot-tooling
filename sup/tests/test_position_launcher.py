@@ -44,7 +44,12 @@ class PositionLauncherTests(unittest.TestCase):
                          for key in pa.POSITION_KEYS)+'\n'
         self.launch_position(body, revision=True)
 
-    def launch_position(self, body, failure=None, revision=False):
+    def test_audit_refusal_emits_reason_as_well_as_escalation_path(self):
+        body = '\n'.join(key+': '+('["docs/x.md"]' if key == 'EXPECTED_FILES' else 'fixture')
+                         for key in pa.POSITION_KEYS)+'\n'
+        self.launch_position(body, audit_failure=True)
+
+    def launch_position(self, body, failure=None, revision=False, audit_failure=False):
         real=os.environ.get('PILOT_REAL_ISOLATION')=='1'
         with tempfile.TemporaryDirectory(prefix='position-launch-') as tmp:
             root=Path(tmp);work=root/'position';repo=work/'repo';repo.mkdir(parents=True)
@@ -81,7 +86,9 @@ class PositionLauncherTests(unittest.TestCase):
                 return ['/usr/bin/node',str(js),'-o',str(Path(result)/'answer')]
             guard=isolate.guarded_popen
             def fake_trace(command,**kw):
-                Path(command[command.index('-o')+1]+'.123').write_text('1.000 openat(AT_FDCWD, "/run/iso-agent-start", O_RDONLY) = 3</run/iso-agent-start>\n2.000 +++ exited with 0 +++\n')
+                Path(command[command.index('-o')+1]+'.123').write_text('1.000 openat(AT_FDCWD, "/run/iso-agent-start", O_RDONLY) = 3</run/iso-agent-start>\n'+
+                    ('1.500 openat(AT_FDCWD, "/etc/shadow", O_RDONLY) = 4</etc/shadow>\n' if audit_failure else '')+
+                    '2.000 +++ exited with 0 +++\n')
                 return guard(command[command.index('-e')+2:],**kw)
             class FixtureProxy:
                 def __init__(self,path,logfile,run_id,config_hash,hosts):
@@ -98,7 +105,19 @@ class PositionLauncherTests(unittest.TestCase):
                     stack.enter_context(patch.object(isolate,'preflight',return_value=None));stack.enter_context(patch.object(isolate,'sandbox',side_effect=fake_sandbox))
                     stack.enter_context(patch.object(isolate,'Proxy',FixtureProxy));stack.enter_context(patch.object(isolate,'guarded_popen',side_effect=fake_trace))
                 rc=isolate.main()
-                self.assertEqual(rc,1 if failure else 0,sys.stderr.getvalue()+sys.stderr.buffer.getvalue().decode())
+                diagnostic=sys.stderr.getvalue()+sys.stderr.buffer.getvalue().decode()
+                self.assertEqual(rc,125 if audit_failure else 1 if failure else 0,diagnostic)
+            if audit_failure:
+                reason='actual access escaped the declared sandbox surface'
+                self.assertIn('ISOLATION REFUSED: '+reason,diagnostic)
+                self.assertIn('ISOLATION ESCALATE ',diagnostic)
+                escalation=next(state.glob('ESCALATE-isolation-*'))
+                self.assertIn(reason,escalation.read_text())
+                receipt=json.loads(next((state/'isolation').glob('*/receipt.json')).read_text())
+                self.assertEqual(receipt['reason'],reason)
+                self.assertFalse(answer.exists())
+                self.assertTrue(rejected.is_file())
+                return
             if failure:
                 evidence=next((state/'isolation').iterdir())
                 receipt=json.loads((evidence/'receipt.json').read_text())

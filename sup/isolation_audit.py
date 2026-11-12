@@ -69,8 +69,9 @@ def trace_complete(path):
 def bwrap_setup_records(paths):
     """Recognize only the initial bwrap's direct namespace child, before handoff.
 
-    The production trace omits pivot_root. Its namespace child does setup,
-    then clones the command process. Never propagate setup status to that
+    Some traces omit pivot_root. With mount tracing enabled, bwrap first
+    pivots into its /tmp staging filesystem, builds /newroot, then pivots
+    into the finished root and clones the command. Never propagate status to that
     command, or grant it to a later exec of bwrap inside the sandbox.
     """
     logs = {p.suffix[1:]: p.read_text().splitlines() for p in paths}
@@ -91,9 +92,25 @@ def bwrap_setup_records(paths):
             return set()
         pid = child[1]
         records = set()
-        for entry in logs.get(pid, []):
+        entries = logs.get(pid, [])
+        staging = False
+        for index, entry in enumerate(entries):
             if re.match(boundary, record_fields(entry)):
-                break
+                # Bubblewrap's staging pivot is not the command handoff. Admit
+                # only its exact successful setup sequence, once, in this
+                # namespace child. A final/failed/other pivot remains a boundary.
+                sequence = [re.sub(r'\s+= 0$', ' = 0', re.sub(r'^\d+\.\d+ ', '', row))
+                            for row in entries[max(0, index-4):index+2]]
+                if not staging and sequence == [
+                        'chdir("/tmp") = 0',
+                        'mkdir("newroot", 0755) = 0',
+                        'mount("newroot", "newroot", NULL, MS_MGC_VAL|MS_BIND|MS_REC|MS_SILENT, NULL) = 0',
+                        'mkdir("oldroot", 0755) = 0',
+                        'pivot_root("/tmp", "oldroot") = 0',
+                        'chdir("/") = 0']:
+                    staging = True
+                else:
+                    break
             records.add((pid, entry))
         return records
     return set()

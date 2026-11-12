@@ -102,6 +102,43 @@ class Position(unittest.TestCase):
                     position.run_owned([sys.executable,'-c','import time;time.sleep(30)'],
                                        deadline=time.monotonic()+.25,phase=phase)
                 self.assertLess(time.monotonic()-start,5)
+
+    def test_real_owned_runner_captures_refusal_without_pipe_deadlock(self):
+        reason = 'ISOLATION REFUSED: actual access escaped the declared sandbox surface\n'
+        code = 'import sys;sys.stderr.write("x"*131072+"\\n"+'+repr(reason)+');sys.exit(125)'
+        with self.assertRaises(subprocess.CalledProcessError) as caught:
+            position.run_owned([sys.executable,'-c',code],time.monotonic()+5,'position')
+        self.assertEqual(caught.exception.returncode,125)
+        self.assertTrue(caught.exception.stderr.endswith(reason))
+        self.assertEqual(len(caught.exception.stderr),131073+len(reason))
+
+    def test_timeout_captures_stderr_emitted_during_owned_cleanup(self):
+        from unittest.mock import Mock
+        process = Mock()
+        process.wait.side_effect = [subprocess.TimeoutExpired('position',.25), 0]
+        reason = b'ISOLATION REFUSED: cleanup refusal\n'
+        def close(child):
+            self.assertIs(child,process)
+            launched.call_args.kwargs['stderr'].write(reason)
+        with patch.object(position,'guarded_popen',return_value=process) as launched, \
+                patch.object(position,'close_control',side_effect=close), \
+                self.assertRaises(subprocess.TimeoutExpired) as caught:
+            position.run_owned(['fixture'],time.monotonic()+.25,'position')
+        self.assertEqual(caught.exception.stderr,reason.decode())
+
+    def test_failure_record_retains_real_stderr_for_nonzero_and_timeout(self):
+        reason = 'ISOLATION REFUSED: actual access escaped the declared sandbox surface\n'
+        for error in (subprocess.CalledProcessError(125,['isolate'],stderr=reason),
+                      subprocess.TimeoutExpired(['isolate'],1,stderr=reason.encode()),
+                      KeyError('missing position metadata')):
+            with self.subTest(error=error), patch.object(position,'acquire',side_effect=error), \
+                    patch.object(sys,'argv',self.argv()), self.assertRaises(type(error)):
+                position.main()
+            record = json.loads((self.directory/'.codex-position-failure.json').read_text())
+            self.assertEqual(record['status'],'POSITION_FAILED')
+            self.assertEqual(record['agent'],'Codex')
+            self.assertEqual(record['reason'],position.failure_reason(error))
+            if not isinstance(error,KeyError): self.assertIn(reason,record['reason'])
     def test_F194_owned_cleanup_reaps_detached_grandchild_on_timeout(self):
         pidfile=self.root/'detached.pid'
         code='import subprocess,sys,time; p=subprocess.Popen([sys.executable,"-c","import time;time.sleep(30)"],start_new_session=True);open(sys.argv[1],"w").write(str(p.pid));time.sleep(30)'

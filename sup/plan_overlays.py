@@ -6,6 +6,22 @@ import re
 from plan_records import artifact
 
 
+def load_effective(path,state,repo,completions):
+    """Resolve downstream identities through the chooser's reviewed overlays."""
+    import importlib.util
+    from pathlib import Path
+    from plan_evidence import Provider
+    from plan_records import read_records
+    spec=importlib.util.spec_from_file_location('plan_identity_loader',Path(__file__).with_name('plan-next.py'))
+    loader=importlib.util.module_from_spec(spec);spec.loader.exec_module(loader)
+    plan=loader.load_plan(path)
+    provider=Provider(plan,state,repo,merged=[],open_prs=[])
+    source=Path(completions)
+    records=read_records(source.read_text() if source.exists() else '',
+        {s['slice_id'] for s in plan['slices']}|set(plan.get('ext_sources',{})))
+    return apply(plan,records,provider)
+
+
 def apply(plan,records,provider):
     from plan_completion import Completion
     result=copy.deepcopy(plan);applied=set()

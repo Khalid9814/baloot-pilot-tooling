@@ -34,8 +34,13 @@ def complete(pr,slice_,engine,ext=False,require_merged=True):
     if not identifies(pr,code,ext,pr.get('task_marker')):return False
     paths=p.changed_files(pr['number'])
     expected=slice_.get('expected_files') or p.packet_paths(code)
+    from pathlib import PurePosixPath
+    if (not isinstance(expected,list) or not expected or
+        any(not isinstance(x,str) or not x or PurePosixPath(x).is_absolute() or
+            str(PurePosixPath(x))!=x or '..' in PurePosixPath(x).parts or
+            any(c in x for c in '*?[]\\') for x in expected) or len(set(expected))!=len(expected)):return False
     # GitHub's actual diff is completion scope; prose packets are not parsed.
-    if not paths or (expected and not set(paths)<=set(expected)):return False
+    if not paths or not set(paths)<=set(expected):return False
     if not p.ci_green(head):return False
     try:r=merge_record(pr,p)
     except (ValueError,KeyError,TypeError,OSError):return False

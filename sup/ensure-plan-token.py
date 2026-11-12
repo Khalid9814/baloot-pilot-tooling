@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Set the admitted plan token in the body, refuse wrong-task title/body tokens."""
 import argparse
-import json
 import os
 from pathlib import Path
 import tempfile
@@ -23,8 +22,13 @@ def ensure(code,title_path,body_path,ids):
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('code');p.add_argument('title');p.add_argument('body')
-    p.add_argument('--plan',default='/home/khalid/work/codex-tasks/master-plan.json');a=p.parse_args()
-    plan=json.loads(Path(a.plan).read_text());ensure(a.code,a.title,a.body,{s['slice_id'] for s in plan['slices']})
+    p.add_argument('--plan',default='/home/khalid/work/codex-tasks/master-plan.json')
+    p.add_argument('--state',default='/home/khalid/work/baloot-autopilot3/baloot-state')
+    p.add_argument('--repo',default='/home/khalid/work/baloot-platform')
+    p.add_argument('--completions',default='/home/khalid/work/codex-tasks/plan-completions.tsv');a=p.parse_args()
+    from plan_overlays import load_effective
+    plan=load_effective(a.plan,a.state,a.repo,a.completions)
+    ensure(a.code,a.title,a.body,{s['slice_id'] for s in plan['slices']})
 
 
 if __name__=='__main__':main()

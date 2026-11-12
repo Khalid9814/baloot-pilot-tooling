@@ -42,7 +42,10 @@ if [ "${1:-}" = --selftest ]; then
   fi
   date -u +%FT%TZ > "$A/baloot-state/selftest.attempt"
   cp "$A/baloot-state/selftest.attempt" "$running"
-  timeout -k 5 600 bash "$A/sup/selftest.sh" > "$A/baloot-state/selftest.last" 2>&1; rc=$?
+  # Lesson 352: selftest.sh runs the whole offline enforcement suite, which grew from 598 tests (about 520 s) to 1107
+  # tests (500-830 s) with polish rounds 1-2; the 600 s budget killed a healthy run (rc 124). The budget matches the
+  # suite budget used everywhere else (1800 s); a real hang is still killed and reported.
+  timeout -k 5 1800 bash "$A/sup/selftest.sh" > "$A/baloot-state/selftest.last" 2>&1; rc=$?
   printf '%s rc=%s\n' "$(date -u +%FT%TZ)" "$rc" > "$st.tmp"
   if [ "$rc" != 0 ]; then
     spool_alert "CRITICAL: pilot self-test FAILED rc=$rc; see baloot-state/selftest.last" || exit 1
@@ -90,5 +93,5 @@ submit delivery 45 python3 "$A/sup/request-delivery.py"
 submit owner-ask 300 python3 "$A/sup/owner-ask.py"
 submit github-ask 300 bash "$A/sup/github-ask.sh"
 submit reminders 120 python3 "$A/sup/plan-reminders.py"
-submit selftest 650 bash "$A/watchdog.sh" --selftest
+submit selftest 1850 bash "$A/watchdog.sh" --selftest  # lesson 352: outer budget > inner 1800 s
 exit 0

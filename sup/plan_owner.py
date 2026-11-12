@@ -38,6 +38,8 @@ def token(name,text):
 def action_question(sid,row,question):
     """Closed positive contracts for approvals without an adopted plan question."""
     kind=row.get('kind')
+    if kind=='QUEUE-SCOPE':
+        return question==f'Approve queue scope for {sid} EXPECTED_FILES: '+json.dumps(row['expected_files'],ensure_ascii=False)+'?'
     if kind=='LOCAL-GATE-EXCEPTION':return question==f'Authorize LOCAL-GATE-EXCEPTION for {sid}?'
     if kind=='LOCAL-GATE-DISPOSITION':
         return bool(re.fullmatch(r'Approve LOCAL-GATE-DISPOSITION for '+re.escape(sid)+r' at [0-9a-f]{40}\?',question))

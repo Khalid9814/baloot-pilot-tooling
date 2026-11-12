@@ -27,6 +27,15 @@ def ready(pr,provider):
     return provider.independent_head(pr)
 
 
+def exact_scope(expected):
+    """Nonempty JSON list of unique, literal repository-relative file paths."""
+    from pathlib import PurePosixPath
+    return (isinstance(expected,list) and bool(expected) and
+            all(isinstance(x,str) and bool(x) and not PurePosixPath(x).is_absolute() and
+                str(PurePosixPath(x))==x and '..' not in PurePosixPath(x).parts and
+                not any(c in x for c in '*?[]\\') for x in expected) and len(set(expected))==len(expected))
+
+
 def complete(pr,slice_,engine,ext=False,require_merged=True):
     p=engine.provider;head=pr['head']['sha'];code=slice_['slice_id']
     def refuse(condition,detail):
@@ -37,12 +46,9 @@ def complete(pr,slice_,engine,ext=False,require_merged=True):
     if not require_merged and not p.up_to_date(head):return refuse('up_to_date','current head does not contain origin/main')
     if not identifies(pr,code,ext,pr.get('task_marker')):return refuse('identifies','PR does not identify '+code)
     paths=p.changed_files(pr['number'])
-    expected=slice_.get('expected_files') or p.packet_paths(code)
-    from pathlib import PurePosixPath
-    if (not isinstance(expected,list) or not expected or
-        any(not isinstance(x,str) or not x or PurePosixPath(x).is_absolute() or
-            str(PurePosixPath(x))!=x or '..' in PurePosixPath(x).parts or
-            any(c in x for c in '*?[]\\') for x in expected) or len(set(expected))!=len(expected)):return refuse('expected_files','missing/invalid exact EXPECTED_FILES JSON list for '+code)
+    expected=slice_.get('expected_files')
+    if not slice_.get('queue_registered'):expected=expected or p.packet_paths(code)
+    if not exact_scope(expected):return refuse('expected_files','missing/invalid exact EXPECTED_FILES JSON list for '+code)
     # GitHub's actual diff is completion scope; prose packets are not parsed.
     if not paths or not set(paths)<=set(expected):return refuse('expected_files','empty diff or changed files outside admitted scope: '+repr(set(paths)-set(expected)))
     if not p.ci_green(head):return refuse('ci_green','exact-head required checks are not green')

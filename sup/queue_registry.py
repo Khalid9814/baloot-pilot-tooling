@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Owner-approved queue identities, outside the frozen plan; never merge grants.
 
-Only `add` writes approved-queue-tasks.tsv. Both producer and consumers verify
+Only `add` and `replace` write approved-queue-tasks.tsv. Producers and consumers verify
 all rows from source bytes on every call. A bad row poisons the overlay instead
 of disappearing and allowing an otherwise ambiguous identity to resolve.
 """
@@ -20,6 +20,7 @@ from plan_owner import CHAIN, Owner
 from plan_records import sha
 
 NAME = 'approved-queue-tasks.tsv'
+AUDIT = 'approved-queue-tasks.audit.jsonl'
 DECISION_KEY = 'APPROVED-QUEUE-REGISTRY'
 DECISION_REF = 'ledger:2026-11-12T06:58:41Z#L2742'
 DECISION_BLOCK = ('- 2026-11-12T06:58:41Z OWNER chat APPROVED-QUEUE-REGISTRY Question: '
@@ -87,6 +88,24 @@ def dependencies(text, plan):
     return result
 
 
+def scope(provider, entry, raw, required=False):
+    from plan_evidence import Provider
+    from plan_pr import exact_scope
+    text = raw.decode()
+    paths = Provider.packet_paths(provider, entry['code'], packet_raw=raw)
+    citations = re.findall(r'^SCOPE_OWNER_APPROVAL:([^\n]*)$', text, re.M)
+    if required or citations:
+        if citations != [' ' + entry['owner']['evidence_url']]:
+            raise ValueError('packet must cite exactly its scope owner approval')
+        if len(re.findall(r'^EXPECTED_FILES:', text, re.M)) != 1:
+            raise ValueError('packet must have exactly one EXPECTED_FILES field')
+        if not exact_scope(paths): raise ValueError('replacement needs an exact nonempty EXPECTED_FILES JSON list')
+        provider.owner.approved(entry['code'], dict(entry['owner'], kind='QUEUE-SCOPE', expected_files=paths))
+    else:
+        provider.owner.approved(entry['code'], entry['owner'])
+    return paths
+
+
 def verify(provider, data):
     result = {}
     adopted = {s['slice_id'] for s in provider.plan['slices']} | set(provider.plan.get('ext_sources', {}))
@@ -99,13 +118,12 @@ def verify(provider, data):
         for field in ('owner', 'decision'):
             if receipt(provider.owner, entry[field]['evidence_url']) != entry[field]:
                 raise ValueError('queue ' + field + ' chain receipt mismatch')
-        provider.owner.approved(code, entry['owner'])
+        paths = scope(provider, entry, raw)
         decision = provider.owner.block(entry['decision']['evidence_url'], entry['decision']['evidence_sha256'])
         if decision != DECISION_BLOCK: raise ValueError('missing exact registry owner decision')
         provider.owner.current(DECISION_KEY, entry['decision'], decision, {})
-        from plan_evidence import Provider
         result[code] = dict(slice_id=code, objective=code, depends_on=dependencies(raw.decode(), provider.plan),
-                            expected_files=Provider.packet_paths(provider, code, packet_raw=raw))
+                            expected_files=paths, queue_registered=True)
     return result
 
 
@@ -133,19 +151,49 @@ def tasks(provider):
 
 def add(provider, code, packet_path, owner_reference, decision_reference=DECISION_REF):
     """Append only verified entries; no owner-ledger writes and no plan mutation."""
+    return publish(provider, code, packet_path, owner_reference, decision_reference, replacing=False)
+
+
+def replace(provider, code, packet_path, owner_reference, decision_reference=DECISION_REF):
+    """Replace one row using a NEW retained scope-approved packet; audit first."""
+    return publish(provider, code, packet_path, owner_reference, decision_reference, replacing=True)
+
+
+def publish(provider, code, packet_path, owner_reference, decision_reference, replacing):
     root = provider.state
-    path = Path(packet_path).absolute().relative_to(root.absolute())
-    raw = packet(provider, str(path), code)
-    entry = dict(code=code, packet=str(path), packet_sha256=sha(raw),
-                 owner=receipt(provider.owner, owner_reference), decision=receipt(provider.owner, decision_reference))
     # Serialize producers and atomically publish complete registry bytes.
     fd = os.open(root/'.approved-queue-tasks.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        path = Path(packet_path).absolute().relative_to(root.absolute())
+        raw = packet(provider, str(path), code)
+        entry = dict(code=code, packet=str(path), packet_sha256=sha(raw),
+                     owner=receipt(provider.owner, owner_reference), decision=receipt(provider.owner, decision_reference))
         data = load(provider)
+        old = None
+        if replacing:
+            matches = [i for i, row in enumerate(data) if row['code'] == code]
+            if len(matches) != 1: raise ValueError('replace needs exactly one existing registry row')
+            index = matches[0]; old = data[index]
+            if old['packet'] == str(path) or not re.fullmatch(r'priority-task\.taken-[A-Za-z0-9_-]+\.md', str(path)):
+                raise ValueError('replacement must use a new retained taken packet')
+            # The old owner's receipt is normally superseded by scope approval.
+            # Retire that row verbatim; all other rows must still verify fully.
+            verify(provider, data[:index] + data[index+1:])
+            scope(provider, entry, raw, required=True)
+            data[index] = entry
+        else:
+            verify(provider, data)
+            data.append(entry)
         verify(provider, data)
-        data.append(entry)
-        verify(provider, data)
+        if replacing:
+            # An intent may survive a failed/crashed publish. The registry bytes
+            # decide whether it took effect; old/new rows and digests are retained.
+            audit = dict(action='replace-intent', old=old, new=entry,
+                         old_registry_sha256=sha(provider.file(root/NAME)), new_registry_sha256=sha(encode(data)))
+            audit_fd = os.open(root/AUDIT, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(audit_fd, 'a') as f:
+                f.write(json.dumps(audit, sort_keys=True) + '\n'); f.flush(); os.fsync(f.fileno())
         with tempfile.NamedTemporaryFile(dir=root, prefix='.queue-registry-', delete=False) as f:
             tmp = Path(f.name)
             try:
@@ -157,7 +205,7 @@ def add(provider, code, packet_path, owner_reference, decision_reference=DECISIO
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('command', choices=['add'])
+    ap.add_argument('command', choices=['add', 'replace'])
     ap.add_argument('--state', required=True)
     ap.add_argument('--code', required=True)
     ap.add_argument('--packet', required=True)
@@ -172,7 +220,8 @@ def main():
         p.plan = json.loads(Path(a.plan).read_text())
         p.owner = Owner(p.plan, lambda: p.file(Path(a.tasks)/'claude-ledger.md').decode(),
                         lambda: p.file(Path(a.tasks)/'owner-answers.chain.tsv').decode())
-        print(json.dumps(add(p, a.code, a.packet, a.owner, a.decision), sort_keys=True))
+        operation = replace if a.command == 'replace' else add
+        print(json.dumps(operation(p, a.code, a.packet, a.owner, a.decision), sort_keys=True))
     except (ValueError, KeyError, TypeError, OSError) as exc:
         ap.exit(1, 'queue registration refused: ' + str(exc) + '\n')
 

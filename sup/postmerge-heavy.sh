@@ -8,12 +8,15 @@
 # Usage: sup/postmerge-heavy.sh <pr> <merge-sha>   exit 0 = recorded pass
 set -uo pipefail
 pr=$1; sha=$2; repo=/home/khalid/work/baloot-platform; S=/home/khalid/work/baloot-autopilot3/baloot-state
+tools=${CODEX_TASKS_DEVTOOLS:-/home/khalid/work/codex-tasks/devtools}
 [[ "$pr" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "usage: <pr> <full 40-hex merge sha>" >&2; exit 2; }
 mc=$(gh pr view "$pr" -R Khalid9814/baloot-platform --json state,mergeCommit --jq 'select(.state=="MERGED") | .mergeCommit.oid' 2>/dev/null)
 [ "$mc" = "$sha" ] || { echo "PR #$pr mergeCommit is '${mc:-none}', not $sha; refusing" >&2; exit 2; }
-for _fr in "$HOME/development/flutter" "$HOME/flutter" /opt/flutter; do
-  [ -x "$_fr/bin/flutter" ] && { export FLUTTER_ROOT="$_fr"; export PATH="$_fr/bin:$_fr/bin/cache/dart-sdk/bin:$PATH"; break; }
-done
+if [ -z "${FLUTTER_ROOT:-}" ]; then
+  for _fr in "$HOME/development/flutter" "$HOME/flutter" /opt/flutter; do
+    [ -x "$_fr/bin/flutter" ] && { export FLUTTER_ROOT="$_fr"; break; }
+  done
+fi
 git -C "$repo" fetch -q origin main || exit 3
 git -C "$repo" merge-base --is-ancestor "$sha" origin/main || { echo "$sha is not on origin/main" >&2; exit 2; }
 wt=$(mktemp -d /tmp/postmerge-$pr.XXXX); keep_evidence=0
@@ -27,6 +30,20 @@ cleanup() {
 trap cleanup EXIT
 git -C "$repo" worktree add -q --detach "$wt/r" "$sha" || exit 3
 L="$wt/postmerge.log"; rc=0; attempt=()
+# Participate in the PR gate's host-wide reservation before any heavy setup.
+# Waiting has its own capacity budget, outside both setup and execution timers.
+t0=$SECONDS; waited=0
+while :; do
+  for l in "${S%/baloot-state}/.gate.lock" $([ "${BALOOT_HEAVY_LOCKS:-1}" -ge 2 ] && echo "${S%/baloot-state}/.gate.lock.2"); do
+    exec 6>"$l" || exit 3
+    if flock -n 6; then break 2; fi
+    exec 6>&-
+  done
+  [ "$waited" = 1 ] || echo '=== CAPACITY: postmerge queued for host heavy gate reservation' >> "$L"
+  waited=1
+  [ $((SECONDS - t0)) -lt 5400 ] || { echo 'postmerge capacity wait timed out; gate not started' >&2; exit 3; }
+  sleep 5
+done
 # One deadline for all setup, including nested reinstall commands. Match the
 # existing gate launcher cache preference and bounded network fetch policy.
 setup_deadline=$((SECONDS + 900))
@@ -43,13 +60,27 @@ step() {  # step <label> <dir> <cmd...>: runs, records command + exit code + out
 step npm-root . npm ci --ignore-scripts --no-audit --no-fund || rc=10
 [ "$rc" = 0 ] && { step npm-api apps/api npm ci --ignore-scripts || rc=11; }
 if [ "$rc" = 0 ] && [ -f "$wt/r/apps/mobile/pubspec.yaml" ]; then
-  command -v flutter >/dev/null || { echo "=== INSTALL flutter-pub-get EXIT 127 (flutter not found)" >> "$L"; rc=12; }
+  # Reuse the affected-Dart resolver and its repository/Flutter/Dart pin checks.
+  step flutter-sdk . python3 - "$tools" "$wt/r" "$wt/flutter-root" <<'PYSDK' || rc=12
+import sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+from gate_dart_inputs import pinned_flutter
+sdk,_=pinned_flutter(Path(sys.argv[2]))
+Path(sys.argv[3]).write_text(str(sdk))
+print('validated Flutter SDK:',sdk)
+PYSDK
+  if [ "$rc" = 0 ]; then
+    FLUTTER_ROOT=$(cat "$wt/flutter-root") || rc=12
+    export FLUTTER_ROOT
+    export PATH="$FLUTTER_ROOT/bin:$FLUTTER_ROOT/bin/cache/dart-sdk/bin:$PATH"
+  fi
   [ "$rc" = 0 ] && { step flutter-pub-get apps/mobile timeout 600 flutter pub get --enforce-lockfile || rc=12; }
 fi
 if [ "$rc" = 0 ]; then
   attempt=(--attempt-pr "$pr")
   echo "=== GATE: gate.py --base $sha~1" >> "$L"
-  timeout 5400 /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate.py "$wt/r" --base "$sha~1" >> "$L" 2>&1; rc=$?
+  python3 "$tools/gate_slot_run.py" -- timeout 5400 /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate.py "$wt/r" --base "$sha~1" >> "$L" 2>&1; rc=$?
   echo "=== GATE EXIT $rc" >> "$L"
 fi
 if [ "${#attempt[@]}" = 0 ]; then

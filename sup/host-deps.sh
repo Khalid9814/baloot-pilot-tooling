@@ -26,7 +26,8 @@ for t in python3 strace socat bwrap node codex gh flutter; do
       # Lesson 354: starting the flutter tool takes more than 4 s when the host is loaded (load average 18 with
       # parallel fixers), so the probe reported a present SDK as missing. The SDK records its own installed version;
       # an executable launcher plus a readable version record proves the same thing without starting the tool.
-      _fv="$(dirname "$(dirname "$executable")")/bin/cache/flutter.version.json"
+      _real_flutter=$(readlink -f -- "$executable")
+      _fv="$(dirname "$(dirname "$_real_flutter")")/bin/cache/flutter.version.json"
       if version=$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));print("Flutter",d["frameworkVersion"],d.get("channel",""))' "$_fv" 2>&1); then state=present; fi
     elif version=$(timeout -k 1 4 "$executable" $option 2>&1); then state=present; fi
   fi

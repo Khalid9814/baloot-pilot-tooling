@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 from urllib.parse import urlparse
 from plan_owner import Owner
 from plan_records import sha,HEX40
@@ -61,9 +62,10 @@ class Provider:
         self.memo[key]=data;return data
 
     def git(self,*args):
-        # Git graph/diff evidence never executes repository hooks, textconv or external diff.
-        r=subprocess.run(['git','-c','core.hooksPath=/dev/null','-c','diff.external=',
-                          '-c','core.fsmonitor=false','-C',str(self.repo),*args],capture_output=True,text=True,timeout=120)
+        # Use the chooser/regate boundary, including its environment, replacement
+        # and graft protection and local configuration inspection.
+        r=subprocess.run([sys.executable,str(SUP/'pilot_git.py'),'-C',str(self.repo),*args],
+                         capture_output=True,text=True,timeout=120)
         self.inputs['git:'+json.dumps(args)]=json.dumps(dict(returncode=r.returncode,stdout=r.stdout,stderr=r.stderr)).encode()
         return r
 

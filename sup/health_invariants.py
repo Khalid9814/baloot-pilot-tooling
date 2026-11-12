@@ -214,20 +214,18 @@ def nochange_alerts(paths, now, state=None):
             actionable=[]
             for pr,row in recent['by_pr'].items():
                 if str(pr) not in opened or row['count']<2:continue
-                # Existing supervisor handled records are a per-PR incident boundary,
-                # never an authorization to resume or to merge.
-                handled=[p.stat().st_mtime for p in root.glob(f'ESCALATE-{pr}.handled*') if p.is_file() and not p.is_symlink()]
-                # Lesson 336: an owner CONTINUE decision (owner-continue-<pr>) restarts the PR's no-change count.
-                cont=root/f'owner-continue-{pr}'
-                if cont.is_file() and not cont.is_symlink():handled.append(cont.stat().st_mtime)
-                cutoff=max([since,*handled])
-                if cutoff>epoch:raise ValueError(f'future owner handling boundary for PR #{pr}')
-                after=module.collect([Path(p) for p in paths],now,hours=(epoch-cutoff)/3600)
-                count=after['by_pr'].get(str(pr),{}).get('count',0)
-                if count<2:continue
+                # Logs remain detection only. Authoritative repair transactions
+                # enforce the owner's stop; handled files and mtime cannot resume it.
+                try:from . import pr_lifecycle
+                except ImportError:import pr_lifecycle
+                central=pr_lifecycle.transact(root,int(pr),'state')
+                if not central['stopped']:
+                    alerts['nochange-owner-observation']=('WARN',f'log detector reports PR #{pr}; central confirmed epoch has {central["count"]} no-change rounds; detection cannot stop work')
+                    continue
+                cutoff=since;count=central['count']
                 actionable.append(str(pr));dest=root/f'ESCALATE-{pr}'
                 # Publish without check-then-truncate: preserve concurrent, specific
-                # prep/supervisor evidence. Shared stop transaction is a separate task.
+                # prep/supervisor evidence. The central claim-held stop remains authoritative.
                 fd,tmp=tempfile.mkstemp(prefix='.nochange-escalation-',dir=root)
                 try:
                     with os.fdopen(fd,'w') as f:

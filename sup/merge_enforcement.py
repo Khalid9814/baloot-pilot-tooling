@@ -163,6 +163,8 @@ def policy_gate(plan, state, pr, sid, started, done, exception=False, round3_fai
 
 
 def candidate(repo, state, pr):
+    from pr_lifecycle import transact
+    transact(state,pr,'check')
     import hashlib
     row = json.loads(run(['gh','api',f'repos/Khalid9814/baloot-platform/pulls/{pr}']))
     head = row['head']['sha']
@@ -201,6 +203,8 @@ def plan_environment(a,plan,pn=None):
         spec=importlib.util.spec_from_file_location('plan_next_merge',SUP/'plan-next.py')
         pn=importlib.util.module_from_spec(spec);spec.loader.exec_module(pn)
     plan=pn.load_plan(a.plan)
+    problems=pn.executable_problems(plan,getattr(a,'receipt',pn.DEF['receipt']))
+    if problems:raise ValueError('installed plan is not executable: '+'; '.join(problems))
     ns=argparse.Namespace(state=a.state,repo=a.repo,prs_json=None,merged_json=None,merged_since=None,
         plan_obj=plan,agreements=str(TASKS/'packet-agreements'),plan=a.plan,completions=str(TASKS/'plan-completions.tsv'))
     return pn.real_env(ns)
@@ -243,6 +247,9 @@ def main(argv=None):
             return 0
         env=plan_environment(a,plan)
         if not hasattr(env,'completion'):raise ValueError('completion verifier unavailable')
+        # The environment reloaded and authenticated the source. Policy and
+        # completion must use that same effective plan, even across replacement.
+        plan=env.completion.plan
         if a.command=='merge':
             candidate(a.repo,a.state,a.pr)
             sid=env.completion.identity_for(a.pr)

@@ -6,19 +6,7 @@
 # (review.sh --mark | evidence + guidance + needs-fix label | follow-up queue items | aqar-log line).
 # Local fallback qualification is tracked by G035; prefer the current cloud policy.
 review_input() { # Disposition identity excludes labels changed by collection itself.
-  local pr=$1 metadata discussion threads f
-  metadata=$(GH_NOCACHE=1 gh api "repos/$R/pulls/$pr" --jq '{title,body,base:.base.sha,head:.head.sha}') || return 1
-  [ -n "$metadata" ] || return 1
-  discussion=$(GH_NOCACHE=1 gh api "repos/$R/issues/$pr/comments?per_page=100" --paginate --slurp |
-    jq -c '[.[][] | {id,body,updated_at}]') || return 1
-  threads=$(GH_NOCACHE=1 gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100){pageInfo{hasNextPage} nodes{id,isResolved,comments(last:1){nodes{id,body,updatedAt}}}}}}}' -f o="${R%/*}" -f r="${R#*/}" -F n="$pr" --jq '.data.repository.pullRequest.reviewThreads') || return 1
-  [ -n "$discussion" ] && [ -n "$threads" ] && [ "$threads" != null ] || return 1
-  { printf '%s\n' "$metadata" "$discussion" "$threads"
-    for f in "$S/evidence-$pr.md" "$S/guidance-$pr.md" "$S/required-$pr.txt"; do
-      printf '%s\n' "${f##*/}"
-      [ ! -e "$f" ] || cat "$f" || return 1
-    done
-  } | sha256sum | cut -d' ' -f1
+  python3 "$A/sup/review_contract.py" snapshot --state "$S" --pr "$1"
 }
 
 
@@ -104,14 +92,16 @@ fi
 # Use the same reservation as prep on the authoritative host. claim.sh holds its
 # global mutex only for the short reservation, never across a network operation.
 REVIEW_CLAIM=
+REVIEW_CLAIM_GENERATION=
 review_release() {
-  [ -z "$REVIEW_CLAIM" ] || BALOOT_STATE="$S" timeout 35 bash "$A/sup/claim.sh" release "$REVIEW_CLAIM" khalidWorks "$$"
+  [ -z "$REVIEW_CLAIM" ] || BALOOT_STATE="$S" timeout 35 bash "$A/sup/claim.sh" release "$REVIEW_CLAIM" khalidWorks "$$" "$REVIEW_CLAIM_GENERATION"
   REVIEW_CLAIM=
+  REVIEW_CLAIM_GENERATION=
 }
 review_claim() {
   review_release
   [ "${BALOOT_HOST:-khalidWorks}" = khalidWorks ] || return 1
-  BALOOT_STATE="$S" timeout 35 bash "$A/sup/claim.sh" claim "$1" khalidWorks "$$" || return 1
+  REVIEW_CLAIM_GENERATION=$(BALOOT_STATE="$S" timeout 35 bash "$A/sup/claim.sh" claim "$1" khalidWorks "$$") || return 1
   REVIEW_CLAIM=$1
 }
 trap review_release EXIT
@@ -159,27 +149,31 @@ settle_pending_pass() { # Retire only this attempt's unchanged repair dispositio
 save_review_evidence() {
   local tmp
   tmp=$(mktemp "$S/.review-evidence.XXXXXX") || return 1
-  cat > "$tmp" && mv -fT "$tmp" "$S/evidence-$n.md" || { rm -f "$tmp"; return 1; }
+  cat > "$tmp" || { rm -f "$tmp"; return 1; }
+  python3 "$A/sup/review_contract.py" output --state "$S" --pr "$n" --head "$h" --attempt "$attempt" --source-id "$publication_id" --kind evidence --file "$tmp" || { rm -f "$tmp"; return 1; }
+  mv -fT "$tmp" "$S/evidence-$n.md" || { rm -f "$tmp"; return 1; }
 }
 
 save_review_guidance() {
-  local tmp
+  local tmp block
   tmp=$(mktemp "$S/.review-guidance.XXXXXX") || return 1
+  block=$(mktemp "$C/results/.guidance-block.XXXXXX") || { rm -f "$tmp"; return 1; }
+  cat > "$block" || { rm -f "$tmp" "$block"; return 1; }
+  python3 "$A/sup/review_contract.py" output --state "$S" --pr "$n" --head "$h" --attempt "$attempt" --source-id "$publication_id" --kind guidance --file "$block" || { rm -f "$tmp" "$block"; return 1; }
   # Deduplication never bypasses admission: a legacy or subsequently edited
   # draft with this marker must pass the same validator on every retry.
   if grep -qF "## AUTOREVIEW head $h job $t0 cursor $cursor" "$S/guidance-$n.md" 2>/dev/null; then
-    cat > /dev/null
-    cp "$S/guidance-$n.md" "$tmp" || { rm -f "$tmp"; return 1; }
+    cp "$S/guidance-$n.md" "$tmp" || { rm -f "$tmp" "$block"; return 1; }
   else
     { [ ! -e "$S/guidance-$n.md" ] || cat "$S/guidance-$n.md"; } > "$tmp" &&
-      cat >> "$tmp" || { rm -f "$tmp"; return 1; }
+      cat "$block" >> "$tmp" || { rm -f "$tmp" "$block"; return 1; }
   fi
   if ! timeout 120 bash "$A/sup/publish-guidance.sh" "$n" "$tmp" >> "$LOG" 2>&1; then
     cp "$tmp" "$C/results/${attempt:-legacy}.guidance-rejected.md"
     printf '%s review-guidance-rejected %s\n' "$n" "$C/results/${attempt:-legacy}.guidance-rejected.md" > "$S/ESCALATE-reviewguidance-$n"
-    rm -f "$tmp"; return 1
+    rm -f "$tmp" "$block"; return 1
   fi
-  rm -f "$tmp"
+  rm -f "$tmp" "$block"
 }
 
 publish_followups() ( # Proposal publication and registry acknowledgement are recoverable.
@@ -343,6 +337,20 @@ JOB
   fi
   _result_tmp=$(mktemp "$C/results/.result.XXXXXX") || continue
   printf '%s\n' "$result" > "$_result_tmp" && mv -fT "$_result_tmp" "$C/results/$attempt.json" || { rm -f "$_result_tmp"; continue; }
+  # Collector alone binds fetched publication coordinates to the owned deployment.
+  _publication_rc=0
+  python3 "$A/sup/review_contract.py" publish --state "$S" --pr "$n" --head "$h" \
+      --comment "$C/results/$attempt.json" --deployment "$S/review-deployments/$attempt.json" || _publication_rc=$?
+  if [ "$_publication_rc" = 3 ]; then
+    mv "$C/results/$attempt.json" "$C/results/$attempt.stale-input.json"
+    rm -f "$b" "$AR/done/$n-$h"
+    log "owned review inputs changed #$n; result retired and review rearmed"
+    continue
+  elif [ "$_publication_rc" != 0 ]; then
+    log "review publication/coverage refused #$n; result retained for recovery"
+    continue
+  fi
+  publication_id=$(printf '%s' "$result" | jq -r '.id') || continue
   v=$(printf '%s\n' "$body" | grep -oE "^Claude review (PASS|CHANGES REQUESTED) at head $h" | tail -1 | awk '{print ($3=="PASS") ? "PASS" : "CHANGES"}')
   ts=$(date -u +%FT%TZ)
   # Lesson 204 (owner 2026-11-10 «طبقه»): a head in a review batch is reviewed while a prep slot still holds the PR (autopilot:preparing:
@@ -380,6 +388,7 @@ JOB
           mv -fT "$_pending" "$C/results/$attempt.pending-evidence.md" || { rm -f "$_pending"; continue; }
         # Exclusive creation preserves any independent blocker that predates
         # the pending PASS. The pending disposition still has its own channel.
+        python3 "$A/sup/review_contract.py" output --state "$S" --pr "$n" --head "$h" --attempt "$attempt" --source-id "$publication_id" --kind evidence --file "$C/results/$attempt.pending-evidence.md" || continue
         if [ ! -e "$S/evidence-$n.md" ] && [ ! -L "$S/evidence-$n.md" ]; then
           _pending_copy=$(mktemp "$S/.pending-evidence.XXXXXX") || continue
           if ! cp "$C/results/$attempt.pending-evidence.md" "$_pending_copy" ||
@@ -471,8 +480,7 @@ FINDINGS
   fi
   # The supervisor completes admission before proposals can enter an executable queue.
   publish_followups || { log "follow-up proposal publication failed #$n; verdict retained"; continue; }
-  _input=$(review_input "$n") || continue
-  printf '%s\n' "$_input" > "$AR/done/$n-$h" || continue
+  printf '%s\n' "$input_id" > "$AR/done/$n-$h" || continue
   rm -f "$b"
   log "done review #$n ${h:0:8} cloud=$sid VERDICT ${v:-NO-VERDICT}"
 done
@@ -555,10 +563,12 @@ while read -r n h l; do
   [[ "$_review_base" =~ ^[0-9a-f]{40}$ ]] || continue
   jobmsg+=$'\n'"REVIEW BASE: $_review_base. For deleted or old-side findings use target=deleted-file or base-file and base=$_review_base. Use line=1 for an empty-file content finding."
   jobmsg+=$'\n\n'"Copy these exact identity lines into your NEW verdict comment:"$'\n'"REVIEW-ATTEMPT: $attempt"$'\n'"REVIEW-INPUT: $input_id"
+  mkdir -p "$S/review-deployments" || continue
   _receipt=$(mktemp "$C/deployments/.receipt.XXXXXX") || continue
-  jq -n --arg attempt "$attempt" --arg session "$sid" --arg head "$h" --arg base "$_review_base" --arg input "$input_id" --arg policy "$_system_sha" --arg lessons "$_policy_sha" --argjson time "$now" \
-    '{attempt:$attempt,session:$session,head:$head,base:$base,input_sha256:$input,policy_sha256:$policy,lessons_sha256:$lessons,dispatched_at:$time}' > "$_receipt" &&
+  jq -n --argjson pr "$n" --arg attempt "$attempt" --arg session "$sid" --arg head "$h" --arg base "$_review_base" --arg input "$input_id" --arg policy "$_system_sha" --arg lessons "$_policy_sha" --argjson time "$now" \
+    '{pr:$pr,attempt:$attempt,session:$session,head:$head,base:$base,input_sha256:$input,policy_sha256:$policy,lessons_sha256:$lessons,dispatched_at:$time}' > "$_receipt" &&
     mv -fT "$_receipt" "$C/deployments/$attempt.json" || { rm -f "$_receipt"; continue; }
+  cp "$C/deployments/$attempt.json" "$S/review-deployments/$attempt.json" || continue
   # A reservation survives a crash or an ambiguous remote acknowledgement. The
   # session cannot be assigned again until its result or an explicit reconciliation.
   _reservation=$(mktemp "$C/busy/.reserve.XXXXXX") || continue

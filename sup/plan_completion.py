@@ -7,7 +7,7 @@ import json
 import re
 from pathlib import Path
 from plan_records import artifact, independent, sha, utc
-from plan_owner import other_branch
+from plan_branches import BRANCHES, choice, untaken
 from plan_pr import identifies, complete, ready
 
 
@@ -61,7 +61,7 @@ class Completion:
     def not_needed(self,s):
         if not s.get('conditional_on'):return False
         answers=self.branch_answers(s)
-        return other_branch(s['slice_id'],answers)
+        return untaken(s['slice_id'],answers)
 
     def deferred_owners(self):
         out=set()
@@ -219,7 +219,9 @@ class Completion:
                     a=self.provider.owner.answer(sid,row)
                     from plan_owner import AFFIRM
                     choices = self.provider.allowed_answers(sid)
-                    if sid in STAGING:
+                    if sid in BRANCHES:
+                        result=choice(sid,a['answer']) is not None
+                    elif sid in STAGING:
                         # Branch (a) permits credential-free work; branch (b)
                         # admits only recording the owner's independently reviewed run.
                         result=bool(staging_choice(sid, a['answer']))
@@ -399,6 +401,7 @@ class Completion:
         return self.replan_status
 
     def _admission_problem(self,s,historical_pr=None):
+        if s.get('scope_resolution_problem'):return s['scope_resolution_problem']
         if s['slice_id'] in self.deferred():return 'DEFERRED_BY_OWNER'
         if self.not_needed(s):return 'NOT_NEEDED: owner selected the other branch'
         if s.get('owner_gate') or s.get('owner_gate_item'):

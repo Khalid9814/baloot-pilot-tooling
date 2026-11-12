@@ -43,9 +43,9 @@ t=$(mktemp); for val in "2026-11-09T07:23Z" "1794208985000" "9999999999"; do ech
   if [[ $_tu =~ ^[0-9]{10}$ ]] && [ "$(date +%s)" -lt "$_tu" ] && [ "$_tu" -le $(( $(stat -c %Y "$t") + 86400 )) ]; then bad "trial parse accepted '$val'"; else ok "trial parse rejects '$val'"; fi; done; rm -f "$t"
 # 6. claim.sh: one holder; foreign identity cannot release; owner can
 S=$BALOOT_STATE; P=999999$$
-bash "$A/sup/claim.sh" claim $P khalidWorks $$ && ! bash "$A/sup/claim.sh" claim $P khalidWorks $$ && ok "claim is exclusive" || bad "claim exclusivity"
+CLAIM_GENERATION=$(bash "$A/sup/claim.sh" claim $P khalidWorks $$) && ! bash "$A/sup/claim.sh" claim $P khalidWorks $$ && ok "claim is exclusive" || bad "claim exclusivity"
 bash "$A/sup/claim.sh" release $P khalidWorks 1; [ -d "$S/claimlock-$P" ] && ok "foreign release refused" || bad "foreign release removed the lock"
-bash "$A/sup/claim.sh" release $P khalidWorks $$; [ ! -d "$S/claimlock-$P" ] && ok "owner release works" || { bad "owner release"; rm -rf "$S/claimlock-$P"; }
+bash "$A/sup/claim.sh" release $P khalidWorks $$ "$CLAIM_GENERATION"; [ ! -d "$S/claimlock-$P" ] && ok "owner release works" || { bad "owner release"; rm -rf "$S/claimlock-$P"; }
 # 7. .github approval marker for any open owner-approved PR matches the sha256 format
 S=$A/baloot-state
 for m in "$S"/owner-approved-github-*; do [ -e "$m" ] || continue; pr=${m##*-}; [[ $pr =~ ^[0-9]+$ ]] || continue

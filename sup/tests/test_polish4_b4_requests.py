@@ -9,6 +9,7 @@ from unittest.mock import patch
 SUP=Path(__file__).resolve().parents[1];sys.path.insert(0,str(SUP))
 import owner_requests as requests
 from sup.tests.test_enforce_0d import row
+from sup.tests.owner_delivery_fixture import completion
 
 
 class DiffRenewal(unittest.TestCase):
@@ -18,6 +19,7 @@ class DiffRenewal(unittest.TestCase):
         marker=root/'github-asked'/('7-'+r['head']);marker.parent.mkdir();marker.touch()
         data=q.load();data['active']['delivery']=dict(outbox=str(root/'outbox'),block='question',
             key='key',wake=['wake'],marker=str(marker),attempts=1,next_retry=1060,woken=woken)
+        if woken:data['active']['delivery']['completion']=completion('key','question')
         q.save(data)
         return q,r,marker
 

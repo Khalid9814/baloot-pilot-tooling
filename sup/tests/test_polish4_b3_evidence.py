@@ -48,7 +48,7 @@ class Evidence(unittest.TestCase):
             for extra, ok in ((line(7)+line(8),True),(line(7)+line(7),False),(line(7)+line(7,'لا'),False)):
                 env=owner_fixture.write(root,extra)
                 plan=json.loads(Path(env['OWNER_CHAIN_PLAN']).read_text())
-                owner=Owner(plan,lambda:Path(env['LEDGER']).read_text(),lambda:Path(env['OWNER_CHAIN']).read_text())
+                owner=Owner(plan,lambda:Path(env['LEDGER']).read_text(),lambda:Path(env['OWNER_CHAIN']).read_text(),expected_head=lambda:__import__('plan_owner').CHAIN.checkpoint_head(Path(env['OWNER_CHAIN_CHECKPOINT'])))
                 try: result=owner.exact('GITHUB-APPROVAL',7,head,diff,'ledger:'+stamp)
                 except ValueError: result=False
                 self.assertEqual(result,ok)
@@ -78,6 +78,7 @@ class FreezeRecord(unittest.TestCase):
         self.authored['freeze_exception_item']=item
         self.pr['body']='(S)\nMERGE_ASSESSMENT: '+json.dumps(self.authored)+'\n'
         (self.root/'data.json').write_text(json.dumps(self.data))
+        admission_fixture.AuthoredRuntime.qualify_review(self)
 
     def test_G052_exception_survives_real_publication_and_owner_policy(self):
         sid='OWN-FREEZE-EXCEPTION';self.authored_exception(sid)
@@ -95,7 +96,7 @@ class FreezeRecord(unittest.TestCase):
             env=owner_fixture.write(root,f'- {stamp} OWNER chat {sid} Question: «{question}» Answer verbatim: «{answer}»\n')
             plan=json.loads(Path(env['OWNER_CHAIN_PLAN']).read_text())
             plan['slices']=[dict(slice_id=sid,kind='OWNER',question_en=question)]
-            owner=Owner(plan,lambda:Path(env['LEDGER']).read_text(),lambda:Path(env['OWNER_CHAIN']).read_text())
+            owner=Owner(plan,lambda:Path(env['LEDGER']).read_text(),lambda:Path(env['OWNER_CHAIN']).read_text(),expected_head=lambda:__import__('plan_owner').CHAIN.checkpoint_head(Path(env['OWNER_CHAIN_CHECKPOINT'])))
             row=dict(evidence_url='ledger:'+stamp)
             def done(_):
                 try:owner.approved(sid,row);return True
@@ -127,12 +128,14 @@ class FreezeRecord(unittest.TestCase):
         self.authored['agreement']=dict(url=f'https://github.com/{m.REPO}/blob/{commit}/agreement.json',sha256=m.sha(raw))
         self.pr['body']='(S)\nMERGE_ASSESSMENT: '+json.dumps(self.authored)+'\n'
         (self.root/'data.json').write_text(json.dumps(self.data))
+        admission_fixture.AuthoredRuntime.qualify_review(self)
         r=self.producer_cli();self.assertEqual(r.returncode,0,r.stderr)
         record=json.loads((self.state/'merge-records'/f'7-{self.head}.json').read_text())
         self.assertEqual(record['agreement'],self.authored['agreement'])
         self.authored['agreement']['sha256']='0'*64
         self.pr['body']='(S)\nMERGE_ASSESSMENT: '+json.dumps(self.authored)+'\n'
         (self.root/'data.json').write_text(json.dumps(self.data))
+        admission_fixture.AuthoredRuntime.qualify_review(self)
         before=(self.root/'data.json').read_bytes()
         r=self.producer_cli();self.assertNotEqual(r.returncode,0)
         self.assertIn('agreement content differs',r.stderr)

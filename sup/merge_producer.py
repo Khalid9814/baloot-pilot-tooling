@@ -10,6 +10,7 @@ import re
 from merge_slot import pages, review_reference, review_verdict
 from plan_records import sha, HEX40, utc
 
+REPO='Khalid9814/baloot-platform'
 BOT='chatgpt-codex-connector[bot]'
 
 
@@ -18,12 +19,15 @@ def source_ref(c,n):
     return dict(published_url=url,published_sha256=sha(c['body'].encode()),comment_id=cid,updated_at=stamp)
 
 
-def source_pass(c,head,agent,comments=None):
+def source_pass(c,head,agent,comments=None,state=None,api=None,read=None,packet_inventory=None):
     body=c.get('body','')
     if agent not in ('Claude','Codex'):return False
     if agent=='Claude':
-        marks=re.findall(r'^Claude review (PASS|CHANGES REQUESTED) at head '+re.escape(head)+r'\b',body,re.M)
-        return bool(marks and marks[-1]=='PASS')
+        from review_contract import accepted
+        match=re.fullmatch(r'https://api.github.com/repos/'+re.escape(REPO)+r'/issues/([1-9][0-9]*)',c.get('issue_url',''))
+        return (state is not None and match is not None and
+                accepted(state,int(match[1]),head,c,comments,api,read,packet_inventory) and
+                bool(re.search(r'^Claude review PASS at head '+re.escape(head)+r'\b',body,re.M)))
     if re.search(r'no (?:codex )?review (?:ran|run) here|review skipped|review disabled',body,re.I):return False
     pre=re.search(r'^Codex autopilot pre-review \(APPROVE\) on head `'+re.escape(head)+r'`',body)
     if pre:return first_verdict(body)=='APPROVE'
@@ -68,12 +72,14 @@ def first_verdict(body):
     return match[1].strip() if match else None
 
 
-def latest_source(comments,head,agent):
+def latest_source(comments,head,agent,read=None):
     """Choose before evaluating PASS so later BLOCK/pending revokes older PASS."""
     candidates=[]
     for c in comments:
         body=c.get('body','')
         if agent=='Claude':
+            from review_contract import eligible
+            if not eligible(c,read):continue
             bound=re.search(r'^Claude review (?:PASS|CHANGES REQUESTED) at head '+re.escape(head)+r'\b',body,re.M)
         else:
             bound=(re.search(r'^Codex autopilot (?:pre-review \([^\n]+\)|review) on head `'+re.escape(head)+r'`',body) or
@@ -97,10 +103,14 @@ def produce(state,n,head,pr=None,plan_path=None):
     pr=pr or writer.api(f'pulls/{n}')
     if pr['state']!='open' or pr['head']['sha']!=head or not HEX40.fullmatch(head):
         raise ValueError('producer candidate head changed')
+    # Establish author-owned input before collecting independent review outputs.
+    value=writer.assessment(pr,state)
+    validate_authored(value,pr)
     comments=pages(f'issues/{n}/comments?per_page=100')
     verdict,url=review_verdict(comments,head,n)
     if verdict!='PASS':raise ValueError('producer needs current-head Claude PASS')
     claude=next(c for c in comments if c.get('html_url')==url)
+    if not source_pass(claude,head,'Claude',comments,state):raise ValueError('producer requires collector-owned complete fresh review')
     codex=latest_source(comments,head,'Codex')
     if not codex or not source_pass(codex,head,'Codex',comments):
         raise ValueError('producer needs latest current-head Codex PASS')
@@ -111,8 +121,6 @@ def produce(state,n,head,pr=None,plan_path=None):
     p=Provider.__new__(Provider);p.state=Path(state);p.inputs={}
     code=identity(pr,p);objective=code
     plan_path=Path(plan_path or os.environ.get('PILOT_PLAN','/home/khalid/work/codex-tasks/master-plan.json'))
-    value=writer.assessment(pr,state)
-    validate_authored(value,pr)
     if value.get('slice_id')!=code or not value.get('objective'):
         raise ValueError('authored assessment task/objective differs')
     if plan_path.exists():

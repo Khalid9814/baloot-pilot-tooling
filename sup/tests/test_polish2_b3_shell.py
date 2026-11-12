@@ -42,7 +42,9 @@ info='{{"headRefOid":"{HEAD}","statusCheckRollup":[{{"name":"quality","status":"
 # Keep the real Python helper import while stubbing only the inventory transport.
 bash() {{ if [[ "$1" == */checks-judge.sh ]]; then printf '%s' "$CHECKS"; else command bash "$@"; fi; }}
 '''+block+'\nprintf "%s %s\\n" "$failed" "$green"\n'
-        p = self.shell(code, dict(CHECKS='CI / quality\tcompleted\tsuccess\turl\n'))
+        from sup.tests.ci_fixture import install
+        checks=install(self.root,HEAD)
+        p = self.shell(code, dict(CHECKS=checks))
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(p.stdout.strip(), '0 true')
 
@@ -107,7 +109,7 @@ gh() {{
     def test_g009_shell_pins_judged_base_before_priority_recollection(self):
         text = (ROOT/'baloot.sh').read_text()
         start = text.index('  _judged_base=') if '  _judged_base=' in text else text.index('  python3 "$D/sup/merge_enforcement.py" merge ')
-        stop = text.index('  slot_merge_intent "$pr"', start)
+        stop = text.index('  if (', start)
         code = f'''GATE_SHA={HEAD}; origin_base={'b'*40}
 git() {{ echo "$origin_base"; }}
 merge_slot_yield() {{ origin_base={'c'*40}; }}

@@ -158,7 +158,7 @@ slot_disposition_retry() { # Recovery is independent of later review/CI gates.
 
 slot_checks() { # head, required JSON: one authoritative inventory for all early decisions
   R=$R bash "$D/sup/checks-judge.sh" "$1" > "$W/checks-current.tsv" || return 2
-  python3 - "$D/sup" "$W/checks-current.tsv" "$2" <<'CHECKS'
+  python3 - "$D/sup" "$W/checks-current.tsv" "$2" "$S" "$1" "${pr:-}" <<'CHECKS'
 import csv,io,json,sys
 from pathlib import Path
 sys.path.insert(0,sys.argv[1])
@@ -169,7 +169,7 @@ try:
     if (not rows or any(len(r)<4 or r[1] not in ('queued','in_progress','completed','waiting','pending','requested') for r in rows) or
         not isinstance(required,list) or not required or not all(isinstance(r,str) and r for r in required)):raise ValueError('invalid CI inventory')
     bad=[r for r in rows if r[1]=='completed' and r[2] not in ('success','skipped','neutral')]
-    print(len(bad),sum(r[2]!='cancelled' for r in bad),str(required_green(text,required)).lower())
+    print(len(bad),sum(r[2]!='cancelled' for r in bad),str(required_green(text,required,state=sys.argv[4],head=sys.argv[5],pr=int(sys.argv[6]) if sys.argv[6] else None)).lower())
 except (OSError,ValueError,TypeError,csv.Error) as error:
     print('early CI evidence unreadable: '+str(error),file=sys.stderr);sys.exit(2)
 CHECKS
@@ -318,6 +318,19 @@ if [ -s "$S/current" ]; then
     gh pr update-branch "$pr" -R "$R" > /dev/null 2>&1 && { log "PR #$pr updated with main"; rm -f "$S/reviewed"; exit 0; }
     log "PR #$pr: update-branch failed while BEHIND; not marking ready on a stale head"; exit 0  # deep review 2026-11-08
   fi
+  # Deployment recovery is part of this admitted merge turn, after the early
+  # owner exact-diff question and fresh independent review. Existing Ready heads
+  # receive one bounded transition; prior wrapper successes never qualify CI.
+  _ready_recovery_rc=0
+  python3 "$D/sup/ci_contract.py" recover-ready --state "$S" --pr "$pr" \
+    --head "$(printf '%s\n' "$info" | jq -r .headRefOid)" --repo "$W/repo" > "$W/ready-recovery.log" 2>&1 || _ready_recovery_rc=$?
+  if [ "$_ready_recovery_rc" = 11 ]; then
+    log "PR #$pr Ready proof recovery: $(cat "$W/ready-recovery.log"); waiting for post-Ready CI"
+    exit 0
+  elif [ "$_ready_recovery_rc" != 0 ]; then
+    log "PR #$pr Ready proof recovery waits: $(head -c 300 "$W/ready-recovery.log")"
+    exit 0
+  fi
   # Its turn: conflict-free and current with main. Only now does a draft become ready (CI runs on ready PRs only).
   if [ "$(gh pr view "$pr" -R "$R" --json isDraft --jq .isDraft)" = true ]; then
     # CI-COST-1 (owner 2026-10-24): clear the exact-head Codex bot review WHILE DRAFT (drafts skip every CI job), so a
@@ -333,7 +346,7 @@ if [ -s "$S/current" ]; then
           # Supervisor 2026-11-02 (owner gate, #1856/#1859/#1867 went ready with unanswered threads): every review thread is answered
           # with evidence and resolved BEFORE the PR becomes ready; an unaddressed thread sends it back instead.
           { cd "$W/repo" && git fetch -q origin && git reset -q --hard "origin/$hbr" && handle_threads "$pr"; } || exit 0
-          ra=$(date -u +%FT%TZ); gh pr ready "$pr" -R "$R" > /dev/null && echo "$dsha $ra" > "$S/ready-at-$pr" && log "PR #$pr marked ready (bot silent on draft ${dsha:0:8}; threads answered+resolved first; gate re-checks)"
+          ra=$(date -u +%FT%TZ); gh pr ready "$pr" -R "$R" > /dev/null && python3 "$D/sup/ci_contract.py" ready --state "$S" --pr "$pr" --head "$dsha" --stamp "$ra" && log "PR #$pr marked ready (bot silent on draft ${dsha:0:8}; threads answered+resolved first; gate re-checks)"
         else log "PR #$pr draft: waiting for the Codex bot on ${dsha:0:8}"; fi
         exit 0 ;;
       findings)
@@ -351,7 +364,7 @@ if [ -s "$S/current" ]; then
         # Owner rule 2026-11-05 (P2 after 3+ rounds): P2-only bot findings are deferred to a follow-up and resolved (sup/p2defer.sh).
         if bash "$D/sup/p2defer.sh" "$pr" "$dsha" >> "$D/sup/p2defer.log" 2>&1; then
           { cd "$W/repo" && git fetch -q origin && git reset -q --hard "origin/$hbr" && handle_threads "$pr"; } || exit 0
-          ra=$(date -u +%FT%TZ); gh pr ready "$pr" -R "$R" > /dev/null && echo "$dsha $ra" > "$S/ready-at-$pr" && log "PR #$pr marked ready (P2-only bot findings on ${dsha:0:8} deferred to follow-up, owner rule)"; exit 0
+          ra=$(date -u +%FT%TZ); gh pr ready "$pr" -R "$R" > /dev/null && python3 "$D/sup/ci_contract.py" ready --state "$S" --pr "$pr" --head "$dsha" --stamp "$ra" && log "PR #$pr marked ready (P2-only bot findings on ${dsha:0:8} deferred to follow-up, owner rule)"; exit 0
         fi
         { echo "The Codex bot reported findings on draft head $dsha before CI ran (SUPERVISOR_RULES section 4 item 2). Fix them; the review threads hold the details."
           # Include the findings verbatim (lesson 125).
@@ -362,7 +375,7 @@ if [ -s "$S/current" ]; then
     esac
     # Supervisor 2026-11-02 (owner gate): answer with evidence and resolve every review thread BEFORE marking ready.
     { cd "$W/repo" && git fetch -q origin && git reset -q --hard "origin/$hbr" && handle_threads "$pr"; } || exit 0
-    ra=$(date -u +%FT%TZ); gh pr ready "$pr" -R "$R" > /dev/null && echo "$dsha $ra" > "$S/ready-at-$pr" && log "PR #$pr marked ready (its turn; bot clean on ${dsha:0:8}; threads answered+resolved first)"; exit 0
+    ra=$(date -u +%FT%TZ); gh pr ready "$pr" -R "$R" > /dev/null && python3 "$D/sup/ci_contract.py" ready --state "$S" --pr "$pr" --head "$dsha" --stamp "$ra" && log "PR #$pr marked ready (its turn; bot clean on ${dsha:0:8}; threads answered+resolved first)"; exit 0
   fi
   if false; then
     gh pr update-branch "$pr" -R "$R" > /dev/null 2>&1 && { log "PR #$pr updated with main"; rm -f "$S/reviewed"; exit 0; }
@@ -424,7 +437,7 @@ if [ -s "$S/current" ]; then
     if [ "$real_fail" = 0 ] && grep -q '^- CANCELLED job' "$W/ci-failure.log" && [ ! -e "$S/timeout-rerun-$sha" ]; then
       _reruns=$(awk -F'\t' '$2=="completed" && ($3=="cancelled" || $3=="failure") {print $4}' "$W/checks-current.tsv" |
         sed -n 's#.*/actions/runs/\([0-9]*\)/job/.*#\1#p' | sort -u)
-      if [ -n "$_reruns" ] && python3 "$D/sup/merge_slot.py" rerun --state "$S" --pr "$pr" --head "$sha" --runs $_reruns >"$W/rerun.log" 2>&1; then
+      if [ -n "$_reruns" ] && python3 "$D/sup/merge_slot.py" rerun --state "$S" --pr "$pr" --head "$sha" --diagnosis-file "$W/ci-failure.log" --runs $_reruns >"$W/rerun.log" 2>&1; then
         rm -f "$S/ESCALATE-rerun-$pr"
         log "PR #$pr controlled rerun confirmed on ${sha:0:8}"
       else
@@ -546,8 +559,18 @@ $(head -c 6000 "$W/review.out")" > /dev/null
   _guard_rc=0
   python3 "$D/sup/merge_slot.py" guard --state "$S" --pr "$pr" --head "$GATE_SHA" --base "$_judged_base" --repo "$W/repo" || _guard_rc=$?
   case "$_guard_rc" in 12|13) merge_slot_yield; exit 0 ;; 0) : ;; *) exit 0 ;; esac
-  slot_merge_intent "$pr" "$GATE_SHA" || { log "PR #$pr merge intent could not be persisted; this candidate waits"; exit 0; }
-  if gh api -X PUT "repos/$R/pulls/$pr/merge" -f merge_method=squash -f sha="$GATE_SHA" > "$W/merge-response.json" 2>"$W/merge.err"; then
+  if (
+    flock -x 7 || exit 1
+    # Check and PUT share the lifecycle mutex. A stop cannot enter between them.
+    python3 - "$D/sup" "$S" "$pr" <<'LIFECYCLE' || exit 1
+import sys
+sys.path.insert(0,sys.argv[1])
+from pr_lifecycle import apply_locked
+apply_locked(sys.argv[2],int(sys.argv[3]),'check')
+LIFECYCLE
+    slot_merge_intent "$pr" "$GATE_SHA" || exit 1
+    gh api -X PUT "repos/$R/pulls/$pr/merge" -f merge_method=squash -f sha="$GATE_SHA"
+  ) 7>"$S/.claimlock.mutex" > "$W/merge-response.json" 2>"$W/merge.err"; then
     _merged_sha=$(jq -er 'select(.merged == true) | .sha | select(test("^[0-9a-f]{40}$"))' "$W/merge-response.json") || { slot_merge_reconcile "$pr"; log "merge response incomplete; durable intent retained until reconciled"; exit 0; }
     slot_merge_record "$_merged_sha" "$pr" "$GATE_SHA" || log "PR #$pr journal pending: durable intent will be reconciled"
     log "PR #$pr merge requested"

@@ -201,6 +201,10 @@ class Producer:
         self.comment, self.dry_run, self.candidate_source = comment, dry_run, candidate_source
 
     def validate(self, directory, s, packet, comment=None):
+        if s.get('scope_resolution'):
+            from packet_agreement import sha
+            if sha(packet)!=s['scope_resolution']['packet_sha256'] or self.base!=s['scope_resolution']['base']:
+                raise ValueError('agreement packet differs from reviewed scope resolution')
         return pa.check(directory, s['slice_id'], packet, self.base, comment or self.comment,
                         self.owner_source, require_candidate=s.get('packet_state') != 'TO_WRITE' or bool(s.get('packet_source')),
                         primary_source=self.primary_source, slice_intent=s,

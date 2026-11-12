@@ -40,9 +40,14 @@ copy_state(sys.argv[2],sys.argv[3])
 source=Path(sys.argv[4]);target=Path(sys.argv[5])
 for name in ('claude-ledger.md','owner-answers.chain.tsv','master-plan.json','plan-completions.tsv'):
     if (source/name).exists():shutil.copy2(source/name,target/name)
+checkpoint=CHAIN.checkpoint_path(source/'owner-answers.chain.tsv')
+if checkpoint.exists() or checkpoint.is_symlink():
+    CHAIN.checkpoint_head(checkpoint)  # copy existing completed echo; never invent one
+    shutil.copy2(checkpoint,target/'owner-answers.chain.tsv.checkpoint.json')
 (target/'seed-plan.json').write_text(json.dumps(CHAIN.seed_plan((target/'owner-answers.chain.tsv').read_text())))
 PY
 export LEDGER="$probe/tasks/claude-ledger.md" OWNER_CHAIN="$probe/tasks/owner-answers.chain.tsv" OWNER_CHAIN_PLAN="$probe/tasks/seed-plan.json"
+export OWNER_CHAIN_CHECKPOINT="$probe/tasks/owner-answers.chain.tsv.checkpoint.json"
 export PILOT_PLAN="$probe/tasks/master-plan.json"
 printf 'Probe inputs and write-block log: %s\n' "$probe"
 # --dry-run runs producer -> writer -> merge_enforcement.py merge

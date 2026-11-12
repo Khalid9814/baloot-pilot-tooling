@@ -31,6 +31,7 @@ cp "$2" "$FIXTURE/baloot-state/guidance-$1.md"
         gh.write_text(gh.read_text().replace("print(s['threads']);sys.exit()", "print(s['threads'] if '--jq' in a else json.dumps({'nodes': [], 'pageInfo': {'hasNextPage': False}}));sys.exit()"))
 
     def busy(self, age=0):
+        (self.s/'review-deployments'/(ATTEMPT+'.json')).unlink(missing_ok=True)
         path = self.c/'busy/session'
         path.write_text(f'7 {HEAD} {int(time.time())-age} 0 acknowledged {ATTEMPT} {INPUT} session\n')
         return path

@@ -72,6 +72,9 @@ cd "$W/repo"
 export PATH="$W/bin:$PATH"
 log() { echo "$*" >> "$W/events"; }
 mirror_esc() { :; }
+claim_fence() { return 0; }
+lease_publish() { "$@"; }
+lifecycle() { python3 "$D/sup/pr_lifecycle.py" "$S" "$2" "$1" "${3:-}"; }
 publication_gate() { return 0; } # F070/F073: shared gate dependency of self-check
 codex_run() { :; }
 # G027: only the external dependency installer is adapted, never policy helpers.
@@ -436,6 +439,8 @@ class Monitoring(unittest.TestCase):
             # Two completed no-change outcomes, in addition to a failed launch.
             with b.open('a') as log:
                 log.write('2026-11-11T11:02:00Z [prep2] NOCHANGE class=UNCLASSIFIED pr=42 round=3\n')
+            from sup.pr_lifecycle import transact
+            transact(Path(tmp),42,'nochange',signature='one');transact(Path(tmp),42,'nochange',signature='two')
             with patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0, '[{"number":42}]', '')):
                 h.nochange_alerts([a, b], now, state=Path(tmp))
             self.assertIn('42 nochange-owner', (Path(tmp) / 'ESCALATE-42').read_text())

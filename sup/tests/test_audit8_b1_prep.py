@@ -51,6 +51,10 @@ fixpr=42; adopt=""; newpr=""; pr=42; br=work; cnt=1
 log() { echo "$*" >> "$S/events"; }
 gh() { echo "gh $*" >> "$S/events"; }
 mirror_esc() { :; }; wake_sup() { :; }
+claim_fence() { :; }
+lease_publish() { "$@"; }
+writer_admission_before() { :; }; writer_admission_after() { :; }
+lifecycle() { python3 "$D/sup/pr_lifecycle.py" "$S" "$2" "$1" "${3:-}"; }
 '''
         return subprocess.run(['bash', '-c', setup + extra + '\n' + code],
                               env=env, capture_output=True, text=True, timeout=25)
@@ -121,7 +125,7 @@ fix_escalate() { echo "escalate $*" >> "$S/events"; }
         (self.root / '.autopilot/fix-evidence.md').write_text('persistent failure')
         (self.root / 'state/nochange-sig-42').write_text('sig\n')
         body = section('  if [ -n "$reason" ]; then', '  paths=$(python3')
-        code = 'bounded() {\nlocal reason=same-evidence pr=42 sig=sig branch=work\n' + body + '\n}\n'
+        code = 'bounded() {\nlocal reason=same-evidence pr=42 sig=sig branch=work lifecycle_state\nlifecycle_state=$(lifecycle state 42)\n' + body + '\n}\n'
         proc = self.shell(code + 'bounded; bounded; bounded', extra='''
 nochange_record_round() { :; }
 ''')

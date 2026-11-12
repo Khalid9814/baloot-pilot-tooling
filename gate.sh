@@ -162,45 +162,17 @@ gate_light_authorized() { # PR number or empty (pre-PR task)
     [ -n "$code" ] || return 1
   fi
   python3 - "${D:-/home/khalid/work/baloot-autopilot3}/sup" "$author" "$state/no-light-gate-codes" "$code" "$title" <<'OWNER'
-import hashlib, os, re, stat, sys
+import os, sys
 from pathlib import Path
 sys.path.insert(0,sys.argv[1])
-from plan_owner import Owner, CHAIN
-from plan_records import sha
-# Exact documented global scope of the adopted (20a) question. Merely mentioning
-# (20a), another PR, or a task in an unrelated question never grants this waiver.
-question='سؤال (20a) بصيغة أبسط: كل ما تصلّح وكيلة الطيار طلب دمج، تفحص الكود على جهازنا قبل ما ترفعه. الفحص الثقيل (الحالي) يشغّل كل الاختبارات على جهازنا ويوخذ 25 إلى 40 دقيقة وطلب واحد بكل مرة. الفحص الخفيف فحص سريع على الجهاز والاختبارات الكاملة تشتغل على GitHub بعد الرفع؛ أسرع بكثير بس ممكن تزيد الجولات اللي تفشل على GitHub وتصرف من دقائقه. وافقت قبل على الخفيف لطلب واحد بس. تبيه لكل الطلبات؟ (نعم / لا)'
+from plan_owner import Owner
+from light_gate_policy import load_exclusions, authorized
 ledger=Path(os.environ.get('BALOOT_OWNER_LEDGER',os.environ.get('LEDGER','/home/khalid/work/codex-tasks/claude-ledger.md')))
 chain=Path(os.environ.get('OWNER_CHAIN','/home/khalid/work/codex-tasks/owner-answers.chain.tsv'))
 try:
-    policy=Path(sys.argv[3])
-    info=policy.lstat()
-    if not stat.S_ISREG(info.st_mode) or not info.st_mode & 0o444:
-        raise ValueError('exclusion policy must be a readable regular file')
-    raw=policy.read_bytes();policy_identity=hashlib.sha256(raw).digest()
-    codes=raw.decode('utf-8').splitlines()
-    if any(not re.fullmatch(r'[A-Za-z0-9._-]+',c) for c in codes) or len(set(codes))!=len(codes):
-        raise ValueError('invalid exclusion policy')
-    if any(sys.argv[4]==c or sys.argv[4].startswith(c+'-') or '('+c in sys.argv[5] for c in codes):
-        sys.exit(1)
-    owner=Owner(dict(slices=[dict(slice_id='LIGHT-GATE',question_ar=question)]),ledger.read_text,chain.read_text)
-    blocks=owner.blocks()  # verify the complete chain before using any answer
-    allowed=False
-    for span,block in blocks:
-        if sys.argv[2]=='app/dependabot' and span=='2242-2242' and sha(block.encode())=='8ffd5bcc9a2e2b6b6566e280cfd41eca2d2337155cdfd1683149106623d20988':allowed=True
-        if not re.match(r'- '+CHAIN.STAMP+r' OWNER chat LIGHT-GATE Question:',block):continue
-        stamp=CHAIN.OWNER.match(block)[1]
-        if not block.startswith('- '+stamp+' OWNER chat LIGHT-GATE Question: «'+question+'» Answer verbatim: «'):
-            allowed=False;continue  # unknown later scope needs resolution; use the full gate
-        answer=owner.answer('LIGHT-GATE',dict(evidence_url='ledger:'+stamp+'#L'+span.split('-')[0]))
-        if answer['question']==question:
-            allowed=answer['answer'] in {'نعم','اعتمد','اعتمده','موافق','نعم اعتمده','نعم عمّمه','عمّمه'}
-    # Admission is bound to the policy bytes actually evaluated above.
-    latest=policy.lstat()
-    if (not stat.S_ISREG(latest.st_mode) or not latest.st_mode & 0o444 or
-            hashlib.sha256(policy.read_bytes()).digest()!=policy_identity):
-        raise ValueError('exclusion policy changed during authorization')
-    sys.exit(0 if allowed else 1)
+    codes=load_exclusions(sys.argv[3])
+    owner=Owner(dict(slices=[]),ledger.read_text,chain.read_text)
+    sys.exit(0 if authorized(owner,sys.argv[2],sys.argv[4],sys.argv[5],codes) else 1)
 except (OSError,ValueError,KeyError,TypeError) as error:
     print('light gate authority unresolved: '+str(error),file=sys.stderr)
     sys.exit(1)
@@ -208,25 +180,33 @@ OWNER
 }
 
 gate_fast_checks() { # base, log; no heavy exception waives these protections
-  local base=$1 output=$2 rc=0 check
+  local base=$1 output=$2 rc=0 check step_rc head tree tools
+  tools=${CODEX_TASKS_DEVTOOLS:-${PILOT_TEST_TOOLS_ROOT:-/home/khalid/work/codex-tasks}/devtools}
+  head=$(git rev-parse HEAD) || return 1
+  tree=$(git rev-parse HEAD^{tree}) || return 1
+  : > "$W/gate-commands.jsonl"
+  rm -f "$W/gate-run.json"
+  fast_step() {
+    local command=$1; shift
+    echo "### $command" >> "$output"
+    "$@" >> "$output" 2>&1; step_rc=$?
+    if [ "$step_rc" != 0 ]; then echo "### FAILED: $command" >> "$output"; rc=1; fi
+    python3 "$tools/gate_run_manifest.py" step "$W/gate-commands.jsonl" "$command" "$step_rc" "$output" || rc=1
+  }
   for check in removed-tests removed-refs pr-size; do
-    echo "### $check" >> "$output"
-    python3 -B "$D/$check.py" "$base" >> "$output" 2>&1 || { echo "### FAILED: $check" >> "$output"; rc=1; }
+    fast_step "$check" python3 -B "$D/$check.py" "$base"
   done
   if [ "${GATE_LIGHT_AUTHOR:-}" = app/dependabot ]; then
-    # OWNER 2026-11-08T20:16:37Z / ledger lesson 231 explicitly waives the
-    # Codex-only commit identity guard for Dependabot's light-gate PRs.
-    echo '### commit-trailers: owner Dependabot identity waiver (lesson 231)' >> "$output"
+    fast_step 'commit-trailers: owner Dependabot identity waiver (lesson 231)' true
   else
-    echo '### commit-trailers' >> "$output"
-    python3 /home/khalid/work/codex-tasks/devtools/gate.py commit-trailers "$PWD" >> "$output" 2>&1 || { echo '### FAILED: commit-trailers' >> "$output"; rc=1; }
+    fast_step commit-trailers python3 "$tools/gate.py" commit-trailers "$PWD"
   fi
-  echo '### git diff --check base HEAD' >> "$output"
-  git diff --check "$base" HEAD >> "$output" 2>&1 || { echo '### FAILED: git diff --check base HEAD' >> "$output"; rc=1; }
-  echo '### git diff --check' >> "$output"
-  git diff --check >> "$output" 2>&1 || { echo '### FAILED: git diff --check' >> "$output"; rc=1; }
-  echo '### git diff --cached --check' >> "$output"
-  git diff --cached --check >> "$output" 2>&1 || { echo '### FAILED: git diff --cached --check' >> "$output"; rc=1; }
+  fast_step 'git diff --check base HEAD' git diff --check "$base" HEAD
+  fast_step 'git diff --check' git diff --check
+  fast_step 'git diff --cached --check' git diff --cached --check
+  if [ "$rc" = 0 ]; then
+    python3 "$tools/gate_run_manifest.py" seal "$W/no-heavy-execution.json" "$W/gate-commands.jsonl" "$output" "$W/gate-run.json" "$head" "$(git rev-parse "$base")" "$tree" light || rc=1
+  fi
   return "$rc"
 }
 
@@ -307,7 +287,7 @@ gate_api_pinned() { # base, relative spec; only identical reproduced assertions 
 # Supervisor 2026-11-08 (lesson 42, slot 2 ran 153 min on #1647): agents ran the FULL gate.py themselves and the pilot then ran the
 # same gate right after the commit, so every round took a heavy-check slot twice and agents queued for slots for 20-40 min.
 # The pilot gate (and its Codex fix pass) stays the authority; agents run only what proves THEIR change.
-GATE_PROMPT='SPEED RULE (lesson 113, Aqar addendum 17): run each whole-project check (lint, typecheck, typecheck:specs, build, a full test suite) AT MOST ONCE, after your last edit; never re-run one only to confirm it still passes. While fixing a specific error, run only the affected file(s) or the single failing test. The autopilot re-runs the complete local gate after your commit, so quality is unchanged. EDGE-CASE SELF-REVIEW (lesson 89): before committing, list for each changed function the empty, null, duplicate, stale-stateVersion, wrong-player, hidden-card and timeout inputs, and confirm a test covers each one that applies; add the missing tests. Before you commit, prove your change with FOCUSED checks only: re-run each command that failed in the evidence, the node/vitest tests of the files you changed (through bash /home/khalid/work/baloot-autopilot3/heavy.sh <cmd> when they need a database or a heavy suite), npm run lint when you changed lint-covered files, and git diff --check origin/main. Do NOT run the full gate.py yourself: the autopilot runs the complete Baloot local gate (python3 /home/khalid/work/codex-tasks/devtools/gate.py "$PWD" --base origin/main) right after your commit and gives you its failures if any. Fix the root cause of every failure; never skip/disable tests or weaken checks. Follow /home/khalid/work/baloot-autopilot3/rules/standing-lessons.md, rules/before-push.md and rules/reuse-before-invent.md (LIBRARY_ADMISSION lines go in the PR body only; never create an evidence file in the repository unless EXPECTED_FILES lists it).'
+GATE_PROMPT='SPEED RULE (lesson 113, Aqar addendum 17): run each whole-project check (lint, typecheck, typecheck:specs, build, a full test suite) AT MOST ONCE, after your last edit; never re-run one only to confirm it still passes. While fixing a specific error, run only the affected file(s) or the single failing test. The autopilot re-runs the complete local gate after your commit, so quality is unchanged. EDGE-CASE SELF-REVIEW (lesson 89): before committing, list for each changed function the empty, null, duplicate, stale-stateVersion, wrong-player, hidden-card and timeout inputs, and confirm a test covers each one that applies; add the missing tests. Before you commit, prove your change with FOCUSED checks only: re-run each command that failed in the evidence, the node/vitest tests of the files you changed (through bash /home/khalid/work/baloot-autopilot3/heavy.sh <cmd> when they need a database or a heavy suite), npm run lint when you changed lint-covered files, and git diff --check origin/main. Do NOT run the full gate.py yourself: the autopilot runs the complete Baloot local gate (python3 /home/khalid/work/codex-tasks/devtools/gate.py "$PWD" --base origin/main) right after your commit and gives you its failures if any. Fix the root cause of every failure; never skip/disable tests or weaken checks. Follow /home/khalid/work/baloot-autopilot3/rules/standing-lessons.md, rules/before-push.md and rules/reuse-before-invent.md (use the pilot-established frozen .autopilot admission artifact and repeat its LIBRARY_ADMISSION entries in the PR body).'
 # Owner 2026-11-04 07:05Z («نعم»): library-first rule for every writer task and fix.
 
 # Supervisor 2026-10-30 (root fix, ESCALATE-1745 after 6 rounds): a failing command's output is written BEFORE its
@@ -320,9 +300,16 @@ gate_failures() { # $1 = gate.log
 }
 
 local_gate() { # 0 = every check passed; output in $W/gate.log
-  local rc=0 base
-  base=$(git merge-base origin/main HEAD)
-  : > "$W/gate.log"
+  local rc=0 base gate_head gate_tree gate_tools gate_base
+  gate_tools=${CODEX_TASKS_DEVTOOLS:-${PILOT_TEST_TOOLS_ROOT:-/home/khalid/work/codex-tasks}/devtools}
+  gate_head=$(git rev-parse HEAD) || return 1
+  gate_tree=$(git rev-parse HEAD^{tree}) || return 1
+  gate_base=$(git rev-parse origin/main) || return 1
+  base=$(git merge-base origin/main HEAD) || return 1
+  export BALOOT_GATE_MANIFEST="$W/gate-execution.json"
+  rm -f "$BALOOT_GATE_MANIFEST" "$W/gate-run.json"
+  : > "$W/gate-commands.jsonl"
+  printf 'GATE IDENTITY head=%s base=%s tree=%s mode=heavy\n' "$gate_head" "$gate_base" "$gate_tree" > "$W/gate.log"
   gate_run() {
     local t0=$SECONDS command=$1 identity=${2:-$1}
     export VITEST_MAX_WORKERS=$(bash -c '. "$1" 2>/dev/null; echo "${VITEST_WORKERS:-4}"' _ "$S/load-level" 2>/dev/null || echo 4)  # shared load governor (supervisor 2026-10-30)
@@ -338,6 +325,7 @@ local_gate() { # 0 = every check passed; output in $W/gate.log
     else
       timeout 2400 bash -c "$1" >> "$W/gate.log" 2>&1; _rc=$?
     fi
+    python3 "$gate_tools/gate_run_manifest.py" step "$W/gate-commands.jsonl" "$identity" "$_rc" "$W/gate.log" || rc=1
     [ "$_rc" = 124 ] && echo "### TIMEOUT" >> "$W/gate.log"
     if [ "$_rc" != 0 ]; then echo "### FAILED: $identity" >> "$W/gate.log"; rc=1; fi
     echo "### took $((SECONDS - t0))s" >> "$W/gate.log"
@@ -405,6 +393,9 @@ local_gate() { # 0 = every check passed; output in $W/gate.log
   # Leave the checkout exactly at HEAD (ignored files such as node_modules stay).
   git reset -q --hard HEAD; git clean -qfd -e .autopilot
   find . -name __pycache__ -type d -not -path './node_modules/*' -prune -exec rm -rf {} +
+  if [ "$rc" = 0 ]; then
+    python3 "$gate_tools/gate_run_manifest.py" seal "$BALOOT_GATE_MANIFEST" "$W/gate-commands.jsonl" "$W/gate.log" "$W/gate-run.json" "$gate_head" "$gate_base" "$gate_tree" heavy || rc=1
+  fi
   return $rc
 }
 
@@ -412,7 +403,7 @@ local_gate() { # 0 = every check passed; output in $W/gate.log
 # <utc> <head sha> <branch> <sha256 of gate.log> <mode heavy|light> in baloot-state/heavy-gate-pass.tsv (EXT completion evidence).
 record_gate_pass() {
   python3 "$D/sup/record-gate-pass.py" --state "$S" --head "$(git rev-parse HEAD)" \
-    --branch "$(git rev-parse --abbrev-ref HEAD)" --log "$W/gate.log" --mode "${LAST_GATE_MODE:-heavy}" || return 1
+    --branch "$(git rev-parse --abbrev-ref HEAD)" --log "$W/gate.log" --manifest "$W/gate-run.json" --mode "${LAST_GATE_MODE:-heavy}" || return 1
   LAST_GATE_MODE=
 }
 
@@ -430,7 +421,7 @@ gate_and_fix() { # after the commit, before the push: 0 = gate passes, possibly 
     "Output: .autopilot/local-gate.log (each failing command is marked \"### FAILED: <command>\")." \
     "Read AGENTS.md and run its Git checks. Fix the ROOT cause of every failure properly: never skip or disable tests," \
     "never weaken checks, lint rules, types or assertions. Re-run each failing command to prove it passes, then commit." \
-    "Never create an evidence/admission file in the repository for a gate repair; record LIBRARY_ADMISSION and the repair note in the PR body." \
+    "Use the frozen .autopilot admission file supplied by the pilot. The pilot runs append-only phase A and archives it before this repair; repeat LIBRARY_ADMISSION and the repair note in the PR body." \
     "After all edits: git add -A; if you changed packages/game-protocol/src run npm run generate:game-protocol; git add -A; re-run python3 /home/khalid/work/codex-tasks/devtools/gate.py \"\$PWD\" --base origin/main LAST." \
     "Do not push." > "$W/gate-fix.md"
   codex_run "$W/repo" "$W/gate-fix.md" "$W/gate-fix.out"
@@ -466,13 +457,15 @@ local_gate() { # owner 2026-11-02 ~21:55Z: TWO heavy checks at a time (slots .ga
   local _cp=${pr:-${fixpr:-${adopt:-}}} _cb
   if gate_light_authorized "$_cp"; then
     _cb=$(git merge-base origin/main HEAD) || return 1
-    echo "### light gate (current owner authorization; heavy lanes on GitHub CI)" > "$W/gate.log"
+    printf 'GATE IDENTITY head=%s base=%s tree=%s mode=light\n' "$(git rev-parse HEAD)" "$_cb" "$(git rev-parse HEAD^{tree})" > "$W/gate.log"
+    echo "### light gate (current owner authorization; heavy lanes on GitHub CI)" >> "$W/gate.log"
     gate_fast_checks "$_cb" "$W/gate.log" || return 1
     # Lesson 124 (#1691 passed the light gate, then GitHub "Ready workflow contracts :: Test S17a PostgreSQL workflow contract" failed):
     # the light gate skips HEAVY lanes only. Every fast contract test that pins a file this PR changes runs here: node tests under
     # scripts/ and apps/api *.ci.spec.ts files that name a changed .github/workflows file or a changed script (git grep, the same rule
     # as lesson 116), plus the tests the PR itself changes. The full selected set is retained; each command has an execution deadline.
-    local _pin=() _f _spec=() _pins
+    local _pin=() _f _spec=() _pins _manifest_tools
+    _manifest_tools=${CODEX_TASKS_DEVTOOLS:-${PILOT_TEST_TOOLS_ROOT:-/home/khalid/work/codex-tasks}/devtools}
     _pins=$(gate_pinned_tests "$_cb") || { echo '### pinned test discovery' >> "$W/gate.log"; echo '### FAILED: pinned test discovery' >> "$W/gate.log"; return 1; }
     [ -z "$_pins" ] || mapfile -t _pin <<< "$_pins"
     if [ "${#_pin[@]}" -gt 0 ]; then
@@ -485,10 +478,14 @@ local_gate() { # owner 2026-11-02 ~21:55Z: TWO heavy checks at a time (slots .ga
       local _bad=() _pre=()
       for _f in "${_nt[@]}"; do
         if timeout 300 node --test --test-reporter=tap "$_f" > "$W/pin-head.tap" 2>&1; then
-          cat "$W/pin-head.tap" >> "$W/gate.log"; continue
+          cat "$W/pin-head.tap" >> "$W/gate.log"
+          python3 "$_manifest_tools/gate_run_manifest.py" step "$W/gate-commands.jsonl" "node --test $_f" 0 "$W/gate.log" || return 1
+          continue
         fi
         cat "$W/pin-head.tap" >> "$W/gate.log"
-        if gate_pinned_on_base "$_cb" "$_f" "$W/pin-head.tap"; then _pre+=("$_f"); else _bad+=("$_f"); fi
+        if gate_pinned_on_base "$_cb" "$_f" "$W/pin-head.tap"; then
+          _pre+=("$_f")
+          python3 "$_manifest_tools/gate_run_manifest.py" step "$W/gate-commands.jsonl" "node --test $_f (exact baseline assertions)" 0 "$W/gate.log" || return 1; else _bad+=("$_f"); fi
       done
       [ "${#_pre[@]}" -gt 0 ] && { echo "#   (lesson 299) PRE-EXISTING on base ${_cb:0:8} (not this PR): ${_pre[*]}" >> "$W/gate.log"; log "PR #$_cp light gate: pinned tests also failing on base: ${_pre[*]}"; }
       if [ "${#_bad[@]}" -gt 0 ]; then
@@ -496,9 +493,12 @@ local_gate() { # owner 2026-11-02 ~21:55Z: TWO heavy checks at a time (slots .ga
       fi
       for _f in "${_spec[@]}"; do
         gate_api_pinned "$_cb" "$_f" || { echo "### FAILED: vitest $_f" >> "$W/gate.log"; log "PR #$_cp light gate failed (pinned contract spec $_f)"; return 1; }
+        python3 "$_manifest_tools/gate_run_manifest.py" step "$W/gate-commands.jsonl" "vitest $_f" 0 "$W/gate.log" || return 1
       done
     fi
-    if git diff --check "$_cb" HEAD >/dev/null 2>&1; then log "PR #$_cp light gate passed; heavy checks left to GitHub CI (owner exception)"; LAST_GATE_MODE=light; return 0; fi
+    if git diff --check "$_cb" HEAD >/dev/null 2>&1; then
+      python3 "$_manifest_tools/gate_run_manifest.py" seal "$W/no-heavy-execution.json" "$W/gate-commands.jsonl" "$W/gate.log" "$W/gate-run.json" "$(git rev-parse HEAD)" "$_cb" "$(git rev-parse HEAD^{tree})" light || return 1
+      log "PR #$_cp light gate passed; heavy checks left to GitHub CI (owner exception)"; LAST_GATE_MODE=light; return 0; fi
     echo "### FAILED: git diff --check" >> "$W/gate.log"; log "PR #$_cp light gate failed (git diff --check)"; return 1
   fi
   while :; do

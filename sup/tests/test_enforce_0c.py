@@ -176,7 +176,7 @@ class CaseN(unittest.TestCase):
         self.chain=fixture.text
         spec=importlib.util.spec_from_file_location('chain_n',SUP/'owner-ledger-chain.py');self.c=importlib.util.module_from_spec(spec);spec.loader.exec_module(self.c)
         self.chain=self.c.encode(self.c.inventory(self.ledger,fixture.plan))
-        self.owner=Owner(fixture.plan,lambda:self.ledger,lambda:self.chain)
+        self.owner=Owner(fixture.plan,lambda:self.ledger,lambda:self.chain,expected_head=self.c.decode(self.chain)[-1][3])
         self.row=rec('S',kind='OWNER',url='ledger:2026-11-11T09:00:00Z',digest=sha(self.ledger.splitlines()[-1].encode()))
     def test_n_chained_exact_question_and_answer_positive(self):
         self.assertEqual(self.owner.approved('S',self.row)['class'],'a')
@@ -208,7 +208,10 @@ class CaseVY(unittest.TestCase):
         self.assertFalse(merge_only(wrong,self.h,self.m))
     def test_y_records_require_archive_correct_head_branch_mode(self):
         raw=b'actual gate output';digest=sha(raw);stamp='2026-11-11T00:00:00Z'
-        rows=gate_rows('\t'.join([stamp,self.h,'topic',digest,'heavy','archive'])+'\n',lambda p:raw)
+        from sup.tests.gate_manifest_fixture import document
+        with tempfile.TemporaryDirectory() as d:
+            log=Path(d)/'log';log.write_bytes(raw);manifest=json.dumps(document(self.h,log)).encode()
+        rows=gate_rows('\t'.join([stamp,self.h,'topic',digest,'heavy','archive'])+'\n',lambda p:manifest if str(p).endswith('.manifest.json') else raw)
         pr=dict(head={'sha':self.m,'ref':'topic'},title='(S)',merged_at='now',merge_commit_sha='d'*40)
         self.assertTrue(gate_pass(pr,rows,self.git))
         for key,value in [('branch','other'),('head','f'*40),('mode','light')]:
@@ -222,7 +225,7 @@ class CaseVY(unittest.TestCase):
         self.assertFalse(gate_pass(dict(pr,title='(SERVER-SPLIT-X)'),[],self.git,excluded=['SERVER-SPLIT'],exception=True))
     def test_y_light_only_anchored_20a_no_20b_and_excluded_families(self):
         owner=FakeOwner();pr=dict(title='fix (S)',user={'login':'bot'})
-        good='- 2026-11-11T00:00:00Z OWNER chat LIGHT-GATE Question: «(20a) global light gate?» Answer verbatim: «نعم»'
+        good='- 2026-11-11T00:00:00Z OWNER chat LIGHT-GATE Question: «'+__import__('light_gate_policy').QUESTION+'» Answer verbatim: «نعم»'
         owner.lines=[good];self.assertTrue(light_basis(owner,pr,[]));self.assertFalse(light_basis(owner,dict(pr,title='(SERVER-SPLIT-X)'),['SERVER-SPLIT']))
         for text in [good.replace('(20a)','(20b)'),good.replace('(20a)','(20a) (20b)'),good.replace('OWNER chat LIGHT-GATE ','SUPERVISOR quote OWNER chat LIGHT-GATE '),good.replace('LIGHT-GATE ','LIGHT-GATE-2T ')]:
             owner.lines=[text];self.assertFalse(light_basis(owner,pr,[]))

@@ -30,6 +30,9 @@ cleanup() {
 trap cleanup EXIT
 git -C "$repo" worktree add -q --detach "$wt/r" "$sha" || exit 3
 L="$wt/postmerge.log"; rc=0; attempt=()
+printf 'GATE IDENTITY head=%s base=%s tree=%s mode=post-merge-main\n' "$sha" "$(git -C "$wt/r" rev-parse "$sha~1")" "$(git -C "$wt/r" rev-parse HEAD^{tree})" > "$L"
+: > "$wt/gate-commands.jsonl"
+export BALOOT_GATE_MANIFEST="$wt/gate-execution.json"
 # Participate in the PR gate's host-wide reservation before any heavy setup.
 # Waiting has its own capacity budget, outside both setup and execution timers.
 t0=$SECONDS; waited=0
@@ -55,7 +58,9 @@ step() {  # step <label> <dir> <cmd...>: runs, records command + exit code + out
   local remaining=$((setup_deadline - SECONDS)) r
   if [ "$remaining" -le 0 ]; then r=124
   else (cd "$wt/r/$dir" && timeout -k 5 "$remaining" "$@") >> "$L" 2>&1; r=$?; fi
-  echo "=== INSTALL $label EXIT $r" >> "$L"; return $r
+  echo "=== INSTALL $label EXIT $r" >> "$L"
+  python3 "$tools/gate_run_manifest.py" step "$wt/gate-commands.jsonl" "install $label: $*" "$r" "$L" || return 1
+  return $r
 }
 step npm-root . npm ci --ignore-scripts --no-audit --no-fund || rc=10
 [ "$rc" = 0 ] && { step npm-api apps/api npm ci --ignore-scripts || rc=11; }
@@ -76,17 +81,25 @@ PYSDK
     export PATH="$FLUTTER_ROOT/bin:$FLUTTER_ROOT/bin/cache/dart-sdk/bin:$PATH"
   fi
   [ "$rc" = 0 ] && { step flutter-pub-get apps/mobile timeout 600 flutter pub get --enforce-lockfile || rc=12; }
+  if [ "$rc" = 0 ]; then
+    export BALOOT_FLUTTER_OUTPUTS="$wt/flutter-outputs.json"
+    python3 "$tools/gate_flutter_outputs.py" "$wt/r" "$BALOOT_FLUTTER_OUTPUTS" || rc=12
+  fi
 fi
 if [ "$rc" = 0 ]; then
   attempt=(--attempt-pr "$pr")
   echo "=== GATE: gate.py --base $sha~1" >> "$L"
   python3 "$tools/gate_slot_run.py" -- timeout 5400 /usr/bin/python3 "$tools/gate.py" "$wt/r" --base "$sha~1" >> "$L" 2>&1; rc=$?
   echo "=== GATE EXIT $rc" >> "$L"
+  python3 "$tools/gate_run_manifest.py" step "$wt/gate-commands.jsonl" gate.py "$rc" "$L" || rc=13
 fi
 if [ "${#attempt[@]}" = 0 ]; then
   echo "=== SETUP_FAILED rc=$rc; gate not started" >> "$L"
 else
   echo "=== GATE_COMPLETED rc=$rc" >> "$L"
+fi
+if [ "$rc" = 0 ]; then
+  python3 "$tools/gate_run_manifest.py" seal "$BALOOT_GATE_MANIFEST" "$wt/gate-commands.jsonl" "$L" "$wt/gate-run.json" "$sha" "$(git -C "$wt/r" rev-parse "$sha~1")" "$(git -C "$wt/r" rev-parse HEAD^{tree})" post-merge-main || rc=13
 fi
 h=$(sha256sum "$L" | cut -c1-64); a=$S/gate-logs/$h.log; mkdir -p "$S/gate-logs"
 # Diagnosis of POSTMERGE-HEAVY-1714 (2026-11-11): gate.py writes its per-command logs (gate-<sha12>-logs/), report
@@ -117,7 +130,7 @@ if not a or a!=b:raise ValueError('gate archive inventory/hash differs')
 PYARCHIVE
   echo "gate per-command logs and report verified: $S/gate-logs/$h/" >&2
 fi
-python3 /home/khalid/work/baloot-autopilot3/sup/record-gate-pass.py --state "$S" --head "$sha" --branch main --log "$L" --mode post-merge-main "${attempt[@]}" --exit-code "$rc" || { keep_evidence=1; exit 4; }
+python3 /home/khalid/work/baloot-autopilot3/sup/record-gate-pass.py --state "$S" --head "$sha" --branch main --log "$L" --manifest "$wt/gate-run.json" --mode post-merge-main "${attempt[@]}" --exit-code "$rc" || { keep_evidence=1; exit 4; }
 keep_evidence=0
 if [ "$rc" = 0 ]; then
   echo "POSTMERGE-HEAVY-$pr PASS at $sha (log $a)"; exit 0

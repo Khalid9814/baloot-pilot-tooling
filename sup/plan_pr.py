@@ -28,17 +28,19 @@ def ready(pr,provider):
 
 
 def complete(pr,slice_,engine,ext=False,require_merged=True):
+    if slice_.get('scope_resolution_problem'):return False
     p=engine.provider;head=pr['head']['sha'];code=slice_['slice_id']
     if require_merged and (not pr.get('merged_at') or not p.on_main(pr['merge_commit_sha'])):return False
     if not require_merged and not p.up_to_date(head):return False
     if not identifies(pr,code,ext,pr.get('task_marker')):return False
     paths=p.changed_files(pr['number'])
     expected=slice_.get('expected_files') or p.packet_paths(code)
-    from pathlib import PurePosixPath
-    if (not isinstance(expected,list) or not expected or
-        any(not isinstance(x,str) or not x or PurePosixPath(x).is_absolute() or
-            str(PurePosixPath(x))!=x or '..' in PurePosixPath(x).parts or
-            any(c in x for c in '*?[]\\') for x in expected) or len(set(expected))!=len(expected)):return False
+    resolution=slice_.get('scope_resolution')
+    if resolution:
+        scopes=p.packet_scopes(code,expected_digest=resolution['packet_sha256'])
+        if not scopes or any(digest!=resolution['packet_sha256'] or set(scope)!=set(expected) for scope,digest in scopes):return False
+    from plan_scope_resolution import concrete
+    if not concrete(expected):return False
     # GitHub's actual diff is completion scope; prose packets are not parsed.
     if not paths or not set(paths)<=set(expected):return False
     if not p.ci_green(head):return False

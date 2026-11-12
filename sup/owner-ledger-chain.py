@@ -163,9 +163,52 @@ def verify(text, expected, allow_prefix=False, expected_head=None):
     missing = [r[1] for r in expected if r[1] not in seen]
     if missing and not allow_prefix:
         raise Refused('unchained OWNER chat ledger lines: ' + ', '.join(missing))
-    if expected_head is not None and rows[-1][3] != expected_head:
-        raise Refused('chain head differs from the echoed digest')
+    if expected_head is not None and (not re.fullmatch('[0-9a-f]{64}',expected_head) or
+                                     expected_head not in {r[3] for r in rows}):
+        raise Refused('chain does not extend the latest echoed digest')
     return rows[-1][3]
+
+
+def checkpoint_path(chain):
+    return Path(os.environ.get('OWNER_CHAIN_CHECKPOINT',str(chain)+'.checkpoint.json'))
+
+
+def checkpoint_head(path,read=None):
+    """Read the supervisor's durable echo acknowledgement, never infer freshness."""
+    path=Path(path)
+    if read is None:
+        if path.is_symlink():raise Refused('symlinked echoed checkpoint')
+        if not path.is_file():raise Refused('regular echoed checkpoint file required')
+    data=json.loads(read(path) if read is not None else path.read_bytes())
+    if (not isinstance(data,dict) or set(data)!={'head','echo_reference','recorded_at'} or
+        not isinstance(data['head'],str) or not re.fullmatch('[0-9a-f]{64}',data['head']) or
+        not isinstance(data['echo_reference'],str) or not data['echo_reference'].strip() or
+        not isinstance(data['recorded_at'],str)):
+        raise Refused('invalid echoed checkpoint receipt')
+    datetime.strptime(data['recorded_at'],'%Y-%m-%dT%H:%M:%SZ')
+    return data['head']
+
+
+def record_checkpoint(path,head,reference):
+    """Explicit supervisor acknowledgement AFTER echoing head in the cited chat.
+
+    Neither recording an answer nor scheduling a notification calls this API.
+    The reference identifies the completed supervisor echo; no signing is added.
+    """
+    if not reference or not reference.strip():raise Refused('completed supervisor echo reference required')
+    path=Path(path)
+    fd,tmp=tempfile.mkstemp(prefix='.echo-checkpoint-',dir=path.parent)
+    try:
+        with os.fdopen(fd,'w') as f:
+            json.dump(dict(head=head,echo_reference=reference,
+                recorded_at=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')),f)
+            f.write('\n');f.flush();os.fsync(f.fileno())
+        os.replace(tmp,path)
+        fd=os.open(path.parent,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(fd)
+        finally:os.close(fd)
+    finally:
+        if os.path.exists(tmp):os.unlink(tmp)
 
 
 def install(path, text):
@@ -193,6 +236,8 @@ def install(path, text):
 def append_one(text, expected, line, timestamp, expected_head=None):
     verify(text, expected, allow_prefix=True, expected_head=expected_head)
     rows = decode(text)
+    if expected_head is not None and rows[-1][3]!=expected_head:
+        raise Refused('append head changed since recorder checkpoint')
     chosen = next((r for r in expected if r[1].split('-')[0] == str(line)), None)
     if chosen is None:
         raise Refused('no OWNER block starting at ledger line ' + str(line))
@@ -206,10 +251,12 @@ def append_one(text, expected, line, timestamp, expected_head=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['seed', 'append', 'verify'])
-    parser.add_argument('--ledger', type=Path, default=TASKS / 'claude-ledger.md')
-    parser.add_argument('--plan', type=Path, default=TASKS / 'master-plan-v53.json')
-    parser.add_argument('--chain', type=Path, default=TASKS / 'owner-answers.chain.tsv')
+    parser.add_argument('command', choices=['seed', 'append', 'verify','checkpoint'])
+    parser.add_argument('--ledger', type=Path, default=Path(os.environ.get('LEDGER',TASKS / 'claude-ledger.md')))
+    parser.add_argument('--plan', type=Path, default=Path(os.environ.get('OWNER_CHAIN_PLAN',TASKS / 'master-plan-v53.json')))
+    parser.add_argument('--chain', type=Path, default=Path(os.environ.get('OWNER_CHAIN',TASKS / 'owner-answers.chain.tsv')))
+    parser.add_argument('--checkpoint',type=Path,help='require proof of extension from this durable echoed receipt')
+    parser.add_argument('--echo-reference',help='completed supervisor chat echo reference (checkpoint only)')
     parser.add_argument('--expected-head')
     parser.add_argument('--block', help='verify requires this exact verbatim block in one chain row')
     parser.add_argument('--line', type=int, help='exact 1-based OWNER block header line (append only)')
@@ -223,9 +270,17 @@ def main(argv=None):
             fcntl.flock(fd, fcntl.LOCK_EX if args.command != 'verify' else fcntl.LOCK_SH)
             ledger = args.ledger.read_bytes()
             expected = inventory(ledger.decode('utf-8'), json.loads(args.plan.read_text(encoding='utf-8')))
-            if args.command == 'verify':
+            if args.command in ('verify','checkpoint'):
                 text = args.chain.read_text(encoding='utf-8')
                 head = verify(text, expected, expected_head=args.expected_head)
+                checkpoint=args.checkpoint or checkpoint_path(args.chain)
+                if args.checkpoint is not None or args.command=='checkpoint':
+                    if checkpoint.exists() or args.command=='verify':
+                        verify(text,expected,expected_head=checkpoint_head(checkpoint))
+                if args.command=='checkpoint':
+                    if not args.expected_head or args.expected_head!=head:
+                        raise Refused('checkpoint must acknowledge the exact current head')
+                    record_checkpoint(checkpoint,head,args.echo_reference)
                 if args.block is not None and sum(json.loads(r[4]) == args.block for r in decode(text)) != 1:
                     raise Refused('exact approval block missing or ambiguous in verified chain')
             else:

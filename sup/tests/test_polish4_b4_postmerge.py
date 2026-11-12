@@ -69,7 +69,7 @@ r="${@: -2:1}"
 mkdir -p "$r/apps/api" "$r/apps/mobile"
 printf 'environment:\\n  flutter: 3.35.4\\n' > "$r/apps/mobile/pubspec.yaml"
 printf '{"flutter":"3.35.4"}' > "$r/.fvmrc"
-;; esac
+;; *rev-parse*) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;; esac
 exit 0
 ''')
 

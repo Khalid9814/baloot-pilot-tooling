@@ -16,8 +16,10 @@ def main():
         comments=[c for page in pages for c in page]
         verdict,url=review_verdict(comments,a.head,a.pr)
         if a.reference:
+            from review_contract import accepted
             if verdict!='PASS' or not threads_resolved(a.pr):return 1
             c=next(c for c in comments if c.get('html_url')==url)
+            if not accepted(a.state,a.pr,a.head,c,comments):return 1
             print(' '.join(str(x) for x in review_reference(c,a.pr)));return 0
         print(verdict+' '+url)
         return 0 if (a.verdict_only and verdict!='none') or review_pass(a.state,a.pr,a.head,comments) else 1

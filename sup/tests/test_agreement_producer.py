@@ -222,6 +222,7 @@ class ProducerTests(unittest.TestCase):
         ledger = self.root/'ledger.md'; chain = self.root/'chain.tsv'
         ledger.write_text(seed.ledger+'- 2026-11-12T00:00:00Z OWNER chat S1 Question: «S1: do this exact task?» Answer verbatim: «yes»\n')
         chain.write_text(owner_fixture.CHAIN.encode(owner_fixture.CHAIN.inventory(ledger.read_text(), seed.plan)))
+        owner_fixture.CHAIN.record_checkpoint(owner_fixture.CHAIN.checkpoint_path(chain),owner_fixture.CHAIN.decode(chain.read_text())[-1][3],'fixture:completed-owner-echo')
         for row in evidence['owner_instructions']:
             row['source'] = 'ledger:2026-11-12T00:00:00Z'
         evidence_dir = self.root/'evidence'; evidence_dir.mkdir()

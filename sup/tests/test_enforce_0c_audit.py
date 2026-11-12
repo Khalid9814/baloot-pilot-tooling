@@ -44,7 +44,7 @@ class CaseI(unittest.TestCase):
         finding=dict(slice_id='S',outcome='PASS',command='check S',run_id='cmd1',exit_code=0,output='PASS')
         finding['output_sha256']=sha(b'PASS');raw=json.dumps(finding).encode();url='https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-1'
         row=rec('S',url=url,digest=sha(raw));text='\t'.join(COLUMNS)+'\n'+'\t'.join(row[k] for k in COLUMNS)+'\n'
-        inputs={'plan':json.dumps(plan).encode(),'split-inventory':b'[]','merged':b'[]','open':b'[]','completions':text.encode(),
+        inputs={'plan':json.dumps(plan).encode(),'split-inventory':b'[]','scope-inventory':b'[]','exclusions-valid':b'1','merged':b'[]','open':b'[]','completions':text.encode(),
                 '/virtual/state/no-light-gate-codes':b'', '/virtual/state/heavy-gate-pass.tsv':b'',
                 'git:'+json.dumps(('rev-parse','origin/main')):json.dumps(dict(returncode=0,stdout='a'*40+'\n',stderr='')).encode(),
                 'github:issues/comments/1':json.dumps(dict(id=1,html_url=url,issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/1527',

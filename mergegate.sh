@@ -269,6 +269,11 @@ PYMODE
     log "PR #$pr merge held: required context(s) without success on ${GATE_SHA:0:8}:$_rqbad; sent back"
     send_back checks "$_ev2" "$GATE_SHA"; return 2
   fi
+  # Exact-head execution and applicability are shared with completion/final PUT.
+  if ! printf '%s\n' "$_cr" | python3 "$D/sup/ci_contract.py" check --state "$S" --pr "$pr" --head "$GATE_SHA" --required "$REQUIRED"; then
+    log "PR #$pr gate: Ready execution, controlled-rerun or applicability proof incomplete; waiting"
+    return 1
+  fi
   # deep review 2026-11-08: current base compatibility, re-read here (the slot read it before a possibly long gate)
   local _ms _bh
   _ms=$(gh pr view "$pr" -R "$R" --json mergeable --jq .mergeable 2>/dev/null)

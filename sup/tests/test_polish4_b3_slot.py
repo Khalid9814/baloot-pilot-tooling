@@ -18,7 +18,7 @@ class Budget(unittest.TestCase):
             def row(n):return dict(number=n,head='a'*40,prepared=True,held=False,owner_merge=False,
                                    github=n==9,approved=n==9,no_red=True,review_pass=True,up_to_date=True)
             calls=[]
-            def collect(repo,state,pr_number=None):
+            def collect(repo,state,pr_number=None,early_ask=False):
                 calls.append(pr_number)
                 return [row(n) for n in ([7] if pr_number is None else [pr_number])]
             args=['--repo',str(state),'--state',str(state),'--pr','7']
@@ -32,7 +32,7 @@ class Budget(unittest.TestCase):
 
     def test_G056_final_shell_uses_one_guard_and_yield_on_priority_change(self):
         source=(SUP.parent/'baloot.sh').read_text()
-        start=source.index('  _judged_base=');end=source.index('  slot_merge_intent',start)
+        start=source.index('  _judged_base=');end=source.index('  if (\n    flock -x 7',start)
         block=source[start:end]
         with tempfile.TemporaryDirectory() as td:
             for rc in (0,12,13,1):

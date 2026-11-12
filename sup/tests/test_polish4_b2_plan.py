@@ -147,7 +147,7 @@ class Policies(unittest.TestCase):
         seed=OwnerChain();seed.setUp()
         block='- 2026-11-12T00:00:00Z OWNER chat REPLAN-50 sha256='+digest+' Question: «Approve REPLAN-50?» Answer verbatim: «نعم»'
         ledger=seed.ledger+block+'\n';chain=CHAIN.encode(CHAIN.inventory(ledger,seed.plan))
-        self.p.owner=Owner({},lambda:ledger,lambda:chain)
+        self.p.owner=Owner({},lambda:ledger,lambda:chain,expected_head=CHAIN.decode(chain)[-1][3])
         owner=f.rec('REPLAN-50',kind='OWNER',url='ledger:2026-11-12T00:00:00Z',digest=sha(block.encode()))
         row=self.reviewed(replan,base_sha=self.p.merged[-1]['merge_commit_sha'],document_url='document',document_sha256=document,reviews=reviews,owner=owner)
         self.assertIsNone(self.engine([s,replan],[row],replan='required').admission_problem(s,new_admission=True))

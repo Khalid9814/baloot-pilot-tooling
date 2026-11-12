@@ -25,7 +25,7 @@ class Heavy(unittest.TestCase):
         capture = ROOT/'sup/tests/fixtures/enforce5'
         ledger = (capture/'claude-ledger.md').read_text()
         chain = (capture/'owner-answers.chain.tsv').read_text()
-        owner = Owner(CHAIN.seed_plan(chain), lambda: ledger, lambda: chain)
+        owner = Owner(CHAIN.seed_plan(chain), lambda: ledger, lambda: chain,expected_head=CHAIN.decode(chain)[-1][3])
         pr = dict(title='(SERVER-SPLIT-X)', head={'sha':'a'*40,'ref':'topic'})
         self.assertFalse(gate_pass(pr, [], lambda *a: None, owner, ['SERVER-SPLIT']))
         self.assertTrue(gate_pass(pr, [dict(mode='heavy',branch='topic',head='a'*40)],

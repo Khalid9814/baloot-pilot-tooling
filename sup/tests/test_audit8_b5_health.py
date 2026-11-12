@@ -22,6 +22,8 @@ class Health(unittest.TestCase):
         self.marker=self.root/'nochange-owner-since';self.marker.touch()
         os.utime(self.marker,(self.now.timestamp()-3600,)*2)
         self.log=self.root/'pilot.log';self.log.write_text('')
+        from pr_lifecycle import transact
+        transact(self.root,7,'nochange',signature='first');transact(self.root,7,'nochange',signature='second')
 
     def events(self,pr=7,minute='30'):
         return ''.join(f'2026-11-12T11:{minute}:0{i}Z [prep1] NOCHANGE class=stale pr={pr} round={i}\n' for i in (1,2))
@@ -30,12 +32,12 @@ class Health(unittest.TestCase):
         with patch.object(h.subprocess,'run',return_value=types.SimpleNamespace(stdout=json.dumps([{'number':n} for n in opened]),returncode=0)):
             return h.nochange_alerts([self.log],self.now,self.root)
 
-    def test_F240_handled_incident_is_not_recreated_but_new_outcomes_escalate(self):
+    def test_F240_handled_marker_cannot_resume_central_owner_stop(self):
         self.log.write_text(self.events())
         handled=self.root/'ESCALATE-7.handled-owner-continue';handled.write_text('7 nochange-owner\n')
         os.utime(handled,(self.now.timestamp()-1200,)*2)
-        self.assertNotIn('nochange-owner',self.alerts())
-        self.assertFalse((self.root/'ESCALATE-7').exists())
+        self.assertIn('nochange-owner',self.alerts())
+        self.assertTrue((self.root/'ESCALATE-7').exists())
         with self.log.open('a') as f:f.write(self.events(minute='50'))
         self.assertIn('nochange-owner',self.alerts())
         self.assertTrue((self.root/'ESCALATE-7').exists())

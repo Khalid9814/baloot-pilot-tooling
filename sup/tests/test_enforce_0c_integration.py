@@ -25,6 +25,8 @@ class ActualWriters(unittest.TestCase):
         from plan_heavy import gate_rows
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);log=root/'gate.log';log.write_bytes(b'full gate command\nPASS\n')
+            from sup.tests.gate_manifest_fixture import write as gate_manifest
+            gate_manifest(log,'a'*40)
             state=root/'state';head='a'*40
             r=subprocess.run([sys.executable,str(SUP/'record-gate-pass.py'),'--state',str(state),'--head',head,'--branch','topic','--mode','heavy','--log',str(log)],capture_output=True,text=True)
             self.assertEqual(r.returncode,0,r.stderr)
@@ -38,6 +40,8 @@ class ActualWriters(unittest.TestCase):
         script=(SUP.parent/'gate.sh').read_text();start=script.index('record_gate_pass() {');end=script.index('\ngate_and_fix()',start)
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);(root/'gate.log').write_text('gate PASS\n')
+            from sup.tests.gate_manifest_fixture import write as gate_manifest
+            gate_manifest(root/'gate.log','a'*40,output=root/'gate-run.json')
             # Execute the real shell function with temporary-path substitutes; no pilot state write.
             body=script[start:end]
             stub='git() { case "$*" in *--abbrev-ref*) echo topic;; *) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;; esac; }\n'
@@ -93,7 +97,8 @@ class ApprovedBytesGate(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/'receipt.json';path.write_text(json.dumps({'plan_approval':'ledger:2026-11-11T08:05:41Z#L2328'}))
             plan=dict(_source_sha256=plan_receipt.APPROVED,enforcement_status='PENDING_PILOT_CHANGE',authority={'status':'PENDING'})
-            owner=type('Owner',(),{'block':lambda self,ref:'- 2026-11-11T08:05:41Z OWNER chat PLAN-APPROVAL v53 '+plan_receipt.APPROVED+' Answer verbatim: «اعتمد الخطة»'})()
+            owner=type('Owner',(),{'block':lambda self,ref:'- 2026-11-11T08:05:41Z OWNER chat PLAN-APPROVAL v53 '+plan_receipt.APPROVED+' Answer verbatim: «اعتمد الخطة»',
+                'current':lambda self,*args:None})()
             with patch.object(plan_receipt,'verify',return_value=[]):
                 self.assertEqual(plan_receipt.executable(plan,path,[],owner,None,None),[])
                 self.assertTrue(plan_receipt.executable(dict(plan,_source_sha256='f'*64),path,[],owner,None,None))

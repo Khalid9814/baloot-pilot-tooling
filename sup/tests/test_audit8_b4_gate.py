@@ -118,13 +118,13 @@ gate_fast_checks base log
     def test_f087_dependabot_keeps_the_recorded_owner_identity_waiver(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)
-            r=shell(source_gate()+'''\nD=fixture; GATE_LIGHT_AUTHOR=app/dependabot
-python3() { echo "$*" >> calls; [[ "$*" != *commit-trailers* ]]; }
+            r=shell(source_gate()+'''\nD=fixture; W=.; GATE_LIGHT_AUTHOR=app/dependabot
+python3() { echo "$*" >> calls; [[ "$*" != *'/gate.py commit-trailers'* ]]; }
 git() { return 0; }
 gate_fast_checks base log
 ''',p)
             self.assertEqual(r.returncode,0,r.stderr)
-            self.assertNotIn('commit-trailers',(p/'calls').read_text())
+            self.assertNotIn('/gate.py commit-trailers',(p/'calls').read_text())
             self.assertIn('owner Dependabot identity waiver',(p/'log').read_text())
 
     def test_f089_api_specs_run_inside_api_with_worker_bound(self):

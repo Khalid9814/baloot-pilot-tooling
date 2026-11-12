@@ -65,7 +65,7 @@ gate_and_fix() { # after the commit, before the push: 0 = gate passes, possibly 
     "Only if you need more, open the matching section of .autopilot/local-gate.log (failing sections) or .autopilot/local-gate-full.log (everything) with a bounded read (grep -n / sed -n ranges), never the whole file." \
     "Read AGENTS.md and run its Git checks. Fix the ROOT cause of every failure properly: never skip or disable tests," \
     "never weaken checks, lint rules, types or assertions. Re-run each failing command to prove it passes (heavy commands through the gate lock), then commit." \
-    "Never create an evidence/admission file in the repository for a gate repair; record LIBRARY_ADMISSION and the repair note in the PR body." \
+    "Use the frozen .autopilot admission file supplied by the pilot. The pilot runs append-only phase A and archives it before this repair; repeat LIBRARY_ADMISSION and the repair note in the PR body." \
     "$GATE_RERUN_LINE" \
     "Do not push." > "$W/gate-fix.md"
   codex_run "$W/repo" "$W/gate-fix.md" "$W/gate-fix.out"

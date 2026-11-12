@@ -83,6 +83,7 @@ def executable(plan,receipt,files,owner,read,commit_exists):
         if (not approval.startswith('- 2026-11-11T08:05:41Z OWNER chat PLAN-APPROVAL v53 ') or
             APPROVED not in approval or 'Answer verbatim: «اعتمد الخطة»' not in approval):
             raise ValueError('v53 owner approval does not bind these plan bytes')
+        owner.current('PLAN-APPROVAL',{},approval,{})
     except (OSError,ValueError,KeyError,TypeError) as e:problems.append(str(e))
     return problems
 

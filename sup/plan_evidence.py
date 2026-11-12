@@ -5,12 +5,13 @@ import importlib.util
 import io
 import json
 import os
+import stat
 from pathlib import Path
 import re
 import subprocess
 import sys
 from urllib.parse import urlparse
-from plan_owner import Owner
+from plan_owner import Owner, CHAIN
 from plan_records import sha,HEX40
 from plan_heavy import gate_rows
 from merge_slot import required_green,review_pass
@@ -22,17 +23,37 @@ REPO='Khalid9814/baloot-platform'
 
 class Provider:
     def __init__(self,plan,state,repo,merged=None,open_prs=None):
-        self.plan=plan;self.state=Path(state);self.repo=Path(repo);self.inputs={};self.memo={}
+        self.plan=plan;self.state=Path(state);self.repo=Path(repo);self.inputs={};self.memo={};self.known_prs={}
         self.owner=Owner(plan,lambda:self.file(Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))/'claude-ledger.md').decode(),
-                         lambda:self.file(Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))/'owner-answers.chain.tsv').decode())
+                         lambda:self.file(Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))/'owner-answers.chain.tsv').decode(),
+                         expected_head=lambda:CHAIN.checkpoint_head(CHAIN.checkpoint_path(Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))/'owner-answers.chain.tsv'),self.file))
         self.merged=merged if merged is not None else self.all_merged()
         self.open_prs=open_prs if open_prs is not None else self.api('pulls?state=open&per_page=100',pages=True)
-        self.no_light_codes=self.file(self.state/'no-light-gate-codes',missing=b'').decode().splitlines()
-        self.gate_rows=gate_rows(self.file(self.state/'heavy-gate-pass.tsv',missing=b'').decode(),self.archive)
+        self.no_light_codes=self.exclusion_policy()
+        self.gate_problems=[]
+        self.gate_rows=gate_rows(self.file(self.state/'heavy-gate-pass.tsv',missing=b'').decode(),self.archive,self.gate_problems)
+
+    def review_file(self,path):
+        path=Path(path)
+        raw=self.file(path,missing=b'')
+        if path.name in {'system.md','standing-lessons.md','review_publishers.py'}:
+            self.inputs['review-policy:'+path.name]=raw
+        return raw
+
+    def exclusion_policy(self):
+        from light_gate_policy import load_exclusions
+        try:
+            codes=load_exclusions(self.state/'no-light-gate-codes',self.file)
+            self.inputs['exclusions-valid']=b'1'
+            return codes
+        except (OSError,ValueError):
+            self.inputs['exclusions-valid']=b'0'
+            return None  # heavy evidence remains usable; no light waiver
 
     def file(self,path,missing=None):
         path=Path(path)
         if path.is_symlink():raise ValueError('symlinked evidence file')
+        if path.exists() and not stat.S_ISREG(path.stat().st_mode):raise ValueError('evidence file is not regular')
         if not path.exists() and missing is not None:raw=missing
         else:raw=path.read_bytes()
         self.inputs[str(path)]=raw
@@ -114,9 +135,10 @@ class Provider:
             from merge_slot import review_reference
             review_reference(original,value['pr'])
             comments=self.api(f'issues/{value["pr"]}/comments?per_page=100',pages=True)
-            if value.get('verdict')!='PASS' or not source_pass(original,value['head'],value['model'],comments):
+            if value.get('verdict')!='PASS' or not source_pass(original,value['head'],value['model'],comments,state=self.state,api=self.api,
+                    read=self.review_file,packet_inventory=self.review_packet_inventory):
                 raise ValueError('translated review no longer PASS')
-            latest=latest_source(comments,value['head'],value['model'])
+            latest=latest_source(comments,value['head'],value['model'],read=self.review_file)
             if not latest or latest['id']!=original['id']:
                 raise ValueError('translated review superseded by later decision')
         if value.get('kind')=='pilot-merge-decision':
@@ -137,7 +159,7 @@ class Provider:
 
     def archive(self,path):
         p=Path(path);root=self.state/'gate-logs'
-        if p.parent!=root or not re.fullmatch(r'[0-9a-f]{64}\.log',p.name):raise ValueError('gate archive outside content-addressed directory')
+        if p.parent!=root or not re.fullmatch(r'[0-9a-f]{64}\.(?:log|manifest\.json)',p.name):raise ValueError('gate archive outside content-addressed directory')
         return self.file(p)
 
     def all_merged(self):
@@ -158,6 +180,8 @@ class Provider:
         p=dict(self.api('pulls/'+str(n)))
         # A TASK_CODE review is allowed for pre-plan/queue work; later plan PRs name the objective.
         p['pre_plan']=bool(p.get('created_at') and p['created_at']<'2026-11-11T08:05:41Z')
+        if not hasattr(self,'known_prs'):self.known_prs={}
+        self.known_prs[n]=p
         return p
 
     def changed_files(self,n):return [f['filename'] for f in self.api(f'pulls/{n}/files?per_page=100',pages=True)]
@@ -177,14 +201,18 @@ class Provider:
             self.inputs[key]=r.stdout
             required=self.api('rules/branches/main')
             contexts={x['context'] for rule in required if rule.get('type')=='required_status_checks' for x in rule['parameters']['required_status_checks']}
-            self.memo[key]=required_green(r.stdout.decode(),contexts)
+            numbers={p['number'] for p in [*self.merged,*self.open_prs,*getattr(self,'known_prs',{}).values()] if (p.get('head',{}).get('sha') or p.get('headRefOid'))==head}
+            if len(numbers)!=1:raise ValueError('CI evidence has no unique PR identity')
+            self.memo[key]=required_green(r.stdout.decode(),contexts,state=self.state,head=head,pr=numbers.pop(),
+                                           read=lambda path:self.file(path,missing=b''))
         return self.memo[key]
 
     def independent_head(self,pr):
         text=self.api(f'issues/{pr["number"]}/comments?per_page=100',pages=True)
         # Include the exact local collector bytes in the snapshot inventory.
         self.file(self.state/'sup-reviewed',missing=b'')
-        return review_pass(self.state,pr['number'],pr['head']['sha'],text,self.file(self.state/'sup-reviewed',missing=b'').decode())
+        return review_pass(self.state,pr['number'],pr['head']['sha'],text,self.file(self.state/'sup-reviewed',missing=b'').decode(),
+                           api=self.api,read=self.review_file,packet_inventory=self.review_packet_inventory)
 
     def github_diff(self,pr):
         # For merged PRs use its actual base parent, never today's main three-dot head.
@@ -194,21 +222,27 @@ class Provider:
         if r.returncode or not r.stdout:raise ValueError('exact github diff unavailable/empty')
         return sha(r.stdout.encode())
 
-    def packet_paths(self,code):
-        # Live queue and retained taken packets are candidate metadata, not completion evidence.
+    def packet_scopes(self,code,expected_digest=None):
+        from packet_scope import parse_expected
         candidates=[self.state/'plan-packets'/f'{code}.md',*self.queue_inventory()]
-        paths=[]
-        for path in candidates:
-            raw=self.file(path,missing=b'').decode()
-            if not re.search(r'^TASK_CODE: '+re.escape(code)+r'$',raw,re.M):continue
-            m=re.search(r'^EXPECTED_FILES: (\[.*\])$',raw,re.M)
-            if m:
-                value=json.loads(m[1])
-                if not isinstance(value,list) or not all(isinstance(p,str) for p in value):raise ValueError('packet paths not a list')
-                paths.append(value)
-        if not paths:return []
-        if any(set(p)!=set(paths[0]) for p in paths):raise ValueError('conflicting retained packet scopes')
-        return paths[0]
+        scopes=[]
+        for path in dict.fromkeys(candidates):
+            raw=self.file(path,missing=b'')
+            if expected_digest is not None and sha(raw)!=expected_digest:continue
+            text=raw.decode()
+            codes=re.findall(r'^TASK_CODE:[ \t]*(.*?)$',text,re.M)
+            if code not in codes:continue
+            if codes!=[code]:raise ValueError('ambiguous retained packet identity')
+            paths,bad=parse_expected(text.splitlines())
+            if not paths or bad:raise ValueError('invalid retained packet scope: '+str(bad))
+            scopes.append((paths,sha(raw)))
+        if scopes and any(set(p)!=set(scopes[0][0]) for p,_ in scopes):
+            raise ValueError('conflicting retained packet scopes')
+        return scopes
+
+    def packet_paths(self,code):
+        scopes=self.packet_scopes(code)
+        return scopes[0][0] if scopes else []
 
     def allowed_answers(self,sid):
         # Branch-specific owners remain closed to other arbitrary words.
@@ -356,7 +390,8 @@ class Provider:
         return bool(valid)
 
     def queue_inventory(self):
-        paths=[*self.state.glob('priority-task.taken-*.md')]
+        paths=[*self.state.glob('priority-task.taken-*.md'),*self.state.glob('priority-task.inflight-*.md')]
+        if (self.state/'priority-task.md').exists():paths.append(self.state/'priority-task.md')
         for directory in ('priority-queue','dedicated-queue'):paths+=list((self.state/directory).glob('*.md'))
         self.inputs['queue-inventory']=json.dumps([str(p) for p in paths]).encode()
         return paths
@@ -365,3 +400,14 @@ class Provider:
         paths=sorted((self.state/'plan-splits').glob('*.json'))
         self.inputs['split-inventory']=json.dumps([str(p) for p in paths]).encode()
         return [json.loads(self.file(p)) for p in paths]
+
+    def scope_proposals(self):
+        paths=sorted((self.state/'plan-scopes').glob('*.json'))
+        self.inputs['scope-inventory']=json.dumps([str(p) for p in paths]).encode()
+        from plan_scope_resolution import scope_records
+        return scope_records(paths,self.file)
+
+    def review_packet_inventory(self):
+        paths=[*self.queue_inventory(),*sorted((self.state/'plan-packets').glob('*.md')),*sorted(self.state.glob('guidance-used-*.md')),*sorted((self.state/'review-output-blocks').glob('*.json'))]
+        self.inputs['review-packet-inventory']=json.dumps([str(p) for p in paths]).encode()
+        return paths

@@ -75,6 +75,15 @@ class Replay(Provider):
         merged=json.loads(snapshots.read('merged'))
         opened=json.loads(snapshots.read('open'))
         super().__init__(plan,context['state'],context['repo'],merged,opened)
+    def exclusion_policy(self):
+        from light_gate_policy import parse_exclusions
+        if self.snapshots.read('exclusions-valid')!=b'1':return None
+        return parse_exclusions(self.file(self.state/'no-light-gate-codes'))
+    def review_file(self,path):
+        path=Path(path)
+        if path.name in {'system.md','standing-lessons.md','review_publishers.py'}:
+            return self.snapshots.read('review-policy:'+path.name)
+        return self.file(path,missing=b'')
     def file(self,path,missing=None):
         raw=self.snapshots.read(str(path));self.inputs[str(path)]=raw;return raw
     def api(self,path,pages=False):
@@ -86,13 +95,20 @@ class Replay(Provider):
         return subprocess.CompletedProcess(args,data['returncode'],data['stdout'],data['stderr'])
     def split_proposals(self):
         return [json.loads(self.file(p)) for p in json.loads(self.snapshots.read('split-inventory'))]
+    def scope_proposals(self):
+        from plan_scope_resolution import scope_records
+        return scope_records([Path(p) for p in json.loads(self.snapshots.read('scope-inventory'))],self.file)
+    def review_packet_inventory(self):
+        return [Path(p) for p in json.loads(self.snapshots.read('review-packet-inventory'))]
     def queue_inventory(self):
         return [Path(p) for p in json.loads(self.snapshots.read('queue-inventory'))]
     def ci_green(self,head):
         from merge_slot import required_green
         rules=self.api('rules/branches/main')
         names={x['context'] for r in rules if r.get('type')=='required_status_checks' for x in r['parameters']['required_status_checks']}
-        return required_green(self.snapshots.read('checks:'+head).decode(),names)
+        numbers={p['number'] for p in [*self.merged,*self.open_prs,*getattr(self,'known_prs',{}).values()] if (p.get('head',{}).get('sha') or p.get('headRefOid'))==head}
+        if len(numbers)!=1:raise ValueError('CI evidence has no unique PR identity')
+        return required_green(self.snapshots.read('checks:'+head).decode(),names,state=self.state,head=head,pr=numbers.pop(),read=lambda path:self.file(path,missing=b''))
 
 
 def snapshot_engine(root,a,expected_audit=None,release=False):

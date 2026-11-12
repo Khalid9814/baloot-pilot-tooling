@@ -150,11 +150,16 @@ class Watchdog(WatchdogFixture):
 
     def test_f234_current_unexpired_head_bound_request_is_a_legitimate_wait(self):
         from unittest.mock import patch
+        from sup.tests.owner_delivery_fixture import completion
         self.prs = [dict(number=7, headRefOid='a'*40, labels=[dict(name=x) for x in ('autopilot','autopilot:prepared')])]
         self.logs([(200, '[prep1] fixing PR #7')])
         (self.state/'owner-request.json').write_text(json.dumps(dict(active=dict(kind='GITHUB-APPROVAL', pr=7,
-            head='a'*40, requested=time.time()-600), retired=[], ruleset_next=None)))
-        current = dict(number=7, head='a'*40, up_to_date=True, green=True, review_pass=True, state='OPEN', approved=False)
+            head='a'*40, diff='c'*64, requested=time.time()-600,
+            delivery=dict(outbox=str(self.state/'outbox'),block='question',key='key',wake=['wake'],marker=None,
+                          attempts=1,next_retry=0,woken=True,completion=completion('key','question'))),
+            retired=[], ruleset_next=None)))
+        current = dict(number=7, head='a'*40, diff='c'*64, github=True, owner_merge=False,
+                       up_to_date=True, green=True, review_pass=True, state='OPEN', approved=False)
         with patch('merge_slot.collect', return_value=[current]):
             self.assertNotIn('stalled-7', self.run_watchdog()['alerts'])
         current['head'] = 'b'*40

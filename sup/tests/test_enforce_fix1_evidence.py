@@ -3,7 +3,9 @@ import copy
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
+from sup.tests import review_fixture
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from plan_evidence import Provider
 from plan_records import sha
@@ -16,24 +18,29 @@ URL='https://github.com/Khalid9814/baloot-platform/pull/7#issuecomment-8'
 STAMP='2026-11-11T00:00:00Z'
 
 def comment(head=H):
-    return dict(id=8,html_url=URL,issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/7',created_at=STAMP,updated_at=STAMP,user=dict(login='fixture'),body='Claude review PASS at head '+head)
+    return dict(id=8,html_url=URL,issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/7',created_at=STAMP,updated_at=STAMP,user=dict(login='Khalid9814'),body='Claude review PASS at head '+head)
 
 class EvidenceBoundaries(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.state=Path(self.tmp.name);self.c=comment()
+        self.api=review_fixture.install(self.state,self.c,7,H)
+
     def test_head_and_fetched_metadata_required(self):
-        c=comment();record=f'7 {H} pid {URL} 8 {STAMP}'
-        self.assertTrue(review_pass('',7,H,[c],record))
-        self.assertFalse(review_pass('',7,'b'*40,[c],record))
+        c=self.c;record=f'7 {H} pid {URL} 8 {STAMP}'
+        self.assertTrue(review_pass(self.state,7,H,[c],record,api=self.api))
+        self.assertFalse(review_pass(self.state,7,'b'*40,[c],record,api=self.api))
         for key,value in [('id',9),('html_url',URL+'1'),('updated_at',''),('issue_url','wrong')]:
             with self.subTest(key=key):
                 bad=dict(c,**{key:value})
-                try:accepted=review_pass('',7,H,[bad],record)
+                try:accepted=review_pass(self.state,7,H,[bad],record,api=self.api)
                 except ValueError:accepted=False
                 self.assertFalse(accepted)
         c['updated_at']='2026-11-11T00:01:00Z'
-        self.assertFalse(review_pass('',7,H,[c],record))
+        self.assertFalse(review_pass(self.state,7,H,[c],record,api=self.api))
     def test_later_edited_changes_overrides_older_pass(self):
         c=comment();bad=dict(c,id=9,html_url=URL.replace('-8','-9'),updated_at='2026-11-11T00:01:00Z',body='Claude review CHANGES REQUESTED at head '+H)
-        self.assertFalse(review_pass('',7,H,[bad,c],f'7 {H} pid'))
+        self.assertFalse(review_pass(self.state,7,H,[bad,c],f'7 {H} pid'))
     def test_merge_decision_urls_must_be_fetched_and_verified(self):
         r=dict(head=H,agreement='posted',author_assessment={'complete':True},decisions=[dict(model=x,head=H,verdict='PASS',published_url='https://github.com/forged') for x in ['Claude','Codex']])
         raw=json.dumps(r).encode()

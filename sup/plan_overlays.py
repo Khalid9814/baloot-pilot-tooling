@@ -24,7 +24,8 @@ def load_effective(path,state,repo,completions):
 
 def apply(plan,records,provider):
     from plan_completion import Completion
-    result=copy.deepcopy(plan);applied=set()
+    from plan_scope_resolution import apply_scopes
+    result=apply_scopes(plan,provider);applied=set()
     while True:
         # Re-validate file order/attempts once newly approved ids become known.
         import csv,io

@@ -22,12 +22,14 @@ class FinalAuthorization(unittest.TestCase):
         self.state = Path(self.tmp.name)
         (self.state / 'MERGE_APPROVED').touch()
         self.row = dict(state='open', head=dict(sha=HEAD), labels=[])
+        from sup.tests.ci_fixture import install
+        self.checks = install(self.state, HEAD, context='quality')
 
     def check(self, pause='[]', threads=True):
         def run(argv):
             # G005: current guard refreshes contexts, CI and reviews too.
             if 'rules/branches/main' in argv[-1]:return '["quality"]'
-            if argv[0]=='bash':return 'quality\tcompleted\tsuccess\turl\n'
+            if argv[0]=='bash':return self.checks
             return json.dumps(self.row) if 'pulls/7' in argv[-1] else pause
         with patch('merge_slot.run', side_effect=run), patch('merge_slot.threads_resolved', return_value=threads), \
              patch('main_health.observe', return_value=dict(state='green')), \

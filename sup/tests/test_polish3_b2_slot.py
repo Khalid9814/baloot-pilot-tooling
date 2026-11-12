@@ -136,12 +136,14 @@ class FinalRefresh(unittest.TestCase):
         self.root=Path(self.tmp.name);(self.root/'MERGE_APPROVED').touch()
         from sup.tests.test_polish2_b3_slot import target
         self.row=target();self.changed='';self.reads=[]
+        from sup.tests.ci_fixture import install
+        self.checks=install(self.root,HEAD,context='quality')
 
     def check(self):
         from unittest.mock import patch
         def run(argv):
             self.reads.append(argv)
-            if argv[0]=='bash':return 'quality\tcompleted\t'+('failure' if self.changed=='checks' else 'success')+'\turl\n'
+            if argv[0]=='bash':return self.checks.replace('\tcompleted\tsuccess\t','\tcompleted\tfailure\t') if self.changed=='checks' else self.checks
             if '/rules/branches/main' in str(argv):return '["quality"]'
             if '/issues?state=open' in str(argv):return '[]'
             if any('merge_enforcement.py' in str(a) for a in argv):
@@ -177,8 +179,12 @@ class Rerun(unittest.TestCase):
         self.slot=merge_slot
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         self.root=Path(self.tmp.name);self.attempt=1;self.posts=0;self.busy=False;self.failed=False;self.confirm=True
+        self.diagnosis=self.root/'diagnosis.txt'
+        self.diagnosis.write_text('Retained run 10 attempt 1 job 30 quality timeout; diagnose transient runner termination before the authorized single retry.\n')
 
     def transport(self,argv):
+        if '/attempts/' in str(argv) and '/jobs?' in str(argv):
+            return json.dumps([dict(jobs=[dict(id=30,run_id=10,run_attempt=1,name='quality',status='completed',conclusion='timed_out')])])
         if argv[-1]=='--slurp':
             if self.failed=='inventory':raise ValueError('unreadable busy state')
             return json.dumps([dict(workflow_runs=[dict(status='in_progress')] if self.busy else [])])
@@ -187,11 +193,11 @@ class Rerun(unittest.TestCase):
             if self.failed:raise ValueError('rerun response lost')
             if self.confirm:self.attempt+=1
             return ''
-        return json.dumps(dict(id=10,head_sha=HEAD,event='pull_request',status='completed',run_attempt=self.attempt))
+        return json.dumps(dict(id=10,workflow_id=20,head_sha=HEAD,event='pull_request',status='completed',run_attempt=self.attempt))
 
     def invoke(self):
         from unittest.mock import patch
-        with patch.object(self.slot,'run',side_effect=self.transport):return self.slot.controlled_rerun(self.root,7,HEAD,[10])
+        with patch.object(self.slot,'run',side_effect=self.transport):return self.slot.controlled_rerun(self.root,7,HEAD,[10],diagnosis_file=self.diagnosis)
 
     def test_G065_unreadable_or_busy_inventory_never_requests_rerun(self):
         for failed,busy in [('inventory',False),(False,True)]:

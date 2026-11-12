@@ -3,10 +3,41 @@
 # supervisor's Claude Code cloud session (same mechanism the cloud reviewer dispatch uses: claude -p ... --cloud <session>).
 # Usage: wake-supervisor.sh <dedupe-key> <message>. Sends each key at most once per 30 min. Never blocks the caller for long.
 set -uo pipefail
+key_raw=${1:-x}; msg=${2:-}; receipt=; attempt=
+if [ "$#" -gt 2 ]; then
+  [ "$#" = 6 ] && [ "$3" = --receipt ] && [ "$5" = --attempt ] || exit 2
+  receipt=$4; attempt=$6
+fi
+terminal_receipt() {
+  rc=$?
+  if [ -n "$receipt" ]; then
+    # Only the actual notifier writes terminal completion, never its scheduler.
+    python3 - "$receipt" "$attempt" "$key_raw" "$msg" "$rc" <<'PY_RECEIPT'
+import hashlib,json,os,sys,tempfile,time
+from pathlib import Path
+path,attempt,key,message,rc=sys.argv[1:];path=Path(path);rc=int(rc)
+status='success' if rc==0 else ('uncertain' if rc in (124,137,143) else 'failure')
+fd,tmp=tempfile.mkstemp(prefix='.wake-receipt-',dir=path.parent)
+try:
+    with os.fdopen(fd,'w') as f:
+        json.dump(dict(attempt=attempt,key=key,message_sha256=hashlib.sha256(message.encode()).hexdigest(),status=status,completed_at=time.time()),f)
+        f.write('\n');f.flush();os.fsync(f.fileno())
+    os.replace(tmp,path)
+    directory=os.open(path.parent,os.O_RDONLY|os.O_DIRECTORY)
+    try:os.fsync(directory)
+    finally:os.close(directory)
+finally:
+    if os.path.exists(tmp):os.unlink(tmp)
+PY_RECEIPT
+    [ "$?" = 0 ] || rc=1
+  fi
+  exit "$rc"
+}
+trap terminal_receipt EXIT
 A=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd); S=$A/baloot-state
 SID=$(cat "$S/supervisor-session" 2>/dev/null)
 [ -n "$SID" ] || { echo 'supervisor session missing; wake remains pending' >&2; exit 1; }
-key=$(printf '%s' "${1:-x}" | tr -c 'A-Za-z0-9._-' '_'); msg=${2:-}
+key=$(printf '%s' "$key_raw" | tr -c 'A-Za-z0-9._-' '_')
 mkdir -p "$S/wake" || exit 1; f="$S/wake/$key"
 # The watchdog channel has a 25 s outer deadline. Leave room for cleanup and
 # lock acquisition; a timeout is uncertain delivery and never an acknowledgement.

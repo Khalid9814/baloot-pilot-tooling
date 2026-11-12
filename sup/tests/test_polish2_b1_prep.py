@@ -298,6 +298,9 @@ TASK_START_HEAD=$(git rev-parse HEAD); newpr=7
 
     def test_G078_incomplete_run_keeps_committed_delta_and_escalates(self):
         p = self.sh(self.funcs('task_incident', 'codex_run') + '''
+# This probe isolates incomplete-session custody; admission is covered by
+# test_polish4_c1_execution's actual append/archive/frozen mutation fixture.
+writer_admission_before(){ :; }; writer_admission_after(){ :; }
 TASK_START_HEAD=$(git rev-parse HEAD)
 echo prompt > "$W/task.md"
 timeout(){ echo committed > source; git add source; git commit -qm model-repair; return 124; }
@@ -308,6 +311,7 @@ echo PUBLISHED
         incidents = list((self.root / 'state').glob('task-incident-*'))
         self.assertEqual(len(incidents), 1, p.stderr)
         self.assertIn('committed', (incidents[0] / 'work.patch').read_text())
+        self.assertIn('model-incomplete-rc-124',(incidents[0]/'incident').read_text())
         self.assertIn('wake', self.events())
 
     def test_G087_pause_exception_is_per_packet_at_reservation(self):

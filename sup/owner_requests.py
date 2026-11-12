@@ -15,6 +15,7 @@ from pathlib import Path
 import tempfile
 import time
 import subprocess
+import uuid
 from merge_slot import askable, ready, ordered
 
 TTL=12*3600
@@ -25,6 +26,15 @@ RETRYABLE={'12h expired','head behind main, red or review no longer PASS','exact
 class MalformedDelivery(ValueError):
     def __init__(self,message,data):
         super().__init__(message);self.data=data
+
+
+def completion_valid(delivery,receipt):
+    return (isinstance(receipt,dict) and
+        isinstance(receipt.get('attempt'),str) and bool(re.fullmatch('[0-9a-f]{32}',receipt['attempt'])) and
+        receipt.get('key')==delivery['key'] and
+        receipt.get('message_sha256')==hashlib.sha256(delivery['block'].encode()).hexdigest() and
+        receipt.get('status') in ('success','failure','uncertain') and
+        type(receipt.get('completed_at')) in (int,float) and math.isfinite(receipt['completed_at']))
 
 
 class Requests:
@@ -76,6 +86,18 @@ class Requests:
                 not math.isfinite(d['next_retry']) or d['next_retry']<0 or type(d.get('woken'))!=bool):
                 # Malformed delivery cannot prove that no question was published.
                 invalid('invalid delivery receipt',r if request is r['active'] else None)
+            if 'inflight' in d:
+                flight=d['inflight']
+                if (not isinstance(flight,dict) or set(flight)!={'attempt','receipt','deadline'} or
+                    not isinstance(flight.get('attempt'),str) or not re.fullmatch('[0-9a-f]{32}',flight['attempt']) or
+                    not isinstance(flight.get('receipt'),str) or
+                    Path(flight['receipt']).absolute()!= (self.root/'owner-delivery-receipts'/(flight['attempt']+'.json')).absolute() or
+                    type(flight.get('deadline')) not in (int,float) or not math.isfinite(flight['deadline'])):
+                    invalid('invalid in-flight notification receipt',r if request is r['active'] else None)
+            if 'completion' in d and (not completion_valid(d,d['completion']) or d['completion']['status']!='success'):
+                invalid('invalid completed notification receipt',r if request is r['active'] else None)
+            if 'last_attempt' in d and (not isinstance(d['last_attempt'],str) or not re.fullmatch('[0-9a-f]{32}',d['last_attempt'])):
+                invalid('invalid terminal notification attempt',r if request is r['active'] else None)
         return r
 
     def save(self,data):
@@ -84,6 +106,9 @@ class Requests:
             with os.fdopen(fd,'w') as f:
                 json.dump(data,f);f.flush();os.fsync(f.fileno())
             os.replace(tmp,self.path)
+            directory=os.open(self.root,os.O_RDONLY|os.O_DIRECTORY)
+            try:os.fsync(directory)
+            finally:os.close(directory)
         finally:
             if os.path.exists(tmp):os.unlink(tmp)
 
@@ -134,7 +159,8 @@ class Requests:
             elif row.get('collection_error'):pass  # unreadable evidence keeps the pause
             elif (current['kind']=='GITHUB-APPROVAL' and current.get('diff') and
                   row.get('diff')!=current['diff']):reason='exact .github diff changed'
-            elif not ready(row):reason='head behind main, red or review no longer PASS'
+            elif not (askable(row,current['kind']) if current['kind']=='GITHUB-APPROVAL' else ready(row)):
+                reason='head behind main, red or review no longer PASS'
             elif current['kind']=='GITHUB-APPROVAL' and row.get('approved'):reason='answered'
             if reason:
                 self.retire(data,current,reason,current['kind']=='OWN-RULESET-PRE' and reason!='ruleset executed; named B3B head next')
@@ -202,11 +228,6 @@ class Requests:
         elif not askable(row,kind):raise ValueError('owner request is not ready on this exact head')
         with self.transaction():
             data=self.refresh(self.load(),rows,ruleset_execution)
-            if row.get('task_code')=='CI-READY-2-P1B3B' and kind=='GITHUB-APPROVAL':
-                execution=self.current_execution(rows,ruleset_execution,data)
-                if not execution or execution.get('pr')!=row['number'] or execution.get('head')!=row['head']:
-                    self.save(data)
-                    raise ValueError('ruleset execution expired or belongs to another head; re-request')
             successor=data['ruleset_next']
             successor_approval=(successor and kind=='GITHUB-APPROVAL' and successor['pr']==row['number'] and successor['head']==row['head'])
             if data['active'] or (successor and not successor_approval):
@@ -293,6 +314,10 @@ def _deliver(q,revalidate=True,repo='/home/khalid/work/baloot-platform'):
         if q.expire(data):
             q.save(data);alert.unlink(missing_ok=True);return 0
         delivery=active.get('delivery') if active else None
+        if delivery and delivery['woken'] and 'completion' not in delivery:
+            # Pre-receipt versions acknowledged scheduler success. That bit has
+            # no delivery authority; migrate to a bounded real notification.
+            delivery['woken']=False;q.save(data)
         if active and not delivery:
             # Recovery for a killed publisher between reservation and intent.
             # Release without retiring: the same exact head can be requested again.
@@ -301,7 +326,6 @@ def _deliver(q,revalidate=True,repo='/home/khalid/work/baloot-platform'):
             data['active']=None;q.save(data);return 1
         if not delivery or (delivery['woken'] and active['kind']!='GITHUB-APPROVAL'):
             alert.unlink(missing_ok=True);return 0
-        if not delivery['woken'] and delivery['next_retry']>q.now:return 0
         if revalidate:
             try:
                 from merge_slot import collect, ruleset_execution
@@ -314,8 +338,6 @@ def _deliver(q,revalidate=True,repo='/home/khalid/work/baloot-platform'):
                     if not active.get('diff') or target.get('diff')!=active['diff']:
                         q.retire(data,active,'exact .github diff changed')
                         q.save(data);alert.unlink(missing_ok=True);return 0
-                    if target.get('task_code')=='CI-READY-2-P1B3B' and not q.current_execution(rows,execution,data):
-                        raise ValueError('ruleset successor proof unavailable')
                 q.refresh(data,rows,execution);q.save(data)
                 if data['active'] is None:
                     alert.unlink(missing_ok=True);return 0
@@ -324,6 +346,44 @@ def _deliver(q,revalidate=True,repo='/home/khalid/work/baloot-platform'):
                 return 1
         if delivery['woken']:
             alert.unlink(missing_ok=True);return 0
+        # A transient scheduler's exit 0 proves only enqueueing. Only the
+        # attempt-bound terminal receipt written by the notifier proves delivery.
+        def pending(error):
+            delivery['attempts']+=1
+            delivery['next_retry']=q.now+min(3600,60*2**min(delivery['attempts']-1,6))
+            message=f"owner question delivery pending ({delivery['key']}), attempt {delivery['attempts']}: {error}"
+            alert.write_text(json.dumps(dict(severity='CRIT' if delivery['attempts']>=3 else 'WARN',reason=message))+'\n')
+            import sys
+            print('WARN '+message,file=sys.stderr)
+            q.save(data);return 1
+        inflight=delivery.get('inflight')
+        if inflight:
+            try:
+                receipt=Path(inflight['receipt'])
+                result=json.loads(receipt.read_text()) if receipt.exists() else None
+                if result is not None:
+                    if (receipt.is_symlink() or not completion_valid(delivery,result) or
+                        result['attempt']!=inflight['attempt']):
+                        raise ValueError('invalid or mismatched terminal wake receipt')
+                    delivery['last_attempt']=inflight['attempt'];delivery.pop('inflight')
+                    if result['status']=='success':
+                        delivery['woken']=True;delivery['completion']=result
+                        alert.unlink(missing_ok=True);q.save(data);return 0
+                    return pending('terminal notification '+result['status'])
+                if q.now<inflight['deadline']:
+                    # Keep an observable pending alert, without dispatching again.
+                    alert.write_text(json.dumps(dict(severity='WARN',reason='owner question scheduled; actual notification pending'))+'\n')
+                    return 0
+                if delivery['next_retry']>q.now:return 0
+                delivery['last_attempt']=inflight['attempt'];delivery.pop('inflight')
+                return pending('notification completion unknown after deadline')
+            except (OSError,ValueError,KeyError,TypeError) as error:
+                # A malformed receipt is not delivery proof. Retain the attempt
+                # until its bounded deadline, then retry using a fresh identity.
+                if q.now>=inflight.get('deadline',q.now):
+                    delivery['last_attempt']=inflight.get('attempt');delivery.pop('inflight',None)
+                return pending(error)
+        if delivery['next_retry']>q.now:return 0
         try:
             token='<!-- OWNER-REQUEST:'+delivery['key']+' -->'
             outbox=Path(delivery['outbox'])
@@ -332,17 +392,35 @@ def _deliver(q,revalidate=True,repo='/home/khalid/work/baloot-platform'):
                 with outbox.open('a') as f:
                     f.write(delivery['block']+'\n'+token+'\n');f.flush();os.fsync(f.fileno())
             if delivery['marker'] is not None:Path(delivery['marker']).touch()
-            subprocess.run([*delivery['wake'],delivery['key'],delivery['block']],
+            attempt=uuid.uuid4().hex
+            receipt_root=q.root/'owner-delivery-receipts';receipt_root.mkdir(exist_ok=True)
+            receipt=receipt_root/(attempt+'.json')
+            delivery['inflight']=dict(attempt=attempt,receipt=str(receipt),deadline=q.now+30)
+            # Save the receipt identity BEFORE scheduling. A crash after enqueue
+            # reconciles the same attempt instead of publishing another message.
+            q.save(data)
+            wake=list(delivery['wake'])
+            if Path(wake[0]).name=='systemd-run':
+                wake[1:1]=['--unit=owner-question-'+attempt,'--property=RuntimeMaxSec=25']
+            subprocess.run([*wake,delivery['key'],delivery['block'],'--receipt',str(receipt),'--attempt',attempt],
                            check=True,capture_output=True,timeout=30)
-            delivery['woken']=True;alert.unlink(missing_ok=True)
-        except (OSError,subprocess.SubprocessError) as error:
-            delivery['attempts']+=1
-            delivery['next_retry']=q.now+min(3600,60*2**min(delivery['attempts']-1,6))
-            message=f"owner question delivery pending ({delivery['key']}), attempt {delivery['attempts']}: {error}"
-            alert.write_text(json.dumps(dict(severity='CRIT' if delivery['attempts']>=3 else 'WARN',reason=message))+'\n')
-            import sys
-            print('WARN '+message,file=sys.stderr)
-            q.save(data);return 1
+            if receipt.exists():
+                result=json.loads(receipt.read_text())
+                if (receipt.is_symlink() or not completion_valid(delivery,result) or result['attempt']!=attempt):
+                    raise ValueError('invalid or mismatched terminal wake receipt')
+                delivery['last_attempt']=attempt;delivery.pop('inflight')
+                if result['status']!='success':return pending('terminal notification '+result['status'])
+                delivery['woken']=True;delivery['completion']=result;alert.unlink(missing_ok=True)
+            else:alert.write_text(json.dumps(dict(severity='WARN',reason='owner question scheduled; actual notification pending'))+'\n')
+        except (OSError,ValueError,subprocess.SubprocessError) as error:
+            # An enqueue timeout can be uncertain; preserve inflight until its
+            # deadline and inspect any terminal receipt before another dispatch.
+            if isinstance(error,subprocess.CalledProcessError):
+                # A scheduler's definite enqueue rejection starts no notifier.
+                # A direct notifier's failure receipt is consumed next tick.
+                if delivery.get('inflight') and not Path(delivery['inflight']['receipt']).exists():
+                    delivery.pop('inflight')
+            return pending(error)
         q.save(data);return 0
 
 

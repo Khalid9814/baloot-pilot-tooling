@@ -58,7 +58,7 @@ class Postmerge(unittest.TestCase):
         self.state=self.root/'pilot/baloot-state';self.state.mkdir(parents=True);(self.root/'bin').mkdir();(self.root/'pilot/sup').mkdir()
         self.sha='a'*40
         self.stub('gh',f'echo {self.sha}\n')
-        self.stub('git','''case "$*" in *"worktree add"*) mkdir -p "${@: -2:1}/apps/api";; esac
+        self.stub('git','''case "$*" in *"worktree add"*) mkdir -p "${@: -2:1}/apps/api";; *rev-parse*) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;; esac
 exit 0
 ''')
         self.stub('npm','echo "${NPM_CONFIG_FETCH_TIMEOUT:-missing} ${NPM_CONFIG_FETCH_RETRIES:-missing}"\nexit "${TEST_INSTALL_RC:-0}"\n')
@@ -66,8 +66,12 @@ exit 0
         # The actual archive writer is used. Only the expensive gate is a fixture.
         import shutil
         shutil.copyfile(ROOT/'sup/record-gate-pass.py',self.root/'pilot/sup/record-gate-pass.py')
+        shutil.copyfile(ROOT/'sup/gate_manifest.py',self.root/'pilot/sup/gate_manifest.py')
+        from sup.tests.gate_manifest_fixture import FAKE_GATE
         (self.root/'gate.py').write_text('print("gate executed")\n')
-        script=(ROOT/'sup/postmerge-heavy.sh').read_text().replace('/home/khalid/work/baloot-autopilot3',str(self.root/'pilot')).replace('/home/khalid/work/baloot-platform',str(self.root/'repo')).replace('\"$tools/gate.py\"',str(self.root/'gate.py'))
+        wrapper=self.root/'fixture-gate-executor.py'
+        wrapper.write_text('import runpy\nrunpy.run_path('+repr(str(self.root/'gate.py'))+',run_name="__main__")\n'+FAKE_GATE)
+        script=(ROOT/'sup/postmerge-heavy.sh').read_text().replace('/home/khalid/work/baloot-autopilot3',str(self.root/'pilot')).replace('/home/khalid/work/baloot-platform',str(self.root/'repo')).replace('\"$tools/gate.py\"',str(self.root/'fixture-gate-executor.py'))
         self.script=self.root/'postmerge.sh';self.script.write_text(script)
     def stub(self,name,text):
         p=self.root/'bin'/name;p.write_text('#!/bin/bash\n'+text);p.chmod(0o755)

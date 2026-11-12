@@ -13,6 +13,7 @@ sys.path.insert(0,str(ROOT/'sup'))
 import owner_requests as requests
 import health_invariants as health
 from sup.tests.test_enforce_0d import row
+from sup.tests.owner_delivery_fixture import completion
 
 
 class Claims(unittest.TestCase):
@@ -80,7 +81,7 @@ class Requests(unittest.TestCase):
             if exists:self.assertEqual(target.read_bytes(),saved)
             self.q.path.unlink()
     def test_G035_valid_delivered_pause_remains_active(self):
-        data=self.q.load();data['active']['delivery']=dict(outbox='out',block='question',key='k',wake=['true'],marker=None,attempts=1,next_retry=0,woken=True)
+        data=self.q.load();data['active']['delivery']=dict(outbox='out',block='question',key='k',wake=['true'],marker=None,attempts=1,next_retry=0,woken=True,completion=completion('k','question'))
         self.q.save(data)
         self.assertEqual(requests.deliver_questions(self.root,1060),0)
         self.assertEqual(self.q.decision([self.r])['pause'],'MERGE-APPROVAL')

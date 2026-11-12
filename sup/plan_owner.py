@@ -6,6 +6,7 @@ an agent/GitHub comment. Unknown or multi-answer prose is unresolved, not guesse
 """
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -16,11 +17,8 @@ spec=importlib.util.spec_from_file_location('owner_chain_evidence',SUP/'owner-le
 CHAIN=importlib.util.module_from_spec(spec);spec.loader.exec_module(CHAIN)
 AFFIRM={'نعم','موافق','أوافق','اوافق','اعتمد','اعتمده','اعتمدها','اعتمد الخطة','نعم اعتمده','نعم موافق','نعم أوافق','نعم اوافق','موافق ادمج','ادمج','نعم ادمج','yes','approve','approved'}
 
-BRANCH_ANSWERS={
-    'OWN-BETA-ENV':{'staging':'staging','ستيجنق':'staging','التجريبية':'staging',
-                    'production':'production','الإنتاج':'production','الانتاج':'production'},
-    'OWN-SANDBOX-POLICY':{'no reset':'no reset','لا إعادة ضبط':'no reset','بدون تصفير':'no reset','reset':'reset'},
-}
+from plan_branches import BRANCHES,choice,untaken
+BRANCH_ANSWERS={sid:row["aliases"] for sid,row in BRANCHES.items()}
 
 PAIR=re.compile(r'[^\n]*? OWNER chat ([^«»\n]*?) Question: «([^«»]+)» Answer verbatim: «([^«»]+)»\s*')
 # Only these exact, already adopted historical blocks have a legacy adapter.
@@ -47,19 +45,32 @@ def action_question(sid,row,question):
 
 
 def branch_answer(sid,answer):
-    return BRANCH_ANSWERS.get(sid,{}).get(answer.lower(),answer)
+    return choice(sid,answer) or answer
 
 
 class Owner:
     def __init__(self,plan,ledger,chain,expected_head=None):
-        self.plan=plan;self.ledger=ledger;self.chain=chain;self.expected_head=expected_head
+        self.plan=plan;self.ledger=ledger;self.chain=chain
+        if expected_head is None:
+            # Bound Path readers retain their source path. Providers that wrap
+            # reads pass an explicit callback so every read gets the latest echo.
+            source=getattr(chain,'__self__',None)
+            path=source if isinstance(source,Path) else Path(os.environ.get('OWNER_CHAIN',str(CHAIN.TASKS/'owner-answers.chain.tsv')))
+            self.expected_head=lambda:CHAIN.checkpoint_head(CHAIN.checkpoint_path(path))
+        else:self.expected_head=expected_head
+
+    def checkpoint(self):
+        value=self.expected_head() if callable(self.expected_head) else self.expected_head
+        if not isinstance(value,str) or not re.fullmatch('[0-9a-f]{64}',value):
+            raise ValueError('latest echoed owner checkpoint required')
+        return value
 
     def blocks(self):
         plan=self.plan
         if 'owner_answers_chain_seed' not in plan.get('execution_policy',{}):
             plan=CHAIN.seed_plan(self.chain())
         expected=CHAIN.inventory(self.ledger(),plan)
-        CHAIN.verify(self.chain(),expected,expected_head=self.expected_head)
+        CHAIN.verify(self.chain(),expected,expected_head=self.checkpoint())
         return [(r[1],json.loads(r[4])) for r in expected]
 
     def block(self,reference,digest=None):
@@ -146,20 +157,15 @@ class Owner:
             (root/'ledger').write_text(self.ledger())
             (root/'chain').write_text(self.chain())
             (root/'plan').write_text(json.dumps(self.plan if 'owner_answers_chain_seed' in self.plan.get('execution_policy',{}) else CHAIN.seed_plan(self.chain())))
-            import os
+            # Copy the caller's independent freshness anchor, never derive one
+            # from this ledger/chain snapshot (which could be rolled back).
+            CHAIN.record_checkpoint(root/'checkpoint',self.checkpoint(),'snapshot:verified-supervisor-echo')
             r=subprocess.run(['bash',str(SUP/'ledger-approval-check.sh'),*args],
                 env=dict(os.environ,LEDGER=str(root/'ledger'),OWNER_CHAIN=str(root/'chain'),
-                         OWNER_CHAIN_PLAN=str(root/'plan')),capture_output=True)
+                         OWNER_CHAIN_PLAN=str(root/'plan'),OWNER_CHAIN_CHECKPOINT=str(root/'checkpoint')),capture_output=True)
         return r.returncode==0
 
 
 def other_branch(sid,answers):
-    """Plan's explicitly enumerated beta and reset branch closures (case o)."""
-    base=sid.removesuffix('-EXECUTED')
-    beta=answers.get('OWN-BETA-ENV')
-    if beta and beta.get('class')=='a':
-        branch=branch_answer('OWN-BETA-ENV',beta['answer'])
-        if branch=='staging' and base in {'OWN-BETA-PROD-BRANCH','OWN-BETA-PROD-SETUP','OWN-BETA-SANDBOX-RESET'}:return True
-        if branch=='production' and base in {'OWN-PROD-ADMIN-BOOTSTRAP','OWN-PROD-DATA','OWN-STORE-URLS-PROD'}:return True
-    reset=answers.get('OWN-SANDBOX-POLICY')
-    return bool(base=='OWN-BETA-SANDBOX-RESET' and reset and reset.get('class')=='a' and branch_answer('OWN-SANDBOX-POLICY',reset['answer'])=='no reset')
+    """Plan's explicitly enumerated owner branch closures (case o)."""
+    return untaken(sid,answers)

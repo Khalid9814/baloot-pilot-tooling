@@ -157,26 +157,7 @@ def section(lines, name):
         body.append(l)
     return '\n'.join(body)
 
-def parse_expected(lines):
-    """Exact path list of a packet; any token that is not an exact path makes it unparseable."""
-    sec = section(lines, 'EXPECTED_FILES')
-    if sec is None:return None, ['EXPECTED_FILES missing or repeated']
-    if sec.lstrip().startswith(('[', '{')):
-        try:
-            paths = json.loads(sec)
-        except ValueError:
-            return None, ['EXPECTED_FILES invalid JSON']
-        if (not isinstance(paths, list) or not paths or
-                any(not isinstance(path, str) or not EXACT_PATH.fullmatch(path) or
-                    any(part in ('.', '..') for part in path.split('/')) for path in paths)):
-            return None, ['EXPECTED_FILES JSON must be a nonempty exact-path array']
-        if len(set(paths)) != len(paths):return None, ['EXPECTED_FILES duplicate paths']
-        return paths, []
-    from nochange_preflight import packet_paths
-    paths = packet_paths('EXPECTED_FILES: ' + sec)
-    tokens = [t.strip('`\"\'').rstrip('.;') for t in re.split(r'[,\s]+',sec) if t not in ('','-','*')]
-    bad = [t for t in tokens if t not in paths] + [p for p in paths if not EXACT_PATH.fullmatch(p) or any(x in ('.','..') for x in p.split('/'))]
-    return (paths, bad) if paths else (None, ['EXPECTED_FILES empty'])
+from packet_scope import parse_expected
 
 def task_code(text):
     m = re.search(r'^TASK_CODE:\s*(\S+)', text, re.M)
@@ -382,6 +363,9 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
             req = ('AMEND' if ps == 'EXISTING_NEEDS_AMEND' else 'WRITE' if ps == 'TO_WRITE' else 'REWRITE') if problems else 'REMEASURE'
             return None, dict(request=req, packet=str(path), why='; '.join(problems + stale))
         h = env.packet_hash(path)
+        resolution=s.get('scope_resolution')
+        if resolution and (hashlib.sha256(path.read_bytes()).hexdigest()!=resolution['packet_sha256'] or bases[0]!=resolution['base']):
+            return None,dict(request='REWRITE',packet=str(path),why='packet differs from reviewed scope resolution')
         if not h or not re.fullmatch(r'[0-9a-f]{64}', h) or not (env.state / 'packet-ok' / h).is_file():
             return None, dict(request='DRY_RUN', packet=str(path), why=f'no dry-run receipt packet-ok/{h}; run sup/packet-dryrun.sh')
         agreement = None
@@ -429,6 +413,12 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
 
     for s in slices:
         sid, kind = s['slice_id'], s['kind']
+        if s.get('scope_resolution_problem'):
+            skip(sid,s['scope_resolution_problem'])
+            continue
+        if s.get('split_children'):
+            skip(sid, 'SPLIT_AGGREGATE: only validated children are executable')
+            continue
         if s.get('status') not in ('TODO', 'QUEUED'):
             skip(sid, f'status {s.get("status")}')
             continue
@@ -557,8 +547,8 @@ def owner_start_override(plan):
         return False
     try:
         stamp = (PILOT / 'baloot-state' / 'plan-start-override').read_text().split()[0]
-        owner = Owner(plan, lambda: (TASKS / 'claude-ledger.md').read_text(),
-                      lambda: (TASKS / 'owner-answers.chain.tsv').read_text())
+        owner = Owner(plan, (TASKS / 'claude-ledger.md').read_text,
+                      (TASKS / 'owner-answers.chain.tsv').read_text)
         # Two actual OWNER records share this timestamp. Select the exact
         # approval header from the verified blocks rather than an ambiguous ts.
         approvals = [b for _, b in owner.blocks() if b.startswith(
@@ -579,8 +569,8 @@ def packet_owner_source(plan, source):
     if not isinstance(source, str) or not source.startswith('ledger:'):
         raise Fatal('owner instruction/resolution must cite chained owner chat; GitHub comments are context only')
     from plan_owner import Owner
-    return Owner(plan, lambda: (TASKS/'claude-ledger.md').read_text(),
-                 lambda: (TASKS/'owner-answers.chain.tsv').read_text()).block(source)
+    return Owner(plan, (TASKS/'claude-ledger.md').read_text,
+                 (TASKS/'owner-answers.chain.tsv').read_text).block(source)
 
 def adoption_problems(plan):
     if (TASKS/'ADOPTION-IN-PROGRESS').exists() or (TASKS/'ADOPTION-IN-PROGRESS').is_symlink():
@@ -604,25 +594,26 @@ def executable_problems(plan, receipt, files=None):
     if owner_start_override(plan):
         print('WARN PLAN_STARTED_BY_OWNER_OVERRIDE: no a-z enforcement receipt (owner 2026-11-11, lesson 328)', file=sys.stderr)
         return []
-    if plan.get('execution_policy',{}).get('receipt_range')=='a-z':
-        from plan_receipt import executable
-        from plan_owner import Owner
-        from plan_evidence import Provider
-        owner=Owner(plan,lambda:(TASKS/'claude-ledger.md').read_text(),lambda:(TASKS/'owner-answers.chain.tsv').read_text())
-        provider=object.__new__(Provider);provider.inputs={};provider.memo={};provider.repo=DEF['repo']
-        from plan_receipt import inventory
-        return executable(plan,receipt,files or inventory(PILOT,RECEIPT_FILES),owner,provider.read,
-            lambda commit:subprocess.run(['git','--git-dir=/home/khalid/work/ap3-tooling.git','cat-file','-e',commit+'^{commit}'],capture_output=True).returncode==0)
-    probs = []
-    auth = plan.get('authority')
-    st = auth.get('status') if isinstance(auth, dict) else None
-    if not (isinstance(st, str) and st.startswith('APPROVED')):
-        probs.append(f'authority.status is not APPROVED ({str(st)[:60]!r})')
-    if plan.get('enforcement_status') != 'VERIFIED':
-        probs.append(f'enforcement_status is {plan.get("enforcement_status")!r}, not VERIFIED')
-    else:
-        probs += verify_receipt(receipt, files)
-    return probs
+    # An installed plan cannot select its own trust policy by changing version,
+    # receipt_range or receipt syntax. Legacy receipts are inspection fixtures;
+    # only the pinned owner-approved contract can authorize actual execution.
+    from plan_receipt import executable, inventory, APPROVED
+    if plan.get('_source_sha256')!=APPROVED:
+        probs=['plan bytes differ from owner-approved v53']
+        auth=plan.get('authority');status=auth.get('status') if isinstance(auth,dict) else None
+        if not (isinstance(status,str) and status.startswith('APPROVED')):
+            probs.append(f'authority.status is not APPROVED ({str(status)[:60]!r})')
+        if plan.get('enforcement_status')!='VERIFIED':
+            probs.append(f'enforcement_status is {plan.get("enforcement_status")!r}, not VERIFIED')
+        return probs
+    try:Path(receipt).read_bytes()
+    except OSError as error:return ['receipt unreadable: '+str(error)]
+    from plan_owner import Owner
+    from plan_evidence import Provider
+    owner=Owner(plan,(TASKS/'claude-ledger.md').read_text,(TASKS/'owner-answers.chain.tsv').read_text)
+    provider=object.__new__(Provider);provider.inputs={};provider.memo={};provider.repo=DEF['repo']
+    return executable(plan,receipt,files or inventory(PILOT,RECEIPT_FILES),owner,provider.read,
+        lambda commit:subprocess.run(['git','--git-dir=/home/khalid/work/ap3-tooling.git','cat-file','-e',commit+'^{commit}'],capture_output=True).returncode==0)
 
 from plan_live_inputs import gh_log, gh, snapshot
 
@@ -743,6 +734,9 @@ def admission_inputs(a):
              state/'plan-observed-main', state/'current', state/'merged'})
     paths.update(claim_files(state)); paths.update(queue_files(state))
     paths.update((state/'plan-packets').glob('*.md'))
+    paths.update((state/'plan-scopes').glob('*.json'))
+    from plan_owner import CHAIN
+    paths.add(CHAIN.checkpoint_path(TASKS/'owner-answers.chain.tsv'))
     paths.update(state.glob('owner-*'))
     agreements = Path(getattr(a, 'agreements', TASKS/'packet-agreements'))
     if agreements.is_dir():

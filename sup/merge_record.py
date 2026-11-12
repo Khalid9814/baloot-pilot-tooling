@@ -44,11 +44,11 @@ def save(path,value):
 REPOSITORY = Path('/home/khalid/work/baloot-platform')
 
 
-def provider(repo=None):
+def provider(repo=None,state=None):
     # Minimal read-only provider: pinned blobs need the explicit checkout too.
     p=Provider.__new__(Provider)
     p.repo=Path(repo) if repo is not None else REPOSITORY
-    p.inputs={};p.memo={}
+    p.inputs={};p.memo={};p.state=Path(state) if state is not None else None
     p.api=lambda path,pages=False: globals()['pages'](path) if pages else api(path)
     return p
 
@@ -82,7 +82,7 @@ def assessment(pr,state):
 def write_record(state,n,head,repo=None):
     pr=api(f'pulls/{n}')
     if pr['state']!='open' or pr['head']['sha']!=head:raise ValueError('writer candidate head changed')
-    value=assessment(pr,state);p=provider(repo)
+    value=assessment(pr,state);p=provider(repo,state)
     # Validate everything before any GitHub mutation. Fetches pin IDs and timestamps.
     if value.get('author_assessment',{}).get('complete') is not True:
         raise ValueError('author assessment incomplete')

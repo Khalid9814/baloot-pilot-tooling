@@ -46,7 +46,9 @@ import sys
 kind, pr, head, diff, question, stamp, ledger, block, sup, chain = sys.argv[1:]
 sys.path.insert(0,sup)
 from plan_owner import Owner
-owner=Owner({},lambda:Path(ledger).read_text(),lambda:Path(chain).read_text())
+from plan_owner import CHAIN
+owner=Owner({},lambda:Path(ledger).read_text(),lambda:Path(chain).read_text(),
+            expected_head=CHAIN.checkpoint_head(CHAIN.checkpoint_path(chain)))
 blocks=[b for _,b in owner.blocks()]
 if block not in blocks:sys.exit('selected approval is not a verified OWNER block')
 h, d = head[:12], diff[:12]
@@ -89,6 +91,7 @@ PY_QUESTION
 python3 "$(dirname "$(readlink -f "$0")")/owner-ledger-chain.py" verify \
   --ledger "$L" --chain "${OWNER_CHAIN:-/home/khalid/work/codex-tasks/owner-answers.chain.tsv}" \
   --plan "${OWNER_CHAIN_PLAN:-/home/khalid/work/codex-tasks/master-plan-v53.json}" \
+  --checkpoint "${OWNER_CHAIN_CHECKPOINT:-${OWNER_CHAIN:-/home/khalid/work/codex-tasks/owner-answers.chain.tsv}.checkpoint.json}" \
   --block "$lines" >/dev/null || exit 1
 # Lesson 222: a question mark anywhere in the answer («نعم؟») is a question, not an approval.
 case "$ans" in *"?"*|*"؟"*) echo "answer contains a question mark: «$ans»" >&2; exit 1 ;; esac

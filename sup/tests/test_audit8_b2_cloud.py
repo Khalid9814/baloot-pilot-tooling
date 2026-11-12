@@ -70,6 +70,10 @@ if a and a[0]=='api':
   path=urllib.parse.unquote(endpoint.split('/contents/',1)[1].split('?',1)[0])
   if path not in s['files']:sys.exit(1)
   print(json.dumps(dict(type='file',path=path,encoding='base64',content=base64.b64encode(s['files'][path].encode()).decode())));sys.exit()
+ if '/rules/branches/main' in endpoint:
+  print('["quality"]');sys.exit()
+ if '/pulls/7/comments' in endpoint:
+  print('[[]]' if '--slurp' in a else '[]');sys.exit()
  if 'comments' in endpoint:
   data=s['comments']
   if '--slurp' in a:data=[data]
@@ -106,9 +110,12 @@ exit "${DISPATCH_RC:-0}"
     def busy(self, age=0):
         import time
         # G105: bind fetched results to this acknowledged job, never a legacy head alone.
+        (self.s/'review-deployments'/(ATTEMPT+'.json')).unlink(missing_ok=True)
         p = self.c / 'busy/session'; p.write_text(f'7 {HEAD} {int(time.time())-age} 0 acknowledged {ATTEMPT} {INPUT} session\n'); return p
 
     def run_bridge(self, **env):
+        from sup.tests.review_fixture import prepare_cloud
+        prepare_cloud(self,env)
         (self.root / 'state.json').write_text(json.dumps(self.state))
         text = SOURCE.read_text().replace('/home/khalid/work/baloot-autopilot3', str(self.root))
         # Legacy fixed PATH and new configurable PATH are both redirected safely.
@@ -291,10 +298,10 @@ exit "${DISPATCH_RC:-0}"
         self.run_bridge()
         self.assertTrue((self.root / 'dispatched').exists())
 
-    def test_f110_changed_thread_resolution_rearms_same_head(self):
+    def test_f110_substantive_owner_thread_input_rearms_same_head(self):
         self.busy(); self.state['comments'] = [self.comment()]
         self.run_bridge(NODISPATCH='1')
-        self.state['threads'] = 1
+        self.state['comments'].append(dict(id=2,body='Owner task clarification: verify the changed server interface',updated_at='2026-11-12T00:01:00Z'))
         self.run_bridge()
         self.assertTrue((self.root / 'dispatched').exists())
 

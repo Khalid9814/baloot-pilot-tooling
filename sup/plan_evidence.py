@@ -109,9 +109,9 @@ class Provider:
             original=self.source_comment(value['source'])
             from merge_slot import review_reference
             review_reference(original,value['pr'])
-            if value.get('verdict')!='PASS' or not source_pass(original,value['head'],value['model']):
-                raise ValueError('translated review no longer PASS')
             comments=self.api(f'issues/{value["pr"]}/comments?per_page=100',pages=True)
+            if value.get('verdict')!='PASS' or not source_pass(original,value['head'],value['model'],comments):
+                raise ValueError('translated review no longer PASS')
             latest=latest_source(comments,value['head'],value['model'])
             if not latest or latest['id']!=original['id']:
                 raise ValueError('translated review superseded by later decision')
@@ -197,7 +197,8 @@ class Provider:
 
     def allowed_answers(self,sid):
         # Branch-specific owners remain closed to other arbitrary words.
-        return {'OWN-BETA-ENV':{'staging','production'},'OWN-SANDBOX-POLICY':{'no reset','reset'}}.get(sid,set())
+        from plan_owner import BRANCH_ANSWERS
+        return set(BRANCH_ANSWERS.get(sid,{}).values())
 
     def owner_gate(self,sid,row,intended_pr=None):
         raw=self.read(row['evidence_url'])
@@ -239,6 +240,13 @@ class Provider:
         if not parent or r.get('objective')!=parent['objective'] or not r.get('supervisor_receipt'):return False
         children=r['children']
         if s not in children or any(x.get('objective')!=parent['objective'] for x in children):return False
+        # Pure subdivision changes identity, order and file allocation only.
+        # Preserve every other parent field, including future authorization fields;
+        # a relaxation requires the reviewed, owner-approved mini-replan path.
+        varying={'slice_id','order','expected_files','title','size','split_children'}
+        for child in children:
+            if 'split_children' in child or set(child)-set(parent)-varying:return False
+            if any(child.get(k)!=v for k,v in parent.items() if k not in varying):return False
         if set().union(*(set(c['expected_files']) for c in children))!=set(parent['expected_files']):return False
         reference=r['supervisor_receipt']
         if not isinstance(reference,dict) or not re.fullmatch(r'https://github.com/'+REPO+r'/issues/1527#issuecomment-[0-9]+',reference.get('url','')):return False
@@ -267,7 +275,8 @@ class Provider:
     def resolve_citation(self,c,audited):
         kind=c.get('kind')
         if kind=='pr':
-            pr=self.pr(c['number']);return bool(pr.get('merged_at') and self.on_main(pr['merge_commit_sha']))
+            pr=self.pr(c['number']);return bool(pr.get('merged_at') and
+                self.git('merge-base','--is-ancestor',pr['merge_commit_sha'],audited).returncode==0)
         if kind=='commit':
             return bool(HEX40.fullmatch(c.get('sha','')) and self.git('merge-base','--is-ancestor',c['sha'],audited).returncode==0)
         if kind=='file':
@@ -275,7 +284,9 @@ class Provider:
             if path.startswith('/') or '..' in path.split('/'):return False
             r=self.git('show',audited+':'+path);return r.returncode==0 and sha(r.stdout.encode())==c.get('sha256')
         if kind=='run':
-            r=self.api('actions/runs/'+str(c['id']));return r.get('head_sha')==c.get('head') and r.get('conclusion')=='success' and self.on_main(r['head_sha'])
+            r=self.api('actions/runs/'+str(c['id']));return (r.get('head_sha')==c.get('head') and
+                r.get('conclusion')=='success' and bool(HEX40.fullmatch(r.get('head_sha',''))) and
+                self.git('merge-base','--is-ancestor',r['head_sha'],audited).returncode==0)
         return False
 
     def audit_binding(self,release):

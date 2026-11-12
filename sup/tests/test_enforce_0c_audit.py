@@ -156,7 +156,7 @@ class CaseH(unittest.TestCase):
         for agent in ['Claude','Codex']:
             review=dict(slice_id='CENSUS',sha256=digest,outcome='PASS',reviewer={'agent':agent,'model':agent,'instance':agent+' reader'})
             ev=p.save(agent,review);reviews.append(dict(evidence_url=ev['evidence_url'],evidence_sha256=ev['evidence_sha256']))
-        a=dict(slices=bundle,digest=digest,owner={},reviews=reviews,author={'instance':'supervisor'})
+        a=dict(slices=bundle,digest=digest,owner={},reviews=reviews,author={'agent':'supervisor','instance':'supervisor'})
         r=rec('CENSUS',kind='MINI-REPLAN-APPROVED',**p.save('mini',a));e=Completion({'slices':[gen,child]},[r],p)
         self.assertTrue(e.generated(child));edited=dict(child,expected_files=['extra']);self.assertFalse(e.generated(edited))
         a['reviews'].pop();r=rec('CENSUS',kind='MINI-REPLAN-APPROVED',**p.save('mini',a));self.assertFalse(Completion({'slices':[gen,child]},[r],p).generated(child))
@@ -176,7 +176,7 @@ class OverlayTests(unittest.TestCase):
         for agent in ['Claude','Codex']:
             value=dict(slice_id='CENSUS',sha256=digest,outcome='PASS',reviewer={'agent':agent,'model':agent,'instance':agent+' reader'})
             reviews.append(p.save(agent,value))
-        value=dict(slices=bundle,digest=digest,owner={},reviews=reviews,author={'instance':'supervisor'})
+        value=dict(slices=bundle,digest=digest,owner={},reviews=reviews,author={'agent':'supervisor','instance':'supervisor'})
         row=rec('CENSUS',kind='MINI-REPLAN-APPROVED',**p.save('proposal',value))
         effective=apply(base,[row],p);self.assertEqual(base,original);self.assertEqual(len(effective['slices']),2)
         child['expected_files']=['unexpected'];p.save('proposal',value)
@@ -186,6 +186,10 @@ class OverlayTests(unittest.TestCase):
         from plan_overlays import apply
         with tempfile.TemporaryDirectory() as d:
             parent=slice_('P',kind='PR',expected_files=['a','b']);children=[slice_('A',kind='PR',order=1.001,objective=parent['objective'],expected_files=['a']),slice_('B',kind='PR',order=1.002,objective=parent['objective'],expected_files=['b'])]
+            # F171: every split child retains the parent acceptance/check constraints.
+            for child in children:
+                for key in ('acceptance','check_command'):
+                    if key in parent:child[key]=copy.deepcopy(parent[key])
             p=object.__new__(LiveProvider);p.plan={'slices':[parent]};p.state=Path(d);p.inputs={};p.merged=[];p.open_prs=[]
             receipt=dict(kind='PURE_SPLIT',author={'role':'supervisor'},parent='P',objective=parent['objective'],children=children,assents=[dict(agent=x,assent='AGREE') for x in ['Claude','Codex']])
             raw=json.dumps(receipt).encode();p.read=lambda url:raw

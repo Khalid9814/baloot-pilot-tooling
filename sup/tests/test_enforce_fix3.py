@@ -55,6 +55,11 @@ class CommentURLs(unittest.TestCase):
 
 
 class DurableDelivery(unittest.TestCase):
+    def setUp(self):
+        # F148: each retry validates fresh readiness before dispatch.
+        collect=patch('merge_slot.collect',return_value=[row(7,owner_merge=True)])
+        collect.start();self.addCleanup(collect.stop)
+
     def test_failure_timeout_backoff_alert_and_independent_recovery(self):
         for error in (subprocess.CalledProcessError(1,['wake']),subprocess.TimeoutExpired(['wake'],30)):
             with self.subTest(error=type(error).__name__),tempfile.TemporaryDirectory() as d:
@@ -107,25 +112,30 @@ class DurableDelivery(unittest.TestCase):
             data=q.load();data['active']['delivery']['woken']=False;q.save(data)
             with patch('owner_requests.subprocess.run') as wake:
                 self.assertEqual(deliver_questions(state,1000+12*3600),0);wake.assert_not_called()
-            self.assertIsNone(q.load()['active'])
+            # F159 validates receipt timestamps against the reader's clock.
+            self.assertIsNone(Requests(state,1000+12*3600).load()['active'])
 
     def test_watchdog_retry_is_independent_and_precedes_collectors(self):
         text=(SUP.parent/'watchdog.sh').read_text()
         self.assertLess(text.index('request-delivery.py'),text.index('owner-ask.py'))
-        self.assertIn('|| true',next(l for l in text.splitlines() if 'request-delivery.py' in l))
+        # F226: submit bounds and isolates every independent service.
+        submit=text[text.index('submit() {'):text.index('submit delivery')]
+        self.assertIn('|| true',submit)
+        self.assertIn('TimeoutStartSec=$budget',submit)
 
 
 class CollectorMigration(unittest.TestCase):
     def test_actual_collector_remarks_legacy_including_slot_before_done_shortcuts(self):
         text=(SUP.parent/'baloot-autoreview-cloud.sh').read_text()
-        start=text.index('  # Re-fetch and re-mark');end=text.index('  [ -e "$AR/done/',start)
+        # F110/F116: current input/done guard and serialized application seams.
+        start=text.index('  # Re-fetch and re-mark');end=text.index('  if [ -e "$AR/done/',start)
         block=text[start:end]
         for slot in ('7','8'):
             with self.subTest(slot=slot),tempfile.TemporaryDirectory() as d:
                 root=Path(d);(root/'sup').mkdir()
                 (root/'sup/review.sh').write_text('echo "$*" >> "$REMARK_CALLS"\n[ "$2" = --mark ]\n')
                 (root/'sup-reviewed').write_text(f'7 {H} pid\n')
-                script='A="$1"; S="$1"; n=7; h='+H+'; slot='+slot+'; log() { :; }; for once in 1; do\n'+block+'\necho BAD; done'
+                script='A="$1"; S="$1"; n=7; h='+H+'; slot='+slot+'; log() { :; }; review_claim() { return 0; }; review_release() { :; }; for once in 1; do\n'+block+'\necho BAD; done'
                 p=subprocess.run(['bash','-c',script,'_',d],env=dict(os.environ,REMARK_CALLS=d+'/calls'),capture_output=True,text=True)
                 self.assertEqual(p.returncode,0,p.stderr);self.assertNotIn('BAD',p.stdout)
                 self.assertEqual((root/'calls').read_text().splitlines(),['7 --check','7 --mark'])

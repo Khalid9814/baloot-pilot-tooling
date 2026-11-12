@@ -30,6 +30,9 @@ CODE='FIX-MAIN-CI-COST-TIMEOUTS'
 
 class CapturedCompletion(unittest.TestCase):
     fixture_path='scripts/ci/ci-cost-timeouts.test.mjs'
+    task_code=CODE
+    publish_comment=runtime.RuntimeMerge.publish_comment
+    reference=runtime.RuntimeMerge.reference
     setUp=runtime.RuntimeMerge.setUp
     git=runtime.RuntimeMerge.git
 
@@ -46,10 +49,11 @@ class CapturedCompletion(unittest.TestCase):
         self.pr['title']='fix ('+CODE+')'
         self.pr['body']='('+CODE+')\nAuthor validation evidence.'
         fix4.ProducerFlow.publish(self)
+        assessment_line=next(line for line in self.pr['body'].splitlines() if line.startswith('MERGE_ASSESSMENT:'))
         # publish() creates a synthetic heavy record; delete it and restore the
         # real captured rows. Only the chained standing CI decision can pass.
         copy_state(CAPTURE,self.state)
-        self.pr['body']='('+CODE+')\nAuthor validation evidence.'
+        self.pr['body']='('+CODE+')\nAuthor validation evidence.\n'+assessment_line+'\n'
         self.data['pr']=self.pr
         (self.root/'data.json').write_text(json.dumps(self.data))
         self.env['PILOT_PLAN']=str(self.root/'missing')
@@ -107,6 +111,7 @@ class CapturedCompletion(unittest.TestCase):
         d=json.loads((self.root/'data.json').read_text())
         source=list(d['comments'].values())[1]
         source['body']+='\nComment "@codex review" or "@codex address that feedback". @other'
+        fix4.ProducerFlow.refresh_authored_sources(self,d)
         (self.root/'data.json').write_text(json.dumps(d))
         result=self.writer();self.assertEqual(result.returncode,0,result.stderr)
         after=json.loads((self.root/'data.json').read_text())
@@ -134,6 +139,8 @@ class CapturedCompletion(unittest.TestCase):
         plan=self.root/'plan.json';plan.write_text(json.dumps(dict(slices=[dict(slice_id=CODE,objective='Actual objective')],execution_policy={})))
         self.env['PILOT_PLAN']=str(plan)
         d=json.loads((self.root/'data.json').read_text());d['pr']['created_at']='2026-11-11T09:00:00Z'
+        # F007: explicitly remove authored artifacts for this negative case.
+        d['pr']['body']='('+CODE+')\nAuthor validation evidence without an assessment.\n'
         (self.root/'data.json').write_text(json.dumps(d));before=(self.root/'data.json').read_bytes()
         result=self.writer();self.assertNotEqual(result.returncode,0)
         self.assertIn('author MERGE_ASSESSMENT required',result.stderr)

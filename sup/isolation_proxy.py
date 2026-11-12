@@ -7,8 +7,14 @@ import select
 import socket
 import socketserver
 import struct
+import subprocess
+import sys
 import threading
 import time
+
+DNS_TIMEOUT = 3
+SHUTDOWN_TIMEOUT = 2
+DNS_COMMAND = 'import json,socket,sys; print(json.dumps(socket.getaddrinfo(sys.argv[1],443,type=socket.SOCK_STREAM)))'
 
 
 class PolicyDenied(ValueError):
@@ -22,8 +28,10 @@ def authority(value, hosts):
     return match[1].lower()
 
 
-def public_addresses(host):
-    addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+def public_addresses(host, resolver=None):
+    # Pure address policy is also used by tests. Real proxy handlers always
+    # inject Proxy.resolve, so NSS never runs in a host handler thread.
+    addresses = (resolver or socket.getaddrinfo)(host, 443, type=socket.SOCK_STREAM)
     if not addresses or any(not ipaddress.ip_address(a[4][0]).is_global for a in addresses):
         raise PolicyDenied('non-public DNS answer')
     return addresses
@@ -97,13 +105,14 @@ def client_hello(sock):
 
 
 class Proxy(socketserver.ThreadingUnixStreamServer):
-    daemon_threads = False
-    block_on_close = True
+    daemon_threads = True
+    block_on_close = False
 
     def __init__(self, path, logfile, run_id, config_hash, hosts):
         self.file = open(logfile, 'x', buffering=1)
         self.run_id, self.config_hash, self.hosts = run_id, config_hash, hosts
         self.lock, self.active, self.failed, self.sequence = threading.Lock(), set(), False, 0
+        self.stopping, self.workers, self.sealed = threading.Event(), set(), False
         try:
             super().__init__(str(path), Handler)
             self.event('start')
@@ -113,6 +122,8 @@ class Proxy(socketserver.ThreadingUnixStreamServer):
 
     def event(self, event, **values):
         with self.lock:
+            if self.sealed:
+                return  # shutdown already sealed incomplete evidence
             self.sequence += 1
             self.file.write(json.dumps(dict(seq=self.sequence, time=time.time(), run_id=self.run_id,
                                            config_hash=self.config_hash, event=event, **values)) + '\n')
@@ -123,18 +134,82 @@ class Proxy(socketserver.ThreadingUnixStreamServer):
         self.failed = True
         self.event('internal_error')
 
+    def process_request(self, request, address):
+        # Track workers before starting them, avoiding an accept/stop race.
+        with self.lock:
+            if self.stopping.is_set():
+                self.shutdown_request(request)
+                return
+            worker = threading.Thread(target=self.process_request_thread, args=(request, address), daemon=True)
+            self.workers.add(worker)
+            try:
+                worker.start()
+            except BaseException:
+                self.workers.discard(worker)
+                raise
+
+    def process_request_thread(self, request, address):
+        try:
+            super().process_request_thread(request, address)
+        finally:
+            with self.lock:
+                self.workers.discard(threading.current_thread())
+
+    def resolve(self, host, port, **kwargs):
+        child = None
+        deadline = time.monotonic() + DNS_TIMEOUT
+        try:
+            if self.stopping.is_set():
+                raise TimeoutError('resolver cancelled')
+            child = subprocess.Popen([sys.executable, '-c', DNS_COMMAND, host],
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            while True:
+                remaining = deadline - time.monotonic()
+                if self.stopping.is_set() or remaining <= 0:
+                    raise TimeoutError('resolver cancelled or timed out')
+                try:
+                    output, _ = child.communicate(timeout=min(.05, remaining))
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+            if child.returncode:
+                raise OSError('resolver failed')
+            return [(family, kind, proto, canon, tuple(address))
+                    for family, kind, proto, canon, address in json.loads(output)]
+        except (OSError, ValueError, TypeError, subprocess.SubprocessError) as error:
+            self.failed = True
+            self.event('resolver_incomplete', host=host, reason=type(error).__name__)
+            raise OSError('incomplete DNS resolution') from error
+        finally:
+            if child is not None:
+                if child.poll() is None:
+                    child.kill()
+                child.communicate(timeout=1)  # reap the owned resolver, never a host NSS thread
+
     def stop(self):
+        deadline = time.monotonic() + SHUTDOWN_TIMEOUT
+        self.stopping.set()
         self.shutdown()
         with self.lock:
             active = list(self.active)
+            workers = list(self.workers)
         for sock in active:
             try:
                 sock.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
+            sock.close()  # also interrupts a socket not yet connected
         self.server_close()
+        for worker in workers:
+            worker.join(max(0, deadline - time.monotonic()))
+        pending = sum(worker.is_alive() for worker in workers)
+        if pending:
+            self.failed = True
+            self.event('shutdown_incomplete', workers=pending)
         self.event('complete', ok=not self.failed)
-        self.file.close()
+        with self.lock:
+            self.sealed = True
+            self.file.close()
 
 
 class Handler(socketserver.BaseRequestHandler):
@@ -145,6 +220,8 @@ class Handler(socketserver.BaseRequestHandler):
             server.active.add(client)
         host = None
         try:
+            if getattr(server, 'stopping', None) is not None and server.stopping.is_set():
+                raise OSError('proxy stopping')
             client.settimeout(20)
             request = b''
             while not request.endswith(b'\r\n\r\n'):
@@ -156,7 +233,7 @@ class Handler(socketserver.BaseRequestHandler):
             if len(first) != 3 or first[0] != 'CONNECT' or first[2] != 'HTTP/1.1':
                 raise ValueError('only HTTPS CONNECT is supported')
             host = authority(first[1], server.hosts)
-            addresses = public_addresses(host)
+            addresses = public_addresses(host, resolver=getattr(server, 'resolve', None))
             client.sendall(b'HTTP/1.1 200 Connection Established\r\n\r\n')
             hello, name = client_hello(client)
             if name != host:
@@ -165,6 +242,10 @@ class Handler(socketserver.BaseRequestHandler):
             for family, kind, proto, _, address in addresses:
                 try:
                     remote = socket.socket(family, kind, proto)
+                    with server.lock:
+                        if getattr(server, 'stopping', None) is not None and server.stopping.is_set():
+                            raise OSError('proxy stopping')
+                        server.active.add(remote)  # shutdown also interrupts connect()
                     remote.settimeout(20)
                     server.event('connect_attempt', host=host, port=443, ip=address[0])
                     remote.connect(address)
@@ -172,8 +253,12 @@ class Handler(socketserver.BaseRequestHandler):
                 except OSError as error:
                     server.event('connect_error', host=host, port=443, ip=address[0], reason=type(error).__name__)
                     if remote:
+                        with server.lock:
+                            server.active.discard(remote)
                         remote.close()
                     remote = None
+                    if getattr(server, 'stopping', None) is not None and server.stopping.is_set():
+                        raise OSError('proxy stopping')
             if remote is None:
                 raise OSError('all validated addresses failed')
             with server.lock:

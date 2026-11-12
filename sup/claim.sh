@@ -3,8 +3,8 @@
 # Usage: claim.sh claim <pr> <host> <pid> | claim.sh release <pr> [<host> <pid>]
 # Deep review 2026-11-08: (1) claim and release are serialized by a mutex (two slots could both judge a lock stale, and one
 # deleted the other's fresh lock -> double claim); (2) a sknana holder is stale only when sknana's FRESH working list omits the PR
-# for 10+ min, or after 150 min (longest run) when sknana's list is not arriving (sync lag must not free a live claim);
-# (3) a release without the holder identity cannot remove a live sknana claim.
+# for 10+ min; missing/stale observation never establishes death;
+# (3) an identity-free release cannot remove any live claim, on either host.
 set -u
 S=${BALOOT_STATE:-/home/khalid/work/baloot-autopilot3/baloot-state}
 op=${1:?op}; pr=${2:?pr}
@@ -19,7 +19,8 @@ stale() {
     grep -qx "$pr" "$S/sknana-working.txt" && return 1
     [ -n "$(find "$L" -maxdepth 0 -mmin +10)" ]; return
   fi
-  [ -n "$(find "$L" -maxdepth 0 -mmin +150)" ]
+  echo "claim #$pr retained: remote liveness observation missing or stale" >&2
+  return 1
 }
 case "$op" in
   claim)
@@ -33,7 +34,7 @@ case "$op" in
     read -r h p < "$L/holder" 2>/dev/null || true
     if [ -n "$host" ] && [ -n "$pid" ]; then
       [ "${h:-} ${p:-}" = "$host $pid" ] || exit 0
-    elif [ "${h:-}" = sknana ] && ! stale; then
+    elif ! stale; then
       exit 0
     fi
     rm -rf "$L"; exit 0 ;;

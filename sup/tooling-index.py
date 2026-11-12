@@ -49,7 +49,14 @@ def snapshot(root, gd, message, only=None):
             if subprocess.run([*git, 'diff', '--cached', '--quiet']).returncode:
                 raise ValueError('index already staged; refusing to sweep other work')
             run('add', '-f', '--', *paths)
-            run('commit', '-q', '--author=Codex Sol <codex@local>', '-m', message, '--', *paths)
+            # Scan the exact indexed bytes, as the full snapshot path does.
+            # A path-based commit would re-stage the mutable worktree after the
+            # scan and could introduce bytes that were never checked.
+            for p in paths:
+                reason = secret_reason(run('show', ':' + p, capture_output=True).stdout)
+                if reason:
+                    raise ValueError('staged credential scan refused: ' + p + ' (' + reason + ')')
+            run('commit', '-q', '--author=Codex Sol <codex@local>', '-m', message)
             head = run('rev-parse', 'HEAD', capture_output=True, text=True).stdout.strip()
             print(head)
             return head
@@ -72,8 +79,16 @@ def snapshot(root, gd, message, only=None):
                 for name in files:
                     p = Path(parent) / name
                     rel = p.relative_to(root).as_posix()
+                    # A path-qualified *.log source admission is an explicit
+                    # exception to the generic runtime-log rule. Broad source
+                    # trees (fixtures/**, rules/**) do not waive any runtime
+                    # deny; backups, env files, symlinks and credentials retain
+                    # their independent refusals.
+                    admitted_log = any('/' in g and not g.startswith(('*', '?', '[')) and
+                                       g.endswith('.log') and fnmatch.fnmatch(rel, g) for g in allowed)
                     reason = ('symlink: target outside inventory' if p.is_symlink() else
-                              next(('runtime/backup or sensitive file rule: ' + g for g in deny if fnmatch.fnmatch(rel, g)), None))
+                              next(('runtime/backup or sensitive file rule: ' + g for g in deny
+                                    if fnmatch.fnmatch(rel, g) and not (g == '*.log' and admitted_log)), None))
                     if reason is None and not any(fnmatch.fnmatch(rel, g) for g in allowed) and rel != record:
                         reason = 'outside declared source inventory'
                     if reason:

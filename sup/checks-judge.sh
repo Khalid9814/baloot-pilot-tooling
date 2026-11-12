@@ -21,4 +21,18 @@ done <<< "$latest"
 other=$(gh api "repos/$R/commits/$sha/check-runs?per_page=100" --paginate \
   --jq '.check_runs[] | select(.app.slug != "github-actions") | [(.app.slug + " / " + .name), .status, (.conclusion // ""), .html_url, (.started_at // "9999")] | @tsv' 2>/dev/null) || exit 2
 printf '%s\n' "$other" | awk -F'\t' 'NF {if (!($1 in t) || $5 > t[$1]) {t[$1]=$5; r[$1]=$1 "\t" $2 "\t" $3 "\t" $4}} END {for (k in r) print r[k]}'
+# Commit statuses are a separate CI transport. Retain each producer/context,
+# choosing its newest status (ID breaks equal timestamp ties).
+statuses=$(gh api "repos/$R/commits/$sha/statuses?per_page=100" --paginate \
+  --jq '.[] | [(.creator.login + " / " + .context), .state, (.target_url // ""), .created_at, .id] | @tsv' 2>/dev/null) || exit 2
+printf '%s\n' "$statuses" | awk -F'\t' 'NF {
+  k=$1; if (!(k in stamp) || $4 > stamp[k] || ($4 == stamp[k] && $5+0 > ident[k])) {
+    stamp[k]=$4; ident[k]=$5+0; state[k]=$2; url[k]=$3
+  }
+} END {for (k in state) {
+  st="pending"; conclusion="";
+  if (state[k] == "success") {st="completed"; conclusion="success"}
+  else if (state[k] == "failure" || state[k] == "error") {st="completed"; conclusion="failure"}
+  print k "\t" st "\t" conclusion "\t" url[k]
+}}'
 exit 0

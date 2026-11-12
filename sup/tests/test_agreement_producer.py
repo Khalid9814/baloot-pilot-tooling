@@ -187,6 +187,7 @@ class ProducerTests(unittest.TestCase):
         f.packet(s1); f.packet(s2)
         env = f.env()
         class NeverAcquire:
+            def records(self): return []
             def acquire(self, *args): raise AssertionError('advisory scan acquired a lock')
         env.locks = NeverAcquire()
         report = plan_fixture.PN.evaluate(dict(slices=[s1,s2]), [], env, agreement_report=True)
@@ -195,14 +196,34 @@ class ProducerTests(unittest.TestCase):
         self.assertNotIn('slice', report)
         self.assertEqual(report['first_executable']['request'], 'READY')
 
+    def test_report_keeps_persisted_lock_checks_without_reserving(self):
+        from sup.tests import test_plan_enforcement as plan_fixture
+        f = plan_fixture.Base(); f.setUp(); self.addCleanup(f.tearDown)
+        s = plan_fixture.sl('S1', 1); s['lock_files'] = ['docs/x.md']; f.packet(s)
+        env = f.env(); env.reserve = True
+        class Held:
+            def records(self): return [(None, {'path':'docs/x.md'})]
+            def acquire(self, *args): raise AssertionError('advisory report reserved a lock')
+        env.locks = Held()
+        report = plan_fixture.PN.evaluate(dict(slices=[s]), [], env, agreement_report=True)
+        self.assertFalse(report['ready'])
+        self.assertTrue(any('lock held' in r['reason'] for r in report['skipped']))
+
     def test_cli_with_stub_launchers_publishes_valid_bound_artifacts(self):
         # The entire process boundary is injectable, but production validators
         # still consume full synthetic trace/proxy receipts from the launchers.
         script = self.root/'stub.py'; templates = self.root/'templates'; templates.mkdir()
         evidence = json.loads(json.dumps(self.evidence))
         source = ap.COMMENT_URL+'1'
-        for key in ('owner_instructions', 'primary_evidence', 'scope_constraints'):
+        for key in ('primary_evidence', 'scope_constraints'):
             for row in evidence[key]: row['source'] = source
+        from sup.tests import test_owner_ledger_chain as owner_fixture
+        seed = owner_fixture.OwnerChain(); seed.setUp()
+        ledger = self.root/'ledger.md'; chain = self.root/'chain.tsv'
+        ledger.write_text(seed.ledger+'- 2026-11-12T00:00:00Z OWNER chat S1 Question: «S1: do this exact task?» Answer verbatim: «yes»\n')
+        chain.write_text(owner_fixture.CHAIN.encode(owner_fixture.CHAIN.inventory(ledger.read_text(), seed.plan)))
+        for row in evidence['owner_instructions']:
+            row['source'] = 'ledger:2026-11-12T00:00:00Z'
         evidence_dir = self.root/'evidence'; evidence_dir.mkdir()
         (evidence_dir/'S1.json').write_text(json.dumps(evidence))
         inputs = ap.build_inputs(self.slice, evidence, self.p.base, self.p.owner_source, self.p.primary_source)
@@ -238,9 +259,19 @@ else:sys.exit(9)
         command = [sys.executable, str(SUP/'agreement-producer.py'), '--slice-id', 'S1',
                    '--plan', str(plan), '--state', str(self.state), '--agreements', str(self.agreements),
                    '--repo', str(self.root/'unused-repo'), '--base', self.p.base,
-                   '--evidence-dir', str(evidence_dir), '--config', str(self.root/'no-config')]
+                   '--evidence-dir', str(evidence_dir), '--config', str(self.root/'no-config'),
+                   '--ledger', str(ledger), '--chain', str(chain)]
         for flag, mode in [('plan-next','choose'),('position','launch'),('review','review'),('publish','publish'),('comment','comment'),('dry-run','dryrun')]:
             command += ['--'+flag+'-command-json', json.dumps([sys.executable,str(script),mode])]
+        # A GitHub comment cannot authorize intent, even from the owner.
+        unchained = json.loads(json.dumps(evidence))
+        unchained['owner_instructions'][0]['source'] = source
+        (evidence_dir/'S1.json').write_text(json.dumps(unchained))
+        rejected = subprocess.run(command, capture_output=True, text=True, timeout=20)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn('chained owner chat', rejected.stdout+rejected.stderr)
+        self.assertFalse(calls.exists())
+        (evidence_dir/'S1.json').write_text(json.dumps(evidence))
         for _ in range(2):
             result = subprocess.run(command, capture_output=True, text=True, timeout=20)
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
@@ -293,7 +324,7 @@ else:sys.exit(9)
 from pathlib import Path
 spec=importlib.util.spec_from_file_location('health',HEALTH_PATH)
 h=importlib.util.module_from_spec(spec);spec.loader.exec_module(h)
-h.S=STATE_PATH
+h.S=str(STATE_PATH)
 h.subprocess.run=lambda *a,**k:types.SimpleNamespace(stdout='python3 present',stderr='',returncode=0)
 h.ledger_alerts=lambda:{}
 h.lessons_alerts=lambda p:{}

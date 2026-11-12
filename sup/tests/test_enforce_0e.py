@@ -25,7 +25,9 @@ class RequestsTests(unittest.TestCase):
         r=row(2,owner_merge=True);self.q.reserve(r,'MERGE-APPROVAL',[r]);self.q.now+=TTL-1
         self.assertIsNotNone(self.q.decision([r])['pause']);self.q.now+=1
         self.assertIsNone(self.q.decision([r])['pause'])
-        with self.assertRaises(ValueError):self.q.reserve(r,'MERGE-APPROVAL',[r])
+        # F145: expiry releases a request for a fresh validated same-head attempt.
+        self.q.reserve(r,'MERGE-APPROVAL',[r])
+        self.assertEqual(self.q.load()['active']['attempt'],2)
         r['head']='b'*40;self.q.reserve(r,'MERGE-APPROVAL',[r]);self.assertIsNotNone(self.q.decision([r])['pause'])
     def test_w_ready_before_merge_is_askable_not_completion(self):
         self.assertTrue(askable(row(2,owner_merge=True),'MERGE-APPROVAL'))

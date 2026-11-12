@@ -1,13 +1,32 @@
 #!/bin/bash
 # Owner 2026-11-11 DAILY-POLISH F1(b): the ONE list of host tools the pilot needs. Prints "<tool> present|missing", one per line.
 # Run on khalidWorks by sup/health_invariants.py and on sknana by cmdlink.sh ap3-sync (written to baloot-state/host-deps-sknana.txt);
-# the watchdog raises CRIT when the two hosts differ. PATH = the slot PATH (prep.sh: BALOOT_BIN_DIR + Flutter) on either host.
+# the watchdog raises CRIT when the two hosts differ. Metadata lines start with #
+# so the existing present/missing reader remains authoritative.
 set -u
-P=$HOME/.npm-global/bin:$HOME/.local/bin
-for d in "$HOME"/.nvm/versions/node/*/bin; do [ -d "$d" ] && P=$P:$d; done
-for _fr in "$HOME/development/flutter" "$HOME/flutter" /opt/flutter; do [ -x "$_fr/bin/flutter" ] && { P=$P:$_fr/bin; break; }; done
-export PATH=$P:/usr/local/bin:/usr/bin:/bin
-if python3 -c 'import psutil' > /dev/null 2>&1; then echo "python3-psutil present"; else echo "python3-psutil missing"; fi
-for t in python3 strace socat bwrap node codex gh flutter; do
-  if command -v "$t" > /dev/null 2>&1; then echo "$t present"; else echo "$t missing"; fi
+# Match prep.sh's final PATH assignment, which replaces the earlier SDK PATH.
+# FLUTTER_ROOT is still exported there, even when flutter is not resolvable.
+for _fr in "$HOME/development/flutter" "$HOME/flutter" /opt/flutter; do
+  [ -x "$_fr/bin/flutter" ] && { export FLUTTER_ROOT="$_fr"; break; }
 done
+export PATH=${BALOOT_BIN_DIR:-/home/khalid/.npm-global/bin}:/usr/local/bin:/usr/bin:/bin
+if timeout -k 1 4 python3 -c 'import psutil' > /dev/null 2>&1; then echo "python3-psutil present"; else echo "python3-psutil missing"; fi
+for t in python3 strace socat bwrap node codex gh flutter; do
+  executable=$(command -v "$t" 2>/dev/null || true)
+  # Lesson 345: prep.sh (line ~1316) and devtools/gate_dart_inputs.py resolve flutter through FLUTTER_ROOT, not PATH;
+  # check the tool the way its consumers find it.
+  if [ -z "$executable" ] && [ "$t" = flutter ] && [ -x "${FLUTTER_ROOT:-/nonexistent}/bin/flutter" ]; then executable=$FLUTTER_ROOT/bin/flutter; fi
+  state=missing; version=unavailable
+  if [ -n "$executable" ]; then
+    option=--version
+    case "$t" in strace|socat) option=-V ;; flutter) option='--no-version-check --version' ;; esac
+    # Lesson 345: flutter --version waits on an online version check (>4 s offline); option words are fixed literals.
+    # shellcheck disable=SC2086
+    if version=$(FLUTTER_SUPPRESS_ANALYTICS=true timeout -k 1 4 "$executable" $option 2>&1); then state=present; fi
+  fi
+  echo "$t $state"
+  # Include the selected path and probe result without changing the status protocol.
+  version=${version//$'\n'/ }; version=${version//$'\r'/ }
+  printf '# %s path=%s version=%.240s\n' "$t" "${executable:-unresolved}" "$version"
+done
+exit 0  # telemetry only; dependency detection must never stop preparation

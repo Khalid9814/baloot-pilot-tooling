@@ -14,7 +14,7 @@ import re
 import subprocess
 import sys
 import time
-from merge_enforcement import candidate, github_approval, git, owner_merge, run, SUP
+from merge_enforcement import candidate, github_approval, git, owner_merge, run, SUP, BLOCKING_LABELS
 
 REPO='Khalid9814/baloot-platform'
 
@@ -110,6 +110,40 @@ def threads_resolved(pr):
     return threads['pageInfo']['hasNextPage'] is False and all(t['isResolved'] is True for t in threads['nodes'])
 
 
+def final_authorization(state, pr, head):
+    """Refresh mutable owner/PR authorization immediately before the head-bound PUT.
+
+    This runs after ordering under the existing merge/request lock. API failures
+    refuse this candidate; they do not turn observation into a global gate.
+    """
+    state = Path(state)
+    if not re.fullmatch(r'[0-9a-f]{40}', head or ''):
+        raise ValueError('final merge head is unreadable')
+    # Finish potentially long CI/thread reads before refreshing mutable owner
+    # authorization. A hold arriving during that work must still prevent PUT.
+    from main_health import observe, permitted
+    health = observe()
+    if not threads_resolved(pr):
+        raise ValueError('final candidate has unresolved or unreadable review threads')
+    pauses = json.loads(run(['gh', 'api', f'repos/{REPO}/issues?state=open&labels=autopilot:pause&per_page=100']))
+    if not isinstance(pauses, list) or pauses:
+        raise ValueError('owner pause or unreadable pause state')
+    row = json.loads(run(['gh', 'api', f'repos/{REPO}/pulls/{pr}']))
+    if row['state'] != 'open' or row['head']['sha'] != head:
+        raise ValueError('final candidate is closed or its head changed')
+    labels = row['labels']
+    if not isinstance(labels, list) or any(not isinstance(l, dict) or not isinstance(l.get('name'), str) for l in labels):
+        raise ValueError('final candidate labels unreadable')
+    if {l['name'] for l in labels} & BLOCKING_LABELS:
+        raise ValueError('final candidate is held, escalated or awaiting repair')
+    if not permitted(health, {l['name'] for l in labels}):
+        raise ValueError('main CI red or unreadable; only priority repairs may merge')
+    # Read local stops last, after the network reads, so a stop during collection
+    # is observed as well. The existing lock serializes owner-request changes.
+    if (state / 'STOP').exists() or not (state / 'MERGE_APPROVED').is_file():
+        raise ValueError('owner stopped or revoked automatic merging')
+
+
 def pages(endpoint):
     data=json.loads(run(['gh','api',f'repos/{REPO}/'+endpoint,'--paginate','--slurp']))
     if not isinstance(data,list) or any(not isinstance(p,list) for p in data):raise ValueError('incomplete API pages')
@@ -153,7 +187,7 @@ def collect_row(repo,state,p,required):
     row=dict(number=p['number'],head=p['headRefOid'],title=p['title'],branch=p['headRefName'],
              task_code='CI-READY-2-P1B3B' if '(CI-READY-2-P1B3B)' in p['title'] else '',
              github=any(f.startswith('.github/') for f in paths),owner_merge=owner_merge(paths),
-             prepared='autopilot:prepared' in labels,held=bool(labels & {'autopilot:hold','autopilot:needs-fix','autopilot:preparing'}),
+             prepared='autopilot:prepared' in labels,held=bool(labels & BLOCKING_LABELS),
              priority='autopilot:priority' in labels,first='autopilot:first' in labels,state=p.get('state','OPEN'),
              up_to_date=False,green=False,review_pass=False,approved=False)
     if row['github'] or row['owner_merge']:
@@ -250,6 +284,7 @@ def main(argv=None):
             result=sorted(result,key=lambda r:r['number']!=decision['next'])
         priority=next((r for r in result if r.get('github') and r.get('approved') and slot_ready(r)),None)
         if a.command=='guard':
+            if a.head:final_authorization(a.state,a.pr,a.head)
             return 12 if ((decision['next'] and decision['next']!=a.pr) or (not decision['next'] and priority and priority['number']!=a.pr)) else 0
         (Path(a.state)/'owner-merge-priority').write_text(str(decision['next'] or (priority['number'] if priority else ''))+'\n')
         print(' '.join(str(r['number']) for r in result))

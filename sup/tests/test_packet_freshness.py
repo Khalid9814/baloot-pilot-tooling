@@ -19,8 +19,9 @@ class FreshnessTests(unittest.TestCase):
     def test_two_distinct_prs(self):self.assertEqual(PN.git_merges_since(self.repo,self.base,self.rows),2)
     def test_unmapped_commit_refused(self):
         with self.assertRaisesRegex(PN.Fatal,'unmappable'):PN.git_merges_since(self.repo,self.base,self.rows[:1])
-    def test_missing_local_merge_sha_refused(self):
-        with self.assertRaisesRegex(PN.Fatal,'absent locally'):PN.git_merges_since(self.repo,self.base,[*self.rows,dict(number=9,merge_commit_sha='f'*40)])
+    def test_unrelated_historical_merge_sha_does_not_require_local_object(self):
+        # F187: only the complete mapped base..main range affects packet age.
+        self.assertEqual(PN.git_merges_since(self.repo,self.base,[*self.rows,dict(number=9,merge_commit_sha='f'*40)]),2)
     def test_incomplete_listing_refused(self):
         with self.assertRaisesRegex(PN.Fatal,'complete merged-PR'):PN.git_merges_since(self.repo,self.base)
     def test_duplicate_pr_refused(self):

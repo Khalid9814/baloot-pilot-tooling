@@ -2,12 +2,14 @@
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 import re
+import math
 
 STAMP = re.compile(r'^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)')
 START = re.compile(r'fixing PR #(\d+) \(round (\d+)\b')
-EVENT = re.compile(r'\bNOCHANGE class=([\w-]+) pr=(\d+) round=(\d+)(?: agent_minutes=([\d.]+))?')
+EVENT = re.compile(r'\bNOCHANGE class=([\w-]+) pr=(\d+) round=(\d+)(?: agent_minutes=([^\s]+))?')
 PREVENTED = re.compile(r'\bNOCHANGE-PREVENTED reason=([\w-]+) pr=(\d+)')
 NOT_RUN = re.compile(r'PR #(\d+).*fix agent did not run')
+CHANGED = re.compile(r'PR #(\d+) fixed(?: \(push retried after the branch moved\))?; pre-reviewing')
 LEGACY = re.compile(r'PR #(\d+) fix round (\d+) produced no change')
 
 
@@ -20,6 +22,9 @@ def collect(paths, now=None, hours=24):
     # Structured and historical events for the same round must not be counted twice.
     events = {}
     serial = 0
+    started, changed, prevented_keys = set(), set(), set()
+    start_keys, orphan_keys = {}, {}
+    result.update(starts=0, completed=0, changes=0, incomplete=0, launch_failures=0, corrupt_records=[])
     for path in paths:
         try:
             lines = path.read_text(encoding='utf-8', errors='replace').splitlines()
@@ -27,22 +32,31 @@ def collect(paths, now=None, hours=24):
             continue
         active = {}
         latest = {}
-        for line in lines:
+        for offset, line in enumerate(lines, 1):
             stamp = STAMP.match(line)
             if not stamp:
                 continue
-            ts = datetime.strptime(stamp[1], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
+            try:
+                ts = datetime.strptime(stamp[1], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
+            except ValueError:
+                result['corrupt_records'].append(dict(path=str(path), line=offset, reason='invalid UTC timestamp'))
+                continue
             if not now - timedelta(hours=hours) <= ts <= now:
                 continue
             start = START.search(line)
             if start:
-                result['rounds'] += 1
-                serial += 1
-                active[(start[1], start[2])] = serial
-                latest[start[1]] = (start[2], serial)
+                if line not in start_keys:
+                    serial += 1
+                    start_keys[line] = serial
+                key = start_keys[line]
+                started.add(key)
+                active[(start[1], start[2])] = key
+                latest[start[1]] = (start[2], key)
             prevented = PREVENTED.search(line)
             if prevented:
                 result['prevented'] += 1
+                if prevented[2] in latest:
+                    prevented_keys.add(latest[prevented[2]][1])
                 continue
             not_run = NOT_RUN.search(line)
             if not_run:
@@ -53,34 +67,68 @@ def collect(paths, now=None, hours=24):
                     key = serial
                 events[key] = (pr, rnd, 'agent-not-run', None)
                 continue
+            outcome = CHANGED.search(line)
+            if outcome and outcome[1] in latest:
+                changed.add(latest[outcome[1]][1])
             match = EVENT.search(line)
             legacy = LEGACY.search(line)
             if match:
                 cls, pr, rnd, minutes = match.groups()
+                if minutes is not None:
+                    try:
+                        amount = float(minutes)
+                        if not math.isfinite(amount) or amount < 0:
+                            raise ValueError('minutes must be finite and nonnegative')
+                    except ValueError:
+                        result['corrupt_records'].append(dict(path=str(path), line=offset, reason='invalid agent_minutes'))
+                        minutes = None
                 key = active.get((pr, rnd))
                 if key is None:
-                    serial += 1
-                    key = serial
+                    # A mirrored standalone outcome is one event, even when its
+                    # start fell outside this log/window. Active rounds still
+                    # distinguish reused round numbers by their unique start.
+                    host = re.search(r'\[[^]]+\]', line)
+                    identity = (stamp[1], host[0] if host else str(path), pr, rnd)
+                    if identity not in orphan_keys:
+                        serial += 1
+                        orphan_keys[identity] = serial
+                    key = orphan_keys[identity]
                     active[(pr, rnd)] = key
                 events[key] = (pr, rnd, cls.lower(), minutes)
             elif legacy:
                 pr, rnd = legacy.groups()
                 key = active.get((pr, rnd))
                 if key is None:
-                    serial += 1
-                    key = serial
+                    # A mirrored standalone outcome is one event, even when its
+                    # start fell outside this log/window. Active rounds still
+                    # distinguish reused round numbers by their unique start.
+                    host = re.search(r'\[[^]]+\]', line)
+                    identity = (stamp[1], host[0] if host else str(path), pr, rnd)
+                    if identity not in orphan_keys:
+                        serial += 1
+                        orphan_keys[identity] = serial
+                    key = orphan_keys[identity]
                     active[(pr, rnd)] = key
                 events.setdefault(key, (pr, rnd, 'unclassified', None))
+    completed = set(changed)
     for key, (pr, rnd, cls, minutes) in events.items():
+        if cls == 'agent-not-run':
+            result['launch_failures'] += 1
+            continue
+        completed.add(key)
         result['nochange'] += 1
         result['unclassified'] += cls == 'unclassified'
-        result['preventable'] += cls in {'main', 'main-defect', 'stale', 'stale-head', 'same-evidence', 'scope', 'agent-not-run'}
+        result['preventable'] += cls in {'main', 'main-defect', 'stale', 'stale-head', 'same-evidence', 'scope'}
         for item in (result['by_class'][cls], result['by_pr'][pr], result['by_pair'][(cls, pr)]):
             item['count'] += 1
             if minutes is None:
                 item['missing_minutes'] += 1
             else:
                 item['minutes'] += float(minutes)
+    result['starts'] = len(started)
+    result['changes'] = len(changed)
+    result['completed'] = result['rounds'] = len(completed)
+    result['incomplete'] = len(started - set(events) - changed - prevented_keys)
     result['nochange_rate'] = result['nochange'] / result['rounds'] if result['rounds'] else None
     result['nochange_unclassified'] = result['unclassified']
     result['nochange_preventable'] = result['preventable']
@@ -88,12 +136,19 @@ def collect(paths, now=None, hours=24):
 
 
 def proven_fixed(result):
-    return (result['rounds'] >= 30 and result['nochange'] / result['rounds'] <= .05
+    return (result.get('completed', 0) == result['rounds'] and result['rounds'] >= 30
+            and not result.get('incomplete', 0) and not result.get('corrupt_records')
+            and result['nochange'] / result['rounds'] <= .05
             and not result['unclassified'] and not result['preventable'])
 
 
 def alerts(result):
     out = {}
+    if result.get('corrupt_records'):
+        first = result['corrupt_records'][0]
+        out['nochange-telemetry'] = ('WARN', f"{len(result['corrupt_records'])} corrupt telemetry record(s); first {first['path']}:{first['line']}: {first['reason']}")
+    if result.get('incomplete'):
+        out['nochange-incomplete'] = ('WARN', f"{result['incomplete']} started rounds have no observed outcome; proof unavailable")
     rounds, nc = result['rounds'], result['nochange']
     if rounds >= 10 and nc / rounds > .10:
         out['nochange-rate'] = ('CRIT', f'{nc}/{rounds} fix rounds produced no change in 24h')

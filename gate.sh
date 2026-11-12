@@ -10,7 +10,7 @@ gate_pinned_tests() { # base; include staged/unstaged new paths for the author s
       esac
     done <<< "$changed"
     printf '%s\n' "$changed" | grep -E '(^scripts/.+\.test\.mjs|\.ci\.spec\.ts)$'
-  } | sort -u | while IFS= read -r path; do [ -f "$path" ] && echo "$path"; done | head -60
+  } | sort -u | while IFS= read -r path; do [ -f "$path" ] && echo "$path"; done
 }
 
 gate_base_run() { # base, output, argv...; clean checkout INSIDE this run, never the live checkout
@@ -33,15 +33,63 @@ gate_base_run() { # base, output, argv...; clean checkout INSIDE this run, never
 
 gate_tap_same_failures() { # a timeout/loader error without named TAP assertions proves nothing
   python3 - "$1" "$2" <<'TAP'
-import re, sys
+import json, re, sys
 from pathlib import Path
+import yaml
+
 def failures(path):
-    text = Path(path).read_text(errors='replace')
-    if re.search(r'ERR_MODULE_NOT_FOUND|ERR_TEST_FAILURE|SyntaxError|Cannot find module', text):
-        return set()
-    return set(re.findall(r'^\s*not ok \d+ - (.+)', text, re.M))
-a, b = map(failures, sys.argv[1:])
-sys.exit(0 if a and a <= b else 1)
+    lines = Path(path).read_text(errors='replace').splitlines()
+    if not lines or lines[0] != 'TAP version 13':
+        return None
+    parents, failed, results = {}, [], 0
+    i = 1
+    while i < len(lines):
+        line = lines[i]
+        sub = re.fullmatch(r'( *)# Subtest: (.+)', line)
+        if sub:
+            depth = len(sub[1])
+            parents = {k:v for k,v in parents.items() if k < depth}
+            parents[depth] = sub[2]
+        result = re.fullmatch(r'( *)(not ok|ok) (\d+) - (.+)', line)
+        if result:
+            results += 1
+            depth = len(result[1])
+            if result[2] == 'not ok':
+                if i+1 >= len(lines) or lines[i+1].strip() != '---':
+                    return None
+                j = i+2
+                while j < len(lines) and lines[j].strip() != '...':
+                    j += 1
+                if j == len(lines):
+                    return None
+                diagnostic = yaml.safe_load('\n'.join(lines[i+2:j]))
+                if not isinstance(diagnostic, dict) or diagnostic.get('failureType') not in ('testCodeFailure', 'subtestsFailed'):
+                    return None
+                if diagnostic.get('code') in ('ERR_MODULE_NOT_FOUND', 'MODULE_NOT_FOUND'):
+                    return None
+                # Timing, checkout path and runtime stack are execution details, not assertion identity.
+                diagnostic = {k:v for k,v in diagnostic.items() if k not in ('duration_ms', 'location', 'stack')}
+                name = [v for k,v in sorted(parents.items()) if k < depth] + [result[4]]
+                failed.append((name, diagnostic))
+                i = j
+        elif re.search(r'^(?:Error|SyntaxError|ReferenceError|TypeError):|Bail out!|^\s*not ok ', line):
+            return None
+        i += 1
+    text = '\n'.join(lines)
+    def summary(key):
+        values = re.findall(r'^# '+key+r' (\d+)$', text, re.M)
+        return int(values[0]) if len(values) == 1 else None
+    if (not failed or summary('fail') != sum(d.get('type') != 'suite' for _,d in failed)
+            or summary('tests') is None or summary('suites') is None
+            or summary('tests') + summary('suites') != results
+            or summary('cancelled') != 0 or not re.search(r'^1\.\.\d+$', text, re.M)):
+        return None
+    return json.dumps(failed, sort_keys=True)
+try:
+    a, b = map(failures, sys.argv[1:])
+except (OSError, ValueError, yaml.YAMLError):
+    a = b = None
+sys.exit(0 if a and a == b else 1)
 TAP
 }
 
@@ -62,6 +110,62 @@ gate_known_main_run() { # output; keep the gate's discovery/commands authoritati
     python3 /home/khalid/work/codex-tasks/devtools/gate_slot_run.py -- timeout 2400 \
     python3 "$D/sup/nochange_main_gate.py" "$W/nochange-changed.json" > "$output" 2>&1
 }
+
+# Markers are derived caches. Admission rechecks the current owner decision and exclusions.
+gate_light_authorized() { # PR number or empty (pre-PR task)
+  local cp=${1:-} code= title= author= meta c
+  GATE_LIGHT_AUTHOR=
+  local state=${S:-/home/khalid/work/baloot-autopilot3/baloot-state}
+  if [ -f "${W:-/nonexistent}/task.md" ]; then
+    code=$(sed -n 's/^TASK_CODE:[[:space:]]*//p' "$W/task.md" | head -1)
+    [[ "$code" =~ ^[A-Za-z0-9._-]+$ ]] || return 1
+  fi
+  if [[ "$cp" =~ ^[0-9]+$ ]]; then
+    meta=$(gh pr view "$cp" -R "${R:-Khalid9814/baloot-platform}" --json author,title --jq '[.author.login,.title]|@tsv') || return 1
+    [[ "$meta" == *$'\t'* ]] || return 1
+    author=${meta%%$'\t'*}; title=${meta#*$'\t'}
+    GATE_LIGHT_AUTHOR=$author
+  else
+    [ -n "$code" ] || return 1
+  fi
+  if [ -e "$state/no-light-gate-codes" ]; then
+    [ -r "$state/no-light-gate-codes" ] || return 1
+    while read -r c; do
+      [ -n "$c" ] || continue
+      case "$code" in "$c"|"$c"-*) return 1 ;; esac
+      case "$title" in *"($c"*) return 1 ;; esac
+    done < "$state/no-light-gate-codes"
+  fi
+  [ "$author" = app/dependabot ] && return 0
+  # The approved global answer covers queued tasks and open PRs, including CI-cost work.
+  # The last scoped answer wins; a historical approval cannot override a later refusal.
+  grep -E '^- 20[0-9-]+T[0-9:]+Z OWNER chat LIGHT-GATE Question: «[^»]*\(20a\)[^»]*» Answer verbatim: «[^»]*»' \
+    "${BALOOT_OWNER_LEDGER:-/home/khalid/work/codex-tasks/claude-ledger.md}" | tail -1 \
+    | grep -qE 'Answer verbatim: «(نعم|اعتمد|اعتمده|موافق|نعم اعتمده|نعم عمّمه|عمّمه)»'
+
+}
+
+gate_fast_checks() { # base, log; no heavy exception waives these protections
+  local base=$1 output=$2 rc=0 check
+  for check in removed-tests removed-refs pr-size; do
+    echo "### $check" >> "$output"
+    python3 -B "$D/$check.py" "$base" >> "$output" 2>&1 || { echo "### FAILED: $check" >> "$output"; rc=1; }
+  done
+  if [ "${GATE_LIGHT_AUTHOR:-}" = app/dependabot ]; then
+    # OWNER 2026-11-08T20:16:37Z / ledger lesson 231 explicitly waives the
+    # Codex-only commit identity guard for Dependabot's light-gate PRs.
+    echo '### commit-trailers: owner Dependabot identity waiver (lesson 231)' >> "$output"
+  else
+    echo '### commit-trailers' >> "$output"
+    python3 /home/khalid/work/codex-tasks/devtools/gate.py commit-trailers "$PWD" >> "$output" 2>&1 || { echo '### FAILED: commit-trailers' >> "$output"; rc=1; }
+  fi
+  git diff --check "$base" HEAD >> "$output" 2>&1 || { echo '### FAILED: git diff --check base HEAD' >> "$output"; rc=1; }
+  git diff --check >> "$output" 2>&1 || { echo '### FAILED: git diff --check' >> "$output"; rc=1; }
+  git diff --cached --check >> "$output" 2>&1 || { echo '### FAILED: git diff --cached --check' >> "$output"; rc=1; }
+  return "$rc"
+}
+
+gate_api_specs() { (cd apps/api && timeout 900 npm exec -- vitest run --maxWorkers="${VITEST_MAX_WORKERS:-4}" "$@"); }
 
 # Sourced by prep.sh. Local CI gate: the GitHub CI commands that need no database, run on the committed
 # HEAD before pushing, so a broken commit costs minutes here instead of a full CI cycle.
@@ -223,27 +327,15 @@ local_gate() { # owner 2026-11-02 ~21:55Z: TWO heavy checks at a time (slots .ga
   local rc t0=$SECONDS l got= waited=0
   # Owner exception (#1527 c6699296350): a PR with baloot-state/github-ci-only-<N> runs only light local
   # checks; heavy lanes are judged by GitHub CI after push. No heavy-check slot is taken.
-  local _cp=${pr:-${fixpr:-${adopt:-}}} _cb _tm _ciot=0
-  # Owner 2026-11-08 («الا يشمله دامه ياثر على 1558»): the exception also covers a #1558-split TASK before its PR exists:
-  # baloot-state/github-ci-only-task-<TASK_CODE> applies when this run's task packet ($W/task.md) declares that TASK_CODE.
-  for _tm in /home/khalid/work/baloot-autopilot3/baloot-state/github-ci-only-task-*; do
-    # deep review 2026-11-08: exact match on the packet's FIRST TASK_CODE line (a substring matched other tasks and skipped their gate)
-    [ -e "$_tm" ] && [ -f "${W:-/nonexistent}/task.md" ] && grep -m1 -oE '^TASK_CODE: *[A-Za-z0-9._-]+' "$W/task.md" | sed 's/^TASK_CODE: *//' \
-      | grep -qxF "${_tm##*github-ci-only-task-}" && { _ciot=1; _cp=${_cp:-task-${_tm##*github-ci-only-task-}}; }
-  done
-  # Lesson 110: numeric PRs get their light-gate marker from the ONE sync (sup/light-gate-sync.sh), whatever path is running.
-  [[ "$_cp" =~ ^[0-9]+$ ]] && bash /home/khalid/work/baloot-autopilot3/sup/light-gate-sync.sh
-  if [ -n "$_cp" ] && { [ "$_ciot" = 1 ] || [ -f "/home/khalid/work/baloot-autopilot3/baloot-state/github-ci-only-$_cp" ]; }; then
-    _cb=$(git merge-base origin/main HEAD)
-    { echo "### light gate (owner exception #1527 c6699296350: heavy lanes on GitHub CI)"; git diff --check "$_cb" HEAD; } > "$W/gate.log" 2>&1
-    # Lesson 99: the light gate keeps the PR size rule (lesson 98); #1688 (10 workflows, 1,064 lines) passed the light gate without it.
-    if ! python3 -B /home/khalid/work/baloot-autopilot3/pr-size.py "$_cb" >> "$W/gate.log" 2>&1; then
-      echo "### FAILED: pr-size" >> "$W/gate.log"; log "PR #$_cp light gate failed (pr-size: split required)"; return 1
-    fi
+  local _cp=${pr:-${fixpr:-${adopt:-}}} _cb
+  if gate_light_authorized "$_cp"; then
+    _cb=$(git merge-base origin/main HEAD) || return 1
+    echo "### light gate (current owner authorization; heavy lanes on GitHub CI)" > "$W/gate.log"
+    gate_fast_checks "$_cb" "$W/gate.log" || return 1
     # Lesson 124 (#1691 passed the light gate, then GitHub "Ready workflow contracts :: Test S17a PostgreSQL workflow contract" failed):
     # the light gate skips HEAVY lanes only. Every fast contract test that pins a file this PR changes runs here: node tests under
     # scripts/ and apps/api *.ci.spec.ts files that name a changed .github/workflows file or a changed script (git grep, the same rule
-    # as lesson 116), plus the tests the PR itself changes. Bounded to 60 files, 15 min.
+    # as lesson 116), plus the tests the PR itself changes. The full selected set is retained; each command has an execution deadline.
     local _pin=() _f _spec=()
     mapfile -t _pin < <(gate_pinned_tests "$_cb")
     if [ "${#_pin[@]}" -gt 0 ]; then
@@ -265,7 +357,7 @@ local_gate() { # owner 2026-11-02 ~21:55Z: TWO heavy checks at a time (slots .ga
       if [ "${#_bad[@]}" -gt 0 ]; then
         echo "### FAILED: node --test ${_bad[*]} (pass on base ${_cb:0:8}, fail on this head)" >> "$W/gate.log"; log "PR #$_cp light gate failed (pinned contract tests: ${_bad[*]})"; return 1
       fi
-      if [ "${#_spec[@]}" -gt 0 ] && ! timeout 900 npm --prefix apps/api exec vitest -- run "${_spec[@]}" >> "$W/gate.log" 2>&1; then
+      if [ "${#_spec[@]}" -gt 0 ] && ! gate_api_specs "${_spec[@]}" >> "$W/gate.log" 2>&1; then
         echo "### FAILED: vitest ${_spec[*]}" >> "$W/gate.log"; log "PR #$_cp light gate failed (pinned contract specs)"; return 1
       fi
     fi

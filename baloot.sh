@@ -26,6 +26,7 @@ D=/home/khalid/work/baloot-autopilot3
 S=$D/baloot-state            # state: current, merged count, attempts
 # Supervisor 2026-11-08 (root fix, #1659): Baloot tests need the Flutter/Dart SDK (186 *_test.dart, Analyzer AST verifiers);
 # it is installed per host but was not on the slot PATH. Export it when present (sknana has its own path, skipped if absent).
+export PATH=/home/khalid/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
 for _fr in "$HOME/development/flutter" "$HOME/flutter" /opt/flutter; do
   [ -x "$_fr/bin/flutter" ] && { export FLUTTER_ROOT="$_fr"; export PATH="$_fr/bin:$_fr/bin/cache/dart-sdk/bin:$PATH"; break; }
 done
@@ -43,7 +44,6 @@ WRITER_MODEL=gpt-6-luna
 REQUIRED=$(gh api "repos/$R/rules/branches/main" --jq '[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context] | unique' 2>/dev/null)
 # deep review 2026-11-08: an error body (JSON or HTML) is not a ruleset; validate the shape, keep the fail-closed sentinel
 echo "$REQUIRED" | jq -e 'type=="array" and length>0 and all(.[]; type=="string")' > /dev/null 2>&1 || REQUIRED='["__ruleset_unreadable__"]'
-export PATH=/home/khalid/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
 # Lesson 301 (2026-11-11 13:15-13:45Z): the P1-5 Git shim refused the pilot's own `git -c` clone options, so every clone failed (22x) and no slot could work. Disabled until the shim is qualified on real pilot flows (isolation is shadow; P1-5 matters only under enforce).
 # source /home/khalid/work/baloot-autopilot3/sup/pilot-git.sh
 # Root cause (2026-11-01): python runs inside run clones left scripts/__pycache__, which made readiness validators exit 1 in the merge-slot review.
@@ -109,8 +109,11 @@ gpush() {
   printf '%s\n' "$out"; return "$rc"
 }
 
-send_back() { # kind, evidence-file [, judged sha]: free the merge slot; a prep slot fixes it while the next prepared PR merges
-  local ev="$S/evidence-$pr.md" _ghs
+send_back() { # kind, evidence-file, mandatory judged sha: free the merge slot; a prep slot fixes it while the next prepared PR merges
+  local ev="$S/evidence-$pr.md" _ghs hs
+  [[ "${3:-}" =~ ^[0-9a-f]{40}$ ]] || { log "PR #$pr send-back refused: missing judged head"; return 2; }
+  hs=$(gh pr view "$pr" -R "$R" --json headRefOid --jq .headRefOid 2>/dev/null) || { log "PR #$pr send-back deferred: head unreadable"; return 0; }
+  [ "$hs" = "$3" ] || { log "PR #$pr head changed since judgment; send-back discarded"; return 0; }
   # Lesson 119 (owner: check githubstatus.com before blaming the PR): a checks failure while GitHub reports an outage is infrastructure.
   if [ "$1" = checks ] && _ghs=$(bash "$D/sup/gh-status.sh"); then
     { echo "# Why PR #$pr left the merge slot (checks-infra: GitHub outage, $(date -u +%FT%TZ))"; echo "githubstatus.com: $_ghs"; echo "NOT a code failure: make NO code change; the checks re-run after the outage."; echo; cat "$2" 2>/dev/null; } > "$ev"
@@ -121,9 +124,6 @@ send_back() { # kind, evidence-file [, judged sha]: free the merge slot; a prep 
   gh pr ready "$pr" -R "$R" --undo > /dev/null 2>&1
   # Supervisor 2026-11-08 (owner: CI waste, ~20 full heavy suites/day with no merge): a sent-back head is never merged, so its
   # still-running workflow runs are pure cost. Cancel only active pull_request runs of THIS head sha; the fixed head re-runs everything.
-  local hs; hs=$(gh pr view "$pr" -R "$R" --json headRefOid --jq .headRefOid 2>/dev/null)
-  # deep review 2026-11-08: cancel only the runs of the head that was judged; a newer head pushed meanwhile keeps its CI
-  [ -n "${3:-}" ] && [ "$hs" != "$3" ] && hs=""
   if [ -n "$hs" ]; then
     gh api "repos/$R/actions/runs?head_sha=$hs&event=pull_request&per_page=100" --jq ".workflow_runs[] | select(.status==\"in_progress\" or .status==\"queued\" or .status==\"waiting\" or .status==\"pending\") | .id" 2>/dev/null | \
       while read -r rid; do gh run cancel "$rid" -R "$R" > /dev/null 2>&1; done
@@ -133,6 +133,60 @@ send_back() { # kind, evidence-file [, judged sha]: free the merge slot; a prep 
   rm -f "$S/current" "$S/fix" "$S/reviewed"
   log "PR #$pr sent back for fixing ($1); merge slot freed"
 }
+# Persist the exact authorized head before PUT; reconcile before observing main.
+slot_merge_intent() { # pr, exact head
+  python3 - "$S" "$1" "$2" <<'PY'
+import json, os, re, sys, tempfile
+from pathlib import Path
+state,pr,head=sys.argv[1:]
+if not re.fullmatch(r'[1-9][0-9]*',pr) or not re.fullmatch(r'[0-9a-f]{40}',head):
+    raise ValueError('invalid merge intent')
+root=Path(state);path=root/('slot-merge-intent-'+pr+'.json')
+with tempfile.NamedTemporaryFile(mode='w',dir=root,prefix='.merge-intent-',delete=False) as f:
+    json.dump(dict(pr=int(pr),head=head),f);f.flush();os.fsync(f.fileno());tmp=f.name
+os.replace(tmp,path)
+fd=os.open(root,os.O_DIRECTORY)
+try:os.fsync(fd)
+finally:os.close(fd)
+PY
+}
+slot_merge_record() { # authoritative merge SHA, pr, intended head
+  python3 - "$S" "$1" "$2" "$3" <<'PY'
+import json, os, re, sys
+from pathlib import Path
+state,merged,pr,head=sys.argv[1:];root=Path(state)
+if not re.fullmatch(r'[0-9a-f]{40}',merged):raise ValueError('invalid merged SHA')
+intent=root/('slot-merge-intent-'+pr+'.json')
+if json.loads(intent.read_text())!=dict(pr=int(pr),head=head):raise ValueError('merge intent mismatch')
+with (root/'slot-merged-heads').open('a') as f:
+    f.write(f'{merged} {pr} {head}\n');f.flush();os.fsync(f.fileno())
+# A transient unreadable GitHub response may already have raised detection.
+# Remove only this positively reconciled commit, retaining unrelated movement.
+alert=root/'enforcement-outside-merges.json'
+if alert.exists():
+    data=json.loads(alert.read_text());data['commits']=[x for x in data['commits'] if x!=merged]
+    if data['commits']:
+        tmp=alert.with_suffix('.tmp');tmp.write_text(json.dumps(data)+'\n');os.replace(tmp,alert)
+    else:alert.unlink()
+intent.unlink()
+PY
+}
+slot_merge_reconcile() { # optional pr; unknown transport is detection only
+  local pending n head result merged deadline=$((SECONDS + 20))
+  export -f gh  # bounded read child uses the same metered transport
+  for pending in "$S"/slot-merge-intent-*.json; do
+    [ -f "$pending" ] || continue
+    [ "$SECONDS" -lt "$deadline" ] || { log "merge intent reconciliation budget reached; remaining observations deferred"; break; }
+    n=$(jq -er '.pr | select(type=="number" and .>0 and floor==.)' "$pending") || { log "invalid merge intent $pending"; continue; }
+    [ -z "${1:-}" ] || [ "$n" = "$1" ] || continue
+    head=$(jq -er '.head | select(test("^[0-9a-f]{40}$"))' "$pending") || continue
+    result=$(timeout -k 1 5 bash -c 'gh api "$1"' _ "repos/$R/pulls/$n" 2>/dev/null) || { log "merge intent #$n: GitHub observation unknown"; continue; }
+    merged=$(printf '%s\n' "$result" | jq -er --arg head "$head" --argjson pr "$n" 'select(.number==$pr and .merged==true and .head.sha==$head) | .merge_commit_sha | select(test("^[0-9a-f]{40}$"))') || continue
+    slot_merge_record "$merged" "$n" "$head" || log "merge intent #$n: journal reconciliation failed"
+  done
+  return 0
+}
+
 # Supervisor 2026-11-02 (Context7 replacement): local read-only docs MCP server for reviews too; same flags as prep.sh. $S/docs-mcp-off disables it.
 DOCS_FLAGS=()
 if [ -s /home/khalid/work/baloot-docs-mcp/store/documents.db ] && [ ! -e "$S/docs-mcp-off" ]; then
@@ -159,6 +213,7 @@ merged=$(cat "$S/merged" 2>/dev/null || echo 0)
 # before the plan existed, raised "missing/ambiguous task identity" every tick, and '|| exit 0' stopped EVERY merge tick for
 # 50 min without an alert. Observation is detection, not a merge gate: a failure is logged and alerted (CRIT file read by the
 # watchdog) and the tick continues; the per-candidate gates (candidate/merge) still fail closed.
+slot_merge_reconcile
 if ! python3 "$D/sup/merge_enforcement.py" observe --state "$S" >> "$D/baloot-log.txt" 2>&1; then
   log "merge_enforcement observe failed (detection only; merge gates still enforced) - CRIT observe-failed"
   printf '%s observe failed; see baloot-log.txt\n' "$(date -u +%FT%TZ)" > "$S/enforcement-observe-failed"
@@ -171,7 +226,7 @@ if [ -s "$S/current" ]; then
   read -r pr W < "$S/current"
   source "$D/sup/merge-slot-yield.sh"; merge_slot_yield || exit 0
   # Supervisor 2026-10-25: a hold label set while the PR is in the slot must free the slot (never merge a held PR).
-  _held=$(gh pr view "$pr" -R "$R" --json labels --jq '[.labels[].name] | (index("autopilot:hold") != null) or (index("autopilot:needs-fix") != null)' 2>/dev/null) || exit 0  # deep review: unreadable = wait
+  _held=$(gh pr view "$pr" -R "$R" --json labels --jq '[.labels[].name] | (index("autopilot:hold") != null) or (index("autopilot:needs-fix") != null) or (index("autopilot:escalated") != null)' 2>/dev/null) || exit 0  # deep review: unreadable = wait
   if [ "$_held" != false ]; then
     rm -f "$S/current" "$S/fix" "$S/reviewed"; log "PR #$pr has autopilot:hold or needs-fix (supervisor); merge slot freed"; exit 0
   fi
@@ -204,7 +259,7 @@ if [ -s "$S/current" ]; then
       first=$(cut -d' ' -f2 "$sd"); age=$(( $(date +%s) - ${first:-0} ))
       if [ "$age" -lt 600 ]; then log "PR #$pr: GitHub still reports a conflict but the head ${headnow:0:8} already contains main (${age}s); waiting for GitHub to recompute"; exit 0; fi
     fi
-    echo "merge conflict with main" > "$W/conflict.txt"; send_back conflicts "$W/conflict.txt"; exit 0
+    echo "merge conflict with main" > "$W/conflict.txt"; send_back conflicts "$W/conflict.txt" "$(printf '%s\n' "$info" | jq -r .headRefOid)"; exit 0
   fi
   if [ "$mstate" = BEHIND ]; then
     gh pr update-branch "$pr" -R "$R" > /dev/null 2>&1 && { log "PR #$pr updated with main"; rm -f "$S/reviewed"; exit 0; }
@@ -254,7 +309,7 @@ if [ -s "$S/current" ]; then
           echo; echo "## Findings on ${dsha:0:8} (verbatim)"
           gh api "repos/$R/pulls/$pr/comments?per_page=100" --jq ".[] | select(.in_reply_to_id == null and .original_commit_id == \"$dsha\") | \"### \\(.path):\\(.line // .original_line)\\n\\(.body)\\n\"" 2>/dev/null | sed 's/!\[P\([0-9]\) Badge\]([^)]*)/P\1/g' | head -c 12000
         } > "$W/bot-findings.txt"
-        send_back review "$W/bot-findings.txt"; exit 0 ;;
+        send_back review "$W/bot-findings.txt" "$dsha"; exit 0 ;;
     esac
     # Supervisor 2026-11-02 (owner gate): answer with evidence and resolve every review thread BEFORE marking ready.
     { cd "$W/repo" && git fetch -q origin && git reset -q --hard "origin/$hbr" && handle_threads "$pr"; } || exit 0
@@ -371,7 +426,7 @@ if [ -s "$S/current" ]; then
         log "PR #$pr failed-job log not published yet on ${sha:0:8}; waiting before send-back"; exit 0
       fi
     fi
-    send_back checks "$W/ci-failure.log"; exit 0
+    send_back checks "$W/ci-failure.log" "$sha"; exit 0
   fi
   # Supervisor 2026-11-04 (ROOT FIX, #1919 waited 40+ min): during GitHub incidents the ready_for_review webhook can be dropped, so NO
   # pull_request run ever starts on the head and the slot waits forever. If the PR is ready, the head is >12 min old in the slot and
@@ -442,7 +497,7 @@ $(head -c 6000 "$W/review.out")" > /dev/null
       log "PR #$pr review could not run (environment): $(sed -n 2,4p "$W/review.out" | tr '\n' ' ' | head -c 200)"
       tg "⚠️ مراجعة PR #$pr ما اشتغلت بسبب البيئة؛ المشرف يراجع"; printf '%s env %s\n' "$pr" "$W" > "$S/ESCALATE"; exit 0
     fi
-    if [ "$verdict" != "VERDICT: APPROVE" ]; then send_back review "$W/review.out"; exit 0; fi
+    if [ "$verdict" != "VERDICT: APPROVE" ]; then send_back review "$W/review.out" "$_slot_review_head"; exit 0; fi
     [ "$(git -C "$W/repo" rev-parse HEAD)" = "$_slot_review_head" ] || { log "PR #$pr head changed during review"; exit 1; }
     printf '%s\n' "$_slot_review_head" > "$S/reviewed"
   fi
@@ -478,9 +533,11 @@ $(head -c 6000 "$W/review.out")" > /dev/null
   [ "$(cat "$S/reviewed" 2>/dev/null)" = "$GATE_SHA" ] || { rm -f "$S/reviewed"; log "PR #$pr needs review on final head $GATE_SHA"; exit 0; }
   python3 "$D/sup/merge_enforcement.py" merge --pr "$pr" --repo "$W/repo" --state "$S" || exit 0
   merge_slot_yield || exit 0
+  python3 "$D/sup/merge_slot.py" guard --state "$S" --pr "$pr" --head "$GATE_SHA" --repo "$W/repo" || exit 0
+  slot_merge_intent "$pr" "$GATE_SHA" || { log "PR #$pr merge intent could not be persisted; this candidate waits"; exit 0; }
   if gh api -X PUT "repos/$R/pulls/$pr/merge" -f merge_method=squash -f sha="$GATE_SHA" > "$W/merge-response.json" 2>"$W/merge.err"; then
-    _merged_sha=$(jq -er '.sha | select(test("^[0-9a-f]{40}$"))' "$W/merge-response.json") || { log "merge response missing SHA; observation will alert"; exit 1; }
-    printf '%s %s %s\n' "$_merged_sha" "$pr" "$GATE_SHA" >> "$S/slot-merged-heads"
+    _merged_sha=$(jq -er 'select(.merged == true) | .sha | select(test("^[0-9a-f]{40}$"))' "$W/merge-response.json") || { slot_merge_reconcile "$pr"; log "merge response incomplete; durable intent retained until reconciled"; exit 0; }
+    slot_merge_record "$_merged_sha" "$pr" "$GATE_SHA" || log "PR #$pr journal pending: durable intent will be reconciled"
     log "PR #$pr merge requested"
   else
     log "PR #$pr merge failed: $(head -c 300 "$W/merge.err")"
@@ -494,6 +551,7 @@ $(head -c 6000 "$W/review.out")" > /dev/null
     # deep review 2026-11-08: never close a PR or delete its branch on a subject heuristic (branch deletion is owner-reserved).
     # Trust GitHub's own merged flag; anything ambiguous goes to the supervisor.
     if [ "$(gh api "repos/$R/pulls/$pr" --jq .merged 2>/dev/null)" = true ]; then
+      slot_merge_reconcile "$pr"
       log "PR #$pr is merged according to GitHub although the merge call errored; slot freed"; rm -f "$S/current" "$S/fix" "$S/reviewed"; exit 0
     fi
     _mf="$S/mergefail-$GATE_SHA"; echo x >> "$_mf"
@@ -527,32 +585,29 @@ fi
 # ---------- merge slot is free: take the next prepared draft (prep.sh workers prepare them in parallel) ----------
 [ "$merged" -ge "$GOAL" ] && { touch "$S/STOP"; exit 0; }
 next=""
-prio=$(gh pr list -R "$R" --state open --limit 200 --label autopilot:priority --json number --jq '.[0].number // empty')
-# Lesson 88 (Aqar item 13): main red -> freeze. Only failure/timed_out/cancelled-free check runs on main's head count (skips are by design, #721 c6447681111).
-mainsha=$(gh api "repos/$R/commits/main" --jq .sha 2>/dev/null)
-if [ -n "$mainsha" ]; then
-  # Lesson 136 (first Nightly Security Scans run on c06a8a1b froze every merge): a SCHEDULED run on main's head (nightly scans) is not
-  # a property a PR merge can break or fix; its failure goes to the supervisor as ESCALATE-nightly-<sha>, it never freezes merges.
-  _sched=$(gh api "repos/$R/actions/runs?head_sha=$mainsha&event=schedule&per_page=50" --jq '.workflow_runs[].id' 2>/dev/null \
-    | while read -r _rid; do gh api "repos/$R/actions/runs/$_rid/jobs?per_page=100" --jq '.jobs[].name' 2>/dev/null; done | sort -u)
-  _allred=$(gh api "repos/$R/commits/$mainsha/check-runs?per_page=100" --paginate --jq '.check_runs[] | select(.status == "completed" and (.conclusion == "failure" or .conclusion == "timed_out")) | .name' 2>/dev/null | sort -u)
-  mainred=$(comm -23 <(printf '%s\n' "$_allred" | sed '/^$/d') <(printf '%s\n' "$_sched" | sed '/^$/d') | head -5 | paste -sd, -)
-  _nightred=$(comm -12 <(printf '%s\n' "$_allred" | sed '/^$/d') <(printf '%s\n' "$_sched" | sed '/^$/d') | paste -sd, -)
-  if [ -n "$_nightred" ] && [ ! -e "$S/nightlyred-$mainsha" ]; then
-    touch "$S/nightlyred-$mainsha"; printf 'scheduled run red on main %s: %s (does not freeze merges, lesson 136)\n' "$mainsha" "$_nightred" > "$S/ESCALATE-nightly-${mainsha:0:8}"
-    log "scheduled run red on main ${mainsha:0:8} ($_nightred): escalated, merges NOT frozen (lesson 136)"
-  fi
-  if [ -n "$mainred" ]; then
-    [ -e "$S/mainred-$mainsha" ] || { touch "$S/mainred-$mainsha"; printf 'main %s red: %s\n' "$mainsha" "$mainred" > "$S/ESCALATE-mainred"; log "main ${mainsha:0:8} is red ($mainred): merge freeze, only autopilot:priority merges"; }
-    [ -z "$prio" ] && { log "merge slot frozen: main ${mainsha:0:8} red ($mainred)"; exit 0; }
-  else rm -f "$S/ESCALATE-mainred"; fi
+# Keep main health separate from merge ordering. Unknown observation cannot
+# clear an existing red alert; priority repair PRs retain their recovery lane.
+prio=""
+_health=$(python3 "$D/sup/main_health.py") || _health='{"state":"unknown"}'
+_main_health=$(printf '%s\n' "$_health" | jq -r '.state // "unknown"')
+mainsha=$(printf '%s\n' "$_health" | jq -r '.head // ""')
+mainred=$(printf '%s\n' "$_health" | jq -r '.red // [] | join(", ")')
+_nightred=$(printf '%s\n' "$_health" | jq -r '.scheduled // [] | join(", ")')
+if [ -n "$_nightred" ]; then
+  printf 'scheduled run red on main %s: %s (detection only, lesson 136)\n' "$mainsha" "$_nightred" > "$S/ESCALATE-nightly-${mainsha:0:8}"
 fi
+case "$_main_health" in
+  red) printf 'main %s red: %s\n' "$mainsha" "$mainred" > "$S/ESCALATE-mainred" ;;
+  green) rm -f "$S/ESCALATE-mainred" ;;
+  *) _main_health=unknown; log "main health unreadable; only priority repair candidates eligible" ;;
+esac
 _ordered=$(python3 "$D/sup/merge_slot.py" order --state "$S") || { log "merge ordering unreadable; slot waits"; exit 0; }
 _owner_next=$(cat "$S/owner-merge-priority" 2>/dev/null); [ -z "$_owner_next" ] || prio=$_owner_next
 for cand in $_ordered; do
-  [ -n "$prio" ] && [ "$cand" != "$prio" ] && continue
+  # Ordering (including owner next) cannot override the main-health predicate.
+  python3 "$D/sup/main_health.py" --health "$_main_health" --allow-pr "$cand" || continue
   # autopilot:hold = owner approval required before merge (e.g. workflow/governance changes): never auto-merged.
-  gh pr view "$cand" -R "$R" --json labels --jq '[.labels[].name] | (index("autopilot:prepared") != null) and (index("autopilot:preparing") == null) and (index("autopilot:needs-fix") == null) and (index("autopilot:hold") == null)' | grep -q true || continue
+  gh pr view "$cand" -R "$R" --json labels --jq '[.labels[].name] | (index("autopilot:prepared") != null) and (index("autopilot:preparing") == null) and (index("autopilot:needs-fix") == null) and (index("autopilot:hold") == null) and (index("autopilot:escalated") == null)' | grep -q true || continue
   # Main moved since it was prepared: the slot merges main itself below (generated-file conflicts are regenerated).
   # Owner 2026-11-04 07:05Z: early bot review. A prepared PR whose head already carries FRESH bot findings goes straight back
   # to fixing without taking the merge slot (the evidence holds the findings verbatim, like the in-slot path).
@@ -577,6 +632,7 @@ for cand in $_ordered; do
         echo; echo "## Findings on ${csha:0:8} (verbatim)"
         gh api "repos/$R/pulls/$cand/comments?per_page=100" --jq ".[] | select(.in_reply_to_id == null and .original_commit_id == \"$csha\") | \"### \\(.path):\\(.line // .original_line)\\n\\(.body)\\n\"" 2>/dev/null
       } > "$S/evidence-$cand.md"
+      [ "$(gh pr view "$cand" -R "$R" --json headRefOid --jq .headRefOid 2>/dev/null)" = "$csha" ] || { log "PR #$cand early findings stale; newer head retained"; continue; }
       gh pr edit "$cand" -R "$R" --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null
       log "PR #$cand early bot findings on ${csha:0:8}; back to fixing without taking the merge slot"
       continue
@@ -604,6 +660,7 @@ mkdir -p .autopilot "$W/gitdir/info" && echo ".autopilot/" >> "$W/gitdir/info/ex
 git config user.name "Baloot Autopilot (Codex)"; git config user.email "200409231+Khalid9814@users.noreply.github.com"; git config core.hooksPath /home/khalid/work/baloot-autopilot3/hooks  # Codex trailers on every commit (supervisor 2026-11-07)
 br=$(gh pr view "$next" -R "$R" --json headRefName --jq .headRefName)
 git fetch -q origin "$br" && git checkout -q -B "$br" "origin/$br"
+_candidate_head=$(git rev-parse HEAD) || exit 0
 gh pr view "$next" -R "$R" --json title --jq .title > .autopilot/pr-title.txt
 gh pr view "$next" -R "$R" --json body --jq .body > .autopilot/pr-body.md
 bash "$D/nm-cache.sh" "$W/repo" root > "$W/npm-ci.log" 2>&1 || log "npm ci failed (continuing)"  # shared node_modules cache
@@ -621,7 +678,7 @@ if ! git merge-base --is-ancestor origin/main HEAD; then
     if [ -n "$_qc_fail" ]; then
       { echo "The slot merged origin/main into this PR and these fast checks failed on the MERGED tree:$_qc_fail. Merge main into the branch, fix them, and re-run them."; for _q in $_qc_fail; do echo; echo "## npm run $_q"; tail -40 "$W/qc-$_q.log"; done; } > "$W/conflict.txt"
       log "PR #$next merged tree fails quick checks:$_qc_fail; sent back before push"
-      pr=$next; send_back checks "$W/conflict.txt"; exit 0
+      pr=$next; send_back checks "$W/conflict.txt" "$_candidate_head"; exit 0
     fi
     # Supervisor 2026-10-31 (root fix, #1788/#1782 sent back for a non-existent conflict): this push used to fail silently (pre-push hook / rejection), the slot then
     # carried on with a LOCAL merge commit that GitHub never saw. A failed push is a real failure: record its output and send the PR back as the evidence.
@@ -631,10 +688,10 @@ if ! git merge-base --is-ancestor origin/main HEAD; then
       pe=$(printf '%s' "$pe" | sed 's/\x1b\[[0-9;]*m//g')
       { echo "The slot merged origin/main into this PR locally, but pushing the merge failed (repository pre-push hook or rejection). Fix the cause; do not skip the hook."; echo; printf '%s\n' "$pe" | tail -60; } > "$W/conflict.txt"
       log "PR #$next push of the merge with main failed in the slot: $(printf '%s' "$pe" | tr '\n' ' ' | head -c 300)"
-      pr=$next; send_back conflicts "$W/conflict.txt"; exit 0
+      pr=$next; send_back conflicts "$W/conflict.txt" "$_candidate_head"; exit 0
     fi
   else
-    echo "$PREMERGE_CONFLICTS" > "$W/conflict.txt"; pr=$next; send_back conflicts "$W/conflict.txt"; exit 0
+    echo "$PREMERGE_CONFLICTS" > "$W/conflict.txt"; pr=$next; send_back conflicts "$W/conflict.txt" "$_candidate_head"; exit 0
   fi
 fi
 log "PR #$next takes the merge slot"; tg "▶️ PR #$next دخل دوره للدمج: $(head -1 .autopilot/pr-title.txt)"

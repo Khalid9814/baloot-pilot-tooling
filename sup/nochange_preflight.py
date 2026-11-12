@@ -51,13 +51,46 @@ def packet_paths(text):
     return sorted(set(out))
 
 
-PATH = re.compile(r'(?<![\w/])(?:\./)?(?:[\w.@+-]+/)*[\w.@+-]+\.(?:[cm]?[jt]sx?|json|ya?ml|py|sh|dart|md|sql|toml)(?=[:\s\)`\'"\],]|$)')
+# Lesson 340: '.' and '-' in the lookbehind stop mid-token matches ("ci-parity-report-gates.lifecycle.test.mjs" also
+# yielded "lifecycle.test.mjs"; ".../baloot-autopilot3/baloot-runs/..." yielded "autopilot3/baloot-runs/...").
+PATH = re.compile(r'(?<![\w/.-])(?:\./)?(?:[\w.@+-]+/)*[\w.@+-]+\.(?:[cm]?[jt]sx?|json|ya?ml|py|sh|dart|md|sql|toml)(?=[:\s\)`\'"\],]|$)')
 
 
 def cited_paths(text, repo):
     out = set()
     text = text.replace(str(repo.resolve()) + '/', '')
+    # Lesson 340 (#1726): evidence written in an earlier round cites absolute paths inside THAT round's run checkout
+    # (/home/khalid/work/baloot-autopilot3/baloot-runs/prep2.1JF0/repo/scripts/ci-parity.sh); make every run-checkout
+    # path repository-relative, whichever slot or host wrote it.
+    text = re.sub(r'(?:/[\w.@+-]+)*/baloot-runs/[^/\s]+/repo/', '', text)
+    # Lesson 340: a Markdown link's TEXT is a display label (reviewers shorten it: "[lifecycle.test.mjs:102](...)");
+    # only its TARGET names a file. Replace every link by its target before citing.
+    text = re.sub(r'\[[^\]\n]*\]\(([^)\s]+)\)', r' \1 ', text)
+    in_thread = False
+    in_scope_block = False
     for line in text.splitlines():
+        # Lesson 336 (#1728): prep.sh prepends "# SCOPE_UPDATE_REQUIRED PR #n" + the cited paths to the evidence,
+        # and the next round read that header back as a new citation, re-escalating forever. Skip those blocks.
+        if re.match(r'#\s*SCOPE_UPDATE_REQUIRED PR #\d+', line.strip()):
+            in_scope_block = True
+            continue
+        if in_scope_block:
+            if line.strip().startswith('#'):
+                in_scope_block = False
+            else:
+                continue
+        # Lesson 333 (#1728, 22:11Z): a review thread's body cites policy references ("AGENTS.md reference:
+        # [AGENTS.md:L57-L63](...)") and neighbouring files as prose; only the thread's anchored path is a file
+        # the finding asks to change. Inside a "## THREAD <id> (<path>:<line>)" section, cite only that anchor.
+        _t = re.match(r'#{1,6} THREAD \S+ \(([^():\s]+)(?::\d+)?\)', line.strip())
+        if _t:
+            in_thread = True
+            out.add(_t[1].removeprefix('./'))
+            continue
+        if re.match(r'#{1,6} ', line.strip()):
+            in_thread = False
+        if in_thread:
+            continue
         # Lesson 331 (#1726, 21:20Z): the gate summary lists every pinned test that RAN ("pinned contract tests (17): a b c",
         # "PASS ..."/"FAIL ...: <list>", "ok N - ...", "# Subtest"); those are not failures and must not trigger a scope
         # escalation. Only failure lines (not ok, ✖, Error, stack frames, file:line findings) can cite an out-of-scope path.
@@ -90,7 +123,13 @@ def authorised(path, guidance):
 
 
 def outside(paths, expected, guidance):
-    return sorted(p for p in paths if not any(fnmatch.fnmatchcase(p, e) for e in expected) and not authorised(p, guidance))
+    # Lesson 340: Markdown link text and log frames cite bare file names ("[ci-parity.sh:388](...)"). A bare name that is
+    # the basename of an expected path names that path, not a new file at the repository root.
+    def inside(p):
+        if any(fnmatch.fnmatchcase(p, e) for e in expected):
+            return True
+        return '/' not in p and any(e.rsplit('/', 1)[-1] == p for e in expected)
+    return sorted(p for p in paths if not inside(p) and not authorised(p, guidance))
 
 
 def baseline_plan(evidence):

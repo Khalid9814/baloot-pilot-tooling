@@ -146,15 +146,20 @@ def main():
                     return json.loads(run(argv(a.comment_command_json, []), dict(comment_id=n), timeout=120))
                 return json.loads(gh(a.state, ['api', 'repos/Khalid9814/baloot-platform/issues/comments/'+str(n)]))
             def owner_source(source):
-                if source.startswith('ledger:'): return owner.block(source)
-                match = re.fullmatch(r'https://github.com/Khalid9814/baloot-platform/issues/(1527|929)#issuecomment-([0-9]+)', source)
-                if not match: raise ValueError('owner instructions require an authoritative OWNER reference')
-                row = comment(int(match[2]))
-                if row.get('user', {}).get('login') != 'Khalid9814' or row.get('issue_url') != ISSUE_URL.rsplit('/', 1)[0]+'/'+match[1]:
-                    raise ValueError('cited comment is not an owner comment on the cited issue')
-                return row['body']
+                # Match plan-next's polished authority boundary: only chained
+                # OWNER chat authorizes intent; comments are primary context.
+                if not isinstance(source, str) or not source.startswith('ledger:'):
+                    raise ValueError('owner instruction/resolution must cite chained owner chat; GitHub comments are context only')
+                return owner.block(source)
             def primary_source(source):
-                if not source.startswith('repo:'): return owner_source(source)
+                if not source.startswith('repo:'):
+                    match = re.fullmatch(r'https://github.com/Khalid9814/baloot-platform/issues/(1527|929)#issuecomment-([0-9]+)', source)
+                    if match:
+                        row = comment(int(match[2]))
+                        if row.get('issue_url') != ISSUE_URL.rsplit('/', 1)[0]+'/'+match[1]:
+                            raise ValueError('primary comment belongs to another issue')
+                        return row['body']
+                    return owner_source(source)
                 path = source[5:]
                 if not re.fullmatch(r'[A-Za-z0-9_.@\[\]-]+(?:/[A-Za-z0-9_.@\[\]-]+)*', path) or '..' in Path(path).parts:
                     raise ValueError('primary evidence requires an exact repository path')

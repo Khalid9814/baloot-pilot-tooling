@@ -69,6 +69,8 @@ def independent(review, author, sid, digest, head=None, objective=None, differen
     if not isinstance(review,dict) or not isinstance(author,dict):return False
     person=review.get('reviewer',{})
     return (all(person.get(k) for k in ('agent','model','instance')) and author.get('instance') and
+            person['agent'] in {'Claude','Codex'} and author.get('agent') in {'Claude','Codex','supervisor'} and
+            person['agent']!=author['agent'] and
             person['instance']!=author['instance'] and (not different_model or person['model']!=author.get('model')) and
             review.get('outcome')=='PASS' and review.get('slice_id')==sid and review.get('sha256')==digest and
             (head is None or review.get('head')==head) and (objective is None or review.get('objective')==objective))

@@ -112,7 +112,7 @@ class Core(unittest.TestCase):
         self.assertTrue(self.engine([s,d],[self.command(s),rec('D')]).done('D'))
         self.assertFalse(self.engine([s,d],[rec('D')]).done('D'))
         s['evidence_type']='reviewed_record'
-        a=dict(slice_id='S',outcome='PASS',author={'instance':'writer'},review_url='review')
+        a=dict(slice_id='S',outcome='PASS',author={'agent':'Codex','instance':'writer'},review_url='review')
         r=rec('S',**self.p.save('finding',a))
         review=dict(slice_id='S',sha256=r['evidence_sha256'],outcome='PASS',acceptance=s['acceptance'],reviewer={'agent':'Claude','model':'opus','instance':'reader'})
         self.p.save('review',review);self.assertTrue(self.engine([s],[r]).done('S'))

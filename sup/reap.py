@@ -5,9 +5,9 @@
 #                24 h and not in use (locked worktrees are skipped) via git worktree remove --force + git worktree prune.
 #  orphans (P4): SIGTERM test runners / Codex runs started by the Baloot pilot (node --test, vitest, codex exec) older than 6 h whose
 #                working directory is gone, or whose run is no longer active: its pilot unit is inactive or was restarted after the
-#                process started (a later run), or, outside a pilot unit, no live pilot-unit process uses its run dir. Explicit PIDs
-#                only; Aqar and every non-pilot process are never touched.
-# Every removal and kill is logged (baloot-log.txt summary/kill lines; the full removal list in clean-runs.log). --dry-run changes nothing.
+#                process started (a later run). Outside-unit processes need launch ownership evidence and are protected.
+#                Every signal uses a pidfd after a fresh identity check; unknown unit state protects the process.
+# Every removal and termination request is logged (baloot-log.txt; full removal list in clean-runs.log). --dry-run changes nothing.
 import os, re, shutil, signal, subprocess, sys, time
 
 A = "/home/khalid/work/baloot-autopilot3"
@@ -59,10 +59,18 @@ def procs():
 
 
 def fds(pid):
+    # A closed descriptor must not erase the references already observed.
     try:
-        return [os.readlink(f"/proc/{pid}/fd/{f}") for f in os.listdir(f"/proc/{pid}/fd")]
-    except OSError:
-        return []
+        names = os.listdir(f"/proc/{pid}/fd")
+    except FileNotFoundError:
+        return []                         # process exited
+    refs = []
+    for name in names:
+        try:
+            refs.append(os.readlink(f"/proc/{pid}/fd/{name}"))
+        except FileNotFoundError:
+            continue                      # descriptor closed during enumeration
+    return refs                           # other errors remain UNKNOWN
 
 
 def under(path, root):
@@ -71,16 +79,17 @@ def under(path, root):
 
 
 def newest_mtime(d):
-    m = os.lstat(d).st_mtime
+    """Recursive activity, without following symlinks; uncertainty protects work."""
     try:
-        for e in os.scandir(d):
-            try:
-                m = max(m, e.stat(follow_symlinks=False).st_mtime)
-            except OSError:
-                pass
+        m = os.lstat(d).st_mtime
+        def unreadable(error):
+            raise error
+        for root, dirs, files in os.walk(d, followlinks=False, onerror=unreadable):
+            for name in dirs + files:
+                m = max(m, os.lstat(os.path.join(root, name)).st_mtime)
+        return m
     except OSError:
-        pass
-    return m
+        return float('inf')
 
 
 def used_paths(ps):
@@ -95,9 +104,14 @@ def used_paths(ps):
 def disk(dry, now=None, runs=RUNS, repo=REPO, ps=None):
     now = now or time.time()
     ps = procs() if ps is None else ps
-    refs = used_paths(ps)
     try:
-        cur = open(A + "/baloot-state/current").read().split()
+        refs = used_paths(ps)
+    except OSError as exc:
+        say(f"disk cleanup deferred: process references unknown: {exc}", dry)
+        return [], []
+    try:
+        with open(A + "/baloot-state/current") as f:
+            cur = f.read().split()
         cur = cur[1] if len(cur) > 1 else ""
     except OSError:
         cur = ""
@@ -131,7 +145,7 @@ def disk(dry, now=None, runs=RUNS, repo=REPO, ps=None):
                     continue
                 if now - newest_mtime(w) < DAY or any(under(r, w) for r in refs):
                     continue
-                if not dry and subprocess.run(["git", "-C", repo, "worktree", "remove", "--force", w], capture_output=True).returncode:
+                if not dry and subprocess.run(["git", "-C", repo, "worktree", "remove", w], capture_output=True).returncode:
                     continue
                 wts.append(w)
         if not dry:
@@ -158,28 +172,58 @@ def is_runner(argv):
 
 
 def unit_active_since(unit):
-    """(active?, InactiveExitTimestampMonotonic seconds = start of the current run; oneshot prep units stay "activating") of a user unit."""
-    r = subprocess.run(["systemctl", "--user", "show", unit, "-p", "ActiveState", "-p", "InactiveExitTimestampMonotonic", "--value"],
-                       capture_output=True, text=True).stdout.split()
-    if len(r) < 2:
-        return False, 0.0
-    return r[0] in ("active", "activating", "reloading"), int(r[1] or 0) / 1e6
+    """(active?, current run start); None means observation failed, never dead."""
+    try:
+        result = subprocess.run(["systemctl", "--user", "show", unit, "-p", "ActiveState", "-p", "InactiveExitTimestampMonotonic"],
+                                capture_output=True, text=True, timeout=10)
+        lines = result.stdout.splitlines()
+        values = dict(line.split('=', 1) for line in lines)
+        if (result.returncode or len(lines) != 2 or set(values) != {'ActiveState','InactiveExitTimestampMonotonic'} or
+                values['ActiveState'] not in {'active', 'activating', 'reloading', 'inactive', 'failed', 'deactivating'}):
+            return None, 0.0
+        since = int(values['InactiveExitTimestampMonotonic']) / 1e6
+        if since < 0:
+            return None, 0.0
+        return values['ActiveState'] in ('active', 'activating', 'reloading', 'deactivating'), since
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None, 0.0
 
 
-def orphans(dry, now=None, ps=None, unit_state=unit_active_since, kill=os.kill):
+def process_identity(pid):
+    """Fresh tuple in the same coordinates as procs(), for pidfd validation."""
+    with open('/proc/stat') as f:
+        boot = next(int(line.split()[1]) for line in f if line.startswith('btime '))
+    with open(f'/proc/{pid}/stat') as f:
+        ticks = int(f.read().rsplit(')', 1)[1].split()[19])
+    with open(f'/proc/{pid}/cmdline', 'rb') as f:
+        argv = [a.decode(errors='replace') for a in f.read().split(b'\0') if a]
+    with open(f'/proc/{pid}/cgroup') as f:
+        cg = f.read().strip().splitlines()[-1].split(':', 2)[-1]
+    return (pid, os.readlink(f'/proc/{pid}/cwd'), argv, cg, boot + ticks / os.sysconf('SC_CLK_TCK'))
+
+
+def signal_owned(process, send=None):
+    """Open before revalidating: pidfd remains bound even if the PID is reused."""
+    fd = None
+    try:
+        fd = os.pidfd_open(process[0])
+        if process_identity(process[0]) != process:
+            return False
+        (send or signal.pidfd_send_signal)(fd, signal.SIGTERM)
+        return True
+    except (OSError, ValueError, IndexError, StopIteration, AttributeError):
+        return False                    # no unsafe numeric-PID fallback
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+def orphans(dry, now=None, ps=None, unit_state=unit_active_since, kill=None):
     now = now or time.time()
     ps = procs() if ps is None else ps
     boot = time.time() - time.monotonic()
     killed = []
     unit_cache = {}
-    # run dirs used by live processes inside pilot units (the driver scripts of active runs)
-    unit_refs = set()
-    for pid, cwd, argv, cg, start in ps:
-        if PILOT_UNITS.search(cg) and not is_runner(argv):
-            for r in [cwd] + [a for a in argv if a.startswith(RUNS)] + [f for f in fds(pid) if f.startswith(RUNS)]:
-                m = re.match(re.escape(RUNS) + r"/[^/ ]+", r.replace(" (deleted)", ""))
-                if m:
-                    unit_refs.add(m.group(0))
     for pid, cwd, argv, cg, start in ps:
         if not is_runner(argv) or now - start < ORPHAN_AGE:
             continue
@@ -188,28 +232,30 @@ def orphans(dry, now=None, ps=None, unit_state=unit_active_since, kill=os.kill):
         if not um and not in_runs:
             continue                                   # not started by the Baloot pilot
         why = None
-        if cwd.endswith(" (deleted)") or not os.path.isdir(cwd):
-            why = "working directory no longer exists"
-        elif um:
+        # A unit query failure protects even a process with a deleted cwd.
+        if um:
             unit = um.group(1)
             if unit not in unit_cache:
                 unit_cache[unit] = unit_state(unit)
             active, since_mono = unit_cache[unit]
-            if not active:
+            if active is None:
+                say(f"orphan PID {pid} retained: {unit} state unknown", dry)
+                continue
+            if active is False:
                 why = f"{unit} is not active"
             elif boot + since_mono > start + 60:
                 why = f"{unit} started a later run"
         else:
-            m = re.match(re.escape(RUNS) + r"/[^/ ]+", cwd)
-            if not m or m.group(0) not in unit_refs:
-                why = "its run dir belongs to no active pilot run"
+            # cwd is not a pilot launch receipt: manual reviews stay protected.
+            continue
+        if not why and cwd.endswith(' (deleted)'):
+            why='owned pilot cwd was deleted'
         if not why:
             continue
-        line = f"killed PID {pid} (age {(now - start) / 3600:.1f} h; {why}): {' '.join(argv)[:160]}"
+        line = f"termination requested for PID {pid} (age {(now - start) / 3600:.1f} h; {why}): {' '.join(argv)[:160]}"
         if not dry:
-            try:
-                kill(pid, signal.SIGTERM)
-            except ProcessLookupError:
+            if not signal_owned((pid, cwd, argv, cg, start), send=kill):
+                say(f"orphan PID {pid} retained: identity changed or signal unavailable", dry)
                 continue
         killed.append(pid)
         say(line, dry)

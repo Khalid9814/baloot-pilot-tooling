@@ -3,7 +3,7 @@
 # mistake broke prep.sh for ~1 min (every slot started then would run a syntax-broken snapshot). This writes to a temp file, runs bash -n on it,
 # and only then atomically replaces the live file; on any error the live file is untouched.
 # Usage: safe-edit.py <file> <old-file> <new-file>   (old/new contain the exact text to replace once)
-import os, subprocess, sys, tempfile
+import fcntl, os, stat, subprocess, sys, tempfile
 
 def validation(f, tmp):
     if f.endswith(".py"):
@@ -15,30 +15,53 @@ def validation(f, tmp):
     # Evidence and documentation are UTF-8 data, never shell programs.
     return [sys.executable, "-c", "import pathlib,sys; s=pathlib.Path(sys.argv[1]).read_text(); assert chr(0) not in s", tmp]
 
-# Isolation tooling needs atomic, validated creation as well as replacement.
-if len(sys.argv) == 4 and sys.argv[1] == "--create":
-    f, source = sys.argv[2:]
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(f)))
-    try:
-        with os.fdopen(fd, "wb") as out, open(source, "rb") as inp:
-            out.write(inp.read())
-        chk = validation(f, tmp)
-        r = subprocess.run(chk, capture_output=True, text=True)
-        if r.returncode:
-            sys.exit("validation failed; live file untouched:\n" + r.stderr)
-        os.chmod(tmp, 0o644)
-        os.link(tmp, f)  # exclusive creation; never clobbers an existing live file
-        print("ok created", f)
-    finally:
-        os.unlink(tmp)
-    sys.exit(0)
-f, old, new = sys.argv[1], open(sys.argv[2]).read(), open(sys.argv[3]).read()
-s = open(f).read()
-if s.count(old) != 1: sys.exit(f"old text occurs {s.count(old)} times in {f}; nothing changed")
-t = s.replace(old, new, 1)
-fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(f))); os.write(fd, t.encode()); os.close(fd)
-# Lesson 243: .py files are checked with py_compile (bash -n rejected valid Python and blocked watchdog.py edits).
-chk = validation(f, tmp)
-r = subprocess.run(chk, capture_output=True, text=True)
-if r.returncode: os.unlink(tmp); sys.exit(chk[-2] + " check failed; live file untouched:\n" + r.stderr)
-os.chmod(tmp, os.stat(f).st_mode); os.replace(tmp, f); print("ok", f)
+def main(args):
+    create = len(args) == 3 and args[0] == "--create"
+    if len(args) != 3:
+        sys.exit("usage: safe-edit.py <file> <old-file> <new-file> | --create <file> <source>")
+    target = args[1] if create else args[0]
+    # Resolve parent aliases, while rejecting a symlink target. The separate
+    # lock inode survives replacement and is shared by creation and editing.
+    f = os.path.join(os.path.realpath(os.path.dirname(os.path.abspath(target))), os.path.basename(target))
+    lockpath = os.path.join(os.path.dirname(f), "." + os.path.basename(f) + ".safe-edit.lock")
+    lockfd = os.open(lockpath, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(lockfd, "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        original = None
+        if create:
+            data = open(args[2], "rb").read()
+        else:
+            original = os.lstat(f)
+            if not stat.S_ISREG(original.st_mode):
+                sys.exit("target must be a regular file; nothing changed")
+            data = open(f, "rb").read()
+            old, new = open(args[1], "rb").read(), open(args[2], "rb").read()
+            if data.count(old) != 1:
+                sys.exit(f"old text occurs {data.count(old)} times in {f}; nothing changed")
+            replacement = data.replace(old, new, 1)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(f))
+        try:
+            with os.fdopen(fd, "wb") as out:
+                out.write(data if create else replacement)
+            r = subprocess.run(validation(f, tmp), capture_output=True, text=True)
+            if r.returncode:
+                sys.exit("validation failed; live file untouched:\n" + r.stderr)
+            if create:
+                os.chmod(tmp, 0o644)
+                os.link(tmp, f)  # exclusive creation, under the same target lock
+                print("ok created", f)
+            else:
+                current = os.lstat(f)
+                identity = lambda s: (s.st_dev, s.st_ino, s.st_mode, s.st_mtime_ns, s.st_ctime_ns)
+                if identity(current) != identity(original) or open(f, "rb").read() != data:
+                    sys.exit("target changed during validation; live file untouched")
+                os.chmod(tmp, original.st_mode)
+                os.replace(tmp, f)
+                print("ok", f)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

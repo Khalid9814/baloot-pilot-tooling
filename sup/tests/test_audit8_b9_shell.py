@@ -1,0 +1,120 @@
+"""Batch 9 shell launchers use disposable roots and stub only external commands."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+from sup.tests import test_github_ask as ask_fixture
+
+ROOT=Path(__file__).resolve().parents[2]
+
+
+class Unhold(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)
+        (self.root/'baloot-state').mkdir();(self.root/'bin').mkdir()
+        gh=self.root/'bin/gh';gh.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >> "'+str(self.root/'calls')+'"\n');gh.chmod(0o755)
+        self.script=self.root/'unhold.sh';self.script.write_text((ROOT/'sup/unhold.sh').read_text().replace('/home/khalid/work/baloot-autopilot3',str(self.root)))
+    def run_(self,*args):
+        return subprocess.run(['bash',str(self.script),*args],env=dict(os.environ,PATH=str(self.root/'bin')+':'+os.environ['PATH']),capture_output=True,text=True,timeout=5)
+    def test_F152_prepared_replaces_needs_fix_and_all_workflow_states(self):
+        r=self.run_('7','prepared');self.assertEqual(r.returncode,0,r.stderr)
+        call=(self.root/'calls').read_text().splitlines()[0]
+        for state in ['needs-fix','preparing','ready','hold','escalated']:
+            self.assertIn('--remove-label autopilot:'+state,call)
+        self.assertIn('--add-label autopilot:prepared',call)
+    def test_F152_invalid_target_and_active_worker_cannot_be_overridden(self):
+        self.assertNotEqual(self.run_('7','unknown').returncode,0)
+        for name in ['claimlock-7','working-7']:
+            p=self.root/'baloot-state'/name
+            if name.startswith('claim'):p.mkdir()
+            else:p.write_text(str(os.getpid()))
+            self.assertNotEqual(self.run_('7','prepared').returncode,0,name)
+            if p.is_dir():p.rmdir()
+            else:p.unlink()
+        self.assertFalse((self.root/'calls').exists())
+
+
+class GithubAsk(unittest.TestCase):
+    def test_F144_invalid_head_only_approval_does_not_suppress_question(self):
+        f=ask_fixture.GithubAsk();f.setUp();self.addCleanup(f.tearDown)
+        (Path(f.d)/'state/owner-approved-github-7').write_text(f'abc ledger:2026 {f.head}\n')
+        with patch.dict(os.environ,DRYRUN='1'):r=f.run_ask()
+        self.assertEqual(r.returncode,0,r.stderr)
+        self.assertIn('exact-diff approval: #7',r.stdout)
+    def test_F157_generated_template_is_accepted_by_canonical_grammar(self):
+        f=ask_fixture.GithubAsk();f.setUp();self.addCleanup(f.tearDown)
+        with patch.dict(os.environ,DRYRUN='1'):text=f.run_ask().stdout
+        self.assertIn(f'GITHUB-APPROVAL pr=#7 head={f.head} diff=',text)
+        self.assertIn(' Question: «',text)
+        self.assertNotIn('Question must name',text)
+
+
+class Postmerge(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)
+        self.state=self.root/'pilot/baloot-state';self.state.mkdir(parents=True);(self.root/'bin').mkdir();(self.root/'pilot/sup').mkdir()
+        self.sha='a'*40
+        self.stub('gh',f'echo {self.sha}\n')
+        self.stub('git','''case "$*" in *"worktree add"*) mkdir -p "${@: -2:1}/apps/api";; esac
+exit 0
+''')
+        self.stub('npm','echo "${NPM_CONFIG_FETCH_TIMEOUT:-missing} ${NPM_CONFIG_FETCH_RETRIES:-missing}"\nexit "${TEST_INSTALL_RC:-0}"\n')
+        self.stub('timeout','echo "$*" >> "'+str(self.root/'timeouts')+'"\nif [ "$1" = -k ]; then shift 2; fi\nshift\n"$@"\n')
+        # The actual archive writer is used. Only the expensive gate is a fixture.
+        import shutil
+        shutil.copyfile(ROOT/'sup/record-gate-pass.py',self.root/'pilot/sup/record-gate-pass.py')
+        (self.root/'gate.py').write_text('print("gate executed")\n')
+        script=(ROOT/'sup/postmerge-heavy.sh').read_text().replace('/home/khalid/work/baloot-autopilot3',str(self.root/'pilot')).replace('/home/khalid/work/baloot-platform',str(self.root/'repo')).replace('/home/khalid/work/codex-tasks/devtools/gate.py',str(self.root/'gate.py'))
+        self.script=self.root/'postmerge.sh';self.script.write_text(script)
+    def stub(self,name,text):
+        p=self.root/'bin'/name;p.write_text('#!/bin/bash\n'+text);p.chmod(0o755)
+    def run_(self,rc=0):
+        return subprocess.run(['bash',str(self.script),'7',self.sha],env=dict(os.environ,PATH=str(self.root/'bin')+':'+os.environ['PATH'],TEST_INSTALL_RC=str(rc)),capture_output=True,text=True,timeout=10)
+    def test_F099_setup_failure_is_archived_without_gate_attempt(self):
+        r=self.run_(1);self.assertNotEqual(r.returncode,0)
+        self.assertFalse((self.state/'postmerge-heavy-7.attempt.json').exists())
+        logs=list((self.state/'gate-logs').glob('*.log'));self.assertEqual(len(logs),1)
+        self.assertIn('SETUP_FAILED',logs[0].read_text())
+        self.assertFalse((self.state/'heavy-gate-pass.tsv').exists())
+    def test_F099_actual_gate_execution_still_records_attempt_and_pass(self):
+        r=self.run_();self.assertEqual(r.returncode,0,r.stderr)
+        self.assertTrue((self.state/'postmerge-heavy-7.attempt.json').is_file())
+        self.assertIn('post-merge-main',(self.state/'heavy-gate-pass.tsv').read_text())
+    def test_F100_install_calls_have_shared_deadline_and_fast_fetch_settings(self):
+        r=self.run_();self.assertEqual(r.returncode,0,r.stderr)
+        calls=(self.root/'timeouts').read_text().splitlines()
+        npm=[l for l in calls if 'npm ci' in l];self.assertEqual(len(npm),2,calls)
+        self.assertTrue(all(int(l.split()[2] if l.startswith('-k ') else l.split()[0])<=900 for l in npm))
+        log=next((self.state/'gate-logs').glob('*.log')).read_text();self.assertIn('60000 2',log)
+
+
+class Review(unittest.TestCase):
+    def run_result(self,rc=1,verdict='',current=True,attempts=0):
+        tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);d=Path(tmp.name)
+        for name in ['done','logs','failed','attempts']:(d/name).mkdir()
+        (d/'attempts/7-head').write_text('x\n'*attempts)
+        # Run the actual local completion block, replacing only command adapters.
+        source=(ROOT/'baloot-autoreview.sh').read_text();a=source.index('    v=$(grep');b=source.index(' ) >/dev/null',a)
+        block=source[a:b]
+        script='''AR="$1"; A="$1"; S="$1"; LOG="$1/events"; fc="$1/missing-fullcheck"; R=fixture; n=7; h=head; key=7-head; rc="$2"
+log(){ echo "$*" >> "$AR/events"; }
+gh(){ [ "$CURRENT" = yes ] && echo 'open head'; }
+python3(){ [ -n "$VERDICT" ] && echo "$VERDICT url"; }
+bash(){ return 0; }
+'''+block
+        result=subprocess.run(['bash','-c',script,'_',str(d),str(rc)],env=dict(os.environ,VERDICT=verdict,CURRENT='yes' if current else 'no'),capture_output=True,text=True)
+        self.assertEqual(result.returncode,0,result.stderr);return d
+    def test_F113_crash_or_missing_verdict_retries_without_done(self):
+        d=self.run_result();self.assertFalse((d/'done/7-head').exists())
+        self.assertEqual(len((d/'attempts/7-head').read_text().splitlines()),1)
+    def test_F113_durable_exact_head_verdict_completes_even_after_cli_failure(self):
+        d=self.run_result(rc=124,verdict='PASS');self.assertTrue((d/'done/7-head').exists())
+    def test_F113_exhaustion_escalates_in_separate_failed_marker(self):
+        d=self.run_result(attempts=2);self.assertTrue((d/'failed/7-head').exists())
+        self.assertFalse((d/'done/7-head').exists());self.assertTrue((d/'ESCALATE-reviewtimeout-7').exists())
+
+
+if __name__=='__main__':unittest.main()

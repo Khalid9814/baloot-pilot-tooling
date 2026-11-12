@@ -33,9 +33,10 @@ class SliceOutput(Base):
     def choose(self, env=None):
         self.save()
         stdout, stderr = io.StringIO(), io.StringIO()
+        # F190: durable chooser actions must be published into fixture state.
         with patch.object(PN, 'real_env', return_value=env or self.env()) as live, redirect_stdout(stdout), redirect_stderr(stderr):
             rc = PN.main(['choose', '--slice-id', '--plan', str(self.plan_path), '--receipt', str(self.receipt),
-                          '--completions', str(self.root / 'completions.tsv'), '--handoff-dir', str(self.handoff)])
+                          '--state', str(self.state), '--completions', str(self.root / 'completions.tsv'), '--handoff-dir', str(self.handoff)])
         return rc, stdout.getvalue(), stderr.getvalue(), live
 
     def test_fractional_orders_sort_numerically(self):
@@ -138,7 +139,10 @@ class PrepDispatch(Base):
         source = (SUP.parent / 'prep.sh').read_text()
         start = source.index('PRIO_FILE=""\n# Supervisor 2026-11-07')
         end = source.index('\nif [ -e .autopilot/NO_TASK.md ]', start)
-        block = source[start:end]
+        # F041/F043: execute the real reservation/admission helper too.
+        helper_start=source.index('packet_reserve() {')
+        helper_end=source.index('\n}',helper_start)+2
+        block = 'packet_admit() { return 0; }\n' + source[helper_start:helper_end] + '\n' + source[start:end]
         fake = pilot / 'sup/plan-next.py'
         fake.write_text('import os, pathlib, sys\n'
                         'pathlib.Path(os.environ["TRACE"]).touch()\n'

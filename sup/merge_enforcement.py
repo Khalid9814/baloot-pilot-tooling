@@ -16,6 +16,8 @@ SUP = Path(__file__).resolve().parent
 TASKS = Path('/home/khalid/work/codex-tasks')
 PILOT = SUP.parent
 HEX = re.compile(r'[0-9a-f]{40}')
+BLOCKING_LABELS = frozenset({'autopilot:hold', 'autopilot:needs-fix',
+                             'autopilot:preparing', 'autopilot:escalated'})
 
 
 def run(argv):
@@ -23,6 +25,58 @@ def run(argv):
     if r.returncode:
         raise ValueError('command failed: ' + str(argv[0]) + ': ' + r.stderr[:120])
     return r.stdout
+
+
+def regate(repo, log, devtools=TASKS/'devtools'):
+    """Try existing host slots once; bound execution and retain this run's output.
+
+    Exit 75 is non-counting infrastructure/capacity, never permission to merge.
+    The canonical runner supplies temporary directories and process cleanup.
+    """
+    import fcntl
+    import time
+    devtools=Path(devtools);log=Path(log)
+    with log.open('w') as output:
+        output.write('### merge-slot local gate --base origin/main\n');output.flush()
+        handle=None
+        try:
+            spec=importlib.util.spec_from_file_location('merge_gate_slots',devtools/'gate_slots.py')
+            slots=importlib.util.module_from_spec(spec);spec.loader.exec_module(slots)
+            if slots.SLOTS<1:raise ValueError('invalid host gate capacity')
+            slots.LOCK_DIR.mkdir(parents=True,exist_ok=True)
+            # Same locks as gate_slots.acquire, with no polling under the merge lock.
+            for index in range(slots.SLOTS):
+                f=(slots.LOCK_DIR/f'slot-{index}.lock').open('a')
+                try:fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                except BlockingIOError:f.close();continue
+                handle=f;break
+            if handle is None:
+                output.write('INFRA: host gate capacity busy; retry another merge tick\n')
+                return 75
+            env=os.environ.copy();env['GATE_SLOT_HELD']='1'
+            started=time.monotonic()
+            try:
+                result=subprocess.run(['timeout','--kill-after=30','2400',sys.executable,
+                    str(devtools/'gate_slot_run.py'),'--',sys.executable,str(devtools/'gate.py'),
+                    str(repo),'--base','origin/main'],env=env,stdout=output,stderr=subprocess.STDOUT,timeout=2435)
+                rc=result.returncode
+            except subprocess.TimeoutExpired:
+                rc=124
+            output.write(f'\n### exit {rc}; took {time.monotonic()-started:.1f}s\n');output.flush()
+            text=log.read_text(errors='replace')
+            # Reuse gate-summary's timeout format. Explicit startup failures are
+            # infrastructure too; an assertion/type/test failure remains a repair.
+            startup=re.search(r'command not found|No such file or directory|Cannot find (?:module|package)|ModuleNotFoundError',text)
+            defect=re.search(r'AssertionError|not ok [0-9]|error TS[0-9]|FAIL(?:ED)?:? (?:test|assert)',text,re.I)
+            if rc in (124,137,126,127) or (rc and startup and not defect):
+                output.write('### TIMEOUT/INFRA: bounded gate or dependency startup failed\n### FAILED: merge-slot gate\n')
+                return 75
+            if rc:output.write('### FAILED: merge-slot gate\n')
+            return 0 if rc==0 else 1
+        except (OSError,ValueError,ImportError) as exc:
+            output.write(f'INFRA: gate runner unavailable: {exc}\n');return 75
+        finally:
+            if handle is not None:handle.close()
 
 
 def git(repo, *args):
@@ -83,9 +137,9 @@ def published_evidence(body,head,load,published=None):
     except (ValueError,KeyError,TypeError,OSError,subprocess.SubprocessError):return False
 
 
-def policy_gate(plan, state, pr, sid, started, done, exception=False):
+def policy_gate(plan, state, pr, sid, started, done, exception=False, round3_failed=False):
     from plan_freeze import problem
-    reason = problem(plan, sid, started, done, exception)
+    reason = problem(plan, sid, started, done, exception, round3_failed=round3_failed)
     if reason:
         raise ValueError(reason)
 
@@ -96,6 +150,16 @@ def candidate(repo, state, pr):
     head = row['head']['sha']
     if row['state'] != 'open' or not HEX.fullmatch(head):
         raise ValueError('candidate is not open at a readable exact head')
+    expected='Khalid9814/baloot-platform'
+    if (row.get('number')!=pr or row.get('base',{}).get('ref')!='main' or
+        (row.get('base',{}).get('repo') or {}).get('full_name')!=expected or
+        (row.get('head',{}).get('repo') or {}).get('full_name')!=expected or
+        not isinstance(row['head'].get('ref'),str) or not row['head']['ref']):
+        raise ValueError('candidate repository/base/head differs from canonical task target')
+    origin=git(repo,'remote','get-url','origin').strip()
+    if origin not in {f'https://github.com/{expected}',f'https://github.com/{expected}.git',
+                      f'git@github.com:{expected}.git',f'ssh://git@github.com/{expected}.git'}:
+        raise ValueError('candidate origin is not the canonical repository')
     git(repo,'fetch','-q','origin','main',f'pull/{pr}/head:refs/remotes/pr/{pr}')
     if git(repo,'rev-parse',f'pr/{pr}').strip() != head:
         raise ValueError('candidate head changed during fetch')
@@ -126,14 +190,18 @@ def plan_environment(a,plan,pn=None):
 
 def main(argv=None):
     ap=argparse.ArgumentParser()
-    ap.add_argument('command',choices=['candidate','merge','observe'])
+    ap.add_argument('command',choices=['candidate','merge','observe','regate'])
     ap.add_argument('--pr',type=int)
+    ap.add_argument('--log',help='current regate invocation output')
     ap.add_argument('--require-completion',action='store_true',help='force real completion even during staged landing')
     ap.add_argument('--probe-evidence',action='store_true',help='producer/writer GET-only overlay, followed by real merge completion')
     ap.add_argument('--repo',default='/home/khalid/work/baloot-platform')
     ap.add_argument('--state',default=str(PILOT/'baloot-state'))
     ap.add_argument('--plan',default=os.environ.get('PILOT_PLAN',str(TASKS/'master-plan.json')))
     a=ap.parse_args(argv)
+    if a.command=='regate':
+        if not a.log:ap.error('regate requires --log')
+        return regate(a.repo,a.log)
     from plan_errors import Fatal
     try:
         if a.probe_evidence:
@@ -160,7 +228,8 @@ def main(argv=None):
         if a.command=='merge':
             candidate(a.repo,a.state,a.pr)
             sid=env.completion.identity_for(a.pr)
-            policy_gate(plan,a.state,a.pr,sid,env.started,env.completion.done,env.completion.freeze_exception(a.pr))
+            policy_gate(plan,a.state,a.pr,sid,env.started,env.completion.done,
+                        env.completion.freeze_exception(a.pr),env.round3_failed)
             if not env.completion.merge_ready(a.pr):raise ValueError('current-head merge evidence incomplete')
         else:
             from plan_observe import observe

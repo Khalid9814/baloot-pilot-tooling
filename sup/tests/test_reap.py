@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for DAILY-POLISH P3/P4 sup/reap.py with synthetic process tables and temp dirs. Run: python3 -m unittest sup/tests/test_reap.py"""
 import importlib.util, os, subprocess, tempfile, time, unittest
+from unittest.mock import patch
 
 SUP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 _s = importlib.util.spec_from_file_location("reap", os.path.join(SUP, "reap.py")); reap = importlib.util.module_from_spec(_s); _s.loader.exec_module(reap)
@@ -21,6 +22,8 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.t = tempfile.TemporaryDirectory(); d = self.d = self.t.name
         self.runs = f"{d}/baloot-runs"; os.makedirs(self.runs)
+        # F256: synthetic process tables need synthetic complete FD observations.
+        fd_patch=patch.object(reap,'fds',return_value=[]);fd_patch.start();self.addCleanup(fd_patch.stop)
         reap.RUNS, reap.LOG, reap.CLOG = self.runs, f"{d}/log.txt", f"{d}/clean.log"
 
     def tearDown(self):
@@ -68,7 +71,9 @@ class Disk(Base):
 class Orphans(Base):
     def go(self, ps, state=(True, 0.0)):
         killed = []
-        res = reap.orphans(False, now=time.time(), ps=ps, unit_state=lambda u: state, kill=lambda p, s: killed.append(p))
+        # F257: exercise the real pidfd path with a stable synthetic identity.
+        with patch.object(reap.os,'pidfd_open',side_effect=lambda pid:pid+1000), patch.object(reap.os,'close'), patch.object(reap,'process_identity',side_effect=lambda pid:next(p for p in ps if p[0]==pid)):
+            res = reap.orphans(False, now=time.time(), ps=ps, unit_state=lambda u: state, kill=lambda fd, s:killed.append(fd-1000))
         self.assertEqual(res, killed)
         return killed
 
@@ -88,7 +93,7 @@ class Orphans(Base):
     def test_unit_restarted_after_process_killed(self):
         cwd = self.run_dir("prep7.bbbb", 0); start = time.time() - 7 * 3600; boot = time.time() - time.monotonic()
         self.assertEqual(self.go([(11, cwd, ["node", "--test", "a"], UNIT, start)], state=(True, start + 3600 - boot)), [11])
-        self.assertIn("killed PID 11", open(reap.LOG).read())
+        self.assertIn("termination requested for PID 11", open(reap.LOG).read())
 
     def test_inactive_unit_killed(self):
         cwd = self.run_dir("prep7.cccc", 0)
@@ -108,9 +113,10 @@ class Orphans(Base):
     def test_outside_unit_needs_a_live_pilot_driver(self):
         cwd = self.run_dir("prep2.eeee", 0); old = time.time() - 7 * 3600
         runner = (20, f"{cwd}/repo", ["node", "--test", "a"], "/user.slice/run-x.scope", old)
-        self.assertEqual(self.go([runner]), [20])
+        # F259: cwd alone cannot prove ownership of a manual outside-unit runner.
+        self.assertEqual(self.go([runner]), [])
         driver = (21, "/", ["bash", "/x/prep.sh", f"{cwd}/task.md"], UNIT, old)
-        os.remove(reap.LOG)
+        if os.path.exists(reap.LOG):os.remove(reap.LOG)
         self.assertEqual(self.go([runner, driver]), [])
 
     def test_dry_run_kills_nothing(self):

@@ -37,16 +37,19 @@ class FixRound(unittest.TestCase):
                     (p / f'verdict{i}').write_text(record)
             script = '''
 set -u
-W=$TMPCASE; S=$W/state; D=$ROOT; fixpr=42; cnt=2; R=test; LA_REL=x; LA_SHA=123456789012; CODEX_RUN_RC=0
+W=$TMPCASE; S=$W/state; D=$ROOT; fixpr=42; cnt=2; R=test; LA_REL=x; LA_SHA=123456789012; CODEX_RUN_RC=0; br=fix
 cd "$W/repo"
 log() { echo "$*" >> "$W/events"; }
 gh() { echo "gh $*" >> "$W/events"; }
 mirror_esc() { :; }; wake_sup() { :; }; mark_prepared() { echo prepared >> "$W/events"; }
 la_get() { if [[ "$1" == by-pr/* ]]; then [ "$ADMISSION" = 1 ] && echo task; else echo original; fi; }
 la_archive() { :; }
+# F057/F058: explicit writer delta and pilot verification boundary fixtures.
+nochange_has_repair() { return 0; }
+nochange_main_defect() { return 1; }
 git() { case "$1" in rev-parse) echo head;; status) :;; esac; }
 codex_run() {
-  if [ "$ISOLATION_FLOW" = prep-library ]; then echo phaseA >> "$W/events"; return; fi
+  if [ "$ISOLATION_FLOW" = prep-library ]; then echo phaseA >> "$W/events"; echo unchanged > "$W/libadmit-fix.out"; return; fi
   n=$(cat "$W/n" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > "$W/n"
   CODEX_LOG_OFFSET=$(stat -c %s "$W/fix.out.log" 2>/dev/null || echo 0); CODEX_RUN_RC=0
   [ ! -f "$W/out$n" ] || cp "$W/out$n" "$W/fix.out"
@@ -59,13 +62,15 @@ codex_run() {
             self.assertEqual(proc.returncode, 0, proc.stderr)
             return {f: (p / f).read_text() if (p / f).exists() else '' for f in ['events', 'state/evidence-42.md', 'state/ESCALATE-42', 'state/fixcount-42']}
 
-    def test_changed_and_missing_verdict_continue(self):
-        for record in [verdict('CHANGED'), None, '{bad', verdict('BOGUS'), json.dumps(dict(verdict='CHANGED', paths=[1], reason='x'))]:
+    def test_changed_continues_and_invalid_verdicts_stop(self):
+        # F057 (b2-ledger): a mandatory valid verdict cannot be optional.
+        r=self.run_flow(['done'],[verdict('CHANGED')])
+        self.assertIn('continued verdict=CHANGED',r['events'])
+        for record in [None,'{bad',verdict('BOGUS'),json.dumps(dict(verdict='CHANGED',paths=[1],reason='x'))]:
             with self.subTest(record=record):
-                r = self.run_flow(['done'], [record])
-                self.assertIn('continued', r['events'])
-                if record == verdict('CHANGED'):
-                    self.assertIn('verdict=CHANGED', r['events'])
+                r=self.run_flow(['done'],[record])
+                self.assertNotIn('continued',r['events'])
+                self.assertIn('INVALID_VERDICT',r['state/evidence-42.md'])
 
     def test_supervisor_verdicts_escalate_with_details(self):
         for name in ['SCOPE_UPDATE_REQUIRED', 'NEEDS_SUPERVISOR', 'AUTHORITY']:
@@ -77,17 +82,21 @@ codex_run() {
     def test_legacy_escalations(self):
         for out in ['STATE: SCOPE_UPDATE_REQUIRED\nreason', '**SCOPE_UPDATE_REQUIRED:** reason', 'STATE: DEPENDENCY_REQUEST']:
             with self.subTest(out=out):
-                self.assertIn('decision-needed', self.run_flow([out], [None])['state/ESCALATE-42'])
+                # F057: valid terminal verdict accompanies legacy explanatory output.
+                self.assertIn('decision-needed', self.run_flow([out], [verdict('NEEDS_SUPERVISOR')])['state/ESCALATE-42'])
 
     def test_regate_verdicts(self):
         for name in ['MAIN_DEFECT', 'STALE']:
             with self.subTest(name=name):
                 r = self.run_flow(['done'], [verdict(name)])
-                self.assertIn('checks-infra', r['state/evidence-42.md']); self.assertIn('--remove-label autopilot:preparing', r['events'])
+                # F058: writer MAIN_DEFECT/STALE claims need pilot proof.
+                self.assertIn('unverified '+name,r['state/evidence-42.md'])
+                self.assertIn('# original evidence',r['state/evidence-42.md'])
+                self.assertIn('decision-needed',r['state/ESCALATE-42'])
                 self.assertEqual(r['state/fixcount-42'], '2\n')
 
     def test_missing_admission_repeats_then_continues(self):
-        for record, out in [(verdict('LIBRARY_ADMISSION_MISSING'), 'need'), (None, 'LIBRARY_ADMISSION_MISSING: api | lib')]:
+        for record, out in [(verdict('LIBRARY_ADMISSION_MISSING'), 'need'), (verdict('LIBRARY_ADMISSION_MISSING'), 'LIBRARY_ADMISSION_MISSING: api | lib')]:
             with self.subTest(record=record):
                 r = self.run_flow([out, 'done'], [record, verdict('CHANGED')])
                 self.assertEqual(r['events'].count('phaseA'), 2); self.assertIn('continued', r['events'])
@@ -96,7 +105,7 @@ codex_run() {
 
     def test_missing_admission_twice_or_no_archive_escalates(self):
         for admission in [True, False]:
-            r = self.run_flow(['LIBRARY_ADMISSION_MISSING: api', 'LIBRARY_ADMISSION_MISSING: api'], [None, None], admission=admission)
+            r = self.run_flow(['LIBRARY_ADMISSION_MISSING: api', 'LIBRARY_ADMISSION_MISSING: api'], [verdict('LIBRARY_ADMISSION_MISSING')]*2, admission=admission)
             self.assertIn('DEPENDENCY_REQUEST', r['state/evidence-42.md']); self.assertIn('decision-needed', r['state/ESCALATE-42'])
             self.assertEqual(r['state/fixcount-42'], '2\n')
 

@@ -19,6 +19,30 @@ def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def record_fields(line):
+    # strace C strings are data, never syscall names, flags or diagnostics.
+    return re.sub(r'"(?:[^"\\]|\\.)*"', '""', line)
+
+
+def process_coverage(paths):
+    traced={p.suffix[1:] for p in paths}
+    for path in paths:
+        for raw in path.read_text().splitlines():
+            line=record_fields(raw)
+            call=re.match(r'^\d+\.\d+ (clone3?|fork|vfork)\(',line)
+            if not call:continue
+            if re.search(r'\bflags=[^)]*\bCLONE_UNTRACED\b',line):return False
+            result=re.search(r'\)\s+= (-?\d+)(.*)$',line)
+            if result is None:return False
+            if int(result[1])<=0:continue
+            # --decode-pids=pidns prints the host PID explicitly when the
+            # syscall returned an ID in a different namespace (strace 6.8).
+            translated=re.search(r"(?:/\*\s*|<)([0-9]+) in strace's PID NS(?:\s*\*/|>)",result[2])
+            child=translated[1] if translated else result[1]
+            if child not in traced:return False
+    return True
+
+
 def trace_complete(path):
     data = Path(path).read_text()
     lines = data.splitlines()
@@ -29,18 +53,20 @@ def trace_complete(path):
             re.fullmatch(r'[0-9]+\.[0-9]+ \?\?\?\( <unfinished \.\.\.>', lines[-2]) and
             re.fullmatch(r'[0-9]+\.[0-9]+ \+\+\+ exited with 0 \+\+\+', lines[-1])):
         checked = '\n'.join(lines[:-2])
+    fields=[record_fields(line) for line in checked.splitlines()]
+    bad=any(re.match(r'^\s*strace:',line) or
+            re.match(r'^\d+\.\d+ (?:\?\?\?|<\.\.\. \w+ resumed>)',line) or
+            re.search(r'= \?\?\?(?: |$)|= \? <unavailable>$|<unfinished \.\.\.>$',line)
+            for line in fields)
     return bool(data.endswith('\n') and lines and
-                re.search(r'\+\+\+ (exited with \d+|killed by SIG[A-Z0-9]+.*?) \+\+\+$', lines[-1]) and
-                not any(x in checked for x in ('strace: ', 'detached', '???', '<unavailable>', '<unfinished ...>', ' resumed>')))
+                re.search(r'\+\+\+ (exited with \d+|killed by SIG[A-Z0-9]+.*?) \+\+\+$', lines[-1]) and not bad)
 
 
 def access_events(directory, config, mode):
     paths = sorted(Path(directory).glob('trace.*'))
     complete = bool(paths) and all(trace_complete(p) for p in paths)
-    # CLONE_UNTRACED explicitly evades ptrace inheritance; never certify it.
-    # strace's pidns decoding is retained raw for reviewer process-tree checks.
-    if any('CLONE_UNTRACED' in p.read_text() for p in paths):
-        complete = False
+    # Every successful process/thread creation must have a complete child log.
+    complete = complete and process_coverage(paths)
     start = 0.0 if mode == 'shadow' else None
     if start is None:
         for p in paths:

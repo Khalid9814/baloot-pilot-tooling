@@ -9,6 +9,9 @@ check() returns {key: (severity, message)} for watchdog.py. Each invariant fails
   F5    a /home/khalid/work/codex-tasks/*-result.md newer than baloot-state/sup-results-seen -> WARN (the supervisor touches the marker
         after reading the results)."""
 import glob, os, re, subprocess, sys, time
+import json
+import shlex
+import tempfile
 import importlib.util
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,35 +22,54 @@ TASKS = "/home/khalid/work/codex-tasks"
 SKNANA_STALE_S = 45 * 60   # ap3-sync runs every ~5 min; 45 min without a refresh means the sync itself is not running
 
 
+def expected_deps():
+    """Read the authoritative inventory, not another independently maintained list."""
+    source=Path(__file__).with_name('host-deps.sh').read_text()
+    loop=re.search(r'^for t in ([^;\n]+); do$',source,re.M)
+    if not loop:raise ValueError('canonical host tool inventory unreadable')
+    tools=set(shlex.split(loop[1]))
+    tools.update(re.findall(r'echo "([A-Za-z0-9._-]+) present"',source))
+    if not tools or any(not re.fullmatch(r'[A-Za-z0-9._-]+',t) for t in tools):
+        raise ValueError('invalid canonical host tool inventory')
+    return tools
+
+
 def parse_deps(text):
-    """'<tool> present|missing' lines -> {tool: state}. Unknown lines are ignored; an empty result means unreadable."""
+    """Parse unique tool observations; malformed or duplicate lines are errors."""
     out = {}
     for ln in text.splitlines():
+        if not ln.strip() or ln.lstrip().startswith('#'):continue
         m = re.fullmatch(r"([A-Za-z0-9._-]+) (present|missing)", ln.strip())
-        if m:
-            out[m.group(1)] = m.group(2)
+        if not m or m[1] in out:raise ValueError('invalid/duplicate host dependency observation')
+        out[m[1]]=m[2]
     return out
 
 
 def deps_alerts(local_text, remote_text, remote_age_s):
-    a = {}
-    loc, rem = parse_deps(local_text), parse_deps(remote_text or "")
-    if not loc:
-        a["host-deps"] = ("CRIT", "host dependency check could not read khalidWorks' own tool list (sup/host-deps.sh produced nothing)")
-        return a
+    try:
+        loc,rem=parse_deps(local_text),parse_deps(remote_text or '')
+        expected=expected_deps()
+    except (ValueError,OSError) as exc:
+        return {'host-deps':('CRIT',str(exc))}
+    problems=[]
+    if set(loc)!=expected:
+        problems.append('incomplete khalidWorks inventory: missing '+', '.join(sorted(expected-set(loc)))+
+                        '; unexpected '+', '.join(sorted(set(loc)-expected)))
+    missing=sorted(t for t,v in loc.items() if v=='missing')
+    if missing:problems.append('required tool(s) missing on khalidWorks: '+', '.join(missing))
     if not rem:
-        a["host-deps"] = ("WARN", "sknana host dependency list missing (baloot-state/host-deps-sknana.txt is written by ap3-sync); parity unknown")
-        return a
-    missing_kw = sorted(t for t, s in loc.items() if s == "missing")
-    diff = sorted(t for t in set(loc) | set(rem) if loc.get(t) != rem.get(t))
-    if diff:
-        a["host-deps"] = ("CRIT", "host dependency parity broken: " + ", ".join(f"{t} kW={loc.get(t, 'unknown')} sknana={rem.get(t, 'unknown')}" for t in diff)
-                          + " (a slot on the other host fails differently; install the tool, do not route around it)")
-    elif missing_kw:
-        a["host-deps"] = ("CRIT", "required tool(s) missing on BOTH hosts: " + ", ".join(missing_kw))
-    if "host-deps" not in a and remote_age_s is not None and remote_age_s > SKNANA_STALE_S:
-        a["host-deps"] = ("WARN", f"sknana host dependency list is {remote_age_s // 60:.0f} min old (ap3-sync refreshes it every ~5 min); parity unverified")
-    return a
+        problems.append('sknana host dependency list missing; parity unknown')
+        return {'host-deps':('CRIT' if missing or set(loc)!=expected else 'WARN','; '.join(problems))}
+    if set(rem)!=expected:
+        problems.append('incomplete sknana inventory: missing '+', '.join(sorted(expected-set(rem)))+
+                        '; unexpected '+', '.join(sorted(set(rem)-expected)))
+    diff=sorted(t for t in set(loc)|set(rem) if loc.get(t)!=rem.get(t))
+    if diff:problems.append('host dependency parity broken: '+', '.join(
+        f"{t} kW={loc.get(t,'unknown')} sknana={rem.get(t,'unknown')}" for t in diff))
+    if problems:return {'host-deps':('CRIT','; '.join(problems))}
+    if remote_age_s is not None and remote_age_s>SKNANA_STALE_S:
+        return {'host-deps':('WARN',f'sknana host dependency list is {remote_age_s//60:.0f} min old; parity unverified')}
+    return {}
 
 
 def bad_lessons(text):
@@ -143,45 +165,73 @@ def results_alerts(tasks_dir, marker):
 
 
 def nochange_alerts(paths, now, state=None):
-    """Report telemetry errors rather than treating missing logs as healthy."""
+    """Keep historical statistics separate from actionable, observed incidents."""
     try:
         for path in paths:
-            if not Path(path).is_file():
-                raise OSError(f"missing log {path}")
-        spec = importlib.util.spec_from_file_location("nochange_metrics", Path(__file__).with_name("nochange_metrics.py"))
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        result = module.collect([Path(p) for p in paths], now)
-        if state is not None:
-            # Lesson 330: the first run after landing escalated merged/closed PRs (1710, 1720, 1723, 1724) from the
-            # 24 h window. Only OPEN PRs are escalated, and only no-change rounds after the rule's start marker count.
-            import json as _json, subprocess as _sp
-            _since = Path(state) / 'nochange-owner-since'
-            import time as _t
-            _hours = max(0.0, (_t.time() - _since.stat().st_mtime) / 3600) if _since.is_file() else 0.0
-            try:
-                _open = {str(p['number']) for p in _json.loads(_sp.run(
-                    ['gh', 'pr', 'list', '-R', 'Khalid9814/baloot-platform', '--state', 'open', '--limit', '200', '--json', 'number'],
-                    capture_output=True, text=True, timeout=60, check=True).stdout)}
-            except Exception:  # noqa: BLE001  unreadable -> escalate nothing (WARN below), never a false owner escalation
-                _open = None
-            recent = module.collect([Path(p) for p in paths], now, hours=_hours) if _hours > 0 else {'by_pr': {}}
-            for pr, row in recent['by_pr'].items():
-                if _open is not None and str(pr) in _open and row['count'] >= 2:
-                    dest = Path(state) / f"ESCALATE-{pr}"
-                    # Preserve a more specific existing escalation.
-                    if not dest.exists():
-                        dest.write_text(f"{pr} nochange-owner\n")
-        return module.alerts(result)
-    except Exception as e:  # noqa: BLE001 - fail closed
-        return {"nochange-telemetry": ("WARN", f"no-change telemetry unavailable: {e}")}
+            if not Path(path).is_file():raise OSError(f'missing log {path}')
+        spec=importlib.util.spec_from_file_location('nochange_metrics',Path(__file__).with_name('nochange_metrics.py'))
+        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        result=module.collect([Path(p) for p in paths],now)
+        alerts=module.alerts(result)
+        if state is None:return alerts
+        alerts.pop('nochange-owner',None)
+        root=Path(state);observation=root/'nochange-owner-observation.json'
+        try:
+            marker=root/'nochange-owner-since'
+            if marker.is_symlink() or not marker.is_file():raise ValueError('rule-start marker missing/unreadable')
+            since=marker.stat().st_mtime;epoch=now.timestamp()
+            if not 0<since<=epoch:raise ValueError('rule-start marker timestamp invalid/future')
+            response=subprocess.run(['gh','pr','list','-R','Khalid9814/baloot-platform','--state','open',
+                '--limit','10000','--json','number'],capture_output=True,text=True,timeout=60,check=True)
+            if response.returncode:raise ValueError('OPEN PR observation failed')
+            opened=json.loads(response.stdout)
+            if not isinstance(opened,list) or any(not isinstance(p,dict) or type(p.get('number'))!=int or p['number']<=0 for p in opened):
+                raise ValueError('OPEN PR observation malformed')
+            opened={str(p['number']) for p in opened}
+            recent=module.collect([Path(p) for p in paths],now,hours=(epoch-since)/3600)
+            actionable=[]
+            for pr,row in recent['by_pr'].items():
+                if str(pr) not in opened or row['count']<2:continue
+                # Existing supervisor handled records are a per-PR incident boundary,
+                # never an authorization to resume or to merge.
+                handled=[p.stat().st_mtime for p in root.glob(f'ESCALATE-{pr}.handled*') if p.is_file() and not p.is_symlink()]
+                # Lesson 336: an owner CONTINUE decision (owner-continue-<pr>) restarts the PR's no-change count.
+                cont=root/f'owner-continue-{pr}'
+                if cont.is_file() and not cont.is_symlink():handled.append(cont.stat().st_mtime)
+                cutoff=max([since,*handled])
+                if cutoff>epoch:raise ValueError(f'future owner handling boundary for PR #{pr}')
+                after=module.collect([Path(p) for p in paths],now,hours=(epoch-cutoff)/3600)
+                count=after['by_pr'].get(str(pr),{}).get('count',0)
+                if count<2:continue
+                actionable.append(str(pr));dest=root/f'ESCALATE-{pr}'
+                # Publish without check-then-truncate: preserve concurrent, specific
+                # prep/supervisor evidence. Shared stop transaction is a separate task.
+                fd,tmp=tempfile.mkstemp(prefix='.nochange-escalation-',dir=root)
+                try:
+                    with os.fdopen(fd,'w') as f:
+                        f.write(f'{pr} nochange-owner count={count} since={cutoff} logs='+','.join(map(str,paths))+'\n')
+                        f.flush();os.fsync(f.fileno())
+                    try:os.link(tmp,dest)
+                    except FileExistsError:pass
+                finally:os.unlink(tmp)
+            if actionable:alerts['nochange-owner']=('WARN','OWNER escalation required for PRs: '+', '.join(sorted(actionable)))
+            observation.unlink(missing_ok=True)
+        except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as exc:
+            reason=f'owner no-change observation unavailable: {exc}'
+            alerts['nochange-owner-observation']=('WARN',reason)
+            observation.write_text(json.dumps(dict(severity='WARN',reason=reason))+'\n')
+        return alerts
+    except Exception as e:  # noqa: BLE001 - observation errors only alert, never gate
+        return {'nochange-telemetry':('WARN',f'no-change telemetry unavailable: {e}')}
 
 
 def check(now=None):
     now = now or time.time()
     alerts = {}
     try:
-        loc = subprocess.run(["bash", A + "/sup/host-deps.sh"], capture_output=True, text=True, timeout=60).stdout
+        report = subprocess.run(["bash", A + "/sup/host-deps.sh"], capture_output=True, text=True, timeout=60)
+        if report.returncode:raise ValueError(f'host dependency producer failed rc={report.returncode}')
+        loc = report.stdout
         rf = S + "/host-deps-sknana.txt"
         rem = open(rf).read() if os.path.exists(rf) else ""
         age = int(now - os.path.getmtime(rf)) if rem else None

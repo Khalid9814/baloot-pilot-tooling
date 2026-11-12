@@ -7,7 +7,7 @@ set -uo pipefail
 # Owner-approved 2026-11-06 «اعتمد»: cloud reviewer pool; switch back with: echo local > autoreview/MODE
 [ "$(cat /home/khalid/work/baloot-autopilot3/autoreview/MODE 2>/dev/null)" = cloud ] && exec bash /home/khalid/work/baloot-autopilot3/baloot-autoreview-cloud.sh
 A=/home/khalid/work/baloot-autopilot3; AR=$A/autoreview; S=$A/baloot-state; R=Khalid9814/baloot-platform
-mkdir -p "$AR/done" "$AR/logs" "$AR/fullcheck"
+mkdir -p "$AR/done" "$AR/logs" "$AR/fullcheck" "$AR/attempts" "$AR/failed"
 LOG=$AR/autoreview.log
 log(){ echo "$(date -u +%FT%TZ) $*" >> "$LOG"; }
 exec 8> "$AR/.scan.lock"; flock -n 8 || exit 0
@@ -25,14 +25,14 @@ ordered=$( { printf '%s\n' "$rows" | grep 'autopilot:first'; printf '%s\n' "$row
 while read -r n h l; do
   [ -n "${n:-}" ] || continue
   case ",$l," in *,autopilot:hold,*) continue;; esac
-  case ",$l," in *,autopilot:prepared,*|*,autopilot:ready,*) ;; *) continue;; esac
-  # The merge-slot PR was already approved (merge gate --check); its slot-side merge with main keeps the net diff, so never re-review it.
-  [ "$n" = "$slot" ] && continue
+  # The merge-slot PR loses prepared while main-sync creates a new head.
+  # It still needs a fresh independent review on that exact head.
+  [ "$n" = "$slot" ] || case ",$l," in *,autopilot:prepared,*|*,autopilot:ready,*) ;; *) continue;; esac
   # Same net diff as an approved head (only main moved): record nothing new, the merge gate --check already accepts it.
   bash "$A/sup/review.sh" "$n" --check > /dev/null 2>&1 && continue
-  [ "$(awk -v p="$n" '$1==p{print $2}' "$S/sup-reviewed" 2>/dev/null)" = "$h" ] && continue
   key="$n-$h"
   [ -e "$AR/done/$key" ] || [ -e "$AR/run-$key.lock" ] && continue
+  [ -e "$AR/failed/$key" ] && continue
   touch "$AR/run-$key.lock"
   log "launch review #$n ${h:0:8}"
   ( exec 8>&-
@@ -42,7 +42,31 @@ while read -r n h l; do
     cd /tmp && timeout 3600 claude -p "$prompt" --model sonnet --permission-mode bypassPermissions < /dev/null \
       > "$AR/logs/$key.out" 2>&1; rc=$?
     v=$(grep -oE 'VERDICT (PASS|CHANGES)|STALE' "$AR/logs/$key.out" | tail -1)
-    touch "$AR/done/$key"; rm -f "$AR/run-$key.lock"
-    log "done review #$n ${h:0:8} rc=$rc ${v:-NO-VERDICT}" ) >/dev/null 2>&1 &
+    # CLI output is diagnostic only. Completion requires a durable exact-head
+    # verdict on a still-open PR; a failed CLI may have posted it before dying.
+    durable=$(python3 "$A/sup/review-evidence.py" --state "$S" --pr "$n" --head "$h" --verdict-only 2>/dev/null) || durable=""
+    current=$(GH_NOCACHE=1 gh api "repos/$R/pulls/$n" --jq '"\(.state) \(.head.sha)"' 2>/dev/null) || current=""
+    complete=""
+    if [ "$current" = "open $h" ]; then
+      case "$durable" in
+        PASS\ *) bash "$A/sup/review.sh" "$n" --mark >> "$LOG" 2>&1 && complete=1 ;;
+        CHANGES\ *) complete=1 ;;
+      esac
+    fi
+    if [ -n "$complete" ]; then
+      touch "$AR/done/$key"
+      log "done review #$n ${h:0:8} rc=$rc $durable"
+    else
+      echo "$(date -u +%FT%TZ) rc=$rc ${v:-NO-VERDICT}" >> "$AR/attempts/$key"
+      count=$(wc -l < "$AR/attempts/$key")
+      [ ! -f "$AR/logs/$key.out" ] || cp "$AR/logs/$key.out" "$AR/logs/$key.attempt-$count.out"
+      [ ! -f "$fc" ] || cp "$fc" "$AR/fullcheck/$key.attempt-$count.txt"
+      log "incomplete review #$n ${h:0:8} attempt=$count rc=$rc ${v:-NO-VERDICT}"
+      if [ "$count" -ge 3 ]; then
+        touch "$AR/failed/$key"
+        printf '%s review-timeout head=%s attempts=%s logs=%s\n' "$n" "$h" "$count" "$AR/logs/$key.out" > "$S/ESCALATE-reviewtimeout-$n"
+      fi
+    fi
+    rm -f "$AR/run-$key.lock" ) >/dev/null 2>&1 &
   running=$((running+1)); [ "$running" -ge "$MAX" ] && break
 done <<< "$ordered"

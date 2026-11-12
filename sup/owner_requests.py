@@ -14,10 +14,15 @@ from pathlib import Path
 import tempfile
 import time
 import subprocess
-from merge_slot import askable, ready
+from merge_slot import askable, ready, ordered
 
 TTL=12*3600
 KINDS={'GITHUB-APPROVAL','MERGE-APPROVAL','OWN-RULESET-PRE'}
+
+
+class MalformedDelivery(ValueError):
+    def __init__(self,message,data):
+        super().__init__(message);self.data=data
 
 
 class Requests:
@@ -33,16 +38,43 @@ class Requests:
 
     def load(self):
         if not self.path.exists():return dict(active=None,retired=[],ruleset_next=None)
-        if self.path.is_symlink():raise ValueError('symlinked request state')
-        r=json.loads(self.path.read_text())
-        if set(r)!={'active','retired','ruleset_next'} or not isinstance(r['retired'],list):
-            raise ValueError('unreadable request state')
+        def invalid(message,data=None):
+            (self.root/'enforcement-question-alert.json').write_text(json.dumps(dict(
+                severity='CRIT',reason='malformed owner request state: '+message))+'\n')
+            if data is not None:raise MalformedDelivery(message,data)
+            raise ValueError('malformed owner request state: '+message)
+        if self.path.is_symlink():invalid('symlinked request state')
+        try:r=json.loads(self.path.read_text())
+        except (ValueError,OSError) as exc:invalid(str(exc))
+        if not isinstance(r,dict) or set(r)!={'active','retired','ruleset_next'} or not isinstance(r['retired'],list):
+            invalid('unreadable request state')
         for request in [r['active'],r['ruleset_next'],*r['retired']]:
             if request is not None and (not isinstance(request,dict) or not {'kind','pr','head','requested'}<=request.keys() or
-                request['kind'] not in KINDS or type(request['pr'])!=int or
+                not isinstance(request['kind'],str) or request['kind'] not in KINDS or type(request['pr'])!=int or request['pr']<=0 or
                 not isinstance(request['head'],str) or not re.fullmatch('[0-9a-f]{40}',request['head']) or
                 type(request['requested']) not in (float,int) or not math.isfinite(request['requested']) or request['requested']>self.now):
-                raise ValueError('malformed owner request')
+                invalid('invalid reservation')
+        for retired in r['retired']:
+            if (retired is None or not isinstance(retired.get('reason'),str) or
+                type(retired.get('ended')) not in (int,float) or not math.isfinite(retired['ended']) or
+                not retired['requested']<=retired['ended']<=self.now or
+                ('invalidates_ruleset' in retired and type(retired['invalidates_ruleset'])!=bool)):
+                invalid('invalid retirement receipt')
+        for request in [r['active'],r['ruleset_next'],*r['retired']]:
+            if request is None:continue
+            if 'attempt' in request and (type(request['attempt'])!=int or request['attempt']<1):
+                invalid('invalid request attempt')
+            if 'delivery' not in request:continue
+            d=request['delivery']
+            if (not isinstance(d,dict) or not {'outbox','block','key','wake','marker','attempts','next_retry','woken'}<=d.keys() or
+                any(not isinstance(d.get(k),str) or not d[k] for k in ('outbox','block','key')) or
+                not isinstance(d.get('wake'),list) or not d['wake'] or any(not isinstance(x,str) or not x for x in d['wake']) or
+                (d.get('marker') is not None and not isinstance(d['marker'],str)) or
+                type(d.get('attempts'))!=int or d['attempts']<0 or type(d.get('next_retry')) not in (int,float) or
+                not math.isfinite(d['next_retry']) or d['next_retry']<0 or type(d.get('woken'))!=bool):
+                # Only a well-formed surrounding lifecycle may release a broken
+                # delivery for a fresh request. Malformed authority is preserved.
+                invalid('invalid delivery receipt',r if request is r['active'] else None)
         return r
 
     def save(self,data):
@@ -58,7 +90,7 @@ class Requests:
         if not execution:return None
         data=self.load() if data is None else data
         invalid=[r for r in data['retired'] if r['kind']=='OWN-RULESET-PRE' and r['pr']==execution.get('pr') and
-                 r['head']==execution.get('head') and 're-request' in r.get('reason','')]
+                 r['head']==execution.get('head') and (r.get('invalidates_ruleset') is True or 're-request' in r.get('reason',''))]
         if any(execution.get('recorded_at',0)<=r['ended'] for r in invalid):return None
         return execution
 
@@ -67,6 +99,22 @@ class Requests:
         row=next((r for r in rows if r['number']==execution.get('pr') and r['head']==execution.get('head')),None)
         if row is None or not ready(row):return None
         return self.valid_execution(execution,data)
+
+    def retire(self,data,current,reason,invalidates_ruleset=False):
+        data['retired'].append(dict(current,reason=reason,ended=self.now,
+                                    invalidates_ruleset=invalidates_ruleset))
+        data['active']=None
+        # The existing github asker consults this marker before reaching reserve.
+        # Clearing only transient attempts lets it revalidate the unchanged head.
+        if current['kind']=='GITHUB-APPROVAL' and reason in ('12h expired','head behind main, red or review no longer PASS'):
+            (self.root/'github-asked'/f"{current['pr']}-{current['head']}").unlink(missing_ok=True)
+
+    def expire(self,data):
+        current=data['active']
+        if current and self.now-current['requested']>=TTL:
+            self.retire(data,current,'12h expired',current['kind']=='OWN-RULESET-PRE')
+            return True
+        return False
 
     def refresh(self,data,rows,ruleset_execution=None):
         ruleset_execution=self.current_execution(rows,ruleset_execution,data)
@@ -86,14 +134,14 @@ class Requests:
             elif not ready(row):reason='head behind main, red or review no longer PASS'
             elif current['kind']=='GITHUB-APPROVAL' and row.get('approved'):reason='answered'
             if reason:
-                data['retired'].append(dict(current,reason=reason,ended=self.now));data['active']=None
+                self.retire(data,current,reason,current['kind']=='OWN-RULESET-PRE' and reason!='ruleset executed; named B3B head next')
         nxt=data['ruleset_next']
         if nxt:
             row=next((r for r in rows if r['number']==nxt['pr']),None)
             if row is None or row.get('state')=='MERGED':data['ruleset_next']=None
             elif row.get('collection_error') and self.now-nxt['requested']<TTL:pass
             elif row['head']!=nxt['head'] or not ready(row) or self.now-nxt['requested']>=TTL:
-                data['retired'].append(dict(nxt,reason='ruleset successor changed/unready/12h expired; re-request new ready head',ended=self.now))
+                data['retired'].append(dict(nxt,reason='ruleset successor changed/unready/12h expired; re-request new ready head',ended=self.now,invalidates_ruleset=True))
                 data['ruleset_next']=None
         return data
 
@@ -160,11 +208,15 @@ class Requests:
             successor_approval=(successor and kind=='GITHUB-APPROVAL' and successor['pr']==row['number'] and successor['head']==row['head'])
             if data['active'] or (successor and not successor_approval):
                 raise ValueError('another owner request/pause is outstanding')
-            if any(r.get('github') and r.get('approved') and ready(r) for r in rows):
+            if any(r.get('github') and r.get('approved') for r in ordered(rows)):
                 raise ValueError('approved .github winner must merge before the next request')
-            if kind!='OWN-RULESET-PRE' and any(r['kind']==kind and r['pr']==row['number'] and r['head']==row['head'] for r in data['retired']):
+            if kind!='OWN-RULESET-PRE' and any(r['kind']==kind and r['pr']==row['number'] and r['head']==row['head'] and r.get('reason') not in
+                ('12h expired','head behind main, red or review no longer PASS') for r in data['retired']):
                 raise ValueError('retired request needs a new up-to-date green head')
-            data['active']=dict(kind=kind,pr=row['number'],head=row['head'],requested=self.now)
+            attempt=1+sum(r['kind']==kind and r['pr']==row['number'] and r['head']==row['head'] for r in data['retired'])
+            data['active']=dict(kind=kind,pr=row['number'],head=row['head'],requested=self.now,attempt=attempt)
+            if kind=='GITHUB-APPROVAL' and row.get('diff'):
+                data['active']['diff']=row['diff']
             self.save(data)
             return data['active']
 
@@ -206,19 +258,32 @@ def publish_question(outbox,block,key,wake,marker=None,state=None):
     with q.transaction():
         data=q.load()
         if not data['active']:raise ValueError('delivery needs active reservation')
+        key=key+'-attempt-'+str(data['active'].get('attempt',1))
         data['active']['delivery']=dict(outbox=str(outbox),block=block,key=key,wake=list(wake),
             marker=str(marker) if marker is not None else None,attempts=0,next_retry=0,woken=False)
         q.save(data)
-    _deliver(q)
+    _deliver(q,revalidate=False)
 
 
-def _deliver(q):
+def _deliver(q,revalidate=True,repo='/home/khalid/work/baloot-platform'):
     # Caller holds merge lock; request transaction makes the retry receipt atomic.
     with q.transaction():
-        data=q.load();active=data['active'];alert=q.root/'enforcement-question-alert.json'
-        if active and q.now-active['requested']>=TTL:
-            data['retired'].append(dict(active,reason='12h expired',ended=q.now))
-            data['active']=None;q.save(data);alert.unlink(missing_ok=True);return 0
+        alert=q.root/'enforcement-question-alert.json'
+        try:data=q.load()
+        except MalformedDelivery as exc:
+            # Preserve exact invalid bytes before releasing an unacknowledged
+            # outbox intent. No owner answer/approval is changed or invented.
+            fd,backup=tempfile.mkstemp(prefix='owner-request.invalid-',dir=q.root)
+            with os.fdopen(fd,'wb') as f:
+                f.write(q.path.read_bytes());f.flush();os.fsync(f.fileno())
+            data=exc.data;active=data['active']
+            if active['kind']=='GITHUB-APPROVAL':
+                (q.root/'github-asked'/f"{active['pr']}-{active['head']}").unlink(missing_ok=True)
+            data['active']=None;q.save(data);return 1
+        except (OSError,ValueError,KeyError,TypeError):return 1
+        active=data['active']
+        if q.expire(data):
+            q.save(data);alert.unlink(missing_ok=True);return 0
         delivery=active.get('delivery') if active else None
         if active and not delivery:
             # Recovery for a killed publisher between reservation and intent.
@@ -229,6 +294,26 @@ def _deliver(q):
         if not delivery or delivery['woken']:
             alert.unlink(missing_ok=True);return 0
         if delivery['next_retry']>q.now:return 0
+        if revalidate:
+            try:
+                from merge_slot import collect, ruleset_execution
+                rows=collect(repo,q.root,active['pr'])
+                if any(r.get('collection_error') for r in rows):raise ValueError('readiness evidence unavailable')
+                execution=ruleset_execution(q.root,repo) if (active['kind']=='OWN-RULESET-PRE' or
+                    any(r.get('task_code')=='CI-READY-2-P1B3B' for r in rows)) else None
+                target=next((r for r in rows if r['number']==active['pr']),None)
+                if target and active['kind']=='GITHUB-APPROVAL' and target['head']==active['head']:
+                    if not active.get('diff') or target.get('diff')!=active['diff']:
+                        q.retire(data,active,'head behind main, red or review no longer PASS')
+                        q.save(data);alert.unlink(missing_ok=True);return 0
+                    if target.get('task_code')=='CI-READY-2-P1B3B' and not q.current_execution(rows,execution,data):
+                        raise ValueError('ruleset successor proof unavailable')
+                q.refresh(data,rows,execution);q.save(data)
+                if data['active'] is None:
+                    alert.unlink(missing_ok=True);return 0
+            except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as exc:
+                alert.write_text(json.dumps(dict(severity='WARN',reason=f'owner question readiness unavailable: {exc}'))+'\n')
+                return 1
         try:
             token='<!-- OWNER-REQUEST:'+delivery['key']+' -->'
             outbox=Path(delivery['outbox'])

@@ -239,17 +239,39 @@ def tick(report, a):
                                             'origin/main^{commit}'], text=True, timeout=30).strip()
             if not re.fullmatch('[0-9a-f]{40}', base):
                 raise ValueError('repository base is not a commit SHA')
+            env = dict(os.environ, PILOT_ROOT=str(a.root), PILOT_REPO=str(a.repo),
+                       BALOOT_STATE=str(a.state), PILOT_ISOLATION_STATE=str(a.state))
             evidence = None
+            questions = []
             if remedy == 'AGREEMENT':
                 evidence_path = a.evidence_dir/(sid+'.json')
-                if not evidence_path.is_file():
-                    log(a.root, sid, 'SKIP agreement inputs missing')
-                    continue
+                if not os.path.lexists(evidence_path):
+                    # Bootstrap and consume under this reservation and measured
+                    # base, so a second tick cannot change the base between them.
+                    command = [sys.executable, str(a.root/'sup/agreement_inputs.py'),
+                               '--slice-id', sid, '--base', base, '--repo', str(a.repo),
+                               '--tasks', str(a.plan.parent), '--state', str(a.state),
+                               '--output-dir', str(a.evidence_dir)]
+                    log(a.root, sid, 'AGREEMENT INPUTS EXEC '+json.dumps(command))
+                    rc = 1
+                    try:
+                        rc = run_child(command, env, fd, a.root, sid, 300)
+                        if rc == 0 and not evidence_path.is_file():
+                            raise ValueError('generator did not create agreement inputs')
+                    except (OSError, ValueError, subprocess.SubprocessError, InterruptedError) as error:
+                        rc = 1
+                        log(a.root, sid, 'AGREEMENT INPUTS ERROR '+str(error))
+                    log(a.root, sid, 'AGREEMENT INPUTS RESULT rc='+str(rc))
+                    if rc != 0:
+                        return rc
                 evidence = json.loads(evidence_path.read_text())
+                questions = evidence.get('open_questions', [])
+                if not isinstance(questions, list) or not all(isinstance(q, str) for q in questions):
+                    raise ValueError('open_questions must be a list of strings')
                 signature = digest(dict(slice=s, evidence=evidence, base=base, plan_scope=scope))
                 last = a.agreements/'.rounds'/sid/'last.json'
                 previous = json.loads(last.read_text()) if last.exists() else {}
-                if previous.get('signature') == signature and previous.get('status') in ('owner-decision', 'escalated'):
+                if not questions and previous.get('signature') == signature and previous.get('status') in ('owner-decision', 'escalated'):
                     log(a.root, sid, 'SKIP unchanged agreement '+previous['status'])
                     continue
             identity = dict(slice=s, request=remedy, packet=hashlib.sha256(raw).hexdigest(),
@@ -277,6 +299,19 @@ def tick(report, a):
             log(a.root, sid, remedy+' START input='+key)
             rc = 1
             try:
+                if questions:
+                    # The channel binds this stable key to the exact question
+                    # bytes and handles deduplication/uncertain delivery durably.
+                    for question in dict.fromkeys(questions):
+                        question_key = 'AGREEMENT-INPUTS '+sid+' question='+hashlib.sha256(question.encode()).hexdigest()
+                        command = ['bash', str(a.root/'sup/owner-ask.sh'), question_key, question]
+                        log(a.root, sid, 'AGREEMENT OWNER-ASK EXEC '+json.dumps(command, ensure_ascii=False))
+                        rc = 1
+                        rc = run_child(command, env, fd, a.root, sid, 300)
+                        log(a.root, sid, 'AGREEMENT OWNER-ASK RESULT rc='+str(rc))
+                        if rc != 0:
+                            break
+                    return rc  # finally seals the attempt; never start a debate
                 if replacement is not None:
                     if path.read_bytes() != raw:
                         raise ValueError('packet changed before administrative rewrite')
@@ -305,8 +340,6 @@ def tick(report, a):
                     command += ['--base', base]
                     timeout = 21600
                 log(a.root, sid, 'EXEC '+json.dumps(command))
-                env = dict(os.environ, PILOT_ROOT=str(a.root), PILOT_REPO=str(a.repo),
-                           BALOOT_STATE=str(a.state), PILOT_ISOLATION_STATE=str(a.state))
                 rc = run_child(command, env, fd, a.root, sid, timeout)
             except (OSError, ValueError, subprocess.SubprocessError, InterruptedError) as error:
                 log(a.root, sid, remedy+' ERROR '+str(error))

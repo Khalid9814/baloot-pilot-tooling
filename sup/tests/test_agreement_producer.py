@@ -164,13 +164,42 @@ class ProducerTests(unittest.TestCase):
         self.assertIn('EXPECTED_FILES header missing or not an exact list', first['reason'])
         self.assertFalse(self.reviewed)
         self.assertFalse(self.posted)
-        self.assertEqual(pa.document(Path(first['directory'])/'claude-position.md')[1], malformed)
+        self.assertEqual(pa.document(Path(first['directory'])/'claude-position.rejected.md')[1], malformed)
+        self.assertFalse((Path(first['directory'])/'claude-position.md').exists())
+        rejected = Path(first['directory'])/'claude-position.rejected.md'
+        self.assertEqual(rejected.stat().st_mode & 0o777, 0o444)
+        saved = json.loads((Path(first['directory'])/'status.json').read_text())
+        self.assertEqual(saved['rejected_answers'], {rejected.name: pa.sha(rejected)})
+        self.assertFalse((Path(first['directory'])/'packet.md').exists())
         self.p.launch = original_launch
         second = self.produce()  # No manual retry flag or corrected input required.
         self.assertEqual(second['status'], 'agreed', second)
         self.assertNotEqual(first['directory'], second['directory'])
         self.assertEqual(self.launched, ['Codex', 'Claude', 'Codex', 'Claude'])
-        self.assertEqual(pa.document(Path(first['directory'])/'claude-position.md')[1], malformed)
+        self.assertEqual(pa.document(Path(first['directory'])/'claude-position.rejected.md')[1], malformed)
+        self.assertFalse((Path(first['directory'])/'claude-position.md').exists())
+
+    def test_launcher_rejection_is_hashed_but_never_used_as_position(self):
+        raw = (SUP/'tests/fixtures/claude-position-prose.md').read_bytes()
+        def launch(directory, agent):
+            if agent == 'Codex':
+                return self.launch(directory, agent)
+            rejected = directory/'claude-position.rejected.md'
+            rejected.write_bytes(raw)
+            rejected.chmod(0o444)
+            raise subprocess.CalledProcessError(1, ['position'])
+        self.p.launch = launch
+        out = self.produce()
+        directory = Path(out['directory'])
+        rejected = directory/'claude-position.rejected.md'
+        self.assertEqual(out['status'], 'failed')
+        self.assertEqual(rejected.read_bytes(), raw)
+        self.assertEqual(out['rejected_answers'], {rejected.name: pa.sha(rejected)})
+        self.assertEqual(json.loads((directory/'status.json').read_text()), out)
+        self.assertFalse((directory/'claude-position.md').exists())
+        self.assertFalse((directory/'packet.md').exists())
+        self.assertFalse(self.reviewed)
+        self.assertFalse(self.posted)
 
     def test_first_executable_wait_warns_after_thirty_minutes_and_resets(self):
         report = dict(result='PACKET_REQUEST', packet_requests=[dict(slice_id='S1', request='AGREEMENT')])

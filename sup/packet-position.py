@@ -16,7 +16,7 @@ import sys
 import tempfile
 import time
 import uuid
-from packet_agreement import document, sha
+from packet_agreement import document, sha, retain_rejected
 from isolation_audit import verify
 from pilot_git import environment as git_environment
 from isolate import guarded_popen, close_control
@@ -72,7 +72,7 @@ def acquire(a, deadline):
         answer = work.parent/(work.name+'.answer')
         try:
             command = ['nice','-n','15','python3',str(ROOT/'sup/isolate.py'),'--profile','position',
-                       '--position-agent',a.agent,'--flow','position','--docs','--base',base,
+                       '--position-agent',a.agent,'--rejected-output',str(a.directory/(agent+'-position.rejected.md')),'--flow','position','--docs','--base',base,
                        '--inputs-sha256',ih,'--','codex','exec','--skip-git-repo-check','-m',a.model,
                        '-s','read-only','-C',str(work),'-o',str(answer),'-']
             run_owned(command,deadline=deadline,phase='position',stdin=subprocess.DEVNULL)
@@ -98,6 +98,9 @@ def acquire(a, deadline):
                     raise
             print(json.dumps(dict(position=str(output),evidence=str(evidence_dest),run_id=meta['run_id'],sha256=sha(output))))
             return 0
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+            retain_rejected(answer, a.directory/(agent+'-position.rejected.md'))
+            raise
         finally:
             answer.unlink(missing_ok=True)
 

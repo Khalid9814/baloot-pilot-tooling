@@ -5,6 +5,7 @@ path mentions and their creation order never determine contamination.
 """
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 from isolation_audit import verify
@@ -17,6 +18,25 @@ ATTESTATION = 'written from inputs.md only; I have not read any packet'
 
 def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def retain_rejected(answer, destination):
+    """Keep raw rejected bytes as read-only evidence, never as a position artifact."""
+    answer, destination = Path(answer), Path(destination)
+    if answer.is_symlink() or not answer.is_file():
+        return None
+    raw = answer.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    if os.path.lexists(destination):
+        # Repeated failures in the same round must never replace earlier evidence.
+        destination = destination.with_name(destination.stem+'-'+digest+destination.suffix)
+    if destination.is_file() and not destination.is_symlink() and destination.read_bytes() == raw:
+        destination.chmod(0o444)
+        return destination
+    with destination.open('xb') as out:
+        os.fchmod(out.fileno(), 0o444)
+        out.write(raw)
+    return destination
 
 
 def document(path):

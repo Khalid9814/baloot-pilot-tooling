@@ -161,30 +161,37 @@ def position_checks(directory, base):
     """Verify launcher proof before any reconciliation; full check runs before posting."""
     ih = pa.sha(directory/'inputs.md'); runs = set(); instances = set(); bodies = {}
     for agent in ('Codex', 'Claude'):
-        name = agent.lower()+'-position.md'; meta, body = pa.document(directory/name)
-        ev = directory/(agent.lower()+'-isolation'); receipt = verify(ev)
-        cfg = json.loads((ev/'config.json').read_text())
-        pa.require(meta.get('author') == agent and meta.get('fresh') is True and
-                   meta.get('role') == 'independent-position' and meta.get('attestation') == pa.ATTESTATION,
-                   'fresh independent position required')
-        pa.require(meta.get('inputs_sha256') == ih and cfg.get('position') == dict(base=base, inputs_sha256=ih),
-                   'position inputs/base differs')
-        pa.require(meta.get('run_id') == receipt['run_id'] and receipt['run_id'] not in runs,
-                   'position run reused/differs')
-        pa.require(meta.get('instance_id') and meta['instance_id'] not in instances and
-                   cfg.get('instance_id') == meta['instance_id'] and cfg.get('position_agent') == agent,
-                   'position instance/agent differs')
-        pa.require(cfg.get('profile') == 'position' and cfg.get('extra_mounts', []) == [] and
-                   set(cfg['hosts']) <= POSITION_HOSTS | {'mcp.context7.com', 'api.anthropic.com'} and
-                   surface(cfg) == {k:cfg[k] for k in ('mounts', 'skeleton_dirs')}, 'position surface differs')
-        pa.require(meta.get('time') == cfg.get('position_time') and
-                   re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z', meta.get('time', '')) and
-                   (ev/'answer.sha256').read_text().strip() == pa.sha(directory/name), 'position output/time differs')
+        name = agent.lower()+'-position.md'
         try:
-            pa.validate_position(body)
-        except ValueError as error:
-            raise ValueError(agent+' malformed position: '+str(error)) from error
-        runs.add(receipt['run_id']); instances.add(meta['instance_id']); bodies[agent] = body
+            meta, body = pa.document(directory/name)
+            ev = directory/(agent.lower()+'-isolation'); receipt = verify(ev)
+            cfg = json.loads((ev/'config.json').read_text())
+            pa.require(meta.get('author') == agent and meta.get('fresh') is True and
+                       meta.get('role') == 'independent-position' and meta.get('attestation') == pa.ATTESTATION,
+                       'fresh independent position required')
+            pa.require(meta.get('inputs_sha256') == ih and cfg.get('position') == dict(base=base, inputs_sha256=ih),
+                       'position inputs/base differs')
+            pa.require(meta.get('run_id') == receipt['run_id'] and receipt['run_id'] not in runs,
+                       'position run reused/differs')
+            pa.require(meta.get('instance_id') and meta['instance_id'] not in instances and
+                       cfg.get('instance_id') == meta['instance_id'] and cfg.get('position_agent') == agent,
+                       'position instance/agent differs')
+            pa.require(cfg.get('profile') == 'position' and cfg.get('extra_mounts', []) == [] and
+                       set(cfg['hosts']) <= POSITION_HOSTS | {'mcp.context7.com', 'api.anthropic.com'} and
+                       surface(cfg) == {k:cfg[k] for k in ('mounts', 'skeleton_dirs')}, 'position surface differs')
+            pa.require(meta.get('time') == cfg.get('position_time') and
+                       re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z', meta.get('time', '')) and
+                       (ev/'answer.sha256').read_text().strip() == pa.sha(directory/name), 'position output/time differs')
+            try:
+                pa.validate_position(body)
+            except ValueError as error:
+                raise ValueError(agent+' malformed position: '+str(error)) from error
+            runs.add(receipt['run_id']); instances.add(meta['instance_id']); bodies[agent] = body
+        except (OSError, ValueError, KeyError, TypeError):
+            rejected = pa.retain_rejected(directory/name, directory/(agent.lower()+'-position.rejected.md'))
+            if rejected is not None:
+                (directory/name).unlink()
+            raise
     return bodies
 
 
@@ -255,7 +262,14 @@ class Producer:
             inputs = build_inputs(s, evidence, self.base, self.owner_source, self.primary_source)
             write_doc(directory/'inputs.md', inputs)
             for agent in ('Codex', 'Claude'):
-                self.launch(directory, agent)
+                try:
+                    self.launch(directory, agent)
+                except (OSError, ValueError, KeyError, TypeError, RuntimeError, Fatal, subprocess.SubprocessError):
+                    position = directory/(agent.lower()+'-position.md')
+                    rejected = pa.retain_rejected(position, directory/(agent.lower()+'-position.rejected.md'))
+                    if rejected is not None:
+                        position.unlink()
+                    raise
             bodies = position_checks(directory, self.base)
             if inputs['open_questions']:
                 raise Disagreement('open owner intent/game-rule questions: '+repr(inputs['open_questions']))
@@ -336,6 +350,8 @@ class Producer:
                 p = directory/(agent.lower()+'-position.md')
                 parts.append('\n## '+agent+' position\n'+(p.read_text() if p.exists() else 'Not available; no position was invented.'))
             escalation.write_text('\n'.join(parts)+'\n')
+        status['rejected_answers'] = {p.name: pa.sha(p) for p in sorted(directory.glob('*-position.rejected*.md'))
+                                      if p.is_file() and not p.is_symlink()}
         atomic_json(directory/'status.json', status); atomic_json(last, status)
         return status
 

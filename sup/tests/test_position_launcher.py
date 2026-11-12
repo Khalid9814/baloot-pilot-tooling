@@ -53,7 +53,7 @@ class PositionLauncherTests(unittest.TestCase):
             ih=hashlib.sha256((work/'inputs.md').read_bytes()).hexdigest()
             state=root/'state';state.mkdir();(state/'isolation-mode').write_text('shadow')
             decoy=root/'candidate-packet.md';decoy.write_text('forbidden candidate')
-            answer=root/'answer';js=root/'position-fixture.js'
+            answer=root/'codex-position.md';rejected=root/'codex-position.rejected.md';js=root/'position-fixture.js'
             script='set -eu; cat inputs.md repo/README.md; git -C repo status --porcelain; '
             if real:script+='if touch forbidden-write 2>/dev/null; then exit 91; fi; if cat '+str(decoy)+' 2>/dev/null; then exit 92; fi; '
             js.write_text('const fs=require("fs"),cp=require("child_process");\n'+
@@ -76,7 +76,7 @@ class PositionLauncherTests(unittest.TestCase):
                 def serve_forever(self):pass
                 def stop(self):
                     with self.path.open('a') as out:out.write(json.dumps(dict(self.row,seq=2,event='complete',ok=True))+'\n')
-            argv=['isolate.py','--profile','position','--flow','position','--docs','--base',base,'--inputs-sha256',ih,'--','codex','exec','-m','fixture','-s','read-only','-C',str(work),'-o',str(answer),'-']
+            argv=['isolate.py','--profile','position','--rejected-output',str(rejected),'--flow','position','--docs','--base',base,'--inputs-sha256',ih,'--','codex','exec','-m','fixture','-s','read-only','-C',str(work),'-o',str(answer),'-']
             with contextlib.ExitStack() as stack:
                 for obj,name,value in [(isolate,'STATE',state),(isolate,'configuration',cfg),(sys,'argv',argv),
                                         (sys,'stdin',Sink()),(sys,'stdout',Sink()),(sys,'stderr',Sink())]:
@@ -90,6 +90,9 @@ class PositionLauncherTests(unittest.TestCase):
                 evidence=next((state/'isolation').iterdir())
                 receipt=json.loads((evidence/'receipt.json').read_text())
                 self.assertIn(failure, receipt['reason'])
+                self.assertTrue(rejected.is_file())
+                self.assertEqual(rejected.read_bytes(), ('```json\n{"author":"Codex"}\n```\n'+body).encode())
+                self.assertEqual(rejected.stat().st_mode & 0o777, 0o444)
                 self.assertFalse(answer.exists())
                 self.assertFalse((evidence/'answer.sha256').exists())
                 self.assertFalse(list(state.glob('ESCALATE-*')))

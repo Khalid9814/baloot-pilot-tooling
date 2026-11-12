@@ -62,7 +62,8 @@ def position_template():
 
 def position_contract():
     return ('POSITION ANSWER CONTRACT (identical for both agents):\n'
-            'Immediately after the required fenced JSON metadata record, the answer body MUST start '
+            'After the required fenced JSON metadata record, an optional blank line (or whitespace-only '
+            'lines) may precede the header block. The answer body MUST start '
             'with the following literal header template. Replace every value; keep every key in exactly '
             'this order. Write one nonempty KEY: value line per key, with no blank lines, preamble, '
             'Markdown headings, bullets or code fences inside the block. EXPECTED_FILES must be a '
@@ -78,6 +79,10 @@ def position_contract():
 def validate_position(body):
     """Validate agent output, never rewrite it or infer paths from Markdown prose."""
     lines = body.splitlines()
+    start = 0
+    while start < len(lines) and not lines[start].strip():
+        start += 1
+    lines = lines[start:]
     expected = [line for line in lines if line.startswith('EXPECTED_FILES:')]
     if len(expected) != 1:
         raise ValueError('EXPECTED_FILES header missing or not an exact list: missing or repeated header')

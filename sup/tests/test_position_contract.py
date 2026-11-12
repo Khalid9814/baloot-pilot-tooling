@@ -29,6 +29,25 @@ class PositionContractTests(unittest.TestCase):
         self.assertEqual(fields['UNRESOLVED_QUESTIONS'], 'none')
         self.assertEqual(ap.exact_files(self.compliant()), {'docs/x.md'})
 
+    def test_optional_blank_lines_between_metadata_and_headers(self):
+        import tempfile
+        for separator in ('', '\n', ' \t\n\t\n'):
+            with self.subTest(separator=separator), tempfile.TemporaryDirectory() as tmp:
+                answer = Path(tmp)/'answer.md'
+                answer.write_text('```json\n{}\n```\n'+separator+self.compliant())
+                _, body = pa.document(answer)
+                self.assertEqual(pa.validate_position(body)['EXPECTED_FILES'], '["docs/x.md"]')
+
+    def test_heading_bullet_and_prose_before_block_still_refused(self):
+        for prefix in ('# Position', '- Position', 'Here is my position:'):
+            with self.subTest(prefix=prefix), self.assertRaisesRegex(ValueError, 'ISSUE_NUMBER'):
+                pa.validate_position(' \n'+prefix+'\n'+self.compliant())
+
+    def test_blank_line_inside_block_still_refused(self):
+        for blank in ('', ' \t'):
+            with self.subTest(blank=blank), self.assertRaisesRegex(ValueError, 'TASK_CODE'):
+                pa.validate_position(self.compliant().replace('TASK_CODE:', blank+'\nTASK_CODE:'))
+
     def test_json_bad_paths_refused_by_the_producer_parser(self):
         for paths in (['../escape.md'], ['/absolute.md'], ['docs/*.md'], ['docs/./x.md'],
                       ['docs/good.md', 'docs/bad path.md'], [7], []):

@@ -62,6 +62,37 @@ class Position(unittest.TestCase):
         self.assertTrue((self.directory/'codex-isolation/receipt.json').is_file())
         self.assertTrue((self.directory/'codex-position.md').is_file())
 
+    def test_rejected_binding_keeps_raw_answer_out_of_position(self):
+        original = self.command
+        def bad_binding(argv, **kwargs):
+            result = original(argv, **kwargs)
+            if any('isolate.py' in str(a) for a in argv):
+                (self.evidence/'answer.sha256').write_text('wrong hash')
+            return result
+        with patch.object(self, 'command', side_effect=bad_binding):
+            with self.assertRaisesRegex(ValueError, 'binding differs'):
+                self.invoke()
+        rejected = self.directory/'codex-position.rejected.md'
+        raw = rejected.read_bytes()
+        self.assertIn(b'Position\n', raw)
+        self.assertEqual(rejected.stat().st_mode & 0o777, 0o444)
+        self.assertFalse((self.directory/'codex-position.md').exists())
+        self.assertFalse((self.directory/'codex-isolation').exists())
+
+    def test_repeated_rejections_never_overwrite_evidence(self):
+        source = self.root/'answer'
+        destination = self.directory/'claude-position.rejected.md'
+        source.write_bytes(b'first\r\n')
+        first = position.retain_rejected(source, destination)
+        source.write_bytes(b'second\n')
+        second = position.retain_rejected(source, destination)
+        self.assertNotEqual(first, second)
+        self.assertEqual(first.read_bytes(), b'first\r\n')
+        self.assertEqual(second.read_bytes(), b'second\n')
+        self.assertEqual(position.retain_rejected(source, destination), second)
+        self.assertEqual(first.stat().st_mode & 0o777, 0o444)
+        self.assertEqual(second.stat().st_mode & 0o777, 0o444)
+
     def test_F194_git_and_model_acquisition_both_have_an_overall_deadline(self):
         self.assertTrue(callable(getattr(position,'run_owned',None)))
         for phase in ['clone','position']:

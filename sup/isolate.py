@@ -335,6 +335,7 @@ def main():
     parser.add_argument('--prove', action='store_true')
     parser.add_argument('--verify')
     parser.add_argument('--profile', choices=['task', 'position'], default='task')
+    parser.add_argument('--rejected-output', type=Path, help='read-only rejected position evidence destination')
     parser.add_argument('--position-agent', choices=['Codex', 'Claude'], default='Codex')
     parser.add_argument('--flow', choices=FLOWS)
     parser.add_argument('--workspace')
@@ -343,6 +344,8 @@ def main():
     parser.add_argument('--inputs-sha256')
     parser.add_argument('command', nargs=argparse.REMAINDER)
     options = parser.parse_args()
+    if options.rejected_output and options.profile != 'position':
+        parser.error('--rejected-output is only for position runs')
     if options.position_agent != 'Codex' and options.profile != 'position':
         parser.error('--position-agent is only for position runs')
     if options.verify:
@@ -574,6 +577,11 @@ def main():
             process.wait(timeout=10)
         if proxy:
             proxy.stop(); proxy = None
+        if options.profile == 'position' and result is not None:
+            from packet_agreement import retain_rejected
+            retain_rejected(result/'answer', evidence/'answer.rejected.md')
+            if options.rejected_output:
+                retain_rejected(result/'answer', options.rejected_output)
         write(evidence / 'config.json', config)
         failure_code = error.code if isinstance(error, TaskFailed) else 125
         seal(evidence, config, run_id, mode, failure_code,

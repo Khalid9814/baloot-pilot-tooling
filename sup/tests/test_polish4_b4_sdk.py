@@ -23,6 +23,7 @@ class SdkInventory(unittest.TestCase):
             for t in ('strace','socat','bwrap','node','codex','gh'):
                 p=bins/t;p.write_text('#!/bin/sh\necho fixture\n');p.chmod(0o755)
             (bins/'python3').symlink_to(sys.executable)
+            (root/'host_prerequisites.py').write_bytes((SUP/'host_prerequisites.py').read_bytes())
             script=root/'host-deps.sh';script.write_text((SUP/'host-deps.sh').read_text().replace('/opt/flutter',str(root/'absent')))
             env=dict(os.environ,HOME=str(home),BALOOT_BIN_DIR=str(bins));env.pop('FLUTTER_ROOT',None)
             def run():

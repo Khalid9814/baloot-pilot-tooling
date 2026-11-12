@@ -7,22 +7,18 @@
 # A lesson starts at "^<n>. " with n greater than every earlier lesson number (a numbered list inside a lesson is a continuation).
 # Usage: lessons-digest.py <standing-lessons.md> <digest.md>. The digest is rewritten only when its content changes.
 import os, re, sys, tempfile
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parent))
 
 WIDTH = 220
 
 
 def digest(text, width=WIDTH):
-    pre, lessons, cur, top = [], [], None, 0
-    for ln in text.splitlines():
-        m = re.match(r"^(\d+)\.(?:\s+|$)(.*)$", ln)
-        if m and int(m.group(1)) > top:
-            top = int(m.group(1)); cur = [top, [m.group(2)]]; lessons.append(cur)
-        elif cur is not None:
-            cur[1].append(ln)
-        elif ln.strip():
-            pre.append(ln.strip())
-    out = pre + [f"{n}. " + re.sub(r"\s+", " ", " ".join(x.strip() for x in parts)).strip()[:width] for n, parts in lessons]
-    return "\n".join(out) + "\n"
+    from lesson_inventory import inventory
+    lessons=inventory(text)
+    pre=text[:re.search(r'^\d+\.',text,re.M).start()].strip()
+    out=([pre] if pre else [])+[f"{n}. "+re.sub(r'\s+',' ',body)[:width] for n,body in lessons]
+    return "\n".join(out)+"\n"
 
 
 def main(src, dst):

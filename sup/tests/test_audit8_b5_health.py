@@ -12,7 +12,8 @@ from unittest.mock import patch
 SUP=Path(__file__).resolve().parents[1];sys.path.insert(0,str(SUP))
 import health_invariants as h
 
-ALL='python3-psutil present\npython3 present\nstrace present\nsocat present\nbwrap present\nnode present\ncodex present\ngh present\nflutter present\n'
+from sup.tests.host_deps_fixture import healthy
+ALL = healthy()
 
 
 class Health(unittest.TestCase):

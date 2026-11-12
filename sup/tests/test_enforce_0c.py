@@ -31,7 +31,7 @@ def slice_(sid,kind='CHECK',order=1,**kw):
 
 class FakeOwner:
     def __init__(self):self.answers={};self.lines=[];self.exact_ok=True
-    def answer(self,sid,r):
+    def answer(self,sid,r,point=None):
         if sid not in self.answers:raise ValueError('no owner answer')
         return self.answers[sid]
     def approved(self,sid,r):

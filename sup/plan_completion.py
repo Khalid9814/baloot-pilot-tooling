@@ -47,12 +47,19 @@ class Completion:
             self.problems[sid]=str(e);return None
 
     def point_answer(self,sid,point):
-        a=self.answer(sid)
-        if not a:return None
-        # The point must have its own answer, not an unrelated yes elsewhere.
-        pairs=re.findall(r'\('+str(point)+r'\)\s*[:=-]\s*(yes|no|نعم|لا)(?=\s|/|$)',a['answer'])
-        if len(pairs)!=1:return None
-        return dict(**{'class':'a'},answer='yes' if pairs[0] in ('yes','نعم') else 'no')
+        try:
+            rows=[r for r in self.records if r.get('sid',r.get('slice_id'))==sid]
+            if any(r.get('invalid') for r in rows):raise ValueError('malformed attempt for '+sid)
+            for row in sorted(rows,key=lambda r:int(r['attempt']),reverse=True):
+                if row['outcome'] not in ('PASS','DEFERRED','DISPOSITIONED'):return None
+                a=self.provider.owner.answer(sid,row,point=point)
+                pattern=r'\('+re.escape(str(point))+r'\)\s*[:=-]\s*(yes|no|نعم|لا)(?=\s|/|$)'
+                answers=re.findall(pattern,a['answer'])
+                if not answers:continue
+                if len(answers)!=1:return None
+                return dict(**{'class':'a'},answer='yes' if answers[0] in ('yes','نعم') else 'no')
+        except (ValueError,KeyError,TypeError,OSError) as error:self.problems[sid]=str(error)
+        return None
 
     def branch_answers(self,s):
         names=[s.get('conditional_on'),*(s.get('conditional_on_also') or [])]
@@ -402,6 +409,14 @@ class Completion:
 
     def _admission_problem(self,s,historical_pr=None):
         if s.get('scope_resolution_problem'):return s['scope_resolution_problem']
+        if historical_pr is None and hasattr(self.provider,'state'):
+            from task_terminal import problem
+            state=self.provider.state;packet=state/'plan-packets'/(s['slice_id']+'.md')
+            hold=state/'task-terminal'/(s['slice_id']+'.json')
+            if hold.exists():
+                if not packet.is_file():return 'terminal task hold requires a retained revised packet'
+                reason=problem(state,packet.read_bytes())
+                if reason:return reason
         if s['slice_id'] in self.deferred():return 'DEFERRED_BY_OWNER'
         if self.not_needed(s):return 'NOT_NEEDED: owner selected the other branch'
         if s.get('owner_gate') or s.get('owner_gate_item'):

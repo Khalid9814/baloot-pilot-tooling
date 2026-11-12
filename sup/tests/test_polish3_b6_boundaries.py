@@ -133,8 +133,18 @@ class SplitAck(Fixture):
         if split:
             (state/'split-7.md').write_text('# Split #7 rounds=10\nApproved split plan\n')
         else:
-            (state/'owner-continue-7').write_text(str(continuation)+'\n')
-        return self.run_cmd(['bash','-c',self.relocated('sup/ack.sh'),'ack','cycling-7','1','rounds=10 reviewed'])
+            from hashlib import sha256
+            from shutil import copyfile
+            (self.root/'sup').mkdir(exist_ok=True)
+            for name in ('owner_continuation.py','pr_lifecycle.py','plan_owner.py','plan_records.py','plan_branches.py','owner-ledger-chain.py'):
+                copyfile(SUP/name,self.root/'sup'/name)
+            incident=sha256(sha256((state/'ESCALATE-7').read_bytes()).hexdigest().encode()).hexdigest()
+            question=f'Continue repairs for Khalid9814/baloot-platform #7 after checkpoint={continuation} for 1 additional rounds incident sha256={incident}?'
+            env=owner_fixture.write(self.root,'- 2026-11-12T01:00:00Z OWNER chat CONTINUE-7 Question: «'+question+'» Answer verbatim: «yes»\n')
+            env['BALOOT_OWNER_LEDGER']=env['LEDGER']
+            (state/'owner-continue-7').write_text(json.dumps(dict(operation='continue',repo='Khalid9814/baloot-platform',pr=7,checkpoint=continuation,allowance=1,incident_sha256=incident,evidence_url='ledger:2026-11-12T01:00:00Z')))
+            os.utime(state/'ESCALATE-7',(1,1))
+        return self.run_cmd(['bash','-c',self.relocated('sup/ack.sh'),'ack','cycling-7','1','rounds=10 reviewed'],env=dict(os.environ,**(env if not split else {})))
 
     def test_G115_old_continuation_refuses_without_ack(self):
         r = self.ack(5)
@@ -159,13 +169,13 @@ class HostSdk(Fixture):
         for sdk, result in ((custom, 0), (default, 0)):
             (sdk/'bin').mkdir(parents=True)
             (sdk/'bin/cache').mkdir()
-            (sdk/'bin/cache/flutter.version.json').write_text('{"frameworkVersion":"fixture","channel":"stable"}')
+            (sdk/'bin/cache/flutter.version.json').write_text('{"frameworkVersion":"3.44.1","channel":"stable"}')
             f = sdk/'bin/flutter'; f.write_text(f'#!/bin/bash\necho SDK-{sdk.name}\nexit {result}\n'); f.chmod(0o755)
         env = dict(os.environ, HOME=str(home), FLUTTER_ROOT=str(custom), BALOOT_BIN_DIR=str(self.root/'bin'))
         for broken in (False, True):
             # G137/lesson 354: broken selected record cannot fall back to default.
             record=custom/'bin/cache/flutter.version.json'
-            record.write_text('invalid' if broken else '{"frameworkVersion":"fixture"}')
+            record.write_text('invalid' if broken else '{"frameworkVersion":"3.44.1"}')
             (custom/'bin/flutter').write_text('#!/bin/bash\necho CUSTOM\nexit '+str(9 if broken else 0)+'\n')
             r = self.run_cmd(['bash',str(SUP/'host-deps.sh')], env=env)
             self.assertEqual(r.returncode, 0)
@@ -173,7 +183,7 @@ class HostSdk(Fixture):
             self.assertIn('# flutter path='+str(custom/'bin/flutter'), r.stdout)
         # Same resolver when only a supplied custom SDK exists.
         (default/'bin/flutter').unlink()
-        (custom/'bin/cache/flutter.version.json').write_text('{"frameworkVersion":"fixture"}')
+        (custom/'bin/cache/flutter.version.json').write_text('{"frameworkVersion":"3.44.1"}')
         (custom/'bin/flutter').write_text('#!/bin/bash\nexit 0\n')
         self.assertIn('flutter present', self.run_cmd(['bash',str(SUP/'host-deps.sh')],env=env).stdout)
 

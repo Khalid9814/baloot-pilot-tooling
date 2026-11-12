@@ -106,6 +106,12 @@ def write_record(state,n,head,repo=None):
     comments=pages(f'issues/{n}/comments?per_page=100')
     record={k:value[k] for k in ('head','slice_id','objective','author','author_assessment','agreement','finding_sha256')}
     record['pr']=n
+    from historical_checks import contract
+    rules=p.api('rules/branches/main')
+    required=[x for rule in rules if rule.get('type')=='required_status_checks' for x in rule['parameters']['required_status_checks']]
+    ci=json.loads((Path(state)/f'ci-contract-{n}-{head}.json').read_bytes())
+    if ci.get('pr')!=n or ci.get('head')!=head:raise ValueError('task CI contract head differs')
+    record['required_check_contract']=contract(pr,code,required,ci['task_required_contexts'])
     record['source_decisions']=decisions
     record['source_independent_review']=value['independent_review']
     # Keep the validated authored references; re-posting a normalized copy

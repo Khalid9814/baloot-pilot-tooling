@@ -121,6 +121,8 @@ def configuration(cwd, profile='task'):
                 unsafe_git_metadata=unsafe_git_metadata, git_config_snapshot=controls,
                 cli=str(cli / 'bin/codex.js'), flags=CLI_FLAGS, sources=sources,
                 model_hosts_status='CHATGPT_ONLY_OBSERVED_20261111_HARNESS_PRODUCT_REQUAL_PENDING')
+    from executable_evidence import objects
+    config['executable_objects']=objects(cwd)
     config.update(surface(config))
     return config
 
@@ -160,8 +162,11 @@ def surface(config,path_factory=Path):
             path = dotgit / name
             if path.exists():
                 bind('ro-bind', str(path))
+    private={m['target']:m for m in config.get('private_dependencies',[])}
     for path in config['dependency_trees']:
-        bind('ro-bind', path)
+        if path in private:mounts.append(private[path])
+        else:bind('ro-bind', path)
+    for mount in config.get('database_capability',{}).get('mounts',[]):mounts.append(mount)
     for path in ('/usr/bin/gh', '/usr/bin/ssh', '/usr/bin/scp', '/usr/bin/sftp'):
         if path_factory(path).exists():
             bind('ro-bind', '/dev/null', path)
@@ -226,6 +231,7 @@ def sandbox(config, socket_path, answer_dir, args):
                GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL='/dev/null',
                NPM_CONFIG_CACHE='/tmp/npm', PUB_CACHE=config['home'] + '/.pub-cache',
                DO_NOT_TRACK='1', PYTHONDONTWRITEBYTECODE='1')
+    env.update(config.get('database_capability',{}).get('environment',{}))
     for name, value in env.items():
         cmd += ['--setenv', name, value]
     if config.get('position_agent') == 'Claude':

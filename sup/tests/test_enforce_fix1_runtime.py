@@ -53,6 +53,8 @@ class RuntimeMerge(unittest.TestCase):
         record['independent_review']=self.reference(BASE+'3',raw)
         raw=self.publish_comment(dict(author=person('supervisor','sup'),scope=['a.txt']),BASE+'5','agreement','supervisor:sup')
         record['agreement']=dict(url=BASE+'5',sha256=sha(raw))
+        from historical_checks import contract
+        record['required_check_contract']=contract(self.pr,'S',[dict(context='quality')],[])
         raw=self.publish_comment(record,BASE+'4','merge-record','Codex:writer')
         self.pr['body']='(S)\nMERGE_RECORD: '+BASE+'4 '+sha(raw)
         self.data['comments']=self.comments

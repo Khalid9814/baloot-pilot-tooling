@@ -46,6 +46,7 @@ class Prep(unittest.TestCase):
         self.repo = self.root / 'repo'
         (self.root / 'work/repo').symlink_to(self.repo)
         install(self.root/'tools/sup')
+        (self.root/'tools/sup/queue_readiness.py').write_text('raise SystemExit(0)\n') # other cases exercise reservation lifetime; c3 covers the full readiness evaluator
         self.sh('git init -q; git config user.email fixture@example.invalid; git config user.name Fixture; '
                 'echo initial > source; git add source; git commit -qm initial; '
                 'git update-ref refs/remotes/origin/main HEAD')

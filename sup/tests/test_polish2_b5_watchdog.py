@@ -28,6 +28,8 @@ class Detector(Fixture):
         sync.unlink()
         self.assertIn('sync-mismatch', self.run_watchdog()['alerts'])
         (commands/'success.out').write_text('ap3-sync done\nSYNC-VERIFY OK\n')
+        self.assertIn('sync-mismatch', self.run_watchdog()['alerts'])
+        (self.state/'sync-result.json').write_text(json.dumps(dict(version=1,status='ok',observed=time.time(),code_generation='a'*64,state_revision='b'*64,pr_revisions={})))
         self.assertNotIn('sync-mismatch', self.run_watchdog()['alerts'])
 
     def test_g161_adoption_uses_current_invocation(self):

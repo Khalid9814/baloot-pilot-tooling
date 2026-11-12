@@ -16,7 +16,7 @@ def reconcile(state,record):
     if record.get('version')!=1 or not isinstance(files,dict) or any(not PATTERN.fullmatch(n) for n in files):raise ValueError('invalid decision inventory')
     if snapshot_digest(files)!=record['generation']:raise ValueError('inventory generation differs')
     decoded={name:base64.b64decode(raw,validate=True) for name,raw in files.items()}
-    with (state/'.decision-inventory.lock').open('a') as lock:
+    with (state/'.claimlock.mutex').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         # Invalidate first: interruption never leaves a verified partial generation.
         (state/'decision-inventory.json').unlink(missing_ok=True)

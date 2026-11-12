@@ -30,7 +30,10 @@ for _pk in "$S"/priority-queue/*.md "$S"/dedicated-queue/*.md "$S"/priority-task
   grep -qE "^- 20[0-9-]+T[0-9:]+Z OWNER chat LIGHT-GATE Question: «[^»]*\(20a\)[^»]*» Answer verbatim: «(نعم|اعتمد|اعتمده|موافق|نعم اعتمده|نعم عمّمه|عمّمه)»" /home/khalid/work/codex-tasks/claude-ledger.md 2>/dev/null || continue   # lesson 231: anchored, affirmative only
   _code=$(grep -m1 "^TASK_CODE:" "$_pk" | sed "s/^TASK_CODE:[[:space:]]*//" | tr -cd "A-Za-z0-9._-")
   [ -n "$_code" ] && [ ! -e "$S/github-ci-only-task-$_code" ] || continue
-  echo "packet $(basename "$_pk") declares LOCAL GATE owner exception (#1527 c6699296350; lesson 139)" > "$S/github-ci-only-task-$_code"
+  (
+    exec 7> "$S/.claimlock.mutex"; flock -w 30 7 || exit 1
+    echo "packet $(basename "$_pk") declares LOCAL GATE owner exception (#1527 c6699296350; lesson 139)" > "$S/github-ci-only-task-$_code.tmp" && mv "$S/github-ci-only-task-$_code.tmp" "$S/github-ci-only-task-$_code"
+  ) || exit 1
   echo "$(date -u +%FT%TZ) light-gate-sync: task $_code -> light gate (packet declares the owner exception)" >> "$LOG"
 done
 codes=$(ls "$S"/github-ci-only-task-* 2>/dev/null | sed 's/.*github-ci-only-task-//' || true)
@@ -45,7 +48,10 @@ while IFS=$'\t' read -r n a t; do
   # Lesson 236: an affirmative global (20a) LIGHT-GATE answer covers every open autopilot PR, not only queued packets.
   [ -z "$reason" ] && grep -qE "^- 20[0-9-]+T[0-9:]+Z OWNER chat LIGHT-GATE Question: «[^»]*\(20a\)[^»]*» Answer verbatim: «(نعم|اعتمد|اعتمده|موافق|نعم اعتمده|نعم عمّمه|عمّمه)»" /home/khalid/work/codex-tasks/claude-ledger.md 2>/dev/null && reason="owner global light-gate answer (20a) in claude-ledger -> PR #$n"
   [ -n "$reason" ] || continue
-  echo "$reason (light-gate-sync, lesson 110)" > "$S/github-ci-only-$n.tmp" && mv "$S/github-ci-only-$n.tmp" "$S/github-ci-only-$n" || exit 1
+  (
+    exec 7> "$S/.claimlock.mutex"; flock -w 30 7 || exit 1
+    echo "$reason (light-gate-sync, lesson 110)" > "$S/github-ci-only-$n.tmp" && mv "$S/github-ci-only-$n.tmp" "$S/github-ci-only-$n"
+  ) || exit 1
   echo "$(date -u +%FT%TZ) light-gate-sync: PR #$n -> light gate ($reason)" >> "$LOG"
 done
 bash "$A/sup/decision-sync.sh" || exit 1

@@ -163,18 +163,25 @@ class Provider:
         return self.file(p)
 
     def all_merged(self):
-        # Lesson 349: memoized per exact GitHub main head (one fresh call); the full closed-PR listing was re-paged
-        # on every merge-record attempt (every main tick) and, unlogged, drained the API budget.
-        head=self.api('branches/main',fresh=True).get('commit',{}).get('sha','')
-        if not isinstance(head,str) or not re.fullmatch(r'[0-9a-f]{40}',head):raise ValueError('GitHub main head unreadable')
-        import gzip
-        memo=Path.home()/'.cache'/'baloot-merged'/f'plan-evidence-{head}.json.gz'
-        if memo.is_file() and not memo.is_symlink():
-            try:return json.loads(gzip.decompress(memo.read_bytes()))
-            except (ValueError,OSError):pass
-        rows=[p for p in self.api('pulls?state=closed&base=main&per_page=100',pages=True) if p.get('merged_at')]
-        memo.parent.mkdir(parents=True,exist_ok=True);tmp=memo.with_suffix(f'.{os.getpid()}');tmp.write_bytes(gzip.compress(json.dumps(rows).encode()));os.replace(tmp,memo)
-        return rows
+        branch=self.api('branches/main',fresh=True)
+        if not isinstance(branch,dict) or not isinstance(branch.get('commit'),dict):raise ValueError('malformed GitHub main branch')
+        head=branch['commit'].get('sha','')
+        from merged_inventory import inventory
+        def fetch(since):
+            rows=[];page=1
+            while True:
+                path='pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100&page='+str(page)
+                chunk=self.api(path,fresh=True)
+                from merged_inventory import validate
+                validate(chunk);rows.extend(chunk)
+                if len(chunk)>100:raise ValueError('malformed PR page')
+                if len(chunk)<100 or (since and min(r['updated_at'] for r in chunk)<since):return rows
+                page+=1
+                if page>10000:raise ValueError('merged inventory pagination bound')
+        result=inventory(Path.home()/'.cache/baloot-merged',head,fetch)
+        # Cache bytes used for completion are explicit replay inputs too.
+        self.inputs['merged-inventory']=json.dumps(result).encode()
+        return result
 
     def pr(self,n):
         p=dict(self.api('pulls/'+str(n)))
@@ -191,7 +198,7 @@ class Provider:
     def first_parent(self,head):return head in self.git('rev-list','--first-parent','origin/main').stdout.splitlines()
     def reverted(self,n):
         # Merged revert records are explicit; ambiguous/unparseable revert evidence keeps work open.
-        return any(re.search(r'(?im)^Reverts(?::)? (?:Khalid9814/baloot-platform)?#'+str(n)+r'(?:$|\s|\.)',p.get('body','')) for p in self.merged)
+        return any(re.search(r'(?im)^Reverts(?::)? (?:Khalid9814/baloot-platform)?#'+str(n)+r'(?:$|\s|\.)',(p.get('body') or '')) for p in self.merged)
 
     def ci_green(self,head):
         key='checks:'+head
@@ -206,6 +213,27 @@ class Provider:
             self.memo[key]=required_green(r.stdout.decode(),contexts,state=self.state,head=head,pr=numbers.pop(),
                                            read=lambda path:self.file(path,missing=b''))
         return self.memo[key]
+
+    def current_check_contract(self,pr,record,code):
+        from historical_checks import verify
+        frozen=verify(record.get('required_check_contract'),pr,code)
+        rules=self.api('rules/branches/main')
+        live=[x for rule in rules if rule.get('type')=='required_status_checks' for x in rule['parameters']['required_status_checks']]
+        if sorted(json.dumps(x,sort_keys=True) for x in live)!=sorted(json.dumps(x,sort_keys=True) for x in frozen):return False
+        ci=json.loads(self.file(self.state/f"ci-contract-{pr['number']}-{pr['head']['sha']}.json"))
+        return ci.get('task_required_contexts')==record['required_check_contract']['task_required_contexts']
+
+    def historical_ci_green(self,pr,record,code):
+        from historical_checks import verify
+        required=verify(record.get('required_check_contract'),pr,code)
+        head=pr['head']['sha'];key='checks:'+head
+        if key not in self.inputs:
+            result=subprocess.run(['bash',str(SUP/'checks-judge.sh'),head],capture_output=True,timeout=120)
+            if result.returncode:raise ValueError('historical exact-head checks unreadable')
+            self.inputs[key]=result.stdout
+        ci=json.loads(self.file(self.state/f"ci-contract-{pr['number']}-{head}.json"))
+        if ci.get('task_required_contexts')!=record['required_check_contract']['task_required_contexts']:raise ValueError('historical task contract changed')
+        return required_green(self.inputs[key].decode(),required,state=self.state,head=head,pr=pr['number'],read=lambda path:self.file(path,missing=b''))
 
     def independent_head(self,pr):
         text=self.api(f'issues/{pr["number"]}/comments?per_page=100',pages=True)

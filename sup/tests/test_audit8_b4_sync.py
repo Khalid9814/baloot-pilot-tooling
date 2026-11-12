@@ -15,7 +15,7 @@ class SyncTests(unittest.TestCase):
                 (root/rel).mkdir(parents=True,exist_ok=True)
         # Both installed code generations include the shared decision protocol.
         for host in ('remote','local'):
-            for helper in ('decision-sync.sh','decision_inventory.py','pr_lifecycle.py'):
+            for helper in ('decision-sync.sh','decision_inventory.py','pr_lifecycle.py','state_generation.py','sync_result.py','code_generation.py'):
                 (p/host/'baloot-autopilot3/sup'/helper).write_bytes((Path(__file__).resolve().parents[1]/helper).read_bytes())
         root=p/'remote'
         for rel in ('baloot-autopilot3/prep.sh','baloot-autopilot3/hooks/prepare-commit-msg','baloot-autopilot3/units/worker.service','baloot-autopilot3/sup/git-bin/git','codex-tasks/devtools/gate.py','codex-tasks/devtools/gate_dart_refs.dart','codex-tasks/devtools/gate_import_refs.cjs','codex-tasks/devtools/lib-docs.mjs','codex-tasks/heavy.sh'):
@@ -27,6 +27,10 @@ if [ "${FAIL_SSH:-0}" = 1 ]; then exit 17; fi
 cmd=${!#}; cmd=${cmd//"$LOCAL_WORK"/"$REMOTE_WORK"}
 bash -c "$cmd"
 ''');(p/'bin/ssh').chmod(0o755)
+        source_root=p/'remote'
+        subprocess.run(['git','init','-q',str(source_root)],check=True)
+        subprocess.run(['git','-C',str(source_root),'add','.'],check=True)
+        subprocess.run(['git','-C',str(source_root),'-c','user.name=fixture','-c','user.email=fixture@local','commit','-qm','source fixture'],check=True)
         text=SOURCE.read_text().split('while :; do\n  self_update')[0]
         return text.replace('/home/khalid/work',str(p/'local'))
 

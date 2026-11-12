@@ -13,6 +13,11 @@ def reserve(state,text,host,pid,identity=None):
     with (state/'.claimlock.mutex').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         path=root/(sid+'.json')
+        if path.exists():
+            old=json.loads(path.read_text())
+            if old.get('phase')=='terminal-held':
+                from task_terminal import problem
+                if problem(state,text.encode()) is None:old['phase']='released';save(path,old)
         if path.exists() and (json.loads(path.read_text()).get('phase') not in ('released','recovered') or json.loads(path.read_text()).get('terminal')=='merged'):raise ValueError('task already has custody or bound PR')
         if identity is None:
             import psutil
@@ -25,6 +30,9 @@ def update(state,sid,generation,**fields):
     with (state/'.claimlock.mutex').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX);path=state/'task-leases'/(sid+'.json');row=json.loads(path.read_text())
         if row['generation']!=generation:raise ValueError('stale task lease')
+        if fields.get('phase')=='terminal-held':
+            from task_terminal import hold
+            hold(state,row['packet'].encode(),'terminal-task-incident',fields['incident'])
         row.update(fields);save(path,row)
         if row['phase']=='released':path.with_suffix('.md').unlink(missing_ok=True)
         return row
@@ -34,7 +42,7 @@ def reconcile(state,sid,effects):
     state=Path(state)
     with (state/'.claimlock.mutex').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX);path=state/'task-leases'/(sid+'.json');row=json.loads(path.read_text())
-        if row['phase'] in ('released','recovered') or not dead(state,row['host'],row['identity']):return False
+        if row['phase'] in ('released','recovered','terminal-held') or not dead(state,row['host'],row['identity']):return False
     # Remote census is observation, never custody of the global claim mutex.
     terminal=terminal_pr(row) if row.get('pr') else None
     effect=None if terminal else effects(row)

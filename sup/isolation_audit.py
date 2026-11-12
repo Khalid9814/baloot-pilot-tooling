@@ -114,6 +114,12 @@ def setup_target(path, line, config):
 
 
 def access_events(directory, config, mode):
+    config=dict(config)
+    proof_path=Path(directory)/'executable-objects.json'
+    if proof_path.exists():
+        proof=json.loads(proof_path.read_text())
+        if proof.get('version')!=1 or not isinstance(proof.get('unchanged'),list):raise ValueError('invalid executable object evidence')
+        config['executable_objects_unchanged_paths']=set(proof['unchanged'])
     paths = sorted(Path(directory).glob('trace.*'))
     traced = {p.suffix[1:] for p in paths}
     complete = bool(paths) and all(trace_complete(p) for p in paths)
@@ -133,6 +139,13 @@ def access_events(directory, config, mode):
     if start is None:
         return [], False
     setup_records = bwrap_setup_records(paths) if mode in ('enforce', 'prove') else set()
+    from executable_evidence import cwd_evidence
+    cwd_at=cwd_evidence(paths,config.get('trace_initial_cwd',config.get('cwd')),config)
+    # Any successful filesystem mutation or write-open makes pre/post pathname
+    # snapshots insufficient to prove relative executable identity in this run.
+    mutations=any(re.search(r' (?:rename\w*|link\w*|symlink\w*|unlink\w*|mkdir\w*|rmdir|mknod\w*|truncate\w*)\(.*\) = 0$',record_fields(line)) or
+                  (re.search(r' (?:open|openat|openat2)\(',line) and re.search(r'\bO_(?:WRONLY|RDWR|TRUNC|CREAT)\b',record_fields(line)) and re.search(r' = [0-9]+<',line))
+                  for p in paths for line in p.read_text().splitlines())
     events = []
     for p in paths:
         for line in p.read_text().splitlines():
@@ -159,6 +172,14 @@ def access_events(directory, config, mode):
                         if path and path.startswith('/'):
                             import posixpath
                             path=posixpath.normpath(path)
+                            if path.startswith(config.get('cwd','!')+'/'):
+                                proof=config.get('executable_objects',{}).get(path)
+                                path=proof['path'] if proof and (config.get('executable_objects_unchanged') or path in config.get('executable_objects_unchanged_paths',set())) and not mutations else None
+                        elif path and call[1]=='execve':
+                            cwd=cwd_at.get((p.suffix[1:],line))
+                            candidate=__import__('posixpath').normpath(cwd+'/'+path) if cwd else None
+                            proof=config.get('executable_objects',{}).get(candidate)
+                            path=proof['path'] if (proof and (config.get('executable_objects_unchanged') or candidate in config.get('executable_objects_unchanged_paths',set())) and not mutations) else None
                         else:path=None
                 except (ValueError,UnicodeError,Warning):path=None
                 if result is None or (executed and path is None):complete=False
@@ -188,7 +209,9 @@ def access_events(directory, config, mode):
                 # every direct inet/host Unix connection would be denied by the new namespace.
                 local = bool(re.search(r'sa_family=AF_INET, sin_port=htons\(3128\), sin_addr=inet_addr\("127\.0\.0\.1"\)', line))
                 relay = 'sa_family=AF_UNIX, sun_path="/run/egress.sock"' in line
-                event['would_deny'] = not (local or relay)
+                declared={mount['target'] for mount in config.get('database_capability',{}).get('mounts',[])}
+                database=any('sa_family=AF_UNIX, sun_path='+json.dumps(path) in line for path in declared)
+                event['would_deny'] = not (local or relay or database)
                 event['connected'] = bool(re.search(r'\)\s+= (?:0|-1 EINPROGRESS)(?: |$)', line))
             else:
                 result = re.search(r'\s+= (-?\d+)(?:<(.*)>)?(?: [A-Z][A-Z0-9_]+(?: .*)?)?$', line)

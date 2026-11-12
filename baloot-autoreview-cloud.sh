@@ -286,6 +286,12 @@ JOB
     log "malformed job quarantined: $_quarantine"; continue
   }
   read -r n h t0 cursor phase attempt input_id sid <<< "$_parsed"
+  comments=$(gh api --paginate --slurp "repos/$R/issues/$n/comments?per_page=100" 2>/dev/null) || continue
+  if printf '%s' "$comments" | python3 "${AR%/autoreview}/sup/review-evidence.py" --state "$S" --pr "$n" --head "$h" --terminal --attempt "$attempt" --input "$input_id" --session "$sid" --cursor "$cursor"; then
+    rm -f "$b" "$AR/done/$n-$h"
+    log "cloud #$n terminal infrastructure/STALE completed attempt=$attempt; session $sid re-armed"
+    continue
+  fi
   if [ $((now - t0)) -gt "${CLOUD_DEFER_SECONDS:-9000}" ]; then
     printf '%s review-reconciliation-timeout %s\n' "$n" "$b" > "$S/ESCALATE-reviewdeferred-$n"
     mv "$b" "$C/uncertain/$sid" || continue
@@ -295,7 +301,6 @@ JOB
   fi
   # Cursors alone do not identify an attempt. A late comment from a previous
   # job cannot satisfy the new attempt/input pair, even on the same commit.
-  comments=$(gh api --paginate --slurp "repos/$R/issues/$n/comments?per_page=100" 2>/dev/null) || continue
   result=$(printf '%s' "$comments" | jq -c --arg h "$h" --arg a "${attempt:-}" --arg i "${input_id:-}" --argjson cursor "$cursor" '
     [.[][] | select(.id > $cursor) | select(.body | test("(?m)^Claude review (PASS|CHANGES REQUESTED) at head " + $h + "\\b"))
       | select($a != "" and $i != "")
@@ -570,7 +575,7 @@ while read -r n h l; do
   _review_base=$(GH_NOCACHE=1 gh api "repos/$R/pulls/$n" --jq .base.sha) || continue
   [[ "$_review_base" =~ ^[0-9a-f]{40}$ ]] || continue
   jobmsg+=$'\n'"REVIEW BASE: $_review_base. For deleted or old-side findings use target=deleted-file or base-file and base=$_review_base. Use line=1 for an empty-file content finding."
-  jobmsg+=$'\n\n'"Copy these exact identity lines into your NEW verdict comment:"$'\n'"REVIEW-ATTEMPT: $attempt"$'\n'"REVIEW-INPUT: $input_id"
+  jobmsg+=$'\n\n'"Copy these exact identity lines into your NEW verdict comment:"$'\n'"REVIEW-ATTEMPT: $attempt"$'\n'"REVIEW-INPUT: $input_id"$'\n'"REVIEW-SESSION: $sid"
   mkdir -p "$S/review-deployments" || continue
   _receipt=$(mktemp "$C/deployments/.receipt.XXXXXX") || continue
   jq -n --argjson pr "$n" --arg attempt "$attempt" --arg session "$sid" --arg head "$h" --arg base "$_review_base" --arg input "$input_id" --arg policy "$_system_sha" --arg lessons "$_policy_sha" --argjson time "$now" \

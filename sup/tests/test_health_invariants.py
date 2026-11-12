@@ -5,7 +5,8 @@ import os, subprocess, sys, tempfile, time, types, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import health_invariants as h  # noqa: E402
 
-ALL = "python3-psutil present\npython3 present\nstrace present\nsocat present\nbwrap present\nnode present\ncodex present\ngh present\nflutter present\n"
+from sup.tests.host_deps_fixture import healthy
+ALL = healthy()
 
 
 class Deps(unittest.TestCase):
@@ -36,7 +37,7 @@ class Deps(unittest.TestCase):
 
     def test_real_script_output_parses(self):
         out = subprocess.run(["bash", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "host-deps.sh")], capture_output=True, text=True).stdout
-        self.assertEqual(set(h.parse_deps(out)), {"python3-psutil", "python3", "strace", "socat", "bwrap", "node", "codex", "gh", "flutter"})
+        self.assertEqual(set(h.parse_deps(out)), h.expected_deps())
 
 
 class Lessons(unittest.TestCase):
@@ -46,7 +47,7 @@ class Lessons(unittest.TestCase):
 
     def test_continuation_and_inner_numbered_list(self):
         txt = ("5. Short head line\n   continued with enough words to pass the forty character floor.\n"
-               "1. an inner numbered list item that is not a new lesson\n6. Another lesson that is long enough to pass the floor. (2026-11-11)\n")
+               "    1. an inner numbered list item that is not a new lesson\n6. Another lesson that is long enough to pass the floor. (2026-11-11)\n")
         self.assertEqual(h.bad_lessons(txt), [])
 
     def test_live_file_is_clean(self):

@@ -1,5 +1,6 @@
 """Environment accounting after a chained, incident-bound owner continuation."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -32,11 +33,12 @@ class ContinuedCredit(unittest.TestCase):
         self.script.write_text((ROOT/'sup/env-credit.sh').read_text().replace('/home/khalid/work/baloot-autopilot3',str(self.root)))
 
     def env(self, *, wrong=False, revoke=False, broken=False, renew=False):
-        digest=hashlib.sha256(self.stop.read_bytes()).hexdigest()
-        question=f'Continue #7 after nochange-owner incident sha256={"b"*64 if wrong else digest} at round 5?'
+        digest=hashlib.sha256(hashlib.sha256(self.stop.read_bytes()).hexdigest().encode()).hexdigest()
+        question=f'Continue repairs for Khalid9814/baloot-platform #7 after checkpoint=6 for 1 additional rounds incident sha256={"b"*64 if wrong else digest}?'
+        self.marker.write_text(json.dumps(dict(operation='continue',repo='Khalid9814/baloot-platform',pr=7,checkpoint=6,allowance=1,incident_sha256=digest,evidence_url='ledger:2026-11-12T01:01:00Z' if renew else 'ledger:2026-11-12T01:00:00Z')))
         row=f'- 2026-11-12T01:00:00Z OWNER chat CONTINUE-7-{digest} Question: «{question}» Answer verbatim: «yes»\n'
         if revoke or renew: row+=f'- 2026-11-12T01:01:00Z OWNER chat CONTINUE-7-{digest} Question: «{question}» Answer verbatim: «{"no" if revoke else "yes"}»\n'
-        env=dict(os.environ,**owner_fixture.write(self.root,row))
+        env=dict(os.environ,**owner_fixture.write(self.root,row));env['BALOOT_OWNER_LEDGER']=env['LEDGER']
         if broken:(self.root/'chain.tsv').write_text('broken chain\n')
         return env
 

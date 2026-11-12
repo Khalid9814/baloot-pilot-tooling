@@ -257,7 +257,8 @@ codex_run() { # dir, prompt-file, out-file, sandbox, optional flow
     -s "$4" -C "$1" -o "$3" - < <(cat "$2" "$D/rules/reuse-before-invent.md" "$D/rules/library-docs.md" "$D/rules/heavy-check-lock.md" "$D/rules/standing-lessons.md" $( [ -s "$S/ci-feedback-learned.md" ] && echo "$S/ci-feedback-learned.md" )) >> "$3.log" 2>&1
 }
 
-export VITEST_MAX_WORKERS=$(bash -c '. "$1" 2>/dev/null; echo "${VITEST_WORKERS:-4}"' _ "$S/load-level" 2>/dev/null || echo 4)  # shared load governor (supervisor 2026-10-30); the merge slot is never paused
+read -r gov_level gov_slots gov_workers < <(python3 "$D/sup/governor_snapshot.py" "$S/load-level")
+export VITEST_MAX_WORKERS=${gov_workers:-2}
 exec 9> "$D/.baloot.lock"
 flock -n 9 || exit 0
 [ -e "$S/STOP" ] && { log "stopped (STOP file)"; exit 0; }

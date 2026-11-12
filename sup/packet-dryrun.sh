@@ -66,4 +66,5 @@ receipt=$(mktemp "$S/packet-ok/.receipt.XXXXXX") || exit 1
 printf '%s dry run SCOPE_OK\n' "$(date -u +%FT%TZ)" > "$receipt" || { rm -f "$receipt"; exit 1; }
 cmp -s -- "$pk" "$snapshot" || { rm -f "$receipt"; echo 'DRYRUN_INPUT_CHANGED: rerun the corrected packet'; exit 2; }
 mv -- "$receipt" "$S/packet-ok/$admitted_hash" || exit 1
+python3 "$D/sup/task_terminal.py" "$S" "$snapshot" || exit 1
 exit 0

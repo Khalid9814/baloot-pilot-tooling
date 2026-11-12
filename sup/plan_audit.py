@@ -111,6 +111,9 @@ class Replay(Provider):
         return [Path(p) for p in json.loads(self.snapshots.read('review-packet-inventory'))]
     def queue_inventory(self):
         return [Path(p) for p in json.loads(self.snapshots.read('queue-inventory'))]
+    def historical_ci_green(self,pr,record,code):
+        key='checks:'+pr['head']['sha'];self.inputs[key]=self.snapshots.read(key)
+        return super().historical_ci_green(pr,record,code)
     def ci_green(self,head):
         from merge_slot import required_green
         rules=self.api('rules/branches/main')

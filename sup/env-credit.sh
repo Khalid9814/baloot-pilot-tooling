@@ -24,6 +24,11 @@ import sys
 sys.path.insert(0,sys.argv[3])
 from pr_lifecycle import apply_locked
 apply_locked(sys.argv[1],int(sys.argv[2]),'check',persist_migration=False)
+from pathlib import Path
+state=Path(sys.argv[1]);pr=int(sys.argv[2]);checkpoint=state/f'ESCALATE-{pr}'
+if checkpoint.is_file() and 'split-checkpoint' in checkpoint.read_text():
+    from owner_continuation import verify_grant
+    verify_grant(state,pr,int((state/f'fixcount-{pr}').read_text()),int((state/'fix-round-limit').read_text()) if (state/'fix-round-limit').exists() else 5)
 PY_CONTINUE
 
 counts=$(python3 - "$f" "$n" <<'PY_COUNTER'

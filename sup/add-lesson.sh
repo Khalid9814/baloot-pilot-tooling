@@ -41,18 +41,10 @@ def publish(path,data,mode=0o600):
     finally:
         if os.path.exists(tmp):os.unlink(tmp)
 
-def inventory(data):
-    top=0
-    for match in re.finditer(r'^([0-9]+)\.',data,re.M):
-        number=int(match[1])
-        if number<=top:raise ValueError('lesson inventory has duplicate/out-of-order numbers')
-        top=number
-    return top
+sys.path.insert(0,str(root/'sup'))
+from lesson_inventory import inventory as lesson_inventory, encoded_lesson
 
-def encoded_lesson(text):
-    if not isinstance(text,str) or len(text)<40 or not any(c.isalpha() for c in text):
-        raise ValueError('lesson text too short or without a textual body; refusing')
-    return re.sub(r'(?m)^([0-9]+\.)',r'    \1',text)
+def inventory(data):return lesson_inventory(data)[-1][0]
 
 def identity(record):
     payload={k:v for k,v in record.items() if k!='id'}

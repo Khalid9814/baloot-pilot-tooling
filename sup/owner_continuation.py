@@ -1,55 +1,41 @@
-"""Shared legacy incident continuation, verified through the echoed owner chain."""
+"""Canonical JSON incident/checkpoint continuation, verified through the echoed owner chain."""
 import os,re
 from pathlib import Path
 
-def verify_incidents(state,pr):
-    state=Path(state);pr=str(pr)
-    stops = [p for p in state.glob('ESCALATE-'+pr+'*')
-             if p.name in ('ESCALATE-'+pr,) or p.name.startswith(('ESCALATE-'+pr+'.', 'ESCALATE-'+pr+'-'))]
-    stops = [p for p in stops if p.is_file() and re.search(r'\bnochange-owner\b',p.read_text())]
-    counters = []
-    for name in ('nochange-count-', 'nochange-real-'):
-        path = state/(name+pr)
-        if path.is_file():
-            value = path.read_text().strip()
-            if not re.fullmatch(r'[0-9]+', value):raise ValueError('no-change boundary unreadable; no credit')
-            if int(value) >= 2:counters.append(path)
-    if not stops and not counters:return None
-    try:
-        if not stops or any(p.name == 'ESCALATE-'+pr for p in stops):
-            raise ValueError('active or unidentified no-change stop')
-        marker = state/('owner-continue-'+pr)
-        rounds = marker.read_text().strip()
-        if not re.fullmatch(r'[1-9][0-9]*', rounds):raise ValueError('continuation round missing')
-        from plan_owner import Owner, CHAIN, PAIR, AFFIRM
-        from plan_records import sha, utc
-        ledger = Path(os.environ.get('BALOOT_OWNER_LEDGER',os.environ.get('LEDGER','/home/khalid/work/codex-tasks/claude-ledger.md')))
-        chain = Path(os.environ.get('OWNER_CHAIN','/home/khalid/work/codex-tasks/owner-answers.chain.tsv'))
-        owner = Owner({}, ledger.read_text, chain.read_text)
-        blocks = owner.blocks()
-        continued = []
-        for stop in stops:
-            digest = sha(stop.read_bytes()); sid = 'CONTINUE-'+pr+'-'+digest
-            prefix = f'Continue #{pr} after nochange-owner incident sha256={digest} at round '
-            candidates = []
-            for span, block in blocks:
-                pair = PAIR.fullmatch(block)
-                if not pair:continue
-                match = re.fullmatch(re.escape(prefix)+r'([1-9][0-9]*)\?',pair[2])
-                if not match or int(match[1]) > int(rounds):continue
-                stamp = CHAIN.OWNER.match(block)[1]
-                if utc(stamp) <= stop.stat().st_mtime or marker.stat().st_mtime <= stop.stat().st_mtime:continue
-                candidates.append((int(span.split('-')[0]),stamp,span,block,pair[2]))
-            if not candidates:raise ValueError('no chained continuation for incident '+digest)
-            # Inspect the latest applicable candidate, not an earlier affirmative
-            # that Owner.answer correctly refuses as superseded by its renewal.
-            _,stamp,span,block,question = max(candidates)
-            verifier = Owner(dict(slices=[dict(slice_id=sid,question_en=question)]),ledger.read_text,chain.read_text)
-            answer = verifier.answer(sid,dict(evidence_url='ledger:'+stamp+'#L'+span.split('-')[0],evidence_sha256=sha(block.encode())))
-            if answer['answer'] not in AFFIRM:raise ValueError('continuation is not affirmative')
-            continued.append(utc(stamp))
-        if counters and max(p.stat().st_mtime for p in counters) >= max(continued):
-            raise ValueError('new no-change boundary after continuation')
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        raise ValueError('owner no-change stop unresolved; no credit: '+str(error))
-    return sha(('\n'.join(str(x) for x in continued)+'|'+rounds).encode())
+def verify_grant(state,pr,current,cap,incident='',repo='Khalid9814/baloot-platform'):
+    """The single JSON checkpoint/incident continuation authority for all actions.
+
+    Caller holds the stable claim mutex; verification itself has no side effects.
+    """
+    import json,hashlib
+    from plan_owner import Owner,PAIR,AFFIRM
+    state=Path(state);path=state/f'owner-continue-{pr}'
+    if not incident:
+        checkpoints=[p for p in state.glob(f'ESCALATE-{pr}*') if p.is_file() and not p.is_symlink() and re.fullmatch(r'ESCALATE-'+str(pr)+r'(?:[.-].*)?',p.name)]
+        if checkpoints:incident=hashlib.sha256('\n'.join(sorted(hashlib.sha256(p.read_bytes()).hexdigest() for p in checkpoints)).encode()).hexdigest()
+    if path.is_symlink():raise ValueError('symlink continuation')
+    grant=json.loads(path.read_bytes())
+    if not isinstance(grant,dict):raise ValueError('JSON continuation record required')
+    checkpoint=grant.get('checkpoint');allowance=grant.get('allowance')
+    if (grant.get('operation')!='continue' or grant.get('repo')!=repo or type(grant.get('pr')) is not int or grant['pr']!=int(pr) or
+        type(checkpoint) is not int or checkpoint<0 or type(allowance) is not int or not 1<=allowance<=int(cap) or
+        not checkpoint<=int(current)<=checkpoint+allowance or int((state/f'fixcount-{pr}').read_text())!=int(current)):
+        raise ValueError('continuation checkpoint/repository/PR/allowance differs')
+    if incident and grant.get('incident_sha256')!=incident:raise ValueError('continuation incident differs')
+    ledger=Path(os.environ.get('BALOOT_OWNER_LEDGER',os.environ.get('LEDGER','/home/khalid/work/codex-tasks/claude-ledger.md')))
+    chain=Path(os.environ.get('OWNER_CHAIN','/home/khalid/work/codex-tasks/owner-answers.chain.tsv'))
+    owner=Owner({},ledger.read_text,chain.read_text);blocks=[b for _,b in owner.blocks()]
+    block=owner.block(grant['evidence_url'],grant.get('evidence_sha256'));pair=PAIR.fullmatch(block)
+    question=f'Continue repairs for {repo} #{pr} after checkpoint={checkpoint} for {allowance} additional rounds'+(f' incident sha256={incident}' if incident else '')+'?'
+    if not pair or pair[2]!=question or pair[3].strip().rstrip('.!،').lower() not in AFFIRM:raise ValueError('no positive chained continuation')
+    for later in blocks[blocks.index(block)+1:]:
+        subject=later.split('Answer verbatim:',1)[0]
+        if not re.search(r'#'+str(pr)+r'(?![0-9])',subject):continue
+        repos=re.findall(r'([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)\s+#'+str(pr)+r'(?![0-9])',subject)
+        if not repos or repo in repos:raise ValueError('continuation superseded')
+    from plan_records import utc
+    from plan_owner import CHAIN
+    stamp=utc(CHAIN.OWNER.match(block)[1])
+    for observed in [*state.glob(f'ESCALATE-{pr}*'),state/f'nochange-real-{pr}']:
+        if observed.is_file() and re.fullmatch(r'(?:ESCALATE-'+str(pr)+r'(?:[.-].*)?|nochange-real-'+str(pr)+')',observed.name) and observed.stat().st_mtime>=stamp:raise ValueError('new incident/checkpoint observation after continuation')
+    return hashlib.sha256(block.encode()).hexdigest(),checkpoint+allowance

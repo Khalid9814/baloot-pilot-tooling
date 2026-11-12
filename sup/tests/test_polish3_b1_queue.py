@@ -26,6 +26,7 @@ echo '2026-11-12T00:00:00Z dry run SCOPE_OK' > "$CASE/state/packet-ok/$h"
         return '\n'.join(function(name) for name in ('queue_publish', 'rq_dir', 'packet_admit', 'packet_reserve'))
 
     def gate_setup(self, action):
+        (self.root / 'tools/sup/queue_readiness.py').write_text('raise SystemExit(0)\n') # readiness is qualified by c3; this fixture exercises additive observation rollback
         (self.root / 'tools/sup/queue-gate.sh').write_text('#!/bin/bash\n'+action+'\n')
         packet = self.root / 'state/priority-queue/item.md'
         packet.write_text('# PRIORITY TASK\nTASK_CODE: TASK\nEXPECTED_FILES: [source]\n')

@@ -24,14 +24,8 @@ SKNANA_STALE_S = 45 * 60   # ap3-sync runs every ~5 min; 45 min without a refres
 
 def expected_deps():
     """Read the authoritative inventory, not another independently maintained list."""
-    source=Path(__file__).with_name('host-deps.sh').read_text()
-    loop=re.search(r'^for t in ([^;\n]+); do$',source,re.M)
-    if not loop:raise ValueError('canonical host tool inventory unreadable')
-    tools=set(shlex.split(loop[1]))
-    tools.update(re.findall(r'echo "([A-Za-z0-9._-]+) present"',source))
-    if not tools or any(not re.fullmatch(r'[A-Za-z0-9._-]+',t) for t in tools):
-        raise ValueError('invalid canonical host tool inventory')
-    return tools
+    from host_prerequisites import TOOLS
+    return set(TOOLS)
 
 
 def parse_deps(text):
@@ -66,6 +60,19 @@ def deps_alerts(local_text, remote_text, remote_age_s):
     diff=sorted(t for t in set(loc)|set(rem) if loc.get(t)!=rem.get(t))
     if diff:problems.append('host dependency parity broken: '+', '.join(
         f"{t} kW={loc.get(t,'unknown')} sknana={rem.get(t,'unknown')}" for t in diff))
+    # Legacy status rows remain readable during rollout; structured reports
+    # carry actual resolved paths and versions and are checked when published.
+    from host_prerequisites import compatible
+    for host,text in [('khalidWorks',local_text),('sknana',remote_text or '')]:
+        records=re.findall(r'^# HOST-DEPS: (.+)$',text,re.M)
+        if not records:problems.append(host+' structured dependency inventory missing')
+        if records:
+            try:
+                report=json.loads(records[0])
+                if len(records)!=1 or report.get('version')!=1 or set(report['tools'])!=expected:raise ValueError('inventory shape')
+                for name,row in report['tools'].items():
+                    if not isinstance(row,dict) or not row.get('path') or not compatible(name,row.get('version','')) or row.get('compatible') is not True or row.get('status')!=(loc if host=='khalidWorks' else rem).get(name):problems.append(host+' incompatible '+name)
+            except (ValueError,KeyError,TypeError):problems.append(host+' malformed structured dependency inventory')
     if problems:return {'host-deps':('CRIT','; '.join(problems))}
     if remote_age_s is not None and remote_age_s>SKNANA_STALE_S:
         return {'host-deps':('WARN',f'sknana host dependency list is {remote_age_s//60:.0f} min old; parity unverified')}
@@ -75,26 +82,19 @@ def deps_alerts(local_text, remote_text, remote_age_s):
 def bad_lessons(text):
     """Lessons start at '^<n>. ' with n greater than every earlier lesson number (a numbered list inside a lesson is a continuation).
     Returns [(n, text)] whose text, without the trailing '(YYYY-MM-DD)', is numeric-only or shorter than 40 characters."""
-    bad, cur_n, cur, top = [], None, [], 0
-    def flush():
-        if cur_n is not None:
-            t = re.sub(r"\s*\(\d{4}-\d{2}-\d{2}\)\s*$", "", " ".join(x.strip() for x in cur).strip())
-            if re.fullmatch(r"[\d\s.]*", t) or len(t) < 40:
-                bad.append((cur_n, t))
-    for ln in text.splitlines():
-        m = re.match(r"^(\d+)\.(?:\s+|$)(.*)$", ln)
-        if m and int(m.group(1)) > top:
-            flush()
-            cur_n, cur, top = int(m.group(1)), [m.group(2)], int(m.group(1))
-        elif cur_n is not None:
-            cur.append(ln)
-    flush()
+    from lesson_inventory import inventory,body
+    try:rows=inventory(text,validate_bodies=False)
+    except ValueError as error:return [('inventory',str(error))]
+    bad=[]
+    for n,text in rows:
+        try:body(text)
+        except ValueError:bad.append((n,text))
     return bad
 
 
 def lessons_alerts(path):
     try:
-        text = open(path, encoding="utf-8").read()
+        text = Path(path).read_text(encoding="utf-8")
     except OSError as e:
         return {"lessons-text": ("CRIT", f"standing lessons unreadable: {e}")}
     bad = bad_lessons(text)

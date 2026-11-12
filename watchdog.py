@@ -198,35 +198,28 @@ try:
     # Detector 5: retained cross-host sync outcome.
     try:
         checkpoint()
-        saved = Path(W, 'sync.json')
-        latest = json.loads(saved.read_text()) if saved.exists() else None
-        if latest is not None and (not isinstance(latest, dict) or latest.get('status') not in ('mismatch','ok','unknown') or
-                                   type(latest.get('mtime_ns')) is not int):
-            raise ValueError('saved sync observation malformed')
-        observed = latest
-        unreadable = False
-        directory = Path('/home/khalid/work/codex-tasks/sknana-cmd')
-        unreadable = not directory.is_dir()
-        for path in sorted(directory.glob('*.out'), key=lambda p:p.stat().st_mtime_ns, reverse=True):
-            mtime = path.stat().st_mtime_ns
-            if latest and mtime <= latest['mtime_ns']:break
-            try:
-                text = ''.join(tail_lines(path, 10000, 1024*1024))
-            except OSError:
-                unreadable = True; continue
-            if 'ap3-sync' not in text:continue
-            status = ('mismatch' if 'SYNC-MISMATCH' in text else
-                      'ok' if 'ap3-sync done' in text and 'SYNC-VERIFY OK' in text else 'unknown')
-            observed = dict(status=status,mtime_ns=mtime,source=str(path))
-            # An unknown result cannot clear a known mismatch.
-            if status == 'unknown' and latest and latest['status'] == 'mismatch':observed = latest
-            break
-        if observed:
-            tmp = saved.with_suffix('.tmp'); tmp.write_text(json.dumps(observed)); tmp.replace(saved)
-        if observed and observed['status'] == 'mismatch':
-            alerts['sync-mismatch'] = ('CRIT', 'sknana ap3-sync hash mismatch retained until a newer SYNC-VERIFY OK: '+observed['source'])
-        if unreadable or not observed or observed['status'] == 'unknown':
-            alerts['sync-observation'] = ('WARN', 'sknana sync observation absent, incomplete or unreadable; no verified recovery')
+        from sync_result import success
+        path=Path(S)/'sync-result.json'
+        try:
+            result=json.loads(path.read_text())
+            pointer=Path('/home/khalid/work/codex-tasks/.ap3-current.json')
+            generation=json.loads(pointer.read_text())['generation'] if pointer.exists() else result.get('code_generation')
+            if not success(result,generation,now=now.timestamp()):
+                alerts['sync-mismatch' if result.get('status')=='failed' else 'sync-observation']=('CRIT' if result.get('status')=='failed' else 'WARN','sync failed/stale/future or generation differs; '+str(result.get('reason','')))
+        except (OSError,ValueError,KeyError,TypeError):alerts['sync-observation']=('WARN','durable sync result absent or malformed; no verified recovery')
+        if 'sync-observation' in alerts or 'sync-mismatch' in alerts:
+            retained=Path(W)/'sync.json'
+            try:legacy=json.loads(retained.read_text())
+            except (OSError,ValueError):legacy={}
+            directory=Path('/home/khalid/work/codex-tasks/sknana-cmd')
+            for source in directory.glob('*.out'):
+                try:
+                    if 'SYNC-MISMATCH' in ''.join(tail_lines(source,10000,1024*1024)):
+                        legacy=dict(status='mismatch',source=str(source));break
+                except OSError:continue
+            if legacy.get('status')=='mismatch':
+                retained.write_text(json.dumps(legacy));alerts['sync-mismatch']=('CRIT','prior sync failure retained until fresh verified generation/revision success')
+
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
         alerts['watchdog-detector-5'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
     # Detector 6: pending remote commands.
@@ -268,15 +261,14 @@ try:
     # Detector 11: host load.
     try:
         checkpoint()
+        from governor_snapshot import snapshot as governor_snapshot, alerts as governor_alerts
         lf = S + "/load-level"
-        if os.path.exists(lf):
-            kv = dict(re.findall(r"^(\w+)=(.*)$", open(lf).read(), re.M))
-            if kv.get("LEVEL") == "red":
-                red_min = (now.timestamp() - int(kv.get("SINCE", "0") or 0)) / 60
-                if red_min > 60:
-                    alerts["load-red"] = ("CRIT", f"machine load has been RED for {red_min:.0f} min ({kv.get('REASON', '')}); slots limited to 2")
-                elif red_min > 20:
-                    alerts["load-red"] = ("WARN", f"machine load has been RED for {red_min:.0f} min ({kv.get('REASON', '')}); slots limited to 2")
+        alerts.update(governor_alerts(lf,now.timestamp()))
+        if not governor_alerts(lf,now.timestamp()):
+            observation=governor_snapshot(lf,now.timestamp())
+            if observation['level']=='red':
+                red_min=(now.timestamp()-observation['since'])/60
+                if red_min>20:alerts['load-red']=('CRIT' if red_min>60 else 'WARN',f'machine load has been RED for {red_min:.0f} min; slots limited to 2')
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
         alerts['watchdog-detector-11'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
     # Detector 13: unhandled escalations.

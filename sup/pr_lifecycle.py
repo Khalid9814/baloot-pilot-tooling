@@ -31,32 +31,11 @@ def verified_continuation_locked(state,pr,row):
     path=Path(state)/f'owner-continue-{pr}'
     if not path.is_file() or path.is_symlink():return None
     try:
-        if path.read_text().strip().isdecimal():
-            from owner_continuation import verify_incidents
-            identity=verify_incidents(state,pr)
-            if identity:return row if identity==row['grant'] else apply_locked(state,pr,'continue',grant=identity)
-            return None
-        from plan_owner import Owner,PAIR,AFFIRM
-        grant=json.loads(path.read_text());repo='Khalid9814/baloot-platform'
-        checkpoint=grant['checkpoint'];allowance=grant['allowance']
+        from owner_continuation import verify_grant
         current=int((Path(state)/f'fixcount-{pr}').read_text())
         limit_path=Path(state)/'fix-round-limit';limit=int(limit_path.read_text()) if limit_path.exists() else 5
-        if grant.get('operation')!='continue' or grant.get('repo')!=repo or grant.get('pr')!=pr or type(checkpoint) is not int or type(allowance) is not int or not checkpoint<=current<=checkpoint+allowance or not 1<=allowance<=limit:return None
-        ledger=Path(os.environ.get('BALOOT_OWNER_LEDGER','/home/khalid/work/codex-tasks/claude-ledger.md'))
-        chain=Path(os.environ.get('OWNER_CHAIN','/home/khalid/work/codex-tasks/owner-answers.chain.tsv'))
-        owner=Owner({},ledger.read_text,chain.read_text);blocks=[b for _,b in owner.blocks()];block=owner.block(grant['evidence_url']);pair=PAIR.fullmatch(block)
-        incident=row.get('incident_sha256','')
-        if incident and grant.get('incident_sha256')!=incident:return None
-        question=f'Continue repairs for {repo} #{pr} after checkpoint={checkpoint} for {allowance} additional rounds'+(f' incident sha256={incident}' if incident else '')+'?'
-        if not pair or pair[2]!=question or pair[3].strip().rstrip('.!،').lower() not in AFFIRM:return None
-        import re,hashlib
-        def applies(later):
-            subject=later.split('Answer verbatim:',1)[0]
-            if not re.search(r'#'+str(pr)+r'(?![0-9])',subject):return False
-            repos=re.findall(r'([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)\s+#'+str(pr)+r'(?![0-9])',subject)
-            return not repos or repo in repos
-        if any(applies(later) for later in blocks[blocks.index(block)+1:]):return None
-        identity=hashlib.sha256(block.encode()).hexdigest()
+        identity,ceiling=verify_grant(state,pr,current,limit,row.get('incident_sha256',''))
+        grant=json.loads(path.read_text());checkpoint=grant['checkpoint']
         if identity==row['grant']:return row
         if checkpoint!=current:return None
         return apply_locked(state,pr,'continue',grant=identity)

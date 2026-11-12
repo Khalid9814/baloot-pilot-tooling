@@ -31,7 +31,7 @@ def snapshot(path, identity, limit):
         raw=raw[1:] if raw[:1]==b'\n' else raw.partition(b'\n')[2]
     rows=[]
     for n,line in enumerate(raw.decode('utf-8',errors='replace').splitlines(),1):
-        start,prevented,not_run,outcome,match,legacy=(r.search(line) for r in (START,PREVENTED,NOT_RUN,CHANGED,EVENT,LEGACY))
+        start,prevented,not_run,outcome,match,legacy=(r.search(re.sub(r' attempt=[0-9a-f]{32}(?=\s|$)','',line)) for r in (START,PREVENTED,NOT_RUN,CHANGED,EVENT,LEGACY))
         telemetry='NOCHANGE' in line
         if not (start or prevented or not_run or outcome or match or legacy or telemetry):continue
         stamp=STAMP.match(line);ts=None;reason=None
@@ -60,7 +60,7 @@ def collect(paths, now=None, hours=24):
     events = {}; prevention_events = set()
     serial = 0
     started, changed, prevented_keys = set(), set(), set()
-    start_keys, orphan_keys = {}, {}
+    start_keys, orphan_keys, attempt_keys = {}, {}, {}
     outcome_keys, aliases = {}, {}
     def canonical(key):
         while key in aliases:
@@ -76,7 +76,7 @@ def collect(paths, now=None, hours=24):
             aliases[max(left,right)] = min(left,right)
         return key
     result.update(starts=0, completed=0, changes=0, incomplete=0, launch_failures=0, corrupt_records=[])
-    result['history_truncated']=[]
+    result['history_truncated']=[];result['ambiguous_attempts']=[]
     for path in paths:
         try:
             records,truncated=snapshot(path,file_identity(path.stat()),MAX_LOG_BYTES)
@@ -96,29 +96,36 @@ def collect(paths, now=None, hours=24):
                     result['corrupt_records'].append(dict(path=str(path),line=offset,reason=reason))
                 continue
             if not now - timedelta(hours=hours) <= ts <= now:continue
+            attempt=re.search(r'(?<!\S)attempt=([0-9a-f]{32})(?=\s|$)',line)
+            attempt_key=None
+            if attempt:
+                if attempt[1] not in attempt_keys:
+                    serial+=1;attempt_keys[attempt[1]]=serial
+                attempt_key=attempt_keys[attempt[1]]
             if start:
                 if line not in start_keys:
                     serial += 1
                     start_keys[line] = serial
-                key = start_keys[line]
+                key = attempt_key or start_keys[line]
                 started.add(key)
                 active[(start[1], start[2])] = key
                 latest[start[1]] = (start[2], key)
             if prevented:
                 prevention_events.add(line)
                 if prevented[2] in latest:
-                    prevented_keys.add(latest[prevented[2]][1])
+                    prevented_keys.add(attempt_key or latest[prevented[2]][1])
                 continue
             if not_run:
                 pr = not_run[1]
                 rnd, key = latest.get(pr, ('0', None))
+                key=attempt_key or key
                 if key is None:
                     serial += 1
                     key = serial
                 events[key] = (pr, rnd, 'agent-not-run', None)
                 continue
             if outcome and outcome[1] in latest:
-                changed.add(latest[outcome[1]][1])
+                changed.add(attempt_key or latest[outcome[1]][1])
             if match:
                 cls, pr, rnd, minutes = match.groups()
                 if minutes is not None:
@@ -129,7 +136,7 @@ def collect(paths, now=None, hours=24):
                     except ValueError:
                         result['corrupt_records'].append(dict(path=str(path), line=offset, reason='invalid agent_minutes'))
                         minutes = None
-                key = active.get((pr, rnd))
+                key = attempt_key or active.get((pr, rnd))
                 if key is None:
                     # A mirrored standalone outcome is one event, even when its
                     # start fell outside this log/window. Active rounds still
@@ -140,12 +147,12 @@ def collect(paths, now=None, hours=24):
                         serial += 1
                         orphan_keys[identity] = serial
                     key = orphan_keys[identity]
-                    active[(pr, rnd)] = key
+                    result['ambiguous_attempts'].append(dict(path=str(path),line=offset,pr=pr,round=rnd))
                 reconcile(line,key)
                 events[key] = (pr, rnd, cls.lower(), minutes)
             elif legacy:
                 pr, rnd = legacy.groups()
-                key = active.get((pr, rnd))
+                key = attempt_key or active.get((pr, rnd))
                 if key is None:
                     # A mirrored standalone outcome is one event, even when its
                     # start fell outside this log/window. Active rounds still
@@ -156,7 +163,7 @@ def collect(paths, now=None, hours=24):
                         serial += 1
                         orphan_keys[identity] = serial
                     key = orphan_keys[identity]
-                    active[(pr, rnd)] = key
+                    result['ambiguous_attempts'].append(dict(path=str(path),line=offset,pr=pr,round=rnd))
                 reconcile(line,key)
                 events.setdefault(key, (pr, rnd, 'unclassified', None))
     result['prevented']=len(prevention_events)
@@ -193,7 +200,7 @@ def collect(paths, now=None, hours=24):
 
 def proven_fixed(result):
     return (result.get('completed', 0) == result['rounds'] and result['rounds'] >= 30
-            and not result.get('incomplete', 0) and not result.get('corrupt_records')
+            and not result.get('incomplete', 0) and not result.get('corrupt_records') and not result.get('ambiguous_attempts')
             and result['nochange'] / result['rounds'] <= .05
             and not result['unclassified'] and not result['preventable'])
 
@@ -203,6 +210,8 @@ def alerts(result):
     if result.get('corrupt_records'):
         first = result['corrupt_records'][0]
         out['nochange-telemetry'] = ('WARN', f"{len(result['corrupt_records'])} corrupt telemetry record(s); first {first['path']}:{first['line']}: {first['reason']}")
+    if result.get('ambiguous_attempts'):
+        out['nochange-ambiguity']=('WARN',str(len(result['ambiguous_attempts']))+' historical startless outcomes lack immutable attempt identity')
     if result.get('incomplete'):
         out['nochange-incomplete'] = ('WARN', f"{result['incomplete']} started rounds have no observed outcome; proof unavailable")
     rounds, nc = result['rounds'], result['nochange']

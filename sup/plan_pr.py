@@ -43,9 +43,17 @@ def complete(pr,slice_,engine,ext=False,require_merged=True):
     if not concrete(expected):return False
     # GitHub's actual diff is completion scope; prose packets are not parsed.
     if not paths or not set(paths)<=set(expected):return False
-    if not p.ci_green(head):return False
     try:r=merge_record(pr,p)
     except (ValueError,KeyError,TypeError,OSError):return False
+    if require_merged and hasattr(p,'historical_ci_green'):
+        try:
+            if not p.historical_ci_green(pr,r,code):return False
+        except (ValueError,KeyError,TypeError,OSError):return False
+    else:
+        try:
+            if hasattr(p,'current_check_contract') and not p.current_check_contract(pr,r,code):return False
+            if not p.ci_green(head):return False
+        except (ValueError,KeyError,TypeError,OSError):return False
     if not p.verify_agreement(r.get('agreement'),code,pr):return False
     if r.get('author_assessment',{}).get('scope') is not None and set(r['author_assessment']['scope'])!=set(paths):return False
     target=code if pr.get('pre_plan') else slice_.get('objective')

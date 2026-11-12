@@ -18,6 +18,8 @@ class LessonAppend(unittest.TestCase):
         queue.mkdir()
         lessons = pilot/'rules/standing-lessons.md'
         lessons.write_text('STANDING LESSONS\n1. An existing sufficiently long lesson for the test fixture.\n')
+        (pilot/'sup').mkdir()
+        (pilot/'sup/lesson_inventory.py').write_bytes((Path(__file__).resolve().parents[1]/'lesson_inventory.py').read_bytes())
         script = root/'add-lesson.sh'
         script.write_text(SCRIPT.read_text().replace('/home/khalid/work/baloot-autopilot3', str(pilot))
                           .replace('/home/khalid/work/codex-tasks/sknana-cmd', str(queue)))

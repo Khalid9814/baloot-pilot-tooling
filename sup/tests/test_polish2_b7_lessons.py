@@ -14,6 +14,7 @@ class Lessons(unittest.TestCase):
     def fixture(self,root):
         (root/'rules').mkdir();(root/'queue').mkdir();(root/'sup').mkdir()
         (root/'rules/standing-lessons.md').write_text('1. An earlier lesson with sufficient detail to be valid.\n')
+        (root/'sup/lesson_inventory.py').write_bytes((Path(__file__).resolve().parents[1]/'lesson_inventory.py').read_bytes())
         script=root/'add-lesson.sh';script.write_text((ROOT/'sup/add-lesson.sh').read_text().replace(
             '/home/khalid/work/baloot-autopilot3',str(root)).replace('/home/khalid/work/codex-tasks/sknana-cmd',str(root/'queue')))
         return script

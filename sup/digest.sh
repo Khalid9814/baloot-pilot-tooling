@@ -76,16 +76,21 @@ for n in $(echo "$events" | grep -oE 'PR #[0-9]+ merged \(' | grep -oE '[0-9]+' 
 # NO_TASK reasons from live prep runs (first line only)
 for f in $A/baloot-runs/prep*/repo/.autopilot/NO_TASK.md; do [ -f "$f" ] || continue; [ "$f" -nt $D/prs.old ] 2>/dev/null || continue
   todo+="  NO_TASK $(basename $(dirname $(dirname $(dirname $f)))): $(grep -m1 -v '^#' "$f" | cut -c1-120)"$'\n'; done
-# queue readiness (cheap: cached per queue listing)
-Q=$S/priority-queue; qk=$(ls $Q | md5sum | cut -c1-12)
-if [ "$(cat $D/queue-key 2>/dev/null)" != "$qk" ] || [ -n "$(echo "$events" | grep 'merged (')" ]; then
-  n=0; for f in "$Q"/*.md; do [ -e "$f" ] || continue; grep -q '^GATE-A1-DONE:' "$f" && continue; ok=1
-    for g in $(grep -m1 '^GATE-MERGED:' "$f" | cut -d: -f2); do
-      gate_state=$(gh pr view "$g" -R "$R" --json state --jq .state) || { echo "queue readiness unavailable for #$g" >&2; exit 1; }
-      case "$gate_state" in MERGED) ;; OPEN|CLOSED) ok=0 ;; *) echo "queue readiness malformed for #$g" >&2; exit 1 ;; esac
-    done
-    [ $ok = 1 ] && n=$((n+1)); done; echo "$n" > $D/queue-ready; echo "$qk" > $D/queue-key
-fi
+# Complete fresh read-only admission: packet/dependency contents can change
+# without a directory listing change. Reporting never invokes queue-gate writers.
+n=0
+for f in "$S/priority-queue"/*.md "$S/dedicated-queue"/*.md; do
+  [ -f "$f" ] || continue
+  family=""
+  case "$f" in "$S/dedicated-queue/"*)
+    code=$(sed -n 's/^TASK_CODE: *//p' "$f" | head -1)
+    for prefix in $(cat "$S"/dedicated-slot-* 2>/dev/null); do case "$code" in "$prefix"*) family=$prefix;; esac; done;;
+  esac
+  python3 "$A/sup/queue_readiness.py" "$f" "$S" --family "$family" > "$D/queue-observation.json"; qrc=$?
+  case "$qrc" in 0) n=$((n+1));; 1) ;; *) echo "queue readiness observation unavailable: $f" >&2; exit 1;; esac
+done
+printf '%s\n' "$n" > "$D/queue-ready"
+
 qr=$(cat $D/queue-ready 2>/dev/null || echo '?'); [ "$qr" != '?' ] && [ "$qr" -lt 3 ] && todo+="  QUEUE LOW ($qr ready) -> add items"$'\n'
 alerts=$(cat $S/ALERTS.open 2>/dev/null)
 [ -n "$alerts" ] && todo+="  ALERTS open (see list) -> diagnose the ROOT CAUSE; PushNotification the owner for any CRIT or a WARN not seen at the previous check"$'\n'

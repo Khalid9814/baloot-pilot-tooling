@@ -167,7 +167,7 @@ def main(argv=None):
         out, rc = check(a.repo, a.state, a.pr, head, a.evidence_sha, a.main_ref)
         print(json.dumps(out, indent=1))
         return rc
-    except (Fatal, ValueError, OSError, subprocess.TimeoutExpired) as exc:
+    except (Fatal, ValueError, OSError, KeyError, TypeError, IndexError, AttributeError, subprocess.TimeoutExpired) as exc:
         print(json.dumps(dict(result='ERROR', verdict='REGATE', reason=f'{exc} (fail closed: treat as REGATE)')))
         return 2
 

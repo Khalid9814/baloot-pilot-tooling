@@ -413,6 +413,9 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
 
     for s in slices:
         sid, kind = s['slice_id'], s['kind']
+        if kind!='OWNER' and hasattr(env,'terminal_problem'):
+            terminal=env.terminal_problem(sid)
+            if terminal:skip(sid,terminal);continue
         if s.get('scope_resolution_problem'):
             skip(sid,s['scope_resolution_problem'])
             continue
@@ -624,6 +627,9 @@ def norm_open(prs):
         raise Fatal('200+ open PRs: list may be truncated')
     out = []
     for pr in prs:
+        if not isinstance(pr,dict) or type(pr.get('number')) is not int or pr['number']<=0 or not isinstance(pr.get('title'),str):raise Fatal('malformed open PR row')
+        if 'files' in pr and not isinstance(pr['files'],list):raise Fatal('malformed open PR files')
+        if isinstance(pr.get('files'),list) and any(not isinstance(f,str) and (not isinstance(f,dict) or not isinstance(f.get('path'),str)) for f in pr['files']):raise Fatal('malformed open PR file row')
         files = [f['path'] if isinstance(f, dict) else f for f in pr.get('files') or []]
         out.append(dict(number=int(pr['number']), title=str(pr['title']), headRefName=str(pr.get('headRefName', '')),
                         files=files, truncated=not isinstance(pr.get('files'),list) or len(files)>=100, headRefOid=pr.get('headRefOid')))
@@ -637,6 +643,7 @@ def fetch_merged(state, since):
         raw = gh(state, ['api', f'repos/{REPO}/pulls?state=closed&sort=updated&direction=desc&per_page=100&page={page}'],
                  cache=f'merged-p{page}')
         items = json.loads(raw)
+        if not isinstance(items,list) or any(not isinstance(it,dict) or not isinstance(it.get('updated_at'),str) or type(it.get('number')) is not int or not isinstance(it.get('title'),str) for it in items):raise Fatal('malformed merged PR update page')
         for it in items:
             if it.get('merged_at'):
                 out[it['number']] = it['title']
@@ -651,6 +658,7 @@ def merged_commit_index(rows):
     """Validate the complete PR inventory once, then index by immutable merge SHA."""
     mapping, numbers = {}, set()
     for row in rows:
+        if not isinstance(row,dict):raise Fatal('malformed merged-PR row')
         n, sha = row.get('number'), row.get('merge_commit_sha')
         if type(n) is not int or n <= 0 or n in numbers or not isinstance(sha, str) or not HEX40.fullmatch(sha):
             raise Fatal('malformed or duplicate merged-PR row')
@@ -688,34 +696,24 @@ def fetch_all_merged(state):
     head = gh(state, ['api', f'repos/{REPO}/branches/main', '--jq', '.commit.sha']).strip()
     if not re.fullmatch(r'[0-9a-f]{40}', head):
         raise Fatal('main head unreadable for the merged-PR listing')
-    import gzip
-    memo = Path.home() / '.cache' / 'baloot-merged' / f'plan-next-{head}.json.gz'
-    if memo.is_file() and not memo.is_symlink():
-        try:
-            return json.loads(gzip.decompress(memo.read_bytes()))
-        except (ValueError, OSError):
-            pass
-    rows = _fetch_all_merged_pages(state)
-    memo.parent.mkdir(parents=True, exist_ok=True)
-    tmp = memo.with_suffix(f'.{os.getpid()}')
-    tmp.write_bytes(gzip.compress(json.dumps(rows).encode())); os.replace(tmp, memo)
-    return rows
+    from merged_inventory import inventory
+    try:return inventory(Path.home()/'.cache/baloot-merged',head,lambda since:_fetch_all_merged_pages(state,since))
+    except (ValueError,KeyError,TypeError) as error:raise Fatal('merged inventory malformed: '+str(error)) from error
 
 
-def _fetch_all_merged_pages(state):
+def _fetch_all_merged_pages(state,since=None):
     rows, page = [], 1
     while True:
-        items = json.loads(gh(state, ['api', f'repos/{REPO}/pulls?state=closed&base=main&per_page=100&page={page}']))
+        items = json.loads(gh(state, ['api', f'repos/{REPO}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100&page={page}']))
         if not isinstance(items, list) or len(items) > 100:
             raise Fatal('incomplete/malformed merged-PR listing')
         for row in items:
             if not isinstance(row, dict) or not {'number','title','merged_at','merge_commit_sha','base'} <= row.keys():
                 raise Fatal('incomplete merged-PR row')
-            if row['base'].get('ref') != 'main':
+            if not isinstance(row['base'],dict) or row['base'].get('ref') != 'main':
                 raise Fatal('merged-PR listing has another base')
-            if row['merged_at']:
-                rows.append(row)
-        if len(items) < 100:
+            rows.append(row)
+        if len(items) < 100 or (since and min(row['updated_at'] for row in items)<since):
             return rows
         page += 1
         if page > 10000:
@@ -732,7 +730,7 @@ def admission_inputs(a):
              state/'no-light-gate-codes', state/'sup-reviewed', state/'owner-request.json',
              state/'audit-binding-invalid', state/'slot-merged-heads', state/'merge-observed-main',
              state/'plan-observed-main', state/'current', state/'merged'})
-    paths.update(claim_files(state)); paths.update(queue_files(state))
+    paths.update(claim_files(state)); paths.update(queue_files(state));paths.update((state/'task-terminal').glob('*.json'))
     paths.update((state/'plan-packets').glob('*.md'))
     paths.update((state/'plan-scopes').glob('*.json'))
     from plan_owner import CHAIN
@@ -1099,7 +1097,7 @@ def main(argv=None):
         for r in out['lock_recovery']:
             print(f'plan-next: {r}', file=sys.stderr)
         return 0 if out['result'] in ('ADMIT', 'AGREEMENT_REPORT') else 1
-    except (Fatal, ValueError, KeyError, TypeError, OSError, UnicodeError, subprocess.SubprocessError) as exc:
+    except (Fatal, ValueError, KeyError, TypeError, AttributeError, IndexError, OSError, UnicodeError, subprocess.SubprocessError) as exc:
         reason = f'{type(exc).__name__}: {exc}'
         try:
             if a.slice_id:

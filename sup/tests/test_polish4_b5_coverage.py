@@ -102,7 +102,8 @@ class Coverage(unittest.TestCase):
                 self.assertEqual(reap.orphans(True, now=now, ps=[row], unit_state=reap.unit_active_since), [])
 
     def test_G118_dependency_parser_into_full_health_check_and_recovery(self):
-        healthy = '\n'.join(tool+' present' for tool in sorted(health.expected_deps()))+'\n'
+        from sup.tests.host_deps_fixture import healthy as healthy_report
+        healthy = healthy_report()
         with tempfile.TemporaryDirectory() as td:
             root = Path(td); state = root/'baloot-state'; state.mkdir(); (root/'rules').mkdir()
             (root/'rules/standing-lessons.md').write_text('1. A sufficiently detailed fixture lesson to remain valid.\n')
@@ -124,7 +125,7 @@ class Coverage(unittest.TestCase):
             root = Path(td); (root/'sup').mkdir(); (root/'baloot-state').mkdir()
             packet = root/'packet.md'
             packet.write_text('# PRIORITY TASK\nTASK_CODE: SAFE\nEXPECTED_FILES: ["docs/guide.md"]\n')
-            for name in ('accept-packet.sh', 'queue-gate.sh', 'packet-hash.sh', 'verifier-slice-check.py', 'nochange_preflight.py'):
+            for name in ('accept-packet.sh', 'queue-gate.sh', 'packet-hash.sh', 'verifier-slice-check.py', 'nochange_preflight.py','task_terminal.py','task_custody.py','pr_lifecycle.py','claim_identity.py'):
                 text = (ROOT/'sup'/name).read_text().replace('/home/khalid/work/baloot-autopilot3', str(root))
                 text = text.replace('/home/khalid/work/baloot-platform', str(root))
                 text = text.replace('/home/khalid/work/codex-tasks/devtools/overlapcheck.py', str(root/'overlap.py'))

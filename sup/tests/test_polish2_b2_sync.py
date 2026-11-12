@@ -23,6 +23,10 @@ class ManagedSync(unittest.TestCase):
         for name in ('baloot-autopilot3/prep.sh', 'codex-tasks/devtools/gate.py',
                      'codex-tasks/devtools/gate_dart_refs.dart', 'codex-tasks/heavy.sh'):
             (self.remote/name).write_text('new code')
+        source_root=self.remote
+        subprocess.run(['git','init','-q',str(source_root)],check=True)
+        subprocess.run(['git','-C',str(source_root),'add','.'],check=True)
+        subprocess.run(['git','-C',str(source_root),'-c','user.name=fixture','-c','user.email=fixture@local','commit','-qm','source fixture'],check=True)
         self.code = SOURCE.read_text().split("AP3_SYNC_PY=$(cat <<'PY'\n", 1)[1].split('\nPY\n)', 1)[0]
         self.archive = self.root/'code.tar'
 

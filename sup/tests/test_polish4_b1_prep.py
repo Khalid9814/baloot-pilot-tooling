@@ -50,6 +50,7 @@ class Prep(Fixture):
         q=self.root/'state/priority-queue';q.mkdir()
         packet=q/'task.md';original='TASK_CODE: TASK\nBASE_BRANCH: main\nWORK_BRANCH: codex/task\n'
         packet.write_text(original)
+        (self.root/'tools/sup/queue_readiness.py').write_text('raise SystemExit(0)\n')
         (self.root/'tools/sup/queue-gate.sh').write_text('echo "GATE-MERGED: 123" >> "$1"; exit 1\n')
         code='\n'.join(function(n) for n in ('packet_admit','packet_branches','packet_observation'))+'\npacket_admit "$S/priority-queue/task.md"'
         self.assertNotEqual(self.sh(code).returncode,0)

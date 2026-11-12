@@ -1,4 +1,9 @@
 #!/bin/bash
+# Capture one verified code generation before loading any helper.
+_code_root=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+if [ -f "$_code_root/codex-tasks/.ap3-current.json" ] && [[ "$0" != */.ap3-generations/* ]]; then
+  exec python3 "$(dirname -- "${BASH_SOURCE[0]}")/sup/code_generation.py" "$_code_root" prep.sh "$@"
+fi
 # Shadow is a nonexecuting preview until every state and cross-host writer can
 # share a private root. Return before snapshots, queue claims or archive writes.
 if [ "${BALOOT2_SHADOW:-1}" != 0 ]; then
@@ -416,6 +421,14 @@ packet_admit() { # Every route checks the exact reserved bytes at the final hand
   if [ -z "${DED:-}" ] && [ -n "$(find "$S/pause-new-prs" -mmin -360 2>/dev/null)" ]; then
     case "${pause_source##*/}" in 00-*.md|01-*.md) ;; *) return 1 ;; esac
   fi
+  python3 - "$D/sup" "$S" "$1" <<'CHECK_TERMINAL' || return 1
+import sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+from task_terminal import problem
+reason=problem(sys.argv[2],Path(sys.argv[3]).read_bytes())
+if reason:sys.exit(reason)
+CHECK_TERMINAL
   local packet=$1 family=${2:-} tc d g st titles a1 open_a1 claimed_a1 src f fpat
   local controls; controls=$(packet_control "$packet") || return 1
   tc=$(sed -n 's/^TASK_CODE: *//p' "$packet" | head -1)
@@ -468,6 +481,8 @@ TASK_IDENTITY
     titles=$(gh pr list -R "$R" --state open --limit 200 --json title --jq '.[].title') || return 1
     printf '%s\n' "$titles" | grep -q "FOLLOWUP-$src" && return 1
   fi
+  A1_CAP="${A1_CAP:-4}" SLOT="$SLOT" python3 "$D/sup/queue_readiness.py" "$packet" "$S" --family "$family" --source-name "${pause_source##*/}" > /dev/null
+  local readiness_rc=$?
   # queue-gate's legacy writer runs on a private observation copy. It cannot
   # mutate the admitted packet; only a validated additive wait gate is returned.
   local observation rc observed_before
@@ -496,7 +511,9 @@ PYOBSERVATION
   if [ -n "$PACKET_ADMISSION_GATES" ] && [ -z "${PACKET_RESERVATION_SOURCE:-}" ]; then
     packet_observation "$packet" "$observed_before" "$PACKET_ADMISSION_GATES" || return 1
   fi
+  [ "$readiness_rc" = 0 ] || return 1
   return "$rc"
+
 }
 task_lease() {
   local op=$1; shift
@@ -519,6 +536,7 @@ LEASE_RECORD
   sid=$(printf '%s' "$TASK_LEASE_RECORD" | python3 -c 'import json,sys;print(json.load(sys.stdin)["task_code"])') || return 1
   generation=$(printf '%s' "$TASK_LEASE_RECORD" | python3 -c 'import json,sys;print(json.load(sys.stdin)["generation"])') || return 1
   if [ -n "${newpr:-}" ]; then task_lease update "$sid" "$generation" "{\"phase\":\"bound\",\"pr\":$newpr}" >/dev/null
+  elif [ -n "${TASK_INCIDENT:-}" ]; then task_lease update "$sid" "$generation" "{\"phase\":\"terminal-held\",\"incident\":\"$TASK_INCIDENT\"}" >/dev/null
   elif [ -n "${TASK_START_HEAD:-}${TASK_HAS_EFFECTS:-}" ]; then task_lease update "$sid" "$generation" '{"phase":"recovery-required"}' >/dev/null
   else task_lease update "$sid" "$generation" '{"phase":"recovery-required"}' >/dev/null; fi
   rm -f "$S/task-lease-slot$SLOT.json"
@@ -575,7 +593,8 @@ mirror_esc() {
 eval "$(declare -f local_gate | sed '1s/local_gate/prep_local_gate/')"
 # Lesson 204 (owner 2026-11-10 «طبقه»): one review batch per head (pre-review + Luna + cloud auto-review + Codex bot in parallel, ONE fix round).
 . /home/khalid/work/baloot-autopilot3/sup/review-batch.sh
-log() { echo "$(date -u +%FT%TZ) [prep$SLOT] $*" >> "$LOG"; }
+ATTEMPT_ID=$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
+log() { echo "$(date -u +%FT%TZ) [prep$SLOT] $* attempt=${ATTEMPT_ID}" >> "$LOG"; }
 # Baloot port: initialize private state and run roots before claiming a PR or creating a worktree.
 mkdir -p "$S" "$D/baloot-runs" "$S/claims"
 SHADOW_LOG=$LOG; export SHADOW_LOG
@@ -598,6 +617,8 @@ if [ ! -x "$PGBIN/initdb" ] && [ -x "$HOME/opt/pg18/usr/lib/postgresql/18/bin/in
   PGBIN=$HOME/opt/pg18/usr/lib/postgresql/18/bin
   export LD_LIBRARY_PATH="$HOME/opt/pg18/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi
+PGBIN=$(python3 "$D/sup/host_prerequisites.py" --pgbin)
+
 pg_stop() {
   [ -n "${PGD:-}" ] || return 0
   local actual=$PGD
@@ -622,6 +643,8 @@ pg_start() { # run dir -> exports DATABASE_URL on success
   port=""; for p in $(seq $((56400 + SLOT * 10)) $((56409 + SLOT * 10))); do ss -ltn | grep -q "127.0.0.1:$p " || { port=$p; break; }; done
   [ -n "$port" ] || return 1
   PGD="$w/pgdata"
+  mkdir -p "$w/pgsocket" || return 1
+  chmod 700 "$w/pgsocket"
   # Lesson 75 item 4: the throwaway test cluster lives in RAM (/dev/shm) when >= 4 GB is free; $w/pgdata is a symlink so every
   # existing path (cleanup loop, unix socket dir) keeps working. Falls back to disk otherwise.
   if [ "$(df -Pk /dev/shm 2>/dev/null | awk 'NR==2{print $4}')" -ge 4194304 ] 2>/dev/null; then
@@ -637,8 +660,14 @@ import json,os,sys
 from pathlib import Path
 p=Path(sys.argv[1]).resolve();(p/'.resource-owner.json').write_text(json.dumps(dict(version=1,path=str(p.absolute()),uid=os.getuid())))
 PG_OWNER
-  python3 "$D/sup/preparation_stage.py" "$S" postgres-start 90 "$PGBIN/pg_ctl" -D "$PGD" -l "$w/pg.log" -w -t 60 -o "-p $port -c listen_addresses=127.0.0.1 -c unix_socket_directories=$PGD -c shared_buffers=64MB -c max_connections=60 -c fsync=off -c synchronous_commit=off -c full_page_writes=off" start > /dev/null 2>&1 || { pg_stop; return 1; }
+  python3 "$D/sup/preparation_stage.py" "$S" postgres-start 90 "$PGBIN/pg_ctl" -D "$PGD" -l "$w/pg.log" -w -t 60 -o "-p $port -c listen_addresses=127.0.0.1 -c unix_socket_directories=$w/pgsocket -c shared_buffers=64MB -c max_connections=60 -c fsync=off -c synchronous_commit=off -c full_page_writes=off" start > /dev/null 2>&1 || { pg_stop; return 1; }
   "$PGBIN/createdb" -h 127.0.0.1 -p "$port" -U baloot_ci "baloot_tmp_prep${SLOT}" || { pg_stop; return 1; }
+  python3 - "$w" "$port" "$SLOT" <<'DB_CAPABILITY'
+import json,os,sys
+from pathlib import Path
+w=Path(sys.argv[1]).resolve()
+(w/'disposable-db.json').write_text(json.dumps(dict(version=1,workspace=str(w),directory=str(w/'pgsocket'),database='baloot_tmp_prep'+sys.argv[3],port=int(sys.argv[2]),owner_uid=os.getuid())))
+DB_CAPABILITY
   export DATABASE_URL="postgresql://baloot_ci:baloot_ci@127.0.0.1:$port/baloot_tmp_prep${SLOT}?schema=public"
   export BALOOT_DISPOSABLE_DATABASE=1  # explicit opt-in for test DB guards (supervisor 2026-10-30, #1745)
   export BALOOT_LOCAL_PG_PORT=$port
@@ -650,12 +679,10 @@ load5=$(cut -d' ' -f2 /proc/loadavg); cores=$(nproc)
 allowed=$(awk -v l="$load5" -v c="$cores" 'BEGIN { if (l < 1.25*c) print 6; else if (l < 1.75*c) print 4; else print 2 }')
 # Supervisor 2026-10-30 (owner: link all agents so they ease off together): the shared load governor (governor.py, every minute: kernel
 # pressure + load) decides the allowed slots and the vitest worker cap; the old load5 rule above stays as the fallback if the file is stale.
-gov_workers=4
-if [ -r "$S/load-level" ]; then
-  read -r gov_level gov_slots gov_workers gov_updated < <(bash -c '. "$1"; echo "$LEVEL $SLOTS $VITEST_WORKERS $UPDATED"' _ "$S/load-level")
-  if [ -n "${gov_updated:-}" ] && [ $(( $(date +%s) - gov_updated )) -lt 300 ]; then allowed=$gov_slots; fi
-fi
-export VITEST_MAX_WORKERS=${gov_workers:-4}
+read -r gov_level allowed gov_workers < <(python3 "$D/sup/governor_snapshot.py" "$S/load-level")
+allowed=${allowed:-2}
+export VITEST_MAX_WORKERS=${gov_workers:-2}
+
 # Supervisor 2026-10-30 (root fix): the queue slot (BALOOT_QUEUE_SLOT, default 6) is the ONLY slot that opens new work from the
 # priority queue (owner 2026-10-28), so it is never paused; under load the highest-numbered FIX slots pause instead
 # (allowed 4 -> fix slots 1-3 + queue slot; allowed 2 -> fix slot 1 + queue slot).
@@ -872,6 +899,22 @@ task_incident() { # reason, invocation/task starting commit; preserve each task 
   path="$S/ESCALATE-task-${recovery##*/}"
   printf 'TASK RECOVERY: %s; recovery=%s; pr=%s\n' "$reason" "$recovery" "${fixpr:-${adopt:-${newpr:-}}}" > "$recovery/escalation"
   ln "$recovery/escalation" "$path" || return 1
+  if [ -z "${fixpr:-${adopt:-}}" ] && [ -s "$recovery/packet.md" ]; then
+    python3 - "$D/sup" "$S" "$recovery/packet.md" "$reason" "$recovery" <<'TERMINAL_HOLD' || return 1
+import sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+from task_terminal import hold
+from task_custody import code
+raw=Path(sys.argv[3]).read_bytes()
+try:code(raw.decode())
+except ValueError:pass # unbound recovery remains escalated; no task identity can be reselected
+else:
+    import fcntl
+    with (Path(sys.argv[2])/'.claimlock.mutex').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX);hold(sys.argv[2],raw,sys.argv[4],sys.argv[5])
+TERMINAL_HOLD
+  fi
   TASK_INCIDENT=$recovery
   log "task requires recovery: $reason; retained $recovery"
   wake_sup "task-${recovery##*/}" "Incomplete task: $reason. Durable incident $path"
@@ -1304,30 +1347,29 @@ try:
             subject = question
             ceiling = binding
         else:
-            checkpoint, allowance = record.get('checkpoint'), record.get('allowance')
-            if type(checkpoint) is not int or type(allowance) is not int or checkpoint < 0 or not 1 <= allowance <= int(cap): raise ValueError('bounded integer checkpoint/allowance required')
-            if int((state/f'fixcount-{pr}').read_text()) != int(binding): raise ValueError('central checkpoint changed')
-            if not checkpoint <= int(binding) <= checkpoint+allowance: raise ValueError('grant checkpoint is stale')
-            question = f'Continue repairs for {repo} #{pr} after checkpoint={checkpoint} for {allowance} additional rounds?'
-            subject = f'Continue repairs for {repo} #{pr} after checkpoint={checkpoint} for '
-            ceiling = checkpoint+allowance
-        owner = Owner({}, lambda: Path(ledger).read_text(), lambda: Path(chain).read_text())
-        blocks = [b for _, b in owner.blocks()]
-        block = owner.block(record['evidence_url']); pair = PAIR.fullmatch(block)
-        if not pair or pair[2] != question or pair[3].strip().rstrip('.!،').lower() not in AFFIRM: raise ValueError('no verified positive owner action')
-        # A later decision bound to this PR/incident supersedes the grant.
-        # Unknown wording is ambiguous authority, never permission to preserve
-        # an earlier yes. Explicitly different repository/PR identities remain
-        # independent; this does not depend on recognizing a cancellation verb.
-        def same_action(later):
-            question_part = later.split('Answer verbatim:', 1)[0]
-            if subject in question_part or record['evidence_url'] in question_part: return True
-            if operation == 'squash' and binding in question_part: return True
-            if not re.search(r'#'+re.escape(pr)+r'(?![0-9])', question_part): return False
-            explicit_repos = re.findall(r'([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)\s+#'+re.escape(pr)+r'(?![0-9])', question_part)
-            return not explicit_repos or repo in explicit_repos
-        if any(same_action(later) for later in blocks[blocks.index(block)+1:]): raise ValueError('owner grant superseded')
-        identity = hashlib.sha256(block.encode()).hexdigest()
+            from owner_continuation import verify_grant
+            from pr_lifecycle import load
+            lifecycle=load(state,int(pr))
+            identity,ceiling=verify_grant(state,int(pr),int(binding),int(cap),lifecycle.get('incident_sha256',''),repo)
+            checkpoint,allowance=record['checkpoint'],record['allowance']
+        if operation=='squash':
+            owner = Owner({}, lambda: Path(ledger).read_text(), lambda: Path(chain).read_text())
+            blocks = [b for _, b in owner.blocks()]
+            block = owner.block(record['evidence_url']); pair = PAIR.fullmatch(block)
+            if not pair or pair[2] != question or pair[3].strip().rstrip('.!،').lower() not in AFFIRM: raise ValueError('no verified positive owner action')
+            # A later decision bound to this PR/incident supersedes the grant.
+            # Unknown wording is ambiguous authority, never permission to preserve
+            # an earlier yes. Explicitly different repository/PR identities remain
+            # independent; this does not depend on recognizing a cancellation verb.
+            def same_action(later):
+                question_part = later.split('Answer verbatim:', 1)[0]
+                if subject in question_part or record['evidence_url'] in question_part: return True
+                if operation == 'squash' and binding in question_part: return True
+                if not re.search(r'#'+re.escape(pr)+r'(?![0-9])', question_part): return False
+                explicit_repos = re.findall(r'([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)\s+#'+re.escape(pr)+r'(?![0-9])', question_part)
+                return not explicit_repos or repo in explicit_repos
+            if any(same_action(later) for later in blocks[blocks.index(block)+1:]): raise ValueError('owner grant superseded')
+            identity = hashlib.sha256(block.encode()).hexdigest()
         if verify_only:
             print(ceiling);sys.exit(0)
         directory = state/'owner-grants'
@@ -1603,7 +1645,7 @@ la_stop() { # <reason>: phase A broke its rule -> no code; a priority task goes 
   fi
   exit 0
 }
-trap 'task_release; capture_existing_exit; [ -z "${TASK_START_HEAD:-}" ] || [ -n "${newpr:-}" ] || task_incident task-exited-without-pr "$TASK_START_HEAD"; pg_stop; rm -f "$S/claims/slot$SLOT" ${fixpr:+"$S/working-$fixpr"} ${adopt:+"$S/working-$adopt"} ${newpr:+"$S/working-$newpr"}; release_pr "${fixpr:-}"; release_pr "${adopt:-}"' EXIT
+trap 'capture_existing_exit; [ -z "${TASK_START_HEAD:-}" ] || [ -n "${newpr:-}" ] || task_incident task-exited-without-pr "$TASK_START_HEAD"; task_release; pg_stop; rm -f "$S/claims/slot$SLOT" ${fixpr:+"$S/working-$fixpr"} ${adopt:+"$S/working-$adopt"} ${newpr:+"$S/working-$newpr"}; release_pr "${fixpr:-}"; release_pr "${adopt:-}"' EXIT
 # Highest priority: PRs sent back from the merge slot (failed checks/review/conflicts), unless escalated.
 fixpr=""; adopt=""
 # it only takes the supervisor priority queue (or chooses a roadmap item) and opens NEW PRs. Other slots fix.

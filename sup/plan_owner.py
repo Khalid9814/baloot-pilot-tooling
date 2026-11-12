@@ -83,7 +83,7 @@ class Owner:
         if digest and sha(blocks[0].encode())!=digest:raise ValueError('owner block digest mismatch')
         return blocks[0]
 
-    def answer(self,sid,row):
+    def answer(self,sid,row,point=None):
         block=self.block(row['evidence_url'],row.get('evidence_sha256'))
         item=next((s for s in self.plan.get('slices',[]) if s['slice_id']==sid),{})
         if sid in ADOPTED and sha(block.encode())==ADOPTED[sid][0]:
@@ -98,7 +98,7 @@ class Owner:
             raise ValueError('owner question names multiple items')
         if not adopted and not action_question(sid,row,q[2]):
             raise ValueError('owner question does not bind the positive action or adopted question')
-        self.current(sid,row,block,item)
+        self.current(sid,row,block,item,point=point)
         answer=q[3].strip().rstrip('.!،')
         if '?' in answer or '؟' in answer:raise ValueError('answer is a question')
         return dict(**{'class':'a'},answer=branch_answer(sid,answer),question=q[2],block=block,source=row['evidence_url'])
@@ -119,7 +119,7 @@ class Owner:
         return dict(**{'class':'a'},answer='approved',question=item.get('question_en',''),points=points,
                     block=block,source=row['evidence_url'],block_sha256=list(ADOPTED[sid]))
 
-    def current(self,sid,row,block,item):
+    def current(self,sid,row,block,item,point=None):
         """A later applicable chained response retires the cited receipt, even if malformed."""
         blocks=[b for _,b in self.blocks()]
         selected=blocks.index(block)
@@ -129,6 +129,11 @@ class Owner:
             subject=later.split('Answer verbatim:',1)[0]
             applies=token(sid,subject) or (pair and pair[2] in {item.get('question_ar'),item.get('question_en')})
             if not applies:continue
+            if point is not None and pair:
+                named=re.findall(r'\(([^()]+)\)\s*[:=-]',pair[3])
+                # A clearly named different point is independent. Unscoped or
+                # malformed later decisions remain conservative supersessions.
+                if named and str(point) not in named:continue
             if kind in {'LOCAL-GATE-EXCEPTION','LOCAL-GATE-DISPOSITION'}:
                 actions={'LOCAL-GATE-EXCEPTION','LOCAL-GATE-DISPOSITION','GITHUB-APPROVAL','MERGE-APPROVAL'}
                 if any(other in subject for other in actions-{kind}) and kind not in subject:continue

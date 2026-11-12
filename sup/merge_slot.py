@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import time
+import required_checks
 from merge_enforcement import candidate, github_approval, git, owner_merge, run, SUP, BLOCKING_LABELS
 
 REPO='Khalid9814/baloot-platform'
@@ -52,6 +53,7 @@ def ordered(rows):
 
 
 def required_green(check_text, required, state=None, head=None, pr=None, read=None):
+    if not required_checks.valid(required):return False
     if state is not None:
         from ci_contract import adjudicate
         return adjudicate(check_text,required,state,head,pr,read)
@@ -60,8 +62,7 @@ def required_green(check_text, required, state=None, head=None, pr=None, read=No
         return False
     if any(r[1]!='completed' or r[2] not in ('success','neutral','skipped') for r in rows):
         return False
-    from required_checks import matches
-    return all(any(matches(r,name) and r[2]=='success' for r in rows) for name in required)
+    return all(any(required_checks.matches(r,name) and r[2]=='success' for r in rows) for name in required)
 
 
 def review_reference(comment,pr):
@@ -255,8 +256,7 @@ def final_authorization(state, pr, head, repo=None, base=None):
     required=json.loads(run(['gh','api','--jq',
         '[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[]] | unique_by([.context,.integration_id])',
         f'repos/{REPO}/rules/branches/main']))
-    if (not isinstance(required,list) or not required or
-        not __import__('required_checks').valid(required)):
+    if not required_checks.valid(required):
         raise ValueError('final required contexts unreadable')
     checks=run(['bash',os.environ.get('GA_CHECKS_JUDGE',str(SUP/'checks-judge.sh')),head])
     if not required_green(checks,required,state=state,head=head,pr=pr):raise ValueError('final candidate checks changed or incomplete')
@@ -319,7 +319,7 @@ def collect(repo,state,pr_number=None,early_ask=False):
         required=json.loads(run(['gh','api','--jq',
             '[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[]] | unique_by([.context,.integration_id])',
             f'repos/{REPO}/rules/branches/main']))
-        if not isinstance(required,list) or not required or not all(isinstance(x,str) for x in required):
+        if not required_checks.valid(required):
             raise ValueError('required contexts unreadable')
     rows=[]
     for p in raw:
@@ -337,6 +337,8 @@ def collect(repo,state,pr_number=None,early_ask=False):
 
 def collect_row(repo,state,p,required):
     import hashlib
+    if required is not None and not required_checks.valid(required):
+        raise ValueError('required contexts unreadable')
     labels={l['name'] for l in p['labels']}
     files=p.get('files')
     paths=([f['filename'] for f in pages(f"pulls/{p['number']}/files?per_page=100")]
@@ -352,7 +354,7 @@ def collect_row(repo,state,p,required):
         early_github_ask=required is None and row['github'] and not row['owner_merge']
         if required is None and not early_github_ask:
             required=json.loads(run(['gh','api','--jq','[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[]] | unique_by([.context,.integration_id])',f'repos/{REPO}/rules/branches/main']))
-            if not isinstance(required,list) or not required or not __import__('required_checks').valid(required):raise ValueError('required contexts unreadable')
+            if not required_checks.valid(required):raise ValueError('required contexts unreadable')
         git(repo,'fetch','-q','origin','main',f'pull/{p["number"]}/head:refs/remotes/pr/{p["number"]}')
         if git(repo,'rev-parse',f'pr/{p["number"]}').strip()!=row['head']:
             raise ValueError('head changed during owner-readiness collection')
@@ -368,7 +370,10 @@ def collect_row(repo,state,p,required):
                 text=run(['bash',os.environ.get('GA_CHECKS_JUDGE',str(SUP/'checks-judge.sh')),row['head']])
                 row['green']=required_green(text,required,state=state,head=row['head'],pr=p['number'])
                 row['no_red']=no_red(text)
-                row['ruleset_ready']=required_green(text,['classifier','game-protocol-contract-index'],state=state,head=row['head'],pr=p['number'])
+                ruleset_required=[]
+                for name in ('classifier','game-protocol-contract-index'):
+                    ruleset_required.extend([r for r in required if required_checks.context(r)==name] or [name])
+                row['ruleset_ready']=required_green(text,ruleset_required,state=state,head=row['head'],pr=p['number'])
             except (OSError,ValueError,subprocess.SubprocessError):
                 row.update(green=False,no_red=False,ruleset_ready=False)
         comments=pages(f"issues/{p['number']}/comments?per_page=100")

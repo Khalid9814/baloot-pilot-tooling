@@ -235,15 +235,16 @@ author_selfcheck_key() { # Exact code bytes plus every deterministic check input
   } | sha256sum | cut -d' ' -f1
 }
 author_selfcheck_once() {
-  local packet=$1 body=$2 admission=$3 key final
-  publication_gate || return 1
+  local packet=$1 body=$2 admission=$3 key final rc
+  publication_gate; rc=$?; [ "$rc" = 0 ] || return "$rc"
   key=$(author_selfcheck_key "$packet" "$body" "$admission") || return 1
   [ "$(cat "$W/author-selfcheck-key" 2>/dev/null)" != "$key" ] || return 0
-  timeout 900 python3 "$D/sup/author_selfcheck.py" "$PWD" "$packet" "$body" "$admission" .autopilot/supervisor-guidance.md || return 1
+  timeout 900 python3 "$D/sup/author_selfcheck.py" "$PWD" "$packet" "$body" "$admission" .autopilot/supervisor-guidance.md; rc=$?
+  case "$rc" in 0) ;; 124|137) return 2 ;; *) return 1 ;; esac
   # The existing gate already classifies pinned failures against the base, bounds
   # execution and observes the owner's heavy/light scheduling policy. Reuse its
   # exact-input result instead of running a second, stricter pinned-test batch.
-  publication_gate || return 1
+  publication_gate; rc=$?; [ "$rc" = 0 ] || return "$rc"
   final=$(author_selfcheck_key "$packet" "$body" "$admission") || return 1
   [ "$final" = "$key" ] || return 1
   printf '%s\n' "$key" > "$W/author-selfcheck-key"
@@ -268,16 +269,32 @@ author_selfcheck() { # one repair opportunity per run, at every publication/revi
   admission="$W/libadmit-A.md"
   [ ! -s "$W/libadmit-frozen.md" ] || admission="$W/libadmit-frozen.md"
   if author_selfcheck_once "$packet" "$body" "$admission" > "$W/selfcheck.log" 2>&1; then rc=0
-  elif [ ! -e "$W/selfcheck-repair-used" ]; then
-    touch "$W/selfcheck-repair-used"
-    cp "$W/selfcheck.log" .autopilot/selfcheck-evidence.md
-    printf '%s\n' 'Author self-check failed. Fix the root causes in .autopilot/selfcheck-evidence.md within this same round. Respect EXPECTED_FILES and the frozen LIBRARY_ADMISSION record, repeat its entries in the PR body. For an existing PR write the complete corrected body to .autopilot/pr-body-update.md; for new work use .autopilot/pr-body.md. Run focused failing tests. Do not push or dispatch review. This is the one self-check repair attempt.' > "$W/selfcheck-fix.md"
-    ISOLATION_FLOW=prep-fix EFFORT=high codex_run "$W/repo" "$W/selfcheck-fix.md" "$W/selfcheck-fix.out"
-    git add -A; git diff --cached --quiet || git commit -q -m 'fix: author self-check findings (autopilot)'
-    [ -z "$pr" ] || { [ ! -s .autopilot/pr-body-update.md ] || body=.autopilot/pr-body-update.md; }
-    if author_selfcheck_once "$packet" "$body" "$admission" > "$W/selfcheck.log" 2>&1; then
-      if git diff --quiet && git diff --cached --quiet; then rc=0
-      else echo 'Self-check repair is not committed on HEAD (commit rejected); no handover.' >> "$W/selfcheck.log"; fi
+  else
+    rc=$?
+    if [ "$rc" = 2 ]; then
+      log "SELFCHECK infrastructure recovery; no writer or repair allowance consumed"
+      if [ -n "$pr" ]; then
+        gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing > /dev/null
+      fi
+      return 2
+    fi
+    if [ ! -e "$W/selfcheck-repair-used" ]; then
+      touch "$W/selfcheck-repair-used"
+      cp "$W/selfcheck.log" .autopilot/selfcheck-evidence.md
+      printf '%s\n' 'Author self-check failed. Fix the root causes in .autopilot/selfcheck-evidence.md within this same round. Respect EXPECTED_FILES and the frozen LIBRARY_ADMISSION record, repeat its entries in the PR body. For an existing PR write the complete corrected body to .autopilot/pr-body-update.md; for new work use .autopilot/pr-body.md. Run focused failing tests. Do not push or dispatch review. This is the one self-check repair attempt.' > "$W/selfcheck-fix.md"
+      ISOLATION_FLOW=prep-fix EFFORT=high codex_run "$W/repo" "$W/selfcheck-fix.md" "$W/selfcheck-fix.out"
+      git add -A; git diff --cached --quiet || git commit -q -m 'fix: author self-check findings (autopilot)'
+      [ -z "$pr" ] || { [ ! -s .autopilot/pr-body-update.md ] || body=.autopilot/pr-body-update.md; }
+      if author_selfcheck_once "$packet" "$body" "$admission" > "$W/selfcheck.log" 2>&1; then
+        if git diff --quiet && git diff --cached --quiet; then rc=0
+        else echo 'Self-check repair is not committed on HEAD (commit rejected); no handover.' >> "$W/selfcheck.log"; fi
+      else
+        rc=$?
+        if [ "$rc" = 2 ]; then
+          log "SELFCHECK publication infrastructure failed after author repair; repair retained"
+          return 2
+        fi
+      fi
     fi
   fi
   if [ "$rc" = 0 ]; then
@@ -321,6 +338,43 @@ queue_publish() { # Complete stdin becomes visible at one exact destination, ato
     ln "$tmp" "$dest"; rc=$?
   else rc=1; fi
   rm -f "$tmp"; return "$rc"
+}
+packet_branches() { # One explicit agreed base/work pair; Git validates ref syntax.
+  python3 - "$1" <<'PYBRANCHES'
+from pathlib import Path
+import re, subprocess, sys
+try:
+    text = Path(sys.argv[1]).read_text()
+    values = []
+    codes = re.findall(r'^TASK_CODE: *([A-Za-z0-9][A-Za-z0-9._-]*) *$', text, re.M)
+    # Existing owner default c6769881753, already delivered by the task prompt:
+    # absent administrative fields mean main / codex/<task-code lowercase>.
+    defaults = {'BASE_BRANCH':'main', 'WORK_BRANCH':'codex/'+codes[0].lower()} if len(codes)==1 else {}
+    for field in ('BASE_BRANCH', 'WORK_BRANCH'):
+        matches = re.findall(r'^'+field+r':([^\r\n]*)$', text, re.M)
+        if not matches and field in defaults: matches = [defaults[field]]
+        if len(matches) != 1: raise ValueError('one explicit '+field+' required')
+        value = matches[0].strip()
+        if (not value or value.startswith('-') or re.search(r'\s', value) or
+                subprocess.run(['git','check-ref-format','refs/heads/'+value], capture_output=True).returncode):
+            raise ValueError('invalid '+field)
+        values.append(value)
+    if values[0] == values[1]: raise ValueError('base and work branches must differ')
+    print(*values)
+except (OSError, ValueError) as error:
+    sys.exit(str(error))
+PYBRANCHES
+}
+packet_observation() { # packet, prior checksum, additive GATE-MERGED values
+  local packet=$1 before=$2 gates=$3 tmp
+  case "$packet" in "$S/priority-task.md"|"$S/priority-queue/"*|"$S/dedicated-queue/"*) ;; *) return 0 ;; esac
+  (
+    flock -w 30 6 || exit 1
+    [ "$(sha256sum "$packet")" = "$before" ] || exit 1
+    tmp=$(mktemp "${packet%/*}/.prerequisite.XXXXXX") || exit 1
+    { head -1 "$packet"; printf 'GATE-MERGED: %s\n' "$gates"; tail -n +2 "$packet" | sed '/^GATE-MERGED:/d'; } > "$tmp" &&
+      mv -fT "$tmp" "$packet" || { rm -f "$tmp"; exit 1; }
+  ) 6> "$D/.prep-packet.lock"
 }
 packet_admit() { # Every route checks the exact reserved bytes at the final handoff.
   PACKET_ADMISSION_GATES=""
@@ -373,7 +427,8 @@ packet_admit() { # Every route checks the exact reserved bytes at the final hand
   fi
   # queue-gate's legacy writer runs on a private observation copy. It cannot
   # mutate the admitted packet; only a validated additive wait gate is returned.
-  local observation rc
+  local observation rc observed_before
+  observed_before=$(sha256sum "$packet") || return 1
   observation=$(mktemp "$S/.admission-observation.XXXXXX") || return 1
   cp "$packet" "$observation" || { rm -f "$observation"; return 1; }
   bash "$D/sup/queue-gate.sh" "$observation" > /dev/null; rc=$?
@@ -394,7 +449,11 @@ except (OSError, ValueError) as error:
     sys.exit(str(error))
 PYOBSERVATION
   ) || { rm -f "$observation"; return 1; }
-  rm -f "$observation"; return "$rc"
+  rm -f "$observation"
+  if [ -n "$PACKET_ADMISSION_GATES" ] && [ -z "${PACKET_RESERVATION_SOURCE:-}" ]; then
+    packet_observation "$packet" "$observed_before" "$PACKET_ADMISSION_GATES" || return 1
+  fi
+  return "$rc"
 }
 packet_reserve() { # Serialize only packet reservations; PR selection uses claim.sh.
   local source=$1 family=${2:-} dest snap
@@ -431,6 +490,8 @@ mirror_esc() {
     || log "PR #$p: could not mirror the escalation to khalidWorks"
 }
 . /home/khalid/work/baloot-autopilot3/gate.sh
+# Preserve the existing executor; local_gate below adds an exact execution receipt.
+eval "$(declare -f local_gate | sed '1s/local_gate/prep_local_gate/')"
 # Lesson 204 (owner 2026-11-10 «طبقه»): one review batch per head (pre-review + Luna + cloud auto-review + Codex bot in parallel, ONE fix round).
 . /home/khalid/work/baloot-autopilot3/sup/review-batch.sh
 log() { echo "$(date -u +%FT%TZ) [prep$SLOT] $*" >> "$LOG"; }
@@ -754,8 +815,22 @@ except (OSError, ValueError, UnicodeError, RecursionError):
 PYVERDICT
 }
 
+capture_existing_exit() { # Keep unpublished repair custody on every terminal exit.
+  [ -n "${FIX_START_HEAD:-}" ] && [ -n "${FIX_REPO:-}" ] || return 0
+  [ -z "${TASK_INCIDENT:-}" ] || return 0
+  (
+    cd "$FIX_REPO" || exit 1
+    if [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$br")" ] &&
+        git diff --quiet && git diff --cached --quiet &&
+        [ -z "$(git ls-files --others --exclude-standard)" ]; then return 0; fi
+    task_incident "existing-pr-${fixpr:-unknown}-terminal-exit" "$FIX_START_HEAD"
+  )
+}
 fix_escalate() {
   local kind="$1" detail="$2"
+  task_incident "existing-pr-$fixpr-$kind" "${FIX_START_HEAD:-origin/$br}" || {
+    log "INFRA: terminal repair capture incomplete; original work retained in $PWD"
+  }
   if declare -F nochange_verdict_round > /dev/null; then nochange_verdict_round "$fixpr" "$br" scope; fi
   { echo "# Why PR #$fixpr needs the supervisor ($kind, $(date -u +%FT%TZ))"; printf '%s\n' "$detail"; cat "$S/evidence-$fixpr.md" 2>/dev/null; } > "$S/evidence-$fixpr.md.tmp"
   mv "$S/evidence-$fixpr.md.tmp" "$S/evidence-$fixpr.md"
@@ -821,11 +896,20 @@ prep_gate_and_fix() { # Retain the existing gate; reuse its pass only for its ex
   head=$(git rev-parse HEAD) && base=$(git rev-parse origin/main) || return 1
   record_gate_pass || return 1
   final=changed; if [ -n "$key" ]; then final=$(publication_gate --key) || return 1; fi
-  if [ "$final" = "$key" ]; then printf '%s\n' "$key" > "$W/publication-gate-head"; else rm -f "$W/publication-gate-head"; fi
+  if [ "$(cat "$W/publication-gate-head" 2>/dev/null)" = "$final" ] || [ "$final" = "$key" ]; then printf '%s\n' "$final" > "$W/publication-gate-head"; else rm -f "$W/publication-gate-head"; fi
+}
+local_gate() { # Each real execution publishes only its unchanged final-input receipt.
+  local before after rc
+  before=$(publication_gate --key) || return 1
+  prep_local_gate; rc=$?
+  [ "$rc" = 0 ] || { rm -f "$W/publication-gate-head"; return "$rc"; }
+  after=$(publication_gate --key) || return 1
+  [ "$before" = "$after" ] && git diff --quiet && git diff --cached --quiet || return 1
+  printf '%s\n' "$after" > "$W/publication-gate-head"
 }
 publication_gate() { # Verification belongs to the final clean HEAD, after any self-check repair.
   local head base key mode=full policy final f cp=${pr:-${fixpr:-${adopt:-}}}
-  setup_tree || return 1
+  setup_tree || return 2
   git diff --quiet && git diff --cached --quiet || {
     log "publication refused: uncommitted repair retained; commit must succeed first"; return 1;
   }
@@ -844,6 +928,7 @@ publication_gate() { # Verification belongs to the final clean HEAD, after any s
   if ! local_gate; then
     git diff --binary origin/main > "$W/publication-gate-failed.patch"
     log "publication refused: final local gate failed; work and logs retained in $W"
+    if gate_only_infra "$W/gate.log"; then return 2; fi
     return 1
   fi
   [ "$(git rev-parse HEAD)" = "$head" ] && git diff --quiet && git diff --cached --quiet || return 1
@@ -1019,7 +1104,7 @@ owner_grant() { # Central claim-held owner action: operation, PR, exact head/che
   "${runner[@]}" "$D/sup" "$state" "$R" "$1" "$2" "$3" "$4" \
     "${BALOOT_OWNER_LEDGER:-/home/khalid/work/codex-tasks/claude-ledger.md}" \
     "${OWNER_CHAIN:-/home/khalid/work/codex-tasks/owner-answers.chain.tsv}" <<'PYGRANT'
-import fcntl, hashlib, json, os, sys
+import fcntl, hashlib, json, os, re, sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 from plan_owner import Owner, PAIR, AFFIRM
@@ -1051,7 +1136,18 @@ try:
         blocks = [b for _, b in owner.blocks()]
         block = owner.block(record['evidence_url']); pair = PAIR.fullmatch(block)
         if not pair or pair[2] != question or pair[3].strip().rstrip('.!،').lower() not in AFFIRM: raise ValueError('no verified positive owner action')
-        if any(subject in later.split('Answer verbatim:', 1)[0] for later in blocks[blocks.index(block)+1:]): raise ValueError('owner grant superseded')
+        # A later decision bound to this PR/incident supersedes the grant.
+        # Unknown wording is ambiguous authority, never permission to preserve
+        # an earlier yes. Explicitly different repository/PR identities remain
+        # independent; this does not depend on recognizing a cancellation verb.
+        def same_action(later):
+            question_part = later.split('Answer verbatim:', 1)[0]
+            if subject in question_part or record['evidence_url'] in question_part: return True
+            if operation == 'squash' and binding in question_part: return True
+            if not re.search(r'#'+re.escape(pr)+r'(?![0-9])', question_part): return False
+            explicit_repos = re.findall(r'([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)\s+#'+re.escape(pr)+r'(?![0-9])', question_part)
+            return not explicit_repos or repo in explicit_repos
+        if any(same_action(later) for later in blocks[blocks.index(block)+1:]): raise ValueError('owner grant superseded')
         identity = hashlib.sha256(block.encode()).hexdigest()
         directory = state/'owner-grants'
         if directory.is_symlink(): raise ValueError('symlink grant receipt directory')
@@ -1140,7 +1236,7 @@ try:
     created = datetime.fromisoformat(sys.argv[1].replace('Z', '+00:00'))
     if created.tzinfo is None:
         raise ValueError('missing timezone')
-    print(int(created < datetime(2026, 11, 10, tzinfo=timezone.utc)))
+    print(int(created < datetime(2026, 11, 10, 22, 39, 34, tzinfo=timezone.utc)))
 except ValueError:
     sys.exit(1)
 PYLEGACY
@@ -1281,7 +1377,7 @@ la_stop() { # <reason>: phase A broke its rule -> no code; a priority task goes 
   fi
   exit 0
 }
-trap '[ -z "${TASK_START_HEAD:-}" ] || [ -n "${newpr:-}" ] || task_incident task-exited-without-pr "$TASK_START_HEAD"; pg_stop; rm -f "$S/claims/slot$SLOT" ${fixpr:+"$S/working-$fixpr"} ${adopt:+"$S/working-$adopt"} ${newpr:+"$S/working-$newpr"}; release_pr "${fixpr:-}"; release_pr "${adopt:-}"' EXIT
+trap 'capture_existing_exit; [ -z "${TASK_START_HEAD:-}" ] || [ -n "${newpr:-}" ] || task_incident task-exited-without-pr "$TASK_START_HEAD"; pg_stop; rm -f "$S/claims/slot$SLOT" ${fixpr:+"$S/working-$fixpr"} ${adopt:+"$S/working-$adopt"} ${newpr:+"$S/working-$newpr"}; release_pr "${fixpr:-}"; release_pr "${adopt:-}"' EXIT
 # Highest priority: PRs sent back from the merge slot (failed checks/review/conflicts), unless escalated.
 fixpr=""; adopt=""
 # it only takes the supervisor priority queue (or chooses a roadmap item) and opens NEW PRs. Other slots fix.
@@ -1428,11 +1524,12 @@ if [ -n "$fixpr" ]; then
   # Lesson 132 (owner 2026-11-09 «الحد من الان 5 جولات ثم تقسيم»): the limit is baloot-state/fix-round-limit (single decision point,
   # default 5) and reaching it means SPLIT (owner pre-decided); the supervisor splits without asking. owner-continue-<pr> still extends.
   _lim=$(cat "$S/fix-round-limit" 2>/dev/null | tr -dc 0-9); _lim=${_lim:-5}
-  _ceiling=$_lim
+  _ceiling=$_lim; _continued=""
   if [ "$cnt" -ge "$_lim" ] && [ -e "$S/owner-continue-$fixpr" ]; then
     _ceiling=$(owner_grant continue "$fixpr" "$cnt" "$_lim") || {
       _ceiling=$_lim; log "PR #$fixpr: continuation invalid; migrate owner-continue-$fixpr to a bound, chained checkpoint grant"
     }
+    [ "$_ceiling" -le "$_lim" ] || _continued=1
   fi
   if [ -z "$_infra_only" ] && [ "$cnt" -ge "$_ceiling" ]; then  # infrastructure-only execution consumes no writer allowance
     gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
@@ -1447,7 +1544,7 @@ if [ -n "$fixpr" ]; then
   if [ "$cnt" -ge 3 ] && [ $((cnt - _tri)) -ge 3 ] && [ -z "$_gfresh" ] && [ -z "$_infra_only" ] && ! head -1 "$S/evidence-$fixpr.md" 2>/dev/null | grep -q '(conflicts'; then
     echo "$cnt" > "$S/selftriage-$fixpr"; SELFTRIAGE=1; log "PR #$fixpr: $cnt fix rounds; self-triage round before escalation (lesson 91)"
   fi
-  if [ -z "$SELFTRIAGE" ] && [ "$cnt" -ge 3 ] && [ -z "$_gfresh" ] && [ -z "$_infra_only" ] && ! head -1 "$S/evidence-$fixpr.md" 2>/dev/null | grep -q '(conflicts'; then
+  if [ -z "${_continued:-}" ] && [ -z "$SELFTRIAGE" ] && [ "$cnt" -ge 3 ] && [ -z "$_gfresh" ] && [ -z "$_infra_only" ] && ! head -1 "$S/evidence-$fixpr.md" 2>/dev/null | grep -q '(conflicts'; then
     gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
     echo "$fixpr fix $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
     # Lesson 58 (#1685 escalated on sknana at 19:37Z; khalidWorks never saw ESCALATE-1685): the supervisor and the watchdog read
@@ -1579,6 +1676,8 @@ if [ -n "$fixpr" ]; then
   _gfresh=$(find "$S" -maxdepth 1 \( -name "guidance-$fixpr.md" -o -name "guidance-used-$fixpr-*.md" \) -mmin -180 2>/dev/null | head -1)
   br=$(gh pr view "$fixpr" -R "$R" --json headRefName --jq .headRefName)
   git fetch -q origin "$br" main && git checkout -q -B "$br" "origin/$br" || { log "fix #$fixpr checkout failed"; exit 0; }
+  FIX_REPO=$PWD
+  FIX_START_HEAD=$(git rev-parse HEAD) || bail "cannot bind existing repair baseline"
   setup_tree || bail "selected tree setup failed"
   # Lesson 169 (#1683 rounds 6-8 "no change"): a commit-trailer failure in PUBLISHED commits can only be fixed by rewriting history,
   # which is not authorized, so fix rounds are futile. Detect it before Codex runs and escalate for a clean-history replacement PR.
@@ -2030,6 +2129,7 @@ fi
 # never pick the same roadmap item before its PR exists).
 if [ -n "$DED" ]; then  # lesson 101: the dedicated slot opens only its own queued slices (WIP cap and focus pause do not apply)
   for _dc in $(ls "$S/dedicated-queue"/*.md 2>/dev/null | sort); do
+    packet_branches "$_dc" > /dev/null || continue
     DED_PRIO=$(packet_reserve "$_dc" "$DED") && break
     DED_PRIO=""
   done
@@ -2082,11 +2182,13 @@ if [ -n "$DED_PRIO" ]; then  # lesson 101
   { head -1 "$PRIO_FILE" | cut -c1-200; echo "supervisor priority task (dedicated slot $SLOT)"; } > .autopilot/chosen-item.txt
   log "taking dedicated priority task: $(head -1 "$PRIO_FILE" | cut -c1-120)"
 elif [ -n "${PRIO_ORIGIN:-}" ]; then
+  packet_branches "$PRIO_ORIGIN" > /dev/null || exit 0
   PRIO_FILE=$(packet_reserve "$PRIO_ORIGIN" "${DED:-}") || exit 0
   { head -1 "$PRIO_FILE" | cut -c1-200; echo "supervisor priority task (see task instructions)"; } > .autopilot/chosen-item.txt
   log "taking queued supervisor priority task: $(head -1 "$PRIO_FILE" | cut -c1-120)"
 elif [ -s "$S/priority-task.md" ]; then
   packet_admit "$S/priority-task.md" "${DED:-}" || { log "direct priority task held by admission"; exit 0; }
+  packet_branches "$S/priority-task.md" > /dev/null || exit 0
   PRIO_FILE=$(packet_reserve "$S/priority-task.md" "${DED:-}") || exit 0
   { head -1 "$PRIO_FILE" | cut -c1-200; echo "supervisor priority task (see task instructions)"; } > .autopilot/chosen-item.txt
   log "taking supervisor priority task: $(head -1 "$PRIO_FILE" | cut -c1-120)"
@@ -2138,7 +2240,10 @@ flock -u 7
 log "claimed roadmap item: $(head -1 .autopilot/chosen-item.txt)"
 # Branch from the freshest main right before implementing: main moves while slots choose (AGENTS.md section 0 stops
 # Codex on a branch that lacks the latest origin/main).
-git fetch -q origin main && git checkout -q -B "codex/autopilot-$(date -u +%m%d%H%M)-s$SLOT" origin/main || bail "new task branch checkout failed"
+_branch_packet=${PRIO_FILE:-.autopilot/task-packet.md}
+_branch_pair=$(packet_branches "$_branch_packet") || bail "admitted packet branch fields invalid"
+read -r TASK_BASE_BRANCH TASK_WORK_BRANCH <<< "$_branch_pair"
+git fetch -q origin "$TASK_BASE_BRANCH" && git checkout -q -B "$TASK_WORK_BRANCH" "origin/$TASK_BASE_BRANCH" || bail "new task branch checkout failed"
 setup_tree || bail "new task tree setup failed"
 cat > "$W/task.md" <<EOF
 You are an autonomous executor for Khalid9814/baloot-platform. Work in this repository checkout.
@@ -2369,7 +2474,7 @@ author_selfcheck "" || exit 0
 gpush -q -u origin HEAD || exit 0
 url=""
 for try in 1 2 3; do
-  url=$(gh pr create -R "$R" --base main --draft --label autopilot --label autopilot:preparing ${PRIO_LABEL:-} \
+  url=$(gh pr create -R "$R" --base "$TASK_BASE_BRANCH" --draft --label autopilot --label autopilot:preparing ${PRIO_LABEL:-} \
     --title "$(head -1 .autopilot/pr-title.txt)" --body "$(cat .autopilot/pr-body.md)
 
 ---

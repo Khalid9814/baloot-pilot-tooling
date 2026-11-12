@@ -32,6 +32,10 @@ def process_coverage(paths):
             call=re.match(r'^\d+\.\d+ (clone3?|fork|vfork)\(',line)
             if not call:continue
             if re.search(r'\bflags=[^)]*\bCLONE_UNTRACED\b',line):return False
+            # Linux copy_process returns ERESTARTNOINTR before creating a child.
+            # Admit only strace 6.8's exact result; check the restarted call normally.
+            restart=re.search(r'\)\s+= (.*)$',line)
+            if restart is not None and restart[1]=='? ERESTARTNOINTR (To be restarted)':continue
             result=re.search(r'\)\s+= (-?\d+)(.*)$',line)
             if result is None:return False
             if int(result[1])<=0:continue

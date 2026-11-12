@@ -3,7 +3,8 @@
 
 The pilot may run this before agreement-producer.py with the same --base.
 Repository references resolve at that measured commit, never the working tree.
-No packet is read and no owner decision or acceptance criterion is inferred.
+No packet is read and no owner decision is inferred. Acceptance is derived by
+the agents during the packet debate, not requested from the owner.
 """
 import argparse
 import hashlib
@@ -50,6 +51,9 @@ def answered_inputs(sid, manifest, owner):
         return manifest
     remaining, instructions = [], list(manifest['owner_instructions'])
     for question in questions:
+        if question.startswith(f'{sid}: [missing-primary-source] '):
+            remaining.append(question)
+            continue  # An answer cannot substitute for the cited source bytes.
         key = question_key(sid, question)
         subject = re.compile(r' OWNER chat '+re.escape(key)+r'(?= Question:| TELEGRAM |$)')
         matches = [(span, block) for span, block in blocks
@@ -121,7 +125,7 @@ def instructions(owner, sid, digest, questions):
     try:
         blocks = owner.blocks()
     except (OSError, ValueError, KeyError, TypeError) as error:
-        questions.append(f'{sid}: supply verified owner ledger/chain evidence ({error}).')
+        questions.append(f'{sid}: [owner-reserved:missing-owner-authority] supply verified owner ledger/chain evidence ({error}).')
         return rows
     named = re.compile(r'(?<![A-Za-z0-9_.-])'+re.escape(sid)+r'(?![A-Za-z0-9_.-])')
     selected = [(span, block) for span, block in blocks
@@ -132,7 +136,7 @@ def instructions(owner, sid, digest, questions):
         if 'OWNER chat PLAN-APPROVAL v53 ' not in approval or digest not in approval:
             raise ValueError('L2328 does not bind the exact v53 plan bytes')
     except (OSError, ValueError, KeyError, TypeError) as error:
-        questions.append(f'{sid}: supply the verified PLAN-APPROVAL v53 at L2328 ({error}).')
+        questions.append(f'{sid}: [owner-reserved:missing-owner-authority] supply the verified PLAN-APPROVAL v53 at L2328 ({error}).')
         approval = None
     for span, block in selected:
         ref = 'ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+span.split('-')[0]
@@ -148,7 +152,7 @@ def instructions(owner, sid, digest, questions):
                 raise ValueError('owner block lacks a verbatim question/answer')
             rows.append(dict(source=ref, verbatim=block[:exchange.end()]))
         except (OSError, ValueError, KeyError, TypeError) as error:
-            questions.append(f'{sid}: verify owner source {ref} ({error}).')
+            questions.append(f'{sid}: [owner-reserved:missing-owner-authority] verify owner source {ref} ({error}).')
     return rows
 
 
@@ -161,7 +165,7 @@ def constraints(repo, base, sid, questions):
         try:
             text = git(repo, 'show', base+':'+path).decode('utf-8')
         except (subprocess.SubprocessError, UnicodeError) as error:
-            questions.append(f'{sid}: supply repository policy {path} at {base} ({error}).')
+            questions.append(f'{sid}: [missing-primary-source] supply repository policy {path} at {base} ({error}).')
             continue
         for match in re.finditer(r'^## ([^\n]+)\n(.*?)(?=^## |\Z)', text, re.M | re.S):
             if match[1] in POLICY_SECTIONS:
@@ -173,7 +177,7 @@ def constraints(repo, base, sid, questions):
                 found.add('Scope Control')
                 rows.append(dict(source='repo:'+path, verbatim=line))
     for title in sorted(POLICY_SECTIONS - found):
-        questions.append(f'{sid}: where is the {title} policy at measured base {base}?')
+        questions.append(f'{sid}: [missing-primary-source] where is the {title} policy at measured base {base}?')
     return rows
 
 
@@ -183,16 +187,16 @@ def build(sid, raw, owner, repo, base, tasks):
     if plan.get('version') != 'v53' or len(matches) != 1:
         raise ValueError('unknown/ambiguous v53 slice: '+sid)
     row = matches[0]
-    questions = list(row.get('open_questions') or [])
+    plan_questions = list(row.get('open_questions') or [])
+    questions = list(plan_questions)
     if not all(isinstance(q, str) for q in questions):
         raise ValueError('plan open_questions must contain strings')
     for key in ('owner_gate', 'additional_owner_gates', 'owner_gate_item', 'missing_fact', 'missing_facts'):
         if row.get(key):
-            questions.append(f'{sid}: resolve plan {key}: '+json.dumps(row[key], ensure_ascii=False))
+            reason = 'missing-primary-source' if key in {'missing_fact', 'missing_facts'} else 'owner-reserved:missing-owner-authority'
+            questions.append(f'{sid}: [{reason}] resolve plan {key}: '+json.dumps(row[key], ensure_ascii=False))
     if not row.get('objective'):
-        questions.append(f'{sid}: what is the owner-approved objective?')
-    if not row.get('acceptance') and not citations(row) and not LEDGER.search(json.dumps(row)):
-        questions.append(f'{sid}: what measurable acceptance or cited primary source establishes completion of objective '+json.dumps(row.get('objective'), ensure_ascii=False)+'?')
+        questions.append(f'{sid}: [owner-reserved:missing-owner-authority] what is the owner-approved objective?')
     evidence = [dict(source='tasks:'+sources.V53_FILE, sha256=hashlib.sha256(raw).hexdigest())]
     for kind, path in citations(row):
         source = kind+':'+path
@@ -217,17 +221,22 @@ def build(sid, raw, owner, repo, base, tasks):
             if item not in evidence:
                 evidence.append(item)
         except (OSError, ValueError, UnicodeError, subprocess.SubprocessError) as error:
-            questions.append(f'{sid}: supply cited source {source} at '+(base if kind == 'repo' else 'its plan pin')+f' ({error}).')
+            questions.append(f'{sid}: [missing-primary-source] supply cited source {source} at '+(base if kind == 'repo' else 'its plan pin')+f' ({error}).')
     for ref in sorted({m[0] for m in LEDGER.finditer(json.dumps(row))}):
         try:
             block = owner.block(ref)
             evidence.append(dict(source=ref, verbatim=block))
         except (OSError, ValueError, KeyError, TypeError) as error:
-            questions.append(f'{sid}: supply verified cited owner source {ref} ({error}).')
+            questions.append(f'{sid}: [owner-reserved:missing-owner-authority] supply verified cited owner source {ref} ({error}).')
     owners = instructions(owner, sid, hashlib.sha256(raw).hexdigest(), questions)
-    scope = constraints(repo, base, sid, questions)
-    return answered_inputs(sid, dict(owner_instructions=owners, primary_evidence=evidence,
-                                    scope_constraints=scope, open_questions=list(dict.fromkeys(questions))), owner)
+    scope = constraints(repo, base, sid, questions) + [sources.acceptance_constraint()]
+    manifest = answered_inputs(sid, dict(owner_instructions=owners, primary_evidence=evidence,
+                                        scope_constraints=scope, open_questions=list(dict.fromkeys(questions))), owner)
+    # Preserve exact legacy question bindings before adding a reason class. The
+    # adopted plan's explicit decision gaps remain reserved; do not infer new ones.
+    manifest['open_questions'] = [f'{sid}: [owner-reserved:plan-decision] {q}'
+                                  if q in plan_questions else q for q in manifest['open_questions']]
+    return answered_inputs(sid, manifest, owner)
 
 
 def generate(sid, *, tasks=TASKS, repo=Path('/home/khalid/work/baloot-platform'),

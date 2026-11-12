@@ -17,6 +17,19 @@ from sup.tests import test_isolation as isolation_fixture
 
 
 class Sources(unittest.TestCase):
+    def test_acceptance_policy_is_read_only_scope_evidence(self):
+        import agreement_sources as src
+        row = src.acceptance_constraint()
+        self.assertEqual(src.primary_special(row['source']), row['verbatim'])
+        def unrelated_source(source):
+            self.fail('pilot policy must resolve without fabricating repository/owner evidence')
+        self.assertIsNone(src.validate_row('scope_constraints', row, 'intent', unrelated_source))
+        for key in ('primary_evidence', 'owner_instructions'):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'scope constraint only'):
+                src.validate_row(key, row, 'intent', unrelated_source)
+        with self.assertRaisesRegex(ValueError, 'exact scope constraint'):
+            src.validate_row('scope_constraints', dict(row, verbatim='Owner approved completion.'), 'intent', unrelated_source)
+
     def test_contract_template_is_unfenced_and_fenced_answer_refused(self):
         self.assertNotIn('```text', pa.position_contract())
         body = ''.join(k+': '+('["docs/a.md"]' if k == 'EXPECTED_FILES' else 'fixture')+'\n'

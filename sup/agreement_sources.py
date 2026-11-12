@@ -18,6 +18,17 @@ ADMIN_SOURCE = 'pilot:plan-administration'
 PLAN_ISSUE = '1527'
 ADMIN_DEFAULTS = ('Plan administrative defaults (owner #1527 c6769881753): ISSUE 1527, '+
                   BRANCH_RULE+', draft PR, merge gate, README gate.')
+ACCEPTANCE_SOURCE = 'pilot:acceptance-derivation'
+ACCEPTANCE_DERIVATION = (
+    'Under the owner-approved debate method (ledger L2946), the agents must derive '
+    'acceptance criteria from the cited objective text, adopted plan slice, repository '
+    'evidence, docs/rules for the sealed rules_version, and referenced PRs/issues. '
+    'The debate must list measurable VERIFICATION and appropriate SAFETY_CHECK '
+    'criteria in the agreed packet. Missing primary sources remain blocking; '
+    'a free-text owner answer cannot replace primary evidence. Ask the owner only '
+    'for reserved gaps: game-rule ambiguity under Owner-Reserved Game-Rule Decisions, '
+    'missing owner authority, or conflicting owner decisions, with the reason class '
+    'and concrete gap. Do not ask the owner to supply technical acceptance criteria.')
 HEX = re.compile(r'[0-9a-f]{64}')
 # Immutable v53 bytes named by the chained PLAN-APPROVAL at ledger L2328.
 V53_FILE = 'master-plan-v53.json'
@@ -36,6 +47,11 @@ def plan_row(objective, raw=None):
 
 def issue_constraint():
     return dict(source=ADMIN_SOURCE, verbatim=ADMIN_DEFAULTS)
+
+
+def acceptance_constraint():
+    """Read the pilot's packet-derivation policy, never an owner decision."""
+    return dict(source=ACCEPTANCE_SOURCE, verbatim=ACCEPTANCE_DERIVATION)
 
 
 def tasks_path(source):
@@ -82,6 +98,8 @@ def primary_special(source, sha256=None):
         return read_tasks(source, sha256)
     if source == ADMIN_SOURCE:
         return ADMIN_DEFAULTS
+    if source == ACCEPTANCE_SOURCE:
+        return ACCEPTANCE_DERIVATION
     raise ValueError('unknown special primary source')
 
 
@@ -106,6 +124,10 @@ def validate_row(key, row, objective, primary_source):
     source = row['source']
     if source == ADMIN_SOURCE and key != 'scope_constraints':
         raise ValueError('plan administration is a scope constraint only')
+    if source == ACCEPTANCE_SOURCE:
+        if key != 'scope_constraints' or row != acceptance_constraint():
+            raise ValueError('acceptance derivation is an exact scope constraint only')
+        return None
     if source.startswith('tasks:'):
         if key != 'primary_evidence' or set(row) != {'source', 'sha256'}:
             raise ValueError('tasks documents must be pinned primary_evidence references, never inline extracts')

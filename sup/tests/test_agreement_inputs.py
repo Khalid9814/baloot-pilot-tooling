@@ -108,9 +108,17 @@ class AgreementInputs(unittest.TestCase):
         for title in ('Root-Cause Fixes', 'Library-First Implementation', 'Scope Control'):
             self.assertTrue(any('## '+title+'\n' in r['verbatim'] for r in scope))
         for row in scope:
-            self.assertIn(row['verbatim'], self.files[row['source'][5:]])
+            if row['source'] == sources.ACCEPTANCE_SOURCE:
+                self.assertEqual(row, sources.acceptance_constraint())
+            else:
+                self.assertIn(row['verbatim'], self.files[row['source'][5:]])
         inputs = producer.build_inputs(self.row, evidence, self.base, self.owner.block, self.primary)
         with tempfile.TemporaryDirectory() as temp:
+            producer.write_doc(Path(temp)/'inputs.md', inputs)
+            text = (Path(temp)/'inputs.md').read_text()
+            for required in ('measurable VERIFICATION', 'SAFETY_CHECK', 'sealed rules_version',
+                             'referenced PRs/issues', 'Missing primary sources remain blocking'):
+                self.assertIn(required, text)
             sources.snapshot_evidence(Path(temp), inputs, self.primary)
             self.assertEqual((Path(temp)/sources.evidence_name(evidence['primary_evidence'][0])).read_bytes(), self.raw)
 
@@ -142,19 +150,61 @@ class AgreementInputs(unittest.TestCase):
         self.generate(output_dir=self.root/'other')
         self.assertIn('L2328', ' '.join(self.manifest(self.root/'other')['open_questions']))
 
-    def test_missing_acceptance_owner_gate_and_missing_source_are_precise(self):
+    def test_missing_acceptance_is_derived_but_owner_gate_and_missing_source_block(self):
         del self.row['acceptance']
         self.row['owner_gate'] = 'OWN-TRACE'
         self.save_plan()
         self.generate()
         text = ' '.join(self.manifest()['open_questions'])
-        self.assertIn('S1: what measurable acceptance', text)
-        self.assertIn(self.row['objective'], text)
+        self.assertNotIn('what measurable acceptance', text)
+        self.assertEqual(len(self.manifest()['open_questions']), 1)
+        self.assertIn('[owner-reserved:missing-owner-authority]', text)
         self.assertIn('OWN-TRACE', text)
         self.row['source_refs'] = ['tasks:missing.md']
         self.save_plan()
         self.generate(output_dir=self.root/'missing')
-        self.assertIn('tasks:missing.md', ' '.join(self.manifest(self.root/'missing')['open_questions']))
+        questions = self.manifest(self.root/'missing')['open_questions']
+        self.assertTrue(any('[missing-primary-source]' in q and 'tasks:missing.md' in q for q in questions))
+        missing = next(q for q in questions if 'tasks:missing.md' in q)
+        self.answer(missing, 'Use my answer instead of the missing source.')
+        self.generate(output_dir=self.root/'answered-missing')
+        self.assertIn(missing, self.manifest(self.root/'answered-missing')['open_questions'])
+
+    def test_reported_slices_no_longer_need_owner_acceptance(self):
+        del self.row['acceptance']
+        for sid in ('LR119-F0', 'LR123-DIAG-1', 'V14-API04-LIVE', 'V14-API13-RT'):
+            with self.subTest(sid=sid):
+                self.row['slice_id'] = sid
+                self.save_plan()
+                manifest = ai.build(sid, self.raw, self.owner, Path('/repo'), self.base, self.root)
+                self.assertEqual(manifest['open_questions'], [])
+                self.assertIn(sources.acceptance_constraint(), manifest['scope_constraints'])
+
+    def test_owner_reserved_rule_ambiguity_remains_an_explicit_plan_decision(self):
+        question = 'S1: Missing game rule: which scoring rule governs the sealed rules_version?'
+        self.row['open_questions'] = [question]
+        self.save_plan()
+        self.generate()
+        pending = self.manifest()['open_questions']
+        self.assertEqual(pending, ['S1: [owner-reserved:plan-decision] '+question])
+        self.assertIn('Owner-Reserved Game-Rule Decisions', sources.ACCEPTANCE_DERIVATION)
+        block = self.answer(pending[0], 'Use the explicitly approved scoring rule.')
+        self.generate(output_dir=self.root/'rule-answer')
+        answered = self.manifest(self.root/'rule-answer')
+        self.assertEqual(answered['open_questions'], [])
+        self.assertIn(dict(source='ledger:2026-11-12T01:02:03Z#L2330', verbatim=block), answered['owner_instructions'])
+
+    def test_recorded_legacy_acceptance_answer_remains_an_owner_instruction(self):
+        del self.row['acceptance']
+        self.save_plan()
+        question = ('S1: what measurable acceptance or cited primary source establishes completion of objective '+
+                    json.dumps(self.row['objective'], ensure_ascii=False)+'?')
+        block = self.answer(question, 'Keep the original deadline and use the full trace.')
+        self.generate()
+        manifest = self.manifest()
+        self.assertEqual(manifest['open_questions'], [])
+        self.assertIn(dict(source='ledger:2026-11-12T01:02:03Z#L2330', verbatim=block), manifest['owner_instructions'])
+        producer.build_inputs(self.row, manifest, self.base, self.owner.block, self.primary)
 
     def test_row_citations_are_pinned_and_outputs_and_packets_are_excluded(self):
         data = b'primary evidence\r\n'
@@ -258,7 +308,7 @@ class AgreementInputs(unittest.TestCase):
         self.row['open_questions'] = [question]
         self.save_plan()
         self.generate()
-        self.assertEqual(self.manifest()['open_questions'], [question])
+        self.assertEqual(self.manifest()['open_questions'], ['S1: [owner-reserved:plan-decision] '+question])
         answer = 'Use docs/trace.md; احتفظ بالنص كما هو.'
         block = self.answer(question, answer)
         self.generate(output_dir=self.root/'regenerated')

@@ -1011,13 +1011,32 @@ writer_admission_before() { # Every implementation/conflict/self-check/gate/hook
   [ -n "${LA_TC:-}" ] && [ -s ".autopilot/$LA_TC-libadmit.md" ] || return 1
   if [ -s "$W/libadmit-frozen.md" ]; then cmp -s "$W/libadmit-frozen.md" ".autopilot/$LA_TC-libadmit.md" || return 1; fi
   cp ".autopilot/$LA_TC-libadmit.md" "$old" || return 1
-  { printf 'PHASE A for the following writer: read the task/evidence, then APPEND only missing LIBRARY_ADMISSION entries to .autopilot/%s-libadmit.md. Preserve every existing byte. No source, test, task/input, commit or body edits. If no new API is needed leave it unchanged. STATE: DEPENDENCY_REQUEST if unavailable.\n' "$LA_TC"
-    cat "$2"; } > "$W/writer-admission.md"
+  { printf 'PHASE A: library admission ONLY. The following writer task is read-only context; its implementation, commit and round-verdict instructions belong to the later writer, not this phase.\n<writer-context>\n'
+    sed '/^MANDATORY: end this round by writing .autopilot\/round-verdict.json /d' "$2"
+    printf '</writer-context>\nAPPEND only missing LIBRARY_ADMISSION entries to .autopilot/%s-libadmit.md, preserving every existing byte. If the existing admission covers this writer, leave it unchanged: it is the admission for this round. No other file edits, including round-verdict.json. If any required API remains unadmitted, report LIBRARY_ADMISSION_MISSING or STATE: DEPENDENCY_REQUEST and stop.\n' "$LA_TC"
+    printf 'Finish with ONLY a JSON admission receipt in your final response (do not write a receipt file): {"verdict":"ADMITTED","paths":[],"admission_sha256":"<sha256 of .autopilot/%s-libadmit.md>","reason":"<why the admission covers this writer>"}. For unchanged admission paths MUST be []; if you appended entries paths MUST be [".autopilot/%s-libadmit.md"]. ADMITTED confirms coverage, not a source change. The pilot verifies the receipt and archived SHA before starting the writer.\n' "$LA_TC" "$LA_TC"
+  } > "$W/writer-admission.md"
+  rm -f "$W/writer-admission.out"
   identity=$(phase_a_identity ".autopilot/$LA_TC-libadmit.md") || return 1
   ISOLATION_FLOW=prep-library EFFORT=medium codex_run "$1" "$W/writer-admission.md" "$W/writer-admission.out"
   [ "$(phase_a_identity ".autopilot/$LA_TC-libadmit.md")" = "$identity" ] || return 1
   cmp -s -n "$(stat -c %s "$old")" "$old" ".autopilot/$LA_TC-libadmit.md" || return 1
   ! grep -qE '^STATE: *DEPENDENCY_REQUEST' ".autopilot/$LA_TC-libadmit.md" "$W/writer-admission.out" || return 1
+  python3 - "$W/writer-admission.out" "$old" ".autopilot/$LA_TC-libadmit.md" <<'PYADMITTED' || return 1
+import hashlib, json, sys
+from pathlib import Path
+try:
+    receipt = json.loads(Path(sys.argv[1]).read_text())
+    before, admitted = (Path(p).read_bytes() for p in sys.argv[2:])
+    paths = [] if before == admitted else [sys.argv[3]]
+    if (not isinstance(receipt, dict) or receipt.get('verdict') != 'ADMITTED'
+            or receipt.get('paths') != paths
+            or receipt.get('admission_sha256') != hashlib.sha256(admitted).hexdigest()
+            or not isinstance(receipt.get('reason'), str) or not receipt['reason'].strip()):
+        raise ValueError('missing or invalid writer admission receipt')
+except (OSError, ValueError, UnicodeError, RecursionError):
+    sys.exit(1)
+PYADMITTED
   if ! cmp -s "$old" ".autopilot/$LA_TC-libadmit.md"; then
     la_archive "$LA_TC" shared-writer-phaseA "$pr" || return 1
     LA_NEW=1
@@ -1025,7 +1044,43 @@ writer_admission_before() { # Every implementation/conflict/self-check/gate/hook
   # Verify the persisted archive even when this writer required no new entry.
   [ "$(la_get "$LA_TC/latest.md" | sha256sum | cut -d' ' -f1)" = "$(sha256sum ".autopilot/$LA_TC-libadmit.md" | cut -d' ' -f1)" ] || return 1
   cp ".autopilot/$LA_TC-libadmit.md" "$W/libadmit-frozen.md" || return 1
+  writer_admission_recover "$pr" || return 1
   printf '\nFrozen pre-code admission: .autopilot/%s-libadmit.md. Do not edit it; if an API is missing report LIBRARY_ADMISSION_MISSING and leave that part unchanged.\n' "$LA_TC" >> "$2"
+}
+writer_admission_recover() { # Close only the metadata-only contract incident, after renewed admission succeeds.
+  [ -n "$1" ] || return 0
+  python3 - "$S" "$1" "$LA_TC" "$W/writer-admission.out" "$W/libadmit-frozen.md" <<'PYADMISSIONRECOVERY'
+import hashlib, json, sys
+from pathlib import Path
+state, pr, tc, receipt, frozen = sys.argv[1:]
+for marker in Path(state).glob('ESCALATE-task-task-incident-*'):
+    if '.handled-' in marker.name:
+        continue
+    recovery = Path(state) / marker.name.removeprefix('ESCALATE-task-')
+    try:
+        if marker.read_text() != f'TASK RECOVERY: admission-before-writer; recovery={recovery}; pr={pr}\n':
+            continue
+        fields = dict(line.split(': ', 1) for line in (recovery/'incident').read_text().splitlines())
+        if fields.get('reason') != 'admission-before-writer' or fields.get('capture_rc') != '0':
+            continue
+        if any((recovery/name).read_bytes() for name in ('work.patch', 'index.patch', 'untracked.list')) or (recovery/'history.bundle').exists():
+            continue
+        logs = recovery/'logs'
+        admitted = Path(frozen).read_bytes()
+        if any((logs/name).read_bytes() != admitted for name in (tc+'-libadmit.md', 'libadmit-frozen.md', 'writer-admission-before.md')):
+            continue
+        verdict = json.loads((logs/'round-verdict.json').read_text())
+        if verdict.get('verdict') != 'CHANGED' or verdict.get('paths') != ['.autopilot/round-verdict.json']:
+            continue
+        # Keep the entire recovery packet/logs and the escalation bytes. Use the
+        # existing handled-marker convention only after fresh, archived coverage.
+        saved_receipt = recovery/'writer-admission-receipt.json'
+        saved_receipt.write_bytes(Path(receipt).read_bytes())
+        (recovery/'resolution').write_text('Verified writer admission after phase-A contract fix; sha256: '+hashlib.sha256(admitted).hexdigest()+'\nreceipt: '+str(saved_receipt)+'\n')
+        marker.rename(marker.with_name(marker.name+'.handled-admission-contract'))
+    except (OSError, ValueError, TypeError, AttributeError):
+        continue # Unrelated or incomplete custody still needs recovery.
+PYADMISSIONRECOVERY
 }
 writer_admission_after() {
   case "${ISOLATION_FLOW:-prep-implementation}" in prep-library|prep-review) return 0 ;; esac
@@ -1060,7 +1115,7 @@ codex_run() { # dir, prompt-file, out-file
 # Fix-round verdicts are data, never shell input. Invalid records are unclassified.
 fix_verdict() {
   python3 - "$1" <<'PYVERDICT'
-import json, sys
+import json, posixpath, sys
 try:
     with open(sys.argv[1], encoding='utf-8') as f:
         obj = json.load(f)
@@ -1071,6 +1126,9 @@ try:
             or not all(isinstance(p, str) for p in obj['paths'])
             or not isinstance(obj.get('reason'), str) or not obj['reason'].strip()):
         raise ValueError('invalid verdict')
+    if (obj['verdict'] == 'CHANGED' and obj['paths']
+            and all(posixpath.normpath(p) == '.autopilot/round-verdict.json' for p in obj['paths'])):
+        raise ValueError('verdict metadata is not a source change')
     print(obj['verdict'])
 except (OSError, ValueError, UnicodeError, RecursionError):
     pass
@@ -2272,8 +2330,8 @@ SCOPE_ADDITIONS
         "Read .autopilot/fix-evidence.md, .autopilot/supervisor-guidance.md if it exists, and the code the findings concern. Decide whether fixing them needs" \
         "generic logic from a library, or a library API, that is NOT already admitted in .autopilot/$LA_TC-libadmit.md. If yes, APPEND one line per new need" \
         "to that file (never edit or delete existing lines): LIBRARY_ADMISSION: <need> | <library>@<resolved installed version> | <exact API> | <documentation receipt: source, version, retrieval date> | <calling file>" \
-        "(or STATE: DEPENDENCY_REQUEST with package@version, need, why installed libraries do not cover it, licence, official docs). If not, leave the file unchanged." \
-        "Change NOTHING else: no source, test, doc or generated file, no merge, no commit. The pilot archives an appended version before the fix phase starts." > "$W/libadmit-fix.md"
+        "(or STATE: DEPENDENCY_REQUEST with package@version, need, why installed libraries do not cover it, licence, official docs). If not, leave the file unchanged: the existing archived admission is the admission for this round." \
+        "Change NOTHING else, including round-verdict.json: no source, test, doc or generated file, no merge, no commit. Round verdicts belong to the repair writer. The pilot archives an appended version before the fix phase starts; the shared pre-writer check then obtains an ADMITTED receipt and verifies the archived SHA even when unchanged." > "$W/libadmit-fix.md"
       log "PR #$fixpr: fix-round phase A (library admission, $LA_TC)"
       la_inputs=$(phase_a_identity ".autopilot/$LA_TC-libadmit.md") || bail "cannot capture phase A inputs"
       ISOLATION_FLOW=prep-library EFFORT=medium codex_run "$W/repo" "$W/libadmit-fix.md" "$W/libadmit-fix.out"

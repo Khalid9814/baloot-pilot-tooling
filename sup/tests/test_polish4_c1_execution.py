@@ -118,13 +118,17 @@ class Execution(unittest.TestCase):
         (self.repo/'.autopilot').mkdir();(self.repo/'.autopilot/T-libadmit.md').write_text('NONE: existing\n')
         (self.root/'prompt').write_text('repair task');(self.root/'archive').write_text('NONE: existing\n')
         code='''set -eu
-cd "$REPO"; W="$CASE"; LA_TC=T; ISOLATION_FLOW=prep-fix
+cd "$REPO"; W="$CASE"; S="$CASE/state"; mkdir "$S"; LA_TC=T; ISOLATION_FLOW=prep-fix
 claim_fence() { :; }
 phase_a_identity() { echo immutable; }
 la_get() { cat "$W/archive"; }
 la_archive() { cp .autopilot/T-libadmit.md "$W/archive"; echo archived >> "$W/events"; }
-codex_run() { [ "$ISOLATION_FLOW" = prep-library ]; echo 'LIBRARY_ADMISSION: json | stdlib' >> .autopilot/T-libadmit.md; echo phase-a > "$3"; }
-'''+function('writer_admission_before')+'\n'+function('writer_admission_after')+'''
+codex_run() {
+  [ "$ISOLATION_FLOW" = prep-library ]
+  echo 'LIBRARY_ADMISSION: json | stdlib' >> .autopilot/T-libadmit.md
+  printf '{"verdict":"ADMITTED","paths":[".autopilot/T-libadmit.md"],"admission_sha256":"%s","reason":"appended missing API"}\\n' "$(sha256sum .autopilot/T-libadmit.md | cut -d' ' -f1)" > "$3"
+}
+'''+function('writer_admission_before')+'\n'+function('writer_admission_recover')+'\n'+function('writer_admission_after')+'''
 writer_admission_before "$REPO" "$W/prompt"
 echo writer >> "$W/events"
 writer_admission_after

@@ -41,16 +41,19 @@ def save(path,value):
         if os.path.exists(tmp):os.unlink(tmp)
 
 
-def provider(state=None,repo=None):
-    # Keep reads on this transport so the preflight overlay covers every source.
+REPOSITORY = Path('/home/khalid/work/baloot-platform')
+
+
+def provider(repo=None,state=None):
+    # Minimal read-only provider: pinned blobs need the explicit checkout too.
     p=Provider.__new__(Provider)
-    p.state=Path(state) if state is not None else None
-    p.repo=Path(repo or '/home/khalid/work/baloot-platform');p.inputs={};p.memo={}
+    p.repo=Path(repo) if repo is not None else REPOSITORY
+    p.inputs={};p.memo={};p.state=Path(state) if state is not None else None
     p.api=lambda path,pages=False: globals()['pages'](path) if pages else api(path)
     return p
 
 
-def publish(pr,value,comments):
+def publish(pr,value,comments,p=None):
     raw=json.dumps(value,sort_keys=True)
     # Fetch-first deduplication also recovers a crash after POST, before receipt.
     source=next((c for c in comments if c.get('body')==raw),None)
@@ -58,7 +61,7 @@ def publish(pr,value,comments):
         source=api(f'issues/{pr}/comments','POST',dict(body=raw));comments.append(source)
     url,cid,stamp=review_reference(source,pr)
     ref=dict(published_url=url,published_sha256=sha(raw.encode()),comment_id=cid,updated_at=stamp)
-    if provider().published(ref)!=value:raise ValueError('published evidence round-trip differs')
+    if (p or provider()).published(ref)!=value:raise ValueError('published evidence round-trip differs')
     return ref
 
 
@@ -79,10 +82,13 @@ def assessment(pr,state):
 def write_record(state,n,head,repo=None,plan_path=None):
     pr=api(f'pulls/{n}')
     if pr['state']!='open' or pr['head']['sha']!=head:raise ValueError('writer candidate head changed')
-    value=assessment(pr,state);p=provider(state,repo)
+    value=assessment(pr,state);p=provider(repo=repo,state=state)
     # Validate everything before any GitHub mutation. Fetches pin IDs and timestamps.
     if value.get('author_assessment',{}).get('complete') is not True:
         raise ValueError('author assessment incomplete')
+    if 'freeze_exception_item' in value and (not isinstance(value['freeze_exception_item'],str) or
+        not value['freeze_exception_item'].strip() or value['freeze_exception_item']!=value['freeze_exception_item'].strip()):
+        raise ValueError('freeze exception item must name one owner policy item')
     code=value['slice_id'];target=value['objective'];agreement=value['agreement']
     if agreement.get('kind')=='owner-admission-head-passes-v1':
         from merge_author import validate_record
@@ -105,15 +111,21 @@ def write_record(state,n,head,repo=None,plan_path=None):
     comments=pages(f'issues/{n}/comments?per_page=100')
     record={k:value[k] for k in ('head','slice_id','objective','author','author_assessment','agreement','finding_sha256')}
     record['pr']=n
+    from historical_checks import contract
+    rules=p.api('rules/branches/main')
+    required=[x for rule in rules if rule.get('type')=='required_status_checks' for x in rule['parameters']['required_status_checks']]
+    ci=json.loads((Path(state)/f'ci-contract-{n}-{head}.json').read_bytes())
+    if ci.get('pr')!=n or ci.get('head')!=head:raise ValueError('task CI contract head differs')
+    record['required_check_contract']=contract(pr,code,required,ci['task_required_contexts'])
     record['source_decisions']=decisions
     record['source_independent_review']=value['independent_review']
     # Keep the validated authored references; re-posting a normalized copy
     # can change decision precedence and duplicate the author's prose.
     record['decisions']=decisions
     record['independent_review']=value['independent_review']
-    for key in ('github_approval','owner_merge_approval'):
+    for key in ('github_approval','owner_merge_approval','freeze_exception_item'):
         if key in value:record[key]=value[key]
-    ref=publish(n,record,comments)
+    ref=publish(n,record,comments,p)
     line='MERGE_RECORD: '+ref['published_url']+' '+ref['published_sha256']
     # Re-read immediately before editing: preserve concurrent PR body updates and
     # refuse a head change. The merge PUT remains SHA-bound after the final guard.
@@ -161,7 +173,8 @@ def main():
     ap.add_argument('--repo',default='/home/khalid/work/baloot-platform')
     ap.add_argument('--plan',default=os.environ.get('PILOT_PLAN','/home/khalid/work/codex-tasks/master-plan.json'))
     a=ap.parse_args()
-    global api
+    global api, REPOSITORY
+    REPOSITORY=Path(a.repo)
     original=api
     try:
         head=a.head or api(f'pulls/{a.pr}')['head']['sha']

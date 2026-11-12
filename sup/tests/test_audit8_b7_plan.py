@@ -47,7 +47,7 @@ class OwnerBindings(unittest.TestCase):
         f=fixture_chain.OwnerChain();f.setUp()
         ledger=f.ledger+'- 2026-11-12T00:00:00Z OWNER chat '+block+'\n'
         chain=fixture_chain.CHAIN.encode(fixture_chain.CHAIN.inventory(ledger,f.plan))
-        return Owner(dict(f.plan,slices=list(slices)),lambda:ledger,lambda:chain)
+        return Owner(dict(f.plan,slices=list(slices)),lambda:ledger,lambda:chain,expected_head=fixture_chain.CHAIN.decode(chain)[-1][3])
     def row(self):return {'evidence_url':'ledger:2026-11-12T00:00:00Z'}
     def test_F139_bulk_answers_and_unrelated_header_are_refused(self):
         for block in ['S1 S2 Question: «S1 approve?» Answer verbatim: «yes» Question: «S2 approve?» Answer verbatim: «no»',

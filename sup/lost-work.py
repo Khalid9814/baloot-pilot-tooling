@@ -3,10 +3,17 @@
 Per slot, every 'claimed roadmap item' must end in one known outcome before that slot claims the next item:
 opened draft N | re-queued | no task / NO_TASK | no change | push rejected (logged) | orphan-branches.
 A claim with no outcome = LOST. Writes baloot-state/unpushed-work.md; prints LOST lines. Usage: lost-work.py [since-iso] (default 7 days)."""
-import re, sys, datetime as dt
-D = "/home/khalid/work/baloot-autopilot3"; S = f"{D}/baloot-state"
+import argparse, re, sys, datetime as dt
+from pathlib import Path
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('since', nargs='?', default='')
+parser.add_argument('--state', type=Path, default=Path(__file__).resolve().parents[1]/'baloot-state')
+parser.add_argument('--log', type=Path)
+args = parser.parse_args()
+S = args.state
+log = args.log or S.parent/'baloot-log.txt'
 now = dt.datetime.now(dt.timezone.utc)
-alert_since = sys.argv[1] if len(sys.argv) > 1 else ""
+alert_since = args.since
 since = (now - dt.timedelta(days=14)).strftime("%Y-%m-%dT%H:%M")  # the file always shows 14 days of history
 ev = re.compile(r"^(\S+Z) \[prep(\d+)\] (.*)$")
 OUTCOMES = [
@@ -20,7 +27,7 @@ open_claim, rows = {}, []
 def close(slot, status, detail, ts):
     c = open_claim.pop(slot, None)
     if c: rows.append((status, c["ts"], ts, slot, c["text"], detail))
-with open(f"{D}/baloot-log.txt", "rb") as f:
+with open(log, "rb") as f:
     for raw in f:
         m = ev.match(raw.decode("utf-8", "replace").rstrip("\n"))
         if not m or m.group(1) < since: continue

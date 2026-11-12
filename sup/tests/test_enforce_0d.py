@@ -20,10 +20,13 @@ class CaseS(unittest.TestCase):
         self.assertEqual([r['number'] for r in ordered(rows)],[1,2])
     def test_s_requests_only_fresh_green_independently_reviewed_heads(self):
         self.assertTrue(askable(row(2,github=True)))
-        for key in ['up_to_date','green','review_pass']:
+        for key in ['up_to_date','review_pass']:
             self.assertFalse(askable(row(2,github=True,**{key:False})))
+        # GITHUB-EARLY-DIFF-ASK asks reviewed drafts before Ready-only CI.
+        self.assertTrue(askable(row(2,github=True,green=False)))
         self.assertFalse(askable(row(2,github=True,owner_merge=True)))
         self.assertTrue(askable(row(2,owner_merge=True),'MERGE-APPROVAL'))
+        self.assertFalse(askable(row(2,owner_merge=True,green=False),'MERGE-APPROVAL'))
     def test_s_required_ci_never_waived(self):
         self.assertTrue(required_green('CI / quality\tcompleted\tsuccess\n',['quality']))
         for text in ['', 'CI / quality\tqueued\tsuccess\n','CI / quality\tcompleted\tskipped\n',

@@ -75,9 +75,33 @@ class Replay(Provider):
         merged=json.loads(snapshots.read('merged'))
         opened=json.loads(snapshots.read('open'))
         super().__init__(plan,context['state'],context['repo'],merged,opened)
+    def surface_fact(self,key):
+        return json.loads(self.snapshots.read(key))
+    def task_document(self,source,digest):
+        from agreement_sources import verified,tasks_path
+        tasks_path(source)
+        raw=self.snapshots.read('task-source:'+source)
+        self.inputs['task-source:'+source]=raw
+        return verified(raw,digest)
+    def agreement_directory(self):
+        return Path(self.snapshots.read('agreement-root').decode())
+    def agreement_inventory(self,path):
+        return json.loads(self.snapshots.read('agreement-inventory:'+str(path)))
+    def amendment_proposals(self):
+        if 'amendment-inventory' not in self.snapshots.items:return []
+        return [json.loads(self.file(p)) for p in json.loads(self.snapshots.read('amendment-inventory'))]
+    def exclusion_policy(self):
+        from light_gate_policy import parse_exclusions
+        if self.snapshots.read('exclusions-valid')!=b'1':return None
+        return parse_exclusions(self.file(self.state/'no-light-gate-codes'))
+    def review_file(self,path):
+        path=Path(path)
+        if path.name in {'system.md','standing-lessons.md','review_publishers.py'}:
+            return self.snapshots.read('review-policy:'+path.name)
+        return self.file(path,missing=b'')
     def file(self,path,missing=None):
         raw=self.snapshots.read(str(path));self.inputs[str(path)]=raw;return raw
-    def api(self,path,pages=False):
+    def api(self,path,pages=False,fresh=False):
         key='github:'+path+(':pages' if pages else '')
         data=json.loads(self.snapshots.read(key))
         return [r for p in data for r in p] if pages else data
@@ -86,13 +110,23 @@ class Replay(Provider):
         return subprocess.CompletedProcess(args,data['returncode'],data['stdout'],data['stderr'])
     def split_proposals(self):
         return [json.loads(self.file(p)) for p in json.loads(self.snapshots.read('split-inventory'))]
+    def scope_proposals(self):
+        from plan_scope_resolution import scope_records
+        return scope_records([Path(p) for p in json.loads(self.snapshots.read('scope-inventory'))],self.file)
+    def review_packet_inventory(self):
+        return [Path(p) for p in json.loads(self.snapshots.read('review-packet-inventory'))]
     def queue_inventory(self):
         return [Path(p) for p in json.loads(self.snapshots.read('queue-inventory'))]
+    def historical_ci_green(self,pr,record,code):
+        key='checks:'+pr['head']['sha'];self.inputs[key]=self.snapshots.read(key)
+        return super().historical_ci_green(pr,record,code)
     def ci_green(self,head):
         from merge_slot import required_green
         rules=self.api('rules/branches/main')
-        names={x['context'] for r in rules if r.get('type')=='required_status_checks' for x in r['parameters']['required_status_checks']}
-        return required_green(self.snapshots.read('checks:'+head).decode(),names)
+        names=[x for r in rules if r.get('type')=='required_status_checks' for x in r['parameters']['required_status_checks']]
+        numbers={p['number'] for p in [*self.merged,*self.open_prs,*getattr(self,'known_prs',{}).values()] if (p.get('head',{}).get('sha') or p.get('headRefOid'))==head}
+        if len(numbers)!=1:raise ValueError('CI evidence has no unique PR identity')
+        return required_green(self.snapshots.read('checks:'+head).decode(),names,state=self.state,head=head,pr=numbers.pop(),read=lambda path:self.file(path,missing=b''))
 
 
 def snapshot_engine(root,a,expected_audit=None,release=False):

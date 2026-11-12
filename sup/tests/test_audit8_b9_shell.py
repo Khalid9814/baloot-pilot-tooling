@@ -1,5 +1,6 @@
 """Batch 9 shell launchers use disposable roots and stub only external commands."""
 import os
+import json,time
 from pathlib import Path
 import subprocess
 import sys
@@ -13,11 +14,22 @@ ROOT=Path(__file__).resolve().parents[2]
 
 class Unhold(unittest.TestCase):
     def setUp(self):
-        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)/'baloot-autopilot3';self.root.mkdir()
         (self.root/'baloot-state').mkdir();(self.root/'bin').mkdir()
         gh=self.root/'bin/gh';gh.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >> "'+str(self.root/'calls')+'"\n');gh.chmod(0o755)
+        from sup.tests.c2_fixture_runtime import install
+        install(self.root/'sup')
         self.script=self.root/'unhold.sh';self.script.write_text((ROOT/'sup/unhold.sh').read_text().replace('/home/khalid/work/baloot-autopilot3',str(self.root)))
     def run_(self,*args):
+        from state_generation import snapshot,pr_revision
+        from code_generation import source_generation
+        subprocess.run(['git','init','-q',str(self.root)],check=True)
+        subprocess.run(['git','-C',str(self.root),'add','.'],check=True)
+        subprocess.run(['git','-C',str(self.root),'-c','user.name=fixture','-c','user.email=f@local','commit','--allow-empty','-qm','fixture'],check=True)
+        record=snapshot(self.root/'baloot-state');generation=source_generation(self.root.parent)['generation']
+        # root is the fixture pilot, whose sibling layout is selected by source_generation.
+        receipt=dict(version=1,status='ok',observed=time.time(),code_generation=generation,state_revision=record['revision'],pr_revisions={'7':pr_revision(record,7)})
+        (self.root/'baloot-state/sync-result.json').write_text(json.dumps(receipt))
         return subprocess.run(['bash',str(self.script),*args],env=dict(os.environ,PATH=str(self.root/'bin')+':'+os.environ['PATH']),capture_output=True,text=True,timeout=5)
     def test_F152_prepared_replaces_needs_fix_and_all_workflow_states(self):
         r=self.run_('7','prepared');self.assertEqual(r.returncode,0,r.stderr)
@@ -58,7 +70,7 @@ class Postmerge(unittest.TestCase):
         self.state=self.root/'pilot/baloot-state';self.state.mkdir(parents=True);(self.root/'bin').mkdir();(self.root/'pilot/sup').mkdir()
         self.sha='a'*40
         self.stub('gh',f'echo {self.sha}\n')
-        self.stub('git','''case "$*" in *"worktree add"*) mkdir -p "${@: -2:1}/apps/api";; esac
+        self.stub('git','''case "$*" in *"worktree add"*) mkdir -p "${@: -2:1}/apps/api";; *rev-parse*) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;; esac
 exit 0
 ''')
         self.stub('npm','echo "${NPM_CONFIG_FETCH_TIMEOUT:-missing} ${NPM_CONFIG_FETCH_RETRIES:-missing}"\nexit "${TEST_INSTALL_RC:-0}"\n')
@@ -66,13 +78,17 @@ exit 0
         # The actual archive writer is used. Only the expensive gate is a fixture.
         import shutil
         shutil.copyfile(ROOT/'sup/record-gate-pass.py',self.root/'pilot/sup/record-gate-pass.py')
+        shutil.copyfile(ROOT/'sup/gate_manifest.py',self.root/'pilot/sup/gate_manifest.py')
+        from sup.tests.gate_manifest_fixture import FAKE_GATE
         (self.root/'gate.py').write_text('print("gate executed")\n')
-        script=(ROOT/'sup/postmerge-heavy.sh').read_text().replace('/home/khalid/work/baloot-autopilot3',str(self.root/'pilot')).replace('/home/khalid/work/baloot-platform',str(self.root/'repo')).replace('/home/khalid/work/codex-tasks/devtools/gate.py',str(self.root/'gate.py'))
+        wrapper=self.root/'fixture-gate-executor.py'
+        wrapper.write_text('import runpy\nrunpy.run_path('+repr(str(self.root/'gate.py'))+',run_name="__main__")\n'+FAKE_GATE)
+        script=(ROOT/'sup/postmerge-heavy.sh').read_text().replace('/home/khalid/work/baloot-autopilot3',str(self.root/'pilot')).replace('/home/khalid/work/baloot-platform',str(self.root/'repo')).replace('\"$tools/gate.py\"',str(self.root/'fixture-gate-executor.py'))
         self.script=self.root/'postmerge.sh';self.script.write_text(script)
     def stub(self,name,text):
         p=self.root/'bin'/name;p.write_text('#!/bin/bash\n'+text);p.chmod(0o755)
     def run_(self,rc=0):
-        return subprocess.run(['bash',str(self.script),'7',self.sha],env=dict(os.environ,PATH=str(self.root/'bin')+':'+os.environ['PATH'],TEST_INSTALL_RC=str(rc)),capture_output=True,text=True,timeout=10)
+        return subprocess.run(['bash',str(self.script),'7',self.sha],env=dict(os.environ,PATH=str(self.root/'bin')+':'+os.environ['PATH'],TEST_INSTALL_RC=str(rc),GATE_SLOT_DIR=str(self.root/'slots')),capture_output=True,text=True,timeout=10)
     def test_F099_setup_failure_is_archived_without_gate_attempt(self):
         r=self.run_(1);self.assertNotEqual(r.returncode,0)
         self.assertFalse((self.state/'postmerge-heavy-7.attempt.json').exists())

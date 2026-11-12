@@ -1,4 +1,9 @@
 #!/bin/bash
-# Lesson 158: normalized packet identity — sha256 of the packet without the lines the pilot itself adds when it re-queues
-# (REQUEUED:, GATE-MERGED:). Any other edit (scope, gates the supervisor writes, text) changes the identity and needs a new receipt.
-grep -vE '^(REQUEUED|GATE-MERGED):' "$1" | sha256sum | cut -d' ' -f1
+# Hash all admitted bytes. Only a verified central retry envelope is separate.
+set -euo pipefail
+sup=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+if [ -f "$sup/packet_retry.py" ]; then
+  python3 "$sup/packet_retry.py" original "${BALOOT_STATE:-${sup%/sup}/baloot-state}" "$1" | sha256sum | cut -d' ' -f1
+else
+  sha256sum "$1" | cut -d' ' -f1
+fi

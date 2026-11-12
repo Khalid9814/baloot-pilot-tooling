@@ -40,9 +40,9 @@ def section(lines, name):
 
 def parse_expected(lines):
     """Exact path list of a packet; any token that is not an exact path makes it unparseable."""
-    sec = section(lines, 'EXPECTED_FILES')
-    if sec is None:
-        return None, ['EXPECTED_FILES missing or repeated']
+    from packet_scope import section as scope_section
+    sec = scope_section(lines, 'EXPECTED_FILES')
+    if sec is None:return None, ['EXPECTED_FILES missing or repeated']
     if sec.lstrip().startswith(('[', '{')):
         try:
             paths = json.loads(sec)
@@ -52,19 +52,13 @@ def parse_expected(lines):
                 any(not isinstance(path, str) or not EXACT_PATH.fullmatch(path) or
                     any(part in ('.', '..') for part in path.split('/')) for path in paths)):
             return None, ['EXPECTED_FILES JSON must be a nonempty exact-path array']
+        if len(set(paths)) != len(paths):return None, ['EXPECTED_FILES duplicate paths']
         return paths, []
-    # Retained pre-JSON packets keep their existing explicit legacy parser.
-    paths, bad = [], []
-    for tok in re.split(r'[,\s]+', sec):
-        tok = tok.strip('`"\'').rstrip('.;')
-        if tok in ('', '-', '*'):
-            continue
-        if EXACT_PATH.fullmatch(tok) and '..' not in tok.split('/') and ('/' in tok or re.search(r'\.[A-Za-z0-9]+$', tok)):
-            paths.append(tok)
-        else:
-            bad.append(tok)
-    return paths, bad
-
+    from nochange_preflight import packet_paths
+    paths = packet_paths('EXPECTED_FILES: ' + sec)
+    tokens = [t.strip('`\"\'').rstrip('.;') for t in re.split(r'[,\s]+',sec) if t not in ('','-','*')]
+    bad = [t for t in tokens if t not in paths] + [p for p in paths if not EXACT_PATH.fullmatch(p) or any(x in ('.','..') for x in p.split('/'))]
+    return (paths, bad) if paths else (None, ['EXPECTED_FILES empty'])
 
 def position_template():
     return ''.join(key+': '+('["path/to/file.ext"]' if key == 'EXPECTED_FILES' else '<value>')+'\n'

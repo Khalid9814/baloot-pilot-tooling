@@ -185,8 +185,10 @@ class ProducerTests(unittest.TestCase):
         block = ('- 2026-11-12T19:00:00Z OWNER chat '+key+' Question: «'+selection_question('S1')+
                  '» Answer verbatim: «'+answer+'»')
         write(self.root, block, chained=not forged)
+        # Retain the chain path so Owner reads the fixture's independent echoed
+        # checkpoint on every check, including publication and admission replay.
         return Owner(json.loads((self.root/'plan.json').read_text()),
-                     lambda: (self.root/'ledger').read_text(), lambda: (self.root/'chain.tsv').read_text(), state=self.state)
+                     (self.root/'ledger').read_text, (self.root/'chain.tsv').read_text, state=self.state)
 
     def test_owner_selected_packet_completes_publication(self):
         self.debate_launcher(converge=99)
@@ -213,6 +215,16 @@ class ProducerTests(unittest.TestCase):
         out = self.produce()
         self.assertEqual(out['status'], 'agreed', out)
         self.assertEqual((self.agreements/'S1/packet.md').read_bytes(), (root/'owner-A.md').read_bytes())
+
+    def test_owner_selected_packet_requires_checkpoint_on_admission_replay(self):
+        self.debate_launcher(converge=99)
+        first = self.produce(); root = Path(first['directory'])
+        self.p.owner = self.selection_owner(root)
+        out = self.produce()
+        self.assertEqual(out['status'], 'agreed', out)
+        (self.root/'chain.tsv.checkpoint.json').unlink()
+        with self.assertRaisesRegex(ValueError, 'echoed checkpoint'):
+            self.p.validate(self.agreements/'S1', self.slice, self.p.packet_path(self.slice))
 
     def test_owner_choice_cannot_bypass_either_agents_unresolved_question(self):
         path = self.fixture.d/'claude-position.md'
@@ -591,6 +603,7 @@ class ProducerTests(unittest.TestCase):
         ledger = self.root/'ledger.md'; chain = self.root/'chain.tsv'
         ledger.write_text(seed.ledger+'- 2026-11-12T00:00:00Z OWNER chat S1 Question: «S1: do this exact task?» Answer verbatim: «yes»\n')
         chain.write_text(owner_fixture.CHAIN.encode(owner_fixture.CHAIN.inventory(ledger.read_text(), seed.plan)))
+        owner_fixture.CHAIN.record_checkpoint(owner_fixture.CHAIN.checkpoint_path(chain),owner_fixture.CHAIN.decode(chain.read_text())[-1][3],'fixture:completed-owner-echo')
         for row in evidence['owner_instructions']:
             row['source'] = 'ledger:2026-11-12T00:00:00Z'
         evidence_dir = self.root/'evidence'; evidence_dir.mkdir()
@@ -699,7 +712,7 @@ else:sys.exit(9)
 
     def test_watchdog_dynamic_health_loader_reports_agreement_warn(self):
         ap.observe_wait(self.state, dict(result='PACKET_REQUEST', packet_requests=[dict(slice_id='S1',request='AGREEMENT')]), now=1000)
-        code = """import importlib.util,json,types
+        code = """import importlib.util,json,types,sys
 from pathlib import Path
 spec=importlib.util.spec_from_file_location('health',HEALTH_PATH)
 h=importlib.util.module_from_spec(spec);spec.loader.exec_module(h)
@@ -710,7 +723,9 @@ h.lessons_alerts=lambda p:{}
 h.plan_alerts=lambda p:{}
 h.results_alerts=lambda *a:{}
 h.nochange_alerts=lambda *a,**k:{}
-print(json.dumps(h.check(2801)))
+alerts=h.check(2801)
+assert "plan_scope" not in sys.modules, "health telemetry imported owner/scope authority"
+print(json.dumps(alerts))
 """.replace('HEALTH_PATH', repr(str(SUP/'health_invariants.py'))).replace('STATE_PATH', repr(str(self.state)))
         # -I reproduces a caller with no sup/ import path; -B prevents bytecode
         # writes even when Python ignores inherited PYTHON* environment values.

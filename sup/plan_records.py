@@ -26,7 +26,19 @@ def utc(text):
 def read_records(text,ids):
     rows=[];seen=set();latest={}
     parsed=csv.reader(io.StringIO(text,newline=''),delimiter='\t',strict=True)
-    for line,cols in enumerate(parsed,1):
+    def records():
+        while True:
+            try:yield next(parsed)
+            except StopIteration:return
+            except csv.Error as error:
+                # strict csv may consume a quoted malformed tail. Recover only
+                # its identifier, never treat any of its fields as authority.
+                tail=text.splitlines()[max(0,parsed.line_num-1):]
+                candidate=tail[0].split('\t') if tail else []
+                sid=candidate[1] if len(candidate)>1 and candidate[1] in ids else '?'
+                rows.append(dict(sid=sid,line=parsed.line_num,invalid='malformed TSV: '+str(error)))
+                return
+    for line,cols in enumerate(records(),1):
         if not cols or cols[0].startswith('#') or cols==COLUMNS:continue
         sid=cols[1] if len(cols)>1 else '?'
         row=dict(zip(COLUMNS,cols));problem=None
@@ -68,6 +80,7 @@ def artifact(row,read):
 def independent(review, author, sid, digest, head=None, objective=None, different_model=False):
     if not isinstance(review,dict) or not isinstance(author,dict):return False
     person=review.get('reviewer',{})
+    if not isinstance(person,dict):return False
     return (all(person.get(k) for k in ('agent','model','instance')) and author.get('instance') and
             person['agent'] in {'Claude','Codex'} and author.get('agent') in {'Claude','Codex','supervisor'} and
             person['agent']!=author['agent'] and

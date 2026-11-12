@@ -10,20 +10,20 @@ S=${BALOOT_STATE:-/home/khalid/work/baloot-autopilot3/baloot-state}
 op=${1:?op}; pr=${2:?pr}
 [[ "$pr" =~ ^[0-9]+$ ]] || exit 2
 L="$S/claimlock-$pr"
-exec 7>"$S/.claimlock.mutex"; flock -w 30 7 || exit 1
+exec 7>"$S/.claimlock.mutex"
+# Admission is a capacity probe. An active publisher owns this mutex until
+# mutation completes; a competing claim must defer without waiting on it.
+if [ "$op" = claim ]; then flock -n 7 || exit 1
+else flock -w 30 7 || exit 1; fi
 stale() {
-  [ -d "$L" ] || return 1
-  read -r h p < "$L/holder" 2>/dev/null || { [ -n "$(find "$L" -maxdepth 0 -mmin +3)" ]; return; }
-  if [ "$h" = khalidWorks ]; then
-    local_identity stale "$p"; return
-  fi
-  if [ -n "$(find "$S/sknana-working.txt" -mmin -3 2>/dev/null)" ]; then
-    grep -qx "$pr" "$S/sknana-working.txt" && return 1
-    [ -n "$(find "$L" -maxdepth 0 -mmin +10)" ]; return
-  fi
-  echo "claim #$pr retained: remote liveness observation missing or stale" >&2
-  return 1
+  python3 - "$S" "$pr" "$(dirname "$0")" <<'DEAD'
+import sys
+sys.path.insert(0,sys.argv[3])
+from claim_identity import retire_dead
+sys.exit(0 if retire_dead(sys.argv[1],int(sys.argv[2])) else 1)
+DEAD
 }
+
 local_identity() {
   python3 - "$1" "$2" "$L/identity.json" <<'IDENTITY'
 import json, math, sys
@@ -57,24 +57,50 @@ case "$op" in
   claim)
     host=${3:?host}; pid=${4:?pid}
     [[ "$pid" =~ ^[1-9][0-9]*$ ]] && [[ "$host" = khalidWorks || "$host" = sknana ]] || exit 2
+    python3 - "$S" "$pr" "$(dirname "$0")" <<'CHECK' || exit 1
+import sys
+sys.path.insert(0,sys.argv[3])
+from pr_lifecycle import apply_locked
+apply_locked(sys.argv[1],int(sys.argv[2]),'check')
+CHECK
     if mkdir "$L" 2>/dev/null || { stale && rm -rf "$L" && mkdir "$L" 2>/dev/null; }; then
+      python3 - "$L" "$host" "$pid" "${5:-}" "${6:-}" <<'LEASE' || { rm -rf "$L"; exit 1; }
+import json,sys,time,uuid,math
+from pathlib import Path
+root,host,pid,boot,created=sys.argv[1:];root=Path(root)
+(root/'generation').write_text(uuid.uuid4().hex+'\n')
+if host=='sknana':
+    if not boot or not created or not math.isfinite(float(created)) or float(created)<=0:raise ValueError('remote process start identity required')
+    (root/'identity.json').write_text(json.dumps(dict(pid=int(pid),boot=boot,created=float(created),observed=time.time())))
+LEASE
       if printf '%s %s\n' "$host" "$pid" > "$L/holder" &&
           [ "$(cat "$L/holder")" = "$host $pid" ] &&
           { [ "$host" != khalidWorks ] || local_identity save "$pid"; } &&
           date +%s > "$S/lastclaim-$pr.tmp" && mv "$S/lastclaim-$pr.tmp" "$S/lastclaim-$pr"; then
-        exit 0
+        cat "$L/generation"; exit 0
       fi
       # Still under the mutex: this is precisely the reservation we created.
       rm -rf -- "$L"; exit 1
     fi
     exit 1 ;;
+  check)
+    host=${3:?host}; pid=${4:?pid}; generation=${5:?generation}
+    [ "$(cat "$L/holder" 2>/dev/null)" = "$host $pid" ] && [ "$(cat "$L/generation" 2>/dev/null)" = "$generation" ] || exit 1
+    python3 - "$S" "$pr" "$(dirname "$0")" <<'FENCE'
+import sys
+sys.path.insert(0,sys.argv[3])
+from pr_lifecycle import apply_locked
+apply_locked(sys.argv[1],int(sys.argv[2]),'check')
+FENCE
+    exit $? ;;
   # Supervisor 2026-11-07 (root fix, #1558 double claim): a release only removes the lock its OWN holder took.
   release)
-    host=${3:-}; pid=${4:-}
+    host=${3:-}; pid=${4:-}; generation=${5:-}
     [ -d "$L" ] || exit 0
     read -r h p < "$L/holder" 2>/dev/null || true
     if [ -n "$host" ] && [ -n "$pid" ]; then
       [ "${h:-} ${p:-}" = "$host $pid" ] || exit 0
+      [ -n "$generation" ] && [ "$(cat "$L/generation" 2>/dev/null)" = "$generation" ] || exit 0
     elif ! stale; then
       exit 0
     fi

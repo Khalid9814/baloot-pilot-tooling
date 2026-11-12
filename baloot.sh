@@ -41,9 +41,9 @@ MODEL=gpt-6.1-terra  # OWNER 2026-11-03: sol stopped, terra for all reviews
 WRITER_MODEL=gpt-6-luna
 # Supervisor 2026-11-07 (root fix: the Aqar list never appears on Baloot, so #1676 waited forever on all-green CI).
 # AGENTS: discover the required checks from the live ruleset of main every run; fail closed (wait) if it cannot be read.
-REQUIRED=$(gh api "repos/$R/rules/branches/main" --jq '[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context] | unique' 2>/dev/null)
+REQUIRED=$(gh api "repos/$R/rules/branches/main" --jq '[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[]] | unique_by([.context,.integration_id])' 2>/dev/null)
 # deep review 2026-11-08: an error body (JSON or HTML) is not a ruleset; validate the shape, keep the fail-closed sentinel
-echo "$REQUIRED" | jq -e 'type=="array" and length>0 and all(.[]; type=="string")' > /dev/null 2>&1 || REQUIRED='["__ruleset_unreadable__"]'
+echo "$REQUIRED" | jq -e 'type=="array" and length>0 and all(.[]; type=="object" and (.context|type)=="string")' > /dev/null 2>&1 || REQUIRED='["__ruleset_unreadable__"]'
 # Lesson 301 (2026-11-11 13:15-13:45Z): the P1-5 Git shim refused the pilot's own `git -c` clone options, so every clone failed (22x) and no slot could work. Disabled until the shim is qualified on real pilot flows (isolation is shadow; P1-5 matters only under enforce).
 # source /home/khalid/work/baloot-autopilot3/sup/pilot-git.sh
 # Root cause (2026-11-01): python runs inside run clones left scripts/__pycache__, which made readiness validators exit 1 in the merge-slot review.
@@ -57,9 +57,9 @@ SHADOW_LOG=$LOG; export SHADOW_LOG
 tg() { # optional Telegram; the owner fills ~/.config/baloot-autopilot/telegram.env himself
   local f=/home/khalid/.config/baloot-autopilot/telegram.env
   [ "${BALOOT_NOTIFY:-0}" = 1 ] && [ -r "$f" ] || return 0
-  ( . "$f"; [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ] && \
-    curl -sS -o /dev/null "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
-      --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" --data-urlencode "text=Baloot: $1" )
+  ( local response; . "$f"; [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ] && \
+    response=$(curl --fail-with-body -sS --write-out '\n%{http_code}' "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+      --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" --data-urlencode "text=Baloot: $1") && printf '%s' "$response" | jq -es 'length==2 and (.[0]|type=="object" and .ok==true) and (.[1]|type=="number" and .>=200 and .<300)' >/dev/null )
 }
 # After every MAX_FIX failed rounds: the run stops and waits for the supervisor
 # (Claude) to answer in $S/guidance.md. The next fix round must follow that guidance. Returns 0 = go fix now.
@@ -98,7 +98,8 @@ review_fix() { # uses globals pr, W, fixes; fixes the last review findings
 gpush() {
   local out rc i d
   for i in 1 2 3 4 5 6; do
-    out=$(git push "$@" 2>&1); rc=$?
+    local expected; expected=$(git rev-parse "origin/$br") || return 1
+    out=$(python3 "$D/sup/publication_fence.py" "$S" "$pr" "$expected" -- git push "$@" 2>&1); rc=$?
     [ "$rc" = 0 ] && { [ -n "$out" ] && printf '%s\n' "$out"; return 0; }
     printf '%s' "$out" | grep -qE 'Could not resolve host|Failed to connect to|Connection timed out|Operation timed out|Connection reset by peer|RPC failed|early EOF|remote end hung up unexpectedly|The requested URL returned error: 50[234]|gnutls_handshake|SSL_ERROR|SSL_connect|Recv failure|Send failure' || break
     [ "$i" = 6 ] && break
@@ -131,12 +132,13 @@ send_back() { # kind, evidence, mandatory judged head; retryable disposition
   else
     { echo "# Why PR #$pr left the merge slot ($1, $(date -u +%FT%TZ))"; cat "$pending/evidence"; } > "$stage"
   fi
-  mv -fT "$stage" "$ev" || return 1
+  python3 "$D/sup/publication_fence.py" "$S" "$pr" "$3" -- mv -fT "$stage" "$ev" || return 1
+  python3 "$D/sup/primary_evidence.py" seal "$ev" "$pr" "$3" "${stage##*/}" || return 1
   draft=$(gh pr view "$pr" -R "$R" --json isDraft --jq .isDraft) || return 1
   if [ "$draft" != true ]; then
     [ "$draft" = false ] && gh pr ready "$pr" -R "$R" --undo >/dev/null 2>&1 || { log "PR #$pr draft transition failed; disposition retained"; return 1; }
   fi
-  gh pr edit "$pr" -R "$R" --add-label autopilot:needs-fix >/dev/null || { log "PR #$pr label transition failed; disposition retained"; return 1; }
+  python3 "$D/sup/publication_fence.py" "$S" "$pr" "$3" -- gh pr edit "$pr" -R "$R" --add-label autopilot:needs-fix >/dev/null || { log "PR #$pr label transition failed; disposition retained"; return 1; }
   # Verify both required remote mutations and the head before retiring custody.
   [ "$(gh pr view "$pr" -R "$R" --json isDraft,headRefOid,labels --jq ".isDraft and .headRefOid == \"$hs\" and ([.labels[].name] | index(\"autopilot:needs-fix\") != null)")" = true ] || return 1
   gh api "repos/$R/actions/runs?head_sha=$hs&event=pull_request&per_page=100" --jq '.workflow_runs[] | select(.status=="in_progress" or .status=="queued" or .status=="waiting" or .status=="pending") | .id' 2>/dev/null |
@@ -158,7 +160,7 @@ slot_disposition_retry() { # Recovery is independent of later review/CI gates.
 
 slot_checks() { # head, required JSON: one authoritative inventory for all early decisions
   R=$R bash "$D/sup/checks-judge.sh" "$1" > "$W/checks-current.tsv" || return 2
-  python3 - "$D/sup" "$W/checks-current.tsv" "$2" <<'CHECKS'
+  python3 - "$D/sup" "$W/checks-current.tsv" "$2" "$S" "$1" "${pr:-}" <<'CHECKS'
 import csv,io,json,sys
 from pathlib import Path
 sys.path.insert(0,sys.argv[1])
@@ -169,7 +171,7 @@ try:
     if (not rows or any(len(r)<4 or r[1] not in ('queued','in_progress','completed','waiting','pending','requested') for r in rows) or
         not isinstance(required,list) or not required or not all(isinstance(r,str) and r for r in required)):raise ValueError('invalid CI inventory')
     bad=[r for r in rows if r[1]=='completed' and r[2] not in ('success','skipped','neutral')]
-    print(len(bad),sum(r[2]!='cancelled' for r in bad),str(required_green(text,required)).lower())
+    print(len(bad),sum(r[2]!='cancelled' for r in bad),str(required_green(text,required,state=sys.argv[4],head=sys.argv[5],pr=int(sys.argv[6]) if sys.argv[6] else None)).lower())
 except (OSError,ValueError,TypeError,csv.Error) as error:
     print('early CI evidence unreadable: '+str(error),file=sys.stderr);sys.exit(2)
 CHECKS
@@ -255,7 +257,8 @@ codex_run() { # dir, prompt-file, out-file, sandbox, optional flow
     -s "$4" -C "$1" -o "$3" - < <(cat "$2" "$D/rules/reuse-before-invent.md" "$D/rules/library-docs.md" "$D/rules/heavy-check-lock.md" "$D/rules/standing-lessons.md" $( [ -s "$S/ci-feedback-learned.md" ] && echo "$S/ci-feedback-learned.md" )) >> "$3.log" 2>&1
 }
 
-export VITEST_MAX_WORKERS=$(bash -c '. "$1" 2>/dev/null; echo "${VITEST_WORKERS:-4}"' _ "$S/load-level" 2>/dev/null || echo 4)  # shared load governor (supervisor 2026-10-30); the merge slot is never paused
+read -r gov_level gov_slots gov_workers < <(python3 "$D/sup/governor_snapshot.py" "$S/load-level")
+export VITEST_MAX_WORKERS=${gov_workers:-2}
 exec 9> "$D/.baloot.lock"
 flock -n 9 || exit 0
 [ -e "$S/STOP" ] && { log "stopped (STOP file)"; exit 0; }
@@ -276,6 +279,8 @@ source "$D/sup/agreement-tick.sh" || log "agreement dispatch failed (advisory; t
 
 if [ -s "$S/current" ]; then
   read -r pr W < "$S/current"
+  . "$D/sup/resource-lifetime.sh"
+  [ ! -d "$W" ] || resource_lease "$W" || exit 0
   [ ! -d "$S/slot-disposition-$pr" ] || { log "PR #$pr waits for its pending disposition"; exit 0; }
   source "$D/sup/merge-slot-yield.sh"; merge_slot_yield || exit 0
   # Supervisor 2026-10-25: a hold label set while the PR is in the slot must free the slot (never merge a held PR).
@@ -318,6 +323,19 @@ if [ -s "$S/current" ]; then
     gh pr update-branch "$pr" -R "$R" > /dev/null 2>&1 && { log "PR #$pr updated with main"; rm -f "$S/reviewed"; exit 0; }
     log "PR #$pr: update-branch failed while BEHIND; not marking ready on a stale head"; exit 0  # deep review 2026-11-08
   fi
+  # Deployment recovery is part of this admitted merge turn, after the early
+  # owner exact-diff question and fresh independent review. Existing Ready heads
+  # receive one bounded transition; prior wrapper successes never qualify CI.
+  _ready_recovery_rc=0
+  python3 "$D/sup/ci_contract.py" recover-ready --state "$S" --pr "$pr" \
+    --head "$(printf '%s\n' "$info" | jq -r .headRefOid)" --repo "$W/repo" > "$W/ready-recovery.log" 2>&1 || _ready_recovery_rc=$?
+  if [ "$_ready_recovery_rc" = 11 ]; then
+    log "PR #$pr Ready proof recovery: $(cat "$W/ready-recovery.log"); waiting for post-Ready CI"
+    exit 0
+  elif [ "$_ready_recovery_rc" != 0 ]; then
+    log "PR #$pr Ready proof recovery waits: $(head -c 300 "$W/ready-recovery.log")"
+    exit 0
+  fi
   # Its turn: conflict-free and current with main. Only now does a draft become ready (CI runs on ready PRs only).
   if [ "$(gh pr view "$pr" -R "$R" --json isDraft --jq .isDraft)" = true ]; then
     # CI-COST-1 (owner 2026-10-24): clear the exact-head Codex bot review WHILE DRAFT (drafts skip every CI job), so a
@@ -333,7 +351,7 @@ if [ -s "$S/current" ]; then
           # Supervisor 2026-11-02 (owner gate, #1856/#1859/#1867 went ready with unanswered threads): every review thread is answered
           # with evidence and resolved BEFORE the PR becomes ready; an unaddressed thread sends it back instead.
           { cd "$W/repo" && git fetch -q origin && git reset -q --hard "origin/$hbr" && handle_threads "$pr"; } || exit 0
-          ra=$(date -u +%FT%TZ); gh pr ready "$pr" -R "$R" > /dev/null && echo "$dsha $ra" > "$S/ready-at-$pr" && log "PR #$pr marked ready (bot silent on draft ${dsha:0:8}; threads answered+resolved first; gate re-checks)"
+          ra=$(date -u +%FT%TZ); gh pr ready "$pr" -R "$R" > /dev/null && python3 "$D/sup/ci_contract.py" ready --state "$S" --pr "$pr" --head "$dsha" --stamp "$ra" && log "PR #$pr marked ready (bot silent on draft ${dsha:0:8}; threads answered+resolved first; gate re-checks)"
         else log "PR #$pr draft: waiting for the Codex bot on ${dsha:0:8}"; fi
         exit 0 ;;
       findings)
@@ -351,7 +369,7 @@ if [ -s "$S/current" ]; then
         # Owner rule 2026-11-05 (P2 after 3+ rounds): P2-only bot findings are deferred to a follow-up and resolved (sup/p2defer.sh).
         if bash "$D/sup/p2defer.sh" "$pr" "$dsha" >> "$D/sup/p2defer.log" 2>&1; then
           { cd "$W/repo" && git fetch -q origin && git reset -q --hard "origin/$hbr" && handle_threads "$pr"; } || exit 0
-          ra=$(date -u +%FT%TZ); gh pr ready "$pr" -R "$R" > /dev/null && echo "$dsha $ra" > "$S/ready-at-$pr" && log "PR #$pr marked ready (P2-only bot findings on ${dsha:0:8} deferred to follow-up, owner rule)"; exit 0
+          ra=$(date -u +%FT%TZ); gh pr ready "$pr" -R "$R" > /dev/null && python3 "$D/sup/ci_contract.py" ready --state "$S" --pr "$pr" --head "$dsha" --stamp "$ra" && log "PR #$pr marked ready (P2-only bot findings on ${dsha:0:8} deferred to follow-up, owner rule)"; exit 0
         fi
         { echo "The Codex bot reported findings on draft head $dsha before CI ran (SUPERVISOR_RULES section 4 item 2). Fix them; the review threads hold the details."
           # Include the findings verbatim (lesson 125).
@@ -362,7 +380,7 @@ if [ -s "$S/current" ]; then
     esac
     # Supervisor 2026-11-02 (owner gate): answer with evidence and resolve every review thread BEFORE marking ready.
     { cd "$W/repo" && git fetch -q origin && git reset -q --hard "origin/$hbr" && handle_threads "$pr"; } || exit 0
-    ra=$(date -u +%FT%TZ); gh pr ready "$pr" -R "$R" > /dev/null && echo "$dsha $ra" > "$S/ready-at-$pr" && log "PR #$pr marked ready (its turn; bot clean on ${dsha:0:8}; threads answered+resolved first)"; exit 0
+    ra=$(date -u +%FT%TZ); gh pr ready "$pr" -R "$R" > /dev/null && python3 "$D/sup/ci_contract.py" ready --state "$S" --pr "$pr" --head "$dsha" --stamp "$ra" && log "PR #$pr marked ready (its turn; bot clean on ${dsha:0:8}; threads answered+resolved first)"; exit 0
   fi
   if false; then
     gh pr update-branch "$pr" -R "$R" > /dev/null 2>&1 && { log "PR #$pr updated with main"; rm -f "$S/reviewed"; exit 0; }
@@ -424,7 +442,7 @@ if [ -s "$S/current" ]; then
     if [ "$real_fail" = 0 ] && grep -q '^- CANCELLED job' "$W/ci-failure.log" && [ ! -e "$S/timeout-rerun-$sha" ]; then
       _reruns=$(awk -F'\t' '$2=="completed" && ($3=="cancelled" || $3=="failure") {print $4}' "$W/checks-current.tsv" |
         sed -n 's#.*/actions/runs/\([0-9]*\)/job/.*#\1#p' | sort -u)
-      if [ -n "$_reruns" ] && python3 "$D/sup/merge_slot.py" rerun --state "$S" --pr "$pr" --head "$sha" --runs $_reruns >"$W/rerun.log" 2>&1; then
+      if [ -n "$_reruns" ] && python3 "$D/sup/merge_slot.py" rerun --state "$S" --pr "$pr" --head "$sha" --diagnosis-file "$W/ci-failure.log" --runs $_reruns >"$W/rerun.log" 2>&1; then
         rm -f "$S/ESCALATE-rerun-$pr"
         log "PR #$pr controlled rerun confirmed on ${sha:0:8}"
       else
@@ -438,12 +456,8 @@ if [ -s "$S/current" ]; then
       log "PR #$pr waiting for the timeout re-run on ${sha:0:8}"; exit 0
     fi
     # Wait briefly for newly failed jobs to publish their logs.
-    if [ "$real_fail" != 0 ] && grep -q '^## job' "$W/ci-failure.log" && \
-       [ -z "$(sed -n '/^## job/,$p' "$W/ci-failure.log" | grep -v '^## job' | tr -d '[:space:]')" ]; then
-      [ -e "$S/evwait-$sha" ] || touch "$S/evwait-$sha"
-      if [ $(( $(date +%s) - $(stat -c %Y "$S/evwait-$sha") )) -lt 600 ]; then
-        log "PR #$pr failed-job log not published yet on ${sha:0:8}; waiting before send-back"; exit 0
-      fi
+    if [ "$real_fail" != 0 ] && python3 "$D/sup/check_log_status.py" "$S" "$pr" "$sha" "$W/ci-log-status.json"; then
+      log "PR #$pr failed-job logs not yet available on ${sha:0:8}; bounded same-head wait"; exit 0
     fi
     send_back checks "$W/ci-failure.log" "$sha"; exit 0
   fi
@@ -543,14 +557,24 @@ $(head -c 6000 "$W/review.out")" > /dev/null || exit 1
       log "PR #$pr deleted-files backup FAILED ($bk); merge held"; exit 0
     fi
   fi
-  # Standing merge authorization: SHA-bound squash via REST, with no admin
-  # override or branch deletion. Current evidence is refreshed by the final guard.
+  # Final guard refreshes the candidate/owner holders before the SHA-bound PUT.
   [ "$(cat "$S/reviewed" 2>/dev/null)" = "$GATE_SHA" ] || { rm -f "$S/reviewed"; log "PR #$pr needs review on final head $GATE_SHA"; exit 0; }
   _judged_base=$(git -C "$W/repo" rev-parse origin/main) || { log "PR #$pr judged base unreadable"; exit 0; }
-  merge_slot_yield || exit 0
-  python3 "$D/sup/merge_slot.py" guard --state "$S" --pr "$pr" --head "$GATE_SHA" --base "$_judged_base" --repo "$W/repo" || exit 0
-  slot_merge_intent "$pr" "$GATE_SHA" || { log "PR #$pr merge intent could not be persisted; this candidate waits"; exit 0; }
-  if gh api -X PUT "repos/$R/pulls/$pr/merge" -f merge_method=squash -f sha="$GATE_SHA" > "$W/merge-response.json" 2>"$W/merge.err"; then
+  _guard_rc=0
+  python3 "$D/sup/merge_slot.py" guard --state "$S" --pr "$pr" --head "$GATE_SHA" --base "$_judged_base" --repo "$W/repo" || _guard_rc=$?
+  case "$_guard_rc" in 12|13) merge_slot_yield; exit 0 ;; 0) : ;; *) exit 0 ;; esac
+  if (
+    flock -x 7 || exit 1
+    # Check and PUT share the lifecycle mutex. A stop cannot enter between them.
+    python3 - "$D/sup" "$S" "$pr" <<'LIFECYCLE' || exit 1
+import sys
+sys.path.insert(0,sys.argv[1])
+from pr_lifecycle import apply_locked
+apply_locked(sys.argv[2],int(sys.argv[3]),'check')
+LIFECYCLE
+    slot_merge_intent "$pr" "$GATE_SHA" || exit 1
+    gh api -X PUT "repos/$R/pulls/$pr/merge" -f merge_method=squash -f sha="$GATE_SHA"
+  ) 7>"$S/.claimlock.mutex" > "$W/merge-response.json" 2>"$W/merge.err"; then
     _merged_sha=$(jq -er 'select(.merged == true) | .sha | select(test("^[0-9a-f]{40}$"))' "$W/merge-response.json") || { slot_merge_reconcile "$pr"; log "merge response incomplete; durable intent retained until reconciled"; exit 0; }
     slot_merge_record "$_merged_sha" "$pr" "$GATE_SHA" || log "PR #$pr journal pending: durable intent will be reconciled"
     log "PR #$pr merge requested"
@@ -649,6 +673,8 @@ for cand in $_ordered; do
 done
 [ -z "$next" ] && { log "merge slot idle; waiting for a prepared PR"; exit 0; }
 W=$(mktemp -d "$D/baloot-runs/merge.XXXX")
+. "$D/sup/resource-lifetime.sh"
+resource_lease "$W" || exit 1
 # Retry one transport failure, retain diagnostics and remove an empty clone.
 clone_slot() {
   rm -rf "$W/repo" "$W/gitdir"
@@ -665,11 +691,12 @@ mkdir -p .autopilot "$W/gitdir/info" && echo ".autopilot/" >> "$W/gitdir/info/ex
 git config user.name "Baloot Autopilot (Codex)"; git config user.email "200409231+Khalid9814@users.noreply.github.com"; git config core.hooksPath /home/khalid/work/baloot-autopilot3/hooks  # Codex trailers on every commit (supervisor 2026-11-07)
 _checkout=$(python3 "$D/sup/merge_slot.py" checkout --pr "$next" --repo "$W/repo" --state "$S" 2>"$W/checkout.err") || { log "PR #$next checkout failed; candidate stays prepared: $(head -c 200 "$W/checkout.err")"; exit 0; }
 read -r br _candidate_head <<< "$_checkout"
+INTEGRATION_PR=$next
 gh pr view "$next" -R "$R" --json title --jq .title > .autopilot/pr-title.txt
 gh pr view "$next" -R "$R" --json body --jq .body > .autopilot/pr-body.md
 bash "$D/nm-cache.sh" "$W/repo" root > "$W/npm-ci.log" 2>&1 || log "npm ci failed (continuing)"  # shared node_modules cache
 bash "$D/nm-cache.sh" "$W/repo/apps/api" api >> "$W/npm-ci.log" 2>&1 || log "apps/api npm ci failed (continuing)"  # Baloot: verifier/tests need apps/api deps (zod)
-gh pr edit "$next" -R "$R" --remove-label autopilot:prepared > /dev/null
+python3 "$D/sup/publication_fence.py" "$S" "$next" "$_candidate_head" -- gh pr edit "$next" -R "$R" --remove-label autopilot:prepared > /dev/null
 echo "$next $W" > "$S/current"; rm -f "$S/fix" "$S/reviewed"
 if ! git merge-base --is-ancestor origin/main HEAD; then
   if premerge_main; then

@@ -33,7 +33,7 @@ class PlanBoundaries(unittest.TestCase):
         # Only external Git/GitHub input is stubbed; the real v53 adapter and Provider execute.
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/'plan';state=Path(d)/'state';state.mkdir()
-            plan=dict(slices=[sl('S',1)],execution_policy={'completion_records':'v53'},base='a'*40)
+            plan=dict(slices=[sl('S',1)],execution_policy={'completion_records':'v53'},base='a'*40,authority={'status':'APPROVED fixture'},enforcement_status='VERIFIED')
             path.write_text(json.dumps(plan))
             def process(args,**kwargs):
                 stdout=('a'*40+'\n') if 'rev-parse' in args else ('a'*40+' refs/heads/main\n') if 'ls-remote' in args else ''
@@ -41,8 +41,12 @@ class PlanBoundaries(unittest.TestCase):
             def gh(state,args):
                 if '/pulls/42' in ' '.join(args):return json.dumps(dict(state='open',labels=[dict(name='autopilot:hold')]))
                 return '[]'
-            a=argparse.Namespace(state=str(state),repo=d,plan=str(path))
-            with patch.object(m,'TASKS',Path(d)),patch.object(PN,'TASKS',Path(d)),patch.object(PN,'gh',side_effect=gh),patch.object(PN,'fetch_all_merged',return_value=[]),patch.object(PN.subprocess,'run',side_effect=process):
+            from sup.tests.plan_receipt_fixture import Qualification,ROOT
+            legacy=[ROOT/Path(p).relative_to(PN.PILOT) for p in PN.RECEIPT_FILES]
+            qualification=Qualification(Path(d)/'qualification',path.read_bytes(),legacy=legacy)
+            receipt=qualification.write()
+            a=argparse.Namespace(state=str(state),repo=d,plan=str(path),receipt=str(receipt))
+            with patch.object(m,'TASKS',Path(d)),patch.object(PN,'TASKS',Path(d)),patch.object(PN,'gh',side_effect=gh),patch.object(PN,'fetch_all_merged',return_value=[]),patch.object(PN.subprocess,'run',side_effect=process),qualification.activate(PN):
                 env=m.plan_environment(a,plan,pn=PN)
                 self.assertTrue(hasattr(env,'completion'))
                 self.assertEqual(env.completion.provider.inputs['plan'],path.read_bytes())

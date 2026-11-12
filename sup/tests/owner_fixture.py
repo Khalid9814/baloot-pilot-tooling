@@ -10,7 +10,11 @@ def write(root,extra='',chained=True):
     (root/'plan.json').write_text(json.dumps(f.plan))
     rows=CHAIN.inventory(ledger,f.plan) if chained else f.rows
     (root/'chain.tsv').write_text(CHAIN.encode(rows))
-    return dict(LEDGER=str(root/'ledger'),OWNER_CHAIN=str(root/'chain.tsv'),OWNER_CHAIN_PLAN=str(root/'plan.json'))
+    # Public fixture represents an explicitly completed supervisor echo. Tests
+    # that exercise the lifecycle itself use the real checkpoint CLI.
+    checkpoint=root/'chain.tsv.checkpoint.json'
+    CHAIN.record_checkpoint(checkpoint,rows[-1][3],'chat:public-offline-fixture')
+    return dict(LEDGER=str(root/'ledger'),OWNER_CHAIN=str(root/'chain.tsv'),OWNER_CHAIN_PLAN=str(root/'plan.json'),OWNER_CHAIN_CHECKPOINT=str(checkpoint))
 
 if __name__=='__main__':
     import sys

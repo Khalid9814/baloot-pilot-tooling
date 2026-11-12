@@ -10,4 +10,6 @@ if [ -z "${PILOT_TEST_ROOT:-}" ]; then
   exec bash "$(dirname "$(readlink -f "$0")")/test-isolated.sh" bash "$0" "$@"
 fi
 cd "$(dirname "$(readlink -f "$0")")/.."
-exec nice -n 15 python3 -m unittest discover -s sup/tests -p 'test_*.py'
+# The suite contains real child-process wall-clock deadlines. Demoting only
+# its processes lets unrelated normal-priority work starve those contracts.
+exec python3 -m unittest discover -v -s sup/tests -p 'test_*.py'

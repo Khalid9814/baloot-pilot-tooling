@@ -72,6 +72,9 @@ cd "$W/repo"
 export PATH="$W/bin:$PATH"
 log() { echo "$*" >> "$W/events"; }
 mirror_esc() { :; }
+claim_fence() { return 0; }
+lease_publish() { "$@"; }
+lifecycle() { python3 "$D/sup/pr_lifecycle.py" "$S" "$2" "$1" "${3:-}"; }
 publication_gate() { return 0; } # F070/F073: shared gate dependency of self-check
 codex_run() { :; }
 # G027: only the external dependency installer is adapted, never policy helpers.
@@ -138,9 +141,19 @@ gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/p
     def test_known_registry_requires_fresh_base_reproduction(self):
         # The shell uses the same gate command on base; only its expensive execution is replaced.
         self.evidence(f'# Local CI gate summary: 2 passed, 1 failed\nFull log (read only the section you need): {self.w}/full.log\n')
-        (self.w / 'full.log').write_text('### /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate.py "$PWD" --base origin/main\n✖ a sufficiently long known main assertion (2ms)\n### FAILED: /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate.py "$PWD" --base origin/main\n')
+        import hashlib
+        from sup.tests.test_main_known import KnownOnly
+        tap=KnownOnly.FAIL.replace('all runner lanes use a disposable worktree and leave the checkout byte-identical','a sufficiently long known main assertion')
+        (self.w/'qualified.tap').write_text(tap)
+        command_log=self.w/'qualified.command.log';command_log.write_text(tap)
+        def terminal(log,text):
+            log.write_text(text);census=Path(str(log)+'.commands.jsonl')
+            census.write_text(json.dumps(dict(command='node --test scripts/check.test.mjs',exit_code=1,output_path=str(command_log),output_sha256=hashlib.sha256(command_log.read_bytes()).hexdigest()))+'\n')
+            Path(str(log)+'.commands.seal.json').write_text(json.dumps(dict(log_sha256=hashlib.sha256(log.read_bytes()).hexdigest(),census_sha256=hashlib.sha256(census.read_bytes()).hexdigest())))
+        terminal(self.w/'full.log','### /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate.py "$PWD" --base origin/main\n'+tap+'### FAILED: /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate.py "$PWD" --base origin/main\n')
+        terminal(self.w/'known-main.log',tap)
         (self.w / 'state/main-known-failures.txt').write_text('a sufficiently long known main assertion | FIX | abcdef123456\n')
-        events = self.run_shell('if nochange_prelaunch 42 fix; then echo launch >> "$W/events"; fi', '''gate_known_main_run() { echo "$(git rev-parse HEAD) $PWD" > "$W/base-called"; echo '✖ a sufficiently long known main assertion (2ms)' > "$1"; return 1; }''')
+        events = self.run_shell('if nochange_prelaunch 42 fix; then echo launch >> "$W/events"; fi', '''gate_known_main_run() { echo "$(git rev-parse HEAD) $PWD" > "$W/base-called"; cp "$W/qualified.tap" "$1"; return 1; }''')
         self.assertIn('main-defect', events)
         self.assertIn(self.git('rev-parse', 'origin/main').strip(), (self.w / 'base-called').read_text())
 
@@ -436,6 +449,8 @@ class Monitoring(unittest.TestCase):
             # Two completed no-change outcomes, in addition to a failed launch.
             with b.open('a') as log:
                 log.write('2026-11-11T11:02:00Z [prep2] NOCHANGE class=UNCLASSIFIED pr=42 round=3\n')
+            from sup.pr_lifecycle import transact
+            transact(Path(tmp),42,'nochange',signature='one');transact(Path(tmp),42,'nochange',signature='two')
             with patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0, '[{"number":42}]', '')):
                 h.nochange_alerts([a, b], now, state=Path(tmp))
             self.assertIn('42 nochange-owner', (Path(tmp) / 'ESCALATE-42').read_text())

@@ -35,6 +35,7 @@ class CapturedCompletion(unittest.TestCase):
     reference=runtime.RuntimeMerge.reference
     setUp=runtime.RuntimeMerge.setUp
     git=runtime.RuntimeMerge.git
+    refresh_authored_sources=fix4.ProducerFlow.refresh_authored_sources
 
     def publish(self):
         # Install byte-for-byte real taken packets, gate rows/logs, ledger and
@@ -44,6 +45,9 @@ class CapturedCompletion(unittest.TestCase):
         tasks=self.root/'tasks';tasks.mkdir()
         for name in ('claude-ledger.md','owner-answers.chain.tsv'):
             shutil.copy2(CAPTURE/name,tasks/name)
+        CHAIN.record_checkpoint(tasks/'owner-answers.chain.tsv.checkpoint.json',
+            CHAIN.decode((tasks/'owner-answers.chain.tsv').read_text())[-1][3],
+            'chat:offline-captured-evidence-fixture')
         self.env['PILOT_EVIDENCE_TASKS']=str(tasks)
         (self.state/'enforce-merge-record').write_text('enforce\n')
         self.pr['title']='fix ('+CODE+')'
@@ -61,6 +65,16 @@ class CapturedCompletion(unittest.TestCase):
         # This fixture's supervisor admits the actual exact scope separately.
         (self.state/'plan-packets').mkdir(exist_ok=True)
         (self.state/'plan-packets'/f'{CODE}.md').write_text('TASK_CODE: '+CODE+'\nEXPECTED_FILES: '+json.dumps([self.fixture_path])+'\n')
+        # Retire the historical prose-only admission, preserving its bytes.
+        # It cannot remain an active conflicting scope beside the exact packet.
+        legacy=self.state/'priority-task.taken-11110521.md'
+        archive=self.state/'captured-legacy';archive.mkdir()
+        legacy.rename(archive/legacy.name)
+        # Explicit regular deployment policy; the captured chained LIGHT-GATE
+        # answer still decides authority. Missing policy grants no light waiver.
+        (self.state/'no-light-gate-codes').write_text('')
+        self.refresh_authored_sources(self.data)
+        (self.root/'data.json').write_text(json.dumps(self.data))
 
     def writer(self,*extra):
         return subprocess.run([sys.executable,str(SUP/'merge_record.py'),'--produce',
@@ -76,11 +90,14 @@ class CapturedCompletion(unittest.TestCase):
         manifest=json.loads((CAPTURE/'capture.json').read_text())
         for name,digest in manifest['sha256'].items():
             self.assertEqual(sha((CAPTURE/name).read_bytes()),digest,name)
-        self.assertEqual(len(list(self.state.glob('priority-task.taken-*'))),97)
+        self.assertEqual(len(list(self.state.glob('priority-task.taken-*')))+len(list((self.state/'captured-legacy').glob('priority-task.taken-*'))),97)
+        self.assertEqual((self.state/'captured-legacy/priority-task.taken-11110521.md').read_bytes(),
+                         (CAPTURE/'priority-task.taken-11110521.md').read_bytes())
         p=Provider.__new__(Provider);p.state=self.state;p.inputs={}
         self.assertEqual(p.packet_paths(CODE),[self.fixture_path])
         captured = Provider.__new__(Provider);captured.state=CAPTURE;captured.inputs={}
-        self.assertEqual(captured.packet_paths(CODE),[],'real captured packets stay byte-identical prose')
+        with self.assertRaisesRegex(ValueError,'invalid retained packet scope'):
+            captured.packet_paths(CODE)  # Byte-identical prose never authorizes empty scope.
         before=(self.root/'data.json').read_bytes()
         dry=self.writer('--dry-run');self.assertEqual(dry.returncode,0,dry.stderr)
         self.assertIn('Completion.merge_ready) PASS',dry.stdout)

@@ -16,6 +16,7 @@ from contextlib import contextmanager, nullcontext
 import hashlib
 import json
 import math
+import signal
 import os
 import re
 import subprocess
@@ -143,11 +144,24 @@ def load_records(path, ids):
 
 from plan_inputs import read_texts, claim_files, queue_files
 
+def section(lines, name):
+    idx = [i for i, l in enumerate(lines) if l.startswith(name + ':')]
+    if len(idx) != 1:
+        return None
+    i = idx[0]
+    body = [lines[i][len(name) + 1:]]
+    for l in lines[i + 1:]:
+        if HEADER.match(l) or re.match(r'^#{1,6}\s', l):
+            break
+        body.append(l)
+    return '\n'.join(body)
+
+from packet_scope import parse_expected
+
 def task_code(text):
     m = re.search(r'^TASK_CODE:\s*(\S+)', text, re.M)
     return m.group(1) if m else None
 
-# ---------------------------------------------------------------- live environment
 class Env:
     """Every live input. main() fills it from GitHub, git and disk; tests inject fakes."""
 
@@ -174,7 +188,6 @@ class Env:
         self.round3_failed = False
         self.claim_live = lambda sid: False
 
-# ---------------------------------------------------------------- decision
 def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
     slices = sorted(plan['slices'], key=lambda s: s['order'])
     by_id = {s['slice_id']: s for s in slices}
@@ -264,6 +277,20 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
                 raw.append(x.split()[0] if key == 'serialized_after' and isinstance(x, str) and x.split() else x)
         return list(dict.fromkeys(raw)) if all(isinstance(x, str) for x in raw) else None
 
+    # Maintenance must run even when every eligible slice waits on an open holder.
+    if env.locks is not None and env.reserve and not agreement_report:
+        try:
+            if any(signal.getitimer(signal.ITIMER_REAL)):raise LockRefused('maintenance timer already in use')
+            def expired(*_):raise LockRefused('lock maintenance deadline exhausted')
+            handler=signal.signal(signal.SIGALRM,expired)
+            try:
+                signal.setitimer(signal.ITIMER_REAL,1)
+                with env.locks.transaction():env.locks.recover()
+            finally:
+                signal.setitimer(signal.ITIMER_REAL,0);signal.signal(signal.SIGALRM,handler)
+            lock_recovery += env.locks.log + ['blocked lock: '+r['path']+' held by '+r['slice_id'] for r in env.locks.blocked]
+        except (LockRefused, OSError, ValueError) as error:
+            lock_recovery.append('lock maintenance unavailable: '+str(error))
     # lock holders over all open PRs and live claims (case f); two holders of one lock = ambiguous
     lock_holders = {}
     for s in slices:
@@ -342,6 +369,9 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
             req = ('AMEND' if ps == 'EXISTING_NEEDS_AMEND' else 'WRITE' if ps == 'TO_WRITE' else 'REWRITE') if problems else 'REMEASURE'
             return None, dict(request=req, packet=str(path), why='; '.join(problems + stale), plan_scope=scope)
         h = env.packet_hash(path)
+        resolution=s.get('scope_resolution')
+        if resolution and (hashlib.sha256(path.read_bytes()).hexdigest()!=resolution['packet_sha256'] or bases[0]!=resolution['base']):
+            return None,dict(request='REWRITE',packet=str(path),why='packet differs from reviewed scope resolution')
         if not h or not re.fullmatch(r'[0-9a-f]{64}', h) or not (env.state / 'packet-ok' / h).is_file():
             return None, dict(request='DRY_RUN', packet=str(path), why=f'no dry-run receipt packet-ok/{h}; run sup/packet-dryrun.sh')
         agreement = None
@@ -380,7 +410,7 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
             return [l[len('CONFLICT'):].strip() for l in out.splitlines() if l.startswith('CONFLICT')] or ['overlapcheck CONFLICT']
         raise Fatal(f'overlapcheck --self-task {sid} failed (rc={rc}): {out.strip()[-300:]}')
 
-    skipped, packet_requests, waiting_owner, checks_ready = [], [], [], []
+    skipped, packet_requests, waiting_owner, checks_ready, lock_waits = [], [], [], [], []
     admit = None
     agreement_ready = []
 
@@ -389,6 +419,15 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
 
     for s in slices:
         sid, kind = s['slice_id'], s['kind']
+        if kind!='OWNER' and hasattr(env,'terminal_problem'):
+            terminal=env.terminal_problem(sid)
+            if terminal:skip(sid,terminal);continue
+        if s.get('scope_resolution_problem'):
+            skip(sid,s['scope_resolution_problem'])
+            continue
+        if s.get('split_children'):
+            skip(sid, 'SPLIT_AGGREGATE: only validated children are executable')
+            continue
         if s.get('status') not in ('TODO', 'QUEUED'):
             skip(sid, f'status {s.get("status")}')
             continue
@@ -396,7 +435,7 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
             skip(sid, 'DONE')
             continue
         if strict and kind!='OWNER':
-            problem=completion.admission_problem(s)
+            problem=completion.admission_problem(s,new_admission=True,started=env.started | claimed)
             if problem:skip(sid,problem);continue
         gen = [k for k in GENERATED_KEYS if k in s]
         if gen:
@@ -443,6 +482,7 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
             continue
         held = [f'{x} <- {h}' for x in lf for h in sorted(lock_holders.get(x, ()))]
         if held:
+            lock_waits.append(dict(slice_id=sid,holders=held))
             skip(sid, 'lock held: ' + '; '.join(held))
             continue
         packet, req = packet_check(s)
@@ -479,7 +519,7 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
                      claim_line=f'{sid}: {s.get("title", "")}'[:300])
         break
 
-    out = dict(skipped=skipped[:max_reasons], skipped_total=len(skipped), packet_requests=packet_requests,
+    out = dict(lock_waits=lock_waits[:max(1,max_reasons)],lock_wait_total=len(lock_waits),skipped=skipped[:max_reasons], skipped_total=len(skipped), packet_requests=packet_requests,
                waiting_for_owner=waiting_owner, checks_ready=checks_ready, lock_violations=lock_violations,
                lock_recovery=lock_recovery, ambiguous_completions=sorted(set(ambiguous)), ignored_records=ignored, completion_problems=completion.problems if strict else {},
                completion_scope_receipts=completion.scope_receipts if strict else {},
@@ -496,7 +536,6 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
         out.update(result='NONE')
     return out
 
-# ---------------------------------------------------------------- case g: receipt
 def sha256_file(p):
     return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 
@@ -512,19 +551,15 @@ def verify_receipt(path, files=None):
     return legacy_verify(path,files or RECEIPT_FILES,CASES)
 
 def owner_start_override(plan):
-    """Lesson 328 waives the a-z receipt for the approved v53 bytes only.
-
-    Both the plan approval and the start answer use the existing full-chain
-    verifier. A timestamp appearing in an unverified chain is not authority.
-    """
+    """Lesson 328 waiver binds approved bytes and the latest chained decisions."""
     from plan_receipt import APPROVED
     from plan_owner import Owner
     if plan.get('_source_sha256') != APPROVED:
         return False
     try:
         stamp = (PILOT / 'baloot-state' / 'plan-start-override').read_text().split()[0]
-        owner = Owner(plan, lambda: (TASKS / 'claude-ledger.md').read_text(),
-                      lambda: (TASKS / 'owner-answers.chain.tsv').read_text())
+        owner = Owner(plan, (TASKS / 'claude-ledger.md').read_text,
+                      (TASKS / 'owner-answers.chain.tsv').read_text)
         # Two actual OWNER records share this timestamp. Select the exact
         # approval header from the verified blocks rather than an ambiguous ts.
         approvals = [b for _, b in owner.blocks() if b.startswith(
@@ -532,7 +567,9 @@ def owner_start_override(plan):
         if (len(approvals) != 1 or APPROVED not in approvals[0] or
                 'Answer verbatim: «اعتمد الخطة»' not in approvals[0]):
             return False
+        owner.current('PLAN-APPROVAL', {}, approvals[0], {})
         block = owner.block('ledger:' + stamp)
+        owner.current('PLAN-START-WITHOUT-RECEIPT', {}, block, {})
         return bool(re.fullmatch(r'- ' + re.escape(stamp) +
             r' OWNER chat PLAN-START-WITHOUT-RECEIPT Question: «[^»]+» Answer verbatim: «نعم»', block))
     except (OSError, ValueError, KeyError, TypeError, IndexError):
@@ -543,8 +580,8 @@ def packet_owner_source(plan, source):
     if not isinstance(source, str) or not source.startswith('ledger:'):
         raise Fatal('owner instruction/resolution must cite chained owner chat; GitHub comments are context only')
     from plan_owner import Owner
-    return Owner(plan, lambda: (TASKS/'claude-ledger.md').read_text(),
-                 lambda: (TASKS/'owner-answers.chain.tsv').read_text()).block(source)
+    return Owner(plan, (TASKS/'claude-ledger.md').read_text,
+                 (TASKS/'owner-answers.chain.tsv').read_text).block(source)
 
 def adoption_problems(plan):
     if (TASKS/'ADOPTION-IN-PROGRESS').exists() or (TASKS/'ADOPTION-IN-PROGRESS').is_symlink():
@@ -568,27 +605,27 @@ def executable_problems(plan, receipt, files=None):
     if owner_start_override(plan):
         print('WARN PLAN_STARTED_BY_OWNER_OVERRIDE: no a-z enforcement receipt (owner 2026-11-11, lesson 328)', file=sys.stderr)
         return []
-    if plan.get('execution_policy',{}).get('receipt_range')=='a-z':
-        from plan_receipt import executable
-        from plan_owner import Owner
-        from plan_evidence import Provider
-        owner=Owner(plan,lambda:(TASKS/'claude-ledger.md').read_text(),lambda:(TASKS/'owner-answers.chain.tsv').read_text())
-        provider=object.__new__(Provider);provider.inputs={};provider.memo={};provider.repo=DEF['repo']
-        from plan_receipt import inventory
-        return executable(plan,receipt,files or inventory(PILOT,RECEIPT_FILES),owner,provider.read,
-            lambda commit:subprocess.run(['git','--git-dir=/home/khalid/work/ap3-tooling.git','cat-file','-e',commit+'^{commit}'],capture_output=True).returncode==0)
-    probs = []
-    auth = plan.get('authority')
-    st = auth.get('status') if isinstance(auth, dict) else None
-    if not (isinstance(st, str) and st.startswith('APPROVED')):
-        probs.append(f'authority.status is not APPROVED ({str(st)[:60]!r})')
-    if plan.get('enforcement_status') != 'VERIFIED':
-        probs.append(f'enforcement_status is {plan.get("enforcement_status")!r}, not VERIFIED')
-    else:
-        probs += verify_receipt(receipt, files)
-    return probs
+    # An installed plan cannot select its own trust policy by changing version,
+    # receipt_range or receipt syntax. Legacy receipts are inspection fixtures;
+    # only the pinned owner-approved contract can authorize actual execution.
+    from plan_receipt import executable, inventory, APPROVED
+    if plan.get('_source_sha256')!=APPROVED:
+        probs=['plan bytes differ from owner-approved v53']
+        auth=plan.get('authority');status=auth.get('status') if isinstance(auth,dict) else None
+        if not (isinstance(status,str) and status.startswith('APPROVED')):
+            probs.append(f'authority.status is not APPROVED ({str(status)[:60]!r})')
+        if plan.get('enforcement_status')!='VERIFIED':
+            probs.append(f'enforcement_status is {plan.get("enforcement_status")!r}, not VERIFIED')
+        return probs
+    try:Path(receipt).read_bytes()
+    except OSError as error:return ['receipt unreadable: '+str(error)]
+    from plan_owner import Owner
+    from plan_evidence import Provider
+    owner=Owner(plan,(TASKS/'claude-ledger.md').read_text,(TASKS/'owner-answers.chain.tsv').read_text)
+    provider=object.__new__(Provider);provider.inputs={};provider.memo={};provider.repo=DEF['repo']
+    return executable(plan,receipt,files or inventory(PILOT,RECEIPT_FILES),owner,provider.read,
+        lambda commit:subprocess.run(['git','--git-dir=/home/khalid/work/ap3-tooling.git','cat-file','-e',commit+'^{commit}'],capture_output=True).returncode==0)
 
-# ---------------------------------------------------------------- real environment
 from plan_live_inputs import gh_log, gh, snapshot
 
 def norm_open(prs):
@@ -598,6 +635,9 @@ def norm_open(prs):
         raise Fatal('200+ open PRs: list may be truncated')
     out = []
     for pr in prs:
+        if not isinstance(pr,dict) or type(pr.get('number')) is not int or pr['number']<=0 or not isinstance(pr.get('title'),str):raise Fatal('malformed open PR row')
+        if 'files' in pr and not isinstance(pr['files'],list):raise Fatal('malformed open PR files')
+        if isinstance(pr.get('files'),list) and any(not isinstance(f,str) and (not isinstance(f,dict) or not isinstance(f.get('path'),str)) for f in pr['files']):raise Fatal('malformed open PR file row')
         files = [f['path'] if isinstance(f, dict) else f for f in pr.get('files') or []]
         out.append(dict(number=int(pr['number']), title=str(pr['title']), headRefName=str(pr.get('headRefName', '')),
                         files=files, truncated=not isinstance(pr.get('files'),list) or len(files)>=100, headRefOid=pr.get('headRefOid')))
@@ -611,6 +651,7 @@ def fetch_merged(state, since):
         raw = gh(state, ['api', f'repos/{REPO}/pulls?state=closed&sort=updated&direction=desc&per_page=100&page={page}'],
                  cache=f'merged-p{page}')
         items = json.loads(raw)
+        if not isinstance(items,list) or any(not isinstance(it,dict) or not isinstance(it.get('updated_at'),str) or type(it.get('number')) is not int or not isinstance(it.get('title'),str) for it in items):raise Fatal('malformed merged PR update page')
         for it in items:
             if it.get('merged_at'):
                 out[it['number']] = it['title']
@@ -625,6 +666,7 @@ def merged_commit_index(rows):
     """Validate the complete PR inventory once, then index by immutable merge SHA."""
     mapping, numbers = {}, set()
     for row in rows:
+        if not isinstance(row,dict):raise Fatal('malformed merged-PR row')
         n, sha = row.get('number'), row.get('merge_commit_sha')
         if type(n) is not int or n <= 0 or n in numbers or not isinstance(sha, str) or not HEX40.fullmatch(sha):
             raise Fatal('malformed or duplicate merged-PR row')
@@ -658,43 +700,28 @@ def git_merges_since(repo, base, merged_prs=None, index=None):
 
 
 def fetch_all_merged(state):
-    """All REST pages, base main, explicit shape validation; memoized per exact GitHub main head.
-
-    Lesson 349: every main tick re-paged the whole closed-PR history (about 18 calls), which with the agreement
-    producer exhausted the 5000/h API budget. The merged-into-main set changes only when main moves, so the full
-    listing is reused while GitHub's main head SHA (one call, read fresh every time) is unchanged."""
+    """Complete main REST inventory cached outside /tmp by exact main SHA (lesson 349)."""
     head = gh(state, ['api', f'repos/{REPO}/branches/main', '--jq', '.commit.sha']).strip()
     if not re.fullmatch(r'[0-9a-f]{40}', head):
         raise Fatal('main head unreadable for the merged-PR listing')
-    # Not under /tmp/ghcache-*: that directory is wiped by another cleaner, which defeated the memo (lesson 349).
-    import gzip
-    memo = Path.home() / '.cache' / 'baloot-merged' / f'plan-next-{head}.json.gz'
-    if memo.is_file() and not memo.is_symlink():
-        try:
-            return json.loads(gzip.decompress(memo.read_bytes()))
-        except (ValueError, OSError):
-            pass
-    rows = _fetch_all_merged_pages(state)
-    memo.parent.mkdir(parents=True, exist_ok=True)
-    tmp = memo.with_suffix(f'.{os.getpid()}')
-    tmp.write_bytes(gzip.compress(json.dumps(rows).encode())); os.replace(tmp, memo)
-    return rows
+    from merged_inventory import inventory
+    try:return inventory(Path.home()/'.cache/baloot-merged',head,lambda since:_fetch_all_merged_pages(state,since))
+    except (ValueError,KeyError,TypeError) as error:raise Fatal('merged inventory malformed: '+str(error)) from error
 
 
-def _fetch_all_merged_pages(state):
+def _fetch_all_merged_pages(state,since=None):
     rows, page = [], 1
     while True:
-        items = json.loads(gh(state, ['api', f'repos/{REPO}/pulls?state=closed&base=main&per_page=100&page={page}']))
+        items = json.loads(gh(state, ['api', f'repos/{REPO}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100&page={page}']))
         if not isinstance(items, list) or len(items) > 100:
             raise Fatal('incomplete/malformed merged-PR listing')
         for row in items:
             if not isinstance(row, dict) or not {'number','title','merged_at','merge_commit_sha','base'} <= row.keys():
                 raise Fatal('incomplete merged-PR row')
-            if row['base'].get('ref') != 'main':
+            if not isinstance(row['base'],dict) or row['base'].get('ref') != 'main':
                 raise Fatal('merged-PR listing has another base')
-            if row['merged_at']:
-                rows.append(row)
-        if len(items) < 100:
+            rows.append(row)
+        if len(items) < 100 or (since and min(row['updated_at'] for row in items)<since):
             return rows
         page += 1
         if page > 10000:
@@ -711,8 +738,11 @@ def admission_inputs(a):
              state/'no-light-gate-codes', state/'sup-reviewed', state/'owner-request.json',
              state/'audit-binding-invalid', state/'slot-merged-heads', state/'merge-observed-main',
              state/'plan-observed-main', state/'current', state/'merged'})
-    paths.update(claim_files(state)); paths.update(queue_files(state))
+    paths.update(claim_files(state)); paths.update(queue_files(state));paths.update((state/'task-terminal').glob('*.json'))
     paths.update((state/'plan-packets').glob('*.md'))
+    paths.update((state/'plan-scopes').glob('*.json'))
+    from plan_owner import CHAIN
+    paths.add(CHAIN.checkpoint_path(TASKS/'owner-answers.chain.tsv'))
     paths.update(state.glob('owner-*'))
     agreements = Path(getattr(a, 'agreements', TASKS/'packet-agreements'))
     if agreements.is_dir():
@@ -858,7 +888,7 @@ def real_env(a):
         from plan_evidence import Provider
         from plan_completion import Completion,identity_ids
         from plan_records import read_records
-        provider=Provider(a.plan_obj,state,repo,merged_rows,prs);provider.agreement_check=agreement;env.locks.decision=provider.lock_decision
+        provider=Provider(a.plan_obj,state,repo,merged_rows,prs);provider.agreements=Path(a.agreements);env.agreement=provider.check_agreement;env.locks.decision=provider.lock_decision
         text=Path(a.completions).read_text() if Path(a.completions).exists() else ''
         provider.inputs['plan']=Path(a.plan).read_bytes()
         provider.inputs['completions']=text.encode()
@@ -993,8 +1023,9 @@ def publish_action(state, plan, out, input_identity=None):
     """Durable, deduplicated supervisor diagnostic; stdout stays NO_TASK."""
     path = Path(state)/'plan-next-action.json'
     actionable = out.get('result') in ('ERROR', 'NOT_EXECUTABLE') or any(out.get(key) for key in
-        ('packet_requests', 'checks_ready', 'waiting_for_owner', 'completion_problems', 'lock_violations', 'ambiguous_completions'))
-    actionable = actionable or any(any(word in item.get('reason', '') for word in ('lock acquisition refused', 'evidence unresolved', 'malformed', 'lock held; actual admission')) for item in out.get('skipped', []))
+        ('packet_requests', 'checks_ready', 'waiting_for_owner', 'completion_problems', 'lock_violations', 'lock_wait_total', 'ambiguous_completions'))
+    actionable = actionable or any(any(word in item.get('reason', '') for word in ('lock acquisition refused', 'evidence unresolved', 'malformed', 'lock held:')) for item in out.get('skipped', []))
+    actionable = actionable or any(r.startswith(('blocked lock:', 'lock maintenance unavailable:')) for r in out.get('lock_recovery', []))
     if not actionable:
         path.unlink(missing_ok=True)
         return
@@ -1084,7 +1115,7 @@ def main(argv=None):
         for r in out['lock_recovery']:
             print(f'plan-next: {r}', file=sys.stderr)
         return 0 if out['result'] in ('ADMIT', 'AGREEMENT_REPORT') else 1
-    except (Fatal, ValueError, KeyError, TypeError, OSError, UnicodeError, subprocess.SubprocessError) as exc:
+    except (Fatal, ValueError, KeyError, TypeError, AttributeError, IndexError, OSError, UnicodeError, subprocess.SubprocessError) as exc:
         reason = f'{type(exc).__name__}: {exc}'
         try:
             if a.slice_id:

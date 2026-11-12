@@ -36,7 +36,8 @@ def exact_scope(expected):
                 not any(c in x for c in '*?[]\\') for x in expected) and len(set(expected))==len(expected))
 
 
-def complete(pr,slice_,engine,ext=False,require_merged=True):
+def complete(pr,slice_,engine,ext=False,require_merged=True,raise_evidence=False):
+    """Contain CI errors for completion; readiness may preserve its exception API."""
     p=engine.provider;head=pr['head']['sha'];code=slice_['slice_id']
     def refuse(condition,detail):
         receipts=getattr(engine,'scope_receipts',{})
@@ -45,6 +46,7 @@ def complete(pr,slice_,engine,ext=False,require_merged=True):
         problems=getattr(engine,'problems',None)
         if isinstance(problems,dict):problems[code]='complete: '+condition+': '+detail
         return False
+    if slice_.get('scope_resolution_problem'):return refuse('scope_resolution',slice_['scope_resolution_problem'])
     if require_merged and (not pr.get('merged_at') or not p.on_main(pr['merge_commit_sha'])):return refuse('merged','PR is not merged on main')
     if not require_merged and not p.up_to_date(head):return refuse('up_to_date','current head does not contain origin/main')
     if not identifies(pr,code,ext,pr.get('task_marker')):return refuse('identifies','PR does not identify '+code)
@@ -58,12 +60,31 @@ def complete(pr,slice_,engine,ext=False,require_merged=True):
         if scope['error']:return refuse('expected_files',scope['error'])
         expected=scope['expected_files']
     elif not slice_.get('queue_registered'):expected=expected or p.packet_paths(code)
-    if not exact_scope(expected):return refuse('expected_files','missing/invalid exact EXPECTED_FILES JSON list for '+code)
+    resolution=slice_.get('scope_resolution')
+    if resolution:
+        scopes=p.packet_scopes(code,expected_digest=resolution['packet_sha256'])
+        if not scopes or any(digest!=resolution['packet_sha256'] or set(scope)!=set(expected) for scope,digest in scopes):return refuse('scope_resolution','retained packet differs from reviewed scope resolution')
+    from plan_scope_resolution import concrete
+    if not concrete(expected):return refuse('expected_files','missing/invalid exact EXPECTED_FILES JSON list for '+code)
     # GitHub's actual diff is completion scope; prose packets are not parsed.
     if not paths or not set(paths)<=set(expected):return refuse('expected_files','empty diff or changed files outside admitted scope: '+repr(set(paths)-set(expected)))
-    if not p.ci_green(head):return refuse('ci_green','exact-head required checks are not green')
     try:r=merge_record(pr,p)
     except (ValueError,KeyError,TypeError,OSError) as exc:return refuse('merge_record',type(exc).__name__+': '+str(exc))
+    if require_merged and hasattr(p,'historical_ci_green'):
+        try:
+            if not p.historical_ci_green(pr,r,code):return refuse('historical_ci_green','frozen exact-head required checks refused')
+        except (ValueError,KeyError,TypeError,OSError) as exc:
+            refuse('ci_green',str(exc))
+            if raise_evidence:raise
+            return False
+    else:
+        try:
+            if hasattr(p,'current_check_contract') and not p.current_check_contract(pr,r,code):return refuse('current_check_contract','current required check contract differs')
+            if not p.ci_green(head):return refuse('ci_green','exact-head required checks are not green')
+        except (ValueError,KeyError,TypeError,OSError) as exc:
+            refuse('ci_green',str(exc))
+            if raise_evidence:raise
+            return False
     if not p.verify_agreement(r.get('agreement'),code,pr):return refuse('verify_agreement','agreement verification refused')
     if r.get('author_assessment',{}).get('scope') is not None and set(r['author_assessment']['scope'])!=set(paths):return refuse('scope','author assessment scope differs from actual diff')
     target=code if pr.get('pre_plan') else slice_.get('objective')

@@ -6,9 +6,16 @@
 #  161: overlap pre-check: the packet's EXPECTED_FILES paths are checked with overlapcheck.py (--self-task CODE) BEFORE a Codex run;
 #       a CONFLICT adds the conflicting open PRs to GATE-MERGED: and keeps the packet queued (no wasted round).
 set -uo pipefail
-pk=$1; S=/home/khalid/work/baloot-autopilot3/baloot-state; D=/home/khalid/work/baloot-autopilot3
+pk=$1; publish_pk=$1; S=/home/khalid/work/baloot-autopilot3/baloot-state; D=/home/khalid/work/baloot-autopilot3
 h=$(bash "$D/sup/packet-hash.sh" "$pk") || { echo 'packet hashing failed; keep queued' >&2; exit 1; }
 [[ "$h" =~ ^[0-9a-f]{64}$ ]] || { echo 'invalid packet hash; keep queued' >&2; exit 1; }
+# Evaluate only a verified envelope. Packet receipt still binds original bytes.
+if grep -q '^PILOT_RETRY:' "$pk"; then
+  effective=$(mktemp "$S/.effective-retry.XXXXXX") || exit 1
+  python3 "$D/sup/packet_retry.py" effective "$S" "$pk" > "$effective" || { rm -f "$effective"; exit 1; }
+  trap 'rm -f "$effective"' EXIT
+  pk=$effective
+fi
 receipt="$S/packet-ok/$h"
 if [ ! -f "$receipt" ] || [ -L "$receipt" ] || [ "$(wc -l < "$receipt")" != 1 ] || ! grep -qE '^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z (dry run SCOPE_OK|ACCEPTED \(supervisor override\) .+)$' "$receipt"; then
   echo "no dry-run receipt for $(basename "$pk") ($h); run sup/packet-dryrun.sh or sup/accept-packet.sh"
@@ -67,7 +74,7 @@ if [ "$rc" = 3 ] || echo "$out" | grep -q '^RESULT: CONFLICT'; then
   if [ -n "$prs" ]; then
     old=$(grep -m1 '^GATE-MERGED:' "$pk" | sed 's/^GATE-MERGED://')
     all=$(echo "$old $prs" | tr ' ' '\n' | grep -E '^[0-9]+$' | sort -un | tr '\n' ' ')
-    { head -1 "$pk"; echo "GATE-MERGED: $all"; tail -n +2 "$pk" | grep -v '^GATE-MERGED:'; } > "$pk.tmp" && mv "$pk.tmp" "$pk"
+    { head -1 "$publish_pk"; echo "GATE-MERGED: $all"; tail -n +2 "$publish_pk" | grep -v '^GATE-MERGED:'; } > "$publish_pk.tmp" && mv "$publish_pk.tmp" "$publish_pk"
     echo "$(date -u +%FT%TZ) [queue-gate] $(basename "$pk") ($code) overlaps open PR(s) $prs: waits for them (lesson 161), no Codex run" >> "$D/baloot-log.txt"
   fi
   echo "overlap with open PR(s): $prs"; exit 1

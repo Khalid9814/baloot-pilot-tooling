@@ -27,7 +27,10 @@ def effective_expected_files(slice_, owner):
         sid = slice_['slice_id']
         blocks = [(span, block) for span, block in owner.blocks() if plan_scope_subject(sid,block)] if owner is not None else []
         if not blocks:
-            if paths and not canonical(paths):raise ValueError('plan expected_files is not a canonical exact path set (placeholder)')
+            # Reviewed plan/packet scopes include literal framework route brackets.
+            # Owner PLAN-SCOPE decisions retain their stricter canonical contract.
+            from plan_scope_resolution import concrete
+            if paths and not concrete(paths):raise ValueError('plan expected_files is not a canonical exact path set (placeholder)')
             return result
         span, block = blocks[-1]
         pair = PAIR.fullmatch(block)

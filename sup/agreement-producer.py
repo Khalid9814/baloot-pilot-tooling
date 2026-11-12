@@ -108,6 +108,7 @@ def main():
     group.add_argument('--slice-id'); group.add_argument('--next', type=int, dest='count')
     p.add_argument('--plan', type=Path, default=TASKS/'master-plan.json')
     p.add_argument('--state', type=Path, default=ROOT/'baloot-state')
+    p.add_argument('--completions',type=Path,default=TASKS/'plan-completions.tsv')
     p.add_argument('--agreements', type=Path, default=TASKS/'packet-agreements')
     p.add_argument('--evidence-dir', type=Path, default=TASKS/'agreement-inputs')
     p.add_argument('--repo', type=Path, default=Path('/home/khalid/work/baloot-platform'))
@@ -139,7 +140,8 @@ def main():
         try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError: return 0
         try:
-            plan = json.loads(a.plan.read_text()); by_id = {s['slice_id']:s for s in plan['slices']}
+            from plan_overlays import load_effective
+            plan = load_effective(a.plan,a.state,a.repo,a.completions); by_id = {s['slice_id']:s for s in plan['slices']}
             choose = argv(a.plan_next_command_json, [sys.executable, str(ROOT/'sup/plan-next.py'), 'choose', '--agreement-report',
                           '--plan', str(a.plan), '--state', str(a.state), '--repo', str(a.repo), '--agreements', str(a.agreements)])
             result = subprocess.run(choose, capture_output=True, text=True, timeout=180)
@@ -164,7 +166,7 @@ def main():
             if not requests: return 0
             base = a.base or subprocess.check_output(git_command(['-C', str(a.repo), 'rev-parse', 'origin/main^{commit}']),
                                                      env=git_environment(), text=True).strip()
-            owner = Owner(plan, lambda:a.ledger.read_text(), lambda:a.chain.read_text(),state=a.state)
+            owner = Owner(plan, a.ledger.read_text, a.chain.read_text, state=a.state)
             def comment(n):
                 if a.comment_command_json:
                     return json.loads(run(argv(a.comment_command_json, []), dict(comment_id=n), timeout=120))

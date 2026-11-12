@@ -30,9 +30,11 @@ class AuthorProducer(unittest.TestCase):
         self.tasks = fixture.root/'tasks'; self.tasks.mkdir()
         (self.tasks/'claude-ledger.md').write_text(fixture.ledger)
         (self.tasks/'owner-answers.chain.tsv').write_text(fixture.chain)
+        registry_fixture.CHAIN.record_checkpoint(self.tasks/'owner-answers.chain.tsv.checkpoint.json',
+            registry_fixture.CHAIN.inventory(fixture.ledger,fixture.plan)[-1][3],'chat:offline-author-fixture')
         self.pr = dict(number=7, state='open', title='fix (QUEUE-NEW)', body='',
                        user=dict(login='author'), created_at='2026-11-11T12:00:00Z',
-                       head=dict(sha=H, ref='codex/impl-queue-new'))
+                       head=dict(sha=H, ref='codex/impl-queue-new'),base=dict(sha='b'*40))
         self.comments = []
         self.author = self.comment(1, f'Codex autopilot pre-review (APPROVE) on head `{H}`, net-diff patch-id `'+ 'b'*40 +'`:\n\nVERDICT: APPROVE\n\nI checked scope, tests, errors and safety.\nALL-FINDINGS-LISTED')
         self.claude = self.comment(2, f'## Claude review — PR #7\n\n## Blocking findings\nnone\n\nALL-FINDINGS-LISTED\n\n## Repair guidance\nnone\n\nClaude review PASS at head {H}')
@@ -41,8 +43,8 @@ class AuthorProducer(unittest.TestCase):
         self.api_patch.start(); self.addCleanup(self.api_patch.stop)
         self.env = patch.dict(os.environ, PILOT_EVIDENCE_TASKS=str(self.tasks))
         self.env.start(); self.addCleanup(self.env.stop)
-        self.patches = [patch.object(writer, 'api', self.api), patch.object(producer, 'pages', return_value=self.comments),
-                        patch.object(writer, 'pages', return_value=self.comments)]
+        self.patches = [patch.object(writer, 'api', self.api), patch.object(producer, 'pages', side_effect=lambda path:self.api(path)),
+                        patch.object(writer, 'pages', side_effect=lambda path:self.api(path))]
         for p in self.patches: p.start(); self.addCleanup(p.stop)
 
     def comment(self, cid, body, login='author'):
@@ -52,6 +54,9 @@ class AuthorProducer(unittest.TestCase):
         self.comments.append(c); return c
 
     def collect(self):
+        from sup.tests import review_fixture
+        review_fixture.install(self.state,self.claude,7,self.pr['head']['sha'],self.comments,
+                               metadata=self.pr,api=lambda path,pages=False:self.api(path))
         c = self.claude
         (self.state/'sup-reviewed').write_text(f'7 {self.pr["head"]["sha"]} patch {c["html_url"]} {c["id"]} {c["updated_at"]}\n')
 
@@ -61,6 +66,8 @@ class AuthorProducer(unittest.TestCase):
         if path.startswith('issues/7/comments'): return copy.deepcopy(self.comments)
         if path.startswith('issues/comments/'):
             return copy.deepcopy(next(c for c in self.comments if c['id'] == int(path.split('/')[-1])))
+        if path.startswith('pulls/7/comments'): return []
+        if path=='rules/branches/main':return [dict(type='required_status_checks',parameters=dict(required_status_checks=[dict(context='quality')]))]
         if path.startswith('pulls/7/files'): return [dict(filename='a.txt')]
         raise AssertionError(path)
 
@@ -119,6 +126,7 @@ class AuthorProducer(unittest.TestCase):
 
     def test_actual_author_refresh_after_slot_integration(self):
         self.author['body'] = f'Codex autopilot author-assessment on head `{H}`:\nVERDICT: APPROVE\nI assessed the integrated head and reran the affected tests.'
+        self.collect()  # The changed author decision is a substantive review input.
         record = self.write()
         self.assertEqual(record['author_assessment']['assessment_text'], self.author['body'])
         self.author['body'] += '\nNO REVIEW RAN HERE; review disabled'
@@ -170,7 +178,7 @@ class AuthorProducer(unittest.TestCase):
         value=self.produce()
         self.assertEqual(value['author_assessment']['source']['comment_id'],3)
         self.assertEqual(value['independent_review']['comment_id'],4)
-        self.comment(5, self.claude['body'].replace('review PASS','review CHANGES REQUESTED'))
+        self.comment(5, self.claude['body'].replace('review PASS','review CHANGES REQUESTED'),login='Khalid9814')
         with self.assertRaisesRegex(ValueError,'Claude PASS'):self.produce()
 
 
@@ -189,6 +197,8 @@ class ProducerCLI(unittest.TestCase):
         tasks=self.root/'tasks';tasks.mkdir()
         (tasks/'claude-ledger.md').write_text(fixture.ledger)
         (tasks/'owner-answers.chain.tsv').write_text(fixture.chain)
+        registry_fixture.CHAIN.record_checkpoint(tasks/'owner-answers.chain.tsv.checkpoint.json',
+            registry_fixture.CHAIN.inventory(fixture.ledger,fixture.plan)[-1][3],'chat:offline-author-cli-fixture')
         self.env['PILOT_EVIDENCE_TASKS']=str(tasks)
         self.pr.update(title='fix (QUEUE-NEW)',body='Actual author and reviewer evidence below.')
         self.comments={}
@@ -199,6 +209,10 @@ class ProducerCLI(unittest.TestCase):
                 issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/7',
                 created_at=STAMP,updated_at=STAMP,user=dict(login='fixture'))
         review=self.comments[url]
+        from sup.tests import review_fixture
+        review_fixture.install(self.state,review,7,self.head,list(self.comments.values()),metadata=self.pr,
+                               context='CI (pull_request) / quality')
+        self.data['head_comments']=[]
         (self.state/'sup-reviewed').write_text(f'7 {self.head} patch {url} 19 {STAMP}\n')
         self.data['comments']=self.comments
         (self.root/'data.json').write_text(json.dumps(self.data))

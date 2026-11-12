@@ -17,7 +17,8 @@ def section(start, end):
 def function(name):
     source = PREP.read_text()
     start = source.index(name + '() {')
-    return source[start:source.index('\n}', start) + 2]
+    from sup.tests.c2_fixture_runtime import prefix
+    return prefix(name,source)+source[start:source.index('\n}', start) + 2]
 
 
 class PrepFixture(unittest.TestCase):
@@ -49,8 +50,12 @@ cd "$CASE"
 W=$CASE; S=$CASE/state; D=$PILOT; SLOT=1; R=owner/repo
 fixpr=42; adopt=""; newpr=""; pr=42; br=work; cnt=1
 log() { echo "$*" >> "$S/events"; }
-gh() { echo "gh $*" >> "$S/events"; }
+gh() { echo "gh $*" >> "$S/events"; case "$*" in *"--json title,body,headRefName"*) printf '[]';; esac; }
 mirror_esc() { :; }; wake_sup() { :; }
+claim_fence() { :; }
+lease_publish() { "$@"; }
+writer_admission_before() { :; }; writer_admission_after() { :; }
+lifecycle() { python3 "$D/sup/pr_lifecycle.py" "$S" "$2" "$1" "${3:-}"; }
 '''
         return subprocess.run(['bash', '-c', setup + extra + '\n' + code],
                               env=env, capture_output=True, text=True, timeout=25)
@@ -121,7 +126,7 @@ fix_escalate() { echo "escalate $*" >> "$S/events"; }
         (self.root / '.autopilot/fix-evidence.md').write_text('persistent failure')
         (self.root / 'state/nochange-sig-42').write_text('sig\n')
         body = section('  if [ -n "$reason" ]; then', '  paths=$(python3')
-        code = 'bounded() {\nlocal reason=same-evidence pr=42 sig=sig branch=work\n' + body + '\n}\n'
+        code = 'bounded() {\nlocal reason=same-evidence pr=42 sig=sig branch=work lifecycle_state\nlifecycle_state=$(lifecycle state 42)\n' + body + '\n}\n'
         proc = self.shell(code + 'bounded; bounded; bounded', extra='''
 nochange_record_round() { :; }
 ''')
@@ -315,6 +320,10 @@ class TreeSetup(PrepFixture):
         self.git('add', 'package-lock.json')
         self.git('commit', '-qm', 'PR dependency change')
         first = self.git('rev-parse', 'HEAD')
+        (self.root/'bin').mkdir(exist_ok=True)
+        for tool,kind in [('bash','install'),('npm','migrate')]:
+            fake=self.root/'bin'/tool
+            fake.write_text('#!/bin/bash\necho "'+kind+' $(git rev-parse HEAD)" >> "$CASE/state/events"\n');fake.chmod(0o755)
         proc = self.shell(function('setup_tree') + '''
 (setup_tree) || exit 1
 unset DATABASE_URL BALOOT_LOCAL_PG_PORT
@@ -324,6 +333,7 @@ echo 'lock two' > package-lock.json
 git add package-lock.json; git commit -qm integration
 setup_tree || exit 1
 ''', extra='''
+export PATH="$CASE/bin:$PATH"
 W=$CASE; mkdir -p "$W/repo"; W=$CASE/run; mkdir -p "$W"; ln -s "$CASE" "$W/repo"
 bash() { echo "install $(git rev-parse HEAD)" >> "$S/events"; }
 pg_start() { export BALOOT_LOCAL_PG_PORT=56410; return 0; }
@@ -410,7 +420,8 @@ push_ok=0; PRIO_TAKEN=$W/packet.md
         self.assertEqual(proc.returncode, 0, proc.stderr)
         queued = list((self.root / 'state/dedicated-queue').glob('*.md'))
         self.assertEqual(len(queued), 1)
-        patch_line = [line for line in queued[0].read_text().splitlines() if line.startswith('PREVIOUS-ATTEMPT-PATCH: ')]
+        from sup.tests.c2_fixture_runtime import effective
+        patch_line = [line for line in effective(queued[0],self.root/'state').splitlines() if line.startswith('PREVIOUS-ATTEMPT-PATCH: ')]
         self.assertEqual(len(patch_line), 1)
         self.assertTrue(Path(patch_line[0].split(': ', 1)[1]).exists())
         self.assertFalse(list((self.root / 'state/priority-queue').glob('*.md')))

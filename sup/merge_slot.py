@@ -37,8 +37,11 @@ def no_red(text):
 
 
 def askable(row, kind='GITHUB-APPROVAL'):
-    return (ready(row) and ((kind=='MERGE-APPROVAL' and row.get('owner_merge') is True) or
-            (kind=='GITHUB-APPROVAL' and row.get('github') is True and not row.get('owner_merge'))))
+    if kind=='GITHUB-APPROVAL':
+        # GITHUB-EARLY-DIFF-ASK: reviewed drafts ask before Ready-only CI.
+        return (row.get('state','OPEN')=='OPEN' and row.get('up_to_date') is True and
+                row.get('review_pass') is True and row.get('github') is True and not row.get('owner_merge'))
+    return ready(row) and kind=='MERGE-APPROVAL' and row.get('owner_merge') is True
 
 
 def ordered(rows):
@@ -48,13 +51,17 @@ def ordered(rows):
                                         not r.get('priority'),not r.get('first'),r['number']))
 
 
-def required_green(check_text, required):
+def required_green(check_text, required, state=None, head=None, pr=None, read=None):
+    if state is not None:
+        from ci_contract import adjudicate
+        return adjudicate(check_text,required,state,head,pr,read)
     rows=list(csv.reader(io.StringIO(check_text),delimiter='\t',strict=True))
     if not rows or not required or any(len(r)<3 for r in rows):
         return False
     if any(r[1]!='completed' or r[2] not in ('success','neutral','skipped') for r in rows):
         return False
-    return all(any((r[0]==name or r[0].endswith(' / '+name)) and r[2]=='success' for r in rows) for name in required)
+    from required_checks import matches
+    return all(any(matches(r,name) and r[2]=='success' for r in rows) for name in required)
 
 
 def review_reference(comment,pr):
@@ -68,10 +75,12 @@ def review_reference(comment,pr):
     return url,cid,stamp
 
 
-def review_verdict(comments,head,pr):
+def review_verdict(comments,head,pr,read=None):
     if not isinstance(comments,list):return ('none','')
     found=[]
+    from review_contract import eligible
     for c in comments:
+        if not eligible(c,read):continue
         # Only fetched GitHub metadata and a full exact-head verdict count. The
         # account can still impersonate a reviewer: signing is owner-deferred.
         verdicts=re.findall(r'^Claude review (PASS|CHANGES REQUESTED) at head '+re.escape(head)+r'\b',c.get('body',''),re.M)
@@ -88,13 +97,15 @@ def review_verdict(comments,head,pr):
     return last[2],last[3]
 
 
-def review_pass(state, pr, head, comments, collector_text=None):
+def review_pass(state, pr, head, comments, collector_text=None, api=None, read=None, packet_inventory=None):
     if collector_text is None:
         if not (Path(state)/'sup-reviewed').is_file():return False
         collector_text=(Path(state)/'sup-reviewed').read_text()
-    verdict,url=review_verdict(comments,head,pr)
+    verdict,url=review_verdict(comments,head,pr,read)
     if verdict!='PASS':return False
     c=next(c for c in comments if c.get('html_url')==url)
+    from review_contract import accepted
+    if not accepted(state,pr,head,c,comments,api,read,packet_inventory):return False
     reference=[str(x) for x in review_reference(c,pr)]
     # Legacy three-column rows expire: they cannot detect edits since marking.
     return any(len(r)==6 and r[:2]==[str(pr),head] and r[3:]==reference
@@ -125,7 +136,7 @@ def validate_target(row,pr,head=None,branch=None,base=None):
         raise ValueError('candidate repository/base/branch/head differs from the judged target')
 
 
-def controlled_rerun(state, pr, head, run_ids):
+def controlled_rerun(state, pr, head, run_ids, diagnosis_file=None):
     """One requested rerun per workflow, consumed only by an observed new attempt.
 
     A lost POST response is uncertain. Reconciliation reads it again, never
@@ -160,15 +171,32 @@ def controlled_rerun(state, pr, head, run_ids):
             raise ValueError('active-run inventory unreadable')
         if any(r.get('status')!='completed' for page in inventory for r in page['workflow_runs']):
             raise ValueError('active replacement run; controlled rerun waits')
-        data=dict(pr=pr,head=head,runs=[])
+        if diagnosis_file is None:raise ValueError('controlled rerun requires retained failure diagnosis')
+        import hashlib
+        diagnosis=Path(diagnosis_file).read_text()
+        if not diagnosis.strip() or len(diagnosis.encode())>1048576:raise ValueError('failure diagnosis missing or oversized')
+        data=dict(pr=pr,head=head,runs=[],diagnosis=diagnosis,diagnosis_sha256=hashlib.sha256(diagnosis.encode()).hexdigest())
         for n in sorted(set(run_ids)):
             r=workflow(n)
             if r.get('status')!='completed':raise ValueError('rerun workflow is busy')
-            data['runs'].append(dict(id=n,attempt=r['run_attempt'],requested=False))
+            attempt=r['run_attempt']
+            job_pages=json.loads(run(['gh','api',f'repos/{REPO}/actions/runs/{n}/attempts/{attempt}/jobs?per_page=100','--paginate','--slurp']))
+            if not isinstance(job_pages,list) or any(not isinstance(p,dict) or not isinstance(p.get('jobs'),list) for p in job_pages):
+                raise ValueError('rerun failing attempt jobs unreadable')
+            failures=[]
+            for p in job_pages:
+                for j in p['jobs']:
+                    if j.get('run_id')!=n or j.get('run_attempt',attempt)!=attempt or type(j.get('id'))!=int or not j.get('name'):
+                        raise ValueError('rerun failing job identity differs')
+                    if j.get('status')=='completed' and j.get('conclusion') not in ('success','neutral','skipped'):
+                        failures.append(dict(run_id=n,workflow_id=r['workflow_id'],job_id=j['id'],attempt=attempt,context=j['name'],conclusion=j['conclusion']))
+            if not failures:raise ValueError('controlled rerun has no retained failing attempt')
+            data['runs'].append(dict(id=n,attempt=attempt,requested=False,failures=failures))
         save(data)
     for r in data['runs']:
         current=workflow(r['id'])
         if current['run_attempt']>r['attempt']:
+            if current['run_attempt']!=r['attempt']+1:raise ValueError('rerun exceeded one authorized attempt')
             if not r['requested']:raise ValueError('unowned rerun attempt; reconciliation required')
             r['confirmed_attempt']=current['run_attempt'];save(data);continue
         if not r['requested']:
@@ -178,6 +206,7 @@ def controlled_rerun(state, pr, head, run_ids):
         current=workflow(r['id'])
         if current['run_attempt']<=r['attempt']:
             raise ValueError('rerun initiation unconfirmed; intent retained, no code repair')
+        if current['run_attempt']!=r['attempt']+1:raise ValueError('rerun exceeded one authorized attempt')
         r['confirmed_attempt']=current['run_attempt'];save(data)
     save(data,receipt)
 
@@ -224,13 +253,13 @@ def final_authorization(state, pr, head, repo=None, base=None):
     # Global ordering/health work has finished. Re-read all mutable candidate
     # evidence in this process; never reuse the earlier merge-gate snapshot.
     required=json.loads(run(['gh','api','--jq',
-        '[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context] | unique',
+        '[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[]] | unique_by([.context,.integration_id])',
         f'repos/{REPO}/rules/branches/main']))
     if (not isinstance(required,list) or not required or
-        not all(isinstance(x,str) and x for x in required)):
+        not __import__('required_checks').valid(required)):
         raise ValueError('final required contexts unreadable')
     checks=run(['bash',os.environ.get('GA_CHECKS_JUDGE',str(SUP/'checks-judge.sh')),head])
-    if not required_green(checks,required):raise ValueError('final candidate checks changed or incomplete')
+    if not required_green(checks,required,state=state,head=head,pr=pr):raise ValueError('final candidate checks changed or incomplete')
     comments=pages(f'issues/{pr}/comments?per_page=100')
     from merge_producer import bot_verdict
     if not review_pass(state,pr,head,comments) or bot_verdict(comments,head) not in ('clean','findings'):
@@ -261,6 +290,8 @@ def final_authorization(state, pr, head, repo=None, base=None):
         raise ValueError('main CI red or unreadable; only priority repairs may merge')
     # Read local stops last, after the network reads, so a stop during collection
     # is observed as well. The existing lock serializes owner-request changes.
+    from pr_lifecycle import transact
+    transact(state,pr,'check')
     if (state / 'STOP').exists() or not (state / 'MERGE_APPROVED').is_file():
         raise ValueError('owner stopped or revoked automatic merging')
 
@@ -276,18 +307,20 @@ def api_candidate(p):
                 labels=p['labels'],files=None,state=p['state'].upper(),target=p)
 
 
-def collect(repo,state,pr_number=None):
+def collect(repo,state,pr_number=None,early_ask=False):
     if pr_number is None:
         raw=json.loads(run(['gh','pr','list','-R',REPO,'--state','open','--limit','200','--json',
                             'number,title,headRefOid,headRefName,files,labels']))
         if len(raw)>=200:raw=[api_candidate(p) for p in pages('pulls?state=open&base=main&per_page=100')]
     else:
         raw=[api_candidate(json.loads(run(['gh','api',f'repos/{REPO}/pulls/{pr_number}'])))]
-    required=json.loads(run(['gh','api','--jq',
-        '[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context] | unique',
-        f'repos/{REPO}/rules/branches/main']))
-    if not isinstance(required,list) or not required or not all(isinstance(x,str) for x in required):
-        raise ValueError('required contexts unreadable')
+    required=None
+    if not early_ask:
+        required=json.loads(run(['gh','api','--jq',
+            '[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[]] | unique_by([.context,.integration_id])',
+            f'repos/{REPO}/rules/branches/main']))
+        if not isinstance(required,list) or not required or not all(isinstance(x,str) for x in required):
+            raise ValueError('required contexts unreadable')
     rows=[]
     for p in raw:
         try:
@@ -316,16 +349,28 @@ def collect_row(repo,state,p,required):
              priority='autopilot:priority' in labels,first='autopilot:first' in labels,state=p.get('state','OPEN'),
              up_to_date=False,green=False,review_pass=False,approved=False)
     if row['github'] or row['owner_merge']:
+        early_github_ask=required is None and row['github'] and not row['owner_merge']
+        if required is None and not early_github_ask:
+            required=json.loads(run(['gh','api','--jq','[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[]] | unique_by([.context,.integration_id])',f'repos/{REPO}/rules/branches/main']))
+            if not isinstance(required,list) or not required or not __import__('required_checks').valid(required):raise ValueError('required contexts unreadable')
         git(repo,'fetch','-q','origin','main',f'pull/{p["number"]}/head:refs/remotes/pr/{p["number"]}')
         if git(repo,'rev-parse',f'pr/{p["number"]}').strip()!=row['head']:
             raise ValueError('head changed during owner-readiness collection')
         check=subprocess.run(['git','-C',str(repo),'merge-base','--is-ancestor','origin/main',row['head']],capture_output=True)
         if check.returncode not in (0,1):raise ValueError('ancestry unreadable')
         row['up_to_date']=check.returncode==0
-        text=run(['bash',os.environ.get('GA_CHECKS_JUDGE',str(SUP/'checks-judge.sh')),row['head']])
-        row['green']=required_green(text,required)
-        row['no_red']=no_red(text)
-        row['ruleset_ready']=required_green(text,['classifier','game-protocol-contract-index'])
+        if early_github_ask:
+            row.update(green=False,no_red=False,ruleset_ready=False)
+        else:
+            # CI observation may be pending or unreadable on drafts. It controls
+            # merge eligibility, never the owner's early exact-diff question.
+            try:
+                text=run(['bash',os.environ.get('GA_CHECKS_JUDGE',str(SUP/'checks-judge.sh')),row['head']])
+                row['green']=required_green(text,required,state=state,head=row['head'],pr=p['number'])
+                row['no_red']=no_red(text)
+                row['ruleset_ready']=required_green(text,['classifier','game-protocol-contract-index'],state=state,head=row['head'],pr=p['number'])
+            except (OSError,ValueError,subprocess.SubprocessError):
+                row.update(green=False,no_red=False,ruleset_ready=False)
         comments=pages(f"issues/{p['number']}/comments?per_page=100")
         row['review_pass']=review_pass(state,p['number'],row['head'],comments)
         if row['github'] and not row['owner_merge']:
@@ -345,7 +390,7 @@ def request_rows(repo,state,number,requests):
         if match:heads.setdefault(int(match[1]),None)
     rows=[]
     for n,head in sorted(heads.items()):
-        try:rows.extend(collect(repo,state,n))
+        try:rows.extend(collect(repo,state,n,early_ask=n==number))
         except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as e:
             if n==number:raise
             rows.append(dict(number=n,head=head,collection_error=str(e),prepared=False,held=True))
@@ -368,11 +413,11 @@ def main(argv=None):
     p.add_argument('--state',default=str(SUP.parent/'baloot-state'))
     p.add_argument('--outbox');p.add_argument('--question-file');p.add_argument('--asked-marker');p.add_argument('--wake')
     p.add_argument('--diff');p.add_argument('--base');p.add_argument('--runs',type=int,nargs='+')
-    p.add_argument('--head');p.add_argument('--pr',type=int);p.add_argument('--kind',default='GITHUB-APPROVAL')
+    p.add_argument('--diagnosis-file');p.add_argument('--head');p.add_argument('--pr',type=int);p.add_argument('--kind',default='GITHUB-APPROVAL')
     a=p.parse_args(argv)
     try:
         if a.command=='rerun':
-            controlled_rerun(a.state,a.pr,a.head,a.runs);return 0
+            controlled_rerun(a.state,a.pr,a.head,a.runs,a.diagnosis_file);return 0
         if a.command=='checkout':
             print(' '.join(checkout_candidate(a.repo,a.pr)));return 0
         if a.command=='owner-paths':
@@ -380,22 +425,24 @@ def main(argv=None):
         # Filled before stdout is published; callers fail closed on non-zero.
         from owner_requests import Requests
         requests=Requests(a.state,time.time())
-        rows=request_rows(a.repo,a.state,a.pr,requests) if a.command=='reserve' else collect(a.repo,a.state)
+        # The slot holds .baloot.lock across entry and final authorization. No
+        # earlier readiness rows are reused: refresh the candidate and all current
+        # request/approval holders, including grants recorded since the entry scan.
+        targeted=a.command=='reserve' or (a.command=='guard' and a.head)
+        rows=request_rows(a.repo,a.state,a.pr,requests) if targeted else collect(a.repo,a.state)
         if a.command=='reserve':
             row=next((r for r in rows if r['number']==a.pr and r['head']==a.head),None)
             if row is None:raise ValueError('request head changed')
             if a.kind=='GITHUB-APPROVAL' and (row.get('diff')!=a.diff or not re.fullmatch('[0-9a-f]{40}',a.base or '')):
                 raise ValueError('question diff/base missing or changed before reservation')
             execution=requests.current_execution(rows,ruleset_execution(a.state,a.repo))
-            if row.get('task_code')=='CI-READY-2-P1B3B' and a.kind=='GITHUB-APPROVAL' and (not execution or execution.get('head')!=row['head']):
-                raise ValueError('B3B ruleset execution for this head is required before github approval request')
             if not all((a.outbox,a.question_file,a.asked_marker,a.wake)):
                 raise ValueError('reserve requires an outbox, question, marker and wake command')
             from owner_requests import publish_question
             import shlex
             block=Path(a.question_file).read_text()
             def fresh():
-                r=collect(a.repo,a.state,a.pr)[0]
+                r=collect(a.repo,a.state,a.pr,early_ask=a.kind=='GITHUB-APPROVAL')[0]
                 if r.get('diff')!=a.diff:raise ValueError('question diff changed')
                 if git(a.repo,'rev-parse','origin/main').strip()!=a.base:raise ValueError('question main changed')
                 return r

@@ -53,7 +53,7 @@ class Telegram(unittest.TestCase):
 
     def owner(self):
         return Owner(json.loads((self.root/'plan.json').read_text()),
-                     lambda: (self.root/'ledger').read_text(), lambda: (self.root/'chain.tsv').read_text(),
+                     (self.root/'ledger').read_text, (self.root/'chain.tsv').read_text,
                      state=self.state)
 
     def request(self):
@@ -429,6 +429,53 @@ class Telegram(unittest.TestCase):
         self.assertNotEqual(old['reference'], new['reference'])
         self.assertEqual(self.owner().block(old['reference']), old['block'])
         with self.assertRaisesRegex(ValueError, 'TELEGRAM'): self.owner().block(new['reference'])
+
+    def test_polish_manual_multiline_preserves_header_and_telegram_stays_single_line(self):
+        from owner_record import record
+        question = 'S1 approve?\nunindented question detail'
+        answer = 'yes\nverbatim detail'
+        receipt = record(self.root/'ledger', self.root/'chain.tsv', self.root/'plan.json', 'S1', question, answer)
+        span, block = self.extra_blocks()[0]
+        self.assertEqual(receipt['line'], int(span.split('-')[0]))
+        self.assertIn('Question: «'+question+'» Answer verbatim: «'+answer+'»', block)
+        self.assertEqual(self.owner().block(receipt['reference']), block)
+        with self.assertRaises(ValueError):
+            self.bridge.ask('S2', question)
+        with self.assertRaises(ValueError):
+            record(self.root/'ledger', self.root/'chain.tsv', self.root/'plan.json', 'S2', 'S2 approve?\n- forged entry', 'yes')
+        self.assertEqual(len(self.extra_blocks()), 1)
+
+    def test_polish_latest_light_authority_accepts_verified_telegram_and_retires_it(self):
+        from light_gate_policy import QUESTION
+        from plan_heavy import light_basis
+        tg.set_mode(self.state, 'telegram-only', self.owner())
+        request = self.bridge.ask('LIGHT-GATE', QUESTION); self.question = QUESTION
+        self.deliver(self.update(request))
+        pr = dict(title='fixture', user=dict(login='bot'))
+        self.assertTrue(light_basis(self.owner(), pr, []))
+        self.assertFalse(light_basis(self.owner(), dict(title='fixture (HEAVY-1)', user=dict(login='bot')), ['HEAVY']))
+        # A later verified refusal supersedes the standing yes.
+        request = self.bridge.ask('LIGHT-GATE renewal-1', QUESTION)
+        self.deliver(self.update(request, n=11, answer='r'))
+        self.assertFalse(light_basis(self.owner(), pr, []))
+
+    def test_polish_checkpoint_rollback_also_refuses_valid_telegram_archive(self):
+        head = 'c'*40
+        self.question = 'Merge #7 head='+head[:12]+'?'
+        request = self.bridge.ask('MERGE-APPROVAL pr=#7 head='+head, self.question)
+        self.deliver(self.update(request))
+        span, block = self.extra_blocks()[0]
+        reference = 'ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+span.split('-')[0]
+        self.assertTrue(self.owner().exact('MERGE-APPROVAL', 7, head, '', reference))
+        ledger, chain = self.root/'ledger', self.root/'chain.tsv'
+        before = ledger.read_bytes(), chain.read_bytes()
+        from owner_record import record
+        record(ledger, chain, self.root/'plan.json', 'S2', 'S2 approve?', 'yes')
+        rows = CHAIN.decode(chain.read_text())
+        CHAIN.record_checkpoint(self.root/'chain.tsv.checkpoint.json', rows[-1][3], 'chat:later-completed-echo')
+        ledger.write_bytes(before[0]); chain.write_bytes(before[1])
+        with self.assertRaises(ValueError):
+            self.owner().exact('MERGE-APPROVAL', 7, head, '', reference)
 
     def test_transport_exceptions_do_not_expose_token_urls(self):
         import urllib.error

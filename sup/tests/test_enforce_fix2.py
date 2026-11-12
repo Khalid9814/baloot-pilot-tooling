@@ -39,6 +39,17 @@ def request_publisher(state,pipe):
     Requests(state,100000).reserve(r,'MERGE-APPROVAL',[r],publish=publish)
 
 
+def locked_put_script():
+    """Execute the actual final lifecycle check, durable intent and SHA-bound PUT."""
+    source=(SUP.parent/'baloot.sh').read_text()
+    start=source.index('  if (\n    flock -x 7',source.index('# Final guard refreshes'))
+    end=source.index('; then',source.index('  ) 7>"$S/.claimlock.mutex"',start))+len('; then')
+    fstart=source.index('slot_merge_intent() {')
+    fend=source.index('\n}',fstart)+2
+    setup='W="$1"; S="$W/state"; D="$2"; pr=8; R=fixture; GATE_SHA='+H+'; gh() { echo PUT; }; '
+    return source[fstart:fend]+'\n'+setup+source[start:end]+'\n  :\nelse exit 1; fi\n'
+
+
 def final_guard(state,pipe,stale):
     pipe.send('guard-waiting')
     with (Path(state).parent/'.baloot.lock').open('a') as lock:
@@ -49,12 +60,11 @@ def final_guard(state,pipe,stale):
             rc=merge_slot.main(['guard','--pr','8','--state',str(state)])
         pipe.send(('guard',rc))
         if rc==0:
-            # Extract and execute the actual SHA-bound PUT command, with fixture gh.
-            lines=(SUP.parent/'baloot.sh').read_text().splitlines()
-            put=next(l.strip()[3:] for l in lines if l.strip().startswith('if gh api -X PUT ')).removesuffix('; then')
-            script='W="$1"; pr=8; R=fixture; GATE_SHA='+H+'; gh() { echo PUT; }; '+put
-            p=subprocess.run(['bash','-c',script,'_',str(Path(state).parent)],capture_output=True,text=True,check=True)
-            # The command redirects stdout to merge-response.json.
+            # Only the external GitHub transport is a fixture. The real
+            # lifecycle mutex/check and durable merge intent are executed.
+            p=subprocess.run(['bash','-c',locked_put_script(),'_',str(Path(state).parent),str(SUP.parent)],capture_output=True,text=True,check=True,timeout=10)
+            intent=json.loads((Path(state)/'slot-merge-intent-8.json').read_text())
+            if intent!={'pr':8,'head':H}:raise AssertionError('actual merge intent missing or mismatched')
             pipe.send(('PUT',(Path(state).parent/'merge-response.json').read_text().strip()))
 
 
@@ -72,7 +82,9 @@ class Publication(unittest.TestCase):
                     self.assertFalse(p2.poll(.3),'guard entered between reserve and publish')
                     p1.send('continue');self.assertTrue(p1.poll(10));self.assertEqual(p1.recv(),'published')
                     self.assertTrue(p2.poll(10));self.assertEqual(p2.recv(),('guard',0 if stale else 13))
-                    if stale:self.assertEqual(p2.recv(),('PUT','PUT'))
+                    if stale:
+                        self.assertTrue(p2.poll(10),'merge child failed or did not reach the SHA-bound PUT')
+                        self.assertEqual(p2.recv(),('PUT','PUT'))
                     writer.join(10);merger.join(10)
                     self.assertEqual((writer.exitcode,merger.exitcode),(0,0))
                     self.assertIn('question',(Path(d)/'outbox').read_text())
@@ -80,6 +92,18 @@ class Publication(unittest.TestCase):
                     for proc in (writer,merger):
                         if proc.pid and proc.is_alive():proc.terminate();proc.join()
                     for pipe in (p1,c1,p2,c2):pipe.close()
+
+    def test_late_central_stop_prevents_actual_locked_put(self):
+        from pr_lifecycle import transact
+        with tempfile.TemporaryDirectory() as d:
+            state=Path(d)/'state';state.mkdir()
+            # Simulate a stop arriving after long readiness/order collection.
+            transact(state,8,'stop')
+            result=subprocess.run(['bash','-c',locked_put_script(),'_',d,str(SUP.parent)],capture_output=True,text=True,timeout=10)
+            self.assertNotEqual(result.returncode,0)
+            self.assertEqual((Path(d)/'merge-response.json').read_text(),'')
+            self.assertFalse((state/'slot-merge-intent-8.json').exists())
+            self.assertIn('owner disposition required',(Path(d)/'merge.err').read_text())
 
     def test_scan_outside_lock_and_target_revalidated_before_publication(self):
         with tempfile.TemporaryDirectory() as d:
@@ -117,8 +141,9 @@ class Publication(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             q=Requests(Path(d)/'state',100000);q.root.mkdir()
             (q.root/'owner-approved-github-9').write_text('approval')
-            def target(repo,state,n=None):
+            def target(repo,state,n=None,early_ask=False):
                 if n is None:self.fail('full PR scan used for github question')
+                if n==7:self.assertTrue(early_ask,'requested draft must use the early exact-diff path')
                 if n==9:raise ValueError('unrelated API error')
                 return [row(n,github=True)]
             with patch.object(merge_slot,'collect',side_effect=target):
@@ -162,6 +187,11 @@ class Publication(unittest.TestCase):
 
 
 class Reviews(unittest.TestCase):
+    def setUp(self):
+        from sup.tests import review_fixture
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.state=Path(self.tmp.name);self.review_fixture=review_fixture
+
     def test_edited_old_pass_cannot_override_newer_changes(self):
         old=comment();old['updated_at']='2026-11-11T00:03:00Z'
         newer=dict(comment(),id=9,html_url=URL.replace('-8','-9'),created_at='2026-11-11T00:01:00Z',
@@ -171,15 +201,17 @@ class Reviews(unittest.TestCase):
         self.assertFalse(merge_slot.review_pass('',7,H,[old,newer],record))
         newest=dict(newer,id=10,html_url=URL.replace('-8','-10'),created_at='2026-11-11T00:04:00Z',
                     updated_at='2026-11-11T00:04:00Z',body='Claude review PASS at head '+H)
-        self.assertTrue(merge_slot.review_pass('',7,H,[old,newer,newest],
-                        f"7 {H} pid {newest['html_url']} 10 {newest['updated_at']}"))
+        api=self.review_fixture.install(self.state,newest,7,H,[old,newer,newest])
+        self.assertTrue(merge_slot.review_pass(self.state,7,H,[old,newer,newest],
+                        f"7 {H} pid {newest['html_url']} 10 {newest['updated_at']}",api=api))
 
     def test_legacy_records_expire_and_six_column_remark_detects_edits(self):
         c=comment();self.assertFalse(merge_slot.review_pass('',7,H,[c],f'7 {H} pid'))
+        api=self.review_fixture.install(self.state,c,7,H)
         record=f'7 {H} pid {URL} 8 {STAMP}'
-        self.assertTrue(merge_slot.review_pass('',7,H,[c],record))
+        self.assertTrue(merge_slot.review_pass(self.state,7,H,[c],record,api=api))
         c['updated_at']='2026-11-11T00:01:00Z'
-        self.assertFalse(merge_slot.review_pass('',7,H,[c],record))
+        self.assertFalse(merge_slot.review_pass(self.state,7,H,[c],record,api=api))
 
 
 class Collection(unittest.TestCase):

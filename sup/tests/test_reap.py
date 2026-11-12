@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Tests for DAILY-POLISH P3/P4 sup/reap.py with synthetic process tables and temp dirs. Run: python3 -m unittest sup/tests/test_reap.py"""
-import importlib.util, os, subprocess, tempfile, time, unittest
+import importlib.util, os, subprocess, tempfile, time, unittest, sys
 from unittest.mock import patch
 
 SUP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+sys.path.insert(0,SUP)
 _s = importlib.util.spec_from_file_location("reap", os.path.join(SUP, "reap.py")); reap = importlib.util.module_from_spec(_s); _s.loader.exec_module(reap)
 UNIT = "/user.slice/user-1000.slice/user@1000.service/app.slice/app-baloot\\x2dautopilot\\x2dprep.slice/baloot-autopilot-prep@7.service"
 AQAR = "/user.slice/user-1000.slice/user@1000.service/app.slice/app-aqar\\x2dautopilot\\x2dprep.slice/aqar-autopilot-prep@2.service"
@@ -22,6 +23,7 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.t = tempfile.TemporaryDirectory(); d = self.d = self.t.name
         self.runs = f"{d}/baloot-runs"; os.makedirs(self.runs)
+        reap.A=d
         # F256: synthetic process tables need synthetic complete FD observations.
         fd_patch=patch.object(reap,'fds',return_value=[]);fd_patch.start();self.addCleanup(fd_patch.stop)
         reap.RUNS, reap.LOG, reap.CLOG = self.runs, f"{d}/log.txt", f"{d}/clean.log"
@@ -37,7 +39,8 @@ class Disk(Base):
     def test_removes_only_idle_unused_run_dirs(self):
         old, new, used, base = self.run_dir("prep1.aaaa", OLD), self.run_dir("prep1.bbbb", 3600), self.run_dir("prep2.cccc", OLD), self.run_dir("main-baseline", OLD)
         ps = [(1, f"{used}/repo", ["node", "x"], UNIT, 0)]
-        removed, _ = reap.disk(False, ps=ps, runs=self.runs, repo=f"{self.d}/none")
+        with patch.object(reap,'procs',return_value=ps):
+            removed, _ = reap.disk(False, ps=ps, runs=self.runs, repo=f"{self.d}/none")
         self.assertEqual(removed, [old])
         self.assertFalse(os.path.exists(old)); self.assertTrue(os.path.exists(new) and os.path.exists(used) and os.path.exists(base))
         self.assertIn(f"removed run dir {old}", open(reap.CLOG).read()); self.assertIn("disk cleanup: removed 1 run dir", open(reap.LOG).read())
@@ -64,7 +67,8 @@ class Disk(Base):
             g("worktree", "add", "-q", "--detach", w)
         g("worktree", "lock", locked)
         age(idle, OLD); age(locked, OLD)
-        _, wts = reap.disk(False, ps=[], runs=self.runs, repo=repo)
+        with patch.object(reap,'procs',return_value=[]):
+            _, wts = reap.disk(False, ps=[], runs=self.runs, repo=repo)
         self.assertEqual(wts, [idle]); self.assertFalse(os.path.exists(idle)); self.assertTrue(os.path.exists(locked) and os.path.exists(fresh))
 
 

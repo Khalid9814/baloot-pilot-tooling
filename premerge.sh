@@ -29,7 +29,7 @@ resolve_structured_conflicts() {
             git show ":$stage:$f" | jq -e 'all(..; type != "array")' >/dev/null || exit 1
           done
         ) || continue
-        python3 -B -S "$d/resolve_json3.py" "$f" 2>/dev/null | grep -q '^RESOLVED' && git add "$f" && STRUCT_RESOLVED="$STRUCT_RESOLVED $f" ;;
+        python3 -B -S "$d/resolve_json3.py" "$f" 2>/dev/null | grep -q '^RESOLVED' && scope_path "$f" && git add "$f" && STRUCT_RESOLVED="$STRUCT_RESOLVED $f" ;;
     esac
   done
   return 0
@@ -40,7 +40,7 @@ resolve_count_conflicts() {
   local f
   for f in $(git diff --name-only --diff-filter=U); do
     case " $COUNT_FILES " in *" $f "*)
-      python3 -B -S "$(dirname "${BASH_SOURCE[0]}")/resolve_counts.py" "$f" | grep -q '^RESOLVED' && git add "$f" ;;
+      python3 -B -S "$(dirname "${BASH_SOURCE[0]}")/resolve_counts.py" "$f" | grep -q '^RESOLVED' && scope_path "$f" && git add "$f" ;;
     esac
   done
 }
@@ -50,27 +50,42 @@ resolve_count_conflicts() {
 REGEN_ERR=""
 regen_run() { local out; out=$("$@" 2>&1) || { REGEN_ERR="$* :: $(printf '%s' "$out" | tail -8 | tr '\n' ' ' | cut -c1-700)"; return 1; }; }
 
+scope_path() {
+  python3 - "${INTEGRATION_SCOPE:-[]}" "$1" <<'SCOPE_PATH'
+import json,sys
+sys.exit(0 if sys.argv[2] in json.loads(sys.argv[1]) else 1)
+SCOPE_PATH
+}
+scope_stage() {
+  local scope=${INTEGRATION_SCOPE:-}
+  if [ -z "$scope" ]; then
+    # A clean no-op needs no new path authority.
+    [ -z "$(git status --porcelain --untracked-files=all)" ] && return 0
+    REGEN_ERR="authenticated packet scope unavailable"; return 1
+  fi
+  python3 "$(dirname "${BASH_SOURCE[0]}")/sup/integration_scope.py" stage "$PWD" "$scope" || { REGEN_ERR="generated output outside authenticated scope"; return 1; }
+}
 regen_generated() {
-  git add -A
+  scope_stage || return 1
   if [ -f scripts/generate_state_machine_proof_counts.py ]; then
     regen_run python3 -B -S scripts/generate_state_machine_proof_counts.py || return 1
-    git add -A
+    scope_stage || return 1
   fi
   # Supervisor 2026-10-30 (#1754): RM-1 functional-readiness counters are derived; regenerate instead of hand-merging (ESCALATE-1712 root cause).
   # Supervisor 2026-10-30 (#1712 CI): the RM-1 report regions (FUNCTIONAL_READINESS.md headline/tables) come from the table
   # generator, not the summary generator; a hand-merged headline failed functional-readiness-inventory.contract.test.ts.
   if [ -f scripts/generate-functional-readiness-table.mjs ]; then
     regen_run node scripts/generate-functional-readiness-table.mjs || return 1
-    git add -A
+    scope_stage || return 1
   fi
   # Supervisor 2026-11-06 (#1964 CI red in the merge slot: committed OpenAPI JSON != YAML): the JSON is generated from the YAML now.
   if [ -f scripts/generate-openapi-json.mjs ]; then
     regen_run node scripts/generate-openapi-json.mjs || return 1
-    git add -A
+    scope_stage || return 1
   fi
   if [ -f scripts/generate-functional-readiness-summary.mjs ]; then
     regen_run node scripts/generate-functional-readiness-summary.mjs --write || return 1
-    git add -A
+    scope_stage || return 1
   fi
   # Supervisor 2026-11-02 (root fix, #1853/#1855 CI red: docs/code-map/semantic-references.json stale after #1845 merged): the code map records line numbers of
   # the GENERATED Prisma client symbols. After merging main the working tree still held the client generated from the OLD schema (nm-cache generates once at
@@ -81,7 +96,7 @@ regen_generated() {
   _has_script() { node -e 'process.exit((require("./package.json").scripts||{})[process.argv[1]]?0:1)' "$1" 2>/dev/null; }
   _has_script code-map && { regen_run npm run -s code-map || return 1; }
   _has_script architecture:inventory && { regen_run npm run -s architecture:inventory || return 1; }
-  _has_script generate:game-protocol && { regen_run npm run -s generate:game-protocol || return 1; git add -A; }
+  _has_script generate:game-protocol && { regen_run npm run -s generate:game-protocol || return 1; scope_stage || return 1; }
   # Supervisor 2026-11-05 (root fix, #1933 CI red "docs/roadmap/DB_ADMIN_WIRING.json is stale" after the slot merged main; #1937 mobile-shell-audit guard):
   # every derived artifact with a "<name>:generate" script AND a "<name>:check" script in package.json is regenerated here, so a NEW generator
   # added by any PR is covered without editing this list again (db:generate is handled above).
@@ -93,7 +108,7 @@ regen_generated() {
     for _gen in $(node -e 'const s=require("./package.json").scripts||{};for(const k of Object.keys(s)){const m=k.match(/^generate:(.+)$/);if(m&&s["verify:"+m[1]]&&m[1]!=="code-map"&&m[1]!=="game-protocol")console.log(k)}' 2>/dev/null); do
       regen_run npm run -s "$_gen" || return 1
     done
-    git add -A
+    scope_stage || return 1
   fi
   # Supervisor 2026-10-29 (root fix): the A1-49 theme paint inventories are derived from source (#1739, #1743 failed CI on a
   # stale fixture after moving screens). Regenerate them with the repo scripts like the other generated files.
@@ -101,12 +116,12 @@ regen_generated() {
   [ -f scripts/admin-theme-inventory.mjs ] && { node scripts/admin-theme-inventory.mjs --write > /dev/null 2>&1 || return 1; }
   # Supervisor 2026-10-30: the feedback role inventory is derived too (#1750 moved a file and had to update it by hand).
   [ -f scripts/feedback-role-inventory.mjs ] && { node scripts/feedback-role-inventory.mjs --write > /dev/null 2>&1 || return 1; }
-  git add -A
+  scope_stage || return 1
   # The manifest hashes README and README counts the manifest's files: iterate until both are stable.
   for _ in 1 2 3; do
     [ -f scripts/generate_package_file_manifest.py ] && { regen_run python3 -B -S scripts/generate_package_file_manifest.py || return 1; }
     [ -f scripts/readme_package_counts.py ] && { regen_run python3 -B -S scripts/readme_package_counts.py || return 1; }
-    git add -A
+    scope_stage || return 1
   done
   # Validators reject leftover bytecode, so leave no __pycache__ behind.
   find . -name __pycache__ -type d -not -path './node_modules/*' -prune -exec rm -rf {} +
@@ -125,7 +140,10 @@ drop_autopilot_meta() {
 _premerge_main_inner() { # 0 = HEAD contains origin/main and the tree is clean; 1 = real conflicts (merge aborted, files in $PREMERGE_CONFLICTS)
   PREMERGE_CONFLICTS=""
   git merge-base --is-ancestor origin/main HEAD && return 0
-  if ! git merge -q --no-edit --no-verify origin/main > /dev/null 2>&1; then
+  if [ -z "${INTEGRATION_SCOPE:-}" ]; then
+    INTEGRATION_SCOPE=$(python3 "$(dirname "${BASH_SOURCE[0]}")/sup/integration_scope.py" load "$S" "$PWD" "${INTEGRATION_PR:-${fixpr:-${adopt:-}}}") || { PREMERGE_CONFLICTS="(authenticated integration scope unavailable)"; return 1; }
+  fi
+  if ! git merge -q --no-commit --no-ff --no-verify origin/main > /dev/null 2>&1; then
     resolve_count_conflicts
     resolve_structured_conflicts
     PREMERGE_CONFLICTS=$(git diff --name-only --diff-filter=U | grep -vE "$GENERATED_RE" | grep -vE '^\.autopilot/')
@@ -139,6 +157,7 @@ _premerge_main_inner() { # 0 = HEAD contains origin/main and the tree is clean; 
   fi
   drop_autopilot_meta
   regen_generated || return 1
+  if [ -e "$(git rev-parse --git-dir)/MERGE_HEAD" ]; then git commit -q --no-edit || return 1; fi
   git diff --cached --quiet || git commit -q -m "chore: regenerate generated artifacts after merging main (autopilot)" || return 1
   [ -z "$(git status --porcelain)" ]
 }
@@ -146,18 +165,18 @@ _premerge_main_inner() { # 0 = HEAD contains origin/main and the tree is clean; 
 _premerge_park_inner() { # real conflicts: leave a LOCAL merge commit (PR head + origin/main) still holding the conflict markers,
   # so the tree is clean and contains main (AGENTS.md section 0) while Codex resolves them. Never pushed as is.
   PARK_BASE=$(git rev-parse HEAD)
-  git merge -q --no-edit --no-verify origin/main > /dev/null 2>&1
+  git merge -q --no-commit --no-ff --no-verify origin/main > /dev/null 2>&1
   drop_autopilot_meta
   resolve_count_conflicts
   resolve_structured_conflicts
   git diff --name-only --diff-filter=U | grep -E "$GENERATED_RE" | xargs -r git checkout --theirs --
   PARK_FILES=$(git diff --name-only --diff-filter=U)
-  git add -A; git commit -q --no-verify -m "autopilot local conflict parking (never pushed)"
+  scope_stage || return 1; git commit -q --no-verify -m "autopilot local conflict parking (never pushed)"
 }
 
 unpark() { # br: after Codex resolved the markers, record the result as a proper merge commit of PR head + origin/main
   local br=$1 f left=""
-  git add -A; git diff --cached --quiet || git commit -q --no-verify -m "autopilot local resolution (folded below)"
+  scope_stage || return 1; git diff --cached --quiet || git commit -q --no-verify -m "autopilot local resolution (folded below)"
   for f in $PARK_FILES; do
     [ -e "$f" ] && grep -qE '^(<<<<<<<|=======|>>>>>>>|\|\|\|\|\|\|\|)( |$)' "$f" && left="$left $f"
   done
@@ -172,6 +191,7 @@ unpark() { # br: after Codex resolved the markers, record the result as a proper
   git reset -q --hard "$merged" || return 1
   drop_autopilot_meta
   regen_generated || return 1
+  if [ -e "$(git rev-parse --git-dir)/MERGE_HEAD" ]; then git commit -q --no-edit || return 1; fi
   git diff --cached --quiet || git commit -q -m "chore: regenerate generated artifacts after merging main (autopilot)" || return 1
   [ -z "$(git status --porcelain)" ]
 }

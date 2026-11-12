@@ -92,7 +92,7 @@ class SyncBoundaries(unittest.TestCase):
         ssh=self.root/'bin/ssh'
         ssh.write_text('''#!/bin/bash
 cmd=${!#}; cmd=${cmd//"$LOCAL_WORK"/"$REMOTE_WORK"}
-if [[ "$cmd" == *"tar czf"* ]]; then
+if [[ "$cmd" == *"state_generation.py"*"snapshot"* ]]; then
   if [ "${FAIL_STATE:-0}" = 1 ]; then echo 'fixture state transport failed' >&2; exit 17; fi
   if [ "${BENIGN_TAR:-0}" = 1 ]; then cmd='tar() { /usr/bin/tar "$@"; return 1; }; '"$cmd"; fi
 fi

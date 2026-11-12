@@ -77,29 +77,48 @@ class ProducerFlow(unittest.TestCase):
         self.pr['body']='('+code+')\nAuthor implementation and validation evidence.\n'
         self.pr['body']+='MERGE_ASSESSMENT: '+json.dumps(authored)+'\n'
         self.data['comments']=self.comments
+        self.refresh_authored_sources(self.data)
         (self.root/'data.json').write_text(json.dumps(self.data))
         log=self.root/'gate.log';log.write_text('fixture heavy gate PASS\n')
+        from sup.tests.gate_manifest_fixture import write as gate_manifest
+        gate_manifest(log,self.head)
         subprocess.run([sys.executable,str(SUP/'record-gate-pass.py'),'--state',str(self.state),
             '--head',self.head,'--branch','topic','--log',str(log),'--mode','heavy'],check=True,capture_output=True)
         (self.state/'enforce-merge-record').write_text('enforce\n')
 
     def refresh_authored_sources(self,stored):
-        # F007: when a positive fixture deliberately varies a raw review before
-        # first publication, its author must supply matching source references.
-        # Never reseal evidence after publication: edit/BLOCK negatives stay stale.
+        # Positive fixtures explicitly obtain a fresh independent publication
+        # after deliberately changing review inputs, before first publication.
+        # Edit/BLOCK negatives never call this fixture authoring operation.
         assert 'MERGE_RECORD:' not in stored['pr']['body']
         from merge_producer import source_ref
+        from sup.tests import review_fixture
         prefix='MERGE_ASSESSMENT: '
         line=next(line for line in stored['pr']['body'].splitlines() if line.startswith(prefix))
         authored=json.loads(line[len(prefix):])
+        original_ref=json.loads(stored['comments'][authored['independent_review']['published_url']]['body'])['source']
+        claude=stored['comments'][original_ref['published_url']]
+        stored['head_comments']=[]
+        comments=[c for c in stored['comments'].values() if c['issue_url'].endswith('/issues/7')]
+        def api(endpoint,pages=False):
+            if endpoint=='pulls/7':return stored['pr']
+            if endpoint.startswith('pulls/7/comments'):return []
+            if endpoint.startswith('issues/7/comments'):return comments
+            if endpoint.startswith('issues/comments/'):
+                return next(c for c in stored['comments'].values() if str(c['id'])==endpoint.split('/')[-1])
+            raise ValueError(endpoint)
+        review_fixture.install(self.state,claude,7,self.head,comments=comments,metadata=stored['pr'],api=api,context='CI (pull_request) / quality')
+        finding=sha(claude['body'].encode());authored['finding_sha256']=finding
         for ref in [*authored['decisions'],authored['independent_review']]:
             comment=stored['comments'][ref['published_url']]
             document=json.loads(comment['body'])
             original=stored['comments'][document['source']['published_url']]
             document['source']=source_ref(original,7)
+            if 'sha256' in document:document['sha256']=finding
             comment['body']=json.dumps(document)
             ref['published_sha256']=sha(comment['body'].encode())
         stored['pr']['body']=stored['pr']['body'].replace(line,prefix+json.dumps(authored))
+        (self.state/'sup-reviewed').write_text(f'7 {self.head} pid {claude["html_url"]} {claude["id"]} {claude["updated_at"]}\n')
 
     def produce(self,*extra):
         return subprocess.run([sys.executable,str(SUP/'merge_record.py'),'--produce',
@@ -162,6 +181,7 @@ class ProducerFlow(unittest.TestCase):
         self.assertFalse(marker.exists())
 
     def test_migration_and_mark_skip_pass_with_unresolved_or_truncated_threads(self):
+        (self.state/'sup-reviewed').unlink(missing_ok=True)
         before=json.loads((self.root/'data.json').read_text())
         env=dict(self.env,REVIEW_STATE=str(self.state),REVIEW_REPO=str(self.repo))
         for threads in [dict(pageInfo=dict(hasNextPage=False),nodes=[dict(isResolved=False)]),
@@ -238,9 +258,12 @@ class Boundaries(unittest.TestCase):
             (root/'sup/merge_record.py').write_text('import sys\n')
             (root/'sup/final-state-body.sh').write_text('echo edit >> "$TRACE"\n')
             checks=root/'sup/checks-judge.sh'
-            checks.write_text('echo judge >> "$TRACE"\nprintf "CI / quality\\tcompleted\\tsuccess\\turl\\nedit-workflow\\t%s\\t%s\\turl\\n" "$STATUS" "$CONCLUSION"\n')
+            from sup.tests.ci_fixture import install
+            judged=install(root/'state','a'*40)
+            (root/'sup/ci_contract.py').symlink_to(SUP/'ci_contract.py')
+            checks.write_text('echo judge >> "$TRACE"\nprintf \'%s\' "$JUDGED"\nprintf \'edit-workflow\\t%s\\t%s\\turl\\t%s\\n\' "$STATUS" "$CONCLUSION" "$EXTRA_META"\n')
             script='D="$1"; S="$1/state"; W="$1"; LOG="$1/log"; pr=7; GATE_SHA='+('a'*40)+'; R=fixture; REQUIRED=\'["quality"]\'; log() { :; }; send_back() { echo SEND_BACK; }; gate() {\n'+block+'\necho MERGE_ALLOWED; }; gate'
-            env=dict(os.environ,TRACE=str(root/'trace'),STATUS='queued',CONCLUSION='')
+            env=dict(os.environ,TRACE=str(root/'trace'),STATUS='queued',CONCLUSION='',JUDGED=judged,EXTRA_META=json.dumps(dict(head='a'*40)),PYTHONPATH=str(SUP))
             def run():return subprocess.run(['bash','-c',script,'_',d],env=env,capture_output=True,text=True)
             first=run();self.assertNotIn('MERGE_ALLOWED',first.stdout)
             self.assertEqual((root/'trace').read_text().splitlines(),['edit'])

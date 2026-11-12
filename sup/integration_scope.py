@@ -1,0 +1,55 @@
+"""Authenticated packet scope before automatic regeneration/commit/publication."""
+import json,subprocess,sys
+from pathlib import Path
+
+def git(repo,*args):return subprocess.run(['git','-C',str(repo),*args],capture_output=True,check=True).stdout
+
+def stage(repo,paths):
+    paths=set(paths)
+    from plan_scope_resolution import concrete
+    if not concrete(sorted(paths)):raise ValueError('exact authenticated scope required')
+    changed=set(filter(None,git(repo,'diff','--name-only','-z').decode().split('\0')))|set(filter(None,git(repo,'ls-files','--others','--exclude-standard','-z').decode().split('\0')))
+    indexed=set(filter(None,git(repo,'diff','--cached','--name-only','-z').decode().split('\0')))
+    for path in indexed-paths:
+        # Main's existing content may enter the merge outside this PR's scope;
+        # any generated/indexed deviation from that exact content needs scope.
+        check=subprocess.run(['git','-C',str(repo),'diff','--cached','--quiet','origin/main','--',path],capture_output=True)
+        if check.returncode:raise ValueError('indexed generated output outside agreed scope: '+path)
+    unexpected=changed-paths
+    if unexpected:raise ValueError('generated paths outside agreed scope: '+', '.join(sorted(unexpected)))
+    if changed:git(repo,'add','-A','--',*sorted(changed))
+
+def scope(state,repo,pr):
+    from plan_evidence import Provider
+    from packet_agreement import document
+    from plan_agreement import check
+    from plan_records import sha
+    from nochange_preflight import packet_paths
+    import re
+    provider=Provider({'slices':[]},state,repo,[],[]);item=provider.pr(pr)
+    body_codes=re.findall(r'^TASK_CODE: *`?([A-Za-z0-9][A-Za-z0-9._-]*)`? *$',item.get('body',''),re.M)
+    codes=body_codes or re.findall(r'\(([A-Za-z0-9][A-Za-z0-9._-]*)\)',item.get('title',''))
+    if len(set(codes))!=1:raise ValueError('one retained task identity required for integration')
+    sid=codes[0]
+    directory=provider.agreement_directory()/sid
+    metadata,_=document(directory/'agreement.md')
+    inputs,_=document(directory/'inputs.md')
+    digest=metadata.get('packet_sha256')
+    if metadata.get('slice_id')!=sid:raise ValueError('agreement task identity differs')
+    candidates=[provider.state/'plan-packets'/f'{sid}.md',*provider.queue_inventory()]
+    packet=next((path for path in candidates if sha(provider.file(path,missing=b''))==digest),None)
+    if packet is None:raise ValueError('authenticated retained packet unavailable')
+    # Scope admission authenticates the packet agreement directly. It does not
+    # activate staged merge-record enforcement as a side effect of integration.
+    result=check(provider,dict(slice_id=sid,packet_state='TO_WRITE',legacy_agreement=True),packet,inputs['base'])
+    if result['packet_sha256']!=digest:raise ValueError('agreed packet bytes differ')
+    paths=packet_paths(provider.file(packet).decode())
+    from plan_scope_resolution import concrete
+    if not concrete(paths):raise ValueError('agreed integration scope must be exact paths')
+    return paths
+if __name__=='__main__':
+    try:
+        op,*args=sys.argv[1:]
+        if op=='load':print(json.dumps(scope(args[0],args[1],int(args[2]))))
+        elif op=='stage':stage(args[0],json.loads(args[1]))
+    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as e:print(str(e),file=sys.stderr);sys.exit(1)

@@ -1,4 +1,9 @@
 #!/bin/bash
+# Capture one verified code generation before loading any helper.
+_code_root=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+if [ -f "$_code_root/codex-tasks/.ap3-current.json" ] && [[ "$0" != */.ap3-generations/* ]]; then
+  exec python3 "$(dirname -- "${BASH_SOURCE[0]}")/sup/code_generation.py" "$_code_root" prep.sh "$@"
+fi
 # Shadow is a nonexecuting preview until every state and cross-host writer can
 # share a private root. Return before snapshots, queue claims or archive writes.
 if [ "${BALOOT2_SHADOW:-1}" != 0 ]; then
@@ -34,6 +39,7 @@ D=/home/khalid/work/baloot-autopilot3
 # Owner 2026-11-01 («ارفعها ل4», supervisor chat; earlier decision 2026-10-28 was two): maximum OPEN A1 slices (open PR or claim).
 A1_CAP=4
 S=$D/baloot-state
+. "$D/sup/resource-lifetime.sh"
 export PATH=${BALOOT_BIN_DIR:-/home/khalid/.npm-global/bin}:/usr/local/bin:/usr/bin:/bin
 # Supervisor 2026-11-08 (root fix, #1659): Baloot tests need the Flutter/Dart SDK (186 *_test.dart, Analyzer AST verifiers);
 # it is installed per host but was not on the slot PATH. Export it when present (sknana has its own path, skipped if absent).
@@ -90,14 +96,17 @@ nochange_job_evidence() { # Enrich merge-slot checks before classifying evidence
 nochange_store_signature() {
   local pr=$1 branch=$2 head
   head=$(git rev-parse "origin/$branch") || return 1
-  python3 "$D/sup/nochange_preflight.py" signature .autopilot/fix-evidence.md --head "$head" > "$S/nochange-sig-$pr"
+  python3 "$D/sup/nochange_preflight.py" signature .autopilot/fix-evidence.md --head "$head" > "$S/nochange-sig-$pr" || return 1
+  lifecycle signature "$pr" "$(cat "$S/nochange-sig-$pr")" > /dev/null
 }
 
 nochange_record_round() {
   local pr=$1 branch=$2 n
   nochange_store_signature "$pr" "$branch" || return 1
-  n=$(( $(cat "$S/nochange-count-$pr" 2>/dev/null || echo 0) + 1 ))
-  echo "$n" > "$S/nochange-count-$pr"
+  local row
+  row=$(lifecycle nochange "$pr" "$(cat "$S/nochange-sig-$pr")") || return 1
+  n=$(python3 -c 'import json,sys;print(json.load(sys.stdin)["count"])' <<< "$row") || return 1
+
   if [ "$n" -ge 2 ]; then
     echo "$pr nochange-owner $S/evidence-$pr.md" > "$S/ESCALATE-$pr"
     log "ESCALATE $pr nochange-owner"; mirror_esc "$pr"
@@ -180,7 +189,9 @@ nochange_regate() { # refresh evidence without gate_and_fix's author repair laun
 }
 
 nochange_prelaunch() { # copied evidence + repair packet exist; 0 launch, 1 escalated/error, 2 re-gate
-  local pr=$1 branch=$2 head sig paths reason=""
+  local pr=$1 branch=$2 head sig paths reason="" lifecycle_state
+  claim_fence "$pr" || return 1
+  lifecycle_state=$(lifecycle state "$pr") || return 1
   head=$(git rev-parse "origin/$branch") || return 1
   if nochange_main_defect .autopilot/fix-evidence.md; then
     { echo "# PR #$pr (checks-infra main-defect)"; cat .autopilot/fix-evidence.md; } > "$S/evidence-$pr.md"
@@ -193,20 +204,21 @@ nochange_prelaunch() { # copied evidence + repair packet exist; 0 launch, 1 esca
   sig=$(python3 "$D/sup/nochange_preflight.py" signature .autopilot/fix-evidence.md --head "$head") || return 1
   if python3 "$D/sup/nochange_preflight.py" stale .autopilot/fix-evidence.md --head "$head"; then
     reason=stale-head
-  elif [ "$sig" = "$(cat "$S/nochange-sig-$pr" 2>/dev/null)" ]; then
+  elif [ "$sig" = "$(python3 -c 'import json,sys;print(json.load(sys.stdin)["signature"])' <<< "$lifecycle_state")" ]; then
     reason=same-evidence
   fi
   if [ -n "$reason" ]; then
     # One evidence-only re-gate is enough to determine whether the failure persists.
     # This is separate from model-round accounting: never invent a second writer run.
-    if [ "$(cat "$S/nochange-regate-$pr" 2>/dev/null)" = "$sig" ]; then
+    if [ "$(python3 -c 'import json,sys;print(json.load(sys.stdin)["regate"])' <<< "$lifecycle_state")" = "$sig" ]; then
+      lifecycle stop "$pr" > /dev/null || return 1
       echo "$pr nochange-owner repeated-regate $S/evidence-$pr.md" > "$S/ESCALATE-$pr"
       mirror_esc "$pr"
       gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
       log "PR #$pr: repeated same-evidence re-gate stopped; owner disposition required"
       return 1
     fi
-    printf '%s\n' "$sig" > "$S/nochange-regate-$pr"
+    lifecycle regate "$pr" "$sig" > /dev/null || return 1
     _infra_only=1
     log "NOCHANGE-PREVENTED reason=$reason pr=$pr"
     log "PR #$pr: regate without agent"
@@ -235,15 +247,16 @@ author_selfcheck_key() { # Exact code bytes plus every deterministic check input
   } | sha256sum | cut -d' ' -f1
 }
 author_selfcheck_once() {
-  local packet=$1 body=$2 admission=$3 key final
-  publication_gate || return 1
+  local packet=$1 body=$2 admission=$3 key final rc
+  publication_gate; rc=$?; [ "$rc" = 0 ] || return "$rc"
   key=$(author_selfcheck_key "$packet" "$body" "$admission") || return 1
   [ "$(cat "$W/author-selfcheck-key" 2>/dev/null)" != "$key" ] || return 0
-  timeout 900 python3 "$D/sup/author_selfcheck.py" "$PWD" "$packet" "$body" "$admission" .autopilot/supervisor-guidance.md || return 1
+  timeout 900 python3 "$D/sup/author_selfcheck.py" "$PWD" "$packet" "$body" "$admission" .autopilot/supervisor-guidance.md; rc=$?
+  case "$rc" in 0) ;; 124|137) return 2 ;; *) return 1 ;; esac
   # The existing gate already classifies pinned failures against the base, bounds
   # execution and observes the owner's heavy/light scheduling policy. Reuse its
   # exact-input result instead of running a second, stricter pinned-test batch.
-  publication_gate || return 1
+  publication_gate; rc=$?; [ "$rc" = 0 ] || return "$rc"
   final=$(author_selfcheck_key "$packet" "$body" "$admission") || return 1
   [ "$final" = "$key" ] || return 1
   printf '%s\n' "$key" > "$W/author-selfcheck-key"
@@ -268,21 +281,37 @@ author_selfcheck() { # one repair opportunity per run, at every publication/revi
   admission="$W/libadmit-A.md"
   [ ! -s "$W/libadmit-frozen.md" ] || admission="$W/libadmit-frozen.md"
   if author_selfcheck_once "$packet" "$body" "$admission" > "$W/selfcheck.log" 2>&1; then rc=0
-  elif [ ! -e "$W/selfcheck-repair-used" ]; then
-    touch "$W/selfcheck-repair-used"
-    cp "$W/selfcheck.log" .autopilot/selfcheck-evidence.md
-    printf '%s\n' 'Author self-check failed. Fix the root causes in .autopilot/selfcheck-evidence.md within this same round. Respect EXPECTED_FILES and the frozen LIBRARY_ADMISSION record, repeat its entries in the PR body. For an existing PR write the complete corrected body to .autopilot/pr-body-update.md; for new work use .autopilot/pr-body.md. Run focused failing tests. Do not push or dispatch review. This is the one self-check repair attempt.' > "$W/selfcheck-fix.md"
-    ISOLATION_FLOW=prep-fix EFFORT=high codex_run "$W/repo" "$W/selfcheck-fix.md" "$W/selfcheck-fix.out"
-    git add -A; git diff --cached --quiet || git commit -q -m 'fix: author self-check findings (autopilot)'
-    [ -z "$pr" ] || { [ ! -s .autopilot/pr-body-update.md ] || body=.autopilot/pr-body-update.md; }
-    if author_selfcheck_once "$packet" "$body" "$admission" > "$W/selfcheck.log" 2>&1; then
-      if git diff --quiet && git diff --cached --quiet; then rc=0
-      else echo 'Self-check repair is not committed on HEAD (commit rejected); no handover.' >> "$W/selfcheck.log"; fi
+  else
+    rc=$?
+    if [ "$rc" = 2 ]; then
+      log "SELFCHECK infrastructure recovery; no writer or repair allowance consumed"
+      if [ -n "$pr" ]; then
+        gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing > /dev/null
+      fi
+      return 2
+    fi
+    if [ ! -e "$W/selfcheck-repair-used" ]; then
+      touch "$W/selfcheck-repair-used"
+      cp "$W/selfcheck.log" .autopilot/selfcheck-evidence.md
+      printf '%s\n' 'Author self-check failed. Fix the root causes in .autopilot/selfcheck-evidence.md within this same round. Respect EXPECTED_FILES and the frozen LIBRARY_ADMISSION record, repeat its entries in the PR body. For an existing PR write the complete corrected body to .autopilot/pr-body-update.md; for new work use .autopilot/pr-body.md. Run focused failing tests. Do not push or dispatch review. This is the one self-check repair attempt.' > "$W/selfcheck-fix.md"
+      ISOLATION_FLOW=prep-fix EFFORT=high codex_run "$W/repo" "$W/selfcheck-fix.md" "$W/selfcheck-fix.out"
+      git add -A; git diff --cached --quiet || git commit -q -m 'fix: author self-check findings (autopilot)'
+      [ -z "$pr" ] || { [ ! -s .autopilot/pr-body-update.md ] || body=.autopilot/pr-body-update.md; }
+      if author_selfcheck_once "$packet" "$body" "$admission" > "$W/selfcheck.log" 2>&1; then
+        if git diff --quiet && git diff --cached --quiet; then rc=0
+        else echo 'Self-check repair is not committed on HEAD (commit rejected); no handover.' >> "$W/selfcheck.log"; fi
+      else
+        rc=$?
+        if [ "$rc" = 2 ]; then
+          log "SELFCHECK publication infrastructure failed after author repair; repair retained"
+          return 2
+        fi
+      fi
     fi
   fi
   if [ "$rc" = 0 ]; then
     if [ -n "$pr" ] && [ "$body" = .autopilot/pr-body-update.md ]; then
-      gh pr edit "$pr" -R "$R" --body-file "$body" > /dev/null || rc=1
+      claim_fence "$pr" && lease_publish gh pr edit "$pr" -R "$R" --body-file "$body" > /dev/null || rc=1
     fi
   fi
   if [ "$rc" = 0 ]; then log "SELFCHECK seconds=$((SECONDS - t0)) result=pass"; return 0; fi
@@ -313,14 +342,78 @@ rq_dir() {
   echo "$S/priority-queue"
 }
 
+packet_control() {
+  if grep -q '^PILOT_RETRY:' "$1"; then python3 "$D/sup/packet_retry.py" effective "$S" "$1";
+  else cat -- "$1"; fi
+}
+retry_envelope() {
+  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+    local patch quoted_patch quoted_state
+    patch=$(sed -n 's/^PREVIOUS-ATTEMPT-PATCH: *//p' "$1" | tail -1)
+    if [ -n "$patch" ]; then
+      case "$patch" in "$S"/wip-*.patch) ;; *) return 1;; esac
+      printf -v quoted_patch '%q' "$patch"; printf -v quoted_state '%q' "$KW_S"
+      $KW_SSH "t=\$(mktemp $quoted_state/.retry-patch.XXXXXX) && cat > \"\$t\" && mv -fT \"\$t\" $quoted_patch" < "$patch" || return 1
+    fi
+    python3 - "$1" "$2" <<'RETRY_REQUEST' |
+import base64,json,sys
+from pathlib import Path
+print(json.dumps(dict(candidate=base64.b64encode(Path(sys.argv[1]).read_bytes()).decode(),baseline=base64.b64encode(Path(sys.argv[2]).read_bytes()).decode())))
+RETRY_REQUEST
+      $KW_SSH "python3 '$D/sup/packet_retry.py' stream '$KW_S'" | python3 "$D/sup/packet_retry.py" receive "$S"
+  else python3 "$D/sup/packet_retry.py" envelope "$S" "$1" "$2"; fi
+}
 queue_publish() { # Complete stdin becomes visible at one exact destination, atomically, without replacement.
   local dest=$1 tmp rc
   mkdir -p "${dest%/*}" || return 1
   tmp=$(mktemp "${dest%/*}/.packet.XXXXXX") || return 1
   if cat > "$tmp" && [ -s "$tmp" ]; then
+    local baseline=${PRIO_SRC:-${PRIO_TAKEN:-${PRIO_FILE:-}}} sealed
+    if [ -n "$baseline" ] && [ -s "$baseline" ]; then
+      sealed=$(mktemp "${dest%/*}/.retry.XXXXXX") || return 1
+      retry_envelope "$tmp" "$baseline" > "$sealed" || { rm -f "$tmp" "$sealed"; return 1; }
+      mv "$sealed" "$tmp" || return 1
+    fi
     ln "$tmp" "$dest"; rc=$?
   else rc=1; fi
   rm -f "$tmp"; return "$rc"
+}
+packet_branches() { # One explicit agreed base/work pair; Git validates ref syntax.
+  python3 - "$1" <<'PYBRANCHES'
+from pathlib import Path
+import re, subprocess, sys
+try:
+    text = Path(sys.argv[1]).read_text()
+    values = []
+    codes = re.findall(r'^TASK_CODE: *([A-Za-z0-9][A-Za-z0-9._-]*) *$', text, re.M)
+    # Existing owner default c6769881753, already delivered by the task prompt:
+    # absent administrative fields mean main / codex/<task-code lowercase>.
+    defaults = {'BASE_BRANCH':'main', 'WORK_BRANCH':'codex/'+codes[0].lower()} if len(codes)==1 else {}
+    for field in ('BASE_BRANCH', 'WORK_BRANCH'):
+        matches = re.findall(r'^'+field+r':([^\r\n]*)$', text, re.M)
+        if not matches and field in defaults: matches = [defaults[field]]
+        if len(matches) != 1: raise ValueError('one explicit '+field+' required')
+        value = matches[0].strip()
+        if (not value or value.startswith('-') or re.search(r'\s', value) or
+                subprocess.run(['git','check-ref-format','refs/heads/'+value], capture_output=True).returncode):
+            raise ValueError('invalid '+field)
+        values.append(value)
+    if values[0] == values[1]: raise ValueError('base and work branches must differ')
+    print(*values)
+except (OSError, ValueError) as error:
+    sys.exit(str(error))
+PYBRANCHES
+}
+packet_observation() { # packet, prior checksum, additive GATE-MERGED values
+  local packet=$1 before=$2 gates=$3 tmp
+  case "$packet" in "$S/priority-task.md"|"$S/priority-queue/"*|"$S/dedicated-queue/"*) ;; *) return 0 ;; esac
+  (
+    flock -w 30 6 || exit 1
+    [ "$(sha256sum "$packet")" = "$before" ] || exit 1
+    tmp=$(mktemp "${packet%/*}/.prerequisite.XXXXXX") || exit 1
+    { head -1 "$packet"; printf 'GATE-MERGED: %s\n' "$gates"; tail -n +2 "$packet" | sed '/^GATE-MERGED:/d'; } > "$tmp" &&
+      retry_envelope "$tmp" "$packet" > "$tmp.issued" && mv -fT "$tmp.issued" "$packet" || { rm -f "$tmp"; exit 1; }
+  ) 6> "$D/.prep-packet.lock"
 }
 packet_admit() { # Every route checks the exact reserved bytes at the final handoff.
   PACKET_ADMISSION_GATES=""
@@ -328,9 +421,26 @@ packet_admit() { # Every route checks the exact reserved bytes at the final hand
   if [ -z "${DED:-}" ] && [ -n "$(find "$S/pause-new-prs" -mmin -360 2>/dev/null)" ]; then
     case "${pause_source##*/}" in 00-*.md|01-*.md) ;; *) return 1 ;; esac
   fi
+  python3 - "$D/sup" "$S" "$1" <<'CHECK_TERMINAL' || return 1
+import sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+from task_terminal import problem
+reason=problem(sys.argv[2],Path(sys.argv[3]).read_bytes())
+if reason:sys.exit(reason)
+CHECK_TERMINAL
   local packet=$1 family=${2:-} tc d g st titles a1 open_a1 claimed_a1 src f fpat
+  local controls; controls=$(packet_control "$packet") || return 1
   tc=$(sed -n 's/^TASK_CODE: *//p' "$packet" | head -1)
   [ -n "$tc" ] || return 1
+  local canonical_prs
+  canonical_prs=$(gh pr list -R "$R" --state open --limit 200 --json title,body,headRefName) || return 1
+  python3 - "$tc" "$canonical_prs" <<'TASK_IDENTITY' || return 1
+import json,re,sys
+rows=json.loads(sys.argv[2]);code=sys.argv[1]
+if not isinstance(rows,list) or len(rows)>=200:raise ValueError('incomplete active task census')
+if any('('+code+')' in row.get('title','') or re.search(r'^TASK_CODE: *'+re.escape(code)+r' *$',row.get('body',''),re.M) for row in rows):sys.exit(1)
+TASK_IDENTITY
   if [ -n "$family" ]; then
     case "$tc" in "$family"*) ;; *) return 1 ;; esac
     titles=$(gh pr list -R "$R" --state open --limit 100 --json title --jq '.[].title') || return 1
@@ -340,15 +450,15 @@ packet_admit() { # Every route checks the exact reserved bytes at the final hand
       case "$tc" in "$d"*) return 1 ;; esac
     done
   fi
-  for g in $(sed -n 's/^GATE-MERGED: *//p' "$packet"); do
+  for g in $(printf '%s\n' "$controls" | sed -n 's/^GATE-MERGED: *//p'); do
     st=$(gh pr view "$g" -R "$R" --json state --jq .state) || return 1
     case "$st" in MERGED|CLOSED) ;; *) return 1 ;; esac
   done
-  for g in $(sed -n 's/^GATE-TASK-MERGED: *//p' "$packet"); do
+  for g in $(printf '%s\n' "$controls" | sed -n 's/^GATE-TASK-MERGED: *//p'); do
     titles=$(gh pr list -R "$R" --state merged --search "$g in:title" --limit 20 --json title --jq '.[].title') || return 1
     printf '%s\n' "$titles" | grep -qF "($g)" || return 1
   done
-  for a1 in $(sed -n 's/^GATE-A1-DONE: *//p' "$packet"); do
+  for a1 in $(printf '%s\n' "$controls" | sed -n 's/^GATE-A1-DONE: *//p'); do
     [[ "$a1" =~ ^A1-[0-9]+$ ]] || return 1
     GH_NOCACHE=1 gh api "repos/$R/contents/docs/architecture/A1_STATUS.md?ref=main" --jq .content | base64 --decode | grep -qE "^\| $a1 \| DONE \|" || return 1
   done
@@ -371,12 +481,15 @@ packet_admit() { # Every route checks the exact reserved bytes at the final hand
     titles=$(gh pr list -R "$R" --state open --limit 200 --json title --jq '.[].title') || return 1
     printf '%s\n' "$titles" | grep -q "FOLLOWUP-$src" && return 1
   fi
+  A1_CAP="${A1_CAP:-4}" SLOT="$SLOT" python3 "$D/sup/queue_readiness.py" "$packet" "$S" --family "$family" --source-name "${pause_source##*/}" > /dev/null
+  local readiness_rc=$?
   # queue-gate's legacy writer runs on a private observation copy. It cannot
   # mutate the admitted packet; only a validated additive wait gate is returned.
-  local observation rc
+  local observation rc observed_before
+  observed_before=$(sha256sum "$packet") || return 1
   observation=$(mktemp "$S/.admission-observation.XXXXXX") || return 1
   cp "$packet" "$observation" || { rm -f "$observation"; return 1; }
-  bash "$D/sup/queue-gate.sh" "$observation" > /dev/null; rc=$?
+  PILOT_QUEUE_OBSERVATION=1 bash "$D/sup/queue-gate.sh" "$observation" > /dev/null; rc=$?
   PACKET_ADMISSION_GATES=$(python3 - "$packet" "$observation" <<'PYOBSERVATION'
 from pathlib import Path
 import re, sys
@@ -394,10 +507,44 @@ except (OSError, ValueError) as error:
     sys.exit(str(error))
 PYOBSERVATION
   ) || { rm -f "$observation"; return 1; }
-  rm -f "$observation"; return "$rc"
+  rm -f "$observation"
+  if [ -n "$PACKET_ADMISSION_GATES" ] && [ -z "${PACKET_RESERVATION_SOURCE:-}" ]; then
+    packet_observation "$packet" "$observed_before" "$PACKET_ADMISSION_GATES" || return 1
+  fi
+  [ "$readiness_rc" = 0 ] || return 1
+  return "$rc"
+
+}
+task_lease() {
+  local op=$1; shift
+  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+    local quoted; printf -v quoted '%q ' "$@"
+    $KW_SSH "python3 '$D/sup/task_custody.py' '$op' '$KW_S' $quoted"
+  else python3 "$D/sup/task_custody.py" "$op" "$S" "$@"; fi
+}
+task_release() {
+  local packet=${PRIO_TAKEN:-${PRIO_FILE:-}} record sid generation
+  if [ -z "${TASK_LEASE_RECORD:-}" ] && [ -s "$S/task-lease-slot$SLOT.json" ]; then
+    TASK_LEASE_RECORD=$(python3 - "$S/task-lease-slot$SLOT.json" "$$" <<'LEASE_RECORD'
+import json,sys
+r=json.load(open(sys.argv[1]))
+if r['identity']['pid']==int(sys.argv[2]):print(json.dumps(r))
+LEASE_RECORD
+    )
+  fi
+  [ -n "${TASK_LEASE_RECORD:-}" ] || return 0
+  sid=$(printf '%s' "$TASK_LEASE_RECORD" | python3 -c 'import json,sys;print(json.load(sys.stdin)["task_code"])') || return 1
+  generation=$(printf '%s' "$TASK_LEASE_RECORD" | python3 -c 'import json,sys;print(json.load(sys.stdin)["generation"])') || return 1
+  if [ -n "${newpr:-}" ]; then task_lease update "$sid" "$generation" "{\"phase\":\"bound\",\"pr\":$newpr}" >/dev/null
+  elif [ -n "${TASK_INCIDENT:-}" ]; then task_lease update "$sid" "$generation" "{\"phase\":\"terminal-held\",\"incident\":\"$TASK_INCIDENT\"}" >/dev/null
+  elif [ -n "${TASK_START_HEAD:-}${TASK_HAS_EFFECTS:-}" ]; then task_lease update "$sid" "$generation" '{"phase":"recovery-required"}' >/dev/null
+  else task_lease update "$sid" "$generation" '{"phase":"recovery-required"}' >/dev/null; fi
+  rm -f "$S/task-lease-slot$SLOT.json"
 }
 packet_reserve() { # Serialize only packet reservations; PR selection uses claim.sh.
   local source=$1 family=${2:-} dest snap
+  task_lease reconcile selected < "$source" >/dev/null || return 1
+  export TASK_OWNER_PID=$$
   local PACKET_RESERVATION_SOURCE=$1
   local PACKET_ADMISSION_GATES=""
   (
@@ -405,6 +552,10 @@ packet_reserve() { # Serialize only packet reservations; PR selection uses claim
     if [ -z "${DED:-}" ] && [ -n "$(find "$S/pause-new-prs" -mmin -360 2>/dev/null)" ]; then
       case "${source##*/}" in 00-*.md|01-*.md) ;; *) exit 1 ;; esac
     fi
+    local custody identity
+    identity=$(python3 -c 'import json,os,psutil,time;from pathlib import Path;print(json.dumps(dict(pid=int(os.environ["TASK_OWNER_PID"]),boot=Path("/proc/sys/kernel/random/boot_id").read_text().strip(),created=psutil.Process(int(os.environ["TASK_OWNER_PID"])).create_time(),observed=time.time())))') || exit 1
+    custody=$(task_lease reserve "${BALOOT_HOST:-khalidWorks}" "$$" "$identity" < "$source") || exit 1
+    printf '%s\n' "$custody" > "$S/task-lease-slot$SLOT.json" || exit 1
     dest=$(mktemp "$S/priority-task.inflight-slot$SLOT-${source##*/}.XXXXXX.md") || exit 1
     mv -T "$source" "$dest" || { rm -f "$dest"; exit 1; }
     snap=$(mktemp "$S/.reserved.XXXXXX") || exit 1
@@ -412,11 +563,18 @@ packet_reserve() { # Serialize only packet reservations; PR selection uses claim
     if ! packet_admit "$dest" "$family" || ! cmp -s "$dest" "$snap"; then
       if [ -n "${PACKET_ADMISSION_GATES:-}" ] && cmp -s "$dest" "$snap"; then
         { head -1 "$dest"; printf 'GATE-MERGED: %s\n' "$PACKET_ADMISSION_GATES"; tail -n +2 "$dest" | sed '/^GATE-MERGED:/d'; } > "$snap" || exit 1
+        retry_envelope "$snap" "$dest" > "$snap.issued" && mv "$snap.issued" "$snap" || exit 1
       fi
       # Return the original bytes if an admission tool changed its input.
       if [ ! -e "$source" ]; then mv -T "$snap" "$source"
       else queue_publish "$(rq_dir "$snap")/00-admission-held-slot$SLOT-$(basename "$dest")" < "$snap"; fi
-      rm -f "$snap" "$dest"; exit 1
+      rm -f "$snap" "$dest"
+      local lease_sid lease_generation
+      lease_sid=$(printf '%s' "$custody" | python3 -c 'import json,sys;print(json.load(sys.stdin)["task_code"])') || exit 1
+      lease_generation=$(printf '%s' "$custody" | python3 -c 'import json,sys;print(json.load(sys.stdin)["generation"])') || exit 1
+      task_lease update "$lease_sid" "$lease_generation" '{"phase":"released"}' >/dev/null || exit 1
+      rm -f "$S/task-lease-slot$SLOT.json"
+      exit 1
     fi
     rm -f "$snap"
     chmod 400 "$dest" || exit 1
@@ -431,9 +589,12 @@ mirror_esc() {
     || log "PR #$p: could not mirror the escalation to khalidWorks"
 }
 . /home/khalid/work/baloot-autopilot3/gate.sh
+# Preserve the existing executor; local_gate below adds an exact execution receipt.
+eval "$(declare -f local_gate | sed '1s/local_gate/prep_local_gate/')"
 # Lesson 204 (owner 2026-11-10 «طبقه»): one review batch per head (pre-review + Luna + cloud auto-review + Codex bot in parallel, ONE fix round).
 . /home/khalid/work/baloot-autopilot3/sup/review-batch.sh
-log() { echo "$(date -u +%FT%TZ) [prep$SLOT] $*" >> "$LOG"; }
+ATTEMPT_ID=$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
+log() { echo "$(date -u +%FT%TZ) [prep$SLOT] $* attempt=${ATTEMPT_ID}" >> "$LOG"; }
 # Baloot port: initialize private state and run roots before claiming a PR or creating a worktree.
 mkdir -p "$S" "$D/baloot-runs" "$S/claims"
 SHADOW_LOG=$LOG; export SHADOW_LOG
@@ -456,23 +617,57 @@ if [ ! -x "$PGBIN/initdb" ] && [ -x "$HOME/opt/pg18/usr/lib/postgresql/18/bin/in
   PGBIN=$HOME/opt/pg18/usr/lib/postgresql/18/bin
   export LD_LIBRARY_PATH="$HOME/opt/pg18/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi
-pg_stop() { [ -n "$PGD" ] && [ -f "$PGD/postmaster.pid" ] && "$PGBIN/pg_ctl" -D "$PGD" -m immediate stop > /dev/null 2>&1; [ -n "$PGD" ] && { [ -L "$PGD" ] && rm -rf "$(readlink -f "$PGD")"; rm -rf "$PGD"; }; PGD=""; }
+PGBIN=$(python3 "$D/sup/host_prerequisites.py" --pgbin)
+
+pg_stop() {
+  [ -n "${PGD:-}" ] || return 0
+  local actual=$PGD
+  [ ! -L "$PGD" ] || actual=$(readlink -f "$PGD") || return 1
+  if [ -f "$PGD/postmaster.pid" ]; then
+    python3 "$D/sup/preparation_stage.py" "$S" postgres-stop 90 "$PGBIN/pg_ctl" -D "$PGD" -m immediate stop >/dev/null 2>&1 || return 1
+  fi
+  [ -z "${PG_RESOURCE_FD:-}" ] || resource_release "$PG_RESOURCE_FD"
+  PG_RESOURCE_FD=""
+  if [ -d "$actual" ]; then python3 "$D/sup/resource_lifetime.py" retire "$actual" || return 1; fi
+  [ ! -L "$PGD" ] || rm -- "$PGD"
+  PGD=""
+}
+
 pg_start() { # run dir -> exports DATABASE_URL on success
   local w=$1 port p
   [ -x "$PGBIN/initdb" ] || return 1
   # A run killed hard (timeout -9) can leave its cluster running: stop every leftover of this slot first.
-  for p in "$D"/baloot-runs/prep"$SLOT".*/pgdata/postmaster.pid; do [ -f "$p" ] && "$PGBIN/pg_ctl" -D "${p%/postmaster.pid}" -m immediate stop > /dev/null 2>&1; done
+  # Prior runs retain their own PostgreSQL custody; cleanup never stops another
+  # server based on a directory name or its age.
+
   port=""; for p in $(seq $((56400 + SLOT * 10)) $((56409 + SLOT * 10))); do ss -ltn | grep -q "127.0.0.1:$p " || { port=$p; break; }; done
   [ -n "$port" ] || return 1
   PGD="$w/pgdata"
+  mkdir -p "$w/pgsocket" || return 1
+  chmod 700 "$w/pgsocket"
   # Lesson 75 item 4: the throwaway test cluster lives in RAM (/dev/shm) when >= 4 GB is free; $w/pgdata is a symlink so every
   # existing path (cleanup loop, unix socket dir) keeps working. Falls back to disk otherwise.
   if [ "$(df -Pk /dev/shm 2>/dev/null | awk 'NR==2{print $4}')" -ge 4194304 ] 2>/dev/null; then
     mkdir -p "/dev/shm/baloot-pg/$(basename "$w")" && ln -sfn "/dev/shm/baloot-pg/$(basename "$w")" "$PGD"
   fi
-  "$PGBIN/initdb" -D "$PGD" -U baloot_ci --auth=trust -E UTF8 --locale=C.UTF-8 > "$w/pg-init.log" 2>&1 || { pg_stop; return 1; }
-  "$PGBIN/pg_ctl" -D "$PGD" -l "$w/pg.log" -w -t 60 -o "-p $port -c listen_addresses=127.0.0.1 -c unix_socket_directories=$PGD -c shared_buffers=64MB -c max_connections=60 -c fsync=off -c synchronous_commit=off -c full_page_writes=off" start > /dev/null 2>&1 || { pg_stop; return 1; }
+  mkdir -p "$PGD" || return 1
+  resource_lease "$(readlink -f "$PGD")" owner || return 1
+  PG_RESOURCE_FD=$RESOURCE_LEASE_LAST_FD
+  rm -f "$PGD/.resource-owner.json"
+  python3 "$D/sup/preparation_stage.py" "$S" postgres-init 120 "$PGBIN/initdb" -D "$PGD" -U baloot_ci --auth=trust -E UTF8 --locale=C.UTF-8 > "$w/pg-init.log" 2>&1 || { pg_stop; return 1; }
+  python3 - "$PGD" <<'PG_OWNER'
+import json,os,sys
+from pathlib import Path
+p=Path(sys.argv[1]).resolve();(p/'.resource-owner.json').write_text(json.dumps(dict(version=1,path=str(p.absolute()),uid=os.getuid())))
+PG_OWNER
+  python3 "$D/sup/preparation_stage.py" "$S" postgres-start 90 "$PGBIN/pg_ctl" -D "$PGD" -l "$w/pg.log" -w -t 60 -o "-p $port -c listen_addresses=127.0.0.1 -c unix_socket_directories=$w/pgsocket -c shared_buffers=64MB -c max_connections=60 -c fsync=off -c synchronous_commit=off -c full_page_writes=off" start > /dev/null 2>&1 || { pg_stop; return 1; }
   "$PGBIN/createdb" -h 127.0.0.1 -p "$port" -U baloot_ci "baloot_tmp_prep${SLOT}" || { pg_stop; return 1; }
+  python3 - "$w" "$port" "$SLOT" <<'DB_CAPABILITY'
+import json,os,sys
+from pathlib import Path
+w=Path(sys.argv[1]).resolve()
+(w/'disposable-db.json').write_text(json.dumps(dict(version=1,workspace=str(w),directory=str(w/'pgsocket'),database='baloot_tmp_prep'+sys.argv[3],port=int(sys.argv[2]),owner_uid=os.getuid())))
+DB_CAPABILITY
   export DATABASE_URL="postgresql://baloot_ci:baloot_ci@127.0.0.1:$port/baloot_tmp_prep${SLOT}?schema=public"
   export BALOOT_DISPOSABLE_DATABASE=1  # explicit opt-in for test DB guards (supervisor 2026-10-30, #1745)
   export BALOOT_LOCAL_PG_PORT=$port
@@ -484,12 +679,10 @@ load5=$(cut -d' ' -f2 /proc/loadavg); cores=$(nproc)
 allowed=$(awk -v l="$load5" -v c="$cores" 'BEGIN { if (l < 1.25*c) print 6; else if (l < 1.75*c) print 4; else print 2 }')
 # Supervisor 2026-10-30 (owner: link all agents so they ease off together): the shared load governor (governor.py, every minute: kernel
 # pressure + load) decides the allowed slots and the vitest worker cap; the old load5 rule above stays as the fallback if the file is stale.
-gov_workers=4
-if [ -r "$S/load-level" ]; then
-  read -r gov_level gov_slots gov_workers gov_updated < <(bash -c '. "$1"; echo "$LEVEL $SLOTS $VITEST_WORKERS $UPDATED"' _ "$S/load-level")
-  if [ -n "${gov_updated:-}" ] && [ $(( $(date +%s) - gov_updated )) -lt 300 ]; then allowed=$gov_slots; fi
-fi
-export VITEST_MAX_WORKERS=${gov_workers:-4}
+read -r gov_level allowed gov_workers < <(python3 "$D/sup/governor_snapshot.py" "$S/load-level")
+allowed=${allowed:-2}
+export VITEST_MAX_WORKERS=${gov_workers:-2}
+
 # Supervisor 2026-10-30 (root fix): the queue slot (BALOOT_QUEUE_SLOT, default 6) is the ONLY slot that opens new work from the
 # priority queue (owner 2026-10-28), so it is never paused; under load the highest-numbered FIX slots pause instead
 # (allowed 4 -> fix slots 1-3 + queue slot; allowed 2 -> fix slot 1 + queue slot).
@@ -623,7 +816,7 @@ prereview() { # pr -> 0 approved, 1 blocked (evidence written), 2 review could n
     rm -f "$S/last-block-$pr.md"
     # Evidence rule (supervisor 2026-10-25): publish every verdict, APPROVE included, so merge receipts cite a posted original.
     rsha=$(git -C "$W/repo" rev-parse HEAD 2>/dev/null)
-    gh pr comment "$pr" -R "$R" --body "Codex autopilot pre-review (APPROVE) on head \`${rsha}\`, net-diff patch-id \`${pid}\`:
+    lease_publish gh pr comment "$pr" -R "$R" --body "Codex autopilot pre-review (APPROVE) on head \`${rsha}\`, net-diff patch-id \`${pid}\`:
 
 $(head -c 6000 "$W/review.out")" > /dev/null || return 2
     python3 "$D/sup/merge_author.py" --author-only --state "$S" --pr "$pr" --head "$rsha" || return 2
@@ -634,7 +827,7 @@ $(head -c 6000 "$W/review.out")" > /dev/null || return 2
     { echo "# Why PR #$pr left the queue (review, $(date -u +%FT%TZ))"; cat "$W/review.out"; } > "$S/evidence-$pr.md"
     { git -C "$W/repo" rev-parse HEAD; cat "$W/review.out"; } > "$S/last-block-$pr.md"
     rb_block "$pr" "$W/review.out"  # lesson 204: no fix round until the cloud auto-review and the bot reported on this head (max 40 min)
-    gh pr comment "$pr" -R "$R" --body "Codex autopilot pre-review:
+    lease_publish gh pr comment "$pr" -R "$R" --body "Codex autopilot pre-review:
 
 $(head -c 6000 "$W/review.out")" > /dev/null
     log "PR #$pr pre-review blocked"
@@ -660,16 +853,17 @@ mark_prepared() { # pr: pre-review, then prepared (draft) or back to needs-fix
   local pr=$1 rc
   # prereview completes self-check repairs, publishes and verifies their HEAD
   # before collecting review metadata. Do not reject a local repair before that.
+  claim_fence "$pr" || return 1
   prereview "$pr"; rc=$?
   if [ "$rc" = 1 ]; then
     gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null
   elif [ "$rc" = 0 ] && published_head_matches "$pr"; then
-    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:needs-fix --add-label autopilot:prepared > /dev/null
+    lease_publish gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:needs-fix --add-label autopilot:prepared > /dev/null
     # Owner 2026-11-04 07:05Z («نعم طبقه»): request the Codex bot review as soon as a PR is prepared, so its findings are
     # fixed while the PR waits in the queue instead of costing a merge-slot round (28 of 45 send-backs on 2026-11-03/04).
     local hs; hs=$(gh pr view "$pr" -R "$R" --json headRefOid --jq .headRefOid 2>/dev/null)
     if [ -n "$hs" ] && [ ! -e "$S/botreq-$hs" ]; then
-      gh pr comment "$pr" -R "$R" --body "@codex review" > /dev/null && touch "$S/botreq-$hs" && log "PR #$pr prepared: early Codex bot review requested on ${hs:0:8}"
+      lease_publish gh pr comment "$pr" -R "$R" --body "@codex review" > /dev/null && touch "$S/botreq-$hs" && log "PR #$pr prepared: early Codex bot review requested on ${hs:0:8}"
     fi
   else
     log "PR #$pr: publication/review could not be established; no prepared handoff"
@@ -707,19 +901,68 @@ task_incident() { # reason, invocation/task starting commit; preserve each task 
   path="$S/ESCALATE-task-${recovery##*/}"
   printf 'TASK RECOVERY: %s; recovery=%s; pr=%s\n' "$reason" "$recovery" "${fixpr:-${adopt:-${newpr:-}}}" > "$recovery/escalation"
   ln "$recovery/escalation" "$path" || return 1
+  if [ -z "${fixpr:-${adopt:-}}" ] && [ -s "$recovery/packet.md" ]; then
+    python3 - "$D/sup" "$S" "$recovery/packet.md" "$reason" "$recovery" <<'TERMINAL_HOLD' || return 1
+import sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+from task_terminal import hold
+from task_custody import code
+raw=Path(sys.argv[3]).read_bytes()
+try:code(raw.decode())
+except ValueError:pass # unbound recovery remains escalated; no task identity can be reselected
+else:
+    import fcntl
+    with (Path(sys.argv[2])/'.claimlock.mutex').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX);hold(sys.argv[2],raw,sys.argv[4],sys.argv[5])
+TERMINAL_HOLD
+  fi
   TASK_INCIDENT=$recovery
   log "task requires recovery: $reason; retained $recovery"
   wake_sup "task-${recovery##*/}" "Incomplete task: $reason. Durable incident $path"
   return "$rc"
 }
+writer_admission_before() { # Every implementation/conflict/self-check/gate/hook writer enters here.
+  case "${ISOLATION_FLOW:-prep-implementation}" in prep-library|prep-review) return 0 ;; esac
+  local pr=${fixpr:-${adopt:-}} identity old="$W/writer-admission-before.md"
+  claim_fence "$pr" || return 1
+  if [ -n "$pr" ] && [ -z "${LA_TC:-}" ]; then
+    la_load_pr "$pr" || return 1
+    [ -n "${LA_TC:-}" ] || la_transition_pr "$pr" legacy || return 1
+  fi
+  [ -n "${LA_TC:-}" ] && [ -s ".autopilot/$LA_TC-libadmit.md" ] || return 1
+  if [ -s "$W/libadmit-frozen.md" ]; then cmp -s "$W/libadmit-frozen.md" ".autopilot/$LA_TC-libadmit.md" || return 1; fi
+  cp ".autopilot/$LA_TC-libadmit.md" "$old" || return 1
+  { printf 'PHASE A for the following writer: read the task/evidence, then APPEND only missing LIBRARY_ADMISSION entries to .autopilot/%s-libadmit.md. Preserve every existing byte. No source, test, task/input, commit or body edits. If no new API is needed leave it unchanged. STATE: DEPENDENCY_REQUEST if unavailable.\n' "$LA_TC"
+    cat "$2"; } > "$W/writer-admission.md"
+  identity=$(phase_a_identity ".autopilot/$LA_TC-libadmit.md") || return 1
+  ISOLATION_FLOW=prep-library EFFORT=medium codex_run "$1" "$W/writer-admission.md" "$W/writer-admission.out"
+  [ "$(phase_a_identity ".autopilot/$LA_TC-libadmit.md")" = "$identity" ] || return 1
+  cmp -s -n "$(stat -c %s "$old")" "$old" ".autopilot/$LA_TC-libadmit.md" || return 1
+  ! grep -qE '^STATE: *DEPENDENCY_REQUEST' ".autopilot/$LA_TC-libadmit.md" "$W/writer-admission.out" || return 1
+  if ! cmp -s "$old" ".autopilot/$LA_TC-libadmit.md"; then
+    la_archive "$LA_TC" shared-writer-phaseA "$pr" || return 1
+    LA_NEW=1
+  fi
+  # Verify the persisted archive even when this writer required no new entry.
+  [ "$(la_get "$LA_TC/latest.md" | sha256sum | cut -d' ' -f1)" = "$(sha256sum ".autopilot/$LA_TC-libadmit.md" | cut -d' ' -f1)" ] || return 1
+  cp ".autopilot/$LA_TC-libadmit.md" "$W/libadmit-frozen.md" || return 1
+  printf '\nFrozen pre-code admission: .autopilot/%s-libadmit.md. Do not edit it; if an API is missing report LIBRARY_ADMISSION_MISSING and leave that part unchanged.\n' "$LA_TC" >> "$2"
+}
+writer_admission_after() {
+  case "${ISOLATION_FLOW:-prep-implementation}" in prep-library|prep-review) return 0 ;; esac
+  cmp -s "$W/libadmit-frozen.md" ".autopilot/$LA_TC-libadmit.md"
+}
 codex_run() { # dir, prompt-file, out-file
   local _cl0 _crc _start; _start=$(git -C "$1" rev-parse HEAD) || return 1
+  writer_admission_before "$1" "$2" || { task_incident admission-before-writer "$_start"; exit 0; }
   _cl0=$(stat -c %s "$3.log" 2>/dev/null || echo 0)
   timeout 5400 nice -n 15 python3 /home/khalid/work/baloot-autopilot3/sup/isolate.py --flow "${ISOLATION_FLOW:-prep-implementation}" --workspace "$W" --docs -- codex exec --skip-git-repo-check -m "${CODEX_MODEL:-$MODEL}" -c model_reasoning_effort="${EFFORT:-medium}" \
     -c sandbox_workspace_write.network_access=true --add-dir "$W/gitdir" --add-dir "$W" --add-dir "$HOME/.cache/baloot-gate-slots" "${DOCS_FLAGS[@]}" \
     -s workspace-write -C "$1" -o "$3" - < <(cat "$2" "$D/rules/reuse-before-invent.md" "$D/rules/library-docs.md" "$D/rules/before-push.md" "$D/rules/heavy-check-lock.md" "$D/rules/standing-lessons.md" $( [ -s "$S/ci-feedback-learned.md" ] && echo "$S/ci-feedback-learned.md" )) >> "$3.log" 2>&1
   _crc=$?
   CODEX_LOG_OFFSET=$_cl0; CODEX_RUN_RC=$_crc
+  writer_admission_after || { task_incident frozen-admission-changed "$_start"; exit 0; }
   # A session banner proves launch only. Partial/timed-out tasks cannot authorize
   # any consumer of phase-A artifacts, commits, reviews or publication.
   if [ "$_crc" != 0 ] || [ ! -s "$3" ] || ! python3 "$D/sup/launch_accounting.py" --session-ran "$3.log" "$_cl0" "$_crc"; then
@@ -756,8 +999,22 @@ except (OSError, ValueError, UnicodeError, RecursionError):
 PYVERDICT
 }
 
+capture_existing_exit() { # Keep unpublished repair custody on every terminal exit.
+  [ -n "${FIX_START_HEAD:-}" ] && [ -n "${FIX_REPO:-}" ] || return 0
+  [ -z "${TASK_INCIDENT:-}" ] || return 0
+  (
+    cd "$FIX_REPO" || exit 1
+    if [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$br")" ] &&
+        git diff --quiet && git diff --cached --quiet &&
+        [ -z "$(git ls-files --others --exclude-standard)" ]; then return 0; fi
+    task_incident "existing-pr-${fixpr:-unknown}-terminal-exit" "$FIX_START_HEAD"
+  )
+}
 fix_escalate() {
   local kind="$1" detail="$2"
+  task_incident "existing-pr-$fixpr-$kind" "${FIX_START_HEAD:-origin/$br}" || {
+    log "INFRA: terminal repair capture incomplete; original work retained in $PWD"
+  }
   if declare -F nochange_verdict_round > /dev/null; then nochange_verdict_round "$fixpr" "$br" scope; fi
   { echo "# Why PR #$fixpr needs the supervisor ($kind, $(date -u +%FT%TZ))"; printf '%s\n' "$detail"; cat "$S/evidence-$fixpr.md" 2>/dev/null; } > "$S/evidence-$fixpr.md.tmp"
   mv "$S/evidence-$fixpr.md.tmp" "$S/evidence-$fixpr.md"
@@ -788,7 +1045,7 @@ cap=0; [ $(( merged + inflight )) -ge "$GOAL" ] && cap=1
 # Prep never removes a working marker or label based on an earlier liveness observation.
 # Baloot port (one pilot, two hosts): an atomic cross-host PR claim. Every slot on either host claims a PR by mkdir of
 # claimlock-<pr> in the khalidWorks state dir (sknana reaches it over the existing link key), so two hosts never work one PR.
-KW_SSH="timeout 60 ssh -i /home/khalid/.ssh/id_ed25519_khalidworks -p 2222 -o BatchMode=yes -o ConnectTimeout=10 khalid@192.168.100.100"
+export KW_SSH="timeout 60 ssh -i /home/khalid/.ssh/id_ed25519_khalidworks -p 2222 -o BatchMode=yes -o ConnectTimeout=10 khalid@192.168.100.100"
 KW_S=/home/khalid/work/baloot-autopilot3/baloot-state
 # Supervisor 2026-11-08 (lesson 35): clean-runs.sh was only started by baloot.sh (merge slot, khalidWorks only), so sknana never
 # cleaned and kept 183 finished run dirs (clone + node_modules each) on its HDD. Prep slots on any host other than khalidWorks start it
@@ -823,11 +1080,20 @@ prep_gate_and_fix() { # Retain the existing gate; reuse its pass only for its ex
   head=$(git rev-parse HEAD) && base=$(git rev-parse origin/main) || return 1
   record_gate_pass || return 1
   final=changed; if [ -n "$key" ]; then final=$(publication_gate --key) || return 1; fi
-  if [ "$final" = "$key" ]; then printf '%s\n' "$key" > "$W/publication-gate-head"; else rm -f "$W/publication-gate-head"; fi
+  if [ "$(cat "$W/publication-gate-head" 2>/dev/null)" = "$final" ] || [ "$final" = "$key" ]; then printf '%s\n' "$final" > "$W/publication-gate-head"; else rm -f "$W/publication-gate-head"; fi
+}
+local_gate() { # Each real execution publishes only its unchanged final-input receipt.
+  local before after rc
+  before=$(publication_gate --key) || return 1
+  prep_local_gate; rc=$?
+  [ "$rc" = 0 ] || { rm -f "$W/publication-gate-head"; return "$rc"; }
+  after=$(publication_gate --key) || return 1
+  [ "$before" = "$after" ] && git diff --quiet && git diff --cached --quiet || return 1
+  printf '%s\n' "$after" > "$W/publication-gate-head"
 }
 publication_gate() { # Verification belongs to the final clean HEAD, after any self-check repair.
   local head base key mode=full policy final f cp=${pr:-${fixpr:-${adopt:-}}}
-  setup_tree || return 1
+  setup_tree || return 2
   git diff --quiet && git diff --cached --quiet || {
     log "publication refused: uncommitted repair retained; commit must succeed first"; return 1;
   }
@@ -846,6 +1112,7 @@ publication_gate() { # Verification belongs to the final clean HEAD, after any s
   if ! local_gate; then
     git diff --binary origin/main > "$W/publication-gate-failed.patch"
     log "publication refused: final local gate failed; work and logs retained in $W"
+    if gate_only_infra "$W/gate.log"; then return 2; fi
     return 1
   fi
   [ "$(git rev-parse HEAD)" = "$head" ] && git diff --quiet && git diff --cached --quiet || return 1
@@ -855,6 +1122,7 @@ publication_gate() { # Verification belongs to the final clean HEAD, after any s
   printf '%s\n' "$key" > "$W/publication-gate-head"
 }
 published_head_matches() { # Full local == remote branch == fresh PR head before review/labels.
+  claim_fence "${1:-${fixpr:-${adopt:-}}}" || return 1
   local pr=${1:-} branch head remote prhead
   branch=$(git branch --show-current) && [ -n "$branch" ] || return 1
   head=$(git rev-parse HEAD) || return 1
@@ -879,6 +1147,7 @@ ensure_draft() {
 
 gpush() {
   local draft_pr=${fixpr:-${adopt:-${newpr:-}}}
+  claim_fence "${fixpr:-${adopt:-}}" || return 1
   [ -z "$draft_pr" ] || ensure_draft "$draft_pr" || return 1
   author_selfcheck "${fixpr:-${adopt:-${newpr:-}}}" || return 1
   publication_gate || return 1
@@ -896,7 +1165,8 @@ gpush() {
     fi
   fi
   for i in 1 2 3 4 5 6; do
-    out=$(git push "$@" 2>&1); rc=$?
+    claim_fence "${fixpr:-${adopt:-}}" || return 1
+    out=$(lease_publish git push "$@" 2>&1); rc=$?
     [ "$rc" = 0 ] && {
       [ -n "$out" ] && printf '%s\n' "$out"
       published_head_matches "${fixpr:-${adopt:-${newpr:-}}}" || return 1
@@ -922,8 +1192,43 @@ wake_sup() { # <dedupe-key> <message>
     systemd-run --user --collect --quiet bash "$D/sup/wake-supervisor.sh" "$k" "$m" > /dev/null 2>&1 || true
   fi
 }
-claim_pr() { if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash /home/khalid/work/baloot-autopilot3/sup/claim.sh claim $1 sknana $$"; else bash "$D/sup/claim.sh" claim "$1" khalidWorks $$; fi; }
-release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash /home/khalid/work/baloot-autopilot3/sup/claim.sh release $1 sknana $$" 2>/dev/null; else bash "$D/sup/claim.sh" release "$1" khalidWorks $$; fi; true; }
+lifecycle() { # Authoritative host; each operation takes the central claim mutex.
+  local op=$1 pr=$2 sig=${3:-}
+  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+    $KW_SSH "python3 '$D/sup/pr_lifecycle.py' '$KW_S' '$pr' '$op' '$sig' sknana '$$' '${CLAIM_GENERATION:-}'"
+  else python3 "$D/sup/pr_lifecycle.py" "$S" "$pr" "$op" "$sig" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi
+}
+lease_publish() { # Execute the mutation while the central claim mutex stays held.
+  local pr=${fixpr:-${adopt:-}}
+  if [ -z "$pr" ]; then "$@"; return; fi
+  if [ "$1" = gh ]; then shift; set -- bash -c 'gh "$@"' _ "$@"; fi
+  local -a args=(--state "$S" --pr "$pr" --host "${BALOOT_HOST:-khalidWorks}" --pid $$ --generation "${CLAIM_GENERATION:-}")
+  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then args=(--state "$KW_S" --pr "$pr" --host sknana --pid $$ --generation "${CLAIM_GENERATION:-}" --ssh "$KW_SSH"); fi
+  local expected_head=""
+  if [ "$1" = git ] && [ "${2:-}" = push ] && [ -n "${br:-}" ]; then expected_head=$(git rev-parse "origin/$br") || return 1
+  elif [ -d "${W:-/nonexistent}/repo" ]; then expected_head=$(git -C "$W/repo" rev-parse HEAD) || return 1; fi
+  [ -z "$expected_head" ] || args+=(--expected-head "$expected_head")
+  if [ "$1" = git ] && [ "${2:-}" = push ]; then args+=(--result-head "$(git rev-parse HEAD)"); fi
+  python3 "$D/sup/lease-publish.py" "${args[@]}" -- "$@"
+}
+claim_fence() {
+  local pr=${1:-${fixpr:-${adopt:-}}}
+  [ -n "$pr" ] || return 0
+  [ -n "${CLAIM_GENERATION:-}" ] || return 1
+  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+    $KW_SSH "bash '$D/sup/claim.sh' check '$pr' sknana '$$' '$CLAIM_GENERATION'"
+  else bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION"; fi
+}
+claim_pr() {
+  local boot created
+  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+    boot=$(cat /proc/sys/kernel/random/boot_id) || return 1
+    created=$(python3 -c 'import psutil,sys;print(psutil.Process(int(sys.argv[1])).create_time())' $$) || return 1
+    CLAIM_GENERATION=$($KW_SSH "bash '$D/sup/claim.sh' claim '$1' sknana '$$' '$boot' '$created'") || return 1
+  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim "$1" khalidWorks $$) || return 1; fi
+  [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]]
+}
+release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash /home/khalid/work/baloot-autopilot3/sup/claim.sh release $1 sknana $$ ${CLAIM_GENERATION:-}" 2>/dev/null; else bash "$D/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi; true; }
 
 refresh_claim_state() { # Never start a remote writer from partial/failed state reads.
   local snapshot rc
@@ -933,7 +1238,7 @@ import base64, hashlib, json, sys
 from pathlib import Path
 root, pr = Path(sys.argv[1]), sys.argv[2]
 def scan():
-    names = [f"evidence-{pr}.md", f"guidance-{pr}.md", f"owner-continue-{pr}",
+    names = [f"evidence-{pr}.md", f"evidence-{pr}.md.identity.json", f"pending-squash-{pr}.json", f"pending-squash-{pr}.bundle", f"guidance-{pr}.md", f"owner-continue-{pr}",
              f"fixcount-{pr}", f"github-ci-only-{pr}", "fix-round-limit",
              f"ESCALATE-{pr}"]
     names += sorted(p.name for p in root.glob(f"guidance-used-{pr}-*.md"))
@@ -1020,17 +1325,19 @@ owner_grant() { # Central claim-held owner action: operation, PR, exact head/che
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then runner=($KW_SSH python3 -); state=$KW_S; fi
   "${runner[@]}" "$D/sup" "$state" "$R" "$1" "$2" "$3" "$4" \
     "${BALOOT_OWNER_LEDGER:-/home/khalid/work/codex-tasks/claude-ledger.md}" \
-    "${OWNER_CHAIN:-/home/khalid/work/codex-tasks/owner-answers.chain.tsv}" <<'PYGRANT'
+    "${OWNER_CHAIN:-/home/khalid/work/codex-tasks/owner-answers.chain.tsv}" "${CLAIM_GENERATION:-}" "${5:-}" "${6:-}" "${7:-}" <<'PYGRANT'
 import fcntl, hashlib, json, os, re, sys
 from pathlib import Path, PurePosixPath
 sys.path.insert(0, sys.argv[1])
 from plan_owner import Owner, PAIR, AFFIRM
-state, repo, operation, pr, binding, cap, ledger, chain = sys.argv[2:]
+state, repo, operation, pr, binding, cap, ledger, chain, generation, result, branch, bundle_digest = sys.argv[2:]
 try:
+    verify_only=operation=='verify-squash'
+    if verify_only:operation='squash'
     if operation not in {'squash', 'continue', 'scope'} or not pr.isdecimal(): raise ValueError('invalid owner action')
     state = Path(state)
     marker = state / ({'squash': 'squash-', 'continue': 'owner-continue-', 'scope': 'owner-scope-'}[operation]+pr)
-    with (state/'.owner-grant.lock').open('a') as lock:
+    with (state/'.claimlock.mutex').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if operation == 'scope' and not marker.exists() and not marker.is_symlink():
             print(json.dumps({'paths': []})); sys.exit(0)
@@ -1043,15 +1350,7 @@ try:
             question = f'Squash published history for {repo} #{pr} head={binding}?'
             subject = question
             ceiling = binding
-        elif operation == 'continue':
-            checkpoint, allowance = record.get('checkpoint'), record.get('allowance')
-            if type(checkpoint) is not int or type(allowance) is not int or checkpoint < 0 or not 1 <= allowance <= int(cap): raise ValueError('bounded integer checkpoint/allowance required')
-            if int((state/f'fixcount-{pr}').read_text()) != int(binding): raise ValueError('central checkpoint changed')
-            if not checkpoint <= int(binding) <= checkpoint+allowance: raise ValueError('grant checkpoint is stale')
-            question = f'Continue repairs for {repo} #{pr} after checkpoint={checkpoint} for {allowance} additional rounds?'
-            subject = f'Continue repairs for {repo} #{pr} after checkpoint={checkpoint} for '
-            ceiling = checkpoint+allowance
-        else:
+        elif operation == 'scope':
             paths = record.get('paths')
             def canonical(p):
                 return (isinstance(p, str) and p not in {'', '.'} and not PurePosixPath(p).is_absolute()
@@ -1064,19 +1363,58 @@ try:
             subject = f'Add to EXPECTED_FILES for {repo} #{pr}:'
             question = subject+' '+json.dumps(sorted(paths))+'?'
             ceiling = json.dumps(record)
-        owner = Owner({}, lambda: Path(ledger).read_text(), lambda: Path(chain).read_text(), state=state)
-        blocks = [b for _, b in owner.blocks()]
-        block = owner.block(record['evidence_url']); pair = PAIR.fullmatch(block)
-        if not pair or pair[2] != question or pair[3].strip().rstrip('.!،').lower() not in AFFIRM: raise ValueError('no verified positive owner action')
-        if any(subject in later.split('Answer verbatim:', 1)[0] for later in blocks[blocks.index(block)+1:]): raise ValueError('owner grant superseded')
-        identity = hashlib.sha256(block.encode()).hexdigest()
+        else:
+            from owner_continuation import verify_grant
+            from pr_lifecycle import load
+            lifecycle=load(state,int(pr))
+            identity,ceiling=verify_grant(state,int(pr),int(binding),int(cap),lifecycle.get('incident_sha256',''),repo)
+            checkpoint,allowance=record['checkpoint'],record['allowance']
+        if operation in {'squash','scope'}:
+            owner = Owner({}, Path(ledger).read_text, Path(chain).read_text, state=state)
+            blocks = [b for _, b in owner.blocks()]
+            block = owner.block(record['evidence_url']); pair = PAIR.fullmatch(block)
+            if not pair or pair[2] != question or pair[3].strip().rstrip('.!،').lower() not in AFFIRM: raise ValueError('no verified positive owner action')
+            # A later decision bound to this PR/incident supersedes the grant.
+            # Unknown wording is ambiguous authority, never permission to preserve
+            # an earlier yes. Explicitly different repository/PR identities remain
+            # independent; this does not depend on recognizing a cancellation verb.
+            def same_action(later):
+                question_part = later.split('Answer verbatim:', 1)[0]
+                if subject in question_part: return True
+                # Scope decisions have their own subject; unrelated actions for
+                # the same PR do not retire an approved EXPECTED_FILES set.
+                if operation == 'scope': return False
+                if record['evidence_url'] in question_part: return True
+                if operation == 'squash' and binding in question_part: return True
+                if not re.search(r'#'+re.escape(pr)+r'(?![0-9])', question_part): return False
+                explicit_repos = re.findall(r'([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)\s+#'+re.escape(pr)+r'(?![0-9])', question_part)
+                return not explicit_repos or repo in explicit_repos
+            if any(same_action(later) for later in blocks[blocks.index(block)+1:]): raise ValueError('owner grant superseded')
+            identity = hashlib.sha256(block.encode()).hexdigest()
+        if verify_only:
+            print(ceiling);sys.exit(0)
         directory = state/'owner-grants'
         if directory.is_symlink(): raise ValueError('symlink grant receipt directory')
         receipt = directory/f'{operation}-{pr}-{identity}.json'
         if receipt.is_symlink(): raise ValueError('symlink grant receipt')
+        if operation=='squash' and generation:
+            if (state/f'claimlock-{pr}'/'generation').read_text().strip()!=generation:raise ValueError('stale squash authorization lease')
+            if result:
+                import subprocess
+                bundle=state/f'pending-squash-{pr}.bundle'
+                if not re.fullmatch('[0-9a-f]{40}',result) or not re.fullmatch('[0-9a-f]{64}',bundle_digest) or hashlib.sha256(bundle.read_bytes()).hexdigest()!=bundle_digest:raise ValueError('exact retained squash result required')
+                refs=subprocess.run(['git','bundle','list-heads',str(bundle),'refs/pilot/pending-squash'],capture_output=True,text=True,timeout=30,check=True).stdout.split()
+                if refs!=[result,'refs/pilot/pending-squash']:raise ValueError('bundle does not retain the approved result')
+                from pending_squash import prepare
+                prepare(state,int(pr),binding,result,generation,branch,identity,dict(path=str(bundle),sha256=bundle_digest))
         if receipt.exists():
             saved = json.loads(receipt.read_bytes())
-            if operation == 'squash' or saved != record: raise ValueError('owner action already consumed or receipt changed')
+            if saved != record: raise ValueError('owner receipt changed')
+            if operation=='squash':
+                pending=state/f'pending-squash-{pr}.json'
+                if not generation or not pending.exists():raise ValueError('owner action already reserved; no retained result to resume')
+                previous=json.loads(pending.read_text())
+                if previous.get('phase')!='pending' or previous.get('grant')!=identity or previous.get('old_head')!=binding:raise ValueError('squash authority already completed or differs')
         else:
             if operation == 'continue' and checkpoint != int(binding): raise ValueError('first consumption must match the actual checkpoint')
             if marker.read_bytes() != raw: raise ValueError('grant changed during verification')
@@ -1086,7 +1424,10 @@ try:
             fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
             try: os.fsync(fd)
             finally: os.close(fd)
-        if operation == 'squash': marker.unlink()
+        if operation == 'continue':
+            from pr_lifecycle import apply_locked
+            apply_locked(state,int(pr),'continue',grant=identity)
+        # Squash marker remains pending until exact-result remote publication.
         fd = os.open(state, os.O_RDONLY | os.O_DIRECTORY)
         try: os.fsync(fd)
         finally: os.close(fd)
@@ -1109,6 +1450,33 @@ print('EXPECTED_FILES: '+json.dumps(sorted(set(files) | set(grant['paths']))))
 for path in sorted(grant['paths']):
     print('OWNER_SCOPE_GRANT: '+json.dumps(path)+' '+grant['evidence_url'])
 PYSCOPE
+}
+squash_state() {
+  local op=$1; shift
+  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+    local quoted; printf -v quoted '%q ' "$@"
+    $KW_SSH "python3 '$D/sup/pending_squash.py' '$op' '$KW_S' '$fixpr' $quoted"
+  else python3 "$D/sup/pending_squash.py" "$op" "$S" "$fixpr" "$@"; fi
+}
+resume_squash() {
+  local pending="$S/pending-squash-$fixpr.json" old result branch digest observed
+  [ -s "$pending" ] || return 1
+  [ "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["phase"])' "$pending")" = pending ] || return 1
+  read -r old result branch digest < <(python3 -c 'import json,sys;r=json.load(open(sys.argv[1]));print(r["old_head"],r["result"],r["branch"],r["bundle"]["sha256"])' "$pending")
+  printf '%s  %s\n' "$digest" "$S/pending-squash-$fixpr.bundle" | sha256sum -c --status || return 2
+  observed=$(git ls-remote origin "refs/heads/$branch") || return 2
+  observed=${observed%%[[:space:]]*}
+  if [ "$observed" = "$result" ]; then squash_state complete "$result" "$CLAIM_GENERATION" >/dev/null || return 2; return 0; fi
+  owner_grant squash "$fixpr" "$old" 1 >/dev/null || return 2
+  [ "$branch" = "$br" ] || return 2
+  [ "$observed" = "$old" ] || { log "pending squash remote lease changed; retained for owner recovery"; return 2; }
+  git fetch -q "$S/pending-squash-$fixpr.bundle" refs/pilot/pending-squash && git reset -q --hard "$result" || return 2
+  local_gate || return 2
+  lease_publish git push --force-with-lease="$branch:$old" origin "$result:refs/heads/$branch" || return 2
+  observed=$(git ls-remote origin "refs/heads/$branch") || return 2
+  [ "${observed%%[[:space:]]*}" = "$result" ] || return 2
+  squash_state complete "$result" "$CLAIM_GENERATION" >/dev/null || return 2
+  return 0
 }
 phase_a_identity() { # Immutable input bytes, including ignored authority and already-dirty source.
   python3 - "$W" "$@" <<'PYPURITY'
@@ -1171,7 +1539,7 @@ try:
     created = datetime.fromisoformat(sys.argv[1].replace('Z', '+00:00'))
     if created.tzinfo is None:
         raise ValueError('missing timezone')
-    print(int(created < datetime(2026, 11, 10, tzinfo=timezone.utc)))
+    print(int(created < datetime(2026, 11, 10, 22, 39, 34, tzinfo=timezone.utc)))
 except ValueError:
     sys.exit(1)
 PYLEGACY
@@ -1291,7 +1659,7 @@ la_publish() { # <pr> <rev before the phase> <scope text> [note]: post the archi
     echo
     echo '````text'; head -c 60000 "$W/libadmit-snap.md"; echo; echo '````'
     echo; echo '---'; echo '_Generated by [Claude Code](https://claude.ai/code)_'; } > "$body"
-  if gh pr comment "$pr" -R "$R" --body-file "$body" > /dev/null 2>&1 || { sleep 20; gh pr comment "$pr" -R "$R" --body-file "$body" > /dev/null 2>&1; }; then
+  if lease_publish gh pr comment "$pr" -R "$R" --body-file "$body" > /dev/null 2>&1 || { sleep 20; lease_publish gh pr comment "$pr" -R "$R" --body-file "$body" > /dev/null 2>&1; }; then
     log "PR #$pr: LIBRARY_ADMISSION record published ($3; sha256 ${LA_SHA:0:12}; $verdict)"
   else
     log "PR #$pr: publishing the LIBRARY_ADMISSION comment FAILED; archive $LA_ARCH/$LA_REL"
@@ -1302,7 +1670,7 @@ la_stop() { # <reason>: phase A broke its rule -> no code; a priority task goes 
   { echo "# Phase A (LIBRARY_ADMISSION) stopped, $(date -u +%FT%TZ), slot $SLOT, task ${LA_TC:-?}"; echo "$1"; echo; git status --porcelain --untracked-files=all | head -40; } > "$ev"
   log "library admission phase A failed for ${LA_TC:-?}: $1; no code written (evidence $ev)"
   if [ -n "$src" ] && [ -s "$src" ]; then
-    rq=$(sed -n 's/^REQUEUED: *\([0-9]*\).*/\1/p' "$src" | head -1); rq=${rq:-0}
+    rq=$(packet_control "$src" | sed -n 's/^REQUEUED: *\([0-9]*\).*/\1/p' | head -1); rq=${rq:-0}
     if [ "$rq" -lt 2 ]; then
       { head -1 "$src"; echo "REQUEUED: $((rq + 1))"; tail -n +2 "$src" | grep -v '^REQUEUED:'; } | queue_publish "$(rq_dir "$src")/00-requeued-$(date -u +%m%d%H%M%S)-s$SLOT.md"
       log "priority task re-queued after the phase A failure (attempt $((rq + 1)) of 2)"
@@ -1312,7 +1680,7 @@ la_stop() { # <reason>: phase A broke its rule -> no code; a priority task goes 
   fi
   exit 0
 }
-trap '[ -z "${TASK_START_HEAD:-}" ] || [ -n "${newpr:-}" ] || task_incident task-exited-without-pr "$TASK_START_HEAD"; pg_stop; rm -f "$S/claims/slot$SLOT" ${fixpr:+"$S/working-$fixpr"} ${adopt:+"$S/working-$adopt"} ${newpr:+"$S/working-$newpr"}; release_pr "${fixpr:-}"; release_pr "${adopt:-}"' EXIT
+trap 'capture_existing_exit; [ -z "${TASK_START_HEAD:-}" ] || [ -n "${newpr:-}" ] || task_incident task-exited-without-pr "$TASK_START_HEAD"; task_release; pg_stop; rm -f "$S/claims/slot$SLOT" ${fixpr:+"$S/working-$fixpr"} ${adopt:+"$S/working-$adopt"} ${newpr:+"$S/working-$newpr"}; release_pr "${fixpr:-}"; release_pr "${adopt:-}"' EXIT
 # Highest priority: PRs sent back from the merge slot (failed checks/review/conflicts), unless escalated.
 fixpr=""; adopt=""
 # it only takes the supervisor priority queue (or chooses a roadmap item) and opens NEW PRs. Other slots fix.
@@ -1419,10 +1787,20 @@ done
 [ -n "$fixpr" ] && { echo $$ > "$S/working-$fixpr"; gh pr edit "$fixpr" -R "$R" --add-label autopilot:preparing > /dev/null; }
 # Lesson 204: a pending review batch becomes ONE evidence file (pre-review, Luna, cloud auto-review, Codex bot threads) for this round.
 [ -n "$fixpr" ] && rb_combine "$fixpr"
+if [ -n "$fixpr" ] && ! resource_evidence_leases "$S/evidence-$fixpr.md" "$D/baloot-runs"; then
+  log "PR #$fixpr evidence run retired; collecting fresh gate evidence before any repair writer"
+  EVIDENCE_RETIRED=1
+fi
 if [ -n "$fixpr" ] && ! nochange_job_evidence "$fixpr"; then
   log "PR #$fixpr: failing GitHub job log unavailable; releasing for retry"
   gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null
   exit 0
+fi
+if [ -n "$fixpr" ] && [ ! -s "$S/pending-squash-$fixpr.json" ]; then
+  _evidence_head=$(GH_NOCACHE=1 gh pr view "$fixpr" -R "$R" --json headRefOid --jq .headRefOid) || exit 0
+  python3 "$D/sup/primary_evidence.py" verify "$S/evidence-$fixpr.md" "$fixpr" "$_evidence_head" || {
+    log "PR #$fixpr primary evidence missing, empty or not bound to current head; releasing without consuming guidance"; exit 0;
+  }
 fi
 # light-gate-sync remains the existing decision writer; publication revalidates current authority.
 bash "$D/sup/light-gate-sync.sh"
@@ -1459,11 +1837,12 @@ if [ -n "$fixpr" ]; then
   # Lesson 132 (owner 2026-11-09 «الحد من الان 5 جولات ثم تقسيم»): the limit is baloot-state/fix-round-limit (single decision point,
   # default 5) and reaching it means SPLIT (owner pre-decided); the supervisor splits without asking. owner-continue-<pr> still extends.
   _lim=$(cat "$S/fix-round-limit" 2>/dev/null | tr -dc 0-9); _lim=${_lim:-5}
-  _ceiling=$_lim
+  _ceiling=$_lim; _continued=""
   if [ "$cnt" -ge "$_lim" ] && [ -e "$S/owner-continue-$fixpr" ]; then
     _ceiling=$(owner_grant continue "$fixpr" "$cnt" "$_lim") || {
       _ceiling=$_lim; log "PR #$fixpr: continuation invalid; migrate owner-continue-$fixpr to a bound, chained checkpoint grant"
     }
+    [ "$_ceiling" -le "$_lim" ] || _continued=1
   fi
   if [ -z "$_infra_only" ] && [ "$cnt" -ge "$_ceiling" ]; then  # infrastructure-only execution consumes no writer allowance
     gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
@@ -1478,7 +1857,7 @@ if [ -n "$fixpr" ]; then
   if [ "$cnt" -ge 3 ] && [ $((cnt - _tri)) -ge 3 ] && [ -z "$_gfresh" ] && [ -z "$_infra_only" ] && ! head -1 "$S/evidence-$fixpr.md" 2>/dev/null | grep -q '(conflicts'; then
     echo "$cnt" > "$S/selftriage-$fixpr"; SELFTRIAGE=1; log "PR #$fixpr: $cnt fix rounds; self-triage round before escalation (lesson 91)"
   fi
-  if [ -z "$SELFTRIAGE" ] && [ "$cnt" -ge 3 ] && [ -z "$_gfresh" ] && [ -z "$_infra_only" ] && ! head -1 "$S/evidence-$fixpr.md" 2>/dev/null | grep -q '(conflicts'; then
+  if [ -z "${_continued:-}" ] && [ -z "$SELFTRIAGE" ] && [ "$cnt" -ge 3 ] && [ -z "$_gfresh" ] && [ -z "$_infra_only" ] && ! head -1 "$S/evidence-$fixpr.md" 2>/dev/null | grep -q '(conflicts'; then
     gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
     echo "$fixpr fix $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
     # Lesson 58 (#1685 escalated on sknana at 19:37Z; khalidWorks never saw ESCALATE-1685): the supervisor and the watchdog read
@@ -1537,13 +1916,16 @@ if [ -z "$fixpr" ] && [ -z "$adopt" ]; then
 fi
 
 W=$(mktemp -d "$D/baloot-runs/prep$SLOT.XXXX")
+. "$D/sup/resource-lifetime.sh"
+resource_lease "$W" || exit 1
+git() { python3 "$D/sup/preparation_stage.py" "$S" git 120 git "$@"; }
 clone_once() {
   rm -rf "$W/repo" "$W/gitdir"
   if [ "$(cat "$S/isolation-mode" 2>/dev/null)" = enforce ]; then
     # Keep task metadata inside its readable working directory in enforce mode.
-    gh repo clone "$R" "$W/repo" -- -q --reference /home/khalid/work/baloot-platform --dissociate > "$W/clone.log" 2>&1 && ln -s repo/.git "$W/gitdir"
+    python3 "$D/sup/preparation_stage.py" "$S" clone 180 bash -c '_gh_call "$@"' _ repo clone "$R" "$W/repo" -- -q --reference /home/khalid/work/baloot-platform --dissociate > "$W/clone.log" 2>&1 && ln -s repo/.git "$W/gitdir"
   else
-    gh repo clone "$R" "$W/repo" -- -q --reference /home/khalid/work/baloot-platform --dissociate --separate-git-dir "$W/gitdir" > "$W/clone.log" 2>&1
+    python3 "$D/sup/preparation_stage.py" "$S" clone 180 bash -c '_gh_call "$@"' _ repo clone "$R" "$W/repo" -- -q --reference /home/khalid/work/baloot-platform --dissociate --separate-git-dir "$W/gitdir" > "$W/clone.log" 2>&1
   fi
 }
 # An environment failure (clone, npm ci) must not cost a fix round or consume guidance, and must not leave the
@@ -1578,9 +1960,9 @@ setup_tree() { # Cache prerequisites by selected dependency/schema tree, not the
   pg_stop
   # Supervisor 2026-10-30 (owner approved): node_modules comes from the shared hard-link cache (nm-cache.sh: 5 s instead of 76 s / 80 CPU-s / 1.9 GB per run);
   # a cache miss or any cache problem falls back to the same plain npm ci as before.
-  bash "$D/nm-cache.sh" "$W/repo" root > "$W/npm-ci.log" 2>&1 || { sleep 20; bash "$D/nm-cache.sh" "$W/repo" root > "$W/npm-ci.log" 2>&1; } || bail "npm ci failed: $(grep -a -m2 -E 'ERR!|ENOSPC' "$W/npm-ci.log" | tr '\n' ' ' | head -c 200)"
+  python3 "$D/sup/preparation_stage.py" "$S" install 600 bash "$D/nm-cache.sh" "$W/repo" root > "$W/npm-ci.log" 2>&1 || { sleep 20; python3 "$D/sup/preparation_stage.py" "$S" install 600 bash "$D/nm-cache.sh" "$W/repo" root > "$W/npm-ci.log" 2>&1; } || bail "npm ci failed: $(grep -a -m2 -E 'ERR!|ENOSPC' "$W/npm-ci.log" | tr '\n' ' ' | head -c 200)"
   # Baloot port: apps/api has its own package-lock (Aqar had admin-web); same shared cache, a miss falls back to npm ci.
-  bash "$D/nm-cache.sh" "$W/repo/apps/api" api >> "$W/npm-ci.log" 2>&1 || bail "apps/api npm ci failed for the selected tree"
+  python3 "$D/sup/preparation_stage.py" "$S" install 600 bash "$D/nm-cache.sh" "$W/repo/apps/api" api >> "$W/npm-ci.log" 2>&1 || bail "apps/api npm ci failed for the selected tree"
   # Lesson 233 (#1720 04:37Z: the heavy gate's affected-Dart lane failed closed on a missing apps/mobile/.dart_tool/package_config.json,
   # an environment gap that then cost a Codex fix round): resolve the Flutter dependencies (from the committed pubspec.lock) like npm ci.
   flutter_cmd=$(command -v flutter || true)
@@ -1589,8 +1971,10 @@ setup_tree() { # Cache prerequisites by selected dependency/schema tree, not the
     (cd "$W/repo/apps/mobile" && timeout 600 "$flutter_cmd" pub get --enforce-lockfile) > "$W/pub-get.log" 2>&1 \
       || { sleep 20; (cd "$W/repo/apps/mobile" && timeout 600 "$flutter_cmd" pub get --enforce-lockfile) >> "$W/pub-get.log" 2>&1; } \
       || bail "flutter pub get failed for the selected tree (see $W/pub-get.log)"
+    export BALOOT_FLUTTER_OUTPUTS="$W/flutter-outputs.json"
+    python3 "${CODEX_TASKS_DEVTOOLS:-${PILOT_TEST_TOOLS_ROOT:-/home/khalid/work/codex-tasks}/devtools}/gate_flutter_outputs.py" "$W/repo" "$BALOOT_FLUTTER_OUTPUTS" || bail "Flutter generated outputs unavailable"
   fi
-  if pg_start "$W" && npm --prefix apps/api run db:migrate:deploy > "$W/pg-migrate.log" 2>&1; then
+  if pg_start "$W" && python3 "$D/sup/preparation_stage.py" "$S" migration 300 npm --prefix apps/api run db:migrate:deploy > "$W/pg-migrate.log" 2>&1; then
     printf '%s\n' "LOCAL DATABASE (supervisor, owner-approved 2026-10-30): a disposable PostgreSQL 18 for THIS run only is ready and migrated. DATABASE_URL is exported (database baloot_tmp_prep${SLOT} on 127.0.0.1:${BALOOT_LOCAL_PG_PORT}, same user/password as CI). This owner-approved throwaway cluster satisfies MACHINE-BOUNDARIES for this run (it is not 5432; it replaces the 5433 baloot_tmp_* server, which you cannot log in to). Run the DB-backed vitest files you add or change against it before you commit (same commands as CI's Quality gates, e.g. npx vitest run --project product <files>), and fix failures at the root. Never use any other database." > .autopilot/local-db.md
     log "local PostgreSQL ready on 127.0.0.1:$BALOOT_LOCAL_PG_PORT"
   else
@@ -1610,7 +1994,15 @@ if [ -n "$fixpr" ]; then
   _gfresh=$(find "$S" -maxdepth 1 \( -name "guidance-$fixpr.md" -o -name "guidance-used-$fixpr-*.md" \) -mmin -180 2>/dev/null | head -1)
   br=$(gh pr view "$fixpr" -R "$R" --json headRefName --jq .headRefName)
   git fetch -q origin "$br" main && git checkout -q -B "$br" "origin/$br" || { log "fix #$fixpr checkout failed"; exit 0; }
+  FIX_REPO=$PWD
+  FIX_START_HEAD=$(git rev-parse HEAD) || bail "cannot bind existing repair baseline"
   setup_tree || bail "selected tree setup failed"
+  if [ -s "$S/pending-squash-$fixpr.json" ]; then
+    resume_squash; _resume=$?
+    [ "$_resume" = 1 ] || { log "pending squash recovery rc=$_resume; no new writer"; exit 0; }
+  fi
+  if [ "${EVIDENCE_RETIRED:-0}" = 1 ]; then nochange_regate "$fixpr"; exit 0; fi
+
   # Lesson 169 (#1683 rounds 6-8 "no change"): a commit-trailer failure in PUBLISHED commits can only be fixed by rewriting history,
   # which is not authorized, so fix rounds are futile. Detect it before Codex runs and escalate for a clean-history replacement PR.
   _trl=$(python3 /home/khalid/work/codex-tasks/devtools/gate.py commit-trailers . --head "origin/$br" 2>&1)
@@ -1641,13 +2033,17 @@ if [ -n "$fixpr" ]; then
     fix_escalate SCOPE_UPDATE_REQUIRED "Repair scope refused: need a valid chained owner-scope-$fixpr grant; guidance prose grants no authority."
     exit 0
   }
+  _scope_added=''
+  if [ -e "$S/packet-amendment-$fixpr.json" ] || [ -L "$S/packet-amendment-$fixpr.json" ]; then
+    _scope_added=$(python3 "$D/sup/packet_amendment.py" "$S" "$W/repo" "$fixpr" "$S/plan-packets/${_tc}.md") || bail "scope amendment unverified"
+  fi
   { echo "# Same-task repair packet for PR #$fixpr (issued by the autopilot supervisor; AGENTS Repair Cycles)"
     echo "ISSUE_NUMBER: as recorded in the PR body (default 1527)"
     echo "TASK_CODE: ${_tc:-PR-$fixpr}"
     echo "TASK_TITLE: $(printf '%s\n' "$_pb" | head -1)"
     echo "BASE_BRANCH: main"; echo "WORK_BRANCH: $br"
     cat "$W/repair-scope.md"
-    echo "SCOPE_AUTHORITY: PR changed files plus verified chained owner scope grants only; supervisor-guidance.md prose cannot add paths."
+    echo "SCOPE_AUTHORITY: PR changed files plus verified chained owner scope grants and exact packet scope amendments; supervisor-guidance.md prose cannot add paths."
     echo "SAFETY_CHECK: no change outside EXPECTED_FILES; no runtime/rules/migration/workflow/package change unless already in EXPECTED_FILES;"
     echo "  server authority, hidden information, stateVersion, timers and rules_version behaviour unchanged; no test skipped/weakened;"
     echo "  git diff --check clean. VERIFICATION: the failing check(s) in fix-evidence.md, re-run locally, plus the focused tests of changed files."
@@ -1655,6 +2051,19 @@ if [ -n "$fixpr" ]; then
     echo "README_IMPACT: as in the PR body (NONE unless the PR changes a README-facing fact)."
     echo "OVERLAP: paths this PR ALREADY changes are its own scope; another open PR touching the same path is coordinated by the merge"
     echo "  order (registered stacks), not a blocker for this repair. Only a NEW path needs a clear overlap check."; } > .autopilot/task-packet.md
+  if [ -n "${_scope_added:-}" ]; then
+    python3 - .autopilot/task-packet.md "$_scope_added" <<'SCOPE_ADDITIONS'
+from pathlib import Path
+import json, re, sys
+p=Path(sys.argv[1]);text=p.read_text()
+match=re.search(r'^EXPECTED_FILES: (\[.*\])$',text,re.M)
+if match is None:raise SystemExit('repair scope JSON missing')
+paths=json.loads(match[1])
+text=text[:match.start()]+ 'EXPECTED_FILES: '+json.dumps(sorted(set(paths)|set(sys.argv[2].splitlines())))+text[match.end():]
+p.write_text(text)
+SCOPE_ADDITIONS
+  fi
+  INTEGRATION_SCOPE=$(python3 -c 'import json,sys;sys.path.insert(0,sys.argv[1]);from nochange_preflight import packet_paths;print(json.dumps(packet_paths(open(sys.argv[2]).read())))' "$D/sup" .autopilot/task-packet.md) || exit 1
   cp .autopilot/task-packet.md "$W/author-packet.md"
   nochange_prelaunch "$fixpr" "$br"; _prelaunch_rc=$?
   case "$_prelaunch_rc" in 0) ;; 2) nochange_regate "$fixpr"; exit 0 ;; *) exit 0 ;; esac
@@ -1899,7 +2308,7 @@ if [ -n "$fixpr" ]; then
   fi
   bodyupd=""
   if [ -s .autopilot/pr-body-update.md ] && [ -s .autopilot/pr-body-current.md ] && ! cmp -s .autopilot/pr-body-update.md .autopilot/pr-body-current.md; then
-    if gh pr edit "$fixpr" -R "$R" --body-file .autopilot/pr-body-update.md > /dev/null 2>&1; then
+    if lease_publish gh pr edit "$fixpr" -R "$R" --body-file .autopilot/pr-body-update.md > /dev/null 2>&1; then
       bodyupd=1; log "PR #$fixpr: PR description updated by the fix round (body-only findings)"
     else
       log "PR #$fixpr: PR description update FAILED (gh pr edit)"
@@ -1957,18 +2366,22 @@ if [ -n "$fixpr" ]; then
     git merge-base --is-ancestor origin/main HEAD || premerge_main || true
     if git merge-base --is-ancestor origin/main HEAD; then
       sqhead=$(git rev-parse "origin/$br") || exit 0
-      owner_grant squash "$fixpr" "$sqhead" 1 > "$W/squash-authorized-head" || {
-        fix_escalate AUTHORITY "Squash refused: need a fresh chained owner grant for $R #$fixpr head=$sqhead; bare/stale markers cannot authorize history rewrites."
+      owner_grant verify-squash "$fixpr" "$sqhead" 1 >/dev/null || {
+        fix_escalate AUTHORITY "Squash refused: exact current chained owner authorization required."
         exit 0
       }
       sqmsg=$(gh pr view "$fixpr" -R "$R" --json title -q .title 2>/dev/null); sqmsg=${sqmsg:-"squashed PR #$fixpr"}
-      if git reset -q --soft origin/main && git commit -q -m "$sqmsg" -m "Squashed by the autopilot under a one-shot exact-head owner grant." -m "Co-Authored-By: Codex <noreply@openai.com>
-Authored-by-agent: Codex"; then
-        sq=1; log "PR #$fixpr: branch squashed under a consumed exact-head owner grant"
-        prep_gate_and_fix; gate=$?   # deep review 2026-11-08: the squash brought in main and regenerated files; gate THAT tree
-      else
-        task_incident owner-squash-commit-rejected "$sqhead"; exit 0
-      fi
+      local_result=$(git commit-tree "HEAD^{tree}" -p origin/main -m "$sqmsg" -m "Squashed by the autopilot under a one-shot exact-head owner grant." -m "Co-Authored-By: Codex <noreply@openai.com>
+Authored-by-agent: Codex") || { task_incident owner-squash-object-rejected "$sqhead"; exit 0; }
+      git update-ref refs/pilot/pending-squash "$local_result" && git bundle create "$W/pending-squash.bundle" refs/pilot/pending-squash || exit 1
+      _bundle_digest=$(squash_state stage "$CLAIM_GENERATION" < "$W/pending-squash.bundle") || exit 1
+      owner_grant squash "$fixpr" "$sqhead" 1 "$local_result" "$br" "$_bundle_digest" > "$W/squash-authorized-head" || {
+        fix_escalate AUTHORITY "Squash refused: need a fresh chained owner grant and exact retained result for $R #$fixpr head=$sqhead."
+        exit 0
+      }
+      git reset -q --hard "$local_result" || exit 1
+      sq=1; log "PR #$fixpr: exact squash result retained under pending owner authority"
+      local_gate; gate=$?
     else
       log "PR #$fixpr: squash requested but origin/main is not merged yet; skipping this round"
     fi
@@ -2010,7 +2423,11 @@ Authored-by-agent: Codex"; then
     fi
     gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0; }
   [ -n "${LA_NEW:-}" ] && la_publish "$fixpr" "$LA_RB" "fix round $((cnt + 1)) of PR #$fixpr (appended entries archived before this round's first commit)"  # lesson 209
-  [ -z "$sq" ] || rm -f "$S/squash-$fixpr"
+  if [ -n "$sq" ]; then
+    observed=$(git ls-remote origin "refs/heads/$br") || exit 1
+    [ "${observed%%[[:space:]]*}" = "$local_result" ] || exit 1
+    squash_state complete "$local_result" "$CLAIM_GENERATION" >/dev/null || exit 1
+  fi
   [ "$gate" = 0 ] || { gate_failed "$fixpr"; exit 0; }
   log "PR #$fixpr fixed; pre-reviewing"; mark_prepared "$fixpr"; exit 0
 fi
@@ -2025,7 +2442,7 @@ if [ -n "$adopt" ]; then
       # Supervisor 2026-10-29 (root fix): a Dependabot lockfile conflict is regenerated by Dependabot itself, never hand-merged.
       # Remember the head SHA, ask for a rebase, hold; the release block below un-holds it when Dependabot pushes a new head.
       gh pr view "$adopt" -R "$R" --json headRefOid --jq .headRefOid > "$S/dependabot-rebase-requested-$adopt"
-      gh pr comment "$adopt" -R "$R" --body "@dependabot rebase" > /dev/null 2>&1
+      lease_publish gh pr comment "$adopt" -R "$R" --body "@dependabot rebase" > /dev/null 2>&1
       log "PR #$adopt (Dependabot) conflicts with main ($PREMERGE_CONFLICTS); asked Dependabot to rebase and held it until a new head arrives"
     else
     log "PR #$adopt conflicts with main outside generated files ($PREMERGE_CONFLICTS); left for the supervisor"
@@ -2065,6 +2482,7 @@ fi
 # never pick the same roadmap item before its PR exists).
 if [ -n "$DED" ]; then  # lesson 101: the dedicated slot opens only its own queued slices (WIP cap and focus pause do not apply)
   for _dc in $(ls "$S/dedicated-queue"/*.md 2>/dev/null | sort); do
+    packet_branches "$_dc" > /dev/null || continue
     DED_PRIO=$(packet_reserve "$_dc" "$DED") && break
     DED_PRIO=""
   done
@@ -2117,11 +2535,13 @@ if [ -n "$DED_PRIO" ]; then  # lesson 101
   { head -1 "$PRIO_FILE" | cut -c1-200; echo "supervisor priority task (dedicated slot $SLOT)"; } > .autopilot/chosen-item.txt
   log "taking dedicated priority task: $(head -1 "$PRIO_FILE" | cut -c1-120)"
 elif [ -n "${PRIO_ORIGIN:-}" ]; then
+  packet_branches "$PRIO_ORIGIN" > /dev/null || exit 0
   PRIO_FILE=$(packet_reserve "$PRIO_ORIGIN" "${DED:-}") || exit 0
   { head -1 "$PRIO_FILE" | cut -c1-200; echo "supervisor priority task (see task instructions)"; } > .autopilot/chosen-item.txt
   log "taking queued supervisor priority task: $(head -1 "$PRIO_FILE" | cut -c1-120)"
 elif [ -s "$S/priority-task.md" ]; then
   packet_admit "$S/priority-task.md" "${DED:-}" || { log "direct priority task held by admission"; exit 0; }
+  packet_branches "$S/priority-task.md" > /dev/null || exit 0
   PRIO_FILE=$(packet_reserve "$S/priority-task.md" "${DED:-}") || exit 0
   { head -1 "$PRIO_FILE" | cut -c1-200; echo "supervisor priority task (see task instructions)"; } > .autopilot/chosen-item.txt
   log "taking supervisor priority task: $(head -1 "$PRIO_FILE" | cut -c1-120)"
@@ -2173,7 +2593,16 @@ flock -u 7
 log "claimed roadmap item: $(head -1 .autopilot/chosen-item.txt)"
 # Branch from the freshest main right before implementing: main moves while slots choose (AGENTS.md section 0 stops
 # Codex on a branch that lacks the latest origin/main).
-git fetch -q origin main && git checkout -q -B "codex/autopilot-$(date -u +%m%d%H%M)-s$SLOT" origin/main || bail "new task branch checkout failed"
+if [ -s "$S/task-lease-slot$SLOT.json" ]; then TASK_LEASE_RECORD=$(cat "$S/task-lease-slot$SLOT.json");
+else TASK_LEASE_RECORD=$(task_lease reserve "${BALOOT_HOST:-khalidWorks}" "$$" < .autopilot/task-packet.md) || bail "task identity already active"; fi
+_branch_packet=${PRIO_FILE:-.autopilot/task-packet.md}
+_branch_pair=$(packet_branches "$_branch_packet") || bail "admitted packet branch fields invalid"
+read -r TASK_BASE_BRANCH TASK_WORK_BRANCH <<< "$_branch_pair"
+_task_sid=$(printf '%s' "$TASK_LEASE_RECORD" | python3 -c 'import json,sys;print(json.load(sys.stdin)["task_code"])') || exit 1
+_task_gen=$(printf '%s' "$TASK_LEASE_RECORD" | python3 -c 'import json,sys;print(json.load(sys.stdin)["generation"])') || exit 1
+task_lease update "$_task_sid" "$_task_gen" "{\"phase\":\"branching\",\"branch\":\"$TASK_WORK_BRANCH\",\"run\":\"$W\"}" >/dev/null || exit 1
+TASK_HAS_EFFECTS=1
+git fetch -q origin "$TASK_BASE_BRANCH" && git checkout -q -B "$TASK_WORK_BRANCH" "origin/$TASK_BASE_BRANCH" || bail "new task branch checkout failed"
 setup_tree || bail "new task tree setup failed"
 PLAN_ADMIN_DEFAULTS=$(python3 "$D/sup/agreement_sources.py") || bail "plan administrative defaults unavailable"
 cat > "$W/task.md" <<EOF
@@ -2202,7 +2631,7 @@ if [ -s "$S/roadmap-wip.patch" ]; then
   mv "$S/roadmap-wip.patch" "$S/roadmap-wip.used-$(date -u +%m%d%H%M).patch"
 fi
 if [ -n "$PRIO_FILE" ] && [ -s "$PRIO_FILE" ]; then
-  { echo; echo "SUPERVISOR PRIORITY TASK (owner-approved; do this instead of choosing a roadmap item):"; cat "$PRIO_FILE"; } >> "$W/task.md"
+  { echo; echo "SUPERVISOR PRIORITY TASK (owner-approved; do this instead of choosing a roadmap item):"; python3 "$D/sup/packet_retry.py" effective "$S" "$PRIO_FILE"; } >> "$W/task.md"
   grep -q "EXCLUSIVE-MERGE" "$PRIO_FILE" && PRIO_LABEL="--label autopilot:priority"
   grep -q "OWNER-HOLD" "$PRIO_FILE" && PRIO_LABEL="${PRIO_LABEL:-} --label autopilot:hold"
   PRIO_TAKEN=$(mktemp "$S/priority-task.taken-slot$SLOT-XXXXXX.md") && mv -T "$PRIO_FILE" "$PRIO_TAKEN" || exit 0
@@ -2210,6 +2639,13 @@ if [ -n "$PRIO_FILE" ] && [ -s "$PRIO_FILE" ]; then
   # A task gets it only when its file says EXCLUSIVE-MERGE; other supervisor tasks merge in normal order.
   log "taking supervisor priority task${PRIO_LABEL:+ (labels:${PRIO_LABEL//--label /})}"
 fi
+if [ -s "$S/task-lease-slot$SLOT.json" ]; then
+  TASK_LEASE_RECORD=$(cat "$S/task-lease-slot$SLOT.json")
+elif [ -z "${TASK_LEASE_RECORD:-}" ]; then
+  TASK_LEASE_RECORD=$(task_lease reserve "${BALOOT_HOST:-khalidWorks}" "$$" < .autopilot/task-packet.md) || bail "canonical task already reserved"
+fi
+_scope_packet=${PRIO_TAKEN:-${PRIO_FILE:-.autopilot/task-packet.md}}
+INTEGRATION_SCOPE=$(python3 -c 'import json,sys;sys.path.insert(0,sys.argv[1]);from nochange_preflight import packet_paths;print(json.dumps(packet_paths(open(sys.argv[2]).read())))' "$D/sup" "$_scope_packet") || bail "admitted packet scope unavailable"
 TASK_START_HEAD=$(git rev-parse HEAD) || exit 1
 LA_TC=$(la_tc); LA_HEAD=$(git rev-parse HEAD); LA_SHA=""; LA_NOTE=""
 rm -f ".autopilot/$LA_TC-libadmit.md"
@@ -2290,7 +2726,7 @@ if [ -e .autopilot/NO_TASK.md ]; then
       { head -1 "$PRIO_SRC"; echo "GATE-MERGED:$named"; tail -n +2 "$PRIO_SRC" | grep -v '^GATE-MERGED:'; } | queue_publish "$(rq_dir "$PRIO_SRC")/00-notask-wait-$(date -u +%m%d%H%M%S)-s$SLOT.md"  # lesson 146: dedicated items go back to the dedicated queue
       log "priority task re-queued behind open PRs named in NO_TASK:$named"
     else
-      rq=$(sed -n 's/^REQUEUED: *\([0-9]*\).*/\1/p' "$PRIO_SRC" | head -1); rq=${rq:-0}
+      rq=$(packet_control "$PRIO_SRC" | sed -n 's/^REQUEUED: *\([0-9]*\).*/\1/p' | head -1); rq=${rq:-0}
       if [ "${rq:-0}" -lt 2 ]; then
         { head -1 "$PRIO_SRC"; echo "REQUEUED: $((rq + 1))"; tail -n +2 "$PRIO_SRC" | grep -v '^REQUEUED:'; } | queue_publish "$(rq_dir "${PRIO_SRC:-$PRIO_FILE}")/00-requeued-$(date -u +%m%d%H%M%S)-s$SLOT.md"
         log "priority task re-queued after NO_TASK (attempt $((rq + 1)) of 2)"
@@ -2309,7 +2745,7 @@ if [ -z "$(git status --porcelain)" ] || [ ! -s .autopilot/pr-title.txt ]; then
   PRIO_SRC=${PRIO_TAKEN:-$PRIO_FILE}
   if [ -n "$PRIO_SRC" ] && [ -s "$PRIO_SRC" ]; then
     PRIO_FILE=$PRIO_SRC
-    rq=$(sed -n 's/^REQUEUED: *\([0-9]*\).*/\1/p' "$PRIO_FILE" | head -1); rq=${rq:-0}
+    rq=$(packet_control "$PRIO_FILE" | sed -n 's/^REQUEUED: *\([0-9]*\).*/\1/p' | head -1); rq=${rq:-0}
     if [ "${rq:-0}" -lt 2 ]; then
       { head -1 "$PRIO_FILE"; echo "REQUEUED: $((rq + 1))"; tail -n +2 "$PRIO_FILE" | grep -v '^REQUEUED:'; } | queue_publish "$(rq_dir "${PRIO_SRC:-$PRIO_FILE}")/00-requeued-$(date -u +%m%d%H%M%S)-s$SLOT.md"
       log "codex produced no change/title; priority task re-queued (attempt $((rq + 1)) of 2)"; exit 0
@@ -2326,10 +2762,10 @@ for try in 1 2 3; do
   if [ "$try" = 3 ]; then
     PRIO_SRC=${PRIO_TAKEN:-$PRIO_FILE}
     if [ -n "$PRIO_SRC" ] && [ -s "$PRIO_SRC" ]; then
-      rq=$(sed -n 's/^REQUEUED: *\([0-9]*\).*/\1/p' "$PRIO_SRC" | head -1); rq=${rq:-0}
+      rq=$(packet_control "$PRIO_SRC" | sed -n 's/^REQUEUED: *\([0-9]*\).*/\1/p' | head -1); rq=${rq:-0}
       wp="$S/wip-$(date -u +%m%d%H%M%S)-s$SLOT.patch"; git diff --cached > "$wp"
       if [ "${rq:-0}" -lt 2 ]; then
-        { head -1 "$PRIO_SRC"; echo "REQUEUED: $((rq + 1))"; tail -n +2 "$PRIO_SRC" | grep -v '^REQUEUED:\|^PREVIOUS-ATTEMPT-PATCH:'; echo "PREVIOUS-ATTEMPT-PATCH: $wp (the last attempt finished the work but the repository commit hooks rejected it; output was in .autopilot/hook-failure.log. Apply it with git apply --index, fix the hook findings properly, and finish.)"; } | queue_publish "$(rq_dir "${PRIO_SRC:-$PRIO_FILE}")/00-requeued-$(date -u +%m%d%H%M%S)-s$SLOT.md"
+        { head -1 "$PRIO_SRC"; echo "REQUEUED: $((rq + 1))"; tail -n +2 "$PRIO_SRC" | grep -v '^REQUEUED:\|^PREVIOUS-ATTEMPT-PATCH:'; echo "PREVIOUS-ATTEMPT-PATCH: $wp"; echo "PREVIOUS_PATCH_SHA256: $(sha256sum "$wp" | cut -d' ' -f1)"; } | queue_publish "$(rq_dir "${PRIO_SRC:-$PRIO_FILE}")/00-requeued-$(date -u +%m%d%H%M%S)-s$SLOT.md"
         log "commit hooks still failing; priority task re-queued (attempt $((rq + 1)) of 2) with its patch $wp"; exit 0
       fi
       log "commit hooks still failing; priority task NOT re-queued (2 attempts used); work kept in $wp"; exit 0
@@ -2381,18 +2817,18 @@ done
 if [ "$push_ok" != 1 ]; then
   PRIO_SRC=${PRIO_TAKEN:-$PRIO_FILE}
   if [ -n "$PRIO_SRC" ] && [ -s "$PRIO_SRC" ]; then
-    rq=$(sed -n 's/^REQUEUED: *\([0-9]*\).*/\1/p' "$PRIO_SRC" | head -1); rq=${rq:-0}
+    rq=$(packet_control "$PRIO_SRC" | sed -n 's/^REQUEUED: *\([0-9]*\).*/\1/p' | head -1); rq=${rq:-0}
     if [ "${rq:-0}" -lt 2 ]; then
       _wp="$S/wip-push-rejected-$(date -u +%m%d%H%M%S)-s$SLOT.patch"; git diff --binary origin/main..HEAD > "$_wp" 2>/dev/null
       _rq_dest="$(rq_dir "$PRIO_SRC")/00-requeued-$(date -u +%m%d%H%M%S)-s$SLOT.md"
-      { head -1 "$PRIO_SRC"; echo "REQUEUED: $((rq + 1))"; tail -n +2 "$PRIO_SRC" | grep -v '^REQUEUED:\|^PREVIOUS-ATTEMPT-PATCH:'; echo "PREVIOUS-ATTEMPT-PATCH: $_wp"; } | queue_publish "$_rq_dest" || exit 1
+      { head -1 "$PRIO_SRC"; echo "REQUEUED: $((rq + 1))"; tail -n +2 "$PRIO_SRC" | grep -v '^REQUEUED:\|^PREVIOUS-ATTEMPT-PATCH:'; echo "PREVIOUS-ATTEMPT-PATCH: $_wp"; echo "PREVIOUS_PATCH_SHA256: $(sha256sum "$_wp" | cut -d' ' -f1)"; } | queue_publish "$_rq_dest" || exit 1
       log "push still rejected; priority task re-queued (attempt $((rq + 1)) of 2); work saved in $_wp"
       exit 0
     fi
   fi
   # deep review 2026-11-08: keep the work outside the run directory and escalate (run dirs are cleaned)
   _wp="$S/wip-push-rejected-$(date -u +%m%d%H%M%S)-s$SLOT.patch"; git diff origin/main..HEAD > "$_wp" 2>/dev/null
-  [ -n "${PRIO_SRC:-}" ] && [ -s "$PRIO_SRC" ] && { cp "$PRIO_SRC" "$S/ESCALATE-notask-$(date -u +%m%d%H%M%S)-s$SLOT"; echo "PREVIOUS-ATTEMPT-PATCH: $_wp" >> "$S/ESCALATE-notask-$(date -u +%m%d%H%M%S)-s$SLOT"; }
+  [ -n "${PRIO_SRC:-}" ] && [ -s "$PRIO_SRC" ] && { cp "$PRIO_SRC" "$S/ESCALATE-notask-$(date -u +%m%d%H%M%S)-s$SLOT"; echo "PREVIOUS-ATTEMPT-PATCH: $_wp"; echo "PREVIOUS_PATCH_SHA256: $(sha256sum "$_wp" | cut -d' ' -f1)" >> "$S/ESCALATE-notask-$(date -u +%m%d%H%M%S)-s$SLOT"; }
   log "push still rejected; work saved in $_wp; escalated to supervisor"; exit 0
 fi
 # Lesson 209: the PR body repeats the pilot-archived admission (the PR comment carries the full ordering proof).
@@ -2406,7 +2842,7 @@ author_selfcheck "" || exit 0
 gpush -q -u origin HEAD || exit 0
 url=""
 for try in 1 2 3; do
-  url=$(gh pr create -R "$R" --base main --draft --label autopilot --label autopilot:preparing ${PRIO_LABEL:-} \
+  url=$(gh pr create -R "$R" --base "$TASK_BASE_BRANCH" --draft --label autopilot --label autopilot:preparing ${PRIO_LABEL:-} \
     --title "$(head -1 .autopilot/pr-title.txt)" --body "$(cat .autopilot/pr-body.md)
 
 ---
@@ -2429,7 +2865,7 @@ if [ -z "$url" ]; then
   echo "$(date -u +%FT%TZ) $(git branch --show-current) $(head -1 .autopilot/pr-title.txt) :: $(head -c 300 "$W/pr-create.err" | tr '\n' ' ')" >> "$S/orphan-branches.md"
   log "PR creation failed 3 times for $(git branch --show-current); recorded in orphan-branches.md for the supervisor"; exit 0
 fi
-newpr=${url##*/}; echo $$ > "$S/working-$newpr"
+newpr=${url##*/}; task_release || exit 1; echo $$ > "$S/working-$newpr"
 [ -z "${PLAN_NEXT:-}" ] || python3 "$D/sup/plan-bind-locks.py" "$PLAN_NEXT" "$newpr" || { log "lock binding failed for #$newpr; supervisor intervention required"; exit 0; }
 if [ -n "${LA_SHA:-}" ]; then  # lesson 209: map the PR to its admission record (fix rounds) and publish the record with the ordering proof
   printf '%s\n' "$LA_TC" > "$W/libadmit-pr" && la_put "$W/libadmit-pr" "by-pr/$newpr" || {

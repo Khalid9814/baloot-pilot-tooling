@@ -1,0 +1,20 @@
+"""Primary repair evidence is nonempty and producer-bound to exact run/head."""
+import json,re,sys
+from pathlib import Path
+from plan_records import sha
+from pr_lifecycle import save
+
+def seal(path,pr,head,run):
+    path=Path(path);raw=path.read_bytes()
+    if not raw.strip() or not re.fullmatch('[0-9a-f]{40}',head) or not run or path.is_symlink():raise ValueError('nonempty producer-bound evidence required')
+    save(Path(str(path)+'.identity.json'),dict(version=1,pr=int(pr),head=head,run=str(run),sha256=sha(raw)))
+
+def verify(path,pr,head):
+    path=Path(path);raw=path.read_bytes();record=json.loads(Path(str(path)+'.identity.json').read_text())
+    if path.is_symlink() or not raw.strip() or record.get('version')!=1 or record.get('pr')!=int(pr) or record.get('head')!=head or not record.get('run') or record.get('sha256')!=sha(raw):raise ValueError('primary evidence missing/stale/unbound')
+    return True
+if __name__=='__main__':
+    try:
+        op,path,pr,head,*run=sys.argv[1:]
+        seal(path,int(pr),head,run[0]) if op=='seal' else verify(path,int(pr),head)
+    except (OSError,ValueError,KeyError,IndexError) as exc:print(str(exc),file=sys.stderr);sys.exit(1)

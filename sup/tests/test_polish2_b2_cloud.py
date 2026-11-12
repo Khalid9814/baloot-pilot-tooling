@@ -31,6 +31,7 @@ cp "$2" "$FIXTURE/baloot-state/guidance-$1.md"
         gh.write_text(gh.read_text().replace("print(s['threads']);sys.exit()", "print(s['threads'] if '--jq' in a else json.dumps({'nodes': [], 'pageInfo': {'hasNextPage': False}}));sys.exit()"))
 
     def busy(self, age=0):
+        (self.s/'review-deployments'/(ATTEMPT+'.json')).unlink(missing_ok=True)
         path = self.c/'busy/session'
         path.write_text(f'7 {HEAD} {int(time.time())-age} 0 acknowledged {ATTEMPT} {INPUT} session\n')
         return path
@@ -180,7 +181,7 @@ cp "$2" "$FIXTURE/baloot-state/guidance-$1.md"
             '/home/khalid/work/baloot-autopilot3', str(self.root))
         tree = ast.parse(source)
         start = source[:source.index('# Detector 7: review dispatch.')].count('\n')+1
-        detector = next(n for n in tree.body if isinstance(n, ast.Try) and n.lineno > start)
+        detector = min((n for n in ast.walk(tree) if isinstance(n, ast.Try) and n.lineno > start),key=lambda n:n.lineno)
         ns = dict(now=dt.datetime.now(dt.timezone.utc), dt=dt, alerts={},
                   checkpoint=lambda: None, DetectorDeadline=TimeoutError,
                   tail_lines=lambda path, limit: Path(path).read_text().splitlines()[-limit:])

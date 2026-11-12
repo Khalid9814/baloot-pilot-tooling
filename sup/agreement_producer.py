@@ -21,8 +21,8 @@ import agreement_sources as sources
 from plan_errors import Fatal
 from isolation_audit import verify
 from isolation_policy import surface, POSITION_HOSTS
-from plan_scope import effective_expected_files
 import agreement_debate as debate
+from packet_fields import pilot_branches
 
 ISSUE_URL = 'https://api.github.com/repos/Khalid9814/baloot-platform/issues/1527'
 COMMENT_URL = 'https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-'
@@ -233,6 +233,8 @@ class Producer:
         self.ask_owner = ask_owner
 
     def validate(self, directory, s, packet, comment=None):
+        # Scope authority is needed for production/admission, not health telemetry.
+        from plan_scope import effective_expected_files
         scope = effective_expected_files(s,self.owner)
         if scope['error']:raise ValueError(scope['error'])
         if scope['expected_files'] and exact_files(Path(packet).read_text()) != set(scope['expected_files']):
@@ -240,6 +242,10 @@ class Producer:
         recorded = pa.document(Path(directory)/'agreement.md')[0].get('plan_scope')
         if (recorded is not None or scope['evidence_url']) and recorded != scope:
             raise ValueError('agreement plan-scope receipt differs from current owner decision')
+        if s.get('scope_resolution'):
+            from packet_agreement import sha
+            if sha(packet)!=s['scope_resolution']['packet_sha256'] or self.base!=s['scope_resolution']['base']:
+                raise ValueError('agreement packet differs from reviewed scope resolution')
         return pa.check(directory, s['slice_id'], packet, self.base, comment or self.comment,
                         self.owner_source, require_candidate=s.get('packet_state') != 'TO_WRITE' or bool(s.get('packet_source')),
                         primary_source=self.primary_source, slice_intent=s,
@@ -266,6 +272,8 @@ class Producer:
             raise ValueError('slice is not an executable PR')
         self.state.mkdir(parents=True, exist_ok=True); self.agreements.mkdir(parents=True, exist_ok=True)
         rounds = self.agreements/'.rounds'/sid; rounds.mkdir(parents=True, exist_ok=True)
+        # Scope authority is needed for production/admission, not health telemetry.
+        from plan_scope import effective_expected_files
         scope = effective_expected_files(s,self.owner)
         signature = hashlib.sha256(json.dumps(dict(slice=s, evidence=evidence, base=self.base, plan_scope=scope), sort_keys=True).encode()).hexdigest()
         current = self.agreements/sid

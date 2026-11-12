@@ -115,6 +115,8 @@ class QueueRegistryReplace(unittest.TestCase):
         tasks = self.root/'tasks'; tasks.mkdir()
         (tasks/'claude-ledger.md').write_text(self.ledger)
         (tasks/'owner-answers.chain.tsv').write_text(self.chain)
+        CHAIN.record_checkpoint(tasks/'owner-answers.chain.tsv.checkpoint.json',
+            CHAIN.inventory(self.ledger,self.plan)[-1][3],'chat:offline-queue-replacement-fixture')
         plan = self.root/'plan.json'; plan.write_text(json.dumps(self.plan))
         r = subprocess.run([sys.executable, str(SUP/'queue_registry.py'), 'replace', '--state', str(self.state),
                             '--code', self.code, '--packet', str(self.new), '--owner', self.new_ref,

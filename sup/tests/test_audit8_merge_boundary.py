@@ -22,12 +22,14 @@ class FinalAuthorization(unittest.TestCase):
         self.state = Path(self.tmp.name)
         (self.state / 'MERGE_APPROVED').touch()
         self.row = dict(state='open', head=dict(sha=HEAD), labels=[])
+        from sup.tests.ci_fixture import install
+        self.checks = install(self.state, HEAD, context='quality')
 
     def check(self, pause='[]', threads=True):
         def run(argv):
             # G005: current guard refreshes contexts, CI and reviews too.
             if 'rules/branches/main' in argv[-1]:return '["quality"]'
-            if argv[0]=='bash':return 'quality\tcompleted\tsuccess\turl\n'
+            if argv[0]=='bash':return self.checks
             return json.dumps(self.row) if 'pulls/7' in argv[-1] else pause
         with patch('merge_slot.run', side_effect=run), patch('merge_slot.threads_resolved', return_value=threads), \
              patch('main_health.observe', return_value=dict(state='green')), \
@@ -81,11 +83,14 @@ class FinalAuthorization(unittest.TestCase):
     def test_a1_3_a1_31_live_put_executes_final_guard_and_refuses(self):
         text = (SUP.parent / 'baloot.sh').read_text()
         # G005: the final guard owns the fresh completion check.
-        start = text.index('  merge_slot_yield || exit 0', text.index('  # Standing merge authorization:'))
+        # audit11 b3-ledger G056: one final targeted guard owns freshness and yield.
+        start = text.index('  _judged_base=')
         stop = text.index('    _merged_sha=', start)
         block = text[start:stop] + '\n    :\nfi\n'
         script = '''D="$1"; W="$1"; S="$1"; R=fixture; pr=7; GATE_SHA=''' + HEAD + '''
 merge_slot_yield() { :; }
+git() { echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; }
+log() { :; }
 python3() { echo "$*" >> "$D/guards"; return 1; }
 gh() { echo PUT > "$D/put"; }
 ''' + block

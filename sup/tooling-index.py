@@ -70,9 +70,32 @@ def read_source(root, rel, expected=None):
 
 
 def snapshot(root, gd, message, only=None):
+    with tempfile.TemporaryDirectory(prefix='tooling-index-') as directory:
+        return _snapshot(root, gd, message, only, Path(directory)/'index')
+
+
+def _snapshot(root, gd, message, only, private_index):
     git = ['git', '--git-dir=' + str(gd), '--work-tree=' + str(root)]
+    env = dict(os.environ, GIT_INDEX_FILE=str(private_index))
     def run(*a, **kw):
-        return subprocess.run([*git, *a], check=True, **kw)
+        kw.setdefault('check', True)
+        return subprocess.run([*git, *a], env=env, **kw)
+    def publish_clean_index():
+        # Only refresh an initially clean shared index, and only if it is still
+        # byte-identical. Other authors' staged work survives even a success.
+        if not shared_clean:return
+        destination = gd/'index'; lock = gd/'index.lock'
+        try:
+            fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:return
+        try:
+            with os.fdopen(fd, 'wb') as stream:
+                current = destination.read_bytes() if destination.exists() else None
+                if current != shared_before:return
+                stream.write(private_index.read_bytes()); stream.flush(); os.fsync(stream.fileno())
+            os.replace(lock, destination)
+        finally:
+            lock.unlink(missing_ok=True)
     def verify_sources(identities):
         # Git can stage a replacement link and the original inode can be
         # restored before this check. Inspect indexed types as well as paths.
@@ -83,6 +106,14 @@ def snapshot(root, gd, message, only=None):
             read_source(root, rel, expected)
     with (gd / 'tooling.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        shared = gd/'index'
+        shared_before = shared.read_bytes() if shared.exists() else None
+        shared_env = dict(os.environ); shared_env.pop('GIT_INDEX_FILE', None)
+        shared_clean = shared_before is None or subprocess.run(
+            [*git, 'diff', '--cached', '--quiet'], env=shared_env).returncode == 0
+        base = run('rev-parse', '--verify', 'HEAD', capture_output=True, text=True, check=False)
+        if base.returncode == 0:run('read-tree', base.stdout.strip())
+        else:run('read-tree', '--empty')
         if only is not None:
             paths = sorted(set(only))
             if not paths:
@@ -93,9 +124,6 @@ def snapshot(root, gd, message, only=None):
                 reason = secret_reason(data)
                 if reason:
                     raise ValueError('credential scan refused: ' + p + ' (' + reason + ')')
-            # Refuse an existing index delta; never absorb another author's stage.
-            if subprocess.run([*git, 'diff', '--cached', '--quiet']).returncode:
-                raise ValueError('index already staged; refusing to sweep other work')
             run('add', '-f', '--', *paths)
             verify_sources(identities)
             # Scan the exact indexed bytes, as the full snapshot path does.
@@ -106,6 +134,7 @@ def snapshot(root, gd, message, only=None):
                 if reason:
                     raise ValueError('staged credential scan refused: ' + p + ' (' + reason + ')')
             run('commit', '-q', '--author=Codex Sol <codex@local>', '-m', message)
+            publish_clean_index()
             head = run('rev-parse', 'HEAD', capture_output=True, text=True).stdout.strip()
             print(head)
             return head
@@ -190,6 +219,7 @@ def snapshot(root, gd, message, only=None):
             if secret_reason(run('show', ':' + rel, capture_output=True).stdout):
                 raise ValueError('staged credential scan refused: ' + rel)
         run('commit', '--allow-empty', '-q', '--author=Codex Sol <codex@local>', '-m', message)
+        publish_clean_index()
         head = run('rev-parse', 'HEAD', capture_output=True, text=True).stdout.strip()
         print(head)
         print(f'scanned/tracked {len(staged)} sources; explicit exclusions {len(exclusions)}', file=sys.stderr)

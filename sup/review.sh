@@ -1,7 +1,7 @@
 #!/bin/bash
 A=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 source "$A/sup/patch-id.sh"
-# Supervisor one-page review of an Aqar PR (supervisor 2026-10-30, token reduction).
+# Supervisor one-page review of a Baloot PR (supervisor 2026-10-30, token reduction).
 # Usage: review.sh <pr>          -> all mechanical checks + what changed since the last reviewed head
 #        review.sh <pr> --mark   -> record the current head/net-diff as supervisor-reviewed (approval bookkeeping)
 set -u
@@ -71,12 +71,32 @@ chk diff-hygiene  python3 -B $A/diff-hygiene.py "$mb"
 chk pr-size       env PR_SIZE_BRANCH="$(gh pr view "$pr" -R "$R" --json headRefName --jq .headRefName 2>/dev/null)" python3 -B $A/pr-size.py "$mb"
 [ -f "$d/scripts/generate_state_machine_proof_counts.py" ] && chk proof-counts python3 -S scripts/generate_state_machine_proof_counts.py --check
 [ -f "$d/scripts/generate-functional-readiness-summary.mjs" ] && chk readiness-summary node scripts/generate-functional-readiness-summary.mjs --check
-prov=$(python3 "$A/sup/provchk.py" "$pr" 2>&1); prov_rc=$?
-if [ "$prov_rc" = 0 ] && [[ "$prov" =~ ^$pr\ main\ [0-9]+\ pr\ [0-9]+\ lost\ ([0-9]+)$ ]]; then
-  lost=${BASH_REMATCH[1]}
-  [ "$lost" = 0 ] && echo "  OK   proven bindings kept (provchk)" || echo "  FAIL provchk lost=$lost"
+# This checker consumes an Aqar-specific contract. Absence on both sides is
+# intentional in Baloot; an unreadable tree is still an observation failure.
+prov_scope=$(python3 - "$mb" "$head" <<'PY_PROVENANCE'
+import subprocess
+import sys
+contract = 'contracts/state_machine_test_bindings.json'
+applicable = False
+for ref in sys.argv[1:]:
+    result = subprocess.run(['git', 'ls-tree', '--name-only', ref, '--', contract], capture_output=True, text=True)
+    if result.returncode:sys.exit('provenance tree observation failed')
+    applicable = applicable or bool(result.stdout.strip())
+print('APPLICABLE' if applicable else 'NOT_APPLICABLE')
+PY_PROVENANCE
+); scope_rc=$?
+if [ "$scope_rc" = 0 ] && [ "$prov_scope" = NOT_APPLICABLE ]; then
+  echo "  NOT_APPLICABLE provchk: Aqar state-machine bindings contract absent in Baloot base and head"
+elif [ "$scope_rc" = 0 ] && [ "$prov_scope" = APPLICABLE ]; then
+  prov=$(python3 "$A/sup/provchk.py" "$pr" 2>&1); prov_rc=$?
+  if [ "$prov_rc" = 0 ] && [[ "$prov" =~ ^$pr\ main\ [0-9]+\ pr\ [0-9]+\ lost\ ([0-9]+)$ ]]; then
+    lost=${BASH_REMATCH[1]}
+    [ "$lost" = 0 ] && echo "  OK   proven bindings kept (provchk)" || echo "  FAIL provchk lost=$lost"
+  else
+    echo "  FAIL provchk unavailable or invalid (rc=$prov_rc): ${prov:0:240}"
+  fi
 else
-  echo "  FAIL provchk unavailable or invalid (rc=$prov_rc): ${prov:0:240}"
+  echo "  FAIL provchk applicability unavailable or invalid (rc=$scope_rc): ${prov_scope:0:240}"
 fi
 git diff --check "$mb" "$head" > /dev/null 2>&1 && echo "  OK   whitespace" || echo "  FAIL whitespace (git diff --check)"
 git -C "$REPO" worktree remove --force "$d" 2>/dev/null

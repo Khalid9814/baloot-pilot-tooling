@@ -75,12 +75,13 @@ def decision(provider, ref):
         latest = next(c for c in comments if c['html_url'] == url)
         clean_claude(latest)
         collector=provider.file(provider.state/'sup-reviewed',missing=b'').decode()
-        if not review_pass(provider.state, ref['pr'], ref['head'], comments,collector):
+        if not review_pass(provider.state, ref['pr'], ref['head'], comments,collector,
+                           api=provider.api,read=provider.review_file,packet_inventory=provider.review_packet_inventory):
             raise ValueError('Claude decision lacks matching collector receipt')
     else: raise ValueError('unknown decision agent')
     if source_ref(latest, ref['pr']) != {k: ref[k] for k in source_ref(latest, ref['pr'])}:
         raise ValueError('published decision superseded or edited')
-    if not source_pass(original, ref['head'], model, comments):
+    if not source_pass(original, ref['head'], model, comments, provider.state, provider.api, provider.review_file, provider.review_packet_inventory):
         raise ValueError('published source verdict is not PASS')
     result = dict(pr=ref['pr'], head=ref['head'], model=model, verdict='PASS',
                   slice_id=ref['slice_id'], objective=ref['objective'])
@@ -138,7 +139,8 @@ def build(provider, pr, code, comments):
     a = retain_author(provider.state, pr, comments)
     head = pr['head']['sha']; n = pr['number']
     collector=provider.file(provider.state/'sup-reviewed',missing=b'').decode()
-    if not review_pass(provider.state, n, head, comments,collector):
+    if not review_pass(provider.state, n, head, comments,collector,
+                       api=provider.api,read=provider.review_file,packet_inventory=provider.review_packet_inventory):
         raise ValueError('producer needs exact-head Claude PASS collector receipt')
     _, url = review_verdict(comments, head, n)
     claude = next(c for c in comments if c['html_url'] == url)

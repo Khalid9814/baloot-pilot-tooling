@@ -23,6 +23,8 @@ class RuntimeMerge(unittest.TestCase):
         self.git('checkout','-qb','topic');file.write_text('feature\n');self.git('commit','-qam','feature');self.head=self.git('rev-parse','HEAD').strip()
         self.git('push','-q','origin','HEAD:refs/pull/7/head')
         self.state=self.root/'state';self.state.mkdir();(self.state/'enforce-merge-record').write_text('enforce\n');(self.state/'plan-packets').mkdir()
+        # G054/G057 cache real immutable attempts within this fixture's GitHub universe.
+        self.env['BALOOT_CHECKS_CACHE']=str(self.root/'checks-cache')
         (self.state/'plan-packets/S.md').write_text('TASK_CODE: S\nEXPECTED_FILES: ["a.txt"]\n')
         self.comments={}
         self.pr=dict(number=7,state='open',title='fix (S)',body='(S)',created_at='2026-11-10T00:00:00Z',user=dict(login='fixture'),head=dict(sha=self.head,ref='topic',repo=dict(full_name='Khalid9814/baloot-platform')),base=dict(ref='main',repo=dict(full_name='Khalid9814/baloot-platform'),sha=self.git('rev-parse','origin/main').strip()))
@@ -51,11 +53,29 @@ class RuntimeMerge(unittest.TestCase):
         record['independent_review']=self.reference(BASE+'3',raw)
         raw=self.publish_comment(dict(author=person('supervisor','sup'),scope=['a.txt']),BASE+'5','agreement','supervisor:sup')
         record['agreement']=dict(url=BASE+'5',sha256=sha(raw))
+        from historical_checks import contract
+        record['required_check_contract']=contract(self.pr,'S',[dict(context='quality')],[])
         raw=self.publish_comment(record,BASE+'4','merge-record','Codex:writer')
         self.pr['body']='(S)\nMERGE_RECORD: '+BASE+'4 '+sha(raw)
         self.data['comments']=self.comments
+        from sup.tests import review_fixture,ci_fixture
+        c=dict(id=18,created_at='2026-11-11T00:00:00Z',updated_at='2026-11-11T00:00:00Z',body='Claude review PASS at head '+h)
+        self.data['head_comments']=[c]
+        def api(endpoint,pages=False):
+            if endpoint=='pulls/7':return self.pr
+            if endpoint.startswith('pulls/7/comments'):return []
+            if endpoint.startswith('issues/7/comments'):return self.data['head_comments']
+            if endpoint.startswith('issues/comments/'):
+                return next(c for c in self.comments.values() if str(c['id'])==endpoint.split('/')[-1])
+            raise ValueError(endpoint)
+        review_fixture.install(self.state,c,7,h,metadata=self.pr,api=api,context='CI (pull_request) / quality')
+        (self.state/'sup-reviewed').write_text(f'7 {h} pid {c["html_url"]} 18 {c["updated_at"]}\n')
+        ci=ci_fixture.install(self.state,h,context='CI (pull_request) / quality')
+        self.data['ci_meta']=json.loads(ci.strip().split('\t')[4])
         (self.root/'data.json').write_text(json.dumps(self.data))
         log=self.root/'gate.log';log.write_text('actual fixture local gate pass\n')
+        from sup.tests.gate_manifest_fixture import write as gate_manifest
+        gate_manifest(log,self.head)
         subprocess.run([sys.executable,str(SUP/'record-gate-pass.py'),'--state',str(self.state),'--head',h,'--branch','topic','--log',str(log),'--mode','heavy'],check=True,capture_output=True)
     def gate_then_fake_put(self):
         # G005: completion moved into final_authorization; use its shared command.
@@ -76,6 +96,15 @@ class RuntimeMerge(unittest.TestCase):
         stamp='2026-11-11T00:00:00Z'
         c=dict(id=18,html_url=url,issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/7',created_at=stamp,updated_at=stamp,user=dict(login='fixture'),body='Claude review PASS at head '+self.head)
         self.data['head_comments']=[c]
+        from sup.tests import review_fixture
+        def api(endpoint,pages=False):
+            if endpoint=='pulls/7':return self.pr
+            if endpoint.startswith('pulls/7/comments'):return []
+            if endpoint.startswith('issues/7/comments'):return self.data['head_comments']
+            if endpoint.startswith('issues/comments/'):
+                return next(c for c in self.comments.values() if str(c['id'])==endpoint.split('/')[-1])
+            raise ValueError(endpoint)
+        review_fixture.install(self.state,c,7,self.head,metadata=self.pr,api=api,context='CI (pull_request) / quality')
         (self.state/'sup-reviewed').write_text(f'7 {self.head} pid {url} 18 {stamp}\n')
         script='D="$1"; S="$2"; source "$D/mergegate.sh"; review_state 7 "$3"'
         def state():
@@ -119,8 +148,9 @@ if method=="POST" and path.endswith("/issues/7/comments"):
  d["comments"][url]=c;Path(os.environ["FIXTURE_DATA"]).write_text(json.dumps(d));print(json.dumps(c));sys.exit(0)
 if method=="PATCH" and path.endswith("/pulls/7"):
  d["pr"].update(json.load(sys.stdin));Path(os.environ["FIXTURE_DATA"]).write_text(json.dumps(d));print(json.dumps(d["pr"]));sys.exit(0)
-if "/actions/runs?" in path:print("1\t10\tpull_request\t2026-11-11T00:00:00Z\tcompleted\tsuccess\tCI\turl".replace("\t","\t"))
-elif "/actions/runs/1/jobs?" in path:print("quality\tcompleted\t"+d.get("ci_conclusion","success")+"\turl")
+# audit11 b3-ledger G054: exact attempt identity and its immutable jobs endpoint.
+if "/actions/runs?" in path:print("1\t10\tpull_request\t2026-11-11T00:00:00Z\tcompleted\tsuccess\tCI\turl\t1".replace("\t","\t"))
+elif "/actions/runs/1/attempts/1/jobs?" in path:print("quality\tcompleted\t"+d.get("ci_conclusion","success")+"\turl\t"+json.dumps(d["ci_meta"]))
 elif "/statuses?" in path:pass
 elif "/check-runs?" in path:print("[]")  # G010: complete empty external-check page
 elif "/rules/branches/main" in path:print(json.dumps([dict(type="required_status_checks",parameters=dict(required_status_checks=[dict(context="quality")]))]))
@@ -128,6 +158,7 @@ elif "/issues/7/comments?" in path:print(json.dumps([d.get("head_comments",[])+[
 elif "/issues/comments/" in path:
  n=path.split("/issues/comments/")[1].split("?")[0];print(json.dumps(next(c for u,c in d["comments"].items() if u.endswith("issuecomment-"+n))))
 elif "/pulls/7/files" in path:print(json.dumps([d["files"]] if "--slurp" in a else d["files"]))
+elif "/pulls/7/comments" in path:print("[]")
 elif "/pulls/7" in path:print(json.dumps(d["pr"]))
 elif "/pulls?state=open" in path:print(json.dumps([[d["pr"]]] if "--slurp" in a else [d["pr"]]))
 else:sys.stderr.write("unexpected fixture GH read: "+str(a));sys.exit(1)

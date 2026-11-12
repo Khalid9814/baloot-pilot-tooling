@@ -219,7 +219,9 @@ def main():
     try:
         p.plan = json.loads(Path(a.plan).read_text())
         p.owner = Owner(p.plan, lambda: p.file(Path(a.tasks)/'claude-ledger.md').decode(),
-                        lambda: p.file(Path(a.tasks)/'owner-answers.chain.tsv').decode(),state=p.state,read_file=p.file)
+                        lambda: p.file(Path(a.tasks)/'owner-answers.chain.tsv').decode(),
+                        expected_head=lambda: CHAIN.checkpoint_head(CHAIN.checkpoint_path(Path(a.tasks)/'owner-answers.chain.tsv'),p.file),
+                        state=p.state,read_file=p.file)
         operation = replace if a.command == 'replace' else add
         print(json.dumps(operation(p, a.code, a.packet, a.owner, a.decision), sort_keys=True))
     except (ValueError, KeyError, TypeError, OSError) as exc:

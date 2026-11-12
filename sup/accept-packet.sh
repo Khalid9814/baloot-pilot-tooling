@@ -21,5 +21,6 @@ printf '%s ACCEPTED (supervisor override) %s snapshot=%s: %s\n' "$(date -u +%FT%
 cmp -s -- "$pk" "$snapshot" || { echo 'packet changed during acceptance; retry' >&2; exit 1; }
 printf '%s\n' "$snapshot_sum" | sha256sum --check --status || { echo 'acceptance snapshot changed; retry' >&2; exit 1; }
 mv -- "$receipt" "$S/packet-ok/$h"
+python3 "${S%/baloot-state}/sup/task_terminal.py" "$S" "$snapshot" || exit 1
 echo "$(date -u +%FT%TZ) [accept-packet] $(basename "$pk") $h: $reason" >> /home/khalid/work/baloot-autopilot3/baloot-log.txt
 echo "receipt $h"

@@ -65,7 +65,7 @@ gate_and_fix() { # after the commit, before the push: 0 = gate passes, possibly 
     "Only if you need more, open the matching section of .autopilot/local-gate.log (failing sections) or .autopilot/local-gate-full.log (everything) with a bounded read (grep -n / sed -n ranges), never the whole file." \
     "Read AGENTS.md and run its Git checks. Fix the ROOT cause of every failure properly: never skip or disable tests," \
     "never weaken checks, lint rules, types or assertions. Re-run each failing command to prove it passes (heavy commands through the gate lock), then commit." \
-    "Never create an evidence/admission file in the repository for a gate repair; record LIBRARY_ADMISSION and the repair note in the PR body." \
+    "Use the frozen .autopilot admission file supplied by the pilot. The pilot runs append-only phase A and archives it before this repair; repeat LIBRARY_ADMISSION and the repair note in the PR body." \
     "$GATE_RERUN_LINE" \
     "Do not push." > "$W/gate-fix.md"
   codex_run "$W/repo" "$W/gate-fix.md" "$W/gate-fix.out"
@@ -110,6 +110,12 @@ gate_failed() { # pr: pushed but the local gate still fails -> back to needs-fix
   { echo "# Why PR #$pr left the queue (checks: local CI gate, $(date -u +%FT%TZ))"
     echo "The local CI gate (GitHub CI commands that need no database) still fails after one fix round:"
     echo; gate_summary "$W/gate.log"; } > "$S/evidence-$pr.md"
+  fi
+  local evidence_head; evidence_head=$(git -C "$W/repo" rev-parse HEAD) || return 1
+  python3 "${D:-${BASH_SOURCE[0]%/*}}/sup/primary_evidence.py" seal "$S/evidence-$pr.md" "$pr" "$evidence_head" "${W##*/}" || return 1
+  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+    . "$D/sup/primary-evidence.sh"
+    mirror_primary_evidence "$pr" || return 1
   fi
   gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null
   log "PR #$pr local CI gate still failing; back to needs-fix"

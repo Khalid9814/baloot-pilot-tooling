@@ -6,6 +6,7 @@ an agent/GitHub comment. Unknown or multi-answer prose is unresolved, not guesse
 """
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -16,11 +17,8 @@ spec=importlib.util.spec_from_file_location('owner_chain_evidence',SUP/'owner-le
 CHAIN=importlib.util.module_from_spec(spec);spec.loader.exec_module(CHAIN)
 AFFIRM={'نعم','موافق','أوافق','اوافق','اعتمد','اعتمده','اعتمدها','اعتمد الخطة','نعم اعتمده','نعم موافق','نعم أوافق','نعم اوافق','موافق ادمج','ادمج','نعم ادمج','yes','approve','approved'}
 
-BRANCH_ANSWERS={
-    'OWN-BETA-ENV':{'staging':'staging','ستيجنق':'staging','التجريبية':'staging',
-                    'production':'production','الإنتاج':'production','الانتاج':'production'},
-    'OWN-SANDBOX-POLICY':{'no reset':'no reset','لا إعادة ضبط':'no reset','بدون تصفير':'no reset','reset':'reset'},
-}
+from plan_branches import BRANCHES,choice,untaken
+BRANCH_ANSWERS={sid:row["aliases"] for sid,row in BRANCHES.items()}
 
 PAIR=re.compile(r'[^\n]*? OWNER chat ([^«»\n]*?) Question: «([^«»]+)» Answer verbatim: «([^«»]+)»\s*')
 # Only these exact, already adopted historical blocks have a legacy adapter.
@@ -56,24 +54,38 @@ def action_question(sid,row,question):
         return bool(re.fullmatch(r'Approve LOCAL-GATE-DISPOSITION for '+re.escape(sid)+r' at [0-9a-f]{40}\?',question))
     return (question in {f'{sid} approve?',f'{sid} authorize action?',f'Approve {sid}?'} or
             (sid in BRANCH_ANSWERS and question==f'{sid} choose?') or
+            bool(re.fullmatch(r'Approve deferral amendment '+re.escape(sid)+r' sha256=[0-9a-f]{64}\?',question)) or
             bool(re.fullmatch(r'Approve mini-replan '+re.escape(sid)+r' sha256=[0-9a-f]{64}\?',question)))
 
 
 def branch_answer(sid,answer):
-    return BRANCH_ANSWERS.get(sid,{}).get(answer.lower(),answer)
+    return choice(sid,answer) or answer
 
 
 class Owner:
     def __init__(self,plan,ledger,chain,expected_head=None,state=None,read_file=None):
-        self.plan=plan;self.ledger=ledger;self.chain=chain;self.expected_head=expected_head
+        self.plan=plan;self.ledger=ledger;self.chain=chain
         self.state=state;self.read_file=read_file
+        if expected_head is None:
+            # Bound Path readers retain their source path. Providers that wrap
+            # reads pass an explicit callback so every read gets the latest echo.
+            source=getattr(chain,'__self__',None)
+            path=source if isinstance(source,Path) else Path(os.environ.get('OWNER_CHAIN',str(CHAIN.TASKS/'owner-answers.chain.tsv')))
+            self.expected_head=lambda:CHAIN.checkpoint_head(CHAIN.checkpoint_path(path))
+        else:self.expected_head=expected_head
+
+    def checkpoint(self):
+        value=self.expected_head() if callable(self.expected_head) else self.expected_head
+        if not isinstance(value,str) or not re.fullmatch('[0-9a-f]{64}',value):
+            raise ValueError('latest echoed owner checkpoint required')
+        return value
 
     def blocks(self):
         plan=self.plan
         if 'owner_answers_chain_seed' not in plan.get('execution_policy',{}):
             plan=CHAIN.seed_plan(self.chain())
         expected=CHAIN.inventory(self.ledger(),plan)
-        CHAIN.verify(self.chain(),expected,expected_head=self.expected_head)
+        CHAIN.verify(self.chain(),expected,expected_head=self.checkpoint())
         return [(r[1],json.loads(r[4])) for r in expected]
 
     def block(self,reference,digest=None):
@@ -91,7 +103,7 @@ class Owner:
             raise ValueError('invalid TELEGRAM channel evidence') from error
         return block
 
-    def answer(self,sid,row):
+    def answer(self,sid,row,point=None):
         block=self.block(row['evidence_url'],row.get('evidence_sha256'))
         item=next((s for s in self.plan.get('slices',[]) if s['slice_id']==sid),{})
         if sid in ADOPTED and sha(block.encode())==ADOPTED[sid][0]:
@@ -106,7 +118,7 @@ class Owner:
             raise ValueError('owner question names multiple items')
         if not adopted and not action_question(sid,row,q[2]):
             raise ValueError('owner question does not bind the positive action or adopted question')
-        self.current(sid,row,block,item)
+        self.current(sid,row,block,item,point=point)
         answer=q[3].strip().rstrip('.!،')
         if '?' in answer or '؟' in answer:raise ValueError('answer is a question')
         return dict(**{'class':'a'},answer=branch_answer(sid,answer),question=q[2],block=block,source=row['evidence_url'])
@@ -127,7 +139,7 @@ class Owner:
         return dict(**{'class':'a'},answer='approved',question=item.get('question_en',''),points=points,
                     block=block,source=row['evidence_url'],block_sha256=list(ADOPTED[sid]))
 
-    def current(self,sid,row,block,item):
+    def current(self,sid,row,block,item,point=None):
         """A later applicable chained response retires the cited receipt, even if malformed."""
         blocks=[b for _,b in self.blocks()]
         selected=blocks.index(block)
@@ -138,6 +150,11 @@ class Owner:
             subject=later.split('Answer verbatim:',1)[0]
             applies=token(sid,subject) or (pair and pair[2] in {item.get('question_ar'),item.get('question_en')})
             if not applies:continue
+            if point is not None and pair:
+                named=re.findall(r'\(([^()]+)\)\s*[:=-]',pair[3])
+                # A clearly named different point is independent. Unscoped or
+                # malformed later decisions remain conservative supersessions.
+                if named and str(point) not in named:continue
             if kind in {'LOCAL-GATE-EXCEPTION','LOCAL-GATE-DISPOSITION'}:
                 actions={'LOCAL-GATE-EXCEPTION','LOCAL-GATE-DISPOSITION','GITHUB-APPROVAL','MERGE-APPROVAL'}
                 if any(other in subject for other in actions-{kind}) and kind not in subject:continue
@@ -149,8 +166,19 @@ class Owner:
         return a
 
     def exact(self,kind,pr,head,diff,reference):
-        block=self.block(reference)
-        ts=reference.split('#L')[0][7:]
+        match=re.fullmatch(r'ledger:('+CHAIN.STAMP+r')(?:#L([1-9][0-9]*))?',reference)
+        if not match or kind not in {'GITHUB-APPROVAL','MERGE-APPROVAL'}:return False
+        ts=match[1]
+        identity=f'- {ts} OWNER chat {kind} pr=#{pr} head={head}'
+        if kind=='GITHUB-APPROVAL':identity+=f' diff={diff}'
+        # The timestamp alone is not unique. Verify the chain, then bind the
+        # complete tuple and any explicit line anchor before the shared verifier.
+        selected=[(span,b) for span,b in self.blocks() if
+                  re.match(re.escape(identity)+r'(?: TELEGRAM [^\n]+)? Question: «',b) and
+                  (not match[2] or span.split('-')[0]==match[2])]
+        if len(selected)!=1:return False
+        span,block=selected[0]
+        self.block('ledger:'+ts+'#L'+span.split('-')[0])
         args=['--merge',str(pr),head,ts] if kind=='MERGE-APPROVAL' else [str(pr),head,diff,ts]
         # The ledger snapshot is supplied by the caller; no owner ledger writes.
         import tempfile
@@ -159,7 +187,9 @@ class Owner:
             (root/'ledger').write_text(self.ledger())
             (root/'chain').write_text(self.chain())
             (root/'plan').write_text(json.dumps(self.plan if 'owner_answers_chain_seed' in self.plan.get('execution_policy',{}) else CHAIN.seed_plan(self.chain())))
-            import os
+            # Copy the caller's independent freshness anchor, never derive one
+            # from this ledger/chain snapshot (which could be rolled back).
+            CHAIN.record_checkpoint(root/'checkpoint',self.checkpoint(),'snapshot:verified-supervisor-echo')
             from owner_channel import state_root, read, MARKER
             source=state_root(self.state); state=root/'state';state.mkdir()
             def copy(name,missing=None):
@@ -176,18 +206,11 @@ class Owner:
             if marker:copy('owner-telegram/'+marker[1]+'.json')
             r=subprocess.run(['bash',str(SUP/'ledger-approval-check.sh'),*args],
                 env=dict(os.environ,LEDGER=str(root/'ledger'),OWNER_CHAIN=str(root/'chain'),
-                         OWNER_CHAIN_PLAN=str(root/'plan'),
+                         OWNER_CHAIN_PLAN=str(root/'plan'),OWNER_CHAIN_CHECKPOINT=str(root/'checkpoint'),
                          OWNER_APPROVAL_STATE=str(state)),capture_output=True)
         return r.returncode==0
 
 
 def other_branch(sid,answers):
-    """Plan's explicitly enumerated beta and reset branch closures (case o)."""
-    base=sid.removesuffix('-EXECUTED')
-    beta=answers.get('OWN-BETA-ENV')
-    if beta and beta.get('class')=='a':
-        branch=branch_answer('OWN-BETA-ENV',beta['answer'])
-        if branch=='staging' and base in {'OWN-BETA-PROD-BRANCH','OWN-BETA-PROD-SETUP','OWN-BETA-SANDBOX-RESET'}:return True
-        if branch=='production' and base in {'OWN-PROD-ADMIN-BOOTSTRAP','OWN-PROD-DATA','OWN-STORE-URLS-PROD'}:return True
-    reset=answers.get('OWN-SANDBOX-POLICY')
-    return bool(base=='OWN-BETA-SANDBOX-RESET' and reset and reset.get('class')=='a' and branch_answer('OWN-SANDBOX-POLICY',reset['answer'])=='no reset')
+    """Plan's explicitly enumerated owner branch closures (case o)."""
+    return untaken(sid,answers)

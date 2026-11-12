@@ -1,0 +1,103 @@
+"""Content-based state transfer under the writers' stable claim mutex.
+
+The sender snapshots complete regular records; receiver stages and verifies every
+byte, then compares destination hashes to its pre-transfer baseline under the
+same mutex before replacing any file. Active PR custody excludes PR records.
+Policy decisions use decision_inventory's single immutable generation contract.
+"""
+import base64,fcntl,hashlib,json,os,re,sys,tempfile
+from pathlib import Path
+
+EXCLUDED={'load-level','watchdog','.last-clean','.last-deep-clean','host-capacity','claims','priority-queue','dedicated-queue','merged','current','main-baseline.json','sknana-log.txt','gh-status.txt','sync-result.json','state-generation.json'}
+def selected(name):
+    p=Path(name)
+    return (not p.is_absolute() and '..' not in p.parts and p.parts[0] not in EXCLUDED and
+        not any(x.startswith('.') or x.endswith(('.lock','.mutex','.tmp','.log')) for x in p.parts) and
+        not p.parts[0].startswith(('priority-task','ALERTS','claimlock-','working-','ESCALATE-','botreq','ready-at-','gatepass-','arwait-','mainred-','load-paused-','choose-','github-ci-only','owner-approved-github-')) and
+        p.parts[0] not in ('focus-only.txt','no-light-gate-codes','decision-generation.json','decision-current.json'))
+def sha(raw):return hashlib.sha256(raw).hexdigest()
+def revision(files):return sha(json.dumps({n:r['sha256'] for n,r in files.items()},sort_keys=True,separators=(',',':')).encode())
+def snapshot(state):
+    state=Path(state);files={}
+    for path in state.rglob('*'):
+        name=path.relative_to(state).as_posix()
+        if not selected(name) or not path.is_file() or path.is_symlink() or any(p.is_symlink() for p in path.parents if p!=state):continue
+        before=path.stat();raw=path.read_bytes();after=path.stat()
+        if (before.st_ino,before.st_size,before.st_mtime_ns,before.st_ctime_ns)!=(after.st_ino,after.st_size,after.st_mtime_ns,after.st_ctime_ns):raise ValueError('source state changed during snapshot')
+        files[name]=dict(data=base64.b64encode(raw).decode(),sha256=sha(raw))
+    return dict(version=1,files=files,revision=revision(files))
+def pr_revision(record,pr):
+    # Include global policy and every PR-specific state record. A deletion is
+    # represented by absence from this exact snapshot, never mtime ordering.
+    pr=str(pr)
+    return revision({n:r for n,r in record['files'].items() if re.search(r'(?:^|[-/])'+re.escape(pr)+r'(?:\D|$)',n) or n.startswith(('decision','no-light','focus','task-terminal','owner-'))})
+def install(state,incoming,baseline):
+    state=Path(state);staged=[]
+    if not isinstance(incoming,dict) or incoming.get('version')!=1 or not isinstance(incoming.get('files'),dict):raise ValueError('invalid state manifest')
+    # Revision can be recomputed by a caller staging a new snapshot; bytes and
+    # individual hashes are always verified, independent of metadata clocks.
+    try:
+        for name,row in incoming['files'].items():
+            if not selected(name):raise ValueError('unsafe state member')
+            raw=base64.b64decode(row['data'],validate=True)
+            if sha(raw)!=row['sha256']:raise ValueError('state content hash differs')
+            path=state/name
+            if path.is_symlink() or any(p.is_symlink() for p in path.parents if p!=state):raise ValueError('symlink state destination')
+            path.parent.mkdir(parents=True,exist_ok=True)
+            fd,tmp=tempfile.mkstemp(prefix='.state-stage-',dir=path.parent)
+            with os.fdopen(fd,'wb') as stream:stream.write(raw);stream.flush();os.fsync(stream.fileno())
+            staged.append((name,Path(tmp),path))
+        with (state/'.claimlock.mutex').open('a') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX)
+            current=snapshot(state);deferred=set()
+            def owned(name):
+                match=re.search(r'(?:evidence|guidance|fixcount|owner-continue|lastclaim|last-block|pr-lifecycle|publication)-([0-9]+)',name)
+                return bool(match and ((state/('claimlock-'+match[1])).exists() or (state/('working-'+match[1])).exists()))
+            for name,_,path in staged:
+                if owned(name):deferred.add(name);continue
+                if current['files'].get(name)!=baseline['files'].get(name):raise ValueError('destination revision changed during transfer: '+name)
+            for name in incoming.get('deleted',[]):
+                if isinstance(name,str) and owned(name):deferred.add(name);continue
+                if not isinstance(name,str) or not selected(name) or current['files'].get(name)!=baseline['files'].get(name):raise ValueError('invalid/conflicting state deletion')
+            for name,tmp,path in staged:
+                if name not in deferred:os.replace(tmp,path)
+            for name in incoming.get('deleted',[]):
+                if name not in deferred:(state/name).unlink(missing_ok=True)
+            result=snapshot(state)
+            from pr_lifecycle import save
+            save(state/'state-generation.json',dict(version=1,revision=revision(incoming['files']),installed_revision=result['revision'],received_hashes={n:r['sha256'] for n,r in incoming['files'].items() if n not in deferred},deferred=sorted(deferred)))
+            return result
+    finally:
+        for _,tmp,_ in staged:tmp.unlink(missing_ok=True)
+
+def main():
+    op,state,*rest=sys.argv[1:];state=Path(state)
+    if op=='snapshot':
+        with (state/'.claimlock.mutex').open('a') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX);print(json.dumps(snapshot(state)))
+    elif op=='baseline':Path(rest[0]).write_text(json.dumps(snapshot(state)))
+    elif op=='install':print(json.dumps(install(state,json.load(sys.stdin),json.loads(Path(rest[0]).read_text()))))
+    elif op=='exchange':
+        path=state/'state-generation.json'
+        previous=json.loads(path.read_text()).get('received_hashes',{}) if path.exists() else {}
+        print(json.dumps(exchange(snapshot(state),json.load(sys.stdin),previous)))
+    elif op=='receive':
+        value=json.load(sys.stdin);print(json.dumps(install(state,value['incoming'],value['baseline'])))
+    elif op=='revision':print(pr_revision(snapshot(state),rest[0]))
+
+def exchange(local,remote,previous=None):
+    previous=previous or {};pull={};push={};deleted=[]
+    for name,row in remote['files'].items():
+        ours=local['files'].get(name);prior=previous.get(name)
+        if ours and ours['sha256']!=row['sha256']:
+            if ours['sha256']==prior:pull[name]=row
+            elif row['sha256']==prior and re.match(r'(evidence|last-block|fixcount)-',name):push[name]=ours
+            else:raise ValueError('conflicting state revisions; preserve both: '+name)
+        else:pull[name]=row
+    for name,row in local['files'].items():
+        if name not in remote['files'] and previous.get(name)==row['sha256']:
+            deleted.append(name);continue
+        if name not in remote['files'] and re.match(r'(evidence|last-block|fixcount)-',name):push[name]=row
+    return dict(pull=dict(version=1,files=pull,deleted=deleted,revision=revision(pull)),push=dict(version=1,files=push,revision=revision(push)))
+
+if __name__=='__main__':main()

@@ -10,6 +10,7 @@ import re
 from merge_slot import pages, review_reference, review_verdict
 from plan_records import sha, HEX40, utc
 
+REPO='Khalid9814/baloot-platform'
 BOT='chatgpt-codex-connector[bot]'
 
 
@@ -18,12 +19,15 @@ def source_ref(c,n):
     return dict(published_url=url,published_sha256=sha(c['body'].encode()),comment_id=cid,updated_at=stamp)
 
 
-def source_pass(c,head,agent,comments=None):
+def source_pass(c,head,agent,comments=None,state=None,api=None,read=None,packet_inventory=None):
     body=c.get('body','')
     if agent not in ('Claude','Codex'):return False
     if agent=='Claude':
-        marks=re.findall(r'^Claude review (PASS|CHANGES REQUESTED) at head '+re.escape(head)+r'\b',body,re.M)
-        return bool(marks and marks[-1]=='PASS')
+        from review_contract import accepted
+        match=re.fullmatch(r'https://api.github.com/repos/'+re.escape(REPO)+r'/issues/([1-9][0-9]*)',c.get('issue_url',''))
+        return (state is not None and match is not None and
+                accepted(state,int(match[1]),head,c,comments,api,read,packet_inventory) and
+                bool(re.search(r'^Claude review PASS at head '+re.escape(head)+r'\b',body,re.M)))
     if re.search(r'no (?:codex )?review (?:ran|run) here|review skipped|review disabled',body,re.I):return False
     pre=re.search(r'^Codex autopilot pre-review \(APPROVE\) on head `'+re.escape(head)+r'`',body)
     if pre:return first_verdict(body)=='APPROVE'
@@ -49,8 +53,8 @@ def bot_verdict(comments,head):
     if not states:return 'none'
     c,end,cr=max(states,key=lambda x:(utc(x[0].get('updated_at',x[0]['created_at'])),x[0]['id'],x[1]))
     unresolved=cr.get('has_unresolved_findings',cr.get('has_any_findings'))
-    if unresolved is True:return 'findings'
     if cr.get('status')!='completed':return 'none'
+    if unresolved is True:return 'findings'
     if unresolved is False:return 'clean'
     stamp=utc(c.get('updated_at',c['created_at']))
     for receipt in comments:
@@ -70,12 +74,14 @@ def first_verdict(body):
     return match[1].strip() if match else None
 
 
-def latest_source(comments,head,agent):
+def latest_source(comments,head,agent,read=None):
     """Choose before evaluating PASS so later BLOCK/pending revokes older PASS."""
     candidates=[]
     for c in comments:
         body=c.get('body','')
         if agent=='Claude':
+            from review_contract import eligible
+            if not eligible(c,read):continue
             bound=re.search(r'^Claude review (?:PASS|CHANGES REQUESTED) at head '+re.escape(head)+r'\b',body,re.M)
         else:
             bound=(re.search(r'^Codex autopilot (?:pre-review \([^\n]+\)|author-assessment|review) on head `'+re.escape(head)+r'`',body) or
@@ -97,9 +103,11 @@ def validate_authored(value,pr):
 def evidence_context(p,state,repo=None,plan_path=None):
     """Minimal real provider, shared by the producer and writer revalidation."""
     from plan_evidence import TASKS
-    from plan_owner import Owner
+    from plan_owner import Owner, CHAIN
     tasks=Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))
     path=Path(plan_path or os.environ.get('PILOT_PLAN','/home/khalid/work/codex-tasks/master-plan.json'))
+    p.state=Path(state)
+    if repo is not None:p.repo=Path(repo)
     p.plan=dict(slices=[],ext_sources={})
     if path.exists():
         from plan_overlays import load_effective
@@ -107,7 +115,9 @@ def evidence_context(p,state,repo=None,plan_path=None):
         try:p.plan=load_effective(path,state,repo or '/home/khalid/work/baloot-platform',tasks/'plan-completions.tsv')
         except Fatal as exc:raise ValueError('plan identity unresolved: '+str(exc)) from exc
     p.owner=Owner(p.plan,lambda:p.file(tasks/'claude-ledger.md').decode(),
-                  lambda:p.file(tasks/'owner-answers.chain.tsv').decode(),state=state,read_file=p.file)
+                  lambda:p.file(tasks/'owner-answers.chain.tsv').decode(),
+                  expected_head=lambda:CHAIN.checkpoint_head(CHAIN.checkpoint_path(tasks/'owner-answers.chain.tsv'),p.file),
+                  state=state,read_file=p.file)
     return p
 
 
@@ -116,26 +126,30 @@ def produce(state,n,head,pr=None,plan_path=None,repo=None):
     pr=pr or writer.api(f'pulls/{n}')
     if pr['state']!='open' or pr['head']['sha']!=head or not HEX40.fullmatch(head):
         raise ValueError('producer candidate head changed')
+    # Establish author-owned input before collecting independent review outputs.
+    try:value=writer.assessment(pr,state)
+    except ValueError as exc:
+        if str(exc)!='one current-head author MERGE_ASSESSMENT required':raise
+        value=None
+    if value is not None:validate_authored(value,pr)
     comments=pages(f'issues/{n}/comments?per_page=100')
-    verdict,url=review_verdict(comments,head,n)
-    if verdict!='PASS':raise ValueError('producer needs current-head Claude PASS')
+    if value is None:
+        from merge_author import author_source
+        author_source(pr,comments)
+    plan_path=Path(plan_path or os.environ.get('PILOT_PLAN','/home/khalid/work/codex-tasks/master-plan.json'))
+    p=evidence_context(writer.provider(repo=repo,state=state),state,repo,plan_path)
     codex=latest_source(comments,head,'Codex')
     if not codex or not source_pass(codex,head,'Codex',comments):
         raise ValueError('producer needs latest current-head Codex PASS (author pre-review)')
-    # Existing authored assessments keep their contract. Without one, only the
-    # author's posted pre-review can supply the new lifecycle producer.
-    try:value=writer.assessment(pr,state)
-    except ValueError as e:
-        if str(e)!='one current-head author MERGE_ASSESSMENT required':raise
-        value=None
-    if value is not None:validate_authored(value,pr)
-    else:
-        from merge_author import author_source
-        author_source(pr,comments)
+    if value is not None and value.get('agreement',{}).get('kind')=='owner-admission-head-passes-v1':
+        p.source_comment(value['author_assessment']['source'])
+    verdict,url=review_verdict(comments,head,n)
+    if verdict!='PASS':raise ValueError('producer needs current-head Claude PASS')
+    claude=next(c for c in comments if c.get('html_url')==url)
+    if not source_pass(claude,head,'Claude',comments,state,p.api,p.review_file,p.review_packet_inventory):raise ValueError('producer requires collector-owned complete fresh Claude review')
     # Task identity uses the same retained packet/title/branch rules as completion.
     from merge_independent import identity
-    plan_path=Path(plan_path or os.environ.get('PILOT_PLAN','/home/khalid/work/codex-tasks/master-plan.json'))
-    p=evidence_context(writer.provider(state,repo),state,repo,plan_path)
+
     plan=p.plan if plan_path.exists() else None
     code=identity(pr,p,plan)
     if value is None:

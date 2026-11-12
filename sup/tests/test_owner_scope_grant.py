@@ -31,10 +31,13 @@ class Scope(Grants):
                        OWNER_CHAIN=str(self.root/'state/chain'))
 
     def packet(self):
+        helper=self.root/'tools/sup/nochange_preflight.py'
+        if not helper.exists():helper.symlink_to(ROOT/'sup/nochange_preflight.py')
         body = section('  _pb=$(gh pr view "$fixpr"', '  cp .autopilot/task-packet.md')
         return self.sh(function('owner_grant')+'\n'+function('repair_expected_files')+f'\nR={self.repo_name}\n'+'''
 gh(){ case "$1" in api) printf 'source\n' ;; *) printf 'Fixture title\nTASK_CODE: FIXTURE\n' ;; esac; }
 fix_escalate(){ echo "REFUSED $*"; }
+bail(){ echo "$*" >&2; exit 1; }
 '''+body, BALOOT_HOST='khalidWorks', BALOOT_OWNER_LEDGER=str(self.root/'state/ledger'),
                        OWNER_CHAIN=str(self.root/'state/chain'))
 
@@ -149,6 +152,42 @@ fix_escalate(){ echo "REFUSED $*"; }
         receipt.rename(target/'receipt')
         receipt.symlink_to(target/'receipt')
         self.assertNotEqual(self.scope().returncode, 0)
+
+    def test_scope_owner_grant_and_reviewed_packet_amendment_compose(self):
+        from sup.plan_records import sha
+        self.evidence([self.question()]);self.record()
+        (self.root/'work/repo').symlink_to(self.repo,target_is_directory=True)
+        tools=self.root/'tools/sup'
+        for source in (ROOT/'sup').glob('*.py'):
+            target=tools/source.name
+            if not target.exists():target.symlink_to(source)
+        retained=self.root/'state/plan-packets/FIXTURE.md';retained.parent.mkdir()
+        raw=b'TASK_CODE: FIXTURE\nEXPECTED_FILES: ["source"]\n';retained.write_bytes(raw)
+        proposal=dict(kind='PACKET_SCOPE_AMENDMENT',task_code='FIXTURE',pr=7,
+                      packet_sha256=sha(raw),added_paths=['scripts/amended.py'],
+                      author=dict(agent='supervisor',instance='scope-proposer'))
+        records=[proposal]+[dict(outcome='PASS',slice_id='FIXTURE',sha256=sha(json.dumps(proposal).encode()),
+            reviewer=dict(agent=agent,model=agent,instance=agent+'-scope-reader')) for agent in ('Claude','Codex')]
+        for i,value in enumerate(records):(self.repo/f'scope-{i}.json').write_text(json.dumps(value))
+        self.git('add','scope-0.json','scope-1.json','scope-2.json');self.git('commit','-qm','retained scope reviews')
+        head=self.git('rev-parse','HEAD')
+        refs=[dict(evidence_url=f'https://github.com/{self.repo_name}/blob/{head}/scope-{i}.json',
+                   evidence_sha256=sha(json.dumps(value).encode())) for i,value in enumerate(records)]
+        marker=self.root/'state/packet-amendment-7.json'
+        marker.write_text(json.dumps(dict(proposal=refs[0],reviews=refs[1:])))
+        result=self.packet();self.assertEqual(result.returncode,0,result.stderr)
+        text=(self.repo/'.autopilot/task-packet.md').read_text()
+        self.assertEqual(packet_paths(text),sorted(['source',self.path,'scripts/amended.py']))
+        self.assertEqual(text.count('EXPECTED_FILES:'),1)
+        # A proposal pinned to other retained bytes cannot add paths.
+        retained.write_bytes(raw+b'changed\n')
+        result=self.packet();self.assertNotEqual(result.returncode,0)
+
+    def test_scope_unrelated_action_for_same_pr_preserves_scope(self):
+        self.evidence([self.question(),'Continue repairs for '+self.repo_name+' #7 after checkpoint=5 for 2 additional rounds?'])
+        self.record()
+        result=self.scope();self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(json.loads(result.stdout)['paths'],[self.path])
 
 
 def load_tests(loader, tests, pattern):

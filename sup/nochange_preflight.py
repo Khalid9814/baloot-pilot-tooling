@@ -106,6 +106,20 @@ def cited_paths(text, repo):
                 or re.match(r'(?:ok \d+|# Subtest|TAP version|\.\.\.|---|duration_ms|type:)', _s)
                 or 'also failing on base' in _s):
             continue
+        # Plain review prose cites policy and neighbouring files. Only typed
+        # finding targets, numbered file:line findings or explicit edit targets
+        # ask for a modification. Thread anchors remain authoritative above.
+        target=re.match(r'^\s*(?:(?:[-*]|\d+[.)])\s+)?(?:\[?P[0-3]\]?\s*[:| -]?\s*)?(?:`?)([\w./@+-]+\.[\w]+):\d+(?::\d+)?(?:`?)(?:\s*[:|—-]|\s*$)',line)
+        explicit=re.match(r'^\s*(?:TARGET_PATH|MODIFY_PATH|FILE_TO_EDIT):\s*(\S+)',line)
+        diagnostic=(re.match(r'^\s*(?:not ok \d+|at \S|Error(?: in|:)|\*\*(?:STILL OPEN|NEW)\*\*)',line) is not None)
+        if target:
+            value=target[1].removeprefix('./')
+            if not value.startswith(('/', '.autopilot/','http')):out.add(value)
+            continue
+        if not diagnostic and not explicit:
+            continue
+        if explicit:
+            out.add(explicit[1].strip('`'));continue
         for match in PATH.finditer(line):
             value = match[0].removeprefix('./')
             # Match only repository-relative paths, never /tmp/logs or installed tooling paths.

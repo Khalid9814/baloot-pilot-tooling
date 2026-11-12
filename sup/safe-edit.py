@@ -3,15 +3,26 @@
 # mistake broke prep.sh for ~1 min (every slot started then would run a syntax-broken snapshot). This writes to a temp file, runs bash -n on it,
 # and only then atomically replaces the live file; on any error the live file is untouched.
 # Usage: safe-edit.py <file> <old-file> <new-file>   (old/new contain the exact text to replace once)
-import fcntl, os, stat, subprocess, sys, tempfile
+import fcntl, os, shlex, stat, subprocess, sys, tempfile
 
 def validation(f, tmp):
-    if f.endswith(".py"):
+    if f.endswith('.json'):
+        return [sys.executable, '-m', 'json.tool', tmp]
+    # Hooks and adapters often have no suffix. Interpret the final candidate's
+    # shebang as data, selecting only our fixed validation interpreters.
+    with open(tmp, 'rb') as source:
+        first = source.readline().decode('utf-8')
+    words = shlex.split(first[2:].strip()) if first.startswith('#!') else []
+    if words and os.path.basename(words[0]) == 'env':
+        words = words[1:]
+        if words[:1] == ['-S']: words = words[1:]
+    interpreter = os.path.basename(words[0]) if words else ''
+    if f.endswith(".py") or (not f.endswith('.sh') and interpreter in ('python', 'python3')):
         return [sys.executable, "-m", "py_compile", tmp]
-    if f.endswith(".sh"):
+    if interpreter in ('sh', 'dash'):
+        return ['/bin/sh', '-n', tmp]
+    if f.endswith(".sh") or interpreter == 'bash':
         return ["bash", "-n", tmp]
-    if f.endswith(".json"):
-        return [sys.executable, "-m", "json.tool", tmp]
     # Evidence and documentation are UTF-8 data, never shell programs.
     return [sys.executable, "-c", "import pathlib,sys; s=pathlib.Path(sys.argv[1]).read_text(); assert chr(0) not in s", tmp]
 
@@ -43,7 +54,10 @@ def main(args):
         try:
             with os.fdopen(fd, "wb") as out:
                 out.write(data if create else replacement)
-            r = subprocess.run(validation(f, tmp), capture_output=True, text=True)
+            try:
+                r = subprocess.run(validation(f, tmp), capture_output=True, text=True)
+            except (OSError, ValueError) as error:
+                sys.exit('validation failed; live file untouched:\n' + str(error))
             if r.returncode:
                 sys.exit("validation failed; live file untouched:\n" + r.stderr)
             if create:

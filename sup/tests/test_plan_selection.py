@@ -20,15 +20,22 @@ class SliceOutput(Base):
         self.receipt = self.root / 'receipt.md'
         self.handoff = self.root / '.autopilot'
         self.handoff.mkdir()
+        self.approve_fixture_source()
 
     def save(self):
         self.plan_path.write_text(json.dumps(self.plan))
 
+    def approve_fixture_source(self):
+        from sup.tests.plan_receipt_fixture import Qualification,ROOT
+        # Approval is pinned now, never rebuilt by receipt_ok after mutation.
+        legacy=[ROOT/Path(p).relative_to(PN.PILOT) for p in PN.RECEIPT_FILES]
+        source=json.dumps(self.plan).encode()
+        qualification=Qualification(self.root/('qualification-'+str(len(list(self.root.glob('qualification-*'))))),source,legacy=legacy)
+        context=qualification.activate(PN);context.__enter__();self.addCleanup(context.__exit__,None,None,None)
+        self.qualification=qualification
+
     def receipt_ok(self):
-        lines = ['STATUS: FINAL', 'PILOT_COMMIT: ' + 'a' * 40, 'INDEPENDENT_REVIEWER: fixture non-author']
-        lines += [f'PILOT_FILE_SHA256: {PN.sha256_file(p)} {p}' for p in PN.RECEIPT_FILES]
-        lines += [f'CASE_{case}: PASS fixture evidence' for case in PN.CASES]
-        self.receipt.write_text('\n'.join(lines) + '\n')
+        self.qualification.write(self.receipt)
 
     def choose(self, env=None):
         self.save()
@@ -42,6 +49,7 @@ class SliceOutput(Base):
     def test_fractional_orders_sort_numerically(self):
         self.plan['slices'][0]['order']=1.25
         self.plan['slices'][1]['order']=1.125
+        self.approve_fixture_source()  # Explicit independent approved numeric-order fixture.
         self.receipt_ok();self.packet(self.plan['slices'][1])
         rc,out,err,_=self.choose()
         self.assertEqual((rc,out),(0,'S2\n'),err)
@@ -74,6 +82,14 @@ class SliceOutput(Base):
         self.assertEqual((self.handoff / 'chosen-item.txt').read_text().splitlines()[0], 'S2')
         self.assertEqual((self.handoff / 'task-packet.md').read_bytes(), packet.read_bytes())
         live.assert_called_once()
+
+    def test_plan_mutation_after_receipt_does_not_reapprove_itself(self):
+        self.receipt_ok()
+        self.plan['slices'][1]['expected_files']=['src/unapproved.ts']
+        rc,out,err,live=self.choose()
+        self.assertEqual((rc,out),(4,'NO_TASK\n'))
+        self.assertIn('plan bytes differ',err)
+        live.assert_not_called()
 
     def test_missing_packet_has_no_fallback(self):
         self.receipt_ok()
@@ -170,7 +186,13 @@ class PrepDispatch(Base):
         # F041/F043: execute the real reservation/admission helper too.
         helper_start=source.index('packet_reserve() {')
         helper_end=source.index('\n}',helper_start)+2
-        block = 'packet_admit() { return 0; }\n' + source[helper_start:helper_end] + '\n' + source[start:end]
+        # audit11 b1-ledger G012: handoff calls the real packet branch validator.
+        branch_start=source.index('packet_branches() {')
+        branch_end=source.index('\n}',branch_start)+2
+        from sup.tests.test_polish3_b1_prep import function as helper
+        from sup.tests.c2_fixture_runtime import install
+        install(pilot/'sup')
+        block = helper('task_lease')+'\n'+source[branch_start:branch_end] + '\npacket_admit() { return 0; }\n' + source[helper_start:helper_end] + '\n' + source[start:end]
         fake = pilot / 'sup/plan-next.py'
         fake.write_text('import os, pathlib, sys\n'
                         'pathlib.Path(os.environ["TRACE"]).touch()\n'
@@ -183,9 +205,9 @@ class PrepDispatch(Base):
         queue = self.state / 'priority-task.md'
         ded = self.state / 'dedicated.md'
         if priority:
-            queue.write_text('# PRIORITY TASK fixture\n')
+            queue.write_text('# PRIORITY TASK fixture\nTASK_CODE: FIXTURE\n')
         if dedicated:
-            ded.write_text('# DEDICATED TASK fixture\n')
+            ded.write_text('# DEDICATED TASK fixture\nTASK_CODE: DEDICATED-FIXTURE\n')
         env = dict(os.environ, D=str(pilot), S=str(self.state), W=str(work), SLOT='6',
                    DED_PRIO=str(ded) if dedicated else '', BALOOT_HOST='khalidWorks',
                    TRACE=str(self.root / 'called'), MODE=mode, RC=str(rc))

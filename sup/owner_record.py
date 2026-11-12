@@ -37,10 +37,14 @@ def atomic(path, raw):
         finally: temp.unlink(missing_ok=True)
 
 
-def safe_fields(key, question, answer):
-    if any(not isinstance(s, str) or not s.strip() or any(c in s for c in '\n\r«»')
-           or any(ord(c) < 32 or ord(c) == 127 for c in s) for s in (key, question, answer)):
-        raise ValueError('owner fields must be nonempty single lines without guillemets/control characters')
+def safe_fields(key, question, answer, multiline=False):
+    if any(not isinstance(s, str) or not s.strip() or any(c in s for c in '\r«»')
+           or any((ord(c) < 32 and c != '\n') or ord(c) == 127 for c in s) for s in (key, question, answer)):
+        raise ValueError('owner fields must be nonempty without guillemets/control characters')
+    if (not multiline and any('\n' in s for s in (question,answer))):
+        raise ValueError('Telegram owner fields must be single lines')
+    if '\n' in key or any(line.startswith('- ') for value in (question,answer) for line in value.split('\n')[1:]):
+        raise ValueError('owner header must be a single line and continuations cannot introduce ledger entries')
     if ' Question:' in key or ' TELEGRAM ' in key or key.startswith('TELEGRAM '):
         raise ValueError('reserved owner header token')
     m = re.fullmatch(r'GITHUB-APPROVAL pr=#([0-9]+) head=([0-9a-f]{40}) diff=([0-9a-f]{64})', key)
@@ -50,7 +54,7 @@ def safe_fields(key, question, answer):
 
 def record(ledger, chain, plan, key, question, answer, marker='', timestamp=None):
     """Recover only our journaled append; never absorb unrelated unchained lines."""
-    safe_fields(key, question, answer)
+    safe_fields(key, question, answer, multiline=not marker)
     ledger, chain, plan = map(Path, (ledger, chain, plan))
     if any(p.is_symlink() for p in (ledger, chain, plan)): raise ValueError('symlinked owner evidence')
     journal = ledger.with_name(ledger.name+'.owner-record.pending.json')
@@ -80,8 +84,8 @@ def record(ledger, chain, plan, key, question, answer, marker='', timestamp=None
             stamp = timestamp or datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
             block = f'- {stamp} OWNER chat {key}'+(' '+marker if marker else '')+f' Question: «{question}» Answer verbatim: «{answer}»'
             # Separate a prior continuation/EOF from the new top-level entry.
-            addition = ('' if old.endswith('\n') else '\n')+block+'\n'
-            line = (old+addition).count('\n')
+            addition = ('' if not old or old.endswith('\n') else '\n')+block+'\n'
+            line = old.count('\n')+(1 if not old or old.endswith('\n') else 2)
             pending = dict(before_sha256=CHAIN.digest(old), after_sha256=CHAIN.digest(old+addition),
                            addition=addition, line=line, stamp=stamp, head=head, block=block)
             atomic(journal, json.dumps(pending, ensure_ascii=False).encode())

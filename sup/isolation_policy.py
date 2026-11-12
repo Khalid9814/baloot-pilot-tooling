@@ -121,11 +121,13 @@ def configuration(cwd, profile='task'):
                 unsafe_git_metadata=unsafe_git_metadata, git_config_snapshot=controls,
                 cli=str(cli / 'bin/codex.js'), flags=CLI_FLAGS, sources=sources,
                 model_hosts_status='CHATGPT_ONLY_OBSERVED_20261111_HARNESS_PRODUCT_REQUAL_PENDING')
+    from executable_evidence import objects
+    config['executable_objects']=objects(cwd)
     config.update(surface(config))
     return config
 
 
-def surface(config):
+def surface(config,path_factory=Path):
     """One mount table drives both production argv and audit classification."""
     mounts = [dict(kind=kind, target=target) for kind, target in
               [('proc','/proc'), ('dev','/dev'), ('tmpfs','/tmp'), ('tmpfs','/run'),
@@ -135,7 +137,7 @@ def surface(config):
     for path in config['ro']:
         bind('ro-bind', path)
     for path in config['login']:
-        bind('ro-bind', path, config['codex_home'] + '/' + Path(path).name)
+        bind('ro-bind', path, config['codex_home'] + '/' + path_factory(path).name)
     for mount in config.get('runtime_mounts', []):
         mounts.append(mount)
     # Parent run mounts precede the task; narrower writable task/phase mounts win.
@@ -146,7 +148,7 @@ def surface(config):
     for mount in config.get('extra_mounts', []):
         if contained(mount['target'], config['cwd']):
             mounts.append(mount)
-    dotgit = Path(config['cwd']) / '.git'
+    dotgit = path_factory(config['cwd']) / '.git'
     if dotgit.is_file() and not dotgit.is_symlink():
         bind('ro-bind', str(dotgit))
         value = dotgit.read_text().strip()
@@ -160,15 +162,18 @@ def surface(config):
             path = dotgit / name
             if path.exists():
                 bind('ro-bind', str(path))
+    private={m['target']:m for m in config.get('private_dependencies',[])}
     for path in config['dependency_trees']:
-        bind('ro-bind', path)
+        if path in private:mounts.append(private[path])
+        else:bind('ro-bind', path)
+    for mount in config.get('database_capability',{}).get('mounts',[]):mounts.append(mount)
     for path in ('/usr/bin/gh', '/usr/bin/ssh', '/usr/bin/scp', '/usr/bin/sftp'):
-        if Path(path).exists():
+        if path_factory(path).exists():
             bind('ro-bind', '/dev/null', path)
     bind('ro-bind', '{socket}', '/run/egress.sock')
     bind('ro-bind', '{marker}', '/run/iso-agent-start')
     bind('bind', '{answer}', '/run/result')
-    skeleton = sorted({str(parent) for m in mounts for parent in Path(m['target']).parents})
+    skeleton = sorted({str(parent) for m in mounts for parent in path_factory(m['target']).parents})
     return dict(mounts=mounts, skeleton_dirs=skeleton)
 
 
@@ -226,6 +231,7 @@ def sandbox(config, socket_path, answer_dir, args):
                GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL='/dev/null',
                NPM_CONFIG_CACHE='/tmp/npm', PUB_CACHE=config['home'] + '/.pub-cache',
                DO_NOT_TRACK='1', PYTHONDONTWRITEBYTECODE='1')
+    env.update(config.get('database_capability',{}).get('environment',{}))
     for name, value in env.items():
         cmd += ['--setenv', name, value]
     if config.get('position_agent') == 'Claude':

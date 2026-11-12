@@ -23,7 +23,9 @@ REQUIRE = re.compile(r"\b(run|record|requires?|must|exact command|evidence)\b", 
 NO_CHANGE = re.compile(r"(no (file|code) change|do not edit|make no file change|don't edit)", re.I)
 EXPIRY = re.compile(r"(expires?|ends?|no longer applies|until a new (review )?finding|new finding)", re.I)
 CONTRACT = re.compile(r"(required by|repository contract|must update|contract requires)", re.I)
-CITE = re.compile(r"[\w./-]+\.(mjs|js|ts|json|md|yml|sh|py):\d+")
+# Coordinates cite source locations; their validity must not depend on a
+# JavaScript-only extension list (mobile findings routinely cite Dart).
+CITE = re.compile(r"[\w./-]+\.(?:mjs|cjs|js|jsx|ts|tsx|dart|json|md|yaml|yml|sh|py|sql|css|html|toml):[1-9][0-9]*\b")
 EXPECTED = re.compile(r"(add(ed)? to (this PR's )?EXPECTED_FILES|EXPECTED_FILES now includes)", re.I)
 
 

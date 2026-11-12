@@ -2,6 +2,8 @@
 """Tests for DAILY-POLISH F4 sup/github-ask.sh with a stub gh, a stub checks judge and a temp origin/clone (no GitHub access).
 Run: python3 -m unittest sup/tests/test_github_ask.py"""
 import hashlib, json, os, subprocess, tempfile, unittest
+from pathlib import Path
+from sup.tests import review_fixture
 
 SUP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 PR = "7"
@@ -35,15 +37,19 @@ class GithubAsk(unittest.TestCase):
     # G009: PR endpoint provides canonical repo/base/branch/head coordinates.
     def write_stubs(self):
         d = self.d
+        metadata=dict(number=int(PR),title="fix (S)",body="",draft=True,head=dict(sha=self.head,ref="pr",repo=dict(full_name="Khalid9814/baloot-platform")),base=dict(ref="main",sha=self.base,repo=dict(full_name="Khalid9814/baloot-platform")),labels=[dict(name="autopilot:prepared")],state="open")
+        comment=dict(id=8,html_url="https://github.com/Khalid9814/baloot-platform/pull/7#issuecomment-8",issue_url="https://api.github.com/repos/Khalid9814/baloot-platform/issues/7",created_at="2026-11-11T00:00:00Z",updated_at="2026-11-11T00:00:00Z",user=dict(login="Khalid9814"),body="Claude review "+self.verdict+" at head "+self.head)
+        review_fixture.install(Path(d)/'state',comment,int(PR),self.head,metadata=metadata,context='CI (pull_request) / test')
         open(f"{d}/bin/gh", "w").write(f"""#!/bin/bash
 case "$*" in
   "pr list"*)
     if [[ "$*" == *--jq* ]]; then echo "{PR} {self.head}";
     else echo '{json.dumps([dict(number=int(PR),title="fix (S)",headRefOid=self.head,headRefName="pr",files=[dict(path=".github/workflows/ci.yml")],labels=[dict(name="autopilot:prepared")])])}'; fi ;;
   *pulls/{PR}/files*) echo '{json.dumps([[dict(filename=".github/workflows/ci.yml"),dict(filename=".github/workflows/new.yml")]])}' ;;
-  *pulls/{PR}*) echo '{json.dumps(dict(number=int(PR),title="fix (S)",head=dict(sha=self.head,ref="pr",repo=dict(full_name="Khalid9814/baloot-platform")),base=dict(ref="main",sha=self.base,repo=dict(full_name="Khalid9814/baloot-platform")),labels=[dict(name="autopilot:prepared")],state="open"))}' ;;
+  *pulls/{PR}/comments*) echo '[[]]' ;;
+  *pulls/{PR}*) echo '{json.dumps(metadata)}' ;;
   *rules/branches/main*) echo '["test"]' ;;
-  *issues/{PR}/comments*) echo '{json.dumps([[dict(id=8,html_url="https://github.com/Khalid9814/baloot-platform/pull/7#issuecomment-8",issue_url="https://api.github.com/repos/Khalid9814/baloot-platform/issues/7",created_at="2026-11-11T00:00:00Z",updated_at="2026-11-11T00:00:00Z",user=dict(login="fixture"),body="Claude review "+self.verdict+" at head "+self.head)]])}' ;;
+  *issues/{PR}/comments*) echo '{json.dumps([[comment]])}' ;;
   *) exit 1 ;;
 esac
 """)
@@ -57,7 +63,7 @@ esac
 
     def run_ask(self):
         d = self.d
-        env = dict(os.environ, GA_STATE=f"{d}/state", GA_REPO=f"{d}/repo", GA_REQ=f"{d}/req.md", GA_LOG=f"{d}/log.txt",
+        env = dict(os.environ, PILOT_PLAN=f"{d}/missing-plan.json", GA_STATE=f"{d}/state", GA_REPO=f"{d}/repo", GA_REQ=f"{d}/req.md", GA_LOG=f"{d}/log.txt",
                    GA_CHECKS_JUDGE=f"{d}/cj.sh", GA_WAKE=f"{d}/wake.sh", GA_PATH_PREFIX=f"{d}/bin")
         return subprocess.run(["bash", os.path.join(SUP, "github-ask.sh")], env=env, capture_output=True, text=True)
 
@@ -89,8 +95,8 @@ esac
     def test_missing_review_record_skips(self):
         open(f"{self.d}/state/sup-reviewed", "w").write(""); self.run_ask(); self.assertEqual(self.req(), "")
 
-    def test_failed_check_skips(self):
-        self.conclusion = "failure"; self.write_stubs(); self.run_ask(); self.assertEqual(self.req(), "")
+    def test_failed_check_does_not_delay_reviewed_draft_owner_question(self):
+        self.conclusion = "failure"; self.write_stubs(); self.run_ask(); self.assertIn(".github exact-diff", self.req())
 
     def test_behind_main_skips(self):
         w = f"{self.d}/w"

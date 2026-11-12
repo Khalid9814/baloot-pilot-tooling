@@ -47,8 +47,8 @@ def bot_verdict(comments,head):
     if not states:return 'none'
     c,end,cr=max(states,key=lambda x:(utc(x[0].get('updated_at',x[0]['created_at'])),x[0]['id'],x[1]))
     unresolved=cr.get('has_unresolved_findings',cr.get('has_any_findings'))
-    if unresolved is True:return 'findings'
     if cr.get('status')!='completed':return 'none'
+    if unresolved is True:return 'findings'
     if unresolved is False:return 'clean'
     stamp=utc(c.get('updated_at',c['created_at']))
     for receipt in comments:

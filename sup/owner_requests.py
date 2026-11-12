@@ -19,6 +19,7 @@ from merge_slot import askable, ready, ordered
 
 TTL=12*3600
 KINDS={'GITHUB-APPROVAL','MERGE-APPROVAL','OWN-RULESET-PRE'}
+RETRYABLE={'12h expired','head behind main, red or review no longer PASS','exact .github diff changed'}
 
 
 class MalformedDelivery(ValueError):
@@ -106,7 +107,7 @@ class Requests:
         data['active']=None
         # The existing github asker consults this marker before reaching reserve.
         # Clearing only transient attempts lets it revalidate the unchanged head.
-        if current['kind']=='GITHUB-APPROVAL' and reason in ('12h expired','head behind main, red or review no longer PASS'):
+        if current['kind']=='GITHUB-APPROVAL' and reason in RETRYABLE:
             (self.root/'github-asked'/f"{current['pr']}-{current['head']}").unlink(missing_ok=True)
 
     def expire(self,data):
@@ -131,6 +132,8 @@ class Requests:
             elif row is None or row.get('state') in ('MERGED','CLOSED'):reason='merged/closed'
             elif row['head']!=current['head']:reason='head changed'
             elif row.get('collection_error'):pass  # unreadable evidence keeps the pause
+            elif (current['kind']=='GITHUB-APPROVAL' and current.get('diff') and
+                  row.get('diff')!=current['diff']):reason='exact .github diff changed'
             elif not ready(row):reason='head behind main, red or review no longer PASS'
             elif current['kind']=='GITHUB-APPROVAL' and row.get('approved'):reason='answered'
             if reason:
@@ -210,8 +213,9 @@ class Requests:
                 raise ValueError('another owner request/pause is outstanding')
             if any(r.get('github') and r.get('approved') for r in ordered(rows)):
                 raise ValueError('approved .github winner must merge before the next request')
-            if kind!='OWN-RULESET-PRE' and any(r['kind']==kind and r['pr']==row['number'] and r['head']==row['head'] and r.get('reason') not in
-                ('12h expired','head behind main, red or review no longer PASS') for r in data['retired']):
+            if kind!='OWN-RULESET-PRE' and any(r['kind']==kind and r['pr']==row['number'] and r['head']==row['head'] and
+                (kind!='GITHUB-APPROVAL' or not r.get('diff') or r['diff']==row.get('diff')) and r.get('reason') not in
+                RETRYABLE for r in data['retired']):
                 raise ValueError('retired request needs a new up-to-date green head')
             attempt=1+sum(r['kind']==kind and r['pr']==row['number'] and r['head']==row['head'] for r in data['retired'])
             data['active']=dict(kind=kind,pr=row['number'],head=row['head'],requested=self.now,attempt=attempt)
@@ -295,9 +299,9 @@ def _deliver(q,revalidate=True,repo='/home/khalid/work/baloot-platform'):
             alert.write_text(json.dumps(dict(severity='CRIT',reason=
                 f"owner reservation without delivery intent released for retry: {active['kind']} #{active['pr']} {active['head']}"))+'\n')
             data['active']=None;q.save(data);return 1
-        if not delivery or delivery['woken']:
+        if not delivery or (delivery['woken'] and active['kind']!='GITHUB-APPROVAL'):
             alert.unlink(missing_ok=True);return 0
-        if delivery['next_retry']>q.now:return 0
+        if not delivery['woken'] and delivery['next_retry']>q.now:return 0
         if revalidate:
             try:
                 from merge_slot import collect, ruleset_execution
@@ -308,7 +312,7 @@ def _deliver(q,revalidate=True,repo='/home/khalid/work/baloot-platform'):
                 target=next((r for r in rows if r['number']==active['pr']),None)
                 if target and active['kind']=='GITHUB-APPROVAL' and target['head']==active['head']:
                     if not active.get('diff') or target.get('diff')!=active['diff']:
-                        q.retire(data,active,'head behind main, red or review no longer PASS')
+                        q.retire(data,active,'exact .github diff changed')
                         q.save(data);alert.unlink(missing_ok=True);return 0
                     if target.get('task_code')=='CI-READY-2-P1B3B' and not q.current_execution(rows,execution,data):
                         raise ValueError('ruleset successor proof unavailable')
@@ -318,6 +322,8 @@ def _deliver(q,revalidate=True,repo='/home/khalid/work/baloot-platform'):
             except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as exc:
                 alert.write_text(json.dumps(dict(severity='WARN',reason=f'owner question readiness unavailable: {exc}'))+'\n')
                 return 1
+        if delivery['woken']:
+            alert.unlink(missing_ok=True);return 0
         try:
             token='<!-- OWNER-REQUEST:'+delivery['key']+' -->'
             outbox=Path(delivery['outbox'])

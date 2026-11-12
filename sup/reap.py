@@ -9,6 +9,7 @@
 #                Every signal uses a pidfd after a fresh identity check; unknown unit state protects the process.
 # Every removal and termination request is logged (baloot-log.txt; full removal list in clean-runs.log). --dry-run changes nothing.
 import os, re, shutil, signal, subprocess, sys, time
+from pathlib import Path
 
 A = "/home/khalid/work/baloot-autopilot3"
 RUNS = A + "/baloot-runs"
@@ -36,23 +37,39 @@ def say(msg, dry, full=None):
 
 
 def procs():
-    """[(pid, cwd, argv, cgroup, start_epoch)] for every readable process."""
+    """Process references, including unknown same-user consumers (cwd=None)."""
     out, btime = [], None
-    for ln in open("/proc/stat"):
+    for ln in Path('/proc/stat').read_text().splitlines():
         if ln.startswith("btime "):
             btime = int(ln.split()[1])
     hz = os.sysconf("SC_CLK_TCK")
     for p in os.listdir("/proc"):
         if not p.isdigit():
             continue
+        proc = Path('/proc') / p
+        owner = None
         try:
-            argv = open(f"/proc/{p}/cmdline", "rb").read().split(b"\0")
+            owner = proc.stat().st_uid
+            st = (proc/'stat').read_text().rsplit(")", 1)[1].split()
+            if st[0] in ('Z', 'X'):  # exited processes hold no filesystem references
+                continue
+            argv = (proc/'cmdline').read_bytes().split(b"\0")
             argv = [a.decode(errors="replace") for a in argv if a]
-            cwd = os.readlink(f"/proc/{p}/cwd")
-            cg = open(f"/proc/{p}/cgroup").read().strip().splitlines()[-1].split(":", 2)[-1]
-            st = open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()
+            cwd = os.readlink(proc/'cwd')
+            cg = (proc/'cgroup').read_text().strip().splitlines()[-1].split(":", 2)[-1]
             start = btime + int(st[19]) / hz
         except (OSError, IndexError, ValueError):
+            if owner is not None and owner != os.geteuid():
+                continue  # unreadable other-user processes were never observable
+            # Only an absent /proc entry proves exit. Permission errors (including
+            # non-dumpable same-user children) must survive into disk eligibility.
+            try:
+                proc.stat()
+            except FileNotFoundError:
+                continue
+            except OSError:
+                pass
+            out.append((int(p), None, [], '', 0))
             continue
         out.append((int(p), cwd, argv, cg, start))
     return out
@@ -95,6 +112,8 @@ def newest_mtime(d):
 def used_paths(ps):
     refs = set()
     for pid, cwd, argv, _, _ in ps:
+        if cwd is None:
+            raise PermissionError(f'live process {pid} reference inventory unreadable')
         refs.add(cwd.replace(" (deleted)", ""))
         refs.update(a for a in argv if a.startswith("/"))
         refs.update(f for f in fds(pid) if f.startswith("/"))

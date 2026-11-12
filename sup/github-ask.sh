@@ -23,7 +23,9 @@ REQUIRED=$(gh api "repos/$R/rules/branches/main" --jq '[.[] | select(.type=="req
 echo "$REQUIRED" | jq -e 'type=="array" and length>0 and all(.[]; type=="string")' > /dev/null 2>&1 || { log "required contexts unreadable; nothing asked"; exit 0; }
 while read -r pr head; do
   [[ "$pr" =~ ^[0-9]+$ && "$head" =~ ^[0-9a-f]{40}$ ]] || continue
-  mk="$S/github-asked/$pr-$head"; [ -e "$mk" ] && continue
+  # The reservation transaction deduplicates exact head/diff requests. A head-only
+  # marker cannot suppress revalidation: main may change the diff under this head.
+  mk="$S/github-asked/$pr-$head"
   git -C "$repo" fetch -q origin main "pull/$pr/head:refs/remotes/pr/$pr" 2>/dev/null || continue
   [ "$(git -C "$repo" rev-parse "pr/$pr")" = "$head" ] || continue
   python3 "$D/sup/merge_slot.py" owner-paths --repo "$repo" --head "$head" || continue

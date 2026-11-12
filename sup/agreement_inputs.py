@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Generate source-backed v53 agreement inputs; existing manifests always win.
+
+The pilot may run this before agreement-producer.py with the same --base.
+Repository references resolve at that measured commit, never the working tree.
+No packet is read and no owner decision or acceptance criterion is inferred.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+import agreement_sources as sources
+from plan_owner import CHAIN, Owner
+from pilot_git import command, environment
+
+ROOT = Path(__file__).resolve().parent.parent
+TASKS = sources.TASKS
+APPROVAL = 'ledger:2026-11-11T08:05:41Z#L2328'
+PATH = r'[A-Za-z0-9_.@\[\]-]+(?:/[A-Za-z0-9_.@\[\]-]+)*'
+REFERENCE = re.compile(r'(?<![A-Za-z0-9_./-])(?:(tasks:|codex-tasks/|repo:)('+PATH+r')|((?:docs|apps|packages|scripts|sup)/'+PATH+r'\.[A-Za-z0-9]+))')
+LEDGER = re.compile(r'ledger:'+CHAIN.STAMP+r'(?:#L[1-9][0-9]*)?')
+POLICY_SECTIONS = {'Scope Control', 'Root-Cause Fixes', 'Library-First Implementation'}
+
+
+def git(repo, *args):
+    return subprocess.check_output(command(['-C', str(repo), *args]), env=environment())
+
+
+def citations(row):
+    """File citations, excluding proposed output paths and candidate packets."""
+    outputs = set(row.get('expected_files', []) + row.get('new_files', []))
+    refs = set()
+    for key, value in row.items():
+        if key in {'expected_files', 'new_files', 'rebase_files', 'lock_files'} or key.startswith('packet'):
+            continue
+        for match in REFERENCE.finditer(json.dumps(value, ensure_ascii=False)):
+            prefix, path, bare = match.groups()
+            kind = 'tasks' if prefix in {'tasks:', 'codex-tasks/'} else 'repo'
+            path = path or bare
+            # A prose sentence's final period is not part of a file path.
+            path = path.rstrip('.')
+            path = re.sub(r'@[0-9a-f]{64}$', '', path)
+            if kind == 'repo' and path in outputs:
+                continue
+            refs.add((kind, path))
+    return sorted(refs)
+
+
+def cited_pin(value, path):
+    """Honor a digest already supplied by a citation, rather than re-pin drift."""
+    text = json.dumps(value, ensure_ascii=False)
+    pins = set(re.findall(r'(?:tasks:|codex-tasks/)'+re.escape(path)+r'@([0-9a-f]{64})(?![0-9a-f])', text))
+    def collect(item):
+        source = item.get('source', item.get('evidence_url', ''))
+        if isinstance(source, str) and source in {'tasks:'+path, 'codex-tasks/'+path}:
+            for key in ('sha256', 'evidence_sha256'):
+                if key in item:
+                    if not isinstance(item[key], str) or not sources.HEX.fullmatch(item[key]):
+                        raise ValueError('invalid plan source pin')
+                    pins.add(item[key])
+        return item
+    json.loads(text, object_hook=collect)
+    if len(pins) > 1:
+        raise ValueError('conflicting plan source pins')
+    return next(iter(pins), None)
+
+
+def instructions(owner, sid, digest, questions):
+    rows = []
+    try:
+        blocks = owner.blocks()
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        questions.append(f'{sid}: supply verified owner ledger/chain evidence ({error}).')
+        return rows
+    named = re.compile(r'(?<![A-Za-z0-9_.-])'+re.escape(sid)+r'(?![A-Za-z0-9_.-])')
+    selected = [(span, block) for span, block in blocks
+                if span.split('-')[0] == '2328' or named.search(block)]
+    # Always verify the fixed approval, even if it was absent from inventory.
+    try:
+        approval = owner.block(APPROVAL)
+        if 'OWNER chat PLAN-APPROVAL v53 ' not in approval or digest not in approval:
+            raise ValueError('L2328 does not bind the exact v53 plan bytes')
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        questions.append(f'{sid}: supply the verified PLAN-APPROVAL v53 at L2328 ({error}).')
+        approval = None
+    for span, block in selected:
+        ref = 'ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+span.split('-')[0]
+        if span.split('-')[0] == '2328' and approval is None:
+            continue
+        try:
+            verified = owner.block(ref)
+            if verified != block:
+                raise ValueError('owner inventory changed during generation')
+            # Match the example: retain the exact exchange, not trailing agent prose.
+            exchange = re.search(r' Question: «[^»]+» Answer verbatim: «[^»]+»', block)
+            if not exchange:
+                raise ValueError('owner block lacks a verbatim question/answer')
+            rows.append(dict(source=ref, verbatim=block[:exchange.end()]))
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            questions.append(f'{sid}: verify owner source {ref} ({error}).')
+    return rows
+
+
+def constraints(repo, base, sid, questions):
+    rows, found = [], set()
+    paths = ['AGENTS.md'] + sorted(git(repo, 'ls-tree', '-r', '--name-only', base, 'docs/agents').decode().splitlines())
+    for path in paths:
+        if path != 'AGENTS.md' and not path.endswith('.md'):
+            continue
+        try:
+            text = git(repo, 'show', base+':'+path).decode('utf-8')
+        except (subprocess.SubprocessError, UnicodeError) as error:
+            questions.append(f'{sid}: supply repository policy {path} at {base} ({error}).')
+            continue
+        for match in re.finditer(r'^## ([^\n]+)\n(.*?)(?=^## |\Z)', text, re.M | re.S):
+            if match[1] in POLICY_SECTIONS:
+                found.add(match[1])
+                rows.append(dict(source='repo:'+path, verbatim=match[0].rstrip('\n')))
+        # This canonical scope rule also governs when Scope Control is moved.
+        for line in text.splitlines():
+            if line.startswith('- Change only EXPECTED_FILES.'):
+                found.add('Scope Control')
+                rows.append(dict(source='repo:'+path, verbatim=line))
+    for title in sorted(POLICY_SECTIONS - found):
+        questions.append(f'{sid}: where is the {title} policy at measured base {base}?')
+    return rows
+
+
+def build(sid, raw, owner, repo, base, tasks):
+    plan = json.loads(sources.verified(raw, sources.V53_SHA256))
+    matches = [r for r in plan['slices'] if r['slice_id'] == sid]
+    if plan.get('version') != 'v53' or len(matches) != 1:
+        raise ValueError('unknown/ambiguous v53 slice: '+sid)
+    row = matches[0]
+    questions = list(row.get('open_questions') or [])
+    if not all(isinstance(q, str) for q in questions):
+        raise ValueError('plan open_questions must contain strings')
+    for key in ('owner_gate', 'additional_owner_gates', 'owner_gate_item', 'missing_fact', 'missing_facts'):
+        if row.get(key):
+            questions.append(f'{sid}: resolve plan {key}: '+json.dumps(row[key], ensure_ascii=False))
+    if not row.get('objective'):
+        questions.append(f'{sid}: what is the owner-approved objective?')
+    if not row.get('acceptance') and not citations(row) and not LEDGER.search(json.dumps(row)):
+        questions.append(f'{sid}: what measurable acceptance or cited primary source establishes completion of objective '+json.dumps(row.get('objective'), ensure_ascii=False)+'?')
+    evidence = [dict(source='tasks:'+sources.V53_FILE, sha256=hashlib.sha256(raw).hexdigest())]
+    for kind, path in citations(row):
+        source = kind+':'+path
+        try:
+            if kind == 'tasks':
+                sources.tasks_path(source)
+                data = sources.read_regular(tasks, path)
+                pin = hashlib.sha256(data).hexdigest()
+                prior = cited_pin(row, path)
+                if prior is not None:
+                    sources.verified(data, prior)
+                # Retain any prior plan pin; a changed source is a missing fact.
+                if plan.get('owner_decisions_index') == 'codex-tasks/'+path:
+                    sources.verified(data, plan.get('owner_decisions_index_sha256'))
+                item = dict(source=source, sha256=pin)
+            else:
+                sources.tasks_path('tasks:'+path)  # same exact-path contract
+                data = git(repo, 'show', base+':'+path).decode('utf-8')
+                if not data.strip():
+                    raise ValueError('empty primary source')
+                item = dict(source=source, verbatim=data)
+            if item not in evidence:
+                evidence.append(item)
+        except (OSError, ValueError, UnicodeError, subprocess.SubprocessError) as error:
+            questions.append(f'{sid}: supply cited source {source} at '+(base if kind == 'repo' else 'its plan pin')+f' ({error}).')
+    for ref in sorted({m[0] for m in LEDGER.finditer(json.dumps(row))}):
+        try:
+            block = owner.block(ref)
+            evidence.append(dict(source=ref, verbatim=block))
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            questions.append(f'{sid}: supply verified cited owner source {ref} ({error}).')
+    owners = instructions(owner, sid, hashlib.sha256(raw).hexdigest(), questions)
+    scope = constraints(repo, base, sid, questions)
+    return dict(owner_instructions=owners, primary_evidence=evidence,
+                scope_constraints=scope, open_questions=list(dict.fromkeys(questions)))
+
+
+def generate(sid, *, tasks=TASKS, repo=Path('/home/khalid/work/baloot-platform'),
+             base=None, output_dir=None, state=ROOT/'baloot-state', owner=None):
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', sid):
+        raise ValueError('slice id must be a single safe filename')
+    tasks = Path(tasks)
+    output_dir = Path(output_dir) if output_dir is not None else tasks/'agreement-inputs'
+    target = output_dir/(sid+'.json')
+    # lexists preserves even a dangling link; no existing input is ever replaced.
+    if os.path.lexists(target):
+        return dict(status='existing', path=str(target))
+    raw = sources.read_regular(tasks, sources.V53_FILE)
+    plan = json.loads(sources.verified(raw, sources.V53_SHA256))
+    base = git(repo, 'rev-parse', (base or 'origin/main')+'^{commit}').decode().strip()
+    if not re.fullmatch('[0-9a-f]{40}', base):
+        raise ValueError('base must resolve to a full commit')
+    if owner is None:
+        owner = Owner(plan, (tasks/'claude-ledger.md').read_text,
+                      (tasks/'owner-answers.chain.tsv').read_text, state=state)
+    manifest = build(sid, raw, owner, repo, base, tasks)
+    data = (json.dumps(manifest, ensure_ascii=False, indent=2)+'\n').encode('utf-8')
+    output_dir.mkdir(parents=True, exist_ok=True)
+    # Publish complete bytes atomically with no replacement, including races.
+    with tempfile.NamedTemporaryFile(dir=output_dir, prefix='.'+sid+'-', delete=False) as stream:
+        temp = Path(stream.name)
+        stream.write(data)
+    try:
+        try:
+            os.link(temp, target)
+        except FileExistsError:
+            return dict(status='existing', path=str(target))
+    finally:
+        temp.unlink()
+    return dict(status='created', path=str(target), base=base,
+                open_questions=manifest['open_questions'])
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--slice-id', required=True)
+    parser.add_argument('--tasks', type=Path, default=TASKS)
+    parser.add_argument('--repo', type=Path, default=Path('/home/khalid/work/baloot-platform'))
+    parser.add_argument('--base', help='measured producer base; defaults to local origin/main')
+    parser.add_argument('--output-dir', type=Path)
+    parser.add_argument('--state', type=Path, default=ROOT/'baloot-state')
+    args = parser.parse_args(argv)
+    try:
+        result = sources.generate_inputs(args.slice_id, tasks=args.tasks, repo=args.repo,
+                                        base=args.base, output_dir=args.output_dir, state=args.state)
+        print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+        return 0
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        print('AGREEMENT INPUTS: '+str(error), file=sys.stderr)
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

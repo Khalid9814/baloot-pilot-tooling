@@ -19,6 +19,19 @@ PLAN_ISSUE = '1527'
 ADMIN_DEFAULTS = ('Plan administrative defaults (owner #1527 c6769881753): ISSUE 1527, '+
                   BRANCH_RULE+', draft PR, merge gate, README gate.')
 HEX = re.compile(r'[0-9a-f]{64}')
+# Immutable v53 bytes named by the chained PLAN-APPROVAL at ledger L2328.
+V53_FILE = 'master-plan-v53.json'
+V53_SHA256 = '973df172a1b1af02967770aa996ea1fb47c73a23dd3ca1cbcf79501371e31c46'
+
+
+def plan_row(objective, raw=None):
+    """Resolve only a unique objective in the adopted, byte-pinned v53 plan."""
+    raw = verified(read_regular(TASKS, V53_FILE) if raw is None else raw, V53_SHA256)
+    plan = json.loads(raw)
+    rows = [r for r in plan['slices'] if r.get('objective') == objective]
+    if plan.get('version') != 'v53' or len(rows) != 1:
+        raise ValueError('missing/ambiguous adopted plan objective')
+    return rows[0]
 
 
 def issue_constraint():
@@ -72,10 +85,19 @@ def primary_special(source, sha256=None):
     raise ValueError('unknown special primary source')
 
 
-def declared(source, objective):
+def declared(source, objective, raw=None):
     path = tasks_path(source)
-    if not re.search(r'(?<![A-Za-z0-9_./-])codex-tasks/'+re.escape(path)+r'(?![A-Za-z0-9_./-])', objective):
-        raise ValueError('tasks source is not declared in the slice objective')
+    pattern = r'(?<![A-Za-z0-9_./-])(?:codex-tasks/|tasks:)'+re.escape(path)+r'(?![A-Za-z0-9_./-])'
+    if re.search(pattern, objective):
+        return
+    try:
+        row = plan_row(objective, raw if path == V53_FILE else None)
+        from agreement_inputs import citations
+        if path == V53_FILE or ('tasks', path) in citations(row):
+            return
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    raise ValueError('tasks source is not declared in the slice objective or adopted plan row')
 
 
 def validate_row(key, row, objective, primary_source):
@@ -87,8 +109,9 @@ def validate_row(key, row, objective, primary_source):
     if source.startswith('tasks:'):
         if key != 'primary_evidence' or set(row) != {'source', 'sha256'}:
             raise ValueError('tasks documents must be pinned primary_evidence references, never inline extracts')
-        declared(source, objective)
-        return verified(primary_source(source, row['sha256']), row['sha256'])
+        raw = verified(primary_source(source, row['sha256']), row['sha256'])
+        declared(source, objective, raw)
+        return raw
     if set(row) != {'source', 'verbatim'} or not isinstance(row['verbatim'], str) or not row['verbatim'].strip():
         raise ValueError('malformed source-backed '+key)
     text = ADMIN_DEFAULTS if source == ADMIN_SOURCE else primary_source(source)
@@ -156,6 +179,12 @@ def check_evidence(directory, inputs, packet):
         raise ValueError('packet EVIDENCE_FILE differs from pinned inputs')
     for row in references(inputs):
         verified(read_regular(directory, evidence_name(row)), row['sha256'])
+
+
+def generate_inputs(*args, **kwargs):
+    """Absent-only manifest generation, also exposed by agreement_inputs.py."""
+    from agreement_inputs import generate
+    return generate(*args, **kwargs)
 
 
 if __name__ == '__main__':

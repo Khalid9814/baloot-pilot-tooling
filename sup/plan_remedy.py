@@ -174,7 +174,7 @@ def agreement_error(previous):
             and previous.get('reason') != 'pilot requires effective expected_files before debate')
 
 
-def packet_path(state, s, request):
+def packet_path(state, s, request, *, allow_absent=False):
     source = s.get('packet_source', 'baloot-state/plan-packets/'+s['slice_id']+'.md')
     if not isinstance(source, str) or not source.startswith('baloot-state/'):
         raise ValueError('packet source outside state')
@@ -182,7 +182,8 @@ def packet_path(state, s, request):
     if relative.is_absolute() or '..' in relative.parts:
         raise ValueError('unsafe packet source')
     path = state/relative
-    if path.resolve() != path.absolute() or not path.is_file():
+    absent = allow_absent and not os.path.lexists(path)
+    if path.resolve() != path.absolute() or (not path.is_file() and not absent):
         raise ValueError('packet must be a regular non-symlink state file')
     if Path(request['packet']).absolute() != path.absolute():
         raise ValueError('request packet differs from effective plan')
@@ -263,6 +264,11 @@ def tick(report, a):
             sid, remedy = request['slice_id'], request['request']
             if not ID.fullmatch(sid) or sid not in by_id:
                 raise ValueError('request slice is not in the effective plan')
+            writing = remedy == 'WRITE'
+            if writing:
+                # L2946: new packets come from the Claude–Codex debate, using
+                # AGREEMENT's load gate, input bootstrap and attempt fences.
+                remedy = 'AGREEMENT'
             if remedy not in ('DRY_RUN', 'AGREEMENT', 'REWRITE', 'AMEND'):
                 log(a.root, sid, remedy+' REPORT existing plan-next-action supervisor channel')
                 continue
@@ -273,8 +279,11 @@ def tick(report, a):
             if not load_allowed(a.state, remedy, sid):
                 log(a.root, sid, 'SKIP governor pressure threshold '+remedy)
                 continue
-            path = packet_path(a.state, s, request)
-            raw = path.read_bytes()
+            path = packet_path(a.state, s, request, allow_absent=writing)
+            if writing and (s.get('packet_state') != 'TO_WRITE' or os.path.lexists(path)):
+                log(a.root, sid, 'WRITE SKIP packet exists or slice no longer TO_WRITE')
+                continue
+            raw = None if writing else path.read_bytes()
             scope = effective_expected_files(s, owner)
             if scope['error']:
                 log(a.root, sid, 'SKIP '+scope['error'])
@@ -331,7 +340,8 @@ def tick(report, a):
                 # The producer's semantic signature remains compatible with its
                 # saved rounds; the remedy's attempt signature also binds code.
                 tooling = agreement_tooling(a.root)
-            identity = dict(slice=s, request=remedy, packet=hashlib.sha256(raw).hexdigest(),
+            identity = dict(slice=s, request=remedy,
+                            packet=None if raw is None else hashlib.sha256(raw).hexdigest(),
                             scope=scope, base=base, evidence=evidence,
                             ledger=hashlib.sha256(a.ledger.read_bytes()).hexdigest(),
                             chain=hashlib.sha256(a.chain.read_bytes()).hexdigest())
@@ -407,6 +417,10 @@ def tick(report, a):
                 command = ['bash', str(a.root/'sup/packet-dryrun.sh'), str(path)]
                 timeout = 2700
                 if remedy == 'AGREEMENT':
+                    if writing and os.path.lexists(path):
+                        log(a.root, sid, 'WRITE SKIP packet appeared before debate')
+                        rc = 0
+                        return 0
                     command = [sys.executable, str(a.root/'sup/agreement-producer.py'),
                                '--slice-id', sid, '--retry']
                     for key in ('plan', 'state', 'repo', 'completions', 'agreements', 'evidence_dir', 'ledger', 'chain'):

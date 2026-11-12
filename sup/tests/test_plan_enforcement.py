@@ -108,6 +108,11 @@ class CaseA_PacketAdmission(Base):
         out = self.run_plan([sl('S1', 1)])
         self.assertEqual(out['result'], 'PACKET_REQUEST')
         self.assertEqual(out['packet_requests'][0]['request'], 'WRITE')
+        why = out['packet_requests'][0]['why']
+        self.assertIn('run AGREEMENT', why)
+        self.assertIn('absent-only agreement_inputs', why)
+        self.assertIn('Claude–Codex debate', why)
+        self.assertIn('agreement producer writes the agreed packet', why)
 
     def test_i_to_write_packet_without_dry_run_refused(self):
         s = sl('S1', 1)
@@ -430,6 +435,12 @@ class CaseF_LockFiles(Base):
 
 
 class CaseG_Receipt(Base):
+    def setUp(self):
+        super().setUp()
+        # db89728 also clears revoked override diagnostics on receipt refusal.
+        from unittest.mock import patch
+        pilot=patch.object(PN,'PILOT',self.root);pilot.start();self.addCleanup(pilot.stop)
+
     def receipt(self, files, status='FINAL', reviewer='Claude agent (Sonnet), session X', tamper=False):
         lines = [f'STATUS: {status}', 'PILOT_COMMIT: 0123abcd']
         lines += [f'PILOT_FILE_SHA256: {"0" * 64 if tamper else PN.sha256_file(f)} {f}' for f in files]

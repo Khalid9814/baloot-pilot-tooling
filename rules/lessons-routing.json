@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "vocabulary_version": 1,
+  "tags": [
+    "authority",
+    "scope",
+    "agreement",
+    "git",
+    "merge",
+    "review",
+    "ci",
+    "testing",
+    "libraries",
+    "verification",
+    "security",
+    "isolation",
+    "github",
+    "scheduling",
+    "resources",
+    "sync",
+    "recovery",
+    "observability"
+  ],
+  "roles": [
+    "implementer",
+    "reviewer",
+    "supervisor"
+  ],
+  "flows": [
+    "prep-fix",
+    "prep-implementation",
+    "prep-roadmap",
+    "prep-library",
+    "prep-review",
+    "merge-slot",
+    "autopilot",
+    "autopilot-review",
+    "packet-dryrun",
+    "luna-review",
+    "position"
+  ],
+  "routes": []
+}

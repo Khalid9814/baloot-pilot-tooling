@@ -171,10 +171,29 @@ def lessons_alerts(path):
     except OSError as e:
         return {"lessons-text": ("CRIT", f"standing lessons unreadable: {e}")}
     bad = bad_lessons(text)
+    shadow = lesson_index_alerts(Path(path).parent)
     if not bad:
-        return {}
-    return {"lessons-text": ("CRIT", f"{len(bad)} standing lesson(s) have no real text (numeric-only or < 40 chars): "
+        return shadow
+    return {**shadow, "lessons-text": ("CRIT", f"{len(bad)} standing lesson(s) have no real text (numeric-only or < 40 chars): "
                              + ", ".join(f"{n} «{t[:30]}»" for n, t in bad[:8]) + " (lesson 247: add lessons only via sup/add-lesson.sh \"<text>\")")}
+
+
+def lesson_index_alerts(rules):
+    """L1 shadow only: legacy append/sync do not yet publish index metadata.
+
+    Run within the existing lessons-text observation budget. Even dependency,
+    lock, or deadline failures here remain WARN; text-quality CRIT is unchanged.
+    """
+    try:
+        try:
+            from .lesson_index import validate_files
+        except ImportError:
+            from lesson_index import validate_files
+        validate_files(rules)
+        return {}
+    except (Exception, ObservationDeadline) as exc:
+        return {'lessons-index-shadow': ('WARN',
+                f'lesson index shadow validation: {type(exc).__name__}: {str(exc)[:200]}')}
 
 
 def ledger_alerts(run=subprocess.run):

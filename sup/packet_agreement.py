@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 import re
 from isolation_audit import verify
-from packet_fields import COMPLETE, POSITION_KEYS, section, position_template, position_contract, validate_position
+from packet_fields import COMPLETE, POSITION_KEYS, section, position_template, position_contract, position_content, validate_position
 from isolation_policy import POSITION_HOSTS, surface
 
 HEX = re.compile(r'[0-9a-f]{64}')
@@ -116,6 +116,10 @@ def check(directory, sid, packet, base, comment, owner_source, require_candidate
     ph = sha(final)
     require(sha(packet) == ph == agreement.get('packet_sha256'), 'final/installed packet sha256 differs')
     complete_packet(final.read_text(), sid)
+    lines = final.read_text().splitlines()
+    require('OBJECTIVE: '+inputs['objective_intent'] in lines, 'final objective differs from owner plan intent')
+    if slice_intent is not None and slice_intent.get('title') is not None:
+        require('TASK_TITLE: '+slice_intent['title'] in lines, 'final task title differs from plan')
     require(section(final.read_text().splitlines(), 'ISSUE_NUMBER').strip() == sources.PLAN_ISSUE,
             'final issue differs from plan administrative constraint')
     sources.check_evidence(directory, inputs, final.read_text())
@@ -157,10 +161,8 @@ def check(directory, sid, packet, base, comment, owner_source, require_candidate
         require((evidence/'answer.sha256').read_text().strip() == sha(directory/name), 'position output not bound to creating run')
         require(comparison.get('positions', {}).get(name) == expected_compared[name], 'comparison omits/changes a position')
         if agent == 'Codex':
-            complete_packet(text, sid)
             require('dry_run' not in position, 'model dry_run assertions are forbidden; pilot final-packet receipt is authoritative')
-        fields = validate_position(text)
-        require(fields['ISSUE_NUMBER'] == sources.PLAN_ISSUE, 'position issue differs from plan administrative constraint')
+        validate_position(text)
     candidate = directory / 'candidate-packet.md'
     require(not require_candidate or candidate.is_file(), 'existing/queue packet needs a candidate')
     if candidate.exists():

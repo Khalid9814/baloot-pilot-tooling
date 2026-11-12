@@ -31,12 +31,13 @@ class AgreementTests(unittest.TestCase):
             scope_constraints=[dict(source='owner:1',verbatim='do this exact task'), issue_constraint()],open_questions=[],
             provenance='owner/roadmap/primary evidence only; no packet-derived scope or approach')
         doc(self.d/'inputs.md',self.inputs);self.ihash=pa.sha(self.d/'inputs.md')
-        self.final='\n'.join(key+': '+('1527' if key=='ISSUE_NUMBER' else 'S1' if key=='TASK_CODE' else '["docs/x.md"]' if key=='EXPECTED_FILES' else 'fixture') for key in pa.COMPLETE)+'\n'
+        self.final='\n'.join(key+': '+('1527' if key=='ISSUE_NUMBER' else 'S1' if key=='TASK_CODE' else self.inputs['objective_intent'] if key=='OBJECTIVE' else '["docs/x.md"]' if key=='EXPECTED_FILES' else 'fixture') for key in pa.COMPLETE)+'\n'
         (self.d/'packet.md').write_text(self.final);self.installed=self.root/'installed.md';self.installed.write_text(self.final)
         for agent in ('Claude','Codex'):
             meta=dict(author=agent,fresh=True,role='independent-position',attestation=pa.ATTESTATION,
                       instance_id=agent+'-fresh',run_id=agent+'-run',inputs_sha256=self.ihash,time='2026-11-11T12:00:00Z')
-            body=self.final+'APPROACH: fixture\nRISKS: fixture\nUNRESOLVED_QUESTIONS: fixture\n'
+            body=''.join(line+'\n' for line in self.final.splitlines() if line.partition(':')[0] in pa.POSITION_KEYS)
+            body+='APPROACH: fixture\nRISKS: fixture\nUNRESOLVED_QUESTIONS: fixture\n'
             doc(self.d/(agent.lower()+'-position.md'),meta,body)
             ev=self.d/(agent.lower()+'-isolation');ev.mkdir()
             cfg=fixture_config(self.root);cfg.update(profile='position',hosts=sorted(POSITION_HOSTS),
@@ -77,6 +78,32 @@ class AgreementTests(unittest.TestCase):
         meta,text=pa.document(self.d/name);fn(meta);doc(self.d/name,meta,text if body is None else body)
 
     def test_fresh_positions_admit_in_either_creation_order(self):self.check()
+
+    def test_rehashed_final_objective_must_equal_owner_intent(self):
+        for objective in ('paraphrased owner intent',' objective of S1','objective of S1 '):
+            with self.subTest(objective=objective):
+                bad=self.final.replace('OBJECTIVE: objective of S1','OBJECTIVE: '+objective)
+                (self.d/'packet.md').write_text(bad);self.installed.write_text(bad);self.reconcile()
+                with self.assertRaisesRegex(ValueError,'final objective differs'):
+                    self.check()
+
+    def test_rehashed_final_task_title_must_equal_plan_title(self):
+        intent=dict(slice_id='S1',row='R1',title='Owner title',objective=self.inputs['objective_intent'])
+        self.inputs['roadmap_row']={k:intent[k] for k in ('slice_id','row','title')}
+        doc(self.d/'inputs.md',self.inputs);self.ihash=pa.sha(self.d/'inputs.md')
+        for agent in ('Codex','Claude'):
+            self.alter_doc(agent.lower()+'-position.md',lambda m:m.update(inputs_sha256=self.ihash))
+            ev=self.d/(agent.lower()+'-isolation');cfg=json.loads((ev/'config.json').read_text())
+            cfg['position']['inputs_sha256']=self.ihash;(ev/'config.json').write_text(json.dumps(cfg));self.reseal(agent)
+        self.reconcile()
+        with self.assertRaisesRegex(ValueError,'final task title differs'):
+            self.check(slice_intent=intent)
+
+    def test_rehashed_final_task_code_must_equal_plan_slice(self):
+        bad=self.final.replace('TASK_CODE: S1','TASK_CODE: invented')
+        (self.d/'packet.md').write_text(bad);self.installed.write_text(bad);self.reconcile()
+        with self.assertRaisesRegex(ValueError,'packet task code differs'):
+            self.check()
     def test_existing_three_way_unchanged_candidate_admits(self):
         (self.d/'candidate-packet.md').write_text(self.final);self.reconcile();self.check(require_candidate=True)
     def test_queue_agreed_installed_bytes_admit(self):

@@ -10,7 +10,8 @@ COMPLETE = ('ISSUE_NUMBER', 'TASK_CODE', 'TASK_TITLE', 'OBJECTIVE', 'BASE_BRANCH
             'WORK_BRANCH', 'EXPECTED_FILES', 'SAFETY_CHECK', 'VERIFICATION',
             'COMMIT_MESSAGE', 'PR_TITLE', 'PR_BODY', 'MERGE_POLICY', 'NEXT_TASK',
             'README_IMPACT', 'README_IMPACT_REASON', 'LIBRARY_ADMISSION', 'MEASURED_SIZE')
-POSITION_KEYS = COMPLETE + ('APPROACH', 'RISKS', 'UNRESOLVED_QUESTIONS')
+PILOT_KEYS = ('ISSUE_NUMBER', 'TASK_CODE', 'TASK_TITLE', 'OBJECTIVE')
+POSITION_KEYS = tuple(key for key in COMPLETE if key not in PILOT_KEYS) + ('APPROACH', 'RISKS', 'UNRESOLVED_QUESTIONS')
 HEADER = re.compile(r'^[A-Z][A-Z0-9_ -]*:')
 EXACT_PATH = re.compile(r'[A-Za-z0-9_.@\[\]-]+(?:/[A-Za-z0-9_.@\[\]-]+)*')
 
@@ -71,15 +72,23 @@ def position_contract():
             'single-line nonempty JSON list of exact repository-relative file paths, accepted by '
             'parse_expected; no globs, dot/dot-dot segments, absolute paths or prose. '
             'Use none for UNRESOLVED_QUESTIONS only when there are no questions. '
+            'The pilot supplies '+', '.join(PILOT_KEYS)+' from the approved plan and its '
+            'administrative issue constraint; agents must omit these headers. Any agent-supplied '
+            'single-line copies are ignored and can never override the plan. '
             'Prose may come only after the entire header block, separated by a blank line. '
             'Do not repeat header keys in prose. Malformed answers are execution failures and a fresh '
             'round will be required; the pilot never repairs answers or infers files from prose.\n'
             +position_template())
 
 
+def position_content(body):
+    """Exclude pilot-owned header lines without changing the saved position."""
+    return '\n'.join(line for line in body.splitlines() if line.partition(':')[0] not in PILOT_KEYS)+'\n'
+
+
 def validate_position(body):
     """Validate agent output, never rewrite it or infer paths from Markdown prose."""
-    lines = body.splitlines()
+    lines = position_content(body).splitlines()
     start = 0
     while start < len(lines) and not lines[start].strip():
         start += 1

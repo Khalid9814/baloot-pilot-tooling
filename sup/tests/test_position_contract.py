@@ -40,13 +40,13 @@ class PositionContractTests(unittest.TestCase):
 
     def test_heading_bullet_and_prose_before_block_still_refused(self):
         for prefix in ('# Position', '- Position', 'Here is my position:'):
-            with self.subTest(prefix=prefix), self.assertRaisesRegex(ValueError, 'ISSUE_NUMBER'):
+            with self.subTest(prefix=prefix), self.assertRaisesRegex(ValueError, 'BASE_BRANCH'):
                 pa.validate_position(' \n'+prefix+'\n'+self.compliant())
 
     def test_blank_line_inside_block_still_refused(self):
         for blank in ('', ' \t'):
-            with self.subTest(blank=blank), self.assertRaisesRegex(ValueError, 'TASK_CODE'):
-                pa.validate_position(self.compliant().replace('TASK_CODE:', blank+'\nTASK_CODE:'))
+            with self.subTest(blank=blank), self.assertRaisesRegex(ValueError, 'WORK_BRANCH'):
+                pa.validate_position(self.compliant().replace('WORK_BRANCH:', blank+'\nWORK_BRANCH:'))
 
     def test_json_bad_paths_refused_by_the_producer_parser(self):
         for paths in (['../escape.md'], ['/absolute.md'], ['docs/*.md'], ['docs/./x.md'],
@@ -59,9 +59,9 @@ class PositionContractTests(unittest.TestCase):
     def test_no_missing_duplicate_reordered_or_multiline_headers(self):
         body = self.compliant()
         lines = body.splitlines()
-        cases = [body.replace('ISSUE_NUMBER: fixture\n', ''),
-                 body.replace('ISSUE_NUMBER: fixture', 'ISSUE_NUMBER: '),
-                 body.replace('ISSUE_NUMBER: fixture', 'ISSUE_NUMBER:fixture'),
+        cases = [body.replace('BASE_BRANCH: fixture\n', ''),
+                 body.replace('BASE_BRANCH: fixture', 'BASE_BRANCH: '),
+                 body.replace('BASE_BRANCH: fixture', 'BASE_BRANCH:fixture'),
                  '\n'.join([lines[1], lines[0], *lines[2:]]),
                  body+'\nEXPECTED_FILES: ["docs/x.md"]\n',
                  body.replace('EXPECTED_FILES: ["docs/x.md"]\n', ''),
@@ -84,10 +84,19 @@ class PositionContractTests(unittest.TestCase):
         self.assertNotIn('For Codex', prompts[0])
         self.assertNotIn('For Codex', prompts[1])
 
+    def test_owner_fields_are_pilot_supplied_in_the_shared_contract(self):
+        for key in ('ISSUE_NUMBER', 'TASK_CODE', 'TASK_TITLE', 'OBJECTIVE'):
+            self.assertNotIn(key, pa.POSITION_KEYS)
+            self.assertIn(key, pa.position_contract())
+        self.assertIn('pilot supplies', pa.position_contract())
+        self.assertIn('ignored', pa.position_contract())
+
     def test_template_is_derived_from_parser_keys(self):
         keys = tuple(line.partition(':')[0] for line in pa.position_template().splitlines())
         self.assertEqual(keys, pa.POSITION_KEYS)
-        self.assertEqual(pa.POSITION_KEYS[:len(pa.COMPLETE)], pa.COMPLETE)
+        self.assertEqual(tuple(key for key in pa.COMPLETE if key not in
+                               ('ISSUE_NUMBER', 'TASK_CODE', 'TASK_TITLE', 'OBJECTIVE')),
+                         pa.POSITION_KEYS[:-3])
         with patch.object(ap.chooser(), 'parse_expected', wraps=ap.chooser().parse_expected) as parser:
             # The function shared by the chooser is also used for position validation.
             # Patch its defining module to observe that call through both exports.

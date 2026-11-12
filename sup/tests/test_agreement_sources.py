@@ -58,13 +58,6 @@ class EvidenceFlow(unittest.TestCase):
         self.digest = hashlib.sha256(self.raw).hexdigest()
         self.source = 'tasks:source.md'
         self.slice['objective'] = 'Index codex-tasks/source.md'
-        for agent in ('Codex', 'Claude'):
-            path = self.fixture.d/(agent.lower()+'-position.md')
-            meta, body = pa.document(path)
-            body = body.replace('OBJECTIVE: objective of S1', 'OBJECTIVE: '+self.slice['objective'])
-            body = body.replace('ISSUE_NUMBER: fixture', 'ISSUE_NUMBER: 1527')
-            from sup.tests.test_packet_agreement import doc
-            doc(path, meta, body); self.fixture.reseal(agent)
         self.evidence['primary_evidence'].append(dict(source=self.source, sha256=self.digest))
         old = self.p.primary_source
         self.p.primary_source = lambda source, sha256=None: self.raw if source == self.source else old(source)
@@ -124,15 +117,15 @@ class EvidenceFlow(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'exact relative path'):
                 self.p.validate(directory, self.slice, packet)
 
-    def test_invented_issue_is_refused(self):
+    def test_agent_issue_is_ignored_and_plan_issue_is_supplied(self):
         path = self.fixture.d/'claude-position.md'; meta, body = pa.document(path)
         from sup.tests.test_packet_agreement import doc
-        doc(path, meta, body.replace('ISSUE_NUMBER: 1527', 'ISSUE_NUMBER: LR-259'))
+        doc(path, meta, 'ISSUE_NUMBER: LR-259\n'+body)
         self.fixture.reseal('Claude')
         out = self.produce()
-        self.assertEqual(out['status'], 'escalated', out)
-        self.assertIn('issue differs', out['reason'])
-        self.assertFalse(self.posted)
+        self.assertEqual(out['status'], 'agreed', out)
+        packet=(self.agreements/'S1/packet.md').read_text()
+        self.assertEqual(ap.headers(packet)['ISSUE_NUMBER'].strip(), '1527')
 
 
 class Handoff(selection_fixture.Base):

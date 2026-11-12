@@ -31,7 +31,6 @@ class ProducerTests(unittest.TestCase):
                             scope_constraints=f.inputs['scope_constraints'], open_questions=[])
         for agent in ('Codex', 'Claude'):
             meta, body = pa.document(f.d/(agent.lower()+'-position.md'))
-            body = body.replace('OBJECTIVE: fixture', 'OBJECTIVE: objective of S1')
             body = body.replace('UNRESOLVED_QUESTIONS: fixture', 'UNRESOLVED_QUESTIONS: none')
             doc(f.d/(agent.lower()+'-position.md'), meta, body); f.reseal(agent)
         self.launched = []; self.reviewed = []; self.posted = {}; self.dryruns = []
@@ -84,6 +83,61 @@ class ProducerTests(unittest.TestCase):
         self.assertEqual(self.reviewed, ['Codex', 'Claude'])
         self.assertEqual(len(self.dryruns), 1)
         self.produce(); self.assertEqual(len(self.launched), 2)
+
+    def test_paraphrased_agent_objectives_are_ignored_in_favor_of_plan_bytes(self):
+        for agent in ('Codex', 'Claude'):
+            path = self.fixture.d/(agent.lower()+'-position.md')
+            meta, body = pa.document(path)
+            objective = 'OBJECTIVE: '+agent+' paraphrases the task'
+            if 'OBJECTIVE: objective of S1' in body:
+                body = body.replace('OBJECTIVE: objective of S1', objective)
+            else:
+                body = objective+'\n'+body
+            doc(path, meta, body)
+            self.fixture.reseal(agent)
+        out = self.produce()
+        self.assertEqual(out['status'], 'agreed', out)
+        packet = (self.agreements/'S1/packet.md').read_text()
+        self.assertEqual([line for line in packet.splitlines() if line.startswith('OBJECTIVE:')],
+                         ['OBJECTIVE: '+self.slice['objective']])
+        self.assertIn('Codex paraphrases', pa.document(self.agreements/'S1/codex-position.md')[1])
+
+    def test_plan_identity_is_supplied_when_agents_omit_it(self):
+        for agent in ('Codex', 'Claude'):
+            path = self.fixture.d/(agent.lower()+'-position.md')
+            meta, body = pa.document(path)
+            doc(path, meta, '\n'.join(line for line in body.splitlines()
+                                      if line.partition(':')[0] not in
+                                      ('ISSUE_NUMBER', 'TASK_CODE', 'TASK_TITLE', 'OBJECTIVE'))+'\n')
+            self.fixture.reseal(agent)
+        out = self.produce()
+        self.assertEqual(out['status'], 'agreed', out)
+        packet = (self.agreements/'S1/packet.md').read_text()
+        for key, value in dict(ISSUE_NUMBER='1527', TASK_CODE='S1', TASK_TITLE='Task',
+                              OBJECTIVE=self.slice['objective']).items():
+            self.assertEqual(ap.headers(packet)[key].strip(), value)
+
+    def test_agent_task_code_title_and_issue_never_override_plan(self):
+        for agent in ('Codex', 'Claude'):
+            path = self.fixture.d/(agent.lower()+'-position.md')
+            meta, body = pa.document(path)
+            body = '\n'.join(line for line in body.splitlines() if line.partition(':')[0] not in
+                             ('ISSUE_NUMBER', 'TASK_CODE', 'TASK_TITLE'))+'\n'
+            body = ('ISSUE_NUMBER: invented issue\nTASK_CODE: invented-'+agent+
+                    '\nTASK_TITLE: invented title '+agent+'\n'+body)
+            doc(path, meta, body); self.fixture.reseal(agent)
+        out = self.produce()
+        self.assertEqual(out['status'], 'agreed', out)
+        packet = (self.agreements/'S1/packet.md').read_text()
+        for key, value in dict(TASK_CODE='S1', TASK_TITLE='Task', ISSUE_NUMBER='1527').items():
+            self.assertEqual(ap.headers(packet)[key].strip(), value)
+
+    def test_plan_expected_files_remain_independently_derived(self):
+        self.slice['expected_files'] = ['docs/another.md']
+        out = self.produce()
+        self.assertEqual(out['status'], 'escalated', out)
+        self.assertIn('independent files differ from the plan', out['reason'])
+        self.assertFalse(self.reviewed)
 
     def test_prose_after_header_does_not_become_unresolved_questions_or_files(self):
         for agent in ('Codex', 'Claude'):

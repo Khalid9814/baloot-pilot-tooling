@@ -287,8 +287,6 @@ class Producer:
                 raise Disagreement('independent files differ from the plan; owner/plan correction required')
             for agent, body in bodies.items():
                 fields = pa.validate_position(body)
-                if fields['ISSUE_NUMBER'] != sources.PLAN_ISSUE:
-                    raise Disagreement(agent+' issue differs from plan administrative constraint')
                 question = fields['UNRESOLVED_QUESTIONS']
                 if question is None or question.strip().lower() not in ('none', '[]', 'no', 'لا يوجد'):
                     raise Disagreement(agent+' has unresolved owner/game questions: '+str(question))
@@ -297,7 +295,16 @@ class Producer:
                 shutil.copyfile(candidate, directory/'candidate-packet.md')
             if original is not None:
                 (directory/'original-packet.md').write_text(original)
-            proposal = bodies['Codex'].strip()+'\n'
+            # Owner intent and administrative identity are never model-authored.
+            # Keep the immutable positions, but exclude any copies of these
+            # headers before composing the final packet from plan authority.
+            pilot = dict(ISSUE_NUMBER=sources.PLAN_ISSUE, TASK_CODE=sid,
+                         TASK_TITLE=s['title'], OBJECTIVE=s['objective'])
+            for key, value in pilot.items():
+                if not isinstance(value, str) or not value.strip() or len(value.splitlines()) != 1:
+                    raise ValueError('plan '+key+' must be a nonempty single line')
+            proposal = ''.join(key+': '+value+'\n' for key, value in pilot.items())
+            proposal += pa.position_content(bodies['Codex']).strip()+'\n'
             pa.complete_packet(proposal, sid)
             fields = headers(proposal)
             if fields.get('ISSUE_NUMBER', '').strip() != sources.PLAN_ISSUE:
@@ -306,8 +313,6 @@ class Producer:
                 raise ValueError('EVIDENCE_FILE is supplied by the pilot only')
             if sources.descriptors(inputs):
                 proposal += 'EVIDENCE_FILE: '+json.dumps(sources.descriptors(inputs))+'\n'
-            if fields.get('OBJECTIVE', '').strip() != s['objective']:
-                raise Disagreement('Codex objective differs from owner plan intent')
             if 'MEASURED_BASE' in fields and fields['MEASURED_BASE'] is None:
                 raise Disagreement('duplicate measured base in proposal')
             if fields.get('MEASURED_BASE') is None:

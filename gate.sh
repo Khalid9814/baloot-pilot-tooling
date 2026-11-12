@@ -20,11 +20,8 @@ gate_base_run() { # base, output, argv...; clean checkout INSIDE this run, never
   if ! git worktree add -q --detach "$root/checkout" "$base" 2> "$root/setup.log"; then
     cat "$root/setup.log" > "$output"; rm -rf "$root"; return 2
   fi
-  # Same dependency sharing as the original pinned-base comparison, including API workspace deps.
-  for path in node_modules apps/api/node_modules; do
-    case "${1:-}" in gate_known_main_run|gate_api_baseline_record) continue ;; esac
-    [ ! -d "$repo/$path" ] || { mkdir -p "$root/checkout/$(dirname "$path")"; ln -s "$repo/$path" "$root/checkout/$path" 2>/dev/null; }
-  done
+  # Every comparison owns dependencies resolved from this checkout's lockfiles.
+  # The command supplies its setup; sharing HEAD's tree would falsify the base.
   (cd "$root/checkout" && "$@") > "$output" 2>&1; rc=$?
   git worktree remove --force "$root/checkout" 2>/dev/null
   rm -rf "$root"
@@ -103,9 +100,34 @@ TAP
 
 gate_pinned_on_base() { # base, file, head TAP; reused verbatim by pre-launch
   local rc
-  gate_base_run "$1" "$W/pin-base.tap" timeout 300 node --test --test-reporter=tap "$2"; rc=$?
+  # Reobserve a failed HEAD under the same setup contract used for the base.
+  # The first failure alone may have run with stale or differently built deps.
+  gate_node_record "$W/pin-node-head.tap" "$2" > "$W/pin-node-head.tap" 2>&1; rc=$?
   [ "$rc" = 1 ] || return 1
-  gate_tap_same_failures "$3" "$W/pin-base.tap"
+  gate_tap_same_failures "$3" "$W/pin-node-head.tap" || return 1
+  gate_base_run "$1" "$W/pin-base.tap" gate_node_record "$W/pin-base.tap" "$2"; rc=$?
+  [ "$rc" = 1 ] || return 1
+  gate_tap_same_failures "$W/pin-node-head.tap" "$W/pin-base.tap"
+}
+
+gate_node_record() { # TAP path (setup log sibling), test file
+  local tap=$1 spec=$2 project script
+  bash "$D/nm-cache.sh" "$PWD" root > "$tap.setup" 2>&1 || return 2
+  if [ -f apps/api/package.json ]; then
+    bash "$D/nm-cache.sh" "$PWD/apps/api" api >> "$tap.setup" 2>&1 || return 2
+  fi
+  for project in "$PWD" "$PWD/apps/api"; do
+    [ -f "$project/package.json" ] || continue
+    if (cd "$project" && node -e 'process.exit((require("./package.json").scripts||{})["db:generate"]?0:1)'); then
+      (cd "$project" && rm -rf node_modules/.prisma && DATABASE_URL="${DATABASE_URL:-postgresql://gate:gate@127.0.0.1:5432/generate_only}" npm run -s db:generate && chmod -R u+w node_modules/.prisma) >> "$tap.setup" 2>&1 || return 2
+    fi
+  done
+  for script in generate:game-protocol build:rule-engine build:game-protocol; do
+    if node -e 'process.exit((require("./package.json").scripts||{})[process.argv[1]]?0:1)' "$script"; then
+      npm run -s "$script" >> "$tap.setup" 2>&1 || return 2
+    fi
+  done
+  timeout 300 node --test --test-reporter=tap "$spec"
 }
 
 gate_known_main_run() { # output; keep the gate's discovery/commands authoritative
@@ -136,16 +158,8 @@ gate_light_authorized() { # PR number or empty (pre-PR task)
   else
     [ -n "$code" ] || return 1
   fi
-  if [ -e "$state/no-light-gate-codes" ]; then
-    [ -r "$state/no-light-gate-codes" ] || return 1
-    while read -r c; do
-      [ -n "$c" ] || continue
-      case "$code" in "$c"|"$c"-*) return 1 ;; esac
-      case "$title" in *"($c"*) return 1 ;; esac
-    done < "$state/no-light-gate-codes"
-  fi
-  python3 - "${D:-/home/khalid/work/baloot-autopilot3}/sup" "$author" <<'OWNER'
-import os, re, sys
+  python3 - "${D:-/home/khalid/work/baloot-autopilot3}/sup" "$author" "$state/no-light-gate-codes" "$code" "$title" <<'OWNER'
+import hashlib, os, re, stat, sys
 from pathlib import Path
 sys.path.insert(0,sys.argv[1])
 from plan_owner import Owner, CHAIN
@@ -156,6 +170,16 @@ question='سؤال (20a) بصيغة أبسط: كل ما تصلّح وكيلة ا
 ledger=Path(os.environ.get('BALOOT_OWNER_LEDGER',os.environ.get('LEDGER','/home/khalid/work/codex-tasks/claude-ledger.md')))
 chain=Path(os.environ.get('OWNER_CHAIN','/home/khalid/work/codex-tasks/owner-answers.chain.tsv'))
 try:
+    policy=Path(sys.argv[3])
+    info=policy.lstat()
+    if not stat.S_ISREG(info.st_mode) or not info.st_mode & 0o444:
+        raise ValueError('exclusion policy must be a readable regular file')
+    raw=policy.read_bytes();policy_identity=hashlib.sha256(raw).digest()
+    codes=raw.decode('utf-8').splitlines()
+    if any(not re.fullmatch(r'[A-Za-z0-9._-]+',c) for c in codes) or len(set(codes))!=len(codes):
+        raise ValueError('invalid exclusion policy')
+    if any(sys.argv[4]==c or sys.argv[4].startswith(c+'-') or '('+c in sys.argv[5] for c in codes):
+        sys.exit(1)
     owner=Owner(dict(slices=[dict(slice_id='LIGHT-GATE',question_ar=question)]),ledger.read_text,chain.read_text)
     blocks=owner.blocks()  # verify the complete chain before using any answer
     allowed=False
@@ -168,6 +192,11 @@ try:
         answer=owner.answer('LIGHT-GATE',dict(evidence_url='ledger:'+stamp+'#L'+span.split('-')[0]))
         if answer['question']==question:
             allowed=answer['answer'] in {'نعم','اعتمد','اعتمده','موافق','نعم اعتمده','نعم عمّمه','عمّمه'}
+    # Admission is bound to the policy bytes actually evaluated above.
+    latest=policy.lstat()
+    if (not stat.S_ISREG(latest.st_mode) or not latest.st_mode & 0o444 or
+            hashlib.sha256(policy.read_bytes()).digest()!=policy_identity):
+        raise ValueError('exclusion policy changed during authorization')
     sys.exit(0 if allowed else 1)
 except (OSError,ValueError,KeyError,TypeError) as error:
     print('light gate authority unresolved: '+str(error),file=sys.stderr)

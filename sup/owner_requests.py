@@ -6,6 +6,7 @@ The same reservation file governs github, owner-merge and ruleset requests.
 """
 from contextlib import contextmanager
 import fcntl
+import hashlib
 import json
 import math
 import re
@@ -37,13 +38,13 @@ class Requests:
             yield
 
     def load(self):
-        if not self.path.exists():return dict(active=None,retired=[],ruleset_next=None)
         def invalid(message,data=None):
             (self.root/'enforcement-question-alert.json').write_text(json.dumps(dict(
                 severity='CRIT',reason='malformed owner request state: '+message))+'\n')
             if data is not None:raise MalformedDelivery(message,data)
             raise ValueError('malformed owner request state: '+message)
         if self.path.is_symlink():invalid('symlinked request state')
+        if not self.path.exists():return dict(active=None,retired=[],ruleset_next=None)
         try:r=json.loads(self.path.read_text())
         except (ValueError,OSError) as exc:invalid(str(exc))
         if not isinstance(r,dict) or set(r)!={'active','retired','ruleset_next'} or not isinstance(r['retired'],list):
@@ -72,8 +73,7 @@ class Requests:
                 (d.get('marker') is not None and not isinstance(d['marker'],str)) or
                 type(d.get('attempts'))!=int or d['attempts']<0 or type(d.get('next_retry')) not in (int,float) or
                 not math.isfinite(d['next_retry']) or d['next_retry']<0 or type(d.get('woken'))!=bool):
-                # Only a well-formed surrounding lifecycle may release a broken
-                # delivery for a fresh request. Malformed authority is preserved.
+                # Malformed delivery cannot prove that no question was published.
                 invalid('invalid delivery receipt',r if request is r['active'] else None)
         return r
 
@@ -270,16 +270,20 @@ def _deliver(q,revalidate=True,repo='/home/khalid/work/baloot-platform'):
     with q.transaction():
         alert=q.root/'enforcement-question-alert.json'
         try:data=q.load()
-        except MalformedDelivery as exc:
-            # Preserve exact invalid bytes before releasing an unacknowledged
-            # outbox intent. No owner answer/approval is changed or invented.
-            fd,backup=tempfile.mkstemp(prefix='owner-request.invalid-',dir=q.root)
-            with os.fdopen(fd,'wb') as f:
-                f.write(q.path.read_bytes());f.flush();os.fsync(f.fileno())
-            data=exc.data;active=data['active']
-            if active['kind']=='GITHUB-APPROVAL':
-                (q.root/'github-asked'/f"{active['pr']}-{active['head']}").unlink(missing_ok=True)
-            data['active']=None;q.save(data);return 1
+        except MalformedDelivery:
+            # Even woken=False may follow an outbox append or a successful wake
+            # before its acknowledgement was saved. Keep the authority pause;
+            # only positive publication proof can support automatic recovery.
+            raw=q.path.read_bytes()
+            backup=q.root/('owner-request.invalid-'+hashlib.sha256(raw).hexdigest())
+            fd,tmp=tempfile.mkstemp(prefix='.invalid-request-',dir=q.root)
+            try:
+                with os.fdopen(fd,'wb') as f:
+                    f.write(raw);f.flush();os.fsync(f.fileno())
+                try:os.link(tmp,backup)
+                except FileExistsError:pass  # one immutable backup per invalid revision
+            finally:os.unlink(tmp)
+            return 1
         except (OSError,ValueError,KeyError,TypeError):return 1
         active=data['active']
         if q.expire(data):

@@ -14,6 +14,7 @@ if [ "${1:-}" != --collect ]; then
   exit "$rc"
 fi
 S=${DIGEST_STATE:-$A/baloot-state}; R=Khalid9814/baloot-platform; REPO=${DIGEST_REPO:-/home/khalid/work/baloot-platform}
+LOG=${DIGEST_LOG:-$A/baloot-log.txt}
 D=$S/sup-digest; mkdir -p "$D" || exit 1
 # Serialize cursor/table updates and buffer a complete report before acknowledging.
 exec 9>"$D/digest.lock"
@@ -23,15 +24,15 @@ trap 'rm -f -- "$report"' EXIT
 exec 3>&1 1>"$report"
 echo "$(TZ=Asia/Riyadh date '+RIYADH %A %Y-%m-%d %H:%M') | $(date -u +%H:%MZ) | load $(cut -d' ' -f1 /proc/loadavg)" || exit 1
 # Queue release is an explicit operation (deferred-release.sh / sup/chk.sh).
-merged=$(grep -acE 'PR #[0-9]+ merged \(' $A/baloot-log.txt); slot=$(awk '{print $1}' $S/current 2>/dev/null)
+merged=$(grep -acE 'PR #[0-9]+ merged \(' "$LOG"); slot=$(awk '{print $1}' $S/current 2>/dev/null)
 [[ -z "$slot" || "$slot" =~ ^[1-9][0-9]*$ ]] || { echo 'invalid current slot observation' >&2; exit 1; }
 # new important log lines since last run
-size=$(stat -c %s "$A/baloot-log.txt") || exit 1
+size=$(stat -c %s "$LOG") || exit 1
 off=$(cat "$D/log-offset" 2>/dev/null || echo "$size")
 [[ "$off" =~ ^[0-9]+$ ]] || { echo 'invalid digest cursor' >&2; exit 1; }
 [ "$off" -gt "$size" ] && off=0
 # A concurrent append may end mid-record; retain that suffix for the next run.
-captured=$(python3 - "$A/baloot-log.txt" "$off" "$size" <<'PYLOG'
+captured=$(python3 - "$LOG" "$off" "$size" <<'PYLOG'
 import sys
 path,offset,limit=sys.argv[1],int(sys.argv[2]),int(sys.argv[3])
 with open(path,'rb') as f:
@@ -95,12 +96,12 @@ echo "merges $merged | slot ${slot:-none} | open $(wc -l < $D/prs.new) | queue r
 [ -n "$events" ] && { echo "EVENTS:" && echo "$events" | sed 's/^/  /' || exit 1; }
 # Supervisor 2026-11-02: a merge-slot ESCALATE (e.g. "N env <dir>") froze the merge lane for 45 min without showing up here; and a long gap with no merge must be visible.
 if [ -e "$S/ESCALATE" ]; then todo+="  MERGE-SLOT ESCALATION ($(( ($(date +%s) - $(stat -c %Y "$S/ESCALATE")) / 60 )) min old): $(head -c 160 "$S/ESCALATE") -> read the run dir, fix the root cause, rm the file"$'\n'; fi
-lastm=$(grep -a ' merged (' "$S/../baloot-log.txt" 2>/dev/null | tail -1 | cut -d' ' -f1)
+lastm=$(grep -a ' merged (' "$LOG" 2>/dev/null | tail -1 | cut -d' ' -f1)
 if [ -n "$lastm" ]; then ago=$(( ($(date +%s) - $(date -d "$lastm" +%s)) / 60 )); [ "$ago" -ge 90 ] && todo+="  NO MERGE FOR ${ago} MIN (last $lastm) -> find why: merge slot state, CI, load, ESCALATE"$'\n'; fi
 # Owner request 2026-11-06: claimed work that never reached a PR (sup/lost-work.py -> baloot-state/unpushed-work.md). Only claims newer
 # than baloot-state/lost-ack alert; after re-queueing them the supervisor writes the current UTC time into lost-ack.
 lack=$(cat "$S/lost-ack" 2>/dev/null || echo 2026-11-06T00:00:00Z)
-lost=$(timeout 60 python3 "$A/sup/lost-work.py" "$lack" 2>&1); lost_rc=$?
+lost=$(timeout 60 python3 "$A/sup/lost-work.py" "$lack" --state "$S" --log "$LOG" 2>&1); lost_rc=$?
 if [ "$lost_rc" != 0 ]; then
   printf 'lost-work observation unavailable (rc=%s): %s\n' "$lost_rc" "$lost" >&2; exit 1
 fi

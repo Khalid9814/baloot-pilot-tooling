@@ -74,7 +74,23 @@ try:
 except (OSError, ValueError, KeyError, TypeError) as error:
     sys.exit('owner no-change stop unresolved; no credit: '+str(error))
 PY_CONTINUE
-old=$(cat "$f" 2>/dev/null || echo 0); new=$(( old > n ? old - n : 0 ))
+counts=$(python3 - "$f" "$n" <<'PY_COUNTER'
+import re
+import sys
+from pathlib import Path
+path = Path(sys.argv[1])
+try:
+    raw = path.read_text().strip() if path.exists() else '0'
+    if not re.fullmatch(r'[0-9]{1,10}', raw):
+        raise ValueError('expected bounded nonnegative decimal')
+    old = int(raw, 10)
+    if old > 2147483647:raise ValueError('counter exceeds supported range')
+    print(old, max(0, old-int(sys.argv[2], 10)))
+except (OSError, ValueError) as error:
+    sys.exit('invalid fix counter; no credit: '+str(error))
+PY_COUNTER
+) || exit 1
+read -r old new <<< "$counts"
 printf '%s\n' "$new" > "$f.tmp" && mv "$f.tmp" "$f"
 ev="$S/evidence-$pr.md"; [ -s "$ev" ] && cp "$ev" "$S/evidence-$pr.pre-envfix-$(date -u +%m%d%H%M).md"
 printf '# Why PR #%s left the queue (checks-infra: pilot environment defect fixed at the root by the supervisor; re-gate this head)\nSupervisor %s: %s\nThe previous evidence described a pilot environment failure, not a PR defect. Re-run the local gate on the current head; if it fails, its fresh output is the evidence for the next round.\n' "$pr" "$(date -u +%FT%TZ)" "$why" > "$ev.tmp" && mv "$ev.tmp" "$ev"

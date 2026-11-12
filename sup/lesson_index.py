@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Stage-1 lesson metadata: lossless bootstrap and shadow validation only.
+"""Lossless lesson metadata, conservative publication and shadow validation.
 
 Schema v1 deliberately accepts only unreviewed behaviour/full-text records,
 empty core and empty routes. It cannot authorize selection or exemptions.
 Source hashes cover exact UTF-8 numbered blocks, including their separators.
 All roles and the '*' flow wildcard include supervisor maintenance and future
 flows; the flow catalog records today's isolation names, not a restriction.
-Publication/selection and reviewed metadata need a later schema extension.
+Selection and reviewed exemptions need a later schema extension.
 """
 import argparse
 from contextlib import contextmanager
@@ -98,6 +98,23 @@ def empty_core():
     return dict(schema_version=SCHEMA_VERSION, rules=[])
 
 
+def appended_index(before, index, after):
+    """Refresh exact source slices without discarding existing metadata.
+
+    Appending a separator changes the previous final block's source hash too.
+    New entries retain bootstrap's unreviewed, universal full-text delivery.
+    """
+    validate_index(before, index)
+    result = bootstrap(after)
+    previous = {row['id']: row for row in index['lessons']}
+    for row in result['lessons']:
+        if row['id'] in previous:
+            row.update({key: value for key, value in previous[row['id']].items()
+                        if key not in ('source_text', 'source_sha256')})
+    validate_index(after, result)
+    return result
+
+
 def empty_routing():
     return dict(schema_version=SCHEMA_VERSION, vocabulary_version=1,
                 tags=list(TAGS), roles=list(ROLES), flows=list(FLOWS), routes=[])
@@ -166,8 +183,8 @@ def load_json(path):
 def archive_snapshot(rules):
     """Nonblocking shared writer lock; do not create/replace its stable inode.
 
-    This protects against supported local appends only. It does not promise
-    stage-2 coherent publication across metadata writers or cross-host sync.
+    Supported archive/index writers and the sync packer use this same inode.
+    A durable pending journal blocks readers until recovery completes.
     """
     rules = Path(rules)
     with (rules/'standing-lessons.md.lock').open('rb') as lock:

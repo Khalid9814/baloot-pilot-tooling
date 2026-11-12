@@ -2,18 +2,25 @@
 # Lesson 173: the ONLY way to append a standing lesson. Appends the next numbered lesson and triggers ap3-sync at once,
 # so khalidWorks and sknana never differ on rules/standing-lessons.md (a hand append after a sync raised a CRIT hash mismatch).
 # Usage: sup/add-lesson.sh "<lesson text without number>"
+# Metadata-only update: sup/add-lesson.sh --update-index <json> <author> <reviewer>
 set -euo pipefail
-D=/home/khalid/work/baloot-autopilot3; F=$D/rules/standing-lessons.md; txt=${1:?lesson text}
+D=/home/khalid/work/baloot-autopilot3; F=$D/rules/standing-lessons.md
+operation=append; metadata=; author=; reviewer=; txt=${1:?lesson text}
+if [ "$txt" = --update-index ]; then
+  [ $# -eq 4 ] || { echo 'usage: add-lesson.sh --update-index <json> <author> <reviewer>' >&2; exit 2; }
+  operation=update; metadata=$2; author=$3; reviewer=$4; txt=
+else
 # Lesson 247: a numeric-only text or a second argument means the caller passed "<n> <text>" (lessons 212-246 were saved as their own numbers); refuse.
 [ $# -eq 1 ] || { echo "usage: add-lesson.sh \"<text>\" (exactly one argument; the number is assigned automatically)" >&2; exit 2; }
 [[ "$txt" =~ ^[0-9[:space:]]+$ || ${#txt} -lt 40 ]] && { echo "lesson text too short or numeric-only; refusing" >&2; exit 2; }
+fi
 # This stable lock survives atomic publication. Allocation, validation, append
 # and command publication are one transaction for every supported writer.
 exec 9> "$F.lock"; flock -w 30 9 || { echo "lesson append busy; nothing changed" >&2; exit 1; }
 n=$(grep -oE '^[0-9]+\.' "$F" | tr -d . | sort -n | tail -1); n=$((n + 1))
 # The durable journal precedes both publications. A retry completes the same
 # transaction; a failed queue rename never destroys its synchronization intent.
-python3 - "$D" "$F" "$txt" /home/khalid/work/codex-tasks/sknana-cmd "$n" <<'PY_LESSON'
+python3 - "$D" "$F" "$txt" /home/khalid/work/codex-tasks/sknana-cmd "$n" "$operation" "$metadata" "$author" "$reviewer" <<'PY_LESSON'
 import hashlib
 import json
 import os
@@ -25,7 +32,9 @@ from datetime import date, datetime, timezone
 
 root, source, text, queue = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4])
 allocated=int(sys.argv[5])
+operation, metadata, author, reviewer = sys.argv[6:]
 pending=source.parent/'.standing-lessons.pending'
+index_path=source.parent/'standing-lessons.index.json'
 
 def sync(directory):
     fd=os.open(directory,os.O_RDONLY|os.O_DIRECTORY)
@@ -43,6 +52,10 @@ def publish(path,data,mode=0o600):
 
 sys.path.insert(0,str(root/'sup'))
 from lesson_inventory import inventory as lesson_inventory, encoded_lesson
+from lesson_index import appended_index, load_json, validate_generation, FILES
+
+def validate(text, index):
+    validate_generation(text, index, *(load_json(source.parent/name) for name in FILES[1:]))
 
 def inventory(data):return lesson_inventory(data)[-1][0]
 
@@ -51,53 +64,99 @@ def identity(record):
     return hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
 
 def finish(record):
-    if (not isinstance(record,dict) or record.get('version')!=2 or
-        set(record)!={'version','id','text','number','before','after','mode','date'} or
+    base={'version','id','text','number','before','after','mode','date'}
+    extra={'operation','index_before','index_after','index_mode','author','reviewer'}
+    if (not isinstance(record,dict) or record.get('version') not in (2,3) or
+        set(record)!=(base if record['version']==2 else base|extra) or
         not isinstance(record.get('before'),str) or
         not isinstance(record.get('after'),str) or not isinstance(record.get('text'),str) or
         record.get('id')!=identity(record)):
         raise ValueError('invalid lesson transaction; retain intent and reconcile')
     before=record['before'];number=record['number'];mode=record['mode']
-    if (type(number) is not int or not inventory(before) or number!=inventory(before)+1 or
+    op=record.get('operation','append')
+    if op not in ('append','update'):raise ValueError('invalid lesson operation')
+    if (type(number) is not int or number!=inventory(before)+(op=='append') or
         type(mode) is not int or mode not in (0o600,0o640,0o644,0o660,0o664) or
         mode!=source.stat().st_mode & 0o777):
         raise ValueError('invalid lesson number/mode; retain intent and reconcile')
     stamp=record['date']
     if not isinstance(stamp,str) or date.fromisoformat(stamp).isoformat()!=stamp:
         raise ValueError('invalid lesson date')
-    expected=before+'\n'+str(number)+'. '+encoded_lesson(record['text'])+' ('+stamp+')\n'
+    expected=(before+'\n'+str(number)+'. '+encoded_lesson(record['text'])+' ('+stamp+')\n'
+              if op=='append' else before)
     if record['after']!=expected or inventory(expected)!=number:
         raise ValueError('lesson transaction is not the exact append-only transformation')
+    if record['version']==2:
+        # Upgrade an interrupted pre-index append before any further effects.
+        # Its metadata may still describe either side of that exact append.
+        old=load_json(index_path)
+        try:validate(before,old)
+        except ValueError:
+            validate(expected,old)
+            old=appended_index(expected,old,before)
+        record=dict(record,version=3,operation='append',index_before=old,
+                    index_after=appended_index(before,old,expected),
+                    index_mode=index_path.stat().st_mode & 0o777,author='',reviewer='')
+        record['id']=identity(record)
+        publish(pending,json.dumps(record,sort_keys=True))
+    validate(before,record['index_before']);validate(expected,record['index_after'])
+    if op=='append':
+        if record['index_after']!=appended_index(before,record['index_before'],expected):
+            raise ValueError('append changed lesson metadata')
+    elif (record['text'] or not isinstance(record['author'],str) or not record['author'].strip() or
+          not isinstance(record['reviewer'],str) or not record['reviewer'].strip() or
+          record['author'].strip()==record['reviewer'].strip()):
+        raise ValueError('metadata update requires distinct author and reviewer identities')
+    if (type(record['index_mode']) is not int or record['index_mode'] not in (0o600,0o640,0o644,0o660,0o664) or
+        record['index_mode']!=index_path.stat().st_mode & 0o777):
+        raise ValueError('invalid lesson index mode')
     current=source.read_text()
     if current not in (record['before'],record['after']):
         raise ValueError('lesson changed outside pending transaction; retain intent and reconcile')
+    if load_json(index_path) not in (record['index_before'],record['index_after']):
+        raise ValueError('index changed outside pending transaction; retain intent and reconcile')
     if current!=record['after']:publish(source,record['after'],record['mode'])
+    if load_json(index_path)!=record['index_after']:
+        publish(index_path,json.dumps(record['index_after'],ensure_ascii=False,indent=2)+'\n',record['index_mode'])
+    # Validate both actual publications before exposing synchronization intent.
+    validate(source.read_text(),load_json(index_path))
+    if op=='update':
+        # Retain the exact old/new values and review identities after recovery.
+        publish(source.parent/('.standing-lessons.update-'+record['id']+'.json'),json.dumps(record,sort_keys=True))
     # Keep the established outbox name so interrupted pre-upgrade publications
     # cannot be duplicated by a retry under the stronger journal format.
     text_hash=hashlib.sha256(record['text'].encode()).hexdigest()
-    target=queue/('lesson-'+text_hash+'-'+str(record['number'])+'.cmd')
+    target=queue/('lesson-'+(text_hash if op=='append' else record['id'])+'-'+str(record['number'])+'.cmd')
     # Existing matching commands are already published; do not enqueue twice.
     if target.is_symlink():raise ValueError('symlinked sync destination')
     if not target.is_file() or target.read_text()!='ap3-sync\n':publish(target,'ap3-sync\n')
     pending.unlink();sync(pending.parent)
-    print('lesson '+str(record['number'])+' added; ap3-sync queued')
+    print('lesson '+str(record['number'])+' '+('added' if op=='append' else 'metadata updated')+'; ap3-sync queued')
 
 if pending.is_symlink():raise ValueError('symlinked lesson transaction')
 if pending.exists():
-    record=json.loads(pending.read_text());finish(record)
-    if record['text']==text:sys.exit(0)
+    record=load_json(pending);finish(record)
+    if operation=='append' and record.get('operation','append')=='append' and record['text']==text:sys.exit(0)
+    if (operation=='update' and record.get('operation')=='update' and
+        record['index_after']==load_json(metadata) and record['author']==author and record['reviewer']==reviewer):sys.exit(0)
     allocated=inventory(source.read_text())+1
 
-before=source.read_text();number=inventory(before)+1
-if number!=allocated:raise ValueError('lesson allocation changed during transaction; retry')
+before=source.read_text();number=inventory(before)+(operation=='append')
+if operation=='append' and number!=allocated:raise ValueError('lesson allocation changed during transaction; retry')
+old_index=load_json(index_path);validate(before,old_index)
 # Explicit continuation encoding: unindented numbered body instructions must
 # never enter any reader's top-level lesson inventory, even if their number grows.
-encoded=encoded_lesson(text)
 stamp=datetime.now(timezone.utc).strftime('%Y-%m-%d')
-after=before+'\n'+str(number)+'. '+encoded+' ('+stamp+')\n'
+after=(before+'\n'+str(number)+'. '+encoded_lesson(text)+' ('+stamp+')\n' if operation=='append' else before)
 if inventory(after)!=number:raise ValueError('resulting lesson inventory invalid')
-record=dict(version=2,text=text,number=number,before=before,after=after,
-            mode=source.stat().st_mode & 0o777,date=stamp)
+new_index=appended_index(before,old_index,after) if operation=='append' else load_json(metadata)
+validate(after,new_index)
+if operation=='update' and (not author.strip() or not reviewer.strip() or author.strip()==reviewer.strip()):
+    raise ValueError('metadata update requires distinct author and reviewer identities')
+record=dict(version=3,text=text,number=number,before=before,after=after,
+            mode=source.stat().st_mode & 0o777,date=stamp,operation=operation,
+            index_before=old_index,index_after=new_index,index_mode=index_path.stat().st_mode & 0o777,
+            author=author,reviewer=reviewer)
 record['id']=identity(record)
 publish(pending,json.dumps(record,sort_keys=True))
 finish(record)

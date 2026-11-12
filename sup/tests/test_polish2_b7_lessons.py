@@ -1,11 +1,13 @@
 """Lesson outbox recovery and continuation encoding, using disposable roots."""
 import hashlib
+import json
 import importlib.util
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from sup import lesson_index as li
 
 ROOT=Path(__file__).resolve().parents[2]
 
@@ -15,6 +17,9 @@ class Lessons(unittest.TestCase):
         (root/'rules').mkdir();(root/'queue').mkdir();(root/'sup').mkdir()
         (root/'rules/standing-lessons.md').write_text('1. An earlier lesson with sufficient detail to be valid.\n')
         (root/'sup/lesson_inventory.py').write_bytes((Path(__file__).resolve().parents[1]/'lesson_inventory.py').read_bytes())
+        (root/'sup/lesson_index.py').write_bytes((Path(__file__).resolve().parents[1]/'lesson_index.py').read_bytes())
+        for name, value in zip(li.FILES, (li.bootstrap((root/'rules/standing-lessons.md').read_text()), li.empty_core(), li.empty_routing())):
+            (root/'rules'/name).write_text(json.dumps(value))
         script=root/'add-lesson.sh';script.write_text((ROOT/'sup/add-lesson.sh').read_text().replace(
             '/home/khalid/work/baloot-autopilot3',str(root)).replace('/home/khalid/work/codex-tasks/sknana-cmd',str(root/'queue')))
         return script

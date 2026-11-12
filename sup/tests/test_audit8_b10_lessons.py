@@ -1,11 +1,13 @@
 """F247: number allocation and append are one serialized transaction."""
 import os
+import json
 from pathlib import Path
 import re
 import subprocess
 import tempfile
 import time
 import unittest
+from sup import lesson_index as li
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'add-lesson.sh'
 TEXT = 'Keep lesson allocation serialized through the completed append and sync publication.'
@@ -20,6 +22,9 @@ class LessonAppend(unittest.TestCase):
         lessons.write_text('STANDING LESSONS\n1. An existing sufficiently long lesson for the test fixture.\n')
         (pilot/'sup').mkdir()
         (pilot/'sup/lesson_inventory.py').write_bytes((Path(__file__).resolve().parents[1]/'lesson_inventory.py').read_bytes())
+        (pilot/'sup/lesson_index.py').write_bytes((Path(__file__).resolve().parents[1]/'lesson_index.py').read_bytes())
+        for name, value in zip(li.FILES, (li.bootstrap(lessons.read_text()), li.empty_core(), li.empty_routing())):
+            (lessons.parent/name).write_text(json.dumps(value))
         script = root/'add-lesson.sh'
         script.write_text(SCRIPT.read_text().replace('/home/khalid/work/baloot-autopilot3', str(pilot))
                           .replace('/home/khalid/work/codex-tasks/sknana-cmd', str(queue)))

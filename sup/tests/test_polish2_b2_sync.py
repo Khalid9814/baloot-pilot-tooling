@@ -1,10 +1,12 @@
 """Managed-code regressions; two disposable host roots, no live sync."""
 import fcntl
+import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from sup import lesson_index as li
 
 SOURCE = Path(os.environ.get('B2_CMDLINK', str(Path(os.environ.get(
     'PILOT_TEST_TOOLS_ROOT', '/home/khalid/work/codex-tasks')) / 'sknana-tools/cmdlink.sh')))
@@ -20,6 +22,14 @@ class ManagedSync(unittest.TestCase):
             for name in ('baloot-autopilot3/sup', 'codex-tasks/devtools',
                          'codex-tasks/localci', 'codex-tasks/conductor'):
                 (root/name).mkdir(parents=True)
+        rules=self.remote/'baloot-autopilot3/rules';rules.mkdir()
+        text='1. Transfer the archive and metadata together under the existing lesson lock.\n'
+        (rules/'standing-lessons.md').write_text(text)
+        (rules/'standing-lessons.md.lock').touch()
+        for name,value in zip(li.FILES,(li.bootstrap(text),li.empty_core(),li.empty_routing())):
+            (rules/name).write_text(json.dumps(value))
+        for helper in ('lesson_index.py','lesson_inventory.py'):
+            (self.remote/'baloot-autopilot3/sup'/helper).write_bytes((Path(__file__).resolve().parents[1]/helper).read_bytes())
         for name in ('baloot-autopilot3/prep.sh', 'codex-tasks/devtools/gate.py',
                      'codex-tasks/devtools/gate_dart_refs.dart', 'codex-tasks/heavy.sh'):
             (self.remote/name).write_text('new code')

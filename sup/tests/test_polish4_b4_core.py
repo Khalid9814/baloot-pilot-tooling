@@ -87,7 +87,7 @@ sys.stdin.readline()
                     self.assertTrue(run.exists())
             finally:
                 child.communicate('\n',timeout=5)
-            with patch.object(reap,'A',str(root)), patch.object(reap,'say'), patch.object(reap,'newest_mtime',return_value=1):
+            with patch.object(reap,'A',str(root)), patch.object(reap,'say'), patch.object(reap,'procs',return_value=[]), patch.object(reap,'newest_mtime',return_value=1):
                 removed,_=reap.disk(False,now=10*reap.DAY,runs=str(runs),repo=str(root/'absent'),ps=[])
                 self.assertEqual(removed,[str(run)])
                 self.assertFalse(run.exists())

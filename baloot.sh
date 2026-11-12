@@ -41,9 +41,9 @@ MODEL=gpt-6.1-terra  # OWNER 2026-11-03: sol stopped, terra for all reviews
 WRITER_MODEL=gpt-6-luna
 # Supervisor 2026-11-07 (root fix: the Aqar list never appears on Baloot, so #1676 waited forever on all-green CI).
 # AGENTS: discover the required checks from the live ruleset of main every run; fail closed (wait) if it cannot be read.
-REQUIRED=$(gh api "repos/$R/rules/branches/main" --jq '[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context] | unique' 2>/dev/null)
+REQUIRED=$(gh api "repos/$R/rules/branches/main" --jq '[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[]] | unique_by([.context,.integration_id])' 2>/dev/null)
 # deep review 2026-11-08: an error body (JSON or HTML) is not a ruleset; validate the shape, keep the fail-closed sentinel
-echo "$REQUIRED" | jq -e 'type=="array" and length>0 and all(.[]; type=="string")' > /dev/null 2>&1 || REQUIRED='["__ruleset_unreadable__"]'
+echo "$REQUIRED" | jq -e 'type=="array" and length>0 and all(.[]; type=="object" and (.context|type)=="string")' > /dev/null 2>&1 || REQUIRED='["__ruleset_unreadable__"]'
 # Lesson 301 (2026-11-11 13:15-13:45Z): the P1-5 Git shim refused the pilot's own `git -c` clone options, so every clone failed (22x) and no slot could work. Disabled until the shim is qualified on real pilot flows (isolation is shadow; P1-5 matters only under enforce).
 # source /home/khalid/work/baloot-autopilot3/sup/pilot-git.sh
 # Root cause (2026-11-01): python runs inside run clones left scripts/__pycache__, which made readiness validators exit 1 in the merge-slot review.
@@ -98,7 +98,8 @@ review_fix() { # uses globals pr, W, fixes; fixes the last review findings
 gpush() {
   local out rc i d
   for i in 1 2 3 4 5 6; do
-    out=$(git push "$@" 2>&1); rc=$?
+    local expected; expected=$(git rev-parse "origin/$br") || return 1
+    out=$(python3 "$D/sup/publication_fence.py" "$S" "$pr" "$expected" -- git push "$@" 2>&1); rc=$?
     [ "$rc" = 0 ] && { [ -n "$out" ] && printf '%s\n' "$out"; return 0; }
     printf '%s' "$out" | grep -qE 'Could not resolve host|Failed to connect to|Connection timed out|Operation timed out|Connection reset by peer|RPC failed|early EOF|remote end hung up unexpectedly|The requested URL returned error: 50[234]|gnutls_handshake|SSL_ERROR|SSL_connect|Recv failure|Send failure' || break
     [ "$i" = 6 ] && break
@@ -131,12 +132,13 @@ send_back() { # kind, evidence, mandatory judged head; retryable disposition
   else
     { echo "# Why PR #$pr left the merge slot ($1, $(date -u +%FT%TZ))"; cat "$pending/evidence"; } > "$stage"
   fi
-  mv -fT "$stage" "$ev" || return 1
+  python3 "$D/sup/publication_fence.py" "$S" "$pr" "$3" -- mv -fT "$stage" "$ev" || return 1
+  python3 "$D/sup/primary_evidence.py" seal "$ev" "$pr" "$3" "${stage##*/}" || return 1
   draft=$(gh pr view "$pr" -R "$R" --json isDraft --jq .isDraft) || return 1
   if [ "$draft" != true ]; then
     [ "$draft" = false ] && gh pr ready "$pr" -R "$R" --undo >/dev/null 2>&1 || { log "PR #$pr draft transition failed; disposition retained"; return 1; }
   fi
-  gh pr edit "$pr" -R "$R" --add-label autopilot:needs-fix >/dev/null || { log "PR #$pr label transition failed; disposition retained"; return 1; }
+  python3 "$D/sup/publication_fence.py" "$S" "$pr" "$3" -- gh pr edit "$pr" -R "$R" --add-label autopilot:needs-fix >/dev/null || { log "PR #$pr label transition failed; disposition retained"; return 1; }
   # Verify both required remote mutations and the head before retiring custody.
   [ "$(gh pr view "$pr" -R "$R" --json isDraft,headRefOid,labels --jq ".isDraft and .headRefOid == \"$hs\" and ([.labels[].name] | index(\"autopilot:needs-fix\") != null)")" = true ] || return 1
   gh api "repos/$R/actions/runs?head_sha=$hs&event=pull_request&per_page=100" --jq '.workflow_runs[] | select(.status=="in_progress" or .status=="queued" or .status=="waiting" or .status=="pending") | .id' 2>/dev/null |
@@ -276,6 +278,8 @@ source "$D/sup/agreement-tick.sh" || log "agreement dispatch failed (advisory; t
 
 if [ -s "$S/current" ]; then
   read -r pr W < "$S/current"
+  . "$D/sup/resource-lifetime.sh"
+  [ ! -d "$W" ] || resource_lease "$W" || exit 0
   [ ! -d "$S/slot-disposition-$pr" ] || { log "PR #$pr waits for its pending disposition"; exit 0; }
   source "$D/sup/merge-slot-yield.sh"; merge_slot_yield || exit 0
   # Supervisor 2026-10-25: a hold label set while the PR is in the slot must free the slot (never merge a held PR).
@@ -451,12 +455,8 @@ if [ -s "$S/current" ]; then
       log "PR #$pr waiting for the timeout re-run on ${sha:0:8}"; exit 0
     fi
     # Wait briefly for newly failed jobs to publish their logs.
-    if [ "$real_fail" != 0 ] && grep -q '^## job' "$W/ci-failure.log" && \
-       [ -z "$(sed -n '/^## job/,$p' "$W/ci-failure.log" | grep -v '^## job' | tr -d '[:space:]')" ]; then
-      [ -e "$S/evwait-$sha" ] || touch "$S/evwait-$sha"
-      if [ $(( $(date +%s) - $(stat -c %Y "$S/evwait-$sha") )) -lt 600 ]; then
-        log "PR #$pr failed-job log not published yet on ${sha:0:8}; waiting before send-back"; exit 0
-      fi
+    if [ "$real_fail" != 0 ] && python3 "$D/sup/check_log_status.py" "$S" "$pr" "$sha" "$W/ci-log-status.json"; then
+      log "PR #$pr failed-job logs not yet available on ${sha:0:8}; bounded same-head wait"; exit 0
     fi
     send_back checks "$W/ci-failure.log" "$sha"; exit 0
   fi
@@ -669,6 +669,8 @@ for cand in $_ordered; do
 done
 [ -z "$next" ] && { log "merge slot idle; waiting for a prepared PR"; exit 0; }
 W=$(mktemp -d "$D/baloot-runs/merge.XXXX")
+. "$D/sup/resource-lifetime.sh"
+resource_lease "$W" || exit 1
 # Retry one transport failure, retain diagnostics and remove an empty clone.
 clone_slot() {
   rm -rf "$W/repo" "$W/gitdir"
@@ -685,11 +687,12 @@ mkdir -p .autopilot "$W/gitdir/info" && echo ".autopilot/" >> "$W/gitdir/info/ex
 git config user.name "Baloot Autopilot (Codex)"; git config user.email "200409231+Khalid9814@users.noreply.github.com"; git config core.hooksPath /home/khalid/work/baloot-autopilot3/hooks  # Codex trailers on every commit (supervisor 2026-11-07)
 _checkout=$(python3 "$D/sup/merge_slot.py" checkout --pr "$next" --repo "$W/repo" --state "$S" 2>"$W/checkout.err") || { log "PR #$next checkout failed; candidate stays prepared: $(head -c 200 "$W/checkout.err")"; exit 0; }
 read -r br _candidate_head <<< "$_checkout"
+INTEGRATION_PR=$next
 gh pr view "$next" -R "$R" --json title --jq .title > .autopilot/pr-title.txt
 gh pr view "$next" -R "$R" --json body --jq .body > .autopilot/pr-body.md
 bash "$D/nm-cache.sh" "$W/repo" root > "$W/npm-ci.log" 2>&1 || log "npm ci failed (continuing)"  # shared node_modules cache
 bash "$D/nm-cache.sh" "$W/repo/apps/api" api >> "$W/npm-ci.log" 2>&1 || log "apps/api npm ci failed (continuing)"  # Baloot: verifier/tests need apps/api deps (zod)
-gh pr edit "$next" -R "$R" --remove-label autopilot:prepared > /dev/null
+python3 "$D/sup/publication_fence.py" "$S" "$next" "$_candidate_head" -- gh pr edit "$next" -R "$R" --remove-label autopilot:prepared > /dev/null
 echo "$next $W" > "$S/current"; rm -f "$S/fix" "$S/reviewed"
 if ! git merge-base --is-ancestor origin/main HEAD; then
   if premerge_main; then

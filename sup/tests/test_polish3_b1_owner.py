@@ -13,6 +13,7 @@ class Grants(Prep):
     def setUp(self):
         super().setUp()
         for source in ('plan_owner.py', 'plan_records.py', 'plan_branches.py', 'pr_lifecycle.py', 'owner-ledger-chain.py'):
+            (self.root/'tools/sup'/source).unlink(missing_ok=True)
             (self.root/'tools/sup'/source).symlink_to(ROOT/'sup'/source)
         (self.root/'state/fixcount-7').write_text('5\n')
         self.head = self.git('rev-parse', 'HEAD')

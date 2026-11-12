@@ -29,11 +29,9 @@ if [ -z "$(find "$stamp" -mmin -1440 2>/dev/null)" ]; then
   # caches (npm_config_cache=/tmp/npm-cache-<pr>) and the shared Baloot npm cache were never cleaned. Remove per-PR caches
   # untouched for a day (none in use: a live run touches its cache) and shared-cache content files older than 7 days.
   # review finding 3: the top dir mtime is ~creation time; a cache is idle only if NOTHING under it changed for a day
-  for _nc in /tmp/npm-cache-*/; do
-    [ -d "$_nc" ] || continue
-    [ -n "$(find "$_nc" -newermt '-1 day' -print -quit 2>/dev/null)" ] && continue
-    rm -rf "$_nc"
-  done
+  # Legacy temporary caches have unknown ownership and are retained. Owned
+  # resources retire through the same exclusive lifetime protocol as gate tmp.
+  python3 "$A/sup/resource_lifetime.py" sweep || exit $?
   [ -d /home/khalid/.cache/baloot-npm ] && find /home/khalid/.cache/baloot-npm -type f -mtime +7 -delete 2>/dev/null
   a2=$(df --output=avail -BG / | tail -1)
   echo "$(date -u +%FT%TZ) deep-clean nm_cache=$c avail_before=$b2 avail_after=$a2" >> "$out"

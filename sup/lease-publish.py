@@ -15,6 +15,17 @@ def stop(child):
         os.killpg(child.pid,signal.SIGTERM)
         try:child.wait(timeout=5)
         except subprocess.TimeoutExpired:os.killpg(child.pid,signal.SIGKILL);child.wait(timeout=5)
+def target(a,after=False,code=0):
+    expected=getattr(a,'expected_head',None)
+    if not expected:return
+    row=json.loads(subprocess.check_output(['gh','api',f'repos/Khalid9814/baloot-platform/pulls/{a.pr}'],env=dict(os.environ,GH_NOCACHE='1'),timeout=30))
+    actual=row.get('head',{}).get('sha') if row.get('state')=='open' else None
+    result=getattr(a,'result_head',None)
+    wanted=(result or expected) if after and code==0 else expected
+    if actual!=wanted and not (after and code and result and actual==result):
+        if after:save(Path(a.state)/f'stale-publication-{a.pr}-{expected}.json',dict(pr=a.pr,head=expected,reason='target moved during publication; owned output requires retirement/recovery'))
+        raise ValueError('publication head superseded')
+
 def locked(a):
     state=Path(a.state);lease=dict(host=a.host,pid=a.pid,generation=a.generation)
     with (state/'.claimlock.mutex').open('a') as lock:
@@ -25,6 +36,7 @@ def locked(a):
                 if time.monotonic()>=deadline:raise ValueError('publication claim mutex busy')
                 time.sleep(.05)
         apply_locked(state,a.pr,'check',lease=lease)
+        target(a)
         path=state/f'publication-{a.pr}.json';child=None
         try:
             if a.hold:
@@ -36,16 +48,20 @@ def locked(a):
                 print('LEASE-GRANTED',flush=True)
                 # Timeout/EOF retains publisher custody; a fresh complete process
                 # census must prove its actual execution PID dead before recovery.
-                if select.select([sys.stdin],[],[],130)[0] and sys.stdin.readline().strip()=='PUBLICATION-DONE':path.unlink(missing_ok=True)
+                if select.select([sys.stdin],[],[],130)[0] and sys.stdin.readline().strip()=='PUBLICATION-DONE':
+                    target(a,after=True);path.unlink(missing_ok=True)
                 return 0
             child.stdin.write('PUBLICATION-GO\n');child.stdin.flush();child.stdin.close()
-            try:return child.wait(timeout=120)
+            try:
+                code=child.wait(timeout=120);target(a,after=True,code=code);return code
             finally:stop(child);path.unlink(missing_ok=True)
         finally:stop(child)
 def remote(a):
     child=publisher(a.command);server=None
     try:
         argv=[sys.executable,str(Path(__file__).resolve()),'--hold','--state',a.state,'--pr',str(a.pr),'--host',a.host,'--pid',str(a.pid),'--generation',a.generation,'--publisher',json.dumps(identity(child.pid),separators=(',',':'))]
+        if a.expected_head:argv+=['--expected-head',a.expected_head]
+        if a.result_head:argv+=['--result-head',a.result_head]
         server=subprocess.Popen([*shlex.split(a.ssh),shlex.join(argv)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
         if not select.select([server.stdout],[],[],60)[0] or server.stdout.readline().strip()!='LEASE-GRANTED':raise ValueError('central lease publication not granted')
         child.stdin.write('PUBLICATION-GO\n');child.stdin.flush();child.stdin.close()
@@ -64,7 +80,7 @@ def remote(a):
             try:server.wait(timeout=5)
             except subprocess.TimeoutExpired:server.kill();server.wait(timeout=5)
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--state',required=True);p.add_argument('--pr',required=True,type=int);p.add_argument('--host',required=True);p.add_argument('--pid',required=True,type=int);p.add_argument('--generation',required=True);p.add_argument('--ssh');p.add_argument('--hold',action='store_true');p.add_argument('--publisher');p.add_argument('command',nargs=argparse.REMAINDER);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--state',required=True);p.add_argument('--pr',required=True,type=int);p.add_argument('--host',required=True);p.add_argument('--pid',required=True,type=int);p.add_argument('--generation',required=True);p.add_argument('--ssh');p.add_argument('--hold',action='store_true');p.add_argument('--publisher');p.add_argument('--expected-head');p.add_argument('--result-head');p.add_argument('command',nargs=argparse.REMAINDER);a=p.parse_args()
     if a.command[:1]==['--']:a.command=a.command[1:]
     try:return remote(a) if a.ssh else locked(a)
     except (OSError,ValueError,KeyError,subprocess.SubprocessError) as exc:print(str(exc),file=sys.stderr);return 1

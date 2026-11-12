@@ -139,15 +139,25 @@ def disk(dry, now=None, runs=RUNS, repo=REPO, ps=None):
         d = e.path
         if not e.is_dir(follow_symlinks=False) or e.name == "main-baseline" or d == cur.rstrip("/"):
             continue
+        from task_custody import protects
+        if protects(Path(A)/'baloot-state',d):continue
         if now - newest_mtime(d) < DAY:
             continue
         if any(under(r, d) for r in refs):
             kept_inuse += 1
             continue
         if not dry:
-            shutil.rmtree(d, ignore_errors=True)
-            if os.path.exists(d):
-                continue
+            from resource_lifetime import retire
+            def eligible(path):
+                try:
+                    current=Path(A+'/baloot-state/current').read_text().split()
+                    current=current[1] if len(current)>1 else ''
+                except OSError:current=''
+                try:fresh_refs=used_paths(procs())
+                except OSError:return False
+                return (not protects(Path(A)/'baloot-state',path) and str(path)!=current.rstrip('/') and now-newest_mtime(path)>=DAY and
+                        not any(under(r,str(path)) for r in fresh_refs))
+            if not retire(d,eligible):continue
         removed.append(d)
     wts = []
     if os.path.isdir(repo):
@@ -164,8 +174,13 @@ def disk(dry, now=None, runs=RUNS, repo=REPO, ps=None):
                     continue
                 if now - newest_mtime(w) < DAY or any(under(r, w) for r in refs):
                     continue
-                if not dry and subprocess.run(["git", "-C", repo, "worktree", "remove", w], capture_output=True).returncode:
-                    continue
+                if not dry:
+                    from resource_lifetime import retire
+                    def eligible(path):
+                        try:fresh_refs=used_paths(procs())
+                        except OSError:return False
+                        return now-newest_mtime(path)>=DAY and not any(under(r,str(path)) for r in fresh_refs)
+                    if not retire(w,eligible,remove=lambda path:subprocess.run(['git','-C',repo,'worktree','remove',str(path)],capture_output=True).returncode==0):continue
                 wts.append(w)
         if not dry:
             subprocess.run(["git", "-C", repo, "worktree", "prune"], capture_output=True)

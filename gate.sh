@@ -148,6 +148,9 @@ gate_known_main_run() { # output; keep the gate's discovery/commands authoritati
 gate_light_authorized() { # PR number or empty (pre-PR task)
   local cp=${1:-} code= title= author= meta c
   GATE_LIGHT_AUTHOR=
+  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+    bash "${D:-/home/khalid/work/baloot-autopilot3}/sup/decision-sync.sh" || return 1
+  fi
   local state=${S:-/home/khalid/work/baloot-autopilot3/baloot-state}
   if [ -f "${W:-/nonexistent}/task.md" ]; then
     code=$(sed -n 's/^TASK_CODE:[[:space:]]*//p' "$W/task.md" | head -1)
@@ -185,6 +188,8 @@ gate_fast_checks() { # base, log; no heavy exception waives these protections
   head=$(git rev-parse HEAD) || return 1
   tree=$(git rev-parse HEAD^{tree}) || return 1
   : > "$W/gate-commands.jsonl"
+  : > "$W/gate.log.commands.jsonl"
+  rm -f "$W/gate.log.commands.seal.json"
   rm -f "$W/gate-run.json"
   fast_step() {
     local command=$1; shift
@@ -311,6 +316,7 @@ local_gate() { # 0 = every check passed; output in $W/gate.log
   : > "$W/gate-commands.jsonl"
   printf 'GATE IDENTITY head=%s base=%s tree=%s mode=heavy\n' "$gate_head" "$gate_base" "$gate_tree" > "$W/gate.log"
   gate_run() {
+    local census_offset; census_offset=$(wc -c < "$W/gate.log")
     local t0=$SECONDS command=$1 identity=${2:-$1}
     export VITEST_MAX_WORKERS=$(bash -c '. "$1" 2>/dev/null; echo "${VITEST_WORKERS:-4}"' _ "$S/load-level" 2>/dev/null || echo 4)  # shared load governor (supervisor 2026-10-30)
     echo "### $identity" >> "$W/gate.log"
@@ -328,7 +334,16 @@ local_gate() { # 0 = every check passed; output in $W/gate.log
     python3 "$gate_tools/gate_run_manifest.py" step "$W/gate-commands.jsonl" "$identity" "$_rc" "$W/gate.log" || rc=1
     [ "$_rc" = 124 ] && echo "### TIMEOUT" >> "$W/gate.log"
     if [ "$_rc" != 0 ]; then echo "### FAILED: $identity" >> "$W/gate.log"; rc=1; fi
+
     echo "### took $((SECONDS - t0))s" >> "$W/gate.log"
+    python3 - "$W/gate.log" "$census_offset" "$identity" "$_rc" <<'COMMAND_RESULT'
+import hashlib,json,sys
+from pathlib import Path
+log=Path(sys.argv[1]);raw=log.read_bytes()[int(sys.argv[2]):];out=log.with_name(log.name+'.command-'+str(int(sys.argv[2]))+'.log');out.write_bytes(raw)
+rows=Path(str(log)+'.commands.jsonl')
+with rows.open('a') as stream:stream.write(json.dumps(dict(command=sys.argv[3],exit_code=int(sys.argv[4]),output_path=str(out),output_sha256=hashlib.sha256(raw).hexdigest()))+'\n')
+Path(str(log)+'.commands.seal.json').write_text(json.dumps(dict(log_sha256=hashlib.sha256(log.read_bytes()).hexdigest(),census_sha256=hashlib.sha256(rows.read_bytes()).hexdigest())))
+COMMAND_RESULT
   }
   # Baloot port: delegate the complete local gate and overlap policy to codex-tasks tools.
   local changed_paths=() task=${BALOOT_TASK:-autopilot-pr-${pr:-${fixpr:-${adopt:-new}}}} self_pr="" _tc
@@ -442,6 +457,12 @@ gate_failed() { # pr: pushed but the local gate still fails -> back to needs-fix
     gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:escalated > /dev/null
     echo "$pr split-checkpoint pr-size: SPLIT (owner rule lesson 132; size gate, lesson 196) $S/evidence-$pr.md" > "$S/ESCALATE-$pr"; mirror_esc "$pr" 2>/dev/null
     log "PR #$pr exceeds the PR size limit; escalated for a split (lesson 196)"; return
+  fi
+  local evidence_head; evidence_head=$(git -C "$W/repo" rev-parse HEAD) || return 1
+  python3 "${D:-${BASH_SOURCE[0]%/*}}/sup/primary_evidence.py" seal "$S/evidence-$pr.md" "$pr" "$evidence_head" "${W##*/}" || return 1
+  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+    . "$D/sup/primary-evidence.sh"
+    mirror_primary_evidence "$pr" || return 1
   fi
   gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null
   log "PR #$pr local CI gate still failing; back to needs-fix"

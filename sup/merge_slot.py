@@ -60,7 +60,8 @@ def required_green(check_text, required, state=None, head=None, pr=None, read=No
         return False
     if any(r[1]!='completed' or r[2] not in ('success','neutral','skipped') for r in rows):
         return False
-    return all(any((r[0]==name or r[0].endswith(' / '+name)) and r[2]=='success' for r in rows) for name in required)
+    from required_checks import matches
+    return all(any(matches(r,name) and r[2]=='success' for r in rows) for name in required)
 
 
 def review_reference(comment,pr):
@@ -252,10 +253,10 @@ def final_authorization(state, pr, head, repo=None, base=None):
     # Global ordering/health work has finished. Re-read all mutable candidate
     # evidence in this process; never reuse the earlier merge-gate snapshot.
     required=json.loads(run(['gh','api','--jq',
-        '[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context] | unique',
+        '[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[]] | unique_by([.context,.integration_id])',
         f'repos/{REPO}/rules/branches/main']))
     if (not isinstance(required,list) or not required or
-        not all(isinstance(x,str) and x for x in required)):
+        not __import__('required_checks').valid(required)):
         raise ValueError('final required contexts unreadable')
     checks=run(['bash',os.environ.get('GA_CHECKS_JUDGE',str(SUP/'checks-judge.sh')),head])
     if not required_green(checks,required,state=state,head=head,pr=pr):raise ValueError('final candidate checks changed or incomplete')
@@ -316,7 +317,7 @@ def collect(repo,state,pr_number=None,early_ask=False):
     required=None
     if not early_ask:
         required=json.loads(run(['gh','api','--jq',
-            '[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context] | unique',
+            '[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[]] | unique_by([.context,.integration_id])',
             f'repos/{REPO}/rules/branches/main']))
         if not isinstance(required,list) or not required or not all(isinstance(x,str) for x in required):
             raise ValueError('required contexts unreadable')
@@ -350,8 +351,8 @@ def collect_row(repo,state,p,required):
     if row['github'] or row['owner_merge']:
         early_github_ask=required is None and row['github'] and not row['owner_merge']
         if required is None and not early_github_ask:
-            required=json.loads(run(['gh','api','--jq','[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context] | unique',f'repos/{REPO}/rules/branches/main']))
-            if not isinstance(required,list) or not required or not all(isinstance(x,str) and x for x in required):raise ValueError('required contexts unreadable')
+            required=json.loads(run(['gh','api','--jq','[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[]] | unique_by([.context,.integration_id])',f'repos/{REPO}/rules/branches/main']))
+            if not isinstance(required,list) or not required or not __import__('required_checks').valid(required):raise ValueError('required contexts unreadable')
         git(repo,'fetch','-q','origin','main',f'pull/{p["number"]}/head:refs/remotes/pr/{p["number"]}')
         if git(repo,'rev-parse',f'pr/{p["number"]}').strip()!=row['head']:
             raise ValueError('head changed during owner-readiness collection')

@@ -26,6 +26,13 @@ def apply(plan,records,provider):
     from plan_completion import Completion
     from plan_scope_resolution import apply_scopes
     result=apply_scopes(plan,provider);applied=set()
+    from plan_amendment import apply_amendment
+    for amendment in getattr(provider,'amendment_proposals',lambda:[])():
+        try:result=apply_amendment(result,amendment,provider)
+        except (ValueError,KeyError,TypeError,OSError) as exc:
+            # Preserve every original edge; an unresolved optional amendment
+            # must not disable independent queues or unrelated plan work.
+            result.setdefault('amendment_problems',[]).append(str(exc))
     while True:
         # Re-validate file order/attempts once newly approved ids become known.
         import csv,io

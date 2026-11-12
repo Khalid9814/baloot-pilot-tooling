@@ -23,6 +23,21 @@ class Disposition(unittest.TestCase):
         (self.root/'sup/gh-status.sh').write_text('exit 1\n')
         (self.root/'current').write_text('7 run\n');(self.root/'reviewed').write_text(HEAD)
         (self.root/'failure').write_text('concrete failure\n')
+        from sup.tests.c2_fixture_runtime import install
+        install(self.root/'sup')
+        import shutil
+        for name in ('publication_fence.py','primary_evidence.py'):
+            shutil.copyfile(REAL_ROOT/'sup'/name,self.root/'sup'/name)
+        (self.root/'bin').mkdir()
+        gh=self.root/'bin/gh'
+        gh.write_text('''#!/bin/bash
+case "$*" in
+  api*) echo '{"state":"open","head":{"sha":"'''+HEAD+'''"}}';;
+  'pr edit '*) [ "$FAIL" != label ] || exit 1; touch "$FIXTURE/label";;
+  *) exit 88;;
+esac
+''')
+        gh.chmod(0o755)
 
     def call(self,fail='',retry=False):
         code=function('send_back')
@@ -42,7 +57,7 @@ gh(){
 }
 '''
         code+=('slot_disposition_retry\n' if retry else 'send_back review "$S/failure" "'+HEAD+'"\n')
-        return subprocess.run(['bash','-c',code],env=dict(os.environ,FIXTURE=str(self.root),FAIL=fail),capture_output=True,text=True,timeout=5)
+        return subprocess.run(['bash','-c',code],env=dict(os.environ,FIXTURE=str(self.root),FAIL=fail,PATH=str(self.root/'bin')+os.pathsep+os.environ['PATH']),capture_output=True,text=True,timeout=5)
 
     def test_G012_draft_failure_preserves_slot_and_retry_intent(self):
         self.call('draft')

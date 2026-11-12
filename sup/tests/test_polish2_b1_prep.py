@@ -7,6 +7,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+from sup.tests.c2_fixture_runtime import prefix,install
 
 ROOT = Path(__file__).resolve().parents[2]
 PREP = Path(os.environ.get('POLISH2_B1_PREP', ROOT / 'prep.sh'))
@@ -15,7 +16,7 @@ PREP = Path(os.environ.get('POLISH2_B1_PREP', ROOT / 'prep.sh'))
 def function(name):
     match = re.search(r'^' + re.escape(name) + r'\(\) \{.*?^\}', PREP.read_text(), re.M | re.S)
     if match:
-        return match.group(0)
+        return prefix(name,PREP.read_text())+match.group(0)
     # Relocated old entry blocks allow a true behavioral red run against 539e9b1.
     source = PREP.read_text()
     if name == 'c21_review':
@@ -44,6 +45,7 @@ class Prep(unittest.TestCase):
             (self.root / 'tools/rules' / name).touch()
         self.repo = self.root / 'repo'
         (self.root / 'work/repo').symlink_to(self.repo)
+        install(self.root/'tools/sup')
         self.sh('git init -q; git config user.email fixture@example.invalid; git config user.name Fixture; '
                 'echo initial > source; git add source; git commit -qm initial; '
                 'git update-ref refs/remotes/origin/main HEAD')
@@ -54,7 +56,7 @@ S="$CASE/state"; W="$CASE/work"; D="$CASE/tools"; LA_ARCH="$CASE/archive"
 SLOT=2; R=fixture; MODEL=fixture; DOCS_FLAGS=(); KW_SSH=false
 log(){ echo "$*" >> "$S/events"; }
 wake_sup(){ echo "wake $*" >> "$S/events"; }
-gh(){ echo "gh $*" >> "$S/events"; }
+gh(){ echo "gh $*" >> "$S/events"; case "$*" in *"--json title,body,headRefName"*) printf '[]';; esac; }
 '''
         return subprocess.run(['bash', '-c', pre + script], cwd=self.repo, capture_output=True, text=True,
                               env=dict(os.environ, CASE=str(self.root), **env))

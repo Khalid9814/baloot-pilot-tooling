@@ -11,7 +11,7 @@ class Premerge(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix='b7-merge-');self.addCleanup(self.temp.cleanup)
         self.repo=Path(self.temp.name)
-        self.env=dict(os.environ,GIT_AUTHOR_NAME='fixture',GIT_AUTHOR_EMAIL='fixture@test',GIT_COMMITTER_NAME='fixture',GIT_COMMITTER_EMAIL='fixture@test')
+        self.env=dict(os.environ,INTEGRATION_SCOPE='["real.txt","apps/mobile/lib/protocol/game_protocol_contract.g.dart"]',GIT_AUTHOR_NAME='fixture',GIT_AUTHOR_EMAIL='fixture@test',GIT_COMMITTER_NAME='fixture',GIT_COMMITTER_EMAIL='fixture@test')
         self.git('init','-q');self.git('config','core.hooksPath','/dev/null')
     def git(self,*args):return subprocess.run(['git',*args],cwd=self.repo,env=self.env,text=True,capture_output=True,check=True).stdout.strip()
     def write(self,path,text):

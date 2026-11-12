@@ -876,7 +876,7 @@ def real_env(a):
         from plan_evidence import Provider
         from plan_completion import Completion
         from plan_records import read_records
-        provider=Provider(a.plan_obj,state,repo,merged_rows,prs);provider.agreement_check=agreement;env.locks.decision=provider.lock_decision
+        provider=Provider(a.plan_obj,state,repo,merged_rows,prs);provider.agreements=Path(a.agreements);env.agreement=provider.check_agreement;env.locks.decision=provider.lock_decision
         text=Path(a.completions).read_text() if Path(a.completions).exists() else ''
         provider.inputs['plan']=Path(a.plan).read_bytes()
         provider.inputs['completions']=text.encode()

@@ -13,6 +13,10 @@ class SyncTests(unittest.TestCase):
             root=p/name
             for rel in ('codex-tasks/devtools','codex-tasks/conductor','codex-tasks/localci','baloot-autopilot3/sup','baloot-autopilot3/hooks','baloot-autopilot3/units','baloot-autopilot3/baloot-state'):
                 (root/rel).mkdir(parents=True,exist_ok=True)
+        # Both installed code generations include the shared decision protocol.
+        for host in ('remote','local'):
+            for helper in ('decision-sync.sh','decision_inventory.py','pr_lifecycle.py'):
+                (p/host/'baloot-autopilot3/sup'/helper).write_bytes((Path(__file__).resolve().parents[1]/helper).read_bytes())
         root=p/'remote'
         for rel in ('baloot-autopilot3/prep.sh','baloot-autopilot3/hooks/prepare-commit-msg','baloot-autopilot3/units/worker.service','baloot-autopilot3/sup/git-bin/git','codex-tasks/devtools/gate.py','codex-tasks/devtools/gate_dart_refs.dart','codex-tasks/devtools/gate_import_refs.cjs','codex-tasks/devtools/lib-docs.mjs','codex-tasks/heavy.sh'):
             f=root/rel;f.parent.mkdir(parents=True,exist_ok=True);f.write_text('fixture '+rel)

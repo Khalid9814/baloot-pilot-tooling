@@ -16,15 +16,26 @@ def load(state,pr):
     if not path.exists():
         legacy=Path(state)/f'nochange-count-{pr}'
         if legacy.is_file() and not legacy.is_symlink():row['count']=int(legacy.read_text())
-        stop=Path(state)/f'ESCALATE-{pr}'
-        row['stopped']=row['count']>=2 or bool(stop.is_file() and not stop.is_symlink() and f'{pr} nochange-owner' in stop.read_text())
+        real=Path(state)/f'nochange-real-{pr}'
+        if real.is_file() and not real.is_symlink():row['count']=max(row['count'],int(real.read_text()))
+        stops=Path(state).glob(f'ESCALATE-{pr}*')
+        row['stopped']=row['count']>=2 or any(p.is_file() and not p.is_symlink() and re.search(r'\bnochange-owner\b',p.read_text()) for p in stops if re.fullmatch(r'ESCALATE-'+str(pr)+r'(?:[.-].*)?',p.name))
     if not isinstance(row,dict) or type(row.get('count')) is not int or type(row.get('epoch')) is not int or type(row.get('stopped')) is not bool:raise ValueError('invalid lifecycle')
+    if row['stopped'] and 'incident_sha256' not in row:
+        import hashlib
+        incidents=sorted(hashlib.sha256(p.read_bytes()).hexdigest() for p in Path(state).glob(f'ESCALATE-{pr}*') if p.is_file() and not p.is_symlink() and re.fullmatch(r'ESCALATE-'+str(pr)+r'(?:[.-].*)?',p.name) and re.search(r'\bnochange-owner\b',p.read_text()))
+        if incidents:row['incident_sha256']=hashlib.sha256('\n'.join(incidents).encode()).hexdigest()
     return row
 def verified_continuation_locked(state,pr,row):
     """Resume only a fresh exact, chained PR checkpoint decision; no marker clocks."""
     path=Path(state)/f'owner-continue-{pr}'
     if not path.is_file() or path.is_symlink():return None
     try:
+        if path.read_text().strip().isdecimal():
+            from owner_continuation import verify_incidents
+            identity=verify_incidents(state,pr)
+            if identity:return row if identity==row['grant'] else apply_locked(state,pr,'continue',grant=identity)
+            return None
         from plan_owner import Owner,PAIR,AFFIRM
         grant=json.loads(path.read_text());repo='Khalid9814/baloot-platform'
         checkpoint=grant['checkpoint'];allowance=grant['allowance']
@@ -34,7 +45,9 @@ def verified_continuation_locked(state,pr,row):
         ledger=Path(os.environ.get('BALOOT_OWNER_LEDGER','/home/khalid/work/codex-tasks/claude-ledger.md'))
         chain=Path(os.environ.get('OWNER_CHAIN','/home/khalid/work/codex-tasks/owner-answers.chain.tsv'))
         owner=Owner({},ledger.read_text,chain.read_text);blocks=[b for _,b in owner.blocks()];block=owner.block(grant['evidence_url']);pair=PAIR.fullmatch(block)
-        question=f'Continue repairs for {repo} #{pr} after checkpoint={checkpoint} for {allowance} additional rounds?'
+        incident=row.get('incident_sha256','')
+        if incident and grant.get('incident_sha256')!=incident:return None
+        question=f'Continue repairs for {repo} #{pr} after checkpoint={checkpoint} for {allowance} additional rounds'+(f' incident sha256={incident}' if incident else '')+'?'
         if not pair or pair[2]!=question or pair[3].strip().rstrip('.!،').lower() not in AFFIRM:return None
         import re,hashlib
         def applies(later):
@@ -50,6 +63,7 @@ def verified_continuation_locked(state,pr,row):
     except (OSError,ValueError,KeyError,TypeError):return None
 def apply_locked(state,pr,op,**args):
     state=Path(state);row=load(state,pr)
+    if args.get('persist_migration',True) and row['stopped'] and not (state/f'pr-lifecycle-{pr}.json').exists():save(state/f'pr-lifecycle-{pr}.json',row)
     lease=args.get('lease')
     if lease is not None:
         directory=state/f'claimlock-{pr}'
@@ -61,7 +75,7 @@ def apply_locked(state,pr,op,**args):
             if resumed is not None:row=resumed
             elif row['grant']:
                 row['stopped']=True;save(state/f'pr-lifecycle-{pr}.json',row)
-        if row['stopped']:raise ValueError('owner disposition required for this repair epoch')
+        if row['stopped']:raise ValueError('owner disposition required for this no-change repair epoch')
     elif op=='signature':row['signature']=args.get('signature','')
     elif op=='nochange':
         row['count']+=1;row['signature']=args.get('signature','');row['stopped']|=row['count']>=2

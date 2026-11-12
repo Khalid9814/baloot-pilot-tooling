@@ -16,6 +16,8 @@ class Unhold(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)
         (self.root/'baloot-state').mkdir();(self.root/'bin').mkdir()
         gh=self.root/'bin/gh';gh.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >> "'+str(self.root/'calls')+'"\n');gh.chmod(0o755)
+        from sup.tests.c2_fixture_runtime import install
+        install(self.root/'sup')
         self.script=self.root/'unhold.sh';self.script.write_text((ROOT/'sup/unhold.sh').read_text().replace('/home/khalid/work/baloot-autopilot3',str(self.root)))
     def run_(self,*args):
         return subprocess.run(['bash',str(self.script),*args],env=dict(os.environ,PATH=str(self.root/'bin')+':'+os.environ['PATH']),capture_output=True,text=True,timeout=5)

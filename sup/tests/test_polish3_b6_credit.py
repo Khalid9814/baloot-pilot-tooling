@@ -18,6 +18,10 @@ class ContinuedCredit(unittest.TestCase):
         (self.root/'sup').mkdir()
         for name in ('plan_owner.py','plan_records.py','plan_branches.py','owner-ledger-chain.py'):
             shutil.copyfile(ROOT/'sup'/name,self.root/'sup'/name)
+        from shutil import copyfile
+        (self.root/'sup').mkdir(exist_ok=True)
+        for helper in ('plan_owner.py','plan_records.py','plan_branches.py','owner-ledger-chain.py','pr_lifecycle.py','owner_continuation.py','resource-lifetime.sh','resource_lifetime.py','lease-publish.py','claim_identity.py','primary_evidence.py','publication_fence.py'):
+            copyfile(ROOT/'sup'/helper,self.root/'sup'/helper)
         self.stop=self.state/'ESCALATE-7.handled-owner-continue'; self.stop.write_text('7 nochange-owner evidence-7.md\n')
         self.counter=self.state/'nochange-real-7'; self.counter.write_text('2\n')
         self.marker=self.state/'owner-continue-7'; self.marker.write_text('5\n')

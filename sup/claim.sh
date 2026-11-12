@@ -10,30 +10,20 @@ S=${BALOOT_STATE:-/home/khalid/work/baloot-autopilot3/baloot-state}
 op=${1:?op}; pr=${2:?pr}
 [[ "$pr" =~ ^[0-9]+$ ]] || exit 2
 L="$S/claimlock-$pr"
-exec 7>"$S/.claimlock.mutex"; flock -w 30 7 || exit 1
+exec 7>"$S/.claimlock.mutex"
+# Admission is a capacity probe. An active publisher owns this mutex until
+# mutation completes; a competing claim must defer without waiting on it.
+if [ "$op" = claim ]; then flock -n 7 || exit 1
+else flock -w 30 7 || exit 1; fi
 stale() {
-  [ -d "$L" ] || return 1
-  python3 - "$S" "$pr" "$(dirname "$0")" <<'PUBLICATION' || return 1
-import json,sys
-from pathlib import Path
+  python3 - "$S" "$pr" "$(dirname "$0")" <<'DEAD'
+import sys
 sys.path.insert(0,sys.argv[3])
-from pr_lifecycle import publication_retired
-sys.exit(0 if publication_retired(Path(sys.argv[1]),int(sys.argv[2])) else 1)
-PUBLICATION
-  read -r h p < "$L/holder" 2>/dev/null || return 1
-  if [ "$h" = khalidWorks ]; then
-    local_identity stale "$p"; return
-  fi
-  python3 - "$S/sknana-working.json" "$L/identity.json" "$(dirname "$0")" <<'REMOTE'
-import json,sys
-from pathlib import Path
-sys.path.insert(0,sys.argv[3])
-from pr_lifecycle import remote_dead
-try:sys.exit(0 if remote_dead(json.loads(Path(sys.argv[1]).read_text()),json.loads(Path(sys.argv[2]).read_text())) else 1)
-except (OSError,ValueError,TypeError):sys.exit(1)
-REMOTE
-
+from claim_identity import retire_dead
+sys.exit(0 if retire_dead(sys.argv[1],int(sys.argv[2])) else 1)
+DEAD
 }
+
 local_identity() {
   python3 - "$1" "$2" "$L/identity.json" <<'IDENTITY'
 import json, math, sys

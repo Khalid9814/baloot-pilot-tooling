@@ -131,7 +131,7 @@ def publish_contract(state,pr,head,review,reference,input_sha256):
         review_reference=reference,input_sha256=input_sha256,execution=execution,applicability=dispositions,task_required_contexts=review['task_required_contexts']))
 
 
-def project(head,run_id,workflow,attempt,created,history,text):
+def project(head,run_id,workflow,attempt,created,history,text,check_runs=None):
     """Losslessly retain each job attempt; only latest outcomes are displayed."""
     groups={}
     for row in csv.reader(io.StringIO(text),delimiter='\t'):
@@ -143,6 +143,10 @@ def project(head,run_id,workflow,attempt,created,history,text):
         row,meta=observations[-1]
         meta.update(provider='github-actions',head=head,run_id=run_id,workflow_id=workflow,
                     observed_attempt=attempt,workflow_created_at=created,workflow_history=history)
+        if check_runs:
+            observations_by_id={r.get('id'):r for page in check_runs for r in page if isinstance(r,dict)}
+            check=observations_by_id.get(meta.get('check_id'),{})
+            if check.get('head_sha')==head:meta['app_id']=check.get('app',{}).get('id')
         meta['failures']=[dict(run_id=run_id,workflow_id=workflow,job_id=m.get('job_id'),attempt=m.get('attempt'),context=name,conclusion=r[2])
                           for r,m in observations if r[1]=='completed' and r[2] not in ('success','neutral','skipped')]
         print('\t'.join(row[:4]+[json.dumps(meta,separators=(',',':'))]))
@@ -184,7 +188,10 @@ def adjudicate(text,required,state,head,pr=None,read=None):
             publication.get('record',{}).get('task_required_contexts')!=c.get('task_required_contexts')):return False
         task_contexts=c.get('task_required_contexts')
         if not isinstance(task_contexts,list) or not all(isinstance(x,str) and x for x in task_contexts):return False
-        task_required=set(required)|set(task_contexts)
+        from required_checks import context,matches as bound_match
+        required_by_name={context(r):r for r in required}
+        task_required=set(required_by_name)|set(task_contexts)
+        if not all(any(bound_match(row,req) and row[2]=='success' for row in rows) for req in required):return False
         def matches(key,context):return key==context or key.endswith(' / '+context)
         def disposition(key):
             return (not any(matches(key,n) for n in task_required) and
@@ -205,6 +212,7 @@ def adjudicate(text,required,state,head,pr=None,read=None):
                    for h in m.get('workflow_history',[])):return False
             for context in task_required:
                 if not matches(key,context):continue
+                if context in required_by_name and not any(bound_match(row,req) for req in required if __import__('required_checks').context(req)==context):continue
                 if m.get('provider')!='github-actions' or not all(type(m.get(k))==int and m[k]>0 for k in ('run_id','workflow_id','job_id','attempt')):return False
                 contract=next((x for x in c['execution'] if x.get('context')==key),None)
                 if not contract or not contract.get('steps'):return False
@@ -218,11 +226,19 @@ def adjudicate(text,required,state,head,pr=None,read=None):
     except (OSError,ValueError,TypeError,KeyError):return False
 
 
+def json_pages(text):
+    decoder=json.JSONDecoder();result=[];remaining=text.strip()
+    while remaining:
+        value,end=decoder.raw_decode(remaining)
+        if not isinstance(value,list):raise ValueError('check-run page unreadable')
+        result.append(value);remaining=remaining[end:].strip()
+    return result
+
 def main():
     p=argparse.ArgumentParser();p.add_argument('command',choices=['project','check','ready','recover-ready']);p.add_argument('--state');p.add_argument('--pr',type=int);p.add_argument('--head',required=True)
-    p.add_argument('--repo');p.add_argument('--required');p.add_argument('--stamp');p.add_argument('--run',type=int);p.add_argument('--workflow',type=int);p.add_argument('--attempt',type=int);p.add_argument('--created');p.add_argument('--history',default='[]');a=p.parse_args()
+    p.add_argument('--repo');p.add_argument('--required');p.add_argument('--stamp');p.add_argument('--run',type=int);p.add_argument('--workflow',type=int);p.add_argument('--attempt',type=int);p.add_argument('--created');p.add_argument('--history',default='[]');p.add_argument('--check-runs',default='[]');a=p.parse_args()
     try:
-        if a.command=='project':project(a.head,a.run,a.workflow,a.attempt,a.created,json.loads(a.history),sys.stdin.read())
+        if a.command=='project':project(a.head,a.run,a.workflow,a.attempt,a.created,json.loads(a.history),sys.stdin.read(),json_pages(a.check_runs))
         elif a.command=='ready':ready_transition(a.state,a.pr,a.head,a.stamp)
         elif a.command=='recover-ready':
             outcome=recover_ready(a.state,a.pr,a.head,a.repo)

@@ -20,8 +20,14 @@ def function(name):
 
 def shell(d,code,functions=(),env=None):
     root=Path(d);(root/'sup').mkdir(exist_ok=True);(root/'sup/gh-status.sh').write_text('exit 1\n')
+    from sup.tests.c2_fixture_runtime import install
+    install(root/'sup')
+    for helper in ('publication_fence.py','primary_evidence.py'):(root/'sup'/helper).write_bytes((ROOT/'sup'/helper).read_bytes())
+    (root/'bin').mkdir(exist_ok=True)
+    command=root/'bin/gh'
+    command.write_text('#!/bin/bash\nif [[ "$*" == api*pulls/7 ]]; then echo \'{"state":"open","head":{"sha":"'+H1+'"}}\'; else echo "$*" >> "$CASE/mutations"; [[ "$*" != "pr edit "* ]] || touch "$CASE/label"; fi\n');command.chmod(0o755)
     pre='S='+repr(d)+'; D=$S; R=fixture/repo; pr=7; W=$S; LOG=$S/log; log() { echo "$*" >> "$LOG"; };\n'
-    return subprocess.run(['bash','-c',pre+'\n'.join(function(n) for n in functions)+'\n'+code],text=True,capture_output=True,env=dict(os.environ,**(env or {})),timeout=8)
+    return subprocess.run(['bash','-c',pre+'\n'.join(function(n) for n in functions)+'\n'+code],text=True,capture_output=True,env=dict(os.environ,CASE=d,PATH=str(root/"bin")+":"+os.environ["PATH"],**(env or {})),timeout=8)
 
 
 class Slot(unittest.TestCase):

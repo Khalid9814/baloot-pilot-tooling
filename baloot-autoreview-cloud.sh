@@ -6,6 +6,7 @@
 # (review.sh --mark | evidence + guidance + needs-fix label | follow-up queue items | aqar-log line).
 # Local fallback qualification is tracked by G035; prefer the current cloud policy.
 review_input() { # Disposition identity excludes labels changed by collection itself.
+  if declare -F resource_evidence_leases >/dev/null; then resource_evidence_leases "$S/evidence-$1.md" "$A/baloot-runs" || return 1; fi
   python3 "$A/sup/review_contract.py" snapshot --state "$S" --pr "$1"
 }
 
@@ -48,6 +49,8 @@ if [ -z "${BALOOT_CLOUD_SCAN:-}" ]; then
   BALOOT_CLOUD_SCAN=1 exec timeout --kill-after=10 600 bash "$0" "$@"
 fi
 mkdir -p "$AR/done" "$C/busy" "$C/deferred" "$C/uncertain" "$C/results" "$C/deployments"
+. "$A/sup/resource-lifetime.sh"
+resource_lease "$C" || exit 1
 # Lesson 204 (owner 2026-11-10 «طبقه»): review-batch-<pr>-<head> markers (prep.sh, sup/review-batch.sh) older than 3 days are spent.
 find "$S" -maxdepth 1 -name 'review-batch-*' -mmin +4320 -delete 2>/dev/null
 LOG=$AR/autoreview.log
@@ -106,8 +109,11 @@ review_claim() {
 }
 trap review_release EXIT
 
+cloud_publish() {
+  python3 "$A/sup/lease-publish.py" --state "$S" --pr "$n" --host khalidWorks --pid $$ --generation "$REVIEW_CLAIM_GENERATION" --expected-head "$h" -- "$@"
+}
 needs_fix() {
-  gh pr edit "$1" -R "$R" --remove-label autopilot:prepared --add-label autopilot:needs-fix >/dev/null 2>&1 || return 1
+  cloud_publish gh pr edit "$1" -R "$R" --remove-label autopilot:prepared --add-label autopilot:needs-fix >/dev/null 2>&1 || return 1
   [ "$(GH_NOCACHE=1 gh api "repos/$R/pulls/$1" --jq '[.labels[].name] | (index("autopilot:needs-fix") != null and index("autopilot:prepared") == null)')" = true ]
 }
 
@@ -151,7 +157,7 @@ save_review_evidence() {
   tmp=$(mktemp "$S/.review-evidence.XXXXXX") || return 1
   cat > "$tmp" || { rm -f "$tmp"; return 1; }
   python3 "$A/sup/review_contract.py" output --state "$S" --pr "$n" --head "$h" --attempt "$attempt" --source-id "$publication_id" --kind evidence --file "$tmp" || { rm -f "$tmp"; return 1; }
-  mv -fT "$tmp" "$S/evidence-$n.md" || { rm -f "$tmp"; return 1; }
+  cloud_publish mv -fT "$tmp" "$S/evidence-$n.md" || { rm -f "$tmp"; return 1; }
 }
 
 save_review_guidance() {
@@ -168,7 +174,7 @@ save_review_guidance() {
     { [ ! -e "$S/guidance-$n.md" ] || cat "$S/guidance-$n.md"; } > "$tmp" &&
       cat "$block" >> "$tmp" || { rm -f "$tmp" "$block"; return 1; }
   fi
-  if ! timeout 120 bash "$A/sup/publish-guidance.sh" "$n" "$tmp" >> "$LOG" 2>&1; then
+  if ! cloud_publish bash "$A/sup/publish-guidance.sh" "$n" "$tmp" >> "$LOG" 2>&1; then
     cp "$tmp" "$C/results/${attempt:-legacy}.guidance-rejected.md"
     printf '%s review-guidance-rejected %s\n' "$n" "$C/results/${attempt:-legacy}.guidance-rejected.md" > "$S/ESCALATE-reviewguidance-$n"
     rm -f "$tmp" "$block"; return 1
@@ -400,7 +406,8 @@ JOB
         review_pending_identity > "$C/results/$attempt.pending-identity" || continue
       fi
       [ "$(review_pending_identity)" = "$(cat "$C/results/$attempt.pending-identity")" ] || { log "pending PASS #$n retains a newer blocker"; continue; }
-      needs_fix "$n" || { log "needs-fix transition failed #$n; verdict retained"; continue; }
+      python3 "$A/sup/primary_evidence.py" seal "$S/evidence-$n.md" "$n" "$h" "$attempt" || continue
+    needs_fix "$n" || { log "needs-fix transition failed #$n; verdict retained"; continue; }
       printf '%s\n' "$n $h $t0 $cursor pending $attempt $input_id $sid" > "$C/passpending-$n-$h" || continue
       [ "$b" = "$C/passpending-$n-$h" ] || rm -f "$b"
       alog "AUTOREVIEW #$n ${h:0:8} PASS->CHANGES ($ut unresolved threads; PASS pending)"; continue
@@ -471,6 +478,7 @@ FINDINGS
     fi
     { echo; echo "## AUTOREVIEW head $h job $t0 cursor $cursor"; echo "Collected $ts (cloud)"; echo "### Blocking findings"; printf '%s\n' "$blk"; echo "### Repair guidance"; printf '%s\n' "$rep"; } | save_review_guidance || { log "guidance publication failed #$n; verdict retained"; continue; }
     { echo "# Why PR #$n left the queue (review, $ts)"; echo "Cloud reviewer, head $h:"; printf '%s\n' "$blk"; } | save_review_evidence || { log "evidence publication failed #$n; verdict retained"; continue; }
+    python3 "$A/sup/primary_evidence.py" seal "$S/evidence-$n.md" "$n" "$h" "$attempt" || continue
     needs_fix "$n" || { log "needs-fix transition failed #$n; verdict retained"; continue; }
     one=$(printf '%s\n' "$blk" | grep -m1 -E '[A-Za-z]' | cut -c1-140)
     alog "AUTOREVIEW #$n ${h:0:8} CHANGES (cloud $sid) $one"

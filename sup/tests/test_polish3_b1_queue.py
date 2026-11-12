@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import unittest
 
+from sup.tests.c2_fixture_runtime import effective
 from sup.tests.test_polish3_b1_prep import PREP, Prep, function
 
 
@@ -41,7 +42,7 @@ packet_reserve "$S/priority-queue/item.md"
         p = self.reserve("echo 'GATE-MERGED: 123 456' >> \"$1\"; exit 1")
         self.assertNotEqual(p.returncode, 0)
         returned = self.root / 'state/priority-queue/item.md'
-        self.assertIn('GATE-MERGED: 123 456', returned.read_text())
+        self.assertIn('GATE-MERGED: 123 456',effective(returned,self.root/'state'))
         self.assertIn('EXPECTED_FILES: [source]', returned.read_text())
         self.assertFalse(list((self.root / 'state').glob('priority-task.inflight-*')))
 

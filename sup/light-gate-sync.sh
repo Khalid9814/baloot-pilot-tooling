@@ -11,6 +11,10 @@ S=${BALOOT_STATE:-$A/baloot-state}
 # Selftest supplies BALOOT_STATE; all of this writer's outputs follow it.
 LOG=${BALOOT_LOG:-$S/light-gate-sync.log}
 R=Khalid9814/baloot-platform
+if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+  bash "$A/sup/decision-sync.sh" || exit 1
+  exit 0
+fi
 # Lesson 139 (#1693 = slice B2a ran the heavy local gate and timed out: the split created new TASK_CODEs and nobody wrote their
 # github-ci-only-task-<CODE> markers): the task PACKET is the source. Any queued or in-flight packet that declares
 # "LOCAL GATE: owner exception" gets its TASK_CODE marker here, before gate.sh reads it.
@@ -44,4 +48,5 @@ while IFS=$'\t' read -r n a t; do
   echo "$reason (light-gate-sync, lesson 110)" > "$S/github-ci-only-$n.tmp" && mv "$S/github-ci-only-$n.tmp" "$S/github-ci-only-$n" || exit 1
   echo "$(date -u +%FT%TZ) light-gate-sync: PR #$n -> light gate ($reason)" >> "$LOG"
 done
+bash "$A/sup/decision-sync.sh" || exit 1
 exit 0

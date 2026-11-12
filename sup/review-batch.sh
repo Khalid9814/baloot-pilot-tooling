@@ -85,6 +85,11 @@ rb_combine() { # pr: if a blocked batch is pending, write ONE evidence file (a s
     [ -n "$rep" ] && { echo "### Repair guidance"; printf '%s\n' "$rep"; }
     echo; echo "## 4. Codex bot review threads on this head (bot state: $bot)"; printf '%s\n' "${fresh:-(no inline review comments on this head)}"
   } > "$S/evidence-$pr.md.rb$$" && mv -f "$S/evidence-$pr.md.rb$$" "$S/evidence-$pr.md"
+  python3 "$D/sup/primary_evidence.py" seal "$S/evidence-$pr.md" "$pr" "$h" "review-batch-$h" || return 1
+  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+    . "$D/sup/primary-evidence.sh"
+    mirror_primary_evidence "$pr" || return 1
+  fi
   : | rb_put "review-batch-$pr-$h.combined"; rb_rm "batchwait-$pr"; rm -f "$S"/rbchk-"$pr"-*
   log "PR #$pr: ONE combined review evidence for ${h:0:8} (pre-review BLOCK, Luna $([ -n "$luna" ] && echo yes || echo no), cloud ${v:-not-reported}, bot $bot; $st after $(( ($(date +%s) - ${t0:-$(date +%s)}) / 60 )) min) (lesson 204)"
 }

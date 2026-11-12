@@ -245,42 +245,25 @@ def nochange_alerts(paths, now, state=None):
         return {'nochange-telemetry':('WARN',f'no-change telemetry unavailable: {e}')}
 
 
-def check(now=None):
-    now = now or time.time()
-    alerts = {}
-    def observe(key,reader):
-        # A failed invariant cannot discard earlier results or prevent later
-        # observers from running. Each source retains its own incident key.
-        try:alerts.update(reader())
-        except Exception as exc:  # noqa: BLE001 - observation failures alert only
-            alerts[key]=('CRIT',f'health observation failed: {type(exc).__name__}: {exc}')
-    try:
-        report = subprocess.run(["bash", A + "/sup/host-deps.sh"], capture_output=True, text=True, timeout=60)
-        if report.returncode:raise ValueError(f'host dependency producer failed rc={report.returncode}')
-        loc = report.stdout
-        rf = S + "/host-deps-sknana.txt"
-        rem = open(rf).read() if os.path.exists(rf) else ""
-        age = int(now - os.path.getmtime(rf)) if rem else None
-        alerts.update(deps_alerts(loc, rem, age))
-    except Exception as e:  # noqa: BLE001
-        alerts["host-deps"] = ("CRIT", f"host dependency check failed: {type(e).__name__}")
-    observe('lessons-text',lambda:lessons_alerts(A + "/rules/standing-lessons.md"))
-    observe('ledger-chain',ledger_alerts)
-    observe('enforcement-health',lambda:plan_alerts(S))
-    # watchdog.py loads this file by spec; that does not add sup/ to sys.path.
-    sup_path = str(Path(__file__).resolve().parent)
-    if sup_path not in sys.path:
-        sys.path.insert(0, sup_path)
+def check(now=None,publish=None):
+    now=now or time.time()
+    sup_path=str(Path(__file__).resolve().parent)
+    if sup_path not in sys.path:sys.path.insert(0,sup_path)
+    from observation_budget import collect
+    def deps():
+        report=subprocess.run(['bash',A+'/sup/host-deps.sh'],capture_output=True,text=True,timeout=.5)
+        if report.returncode:raise ValueError('dependency producer failed')
+        remote=Path(S)/'host-deps-sknana.txt'
+        return deps_alerts(report.stdout,remote.read_text() if remote.exists() else '',now-remote.stat().st_mtime if remote.exists() else None)
     def agreements():
         from agreement_producer import wait_alerts
         return wait_alerts(S,now)
-    observe('agreement-health',agreements)
-    try:
-        alerts.update(results_alerts(TASKS, S + "/sup-results-seen"))
-    except Exception as e:  # noqa: BLE001
-        alerts["unread-results"] = ("WARN", f"result-file check failed: {type(e).__name__}")
-    observe('nochange-telemetry',lambda:nochange_alerts([A + "/baloot-log.txt", S + "/sknana-log.txt"], datetime.fromtimestamp(now, timezone.utc), state=S))
-    return alerts
+    return collect([
+        ('host-deps',deps),('lessons-text',lambda:lessons_alerts(A+'/rules/standing-lessons.md')),
+        ('ledger-chain',ledger_alerts),('enforcement-health',lambda:plan_alerts(S)),
+        ('agreement-health',agreements),('unread-results',lambda:results_alerts(TASKS,S+'/sup-results-seen')),
+        ('nochange-telemetry',lambda:nochange_alerts([A+'/baloot-log.txt',S+'/sknana-log.txt'],datetime.fromtimestamp(now,timezone.utc),state=S))
+    ],budget=.6,publish=publish)
 
 
 if __name__ == "__main__":

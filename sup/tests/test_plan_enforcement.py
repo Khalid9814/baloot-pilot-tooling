@@ -567,11 +567,11 @@ class FailClosed(Base):
         with self.assertRaises(PN.Fatal):
             PN.snapshot(f)
 
-    def test_packet_hash_ignores_only_pilot_lines(self):
+    def test_packet_hash_requires_authenticated_pilot_metadata(self):
         f, g = self.root / 'p.md', self.root / 'q.md'
         f.write_text('# x\nGATE-MERGED: 1\nTASK_CODE: A\nREQUEUED: y\n')
         g.write_text('# x\nTASK_CODE: A\n')
-        self.assertEqual(self.phash(f), self.phash(g))
+        self.assertNotEqual(self.phash(f), self.phash(g))
 
 
 # ---------------------------------------------------------------- git helpers

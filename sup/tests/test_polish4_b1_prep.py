@@ -6,6 +6,7 @@ import subprocess
 import unittest
 
 from sup.tests.test_polish3_b1_prep import Prep as Fixture, ROOT, function, section
+from sup.tests.c2_fixture_runtime import effective
 from sup.tests.test_polish3_b1_owner import Grants as GrantFixture
 
 
@@ -52,7 +53,7 @@ class Prep(Fixture):
         (self.root/'tools/sup/queue-gate.sh').write_text('echo "GATE-MERGED: 123" >> "$1"; exit 1\n')
         code='\n'.join(function(n) for n in ('packet_admit','packet_branches','packet_observation'))+'\npacket_admit "$S/priority-queue/task.md"'
         self.assertNotEqual(self.sh(code).returncode,0)
-        self.assertIn('GATE-MERGED: 123',packet.read_text())
+        self.assertIn('GATE-MERGED: 123',effective(packet,self.root/'state'))
         packet.write_text(original)
         (self.root/'tools/sup/queue-gate.sh').write_text('echo "GATE-MERGED: 123" >> "$1"; echo forged >> "$1"; exit 1\n')
         self.assertNotEqual(self.sh(code).returncode,0)
@@ -72,7 +73,7 @@ class Prep(Fixture):
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
             results=list(pool.map(observe,(123,456)))
         self.assertEqual(sorted(results),[0,1])
-        final=packet.read_text()
+        final=effective(packet,self.root/'state')
         self.assertIn('TASK_CODE: TASK',final)
         self.assertIn('EXPECTED_FILES: [source]',final)
         self.assertEqual(final.count('GATE-MERGED:'),1)
@@ -124,7 +125,8 @@ la_load_pr 7
         (self.repo/'.autopilot/pr-body.md').write_text('body')
         checkout=section('_branch_packet=${PRIO_FILE:', '\nsetup_tree || bail "new task tree setup failed"')
         create=section('url=""\nfor try in 1 2 3;', '\nif [ -z "$url" ]; then')
-        code=function('packet_branches')+'''
+        code=function('task_lease')+'\n'+function('packet_branches')+'''
+TASK_LEASE_RECORD=$(task_lease reserve khalidWorks $$ < .autopilot/task-packet.md) || exit 1
 git(){ if [ "$1" = fetch ]; then printf '%s\\n' "$@" > "$W/fetched"; else command git "$@"; fi; }
 gh(){ printf '%s\\n' "$@" > "$W/created"; echo https://github.com/owner/repo/pull/7; }
 bail(){ echo "$*" >&2; exit 1; }

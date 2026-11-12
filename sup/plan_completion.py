@@ -469,8 +469,13 @@ class Completion:
 def live_completion(plan,state,repo):
     from plan_evidence import Provider
     from plan_records import read_records
-    obj=json.loads(Path(plan).read_text()) if isinstance(plan,(str,Path)) else plan
+    if isinstance(plan,(str,Path)):
+        raw=Path(plan).read_bytes();obj=json.loads(raw);obj['_source_sha256']=sha(raw)
+    else:obj=plan
     p=Provider(obj,state,repo)
     path=Path('/home/khalid/work/codex-tasks/plan-completions.tsv')
     text=path.read_text() if path.exists() else ''
+    from plan_overlays import apply
+    rows=read_records(text,{s['slice_id'] for s in obj['slices']}|set(obj.get('ext_sources',{})))
+    obj=apply(obj,rows,p);p.plan=obj
     return Completion(obj,read_records(text,{s['slice_id'] for s in obj['slices']}|set(obj.get('ext_sources',{}))),p)

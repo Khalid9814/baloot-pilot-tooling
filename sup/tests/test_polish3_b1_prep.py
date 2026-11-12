@@ -8,6 +8,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+from sup.tests.c2_fixture_runtime import prefix,install
 
 ROOT = Path(__file__).resolve().parents[2]
 PREP = Path(os.environ.get('POLISH3_B1_PREP', ROOT / 'prep.sh'))
@@ -15,7 +16,7 @@ PREP = Path(os.environ.get('POLISH3_B1_PREP', ROOT / 'prep.sh'))
 
 def function(name):
     match = re.search(r'^' + re.escape(name) + r'\(\) \{.*?^\}', PREP.read_text(), re.M | re.S)
-    return match[0] if match else name + '() { return 99; }'
+    return prefix(name,PREP.read_text())+match[0] if match else name + '() { return 99; }'
 
 
 def section(start, end):
@@ -33,6 +34,7 @@ class Prep(unittest.TestCase):
         for directory in ('state', 'work', 'tools/sup', 'bin'):
             (self.root / directory).mkdir(parents=True)
         (self.repo / '.autopilot').mkdir()
+        install(self.root/'tools/sup')
         self.git('init', '-q')
         self.git('config', 'user.name', 'Fixture')
         self.git('config', 'user.email', 'fixture@example.invalid')
@@ -52,7 +54,7 @@ S="$CASE/state"; W="$CASE/work"; D="$CASE/tools"; SLOT=2; R=owner/repo
 fixpr=7; adopt=""; newpr=""; br=work; cnt=0; PGD=""
 log(){ echo "$*" >> "$S/events"; }
 mirror_esc(){ :; }; wake_sup(){ :; }; release_pr(){ :; }
-gh(){ :; }; pg_stop(){ echo pg-stop >> "$S/events"; }
+gh(){ case "$*" in *"--json title,body,headRefName"*) printf '[]';; esac; }; pg_stop(){ echo pg-stop >> "$S/events"; }
 '''
         return subprocess.run(['bash', '-c', pre + script], cwd=self.repo,
                               env=dict(os.environ, CASE=str(self.root), **env),

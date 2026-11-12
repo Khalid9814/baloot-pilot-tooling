@@ -21,6 +21,12 @@ if [ -e "$S/claimlock-$pr" ] || [ -s "$S/working-$pr" ] ||
    grep -qx "$pr" "$S/sknana-working.txt" 2>/dev/null; then
   echo "PR #$pr has a worker/claim; release refused" >&2; exit 3
 fi
+python3 - "$S" "$pr" "${S%/baloot-state}/sup" <<'CONTINUE' || exit 3
+import sys
+sys.path.insert(0,sys.argv[3])
+from pr_lifecycle import apply_locked
+apply_locked(sys.argv[1],int(sys.argv[2]),'check')
+CONTINUE
 labels=(--remove-label autopilot:hold --remove-label autopilot:escalated)
 for state in prepared needs-fix preparing ready; do
   [ "$state" = "$st" ] || labels+=(--remove-label "autopilot:$state")

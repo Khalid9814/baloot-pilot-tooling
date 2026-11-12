@@ -84,8 +84,18 @@ slot_findings_evidence 7 {HEAD} "$W/findings.json"
         (self.root/'current').write_text('7 work\n')
         pages = [[dict(id=i, original_commit_id='b'*40, body='old', path='old.ts') for i in range(100)],
                  [dict(id=101, original_commit_id=HEAD, body='AssertionError: actual later-page repair', path='src/new.ts', line=4)]]
+        (self.root/'bin').mkdir()
+        gh=self.root/'bin/gh'
+        gh.write_text('''#!/bin/bash
+case "$*" in
+  api*) echo '{"state":"open","head":{"sha":"'''+HEAD+'''"}}';;
+  'pr edit '*) touch "$FIXTURE/label"; echo "$*" >> "$FIXTURE/mutations";;
+  *) exit 88;;
+esac
+''')
+        gh.chmod(0o755)
         code = function('send_back')+function('slot_findings_inventory')+function('slot_findings_evidence')+f'''
-D=$W; dsha={HEAD}
+dsha={HEAD}
 bash() {{ return 1; }} # outage observer's documented 1; no P2 deferral
 gh() {{
   # G012: verify both remote mutations before releasing the slot.
@@ -100,7 +110,7 @@ gh() {{
   else echo "$*" >> "$W/mutations"; fi
 }}
 '''+block
-        p = self.shell(code, dict(PAGES=json.dumps(pages)))
+        p = self.shell(code, dict(PAGES=json.dumps(pages),FIXTURE=str(self.root),PATH=str(self.root/'bin')+os.pathsep+os.environ['PATH']))
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn('actual later-page repair', (self.root/'evidence-7.md').read_text())
         self.assertIn('autopilot:needs-fix', (self.root/'mutations').read_text())

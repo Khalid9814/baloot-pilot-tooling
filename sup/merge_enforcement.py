@@ -210,6 +210,12 @@ def plan_environment(a,plan,pn=None):
     return pn.real_env(ns)
 
 
+def effective_policy_plan(env):
+    plan=getattr(env,'effective_plan',env.completion.plan)
+    if plan is not env.completion.plan:raise ValueError('policy/completion effective plan differs')
+    return plan
+
+
 def main(argv=None):
     ap=argparse.ArgumentParser()
     ap.add_argument('command',choices=['candidate','merge','observe','regate'])
@@ -249,7 +255,7 @@ def main(argv=None):
         if not hasattr(env,'completion'):raise ValueError('completion verifier unavailable')
         # The environment reloaded and authenticated the source. Policy and
         # completion must use that same effective plan, even across replacement.
-        plan=env.completion.plan
+        plan=effective_policy_plan(env)
         if a.command=='merge':
             candidate(a.repo,a.state,a.pr)
             sid=env.completion.identity_for(a.pr)

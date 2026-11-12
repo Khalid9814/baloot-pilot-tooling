@@ -19,7 +19,7 @@ class Regate(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name); self.tools = self.root/'tools'; self.tools.mkdir()
-        for name in ('gate_slots.py', 'gate_slot_run.py'):
+        for name in ('gate_slots.py', 'gate_slot_run.py','resource_lifetime.py'):
             shutil.copy2(Path(os.environ.get('PILOT_TEST_TOOLS_ROOT', '/home/khalid/work/codex-tasks'))/'devtools'/name, self.tools/name)
         self.repo = self.root/'repo'; self.repo.mkdir()
         self.log = self.root/'regate.log'; self.locks = self.root/'slots'; self.locks.mkdir()

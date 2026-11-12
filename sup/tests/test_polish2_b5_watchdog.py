@@ -51,7 +51,7 @@ class Detector(Fixture):
         self.command = command
         self.run_watchdog()
 
-    def test_g057_nested_observer_cannot_swallow_shared_deadline(self):
+    def test_g057_nested_observer_preserves_independent_deadlines(self):
         import signal
         from unittest.mock import patch
         original=self.command;clock=[0.0];handlers={};timers=[];fired=[];after_deadline=[]
@@ -69,7 +69,8 @@ class Detector(Fixture):
              patch('signal.setitimer',side_effect=lambda kind,delay:timers.append(delay)):
             result=self.run_watchdog()
         self.assertEqual(fired,[True])
-        self.assertEqual(after_deadline, [], 'external observation continued after shared deadline')
+        self.assertTrue(after_deadline, 'slow observation starved independent later detectors')
+        self.assertTrue(any('gh' in str(cmd) for cmd in after_deadline),'later GitHub detector never received its own budget')
         self.assertTrue(any(0<delay<=40 for delay in timers),'shared deadline was never armed')
         self.assertIn('DetectorDeadline', result['alerts']['watchdog-detector-2'][1])
         self.assertIn('deadline', result['alerts']['watchdog-detector-2'][1])

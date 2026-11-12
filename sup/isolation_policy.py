@@ -125,7 +125,7 @@ def configuration(cwd, profile='task'):
     return config
 
 
-def surface(config):
+def surface(config,path_factory=Path):
     """One mount table drives both production argv and audit classification."""
     mounts = [dict(kind=kind, target=target) for kind, target in
               [('proc','/proc'), ('dev','/dev'), ('tmpfs','/tmp'), ('tmpfs','/run'),
@@ -135,7 +135,7 @@ def surface(config):
     for path in config['ro']:
         bind('ro-bind', path)
     for path in config['login']:
-        bind('ro-bind', path, config['codex_home'] + '/' + Path(path).name)
+        bind('ro-bind', path, config['codex_home'] + '/' + path_factory(path).name)
     for mount in config.get('runtime_mounts', []):
         mounts.append(mount)
     # Parent run mounts precede the task; narrower writable task/phase mounts win.
@@ -146,7 +146,7 @@ def surface(config):
     for mount in config.get('extra_mounts', []):
         if contained(mount['target'], config['cwd']):
             mounts.append(mount)
-    dotgit = Path(config['cwd']) / '.git'
+    dotgit = path_factory(config['cwd']) / '.git'
     if dotgit.is_file() and not dotgit.is_symlink():
         bind('ro-bind', str(dotgit))
         value = dotgit.read_text().strip()
@@ -163,12 +163,12 @@ def surface(config):
     for path in config['dependency_trees']:
         bind('ro-bind', path)
     for path in ('/usr/bin/gh', '/usr/bin/ssh', '/usr/bin/scp', '/usr/bin/sftp'):
-        if Path(path).exists():
+        if path_factory(path).exists():
             bind('ro-bind', '/dev/null', path)
     bind('ro-bind', '{socket}', '/run/egress.sock')
     bind('ro-bind', '{marker}', '/run/iso-agent-start')
     bind('bind', '{answer}', '/run/result')
-    skeleton = sorted({str(parent) for m in mounts for parent in Path(m['target']).parents})
+    skeleton = sorted({str(parent) for m in mounts for parent in path_factory(m['target']).parents})
     return dict(mounts=mounts, skeleton_dirs=skeleton)
 
 

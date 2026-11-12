@@ -75,6 +75,15 @@ class Replay(Provider):
         merged=json.loads(snapshots.read('merged'))
         opened=json.loads(snapshots.read('open'))
         super().__init__(plan,context['state'],context['repo'],merged,opened)
+    def surface_fact(self,key):
+        return json.loads(self.snapshots.read(key))
+    def agreement_directory(self):
+        return Path(self.snapshots.read('agreement-root').decode())
+    def agreement_inventory(self,path):
+        return json.loads(self.snapshots.read('agreement-inventory:'+str(path)))
+    def amendment_proposals(self):
+        if 'amendment-inventory' not in self.snapshots.items:return []
+        return [json.loads(self.file(p)) for p in json.loads(self.snapshots.read('amendment-inventory'))]
     def exclusion_policy(self):
         from light_gate_policy import parse_exclusions
         if self.snapshots.read('exclusions-valid')!=b'1':return None
@@ -86,7 +95,7 @@ class Replay(Provider):
         return self.file(path,missing=b'')
     def file(self,path,missing=None):
         raw=self.snapshots.read(str(path));self.inputs[str(path)]=raw;return raw
-    def api(self,path,pages=False):
+    def api(self,path,pages=False,fresh=False):
         key='github:'+path+(':pages' if pages else '')
         data=json.loads(self.snapshots.read(key))
         return [r for p in data for r in p] if pages else data
@@ -105,7 +114,7 @@ class Replay(Provider):
     def ci_green(self,head):
         from merge_slot import required_green
         rules=self.api('rules/branches/main')
-        names={x['context'] for r in rules if r.get('type')=='required_status_checks' for x in r['parameters']['required_status_checks']}
+        names=[x for r in rules if r.get('type')=='required_status_checks' for x in r['parameters']['required_status_checks']]
         numbers={p['number'] for p in [*self.merged,*self.open_prs,*getattr(self,'known_prs',{}).values()] if (p.get('head',{}).get('sha') or p.get('headRefOid'))==head}
         if len(numbers)!=1:raise ValueError('CI evidence has no unique PR identity')
         return required_green(self.snapshots.read('checks:'+head).decode(),names,state=self.state,head=head,pr=numbers.pop(),read=lambda path:self.file(path,missing=b''))

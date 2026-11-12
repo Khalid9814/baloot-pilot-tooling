@@ -97,7 +97,7 @@ class ConflictRecovery(Fixture):
         self.commit(ours); self.git('checkout', '-q', 'side'); self.commit(theirs)
         r = self.run_cmd(['/usr/bin/git', 'merge', '--no-edit', 'main'])
         self.assertNotEqual(r.returncode, 0)
-        script = f'source "{ROOT}/premerge.sh"; resolve_structured_conflicts; git diff --name-only --diff-filter=U'
+        script = f'source "{ROOT}/premerge.sh"; INTEGRATION_SCOPE=\'["f.json"]\'; resolve_structured_conflicts; git diff --name-only --diff-filter=U'
         return self.run_cmd(['bash', '-c', script])
 
     def test_G064_unknown_order_and_multiplicity_stay_conflicted(self):

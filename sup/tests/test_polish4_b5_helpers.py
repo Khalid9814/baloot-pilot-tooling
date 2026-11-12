@@ -50,6 +50,10 @@ class Helpers(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td); state = root/'baloot-state'; state.mkdir()
             script = root/'credit.sh'
+            from shutil import copyfile
+            (root/'sup').mkdir(exist_ok=True)
+            for helper in ('plan_owner.py','plan_records.py','plan_branches.py','owner-ledger-chain.py','pr_lifecycle.py','owner_continuation.py','resource-lifetime.sh','resource_lifetime.py','lease-publish.py','claim_identity.py','primary_evidence.py','publication_fence.py'):
+                copyfile(ROOT/'sup'/helper,root/'sup'/helper)
             script.write_text((ROOT/'sup/env-credit.sh').read_text().replace('/home/khalid/work/baloot-autopilot3', str(root)))
             sentinel = root/'executed'
             for value in ('5', '0005', '-1', '9'*200, 'PATH[$(touch '+str(sentinel)+')]'):
@@ -93,6 +97,9 @@ class Helpers(unittest.TestCase):
             root = Path(td); pilot = root/'pilot'; state = root/'selftest-state'
             (pilot/'sup').mkdir(parents=True); state.mkdir(); (root/'bin').mkdir()
             (pilot/'baloot-log.txt').write_text('SENTINEL\n')
+            from shutil import copyfile
+            for helper in ('decision-sync.sh','decision_inventory.py','pr_lifecycle.py'):
+                copyfile(ROOT/'sup'/helper,pilot/'sup'/helper)
             script = pilot/'sup/light-gate-sync.sh'
             script.write_text((ROOT/'sup/light-gate-sync.sh').read_text().replace('/home/khalid/work/baloot-autopilot3', str(pilot)))
             executable(root/'bin/gh', 'printf "7\\tapp/dependabot\\tfixture\\n"')

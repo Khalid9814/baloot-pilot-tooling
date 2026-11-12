@@ -41,6 +41,7 @@ def action_question(sid,row,question):
         return bool(re.fullmatch(r'Approve LOCAL-GATE-DISPOSITION for '+re.escape(sid)+r' at [0-9a-f]{40}\?',question))
     return (question in {f'{sid} approve?',f'{sid} authorize action?',f'Approve {sid}?'} or
             (sid in BRANCH_ANSWERS and question==f'{sid} choose?') or
+            bool(re.fullmatch(r'Approve deferral amendment '+re.escape(sid)+r' sha256=[0-9a-f]{64}\?',question)) or
             bool(re.fullmatch(r'Approve mini-replan '+re.escape(sid)+r' sha256=[0-9a-f]{64}\?',question)))
 
 

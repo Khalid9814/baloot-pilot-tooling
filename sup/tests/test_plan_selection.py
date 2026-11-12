@@ -189,7 +189,10 @@ class PrepDispatch(Base):
         # audit11 b1-ledger G012: handoff calls the real packet branch validator.
         branch_start=source.index('packet_branches() {')
         branch_end=source.index('\n}',branch_start)+2
-        block = source[branch_start:branch_end] + '\npacket_admit() { return 0; }\n' + source[helper_start:helper_end] + '\n' + source[start:end]
+        from sup.tests.test_polish3_b1_prep import function as helper
+        from sup.tests.c2_fixture_runtime import install
+        install(pilot/'sup')
+        block = helper('task_lease')+'\n'+source[branch_start:branch_end] + '\npacket_admit() { return 0; }\n' + source[helper_start:helper_end] + '\n' + source[start:end]
         fake = pilot / 'sup/plan-next.py'
         fake.write_text('import os, pathlib, sys\n'
                         'pathlib.Path(os.environ["TRACE"]).touch()\n'
@@ -204,7 +207,7 @@ class PrepDispatch(Base):
         if priority:
             queue.write_text('# PRIORITY TASK fixture\nTASK_CODE: FIXTURE\n')
         if dedicated:
-            ded.write_text('# DEDICATED TASK fixture\n')
+            ded.write_text('# DEDICATED TASK fixture\nTASK_CODE: DEDICATED-FIXTURE\n')
         env = dict(os.environ, D=str(pilot), S=str(self.state), W=str(work), SLOT='6',
                    DED_PRIO=str(ded) if dedicated else '', BALOOT_HOST='khalidWorks',
                    TRACE=str(self.root / 'called'), MODE=mode, RC=str(rc))

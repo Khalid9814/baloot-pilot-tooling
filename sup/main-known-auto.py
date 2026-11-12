@@ -6,7 +6,7 @@
 # "× <name>" rows. Exact names only: nothing is shortened, generalised or pattern-matched; gate-tool rows ("FAIL commit-trailers: ...",
 # "FAIL <n>s <command>") are not test names and are skipped. The file is REPLACED each baseline (a fixed test leaves the registry).
 # Usage: main-known-auto.py <main sha> <out file> <gate log file>...
-import os, re, sys, tempfile
+import hashlib,os, re, sys, tempfile
 
 TAP = re.compile(r"^\s*not ok \d+ - (.+?)(?:\s+#\s.*)?\s*$")
 SPEC = re.compile(r"^\s*✖ (.+?) \(\d+(?:\.\d+)?m?s\)\s*$")
@@ -38,13 +38,17 @@ def main(argv):
     for p in logs:
         try:
             with open(p, encoding="utf-8", errors="replace") as f:
-                found += names(f)
+                text=f.read()
+                from failure_census import census,terminal_rows
+                rows=terminal_rows(p)
+                complete=census(rows) if rows else None
+                if complete:found+=complete
         except OSError:
             continue
     found = sorted(set(found))
     body = ("# AUTO registry (DAILY-POLISH F2): exact test names failing on clean origin/main, written by sup/main-known-auto.py after each\n"
             f"# main baseline. Replaced every run; edit main-known-failures.txt (manual) instead. main {sha12}\n"
-            + "".join(f"{n} | MAIN-BASELINE | {sha12}\n" for n in found))
+            + "".join(f"# assertion {n}\nASSERTION_SHA256: {hashlib.sha256(n.encode()).hexdigest()} | MAIN-BASELINE | {sha12}\n" for n in found))
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(out)))
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(body)

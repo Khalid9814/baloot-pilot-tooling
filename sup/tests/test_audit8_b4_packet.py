@@ -12,6 +12,8 @@ class PacketTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d); (p/'pilot/sup').mkdir(parents=True); (p/'pilot/rules').mkdir()
             (p/'pilot/rules/library-docs.md').write_text('fixture policy')
+            for helper in ('preparation_stage.py','pr_lifecycle.py'):
+                (p/'pilot/sup'/helper).write_bytes((ROOT/'sup'/helper).read_bytes())
             (p/'pilot/sup/packet-hash.sh').write_bytes((ROOT/'sup/packet-hash.sh').read_bytes())
             (p/'packet').write_text('# PRIORITY TASK\nEXPECTED_FILES: src/a.ts\n')
             (p/'pilot/sup/isolate.py').write_text('''import os,sys

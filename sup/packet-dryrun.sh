@@ -16,13 +16,13 @@ cleanup() {
   rm -f "$snapshot" "$wt.prompt" "$wt.err" "$out"
 }
 trap cleanup EXIT
-git -C "$base" fetch -q origin main || exit 1
+python3 "$D/sup/preparation_stage.py" "$S" dryrun-fetch 120 git -C "$base" fetch -q origin main || exit 1
 _iso_clone=0
 if [ "$(cat "$S/isolation-mode" 2>/dev/null)" = enforce ]; then
   _iso_clone=1
-  git clone -q --no-hardlinks --reference "$base" --dissociate "$base" "$wt" && git -C "$wt" checkout -q --detach origin/main || exit 1
+  timeout -k 5 180 git clone -q --no-hardlinks --reference "$base" --dissociate "$base" "$wt" && git -C "$wt" checkout -q --detach origin/main || exit 1
 else
-  git -C "$base" worktree add -q --detach "$wt" origin/main || exit 1
+  python3 "$D/sup/preparation_stage.py" "$S" dryrun-worktree 120 git -C "$base" worktree add -q --detach "$wt" origin/main || exit 1
 fi
 { echo "READ-ONLY SCOPE DRY RUN. Do not edit anything. Below is a task packet. Read AGENTS.md, docs/agents/*.md, rules files and"
   echo "the code the packet touches. Decide whether the task can be completed WITHOUT touching any path outside EXPECTED_FILES,"

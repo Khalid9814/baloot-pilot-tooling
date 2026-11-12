@@ -34,9 +34,10 @@ try:
     ev = open(m.group(1), encoding="utf-8", errors="replace").read().splitlines()
 except OSError:
     sys.exit(1)
-fails = [l for l in ev if re.search(r"(AssertionError|Error:|✖ |FAIL\b(?!\s+\d+s\s))", l) and "GATE EXIT CODE" not in l]
-# Ignore the generic 'FAIL <n>s <command>' summary rows (matched out above) and test-runner stack lines.
-fails = [l for l in fails if not l.strip().startswith(("at ", "## FAIL:"))]
-if not fails:
-    sys.exit(1)
-sys.exit(0 if all(any(r in l for r in reg) for l in fails) else 1)
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from failure_census import census,terminal_rows
+try:
+    rows=terminal_rows(m.group(1));fails=census(rows)
+except (OSError,ValueError,KeyError,TypeError):sys.exit(1)
+sys.exit(0 if fails and all(any(r in line or r=='ASSERTION_SHA256: '+__import__('hashlib').sha256(line.encode()).hexdigest() for r in reg) for line in fails) else 1)

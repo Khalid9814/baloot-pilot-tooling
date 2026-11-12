@@ -200,7 +200,7 @@ class Provider:
             if r.returncode:raise ValueError('exact-head checks unreadable')
             self.inputs[key]=r.stdout
             required=self.api('rules/branches/main')
-            contexts={x['context'] for rule in required if rule.get('type')=='required_status_checks' for x in rule['parameters']['required_status_checks']}
+            contexts=[x for rule in required if rule.get('type')=='required_status_checks' for x in rule['parameters']['required_status_checks']]
             numbers={p['number'] for p in [*self.merged,*self.open_prs,*getattr(self,'known_prs',{}).values()] if (p.get('head',{}).get('sha') or p.get('headRefOid'))==head}
             if len(numbers)!=1:raise ValueError('CI evidence has no unique PR identity')
             self.memo[key]=required_green(r.stdout.decode(),contexts,state=self.state,head=head,pr=numbers.pop(),
@@ -346,8 +346,9 @@ class Provider:
         if not records:raise ValueError('CLEAN report has no artifact/receipt binding')
         report=records[-1]
         a=json.loads(self.read(report['artifact']['url']));receipt=json.loads(self.read(report['receipt']['url']))
-        if (self.state/'audit-binding-invalid').exists():
-            invalid=json.loads(self.file(self.state/'audit-binding-invalid'))
+        invalid_raw=self.file(self.state/'audit-binding-invalid',missing=b'')
+        if invalid_raw:
+            invalid=json.loads(invalid_raw)
             if not isinstance(invalid,dict) or self.git('merge-base','--is-ancestor',invalid['main'],a['audited_sha']).returncode:
                 raise ValueError('outside merge voided binding; a new re-audit is required')
         return binding(self,release,report,a,receipt,TASKS/'audit'/a['run_id'],self.plan['execution_policy']['audit_scope'],expected_audit=expected_identity(self.plan))
@@ -357,8 +358,7 @@ class Provider:
         raw=self.read(reference['url'])
         if sha(raw)!=reference['sha256']:return False
         if not pr.get('pre_plan') and code in {s['slice_id'] for s in self.plan['slices']}:
-            callback=getattr(self,'agreement_check',None)
-            if callback is None:return False
+            callback=getattr(self,'agreement_check',None) or self.check_agreement
             s=next(s for s in self.plan['slices'] if s['slice_id']==code)
             path=self.state/'plan-packets'/f'{code}.md'
             bases=re.findall(r'^MEASURED_BASE: ([0-9a-f]{40})$',self.file(path).decode(),re.M)
@@ -388,6 +388,19 @@ class Provider:
                decision.get('holder')==row['slice_id'] and decision.get('pr')==row['pr'] and
                decision.get('author',{}).get('role')=='supervisor' and decision.get('successor') and decision.get('successor_regates') is True)
         return bool(valid)
+
+    def agreement_directory(self):
+        path=Path(getattr(self,'agreements',TASKS/'packet-agreements'))
+        self.inputs['agreement-root']=str(path).encode();return path
+
+    def check_agreement(self,s,path,base):
+        from plan_agreement import check
+        return check(self,s,path,base)
+
+    def amendment_proposals(self):
+        paths=sorted((self.state/'plan-amendments').glob('*.json'))
+        self.inputs['amendment-inventory']=json.dumps([str(p) for p in paths]).encode()
+        return [json.loads(self.file(p)) for p in paths]
 
     def queue_inventory(self):
         paths=[*self.state.glob('priority-task.taken-*.md'),*self.state.glob('priority-task.inflight-*.md')]

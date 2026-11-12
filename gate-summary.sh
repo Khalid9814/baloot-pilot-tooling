@@ -111,6 +111,12 @@ gate_failed() { # pr: pushed but the local gate still fails -> back to needs-fix
     echo "The local CI gate (GitHub CI commands that need no database) still fails after one fix round:"
     echo; gate_summary "$W/gate.log"; } > "$S/evidence-$pr.md"
   fi
+  local evidence_head; evidence_head=$(git -C "$W/repo" rev-parse HEAD) || return 1
+  python3 "${D:-${BASH_SOURCE[0]%/*}}/sup/primary_evidence.py" seal "$S/evidence-$pr.md" "$pr" "$evidence_head" "${W##*/}" || return 1
+  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+    . "$D/sup/primary-evidence.sh"
+    mirror_primary_evidence "$pr" || return 1
+  fi
   gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null
   log "PR #$pr local CI gate still failing; back to needs-fix"
 }

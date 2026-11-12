@@ -152,10 +152,15 @@ def plan_alerts(state,plan=None):
     question=root/'enforcement-question-alert.json'
     if question.exists() or question.is_symlink():
         alerts['enforcement-question-delivery']=persisted_alert(question)
-    reminder=root/'enforcement-lock-alert.json'
-    if reminder.exists():alerts['enforcement-blocked-locks']=('WARN',reminder.read_text()[:1500])
-    outside=root/'enforcement-outside-merges.json'
-    if outside.exists():alerts['enforcement-outside-merges']=('CRIT','outside-slot main movement detected: '+outside.read_text()[:200])
+    for name,key,severity,prefix,limit in [
+        ('enforcement-lock-alert.json','enforcement-blocked-locks','WARN','',1500),
+        ('enforcement-outside-merges.json','enforcement-outside-merges','CRIT','outside-slot main movement detected: ',200)]:
+        path=root/name
+        try:
+            if path.exists() or path.is_symlink():
+                if path.is_symlink():raise ValueError('symlinked health record')
+                alerts[key]=(severity,prefix+path.read_text()[:limit])
+        except (OSError,ValueError):alerts[key]=('CRIT','unreadable persisted health record: '+name)
     path=root/'enforcement-plan-alert.json'
     try:
         if path.exists():
@@ -245,6 +250,12 @@ def nochange_alerts(paths, now, state=None):
 def check(now=None):
     now = now or time.time()
     alerts = {}
+    def observe(key,reader):
+        # A failed invariant cannot discard earlier results or prevent later
+        # observers from running. Each source retains its own incident key.
+        try:alerts.update(reader())
+        except Exception as exc:  # noqa: BLE001 - observation failures alert only
+            alerts[key]=('CRIT',f'health observation failed: {type(exc).__name__}: {exc}')
     try:
         report = subprocess.run(["bash", A + "/sup/host-deps.sh"], capture_output=True, text=True, timeout=60)
         if report.returncode:raise ValueError(f'host dependency producer failed rc={report.returncode}')
@@ -255,20 +266,22 @@ def check(now=None):
         alerts.update(deps_alerts(loc, rem, age))
     except Exception as e:  # noqa: BLE001
         alerts["host-deps"] = ("CRIT", f"host dependency check failed: {type(e).__name__}")
-    alerts.update(lessons_alerts(A + "/rules/standing-lessons.md"))
-    alerts.update(ledger_alerts())
-    alerts.update(plan_alerts(S))
+    observe('lessons-text',lambda:lessons_alerts(A + "/rules/standing-lessons.md"))
+    observe('ledger-chain',ledger_alerts)
+    observe('enforcement-health',lambda:plan_alerts(S))
     # watchdog.py loads this file by spec; that does not add sup/ to sys.path.
     sup_path = str(Path(__file__).resolve().parent)
     if sup_path not in sys.path:
         sys.path.insert(0, sup_path)
-    from agreement_producer import wait_alerts
-    alerts.update(wait_alerts(S, now))
+    def agreements():
+        from agreement_producer import wait_alerts
+        return wait_alerts(S,now)
+    observe('agreement-health',agreements)
     try:
         alerts.update(results_alerts(TASKS, S + "/sup-results-seen"))
     except Exception as e:  # noqa: BLE001
         alerts["unread-results"] = ("WARN", f"result-file check failed: {type(e).__name__}")
-    alerts.update(nochange_alerts([A + "/baloot-log.txt", S + "/sknana-log.txt"], datetime.fromtimestamp(now, timezone.utc), state=S))
+    observe('nochange-telemetry',lambda:nochange_alerts([A + "/baloot-log.txt", S + "/sknana-log.txt"], datetime.fromtimestamp(now, timezone.utc), state=S))
     return alerts
 
 

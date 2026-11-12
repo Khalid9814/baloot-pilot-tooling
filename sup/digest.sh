@@ -24,6 +24,7 @@ exec 3>&1 1>"$report"
 echo "$(TZ=Asia/Riyadh date '+RIYADH %A %Y-%m-%d %H:%M') | $(date -u +%H:%MZ) | load $(cut -d' ' -f1 /proc/loadavg)" || exit 1
 # Queue release is an explicit operation (deferred-release.sh / sup/chk.sh).
 merged=$(grep -acE 'PR #[0-9]+ merged \(' $A/baloot-log.txt); slot=$(awk '{print $1}' $S/current 2>/dev/null)
+[[ -z "$slot" || "$slot" =~ ^[1-9][0-9]*$ ]] || { echo 'invalid current slot observation' >&2; exit 1; }
 # new important log lines since last run
 size=$(stat -c %s "$A/baloot-log.txt") || exit 1
 off=$(cat "$D/log-offset" 2>/dev/null || echo "$size")
@@ -44,8 +45,19 @@ size=${captured%%$'\n'*}; pending=""
 events=$(printf '%s\n' "$pending" | grep -aE 'merged \(|sent back|escalated|NO_TASK|opened draft|BLOCKED|takes the merge slot|stopped|paused|failed|ERROR|conflicts|merge held|LOW' | grep -av 'early CodeQL' | cut -c12-20,21-170)
 # PR table
 cd "$REPO" || exit 1
-gh -R "$R" pr list --state open --limit 50 --json number,headRefOid,labels,title \
+gh -R "$R" pr list --state open --limit 10000 --json number,headRefOid,labels,title \
   -q '.[]|"\(.number) \(.headRefOid) \([.labels[].name|sub("autopilot:";"")]|join(",")) \(.title[0:60])"' > $D/prs.new 2>/dev/null || { echo "gh pr list failed"; exit 1; }
+# gh paginates up to its requested bound. Hitting the bound is incomplete,
+# never an apparently complete table. Independently refresh the current slot.
+[ "$(wc -l < "$D/prs.new")" -lt 10000 ] || { echo 'open PR inventory exceeded collection bound' >&2; exit 1; }
+if [ -n "$slot" ]; then
+  slot_row=$(gh pr view "$slot" -R "$R" --json number,state,headRefOid,labels,title \
+    --jq 'select(.state=="OPEN")|"\(.number) \(.headRefOid) \([.labels[].name|sub("autopilot:";"")]|join(",")) \(.title[0:60])"') || { echo 'current slot observation unavailable' >&2; exit 1; }
+  read -r slot_n slot_h slot_labels slot_title <<< "$slot_row"
+  [[ "$slot_n" = "$slot" && "$slot_h" =~ ^[0-9a-f]{40}$ && "$slot_row" != *$'\n'* ]] || { echo 'current slot missing, closed or malformed' >&2; exit 1; }
+  awk -v n="$slot" '$1!=n' "$D/prs.new" > "$D/prs.new.tmp" && mv "$D/prs.new.tmp" "$D/prs.new" || exit 1
+  printf '%s\n' "$slot_row" >> "$D/prs.new" || exit 1
+fi
 changed=$(diff <(cut -d' ' -f1-3 $D/prs.old 2>/dev/null) <(cut -d' ' -f1-3 $D/prs.new) | grep -E '^[<>]' | awk '{print $2}' | sort -un | tr '\n' ' ')
 todo=""
 while read -r n h l t; do
@@ -67,7 +79,10 @@ for f in $A/baloot-runs/prep*/repo/.autopilot/NO_TASK.md; do [ -f "$f" ] || cont
 Q=$S/priority-queue; qk=$(ls $Q | md5sum | cut -c1-12)
 if [ "$(cat $D/queue-key 2>/dev/null)" != "$qk" ] || [ -n "$(echo "$events" | grep 'merged (')" ]; then
   n=0; for f in "$Q"/*.md; do [ -e "$f" ] || continue; grep -q '^GATE-A1-DONE:' "$f" && continue; ok=1
-    for g in $(grep -m1 '^GATE-MERGED:' "$f" | cut -d: -f2); do [ "$(gh pr view "$g" -R $R --json state --jq .state 2>/dev/null)" = MERGED ] || ok=0; done
+    for g in $(grep -m1 '^GATE-MERGED:' "$f" | cut -d: -f2); do
+      gate_state=$(gh pr view "$g" -R "$R" --json state --jq .state) || { echo "queue readiness unavailable for #$g" >&2; exit 1; }
+      case "$gate_state" in MERGED) ;; OPEN|CLOSED) ok=0 ;; *) echo "queue readiness malformed for #$g" >&2; exit 1 ;; esac
+    done
     [ $ok = 1 ] && n=$((n+1)); done; echo "$n" > $D/queue-ready; echo "$qk" > $D/queue-key
 fi
 qr=$(cat $D/queue-ready 2>/dev/null || echo '?'); [ "$qr" != '?' ] && [ "$qr" -lt 3 ] && todo+="  QUEUE LOW ($qr ready) -> add items"$'\n'
@@ -85,7 +100,11 @@ if [ -n "$lastm" ]; then ago=$(( ($(date +%s) - $(date -d "$lastm" +%s)) / 60 ))
 # Owner request 2026-11-06: claimed work that never reached a PR (sup/lost-work.py -> baloot-state/unpushed-work.md). Only claims newer
 # than baloot-state/lost-ack alert; after re-queueing them the supervisor writes the current UTC time into lost-ack.
 lack=$(cat "$S/lost-ack" 2>/dev/null || echo 2026-11-06T00:00:00Z)
-while IFS= read -r l; do [ -n "$l" ] && todo+="  $l -> check main/open PRs, re-queue, tell the owner; then date -u +%Y-%m-%dT%H:%M:%SZ > baloot-state/lost-ack"$'\n'; done < <(timeout 60 python3 "$A/sup/lost-work.py" "$lack" 2>/dev/null | grep '^LOST' | cut -c1-170)
+lost=$(timeout 60 python3 "$A/sup/lost-work.py" "$lack" 2>&1); lost_rc=$?
+if [ "$lost_rc" != 0 ]; then
+  printf 'lost-work observation unavailable (rc=%s): %s\n' "$lost_rc" "$lost" >&2; exit 1
+fi
+while IFS= read -r l; do [ -n "$l" ] && todo+="  $l -> check main/open PRs, re-queue, tell the owner; then date -u +%Y-%m-%dT%H:%M:%SZ > baloot-state/lost-ack"$'\n'; done < <(printf '%s\n' "$lost" | grep '^LOST' | cut -c1-170)
 if [ -n "$todo" ]; then echo "TODO:" && printf '%s' "$todo" || exit 1; else echo "NO ACTION NEEDED" || exit 1; fi
 # No cursor or follow-up acknowledgement is installed until the entire report
 # has reached the caller. Appends beyond the captured byte size remain pending.

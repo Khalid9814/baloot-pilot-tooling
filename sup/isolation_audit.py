@@ -123,16 +123,20 @@ def access_events(directory, config, mode):
     if start is None:
         for p in paths:
             for line in p.read_text().splitlines():
-                if '"/run/iso-agent-start"' in line and re.search(r'= \d+', line):
+                # argv, failed attempts and paths merely containing the marker
+                # are not the successful open of the mounted handoff object.
+                if (re.match(r'^\d+\.\d+ (?:open|openat|openat2)\(',line) and
+                        re.search(r'"/run/iso-agent-start"(?:,|\))',line) and
+                        re.search(r' = [0-9]+</run/iso-agent-start>$',line)):
                     timestamp = float(line.split()[0])
-                    start = timestamp if start is None else min(start, timestamp)
+                    start=timestamp if start is None else min(start,timestamp)
     if start is None:
         return [], False
     setup_records = bwrap_setup_records(paths) if mode in ('enforce', 'prove') else set()
     events = []
     for p in paths:
         for line in p.read_text().splitlines():
-            if not re.match(r'^\d+\.\d+ ', line) or float(line.split()[0]) < start:
+            if not re.match(r'^\d+\.\d+ ', line):
                 continue
             call = re.match(r'^\d+\.\d+ (open|openat|openat2|connect|execve|execveat|kill|tkill|tgkill|pidfd_send_signal)\(', line)
             if not call:

@@ -65,6 +65,7 @@ def check_revision(metadata, body, context, agent):
 
 
 def position_directory(directory, agent, number):
+    """Resolve revision artifacts, retaining compatibility with flat old rounds."""
     directory = Path(directory)
     nested = directory/agent.lower()
     return nested if number > 1 and nested.exists() else directory
@@ -143,7 +144,8 @@ def verify_audit(directory, sid, base, scope, final, owner=None):
         bodies = position_checks(d, base, n, reject=False)
         if n == 1:
             for agent in ('codex', 'claude'):
-                pa.require(pa.sha(directory/(agent+'-position.md')) == pa.sha(d/(agent+'-position.md')),
+                pa.require(pa.sha(position_directory(directory, agent, 1)/(agent+'-position.md')) ==
+                           pa.sha(position_directory(d, agent, n)/(agent+'-position.md')),
                            'initial position changed')
         else:
             context = json.loads((d/'revision.json').read_text())
@@ -151,7 +153,7 @@ def verify_audit(directory, sid, base, scope, final, owner=None):
             if not legacy:
                 latest = dict(previous)
                 for agent in ('Codex', 'Claude'):
-                    work = d/agent.lower()
+                    work = position_directory(d, agent, n)
                     pa.require((work/'inputs.md').read_bytes() == (directory/'inputs.md').read_bytes(),
                                'agent revision inputs changed')
                     pa.require(json.loads((work/'revision.json').read_text()) ==
@@ -167,6 +169,9 @@ def verify_audit(directory, sid, base, scope, final, owner=None):
         pa.require(row['status'] == expected_status, 'debate round status changed')
         pa.require(json.loads((d/'status.json').read_text()) == row, 'round status receipt changed')
         previous = bodies
+    if final is None and audit['resolution'] == 'consensus':
+        pa.require(rows[-1]['status'] == 'agreed' and resolved(bodies, scope, legacy), 'debate has no consensus')
+        return bodies
     if final is None or audit['resolution'] == 'owner':
         if final is None:
             pa.require(len(rows) == MAX_ROUNDS, 'owner wait requires five rounds')

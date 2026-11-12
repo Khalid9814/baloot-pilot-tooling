@@ -89,6 +89,7 @@ def check(directory, sid, packet, base, comment, owner_source, require_candidate
     The caller controls the evidence directory and comment acquisition. Never
     trust a comment URL alone, nor agent-written local copies of a posted assent.
     """
+    from agreement_debate import position_directory
     directory, packet = Path(directory), Path(packet)
     require(not directory.is_symlink(), 'agreement directory is a symlink')
     inputs, body = document(directory / 'inputs.md')
@@ -140,8 +141,9 @@ def check(directory, sid, packet, base, comment, owner_source, require_candidate
     run_ids, instances = set(), set()
     for agent in ('Claude', 'Codex'):
         name = agent.lower() + '-position.md'
-        position, text = document(directory / name)
-        expected_compared[name] = sha(directory / name)
+        work = position_directory(directory, agent, 1)
+        position, text = document(work / name)
+        expected_compared[name] = sha(work / name)
         require(position.get('author') == agent and position.get('fresh') is True,
                 'position must be fresh and authored by ' + agent)
         require(position.get('role') == 'independent-position' and position.get('attestation') == ATTESTATION,
@@ -150,7 +152,7 @@ def check(directory, sid, packet, base, comment, owner_source, require_candidate
         require(position.get('instance_id') and position.get('time'), 'position missing instance/time')
         require(position['instance_id'] not in instances, 'positions share an instance')
         instances.add(position['instance_id'])
-        evidence = directory / (agent.lower() + '-isolation')
+        evidence = work / (agent.lower() + '-isolation')
         receipt = verify(evidence)
         cfg = json.loads((evidence / 'config.json').read_text())
         require(receipt['run_id'] == position.get('run_id') and receipt['run_id'] not in run_ids,
@@ -166,7 +168,7 @@ def check(directory, sid, packet, base, comment, owner_source, require_candidate
         require(cfg.get('extra_mounts', []) == [], 'position has extra readable paths')
         require(set(cfg['hosts']) <= POSITION_HOSTS | {'mcp.context7.com', 'api.anthropic.com'}, 'position has GitHub/undeclared network')
         require(surface_check(cfg) == {k: cfg[k] for k in ('mounts','skeleton_dirs')}, 'position surface differs from policy')
-        require((evidence/'answer.sha256').read_text().strip() == sha(directory/name), 'position output not bound to creating run')
+        require((evidence/'answer.sha256').read_text().strip() == sha(work/name), 'position output not bound to creating run')
         require(comparison.get('positions', {}).get(name) == expected_compared[name], 'comparison omits/changes a position')
         if agent == 'Codex':
             require('dry_run' not in position, 'model dry_run assertions are forbidden; pilot final-packet receipt is authoritative')

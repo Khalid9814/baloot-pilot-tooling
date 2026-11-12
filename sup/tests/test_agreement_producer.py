@@ -158,6 +158,134 @@ class ProducerTests(unittest.TestCase):
         self.assertEqual(out['status'], 'agreed', out)
         self.assertEqual(len(self.launched), 4)
 
+    def test_nested_round_two_finalizes_through_live_review_reader(self):
+        spec = importlib.util.spec_from_file_location('review_cli_nested', SUP/'agreement-producer.py')
+        cli = importlib.util.module_from_spec(spec); spec.loader.exec_module(cli)
+        self.debate_launcher(converge=2)
+        def review(directory, agent, packet):
+            assent = self.review(directory, agent, packet)
+            if agent == 'Codex':
+                return assent
+            result = subprocess.CompletedProcess([], 0, json.dumps(dict(subtype='success', result=json.dumps(assent))))
+            with patch.object(cli.subprocess, 'run', return_value=result) as run:
+                answer = cli.review_live(directory, agent, packet, 'fixture')
+            payload = json.loads(run.call_args.kwargs['input'].split('\n', 1)[1])
+            for author in ('codex', 'claude'):
+                self.assertIn('APPROACH: shared', payload['documents'][author+'-position.md'])
+                self.assertFalse((directory/'round-2'/(author+'-position.md')).exists())
+            return answer
+        self.p.review = review
+        out = self.produce()
+        self.assertEqual(out['status'], 'agreed', out)
+        self.assertEqual(len(self.launched), 4)
+        self.p.validate(self.agreements/'S1', self.slice, self.p.packet_path(self.slice))
+
+    def failed_consensus(self):
+        self.debate_launcher(converge=2)
+        def fail(directory, agent, packet):
+            raise FileNotFoundError(str(directory/'round-2/codex-position.md'))
+        self.p.review = fail
+        out = self.produce()
+        self.assertEqual(out['status'], 'failed', out)
+        self.assertEqual(out['rounds'][-1]['status'], 'agreed')
+        self.assertFalse(self.reviewed)
+        self.p.review = self.review
+        return out
+
+    def test_retry_resumes_retained_consensus_without_position_model_runs(self):
+        first = self.failed_consensus()
+        root = Path(first['directory'])
+        saved = ap.debate.inventory(root/'round-2')
+        with patch.object(self.p, 'launch', side_effect=AssertionError('must reuse retained positions')):
+            out = self.produce(retry=True)
+        self.assertEqual(out['status'], 'agreed', out)
+        self.assertEqual(out['directory'], first['directory'])
+        self.assertEqual(len(self.launched), 4)
+        self.assertEqual(self.reviewed, ['Codex', 'Claude'])
+        self.assertEqual(saved, ap.debate.inventory(root/'round-2'))
+        self.p.validate(self.agreements/'S1', self.slice, self.p.packet_path(self.slice))
+
+    def test_consensus_resume_rechecks_nested_round_before_any_model_call(self):
+        first = self.failed_consensus()
+        root = Path(first['directory'])
+        (root/'round-2/codex/codex-position.md').write_text('tampered')
+        with patch.object(self.p, 'launch', side_effect=AssertionError('no new positions')):
+            out = self.produce(retry=True)
+        self.assertEqual(out['status'], 'failed', out)
+        self.assertIn('debate round changed files', out['reason'])
+        self.assertEqual(out['directory'], first['directory'])
+        self.assertFalse(self.reviewed)
+        self.assertFalse(self.posted)
+
+    def test_nested_positions_verify_after_sealed_replay_and_detect_tampering(self):
+        from plan_agreement import sealed_directory
+        self.debate_launcher(converge=2)
+        out = self.produce()
+        self.assertEqual(out['status'], 'agreed', out)
+        class Provider:
+            inputs = {}
+            def file(self, path): return Path(path).read_bytes()
+        provider = Provider()
+        with sealed_directory(provider, self.agreements/'S1') as replay:
+            self.p.validate(replay, self.slice, replay/'packet.md')
+            answer = replay/'round-2/claude/claude-position.md'
+            self.assertTrue(answer.is_file())
+            self.assertIn('round-2/claude/claude-position.md', json.loads(next(
+                raw for key, raw in provider.inputs.items() if key.startswith('agreement-inventory:'))))
+            answer.write_text('tampered')
+            with self.assertRaisesRegex(ValueError, 'debate round changed files'):
+                self.p.validate(replay, self.slice, replay/'packet.md')
+
+    def test_legacy_flat_revision_rounds_still_verify_and_review(self):
+        from isolation_audit import access_events, seal
+        self.debate_launcher(converge=2)
+        out = self.produce()
+        self.assertEqual(out['status'], 'agreed', out)
+        root = Path(out['directory']); d = root/'round-2'
+        # Reconstruct the old simultaneous flat revision protocol, with its
+        # original shared revision context and freshly sealed fixture receipts.
+        for agent in ('Codex', 'Claude'):
+            name = agent.lower()
+            work = ap.debate.position_directory(d, agent, 2)
+            shutil.copyfile(work/(name+'-position.md'), d/(name+'-position.md'))
+            ev = d/(name+'-isolation')
+            shutil.copytree(work/(name+'-isolation'), ev)
+            cfg = json.loads((ev/'config.json').read_text())
+            cfg['position']['revision_sha256'] = pa.sha(d/'revision.json')
+            (ev/'config.json').write_text(json.dumps(cfg))
+            old = self.fixture.d
+            try:
+                self.fixture.d = d; self.fixture.reseal(agent)
+            finally:
+                self.fixture.d = old
+            meta, _ = pa.document(d/(name+'-position.md'))
+            rows = [json.loads(line) for line in (ev/'proxy.jsonl').read_text().splitlines()]
+            for row in rows: row['run_id'] = meta['run_id']
+            (ev/'proxy.jsonl').write_text(''.join(json.dumps(row)+'\n' for row in rows))
+            _, complete = access_events(ev, cfg, 'prove')
+            seal(ev, cfg, meta['run_id'], 'prove', 0, complete)
+            shutil.rmtree(work)
+        audit = json.loads((root/'debate.json').read_text()); audit.pop('protocol')
+        for row in audit['rounds']:
+            r = root/('round-'+str(row['round']))
+            row['files'] = ap.debate.inventory(r)
+            ap.atomic_json(r/'status.json', row)
+        ap.atomic_json(root/'debate.json', audit)
+        comparison, body = pa.document(root/'comparison.md')
+        comparison['debate_sha256'] = pa.sha(root/'debate.json')
+        doc(root/'comparison.md', comparison, body)
+        metadata, _ = pa.document(root/'agreement.md')
+        metadata['comparison_sha256'] = pa.sha(root/'comparison.md')
+        self.publish(root, metadata)
+        self.p.validate(root, self.slice, root/'packet.md')
+        spec = importlib.util.spec_from_file_location('review_cli_flat', SUP/'agreement-producer.py')
+        cli = importlib.util.module_from_spec(spec); spec.loader.exec_module(cli)
+        result = subprocess.CompletedProcess([], 0, json.dumps(dict(subtype='success', result='{}')))
+        with patch.object(cli.subprocess, 'run', return_value=result) as run:
+            cli.review_live(root, 'Claude', root/'packet.md', 'fixture')
+        payload = json.loads(run.call_args.kwargs['input'].split('\n', 1)[1])
+        self.assertIn('APPROACH: shared', payload['documents']['codex-position.md'])
+
     def test_explicit_reciprocal_adoption_converges_without_swapping(self):
         self.debate_launcher(converge=99, adopt=True)
         out = self.produce()

@@ -43,20 +43,24 @@ def run(command, payload=None, timeout=1800, env=None):
 def review_live(directory, agent, packet, model):
     """Fresh reconciliation sessions. These are NOT independent positions."""
     from packet_agreement import sha
+    from agreement_debate import position_directory
     documents = {name:(directory/name).read_text() for name in
-                 ('inputs.md', 'codex-position.md', 'claude-position.md', 'candidate-packet.md', 'original-packet.md')
+                 ('inputs.md', 'candidate-packet.md', 'original-packet.md')
                  if (directory/name).exists()}
+    number, latest = 1, directory
     owner_selected = False
     if (directory/'debate.json').exists():
         audit = json.loads((directory/'debate.json').read_text())
-        latest = directory/('round-'+str(len(audit['rounds'])))
-        for name in ('codex-position.md', 'claude-position.md'):
-            documents[name] = (latest/name).read_text()
+        number = len(audit['rounds'])
+        latest = directory/('round-'+str(number))
         if audit.get('owner_selection'):
             documents['owner-selection'] = json.dumps(audit['owner_selection'])
             for name in ('owner-A.md', 'owner-B.md'):
                 documents[name] = (directory/name).read_text()
             owner_selected = True
+    for author in ('Codex', 'Claude'):
+        name = author.lower()+'-position.md'
+        documents[name] = (position_directory(latest, author, number)/name).read_text()
     documents = {name:'\n'.join(line for line in position_content(text).splitlines()
                               if not line.startswith('EXPECTED_FILES:')) if name.endswith('-position.md') else text
                  for name, text in documents.items()}
@@ -117,7 +121,7 @@ def main():
     p.add_argument('--chain', type=Path, default=TASKS/'owner-answers.chain.tsv')
     p.add_argument('--codex-model', default='gpt-6-luna')
     p.add_argument('--claude-model', default='sonnet')
-    p.add_argument('--retry', action='store_true', help='new round after a failed/escalated attempt; never overwrites positions')
+    p.add_argument('--retry', action='store_true', help='retry failed/escalated attempt; retained consensus resumes without new positions')
     p.add_argument('--config', type=Path, default=TASKS/'agree/producer-config.json')
     for key in ('position', 'review', 'publish', 'comment', 'dry-run', 'plan-next'):
         p.add_argument('--'+key+'-command-json')

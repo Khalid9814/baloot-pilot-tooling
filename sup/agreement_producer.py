@@ -291,7 +291,10 @@ class Producer:
                 pass
         last = rounds/'last.json'
         previous = json.loads(last.read_text()) if last.exists() else None
-        resume = bool(previous and previous['signature'] == signature and previous['status'] == 'owner-decision')
+        same = bool(previous and previous['signature'] == signature)
+        consensus_resume = bool(same and previous['status'] == 'failed' and previous.get('rounds') and
+                                previous['rounds'][-1]['status'] == 'agreed')
+        resume = bool(same and previous['status'] == 'owner-decision') or consensus_resume
         if previous and not retry and previous['signature'] == signature and previous['status'] == 'escalated':
             return previous
         directory = Path(previous['directory']) if resume else rounds/('round-'+uuid.uuid4().hex)
@@ -302,7 +305,7 @@ class Producer:
         status = dict(previous) if resume else dict(status='failed', directory=str(directory), signature=signature,
                                                    slice_id=sid, plan_scope=scope, rounds=[])
         active = directory
-        awaiting_owner = resume
+        awaiting_owner = resume and not consensus_resume
         try:
             if scope['error']: raise Disagreement(scope['error'])
             inputs = build_inputs(s, evidence, self.base, self.owner_source, self.primary_source)
@@ -311,15 +314,25 @@ class Producer:
             if resume:
                 audit = json.loads((directory/'debate.json').read_text())
                 awaiting_owner = False
-                debate.verify_audit(directory, sid, self.base, scope, None)
-                awaiting_owner = True
-                decision = debate.selection(self.owner, sid, directory)
-                if decision is None:
-                    self.queue_owner(directory, sid, status)
-                    atomic_json(directory/'status.json', status); atomic_json(last, status)
-                    return status
-                awaiting_owner = False
-                bodies = position_checks(directory/'round-5', self.base, 5, reject=False)
+                pa.require(audit['slice'] == s and audit['rounds'] == status['rounds'] and
+                           pa.document(directory/'inputs.md')[0] == inputs, 'saved debate inputs/slice/rounds differ')
+                bodies = debate.verify_audit(directory, sid, self.base, scope, None)
+                decision = None
+                if consensus_resume:
+                    pa.require(audit['resolution'] == 'consensus', 'saved debate is not consensus')
+                    # Resume the pre-assent failure without replacing any later
+                    # finalization or publication evidence from another attempt.
+                    pa.require(not any((directory/name).exists() for name in
+                               ('codex-assent.md', 'claude-assent.md', 'packet.md', 'comparison.md',
+                                'agreement.md', 'publication.json')), 'saved finalization already started')
+                else:
+                    awaiting_owner = True
+                    decision = debate.selection(self.owner, sid, directory)
+                    if decision is None:
+                        self.queue_owner(directory, sid, status)
+                        atomic_json(directory/'status.json', status); atomic_json(last, status)
+                        return status
+                    awaiting_owner = False
             else:
                 write_doc(directory/'inputs.md', inputs)
                 sources.snapshot_evidence(directory, inputs, self.primary_source)
@@ -342,7 +355,7 @@ class Producer:
                             sources.snapshot_evidence(work, inputs, self.primary_source)
                             latest = dict(bodies)
                             if agent == 'Claude':
-                                latest['Codex'] = pa.document(active/'codex/codex-position.md')[1]
+                                latest['Codex'] = pa.document(debate.position_directory(active, 'Codex', number)/'codex-position.md')[1]
                             atomic_json(work/'revision.json', dict(round=number, positions=latest, pilot_scope=scope))
                         try:
                             self.launch(work, agent)
@@ -414,7 +427,10 @@ class Producer:
                     raise Disagreement(agent+' did not explicitly assent to the final bytes: '+json.dumps(review))
             # No final exists until both fixed positions and explicit assents exist.
             with (directory/'packet.md').open('x') as out: out.write(proposal)
-            compared = {name:pa.sha(directory/name) for name in ('codex-position.md', 'claude-position.md', 'candidate-packet.md') if (directory/name).exists()}
+            compared = {agent+'-position.md': pa.sha(debate.position_directory(directory, agent, 1)/(agent+'-position.md'))
+                        for agent in ('codex', 'claude')}
+            if (directory/'candidate-packet.md').exists():
+                compared['candidate-packet.md'] = pa.sha(directory/'candidate-packet.md')
             comparison = dict(inputs_sha256=pa.sha(directory/'inputs.md'), packet_sha256=pa.sha(proposed),
                               positions={k:v for k,v in compared.items() if k != 'candidate-packet.md'},
                               compared=compared, resolution='owner' if decision else 'consensus', reviews=reviews,
@@ -472,7 +488,7 @@ class Producer:
                 return status
             parts = [sid+' '+status['status']+': '+reason, 'Round: '+str(directory)]
             for agent in ('Codex', 'Claude'):
-                p = directory/(agent.lower()+'-position.md')
+                p = debate.position_directory(directory, agent, 1)/(agent.lower()+'-position.md')
                 parts.append('\n## '+agent+' position\n'+(p.read_text() if p.exists() else 'Not available; no position was invented.'))
             escalation.write_text('\n'.join(parts)+'\n')
         status['rejected_answers'] = {str(p.relative_to(directory)): pa.sha(p) for p in sorted(directory.rglob('*-position.rejected*.md'))

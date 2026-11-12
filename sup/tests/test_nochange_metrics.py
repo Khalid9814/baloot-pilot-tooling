@@ -12,6 +12,8 @@ class NochangeMetricsTest(unittest.TestCase):
         lines = []
         for i in range(10):
             lines.append(f'2026-11-11T11:{i:02}:00Z [prep1] fixing PR #{100+i} (round 1, effort high) in /tmp/run')
+        # F243: starts alone do not establish completed denominator rounds.
+        lines += [f'2026-11-11T11:{i:02}:20Z [prep1] PR #{100+i} fixed; pre-reviewing' for i in range(10) if i not in (1,2)]
         lines += [
             '2026-11-11T11:01:30Z [prep1] NOCHANGE class=UNCLASSIFIED pr=101 round=1 agent_minutes=1.5',
             '2026-11-11T11:02:30Z [prep1] NOCHANGE class=main pr=102 round=1 agent_minutes=2',

@@ -12,7 +12,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-DEVTOOLS = Path(os.environ.get('B6_DEVTOOLS', '/home/khalid/work/codex-tasks/devtools'))
+DEVTOOLS = Path(os.environ.get('B6_DEVTOOLS', str(Path(os.environ.get('PILOT_TEST_TOOLS_ROOT', '/home/khalid/work/codex-tasks')) / 'devtools')))
 sys.path.insert(0, str(DEVTOOLS))
 _spec = importlib.util.spec_from_file_location('audit8_b6_gate_under_test', DEVTOOLS / 'gate.py')
 g = importlib.util.module_from_spec(_spec); sys.modules[_spec.name] = g; _spec.loader.exec_module(g)

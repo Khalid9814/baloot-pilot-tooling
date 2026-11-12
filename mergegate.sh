@@ -8,34 +8,16 @@
 # Returns 0 = all met (GATE_SHA set), 1 = waiting (re-checked next tick), 2 = PR sent back (caller exits).
 
 bot_state() { # pr sha -> clean | findings | none
-  gh api "repos/$R/issues/$1/comments?per_page=100" --paginate \
-    --jq '.[] | select(.user.login == "chatgpt-codex-connector[bot]") | .body' 2>/dev/null |
+  gh api "repos/$R/issues/$1/comments?per_page=100" --paginate --slurp 2>/dev/null |
     python3 -c '
-import json, re, sys
-sha = sys.argv[1]; state = "none"; data = sys.stdin.read()
-for m in re.finditer(r"codex-review-state:v1 (\{.*?\})\s*-->", data):
-    try: cr = json.loads(m.group(1)).get("code_review", {})
-    except Exception: continue
-    if cr.get("commit_sha") == sha:
-        # Supervisor 2026-10-25 (#1586): only a COMPLETED review with an explicit false is clean;
-        # a running/pending summary (has_any_findings null) means the bot has not finished.
-        # Supervisor 2026-10-28 (#1695): the bot edits ONE state comment in place and has_any_findings is sticky
-        # across heads; judge by has_unresolved_findings (fall back to has_any_findings only when it is absent).
-        unres = cr.get("has_unresolved_findings", cr.get("has_any_findings"))
-        if unres is True:
-            state = "findings"
-        elif cr.get("status") == "completed" and unres is False:
-            state = "clean"
-        else:
-            state = "none"
-# Supervisor 2026-11-06 (#1957 held the merge slot 60+ min): the bot now finishes with status completed but
-# has_unresolved_findings null; its receipt comment for the exact commit is then the clean signal.
-if state == "none":
-    for blk in data.split("codex-review-receipt:v1")[1:]:
-        m2 = re.search(r"Reviewed commit:\*\*\s*`([0-9a-f]{7,40})`", blk)
-        if m2 and sha.startswith(m2.group(1)) and "find any major issues" in blk.split("codex-review-state:v1")[0]:
-            state = "clean"
-print(state)' "$2"
+import json,sys
+sys.path.insert(0,sys.argv[1]+"/sup")
+from merge_producer import bot_verdict
+try:
+    pages=json.load(sys.stdin)
+    comments=[c for page in pages for c in (page if isinstance(page,list) else [page])]
+    print(bot_verdict(comments,sys.argv[2]))
+except (ValueError,KeyError,TypeError):print("none")' "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" "$2"
 }
 
 review_state() { # pr sha -> "PASS <url>" | "CHANGES <url>" | "none" | "error" (latest independent marker for the exact sha)

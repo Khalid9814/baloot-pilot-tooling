@@ -23,9 +23,11 @@ def comment(status, findings=None, receipt=True, head=HEAD, cid=2, stamp='2026-1
 
 class BotAttempt(unittest.TestCase):
     def shell(self, comments):
-        script = '''D="$1"; R=fixture
+        # Cloud caller sets A, not D: shared bot adjudication resolves its own source.
+        script = '''set -u
+A="$1"; unset D; R=fixture
 gh() { cat "$BOT_COMMENTS"; }
-source "$D/mergegate.sh"
+source "$A/mergegate.sh"
 bot_state 7 "$2"
 '''
         import tempfile
@@ -58,6 +60,15 @@ bot_state 7 "$2"
         pending['created_at'] = '2026-11-12T00:00:00Z'
         old = comment('completed', False, cid=2, stamp='2026-11-12T00:01:00Z')
         self.assertEqual(self.shell([pending, old]), 'none')
+
+    def test_completed_null_state_accepts_only_later_full_head_receipt(self):
+        state=comment('completed',receipt=False,cid=1)
+        receipt=comment('completed',cid=2,stamp='2026-11-12T00:03:00Z')
+        receipt['body']=receipt['body'].split('-->\n',1)[1]
+        self.assertEqual(self.shell([state,receipt]),'clean')
+        self.assertTrue(source_pass(state,HEAD,'Codex',[state,receipt]))
+        receipt['body']=receipt['body'].replace(HEAD,HEAD[:8])
+        self.assertEqual(self.shell([state,receipt]),'none')
 
     def test_a1_10_receipt_before_latest_state_cannot_certify_it(self):
         old = comment('completed')['body']

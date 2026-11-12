@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
-SOURCE=Path(os.environ.get('B4_CMDLINK','/home/khalid/work/codex-tasks/sknana-tools/cmdlink.sh'))
+SOURCE=Path(os.environ.get('B4_CMDLINK', str(Path(os.environ.get('PILOT_TEST_TOOLS_ROOT', '/home/khalid/work/codex-tasks')) / 'sknana-tools/cmdlink.sh')))
 
 class SyncTests(unittest.TestCase):
     def fixture(self,p):

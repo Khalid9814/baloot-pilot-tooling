@@ -18,7 +18,7 @@ def source_ref(c,n):
     return dict(published_url=url,published_sha256=sha(c['body'].encode()),comment_id=cid,updated_at=stamp)
 
 
-def source_pass(c,head,agent):
+def source_pass(c,head,agent,comments=None):
     body=c.get('body','')
     if agent not in ('Claude','Codex'):return False
     if agent=='Claude':
@@ -31,19 +31,36 @@ def source_pass(c,head,agent):
     slot=re.search(r'^Codex autopilot review on head `'+re.escape(head)+r'`:',body)
     if slot:return first_verdict(body)=='APPROVE'
     if c.get('user',{}).get('login')!=BOT:return False
+    return bot_verdict(comments if comments is not None else [c],head)=='clean'
+
+
+def bot_verdict(comments,head):
+    """F010: latest edited attempt governs; only its completed full-head proof passes."""
     states=[]
-    for m in re.finditer(r'codex-review-state:v1 (\{.*?\})\s*-->',body):
-        cr=json.loads(m[1]).get('code_review',{})
-        if cr.get('commit_sha')==head:states.append(cr)
-    if states:
-        cr=states[-1];unresolved=cr.get('has_unresolved_findings',cr.get('has_any_findings'))
-        if unresolved is True:return False
-        if cr.get('status')=='completed' and unresolved is False:return True
-    # Existing bot receipt fallback when its completed summary leaves findings null.
-    for block in body.split('codex-review-receipt:v1')[1:]:
-        m=re.search(r'Reviewed commit:\*\*\s*`([0-9a-f]{7,40})`',block)
-        if m and head.startswith(m[1]) and 'find any major issues' in block.split('codex-review-state:v1')[0]:return True
-    return False
+    for c in comments:
+        if c.get('user',{}).get('login')!=BOT:continue
+        for m in re.finditer(r'codex-review-state:v1 (\{.*?\})\s*-->',c.get('body','')):
+            try:cr=json.loads(m[1]).get('code_review',{})
+            except (ValueError,TypeError,AttributeError):continue
+            if cr.get('commit_sha')==head:
+                states.append((c,m.end(),cr))
+    if not states:return 'none'
+    c,end,cr=max(states,key=lambda x:(utc(x[0].get('updated_at',x[0]['created_at'])),x[0]['id'],x[1]))
+    unresolved=cr.get('has_unresolved_findings',cr.get('has_any_findings'))
+    if unresolved is True:return 'findings'
+    if cr.get('status')!='completed':return 'none'
+    if unresolved is False:return 'clean'
+    stamp=utc(c.get('updated_at',c['created_at']))
+    for receipt in comments:
+        if receipt.get('user',{}).get('login')!=BOT:continue
+        body=receipt.get('body','')
+        if receipt is c:body=body[end:]
+        elif utc(receipt['created_at'])<stamp:continue
+        for block in body.split('codex-review-receipt:v1')[1:]:
+            block=block.split('codex-review-state:v1')[0]
+            m=re.search(r'Reviewed commit:\*\*\s*`([0-9a-f]{40})`',block)
+            if m and m[1]==head and 'find any major issues' in block:return 'clean'
+    return 'none'
 
 
 def first_verdict(body):
@@ -61,10 +78,10 @@ def latest_source(comments,head,agent):
         else:
             bound=(re.search(r'^Codex autopilot (?:pre-review \([^\n]+\)|review) on head `'+re.escape(head)+r'`',body) or
                    (c.get('user',{}).get('login')==BOT and
-                    (head in body or any(head.startswith(h) for h in re.findall(r'Reviewed commit:\*\*\s*`([0-9a-f]{7,40})`',body)))))
+                    'codex-review-state:v1' in body and head in body))
         if bound:
             candidates.append(c)
-    return max(candidates,key=lambda c:(utc(c['created_at']),c['id'])) if candidates else None
+    return max(candidates,key=lambda c:(utc(c.get('updated_at',c['created_at']) if c.get('user',{}).get('login')==BOT else c['created_at']),c['id'])) if candidates else None
 
 
 def validate_authored(value,pr):
@@ -85,7 +102,7 @@ def produce(state,n,head,pr=None,plan_path=None):
     if verdict!='PASS':raise ValueError('producer needs current-head Claude PASS')
     claude=next(c for c in comments if c.get('html_url')==url)
     codex=latest_source(comments,head,'Codex')
-    if not codex or not source_pass(codex,head,'Codex'):
+    if not codex or not source_pass(codex,head,'Codex',comments):
         raise ValueError('producer needs latest current-head Codex PASS')
     sources={agent:source_ref(c,n) for agent,c in [('Claude',claude),('Codex',codex)]}
     # Task identity uses the same retained packet/title/branch rules as completion.

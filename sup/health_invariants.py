@@ -38,7 +38,7 @@ def parse_deps(text):
     """Parse unique tool observations; malformed or duplicate lines are errors."""
     out = {}
     for ln in text.splitlines():
-        if not ln.strip():continue
+        if not ln.strip() or ln.lstrip().startswith('#'):continue
         m = re.fullmatch(r"([A-Za-z0-9._-]+) (present|missing)", ln.strip())
         if not m or m[1] in out:raise ValueError('invalid/duplicate host dependency observation')
         out[m[1]]=m[2]

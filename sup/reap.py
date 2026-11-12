@@ -248,6 +248,8 @@ def orphans(dry, now=None, ps=None, unit_state=unit_active_since, kill=None):
         else:
             # cwd is not a pilot launch receipt: manual reviews stay protected.
             continue
+        if not why and cwd.endswith(' (deleted)'):
+            why='owned pilot cwd was deleted'
         if not why:
             continue
         line = f"termination requested for PID {pid} (age {(now - start) / 3600:.1f} h; {why}): {' '.join(argv)[:160]}"

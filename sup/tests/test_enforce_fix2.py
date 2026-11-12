@@ -149,7 +149,9 @@ class Publication(unittest.TestCase):
 
     def test_github_watchdog_step_runs_even_when_owner_scan_fails(self):
         lines=(SUP.parent/'watchdog.sh').read_text().splitlines()
-        calls='\n'.join(l for l in lines if l.startswith('timeout 300 '))
+        # F226: execute the current independent service submissions.
+        text='\n'.join(lines)
+        calls=text[text.index('submit() {'):text.index('exit 0',text.index('submit() {'))]
         with tempfile.TemporaryDirectory() as d:
             # Execute the actual two watchdog dispatch lines; fixture timeout
             # simulates the first command failing and records the second.

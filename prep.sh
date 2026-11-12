@@ -165,7 +165,10 @@ nochange_main_defect() { # 0 ONLY for complete recognised evidence reproduced on
     esac
   done <<< "$plan"
   if grep -qE '^ *not ok [0-9]+ - ' "$ev"; then
-    gate_tap_same_failures "$ev" "$W/pin-all-base.tap" || return 1
+    # Evidence includes command headings; compare its complete TAP stream,
+    # retaining assertion diagnostics rather than treating a name as proof.
+    awk '/^TAP version 13$/ { tap=1 } tap { print } /^# duration_ms / { tap=0 }' "$ev" > "$W/pin-evidence.tap"
+    gate_tap_same_failures "$W/pin-evidence.tap" "$W/pin-all-base.tap" || return 1
   fi
   return 0
 }

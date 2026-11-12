@@ -186,6 +186,10 @@ class OverlayTests(unittest.TestCase):
         from plan_overlays import apply
         with tempfile.TemporaryDirectory() as d:
             parent=slice_('P',kind='PR',expected_files=['a','b']);children=[slice_('A',kind='PR',order=1.001,objective=parent['objective'],expected_files=['a']),slice_('B',kind='PR',order=1.002,objective=parent['objective'],expected_files=['b'])]
+            # F171: every split child retains the parent acceptance/check constraints.
+            for child in children:
+                for key in ('acceptance','check_command'):
+                    if key in parent:child[key]=copy.deepcopy(parent[key])
             p=object.__new__(LiveProvider);p.plan={'slices':[parent]};p.state=Path(d);p.inputs={};p.merged=[];p.open_prs=[]
             receipt=dict(kind='PURE_SPLIT',author={'role':'supervisor'},parent='P',objective=parent['objective'],children=children,assents=[dict(agent=x,assent='AGREE') for x in ['Claude','Codex']])
             raw=json.dumps(receipt).encode();p.read=lambda url:raw

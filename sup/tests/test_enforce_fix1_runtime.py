@@ -25,11 +25,13 @@ class RuntimeMerge(unittest.TestCase):
         self.state=self.root/'state';self.state.mkdir();(self.state/'enforce-merge-record').write_text('enforce\n');(self.state/'plan-packets').mkdir()
         (self.state/'plan-packets/S.md').write_text('TASK_CODE: S\nEXPECTED_FILES: ["a.txt"]\n')
         self.comments={}
-        self.pr=dict(number=7,state='open',title='fix (S)',body='(S)',created_at='2026-11-10T00:00:00Z',head=dict(sha=self.head,ref='topic'),base=dict(sha=self.git('rev-parse','origin/main').strip()))
+        self.pr=dict(number=7,state='open',title='fix (S)',body='(S)',created_at='2026-11-10T00:00:00Z',user=dict(login='fixture'),head=dict(sha=self.head,ref='topic',repo=dict(full_name='Khalid9814/baloot-platform')),base=dict(ref='main',repo=dict(full_name='Khalid9814/baloot-platform'),sha=self.git('rev-parse','origin/main').strip()))
         self.data=dict(pr=self.pr,comments={},files=[dict(filename=getattr(self,'fixture_path','a.txt'))])
         self.bin=self.root/'bin';self.bin.mkdir()
+        # F030: canonical origin observation; all fetches still target the local bare fixture.
+        git_shim=self.bin/'git';git_shim.write_text('#!/bin/bash\noriginal=("$@"); while [ "${1:-}" = -c ] || [ "${1:-}" = -C ]; do shift 2; done; if [ "$*" = "remote get-url origin" ]; then echo https://github.com/Khalid9814/baloot-platform.git; elif [ "${1:-}" = fetch ]; then exec /usr/bin/git -c "url.$FIXTURE_ORIGIN.insteadOf=https://github.com/Khalid9814/baloot-platform.git" "${original[@]}"; else exec /usr/bin/git "${original[@]}"; fi\n');git_shim.chmod(0o755)
         gh=self.bin/'gh';gh.write_text('#!'+sys.executable+'\n'+GH_STUB);gh.chmod(0o755)
-        self.env.update(PATH=str(self.bin)+':'+os.environ['PATH'],FIXTURE_DATA=str(self.root/'data.json'),PUT_MARKER=str(self.root/'put'),PILOT_PLAN=str(self.root/'missing'))
+        self.env.update(PATH=str(self.bin)+':'+os.environ['PATH'],FIXTURE_DATA=str(self.root/'data.json'),FIXTURE_ORIGIN=str(self.root/'origin.git'),PUT_MARKER=str(self.root/'put'),PILOT_PLAN=str(self.root/'missing'))
         self.publish()
     def git(self,*args,cwd=None):
         return subprocess.run(['git',*args],cwd=cwd or self.repo,env=self.env,check=True,capture_output=True,text=True).stdout
@@ -116,6 +118,7 @@ if method=="PATCH" and path.endswith("/pulls/7"):
  d["pr"].update(json.load(sys.stdin));Path(os.environ["FIXTURE_DATA"]).write_text(json.dumps(d));print(json.dumps(d["pr"]));sys.exit(0)
 if "/actions/runs?" in path:print("1\t10\tpull_request\t2026-11-11T00:00:00Z\tcompleted\tsuccess\tCI\turl".replace("\t","\t"))
 elif "/actions/runs/1/jobs?" in path:print("quality\tcompleted\t"+d.get("ci_conclusion","success")+"\turl")
+elif "/statuses?" in path:pass
 elif "/check-runs?" in path:pass
 elif "/rules/branches/main" in path:print(json.dumps([dict(type="required_status_checks",parameters=dict(required_status_checks=[dict(context="quality")]))]))
 elif "/issues/7/comments?" in path:print(json.dumps([d.get("head_comments",[])+[c for c in d["comments"].values() if c["issue_url"].endswith("/issues/7")]] if "--slurp" in a else d.get("head_comments",[])+[c for c in d["comments"].values() if c["issue_url"].endswith("/issues/7")]))

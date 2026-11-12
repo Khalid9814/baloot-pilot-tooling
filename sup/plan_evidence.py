@@ -109,9 +109,9 @@ class Provider:
             original=self.source_comment(value['source'])
             from merge_slot import review_reference
             review_reference(original,value['pr'])
-            if value.get('verdict')!='PASS' or not source_pass(original,value['head'],value['model']):
-                raise ValueError('translated review no longer PASS')
             comments=self.api(f'issues/{value["pr"]}/comments?per_page=100',pages=True)
+            if value.get('verdict')!='PASS' or not source_pass(original,value['head'],value['model'],comments):
+                raise ValueError('translated review no longer PASS')
             latest=latest_source(comments,value['head'],value['model'])
             if not latest or latest['id']!=original['id']:
                 raise ValueError('translated review superseded by later decision')

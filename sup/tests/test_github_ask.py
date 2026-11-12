@@ -76,9 +76,10 @@ esac
         self.assertEqual(self.req().count("## "), 1, "asked twice for the same head")
         self.assertFalse(os.path.exists(f"{self.d}/state/owner-approved-github-{PR}"), "must never record an approval")
 
-    def test_recorded_approval_for_head_skips(self):
+    def test_unverified_recorded_approval_cannot_skip(self):
         open(f"{self.d}/state/owner-approved-github-{PR}", "w").write(f"abc ledger:2026 {self.head}\n")
-        self.run_ask(); self.assertEqual(self.req(), "")
+        # F140/F141: a bare same-head marker is not chained owner authority.
+        self.run_ask(); self.assertIn(".github exact-diff", self.req())
 
     def test_changes_verdict_skips(self):
         self.verdict = "CHANGES REQUESTED"; self.write_stubs(); self.run_ask(); self.assertEqual(self.req(), "")

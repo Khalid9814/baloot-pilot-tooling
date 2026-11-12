@@ -69,6 +69,8 @@ cd "$W/repo"
 export PATH="$W/bin:$PATH"
 log() { echo "$*" >> "$W/events"; }
 mirror_esc() { :; }
+publication_gate() { return 0; } # F070/F073: shared gate dependency of self-check
+codex_run() { :; }
 gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/pr-body-current.md;; *'/files?'*) echo scripts/tool.mjs;; esac; }
 ''' + '\n. "$ROOT/gate.sh"\n' + block + '\n' + extra + '\n' + body
         p = subprocess.run(['bash', '-c', shell], env=dict(os.environ, CASE=str(self.w), ROOT=str(ROOT)), capture_output=True, text=True, timeout=60)
@@ -83,7 +85,9 @@ gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/p
         return self.run_shell('if nochange_prelaunch 42 fix; then echo launch >> "$W/events"; fi')
 
     def pinned(self):
-        self.evidence('# checks: local\n### node --test scripts/check.test.mjs\nnot ok 1 - a sufficiently long known main assertion\n### FAILED: node --test scripts/check.test.mjs\n')
+        # F084: full original diagnostics, not just an assertion-name fragment.
+        tap=subprocess.run(['/usr/bin/node','--test-isolation=none','--test','--test-reporter=tap','scripts/check.test.mjs'],cwd=self.repo,capture_output=True,text=True).stdout
+        self.evidence('# checks: local\n### node --test scripts/check.test.mjs\n'+tap+'### FAILED: node --test scripts/check.test.mjs\n')
         (self.auto / 'task-packet.md').write_text('EXPECTED_FILES:\n- scripts/tool.mjs\n- scripts/check.test.mjs\nSAFETY_CHECK: safe\n')
 
     def test_main_pinned_failure_prevents_launch_and_escalates(self):
@@ -229,9 +233,10 @@ gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/p
         self.assertIn('other.js', self.ev.read_text())
 
     def test_selfcheck_discovers_and_runs_pinned_test(self):
-        # Test pins tool by basename, through the real gate discovery.
+        # F073: self-check delegates pins to the shared base-qualified gate.
+        (self.auto/'task-packet.md').write_text('EXPECTED_FILES: scripts/tool.mjs scripts/check.test.mjs\nSAFETY_CHECK: safe\n')
         self.write('scripts/check.test.mjs', (self.repo / 'scripts/check.test.mjs').read_text() + '\n// tool.mjs\n')
-        events = self.selfcheck('codex_run() { echo repair >> "$W/events"; }')
+        events = self.selfcheck('publication_gate() { gate_pinned_tests origin/main | while read -r pin; do node --test --test-reporter=tap "$pin" || return 1; done; }; codex_run() { echo repair >> "$W/events"; }')
         self.assertIn('result=fail', events)
         self.assertIn('known main assertion', self.ev.read_text())
 
@@ -241,10 +246,11 @@ gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/p
         self.assertIn('42 nochange-owner', (self.w / 'state/ESCALATE-42').read_text())
 
     def test_real_push_boundary_refuses_failed_selfcheck(self):
+        # F076: extracted gpush needs its successful draft dependency explicitly.
         prep = (ROOT / 'prep.sh').read_text()
         push = prep.split('gpush() {', 1)[1].split('\n}\n', 1)[0]
         events = self.run_shell('if gpush origin HEAD; then echo pushed >> "$W/events"; fi',
-            'gpush() {' + push + '\n}\n' + 'author_selfcheck() { echo checked >> "$W/events"; return 1; }\n' +
+            'gpush() {' + push + '\n}\n' + 'ensure_draft() { return 0; }; publication_gate() { author_selfcheck; }; author_selfcheck() { echo checked >> "$W/events"; return 1; }\n' +
             'git() { echo git-$* >> "$W/events"; return 0; }')
         self.assertIn('checked', events)
         self.assertNotIn('git-push', events)
@@ -297,9 +303,11 @@ gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/p
         prep = (ROOT / 'prep.sh').read_text()
         mark = 'mark_prepared() {' + prep.split('mark_prepared() {', 1)[1].split('\n}\n', 1)[0] + '\n}'
         events = self.run_shell('mark_prepared 42 || :', mark + '\n' +
-            'author_selfcheck() { echo checked >> "$W/events"; return 1; }; prereview() { return 2; }')
+            # F071: mark_prepared requires completed review/publication; prereview owns self-check.
+            'author_selfcheck() { echo checked >> "$W/events"; return 1; }; prereview() { author_selfcheck; }')
         self.assertIn('checked', events)
-        self.assertNotIn('autopilot:prepared', events)
+        self.assertNotIn('--add-label autopilot:prepared', events)
+        self.assertIn('--add-label autopilot:needs-fix',events)
 
     def test_selfcheck_uses_frozen_task_packet(self):
         (self.w / 'author-packet.md').write_text((self.auto / 'task-packet.md').read_text())
@@ -338,21 +346,26 @@ gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/p
         self.evidence(self.ev.read_text() + '\nscripts/tool.mjs:1: incorrect calculation needs repair\n')
         self.assertIn('launch', self.prelaunch())
 
-    def test_early_main_and_stale_verdicts_store_signature_and_count(self):
-        prep = (ROOT / 'prep.sh').read_text()
-        flow = 'case "$_verdict" in' + prep.split('    case "$_verdict" in', 1)[1].split('    esac', 1)[0] + 'esac'
-        for verdict in ['MAIN_DEFECT', 'STALE']:
-            with self.subTest(verdict=verdict):
-                events = self.run_shell(f'_verdict={verdict}; _detail=reason; ' + flow)
-                self.assertTrue((self.w / 'state/nochange-sig-42').is_file())
-                self.assertIn('NOCHANGE class=', events)
-        self.assertIn('42 nochange-owner', (self.w / 'state/ESCALATE-42').read_text())
+    def test_early_verified_main_and_unverified_stale_preserve_accounting(self):
+        # F058: only pilot-reproduced MAIN_DEFECT is reclassified.
+        prep=(ROOT/'prep.sh').read_text()
+        flow='case "$_verdict" in'+prep.split('    case "$_verdict" in',1)[1].split('    esac',1)[0]+'esac'
+        extra='nochange_main_defect() { return 0; }; fix_escalate() { echo "escalated $*" >> "$W/events"; }'
+        events=self.run_shell('_verdict=MAIN_DEFECT; _detail=reason; '+flow,extra)
+        self.assertTrue((self.w/'state/nochange-sig-42').is_file())
+        self.assertIn('NOCHANGE class=main',events)
+        self.run_shell('_verdict=MAIN_DEFECT; _detail=reason; '+flow,extra)
+        self.assertIn('42 nochange-owner',(self.w/'state/ESCALATE-42').read_text())
+        events=self.run_shell('_verdict=STALE; _detail=reason; '+flow,extra)
+        self.assertIn('escalated unverified STALE',events)
+        self.assertEqual((self.w/'state/nochange-count-42').read_text(),'2\n')
 
-    def test_changed_head_is_not_recorded_as_early_nochange(self):
+    def test_empty_commit_is_recorded_as_early_nochange(self):
         self.git('commit', '--allow-empty', '-qm', 'agent changed head')
         events = self.run_shell('nochange_verdict_round 42 fix main')
-        self.assertFalse((self.w / 'state/nochange-sig-42').exists())
-        self.assertNotIn('NOCHANGE class=', events)
+        # F063: an empty commit is not a substantive repair.
+        self.assertTrue((self.w / 'state/nochange-sig-42').exists())
+        self.assertIn('NOCHANGE class=', events)
 
     def test_early_scope_decision_also_stores_nochange_signature(self):
         prep = (ROOT / 'prep.sh').read_text()
@@ -389,7 +402,9 @@ class Monitoring(unittest.TestCase):
             a.write_text('2026-11-11T10:00:00Z [prep1] fixing PR #42 (round 1, effort high) in /tmp/a\n2026-11-11T10:01:00Z [prep1] PR #42: fix agent did not run (INFRA, not counted)\n2026-11-11T10:02:00Z [prep1] NOCHANGE-PREVENTED reason=same-evidence pr=43\n')
             b.write_text('2026-11-11T11:00:00Z [prep2] fixing PR #42 (round 2, effort high) in /tmp/b\n2026-11-11T11:01:00Z [prep2] PR #42 fix round 2 produced no change\n2026-11-11T11:01:01Z [prep2] NOCHANGE class=UNCLASSIFIED pr=42 round=2\n')
             r = m.collect([a, b], now)
-            self.assertEqual((r['rounds'], r['nochange'], r['unclassified'], r['preventable'], r['prevented']), (2, 2, 1, 1, 1))
+            self.assertEqual((r['rounds'], r['nochange'], r['unclassified'], r['preventable'], r['prevented']), (1, 1, 1, 0, 1))
+            # F238: launcher failures are separate from completed owner rounds.
+            self.assertEqual(r['launch_failures'],1)
             self.assertEqual(r['nochange_rate'], 1)
             from sup import health_invariants as h
             # Lesson 330: only post-activation rounds of an OPEN PR escalate.
@@ -399,11 +414,11 @@ class Monitoring(unittest.TestCase):
             with patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0, '[{"number":42}]', '')):
                 alerts = h.nochange_alerts([a, b], now, state=Path(tmp))
             self.assertIn('nochange-unclassified', alerts)
-            self.assertIn('nochange-preventable', alerts)
+            self.assertNotIn('nochange-preventable', alerts)  # F238
             self.assertFalse((Path(tmp) / 'ESCALATE-42').exists())
             marker = Path(tmp) / 'nochange-owner-since'; marker.touch()
             import time
-            started = time.time() - 24 * 3600; os.utime(marker, (started, started))
+            started = now.timestamp() - 24 * 3600; os.utime(marker, (started, started))
             # Two completed no-change outcomes, in addition to a failed launch.
             with b.open('a') as log:
                 log.write('2026-11-11T11:02:00Z [prep2] NOCHANGE class=UNCLASSIFIED pr=42 round=3\n')
@@ -431,9 +446,14 @@ class Monitoring(unittest.TestCase):
             log.write_text(starts + '2026-11-11T11:00:00Z [prep1] PR #0: fix agent did not run (INFRA, not counted)\n')
             r = m.collect([log], now)
             self.assertNotIn('nochange-rate', m.alerts(r))
-            self.assertEqual(m.alerts(r)['nochange-preventable'][0], 'WARN')
+            # F238/F243: launch failures and incomplete starts cannot inflate rates.
+            self.assertNotIn('nochange-preventable',m.alerts(r))
+            self.assertEqual(r['launch_failures'],1)
+            self.assertEqual(r['incomplete'],9)
             with log.open('a') as out:
                 out.write('2026-11-11T11:01:00Z [prep1] PR #1 fix round 1 produced no change\n')
+                for i in range(2,10):out.write(f'2026-11-11T11:02:{i:02}Z [prep1] PR #{i} fixed; pre-reviewing\n')
+                out.write('2026-11-11T11:03:00Z [prep1] fixing PR #10 (round 1, effort high) in /tmp/run\n2026-11-11T11:04:00Z [prep1] NOCHANGE class=main pr=10 round=1\n')
             r = m.collect([log], now)
             self.assertEqual(m.alerts(r)['nochange-rate'][0], 'CRIT')
             self.assertEqual(m.alerts(r)['nochange-unclassified'][0], 'WARN')

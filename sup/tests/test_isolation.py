@@ -586,7 +586,8 @@ class RuntimeTests(unittest.TestCase):
         for name in ('prep.sh','baloot.sh','autopilot.sh','sup/packet-dryrun.sh'):
             for line in (SUP.parent/name).read_text().splitlines():
                 if 'codex exec' in line and not line.lstrip().startswith('#'):
-                    self.assertIn('sup/isolate.py --flow ',line)
+                    # F050: the real dry-run launcher quotes its absolute path.
+                    self.assertRegex(line,r'sup/isolate\.py[\"]? --flow ')
                     self.assertIn(' -- codex exec',line)
 
 class PublicationFlowTests(unittest.TestCase):

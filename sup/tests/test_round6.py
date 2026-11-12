@@ -129,9 +129,13 @@ class Round6(unittest.TestCase):
    p=subprocess.run(['bash','-c',script,'fixture','42','--check'],capture_output=True,text=True)
    self.assertEqual(p.returncode,1,p.stderr)
  def test_all_approval_sites_use_checked_patch_id(self):
-  for rel in ('prep.sh','baloot.sh','sup/review.sh','sup/digest.sh'):
+  for rel in ('prep.sh','baloot.sh','sup/review.sh'):
    text=(SUP.parent/rel).read_text();self.assertIn('pilot_patch_id ',text,rel)
    self.assertNotIn('| git patch-id --stable',text,rel)
+  # F121: digest has no approval authority; it consumes exact-head evidence.
+  digest=(SUP/'digest.sh').read_text()
+  self.assertIn('review-evidence.py',digest)
+  self.assertNotIn('pilot_patch_id ',digest)
  def test_rerun_runs_all_jobs_after_multiple_failures(self):
   # Execute the actual driver with a temporary runner replacing nice only.
   fake=self.root/'bin';fake.mkdir();nice=fake/'nice'

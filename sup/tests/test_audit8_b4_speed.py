@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-FILE=Path(os.environ.get('B4_GATE_SPEED','/home/khalid/work/codex-tasks/devtools/gate_speed.py'))
+FILE=Path(os.environ.get('B4_GATE_SPEED', str(Path(os.environ.get('PILOT_TEST_TOOLS_ROOT', '/home/khalid/work/codex-tasks')) / 'devtools/gate_speed.py')))
 sp=importlib.util.spec_from_file_location('b4_gate_speed',FILE)
 gs=importlib.util.module_from_spec(sp);sp.loader.exec_module(gs)
 

@@ -31,6 +31,7 @@ class ProducerFlow(unittest.TestCase):
     git=runtime.RuntimeMerge.git
     publish_comment=runtime.RuntimeMerge.publish_comment
     gate_then_fake_put=runtime.RuntimeMerge.gate_then_fake_put
+    reference=runtime.RuntimeMerge.reference
 
     def publish(self):
         # Claude's real cloud verdict line and GitHub's real bot summary shape.
@@ -43,6 +44,38 @@ class ProducerFlow(unittest.TestCase):
                 issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/7',
                 user=dict(login=login),created_at=STAMP,updated_at=STAMP)
         self.pr['body']='(S)\nAuthor implementation and validation evidence.\n'
+        # F007 (b8-ledger): queue work requires actual author evidence and agreement.
+        # Build authored reference documents in this offline fixture, then retain
+        # the raw fetched reviews used by the real producer.
+        raw_reviews=self.comments.copy()
+        runtime.RuntimeMerge.publish(self)
+        authored=json.loads(self.comments[runtime.BASE+'4']['body'])
+        code=getattr(self,'task_code','S')
+        authored.update(pr=7,slice_id=code,objective=code)
+        authored['author_assessment'].update(head=self.head,authored_by='fixture',
+            assessment_text='Fixture author implementation and validation',scope=[getattr(self,'fixture_path','a.txt')])
+        finding=sha(next(iter(raw_reviews.values()))['body'].encode())
+        authored['finding_sha256']=finding
+        # Retain source lineage, so edits or newer BLOCKs revoke completion.
+        from merge_producer import source_ref
+        for ref in authored['decisions']:
+            agent=ref['model'];url=ref['published_url']
+            decision=json.loads(self.comments[url]['body'])
+            original=next(c for c in raw_reviews.values() if (c['user']['login']==BOT)==(agent=='Codex'))
+            decision.update(kind='pilot-review-decision',pr=7,source=source_ref(original,7))
+            raw=self.publish_comment(decision,url)
+            ref.update(self.reference(url,raw,model=agent))
+        review=json.loads(self.comments[runtime.BASE+'3']['body'])
+        review.update(slice_id=code,objective=code,sha256=finding,kind='pilot-review-decision',pr=7,model='Claude',verdict='PASS',source=source_ref(next(iter(raw_reviews.values())),7))
+        raw=self.publish_comment(review,runtime.BASE+'3')
+        authored['independent_review']=self.reference(runtime.BASE+'3',raw)
+        agreement=json.loads(self.comments[runtime.BASE+'5']['body'])
+        agreement['scope']=[getattr(self,'fixture_path','a.txt')]
+        raw=self.publish_comment(agreement,runtime.BASE+'5')
+        authored['agreement']=dict(url=runtime.BASE+'5',sha256=sha(raw))
+        self.comments={**raw_reviews,**self.comments}
+        self.pr['body']='('+code+')\nAuthor implementation and validation evidence.\n'
+        self.pr['body']+='MERGE_ASSESSMENT: '+json.dumps(authored)+'\n'
         self.data['comments']=self.comments
         (self.root/'data.json').write_text(json.dumps(self.data))
         log=self.root/'gate.log';log.write_text('fixture heavy gate PASS\n')
@@ -50,11 +83,29 @@ class ProducerFlow(unittest.TestCase):
             '--head',self.head,'--branch','topic','--log',str(log),'--mode','heavy'],check=True,capture_output=True)
         (self.state/'enforce-merge-record').write_text('enforce\n')
 
+    def refresh_authored_sources(self,stored):
+        # F007: when a positive fixture deliberately varies a raw review before
+        # first publication, its author must supply matching source references.
+        # Never reseal evidence after publication: edit/BLOCK negatives stay stale.
+        assert 'MERGE_RECORD:' not in stored['pr']['body']
+        from merge_producer import source_ref
+        prefix='MERGE_ASSESSMENT: '
+        line=next(line for line in stored['pr']['body'].splitlines() if line.startswith(prefix))
+        authored=json.loads(line[len(prefix):])
+        for ref in [*authored['decisions'],authored['independent_review']]:
+            comment=stored['comments'][ref['published_url']]
+            document=json.loads(comment['body'])
+            original=stored['comments'][document['source']['published_url']]
+            document['source']=source_ref(original,7)
+            comment['body']=json.dumps(document)
+            ref['published_sha256']=sha(comment['body'].encode())
+        stored['pr']['body']=stored['pr']['body'].replace(line,prefix+json.dumps(authored))
+
     def produce(self,*extra):
         return subprocess.run([sys.executable,str(SUP/'merge_record.py'),'--produce',
             '--state',str(self.state),'--repo',str(self.repo),'--pr','7',*extra],env=self.env,capture_output=True,text=True)
 
-    def test_producer_writer_checker_from_raw_comments_with_no_assessment_or_decision_json(self):
+    def test_producer_writer_checker_from_raw_reviews_and_authored_assessment(self):
         self.assertNotEqual(self.gate_then_fake_put().returncode,0)
         result=self.produce();self.assertEqual(result.returncode,0,result.stderr)
         record=json.loads((self.state/'merge-records'/f'7-{self.head}.json').read_text())
@@ -84,6 +135,7 @@ class ProducerFlow(unittest.TestCase):
         stored=json.loads((self.root/'data.json').read_text());c=list(stored['comments'].values())[1]
         c['user']['login']='fixture'
         c['body']=f'Codex autopilot pre-review (APPROVE) on head `{self.head}`, net-diff patch-id `abc`:\n\nVERDICT: APPROVE\nChecked implementation.'
+        self.refresh_authored_sources(stored)
         (self.root/'data.json').write_text(json.dumps(stored))
         self.assertEqual(self.produce().returncode,0)
         c['body']+='\nNO REVIEW RAN HERE (this placeholder only lets the slot continue; it is not review evidence).'
@@ -139,13 +191,14 @@ class Boundaries(unittest.TestCase):
 
     def test_bot_receipt_fallback_binds_head_account_and_findings(self):
         head='a'*40
-        c=dict(user=dict(login=BOT),body='<!-- codex-review-receipt:v1 -->\n**Reviewed commit:** `'+head[:8]+'`\nI did not find any major issues.')
-        self.assertTrue(source_pass(c,head,'Codex'))
+        # F010: abbreviated, unbound receipt cannot certify a completed attempt.
+        c=dict(id=1,created_at=STAMP,updated_at=STAMP,user=dict(login=BOT),body='<!-- codex-review-receipt:v1 -->\n**Reviewed commit:** `'+head[:8]+'`\nI did not find any major issues.')
+        self.assertFalse(source_pass(c,head,'Codex'))
         self.assertFalse(source_pass(c,'b'*40,'Codex'))
         self.assertFalse(source_pass(dict(c,user=dict(login='other')),head,'Codex'))
         state='<!-- codex-review-state:v1 '+json.dumps(dict(code_review=dict(commit_sha=head,status='completed',has_unresolved_findings=True)))+' -->'
         self.assertFalse(source_pass(dict(c,body=c['body']+'\n'+state),head,'Codex'))
-        c['body']=state.replace('true','null')+'\n'+c['body']
+        c['body']=state.replace('true','null')+'\n'+c['body'].replace(head[:8],head)
         self.assertTrue(source_pass(c,head,'Codex'))
 
     def test_watchdog_recovers_actual_crash_gap_and_same_head_can_retry(self):

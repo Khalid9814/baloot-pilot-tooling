@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "source_sha256": "fef75d06c60e7299471cf2fb3ffc0a81009e168e34d7a0c2c293ad5c46d0df87",
+  "source_sha256": "510a69bfc8af58404b6e5c2357f68365e4160d57eeee314e1ffd60820c0174ed",
   "preamble": "\nSTANDING LESSONS (Baloot; read /home/khalid/work/codex-tasks/BRIEF-CORE.md too — C19-C27 are binding):\n",
   "lessons": [
     {
@@ -9911,8 +9911,34 @@
     },
     {
       "id": 383,
-      "source_sha256": "551c3b4f4438bcb31ceb255fbb11bc72cccae8cb215db17279a35ffa8a024c3a",
-      "source_text": "383. 383: When a data shape changes, change every validator of it in the same step and use the one shared validator. Polish round 4 changed the required-checks query to objects (context+integration_id) but merge_slot.collect() still required strings, so the merge slot logged 'merge ordering unreadable; slot waits' every minute from 15:23Z and no watchdog alert fired for 5.5 h. A repeated slot-wait must itself alert. (2026-11-12)\n",
+      "source_sha256": "7685df074e0b5b714678e77bdc138b5aab62cea572f6684feb8e5636318f277b",
+      "source_text": "383. 383: When a data shape changes, change every validator of it in the same step and use the one shared validator. Polish round 4 changed the required-checks query to objects (context+integration_id) but merge_slot.collect() still required strings, so the merge slot logged 'merge ordering unreadable; slot waits' every minute from 15:23Z and no watchdog alert fired for 5.5 h. A repeated slot-wait must itself alert. (2026-11-12)\n\n",
+      "tags": [],
+      "applicability": {
+        "roles": [
+          "implementer",
+          "reviewer",
+          "supervisor"
+        ],
+        "flows": [
+          "*"
+        ]
+      },
+      "state": "behaviour",
+      "review_status": "unreviewed",
+      "delivery": "full-text",
+      "dependencies": [],
+      "operative": [],
+      "coverage": [],
+      "enforcement": null,
+      "replacement": null,
+      "review": null,
+      "superseded_by": []
+    },
+    {
+      "id": 384,
+      "source_sha256": "18fc36bb2652758eb1623cd01a5e6bd2151898b88afa5ed76e283b4c41c3efad",
+      "source_text": "384. 384: An agreement comparator must give agents a defined way to converge. OWNER-INDEX-DOC rounds 1-2 'disagreed' on 13 fields whose substance matched (e.g. two PR titles worded differently) because prose was compared byte-for-byte with no adoption step, so every debate would reach round 5 and ask the owner about wording. Fixed by agent D: explicit ADOPT/OBJECTION per prose field and sequential revision contexts; binding fields stay exact. (2026-11-12)\n",
       "tags": [],
       "applicability": {
         "roles": [

@@ -603,8 +603,9 @@ def executable_problems(plan, receipt, files=None):
     if adoption:
         return adoption
     if owner_start_override(plan):
-        print('WARN PLAN_STARTED_BY_OWNER_OVERRIDE: no a-z enforcement receipt (owner 2026-11-11, lesson 328)', file=sys.stderr)
+        report_owner_start_override(plan)
         return []
+    (PILOT/'baloot-state/plan-start-override-status.json').unlink(missing_ok=True)
     # An installed plan cannot select its own trust policy by changing version,
     # receipt_range or receipt syntax. Legacy receipts are inspection fixtures;
     # only the pinned owner-approved contract can authorize actual execution.
@@ -625,6 +626,34 @@ def executable_problems(plan, receipt, files=None):
     provider=object.__new__(Provider);provider.inputs={};provider.memo={};provider.repo=DEF['repo']
     return executable(plan,receipt,files or inventory(PILOT,RECEIPT_FILES),owner,provider.read,
         lambda commit:subprocess.run(['git','--git-dir=/home/khalid/work/ap3-tooling.git','cat-file','-e',commit+'^{commit}'],capture_output=True).returncode==0)
+
+
+def report_owner_start_override(plan):
+    """Lesson 328 is a durable owner decision, reported once per identity."""
+    state = PILOT/'baloot-state'
+    stamp = (state/'plan-start-override').read_text().split()[0]
+    identity = dict(owner_decision=stamp, plan_sha256=plan['_source_sha256'])
+    key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+    reason = ('PLAN_STARTED_BY_OWNER_OVERRIDE: no a-z enforcement receipt '
+              '(owner 2026-11-11, lesson 328) identity='+key)
+    path = state/'plan-start-override-status.json'
+    with (state/'.plan-start-override-status.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            previous = json.loads(path.read_text())
+        except (OSError, ValueError):
+            previous = {}
+        if isinstance(previous, dict) and previous.get('identity') == key:
+            return
+        fd, tmp = tempfile.mkstemp(prefix='.plan-start-override-', dir=state)
+        try:
+            with os.fdopen(fd, 'w') as target:
+                json.dump(dict(identity=key, severity='WARN', reason=reason, **identity), target)
+                target.write('\n'); target.flush(); os.fsync(target.fileno())
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp): os.unlink(tmp)
+        print('WARN '+reason, file=sys.stderr)
 
 from plan_live_inputs import gh_log, gh, snapshot
 

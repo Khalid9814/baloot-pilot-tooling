@@ -229,7 +229,11 @@ def plan_alerts(state,plan=None):
     import json
     from pathlib import Path
     root=Path(state);plan=Path(plan or TASKS+'/master-plan.json')
-    alerts={}
+    from isolation_escalations import reconcile
+    alerts=reconcile(root,time.time())
+    override=root/'plan-start-override-status.json'
+    if override.exists() or override.is_symlink():
+        alerts['plan-start-override']=persisted_alert(override)
     marker=root/'enforce-merge-record'
     try:
         if not marker.exists() and not marker.is_symlink():

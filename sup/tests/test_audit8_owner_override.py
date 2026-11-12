@@ -1,5 +1,7 @@
 """Owner start waiver preserves the actual decision, never arbitrary plans/chains."""
 import importlib.util
+from contextlib import redirect_stderr
+import io
 import json
 from pathlib import Path
 import sys
@@ -58,3 +60,38 @@ class OwnerOverride(unittest.TestCase):
         (self.tasks / 'claude-ledger.md').write_text(ledger)
         self.chain.write_text(CHAIN.encode(CHAIN.inventory(ledger, self.plan)))
         self.assertEqual(self.waiver(), [])
+
+    def test_warn_once_durably_and_health_still_shows_owner_decision(self):
+        output = io.StringIO()
+        with redirect_stderr(output):
+            self.assertEqual(self.waiver(), [])
+            # Re-importing the chooser simulates a fresh process on the next tick.
+            spec = importlib.util.spec_from_file_location('override_next_tick', SUP/'plan-next.py')
+            self.pn = importlib.util.module_from_spec(spec); spec.loader.exec_module(self.pn)
+            self.assertEqual(self.waiver(), [])
+        self.assertEqual(output.getvalue().count('WARN PLAN_STARTED_BY_OWNER_OVERRIDE'), 1)
+        import health_invariants
+        alerts = health_invariants.plan_alerts(self.pilot/'baloot-state', self.tasks/'missing-plan')
+        self.assertEqual(alerts['plan-start-override'][0], 'WARN')
+        self.assertIn('PLAN_STARTED_BY_OWNER_OVERRIDE', alerts['plan-start-override'][1])
+
+    def test_changed_override_identity_or_plan_generation_emits_again(self):
+        output = io.StringIO()
+        with patch.object(self.pn, 'PILOT', self.pilot), redirect_stderr(output):
+            # Authority is exercised in the tests above; this probes reporting identities.
+            self.pn.report_owner_start_override(self.plan)
+            self.pn.report_owner_start_override(self.plan)
+            self.marker.write_text('2026-11-12T20:54:52Z\n')
+            self.pn.report_owner_start_override(self.plan)
+            self.pn.report_owner_start_override(self.plan)
+            self.pn.report_owner_start_override(dict(self.plan, _source_sha256='c'*64))
+            self.pn.report_owner_start_override(dict(self.plan, _source_sha256='c'*64))
+        self.assertEqual(output.getvalue().count('WARN PLAN_STARTED_BY_OWNER_OVERRIDE'), 3)
+
+    def test_revoked_override_status_clears(self):
+        self.assertEqual(self.waiver(), [])
+        status = self.pilot/'baloot-state/plan-start-override-status.json'
+        self.assertTrue(status.exists())
+        self.marker.unlink()
+        self.assertTrue(self.waiver())
+        self.assertFalse(status.exists())

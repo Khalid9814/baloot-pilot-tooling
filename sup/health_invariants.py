@@ -179,17 +179,17 @@ def lessons_alerts(path):
 
 
 def lesson_index_alerts(rules):
-    """L1 shadow only: legacy append/sync do not yet publish index metadata.
+    """WARN-only index/selection shadow check; prompt consumers are unchanged.
 
     Run within the existing lessons-text observation budget. Even dependency,
     lock, or deadline failures here remain WARN; text-quality CRIT is unchanged.
     """
     try:
         try:
-            from .lesson_index import validate_files
+            from .lesson_select import check_shadow
         except ImportError:
-            from lesson_index import validate_files
-        validate_files(rules)
+            from lesson_select import check_shadow
+        check_shadow(rules)
         return {}
     except (Exception, ObservationDeadline) as exc:
         return {'lessons-index-shadow': ('WARN',

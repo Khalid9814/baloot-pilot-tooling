@@ -197,11 +197,26 @@ def archive_snapshot(rules):
             fcntl.flock(lock, fcntl.LOCK_UN)
 
 
-def validate_files(rules):
+def load_generation(rules):
+    """Read and validate one coherent generation, including exact file hashes.
+
+    The returned values are detached from the live files before releasing the
+    shared lock. A selector must never reopen any of them outside this snapshot.
+    """
     with archive_snapshot(rules) as text:
-        index, core, routing = [load_json(Path(rules)/name) for name in FILES]
+        raw = {name: (Path(rules)/name).read_bytes() for name in FILES}
+        index, core, routing = [json.loads(raw[name].decode('utf-8'),
+                                         object_pairs_hook=unique_object) for name in FILES]
         validate_generation(text, index, core, routing)
-        return len(index['lessons'])
+        hashes = {'standing-lessons.md': sha256(text)}
+        hashes.update({name: hashlib.sha256(data).hexdigest() for name, data in raw.items()})
+        generation = sha256(json.dumps(hashes, sort_keys=True, separators=(',', ':')))
+        return dict(text=text, index=index, core=core, routing=routing,
+                    hashes=hashes, generation=generation)
+
+
+def validate_files(rules):
+    return len(load_generation(rules)['index']['lessons'])
 
 
 def main(argv=None):

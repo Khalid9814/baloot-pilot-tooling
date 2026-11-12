@@ -13,6 +13,7 @@ from unittest.mock import patch
 SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
 import lesson_index as li
+import lesson_select as ls
 import health_invariants as health
 
 TEXT = ('\nStanding lessons — قواعد\n\n'
@@ -174,7 +175,7 @@ class FilesAndHealth(unittest.TestCase):
 
     def test_shadow_dependency_and_deadline_failures_never_escalate(self):
         for error in (ImportError('validator unavailable'), health.ObservationDeadline('fixture')):
-            with patch.object(li, 'validate_files', side_effect=error):
+            with patch.object(ls, 'load_generation', side_effect=error):
                 self.assertEqual(health.lesson_index_alerts(self.rules)['lessons-index-shadow'][0], 'WARN')
 
     def test_actual_health_check_publishes_stale_index_warn_repeatedly_and_recovers(self):

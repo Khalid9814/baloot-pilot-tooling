@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Owner-approved queue identities, outside the frozen plan; never merge grants.
+
+Only `add` writes approved-queue-tasks.tsv. Both producer and consumers verify
+all rows from source bytes on every call. A bad row poisons the overlay instead
+of disappearing and allowing an otherwise ambiguous identity to resolve.
+"""
+import argparse
+from collections import namedtuple
+import csv
+import io
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+
+from plan_owner import CHAIN, Owner
+from plan_records import sha
+
+NAME = 'approved-queue-tasks.tsv'
+DECISION_KEY = 'APPROVED-QUEUE-REGISTRY'
+DECISION_REF = 'ledger:2026-11-12T06:58:41Z#L2742'
+DECISION_BLOCK = ('- 2026-11-12T06:58:41Z OWNER chat APPROVED-QUEUE-REGISTRY Question: '
+                  '«نسوي سجل للمهام اللي اعتمدتها من الطابور، عشان البوابات تقبل دمجها؟» Answer verbatim: «نعم»')
+CODE = r'[A-Z0-9][A-Z0-9._-]*'
+# Versioned, fixed-arity records use only stdlib in isolated audit replay.
+Row = namedtuple('Row', 'code packet packet_sha256 owner_url owner_sha256 owner_chain_sha256 '
+                       'decision_url decision_sha256 decision_chain_sha256')
+HEADER = ['#approved-queue-tasks-v1', *Row._fields]
+
+
+def encode(entries):
+    text = io.StringIO(newline='')
+    writer = csv.writer(text, delimiter='\t', lineterminator='\n')
+    writer.writerow(HEADER)
+    for e in entries:
+        writer.writerow([e['code'], e['packet'], e['packet_sha256'],
+                         *[e[k][f] for k in ('owner', 'decision')
+                           for f in ('evidence_url', 'evidence_sha256', 'chain_sha256')]])
+    return text.getvalue().encode()
+
+
+def receipt(owner, reference):
+    # Owner.block verifies the complete chain against the live ledger and seed.
+    block = owner.block(reference)
+    plan = owner.plan
+    if 'owner_answers_chain_seed' not in plan.get('execution_policy', {}):
+        plan = CHAIN.seed_plan(owner.chain())
+    rows = CHAIN.inventory(owner.ledger(), plan)
+    matches = [r for r in rows if json.loads(r[4]) == block and reference.endswith('#L' + r[1].split('-')[0])]
+    if len(matches) != 1: raise ValueError('owner reference must name one exact chained ledger line')
+    return dict(evidence_url=reference, evidence_sha256=sha(block.encode()), chain_sha256=matches[0][3])
+
+
+def packet(provider, name, code):
+    path = Path(name)
+    if path.is_absolute() or str(path) != name or '..' in path.parts:
+        raise ValueError('queue packet must be an exact state-relative path')
+    root = provider.state
+    if not (root/path).resolve().is_relative_to(root.resolve()): raise ValueError('queue packet escapes state')
+    if any((root/Path(*path.parts[:i])).is_symlink() for i in range(1, len(path.parts)+1)):
+        raise ValueError('symlinked queue packet')
+    if not (len(path.parts) == 2 and path.parts[0] in ('priority-queue', 'dedicated-queue', 'deferred') and path.suffix == '.md' or
+            len(path.parts) == 1 and re.fullmatch(r'priority-task(?:\.(?:taken|inflight)-[A-Za-z0-9_-]+)?\.md', name)):
+        raise ValueError('not a queue or retained queue packet')
+    raw = provider.file(root/path)
+    text = raw.decode('utf-8')
+    if re.findall(r'^TASK_CODE:[^\n]*$', text, re.M) != ['TASK_CODE: ' + code]:
+        raise ValueError('packet must name exactly one exact task code')
+    return raw
+
+
+def dependencies(text, plan):
+    result = []
+    for field in ('GATE-MERGED', 'GATE-TASK-MERGED'):
+        values = re.findall('^' + field + r':([^\n]*)$', text, re.M)
+        if len(values) > 1: raise ValueError('duplicate queue dependency field')
+        for value in values[0].split() if values else []:
+            if field == 'GATE-MERGED':
+                if not re.fullmatch(r'[1-9][0-9]*', value): raise ValueError('invalid queue PR dependency')
+                result.append('merged:#' + value)
+            else:
+                if not re.fullmatch(CODE, value): raise ValueError('invalid queue task dependency')
+                result.append(value if value in {s['slice_id'] for s in plan['slices']} else 'EXT:' + value)
+    return result
+
+
+def verify(provider, data):
+    result = {}
+    adopted = {s['slice_id'] for s in provider.plan['slices']} | set(provider.plan.get('ext_sources', {}))
+    for entry in data:
+        code = entry['code']
+        if not re.fullmatch(CODE, code): raise ValueError('invalid queue task code')
+        if code in result or code in adopted: raise ValueError('duplicate queue task identity: ' + code)
+        raw = packet(provider, entry['packet'], code)
+        if sha(raw) != entry['packet_sha256']: raise ValueError('queue packet sha256 mismatch: ' + code)
+        for field in ('owner', 'decision'):
+            if receipt(provider.owner, entry[field]['evidence_url']) != entry[field]:
+                raise ValueError('queue ' + field + ' chain receipt mismatch')
+        provider.owner.approved(code, entry['owner'])
+        decision = provider.owner.block(entry['decision']['evidence_url'], entry['decision']['evidence_sha256'])
+        if decision != DECISION_BLOCK: raise ValueError('missing exact registry owner decision')
+        provider.owner.current(DECISION_KEY, entry['decision'], decision, {})
+        from plan_evidence import Provider
+        result[code] = dict(slice_id=code, objective=code, depends_on=dependencies(raw.decode(), provider.plan),
+                            expected_files=Provider.packet_paths(provider, code, packet_raw=raw))
+    return result
+
+
+def load(provider):
+    raw = provider.file(provider.state/NAME, missing=encode([]))
+    try:
+        rows = csv.reader(io.StringIO(raw.decode('utf-8'), newline=''), delimiter='\t', strict=True)
+        if next(rows, None) != HEADER: raise ValueError('invalid queue registry header/version')
+        result = []
+        for cells in rows:
+            r = Row._make(cells)
+            result.append(dict(code=r.code, packet=r.packet, packet_sha256=r.packet_sha256,
+                               owner=dict(evidence_url=r.owner_url, evidence_sha256=r.owner_sha256,
+                                          chain_sha256=r.owner_chain_sha256),
+                               decision=dict(evidence_url=r.decision_url, evidence_sha256=r.decision_sha256,
+                                             chain_sha256=r.decision_chain_sha256)))
+        return result
+    except (csv.Error, TypeError) as exc:
+        raise ValueError('malformed queue registry record: ' + str(exc)) from exc
+
+
+def tasks(provider):
+    return verify(provider, load(provider))
+
+
+def add(provider, code, packet_path, owner_reference, decision_reference=DECISION_REF):
+    """Append only verified entries; no owner-ledger writes and no plan mutation."""
+    root = provider.state
+    path = Path(packet_path).absolute().relative_to(root.absolute())
+    raw = packet(provider, str(path), code)
+    entry = dict(code=code, packet=str(path), packet_sha256=sha(raw),
+                 owner=receipt(provider.owner, owner_reference), decision=receipt(provider.owner, decision_reference))
+    # Serialize producers and atomically publish complete registry bytes.
+    fd = os.open(root/'.approved-queue-tasks.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        data = load(provider)
+        verify(provider, data)
+        data.append(entry)
+        verify(provider, data)
+        with tempfile.NamedTemporaryFile(dir=root, prefix='.queue-registry-', delete=False) as f:
+            tmp = Path(f.name)
+            try:
+                f.write(encode(data)); f.flush(); os.fsync(f.fileno())
+                tmp.replace(root/NAME)
+            finally: tmp.unlink(missing_ok=True)
+    return entry
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('command', choices=['add'])
+    ap.add_argument('--state', required=True)
+    ap.add_argument('--code', required=True)
+    ap.add_argument('--packet', required=True)
+    ap.add_argument('--owner', required=True, help='exact ledger:UTC#Lline task approval; must name the code')
+    ap.add_argument('--decision', default=DECISION_REF)
+    ap.add_argument('--plan', default='/home/khalid/work/codex-tasks/master-plan.json')
+    ap.add_argument('--tasks', default='/home/khalid/work/codex-tasks', help='existing owner ledger/chain directory')
+    a = ap.parse_args()
+    from plan_evidence import Provider
+    p = Provider.__new__(Provider); p.state = Path(a.state); p.inputs = {}
+    try:
+        p.plan = json.loads(Path(a.plan).read_text())
+        p.owner = Owner(p.plan, lambda: p.file(Path(a.tasks)/'claude-ledger.md').decode(),
+                        lambda: p.file(Path(a.tasks)/'owner-answers.chain.tsv').decode())
+        print(json.dumps(add(p, a.code, a.packet, a.owner, a.decision), sort_keys=True))
+    except (ValueError, KeyError, TypeError, OSError) as exc:
+        ap.exit(1, 'queue registration refused: ' + str(exc) + '\n')
+
+
+if __name__ == '__main__': main()

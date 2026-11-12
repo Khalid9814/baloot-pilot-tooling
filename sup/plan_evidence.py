@@ -192,16 +192,22 @@ class Provider:
         if r.returncode or not r.stdout:raise ValueError('exact github diff unavailable/empty')
         return sha(r.stdout.encode())
 
-    def packet_paths(self,code):
+    def queue_tasks(self):
+        from queue_registry import tasks
+        return tasks(self)
+
+    def packet_paths(self,code,packet_raw=None):
         # Live queue and retained taken packets are candidate metadata, not completion evidence.
-        candidates=[self.state/'plan-packets'/f'{code}.md',*self.queue_inventory()]
+        candidates=[self.state/'plan-packets'/f'{code}.md',*self.queue_inventory()] if packet_raw is None else []
+        raws=(self.file(path,missing=b'') for path in candidates) if packet_raw is None else [packet_raw]
         paths=[]
-        for path in candidates:
-            raw=self.file(path,missing=b'').decode()
+        for data in raws:
+            raw=data.decode()
             if not re.search(r'^TASK_CODE: '+re.escape(code)+r'$',raw,re.M):continue
-            m=re.search(r'^EXPECTED_FILES: (\[.*\])$',raw,re.M)
-            if m:
-                value=json.loads(m[1])
+            fields=re.findall(r'^EXPECTED_FILES: (\[.*\])$',raw,re.M)
+            if len(fields)>1:raise ValueError('duplicate packet scope')
+            if fields:
+                value=json.loads(fields[0])
                 if not isinstance(value,list) or not all(isinstance(p,str) for p in value):raise ValueError('packet paths not a list')
                 paths.append(value)
         if not paths:return []

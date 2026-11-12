@@ -92,7 +92,7 @@ def validate_authored(value,pr):
         raise ValueError('PR needs its author assessment, not a translated code review')
 
 
-def produce(state,n,head,pr=None,plan_path=None):
+def produce(state,n,head,pr=None,plan_path=None,repo=None):
     import merge_record as writer
     pr=pr or writer.api(f'pulls/{n}')
     if pr['state']!='open' or pr['head']['sha']!=head or not HEX40.fullmatch(head):
@@ -105,18 +105,30 @@ def produce(state,n,head,pr=None,plan_path=None):
     if not codex or not source_pass(codex,head,'Codex',comments):
         raise ValueError('producer needs latest current-head Codex PASS')
     sources={agent:source_ref(c,n) for agent,c in [('Claude',claude),('Codex',codex)]}
+    # Authored evidence is a prerequisite; identity loading cannot synthesize it.
+    value=writer.assessment(pr,state)
+    validate_authored(value,pr)
     # Task identity uses the same retained packet/title/branch rules as completion.
     from merge_independent import identity
     from plan_evidence import Provider
-    p=Provider.__new__(Provider);p.state=Path(state);p.inputs={}
-    code=identity(pr,p);objective=code
     plan_path=Path(plan_path or os.environ.get('PILOT_PLAN','/home/khalid/work/codex-tasks/master-plan.json'))
-    value=writer.assessment(pr,state)
-    validate_authored(value,pr)
+    from plan_evidence import TASKS
+    tasks=Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))
+    plan=None
+    if plan_path.exists():
+        from plan_overlays import load_effective
+        from plan_errors import Fatal
+        try:plan=load_effective(plan_path,state,repo or '/home/khalid/work/baloot-platform',tasks/'plan-completions.tsv')
+        except Fatal as exc:raise ValueError('plan identity unresolved: '+str(exc)) from exc
+    p=Provider.__new__(Provider);p.state=Path(state);p.inputs={}
+    p.plan=plan if plan is not None else dict(slices=[],ext_sources={})
+    from plan_owner import Owner
+    p.owner=Owner(p.plan,lambda:p.file(tasks/'claude-ledger.md').decode(),
+                  lambda:p.file(tasks/'owner-answers.chain.tsv').decode())
+    code=identity(pr,p,plan);objective=code
     if value.get('slice_id')!=code or not value.get('objective'):
         raise ValueError('authored assessment task/objective differs')
-    if plan_path.exists():
-        plan=json.loads(plan_path.read_text())
+    if plan is not None:
         item=next((s for s in plan['slices'] if s['slice_id']==code),None)
         if item and value['objective']!=item['objective']:
             raise ValueError('authored assessment task/objective differs')

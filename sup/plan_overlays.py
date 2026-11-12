@@ -12,18 +12,19 @@ def load_effective(path,state,repo,completions):
     from pathlib import Path
     from plan_evidence import Provider
     from plan_records import read_records
+    from plan_completion import identity_ids
     spec=importlib.util.spec_from_file_location('plan_identity_loader',Path(__file__).with_name('plan-next.py'))
     loader=importlib.util.module_from_spec(spec);spec.loader.exec_module(loader)
     plan=loader.load_plan(path)
     provider=Provider(plan,state,repo,merged=[],open_prs=[])
     source=Path(completions)
     records=read_records(source.read_text() if source.exists() else '',
-        {s['slice_id'] for s in plan['slices']}|set(plan.get('ext_sources',{})))
+        identity_ids(plan,provider))
     return apply(plan,records,provider)
 
 
 def apply(plan,records,provider):
-    from plan_completion import Completion
+    from plan_completion import Completion,identity_ids
     result=copy.deepcopy(plan);applied=set()
     while True:
         # Re-validate file order/attempts once newly approved ids become known.
@@ -31,8 +32,8 @@ def apply(plan,records,provider):
         from plan_records import COLUMNS,read_records
         text=io.StringIO();writer=csv.writer(text,delimiter='\t',lineterminator='\n')
         writer.writerows([[row.get(k,'') for k in COLUMNS] for row in records])
-        records=read_records(text.getvalue(),{s['slice_id'] for s in result['slices']}|set(result.get('ext_sources',{})))
         provider.plan=result
+        records=read_records(text.getvalue(),identity_ids(result,provider))
         engine=Completion(result,records,provider);changed=False
         latest={}
         for row in records:

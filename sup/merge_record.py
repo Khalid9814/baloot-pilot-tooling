@@ -163,7 +163,7 @@ def main():
         if a.dry_run or os.environ.get('BALOOT2_SHADOW','1') != '0':return 0
         if a.produce:
             from merge_producer import produce
-            produce(a.state,a.pr,head,plan_path=a.plan)
+            produce(a.state,a.pr,head,plan_path=a.plan,repo=a.repo)
         write_record(a.state,a.pr,head)
         return 0
     except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as error:

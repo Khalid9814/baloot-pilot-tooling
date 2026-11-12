@@ -48,8 +48,12 @@ def observe(repo,state):
     marker.write_text(main+'\n')
 
 
-def identity(pr,provider):
-    tokens=re.findall(r'\(([A-Z][A-Z0-9_.-]*)\)',pr['title'])
+def identity(pr,provider,plan=None):
+    registered=getattr(provider,'queue_tasks',lambda:{})()
+    if plan is not None:
+        from plan_completion import resolve_identity
+        return resolve_identity(pr,plan,registered)
+    tokens=[*registered,*re.findall(r'\(([A-Z][A-Z0-9_.-]*)\)',pr['title'])]
     for path in provider.queue_inventory():
         tokens+=re.findall(r'^TASK_CODE: ([A-Z][A-Z0-9_.-]*)$',provider.file(path).decode(),re.M)
     from plan_pr import identifies
@@ -88,7 +92,8 @@ def merge(repo,state,n,require_completion=False):
     from plan_completion import Completion
     plan=dict(slices=[],execution_policy={},ext_sources={})
     p=Provider(plan,state,repo,merged=[],open_prs=[]);pr=p.pr(n)
-    code=identity(pr,p);plan['ext_sources']={code:'retained queue packet'}
+    code=identity(pr,p)
+    if code not in p.queue_tasks():plan['ext_sources']={code:'retained queue packet'}
     engine=Completion(plan,[],p)
     if not p.up_to_date(pr['head']['sha']) or not engine.merge_ready(n):
         raise ValueError('current-head queue/EXT merge completion incomplete')

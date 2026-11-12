@@ -13,11 +13,16 @@ export PATH=${BALOOT_BIN_DIR:-/home/khalid/.npm-global/bin}:/usr/local/bin:/usr/
 if timeout -k 1 4 python3 -c 'import psutil' > /dev/null 2>&1; then echo "python3-psutil present"; else echo "python3-psutil missing"; fi
 for t in python3 strace socat bwrap node codex gh flutter; do
   executable=$(command -v "$t" 2>/dev/null || true)
+  # Lesson 345: prep.sh (line ~1316) and devtools/gate_dart_inputs.py resolve flutter through FLUTTER_ROOT, not PATH;
+  # check the tool the way its consumers find it.
+  if [ -z "$executable" ] && [ "$t" = flutter ] && [ -x "${FLUTTER_ROOT:-/nonexistent}/bin/flutter" ]; then executable=$FLUTTER_ROOT/bin/flutter; fi
   state=missing; version=unavailable
   if [ -n "$executable" ]; then
     option=--version
-    case "$t" in strace|socat) option=-V ;; esac
-    if version=$(timeout -k 1 4 "$executable" "$option" 2>&1); then state=present; fi
+    case "$t" in strace|socat) option=-V ;; flutter) option='--no-version-check --version' ;; esac
+    # Lesson 345: flutter --version waits on an online version check (>4 s offline); option words are fixed literals.
+    # shellcheck disable=SC2086
+    if version=$(FLUTTER_SUPPRESS_ANALYTICS=true timeout -k 1 4 "$executable" $option 2>&1); then state=present; fi
   fi
   echo "$t $state"
   # Include the selected path and probe result without changing the status protocol.

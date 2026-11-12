@@ -26,6 +26,19 @@ def sh(cmd):
     return result.stdout.strip()
 
 
+def gh_status():
+    # Lesson 345: sup/gh-status.sh reports through stdout and exits 1 for "OK"/"UNKNOWN" by design (exit 0 only for
+    # OUTAGE, so shell callers can test it). The strict sh() raised on that exit 1 and blinded the no-merges and
+    # stall detectors. Exit 0 and 1 are both a reported status; anything else is a failed observation.
+    remaining = external_deadline-time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError('watchdog external observation budget exhausted; local detectors continue')
+    result = subprocess.run(['bash', A + '/sup/gh-status.sh'], capture_output=True, text=True, timeout=min(15, remaining))
+    if result.returncode not in (0, 1):
+        raise RuntimeError('gh-status failed rc='+str(result.returncode)+': '+result.stderr.strip()[:160])
+    return result.stdout.strip()
+
+
 def gh_rows(cmd, limit):
     rows = json.loads(sh(cmd))
     if (not isinstance(rows, list) or len(rows) >= limit or
@@ -318,7 +331,7 @@ except Exception as error:  # One observation must never abort independent alert
 try:
     merges = [t for t, msg in events if re.search(r"PR #\d+ merged \(", msg)]
     # Lesson 119: during a GitHub outage the merge slot waits on purpose; report the outage instead of "no merges".
-    _ghs = sh("bash /home/khalid/work/baloot-autopilot3/sup/gh-status.sh")
+    _ghs = gh_status()
     if _ghs.startswith("OUTAGE"):
         alerts["github-outage"] = ("WARN", f"GitHub outage (githubstatus.com): {_ghs[7:160]}; merge slot waits, CI failures are not PR defects")
     if merges:
@@ -367,7 +380,7 @@ try:
     # get stuck (a wait that can never end: #1647 arwait 6 h, #1689 expired trial, #1690 missing marker). Any open autopilot PR with no log
     # event for too long is reported with its last event, whatever the cause: prepared 60/120 min, needs-fix 120/180 min. CRIT writes
     # ESCALATE-stalled-<pr> once. Owner holds, escalated PRs and a GitHub outage are excluded.
-    if not sh("bash /home/khalid/work/baloot-autopilot3/sup/gh-status.sh").startswith("OUTAGE"):
+    if not gh_status().startswith("OUTAGE"):
         _prs = gh_rows("gh pr list -R Khalid9814/baloot-platform --state open --limit 200 --json number,labels,headRefOid", 200)
         for _p in _prs:
             _lb = {l["name"] for l in _p.get("labels", [])}

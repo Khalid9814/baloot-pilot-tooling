@@ -16,16 +16,17 @@ def copy_state(source,destination):
     """Copy only completion inputs; never preserve absolute live archive paths."""
     source=Path(source);destination=Path(destination)
     destination.mkdir(parents=True,exist_ok=True)
-    names=['heavy-gate-pass.tsv','gate-logs','sup-reviewed','no-light-gate-codes',
+    from queue_registry import NAME
+    names=[NAME,'deferred','priority-task.md','heavy-gate-pass.tsv','gate-logs','sup-reviewed','no-light-gate-codes',
            'priority-queue','dedicated-queue','plan-packets','merge-assessments',
            'enforcement-plan-installed','plan-locks.json','plan-next-locks.json',
            'lock-decisions','plan-splits','audit-binding-invalid','plan-progress.json']
     paths=[source/name for name in names]
-    paths+=list(source.glob('priority-task.taken-*.md'))+list(source.glob('owner-approved-github-*'))
+    paths+=list(source.glob('priority-task.taken-*.md'))+list(source.glob('priority-task.inflight-*.md'))+list(source.glob('owner-approved-github-*'))
     paths+=list(source.glob('postmerge-heavy-*.attempt.json'))
     for path in paths:
         if path.is_symlink():raise ValueError('symlinked probe evidence')
-        if path.is_dir():shutil.copytree(path,destination/path.name,dirs_exist_ok=True)
+        if path.is_dir():shutil.copytree(path,destination/path.name,dirs_exist_ok=True,symlinks=True)
         elif path.is_file():shutil.copy2(path,destination/path.name)
     records=destination/'heavy-gate-pass.tsv'
     if records.exists():
@@ -70,7 +71,7 @@ def preflight(state,n,head,repo,plan,produce=True):
         copied=Path(directory)/'state';copy_state(state,copied)
         dry=writer.DryRun(writer.api)
         with overlay(dry):
-            if produce:producer(copied,n,head,plan_path=plan)
+            if produce:producer(copied,n,head,plan_path=plan,repo=repo)
             writer.write_record(copied,n,head)
             # This is the actual CLI entry point, including Completion.merge_ready.
             args=['merge','--repo',str(repo),'--state',str(copied),'--pr',str(n),

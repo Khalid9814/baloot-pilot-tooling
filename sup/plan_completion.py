@@ -140,6 +140,7 @@ class Completion:
         return True
 
     def done(self,sid):
+        if sid not in self.slices:return self.ext_done(sid)
         if sid in self.cache:return self.cache[sid]
         if sid in self.visiting:return False
         self.visiting.add(sid)
@@ -154,7 +155,7 @@ class Completion:
                 ext=s.get('packet_state')=='PRE_PLAN_OPEN'
                 hits=[p for p in self.merged if identifies(p,sid,ext,p.get('task_marker')) and not self.provider.reverted(p['number'])]
                 if len(hits)>1:raise ValueError('ambiguous merged PRs for '+sid)
-                result=len(hits)==1 and complete(self.provider.pr(hits[0]['number']),s,self,ext=ext)
+                result=len(hits)==1 and self.identity_for(hits[0]['number'])==sid and complete(self.provider.pr(hits[0]['number']),s,self,ext=ext)
             elif not row or row['outcome'] not in ('PASS','DISPOSITIONED','DEFERRED'):result=False
             elif s['kind']=='OWNER':
                 if row['kind']!='OWNER':return False
@@ -202,23 +203,44 @@ class Completion:
         if dep in self.deferred():return consumer in self.deferred()
         return self.done(dep)
 
+    def queue_tasks(self):
+        # Test providers without a filesystem have no overlay. Live and replay
+        # providers both use the same byte-inventoried verification operation.
+        return getattr(self.provider,'queue_tasks',lambda:{})()
+
+    def task_for(self,code):
+        registered=self.queue_tasks()
+        if code in self.slices:return self.slices[code]
+        if code not in self.plan.get('ext_sources',{}) and code not in registered:
+            raise ValueError('missing task identity for '+code)
+        if code in registered:return registered[code]
+        return dict(slice_id=code,objective=code,expected_files=self.provider.packet_paths(code))
+
     def ext_done(self,code,pr=None):
-        hits=[p for p in ([pr] if pr else self.merged) if identifies(p,code,True,p.get('task_marker')) and not self.provider.reverted(p['number'])]
-        if len(hits)!=1:return False
-        s=self.slices.get(code) or dict(slice_id=code,objective=code,expected_files=self.provider.packet_paths(code))
-        return complete(self.provider.pr(hits[0]['number']),s,self,ext=True)
+        key=('EXT',code)
+        if key in self.visiting:return False
+        self.visiting.add(key)
+        try:
+            s=self.task_for(code)
+            hits=[p for p in ([pr] if pr else self.merged) if identifies(p,code,True,p.get('task_marker')) and not self.provider.reverted(p['number'])]
+            if len(hits)!=1 or self.identity_for(hits[0]['number'])!=code:return False
+            return complete(self.provider.pr(hits[0]['number']),s,self,ext=True)
+        except (ValueError,KeyError,TypeError,OSError) as e:
+            self.problems[code]=str(e);return False
+        finally:self.visiting.discard(key)
 
     def identity_for(self,n):
         pr=self.provider.pr(n)
-        hits=[sid for sid in [*self.slices,*self.plan.get('ext_sources',{})] if identifies(pr,sid,sid not in self.slices,pr.get('task_marker'))]
-        if len(set(hits))!=1:raise ValueError('missing/ambiguous task identity for #'+str(n))
-        return hits[0]
+        return resolve_identity(pr,self.plan,self.queue_tasks())
 
     def ready_for_owner(self,sid):
-        # Live GraphQL list rows lack body/head; identity needs the full REST PR.
-        hits=[self.provider.pr(p['number']) for p in self.provider.open_prs if '('+sid+')' in p.get('title','')]
-        hits=[p for p in hits if identifies(p,sid)]
-        return len(hits)==1 and ready(hits[0],self.provider)
+        # Hydrate full PRs for the same title/body/branch/marker identity contract.
+        try:
+            hits=[self.provider.pr(p['number']) for p in self.provider.open_prs]
+            hits=[p for p in hits if identifies(p,sid,sid not in self.slices,p.get('task_marker'))]
+            return (len(hits)==1 and resolve_identity(hits[0],self.plan,self.queue_tasks())==sid and
+                    ready(hits[0],self.provider))
+        except (ValueError,KeyError,TypeError,OSError):return False
 
     def local_exception(self,code,pr):
         r=self.deciding(code)
@@ -251,7 +273,7 @@ class Completion:
         return True
 
     def merge_ready(self,n):
-        sid=self.identity_for(n);s=self.slices.get(sid) or dict(slice_id=sid,objective=sid,expected_files=self.provider.packet_paths(sid))
+        sid=self.identity_for(n);s=self.task_for(sid)
         return complete(self.provider.pr(n),s,self,ext=sid not in self.slices,require_merged=False)
 
     def admission_problem(self,s):
@@ -320,6 +342,19 @@ class Completion:
         return dict(pr=a['pr'],head=a['head'],recorded_at=utc(self.deciding(sid)['utc_date']))
 
 
+def resolve_identity(pr,plan,registered):
+    slices={s['slice_id'] for s in plan['slices']}
+    adopted=slices|set(plan.get('ext_sources',{}))
+    hits=[sid for sid in [*adopted,*registered] if identifies(pr,sid,sid not in slices,pr.get('task_marker'))]
+    if len(hits)!=1:raise ValueError('missing/ambiguous task identity for #'+str(pr['number']))
+    return hits[0]
+
+
+def identity_ids(plan,provider):
+    return ({s['slice_id'] for s in plan['slices']}|set(plan.get('ext_sources',{}))|
+            set(getattr(provider,'queue_tasks',lambda:{})()))
+
+
 def live_completion(plan,state,repo):
     from plan_evidence import Provider
     from plan_records import read_records
@@ -327,4 +362,4 @@ def live_completion(plan,state,repo):
     p=Provider(obj,state,repo)
     path=Path('/home/khalid/work/codex-tasks/plan-completions.tsv')
     text=path.read_text() if path.exists() else ''
-    return Completion(obj,read_records(text,{s['slice_id'] for s in obj['slices']}|set(obj.get('ext_sources',{}))),p)
+    return Completion(obj,read_records(text,identity_ids(obj,p)),p)

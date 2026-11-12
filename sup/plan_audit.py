@@ -96,18 +96,18 @@ class Replay(Provider):
 
 
 def snapshot_engine(root,a,expected_audit=None,release=False):
-    from plan_completion import Completion
+    from plan_completion import Completion,identity_ids
     from plan_records import read_records
     from plan_overlays import apply as apply_overlays
     snapshots=Snapshots(root,a['inputs']);p=Replay(snapshots,a['context'])
     if p.git('rev-parse','origin/main').stdout.strip()!=a['audited_sha']:raise ValueError('snapshots from another audited main')
-    rows=read_records(snapshots.read('completions').decode(),{s['slice_id'] for s in p.plan['slices']})
+    rows=read_records(snapshots.read('completions').decode(),identity_ids(p.plan,p))
     p.plan=apply_overlays(p.plan,rows,p)
     sid=a.get('slice_id','')
     expected=expected_audit or (expected_identity(p.plan) if release else sid)
     if not AUDIT_ID.fullmatch(sid) or sid not in {s['slice_id'] for s in p.plan['slices']} or sid!=expected:
         raise ValueError('audit identity differs from expected audit/re-audit')
-    rows=read_records(snapshots.read('completions').decode(),{s['slice_id'] for s in p.plan['slices']})
+    rows=read_records(snapshots.read('completions').decode(),identity_ids(p.plan,p))
     engine=Completion(p.plan,rows,p)
     scope=engine.audit_scope(sid)
     if not scope:raise ValueError('audit mechanical scope is empty')

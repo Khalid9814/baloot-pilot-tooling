@@ -881,17 +881,17 @@ def real_env(a):
         env.started = {json.loads(line)['slice_id'] for line in history.read_text().splitlines()}
     if a.plan_obj.get('execution_policy',{}).get('completion_records'):
         from plan_evidence import Provider
-        from plan_completion import Completion
+        from plan_completion import Completion,identity_ids
         from plan_records import read_records
         provider=Provider(a.plan_obj,state,repo,merged_rows,prs);provider.agreement_check=agreement;env.locks.decision=provider.lock_decision
         text=Path(a.completions).read_text() if Path(a.completions).exists() else ''
         provider.inputs['plan']=Path(a.plan).read_bytes()
         provider.inputs['completions']=text.encode()
         provider.inputs['merged']=json.dumps(merged_rows).encode();provider.inputs['open']=json.dumps(prs).encode()
-        initial=read_records(text,{s['slice_id'] for s in a.plan_obj['slices']}|set(a.plan_obj.get('ext_sources',{})))
+        initial=read_records(text,identity_ids(a.plan_obj,provider))
         from plan_overlays import apply as apply_overlays
         env.effective_plan=apply_overlays(a.plan_obj,initial,provider);a.plan_obj=env.effective_plan;provider.plan=a.plan_obj
-        env.completion=Completion(a.plan_obj,read_records(text,{s['slice_id'] for s in a.plan_obj['slices']}|set(a.plan_obj.get('ext_sources',{}))),provider)
+        env.completion=Completion(a.plan_obj,read_records(text,identity_ids(a.plan_obj,provider)),provider)
         env.point_answer=env.completion.point_answer;env.ready_for_owner=env.completion.ready_for_owner;env.freeze_exception=env.completion.freeze_exception
         last=env.completion.deciding('LR130-REAUDIT-3');env.round3_failed=bool(last and last['outcome']=='FAIL')
         env.started|={s['slice_id'] for s in a.plan_obj['slices'] if any('('+s['slice_id']+')' in p['title'] for p in prs)}

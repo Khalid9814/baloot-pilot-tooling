@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "source_sha256": "653d2b3fd2467fc88dc3cfdf86d3c062e4749a118d7700fdfb68e2934f65a734",
+  "source_sha256": "82174572986c97dcd22b71daa4aceee880497fa5445ea169a680076929eb903d",
   "preamble": "\nSTANDING LESSONS (Baloot; read /home/khalid/work/codex-tasks/BRIEF-CORE.md too — C19-C27 are binding):\n",
   "lessons": [
     {
@@ -10015,8 +10015,60 @@
     },
     {
       "id": 387,
-      "source_sha256": "0f2cfcfba9f3b8a76026a1b497fbfd7c53c78bc87936b252bb615a97c6f73ef6",
-      "source_text": "387. 387: Landing a tool batch means installing its whole file set and verifying the installed tree against the source tree, not copying named files. Devtools4 landing copied gate.py and gate_slot_run.py but not gate_flutter_outputs.py, which gate.py imports and prep.sh calls; #1726 evidence collection failed 'Flutter generated outputs unavailable' (2026-11-12T22:06Z) and gate_speed.py also stayed stale. After every tool landing: diff source vs installed and fail on MISSING/DIFF. (2026-11-12)\n",
+      "source_sha256": "d2694bab61fb3b9ec524c6829cd80315a26533b852faa3f5f9960920f0d6d43a",
+      "source_text": "387. 387: Landing a tool batch means installing its whole file set and verifying the installed tree against the source tree, not copying named files. Devtools4 landing copied gate.py and gate_slot_run.py but not gate_flutter_outputs.py, which gate.py imports and prep.sh calls; #1726 evidence collection failed 'Flutter generated outputs unavailable' (2026-11-12T22:06Z) and gate_speed.py also stayed stale. After every tool landing: diff source vs installed and fail on MISSING/DIFF. (2026-11-12)\n\n",
+      "tags": [],
+      "applicability": {
+        "roles": [
+          "implementer",
+          "reviewer",
+          "supervisor"
+        ],
+        "flows": [
+          "*"
+        ]
+      },
+      "state": "behaviour",
+      "review_status": "unreviewed",
+      "delivery": "full-text",
+      "dependencies": [],
+      "operative": [],
+      "coverage": [],
+      "enforcement": null,
+      "replacement": null,
+      "review": null,
+      "superseded_by": []
+    },
+    {
+      "id": 388,
+      "source_sha256": "4d0fd52189abf44893ad5c3a39e80c55caf475a64058e919a624c1de3c9358ed",
+      "source_text": "388. 389: Land a pilot change only after the FULL pilot self-test (bash sup/selftest.sh, with network) passes on the live tree, not only the agent's focused tests. On 2026-11-12 three landings that passed focused tests broke other pilot paths (D nested positions -> finalization ENOENT; devtools partial install -> evidence collection; checks-judge output growth -> selftest SIGPIPE), producing a fix-reveals-next-break loop the owner noticed. (2026-11-12)\n\n",
+      "tags": [],
+      "applicability": {
+        "roles": [
+          "implementer",
+          "reviewer",
+          "supervisor"
+        ],
+        "flows": [
+          "*"
+        ]
+      },
+      "state": "behaviour",
+      "review_status": "unreviewed",
+      "delivery": "full-text",
+      "dependencies": [],
+      "operative": [],
+      "coverage": [],
+      "enforcement": null,
+      "replacement": null,
+      "review": null,
+      "superseded_by": []
+    },
+    {
+      "id": 389,
+      "source_sha256": "cbc33f62db05412ce3fd50d824fe0efe272f32cc0869bdde27f81dd45ca9cb2c",
+      "source_text": "389. Under pipefail, never pipe large output into an early-exit consumer (grep -q, head): the producer gets SIGPIPE and the pipeline fails although the match was found. Self-test case #1684 failed this way once checks-judge output grew to 125 KB (2026-11-12). Use here-strings or full consumption; never mask with || true or drop pipefail. (2026-11-12)\n",
       "tags": [],
       "applicability": {
         "roles": [

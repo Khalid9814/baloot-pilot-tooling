@@ -4,7 +4,7 @@ Mechanical only (no model calls). Notify-only: it never kills or changes anythin
 Writes: baloot-state/ALERTS.open (currently active alerts, read by sup/digest.sh), baloot-state/ALERTS.log (history),
         baloot-state/watchdog/outbox.txt (new alerts to push: watchdog.sh sends them to Telegram when configured).
 Calibration (36 h, 219 prep runs): median run 41 min, p90 63, max 102; PR #1712 needed 19 fix rounds."""
-import collections, datetime as dt, fcntl, json, os, re, subprocess, time
+import collections, datetime as dt, fcntl, glob, json, os, re, subprocess, time
 from pathlib import Path
 
 A = "/home/khalid/work/baloot-autopilot3"; S = A + "/baloot-state"; W = S + "/watchdog"
@@ -412,7 +412,12 @@ try:
             if _age > _c:
                 alerts[f"stalled-{_n}"] = ("CRIT", f"PR #{_n} has had no pilot event for {_age:.0f} min (labels: {', '.join(sorted(_lb))}); find the condition it waits on")
                 _ef = f"{S}/ESCALATE-stalled-{_n}"
-                if not os.path.exists(_ef) and not os.path.exists(_ef + ".handled"):
+                # Lesson 348: the supervisor marks handling as ESCALATE-<key>.handled-<reason> (every other detector reads
+                # that form); this detector only knew ".handled", so it re-wrote the escalation after every handling.
+                # A handled record made after the PR's last pilot event covers this stall; a newer stall escalates again.
+                _last_event = now.timestamp() - _age * 60
+                _handled = [p for p in glob.glob(_ef + ".handled*") if os.path.getmtime(p) >= _last_event]
+                if not os.path.exists(_ef) and not _handled:
                     open(_ef, "w").write(f"{_n} stalled {_age:.0f} min; labels {sorted(_lb)}\n")
             elif _age > _w:
                 alerts[f"stalled-{_n}"] = ("WARN", f"PR #{_n} has had no pilot event for {_age:.0f} min (labels: {', '.join(sorted(_lb))})")

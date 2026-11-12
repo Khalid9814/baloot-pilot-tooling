@@ -122,10 +122,19 @@ needs_fix() {
 }
 
 review_pending_identity() {
-  local f
-  for f in "$S/evidence-$n.md" "$S/guidance-$n.md" "$S/required-$n.txt"; do
-    if [ -f "$f" ]; then sha256sum "$f" || return 1; else printf 'MISSING %s\n' "$f"; fi
-  done | sha256sum | cut -d' ' -f1
+  python3 - "$S" "$n" <<'PYPENDING'
+import hashlib,json,sys
+from pathlib import Path
+root=Path(sys.argv[1]);pr=sys.argv[2]
+# Guidance keeps its identity when prep consumes it. Duplicate retained copies
+# add no new ruling; changed bytes in either location do change the revision.
+guidance=sorted({hashlib.sha256(p.read_bytes()).hexdigest() for p in
+                 [root/f'guidance-{pr}.md',*root.glob(f'guidance-used-{pr}-*.md')] if p.is_file()})
+rows={name:hashlib.sha256((root/name).read_bytes()).hexdigest() if (root/name).is_file() else None
+      for name in (f'evidence-{pr}.md',f'required-{pr}.txt')}
+rows['guidance']=guidance
+print(hashlib.sha256(json.dumps(rows,sort_keys=True).encode()).hexdigest())
+PYPENDING
 }
 settle_pending_pass() { # Retire only this attempt's unchanged repair disposition.
   local guard="$C/results/$attempt.pending-identity" current
@@ -134,13 +143,16 @@ settle_pending_pass() { # Retire only this attempt's unchanged repair dispositio
   if [ ! -f "$guard" ] || [ "$(cat "$guard")" != "$current" ]; then
     log "pending PASS #$n retains newer or unowned repair evidence"; return 1
   fi
+  # The attempt owns only its separately retained disposition. Never retire an
+  # independent evidence file, even if it happened to exist at first collection.
+  cmp -s "$C/results/$attempt.pending-evidence.md" "$S/evidence-$n.md" || return 1
   grep -qxF "REVIEW-PENDING: $attempt $h" "$S/evidence-$n.md" || return 1
   current=$(GH_NOCACHE=1 gh api "repos/$R/pulls/$n" --jq ".state == \"open\" and .head.sha == \"$h\" and ([.labels[].name] | all(. != \"autopilot:hold\" and . != \"autopilot:escalated\" and . != \"autopilot:preparing\"))") || return 1
   [ "$current" = true ] || return 1
   gh pr edit "$n" -R "$R" --remove-label autopilot:needs-fix --add-label autopilot:prepared >/dev/null || return 1
   current=$(GH_NOCACHE=1 gh api "repos/$R/pulls/$n" --jq ".head.sha == \"$h\" and ([.labels[].name] | index(\"autopilot:prepared\") != null and index(\"autopilot:needs-fix\") == null)") || return 1
   [ "$current" = true ] && [ "$(review_pending_identity)" = "$(cat "$guard")" ] || return 1
-  mv "$S/evidence-$n.md" "$C/results/$attempt.pending-evidence.md" || return 1
+  rm "$S/evidence-$n.md" || return 1
   rm -f "$guard"
 }
 
@@ -363,7 +375,19 @@ JOB
     if [ -z "$ut" ]; then log "cloud #$n ${h:0:8} PASS but threads unreadable; will retry"; continue; fi
     if ! review_pass_ready "$n" "$h"; then
       if [ ! -f "$C/results/$attempt.pending-identity" ]; then
-        { echo "# Why PR #$n left the queue (review, $ts)"; echo "REVIEW-PENDING: $attempt $h"; echo "Cloud reviewer gave PASS on $h but $ut review thread(s) are unresolved. Answer each with evidence and resolve it, or fix it."; } | save_review_evidence || { log "evidence publication failed #$n; verdict retained"; continue; }
+        _pending=$(mktemp "$C/results/.pending.XXXXXX") || continue
+        { echo "# Why PR #$n left the queue (review, $ts)"; echo "REVIEW-PENDING: $attempt $h"; echo "Cloud reviewer gave PASS on $h but $ut review thread(s) are unresolved. Answer each with evidence and resolve it, or fix it."; } > "$_pending" &&
+          mv -fT "$_pending" "$C/results/$attempt.pending-evidence.md" || { rm -f "$_pending"; continue; }
+        # Exclusive creation preserves any independent blocker that predates
+        # the pending PASS. The pending disposition still has its own channel.
+        if [ ! -e "$S/evidence-$n.md" ] && [ ! -L "$S/evidence-$n.md" ]; then
+          _pending_copy=$(mktemp "$S/.pending-evidence.XXXXXX") || continue
+          if ! cp "$C/results/$attempt.pending-evidence.md" "$_pending_copy" ||
+              ! ln "$_pending_copy" "$S/evidence-$n.md"; then
+            rm -f "$_pending_copy"; continue
+          fi
+          rm -f "$_pending_copy"
+        fi
         review_pending_identity > "$C/results/$attempt.pending-identity" || continue
       fi
       [ "$(review_pending_identity)" = "$(cat "$C/results/$attempt.pending-identity")" ] || { log "pending PASS #$n retains a newer blocker"; continue; }
@@ -382,16 +406,17 @@ JOB
     rep=$(printf '%s\n' "$body" | awk '/^## Repair guidance/{f=1;next} /^## /{f=0} f')
     findings=$(printf '%s\n' "$body" | sed -n 's/^REVIEW-FINDINGS: //p')
     printf '%s\n' "$findings" > "$C/results/$attempt.findings.json" || continue
-    if [ -z "$rep" ] || ! blk=$(python3 - "$C/results/$attempt.findings.json" "$R" "$n" "$h" <<'FINDINGS'
+    if [ -z "$rep" ] || ! blk=$(python3 - "$C/results/$attempt.findings.json" "$R" "$n" "$h" "$C/deployments/$attempt.json" "$attempt" "$input_id" <<'FINDINGS'
 import base64,json,subprocess,sys
 from pathlib import Path,PurePosixPath
 from urllib.parse import quote
 from jsonschema import Draft7Validator
 schema={"type":"array","minItems":1,"maxItems":100,"items":{"type":"object","required":["line","reason"],"properties":{
-    "path":{"type":"string","minLength":1},"target":{"enum":["file","pr-body","pr-title"]},
+    "path":{"type":"string","minLength":1},"target":{"enum":["file","base-file","deleted-file","pr-body","pr-title"]},
+    "base":{"type":"string","pattern":"^[0-9a-f]{40}$"},
     "line":{"type":"integer","minimum":1},"reason":{"type":"string","pattern":r"\S"}},"additionalProperties":False}}
 findings=json.loads(Path(sys.argv[1]).read_text());Draft7Validator(schema).validate(findings)
-repo,pr,head=sys.argv[2:]
+repo,pr,head,deployment,attempt,input_id=sys.argv[2:]
 def get(endpoint):
     p=subprocess.run(['bash','-c','gh api "$1"','_',f'repos/{repo}/'+endpoint],capture_output=True,text=True,timeout=125)
     if p.returncode:raise ValueError('finding target unreadable: '+endpoint)
@@ -399,17 +424,28 @@ def get(endpoint):
 validated=[]
 for f in findings:
     target=f.get('target','file');line=f['line']
-    if target=='file':
+    if target in ('file','base-file','deleted-file'):
         raw=f.get('path','');path=PurePosixPath(raw)
         if (not path.parts or path.is_absolute() or raw!=str(path) or '..' in path.parts or
             any(ord(c)<32 or ord(c)==127 for c in raw) or '\\' in raw):raise ValueError('unsafe finding path')
-        item=get('contents/'+quote(raw,safe='/')+'?ref='+head)
+        ref=head
+        if target in ('base-file','deleted-file'):
+            receipt=json.loads(Path(deployment).read_text())
+            ref=f.get('base')
+            if (not ref or receipt.get('attempt')!=attempt or receipt.get('head')!=head or
+                    receipt.get('input_sha256')!=input_id or receipt.get('base')!=ref):
+                raise ValueError('base-side finding is not bound to the dispatched snapshot')
+            diff=get('compare/'+ref+'...'+head)
+            changes=[item for item in diff.get('files',[]) if raw in (item.get('filename'),item.get('previous_filename'))]
+            if len(changes)!=1 or (target=='deleted-file' and changes[0].get('status')!='removed'):
+                raise ValueError('base-side target is not in the exact diff')
+        item=get('contents/'+quote(raw,safe='/')+'?ref='+ref)
         if item.get('type')!='file' or item.get('path')!=raw or item.get('encoding')!='base64':raise ValueError('finding target is not a readable file')
         data=base64.b64decode(''.join(item['content'].split()),validate=True)
         # Binary asset findings use line 1; text targets require a real source line.
-        limit=1 if b'\x00' in data else len(data.splitlines())
+        limit=1 if b'\x00' in data else max(1,len(data.splitlines()))
         if not 1<=line<=limit:raise ValueError('finding source line is outside exact-head file')
-        location=raw+':'+str(line)
+        location=raw+':'+str(line)+((' (base '+ref+')') if ref!=head else '')
     else:
         item=get('pulls/'+pr)
         if item.get('head',{}).get('sha')!=head:raise ValueError('metadata target head moved')
@@ -515,10 +551,13 @@ while read -r n h l; do
   jobmsg+=$'\n\n'"REVIEW ATTEMPT: publish a NEW verdict comment for this job (comment id greater than $cursor); do not edit an earlier attempt's verdict."
   attempt=$(python3 -c 'import uuid; print(uuid.uuid4().hex)') || continue
   input_id=$(review_input "$n") || continue
+  _review_base=$(GH_NOCACHE=1 gh api "repos/$R/pulls/$n" --jq .base.sha) || continue
+  [[ "$_review_base" =~ ^[0-9a-f]{40}$ ]] || continue
+  jobmsg+=$'\n'"REVIEW BASE: $_review_base. For deleted or old-side findings use target=deleted-file or base-file and base=$_review_base. Use line=1 for an empty-file content finding."
   jobmsg+=$'\n\n'"Copy these exact identity lines into your NEW verdict comment:"$'\n'"REVIEW-ATTEMPT: $attempt"$'\n'"REVIEW-INPUT: $input_id"
   _receipt=$(mktemp "$C/deployments/.receipt.XXXXXX") || continue
-  jq -n --arg attempt "$attempt" --arg session "$sid" --arg head "$h" --arg input "$input_id" --arg policy "$_system_sha" --arg lessons "$_policy_sha" --argjson time "$now" \
-    '{attempt:$attempt,session:$session,head:$head,input_sha256:$input,policy_sha256:$policy,lessons_sha256:$lessons,dispatched_at:$time}' > "$_receipt" &&
+  jq -n --arg attempt "$attempt" --arg session "$sid" --arg head "$h" --arg base "$_review_base" --arg input "$input_id" --arg policy "$_system_sha" --arg lessons "$_policy_sha" --argjson time "$now" \
+    '{attempt:$attempt,session:$session,head:$head,base:$base,input_sha256:$input,policy_sha256:$policy,lessons_sha256:$lessons,dispatched_at:$time}' > "$_receipt" &&
     mv -fT "$_receipt" "$C/deployments/$attempt.json" || { rm -f "$_receipt"; continue; }
   # A reservation survives a crash or an ambiguous remote acknowledgement. The
   # session cannot be assigned again until its result or an explicit reconciliation.

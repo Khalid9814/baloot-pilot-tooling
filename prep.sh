@@ -70,7 +70,7 @@ standing_guidance() {
   rm -f "$tmp"
 }
 nochange_job_evidence() { # Enrich merge-slot checks before classifying evidence.
-  local pr=$1 ev="$S/evidence-$1.md" id tmp raw raw2
+  local pr=$1 ev=${2:-"$S/evidence-$1.md"} id tmp raw raw2
   head -1 "$ev" 2>/dev/null | grep -qE '\(checks[:,]' || return 0
   tmp=$(mktemp "$S/.job-evidence-$pr.XXXXXX") || return 1
   raw=$(mktemp "$S/.job-log-$pr.XXXXXX") || { rm -f "$tmp"; return 1; }
@@ -92,6 +92,76 @@ nochange_job_evidence() { # Enrich merge-slot checks before classifying evidence
   rm -f "$tmp" "$raw"
 }
 # END nochange_job_evidence
+# BEGIN primary_evidence_collection
+primary_evidence_collection_failed() {
+  local reason=$1 rc
+  python3 "$D/sup/primary_evidence.py" fail "$S/evidence-$fixpr.md" "$fixpr" "$_evidence_head" "$reason"; rc=$?
+  if [ "$rc" = 2 ] && grep -Fq "primary-evidence-collection head=$_evidence_head:" "$S/ESCALATE-$fixpr" 2>/dev/null; then return 1; fi
+  printf '%s\n' "$fixpr primary-evidence-collection head=$_evidence_head: $reason" > "$S/ESCALATE-$fixpr"
+  gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+  mirror_esc "$fixpr"
+  wake_sup "esc-$fixpr" "PR #$fixpr primary evidence collection failed: $reason"
+  log "PR #$fixpr primary evidence collection failed: $reason; escalated without consuming guidance or a fix round"
+  return 1
+}
+primary_evidence_preflight() {
+  local reason run snapshot
+  if [ "${EVIDENCE_RETIRED:-0}" != 1 ] &&
+     python3 "$D/sup/primary_evidence.py" verify "$S/evidence-$fixpr.md" "$fixpr" "$_evidence_head"; then
+    head -1 "$S/evidence-$fixpr.md" | grep -qE '\(checks[:,]' || return 0
+    # Enrich a verified private snapshot, never re-seal mutable supervisor prose.
+    snapshot=$(mktemp "$S/.primary-evidence-$fixpr.XXXXXX") || {
+      primary_evidence_collection_failed 'cannot allocate GitHub evidence snapshot'; return 1;
+    }
+    if cp "$S/evidence-$fixpr.md" "$snapshot" &&
+       cp "$S/evidence-$fixpr.md.identity.json" "$snapshot.identity.json" &&
+       python3 "$D/sup/primary_evidence.py" verify "$snapshot" "$fixpr" "$_evidence_head" &&
+       run=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["run"])' "$snapshot.identity.json") &&
+       nochange_job_evidence "$fixpr" "$snapshot" &&
+       python3 "$D/sup/primary_evidence.py" seal "$snapshot" "$fixpr" "$_evidence_head" "$run" &&
+       mv "$snapshot" "$S/evidence-$fixpr.md" && mv "$snapshot.identity.json" "$S/evidence-$fixpr.md.identity.json"; then return 0; fi
+    rm -f "$snapshot" "$snapshot.identity.json"
+  fi
+  EVIDENCE_RETIRED=1
+  reason=$(python3 "$D/sup/primary_evidence.py" begin "$S/evidence-$fixpr.md" "$fixpr" "$_evidence_head" 2>&1) || {
+    primary_evidence_collection_failed "$reason"; return 1;
+  }
+  log "PR #$fixpr: collecting fresh primary evidence for head $_evidence_head before any repair writer"
+}
+primary_evidence_regate() {
+  local head rc reason
+  head=$(git rev-parse HEAD) || { primary_evidence_collection_failed 'cannot read checked-out head'; return 1; }
+  [ "$head" = "$_evidence_head" ] || {
+    primary_evidence_collection_failed "head moved before collection: expected $_evidence_head, checkout $head"; return 1;
+  }
+  local_gate; rc=$?
+  if [ "$rc" = 0 ]; then
+    record_gate_pass || { primary_evidence_collection_failed 'gate passed but pass receipt could not be recorded'; return 1; }
+    # A passing collection also needs a bound transcript before review/self-check.
+    cp "$W/gate.log" "$S/evidence-$1.md" &&
+      python3 "$D/sup/primary_evidence.py" seal "$S/evidence-$1.md" "$1" "$head" "${W##*/}" || {
+        primary_evidence_collection_failed 'cannot publish passing gate transcript'; return 1;
+      }
+    . "$D/sup/primary-evidence.sh"
+    mirror_primary_evidence "$1" || { primary_evidence_collection_failed 'cannot mirror passing gate evidence'; return 1; }
+  else
+    grep -q '^### FAILED:' "$W/gate.log" 2>/dev/null || {
+      primary_evidence_collection_failed "local gate rc=$rc without failure transcript (see $W/gate.log)"; return 1;
+    }
+    gate_failed "$1" || { primary_evidence_collection_failed "gate evidence publication failed (see $W/gate.log)"; return 1; }
+    # The existing size-gate escalation is already a terminal disposition.
+    [ ! -s "$S/ESCALATE-$1" ] || return 0
+  fi
+  reason=$(python3 "$D/sup/primary_evidence.py" verify "$S/evidence-$1.md" "$1" "$head" 2>&1) || {
+    primary_evidence_collection_failed "collected evidence verification failed: $reason"; return 1;
+  }
+  python3 "$D/sup/primary_evidence.py" done "$S/evidence-$1.md" "$1" "$head" || {
+    primary_evidence_collection_failed 'cannot record collection completion'; return 1;
+  }
+  [ "$rc" != 0 ] || mark_prepared "$1"
+  return 0
+}
+# END primary_evidence_collection
 # BEGIN nochange_partBC
 nochange_store_signature() {
   local pr=$1 branch=$2 head
@@ -181,6 +251,7 @@ nochange_main_defect() { # 0 ONLY for complete recognised evidence reproduced on
 }
 
 nochange_regate() { # refresh evidence without gate_and_fix's author repair launch
+  if [ "${EVIDENCE_RETIRED:-0}" = 1 ]; then primary_evidence_regate "$1"; return $?; fi
   if local_gate; then
     record_gate_pass || return 1
     mark_prepared "$1"
@@ -1796,25 +1867,18 @@ done
 [ -n "$fixpr" ] && { echo $$ > "$S/working-$fixpr"; gh pr edit "$fixpr" -R "$R" --add-label autopilot:preparing > /dev/null; }
 # Lesson 204: a pending review batch becomes ONE evidence file (pre-review, Luna, cloud auto-review, Codex bot threads) for this round.
 [ -n "$fixpr" ] && rb_combine "$fixpr"
-if [ -n "$fixpr" ] && ! resource_evidence_leases "$S/evidence-$fixpr.md" "$D/baloot-runs"; then
+if [ -n "$fixpr" ] && [ ! -s "$S/pending-squash-$fixpr.json" ] && ! resource_evidence_leases "$S/evidence-$fixpr.md" "$D/baloot-runs"; then
   log "PR #$fixpr evidence run retired; collecting fresh gate evidence before any repair writer"
   EVIDENCE_RETIRED=1
 fi
-if [ -n "$fixpr" ] && ! nochange_job_evidence "$fixpr"; then
-  log "PR #$fixpr: failing GitHub job log unavailable; releasing for retry"
-  gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null
-  exit 0
-fi
 if [ -n "$fixpr" ] && [ ! -s "$S/pending-squash-$fixpr.json" ]; then
   _evidence_head=$(GH_NOCACHE=1 gh pr view "$fixpr" -R "$R" --json headRefOid --jq .headRefOid) || exit 0
-  python3 "$D/sup/primary_evidence.py" verify "$S/evidence-$fixpr.md" "$fixpr" "$_evidence_head" || {
-    log "PR #$fixpr primary evidence missing, empty or not bound to current head; releasing without consuming guidance"; exit 0;
-  }
+  primary_evidence_preflight || exit 0
 fi
 # light-gate-sync remains the existing decision writer; publication revalidates current authority.
 bash "$D/sup/light-gate-sync.sh"
 # Supervisor 2026-11-08 (deep review): decide escalation right after the claim, BEFORE the expensive clone/npm/PostgreSQL setup.
-if [ -n "$fixpr" ]; then
+if [ -n "$fixpr" ] && [ "${EVIDENCE_RETIRED:-0}" != 1 ]; then
   cnt=$(cat "$S/fixcount-$fixpr" 2>/dev/null || echo 0)
   _gfresh=$(find "$S" -maxdepth 1 \( -name "guidance-$fixpr.md" -o -name "guidance-used-$fixpr-*.md" \) -mmin -180 2>/dev/null | head -1)
   # Lesson 49 (ESCALATE-1647 at 17:15: evidence "3 passed, 0 failed, 1 infrastructure"): an infrastructure-only result is not a
@@ -1926,7 +1990,10 @@ fi
 
 W=$(mktemp -d "$D/baloot-runs/prep$SLOT.XXXX")
 . "$D/sup/resource-lifetime.sh"
-resource_lease "$W" || exit 1
+resource_lease "$W" || {
+  [ "${EVIDENCE_RETIRED:-0}" != 1 ] || primary_evidence_collection_failed "cannot lease evidence collection run $W"
+  exit 1
+}
 git() { python3 "$D/sup/preparation_stage.py" "$S" git 120 git "$@"; }
 clone_once() {
   rm -rf "$W/repo" "$W/gitdir"
@@ -1939,10 +2006,13 @@ clone_once() {
 }
 # An environment failure (clone, npm ci) must not cost a fix round or consume guidance, and must not leave the
 # PR labelled "preparing" (which would hide it from every slot): release it and let the next run retry.
-bail() { log "$1; releasing ${fixpr:+#$fixpr }${adopt:+#$adopt }for retry"; for p in $fixpr $adopt; do gh pr edit "$p" -R "$R" --remove-label autopilot:preparing > /dev/null; done; exit 0; }
+bail() {
+  if [ "${EVIDENCE_RETIRED:-0}" = 1 ]; then primary_evidence_collection_failed "$1"; exit 0; fi
+  log "$1; releasing ${fixpr:+#$fixpr }${adopt:+#$adopt }for retry"; for p in $fixpr $adopt; do gh pr edit "$p" -R "$R" --remove-label autopilot:preparing > /dev/null; done; exit 0;
+}
 for _dp in $fixpr $adopt; do ensure_draft "$_dp" || bail "cannot establish draft state for #$_dp"; done
 clone_once || { sleep 15; clone_once; } || bail "clone failed: $(tail -2 "$W/clone.log" | tr '\n' ' ' | head -c 200)"
-cd "$W/repo" || exit 0
+cd "$W/repo" || bail "cannot enter selected repository $W/repo"
 mkdir -p .autopilot "$W/gitdir/info" && echo ".autopilot/" >> "$W/gitdir/info/exclude"
 # Owner rule: the supervisor journal records every supervisor action; Codex reads it so nothing is redone.
 # Supervisor 2026-10-30: copy the journal with markdown links flattened to text; repo validators scan the worktree and
@@ -2002,7 +2072,7 @@ if [ -n "$fixpr" ]; then
   # supervision (standing_guidance re-injects it); escalate only when there is none.
   _gfresh=$(find "$S" -maxdepth 1 \( -name "guidance-$fixpr.md" -o -name "guidance-used-$fixpr-*.md" \) -mmin -180 2>/dev/null | head -1)
   br=$(gh pr view "$fixpr" -R "$R" --json headRefName --jq .headRefName)
-  git fetch -q origin "$br" main && git checkout -q -B "$br" "origin/$br" || { log "fix #$fixpr checkout failed"; exit 0; }
+  git fetch -q origin "$br" main && git checkout -q -B "$br" "origin/$br" || bail "fix #$fixpr fetch/checkout failed"
   FIX_REPO=$PWD
   FIX_START_HEAD=$(git rev-parse HEAD) || bail "cannot bind existing repair baseline"
   setup_tree || bail "selected tree setup failed"

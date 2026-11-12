@@ -21,7 +21,7 @@ class Census(unittest.TestCase):
             (pilot/'sup/isolate.py').write_text('''import os,sys
 from pathlib import Path
 Path(os.environ['PROMPT']).write_text(sys.stdin.read())
-Path(sys.argv[sys.argv.index('-o')+1]).write_text('SCOPE_OK\\nall references checked')
+Path(sys.argv[sys.argv.index('-o')+1]).write_text('{"version":1,"findings":[],"notes":["all references checked"]}')
 ''')
             def git(*args):return subprocess.run(['git','-C',str(repo),*args],check=True,capture_output=True)
             git('init','-q');(repo/'package.json').write_text('{}');(repo/'scripts').mkdir();(repo/'AGENTS.md').write_text('package.json consumer\n')
@@ -32,7 +32,7 @@ Path(sys.argv[sys.argv.index('-o')+1]).write_text('SCOPE_OK\\nall references che
             # Fetch is external; worktree construction and grep use real Git.
             gs=binary/'git';gs.write_text('#!/bin/bash\n[[ "$*" == *" fetch "* ]] && exit 0\nexec /usr/bin/git "$@"\n');gs.chmod(0o755)
             packet=root/'packet';packet.write_text('# PRIORITY TASK\nEXPECTED_FILES: ["package.json"]\n')
-            env=dict(os.environ,PILOT_ROOT=str(pilot),PILOT_REPO=str(repo),PATH=str(binary)+':'+os.environ['PATH'],PROMPT=str(root/'prompt'))
+            env=dict(os.environ,PILOT_ROOT=str(pilot),PILOT_REPO=str(repo),BALOOT_STATE=str(pilot/'baloot-state'),PATH=str(binary)+':'+os.environ['PATH'],PROMPT=str(root/'prompt'))
             p=subprocess.run(['bash',str(SUP/'packet-dryrun.sh'),str(packet)],env=env,text=True,capture_output=True,timeout=10)
             self.assertEqual(p.returncode,0,p.stderr+p.stdout)
             prompt=(root/'prompt').read_text()

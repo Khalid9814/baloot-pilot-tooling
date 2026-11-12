@@ -1,4 +1,5 @@
 """Immutable attempt cache and fixture write-boundary regressions."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -34,10 +35,10 @@ elif '/jobs?' in endpoint:
  name='quality' if attempt==1 else 'other'
  if attempt==99:name='WRONG MUTABLE LATEST'
  observed=99 if os.environ.get('WRONG_ATTEMPT')=='1' else attempt
- data={'jobs':[dict(name=name,status=status,conclusion='success',html_url='job'+str(attempt),run_id=7,run_attempt=observed)]}
+ data={'jobs':[dict(id=100+attempt,check_run_url='https://api.github.com/check-runs/'+str(200+attempt),name=name,status=status,conclusion='success',html_url='job'+str(attempt),run_id=7,run_attempt=observed)]}
  result=subprocess.run(['jq','-r',args[args.index('--jq')+1]],input=json.dumps(data),text=True)
  sys.exit(result.returncode)
-elif '/check-runs?' in endpoint:print('[]')
+elif '/check-runs?' in endpoint:print((root/'checks.json').read_text() if (root/'checks.json').exists() else '[]')
 elif '/statuses?' in endpoint:pass
 else:sys.exit(5)
 ''');gh.chmod(0o755)
@@ -83,3 +84,23 @@ else:sys.exit(5)
         r=self.judge(WRONG_ATTEMPT='1')
         self.assertEqual(r.returncode,2,r.stderr)
         self.assertFalse(list(self.isolated.rglob('*.tsv')))
+
+    def test_large_paginated_checks_preserve_job_producer_and_outcome(self):
+        # GitHub's output/annotations can exceed Linux's per-argument limit.
+        # Keep the matching check on page two so all pages must be consumed.
+        (self.root/'checks.json').write_text(json.dumps([dict(id=999,app=dict(slug='github-actions'),output=dict(text='x'*200000))])+'\n'+
+            json.dumps([dict(id=201,head_sha='a'*40,app=dict(id=15368,slug='github-actions'))]))
+        result=self.judge()
+        self.assertEqual(result.returncode,0,result.stderr)
+        row=result.stdout.strip().split('\t')
+        self.assertEqual(row[:4],['Quality (pull_request) / quality','completed','success','job1'])
+        meta=json.loads(row[4])
+        self.assertEqual((meta['app_id'],meta['check_id'],meta['job_id'],meta['head']),
+                         (15368,201,101,'a'*40))
+        self.assertEqual(self.judge().stdout,result.stdout)
+
+    def test_malformed_checks_page_still_fails_closed(self):
+        for text in ('not JSON','{}','[]\nnull'):
+            with self.subTest(text=text):
+                (self.root/'checks.json').write_text(text)
+                self.assertEqual(self.judge().returncode,2)

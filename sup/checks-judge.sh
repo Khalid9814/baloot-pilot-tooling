@@ -44,7 +44,9 @@ while IFS=$'\t' read -r id wf ev ca st co name url attempt; do
     jobs+=$'\n'"$part"
   done
   history=$(printf '%s\n' "$runs" | jq -Rsc --arg wf "$wf" --arg ev "$ev" '[split("\n")[] | select(length>0) | split("\t") | select(.[1]==$wf and .[2]==$ev) | {id:(.[0]|tonumber),attempt:(.[8]|tonumber),conclusion:.[5]}]') || exit 2
-  jobs=$(printf '%s\n' "$jobs" | python3 "$D/ci_contract.py" project --head "$sha" --run "$id" --workflow "$wf" --attempt "$attempt" --created "$ca" --history "$history" --check-runs "$check_runs") || exit 2
+  # Check output can exceed execve's per-argument limit. Pass the unchanged
+  # paginated inventory on a descriptor while stdin carries the job rows.
+  jobs=$(printf '%s\n' "$jobs" | python3 "$D/ci_contract.py" project --head "$sha" --run "$id" --workflow "$wf" --attempt "$attempt" --created "$ca" --history "$history" --check-runs-file /dev/fd/3 3<<< "$check_runs") || exit 2
   if [ -z "$jobs" ]; then printf '%s\t%s\t%s\t%s\n' "$name ($ev) / (no jobs)" completed "$co" "$url"; continue; fi
   printf '%s\n' "$jobs" | awk -F'\t' -v p="$name ($ev) / " 'NF {print p $1 "\t" $2 "\t" $3 "\t" $4 "\t" $5}'
 done <<< "$latest"

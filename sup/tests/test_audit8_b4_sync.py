@@ -40,7 +40,9 @@ bash -c "$cmd"
         subprocess.run(['git','-C',str(source_root),'add','.'],check=True)
         subprocess.run(['git','-C',str(source_root),'-c','user.name=fixture','-c','user.email=fixture@local','commit','-qm','source fixture'],check=True)
         text=SOURCE.read_text().split('while :; do\n  self_update')[0]
-        return text.replace('/home/khalid/work',str(p/'local'))
+        # The two fixture hosts select their own installed state directories;
+        # selftest.sh's inherited state override must not collapse them into one.
+        return 'unset BALOOT_STATE\n'+text.replace('/home/khalid/work',str(p/'local'))
 
     def run_sync(self,code,fail=False):
         with tempfile.TemporaryDirectory() as d:

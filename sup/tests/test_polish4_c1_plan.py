@@ -25,6 +25,9 @@ class PlanCrossRows(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         self.root=Path(self.tmp.name);self.state=self.root/'state';self.state.mkdir()
+        # db89728 persists/clears override diagnostics even for refused plans.
+        (self.root/'baloot-state').mkdir()
+        pilot=patch.object(PN,'PILOT',self.root);pilot.start();self.addCleanup(pilot.stop)
         self.p=object.__new__(Provider);self.p.state=self.state;self.p.inputs={};self.p.memo={}
 
     def packet(self,body):

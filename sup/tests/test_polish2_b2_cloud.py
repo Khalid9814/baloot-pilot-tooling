@@ -182,10 +182,15 @@ cp "$2" "$FIXTURE/baloot-state/guidance-$1.md"
         tree = ast.parse(source)
         start = source[:source.index('# Detector 7: review dispatch.')].count('\n')+1
         detector = min((n for n in ast.walk(tree) if isinstance(n, ast.Try) and n.lineno > start),key=lambda n:n.lineno)
+        checkpoints=[];completed=[]
         ns = dict(now=dt.datetime.now(dt.timezone.utc), dt=dt, alerts={},
-                  checkpoint=lambda: None, DetectorDeadline=TimeoutError,
+                  checkpoint=checkpoints.append, DetectorDeadline=TimeoutError,
+                  detector_completed=completed.append,
+                  detector_failed=lambda key,error: self.fail(f'{key}: {error}'),
                   tail_lines=lambda path, limit: Path(path).read_text().splitlines()[-limit:])
         exec(compile(ast.Module(body=[detector], type_ignores=[]), '<actual-dispatch-detector>', 'exec'), ns)
+        self.assertEqual(checkpoints,[7])
+        self.assertEqual(completed,['watchdog-detector-7'])
         return ns['alerts']
 
     def test_g112_current_uncertain_dispatch_reaches_actual_watchdog(self):

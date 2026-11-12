@@ -1,5 +1,6 @@
 """Exact owner plan-scope decisions, replayed through all scope gates offline."""
 import json
+import re
 from pathlib import Path
 import sys
 import unittest
@@ -30,10 +31,13 @@ class PlanScope(unittest.TestCase):
                            expected_head=lambda: owner_chain.CHAIN.checkpoint_head(self.checkpoint))
         self.f.p.owner = self.owner
         self.set_records([])
+        self.positions_scope(self.paths)
+
+    def positions_scope(self, paths):
         for agent in ('Codex', 'Claude'):
             path = self.f.fixture.d/(agent.lower()+'-position.md')
             meta, body = pa.document(path)
-            body = body.replace('EXPECTED_FILES: ["docs/x.md"]', 'EXPECTED_FILES: '+json.dumps(self.paths))
+            body = re.sub(r'(?m)^EXPECTED_FILES:.*$', 'EXPECTED_FILES: '+json.dumps(paths), body)
             producer.doc(path, meta, body); self.f.fixture.reseal(agent)
 
     def question(self, paths=None, sid='S1'):
@@ -67,6 +71,7 @@ class PlanScope(unittest.TestCase):
     def test_missing_approval_keeps_pilot_supplied_plan_scope(self):
         self.assertEqual(self.scope()['expected_files'], self.s['expected_files'])
         self.assertIsNone(self.scope()['evidence_url'])
+        self.positions_scope(self.s['expected_files'])
         out = self.f.produce()
         self.assertEqual(out['status'], 'agreed', out)
         self.assertEqual(producer.ap.exact_files((self.f.agreements/'S1/packet.md').read_text()), set(self.s['expected_files']))
@@ -76,9 +81,17 @@ class PlanScope(unittest.TestCase):
         self.set_records([self.block(self.question(sid='OTHER'), subject='PLAN-SCOPE OTHER')])
         self.assertEqual(self.scope()['expected_files'], self.s['expected_files'])
         self.assertIsNone(self.scope()['evidence_url'])
+        self.positions_scope(self.s['expected_files'])
         out = self.f.produce()
         self.assertEqual(out['status'], 'agreed', out)
         self.assertEqual(producer.ap.exact_files((self.f.agreements/'S1/packet.md').read_text()), set(self.s['expected_files']))
+
+    def test_agreeing_positions_cannot_expand_scope_without_owner_approval(self):
+        # 4428afe binds positions as well as the final packet to pilot scope.
+        out = self.f.produce()
+        self.assertEqual(out['status'], 'failed', out)
+        self.assertIn('EXPECTED_FILES differs from binding pilot scope', out['reason'])
+        self.assertFalse(self.f.posted)
 
     def test_invalid_decisions_keep_plan_and_refuse_producer(self):
         cases = {

@@ -236,9 +236,12 @@ def json_pages(text):
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('command',choices=['project','check','ready','recover-ready']);p.add_argument('--state');p.add_argument('--pr',type=int);p.add_argument('--head',required=True)
-    p.add_argument('--repo');p.add_argument('--required');p.add_argument('--stamp');p.add_argument('--run',type=int);p.add_argument('--workflow',type=int);p.add_argument('--attempt',type=int);p.add_argument('--created');p.add_argument('--history',default='[]');p.add_argument('--check-runs',default='[]');a=p.parse_args()
+    p.add_argument('--repo');p.add_argument('--required');p.add_argument('--stamp');p.add_argument('--run',type=int);p.add_argument('--workflow',type=int);p.add_argument('--attempt',type=int);p.add_argument('--created');p.add_argument('--history',default='[]')
+    checks=p.add_mutually_exclusive_group();checks.add_argument('--check-runs',default='[]');checks.add_argument('--check-runs-file');a=p.parse_args()
     try:
-        if a.command=='project':project(a.head,a.run,a.workflow,a.attempt,a.created,json.loads(a.history),sys.stdin.read(),json_pages(a.check_runs))
+        if a.command=='project':
+            check_runs=Path(a.check_runs_file).read_text() if a.check_runs_file else a.check_runs
+            project(a.head,a.run,a.workflow,a.attempt,a.created,json.loads(a.history),sys.stdin.read(),json_pages(check_runs))
         elif a.command=='ready':ready_transition(a.state,a.pr,a.head,a.stamp)
         elif a.command=='recover-ready':
             outcome=recover_ready(a.state,a.pr,a.head,a.repo)

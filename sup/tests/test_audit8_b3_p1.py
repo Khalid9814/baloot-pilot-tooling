@@ -93,12 +93,19 @@ class OwnerAndAdoption(unittest.TestCase):
     def test_f173_paired_roadmap_hash_must_match_even_under_override(self):
         import hashlib
         with tempfile.TemporaryDirectory() as d, patch.object(PN, 'TASKS', Path(d)), \
+             patch.object(PN, 'PILOT', Path(d)/'pilot'), \
              patch.object(PN, 'owner_start_override', return_value=True):
+            # db89728 reports the already-verified override by plan/decision
+            # identity. Supply that contract and keep its real writes private.
+            state=Path(d)/'pilot/baloot-state';state.mkdir(parents=True)
+            (state/'plan-start-override').write_text('2026-11-11T20:54:52Z\n')
             path = Path(d) / 'roadmap-current.json'
             path.write_bytes(b'approved roadmap')
             plan = {'execution_policy': {'roadmap_adoption': 'required'},
+                    '_source_sha256': 'a'*64,
                     'roadmap_sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
             self.assertEqual(PN.executable_problems(plan, 'unused'), [])
+            self.assertEqual(json.loads((state/'plan-start-override-status.json').read_text())['plan_sha256'],plan['_source_sha256'])
             path.write_bytes(b'old roadmap')
             self.assertTrue(PN.executable_problems(plan, 'unused'))
 

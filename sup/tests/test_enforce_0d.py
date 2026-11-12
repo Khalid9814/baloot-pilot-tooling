@@ -39,10 +39,12 @@ class CaseS(unittest.TestCase):
         from unittest.mock import patch
         import merge_slot
         import tempfile
-        with tempfile.TemporaryDirectory() as d, patch.object(merge_slot,'collect',return_value=[row(1),row(9,github=True,approved=True)]):
+        # Row-ordering fixture has no ruleset execution; that provider otherwise
+        # reads the installed plan/GitHub despite the offline collected rows.
+        with tempfile.TemporaryDirectory() as d, patch.object(merge_slot,'ruleset_execution',return_value=None), patch.object(merge_slot,'collect',return_value=[row(1),row(9,github=True,approved=True)]):
             self.assertEqual(merge_slot.main(['guard','--pr','1','--state',d]),12)
             self.assertEqual(merge_slot.main(['guard','--pr','9','--state',d]),0)
-        with tempfile.TemporaryDirectory() as d, patch.object(merge_slot,'collect',return_value=[row(1),row(9,github=True,approved=True,green=False)]):
+        with tempfile.TemporaryDirectory() as d, patch.object(merge_slot,'ruleset_execution',return_value=None), patch.object(merge_slot,'collect',return_value=[row(1),row(9,github=True,approved=True,green=False)]):
             self.assertEqual(merge_slot.main(['guard','--pr','1','--state',d]),12)
 
 

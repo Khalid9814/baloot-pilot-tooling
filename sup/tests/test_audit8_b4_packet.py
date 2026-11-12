@@ -35,6 +35,9 @@ sys.exit(int(os.environ['TOOL_RC']))
             if verdict is None: verdict=json.dumps(dict(version=1,findings=[],notes=['checked']))
             env=dict(os.environ,PATH=str(p/'bin')+':'+os.environ['PATH'],VERDICT=verdict,TOOL_RC=str(rc),MUTATE=str(int(mutate)),PACKET=str(p/'packet'))
             state=p/'pilot/baloot-state'
+            # selftest.sh exports its own state root. This fixture must select
+            # its private root even when exercising the default pilot paths.
+            env['BALOOT_STATE']=str(state)
             if configured_roots:
                 state=p/'producer-state'
                 env.update(PILOT_ROOT=str(p/'pilot'), PILOT_REPO=str(p/'base'), BALOOT_STATE=str(state))

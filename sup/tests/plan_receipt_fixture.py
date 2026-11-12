@@ -31,7 +31,14 @@ class Qualification:
         self.repo=self.root/'parts';self.repo.mkdir()
         self.approved_source=bytes(approved_source);self.approved_sha256=sha(self.approved_source)
         self.plan=dict(json.loads(self.approved_source),_source_sha256=self.approved_sha256)
-        self.pilot=Path(pilot);self.legacy=list(legacy)
+        # db89728 makes owner-override diagnostics durable. Keep that state
+        # private while the real receipt verifier inventories the actual code.
+        self.pilot=self.root/'pilot';self.pilot.mkdir()
+        (self.pilot/'baloot-state').mkdir()
+        for source in Path(pilot).iterdir():
+            if source.name in ('sup','hooks') or (source.is_file() and source.suffix in ('.py','.sh','.json')):
+                (self.pilot/source.name).symlink_to(source)
+        self.legacy=[self.pilot/Path(path).relative_to(pilot) for path in legacy]
         self.files=list(files) if files is not None else plan_receipt.inventory(self.pilot,self.legacy)
         self.comments={};self.path=self.root/'receipt.json'
         self.git('init','-q');self.git('config','user.name','qualification fixture');self.git('config','user.email','fixture@example.test')

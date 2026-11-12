@@ -93,32 +93,37 @@ exit 0
 
 class Review(unittest.TestCase):
     def run_result(self,rc=1,verdict='',current=True,attempts=0):
+        # G032/G103: execute the real selector; removed local completion could
+        # certify an older attempt after CLI failure. It must remain disabled.
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);d=Path(tmp.name)
-        for name in ['done','logs','failed','attempts']:(d/name).mkdir()
-        (d/'attempts/7-head').write_text('x\n'*attempts)
-        # Run the actual local completion block, replacing only command adapters.
-        source=(ROOT/'baloot-autoreview.sh').read_text();a=source.index('    v=$(grep');b=source.index(' ) >/dev/null',a)
-        block=source[a:b]
-        script='''AR="$1"; A="$1"; S="$1"; LOG="$1/events"; fc="$1/missing-fullcheck"; R=fixture; n=7; h=head; key=7-head; rc="$2"
-log(){ echo "$*" >> "$AR/events"; }
-gh(){ [ "$CURRENT" = yes ] && echo 'open head'; }
-python3(){ [ -n "$VERDICT" ] && echo "$VERDICT url"; }
-bash(){ return 0; }
-# G111/G114: local completion must pass bot/thread checks and bind current input.
-review_pass_ready(){ return 0; }
-review_changes_ready(){ return 0; }
-review_input(){ echo fixture-input; }
-'''+block
-        result=subprocess.run(['bash','-c',script,'_',str(d),str(rc)],env=dict(os.environ,VERDICT=verdict,CURRENT='yes' if current else 'no'),capture_output=True,text=True)
-        self.assertEqual(result.returncode,0,result.stderr);return d
-    def test_F113_crash_or_missing_verdict_retries_without_done(self):
+        ar=d/'autoreview';ar.mkdir();(ar/'MODE').write_text('local')
+        for name in ('done','logs','failed','attempts'):(ar/name).mkdir()
+        (ar/'attempts/7-head').write_text('x\n'*attempts)
+        (ar/'logs/7-head.log').write_text(verdict)
+        (d/'baloot-autoreview-cloud.sh').write_text('touch "'+str(d/'launched')+'"\n')
+        script=d/'selector.sh';script.write_text((ROOT/'baloot-autoreview.sh').read_text().replace('/home/khalid/work/baloot-autopilot3',str(d)))
+        before={str(p.relative_to(d)):p.read_bytes() for p in d.rglob('*') if p.is_file()}
+        result=subprocess.run(['bash',str(script)],env=dict(os.environ,BALOOT2_SHADOW='0',DRYRUN=''),capture_output=True,text=True)
+        self.assertEqual(result.returncode,2,result.stderr)
+        self.assertIn('REVIEW_CONFIGURATION_ERROR',result.stderr)
+        self.assertEqual(before,{str(p.relative_to(d)):p.read_bytes() for p in d.rglob('*') if p.is_file()})
+        self.assertFalse((d/'launched').exists())
+        return ar
+
+    def test_F113_crash_or_missing_verdict_cannot_complete_disabled_local(self):
         d=self.run_result();self.assertFalse((d/'done/7-head').exists())
-        self.assertEqual(len((d/'attempts/7-head').read_text().splitlines()),1)
-    def test_F113_durable_exact_head_verdict_completes_even_after_cli_failure(self):
-        d=self.run_result(rc=124,verdict='PASS');self.assertTrue((d/'done/7-head').exists())
-    def test_F113_exhaustion_escalates_in_separate_failed_marker(self):
-        d=self.run_result(attempts=2);self.assertTrue((d/'failed/7-head').exists())
-        self.assertFalse((d/'done/7-head').exists());self.assertTrue((d/'ESCALATE-reviewtimeout-7').exists())
+        self.assertEqual((d/'attempts/7-head').read_text(),'')
+
+    def test_F113_older_durable_verdict_after_cli_failure_cannot_complete(self):
+        d=self.run_result(rc=124,verdict='PASS')
+        self.assertFalse((d/'done/7-head').exists())
+
+    def test_F113_disabled_local_preserves_attempts_and_does_not_invent_exhaustion(self):
+        d=self.run_result(attempts=2)
+        self.assertEqual(len((d/'attempts/7-head').read_text().splitlines()),2)
+        self.assertFalse((d/'done/7-head').exists())
+        self.assertFalse((d/'failed/7-head').exists())
+        self.assertFalse((d/'ESCALATE-reviewtimeout-7').exists())
 
 
 if __name__=='__main__':unittest.main()

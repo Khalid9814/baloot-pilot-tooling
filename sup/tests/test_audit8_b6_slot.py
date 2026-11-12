@@ -41,8 +41,9 @@ send_back checks "$S/input" '''+H1+'\n'
 
     def test_f032_matching_head_retains_normal_sendback(self):
         with tempfile.TemporaryDirectory() as d:
-            root=Path(d);(root/'current').touch();(root/'input').write_text('failure')
-            code='''gh() { if [[ "$*" == *headRefOid* ]]; then echo '''+H1+'''; elif [[ "$*" == api*actions/runs* ]]; then echo 42; else echo "$*" >> "$S/mutations"; fi; }
+            # G012: slot retirement is bound to the matching PR custody.
+            root=Path(d);(root/'current').write_text('7 run\n');(root/'input').write_text('failure')
+            code='''gh() { if [[ "$*" == *isDraft,headRefOid,labels* ]]; then [ -f "$S/draft" ] && [ -f "$S/label" ] && echo true || echo false; elif [[ "$*" == *headRefOid* ]]; then echo '''+H1+'''; elif [[ "$*" == *isDraft* ]]; then echo false; elif [[ "$*" == api*actions/runs* ]]; then echo 42; else echo "$*" >> "$S/mutations"; case "$*" in 'pr ready '*) touch "$S/draft";; 'pr edit '*) touch "$S/label";; esac; fi; }
 send_back checks "$S/input" '''+H1+'\n'
             p=shell(d,code,['send_back']);self.assertEqual(p.returncode,0,p.stderr)
             mutations=(root/'mutations').read_text();self.assertIn('pr ready',mutations);self.assertIn('run cancel 42',mutations);self.assertIn('autopilot:needs-fix',mutations)

@@ -58,10 +58,13 @@ class RuntimeMerge(unittest.TestCase):
         log=self.root/'gate.log';log.write_text('actual fixture local gate pass\n')
         subprocess.run([sys.executable,str(SUP/'record-gate-pass.py'),'--state',str(self.state),'--head',h,'--branch','topic','--log',str(log),'--mode','heavy'],check=True,capture_output=True)
     def gate_then_fake_put(self):
-        # This is the exact live mergegate command, executed as a shell gate.
-        line=next(l for l in (SUP.parent/'baloot.sh').read_text().splitlines() if 'merge_enforcement.py" merge ' in l)
-        script='D="$1"; W="$2"; S="$2/state"; pr=7; before_put() {\n'+line.replace('|| exit 0','|| return 1')+'\n}; before_put || exit 1; gh api -X PUT fixture'
-        return subprocess.run(['bash','-c',script,'_',str(SUP.parent),str(self.root)],env=self.env,capture_output=True,text=True)
+        # G005: completion moved into final_authorization; use its shared command.
+        from merge_slot import completion_command
+        checked=subprocess.run(completion_command(self.state,7,self.repo),env=self.env,capture_output=True,text=True)
+        if checked.returncode:return checked
+        put=subprocess.run(['gh','api','-X','PUT','fixture'],env=self.env,capture_output=True,text=True)
+        # Preserve checker diagnostics as the former single shell process did.
+        return subprocess.CompletedProcess(put.args,put.returncode,checked.stdout+put.stdout,checked.stderr+put.stderr)
     def test_missing_plan_full_current_head_completion_then_stale_review_refusal(self):
         result=self.gate_then_fake_put();self.assertEqual(result.returncode,0,result.stderr);self.assertTrue((self.root/'put').exists())
         (self.root/'put').unlink()

@@ -241,7 +241,9 @@ class Producer:
         last = rounds/'last.json'
         if last.exists() and not retry:
             previous = json.loads(last.read_text())
-            if previous['signature'] == signature and previous['status'] != 'agreed':
+            # Execution failures get a fresh immutable round on the next tick.
+            # Only a disagreement/malformed input awaits corrected input or retry.
+            if previous['signature'] == signature and previous['status'] == 'escalated':
                 return previous
         directory = rounds/('round-'+uuid.uuid4().hex); directory.mkdir()
         status = dict(status='failed', directory=str(directory), signature=signature, slice_id=sid)
@@ -322,7 +324,8 @@ class Producer:
             status['status'] = 'agreed'
             (self.state/('ESCALATE-agreement-'+sid)).unlink(missing_ok=True)
         except (OSError, ValueError, KeyError, TypeError, RuntimeError, Fatal, subprocess.SubprocessError) as error:
-            status.update(status='escalated' if isinstance(error, Disagreement) or not (directory/'inputs.md').exists() else 'failed', reason=str(error))
+            input_error = not (directory/'inputs.md').exists() and isinstance(error, (ValueError, KeyError, TypeError, Fatal))
+            status.update(status='escalated' if isinstance(error, Disagreement) or input_error else 'failed', reason=str(error))
             escalation = self.state/('ESCALATE-agreement-'+sid)
             parts = [sid+' '+status['status']+': '+str(error), 'Round: '+str(directory)]
             for agent in ('Codex', 'Claude'):

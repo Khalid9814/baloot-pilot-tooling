@@ -43,7 +43,8 @@ class Local(unittest.TestCase):
         self.addCleanup(self.cleanup_group, child.pid)
         out, err = child.communicate(timeout=10)
         # Legacy controller inherits the last loop condition's 1 on a clean scan.
-        self.assertIn(child.returncode, (0, 1), out+err)
+        self.assertEqual(child.returncode, 0 if env.get('BALOOT2_SHADOW')=='1' or env.get('DRYRUN') else 2, out+err)
+        if child.returncode==2:self.assertIn('REVIEW_CONFIGURATION_ERROR',err)
         # Wait for this scan's owned job, if any, to reach an observable terminal state.
         deadline = time.monotonic()+4
         while time.monotonic() < deadline:
@@ -69,55 +70,52 @@ class Local(unittest.TestCase):
                 self.assertFalse((self.ar/'.scan.lock').exists())
                 self.assertFalse((self.ar/'attempts').exists())
 
-    def test_g114_changes_without_evidence_and_label_is_incomplete(self):
+    # G032/G103 (audit10 b3-ledger): local execution is disabled pending
+    # qualification. Old positive launch/completion expectations were the defect.
+    def assert_disabled(self):
+        before={str(p.relative_to(self.root)):p.read_bytes() for p in self.root.rglob('*') if p.is_file()}
         self.scan()
+        after={str(p.relative_to(self.root)):p.read_bytes() for p in self.root.rglob('*') if p.is_file()}
+        # Adapter inputs and relocated script are harness writes, not controller effects.
+        for name in ('state.json','local.sh'):
+            before.pop(name,None);after.pop(name,None)
+        self.assertEqual(before,after)
+        self.assertFalse((self.root/'children').exists())
+        self.assertFalse((self.ar/f'attempts/7-{HEAD}').exists())
+
+    def test_g114_changes_without_evidence_cannot_complete_or_launch(self):
+        self.assert_disabled()
         self.assertFalse((self.ar/f'done/7-{HEAD}').exists())
-        self.assertTrue((self.ar/f'attempts/7-{HEAD}').exists())
 
-    def test_g114_done_marker_rearms_when_receipt_is_no_longer_valid(self):
-        (self.ar/'done').mkdir(exist_ok=True)
+    def test_g114_done_marker_cannot_enable_disabled_local(self):
         (self.ar/f'done/7-{HEAD}').touch()
-        self.scan()
-        self.assertTrue((self.root/'children').exists(), 'review did not re-arm')
-        self.assertIn('model', (self.root/'children').read_text())
+        self.assert_disabled()
 
-    def test_g114_explicit_infra_retry_rearms_failed_attempt(self):
+    def test_g114_explicit_infra_retry_cannot_enable_disabled_local(self):
         (self.ar/'failed').mkdir(exist_ok=True)
         (self.ar/f'failed/7-{HEAD}').touch()
         (self.ar/f'retry-7-{HEAD}').write_text('supervisor retry')
-        self.scan()
-        self.assertTrue((self.root/'children').exists(), 'review did not re-arm')
-        self.assertIn('model', (self.root/'children').read_text())
+        self.assert_disabled()
 
-    def test_g115_held_capacity_defers_without_review_or_attempt(self):
+    def test_g115_held_capacity_never_launches_or_spends_attempt(self):
         with (self.root/'baloot-cache/sup-ci-runner.lock').open('w') as holder:
-            fcntl.flock(holder, fcntl.LOCK_EX)
-            self.scan()
-        self.assertFalse((self.root/'children').exists())
-        self.assertFalse((self.ar/f'attempts/7-{HEAD}').exists())
+            fcntl.flock(holder,fcntl.LOCK_EX)
+            self.assert_disabled()
         self.assertFalse((self.ar/f'done/7-{HEAD}').exists())
 
     def test_g115_old_but_live_owner_keeps_lock_and_prevents_duplicate(self):
-        lock = self.ar/f'run-7-{HEAD}.lock'; lock.write_text('owned')
+        lock=self.ar/f'run-7-{HEAD}.lock';lock.write_text('owned')
         with lock.open('r+') as holder:
-            fcntl.flock(holder, fcntl.LOCK_EX)
-            inode = lock.stat().st_ino
-            os.utime(lock, (1,1))
-            self.scan()
-            self.assertTrue(lock.exists(), 'live lock path was unlinked')
-            self.assertEqual(lock.stat().st_ino, inode)
-            self.assertFalse((self.root/'children').exists())
+            fcntl.flock(holder,fcntl.LOCK_EX);inode=lock.stat().st_ino
+            os.utime(lock,(1,1))
+            self.assert_disabled()
+            self.assertEqual(lock.stat().st_ino,inode)
 
-    def test_g116_paginated_api_includes_old_merge_slot_candidate(self):
-        self.state['saturated'] = True
+    def test_g116_merge_slot_candidate_cannot_enable_disabled_local(self):
+        self.state['saturated']=True
         (self.s/'current').write_text('7')
-        self.scan()
-        self.assertTrue((self.root/'children').exists(), 'review did not re-arm')
-        self.assertIn('model', (self.root/'children').read_text())
-        calls = (self.root/'calls').read_text()
-        self.assertIn('--paginate', calls)
-        self.assertIn('repos/Khalid9814/baloot-platform/pulls/7', calls)
+        self.assert_disabled()
+        self.assertFalse((self.root/'calls').exists())
 
 
-if __name__ == '__main__':
-    unittest.main()
+if __name__=='__main__':unittest.main()

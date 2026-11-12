@@ -42,7 +42,8 @@ echo "$*" >> "$FIXTURE/marks"
         (self.root / 'mergegate.sh').write_text('bot_state(){ echo clean; }\n')
         self.state = {'pr': {'state': 'open', 'head': {'sha': HEAD}, 'base': {'sha': 'b'*40},
                              'body': 'original', 'title': 'fixture', 'labels': [{'name': 'autopilot:prepared'}]},
-                      'comments': [], 'label_rc': 0, 'threads': 0}
+                      'comments': [], 'label_rc': 0, 'threads': 0,
+                      'files': {'sup/example.py': '\n'.join('line' for _ in range(20))}}
         self.adapter('gh', '''#!/usr/bin/python3
 import json,os,sys,subprocess
 from pathlib import Path
@@ -50,7 +51,12 @@ r=Path(os.environ['FIXTURE']); a=sys.argv[1:]; s=json.loads((r/'state.json').rea
 with (r/'calls').open('a') as f:f.write(json.dumps(a)+'\\n')
 if a[:2]==['pr','edit']:
  if not s['label_rc']:
-  s['pr']['labels']=[{'name':'autopilot:needs-fix'}];(r/'state.json').write_text(json.dumps(s))
+  # G098: model the requested mutation, including removal/restoration.
+  labels={l['name'] for l in s['pr']['labels']}
+  for i,k in enumerate(a):
+   if k=='--remove-label':labels.discard(a[i+1])
+   if k=='--add-label':labels.add(a[i+1])
+  s['pr']['labels']=[{'name':l} for l in sorted(labels)];(r/'state.json').write_text(json.dumps(s))
  sys.exit(s['label_rc'])
 if a[:2]==['pr','list']:
  print(('8 '+s['pr']['head']['sha']+' unrelated') if s.get('saturated') else ('7 '+s['pr']['head']['sha']+' autopilot:prepared'));sys.exit()
@@ -58,6 +64,12 @@ if a[:2]==['api','graphql']:
  print(s['threads'] if '--jq' in a else json.dumps({'nodes': [{'isResolved': False}] * s['threads'], 'pageInfo': {'hasNextPage': False}}));sys.exit()
 if a and a[0]=='api':
  endpoint=next((x for x in a if x.startswith('repos/')), '')
+ # G101/G102: current file targets need real base64 Contents API evidence.
+ if '/contents/' in endpoint:
+  import urllib.parse,base64
+  path=urllib.parse.unquote(endpoint.split('/contents/',1)[1].split('?',1)[0])
+  if path not in s['files']:sys.exit(1)
+  print(json.dumps(dict(type='file',path=path,encoding='base64',content=base64.b64encode(s['files'][path].encode()).decode())));sys.exit()
  if 'comments' in endpoint:
   data=s['comments']
   if '--slurp' in a:data=[data]

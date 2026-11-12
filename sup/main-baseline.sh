@@ -24,7 +24,9 @@ data=dict(stage=stage,rc=rc,head=head,logs=logs,started=started,finished=time.ti
 path=root/'main-baseline-last-attempt.json';tmp=path.with_suffix('.tmp')
 tmp.write_text(json.dumps(data));os.replace(tmp,path)
 alert=root/'ESCALATE-main-baseline'
-if rc or gate_rc not in ('','0'):
+if rc:
+    # Lesson 353: only incomplete setup/execution escalates; validated main
+    # failures are recorded in main-baseline.json and the known-failure registry.
     alert.write_text(f"baseline stage={stage} rc={rc} gate_rc={gate_rc}; diagnostics: {logs}; previous valid baseline retained on infrastructure failure\n")
 else:
     alert.unlink(missing_ok=True)
@@ -60,7 +62,7 @@ stage=gate
 flock -n 7 || { log "gate deferred: a PR started during setup"; exit 0; }
 # The outer bound also covers waiting for a devtools gate slot.
 nice -n 10 timeout -k 5 3600 /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate_slot_run.py -- timeout 3600 \
-  /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate.py "$W/repo" --base origin/main > "$W/gate.log" 2>&1
+  /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate.py "$W/repo" --base origin/main --baseline > "$W/gate.log" 2>&1
 gate_rc=$?
 flock -u 7; exec 7>&-
 case "$gate_rc" in 0|1) ;; *) log "gate incomplete rc=$gate_rc; previous baseline kept"; exit "$gate_rc" ;; esac

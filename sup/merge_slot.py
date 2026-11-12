@@ -200,6 +200,12 @@ def checkout_candidate(repo, pr):
     return branch,head
 
 
+def completion_command(state, pr, repo):
+    """Bounded completion check used by the final merge guard."""
+    return ['timeout','--kill-after=5','110',sys.executable,str(SUP/'merge_enforcement.py'),
+            'merge','--pr',str(pr),'--repo',str(repo),'--state',str(state)]
+
+
 def final_authorization(state, pr, head, repo=None, base=None):
     """Refresh mutable owner/PR authorization immediately before the head-bound PUT.
 
@@ -233,8 +239,7 @@ def final_authorization(state, pr, head, repo=None, base=None):
         # Reuse the installed policy, including its staged merge-record switch.
         # This refreshes consumed source versions and owner decisions after the
         # long global scans, in a fresh enforcement process with no provider cache.
-        run(['timeout','--kill-after=5','110',sys.executable,str(SUP/'merge_enforcement.py'),'merge','--pr',str(pr),
-             '--repo',str(repo),'--state',str(state)])
+        run(completion_command(state, pr, repo))
     pauses = json.loads(run(['gh', 'api', f'repos/{REPO}/issues?state=open&labels=autopilot:pause&per_page=100']))
     if not isinstance(pauses, list) or pauses:
         raise ValueError('owner pause or unreadable pause state')

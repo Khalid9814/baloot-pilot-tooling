@@ -219,10 +219,16 @@ class WriterE2E(unittest.TestCase):
 
     def test_live_slot_order_writer_checker_guard_put_and_staging_switch(self):
         text=(SUP.parent/'baloot.sh').read_text();gate=(SUP.parent/'mergegate.sh').read_text()
-        checker=text.index('python3 "$D/sup/merge_enforcement.py" merge')
-        guard=text.index('  merge_slot_yield || exit 0',checker);put=text.index('  if gh api -X PUT',guard)
-        self.assertLess(text.index('  merge_gate "$pr" "$hbr"'),checker)
-        self.assertLess(checker,guard);self.assertLess(guard,put)
+        # G005: completion is now refreshed inside the last guard, before PUT.
+        guard=text.index('  python3 "$D/sup/merge_slot.py" guard')
+        put=text.index('  if gh api -X PUT',guard)
+        self.assertLess(text.index('  merge_gate "$pr" "$hbr"'),guard)
+        self.assertLess(text.index('  merge_slot_yield || exit 0',text.index('  merge_gate "$pr" "$hbr"')),guard)
+        self.assertLess(guard,put)
+        import inspect,merge_slot
+        final=inspect.getsource(merge_slot.final_authorization)
+        self.assertIn('run(completion_command(state, pr, repo))',final)
+        self.assertIn('merge_enforcement.py',inspect.getsource(merge_slot.completion_command))
         self.assertLess(gate.index('merge_record.py'),gate.index('  # 1b. Supervisor'))
         # Run the real publication-failure branch: only explicit staged bypasses it.
         f=self.flow;start=gate.index('  # Publish both collected decisions');end=gate.index('  # Supervisor 2026-11-08 (AGENTS "update',start)

@@ -22,7 +22,7 @@ def verdict(name, paths=None, reason='because'):
 
 
 class FixRound(unittest.TestCase):
-    def run_flow(self, outputs, records, *, banners=None, admission=True):
+    def run_flow(self, outputs, records, *, banners=None, admission=True, dirty=False):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp)
             (p / 'repo/.autopilot').mkdir(parents=True)
@@ -45,7 +45,8 @@ mirror_esc() { :; }; wake_sup() { :; }; mark_prepared() { echo prepared >> "$W/e
 la_get() { if [[ "$1" == by-pr/* ]]; then [ "$ADMISSION" = 1 ] && echo task; else echo original; fi; }
 la_archive() { :; }
 # F057/F058: explicit writer delta and pilot verification boundary fixtures.
-nochange_has_repair() { return 0; }
+# G017: missing admission leaves source unchanged; CHANGED models a real repair.
+nochange_has_repair() { [ "$DIRTY" = 1 ] || [ "${_verdict:-}" = CHANGED ]; }
 nochange_main_defect() { return 1; }
 git() { case "$1" in rev-parse) echo head;; status) :;; esac; }
 codex_run() {
@@ -57,7 +58,7 @@ codex_run() {
   case ",$BANNERS," in *",$n,"*) echo 'session id: test' >> "$W/fix.out.log";; *) echo 'no session' >> "$W/fix.out.log";; esac
 }
 ''' + FUNCTIONS + '\n' + FLOW + '\necho continued verdict=${_verdict:-} >> "$W/events"\n'
-            env = dict(os.environ, TMPCASE=tmp, ROOT=str(ROOT), ADMISSION=str(int(admission)), BANNERS=','.join(map(str, banners if banners is not None else range(1, len(outputs)+1))))
+            env = dict(os.environ, TMPCASE=tmp, ROOT=str(ROOT), ADMISSION=str(int(admission)), DIRTY=str(int(dirty)), BANNERS=','.join(map(str, banners if banners is not None else range(1, len(outputs)+1))))
             proc = subprocess.run(['bash', '-c', script], env=env, text=True, capture_output=True)
             self.assertEqual(proc.returncode, 0, proc.stderr)
             return {f: (p / f).read_text() if (p / f).exists() else '' for f in ['events', 'state/evidence-42.md', 'state/ESCALATE-42', 'state/fixcount-42']}
@@ -108,6 +109,13 @@ codex_run() {
             r = self.run_flow(['LIBRARY_ADMISSION_MISSING: api', 'LIBRARY_ADMISSION_MISSING: api'], [verdict('LIBRARY_ADMISSION_MISSING')]*2, admission=admission)
             self.assertIn('DEPENDENCY_REQUEST', r['state/evidence-42.md']); self.assertIn('decision-needed', r['state/ESCALATE-42'])
             self.assertEqual(r['state/fixcount-42'], '2\n')
+
+    def test_G017_missing_admission_after_source_edit_preserves_repair(self):
+        r=self.run_flow(['need'],[verdict('LIBRARY_ADMISSION_MISSING')],dirty=True)
+        self.assertIn('ADMISSION_RETRY_DIRTY',r['state/evidence-42.md'])
+        self.assertEqual(r['events'].count('phaseA'),1)
+        self.assertNotIn('continued',r['events'])
+        self.assertEqual(r['state/fixcount-42'],'2\n')
 
     def test_agent_did_not_run(self):
         for out, banners in [(None, [1]), ('', [1]), ('done', []), ('done', [2])]:

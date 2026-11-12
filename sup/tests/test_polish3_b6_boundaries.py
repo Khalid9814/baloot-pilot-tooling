@@ -158,9 +158,14 @@ class HostSdk(Fixture):
         custom = self.root/'custom'; default = home/'development/flutter'
         for sdk, result in ((custom, 0), (default, 0)):
             (sdk/'bin').mkdir(parents=True)
+            (sdk/'bin/cache').mkdir()
+            (sdk/'bin/cache/flutter.version.json').write_text('{"frameworkVersion":"fixture","channel":"stable"}')
             f = sdk/'bin/flutter'; f.write_text(f'#!/bin/bash\necho SDK-{sdk.name}\nexit {result}\n'); f.chmod(0o755)
         env = dict(os.environ, HOME=str(home), FLUTTER_ROOT=str(custom), BALOOT_BIN_DIR=str(self.root/'bin'))
         for broken in (False, True):
+            # G137/lesson 354: broken selected record cannot fall back to default.
+            record=custom/'bin/cache/flutter.version.json'
+            record.write_text('invalid' if broken else '{"frameworkVersion":"fixture"}')
             (custom/'bin/flutter').write_text('#!/bin/bash\necho CUSTOM\nexit '+str(9 if broken else 0)+'\n')
             r = self.run_cmd(['bash',str(SUP/'host-deps.sh')], env=env)
             self.assertEqual(r.returncode, 0)
@@ -168,6 +173,7 @@ class HostSdk(Fixture):
             self.assertIn('# flutter path='+str(custom/'bin/flutter'), r.stdout)
         # Same resolver when only a supplied custom SDK exists.
         (default/'bin/flutter').unlink()
+        (custom/'bin/cache/flutter.version.json').write_text('{"frameworkVersion":"fixture"}')
         (custom/'bin/flutter').write_text('#!/bin/bash\nexit 0\n')
         self.assertIn('flutter present', self.run_cmd(['bash',str(SUP/'host-deps.sh')],env=env).stdout)
 

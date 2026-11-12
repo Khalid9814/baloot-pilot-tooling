@@ -86,7 +86,12 @@ slot_findings_evidence 7 {HEAD} "$W/findings.json"
 D=$W; dsha={HEAD}
 bash() {{ return 1; }} # outage observer's documented 1; no P2 deferral
 gh() {{
-  if [[ "$*" == *headRefOid* ]]; then echo {HEAD}
+  # G012: verify both remote mutations before releasing the slot.
+  if [[ "$*" == *isDraft,headRefOid,labels* ]]; then [ -f "$W/draft" ] && [ -f "$W/label" ] && echo true || echo false
+  elif [[ "$*" == *isDraft* ]]; then echo false
+  elif [[ "$*" == 'pr ready '* ]]; then touch "$W/draft"; echo "$*" >> "$W/mutations"
+  elif [[ "$*" == 'pr edit '* ]]; then touch "$W/label"; echo "$*" >> "$W/mutations"
+  elif [[ "$*" == *headRefOid* ]]; then echo {HEAD}
   elif [[ "$*" == *pulls/7/comments* && "$*" == *--slurp* ]]; then echo "$PAGES"
   elif [[ "$*" == *pulls/7/comments* && "$*" == *--paginate* ]]; then echo 101
   elif [[ "$*" == *pulls/7/comments* || "$*" == *actions/runs* ]]; then :

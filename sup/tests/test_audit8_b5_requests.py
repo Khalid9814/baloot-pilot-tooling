@@ -81,10 +81,16 @@ class RequestLifecycle(unittest.TestCase):
     def test_F159_partial_delivery_is_recovered_and_alerted_without_hidden_crash(self):
         self.q._reserve(self.r,'MERGE-APPROVAL',[self.r]);data=self.q.load()
         data['active']['delivery']={'woken':False};self.q.save(data)
+        original=self.q.path.read_bytes()
         self.assertEqual(o.deliver_questions(self.state,1060),1)
         self.assertIn('malformed', (self.state/'enforcement-question-alert.json').read_text())
-        self.assertIsNone(self.q.load()['active'])
-        self.assertTrue(list(self.state.glob('owner-request.invalid-*')))
+        # G035: unknown publication keeps the pause for manual recovery.
+        self.assertEqual(self.q.path.read_bytes(),original)
+        self.assertIsNotNone(json.loads(original)['active'])
+        with self.assertRaises(o.MalformedDelivery):self.q.load()
+        backups=list(self.state.glob('owner-request.invalid-*'))
+        self.assertEqual(len(backups),1)
+        self.assertEqual(backups[0].read_bytes(),original)
 
     def test_F159_bad_retirement_schema_is_alerted_and_keeps_authority_state(self):
         self.q._reserve(self.r,'MERGE-APPROVAL',[self.r]);data=self.q.load()

@@ -158,7 +158,7 @@ Path(os.environ['BALOOT_GATE_BASELINE_OUT']).write_text(json.dumps(dict(main_sha
             self.assertEqual((Path(td)/'setup-lock').read_text(),'released')
 
     def test_g090_default_configuration_matches_prep_and_preserves_identity_differences(self):
-        tools=Path(os.environ.get('PILOT_TEST_TOOLS_ROOT','/home/khalid/work/devtools3-wt'))/'devtools'
+        tools=Path(os.environ.get('PILOT_TEST_TOOLS_ROOT','/home/khalid/work/codex-tasks'))/'devtools'
         sys.path.insert(0,str(tools))
         import gate_speed
         with tempfile.TemporaryDirectory() as td:

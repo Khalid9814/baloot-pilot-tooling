@@ -19,6 +19,9 @@ class Routes(unittest.TestCase):
         self.repo.mkdir()
         (self.w / 'state').mkdir()
         (self.w / 'bin').mkdir()
+        (self.w / 'tools').mkdir()
+        # G027: no external deps in this fixture; observe both owned installs.
+        (self.w / 'tools/nm-cache.sh').write_text('echo setup-$1 >> "$CASE/setups"\n')
         # Node 24's isolated child runner loses TAP in this container. Run the real tests in process.
         shim = self.w / 'bin/node'
         shim.write_text('#!/bin/bash\nif [ "${1:-}" = --test ]; then exec /usr/bin/node --test-isolation=none "$@"; else exec /usr/bin/node "$@"; fi\n')
@@ -71,6 +74,8 @@ log() { echo "$*" >> "$W/events"; }
 mirror_esc() { :; }
 publication_gate() { return 0; } # F070/F073: shared gate dependency of self-check
 codex_run() { :; }
+# G027: only the external dependency installer is adapted, never policy helpers.
+bash() { if [ "$1" = "$D/nm-cache.sh" ]; then command bash "$CASE/tools/nm-cache.sh" "${@:2}"; else command bash "$@"; fi; }
 gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/pr-body-current.md;; *'/files?'*) echo scripts/tool.mjs;; esac; }
 ''' + '\n. "$ROOT/gate.sh"\n' + block + '\n' + extra + '\n' + body
         p = subprocess.run(['bash', '-c', shell], env=dict(os.environ, CASE=str(self.w), ROOT=str(ROOT)), capture_output=True, text=True, timeout=60)
@@ -98,6 +103,10 @@ gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/p
         self.assertIn('checks-infra main-defect', self.ev.read_text())
         self.assertIn('42 main-defect', (self.w / 'state/ESCALATE-42').read_text())
         self.assertFalse(list(self.w.glob('baseline-*/checkout')))
+        # G027: real comparison reached two independently owned setup roots.
+        setups=(self.w/'setups').read_text().splitlines()
+        self.assertEqual(len(setups),2)
+        self.assertNotEqual(setups[0],setups[1])
 
     def test_head_only_pinned_failure_launches(self):
         self.pinned()

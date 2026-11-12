@@ -251,7 +251,7 @@ def check(now=None,publish=None):
     if sup_path not in sys.path:sys.path.insert(0,sup_path)
     from observation_budget import collect
     def deps():
-        report=subprocess.run(['bash',A+'/sup/host-deps.sh'],capture_output=True,text=True,timeout=.5)
+        report=subprocess.run(['bash',A+'/sup/host-deps.sh'],capture_output=True,text=True,timeout=20)  # lesson 377: hang guard, not a speed bound (0.5 s failed at load 28)
         if report.returncode:raise ValueError('dependency producer failed')
         remote=Path(S)/'host-deps-sknana.txt'
         return deps_alerts(report.stdout,remote.read_text() if remote.exists() else '',now-remote.stat().st_mtime if remote.exists() else None)

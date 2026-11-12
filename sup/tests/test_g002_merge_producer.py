@@ -1,0 +1,231 @@
+"""G002: actual author comment -> retained assessment -> writer -> consumer."""
+import copy
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import merge_record as writer
+import merge_producer as producer
+from plan_evidence import Provider
+from plan_records import sha
+from sup.tests import test_queue_registry as registry_fixture
+from sup.tests import test_enforce_fix1_runtime as runtime
+
+H = 'a' * 40
+STAMP = '2026-11-12T08:00:00Z'
+
+
+class AuthorProducer(unittest.TestCase):
+    def setUp(self):
+        fixture = registry_fixture.QueueRegistry(); fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        fixture.add()
+        self.state = fixture.state
+        self.tasks = fixture.root/'tasks'; self.tasks.mkdir()
+        (self.tasks/'claude-ledger.md').write_text(fixture.ledger)
+        (self.tasks/'owner-answers.chain.tsv').write_text(fixture.chain)
+        self.pr = dict(number=7, state='open', title='fix (QUEUE-NEW)', body='',
+                       user=dict(login='author'), created_at='2026-11-11T12:00:00Z',
+                       head=dict(sha=H, ref='codex/impl-queue-new'))
+        self.comments = []
+        self.author = self.comment(1, f'Codex autopilot pre-review (APPROVE) on head `{H}`, net-diff patch-id `'+ 'b'*40 +'`:\n\nVERDICT: APPROVE\n\nI checked scope, tests, errors and safety.\nALL-FINDINGS-LISTED')
+        self.claude = self.comment(2, f'## Claude review — PR #7\n\n## Blocking findings\nnone\n\nALL-FINDINGS-LISTED\n\n## Repair guidance\nnone\n\nClaude review PASS at head {H}')
+        self.collect()
+        self.api_patch = patch.object(Provider, 'api', lambda p, path, pages=False, **kw: self.api(path))
+        self.api_patch.start(); self.addCleanup(self.api_patch.stop)
+        self.env = patch.dict(os.environ, PILOT_EVIDENCE_TASKS=str(self.tasks))
+        self.env.start(); self.addCleanup(self.env.stop)
+        self.patches = [patch.object(writer, 'api', self.api), patch.object(producer, 'pages', return_value=self.comments),
+                        patch.object(writer, 'pages', return_value=self.comments)]
+        for p in self.patches: p.start(); self.addCleanup(p.stop)
+
+    def comment(self, cid, body, login='author'):
+        c = dict(id=cid, body=body, user=dict(login=login), created_at=STAMP, updated_at=STAMP,
+                 html_url=f'https://github.com/Khalid9814/baloot-platform/pull/7#issuecomment-{cid}',
+                 issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/7')
+        self.comments.append(c); return c
+
+    def collect(self):
+        c = self.claude
+        (self.state/'sup-reviewed').write_text(f'7 {self.pr["head"]["sha"]} patch {c["html_url"]} {c["id"]} {c["updated_at"]}\n')
+
+    def api(self, path, method='GET', value=None):
+        self.assertEqual(method, 'GET', 'fixture forbids GitHub writes')
+        if path == 'pulls/7': return copy.deepcopy(self.pr)
+        if path.startswith('issues/7/comments'): return copy.deepcopy(self.comments)
+        if path.startswith('issues/comments/'):
+            return copy.deepcopy(next(c for c in self.comments if c['id'] == int(path.split('/')[-1])))
+        if path.startswith('pulls/7/files'): return [dict(filename='a.txt')]
+        raise AssertionError(path)
+
+    def produce(self):
+        return producer.produce(self.state, 7, self.pr['head']['sha'], plan_path=self.state/'no-plan', repo=self.state)
+
+    def write(self):
+        self.produce()
+        dry = writer.DryRun(self.api)
+        # The writer's Provider reads the same local publication overlay.
+        with patch.object(writer, 'api', dry), patch.object(Provider, 'api', lambda p, path, **kw: dry(path)):
+            record = writer.write_record(self.state, 7, self.pr['head']['sha'])
+            p = producer.evidence_context(writer.provider(self.state), self.state)
+            self.assertTrue(p.verify_agreement(record['agreement'], 'QUEUE-NEW', dry('pulls/7')))
+            return record
+
+    def test_ready_real_comments_produce_record(self):
+        record = self.write()
+        self.assertEqual(record['author_assessment']['assessment_text'], self.author['body'])
+        self.assertEqual({r['model'] for r in record['decisions']}, {'Claude', 'Codex'})
+        self.assertEqual(record['author_assessment']['source']['published_sha256'], sha(self.author['body'].encode()))
+        self.assertEqual(record['agreement']['kind'], 'owner-admission-head-passes-v1')
+
+    def test_missing_author_prereview_refuses(self):
+        self.comments.remove(self.author)
+        with self.assertRaisesRegex(ValueError, 'author.*pre-review|MERGE_ASSESSMENT required'): self.produce()
+
+    def test_stale_head_refuses_then_new_head_refreshes(self):
+        self.produce()
+        self.pr['head']['sha'] = 'c'*40
+        with self.assertRaisesRegex(ValueError, 'current-head|head changed'): self.produce()
+        for c in (self.author, self.claude): c['body'] = c['body'].replace(H, 'c'*40)
+        self.collect()
+        value = self.produce()
+        self.assertEqual(value['head'], 'c'*40)
+        self.assertTrue((self.state/'merge-assessments'/('7-'+'c'*40+'.json')).exists())
+
+    def test_claude_fail_or_blocking_findings_refuses(self):
+        original = self.claude['body']
+        for body in (original.replace('review PASS', 'review CHANGES REQUESTED'), original.replace('\nnone\n', '\nP1 unsafe merge\n')):
+            self.claude['body'] = body
+            with self.assertRaisesRegex(ValueError, 'Claude|blocking'): self.produce()
+
+    def test_collector_edit_and_retained_author_hash_mismatch_refuse(self):
+        self.produce()
+        self.author['body'] += '\nedited'
+        with self.assertRaisesRegex(ValueError, 'hash differs'): self.write()
+
+    def test_two_author_identities_refuse(self):
+        self.comment(3, self.author['body'], login='other-author')
+        with self.assertRaisesRegex(ValueError, 'author identit'): self.produce()
+
+    def test_bot_or_slot_review_cannot_replace_author(self):
+        self.author['body'] = f'Codex autopilot review on head `{H}`:\nVERDICT: APPROVE'
+        with self.assertRaisesRegex(ValueError, 'author.*pre-review|MERGE_ASSESSMENT required'): self.produce()
+
+    def test_actual_author_refresh_after_slot_integration(self):
+        self.author['body'] = f'Codex autopilot author-assessment on head `{H}`:\nVERDICT: APPROVE\nI assessed the integrated head and reran the affected tests.'
+        record = self.write()
+        self.assertEqual(record['author_assessment']['assessment_text'], self.author['body'])
+        self.author['body'] += '\nNO REVIEW RAN HERE; review disabled'
+        with self.assertRaisesRegex(ValueError, 'Codex PASS|not current-head APPROVE'): self.produce()
+
+    def test_missing_or_edited_collector_refuses(self):
+        (self.state/'sup-reviewed').unlink()
+        with self.assertRaisesRegex(ValueError, 'collector'): self.produce()
+        self.collect(); self.claude['updated_at'] = '2026-11-12T09:00:00Z'
+        with self.assertRaisesRegex(ValueError, 'collector'): self.produce()
+
+    def test_owner_admission_tampering_refuses(self):
+        path = self.state/'approved-queue-tasks.tsv'
+        path.write_text(path.read_text().replace('ledger:', 'forged:', 1))
+        with self.assertRaises(ValueError): self.produce()
+
+    def test_forged_pinned_source_and_conflicting_retained_author_refuse(self):
+        value = self.produce()
+        path = self.state/'merge-assessments'/f'7-{H}.json'
+        for mutate, diagnostic in [
+            (lambda v: v['author_assessment']['source'].update(published_sha256='f'*64), 'hash differs'),
+            (lambda v: v['author'].update(instance='another-author'), 'author identities')]:
+            forged = copy.deepcopy(value); mutate(forged); path.write_text(json.dumps(forged))
+            with self.assertRaisesRegex(ValueError, diagnostic): self.produce()
+        path.write_text(json.dumps(value)); self.assertEqual(self.produce(), value)
+
+    def test_post_plan_task_cannot_use_admission_as_packet_agreement(self):
+        from merge_author import verify_agreement
+        value = self.produce()
+        p = producer.evidence_context(writer.provider(self.state), self.state)
+        p.plan['slices'] = [dict(slice_id='QUEUE-NEW')]
+        with self.assertRaisesRegex(ValueError, 'packet agreement'):
+            verify_agreement(p, value['agreement'], 'QUEUE-NEW', self.pr)
+
+    def test_pre_plan_no_packet_agreement_requires_actual_owner_admission(self):
+        from merge_author import admission
+        (self.state/'approved-queue-tasks.tsv').unlink()
+        self.pr['created_at'] = '2026-11-10T00:00:00Z'
+        value = self.write()
+        self.assertEqual(value['agreement']['admission']['kind'], 'pre-plan')
+        p = producer.evidence_context(writer.provider(self.state), self.state)
+        with self.assertRaisesRegex(ValueError, 'owner admission'):
+            admission(p, 'UNKNOWN', self.pr)
+
+    def test_new_publications_refresh_but_later_claude_block_revokes(self):
+        self.produce()
+        self.comment(3, self.author['body']+'\nReassessed this same head.')
+        self.claude=self.comment(4, self.claude['body']); self.collect()
+        value=self.produce()
+        self.assertEqual(value['author_assessment']['source']['comment_id'],3)
+        self.assertEqual(value['independent_review']['comment_id'],4)
+        self.comment(5, self.claude['body'].replace('review PASS','review CHANGES REQUESTED'))
+        with self.assertRaisesRegex(ValueError,'Claude PASS'):self.produce()
+
+
+class ProducerCLI(unittest.TestCase):
+    setUp=runtime.RuntimeMerge.setUp
+    git=runtime.RuntimeMerge.git
+    publish_comment=runtime.RuntimeMerge.publish_comment
+    reference=runtime.RuntimeMerge.reference
+
+    def publish(self):
+        runtime.RuntimeMerge.publish(self)
+        fixture=registry_fixture.QueueRegistry();fixture.setUp()
+        self.addCleanup(fixture.doCleanups);fixture.add()
+        for path in fixture.state.iterdir():
+            if path.is_file():shutil.copy2(path,self.state/path.name)
+        tasks=self.root/'tasks';tasks.mkdir()
+        (tasks/'claude-ledger.md').write_text(fixture.ledger)
+        (tasks/'owner-answers.chain.tsv').write_text(fixture.chain)
+        self.env['PILOT_EVIDENCE_TASKS']=str(tasks)
+        self.pr.update(title='fix (QUEUE-NEW)',body='Actual author and reviewer evidence below.')
+        self.comments={}
+        for cid,body in [(18,f'Codex autopilot pre-review (APPROVE) on head `{self.head}`:\nVERDICT: APPROVE\nI checked scope, errors, safety and tests.'),
+                         (19,f'## Blocking findings\nnone\n\nALL-FINDINGS-LISTED\n\n## Repair guidance\nnone\n\nClaude review PASS at head {self.head}')]:
+            url=f'https://github.com/Khalid9814/baloot-platform/pull/7#issuecomment-{cid}'
+            self.comments[url]=dict(id=cid,body=body,html_url=url,
+                issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/7',
+                created_at=STAMP,updated_at=STAMP,user=dict(login='fixture'))
+        review=self.comments[url]
+        (self.state/'sup-reviewed').write_text(f'7 {self.head} patch {url} 19 {STAMP}\n')
+        self.data['comments']=self.comments
+        (self.root/'data.json').write_text(json.dumps(self.data))
+        gh=self.bin/'gh'
+        gh.write_text(gh.read_text().replace('elif "/check-runs?" in path:pass',
+            'elif "/statuses?" in path:pass\nelif "/check-runs?" in path:pass'))
+
+    def cli(self):
+        return subprocess.run([sys.executable,str(Path(writer.__file__)), '--produce','--dry-run',
+            '--state',str(self.state),'--repo',str(self.repo),'--pr','7','--head',self.head],
+            env=self.env,capture_output=True,text=True)
+
+    def test_real_cli_producer_writer_completion_accepts_original_comments(self):
+        before=(self.root/'data.json').read_bytes()
+        result=self.cli()
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertIn('Completion.merge_ready) PASS; GitHub writes: 0',result.stdout)
+        self.assertEqual((self.root/'data.json').read_bytes(),before)
+
+    def test_real_cli_missing_author_refuses_without_publication(self):
+        self.comments.pop(next(iter(self.comments)))
+        (self.root/'data.json').write_text(json.dumps(self.data))
+        before=(self.root/'data.json').read_bytes()
+        result=self.cli()
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('author pre-review',result.stderr)
+        self.assertEqual((self.root/'data.json').read_bytes(),before)
+
+
+if __name__ == '__main__': unittest.main()

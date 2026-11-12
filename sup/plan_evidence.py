@@ -103,6 +103,9 @@ class Provider:
         return source
 
     def published(self,ref):
+        if ref.get('kind')=='published-head-decision-v1':
+            from merge_author import decision
+            return decision(self,ref)
         source=self.source_comment(ref)
         value=json.loads(source['body'])
         if not isinstance(value,dict):raise ValueError('published evidence is not an object')
@@ -323,6 +326,12 @@ class Provider:
         return binding(self,release,report,a,receipt,TASKS/'audit'/a['run_id'],self.plan['execution_policy']['audit_scope'],expected_audit=expected_identity(self.plan))
 
     def verify_agreement(self,reference,code,pr):
+        if isinstance(reference,dict) and reference.get('kind')=='owner-admission-head-passes-v1':
+            from merge_author import verify_agreement,validate_record
+            from plan_pr import merge_record
+            record=merge_record(pr,self)
+            validate_record(self,record,pr)
+            return verify_agreement(self,reference,code,pr)
         if not isinstance(reference,dict) or not {'url','sha256'}<=reference.keys():return False
         raw=self.read(reference['url'])
         if sha(raw)!=reference['sha256']:return False

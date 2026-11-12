@@ -27,6 +27,8 @@ def source_pass(c,head,agent,comments=None):
     if re.search(r'no (?:codex )?review (?:ran|run) here|review skipped|review disabled',body,re.I):return False
     pre=re.search(r'^Codex autopilot pre-review \(APPROVE\) on head `'+re.escape(head)+r'`',body)
     if pre:return first_verdict(body)=='APPROVE'
+    if re.search(r'^Codex autopilot author-assessment on head `'+re.escape(head)+r'`:',body):
+        return first_verdict(body)=='APPROVE'
     # New slot reviews publish their reviewed head explicitly, like pre-reviews.
     slot=re.search(r'^Codex autopilot review on head `'+re.escape(head)+r'`:',body)
     if slot:return first_verdict(body)=='APPROVE'
@@ -76,7 +78,7 @@ def latest_source(comments,head,agent):
         if agent=='Claude':
             bound=re.search(r'^Claude review (?:PASS|CHANGES REQUESTED) at head '+re.escape(head)+r'\b',body,re.M)
         else:
-            bound=(re.search(r'^Codex autopilot (?:pre-review \([^\n]+\)|review) on head `'+re.escape(head)+r'`',body) or
+            bound=(re.search(r'^Codex autopilot (?:pre-review \([^\n]+\)|author-assessment|review) on head `'+re.escape(head)+r'`',body) or
                    (c.get('user',{}).get('login')==BOT and
                     'codex-review-state:v1' in body and head in body))
         if bound:
@@ -92,6 +94,23 @@ def validate_authored(value,pr):
         raise ValueError('PR needs its author assessment, not a translated code review')
 
 
+def evidence_context(p,state,repo=None,plan_path=None):
+    """Minimal real provider, shared by the producer and writer revalidation."""
+    from plan_evidence import TASKS
+    from plan_owner import Owner
+    tasks=Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))
+    path=Path(plan_path or os.environ.get('PILOT_PLAN','/home/khalid/work/codex-tasks/master-plan.json'))
+    p.plan=dict(slices=[],ext_sources={})
+    if path.exists():
+        from plan_overlays import load_effective
+        from plan_errors import Fatal
+        try:p.plan=load_effective(path,state,repo or '/home/khalid/work/baloot-platform',tasks/'plan-completions.tsv')
+        except Fatal as exc:raise ValueError('plan identity unresolved: '+str(exc)) from exc
+    p.owner=Owner(p.plan,lambda:p.file(tasks/'claude-ledger.md').decode(),
+                  lambda:p.file(tasks/'owner-answers.chain.tsv').decode())
+    return p
+
+
 def produce(state,n,head,pr=None,plan_path=None,repo=None):
     import merge_record as writer
     pr=pr or writer.api(f'pulls/{n}')
@@ -100,39 +119,36 @@ def produce(state,n,head,pr=None,plan_path=None,repo=None):
     comments=pages(f'issues/{n}/comments?per_page=100')
     verdict,url=review_verdict(comments,head,n)
     if verdict!='PASS':raise ValueError('producer needs current-head Claude PASS')
-    claude=next(c for c in comments if c.get('html_url')==url)
     codex=latest_source(comments,head,'Codex')
     if not codex or not source_pass(codex,head,'Codex',comments):
-        raise ValueError('producer needs latest current-head Codex PASS')
-    sources={agent:source_ref(c,n) for agent,c in [('Claude',claude),('Codex',codex)]}
-    # Authored evidence is a prerequisite; identity loading cannot synthesize it.
-    value=writer.assessment(pr,state)
-    validate_authored(value,pr)
+        raise ValueError('producer needs latest current-head Codex PASS (author pre-review)')
+    # Existing authored assessments keep their contract. Without one, only the
+    # author's posted pre-review can supply the new lifecycle producer.
+    try:value=writer.assessment(pr,state)
+    except ValueError as e:
+        if str(e)!='one current-head author MERGE_ASSESSMENT required':raise
+        value=None
+    if value is not None:validate_authored(value,pr)
+    else:
+        from merge_author import author_source
+        author_source(pr,comments)
     # Task identity uses the same retained packet/title/branch rules as completion.
     from merge_independent import identity
-    from plan_evidence import Provider
     plan_path=Path(plan_path or os.environ.get('PILOT_PLAN','/home/khalid/work/codex-tasks/master-plan.json'))
-    from plan_evidence import TASKS
-    tasks=Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))
-    plan=None
-    if plan_path.exists():
-        from plan_overlays import load_effective
-        from plan_errors import Fatal
-        try:plan=load_effective(plan_path,state,repo or '/home/khalid/work/baloot-platform',tasks/'plan-completions.tsv')
-        except Fatal as exc:raise ValueError('plan identity unresolved: '+str(exc)) from exc
-    p=Provider.__new__(Provider);p.state=Path(state);p.inputs={}
-    p.plan=plan if plan is not None else dict(slices=[],ext_sources={})
-    from plan_owner import Owner
-    p.owner=Owner(p.plan,lambda:p.file(tasks/'claude-ledger.md').decode(),
-                  lambda:p.file(tasks/'owner-answers.chain.tsv').decode())
-    code=identity(pr,p,plan);objective=code
+    p=evidence_context(writer.provider(state,repo),state,repo,plan_path)
+    plan=p.plan if plan_path.exists() else None
+    code=identity(pr,p,plan)
+    if value is None:
+        from merge_author import build
+        return build(p,pr,code,comments)
+    if value.get('agreement',{}).get('kind')=='owner-admission-head-passes-v1':
+        from merge_author import refresh
+        value=refresh(p,value,pr,code,comments)
     if value.get('slice_id')!=code or not value.get('objective'):
         raise ValueError('authored assessment task/objective differs')
     if plan is not None:
         item=next((s for s in plan['slices'] if s['slice_id']==code),None)
         if item and value['objective']!=item['objective']:
             raise ValueError('authored assessment task/objective differs')
-    # Queue/EXT and pre-plan work use the same authored evidence contract.
-    # write_record validates the supplied agreement and both published decisions.
-    # Review PASS alone never authorizes creating those missing documents.
+    # Legacy authored packet agreements remain unchanged.
     return value

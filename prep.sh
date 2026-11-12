@@ -625,7 +625,9 @@ prereview() { # pr -> 0 approved, 1 blocked (evidence written), 2 review could n
     rsha=$(git -C "$W/repo" rev-parse HEAD 2>/dev/null)
     gh pr comment "$pr" -R "$R" --body "Codex autopilot pre-review (APPROVE) on head \`${rsha}\`, net-diff patch-id \`${pid}\`:
 
-$(head -c 6000 "$W/review.out")" > /dev/null && log "PR #$pr pre-review APPROVE posted on ${rsha:0:8}"
+$(head -c 6000 "$W/review.out")" > /dev/null || return 2
+    python3 "$D/sup/merge_author.py" --author-only --state "$S" --pr "$pr" --head "$rsha" || return 2
+    log "PR #$pr pre-review APPROVE posted and retained on ${rsha:0:8}"
     log "PR #$pr pre-review approved"; return 0
   fi
   if [ "$v" = "VERDICT: BLOCK" ]; then

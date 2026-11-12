@@ -18,7 +18,7 @@ def copy_state(source,destination):
     destination.mkdir(parents=True,exist_ok=True)
     from queue_registry import NAME
     names=[NAME,'deferred','priority-task.md','heavy-gate-pass.tsv','gate-logs','sup-reviewed','no-light-gate-codes',
-           'priority-queue','dedicated-queue','plan-packets','merge-assessments',
+           'priority-queue','dedicated-queue','plan-packets','merge-assessments','author-assessments',
            'enforcement-plan-installed','plan-locks.json','plan-next-locks.json',
            'lock-decisions','plan-splits','audit-binding-invalid','plan-progress.json']
     paths=[source/name for name in names]
@@ -72,7 +72,7 @@ def preflight(state,n,head,repo,plan,produce=True):
         dry=writer.DryRun(writer.api)
         with overlay(dry):
             if produce:producer(copied,n,head,plan_path=plan,repo=repo)
-            writer.write_record(copied,n,head)
+            writer.write_record(copied,n,head,repo,plan)
             # This is the actual CLI entry point, including Completion.merge_ready.
             args=['merge','--repo',str(repo),'--state',str(copied),'--pr',str(n),
                   '--plan',str(plan),'--require-completion']

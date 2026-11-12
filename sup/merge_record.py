@@ -41,9 +41,11 @@ def save(path,value):
         if os.path.exists(tmp):os.unlink(tmp)
 
 
-def provider():
-    # This writer needs only exact comment reads; no plan/gate scans or live state.
+def provider(state=None,repo=None):
+    # Keep reads on this transport so the preflight overlay covers every source.
     p=Provider.__new__(Provider)
+    p.state=Path(state) if state is not None else None
+    p.repo=Path(repo or '/home/khalid/work/baloot-platform');p.inputs={};p.memo={}
     p.api=lambda path,pages=False: globals()['pages'](path) if pages else api(path)
     return p
 
@@ -74,15 +76,20 @@ def assessment(pr,state):
     return value
 
 
-def write_record(state,n,head):
+def write_record(state,n,head,repo=None,plan_path=None):
     pr=api(f'pulls/{n}')
     if pr['state']!='open' or pr['head']['sha']!=head:raise ValueError('writer candidate head changed')
-    value=assessment(pr,state);p=provider()
+    value=assessment(pr,state);p=provider(state,repo)
     # Validate everything before any GitHub mutation. Fetches pin IDs and timestamps.
     if value.get('author_assessment',{}).get('complete') is not True:
         raise ValueError('author assessment incomplete')
     code=value['slice_id'];target=value['objective'];agreement=value['agreement']
-    if sha(p.read(agreement['url']))!=agreement['sha256']:raise ValueError('agreement content differs')
+    if agreement.get('kind')=='owner-admission-head-passes-v1':
+        from merge_author import validate_record
+        from merge_producer import evidence_context
+        evidence_context(p,state,repo,plan_path)
+        validate_record(p,value,pr)
+    elif sha(p.read(agreement['url']))!=agreement['sha256']:raise ValueError('agreement content differs')
     decisions=value['decisions']
     if len(decisions)!=2 or {ref.get('model') for ref in decisions}!={'Claude','Codex'}:
         raise ValueError('both published agent decisions required')
@@ -164,7 +171,7 @@ def main():
         if a.produce:
             from merge_producer import produce
             produce(a.state,a.pr,head,plan_path=a.plan,repo=a.repo)
-        write_record(a.state,a.pr,head)
+        write_record(a.state,a.pr,head,a.repo,a.plan)
         return 0
     except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as error:
         print('merge-record writer refused: '+str(error),file=sys.stderr);return 1

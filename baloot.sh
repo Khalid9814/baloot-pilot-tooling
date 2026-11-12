@@ -473,7 +473,7 @@ if [ -s "$S/current" ]; then
   if [ ! -e "$S/reviewed" ]; then
     _slot_review_head=$(git -C "$W/repo" rev-parse HEAD) || exit 1
     cat > "$W/review.md" <<EOF
-Independent review of pull request #$pr in Khalid9814/baloot-platform. The diff is in $W/diff.patch; the PR text is in .autopilot/pr-body.md.
+Author (Codex) complete final-head self-assessment of pull request #$pr in Khalid9814/baloot-platform, head $_slot_review_head. The diff is in $W/diff.patch; the PR text is in .autopilot/pr-body.md. Assess the full task scope, correctness, negative paths, tests, safety, and current-base compatibility yourself, including any integration with main. Record your own actual verdict and evidence. This is the author's assessment; Claude supplies the independent review separately. Do not claim another agent's agreement.
 Check it against AGENTS.md, /home/khalid/work/codex-tasks/SUPERVISOR_RULES.md and the roadmap item it claims. OWNER DECISION 2026-10-24 (OWNER-2026-10-24-ACTIVE-TEN, Issue #1440): the active limit is TEN A1/plan PRs actively being implemented or fixed (was six); prepared PRs waiting for their merge turn still do not count, and the pairwise compatibility matrix still applies to every open PR and claim. OWNER DECISION 2026-10-23 (supersedes how OWNER-PARALLEL counts the six-PR limit): the limit of six counts only A1 PRs that are ACTIVELY being worked (being implemented or fixed). PRs that are prepared and only waiting for their merge turn do not count. The pairwise compatibility matrix still applies to all open PRs and claims.
 EVIDENCE HEADS (supervisor 2026-11-07, #1558 looped on it): a PR body may cite an earlier evidence commit (local checks, a database-lane log) when later heads differ from it only by merges of main; that is not a finding as long as the body labels it as an earlier commit. Never block because the body does not restate the newest head sha; GitHub CI on the newest head is the authority.
 Block only for real defects:
@@ -507,14 +507,17 @@ EOF
     fi  # internal-review-off
     git reset -q --hard HEAD; git clean -qfd -e .autopilot
     verdict=$(head -1 "$W/review.out" | tr -d '\r')
-    gh pr comment "$pr" -R "$R" --body "Codex autopilot review on head \`$_slot_review_head\`:
+    [ "$(git -C "$W/repo" rev-parse HEAD)" = "$_slot_review_head" ] && \
+      [ "$(gh pr view "$pr" -R "$R" --json headRefOid --jq .headRefOid)" = "$_slot_review_head" ] || { log "PR #$pr head changed during author assessment"; exit 1; }
+    gh pr comment "$pr" -R "$R" --body "Codex autopilot author-assessment on head \`$_slot_review_head\`:
 
-$(head -c 6000 "$W/review.out")" > /dev/null
+$(head -c 6000 "$W/review.out")" > /dev/null || exit 1
     if [ "$verdict" = "VERDICT: ENV_ERROR" ] || [ -z "$verdict" ]; then
       log "PR #$pr review could not run (environment): $(sed -n 2,4p "$W/review.out" | tr '\n' ' ' | head -c 200)"
       tg "⚠️ مراجعة PR #$pr ما اشتغلت بسبب البيئة؛ المشرف يراجع"; printf '%s env %s\n' "$pr" "$W" > "$S/ESCALATE"; exit 0
     fi
     if [ "$verdict" != "VERDICT: APPROVE" ]; then send_back review "$W/review.out" "$_slot_review_head"; exit 0; fi
+    python3 "$D/sup/merge_author.py" --author-only --state "$S" --pr "$pr" --head "$_slot_review_head" || exit 1
     [ "$(git -C "$W/repo" rev-parse HEAD)" = "$_slot_review_head" ] || { log "PR #$pr head changed during review"; exit 1; }
     printf '%s\n' "$_slot_review_head" > "$S/reviewed"
   fi

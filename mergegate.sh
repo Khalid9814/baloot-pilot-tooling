@@ -211,7 +211,7 @@ merge_gate() { # pr branch
   # collector (baloot-autoreview-cloud.sh -> sup/review.sh --mark) writes for this exact sha.
   awk -v p="$pr" -v h="$GATE_SHA" '$1==p && $2==h {f=1} END {exit !f}' "$S/sup-reviewed" 2>/dev/null \
     || { log "PR #$pr gate: review PASS line on ${GATE_SHA:0:8} has no local review record; waiting for the review collector"; return 1; }
-  # Publish both collected decisions, the slot assessment and body record BEFORE
+  # Publish both collected decisions, the author's assessment and body record BEFORE
   # the final all-checks wait. A body edit starts edited-triggered workflows.
   if ! python3 "$D/sup/merge_record.py" --produce --state "$S" --repo "$W/repo" --pr "$pr" --head "$GATE_SHA"; then
     # Only an explicit emergency staged switch may bypass publication failure.

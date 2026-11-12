@@ -35,6 +35,9 @@ if [ "$mode" = --mark ]; then
     mv -- "$tmp" "$REV" || exit 1
     grep -Fxq -- "$row" "$REV" || exit 1
   ) 9>"$REV.lock" || { echo 'review registry publication failed' >&2; exit 1; }
+  # The author may still be running. Keep the real review receipt and let the
+  # merge producer retry once both independently published decisions exist.
+  python3 "$A/sup/merge_author.py" --state "$S" --pr "$pr" --head "$head" || echo "#$pr merge assessment pending author/admission evidence" >&2
   echo "#$pr marked reviewed at ${head:0:8} (patch-id ${pid:0:12})"; exit 0
 fi
 title=$(gh pr view "$pr" -R "$R" --json title,labels --jq '.title+"  ["+([.labels[].name|sub("autopilot:";"")]|join(","))+"]"' 2>/dev/null)

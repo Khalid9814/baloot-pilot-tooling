@@ -35,7 +35,7 @@ def main():
                 candidates.append((1,row,'MERGE-APPROVAL'))
         for _,row,kind in sorted(candidates,key=lambda x:(x[0],x[1]['number'])):
             pr,head=row['number'],row['head']
-            question=(f'تدمج #{pr} head={head[:12]} بنفسك؟' if kind=='MERGE-APPROVAL' else
+            question=(f'تدمج #{pr} head={head[:12]}؟' if kind=='MERGE-APPROVAL' else
                       f'OWN-RULESET-PRE: تضيف classifier بجانب game-protocol-contract-index قبل دمج #{pr} head={head[:12]}؟')
             block=f'\n## {kind} ready request — #{pr}\n- Head: {head}\n- Question: «{question}»\n- Pause: 12 hours maximum; only the supervisor records the owner answer.\n'
             try:

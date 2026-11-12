@@ -126,6 +126,8 @@ _premerge_main_inner() { # 0 = HEAD contains origin/main and the tree is clean; 
     git diff --name-only --diff-filter=U | xargs -r git checkout --theirs --
     regen_generated || { git merge --abort; PREMERGE_CONFLICTS="(regeneration failed: ${REGEN_ERR:-unknown})"; return 1; }
     git commit -q --no-edit || { git merge --abort; PREMERGE_CONFLICTS="(merge commit failed)"; return 1; }
+    # Conflict recovery already regenerated and committed the final tree.
+    [ -z "$(git status --porcelain)" ]; return $?
   fi
   drop_autopilot_meta
   regen_generated || return 1

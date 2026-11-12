@@ -27,14 +27,10 @@ review_state() { # pr sha -> "PASS <url>" | "CHANGES <url>" | "none" | "error" (
   else echo error; fi
 }
 
-codeql_state() { # sha -> "<run id> <status> <codeql job conclusion>" of the newest dispatched Security Scans run, or "none"
-  local run
-  run=$(gh api "repos/$R/actions/runs?head_sha=$1&event=workflow_dispatch&per_page=50" \
-    --jq '[.workflow_runs[] | select(.name == "Security Scans")] | sort_by(.created_at) | last | if . == null then "" else "\(.id) \(.status)" end')
-  [ -z "$run" ] && { echo none; return; }
-  set -- $run
-  echo "$1 $2 $(gh api "repos/$R/actions/runs/$1/jobs" --jq '[.jobs[] | select(.name == "CodeQL")] | first | .conclusion // "pending"')"
-}
+# Per-PR scan dispatch was retired. Keep the sentinel API for older baloot.sh
+# callers during rollout, but remove run discovery: the slot owns no dispatched
+# scan and must never select an owner's run for its legacy cancellation branch.
+codeql_state() { echo none; }
 
 merge_check_evidence() { # exact head, failed TSV rows -> bounded failure logs
   local head=$1 bad=$2 name status conclusion url id logs cmd fetched=0

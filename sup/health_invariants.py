@@ -115,6 +115,22 @@ def ledger_alerts(run=subprocess.run):
         return {"ledger-chain": ("CRIT", f"owner ledger chain verify could not run: {type(e).__name__}")}
 
 
+def persisted_alert(path):
+    """Validate the publisher contract at the persisted-health boundary."""
+    try:
+        from jsonschema import validate, ValidationError
+    except ImportError:
+        return 'CRIT','health alert schema validator unavailable: jsonschema'
+    try:
+        record=json.loads(path.read_text())
+        validate(record,dict(type='object',required=['severity','reason'],properties={
+            'severity':dict(enum=['WARN','CRIT']),
+            'reason':dict(type='string',minLength=1,pattern=r'\S')}))
+        return record['severity'],record['reason']
+    except (OSError,ValueError,ValidationError):
+        return 'CRIT','malformed or unreadable health alert: '+path.name
+
+
 def plan_alerts(state,plan=None):
     import json
     from pathlib import Path
@@ -130,11 +146,12 @@ def plan_alerts(state,plan=None):
             elif marker.read_text().strip()=='staged':
                 alerts['enforcement-merge-record']=('CRIT','UNENFORCED_MERGE_RECORD: emergency staged kill switch is set')
     except OSError:alerts['enforcement-merge-record']=('CRIT','unreadable merge-record enforcement marker')
+    observe=root/'enforcement-observe-failed'
+    if observe.exists() or observe.is_symlink():
+        alerts['enforcement-observe-failed']=('CRIT','merge enforcement observation failed; see baloot-log.txt (detection only; candidate gates still enforce)')
     question=root/'enforcement-question-alert.json'
-    if question.exists():
-        try:
-            r=json.loads(question.read_text());alerts['enforcement-question-delivery']=(r['severity'],r['reason'])
-        except (OSError,ValueError,KeyError,TypeError):alerts['enforcement-question-delivery']=('CRIT','unreadable pending question alert')
+    if question.exists() or question.is_symlink():
+        alerts['enforcement-question-delivery']=persisted_alert(question)
     reminder=root/'enforcement-lock-alert.json'
     if reminder.exists():alerts['enforcement-blocked-locks']=('WARN',reminder.read_text()[:1500])
     outside=root/'enforcement-outside-merges.json'
@@ -142,7 +159,7 @@ def plan_alerts(state,plan=None):
     path=root/'enforcement-plan-alert.json'
     try:
         if path.exists():
-            r=json.loads(path.read_text());alerts['enforcement-plan']=(r['severity'],r['reason'])
+            alerts['enforcement-plan']=persisted_alert(path)
         elif not plan.exists():
             lost=(root/'enforcement-plan-installed').exists()
             alerts['enforcement-plan']=('CRIT' if lost else 'WARN','installed plan lost; merges refused' if lost else 'UNINSTALLED_PLAN: plan-dependent gates unavailable; independent gates enforce')

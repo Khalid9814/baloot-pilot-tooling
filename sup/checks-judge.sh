@@ -2,7 +2,7 @@
 # Supervisor 2026-11-08 (deep review P1: judging check runs by display name let a failed job in workflow A be hidden by a same-named
 # success in workflow B; queued workflow runs with no jobs yet were invisible). Judge per WORKFLOW instead:
 #   GitHub Actions: for each (workflow_id, event) take the NEWEST workflow run on <sha>; a run not completed -> "pending";
-#   otherwise every job of its latest attempt is reported. Other apps' check runs: newest per (app, name).
+#   otherwise every job of its latest attempt is reported. Other apps' check runs: require an unambiguous producer/suite/run identity.
 # Output TSV: <key> <status> <conclusion> <url>    (key = "<workflow name> / <job name>" or "<app> / <check name>")
 # Exit 2 if the GitHub API could not be read (callers must fail closed).
 set -uo pipefail
@@ -18,9 +18,23 @@ while IFS=$'\t' read -r id wf ev ca st co name url; do
   if [ -z "$jobs" ]; then printf '%s\t%s\t%s\t%s\n' "$name ($ev) / (no jobs)" completed "$co" "$url"; continue; fi
   printf '%s\n' "$jobs" | awk -F'\t' -v p="$name ($ev) / " 'NF {print p $1 "\t" $2 "\t" $3 "\t" $4}'
 done <<< "$latest"
-other=$(gh api "repos/$R/commits/$sha/check-runs?per_page=100" --paginate \
-  --jq '.check_runs[] | select(.app.slug != "github-actions") | [(.app.slug + " / " + .name), .status, (.conclusion // ""), .html_url, (.started_at // "9999")] | @tsv' 2>/dev/null) || exit 2
-printf '%s\n' "$other" | awk -F'\t' 'NF {if (!($1 in t) || $5 > t[$1]) {t[$1]=$5; r[$1]=$1 "\t" $2 "\t" $3 "\t" $4}} END {for (k in r) print r[k]}'
+# External providers do not expose a documented rerun ordering contract here.
+# Keep complete producer/suite/run identities until ambiguity is checked. Start
+# and completion clocks cannot establish which invocation supersedes another.
+other=$(gh api "repos/$R/commits/$sha/check-runs?per_page=100&filter=all" --paginate --jq '.check_runs' 2>/dev/null) || exit 2
+printf '%s\n' "$other" | jq -sr '
+  if length == 0 or any(.[]; type != "array")
+  then error("external check pages unreadable") else . end |
+  [ .[][] | select(.app.slug != "github-actions") ] |
+  if any(.[]; (.id | type) != "number" or (.app.id | type) != "number" or
+      (.check_suite.id | type) != "number" or (.app.slug | type) != "string" or
+      (.name | type) != "string" or (.status | type) != "string")
+  then error("external check identity unreadable") else . end |
+  group_by([.app.id, .name]) |
+  if any(.[]; (unique | length) != 1)
+  then error("ambiguous external check attempts; explicit producer attempt authority required")
+  else .[] | .[0] | [(.app.slug + " / " + .name), .status, (.conclusion // ""), (.html_url // "")] | @tsv end
+' || exit 2
 # Commit statuses are a separate CI transport. Retain each producer/context,
 # choosing its newest status (ID breaks equal timestamp ties).
 statuses=$(gh api "repos/$R/commits/$sha/statuses?per_page=100" --paginate \

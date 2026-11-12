@@ -52,16 +52,25 @@ except (OSError,ValueError,TypeError):
 sys.exit(0 if ok else 1)
 PYAPPROVAL
   then continue; fi
-  files=$(git -C "$repo" diff --numstat origin/main..."pr/$pr" -- .github | awk '{printf "%s%s (+%s/-%s)", (NR>1 ? ", " : ""), $3, $1, $2}')
-  tot=$(git -C "$repo" diff --numstat origin/main..."pr/$pr" -- .github | awk '{a+=$1; d+=$2} END {printf "+%d/-%d", a, d}')
+  # No rename presentation grammar: each side is an exact NUL-delimited path.
+  # JSON escapes tabs/newlines/quotes in the display independently of the action.
+  inventory=$(git -C "$repo" diff --no-renames --numstat -z origin/main..."pr/$pr" -- .github | python3 -c '
+import json,sys
+rows=[r.split(b"\t",2) for r in sys.stdin.buffer.read().split(b"\0") if r]
+entries=[json.dumps(p.decode("utf-8", "surrogateescape")+" (+"+a.decode()+"/-"+d.decode()+")",ensure_ascii=True) for a,d,p in rows]
+count=lambda column:sum(int(r[column]) for r in rows if r[column].isdigit())
+print(json.dumps(dict(files=", ".join(entries),tot="+%d/-%d"%(count(0),count(1)))))') || continue
+  files=$(printf '%s' "$inventory" | jq -r '.files') || continue
+  tot=$(printf '%s' "$inventory" | jq -r '.tot') || continue
+  question="توافق على تعديل .github في #$pr head=${head:0:12} diff=${h:0:12}؟"
   ms=$(git -C "$repo" rev-parse origin/main)
   ts=$(date -u +%FT%TZ)
   block="## $ts — .github exact-diff approval: #$pr (auto-asked by the pilot, DAILY-POLISH F4)
 - PR #$pr, head $head, .github diff sha256 $h
 - Files ($tot): $files
 - Ready on this head: up to date with origin/main ${ms:0:12}; every reported check completed with no failure and all required contexts green; cloud review PASS recorded.
-- Question to ask: «توافق على تعديل .github في #$pr؟ الرأس ${head:0:12}، بصمة الفرق ${h:0:12}، الملفات: $files ($tot)»
-- Re-check head/diff right before asking (any new head voids it). Record the answer as: - <ts> OWNER chat GITHUB-APPROVAL pr=#$pr head=$head diff=$h Question: «توافق على تعديل .github في #$pr؟ الرأس ${head:0:12}، بصمة الفرق ${h:0:12}، الملفات: $files ($tot)» Answer verbatim: «<owner verbatim answer>», then sup/approve-github.sh $pr ${head:0:12} ledger:<ts>."
+- Question to ask: «$question»
+- Re-check head/diff right before asking (any new head voids it). Record the answer as: - <ts> OWNER chat GITHUB-APPROVAL pr=#$pr head=$head diff=$h Question: «$question» Answer verbatim: «<owner verbatim answer>», then sup/approve-github.sh $pr ${head:0:12} ledger:<ts>."
   if [ -n "${DRYRUN:-}" ]; then printf 'DRYRUN would append:\n%s\n' "$block"; continue; fi
   question=$(mktemp "$S/.github-question.XXXXXX") || continue
   printf '%s\n' "$block" > "$question"

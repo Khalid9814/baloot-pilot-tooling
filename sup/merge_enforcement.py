@@ -38,8 +38,20 @@ def regate(repo, log, devtools=TASKS/'devtools'):
     devtools=Path(devtools);log=Path(log)
     with log.open('w') as output:
         output.write('### merge-slot local gate --base origin/main\n');output.flush()
-        handle=None
+        handle=None; heavy=None
         try:
+            # gate.sh and main-baseline.sh share this host-wide capacity authority.
+            lock_root=Path(os.environ.get('PILOT_TEST_ROOT',str(PILOT)))
+            count=int(os.environ.get('BALOOT_HEAVY_LOCKS','1'))
+            if count<1:raise ValueError('invalid heavy gate capacity')
+            for name in (['.gate.lock','.gate.lock.2'] if count>=2 else ['.gate.lock']):
+                f=(lock_root/name).open('a')
+                try:fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                except BlockingIOError:f.close();continue
+                heavy=f;break
+            if heavy is None:
+                output.write('INFRA: pilot heavy gate capacity busy; retry another merge tick\n')
+                return 75
             spec=importlib.util.spec_from_file_location('merge_gate_slots',devtools/'gate_slots.py')
             slots=importlib.util.module_from_spec(spec);spec.loader.exec_module(slots)
             if slots.SLOTS<1:raise ValueError('invalid host gate capacity')
@@ -66,9 +78,14 @@ def regate(repo, log, devtools=TASKS/'devtools'):
             text=log.read_text(errors='replace')
             # Reuse gate-summary's timeout format. Explicit startup failures are
             # infrastructure too; an assertion/type/test failure remains a repair.
-            startup=re.search(r'command not found|No such file or directory|Cannot find (?:module|package)|ModuleNotFoundError',text)
+            startup_pattern=r'command not found|No such file or directory|Cannot find (?:module|package)|ModuleNotFoundError'
+            startup=re.search(startup_pattern,text)
             defect=re.search(r'AssertionError|not ok [0-9]|error TS[0-9]|FAIL(?:ED)?:? (?:test|assert)',text,re.I)
-            if rc in (124,137,126,127) or (rc and startup and not defect):
+            # gate.py publishes each completed lane before starting the next one.
+            failed_lanes=re.finditer(r'(?ms)(.*?)^EXIT CODE: (-?\d+) \|[^\n]*(?:\n|$)',text)
+            defect=defect or any(int(lane[2]) not in (0,124,137,126,127) and
+                                    not re.search(startup_pattern,lane[1]) for lane in failed_lanes)
+            if not defect and (rc in (124,137,126,127) or (rc and startup)):
                 output.write('### TIMEOUT/INFRA: bounded gate or dependency startup failed\n### FAILED: merge-slot gate\n')
                 return 75
             if rc:output.write('### FAILED: merge-slot gate\n')
@@ -77,6 +94,7 @@ def regate(repo, log, devtools=TASKS/'devtools'):
             output.write(f'INFRA: gate runner unavailable: {exc}\n');return 75
         finally:
             if handle is not None:handle.close()
+            if heavy is not None:heavy.close()
 
 
 def git(repo, *args):

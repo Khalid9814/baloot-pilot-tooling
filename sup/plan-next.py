@@ -58,17 +58,14 @@ PACKET_STATES = ('EXISTING', 'TO_WRITE', 'EXISTING_NEEDS_AMEND')
 HEADER = re.compile(r'^[A-Z][A-Z0-9_ -]*:')
 LOOSE_PATH = re.compile(r'[A-Za-z0-9_.@*-]+(?:/[A-Za-z0-9_.@*-]+)+/?|[A-Za-z0-9_@-][A-Za-z0-9_.@-]*\.[A-Za-z0-9]+')
 
-
 from plan_errors import Fatal
 
 def token_re(sid):
     return re.compile(r'(?<![A-Za-z0-9_.-])' + re.escape(sid) + r'(?![A-Za-z0-9_-]|\.[A-Za-z0-9])')
 
-
 def titled(titles, code):
     """Merged PRs whose title contains '(<code>)' exactly (parentheses make it an exact token)."""
     return [n for n, t in titles if f'({code})' in t]
-
 
 # ---------------------------------------------------------------- inputs
 def load_plan(path):
@@ -77,6 +74,23 @@ def load_plan(path):
         plan = json.loads(raw.decode('utf-8'))
     except (OSError, ValueError) as exc:
         raise Fatal(f'plan unreadable: {exc}')
+    try: from jsonschema import Draft7Validator
+    except ImportError as exc: raise Fatal("plan schema validator unavailable: jsonschema") from exc
+    arrays = {key: {'type': ['array', 'null'], 'items': {'type': 'string'}} for key in
+              ('expected_files','depends_on','depends_on_resolved','serialized_after','lock_files','rebase_files')}
+    objects = {key: {'type': 'object'} for key in
+               ('execution_policy','authority','ext_sources','deferral_sets')}
+    schema = {'type': 'object', 'properties': dict(objects, slices={'type': 'array', 'items': {
+        'type': 'object', 'properties': dict(arrays, dependency_kinds={'type': 'object'},
+            path_growth={'type': ['object','null'], 'additionalProperties': {'type': 'number'}},
+            objective={'type': 'string'}, title={'type': 'string'},
+            packet_source={'type': ['string','null']}, packet_ref={'type': ['string','boolean','null']})}})}
+    schema['properties']['execution_policy']['properties'] = {key: {'type': 'object'} for key in
+        ('enforcement_acceptance','audit_scope_slices','file_budgets','scheduled_jobs','terminal_items',
+         'deferral_effects','ext_merge_prerequisites','ext_completion_extras')}
+    error = next(Draft7Validator(schema).iter_errors(plan), None)
+    if error is not None:
+        raise Fatal('plan shape at '+'.'.join(map(str,error.absolute_path))+': '+error.message)
     if isinstance(plan,dict):plan['_source_sha256']=hashlib.sha256(raw).hexdigest()
     slices = plan.get('slices') if isinstance(plan, dict) else None
     if not isinstance(slices, list) or not slices:
@@ -96,7 +110,6 @@ def load_plan(path):
         ids.add(sid)
         orders.add(order)
     return plan
-
 
 def load_records(path, ids):
     p = Path(path)
@@ -129,9 +142,7 @@ def load_records(path, ids):
                          owner=bool(OWNER_EVIDENCE.fullmatch(ev)), url=bool(URL.fullmatch(ev))))
     return recs
 
-
 from plan_inputs import read_texts, claim_files, queue_files
-
 
 def section(lines, name):
     idx = [i for i, l in enumerate(lines) if l.startswith(name + ':')]
@@ -144,7 +155,6 @@ def section(lines, name):
             break
         body.append(l)
     return '\n'.join(body)
-
 
 def parse_expected(lines):
     """Exact path list of a packet; any token that is not an exact path makes it unparseable."""
@@ -173,11 +183,9 @@ def parse_expected(lines):
             bad.append(tok)
     return paths, bad
 
-
 def task_code(text):
     m = re.search(r'^TASK_CODE:\s*(\S+)', text, re.M)
     return m.group(1) if m else None
-
 
 # ---------------------------------------------------------------- live environment
 class Env:
@@ -205,7 +213,6 @@ class Env:
         self.freeze_exception = lambda sid: False
         self.round3_failed = False
         self.claim_live = lambda sid: False
-
 
 # ---------------------------------------------------------------- decision
 def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
@@ -520,11 +527,9 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
         out.update(result='NONE')
     return out
 
-
 # ---------------------------------------------------------------- case g: receipt
 def sha256_file(p):
     return hashlib.sha256(Path(p).read_bytes()).hexdigest()
-
 
 def verify_receipt(path, files=None):
     try:
@@ -564,7 +569,6 @@ def owner_start_override(plan):
     except (OSError, ValueError, KeyError, TypeError, IndexError):
         return False
 
-
 def packet_owner_source(plan, source):
     """Owner intent always comes from the existing chained-chat verifier."""
     if not isinstance(source, str) or not source.startswith('ledger:'):
@@ -572,7 +576,6 @@ def packet_owner_source(plan, source):
     from plan_owner import Owner
     return Owner(plan, lambda: (TASKS/'claude-ledger.md').read_text(),
                  lambda: (TASKS/'owner-answers.chain.tsv').read_text()).block(source)
-
 
 def adoption_problems(plan):
     if (TASKS/'ADOPTION-IN-PROGRESS').exists() or (TASKS/'ADOPTION-IN-PROGRESS').is_symlink():
@@ -588,7 +591,6 @@ def adoption_problems(plan):
     except OSError as error:
         return ['installed roadmap unreadable: '+str(error)]
     return []
-
 
 def executable_problems(plan, receipt, files=None):
     adoption = adoption_problems(plan)
@@ -617,10 +619,8 @@ def executable_problems(plan, receipt, files=None):
         probs += verify_receipt(receipt, files)
     return probs
 
-
 # ---------------------------------------------------------------- real environment
 from plan_live_inputs import gh_log, gh, snapshot
-
 
 def norm_open(prs):
     if not isinstance(prs, list):

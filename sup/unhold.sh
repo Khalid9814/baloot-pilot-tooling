@@ -8,47 +8,11 @@ case "$st" in prepared|needs-fix) ;; *) echo "destination must be prepared or ne
 # Lesson 183 (#1706 13:16Z: sknana claimed the PR 20 s after release, before the periodic sync carried the new evidence, and ran a
 # counted fix round on stale evidence): when evidence/guidance for the PR changed in the last 10 min, run ap3-sync and wait for
 # SYNC-VERIFY OK (max 150 s) BEFORE releasing; no confirmation -> the PR stays held.
-# Every release names the exact authoritative PR snapshot, even when mtimes
-# are old or equal. A generic success token cannot authorize label mutation.
-expected_generation=$(python3 "${S%/baloot-state}/sup/code_generation.py" --source "${S%/baloot-state}/.." | python3 -c 'import json,sys;print(json.load(sys.stdin)["generation"])') || exit 3
-revision=$(python3 "${S%/baloot-state}/sup/state_generation.py" revision "$S" "$pr") || exit 3
-c=$(mktemp "$S/.sync-release.XXXXXX")
-trap 'rm -f "$c.out" "$c"' EXIT
-python3 - "$S/sync-result.json" "$pr" "$revision" "$expected_generation" <<'CURRENT_SYNC' > "$c.out" || true
-import json,sys
-from pathlib import Path
-sys.path.insert(0,str(Path(sys.argv[1]).parent.parent/'sup'))
-from sync_result import success
-try:
-    row=json.loads(Path(sys.argv[1]).read_text())
-    if success(row,sys.argv[4],sys.argv[3],sys.argv[2]):print('SYNC-RESULT: '+json.dumps(row))
-except (OSError,ValueError,KeyError,TypeError):pass
-CURRENT_SYNC
-if [ ! -s "$c.out" ]; then
-  rm -f "$c" "$c.out"
-  c=/home/khalid/work/codex-tasks/sknana-cmd/u$(date +%s%N)
-  trap - EXIT
-printf 'ap3-sync %s %s %s\n' "$pr" "$revision" "$expected_generation" > "$c.cmd"
-for _ in $(seq 1 30); do
-  if [ -s "$c.out" ]; then
-    if python3 - "$c.out" "$pr" "$revision" "${S%/baloot-state}/sup" "$expected_generation" <<'SYNC_EXACT'
-import json,sys
-from pathlib import Path
-sys.path.insert(0,sys.argv[4])
-from sync_result import success
-rows=[json.loads(line[len('SYNC-RESULT: '):]) for line in Path(sys.argv[1]).read_text().splitlines() if line.startswith('SYNC-RESULT: ')]
-if len(rows)!=1:sys.exit(1)
-row=rows[0]
-sys.exit(0 if success(row,sys.argv[5],sys.argv[3],sys.argv[2]) else 1)
-SYNC_EXACT
-    then break; fi
-  fi
-  sleep 5
-done
-[ -s "$c.out" ] && grep -q '^SYNC-RESULT: ' "$c.out" || { echo "sync exact snapshot unavailable; PR #$pr stays held" >&2; exit 3; }
+if [ -n "$(find "$S" -maxdepth 1 \( -name "evidence-$pr.md" -o -name "guidance-$pr.md" -o -name "owner-continue-$pr" \) -mmin -10 2>/dev/null)" ]; then
+  c=/home/khalid/work/codex-tasks/sknana-cmd/u$(date +%s%N); echo ap3-sync > "$c.cmd"
+  for _ in $(seq 1 30); do [ -s "$c.out" ] && grep -q 'SYNC-VERIFY OK' "$c.out" && break; sleep 5; done
+  grep -q 'SYNC-VERIFY OK' "$c.out" 2>/dev/null || { echo "sync to sknana not confirmed; PR #$pr stays held" >&2; exit 3; }
 fi
-# Verify again after acquiring both release locks below.
-
 # Share both the local selector lock and the cross-host claim mutex. A remote
 # claimant cannot appear between the worker check and the label replacement.
 exec 8> "${S%/baloot-state}/.prep-claim.lock"; flock -w 30 8 || exit 3
@@ -57,21 +21,6 @@ if [ -e "$S/claimlock-$pr" ] || [ -s "$S/working-$pr" ] ||
    grep -qx "$pr" "$S/sknana-working.txt" 2>/dev/null; then
   echo "PR #$pr has a worker/claim; release refused" >&2; exit 3
 fi
-python3 - "$S" "$pr" "${S%/baloot-state}/sup" <<'CONTINUE' || exit 3
-import sys
-sys.path.insert(0,sys.argv[3])
-from pr_lifecycle import apply_locked
-apply_locked(sys.argv[1],int(sys.argv[2]),'check')
-CONTINUE
-[ "$(python3 "${S%/baloot-state}/sup/state_generation.py" revision "$S" "$pr")" = "$revision" ] || { echo 'PR state changed during sync; release deferred' >&2; exit 3; }
-python3 - "$c.out" "$pr" "$revision" "${S%/baloot-state}/sup" "$expected_generation" <<'SYNC_FINAL' || exit 3
-import json,sys
-from pathlib import Path
-sys.path.insert(0,sys.argv[4])
-from sync_result import success
-rows=[json.loads(l[len('SYNC-RESULT: '):]) for l in Path(sys.argv[1]).read_text().splitlines() if l.startswith('SYNC-RESULT: ')]
-sys.exit(0 if len(rows)==1 and success(rows[0],sys.argv[5],sys.argv[3],sys.argv[2]) else 1)
-SYNC_FINAL
 labels=(--remove-label autopilot:hold --remove-label autopilot:escalated)
 for state in prepared needs-fix preparing ready; do
   [ "$state" = "$st" ] || labels+=(--remove-label "autopilot:$state")

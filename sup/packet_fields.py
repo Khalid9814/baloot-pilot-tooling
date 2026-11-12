@@ -12,6 +12,7 @@ COMPLETE = ('ISSUE_NUMBER', 'TASK_CODE', 'TASK_TITLE', 'OBJECTIVE', 'BASE_BRANCH
             'README_IMPACT', 'README_IMPACT_REASON', 'LIBRARY_ADMISSION', 'MEASURED_SIZE')
 PILOT_KEYS = ('ISSUE_NUMBER', 'TASK_CODE', 'TASK_TITLE', 'OBJECTIVE')
 POSITION_KEYS = tuple(key for key in COMPLETE if key not in PILOT_KEYS) + ('APPROACH', 'RISKS', 'UNRESOLVED_QUESTIONS')
+PROSE_KEYS = ('APPROACH', 'RISKS', 'UNRESOLVED_QUESTIONS')
 HEADER = re.compile(r'^[A-Z][A-Z0-9_ -]*:')
 EXACT_PATH = re.compile(r'[A-Za-z0-9_.@\[\]-]+(?:/[A-Za-z0-9_.@\[\]-]+)*')
 
@@ -66,16 +67,26 @@ def position_contract():
             'After the required fenced JSON metadata record, an optional blank line (or whitespace-only '
             'lines) may precede the header block. The answer body MUST start '
             'with the following literal header template. Replace every value; keep every key in exactly '
-            'this order. Write one nonempty KEY: value line per key, with no blank lines, preamble, '
-            'Markdown headings, bullets or code fences inside the block. The header block itself MUST NOT '
-            'be fenced; only the JSON metadata record is fenced. EXPECTED_FILES must be a '
+            'this order; all keys are required and duplicates are refused, including after the block. '
+            'All administrative and scope keys (every key except APPROACH, RISKS and '
+            'UNRESOLVED_QUESTIONS) must each be one nonempty single-line KEY: value, with no '
+            'continuation or intervening blank lines. APPROACH, RISKS and UNRESOLVED_QUESTIONS '
+            'are nonempty prose sections read by section(); their value may start on the header line '
+            'or the next line and may include numbered lists or bullets. APPROACH and RISKS continue '
+            'up to the next header matching ^[A-Z][A-Z0-9_ -]*: (including any intervening blank lines). '
+            'UNRESOLVED_QUESTIONS ends at the first blank or whitespace-only line, or end of answer; '
+            'until that boundary every continuation line belongs to its value. Do not put blank '
+            'lines within that final section. Header-like lines are reserved for '
+            'the ordered keys inside the block. No preamble or Markdown headings may precede the block. '
+            'The block must contain no code fences and MUST NOT itself be fenced; only the JSON '
+            'metadata record is fenced. EXPECTED_FILES must be a '
             'single-line nonempty JSON list of exact repository-relative file paths, accepted by '
             'parse_expected; no globs, dot/dot-dot segments, absolute paths or prose. '
             'Use none for UNRESOLVED_QUESTIONS only when there are no questions. '
             'The pilot supplies '+', '.join(PILOT_KEYS)+' from the approved plan and its '
             'administrative issue constraint; agents must omit these headers. Any agent-supplied '
             'single-line copies are ignored and can never override the plan. '
-            'Prose may come only after the entire header block, separated by a blank line. '
+            'Free prose may come only after the entire header block, separated by a blank line. '
             'Do not repeat header keys in prose. Malformed answers are execution failures and a fresh '
             'round will be required; the pilot never repairs answers or infers files from prose.\n'
             +position_template())
@@ -101,14 +112,29 @@ def validate_position(body):
     if not value.startswith('[') or paths is None or bad or not paths:
         raise ValueError('EXPECTED_FILES header missing or not an exact list: '+
                          '; '.join(bad or ['single-line nonempty JSON list required']))
-    for i, key in enumerate(POSITION_KEYS):
-        if i >= len(lines) or not lines[i].startswith(key+': ') or not lines[i][len(key)+2:].strip():
-            raise ValueError(key+' header missing, empty or out of order at header line '+str(i+1))
+    cursor = 0
+    for key in POSITION_KEYS:
+        line = lines[cursor] if cursor < len(lines) else ''
+        if (not line.startswith(key+': ') and not (key in PROSE_KEYS and line == key+':')):
+            raise ValueError(key+' header missing, empty or out of order at header line '+str(cursor+1))
         if section(lines, key) is None:
             raise ValueError('duplicate position header '+key)
-    rest = lines[len(POSITION_KEYS):]
+        start = cursor
+        cursor += 1
+        if key in PROSE_KEYS:
+            while cursor < len(lines) and not HEADER.match(lines[cursor]):
+                # The last section has no following header: its first blank
+                # line unambiguously separates it from optional free prose.
+                if key == 'UNRESOLVED_QUESTIONS' and not lines[cursor].strip():
+                    break
+                cursor += 1
+        if not section(lines[start:cursor], key).strip():
+            raise ValueError(key+' header empty')
+    rest = lines[cursor:]
     if rest and rest[0].strip():
         raise ValueError('position prose must follow the header block after a blank line')
     # Limit sections to the header block so prose cannot become a header value.
-    block = lines[:len(POSITION_KEYS)]
+    block = lines[:cursor]
+    if any(re.match(r'^\s*(?:`{3,}|~{3,})', line) for line in block):
+        raise ValueError('position header block must not contain code fences')
     return {key: section(block, key).strip() for key in POSITION_KEYS}

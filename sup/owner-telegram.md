@@ -24,9 +24,51 @@ asking the same exact merge tuple again after a refusal.
 The owner presses **اعتمد** or **لا** in the private bot chat. Typed replies,
 forwarded messages, other users/chats, mismatched messages/nonces, edited
 questions and repeated answers never create approval evidence. The receipt
-shows `سُجّل: اعتمد` / `سُجّل: لا` and its ledger line. Existing queue/scope/grant
-consumers cite the returned ledger reference exactly as before. This feature
-records decisions; it does not create grant markers or perform a merge.
+shows `سُجّل: اعتمد` / `سُجّل: لا` and its ledger line. Queue and plan consumers cite the returned ledger reference exactly as before.
+An affirmative canonical existing-PR scope question is now applied by the pilot:
+
+```text
+Add to EXPECTED_FILES for Khalid9814/baloot-platform #1726: ["scripts/a.py", "scripts/b.py"]?
+```
+
+Only this exact form (positive PR number, nonempty sorted list serialized by
+`json.dumps(sorted(paths))`) selects the fixed PR-scope applier. Dispatch never
+uses the request key or typed text. The grant verifier still validates every
+path and the latest owner authority. `لا` is recorded as a negative decision,
+creates no grant, releases nothing, and receives an explicit refusal receipt.
+
+After **every** recorded answer, the pilot sends plain text containing its
+ledger line, verified chain block count, and full head digest. Only a successful
+send with matching message/chat/text can be checkpointed using
+`owner-ledger-chain.py checkpoint --expected-head <head> --echo-reference
+"telegram message_id=<id>"`. Failed echoes/checkpoints log and retry on the next
+poll; no scope application occurs before the checkpoint. A completed echo is
+persisted and reused when only checkpoint recording needs retrying.
+
+For an approved PR scope, the pilot atomically publishes
+`baloot-state/owner-scope-<pr>` with `evidence_url`, `operation`, `paths`, `pr`,
+and `repo`. It executes the exact embedded `PYGRANT` Python from the live
+`prep.sh` `owner_grant` function, passing the same state, repository and evidence
+paths; it never sources `prep.sh` or keeps another verifier implementation.
+Only successful verification permits renaming an open `ESCALATE-<pr>` to
+`ESCALATE-<pr>.handled-telegram-<update_id>`, then invoking
+`bash sup/unhold.sh <pr> needs-fix`. Missing/symlinked escalations refuse release.
+Verification failures preserve the open escalation and hold, log the exact
+reason to `baloot-log.txt` and the audit, and send that reason to the owner.
+The grant record may remain on verification failure; consumers must still run
+`owner_grant` and cannot treat its presence as authority.
+
+Duplicate callbacks and restarts do not reapply completed decisions. Release
+intent is persisted before renaming/calling unhold; a crash during that external
+operation requires operator reconciliation and never automatically repeats the
+release against a possibly newer incident. An ordinary unhold failure restores
+the escalation when possible and reports the failure. Failed application is
+terminal for that answer; after fixing its cause, reconcile the state and ask a
+fresh question with a fresh immutable key.
+
+**Follow-ups:** queue scope, plan scope and continue remain recorded only;
+there are no automatic appliers for those forms. Previously answered entries
+from the older poller are not backfilled. No merge is performed.
 
 Questions are sent as exact plain text (no parse mode), with a 3900 UTF-16-unit
 limit to leave room for the receipt. Ledger fields must be single lines without
@@ -65,7 +107,44 @@ journalctl --user -u baloot-owner-telegram.service
 The template does not source an EnvironmentFile; Python validates config at
 runtime. Verify systemd supports these sandbox directives on the target host.
 The unit needs writable access to the existing ledger/chain directory, its lock
-and recovery journal, and pilot `baloot-state`. It makes no GitHub calls.
+and recovery journal, and pilot `baloot-state`, plus append access to `baloot-log.txt` and the existing
+`.prep-claim.lock` for the scope release path. `unhold.sh` retains its existing
+exact-sync, worker/lifecycle and label checks and makes the GitHub calls.
+
+## Supervisor rollout and live verification
+
+The author does not restart services. For an existing installed unit with the
+older write allowlist, the supervisor must add the two paths **before** restart:
+
+```bash
+mkdir -p ~/.config/systemd/user/baloot-owner-telegram.service.d
+cp /home/khalid/work/codex-tasks/tg-apply/poller-write-paths.conf \
+  ~/.config/systemd/user/baloot-owner-telegram.service.d/write-paths.conf
+systemctl --user daemon-reload
+systemctl --user restart baloot-owner-telegram.service
+```
+
+The prepared drop-in only extends the write allowlist; the template has the same
+paths for new installations. Both named files already exist in the live pilot.
+Do not run a second production poller for verification or read bot credentials.
+On the next genuine owner scope approval (ask a fresh key if it was already
+answered), verify in order:
+
+1. The owner sees the line/count/full-head echo and the application result.
+2. `owner-answers.chain.tsv.checkpoint.json` cites that head and
+   `telegram message_id=<id>`; the poller state has `checkpoint_recorded: true`.
+3. `owner-scope-1726` pins the new ledger line and exact approved paths; the
+   corresponding `owner-grants/scope-1726-*.json` matches it.
+4. Audit events for that line progress through `recorded`,
+   `checkpoint-recorded`, `scope-verified`, `scope-applied`; state says
+   `application: applied`. The escalation is `.handled-telegram-<update_id>`.
+5. `gh pr view 1726 -R Khalid9814/baloot-platform --json labels` shows
+   `autopilot:needs-fix` and no hold/escalated labels. Release can legitimately
+   refuse if exact sync, worker or lifecycle checks fail; inspect the recorded
+   reason in `baloot-log.txt`/audit and reconcile before requesting again.
+
+Offline tests use only disposable config/state and `FakeTransport`; unhold is
+mocked. They do not prove Telegram or GitHub availability on the live service.
 
 ## Mode switch
 

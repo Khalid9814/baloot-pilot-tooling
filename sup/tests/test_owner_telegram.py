@@ -71,6 +71,155 @@ class Telegram(unittest.TestCase):
     def extra_blocks(self):
         return self.owner().blocks()[14:]
 
+    def scope_request(self, paths=None):
+        self.question = 'Add to EXPECTED_FILES for Khalid9814/baloot-platform #1726: '+json.dumps(sorted(paths or ['scripts/a.py']))+'?'
+        (self.state/'ESCALATE-1726').write_text('1726 SCOPE_UPDATE_REQUIRED scripts/a.py\n')
+        # A deliberately unrelated key proves dispatch depends on question bytes.
+        return self.bridge.ask('unrelated immutable key', self.question)
+
+    def stored_question(self, request):
+        return json.loads(self.bridge.store.read_text())['questions'][request['id']]
+
+    def test_scope_applies_through_real_prep_verifier_before_unhold(self):
+        request = self.scope_request(['scripts/b.py', 'scripts/a.py'])
+        def release(pr):
+            self.assertEqual(pr, 1726)
+            record = json.loads((self.state/'owner-scope-1726').read_text())
+            self.assertEqual(record, dict(operation='scope', pr=1726, repo=tg.REPO,
+                paths=['scripts/a.py', 'scripts/b.py'], evidence_url=self.stored_question(request)['receipt']['reference']))
+            self.assertFalse((self.state/'ESCALATE-1726').exists())
+            self.assertTrue((self.state/'ESCALATE-1726.handled-telegram-10').is_file())
+            receipts = list((self.state/'owner-grants').glob('scope-1726-*.json'))
+            self.assertEqual(len(receipts), 1)  # created only by prep's real Python
+            self.assertEqual(json.loads(receipts[0].read_text()), record)
+            checkpoint = json.loads((self.root/'chain.tsv.checkpoint.json').read_text())
+            self.assertEqual(checkpoint['head'], CHAIN.decode((self.root/'chain.tsv').read_text())[-1][3])
+            self.assertEqual(checkpoint['echo_reference'], 'telegram message_id=71')
+        with patch.object(self.bridge, 'unhold', side_effect=release) as unhold:
+            self.deliver(self.update(request))
+        unhold.assert_called_once_with(1726)
+        self.assertEqual(self.stored_question(request)['application'], 'applied')
+        events = [json.loads(line)['event'] for line in (self.state/'owner-telegram.audit.jsonl').read_text().splitlines()]
+        self.assertLess(events.index('recorded'), events.index('checkpoint-recorded'))
+        self.assertLess(events.index('checkpoint-recorded'), events.index('scope-verified'))
+        self.assertLess(events.index('scope-verified'), events.index('scope-applied'))
+        self.assertTrue(any('تم تطبيق' in p['text'] for m, p in self.transport.calls if m == 'sendMessage'))
+
+    def test_scope_refusal_records_no_grant_or_release_and_tells_owner(self):
+        request = self.scope_request()
+        with patch.object(self.bridge, 'verify_scope') as verify, patch.object(self.bridge, 'unhold') as unhold:
+            self.deliver(self.update(request, answer='r'))
+        verify.assert_not_called(); unhold.assert_not_called()
+        self.assertFalse((self.state/'owner-scope-1726').exists())
+        self.assertTrue((self.state/'ESCALATE-1726').is_file())
+        self.assertIn('Answer verbatim: «لا»', self.extra_blocks()[0][1])
+        self.assertTrue(any('لم يُطبّق' in p['text'] for m, p in self.transport.calls if m == 'sendMessage'))
+
+    def test_scope_duplicate_update_and_restart_do_not_reapply(self):
+        request = self.scope_request(); update = self.update(request)
+        with patch.object(tg.Bridge, 'unhold') as unhold:
+            self.deliver(update)
+            grant = (self.state/'owner-scope-1726').stat().st_mtime_ns
+            sends = sum(m == 'sendMessage' for m, _ in self.transport.calls)
+            self.bridge = self.make()
+            self.deliver(update); self.deliver(self.update(request, 11))
+        unhold.assert_called_once_with(1726)
+        self.assertEqual((self.state/'owner-scope-1726').stat().st_mtime_ns, grant)
+        self.assertEqual(sum(m == 'sendMessage' for m, _ in self.transport.calls), sends)
+        self.assertEqual(len(self.extra_blocks()), 1)
+
+    def test_scope_real_verification_failure_keeps_hold_logs_exact_reason_and_tells_owner(self):
+        request = self.scope_request(['../secret'])
+        reason = 'owner action refused: exact canonical repository-relative scope paths required'
+        with patch.object(self.bridge, 'unhold') as unhold:
+            self.deliver(self.update(request))
+            self.transport.updates = []; self.bridge.poll_once()
+        unhold.assert_not_called()
+        self.assertTrue((self.state/'ESCALATE-1726').is_file())
+        self.assertFalse(list(self.state.glob('ESCALATE-1726.handled-*')))
+        self.assertFalse((self.state/'owner-grants').exists())
+        self.assertEqual(self.stored_question(request)['application'], 'failed')
+        self.assertIn(reason, (self.root/'baloot-log.txt').read_text())
+        audit = [json.loads(line) for line in (self.state/'owner-telegram.audit.jsonl').read_text().splitlines()]
+        self.assertEqual([r['reason'] for r in audit if r['event'] == 'application-failed'], [reason])
+        self.assertTrue(any(reason in p['text'] and 'تعذّر تطبيقه' in p['text'] for m, p in self.transport.calls if m == 'sendMessage'))
+
+    def test_checkpoint_requires_successful_echo_then_retries_without_second_answer(self):
+        request = self.scope_request()
+        previous = (self.root/'chain.tsv.checkpoint.json').read_bytes()
+        original = self.transport.__call__
+        def fail_echo(method, payload):
+            if method == 'sendMessage' and payload['text'].startswith('ledger line '):
+                raise tg.HTTPFailure(400)
+            return original(method, payload)
+        self.bridge.injected_transport = fail_echo
+        with patch.object(tg.Bridge, 'unhold') as unhold:
+            self.deliver(self.update(request))
+            self.assertEqual((self.root/'chain.tsv.checkpoint.json').read_bytes(), previous)
+            self.assertTrue(self.stored_question(request)['completion_pending'])
+            self.assertFalse((self.state/'owner-scope-1726').exists())
+            self.assertTrue((self.state/'ESCALATE-1726').exists())
+            unhold.assert_not_called()
+            self.assertIn('checkpoint-failed', (self.root/'baloot-log.txt').read_text())
+            self.bridge = self.make(); self.transport.updates = []; self.bridge.poll_once()
+        unhold.assert_called_once_with(1726)
+        self.assertEqual(len(self.extra_blocks()), 1)
+        echo = self.stored_question(request)['echo']
+        self.assertEqual(echo['blocks'], 15)
+        head = CHAIN.decode((self.root/'chain.tsv').read_text())[-1][3]
+        self.assertEqual(echo['head'], head)
+        self.assertTrue(any(p['text'] == f"ledger line {self.stored_question(request)['receipt']['line']}\nblock count 15\nhead {head}"
+                            for m, p in self.transport.calls if m == 'sendMessage'))
+
+    def test_echo_success_checkpoint_failure_reuses_completed_send(self):
+        request = self.request()
+        with patch.object(self.bridge, 'command', side_effect=tg.Refused('fixture checkpoint failure')):
+            self.deliver(self.update(request))
+        self.assertNotIn('checkpoint_recorded', self.stored_question(request))
+        echo_sends = sum(m == 'sendMessage' for m, _ in self.transport.calls)
+        self.bridge = self.make(); self.transport.updates = []; self.bridge.poll_once()
+        self.assertTrue(self.stored_question(request)['checkpoint_recorded'])
+        self.assertEqual(sum(m == 'sendMessage' for m, _ in self.transport.calls), echo_sends)
+
+    def test_noncanonical_scope_and_other_forms_are_recorded_only(self):
+        questions = [
+            'Add to EXPECTED_FILES for Khalid9814/baloot-platform #1726: ["scripts/b.py", "scripts/a.py"]?',
+            'Add to EXPECTED_FILES for Khalid9814/baloot-platform #1726:  ["scripts/a.py"]?',
+            'Add to EXPECTED_FILES for Khalid9814/baloot-platform #01726: ["scripts/a.py"]?',
+            'Add to EXPECTED_FILES for other/repo #1726: ["scripts/a.py"]?',
+            'Approve queue scope for S1 EXPECTED_FILES: ["scripts/a.py"]?',
+            'Approve plan scope for S1 EXPECTED_FILES: ["scripts/a.py"]?',
+            'Continue repairs for Khalid9814/baloot-platform #1726 after checkpoint=5 for 2 additional rounds?',
+        ]
+        with patch.object(self.bridge, 'verify_scope') as verify, patch.object(self.bridge, 'unhold') as unhold:
+            for n, question in enumerate(questions, 20):
+                self.question = question
+                request = self.bridge.ask('SCOPE-1726 '+str(n), question)
+                self.deliver(self.update(request, n))
+                self.assertEqual(self.stored_question(request)['application'], 'recorded-only')
+        verify.assert_not_called(); unhold.assert_not_called()
+        self.assertFalse((self.state/'owner-scope-1726').exists())
+        self.assertEqual(len(self.extra_blocks()), len(questions))
+
+    def test_interrupted_release_is_not_replayed(self):
+        request = self.scope_request()
+        # Simulate process death after durable release intent and before result.
+        with patch.object(self.bridge, 'unhold', side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt): self.deliver(self.update(request))
+        self.assertEqual(self.stored_question(request)['application'], 'releasing')
+        self.bridge = self.make()
+        with patch.object(self.bridge, 'unhold') as unhold:
+            self.deliver(self.update(request))
+        unhold.assert_not_called()
+        self.assertEqual(self.stored_question(request)['application'], 'failed')
+        self.assertEqual(len(self.extra_blocks()), 1)
+        self.assertIn('automatic replay refused', (self.root/'baloot-log.txt').read_text())
+
+    def test_unhold_command_has_exact_fixed_destination(self):
+        with patch.object(self.bridge, 'command') as command:
+            self.bridge.unhold(1726)
+        command.assert_called_once_with(['bash', str(SUP/'unhold.sh'), '1726', 'needs-fix'], timeout=240)
+
     def test_happy_path_one_block_archive_offset_and_receipt(self):
         request = self.request()
         self.assertEqual(request['question_sha256'], hashlib.sha256(self.question.encode()).hexdigest())

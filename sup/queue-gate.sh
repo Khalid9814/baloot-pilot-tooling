@@ -7,8 +7,10 @@
 #       a CONFLICT adds the conflicting open PRs to GATE-MERGED: and keeps the packet queued (no wasted round).
 set -uo pipefail
 pk=$1; S=/home/khalid/work/baloot-autopilot3/baloot-state; D=/home/khalid/work/baloot-autopilot3
-h=$(bash "$D/sup/packet-hash.sh" "$pk")
-if [ ! -e "$S/packet-ok/$h" ]; then
+h=$(bash "$D/sup/packet-hash.sh" "$pk") || { echo 'packet hashing failed; keep queued' >&2; exit 1; }
+[[ "$h" =~ ^[0-9a-f]{64}$ ]] || { echo 'invalid packet hash; keep queued' >&2; exit 1; }
+receipt="$S/packet-ok/$h"
+if [ ! -f "$receipt" ] || [ -L "$receipt" ] || [ "$(wc -l < "$receipt")" != 1 ] || ! grep -qE '^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z (dry run SCOPE_OK|ACCEPTED \(supervisor override\) .+)$' "$receipt"; then
   echo "no dry-run receipt for $(basename "$pk") ($h); run sup/packet-dryrun.sh or sup/accept-packet.sh"
   mkdir -p "$S/packet-noreceipt"; [ -e "$S/packet-noreceipt/$h" ] || { touch "$S/packet-noreceipt/$h"; echo "$(date -u +%FT%TZ) [queue-gate] $(basename "$pk") held: no dry-run receipt (lesson 158)" >> "$D/baloot-log.txt"; }
   exit 1

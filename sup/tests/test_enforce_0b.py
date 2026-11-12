@@ -66,16 +66,17 @@ class CaseF(unittest.TestCase):
                 winner=next(s for s,ok in result if ok)
                 self.assertTrue(all(json.loads(p.read_text())['slice_id']==winner for p in Path(d).glob('*.json')))
     def test_f_third_create_failure_rolls_back_every_record(self):
-        # F186 (b8-ledger): failure keeps a durable whole-set intent; restart
-        # completes it before any contender can observe partial admission.
+        # G144 (audit9/b7-ledger): refused admission rolls back its whole set;
+        # restart cannot turn a failed reservation into admitted work.
         real=self.locks._save
         def fail(path,row):
             if path==self.locks.path('C'):raise PermissionError('third publication')
             return real(path,row)
         with patch.object(self.locks,'_save',side_effect=fail):
             with self.assertRaises(PermissionError):self.locks.acquire('S',['A','B','C'])
-        self.assertTrue((self.root/'.pending').exists())
-        self.assertEqual({row['path'] for _,row in self.locks.records()},{'A','B','C'})
+        self.assertFalse((self.root/'.pending').exists())
+        self.assertEqual(self.locks.records(),[])
+        self.assertTrue(self.locks.acquire('NEXT',['A','B','C']))
         self.assertFalse((self.root/'.pending').exists())
     def test_f_resolved_locks_and_near_600_for_every_packet(self):
         plan={'slices':[{'lock_files':['app.module.ts']}]}; s={'lock_files':[]}

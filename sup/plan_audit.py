@@ -5,6 +5,7 @@ appends `AUDIT_BINDING: <JSON>` records. Nothing here executes an audit or asser
 that a human/agent review happened; the independently written receipts are inputs.
 """
 import argparse
+import ast
 import json
 from pathlib import Path
 import re
@@ -14,8 +15,39 @@ import tempfile
 from plan_records import sha,HEX40,independent
 from plan_evidence import Provider
 
-CODE=['plan_records.py','plan_owner.py','plan_heavy.py','plan_pr.py','plan_completion.py','plan_evidence.py',
-      'plan_audit.py','plan_overlays.py','plan_audit_orders.py','merge_enforcement.py','merge_slot.py','owner_requests.py','owner-ledger-chain.py','ledger-approval-check.sh']
+def runtime_code(directory):
+    """Derive local imports, including lazy imports, from the verified roots."""
+    directory=Path(directory)
+    pending=['plan_audit.py','plan_receipt.py','owner-ledger-chain.py','ledger-approval-check.sh']
+    names=set()
+    while pending:
+        name=pending.pop()
+        if name in names:continue
+        names.add(name)
+        if not name.endswith('.py'):continue
+        tree=ast.parse((directory/name).read_bytes(),filename=name)
+        for node in ast.walk(tree):
+            if isinstance(node,ast.Constant) and isinstance(node.value,str):
+                local=Path(node.value).name
+                if local.endswith(('.py','.sh')) and (directory/local).is_file():pending.append(local)
+            modules=([node.module] if isinstance(node,ast.ImportFrom) else
+                     [n.name for n in node.names] if isinstance(node,ast.Import) else [])
+            for module in modules:
+                if not module:continue
+                local=module.split('.')[0]+'.py'
+                if (directory/local).is_file():pending.append(local)
+    return sorted(names)
+
+
+CODE=runtime_code(Path(__file__).resolve().parent)
+AUDIT_ID=re.compile(r'LR130-(?:AUDIT|REAUDIT)(?:-[2-3])?')
+
+
+def expected_identity(plan):
+    audits=[s for s in plan['slices'] if AUDIT_ID.fullmatch(s['slice_id'])]
+    if not audits:raise ValueError('approved audit identity missing')
+    return max(audits,key=lambda s:s['order'])['slice_id']
+
 
 
 class Snapshots:
@@ -61,17 +93,27 @@ class Replay(Provider):
         return required_green(self.snapshots.read('checks:'+head).decode(),names)
 
 
-def mechanical(root,a):
+def snapshot_engine(root,a,expected_audit=None,release=False):
     from plan_completion import Completion
     from plan_records import read_records
+    from plan_overlays import apply as apply_overlays
     snapshots=Snapshots(root,a['inputs']);p=Replay(snapshots,a['context'])
     if p.git('rev-parse','origin/main').stdout.strip()!=a['audited_sha']:raise ValueError('snapshots from another audited main')
     rows=read_records(snapshots.read('completions').decode(),{s['slice_id'] for s in p.plan['slices']})
-    from plan_overlays import apply as apply_overlays
     p.plan=apply_overlays(p.plan,rows,p)
+    sid=a.get('slice_id','')
+    expected=expected_audit or (expected_identity(p.plan) if release else sid)
+    if not AUDIT_ID.fullmatch(sid) or sid not in {s['slice_id'] for s in p.plan['slices']} or sid!=expected:
+        raise ValueError('audit identity differs from expected audit/re-audit')
     rows=read_records(snapshots.read('completions').decode(),{s['slice_id'] for s in p.plan['slices']})
     engine=Completion(p.plan,rows,p)
-    scope=engine.audit_scope(a['slice_id'])
+    scope=engine.audit_scope(sid)
+    if not scope:raise ValueError('audit mechanical scope is empty')
+    return snapshots,engine,scope
+
+
+def mechanical(root,a):
+    snapshots,engine,scope=snapshot_engine(root,a)
     value={sid:engine.done(sid) for sid in scope}
     output=json.dumps(value,sort_keys=True,separators=(',',':')).encode()
     if set(a.get('consumed_inputs',[]))-snapshots.items.keys():raise ValueError('originally consumed input omitted')
@@ -93,7 +135,7 @@ def code_valid(root,a):
     return True
 
 
-def verify_artifact(a,receipt,root,scope,resolve,code_check=code_valid,recompute=None,artifact_digest=None,trusted_plan_sha256=None):
+def verify_artifact(a,receipt,root,scope,resolve,code_check=code_valid,recompute=None,artifact_digest=None,trusted_plan_sha256=None,expected_audit=None):
     if (a.get('command')!='audit-run' or not re.fullmatch(r'[A-Za-z0-9_-]+',a.get('run_id','')) or
         not HEX40.fullmatch(a.get('audited_sha','')) or a.get('scope')!=scope or a.get('outcome')!='CLEAN'):
         raise ValueError('audit command/run/SHA/scope/outcome mismatch')
@@ -117,6 +159,7 @@ def verify_artifact(a,receipt,root,scope,resolve,code_check=code_valid,recompute
     from plan_receipt import APPROVED
     saved=Snapshots(root,a['inputs'])
     if sha(saved.read('plan'))!=(trusted_plan_sha256 or APPROVED):raise ValueError('snapshot plan differs from owner-approved source')
+    _,_,mechanical_keys=snapshot_engine(root,a,expected_audit,release=True)
     if recompute is None:
         # Execute only bytes just matched to the immutable tooling commit. Replay
         # provider serves saved inputs and never falls back to live GitHub/files.
@@ -139,7 +182,10 @@ def verify_artifact(a,receipt,root,scope,resolve,code_check=code_valid,recompute
     m=a.get('mechanical',{})
     if not isinstance(m.get('output'),str) or sha(m['output'].encode())!=m.get('sha256') or computed!=m['output'].encode():
         raise ValueError('embedded mechanical output differs from snapshot recomputation')
-    if receipt.get('mechanical_sha256')!=m['sha256'] or not all(json.loads(computed).values()):
+    values=json.loads(computed)
+    if not isinstance(values,dict) or set(values)!=set(mechanical_keys) or any(type(v) is not bool for v in values.values()):
+        raise ValueError('mechanical scope key set or result types differ')
+    if receipt.get('mechanical_sha256')!=m['sha256'] or not all(values.values()):
         raise ValueError('mechanical scope not complete or reviewer recomputation differs')
     return True
 

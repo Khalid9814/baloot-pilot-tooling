@@ -26,11 +26,13 @@ class GithubAsk(unittest.TestCase):
         open(f"{w}/.github/workflows/ci.yml", "a").write("jobs: {}\n"); open(f"{w}/.github/workflows/new.yml", "w").write("on: pull_request\nx: 1\n")
         g("git", "add", "-A", cwd=w); g("git", "commit", "-qm", "gh change", cwd=w); g("git", "push", "-q", "origin", f"HEAD:refs/pull/{PR}/head", cwd=w)
         self.head = g("git", "rev-parse", "HEAD", cwd=w)
+        self.base = g("git", "rev-parse", "origin/main", cwd=w)
         g("git", "clone", "-q", f"{d}/origin.git", "repo", cwd=d)
         os.makedirs(f"{d}/state"); os.makedirs(f"{d}/bin")
         open(f"{d}/state/sup-reviewed", "w").write(f"{PR} {self.head} pid https://github.com/Khalid9814/baloot-platform/pull/7#issuecomment-8 8 2026-11-11T00:00:00Z\n")
         self.verdict = "PASS"; self.conclusion = "success"; self.write_stubs()
 
+    # G009: PR endpoint provides canonical repo/base/branch/head coordinates.
     def write_stubs(self):
         d = self.d
         open(f"{d}/bin/gh", "w").write(f"""#!/bin/bash
@@ -39,7 +41,7 @@ case "$*" in
     if [[ "$*" == *--jq* ]]; then echo "{PR} {self.head}";
     else echo '{json.dumps([dict(number=int(PR),title="fix (S)",headRefOid=self.head,headRefName="pr",files=[dict(path=".github/workflows/ci.yml")],labels=[dict(name="autopilot:prepared")])])}'; fi ;;
   *pulls/{PR}/files*) echo '{json.dumps([[dict(filename=".github/workflows/ci.yml"),dict(filename=".github/workflows/new.yml")]])}' ;;
-  *pulls/{PR}*) echo '{json.dumps(dict(number=int(PR),title="fix (S)",head=dict(sha=self.head,ref="pr"),labels=[dict(name="autopilot:prepared")],state="open"))}' ;;
+  *pulls/{PR}*) echo '{json.dumps(dict(number=int(PR),title="fix (S)",head=dict(sha=self.head,ref="pr",repo=dict(full_name="Khalid9814/baloot-platform")),base=dict(ref="main",sha=self.base,repo=dict(full_name="Khalid9814/baloot-platform")),labels=[dict(name="autopilot:prepared")],state="open"))}' ;;
   *rules/branches/main*) echo '["test"]' ;;
   *issues/{PR}/comments*) echo '{json.dumps([[dict(id=8,html_url="https://github.com/Khalid9814/baloot-platform/pull/7#issuecomment-8",issue_url="https://api.github.com/repos/Khalid9814/baloot-platform/issues/7",created_at="2026-11-11T00:00:00Z",updated_at="2026-11-11T00:00:00Z",user=dict(login="fixture"),body="Claude review "+self.verdict+" at head "+self.head)]])}' ;;
   *) exit 1 ;;

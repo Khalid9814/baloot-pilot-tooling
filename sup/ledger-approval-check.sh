@@ -34,12 +34,17 @@ expected="- $ts OWNER chat $KIND pr=#$pr head=$head"
 # Approval means YES to a positive action, not YES to a stop question.
 # These closed question contracts include the pilot-generated question. Free
 # prose with identifiers requires a new explicit question; its polarity is unknown.
-python3 - "$KIND" "$pr" "$head" "$diff" "$q" "$ts" "$L" "$lines" <<'PY_QUESTION'
+python3 - "$KIND" "$pr" "$head" "$diff" "$q" "$ts" "$L" "$lines" "$(dirname "$(readlink -f "$0")")" "${OWNER_CHAIN:-/home/khalid/work/codex-tasks/owner-answers.chain.tsv}" <<'PY_QUESTION'
 from pathlib import Path
 import hashlib
 import re
 import sys
-kind, pr, head, diff, question, stamp, ledger, block = sys.argv[1:]
+kind, pr, head, diff, question, stamp, ledger, block, sup, chain = sys.argv[1:]
+sys.path.insert(0,sup)
+from plan_owner import Owner
+owner=Owner({},lambda:Path(ledger).read_text(),lambda:Path(chain).read_text())
+blocks=[b for _,b in owner.blocks()]
+if block not in blocks:sys.exit('selected approval is not a verified OWNER block')
 h, d = head[:12], diff[:12]
 if kind == 'GITHUB-APPROVAL':
     questions = {f'توافق على تعديل .github في #{pr} head={h} diff={d}؟',
@@ -70,10 +75,9 @@ if question not in questions and not generated and hashlib.sha256(block.encode()
 fields = f'{kind} pr=#{pr} head={head}'
 if kind == 'GITHUB-APPROVAL':
     fields += f' diff={diff}'
-pattern = re.compile(r'^- (20[0-9TZ:-]+) OWNER chat ' + re.escape(fields) + r' Question: «[^»]+» Answer verbatim: «[^»]*»$')
-for line in Path(ledger).read_text().splitlines():
-    match = pattern.fullmatch(line)
-    if match and match[1] > stamp:
+pattern = re.compile(r'^- (20[0-9TZ:-]+) OWNER chat ' + re.escape(fields) + r'(?=\s|$)')
+for later in blocks[blocks.index(block)+1:]:
+    if pattern.match(later):
         sys.exit('owner decision superseded by later same-tuple answer')
 PY_QUESTION
 [ "$?" = 0 ] || exit 1

@@ -73,19 +73,25 @@ class Completion:
     def deferral_effects(self):
         return {sid:v for sid,v in self.plan.get('execution_policy',{}).get('deferral_effects',{}).items() if sid in self.deferred_owners()}
 
+    def dependencies(self,s):
+        from owner_requests import conditional_dependencies
+        return conditional_dependencies(s,self.point_answer)
+
     def check(self,s,row):
         kind=s.get('evidence_type','').upper();sid=s['slice_id']
-        if not all(self.dependency(d,sid) for d in (s.get('depends_on') or [])):return False
+        if not all(self.dependency(d,sid) for d in self.dependencies(s)):return False
         if kind=='DERIVED':
-            inputs=s.get('derived_from') or s.get('depends_on')
+            inputs=s.get('derived_from') or self.dependencies(s)
             if not inputs or not all(self.dependency(d,sid) for d in inputs):return False
         else:
             a=artifact(row,self.provider.read)
             if a.get('slice_id')!=sid or a.get('outcome')!='PASS':return False
             if kind=='COMMAND':
-                if (not s.get('check_command') or a.get('command')!=s['check_command'] or not a.get('run_id') or
-                    a.get('exit_code')!=0 or not a.get('output')):return False
-                if a.get('output_sha256')!=sha(a['output'].encode()):return False
+                if (not isinstance(a.get('command'),str) or not s.get('check_command') or a['command']!=s['check_command'] or
+                    not isinstance(a.get('run_id'),str) or not a['run_id'] or type(a.get('exit_code')) is not int or
+                    a['exit_code']!=0 or not isinstance(a.get('output'),str) or not a['output'] or
+                    not isinstance(a.get('output_sha256'),str) or a['output_sha256']!=sha(a['output'].encode())):
+                    raise ValueError('invalid COMMAND evidence fields or output digest')
             elif kind=='REVIEWED_RECORD':
                 review=json.loads(self.provider.read(a['review_url']))
                 if not independent(review,a.get('author'),sid,row['evidence_sha256']):return False
@@ -121,9 +127,15 @@ class Completion:
             elif s['kind']=='OWNER':
                 if row['kind']!='OWNER':return False
                 if row['outcome']=='DEFERRED':result=sid in self.deferred_owners()
-                elif not all(self.dependency(d,sid) for d in (s.get('depends_on') or [])):result=False
+                elif sid.startswith('OWN-MERGE-'):
+                    # Historical owner execution already proves its exact PR,
+                    # head, main ancestry and approval. The PR is no longer open
+                    # for a live READY_FOR_OWNER_MERGE query after that squash.
+                    result=(all(self.dependency(d,sid) for d in self.dependencies(s)
+                                if s.get('dependency_kinds',{}).get(d)!='READY_FOR_OWNER_MERGE') and
+                            self.provider.owner_merge_gate(sid,row))
+                elif not all(self.dependency(d,sid) for d in self.dependencies(s)):result=False
                 elif sid.startswith('OWN-GH-'):result=self.provider.owner_gate(sid,row)
-                elif sid.startswith('OWN-MERGE-'):result=self.provider.owner_merge_gate(sid,row)
                 else:
                     a=self.provider.owner.answer(sid,row)
                     from plan_owner import AFFIRM
@@ -145,13 +157,18 @@ class Completion:
                         result=a['answer'] in AFFIRM or a['answer'].lower() in choices
             else:result=row['kind']=='CHECK' and row['outcome']=='PASS' and self.check(s,row)
             self.cache[sid]=bool(result);return bool(result)
-        except (ValueError,KeyError,TypeError,OSError) as e:
-            self.problems[sid]=str(e);self.cache[sid]=False;return False
+        except Exception as e:
+            # An unexpected evidence shape is unresolved for this slice. Keep
+            # scanning independent slices and retain the diagnostic for action.
+            self.problems[sid]=type(e).__name__+': '+str(e);self.cache[sid]=False;return False
         finally:self.visiting.discard(sid)
 
     def dependency(self,dep,consumer=None):
+        if self.slices.get(consumer,{}).get('dependency_kinds',{}).get(dep)=='READY_FOR_OWNER_MERGE':
+            return self.ready_for_owner(dep)
         if dep.startswith('merged:#'):
             pr=self.provider.pr(int(dep[8:]))
+            if self.provider.reverted(pr['number']):return False
             if not pr.get('merged_at') or not self.provider.on_main(pr['merge_commit_sha']):return False
             if self.provider.before_base(pr['merge_commit_sha']):return True
             code=self.identity_for(pr['number'])
@@ -161,7 +178,7 @@ class Completion:
         return self.done(dep)
 
     def ext_done(self,code,pr=None):
-        hits=[pr] if pr else [p for p in self.merged if identifies(p,code,True,p.get('task_marker')) and not self.provider.reverted(p['number'])]
+        hits=[p for p in ([pr] if pr else self.merged) if identifies(p,code,True,p.get('task_marker')) and not self.provider.reverted(p['number'])]
         if len(hits)!=1:return False
         s=self.slices.get(code) or dict(slice_id=code,objective=code,expected_files=self.provider.packet_paths(code))
         return complete(self.provider.pr(hits[0]['number']),s,self,ext=True)
@@ -173,8 +190,10 @@ class Completion:
         return hits[0]
 
     def ready_for_owner(self,sid):
-        hits=[p for p in self.provider.open_prs if identifies(p,sid)]
-        return len(hits)==1 and ready(self.provider.pr(hits[0]['number']),self.provider)
+        # Live GraphQL list rows lack body/head; identity needs the full REST PR.
+        hits=[self.provider.pr(p['number']) for p in self.provider.open_prs if '('+sid+')' in p.get('title','')]
+        hits=[p for p in hits if identifies(p,sid)]
+        return len(hits)==1 and ready(hits[0],self.provider)
 
     def local_exception(self,code,pr):
         r=self.deciding(code)
@@ -189,6 +208,9 @@ class Completion:
         return ('#'+str(pr['number'])) in a['question'] and pr['merge_commit_sha'] in a['question'] and self.provider.postmerge_attempted(pr['number'])
 
     def merge_checks(self,s,pr):
+        if self.provider.reverted(pr['number']):return False
+        if not all(self.dependency(d,s['slice_id']) for d in self.dependencies(s)):return False
+        if self.admission_problem(s) or not self.generated(s):return False
         name=s.get('merge_gate_check') or self.plan.get('ext_merge_gate_checks',{}).get(s['slice_id'])
         if name:
             row=self.deciding(name)
@@ -214,7 +236,7 @@ class Completion:
     def _admission_problem(self,s):
         if s['slice_id'] in self.deferred():return 'DEFERRED_BY_OWNER'
         if self.not_needed(s):return 'NOT_NEEDED: owner selected the other branch'
-        if s.get('owner_gate'):
+        if s.get('owner_gate') or s.get('owner_gate_item'):
             stage=s.get('owner_gate_stage','admission');item=s.get('owner_gate_item')
             if stage not in ('decided','conditional') and not item:return 'owner_gate has no owner_gate_item'
             if stage=='admission' and not self.done(item):return 'owner_gate_item is not done'

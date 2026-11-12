@@ -5,12 +5,14 @@ No installed secret-scanner library (2026-11-11: importlib.metadata inventory).
 Use credential-format regexes, never prose keywords. Exclusions are committed as
 explicit path/reason records; an already tracked file can never silently disappear.
 """
+from contextlib import ExitStack
 import fcntl
 import fnmatch
 import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -30,25 +32,72 @@ def secret_reason(blob):
     return next((name for name, pattern in SECRET_FORMATS.items() if re.search(pattern, text)), None)
 
 
+def source_identity(info):
+    return info.st_dev, info.st_ino, info.st_mode
+
+
+def read_source(root, rel, expected=None):
+    """Admit and read one regular inode without following replacement links."""
+    parts = Path(rel).parts
+    if not parts or Path(rel).is_absolute() or '..' in parts:
+        raise ValueError('source requires a regular relative file: ' + rel)
+    try:
+        with ExitStack() as stack:
+            directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            stack.callback(os.close, directory)
+            for part in parts[:-1]:
+                directory = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                                    dir_fd=directory)
+                stack.callback(os.close, directory)
+            before = os.stat(parts[-1], dir_fd=directory, follow_symlinks=False)
+            if not stat.S_ISREG(before.st_mode):
+                raise ValueError('source must be a regular file: ' + rel)
+            if expected is not None and source_identity(before) != source_identity(expected):
+                raise ValueError('source changed since inventory: ' + rel)
+            # NONBLOCK prevents a replacement FIFO from blocking even before
+            # fstat can reject it; NOFOLLOW also covers a last-component swap.
+            fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                         dir_fd=directory)
+            with os.fdopen(fd, 'rb') as source:
+                opened = os.fstat(source.fileno())
+                if not stat.S_ISREG(opened.st_mode):
+                    raise ValueError('source must be a regular file: ' + rel)
+                if source_identity(opened) != source_identity(before):
+                    raise ValueError('source changed while opening: ' + rel)
+                return source.read(), opened
+    except OSError as exc:
+        raise ValueError('regular source unavailable or changed: ' + rel) from exc
+
+
 def snapshot(root, gd, message, only=None):
     git = ['git', '--git-dir=' + str(gd), '--work-tree=' + str(root)]
     def run(*a, **kw):
         return subprocess.run([*git, *a], check=True, **kw)
+    def verify_sources(identities):
+        # Git can stage a replacement link and the original inode can be
+        # restored before this check. Inspect indexed types as well as paths.
+        modes = run('ls-files', '--format=%(objectmode)', capture_output=True).stdout.splitlines()
+        if any(mode not in (b'100644', b'100755') for mode in modes):
+            raise ValueError('indexed source must be a regular file')
+        for rel, expected in identities.items():
+            read_source(root, rel, expected)
     with (gd / 'tooling.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if only is not None:
             paths = sorted(set(only))
-            if not paths or any(Path(p).is_absolute() or '..' in Path(p).parts or
-                                (root / p).is_symlink() or not (root / p).is_file() for p in paths):
+            if not paths:
                 raise ValueError('explicit snapshot requires regular relative files')
+            identities = {}
             for p in paths:
-                reason = secret_reason((root / p).read_bytes())
+                data, identities[p] = read_source(root, p)
+                reason = secret_reason(data)
                 if reason:
                     raise ValueError('credential scan refused: ' + p + ' (' + reason + ')')
             # Refuse an existing index delta; never absorb another author's stage.
             if subprocess.run([*git, 'diff', '--cached', '--quiet']).returncode:
                 raise ValueError('index already staged; refusing to sweep other work')
             run('add', '-f', '--', *paths)
+            verify_sources(identities)
             # Scan the exact indexed bytes, as the full snapshot path does.
             # A path-based commit would re-stage the mutable worktree after the
             # scan and could introduce bytes that were never checked.
@@ -66,6 +115,7 @@ def snapshot(root, gd, message, only=None):
                          ['hooks/*', 'sup/git-bin/git', 'sup/enforcement-fix1b.md', 'LESSONS.md', 'SUPERVISOR.md', 'SUPERVISOR_CHECK.md', 'size-exempt-branches.txt'])
         allowed = [*policy['allow'], *extra_sources]
         sources, exclusions, boundaries = [], [], []
+        identities = {}
         # Filename keywords are not secrets. Keep only structural/runtime denies.
         deny = [g for g in policy['deny'] if g not in ('*credential*', '*secret*', '*token*')]
         for directory in policy['directories']:
@@ -79,6 +129,9 @@ def snapshot(root, gd, message, only=None):
                 for name in files:
                     p = Path(parent) / name
                     rel = p.relative_to(root).as_posix()
+                    info = p.lstat()
+                    if not stat.S_ISREG(info.st_mode) and not stat.S_ISLNK(info.st_mode):
+                        raise ValueError('inventory source must be a regular file: ' + rel)
                     # A path-qualified *.log source admission is an explicit
                     # exception to the generic runtime-log rule. Broad source
                     # trees (fixtures/**, rules/**) do not waive any runtime
@@ -86,7 +139,7 @@ def snapshot(root, gd, message, only=None):
                     # their independent refusals.
                     admitted_log = any('/' in g and not g.startswith(('*', '?', '[')) and
                                        g.endswith('.log') and fnmatch.fnmatch(rel, g) for g in allowed)
-                    reason = ('symlink: target outside inventory' if p.is_symlink() else
+                    reason = ('symlink: target outside inventory' if stat.S_ISLNK(info.st_mode) else
                               next(('runtime/backup or sensitive file rule: ' + g for g in deny
                                     if fnmatch.fnmatch(rel, g) and not (g == '*.log' and admitted_log)), None))
                     if reason is None and not any(fnmatch.fnmatch(rel, g) for g in allowed) and rel != record:
@@ -95,6 +148,7 @@ def snapshot(root, gd, message, only=None):
                         exclusions.append(dict(path=rel, reason=reason))
                     else:
                         sources.append(rel)
+                        identities[rel] = info
         if root.name == 'codex-tasks':
             sources += [p for p in ('owner-answers.chain.tsv', 'sol-libadmit.md') if (root / p).is_file()]
         tracked = set(filter(None, run('ls-files', '-z', capture_output=True).stdout.decode().split('\0')))
@@ -103,7 +157,8 @@ def snapshot(root, gd, message, only=None):
         if dropped:
             raise ValueError('refusing to untrack existing source: ' + ', '.join(sorted(dropped)))
         for rel in sorted(clean - {record}):
-            reason = secret_reason((root / rel).read_bytes())
+            blob, identities[rel] = read_source(root, rel, identities.get(rel))
+            reason = secret_reason(blob)
             if reason:
                 raise ValueError('credential scan refused entire commit: ' + rel + ' (' + reason + ')')
         data = dict(version=1, scope=policy['directories'], allow=allowed,
@@ -117,17 +172,19 @@ def snapshot(root, gd, message, only=None):
             new.write_text(json.dumps(data, indent=2) + '\n')
             safe = Path(__file__).resolve().with_name('safe-edit.py')
             if target.exists():
-                old.write_text(target.read_text())
+                old.write_bytes(read_source(root, record, identities.get(record))[0])
                 command = [str(safe), str(target), str(old), str(new)]
             else:
                 command = [str(safe), '--create', str(target), str(new)]
-            if not target.exists() or target.read_text() != new.read_text():
+            if not target.exists() or read_source(root, record)[0] != new.read_bytes():
                 subprocess.run([sys.executable, *command], check=True, stdout=subprocess.DEVNULL)
+        _, identities[record] = read_source(root, record)
         # Force only scanned inventory entries; stale ignores must never hide source.
         run('add', '-f', '--', *sorted(clean))
         missing = sorted(s for s in tracked if not (root / s).exists())
         if missing:
             run('add', '-u', '--', *missing)
+        verify_sources(identities)
         staged = list(filter(None, run('ls-files', '-z', capture_output=True).stdout.decode().split('\0')))
         for rel in staged:
             if secret_reason(run('show', ':' + rel, capture_output=True).stdout):

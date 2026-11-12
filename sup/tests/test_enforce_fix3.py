@@ -127,6 +127,7 @@ class DurableDelivery(unittest.TestCase):
 class CollectorMigration(unittest.TestCase):
     def test_actual_collector_remarks_legacy_including_slot_before_done_shortcuts(self):
         text=(SUP.parent/'baloot-autoreview-cloud.sh').read_text()
+        # G111: migration also requires current bot/thread readiness.
         # F110/F116: current input/done guard and serialized application seams.
         start=text.index('  # Re-fetch and re-mark');end=text.index('  if [ -e "$AR/done/',start)
         block=text[start:end]
@@ -135,7 +136,7 @@ class CollectorMigration(unittest.TestCase):
                 root=Path(d);(root/'sup').mkdir()
                 (root/'sup/review.sh').write_text('echo "$*" >> "$REMARK_CALLS"\n[ "$2" = --mark ]\n')
                 (root/'sup-reviewed').write_text(f'7 {H} pid\n')
-                script='A="$1"; S="$1"; n=7; h='+H+'; slot='+slot+'; log() { :; }; review_claim() { return 0; }; review_release() { :; }; for once in 1; do\n'+block+'\necho BAD; done'
+                script='A="$1"; S="$1"; n=7; h='+H+'; slot='+slot+'; log() { :; }; review_pass_ready() { return 0; }; review_claim() { return 0; }; review_release() { :; }; for once in 1; do\n'+block+'\necho BAD; done'
                 p=subprocess.run(['bash','-c',script,'_',d],env=dict(os.environ,REMARK_CALLS=d+'/calls'),capture_output=True,text=True)
                 self.assertEqual(p.returncode,0,p.stderr);self.assertNotIn('BAD',p.stdout)
                 self.assertEqual((root/'calls').read_text().splitlines(),['7 --check','7 --mark'])

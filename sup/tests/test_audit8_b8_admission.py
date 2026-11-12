@@ -52,9 +52,11 @@ class QueueAdmission(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
         root = Path(self.temp.name); pilot = root / 'pilot'; (pilot / 'sup').mkdir(parents=True)
         (pilot / 'baloot-state/packet-ok').mkdir(parents=True)
-        (pilot / 'baloot-state/packet-ok/hash').touch()
+        # G015: overlap tests begin with a valid hash-bound dry-run receipt.
+        digest = 'a' * 64
+        (pilot / 'baloot-state/packet-ok' / digest).write_text('2026-11-12T01:00:00Z dry run SCOPE_OK\n')
         (root / 'product').mkdir()
-        (pilot / 'sup/packet-hash.sh').write_text('echo hash\n')
+        (pilot / 'sup/packet-hash.sh').write_text('echo '+digest+'\n')
         (pilot / 'sup/verifier-slice-check.py').write_text('print("not a verifier slice")\n')
         # Use real shared scope helpers when the gate imports them.
         shutil.copy2(SUP / 'nochange_preflight.py', pilot / 'sup/nochange_preflight.py')

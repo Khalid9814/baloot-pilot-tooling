@@ -22,6 +22,29 @@ BRANCH_ANSWERS={
     'OWN-SANDBOX-POLICY':{'no reset':'no reset','لا إعادة ضبط':'no reset','بدون تصفير':'no reset','reset':'reset'},
 }
 
+PAIR=re.compile(r'[^\n]*? OWNER chat ([^«»\n]*?) Question: «([^«»]+)» Answer verbatim: «([^«»]+)»\s*')
+# Only these exact, already adopted historical blocks have a legacy adapter.
+ADOPTED={
+    'OWN-ECON-CONFIRM':('35212040b07cfc79a940db7953be124e6504e1a72d7fb5fe643755fd0b2b9efe',),
+    'OWN-HISTORY-CONFIRM':('5e373f4701d0da53283b99e1002ef3ff72c117bac5c0ac587a2f66eb9ef101cd',
+                           'd1c1d297b51105e9465a269ae6ba446b9a38f8233e00be58d75b9358a24acd82'),
+}
+
+
+def token(name,text):
+    return bool(re.search(r'(?<![A-Za-z0-9_-])'+re.escape(name)+r'(?![A-Za-z0-9_-])',text))
+
+
+def action_question(sid,row,question):
+    """Closed positive contracts for approvals without an adopted plan question."""
+    kind=row.get('kind')
+    if kind=='LOCAL-GATE-EXCEPTION':return question==f'Authorize LOCAL-GATE-EXCEPTION for {sid}?'
+    if kind=='LOCAL-GATE-DISPOSITION':
+        return bool(re.fullmatch(r'Approve LOCAL-GATE-DISPOSITION for '+re.escape(sid)+r' at [0-9a-f]{40}\?',question))
+    return (question in {f'{sid} approve?',f'{sid} authorize action?',f'Approve {sid}?'} or
+            (sid in BRANCH_ANSWERS and question==f'{sid} choose?') or
+            bool(re.fullmatch(r'Approve mini-replan '+re.escape(sid)+r' sha256=[0-9a-f]{64}\?',question)))
+
 
 def branch_answer(sid,answer):
     return BRANCH_ANSWERS.get(sid,{}).get(answer.lower(),answer)
@@ -50,19 +73,54 @@ class Owner:
 
     def answer(self,sid,row):
         block=self.block(row['evidence_url'],row.get('evidence_sha256'))
+        item=next((s for s in self.plan.get('slices',[]) if s['slice_id']==sid),{})
+        if sid in ADOPTED and sha(block.encode())==ADOPTED[sid][0]:
+            return self.adopted(sid,row,block,item)
         # One complete pair only. A header naming an item cannot bind an unrelated
         # question (or the first answer of a bulk record) to that item.
-        q=re.fullmatch(r'[^\n]*? OWNER chat ([^«»\n]*?) Question: «([^«»]+)» Answer verbatim: «([^«»]+)»\s*',block)
-        token=lambda name,text: bool(re.search(r'(?<![A-Za-z0-9_-])'+re.escape(name)+r'(?![A-Za-z0-9_-])',text))
-        item=next((s for s in self.plan.get('slices',[]) if s['slice_id']==sid),{})
+        q=PAIR.fullmatch(block)
         adopted=bool(q and q[2] in {item.get('question_ar'),item.get('question_en')})
         if not q or not q[2].strip() or not (token(sid,q[2]) or (token(sid,q[1]) and adopted)):
             raise ValueError('owner question missing or not about this item')
         if not adopted and any(s['slice_id']!=sid and s.get('kind')=='OWNER' and token(s['slice_id'],q[2]) for s in self.plan.get('slices',[])):
             raise ValueError('owner question names multiple items')
+        if not adopted and not action_question(sid,row,q[2]):
+            raise ValueError('owner question does not bind the positive action or adopted question')
+        self.current(sid,row,block,item)
         answer=q[3].strip().rstrip('.!،')
         if '?' in answer or '؟' in answer:raise ValueError('answer is a question')
         return dict(**{'class':'a'},answer=branch_answer(sid,answer),question=q[2],block=block,source=row['evidence_url'])
+
+    def adopted(self,sid,row,block,item):
+        inventory={sha(b.encode()):b for _,b in self.blocks()}
+        if any(h not in inventory for h in ADOPTED[sid]):raise ValueError('incomplete adopted owner evidence')
+        blocks=[inventory[h] for h in ADOPTED[sid]]
+        if sid=='OWN-ECON-CONFIRM':
+            pairs=re.findall(r'  Q[1-4] "([^"\n]+)" -> OWNER: «([^«»]+)»',blocks[0])
+        else:
+            pairs=[re.search(r'Question: «([^«»]+)» Answer verbatim: «([^«»]+)»',b).groups() for b in blocks]
+        points={f'Q{i+1}':dict(question=q,answer=a) for i,(q,a) in enumerate(pairs)}
+        if item.get('owner_answer')!={key:'«'+p['answer']+'»' for key,p in points.items()}:
+            raise ValueError('historical owner points differ from the adopted item')
+        self.current(sid,row,block,item)
+        # Each point above is independently pinned, including substantive alternatives.
+        return dict(**{'class':'a'},answer='approved',question=item.get('question_en',''),points=points,
+                    block=block,source=row['evidence_url'],block_sha256=list(ADOPTED[sid]))
+
+    def current(self,sid,row,block,item):
+        """A later applicable chained response retires the cited receipt, even if malformed."""
+        blocks=[b for _,b in self.blocks()]
+        selected=blocks.index(block)
+        kind=row.get('kind')
+        for later in blocks[selected+1:]:
+            pair=PAIR.fullmatch(later)
+            subject=later.split('Answer verbatim:',1)[0]
+            applies=token(sid,subject) or (pair and pair[2] in {item.get('question_ar'),item.get('question_en')})
+            if not applies:continue
+            if kind in {'LOCAL-GATE-EXCEPTION','LOCAL-GATE-DISPOSITION'}:
+                actions={'LOCAL-GATE-EXCEPTION','LOCAL-GATE-DISPOSITION','GITHUB-APPROVAL','MERGE-APPROVAL'}
+                if any(other in subject for other in actions-{kind}) and kind not in subject:continue
+            raise ValueError('owner evidence superseded by a later chained decision')
 
     def approved(self,sid,row):
         a=self.answer(sid,row)

@@ -133,11 +133,39 @@ def access_events(directory, config, mode):
         for line in p.read_text().splitlines():
             if not re.match(r'^\d+\.\d+ ', line) or float(line.split()[0]) < start:
                 continue
-            call = re.search(r'\b(open|openat|openat2|connect)\(', line)
+            call = re.match(r'^\d+\.\d+ (open|openat|openat2|connect|execve|execveat|kill|tkill|tgkill|pidfd_send_signal)\(', line)
             if not call:
                 continue
             event = dict(pid=p.suffix[1:], time=line.split()[0], syscall=call[1], raw=line)
-            if call[1] == 'connect':
+            if call[1] in ('execve','execveat'):
+                result=re.search(r'\)\s+= (-?\d+)(?: .*)?$',line)
+                executed=result is not None and int(result[1])==0
+                attempted=re.search(r'"((?:[^"\\]|\\.)*)"',line)
+                parent=re.match(r'^\d+\.\d+ execveat\((?:AT_FDCWD|\d+)<([^>]+)>,',line)
+                path=None
+                try:
+                    with warnings.catch_warnings():
+                        warnings.simplefilter('error')
+                        if attempted:
+                            path=os.fsdecode(codecs.escape_decode(attempted[1].encode())[0])
+                        if call[1]=='execveat' and (not path or not path.startswith('/')):
+                            base=os.fsdecode(codecs.escape_decode(parent[1].encode())[0]) if parent else None
+                            path=str(Path(base)/path) if base and base.startswith('/') and path else base if base and 'AT_EMPTY_PATH' in record_fields(line) else None
+                        if path and path.startswith('/'):
+                            import posixpath
+                            path=posixpath.normpath(path)
+                        else:path=None
+                except (ValueError,UnicodeError,Warning):path=None
+                if result is None or (executed and path is None):complete=False
+                event.update(path=path,executed=executed,would_deny=path is None or not visible(path,config))
+            elif call[1] in ('kill','tkill','tgkill','pidfd_send_signal'):
+                # No target-process authority is declared by this file-surface
+                # policy. A successful signal cannot certify complete isolation.
+                result=re.search(r'\)\s+= (-?\d+)(?: .*)?$',line)
+                signalled=result is not None and int(result[1])==0
+                if result is None or signalled:complete=False
+                event.update(signalled=signalled,would_deny=True)
+            elif call[1] == 'connect':
                 # In enforce, external connections can only be proxy tunnels. In shadow,
                 # every direct inet/host Unix connection would be denied by the new namespace.
                 local = bool(re.search(r'sa_family=AF_INET, sin_port=htons\(3128\), sin_addr=inet_addr\("127\.0\.0\.1"\)', line))
@@ -244,7 +272,7 @@ def verify(directory, require_enforce=True):
         raise ValueError('derived access log differs from raw syscalls')
     if receipt['mode'] != 'shadow':
         verify_commands(directory / 'commands.json')
-        if any(e['would_deny'] and (e.get('opened') or e.get('connected')) for e in events):
+        if any(e['would_deny'] and (e.get('opened') or e.get('connected') or e.get('executed')) for e in events):
             raise ValueError('actual access escaped the declared sandbox surface')
         proxy = [json.loads(s) for s in (directory / 'proxy.jsonl').read_text().splitlines()]
         if not proxy or proxy[0]['event'] != 'start' or proxy[-1]['event'] != 'complete' or not proxy[-1]['ok']:

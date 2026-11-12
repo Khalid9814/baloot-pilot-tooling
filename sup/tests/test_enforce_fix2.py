@@ -187,11 +187,18 @@ class Collection(unittest.TestCase):
         return dict(number=n,title='fix (S)',headRefOid=H,headRefName='topic',
                     labels=[dict(name='autopilot:prepared')],files=files or [dict(path='a.txt')])
 
+    def target(self, n):
+        # G009: ordering hydrates canonical repository/base/branch/head metadata.
+        repo = dict(full_name=merge_slot.REPO)
+        return dict(number=n, state='open', base=dict(ref='main', sha='b'*40, repo=repo),
+                    head=dict(ref='topic', sha=H, repo=repo))
+
     def test_100_file_candidate_fetches_all_pages(self):
         p=self.candidate(files=[dict(path=f'a{i}') for i in range(100)])
         paths=[[dict(filename=f'a{i}') for i in range(100)], [dict(filename='.github/workflows/ci.yml')]]
         def run(args):
             if args[:3]==['gh','pr','list']:return json.dumps([p])
+            if args[-1].endswith('/pulls/1'):return json.dumps(self.target(1))
             if '/files?' in ' '.join(args):
                 self.assertIn('--paginate',args);self.assertIn('--slurp',args);return json.dumps(paths)
             if '/comments?' in ' '.join(args):return json.dumps([[]])
@@ -204,6 +211,7 @@ class Collection(unittest.TestCase):
     def test_bad_file_page_refuses_only_that_pr(self):
         def run(args):
             if args[:3]==['gh','pr','list']:return json.dumps([self.candidate(1,[dict(path='a')]*100),self.candidate(2)])
+            if args[-1].endswith(('/pulls/1','/pulls/2')):return json.dumps(self.target(int(args[-1].rsplit('/',1)[1])))
             if '/files?' in ' '.join(args):raise ValueError('file API failed')
             return '["quality"]'
         with patch.object(merge_slot,'run',side_effect=run):rows=merge_slot.collect('fixture',Path(tempfile.gettempdir())/'sol-enforce2-no-state')

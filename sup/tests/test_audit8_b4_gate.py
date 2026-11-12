@@ -1,9 +1,12 @@
 """B4 gate regressions. All shell execution uses temporary fake policy/tools."""
+import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from sup.tests.owner_fixture import write as owner_fixture
+from sup.tests import test_owner_ledger_chain as owner_chain_fixture
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -62,12 +65,26 @@ class GateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d); (p/'state').mkdir(); (p/'task.md').write_text('TASK_CODE: '+task+'\n')
             (p/'state/no-light-gate-codes').write_text('SERVER-SPLIT\n')
-            (p/'ledger').write_text('- 2026-11-11T06:19:22Z OWNER chat LIGHT-GATE Question: «(20a) all?» Answer verbatim: «نعم»\n' if global_yes else '')
+            # G038/G024: only the exact adopted global question, chained, grants light mode.
+            seed = owner_chain_fixture.OwnerChain(); seed.setUp()
+            adopted = next(row['block'] for row in json.loads(
+                (ROOT/'sup/tests/fixtures/owner-chain-seed.json').read_text())['blocks']
+                if ' OWNER chat LIGHT-GATE Question:' in row['block'])
+            question = adopted.split('Question: «',1)[1].split('» Answer verbatim:',1)[0]
+            extra = '' if global_yes else f'- 2026-11-12T05:00:00Z OWNER chat LIGHT-GATE Question: «{question}» Answer verbatim: «لا»\n'
             if revoked:
-                with (p/'ledger').open('a') as f: f.write('- 2026-11-12T06:19:22Z OWNER chat LIGHT-GATE Question: «(20a) all?» Answer verbatim: «لا»\n')
+                extra += f'- 2026-11-12T06:19:22Z OWNER chat LIGHT-GATE Question: «{question}» Answer verbatim: «لا»\n'
+            authority = owner_fixture(p, extra)
+            if author == 'app/dependabot':
+                # Retain the independently pinned historical waiver at its original coordinate.
+                lines = (p/'ledger').read_text().splitlines()
+                lines[2241] = (ROOT/'sup/tests/fixtures/enforce5/claude-ledger.md').read_text().splitlines()[2241]
+                ledger = '\n'.join(lines)+'\n'
+                (p/'ledger').write_text(ledger)
+                (p/'chain.tsv').write_text(owner_chain_fixture.CHAIN.encode(owner_chain_fixture.CHAIN.inventory(ledger, seed.plan)))
             (p/'state/github-ci-only-7').touch(); (p/f'state/github-ci-only-task-{task}').touch()
-            env = dict(TITLE=title, AUTHOR=author, BALOOT_OWNER_LEDGER=str(p/'ledger'))
-            r = shell(source_gate()+f'\nS={p}/state; W={p}; gh() {{ printf "%s\\t%s\\n" "$AUTHOR" "$TITLE"; }}; '+code, p, env)
+            env = dict(TITLE=title, AUTHOR=author, BALOOT_OWNER_LEDGER=str(p/'ledger'), **authority)
+            r = shell(source_gate()+f'\nD={ROOT}; S={p}/state; W={p}; gh() {{ printf "%s\\t%s\\n" "$AUTHOR" "$TITLE"; }}; '+code, p, env)
             return r
 
     def test_f086_stale_pr_and_task_markers_cannot_override_exclusions_or_revocation(self):
@@ -77,7 +94,9 @@ class GateTests(unittest.TestCase):
             self.assertNotEqual(self.policy(code, task='SAFE', title='fix (SAFE)', revoked=True).returncode, 0)
         self.assertEqual(self.policy('gate_light_authorized 7', task='SAFE', title='fix (SAFE)').returncode, 0)
         self.assertEqual(self.policy('gate_light_authorized ""', task='SAFE', title='fix (SAFE)').returncode, 0)
-        self.assertEqual(self.policy('gate_light_authorized 7', task='SAFE', title='deps', author='app/dependabot', global_yes=False).returncode, 0)
+        # G038/G024: Dependabot also needs current verified owner authority.
+        self.assertEqual(self.policy('gate_light_authorized 7', task='SAFE', title='deps', author='app/dependabot').returncode, 0)
+        self.assertNotEqual(self.policy('gate_light_authorized 7', task='SAFE', title='deps', author='app/dependabot', global_yes=False).returncode, 0)
 
     def test_f087_light_checks_keep_protection_metadata_and_all_whitespace_guards(self):
         with tempfile.TemporaryDirectory() as d:

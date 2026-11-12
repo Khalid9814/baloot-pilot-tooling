@@ -22,7 +22,7 @@ gate_base_run() { # base, output, argv...; clean checkout INSIDE this run, never
   fi
   # Same dependency sharing as the original pinned-base comparison, including API workspace deps.
   for path in node_modules apps/api/node_modules; do
-    [ "${1:-}" != gate_known_main_run ] || continue
+    case "${1:-}" in gate_known_main_run|gate_api_baseline_record) continue ;; esac
     [ ! -d "$repo/$path" ] || { mkdir -p "$root/checkout/$(dirname "$path")"; ln -s "$repo/$path" "$root/checkout/$path" 2>/dev/null; }
   done
   (cd "$root/checkout" && "$@") > "$output" 2>&1; rc=$?
@@ -34,6 +34,7 @@ gate_base_run() { # base, output, argv...; clean checkout INSIDE this run, never
 gate_tap_same_failures() { # a timeout/loader error without named TAP assertions proves nothing
   python3 - "$1" "$2" <<'TAP'
 import json, re, sys
+from collections import Counter
 from pathlib import Path
 import yaml
 
@@ -84,19 +85,26 @@ def failures(path):
             or summary('tests') + summary('suites') != results
             or summary('cancelled') != 0 or not re.search(r'^1\.\.\d+$', text, re.M)):
         return None
-    return json.dumps(failed, sort_keys=True)
+    # Aggregating parents report a changing count of failed children. Their
+    # completeness is checked above; compare the fully qualified assertions.
+    assertions=[]
+    for name, diagnostic in failed:
+        if diagnostic.get('failureType')=='subtestsFailed':
+            if not any(len(child)>len(name) and child[:len(name)]==name for child,_ in failed):return None
+        else:assertions.append(json.dumps([name,diagnostic],sort_keys=True))
+    return Counter(assertions) or None
 try:
     a, b = map(failures, sys.argv[1:])
 except (OSError, ValueError, yaml.YAMLError):
     a = b = None
-sys.exit(0 if a and a == b else 1)
+sys.exit(0 if a and b and a <= b else 1)
 TAP
 }
 
 gate_pinned_on_base() { # base, file, head TAP; reused verbatim by pre-launch
   local rc
   gate_base_run "$1" "$W/pin-base.tap" timeout 300 node --test --test-reporter=tap "$2"; rc=$?
-  [ "$rc" != 0 ] && [ "$rc" != 124 ] && [ "$rc" != 137 ] && [ "$rc" != 2 ] || return 1
+  [ "$rc" = 1 ] || return 1
   gate_tap_same_failures "$3" "$W/pin-base.tap"
 }
 
@@ -136,13 +144,35 @@ gate_light_authorized() { # PR number or empty (pre-PR task)
       case "$title" in *"($c"*) return 1 ;; esac
     done < "$state/no-light-gate-codes"
   fi
-  [ "$author" = app/dependabot ] && return 0
-  # The approved global answer covers queued tasks and open PRs, including CI-cost work.
-  # The last scoped answer wins; a historical approval cannot override a later refusal.
-  grep -E '^- 20[0-9-]+T[0-9:]+Z OWNER chat LIGHT-GATE Question: «[^»]*\(20a\)[^»]*» Answer verbatim: «[^»]*»' \
-    "${BALOOT_OWNER_LEDGER:-/home/khalid/work/codex-tasks/claude-ledger.md}" | tail -1 \
-    | grep -qE 'Answer verbatim: «(نعم|اعتمد|اعتمده|موافق|نعم اعتمده|نعم عمّمه|عمّمه)»'
-
+  python3 - "${D:-/home/khalid/work/baloot-autopilot3}/sup" "$author" <<'OWNER'
+import os, re, sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+from plan_owner import Owner, CHAIN
+from plan_records import sha
+# Exact documented global scope of the adopted (20a) question. Merely mentioning
+# (20a), another PR, or a task in an unrelated question never grants this waiver.
+question='سؤال (20a) بصيغة أبسط: كل ما تصلّح وكيلة الطيار طلب دمج، تفحص الكود على جهازنا قبل ما ترفعه. الفحص الثقيل (الحالي) يشغّل كل الاختبارات على جهازنا ويوخذ 25 إلى 40 دقيقة وطلب واحد بكل مرة. الفحص الخفيف فحص سريع على الجهاز والاختبارات الكاملة تشتغل على GitHub بعد الرفع؛ أسرع بكثير بس ممكن تزيد الجولات اللي تفشل على GitHub وتصرف من دقائقه. وافقت قبل على الخفيف لطلب واحد بس. تبيه لكل الطلبات؟ (نعم / لا)'
+ledger=Path(os.environ.get('BALOOT_OWNER_LEDGER',os.environ.get('LEDGER','/home/khalid/work/codex-tasks/claude-ledger.md')))
+chain=Path(os.environ.get('OWNER_CHAIN','/home/khalid/work/codex-tasks/owner-answers.chain.tsv'))
+try:
+    owner=Owner(dict(slices=[dict(slice_id='LIGHT-GATE',question_ar=question)]),ledger.read_text,chain.read_text)
+    blocks=owner.blocks()  # verify the complete chain before using any answer
+    allowed=False
+    for span,block in blocks:
+        if sys.argv[2]=='app/dependabot' and span=='2242-2242' and sha(block.encode())=='8ffd5bcc9a2e2b6b6566e280cfd41eca2d2337155cdfd1683149106623d20988':allowed=True
+        if not re.match(r'- '+CHAIN.STAMP+r' OWNER chat LIGHT-GATE Question:',block):continue
+        stamp=CHAIN.OWNER.match(block)[1]
+        if not block.startswith('- '+stamp+' OWNER chat LIGHT-GATE Question: «'+question+'» Answer verbatim: «'):
+            allowed=False;continue  # unknown later scope needs resolution; use the full gate
+        answer=owner.answer('LIGHT-GATE',dict(evidence_url='ledger:'+stamp+'#L'+span.split('-')[0]))
+        if answer['question']==question:
+            allowed=answer['answer'] in {'نعم','اعتمد','اعتمده','موافق','نعم اعتمده','نعم عمّمه','عمّمه'}
+    sys.exit(0 if allowed else 1)
+except (OSError,ValueError,KeyError,TypeError) as error:
+    print('light gate authority unresolved: '+str(error),file=sys.stderr)
+    sys.exit(1)
+OWNER
 }
 
 gate_fast_checks() { # base, log; no heavy exception waives these protections
@@ -166,6 +196,76 @@ gate_fast_checks() { # base, log; no heavy exception waives these protections
 }
 
 gate_api_specs() { (cd apps/api && timeout 900 npm exec -- vitest run --maxWorkers="${VITEST_MAX_WORKERS:-4}" "$@"); }
+
+gate_api_baseline_record() { # output JSON, spec; independent dependencies on the exact base
+  bash "$D/nm-cache.sh" "$PWD" root > "$1.setup" 2>&1 || return 2
+  bash "$D/nm-cache.sh" "$PWD/apps/api" api >> "$1.setup" 2>&1 || return 2
+  printf '%s\n' "$PWD" > "$1.root"
+  gate_api_specs --reporter=json --reporter=default --outputFile.json="$1" "${@:2}"
+}
+
+gate_vitest_same_failures() { # head/base JSON, head/base checkout roots, relative API spec
+  python3 - "$@" <<'VITEST'
+import json, sys
+from collections import Counter
+from pathlib import Path
+
+def failures(path,root,spec):
+    value=json.loads(Path(path).read_text())
+    counts=('numTotalTests','numPassedTests','numFailedTests','numPendingTests','numTodoTests')
+    suites=('numTotalTestSuites','numPassedTestSuites','numFailedTestSuites','numPendingTestSuites')
+    if (not isinstance(value,dict) or any(type(value.get(k)) is not int or value[k]<0 for k in counts+suites) or
+        type(value.get('success')) is not bool or value.get('unhandledErrors') or
+        value.get('numRuntimeErrorTestSuites',0)!=0 or value['numPendingTests'] or value['numTodoTests'] or
+        value['numPendingTestSuites'] or not value['numTotalTestSuites'] or
+        value['numTotalTestSuites']!=sum(value[k] for k in suites[1:])):return None
+    rows=value.get('testResults')
+    if not isinstance(rows,list) or not rows:return None
+    failed=Counter();passed=total=0
+    expected=Path(root)/'apps/api'/spec
+    for row in rows:
+        if not isinstance(row,dict) or row.get('name')!=str(expected) or row.get('message','')!='':return None
+        assertions=row.get('assertionResults')
+        if not isinstance(assertions,list) or not assertions or row.get('status') not in ('passed','failed'):return None
+        file_failed=False
+        for a in assertions:
+            if not isinstance(a,dict) or not isinstance(a.get('fullName'),str) or not a['fullName']:return None
+            total+=1
+            if a.get('status')=='passed':passed+=1
+            elif a.get('status')=='failed':
+                messages=a.get('failureMessages')
+                if not isinstance(messages,list) or not messages or not all(isinstance(m,str) and m for m in messages):return None
+                # Normalize only the checkout prefix; preserve assertion/stack details.
+                messages=[m.replace(root+'/', '<checkout>/') for m in messages]
+                failed[json.dumps([spec,a['fullName'],messages],sort_keys=True)]+=1;file_failed=True
+            else:return None
+        if (row['status']=='failed')!=file_failed:return None
+    if total!=value['numTotalTests'] or passed!=value['numPassedTests'] or sum(failed.values())!=value['numFailedTests']:return None
+    if value['success'] != (not failed):return None
+    return failed
+try:
+    head,base,head_root,base_root,spec=sys.argv[1:]
+    a=failures(head,head_root,spec);b=failures(base,base_root,spec)
+except (OSError,ValueError,TypeError,KeyError):a=b=None
+sys.exit(0 if a is not None and b is not None and a<=b else 1)
+VITEST
+}
+
+gate_api_pinned() { # base, relative spec; only identical reproduced assertions are pre-existing
+  local base=$1 spec=$2 head="$W/pin-api-head.json" baseline="$W/pin-api-base.json" result
+  rm -f "$head" "$baseline" "$baseline.root"
+  gate_api_specs --reporter=json --reporter=default --outputFile.json="$head" "$spec" > "$head.log" 2>&1; result=$?
+  cat "$head.log" >> "$W/gate.log"
+  grep -qiE 'Unhandled (Errors|Rejections?)|Uncaught Exception|Failed Suites' "$head.log" && return 1
+  if [ "$result" = 0 ]; then gate_vitest_same_failures "$head" "$head" "$PWD" "$PWD" "$spec"; return $?; fi
+  cat "$head" >> "$W/gate.log" 2>/dev/null
+  [ "$result" = 1 ] || return 1
+  gate_base_run "$base" "$W/pin-api-base.log" gate_api_baseline_record "$baseline" "$spec"; result=$?
+  [ "$result" = 1 ] && [ -s "$baseline.root" ] && [ -f "$W/pin-api-base.log" ] || return 1
+  grep -qiE 'Unhandled (Errors|Rejections?)|Uncaught Exception|Failed Suites' "$W/pin-api-base.log" && return 1
+  gate_vitest_same_failures "$head" "$baseline" "$PWD" "$(cat "$baseline.root")" "$spec" || return 1
+  echo "#   PRE-EXISTING on base ${base:0:8}: apps/api/$spec (identical assertions)" >> "$W/gate.log"
+}
 
 # Sourced by prep.sh. Local CI gate: the GitHub CI commands that need no database, run on the committed
 # HEAD before pushing, so a broken commit costs minutes here instead of a full CI cycle.
@@ -357,9 +457,9 @@ local_gate() { # owner 2026-11-02 ~21:55Z: TWO heavy checks at a time (slots .ga
       if [ "${#_bad[@]}" -gt 0 ]; then
         echo "### FAILED: node --test ${_bad[*]} (pass on base ${_cb:0:8}, fail on this head)" >> "$W/gate.log"; log "PR #$_cp light gate failed (pinned contract tests: ${_bad[*]})"; return 1
       fi
-      if [ "${#_spec[@]}" -gt 0 ] && ! gate_api_specs "${_spec[@]}" >> "$W/gate.log" 2>&1; then
-        echo "### FAILED: vitest ${_spec[*]}" >> "$W/gate.log"; log "PR #$_cp light gate failed (pinned contract specs)"; return 1
-      fi
+      for _f in "${_spec[@]}"; do
+        gate_api_pinned "$_cb" "$_f" || { echo "### FAILED: vitest $_f" >> "$W/gate.log"; log "PR #$_cp light gate failed (pinned contract spec $_f)"; return 1; }
+      done
     fi
     if git diff --check "$_cb" HEAD >/dev/null 2>&1; then log "PR #$_cp light gate passed; heavy checks left to GitHub CI (owner exception)"; LAST_GATE_MODE=light; return 0; fi
     echo "### FAILED: git diff --check" >> "$W/gate.log"; log "PR #$_cp light gate failed (git diff --check)"; return 1

@@ -78,6 +78,14 @@ gate_and_fix() { # after the commit, before the push: 0 = gate passes, possibly 
 
 gate_failed() { # pr: pushed but the local gate still fails -> back to needs-fix with the SHORT summary as evidence
   local pr=$1
+  if grep -q '^### FAILED: pr-size' "$W/gate.log"; then
+    { echo "# Why PR #$pr left the queue (split-checkpoint: pr-size)"; gate_summary "$W/gate.log"; } > "$S/evidence-$pr.md"
+    printf '%s split-checkpoint pr-size: SPLIT (owner rule lesson 132; size gate, lesson 196) %s\n' "$pr" "$S/evidence-$pr.md" > "$S/ESCALATE-$pr"
+    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:escalated > /dev/null
+    mirror_esc "$pr" 2>/dev/null || true
+    log "PR #$pr exceeds the PR size limit; escalated for a split (lesson 196)"
+    return 0
+  fi
   if gate_only_infra "$W/gate.log"; then
     # Lesson 41: only infrastructure failures (timeout / gate lock): NOT a PR defect. "(checks-infra" is not counted as a fix
     # round (prep.sh) and a no-change round re-queues it so the gate simply runs again.

@@ -302,7 +302,7 @@ class Provider:
         return False
 
     def audit_binding(self,release):
-        from plan_audit import binding
+        from plan_audit import binding,expected_identity
         r=self.git('show',release+':docs/release/FINAL_AUDIT_LR130.md')
         if r.returncode:raise ValueError('audit report missing')
         records=[json.loads(m[1]) for m in re.finditer(r'^AUDIT_BINDING: (\{.*\})$',r.stdout,re.M)]
@@ -313,7 +313,7 @@ class Provider:
             invalid=json.loads(self.file(self.state/'audit-binding-invalid'))
             if not isinstance(invalid,dict) or self.git('merge-base','--is-ancestor',invalid['main'],a['audited_sha']).returncode:
                 raise ValueError('outside merge voided binding; a new re-audit is required')
-        return binding(self,release,report,a,receipt,TASKS/'audit'/a['run_id'],self.plan['execution_policy']['audit_scope'])
+        return binding(self,release,report,a,receipt,TASKS/'audit'/a['run_id'],self.plan['execution_policy']['audit_scope'],expected_audit=expected_identity(self.plan))
 
     def verify_agreement(self,reference,code,pr):
         if not isinstance(reference,dict) or not {'url','sha256'}<=reference.keys():return False

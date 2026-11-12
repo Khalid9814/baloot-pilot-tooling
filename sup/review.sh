@@ -68,7 +68,13 @@ chk diff-hygiene  python3 -B $A/diff-hygiene.py "$mb"
 chk pr-size       env PR_SIZE_BRANCH="$(gh pr view "$pr" -R "$R" --json headRefName --jq .headRefName 2>/dev/null)" python3 -B $A/pr-size.py "$mb"
 [ -f "$d/scripts/generate_state_machine_proof_counts.py" ] && chk proof-counts python3 -S scripts/generate_state_machine_proof_counts.py --check
 [ -f "$d/scripts/generate-functional-readiness-summary.mjs" ] && chk readiness-summary node scripts/generate-functional-readiness-summary.mjs --check
-lost=$(python3 $A/sup/provchk.py "$pr" 2>/dev/null | awk '{print $NF}'); [ "${lost:-0}" = 0 ] && echo "  OK   proven bindings kept (provchk)" || echo "  FAIL provchk lost=$lost"
+prov=$(python3 "$A/sup/provchk.py" "$pr" 2>&1); prov_rc=$?
+if [ "$prov_rc" = 0 ] && [[ "$prov" =~ ^$pr\ main\ [0-9]+\ pr\ [0-9]+\ lost\ ([0-9]+)$ ]]; then
+  lost=${BASH_REMATCH[1]}
+  [ "$lost" = 0 ] && echo "  OK   proven bindings kept (provchk)" || echo "  FAIL provchk lost=$lost"
+else
+  echo "  FAIL provchk unavailable or invalid (rc=$prov_rc): ${prov:0:240}"
+fi
 git diff --check "$mb" "$head" > /dev/null 2>&1 && echo "  OK   whitespace" || echo "  FAIL whitespace (git diff --check)"
 git -C "$REPO" worktree remove --force "$d" 2>/dev/null
 last=$(gh api "repos/$R/issues/$pr/comments?per_page=100" --jq '[.[]|select(.body|test("VERDICT|pre-review"))]|last|.body' 2>/dev/null | grep -m1 -oE 'VERDICT: [A-Z]+|APPROVE|BLOCK')

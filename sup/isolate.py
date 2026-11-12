@@ -1,10 +1,7 @@
-#!/usr/bin/env python3
 """Pilot codex exec entry point. Enforce never retries outside the sandbox.
-
 Usage: nice -n 15 python3 sup/isolate.py [--prove] [--profile position
        --base SHA --inputs-sha256 SHA] -- codex exec ...
        python3 sup/isolate.py --verify EVIDENCE_DIR
-
 Off preserves the original command. Shadow observes exactly that command without
 changing env, mounts, arguments or network routing. If tracing is unavailable it
 records INCOMPLETE and still runs once, as shadow promises. Prove uses the exact
@@ -26,27 +23,19 @@ import tempfile
 import threading
 import time
 import uuid
-
 from isolation_policy import configuration, digest, sandbox, BWRAP_FLAGS, outer_arguments, surface, verify_git_config
 from isolation_flows import configure as configure_flow, FLOWS
 from isolation_proxy import Proxy
 from pilot_git import command as git_command, environment as git_environment, register_guard
 from isolation_audit import access_events, seal, verify, TaskFailed
-
 ROOT = Path(__file__).resolve().parent.parent
 STATE = Path(os.environ.get('PILOT_ISOLATION_STATE',str(ROOT / 'baloot-state')))
-
-
 def write(path, data):
     path.write_text(json.dumps(data, indent=2) + '\n')
-
-
 def escalate(run_id, reason):
     path = STATE / ('ESCALATE-isolation-' + run_id)
     path.write_text('Isolation failed closed; no unsandboxed retry.\n' + reason + '\n')
     print('ISOLATION ESCALATE ' + str(path), file=sys.stderr)
-
-
 def command_options(command, position=False):
     if len(command) < 2 or Path(command[0]).name != 'codex' or command[1] != 'exec':
         raise ValueError('only codex exec commands are accepted')
@@ -62,13 +51,10 @@ def command_options(command, position=False):
                 cwd = value
             elif arg in ('-o', '--output-last-message'):
                 output = value
-            # Old add-dir grants do not widen the outer sandbox.
             continue
         if arg in ('-c', '--config'):
             value = command[i+1]; i += 2
             key = value.split('=', 1)[0]
-            # Only model parameters survive. Config/MCP overrides could reintroduce
-            # telemetry, remote tools or credentials; task has only local shell tools.
             if key in ('model_reasoning_effort',):
                 args += [arg, value]
             continue
@@ -86,8 +72,6 @@ def command_options(command, position=False):
     if position and (not args or args[-1] != '-'):
         raise ValueError('position generation requires stdin prompt marker')
     return cwd, output, args
-
-
 def descendant_environment():
     env = dict(os.environ)
     env.pop('BASH_FUNC_git%%', None)
@@ -95,8 +79,6 @@ def descendant_environment():
     shim = str(ROOT / 'sup/git-bin')
     env['PATH'] = ':'.join(p for p in env.get('PATH', '').split(':') if p.rstrip('/') != shim)
     return env
-
-
 def guarded_popen(command, shadow=False, **kwargs):
     kwargs.setdefault('env', descendant_environment())
     read_fd, write_fd = os.pipe()
@@ -111,15 +93,95 @@ def guarded_popen(command, shadow=False, **kwargs):
         raise
     finally:
         os.close(read_fd)
-
-
 def close_control(process):
     fd = getattr(process, 'control_fd', None)
     if fd is not None:
         os.close(fd)
         process.control_fd = None
-
-
+TRACE_CALLS='trace=open,openat,openat2,connect,clone,clone3,fork,vfork,execve,execveat,kill,tkill,tgkill,pidfd_send_signal'
+def tracer_command(output,command,shadow=False):
+    return [shutil.which('strace') or 'strace','-f' if shadow else '-ff','-ttt','-yy',
+            '--decode-pids=pidns','-s','4096','-o',str(output),'-e',TRACE_CALLS,*command]
+def shadow_task(directory,command):
+    directory=Path(directory)
+    write(directory/'shadow.started',dict(pid=os.getpid()))
+    try:rc=subprocess.call(command,env=descendant_environment())
+    except OSError as error:
+        print(str(error),file=sys.stderr);rc=125
+    rc=rc if rc>=0 else 128-rc
+    try:
+        tmp=directory/'shadow.done.tmp';write(tmp,dict(exit_code=rc));tmp.replace(directory/'shadow.done')
+    except OSError as error:print('ISOLATION SHADOW INCOMPLETE: terminal handshake: '+str(error),file=sys.stderr)
+    return rc
+def shadow_worker(command,directory,limit=16*1024*1024):
+    """One owned observer, with a primary-task handshake and bounded pipe drain."""
+    import psutil
+    directory=Path(directory); problems=[]; total=0
+    def incomplete(reason):
+        reason=reason[:200]
+        if reason not in problems and len(problems)<8:problems.append(reason)
+        try:(directory/'shadow-incomplete.txt').write_text('INCOMPLETE: '+'; '.join(problems)+'\n')
+        except OSError:print('ISOLATION SHADOW INCOMPLETE: '+reason,file=sys.stderr)
+    def ownership(tracer=None):
+        processes=[psutil.Process(os.getpid()),psutil.Process(os.getppid())]
+        if tracer is not None:processes.append(psutil.Process(tracer.pid))
+        write(directory/'owner.json',dict(mode='shadow',processes=[dict(pid=p.pid,created=p.create_time()) for p in processes]))
+    try:ownership()
+    except (OSError,psutil.Error) as error:
+        incomplete('owner record unavailable: '+str(error));return subprocess.call(command,env=descendant_environment())
+    read_fd,write_fd=os.pipe()
+    def capture():
+        nonlocal total
+        try:
+            with os.fdopen(read_fd,'rb') as stream:
+                while True:
+                    line=stream.readline(65537)
+                    if not line:break
+                    if total+len(line)>limit or len(line)>65536:
+                        if not (directory/'shadow-trace-capped.txt').exists():
+                            try:(directory/'shadow-trace-capped.txt').write_text('INCOMPLETE: active shadow trace cap exceeded\n')
+                            except OSError:incomplete('active shadow trace cap exceeded')
+                        continue  # drain without retaining; never interrupt the task
+                    match=__import__('re').match(rb'^(?:\[pid +)?([0-9]+)\]? +([0-9]+\.[0-9]+ .*)',line)
+                    if not match:
+                        incomplete('unsupported shadow trace record');continue
+                    data=match[2]+b'\n'
+                    try:
+                        with (directory/('trace.'+match[1].decode())).open('ab') as out:out.write(data)
+                        total+=len(data)
+                    except OSError as error:incomplete('trace storage unavailable: '+str(error))
+        except OSError as error:incomplete('trace drain unavailable: '+str(error))
+    thread=threading.Thread(target=capture,daemon=True);thread.start()
+    wrapped=[sys.executable,str(Path(__file__).resolve()),'--shadow-task',str(directory),*command]
+    tracer=None
+    try:
+        try:
+            tracer=subprocess.Popen(tracer_command('/proc/self/fd/'+str(write_fd),wrapped,shadow=True),pass_fds=(write_fd,),env=descendant_environment())
+            ownership(tracer)
+        except (OSError,psutil.Error) as error:
+            incomplete('tracer setup failed: '+str(error))
+        finally:os.close(write_fd)
+        if tracer is not None:
+            while tracer.poll() is None:
+                if (directory/'shadow.done').exists():break
+                time.sleep(.02)
+            if (directory/'shadow.done').exists():
+                rc=json.loads((directory/'shadow.done').read_text())['exit_code']
+                try:tracer.wait(timeout=.2)
+                except subprocess.TimeoutExpired:
+                    incomplete('primary completed; retiring remaining observer descendants')
+                    tracer.terminate()
+                    try:tracer.wait(timeout=1)
+                    except subprocess.TimeoutExpired:tracer.kill();tracer.wait(timeout=1)
+                return rc
+        if not (directory/'shadow.started').exists():
+            incomplete('tracer exited before task launch; executing original once')
+            return subprocess.call(command,env=descendant_environment())
+        incomplete('primary task has no terminal handshake; no retry')
+        return tracer.returncode or 125
+    finally:
+        thread.join(timeout=1)
+        if thread.is_alive():incomplete('observer drain did not finish')
 def preflight(directory, network=True):
     try:
         importlib.import_module('psutil')
@@ -129,8 +191,8 @@ def preflight(directory, network=True):
         if not shutil.which(name):
             return 'required executable unavailable: ' + name
     trace = directory / 'probe.trace'
-    result = subprocess.run(['strace', '-o', str(trace), '-e', 'trace=openat,connect',
-                             '/usr/bin/true'], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    result = subprocess.run(tracer_command(trace,['/usr/bin/true'],shadow=not network),
+                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10)
     (directory / 'probe.stderr').write_bytes(result.stderr)
     if result.returncode:
         return 'strace preflight failed (exit %s); see probe.stderr' % result.returncode
@@ -144,8 +206,6 @@ def preflight(directory, network=True):
         if result.returncode:
             return 'bwrap namespace preflight failed (exit %s)' % result.returncode
     return None
-
-
 def position_inputs(cwd, base, expected):
     if not base or not expected or len(base) != 40:
         raise ValueError('position requires base SHA and inputs sha256')
@@ -168,19 +228,13 @@ def position_inputs(cwd, base, expected):
     if git('ls-files', '--others', '--ignored', '--exclude-standard'):
         raise ValueError('position checkout contains ignored material')
     return dict(base=base, inputs_sha256=actual)
-
-
 def stamp_position_time(answer, config):
-    # Probes may return plain verdicts. Packet positions start with fenced JSON;
-    # rewrite their time before hashing/sealing/publishing the answer.
     if not answer.read_text().startswith('```json\n'):
         return
     from packet_agreement import document
     metadata, body = document(answer)
     metadata['time'] = config['position_time']
     answer.write_text('```json\n' + json.dumps(metadata, indent=2) + '\n```\n' + body)
-
-
 def cap_shadow(directory, limit=16 * 1024 * 1024):
     """Bound retained raw data after tracing ends; shadow never interrupts work."""
     traces = list(directory.glob('trace.*'))
@@ -191,8 +245,6 @@ def cap_shadow(directory, limit=16 * 1024 * 1024):
     reason = 'shadow trace retention cap exceeded; raw traces discarded (INCOMPLETE)'
     (directory / 'shadow-trace-capped.txt').write_text(reason + '\n')
     return reason
-
-
 def rotate_shadow(directory, count=4, limit=64 * 1024 * 1024):
     """Rotate sealed shadow runs only; active runs and enforce proofs are retained."""
     if not directory.exists():
@@ -207,6 +259,17 @@ def rotate_shadow(directory, count=4, limit=64 * 1024 * 1024):
             try:
                 receipt = json.loads((path / 'receipt.json').read_text())
             except (OSError, ValueError):
+                try:import psutil
+                except ImportError:continue
+                try:
+                    owner=json.loads((path/'owner.json').read_text())
+                    if owner.get('mode')!='shadow' or not owner.get('processes'):continue
+                    active=False
+                    for row in owner['processes']:
+                        try:active |= psutil.Process(row['pid']).create_time()==row['created']
+                        except psutil.NoSuchProcess:pass
+                    if not active:shutil.rmtree(path)
+                except (OSError,ValueError,KeyError,TypeError,psutil.Error):pass
                 continue
             if receipt.get('mode') == 'shadow':
                 size = sum(p.stat().st_size for p in path.iterdir() if p.is_file())
@@ -219,8 +282,6 @@ def rotate_shadow(directory, count=4, limit=64 * 1024 * 1024):
                 total += size
     finally:
         os.close(fd)
-
-
 class CommandEvidence:
     """Decode CLI JSON with the standard library; retain exit evidence only."""
     def __init__(self):
@@ -228,7 +289,6 @@ class CommandEvidence:
         self.rows = []
         self.failed = False
         self.tools = []
-
     def feed(self, data):
         self.buffer += data
         if len(self.buffer) > 8 * 1024 * 1024:
@@ -251,13 +311,10 @@ class CommandEvidence:
                 if type(code) is not int or item.get('status') not in ('completed', 'failed'):
                     raise ValueError('invalid command exit evidence')
                 self.rows.append(dict(exit_code=code, status=item['status']))
-
     def finish(self):
         if self.buffer.strip():
             raise ValueError('truncated Codex JSON event')
         return dict(version=1, commands=self.rows, agent_failed=self.failed, mcp_tools=self.tools)
-
-
 def shadow_fallback(command, reason):
     """Observation setup failed before launch; execute the original task once."""
     print('ISOLATION SHADOW INCOMPLETE: ' + reason, file=sys.stderr)
@@ -269,8 +326,6 @@ def shadow_fallback(command, reason):
             close_control(child)
         except OSError as observation:
             print('ISOLATION SHADOW INCOMPLETE: cleanup: ' + str(observation), file=sys.stderr)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--prove', action='store_true')
@@ -362,7 +417,6 @@ def main():
         if reason is None:
             reason = preflight(evidence, network=mode != 'shadow')
         if mode == 'shadow' and reason:
-            # This is the requested observation-only mode, never an enforce fallback.
             print('ISOLATION SHADOW INCOMPLETE: ' + reason, file=sys.stderr)
             process = guarded_popen(command, shadow=True)
             rc = process.wait()
@@ -375,30 +429,27 @@ def main():
             else:
                 if output and Path(output).is_symlink():
                     raise ValueError('output destination may not be a symlink')
-                # Separate transport mount exposes a socket, never the evidence directory.
                 transport = tempfile.TemporaryDirectory(prefix='sol-iso-')
                 work = Path(transport.name)
                 result = work / 'result'; result.mkdir(mode=0o700)
-                # /run is nodev; a /dev/null bind cannot serve as an open marker.
                 (work / 'empty-start-marker').touch(mode=0o400, exist_ok=False)
                 proxy = Proxy(work / 'egress.sock', evidence / 'proxy.jsonl', run_id,
                               digest(config), set(config['hosts']))
                 threading.Thread(target=proxy.serve_forever, daemon=True).start()
                 launch = sandbox(config, str(work / 'egress.sock'), str(result),
                                  [*args, '-C', config['cwd'], '-o', '/run/result/answer'])
-            traced = ['strace', '-ff', '-ttt', '-yy', '--decode-pids=pidns', '-s', '4096', '-o', str(evidence / 'trace'),
-                      '-e', 'trace=open,openat,openat2,connect,clone,clone3,fork,vfork,execve,execveat,kill,tkill,tgkill,pidfd_send_signal', *launch]
+            traced = tracer_command(evidence/'trace',launch)
             def interrupted(signum, frame):
                 raise TaskFailed('launcher interrupted by signal %s' % signum, 128 + signum)
             for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
                 signal.signal(sig, interrupted)
             if mode == 'shadow':
-                process = guarded_popen(traced, shadow=True)
+                process = guarded_popen([sys.executable,str(Path(__file__).resolve()),'--shadow-observe',str(evidence),*command], shadow=True)
                 rc = process.wait()
                 child_completed = True
+                observation=evidence/'shadow-incomplete.txt'
+                if observation.exists():reason=observation.read_text().strip()
             else:
-                # A regular inherited stdin/stdout/stderr could be reopened through
-                # /proc/self/fd and expose a host file. Only anonymous pipes cross.
                 process = guarded_popen(traced, stdin=subprocess.PIPE,
                                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 errors = []
@@ -444,8 +495,6 @@ def main():
                     input_stream = io.BytesIO(instructions.encode() + (Path(cwd)/'inputs.md').read_bytes())
                 else:
                     input_stream = sys.stdin.buffer
-                # Enforce JSON carries full command output. Consume it for exit
-                # evidence only; the verified answer is published via the result file.
                 readers = [threading.Thread(target=pump, args=(process.stdout, None, False, True)),
                            threading.Thread(target=pump, args=(process.stderr, sys.stderr.buffer))]
                 for thread in readers:
@@ -467,7 +516,9 @@ def main():
                 proxy.stop(); proxy = None
             if mode == 'shadow':
                 reason = cap_shadow(evidence) or reason
+                if (evidence/'shadow-trace-capped.txt').exists():reason='INCOMPLETE: shadow trace capture capped'
             events, complete = access_events(evidence, config, mode)
+            if mode=='shadow' and reason:complete=False
             write(evidence / 'access.json', events)
             if mode != 'shadow':
                 if rc != 0:
@@ -481,7 +532,6 @@ def main():
                 if options.profile == 'position':
                     stamp_position_time(answer, config)
                 (evidence / 'answer.sha256').write_text(hashlib.sha256(answer.read_bytes()).hexdigest() + '\n')
-                # Publish only after the sealed evidence has been verified below.
         try:
             verify_git_config(config)
         except ValueError as error:
@@ -544,7 +594,7 @@ def main():
                 if mode != 'shadow':
                     raise
                 print('ISOLATION SHADOW INCOMPLETE: retention: ' + str(observation), file=sys.stderr)
-
-
 if __name__ == '__main__':
+    if sys.argv[1:2]==['--shadow-task']:sys.exit(shadow_task(sys.argv[2],sys.argv[3:]))
+    if sys.argv[1:2]==['--shadow-observe']:sys.exit(shadow_worker(sys.argv[3:],sys.argv[2]))
     sys.exit(main())

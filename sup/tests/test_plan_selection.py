@@ -170,7 +170,10 @@ class PrepDispatch(Base):
         # F041/F043: execute the real reservation/admission helper too.
         helper_start=source.index('packet_reserve() {')
         helper_end=source.index('\n}',helper_start)+2
-        block = 'packet_admit() { return 0; }\n' + source[helper_start:helper_end] + '\n' + source[start:end]
+        # audit11 b1-ledger G012: handoff calls the real packet branch validator.
+        branch_start=source.index('packet_branches() {')
+        branch_end=source.index('\n}',branch_start)+2
+        block = source[branch_start:branch_end] + '\npacket_admit() { return 0; }\n' + source[helper_start:helper_end] + '\n' + source[start:end]
         fake = pilot / 'sup/plan-next.py'
         fake.write_text('import os, pathlib, sys\n'
                         'pathlib.Path(os.environ["TRACE"]).touch()\n'
@@ -183,7 +186,7 @@ class PrepDispatch(Base):
         queue = self.state / 'priority-task.md'
         ded = self.state / 'dedicated.md'
         if priority:
-            queue.write_text('# PRIORITY TASK fixture\n')
+            queue.write_text('# PRIORITY TASK fixture\nTASK_CODE: FIXTURE\n')
         if dedicated:
             ded.write_text('# DEDICATED TASK fixture\n')
         env = dict(os.environ, D=str(pilot), S=str(self.state), W=str(work), SLOT='6',

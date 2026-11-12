@@ -16,6 +16,10 @@ class Cleanup(unittest.TestCase):
             active=pilot/'baloot-runs/old/repo';active.mkdir(parents=True);f=active/'held';f.write_text('keep')
             idle=pilot/'baloot-runs/idle/repo';idle.mkdir(parents=True);(idle/'old').touch()
             reaper=(ROOT/'sup/reap.py').read_text().replace(LIVE,str(pilot)).replace('/home/khalid/work/baloot-platform',str(root/'absent-repo'))
+            # audit11 b4-ledger G047: unknown readers conservatively defer cleanup.
+            # Select the known test process; its real descriptors remain the proof.
+            reaper=reaper.replace('ps = procs() if ps is None else ps',
+                'ps = [p for p in procs() if p[0] == '+str(os.getpid())+'] if ps is None else ps')
             (pilot/'sup/reap.py').write_text(reaper)
             (pilot/'sup/tmp-clean.sh').write_text('#!/bin/bash\nexit 0\n');(pilot/'sup/tmp-clean.sh').chmod(0o755)
             source=(ROOT/'clean-runs.sh').read_text().replace(LIVE,str(pilot)).replace('/home/khalid/work/baloot-platform',str(root/'absent-repo')).replace('/home/khalid/work/baloot-cache',str(root/'cache')).replace('/home/khalid/.cache/baloot-npm',str(root/'npm')).replace('/tmp/npm-cache-',str(root/'npm-cache-')).replace('/tmp/baloot-clean-runs.lock',str(root/'clean.lock'))

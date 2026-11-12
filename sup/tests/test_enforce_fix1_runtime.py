@@ -23,6 +23,8 @@ class RuntimeMerge(unittest.TestCase):
         self.git('checkout','-qb','topic');file.write_text('feature\n');self.git('commit','-qam','feature');self.head=self.git('rev-parse','HEAD').strip()
         self.git('push','-q','origin','HEAD:refs/pull/7/head')
         self.state=self.root/'state';self.state.mkdir();(self.state/'enforce-merge-record').write_text('enforce\n');(self.state/'plan-packets').mkdir()
+        # G054/G057 cache real immutable attempts within this fixture's GitHub universe.
+        self.env['BALOOT_CHECKS_CACHE']=str(self.root/'checks-cache')
         (self.state/'plan-packets/S.md').write_text('TASK_CODE: S\nEXPECTED_FILES: ["a.txt"]\n')
         self.comments={}
         self.pr=dict(number=7,state='open',title='fix (S)',body='(S)',created_at='2026-11-10T00:00:00Z',user=dict(login='fixture'),head=dict(sha=self.head,ref='topic',repo=dict(full_name='Khalid9814/baloot-platform')),base=dict(ref='main',repo=dict(full_name='Khalid9814/baloot-platform'),sha=self.git('rev-parse','origin/main').strip()))
@@ -119,8 +121,9 @@ if method=="POST" and path.endswith("/issues/7/comments"):
  d["comments"][url]=c;Path(os.environ["FIXTURE_DATA"]).write_text(json.dumps(d));print(json.dumps(c));sys.exit(0)
 if method=="PATCH" and path.endswith("/pulls/7"):
  d["pr"].update(json.load(sys.stdin));Path(os.environ["FIXTURE_DATA"]).write_text(json.dumps(d));print(json.dumps(d["pr"]));sys.exit(0)
-if "/actions/runs?" in path:print("1\t10\tpull_request\t2026-11-11T00:00:00Z\tcompleted\tsuccess\tCI\turl".replace("\t","\t"))
-elif "/actions/runs/1/jobs?" in path:print("quality\tcompleted\t"+d.get("ci_conclusion","success")+"\turl")
+# audit11 b3-ledger G054: exact attempt identity and its immutable jobs endpoint.
+if "/actions/runs?" in path:print("1\t10\tpull_request\t2026-11-11T00:00:00Z\tcompleted\tsuccess\tCI\turl\t1".replace("\t","\t"))
+elif "/actions/runs/1/attempts/1/jobs?" in path:print("quality\tcompleted\t"+d.get("ci_conclusion","success")+"\turl")
 elif "/statuses?" in path:pass
 elif "/check-runs?" in path:print("[]")  # G010: complete empty external-check page
 elif "/rules/branches/main" in path:print(json.dumps([dict(type="required_status_checks",parameters=dict(required_status_checks=[dict(context="quality")]))]))

@@ -8,7 +8,7 @@
 # Usage: sup/postmerge-heavy.sh <pr> <merge-sha>   exit 0 = recorded pass
 set -uo pipefail
 pr=$1; sha=$2; repo=/home/khalid/work/baloot-platform; S=/home/khalid/work/baloot-autopilot3/baloot-state
-tools=${CODEX_TASKS_DEVTOOLS:-/home/khalid/work/codex-tasks/devtools}
+tools=${CODEX_TASKS_DEVTOOLS:-${PILOT_TEST_TOOLS_ROOT:-/home/khalid/work/codex-tasks}/devtools}
 [[ "$pr" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "usage: <pr> <full 40-hex merge sha>" >&2; exit 2; }
 mc=$(gh pr view "$pr" -R Khalid9814/baloot-platform --json state,mergeCommit --jq 'select(.state=="MERGED") | .mergeCommit.oid' 2>/dev/null)
 [ "$mc" = "$sha" ] || { echo "PR #$pr mergeCommit is '${mc:-none}', not $sha; refusing" >&2; exit 2; }
@@ -80,7 +80,7 @@ fi
 if [ "$rc" = 0 ]; then
   attempt=(--attempt-pr "$pr")
   echo "=== GATE: gate.py --base $sha~1" >> "$L"
-  python3 "$tools/gate_slot_run.py" -- timeout 5400 /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate.py "$wt/r" --base "$sha~1" >> "$L" 2>&1; rc=$?
+  python3 "$tools/gate_slot_run.py" -- timeout 5400 /usr/bin/python3 "$tools/gate.py" "$wt/r" --base "$sha~1" >> "$L" 2>&1; rc=$?
   echo "=== GATE EXIT $rc" >> "$L"
 fi
 if [ "${#attempt[@]}" = 0 ]; then

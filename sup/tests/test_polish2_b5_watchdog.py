@@ -52,18 +52,28 @@ class Detector(Fixture):
         self.run_watchdog()
 
     def test_g057_nested_observer_cannot_swallow_shared_deadline(self):
-        original=self.command
+        import signal
+        from unittest.mock import patch
+        original=self.command;clock=[0.0];handlers={};timers=[];fired=[];after_deadline=[]
         def command(cmd, **kw):
-            if isinstance(cmd,str) and 'systemctl --user list-units' in cmd:time.sleep(1)
+            if fired:after_deadline.append(cmd)
+            if isinstance(cmd,str) and 'systemctl --user list-units' in cmd:
+                self.assertGreater(timers[-1], 0, 'deadline must be armed before the observer')
+                clock[0]=41.0
+                fired.append(True)
+                handlers[signal.SIGALRM](signal.SIGALRM,None)
             return original(cmd,**kw)
         self.command=command
-        from unittest.mock import patch
-        source=(ROOT/'watchdog.py').read_text();real_read=Path.read_text
-        began=time.monotonic()
-        with patch.object(Path,'read_text',autospec=True,side_effect=lambda path,*a,**kw: source.replace('time.monotonic()+40','time.monotonic()+.15') if path==ROOT/'watchdog.py' else real_read(path,*a,**kw)):
+        with patch('time.monotonic',side_effect=lambda:clock[0]), \
+             patch('signal.signal',side_effect=lambda number,handler:handlers.update({number:handler})), \
+             patch('signal.setitimer',side_effect=lambda kind,delay:timers.append(delay)):
             result=self.run_watchdog()
-        self.assertLess(time.monotonic()-began,.9)
-        self.assertTrue(any('deadline' in msg for _,msg in result['alerts'].values()))
+        self.assertEqual(fired,[True])
+        self.assertEqual(after_deadline, [], 'external observation continued after shared deadline')
+        self.assertTrue(any(0<delay<=40 for delay in timers),'shared deadline was never armed')
+        self.assertIn('DetectorDeadline', result['alerts']['watchdog-detector-2'][1])
+        self.assertIn('deadline', result['alerts']['watchdog-detector-2'][1])
+        self.assertEqual(timers[-1], 0, 'deadline timer must be disarmed after detection')
 
     def test_g059_spool_commits_before_cooldown_replacement(self):
         from unittest.mock import patch

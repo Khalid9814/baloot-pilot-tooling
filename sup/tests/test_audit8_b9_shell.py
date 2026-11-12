@@ -67,12 +67,12 @@ exit 0
         import shutil
         shutil.copyfile(ROOT/'sup/record-gate-pass.py',self.root/'pilot/sup/record-gate-pass.py')
         (self.root/'gate.py').write_text('print("gate executed")\n')
-        script=(ROOT/'sup/postmerge-heavy.sh').read_text().replace('/home/khalid/work/baloot-autopilot3',str(self.root/'pilot')).replace('/home/khalid/work/baloot-platform',str(self.root/'repo')).replace('/home/khalid/work/codex-tasks/devtools/gate.py',str(self.root/'gate.py'))
+        script=(ROOT/'sup/postmerge-heavy.sh').read_text().replace('/home/khalid/work/baloot-autopilot3',str(self.root/'pilot')).replace('/home/khalid/work/baloot-platform',str(self.root/'repo')).replace('\"$tools/gate.py\"',str(self.root/'gate.py'))
         self.script=self.root/'postmerge.sh';self.script.write_text(script)
     def stub(self,name,text):
         p=self.root/'bin'/name;p.write_text('#!/bin/bash\n'+text);p.chmod(0o755)
     def run_(self,rc=0):
-        return subprocess.run(['bash',str(self.script),'7',self.sha],env=dict(os.environ,PATH=str(self.root/'bin')+':'+os.environ['PATH'],TEST_INSTALL_RC=str(rc)),capture_output=True,text=True,timeout=10)
+        return subprocess.run(['bash',str(self.script),'7',self.sha],env=dict(os.environ,PATH=str(self.root/'bin')+':'+os.environ['PATH'],TEST_INSTALL_RC=str(rc),GATE_SLOT_DIR=str(self.root/'slots')),capture_output=True,text=True,timeout=10)
     def test_F099_setup_failure_is_archived_without_gate_attempt(self):
         r=self.run_(1);self.assertNotEqual(r.returncode,0)
         self.assertFalse((self.state/'postmerge-heavy-7.attempt.json').exists())

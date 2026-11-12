@@ -223,7 +223,8 @@ class WriterE2E(unittest.TestCase):
         guard=text.index('  python3 "$D/sup/merge_slot.py" guard')
         put=text.index('  if gh api -X PUT',guard)
         self.assertLess(text.index('  merge_gate "$pr" "$hbr"'),guard)
-        self.assertLess(text.index('  merge_slot_yield || exit 0',text.index('  merge_gate "$pr" "$hbr"')),guard)
+        # audit11 b3-ledger G056: guard requests global yield on changed priority.
+        self.assertIn('12|13) merge_slot_yield; exit 0',text[guard:put])
         self.assertLess(guard,put)
         import inspect,merge_slot
         final=inspect.getsource(merge_slot.final_authorization)

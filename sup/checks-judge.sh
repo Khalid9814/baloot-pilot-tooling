@@ -43,7 +43,10 @@ printf '%s\n' "$other" | jq -sr '
       (.name | type) != "string" or (.status | type) != "string")
   then error("external check identity unreadable") else . end |
   group_by([.app.id, .name]) |
-  if any(.[]; (unique | length) != 1)
+  # Lesson 351: several attempts of one external check (Vercel posts "Preview Comments" twice) are ambiguous only
+  # when they DISAGREE; identical status+conclusion across every attempt is one unambiguous outcome. Disagreeing
+  # attempts still fail closed, so a stale success can never hide a newer failure.
+  if any(.[]; (map([.status, (.conclusion // "")]) | unique | length) != 1)
   then error("ambiguous external check attempts; explicit producer attempt authority required")
   else .[] | .[0] | [(.app.slug + " / " + .name), .status, (.conclusion // ""), (.html_url // "")] | @tsv end
 ' || exit 2

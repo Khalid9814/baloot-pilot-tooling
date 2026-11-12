@@ -67,7 +67,8 @@ class Base(unittest.TestCase):
     def packet(self, s, path=None, receipt=True, ef=None, objective=None, base=BASE, extra=''):
         path = path or self.state / 'plan-packets' / f'{s["slice_id"]}.md'
         files = ef if ef is not None else s['expected_files']
-        path.write_text(f'# PRIORITY TASK - {s["slice_id"]}\nTASK_CODE: {s["slice_id"]}\n'
+        path.write_text(f'# PRIORITY TASK - {s["slice_id"]}\nTASK_CODE: {s["slice_id"]}\n'+
+                        ''.join(key+': '+value+'\n' for key,value in PN.pilot_branches(s['slice_id']).items())+
                         f'OBJECTIVE: {objective if objective is not None else s["objective"]}\n'
                         f'EXPECTED_FILES: {", ".join(files)}\nMEASURED_BASE: {base}\n{extra}SAFETY_CHECK: only EXPECTED_FILES\n')
         if receipt:

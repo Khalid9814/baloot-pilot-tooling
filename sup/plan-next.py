@@ -58,7 +58,7 @@ PACKET_STATES = ('EXISTING', 'TO_WRITE', 'EXISTING_NEEDS_AMEND')
 LOOSE_PATH = re.compile(r'[A-Za-z0-9_.@*-]+(?:/[A-Za-z0-9_.@*-]+)+/?|[A-Za-z0-9_@-][A-Za-z0-9_.@-]*\.[A-Za-z0-9]+')
 
 from plan_errors import Fatal
-from packet_fields import EXACT_PATH, HEADER, section, parse_expected
+from packet_fields import EXACT_PATH, HEADER, section, parse_expected, pilot_branches
 
 def token_re(sid):
     return re.compile(r'(?<![A-Za-z0-9_.-])' + re.escape(sid) + r'(?![A-Za-z0-9_-]|\.[A-Za-z0-9])')
@@ -331,6 +331,9 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
         tcs = [l for l in lines if l.startswith('TASK_CODE:')]
         if len(tcs) != 1 or tcs[0][len('TASK_CODE:'):].strip() != sid:
             problems.append(f'TASK_CODE must be exactly one line equal to {sid}')
+        for key, value in pilot_branches(sid).items():
+            if section(lines, key) != ' '+value:
+                problems.append(f'{key} must be exactly one line equal to {value} (pilot-derived from TASK_CODE)')
         obj = s.get('objective')
         objs = [l for l in lines if l.startswith('OBJECTIVE:')]
         if not isinstance(obj, str) or not obj or '\n' in obj:

@@ -52,7 +52,7 @@ class Helpers(unittest.TestCase):
             script = root/'credit.sh'
             from shutil import copyfile
             (root/'sup').mkdir(exist_ok=True)
-            for helper in ('plan_owner.py','plan_records.py','plan_branches.py','owner-ledger-chain.py','pr_lifecycle.py','owner_continuation.py','resource-lifetime.sh','resource_lifetime.py','lease-publish.py','claim_identity.py','primary_evidence.py','publication_fence.py'):
+            for helper in ('plan_owner.py','plan_records.py','plan_branches.py','owner-ledger-chain.py','owner_channel.py','pr_lifecycle.py','owner_continuation.py','resource-lifetime.sh','resource_lifetime.py','lease-publish.py','claim_identity.py','primary_evidence.py','publication_fence.py'):
                 copyfile(ROOT/'sup'/helper,root/'sup'/helper)
             script.write_text((ROOT/'sup/env-credit.sh').read_text().replace('/home/khalid/work/baloot-autopilot3', str(root)))
             sentinel = root/'executed'

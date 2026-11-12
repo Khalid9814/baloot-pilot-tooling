@@ -115,6 +115,7 @@ def github_approval(state, pr, head, diff):
             not fields[1].startswith('ledger:') or 'REBASED_FROM' in p.read_text()):
         return False
     return subprocess.run(['bash',str(SUP/'ledger-approval-check.sh'),str(pr),head,diff,fields[1][7:]],
+                          env=dict(os.environ,OWNER_APPROVAL_STATE=str(state)),
                           capture_output=True, timeout=30).returncode == 0
 
 

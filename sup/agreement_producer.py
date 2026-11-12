@@ -21,7 +21,7 @@ import agreement_sources as sources
 from plan_errors import Fatal
 from isolation_audit import verify
 from isolation_policy import surface, POSITION_HOSTS
-from plan_scope import effective_expected_files
+from packet_fields import pilot_branches
 
 ISSUE_URL = 'https://api.github.com/repos/Khalid9814/baloot-platform/issues/1527'
 COMMENT_URL = 'https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-'
@@ -104,6 +104,7 @@ def approved_evidence(s, plan_path, owner, primary_source):
             if (span, block) not in selected: selected.append((span, block))
     instructions = []
     for span, block in selected:
+        owner.block('ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+span.split('-')[0])
         words = re.search(r' Question: «[^»]+» Answer verbatim: «[^»]+»', block)
         if not words: raise ValueError('referenced OWNER record has no verbatim question/answer')
         # Keep the record identity and owner's exact exchange; agent annotations
@@ -129,6 +130,7 @@ def approved_evidence(s, plan_path, owner, primary_source):
         if not any(start <= line <= end for line in cited_lines): continue
         words = re.search(r' Question: «[^»]+» Answer verbatim: «[^»]+»', block)
         if words:
+            owner.block('ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+str(start))
             primary.append(dict(source='ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+str(start),
                                 verbatim=block[:words.end()]))
     readme = primary_source('repo:README.md')
@@ -221,6 +223,8 @@ class Producer:
         self.owner = owner
 
     def validate(self, directory, s, packet, comment=None):
+        # Scope authority is needed for production/admission, not health telemetry.
+        from plan_scope import effective_expected_files
         scope = effective_expected_files(s,self.owner)
         if scope['error']:raise ValueError(scope['error'])
         if scope['expected_files'] and exact_files(Path(packet).read_text()) != set(scope['expected_files']):
@@ -258,6 +262,8 @@ class Producer:
             raise ValueError('slice is not an executable PR')
         self.state.mkdir(parents=True, exist_ok=True); self.agreements.mkdir(parents=True, exist_ok=True)
         rounds = self.agreements/'.rounds'/sid; rounds.mkdir(parents=True, exist_ok=True)
+        # Scope authority is needed for production/admission, not health telemetry.
+        from plan_scope import effective_expected_files
         scope = effective_expected_files(s,self.owner)
         signature = hashlib.sha256(json.dumps(dict(slice=s, evidence=evidence, base=self.base, plan_scope=scope), sort_keys=True).encode()).hexdigest()
         current = self.agreements/sid
@@ -314,7 +320,7 @@ class Producer:
             # Keep the immutable positions, but exclude any copies of these
             # headers before composing the final packet from plan authority.
             pilot = dict(ISSUE_NUMBER=sources.PLAN_ISSUE, TASK_CODE=sid,
-                         TASK_TITLE=s['title'], OBJECTIVE=s['objective'])
+                         TASK_TITLE=s['title'], OBJECTIVE=s['objective'], **pilot_branches(sid))
             for key, value in pilot.items():
                 if not isinstance(value, str) or not value.strip() or len(value.splitlines()) != 1:
                     raise ValueError('plan '+key+' must be a nonempty single line')

@@ -110,7 +110,7 @@ merge_gate() { # pr branch
     case "$(awk '{print $2; exit}' "$S/owner-approved-github-$pr")" in ledger:20*)
       # Lesson 218: the merge gate re-validates the referenced ledger line itself (the record file alone is not trusted).
       if [ "$(awk '{print $3; exit}' "$S/owner-approved-github-$pr")" = "$GATE_SHA" ] && [ -n "$_want" ] && [ "$_want" = "$_have" ] \
-         && bash "$D/sup/ledger-approval-check.sh" "$pr" "$GATE_SHA" "$_have" "$(awk '{sub(/^ledger:/,"",$2); print $2; exit}' "$S/owner-approved-github-$pr")" >/dev/null 2>&1; then _ghok=1
+         && OWNER_APPROVAL_STATE="$S" bash "$D/sup/ledger-approval-check.sh" "$pr" "$GATE_SHA" "$_have" "$(awk '{sub(/^ledger:/,"",$2); print $2; exit}' "$S/owner-approved-github-$pr")" >/dev/null 2>&1; then _ghok=1
       else log "PR #$pr: .github approval is for another head (lesson 217); not honoured"; fi ;;
       *) log "PR #$pr: .github approval file has no ledger: link (lesson 214); not honoured" ;; esac
   fi

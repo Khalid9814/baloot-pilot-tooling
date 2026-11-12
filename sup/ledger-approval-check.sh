@@ -16,7 +16,7 @@ identity="- $ts OWNER chat $KIND pr=#$pr head=$head"
 [ "$KIND" != GITHUB-APPROVAL ] || identity="$identity diff=$diff"
 # Timestamp is not a unique record identity. Select the complete immutable
 # tuple first; duplicates of that same identity still refuse.
-lines=$(grep -F -- "$identity Question: «" "$L" | grep -E "^- ${ts} OWNER chat ${KIND} ")   # lesson 219: anchored at line start
+lines=$(grep -F -- "$identity " "$L" | grep -E "^- ${ts} OWNER chat ${KIND} ")   # exact identity, optional verified channel marker
 [ "$(printf '%s\n' "$lines" | grep -c .)" = 1 ] || { echo "need exactly one $KIND line at $ts" >&2; exit 1; }
 # Lesson 225: a non-empty verbatim question shown to the owner is REQUIRED (an answer with no recorded question proves nothing).
 q=$(printf '%s\n' "$lines" | grep -oP ' Question: «\K[^»]+(?=» Answer verbatim: «)' | head -1)
@@ -34,7 +34,15 @@ if [ "$KIND" = GITHUB-APPROVAL ]; then [ "$(f ' diff=\K[0-9a-f]{64}(?= )')" = "$
 ans=$(printf '%s\n' "$lines" | grep -oP 'Answer verbatim: «\K[^»]*(?=»\s*$)' | head -1)
 expected="- $ts OWNER chat $KIND pr=#$pr head=$head"
 [ "$KIND" != GITHUB-APPROVAL ] || expected="$expected diff=$diff"
-[ "$lines" = "$expected Question: «$q» Answer verbatim: «$ans»" ] || { echo "noncanonical/ambiguous approval fields" >&2; exit 1; }
+# Validate the optional Telegram marker separately; identifiers stay fixed.
+python3 - "$lines" "$expected" "$q" "$ans" <<'PY_HEADER'
+import re, sys
+line, expected, q, answer = sys.argv[1:]
+marker = r'(?: TELEGRAM update_id=[0-9]+ message_id=[1-9][0-9]* from=[1-9][0-9]* raw_sha256=[0-9a-f]{64} question_sha256=[0-9a-f]{64})?'
+if not re.fullmatch(re.escape(expected)+marker+re.escape(f' Question: «{q}» Answer verbatim: «{answer}»'),line):
+    sys.exit('noncanonical/ambiguous approval fields')
+PY_HEADER
+[ "$?" = 0 ] || exit 1
 # Approval means YES to a positive action, not YES to a stop question.
 # These closed question contracts include the pilot-generated question. Free
 # prose with identifiers requires a new explicit question; its polarity is unknown.
@@ -51,6 +59,8 @@ owner=Owner({},lambda:Path(ledger).read_text(),lambda:Path(chain).read_text(),
             expected_head=CHAIN.checkpoint_head(CHAIN.checkpoint_path(chain)))
 blocks=[b for _,b in owner.blocks()]
 if block not in blocks:sys.exit('selected approval is not a verified OWNER block')
+span=next(span for span,b in owner.blocks() if b==block)
+owner.block('ledger:'+stamp+'#L'+span.split('-')[0])
 h, d = head[:12], diff[:12]
 if kind == 'GITHUB-APPROVAL':
     questions = {f'توافق على تعديل .github في #{pr} head={h} diff={d}؟',

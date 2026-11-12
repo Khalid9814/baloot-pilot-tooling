@@ -24,7 +24,7 @@ def verify_grant(state,pr,current,cap,incident='',repo='Khalid9814/baloot-platfo
     if incident and grant.get('incident_sha256')!=incident:raise ValueError('continuation incident differs')
     ledger=Path(os.environ.get('BALOOT_OWNER_LEDGER',os.environ.get('LEDGER','/home/khalid/work/codex-tasks/claude-ledger.md')))
     chain=Path(os.environ.get('OWNER_CHAIN','/home/khalid/work/codex-tasks/owner-answers.chain.tsv'))
-    owner=Owner({},ledger.read_text,chain.read_text);blocks=[b for _,b in owner.blocks()]
+    owner=Owner({},ledger.read_text,chain.read_text,state=state);blocks=[b for _,b in owner.blocks()]
     block=owner.block(grant['evidence_url'],grant.get('evidence_sha256'));pair=PAIR.fullmatch(block)
     question=f'Continue repairs for {repo} #{pr} after checkpoint={checkpoint} for {allowance} additional rounds'+(f' incident sha256={incident}' if incident else '')+'?'
     if not pair or pair[2]!=question or pair[3].strip().rstrip('.!،').lower() not in AFFIRM:raise ValueError('no positive chained continuation')

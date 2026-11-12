@@ -1,0 +1,470 @@
+"""Offline Telegram approvals: only fake config, public seed, injected transport."""
+import copy
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+SUP = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SUP))
+from plan_owner import Owner, CHAIN
+from sup.tests.owner_fixture import write
+import owner_telegram as tg
+
+
+class FakeTransport:
+    def __init__(self):
+        self.calls = []
+        self.updates = []
+        self.failures = []
+
+    def __call__(self, method, payload):
+        self.calls.append((method, copy.deepcopy(payload)))
+        if self.failures:
+            raise self.failures.pop(0)
+        if method == 'sendMessage':
+            return {'message_id': 71, 'chat': {'id': 123}, 'text': payload['text']}
+        if method == 'getUpdates':
+            return self.updates
+        return True
+
+
+class Telegram(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        write(self.root)
+        self.state = self.root/'state'
+        self.config = self.root/'fake.env'
+        self.config.write_text('TELEGRAM_BOT_TOKEN=FAKE_TOKEN\nTELEGRAM_CHAT_ID=123\n')
+        self.config.chmod(0o600)
+        self.transport = FakeTransport()
+        self.bridge = self.make()
+        self.question = 'S1 approve?'
+
+    def make(self):
+        return tg.Bridge(self.state, self.root/'ledger', self.root/'chain.tsv', self.root/'plan.json',
+                         self.config, transport=self.transport, sleep=lambda _: None)
+
+    def owner(self):
+        return Owner(json.loads((self.root/'plan.json').read_text()),
+                     (self.root/'ledger').read_text, (self.root/'chain.tsv').read_text,
+                     state=self.state)
+
+    def request(self):
+        return self.bridge.ask('S1', self.question)
+
+    def update(self, request, n=10, answer='a'):
+        return {'update_id': n, 'callback_query': {'id': 'cb'+str(n), 'from': {'id': 123},
+                'data': 'ot:'+request['nonce']+':'+answer,
+                'message': {'message_id': 71, 'chat': {'id': 123}, 'text': self.question}}}
+
+    def deliver(self, update):
+        self.transport.updates = [update]
+        self.bridge.poll_once()
+
+    def extra_blocks(self):
+        return self.owner().blocks()[14:]
+
+    def test_happy_path_one_block_archive_offset_and_receipt(self):
+        request = self.request()
+        self.assertEqual(request['question_sha256'], hashlib.sha256(self.question.encode()).hexdigest())
+        keyboard = self.transport.calls[0][1]['reply_markup']['inline_keyboard'][0]
+        self.assertEqual([b['text'] for b in keyboard], ['اعتمد', 'لا'])
+        self.assertTrue(all(len(b['callback_data'].encode()) <= 64 and self.question not in b['callback_data'] for b in keyboard))
+        update = self.update(request)
+        self.deliver(update)
+        blocks = self.extra_blocks()
+        self.assertEqual(len(blocks), 1)
+        span, block = blocks[0]
+        ref = 'ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+span.split('-')[0]
+        self.assertEqual(self.owner().approved('S1', {'evidence_url': ref})['answer'], 'اعتمد')
+        raw = (self.state/'owner-telegram/10.json').read_bytes()
+        self.assertEqual(json.loads(raw), update)
+        self.assertIn('raw_sha256='+hashlib.sha256(raw).hexdigest(), block)
+        self.assertIn('TELEGRAM update_id=10 message_id=71 from=123', block)
+        self.assertEqual((self.state/'owner-telegram/10.json').stat().st_mode & 0o777, 0o600)
+        self.assertEqual(json.loads((self.state/'owner-telegram-state.json').read_text())['offset'], 11)
+        methods = [m for m, _ in self.transport.calls]
+        self.assertEqual(methods[-2:], ['answerCallbackQuery', 'editMessageText'])
+        self.assertIn('سُجّل: اعتمد', self.transport.calls[-1][1]['text'])
+        self.assertIn(span.split('-')[0], self.transport.calls[-1][1]['text'])
+
+    def test_refusal_is_verbatim_and_not_approval(self):
+        request = self.request(); self.deliver(self.update(request, answer='r'))
+        span, block = self.extra_blocks()[0]
+        self.assertIn('Answer verbatim: «لا»', block)
+        with self.assertRaises(ValueError):
+            self.owner().approved('S1', {'evidence_url': 'ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+span.split('-')[0]})
+
+    def test_spoofs_wrong_chat_nonce_message_free_text_refused(self):
+        request = self.request()
+        updates = []
+        for field, value in [('from', 999), ('chat', 999), ('message', 72), ('nonce', 'wrong')]:
+            u = self.update(request, 20+len(updates)); c = u['callback_query']
+            if field == 'from': c['from']['id'] = value
+            elif field == 'chat': c['message']['chat']['id'] = value
+            elif field == 'message': c['message']['message_id'] = value
+            else: c['data'] = 'ot:'+value+':a'
+            updates.append(u)
+        updates.append({'update_id': 30, 'message': {'from': {'id': 123}, 'chat': {'id': 123}, 'text': 'اعتمد'}})
+        for u in updates: self.deliver(u)
+        self.assertEqual(self.extra_blocks(), [])
+        audit = (self.state/'owner-telegram.audit.jsonl').read_text()
+        self.assertEqual(audit.count('"event": "refused"'), 5)
+        self.assertNotIn('FAKE_TOKEN', audit)
+
+    def test_replay_and_double_answer_even_after_restart(self):
+        r = self.request(); u = self.update(r); self.deliver(u)
+        self.bridge = self.make()
+        self.deliver(u); self.deliver(self.update(r, 11, 'r'))
+        self.assertEqual(len(self.extra_blocks()), 1)
+        self.assertIn('refused', (self.state/'owner-telegram.audit.jsonl').read_text())
+
+    def test_edited_question_bytes_and_callback_message_refused(self):
+        r = self.request()
+        u = self.update(r); u['callback_query']['message']['text'] += ' '
+        self.deliver(u)
+        statefile = self.state/'owner-telegram-state.json'
+        data = json.loads(statefile.read_text())
+        data['questions'][r['id']]['question'] += ' '
+        statefile.write_text(json.dumps(data))
+        self.deliver(self.update(r, 11))
+        self.assertEqual(self.extra_blocks(), [])
+
+    def test_missing_bad_permission_and_wrong_owner_config_fail_closed(self):
+        self.config.unlink()
+        with self.assertRaises(tg.Refused): self.request()
+        self.assertEqual(self.transport.calls, [])
+        self.config.write_text('TELEGRAM_BOT_TOKEN=FAKE_TOKEN\nTELEGRAM_CHAT_ID=123\n')
+        self.config.chmod(0o644)
+        with self.assertRaises(tg.Refused): self.request()
+        self.config.chmod(0o600)
+        with patch.object(tg.os, 'getuid', return_value=os.getuid()+1):
+            with self.assertRaises(tg.Refused): self.request()
+        self.assertEqual(self.transport.calls, [])
+
+    def test_delivery_idempotent_key_bytes_pinned_and_transient_only_retry(self):
+        self.transport.failures = [tg.HTTPFailure(500), tg.HTTPFailure(429)]
+        r = self.request()
+        self.assertEqual(self.request(), r)
+        self.bridge = self.make(); self.assertEqual(self.request(), r)
+        self.assertEqual([m for m, _ in self.transport.calls].count('sendMessage'), 3)
+        with self.assertRaises(tg.Refused): self.bridge.ask('S1', self.question+' ')
+
+    def test_retry_after_respected_and_transient_exhaustion_is_bounded(self):
+        sleeps = []; self.bridge.sleep = sleeps.append
+        self.transport.failures = [tg.HTTPFailure(429, 65)]
+        self.request()
+        self.assertEqual(sum(sleeps), 65)
+        self.transport.failures = [tg.HTTPFailure(503)]*4
+        before = len(self.transport.calls)
+        with self.assertRaises(tg.Refused): self.bridge.ask('S2', 'S2 approve?')
+        self.assertEqual(len(self.transport.calls)-before, 4)
+        with self.assertRaises(tg.Refused): self.bridge.ask('S2', 'S2 approve?')
+        self.assertEqual(len(self.transport.calls)-before, 4)
+
+    def test_permanent_and_ambiguous_failure_never_automatically_resend(self):
+        for failure in [tg.HTTPFailure(400), OSError('fake timeout URL with token FAKE_TOKEN')]:
+            with self.subTest(failure=type(failure).__name__):
+                self.transport.failures = [failure]
+                with self.assertRaises(tg.Refused): self.bridge.ask(str(type(failure)), self.question)
+                count = len(self.transport.calls)
+                with self.assertRaises(tg.Refused): self.bridge.ask(str(type(failure)), self.question)
+                self.assertEqual(len(self.transport.calls), count)
+        self.assertNotIn('FAKE_TOKEN', (self.state/'owner-telegram.audit.jsonl').read_text())
+
+    def test_mode_grandfathers_old_but_rejects_new_manual_block(self):
+        tg.set_mode(self.state, 'telegram-only', self.owner())
+        old = self.owner().blocks()[0]
+        ref = 'ledger:'+CHAIN.OWNER.match(old[1])[1]+'#L'+old[0].split('-')[0]
+        self.assertEqual(self.owner().block(ref), old[1])
+        from owner_record import record
+        receipt = record(self.root/'ledger', self.root/'chain.tsv', self.root/'plan.json', 'S1', self.question, 'اعتمد')
+        with self.assertRaisesRegex(ValueError, 'TELEGRAM'):
+            self.owner().block(receipt['reference'])
+        self.request(); self.deliver(self.update(self.request()))
+        self.assertEqual(len(self.extra_blocks()), 2)
+        span, block = self.extra_blocks()[-1]
+        self.owner().block('ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+span.split('-')[0])
+
+    def test_archive_tamper_and_missing_refused_by_owner(self):
+        self.deliver(self.update(self.request()))
+        span, block = self.extra_blocks()[0]
+        ref = 'ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+span.split('-')[0]
+        archive = self.state/'owner-telegram/10.json'
+        archive.write_text('{}')
+        with self.assertRaises(ValueError): self.owner().block(ref)
+        archive.unlink()
+        with self.assertRaises((OSError, ValueError)): self.owner().block(ref)
+
+    def test_archive_collision_never_overwritten(self):
+        r = self.request()
+        archive = self.state/'owner-telegram/10.json'; archive.parent.mkdir(exist_ok=True)
+        archive.write_text('ORIGINAL'); archive.chmod(0o600)
+        with self.assertRaises((ValueError, tg.Refused)): self.deliver(self.update(r))
+        self.assertEqual(archive.read_text(), 'ORIGINAL')
+        self.assertEqual(self.extra_blocks(), [])
+
+    def test_merge_parser_accepts_channel_and_mode_enforces_it(self):
+        import subprocess
+        head = 'a'*40
+        r = self.bridge.ask('MERGE-APPROVAL pr=#7 head='+head, 'Merge #7 head='+head[:12]+'?')
+        self.question = r['question']; self.deliver(self.update(r))
+        span, block = self.extra_blocks()[0]
+        env = dict(os.environ, LEDGER=str(self.root/'ledger'), OWNER_CHAIN=str(self.root/'chain.tsv'),
+                   OWNER_CHAIN_PLAN=str(self.root/'plan.json'), OWNER_APPROVAL_STATE=str(self.state))
+        result = subprocess.run(['bash', str(SUP/'ledger-approval-check.sh'), '--merge', '7', head,
+                                 CHAIN.OWNER.match(block)[1]], env=env, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_exact_wire_json_and_snapshot_reader_preserve_receipt(self):
+        r = self.request(); u = self.update(r)
+        raw = json.dumps(u, ensure_ascii=True, indent=2).encode()
+        envelope = b'{"ok":true,"result":['+raw+b']}'
+        updates = tg.raw_updates(envelope)
+        self.assertEqual(updates[0].raw, raw)
+        self.transport.updates = updates; self.bridge.poll_once()
+        self.assertEqual((self.state/'owner-telegram/10.json').read_bytes(), raw)
+        span, block = self.extra_blocks()[0]
+        tg.set_mode(self.state, 'telegram-only', self.owner())
+        inputs = {}
+        def reader(path, missing=None):
+            inputs[str(path)] = path.read_bytes() if path.exists() else missing
+            return inputs[str(path)]
+        owner = self.owner(); owner.read_file = reader
+        ref = 'ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+span.split('-')[0]
+        self.assertEqual(owner.block(ref), block)
+        self.assertEqual(set(inputs), {str(self.state/n) for n in
+            ('owner-approval-mode', 'owner-approval-cutover.json', 'owner-telegram/10.json')})
+        owner.read_file = lambda path, missing=None: inputs[str(path)]
+        (self.state/'owner-telegram/10.json').unlink()
+        self.assertEqual(owner.block(ref), block)
+
+    def test_journal_and_outbox_crash_recovery_append_only_once(self):
+        import owner_record
+        r = self.request(); u = self.update(r)
+        original = owner_record.atomic
+        def crash(path, raw):
+            if Path(path) == self.root/'chain.tsv': raise OSError('simulated chain install failure')
+            return original(path, raw)
+        with patch.object(owner_record, 'atomic', side_effect=crash):
+            with self.assertRaises(OSError): self.deliver(u)
+        self.assertTrue((self.root/'ledger.owner-record.pending.json').exists())
+        self.bridge = self.make(); self.deliver(u)
+        self.assertEqual(len(self.extra_blocks()), 1)
+        self.assertFalse((self.root/'ledger.owner-record.pending.json').exists())
+        data = json.loads(self.bridge.store.read_text())
+        q = data['questions'][r['id']]
+        q['status'] = 'recording'  # crash after record, before durable outbox receipt
+        self.bridge.store.write_text(json.dumps(data))
+        self.bridge = self.make(); self.deliver(u)
+        self.assertEqual(len(self.extra_blocks()), 1)
+
+    def test_manual_writer_retains_distinct_line_numbers_in_same_second(self):
+        from owner_record import record
+        receipts = [record(self.root/'ledger', self.root/'chain.tsv', self.root/'plan.json',
+                           'S1', self.question, 'اعتمد', timestamp='2026-11-12T12:00:00Z') for _ in range(2)]
+        self.assertEqual([r['line'] for r in receipts], [2313, 2314])
+        self.assertEqual(len(self.extra_blocks()), 2)
+
+    def test_failed_notification_never_rolls_back_or_duplicates_ledger(self):
+        r = self.request()
+        original = self.transport.__call__
+        def transport(method, payload):
+            if method == 'answerCallbackQuery': raise tg.HTTPFailure(400)
+            return original(method, payload)
+        self.bridge.injected_transport = transport
+        self.deliver(self.update(r))
+        self.bridge = self.make(); self.deliver(self.update(r))
+        self.assertEqual(len(self.extra_blocks()), 1)
+        self.assertIn('notification-failed', (self.state/'owner-telegram.audit.jsonl').read_text())
+
+    def test_telegram_only_fails_closed_without_boundary_or_on_archive_identity_change(self):
+        from owner_record import record
+        receipt = record(self.root/'ledger', self.root/'chain.tsv', self.root/'plan.json', 'S1', self.question, 'اعتمد')
+        (self.state/'owner-approval-mode').write_text('telegram-only\n')
+        with self.assertRaises((OSError, ValueError)): self.owner().block(receipt['reference'])
+        (self.state/'owner-approval-mode').write_text('both\n')
+        self.deliver(self.update(self.request()))
+        span, block = self.extra_blocks()[-1]
+        ref = 'ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+span.split('-')[0]
+        # Even a matching recomputed archive hash must not admit another sender.
+        archive = self.state/'owner-telegram/10.json'; oldraw = archive.read_bytes()
+        u = json.loads(oldraw); u['callback_query']['from']['id'] = 456
+        raw = json.dumps(u).encode(); archive.write_bytes(raw)
+        ledger = self.root/'ledger'
+        ledger.write_text(ledger.read_text().replace(hashlib.sha256(oldraw).hexdigest(), hashlib.sha256(raw).hexdigest()))
+        plan = json.loads((self.root/'plan.json').read_text())
+        (self.root/'chain.tsv').write_text(CHAIN.encode(CHAIN.inventory(ledger.read_text(), plan)))
+        with self.assertRaises(ValueError): self.owner().block(ref)
+
+    def test_plan_scope_and_queue_receipts_reject_new_manual_blocks_in_mode(self):
+        from owner_record import record
+        from plan_scope import effective_expected_files
+        from queue_registry import receipt
+        tg.set_mode(self.state, 'telegram-only', self.owner())
+        question = 'Approve plan scope for S1 EXPECTED_FILES: ["docs/x.md"]?'
+        r = record(self.root/'ledger', self.root/'chain.tsv', self.root/'plan.json', 'PLAN-SCOPE S1', question, 'اعتمد')
+        result = effective_expected_files(dict(slice_id='S1', expected_files=['docs/old.md']), self.owner())
+        self.assertIn('TELEGRAM', result['error'])
+        self.assertEqual(result['expected_files'], ['docs/old.md'])
+        with self.assertRaisesRegex(ValueError, 'TELEGRAM'): receipt(self.owner(), r['reference'])
+
+    def test_light_gate_standing_approval_cannot_bypass_mode(self):
+        from owner_record import record
+        from plan_heavy import light_basis
+        tg.set_mode(self.state, 'telegram-only', self.owner())
+        question = '(20a) global light gate?'
+        record(self.root/'ledger', self.root/'chain.tsv', self.root/'plan.json', 'LIGHT-GATE', question, 'اعتمد')
+        # Historical standing light grants are grandfathered. Isolate the new
+        # candidate while retaining the real chain and channel verification.
+        owner = self.owner(); original = owner.blocks
+        owner.blocks = lambda: original()[14:]
+        with self.assertRaisesRegex(ValueError, 'TELEGRAM'):
+            light_basis(owner, dict(title='fixture', user=dict(login='bot')), [])
+
+    def test_owner_grant_rejects_manual_then_accepts_telegram_in_mode(self):
+        import subprocess
+        from owner_record import record
+        from sup.tests.test_polish3_b1_prep import function
+        repo = 'Khalid9814/baloot-platform'
+        question = 'Add to EXPECTED_FILES for '+repo+' #7: ["docs/x.md"]?'
+        tg.set_mode(self.state, 'telegram-only', self.owner())
+        r = record(self.root/'ledger', self.root/'chain.tsv', self.root/'plan.json', 'ACTION', question, 'اعتمد')
+        def grant(ref):
+            (self.state/'owner-scope-7').write_text(json.dumps(dict(operation='scope', repo=repo, pr=7,
+                paths=['docs/x.md'], evidence_url=ref)))
+            script = function('owner_grant')+'\nD="$TOOLS"; S="$STATE"; R='+repo+'\nowner_grant scope 7 "" ""'
+            return subprocess.run(['bash', '-c', script], text=True, capture_output=True,
+                env=dict(os.environ, TOOLS=str(SUP.parent), STATE=str(self.state), BALOOT_HOST='khalidWorks',
+                         BALOOT_OWNER_LEDGER=str(self.root/'ledger'), OWNER_CHAIN=str(self.root/'chain.tsv')))
+        result = grant(r['reference']); self.assertNotEqual(result.returncode, 0)
+        self.assertIn('TELEGRAM', result.stderr)
+        request = self.bridge.ask('ACTION', question); self.question = question
+        self.deliver(self.update(request))
+        span, block = self.extra_blocks()[-1]
+        result = grant('ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+span.split('-')[0])
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_merge_admission_rejects_new_manual_and_accepts_telegram_after_switch(self):
+        import subprocess
+        from owner_record import record
+        head = 'b'*40; key = 'MERGE-APPROVAL pr=#7 head='+head
+        question = 'Merge #7 head='+head[:12]+'?'
+        tg.set_mode(self.state, 'telegram-only', self.owner())
+        r = record(self.root/'ledger', self.root/'chain.tsv', self.root/'plan.json', key, question, 'اعتمد')
+        env = dict(os.environ, LEDGER=str(self.root/'ledger'), OWNER_CHAIN=str(self.root/'chain.tsv'),
+                   OWNER_CHAIN_PLAN=str(self.root/'plan.json'), OWNER_APPROVAL_STATE=str(self.state))
+        def check(stamp):
+            return subprocess.run(['bash', str(SUP/'ledger-approval-check.sh'), '--merge', '7', head, stamp],
+                                  env=env, text=True, capture_output=True)
+        self.assertNotEqual(check(r['timestamp']).returncode, 0)
+        request = self.bridge.ask(key, question); self.question = question
+        # Different timestamp avoids the strict parser's deliberate same-tuple ambiguity rule.
+        with patch('owner_record.datetime') as date:
+            date.now.return_value.strftime.return_value = '2026-11-12T23:59:59Z'
+            self.deliver(self.update(request))
+        span, block = self.extra_blocks()[-1]
+        result = check(CHAIN.OWNER.match(block)[1])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.owner().exact('MERGE-APPROVAL', 7, head, '',
+            'ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+span.split('-')[0]))
+
+    def test_config_symlink_unreadable_and_boolean_owner_ids_refuse(self):
+        self.config.rename(self.root/'real-fake.env'); self.config.symlink_to(self.root/'real-fake.env')
+        with self.assertRaises(tg.Refused): self.request()
+        self.config.unlink(); self.config = self.root/'real-fake.env'; self.bridge = self.make()
+        original_open = tg.os.open
+        def unreadable(path, *args, **kwargs):
+            if Path(path) == self.config: raise PermissionError('fake')
+            return original_open(path, *args, **kwargs)
+        with patch.object(tg.os, 'open', side_effect=unreadable):
+            with self.assertRaises(tg.Refused): self.request()
+        r = self.request(); u = self.update(r); u['callback_query']['from']['id'] = True
+        self.deliver(u); self.assertEqual(self.extra_blocks(), [])
+
+    def test_mode_toggle_cannot_grandfather_post_cutover_manual_blocks(self):
+        from owner_record import record
+        tg.set_mode(self.state, 'telegram-only', self.owner())
+        tg.set_mode(self.state, 'both', self.owner())
+        r = record(self.root/'ledger', self.root/'chain.tsv', self.root/'plan.json', 'S1', self.question, 'اعتمد')
+        self.owner().block(r['reference'])
+        tg.set_mode(self.state, 'telegram-only', self.owner())
+        with self.assertRaisesRegex(ValueError, 'TELEGRAM'): self.owner().block(r['reference'])
+
+    def test_copying_old_exact_bytes_after_switch_does_not_grandfather_new_line(self):
+        from owner_record import record
+        args = (self.root/'ledger', self.root/'chain.tsv', self.root/'plan.json', 'S1', self.question, 'اعتمد')
+        old = record(*args, timestamp='2026-11-12T12:00:00Z')
+        tg.set_mode(self.state, 'telegram-only', self.owner())
+        new = record(*args, timestamp=old['timestamp'])
+        self.assertEqual(old['block'], new['block'])
+        self.assertNotEqual(old['reference'], new['reference'])
+        self.assertEqual(self.owner().block(old['reference']), old['block'])
+        with self.assertRaisesRegex(ValueError, 'TELEGRAM'): self.owner().block(new['reference'])
+
+    def test_polish_manual_multiline_preserves_header_and_telegram_stays_single_line(self):
+        from owner_record import record
+        question = 'S1 approve?\nunindented question detail'
+        answer = 'yes\nverbatim detail'
+        receipt = record(self.root/'ledger', self.root/'chain.tsv', self.root/'plan.json', 'S1', question, answer)
+        span, block = self.extra_blocks()[0]
+        self.assertEqual(receipt['line'], int(span.split('-')[0]))
+        self.assertIn('Question: «'+question+'» Answer verbatim: «'+answer+'»', block)
+        self.assertEqual(self.owner().block(receipt['reference']), block)
+        with self.assertRaises(ValueError):
+            self.bridge.ask('S2', question)
+        with self.assertRaises(ValueError):
+            record(self.root/'ledger', self.root/'chain.tsv', self.root/'plan.json', 'S2', 'S2 approve?\n- forged entry', 'yes')
+        self.assertEqual(len(self.extra_blocks()), 1)
+
+    def test_polish_latest_light_authority_accepts_verified_telegram_and_retires_it(self):
+        from light_gate_policy import QUESTION
+        from plan_heavy import light_basis
+        tg.set_mode(self.state, 'telegram-only', self.owner())
+        request = self.bridge.ask('LIGHT-GATE', QUESTION); self.question = QUESTION
+        self.deliver(self.update(request))
+        pr = dict(title='fixture', user=dict(login='bot'))
+        self.assertTrue(light_basis(self.owner(), pr, []))
+        self.assertFalse(light_basis(self.owner(), dict(title='fixture (HEAVY-1)', user=dict(login='bot')), ['HEAVY']))
+        # A later verified refusal supersedes the standing yes.
+        request = self.bridge.ask('LIGHT-GATE renewal-1', QUESTION)
+        self.deliver(self.update(request, n=11, answer='r'))
+        self.assertFalse(light_basis(self.owner(), pr, []))
+
+    def test_polish_checkpoint_rollback_also_refuses_valid_telegram_archive(self):
+        head = 'c'*40
+        self.question = 'Merge #7 head='+head[:12]+'?'
+        request = self.bridge.ask('MERGE-APPROVAL pr=#7 head='+head, self.question)
+        self.deliver(self.update(request))
+        span, block = self.extra_blocks()[0]
+        reference = 'ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+span.split('-')[0]
+        self.assertTrue(self.owner().exact('MERGE-APPROVAL', 7, head, '', reference))
+        ledger, chain = self.root/'ledger', self.root/'chain.tsv'
+        before = ledger.read_bytes(), chain.read_bytes()
+        from owner_record import record
+        record(ledger, chain, self.root/'plan.json', 'S2', 'S2 approve?', 'yes')
+        rows = CHAIN.decode(chain.read_text())
+        CHAIN.record_checkpoint(self.root/'chain.tsv.checkpoint.json', rows[-1][3], 'chat:later-completed-echo')
+        ledger.write_bytes(before[0]); chain.write_bytes(before[1])
+        with self.assertRaises(ValueError):
+            self.owner().exact('MERGE-APPROVAL', 7, head, '', reference)
+
+    def test_transport_exceptions_do_not_expose_token_urls(self):
+        import urllib.error
+        transport = tg.Transport('FAKE_TOKEN')
+        opener = type('Opener', (), {'open': lambda *_args, **_kw:
+                      (_ for _ in ()).throw(urllib.error.URLError('https://example.invalid/botFAKE_TOKEN/getUpdates'))})()
+        transport.opener = opener
+        with self.assertRaises(tg.Refused) as error: transport('getUpdates', {})
+        self.assertNotIn('FAKE_TOKEN', str(error.exception))
+        self.assertNotIn('https://', str(error.exception))
+
+
+if __name__ == '__main__': unittest.main()

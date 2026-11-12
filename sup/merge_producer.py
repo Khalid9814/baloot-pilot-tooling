@@ -116,7 +116,8 @@ def evidence_context(p,state,repo=None,plan_path=None):
         except Fatal as exc:raise ValueError('plan identity unresolved: '+str(exc)) from exc
     p.owner=Owner(p.plan,lambda:p.file(tasks/'claude-ledger.md').decode(),
                   lambda:p.file(tasks/'owner-answers.chain.tsv').decode(),
-                  expected_head=lambda:CHAIN.checkpoint_head(CHAIN.checkpoint_path(tasks/'owner-answers.chain.tsv'),p.file))
+                  expected_head=lambda:CHAIN.checkpoint_head(CHAIN.checkpoint_path(tasks/'owner-answers.chain.tsv'),p.file),
+                  state=state,read_file=p.file)
     return p
 
 

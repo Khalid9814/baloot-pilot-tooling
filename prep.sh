@@ -1370,7 +1370,7 @@ try:
             identity,ceiling=verify_grant(state,int(pr),int(binding),int(cap),lifecycle.get('incident_sha256',''),repo)
             checkpoint,allowance=record['checkpoint'],record['allowance']
         if operation in {'squash','scope'}:
-            owner = Owner({}, lambda: Path(ledger).read_text(), lambda: Path(chain).read_text())
+            owner = Owner({}, Path(ledger).read_text, Path(chain).read_text, state=state)
             blocks = [b for _, b in owner.blocks()]
             block = owner.block(record['evidence_url']); pair = PAIR.fullmatch(block)
             if not pair or pair[2] != question or pair[3].strip().rstrip('.!،').lower() not in AFFIRM: raise ValueError('no verified positive owner action')

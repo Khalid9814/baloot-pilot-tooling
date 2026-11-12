@@ -38,6 +38,9 @@ def authorized(owner,author,code,title,codes):
                 sha(block.encode())=='8ffd5bcc9a2e2b6b6566e280cfd41eca2d2337155cdfd1683149106623d20988' for span,block in blocks)
     latest=[block for _,block in blocks if re.match(r'- [0-9TZ:-]+ OWNER chat LIGHT-GATE(?: |$)',block)]
     if latest:
-        pair=re.fullmatch(r'- [0-9TZ:-]+ OWNER chat LIGHT-GATE Question: «([^«»]+)» Answer verbatim: «([^«»]+)»\s*',latest[-1])
+        from plan_owner import CHAIN
+        span=next(span for span,block in reversed(blocks) if block==latest[-1])
+        owner.block('ledger:'+CHAIN.OWNER.match(latest[-1])[1]+'#L'+span.split('-')[0])
+        pair=re.fullmatch(r'- [0-9TZ:-]+ OWNER chat LIGHT-GATE(?: TELEGRAM [^\n]+)? Question: «([^«»]+)» Answer verbatim: «([^«»]+)»\s*',latest[-1])
         allowed=bool(pair and pair[1]==QUESTION and pair[2].strip() in {'نعم','اعتمد','اعتمده','موافق','نعم اعتمده','نعم عمّمه','عمّمه'})
     return allowed

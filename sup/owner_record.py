@@ -1,0 +1,135 @@
+"""Shared locked ledger-line + chain append, with a durable recovery journal."""
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+from plan_owner import CHAIN
+
+
+@contextmanager
+def locked(path):
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def syncdir(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try: os.fsync(fd)
+    finally: os.close(fd)
+
+
+def atomic(path, raw):
+    path = Path(path)
+    if path.is_symlink(): raise ValueError('symlinked owner state')
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.owner-', delete=False) as f:
+        temp = Path(f.name)
+        try:
+            f.write(raw); f.flush(); os.fsync(f.fileno())
+            temp.replace(path); syncdir(path.parent)
+        finally: temp.unlink(missing_ok=True)
+
+
+def safe_fields(key, question, answer, multiline=False):
+    if any(not isinstance(s, str) or not s.strip() or any(c in s for c in '\r«»')
+           or any((ord(c) < 32 and c != '\n') or ord(c) == 127 for c in s) for s in (key, question, answer)):
+        raise ValueError('owner fields must be nonempty without guillemets/control characters')
+    if (not multiline and any('\n' in s for s in (question,answer))):
+        raise ValueError('Telegram owner fields must be single lines')
+    if '\n' in key or any(line.startswith('- ') for value in (question,answer) for line in value.split('\n')[1:]):
+        raise ValueError('owner header must be a single line and continuations cannot introduce ledger entries')
+    if ' Question:' in key or ' TELEGRAM ' in key or key.startswith('TELEGRAM '):
+        raise ValueError('reserved owner header token')
+    m = re.fullmatch(r'GITHUB-APPROVAL pr=#([0-9]+) head=([0-9a-f]{40}) diff=([0-9a-f]{64})', key)
+    if m and any(s not in question for s in ('#'+m[1], m[2][:12], m[3][:12])):
+        raise ValueError('question must name PR, head and diff')
+
+
+def record(ledger, chain, plan, key, question, answer, marker='', timestamp=None):
+    """Recover only our journaled append; never absorb unrelated unchained lines."""
+    safe_fields(key, question, answer, multiline=not marker)
+    ledger, chain, plan = map(Path, (ledger, chain, plan))
+    if any(p.is_symlink() for p in (ledger, chain, plan)): raise ValueError('symlinked owner evidence')
+    journal = ledger.with_name(ledger.name+'.owner-record.pending.json')
+    with locked(str(ledger)+'.owner-record.lock'):
+        directory = os.open(chain.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(directory, fcntl.LOCK_EX)
+            if journal.exists():
+                pending = json.loads(journal.read_bytes())
+                _finish(ledger, chain, plan, pending)
+                journal.unlink(); syncdir(journal.parent)
+            old = ledger.read_text()
+            policy = json.loads(plan.read_text()) if plan.exists() else CHAIN.seed_plan(chain.read_text())
+            expected = CHAIN.inventory(old, policy)
+            head = CHAIN.verify(chain.read_text(), expected)
+            # Telegram update identity is a durable idempotency key, including
+            # recovery after record() completed but the outbox wasn't saved.
+            if marker:
+                found = [(span, b) for span, b in [(r[1], json.loads(r[4])) for r in expected]
+                         if ' '+marker+' Question:' in b]
+                if found:
+                    if (len(found) != 1 or f' OWNER chat {key} {marker} Question:' not in found[0][1] or
+                        not found[0][1].endswith(f' Question: «{question}» Answer verbatim: «{answer}»')):
+                        raise ValueError('Telegram receipt identity collision')
+                    span, block = found[0]
+                    return receipt(int(span.split('-')[0]), block)
+            stamp = timestamp or datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+            block = f'- {stamp} OWNER chat {key}'+(' '+marker if marker else '')+f' Question: «{question}» Answer verbatim: «{answer}»'
+            # Separate a prior continuation/EOF from the new top-level entry.
+            addition = ('' if not old or old.endswith('\n') else '\n')+block+'\n'
+            line = old.count('\n')+(1 if not old or old.endswith('\n') else 2)
+            pending = dict(before_sha256=CHAIN.digest(old), after_sha256=CHAIN.digest(old+addition),
+                           addition=addition, line=line, stamp=stamp, head=head, block=block)
+            atomic(journal, json.dumps(pending, ensure_ascii=False).encode())
+            _finish(ledger, chain, plan, pending)
+            journal.unlink(); syncdir(journal.parent)
+            return receipt(line, block)
+        finally: os.close(directory)
+
+
+def receipt(line, block):
+    return dict(line=line, timestamp=CHAIN.OWNER.match(block)[1],
+                reference='ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+str(line), block=block)
+
+
+def _finish(ledger, chain, plan, pending):
+    old = ledger.read_text()
+    if CHAIN.digest(old) == pending['before_sha256']:
+        with ledger.open('a') as f:
+            f.write(pending['addition']); f.flush(); os.fsync(f.fileno())
+    elif CHAIN.digest(old) != pending['after_sha256']:
+        raise ValueError('owner transaction ledger changed; manual recovery required')
+    policy = json.loads(plan.read_text()) if plan.exists() else CHAIN.seed_plan(chain.read_text())
+    expected = CHAIN.inventory(ledger.read_text(), policy)
+    text = chain.read_text()
+    rows = CHAIN.decode(text)
+    matches = [r for r in rows if r[1].split('-')[0] == str(pending['line']) and json.loads(r[4]) == pending['block']]
+    if not matches:
+        rows = CHAIN.append_one(text, expected, pending['line'], pending['stamp'], pending['head'])
+        atomic(chain, CHAIN.encode(rows).encode())
+    CHAIN.verify(CHAIN.encode(rows), expected)
+
+
+def main():
+    import argparse
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('key'); p.add_argument('question'); p.add_argument('answer')
+    p.add_argument('--ledger', default=os.environ.get('LEDGER', '/home/khalid/work/codex-tasks/claude-ledger.md'))
+    p.add_argument('--chain', default=os.environ.get('OWNER_CHAIN', '/home/khalid/work/codex-tasks/owner-answers.chain.tsv'))
+    p.add_argument('--plan', default=os.environ.get('OWNER_CHAIN_PLAN', '/home/khalid/work/codex-tasks/master-plan-v53.json'))
+    a = p.parse_args()
+    try:
+        r = record(a.ledger, a.chain, a.plan, a.key, a.question, a.answer)
+        print(f"recorded line {r['line']} ({a.key}) at {r['timestamp']}")
+    except (OSError, ValueError, KeyError, TypeError) as e: p.exit(1, 'owner record refused: '+str(e)+'\n')
+
+
+if __name__ == '__main__': main()

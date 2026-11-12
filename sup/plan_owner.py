@@ -63,8 +63,9 @@ def branch_answer(sid,answer):
 
 
 class Owner:
-    def __init__(self,plan,ledger,chain,expected_head=None):
+    def __init__(self,plan,ledger,chain,expected_head=None,state=None,read_file=None):
         self.plan=plan;self.ledger=ledger;self.chain=chain
+        self.state=state;self.read_file=read_file
         if expected_head is None:
             # Bound Path readers retain their source path. Providers that wrap
             # reads pass an explicit callback so every read gets the latest echo.
@@ -90,11 +91,17 @@ class Owner:
     def block(self,reference,digest=None):
         match=re.fullmatch(r'ledger:('+CHAIN.STAMP+r')(?:#L([1-9][0-9]*))?',reference)
         if not match:raise ValueError('owner evidence must cite chained chat, never a GitHub comment')
-        blocks=[b for span,b in self.blocks() if CHAIN.OWNER.match(b)[1]==match[1] and
+        selected=[(span,b) for span,b in self.blocks() if CHAIN.OWNER.match(b)[1]==match[1] and
                 (not match[2] or span.split('-')[0]==match[2])]
-        if len(blocks)!=1:raise ValueError('missing/ambiguous chained owner block')
-        if digest and sha(blocks[0].encode())!=digest:raise ValueError('owner block digest mismatch')
-        return blocks[0]
+        if len(selected)!=1:raise ValueError('missing/ambiguous chained owner block')
+        span,block=selected[0]
+        if digest and sha(block.encode())!=digest:raise ValueError('owner block digest mismatch')
+        from owner_channel import require
+        try:
+            require(block,CHAIN.decode(self.chain()),self.state,self.read_file,selected_span=span)
+        except (KeyError,TypeError,IndexError) as error:
+            raise ValueError('invalid TELEGRAM channel evidence') from error
+        return block
 
     def answer(self,sid,row,point=None):
         block=self.block(row['evidence_url'],row.get('evidence_sha256'))
@@ -166,9 +173,12 @@ class Owner:
         if kind=='GITHUB-APPROVAL':identity+=f' diff={diff}'
         # The timestamp alone is not unique. Verify the chain, then bind the
         # complete tuple and any explicit line anchor before the shared verifier.
-        blocks=[b for span,b in self.blocks() if b.startswith(identity+' Question: «') and
-                (not match[2] or span.split('-')[0]==match[2])]
-        if len(blocks)!=1:return False
+        selected=[(span,b) for span,b in self.blocks() if
+                  re.match(re.escape(identity)+r'(?: TELEGRAM [^\n]+)? Question: «',b) and
+                  (not match[2] or span.split('-')[0]==match[2])]
+        if len(selected)!=1:return False
+        span,block=selected[0]
+        self.block('ledger:'+ts+'#L'+span.split('-')[0])
         args=['--merge',str(pr),head,ts] if kind=='MERGE-APPROVAL' else [str(pr),head,diff,ts]
         # The ledger snapshot is supplied by the caller; no owner ledger writes.
         import tempfile
@@ -180,9 +190,24 @@ class Owner:
             # Copy the caller's independent freshness anchor, never derive one
             # from this ledger/chain snapshot (which could be rolled back).
             CHAIN.record_checkpoint(root/'checkpoint',self.checkpoint(),'snapshot:verified-supervisor-echo')
+            from owner_channel import state_root, read, MARKER
+            source=state_root(self.state); state=root/'state';state.mkdir()
+            def copy(name,missing=None):
+                path=source/name
+                raw=(self.read_file(path,missing=missing) if self.read_file is not None else
+                     missing if not path.exists() and not path.is_symlink() and missing is not None else read(path))
+                target=state/name;target.parent.mkdir(parents=True,exist_ok=True)
+                fd=os.open(target,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+                with os.fdopen(fd,'wb') as stream:stream.write(raw)
+                return raw
+            mode=copy('owner-approval-mode',b'both\n').decode().strip()
+            if mode=='telegram-only':copy('owner-approval-cutover.json')
+            marker=MARKER.search(block)
+            if marker:copy('owner-telegram/'+marker[1]+'.json')
             r=subprocess.run(['bash',str(SUP/'ledger-approval-check.sh'),*args],
                 env=dict(os.environ,LEDGER=str(root/'ledger'),OWNER_CHAIN=str(root/'chain'),
-                         OWNER_CHAIN_PLAN=str(root/'plan'),OWNER_CHAIN_CHECKPOINT=str(root/'checkpoint')),capture_output=True)
+                         OWNER_CHAIN_PLAN=str(root/'plan'),OWNER_CHAIN_CHECKPOINT=str(root/'checkpoint'),
+                         OWNER_APPROVAL_STATE=str(state)),capture_output=True)
         return r.returncode==0
 
 

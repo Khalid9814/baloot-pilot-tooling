@@ -37,7 +37,7 @@ class OwnerCrossRows(unittest.TestCase):
     def test_G024_real_recorder_single_and_multiline(self):
         # Relocate only deployment literals; run the actual transaction/parser.
         area=self.root/'pilot';(area/'sup').mkdir(parents=True)
-        for name in ('owner-ledger-chain.py','safe-edit.py'):
+        for name in ('owner-ledger-chain.py','safe-edit.py','owner_record.py','plan_owner.py','plan_records.py','plan_branches.py','owner_channel.py'):
             shutil.copy(SUP/name,area/'sup'/name)
         script=(SUP/'owner-record.sh').read_text().replace('/home/khalid/work/codex-tasks/claude-ledger.md',self.env['LEDGER']).replace('/home/khalid/work/codex-tasks/owner-answers.chain.tsv',self.env['OWNER_CHAIN'])
         # CLI receives isolated ledger/plan/chain defaults through environment.

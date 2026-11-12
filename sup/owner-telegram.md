@@ -1,0 +1,129 @@
+# Documented Telegram owner approvals
+
+This tooling is shipped with **both** channels enabled. A missing
+`baloot-state/owner-approval-mode` also means `both`. Nothing installs a service,
+reads the live configuration during tests, or activates `telegram-only`.
+
+## Supervisor and owner
+
+Use the exact canonical question already required by the target gate:
+
+```bash
+sup/owner-ask.sh 'QUEUE-NEW' 'Approve QUEUE-NEW?'
+sup/owner-ask.sh 'PLAN-SCOPE S1' 'Approve plan scope for S1 EXPECTED_FILES: ["docs/x.md"]?'
+sup/owner-ask.sh "MERGE-APPROVAL pr=#7 head=$head" "Merge #7 head=${head:0:12}?"
+```
+
+The key identifies one immutable question. Reusing it with different question
+bytes refuses. For a later decision about the same subject, use a fresh key
+that still names the subject, e.g. `PLAN-SCOPE S1 request=2`; exact MERGE/GITHUB
+keys must retain their fixed field contract (do not add a suffix). A later merge
+request therefore needs a changed head. This initial version does not support
+asking the same exact merge tuple again after a refusal.
+
+The owner presses **اعتمد** or **لا** in the private bot chat. Typed replies,
+forwarded messages, other users/chats, mismatched messages/nonces, edited
+questions and repeated answers never create approval evidence. The receipt
+shows `سُجّل: اعتمد` / `سُجّل: لا` and its ledger line. Existing queue/scope/grant
+consumers cite the returned ledger reference exactly as before. This feature
+records decisions; it does not create grant markers or perform a merge.
+
+Questions are sent as exact plain text (no parse mode), with a 3900 UTF-16-unit
+limit to leave room for the receipt. Ledger fields must be single lines without
+control characters or nested guillemets; they are refused rather than rewritten.
+Canonical positive-action validation remains in the existing gate consumers.
+
+## Runtime configuration
+
+The operator provisions `/home/khalid/.config/baloot-autopilot/telegram.env`
+as a regular, non-symlink file owned by the service UID with mode **600**. It
+contains only `TELEGRAM_BOT_TOKEN=...` and `TELEGRAM_CHAT_ID=<positive owner user
+ID>`. The owner must have started the bot's private chat. The parser accepts
+optional matching quotes, never executes shell, rejects duplicates, and checks
+permissions before reading contents. Config errors fail closed into the audit
+log. No exception body, token, Bot API URL, or free-text update enters logs.
+
+Use a dedicated bot with no webhook and no competing getUpdates consumer. The
+poller persists a nonnegative offset and requests callbacks plus messages (so
+free text can be explicitly refused). Updates expire at Telegram if the poller
+stays offline too long; consult the [Bot API documentation](https://core.telegram.org/bots/api#getupdates).
+
+## Install the user unit (operator action; not performed by this change)
+
+After deploying the tooling to its intended pilot directory:
+
+```bash
+pilot=/path/to/installed/pilot
+mkdir -p "$pilot/baloot-state" "$HOME/.config/systemd/user"
+sed "s|@PILOT_ROOT@|$pilot|g" "$pilot/sup/systemd/baloot-owner-telegram.service.in" \
+  > "$HOME/.config/systemd/user/baloot-owner-telegram.service"
+systemctl --user daemon-reload
+systemctl --user enable --now baloot-owner-telegram.service
+journalctl --user -u baloot-owner-telegram.service
+```
+
+The template does not source an EnvironmentFile; Python validates config at
+runtime. Verify systemd supports these sandbox directives on the target host.
+The unit needs writable access to the existing ledger/chain directory, its lock
+and recovery journal, and pilot `baloot-state`. It makes no GitHub calls.
+
+## Mode switch
+
+Only when the owner/operator elects to require Telegram for new decisions:
+
+```bash
+python3 sup/owner_telegram.py mode telegram-only
+```
+
+This records the current verified chain length/head in
+`owner-approval-cutover.json` **before** publishing `owner-approval-mode`.
+Existing prefix blocks retain their status; new cited blocks require a valid
+TELEGRAM marker and byte-matching archived update. A manually written
+`telegram-only` without the cutover anchor fails closed. `mode both` restores
+both-channel admission; a later switch back to Telegram keeps the first anchor,
+so post-cutover manual blocks never become grandfathered by toggling modes.
+Never remove/recreate the cutover file. No switch is executed during install or
+tests against real state. Provider snapshots include mode, cutover and archive
+bytes for deterministic evidence replay.
+
+## Durability and operational limits
+
+* `owner-telegram-state.json` is the protected outbox, nonce/hash/message binding,
+  offset, pending decision and receipt. `.owner-telegram.lock` serializes pollers
+  and asks. State and JSON archives are written mode 600 with fsync.
+* `owner-telegram/<update_id>.json` preserves each exact raw JSON update object
+  from the getUpdates response, including its internal whitespace. It is
+  exclusively created and is never overwritten. Fixture transports serialize
+  dict fixtures once; real transport preserves the wire substring.
+* `owner-telegram.audit.jsonl` contains safe event/reason/identifier metadata,
+  never config or raw updates. Archives contain owner metadata: protect backups.
+* `owner-record.sh` and Telegram share `owner_record.py`, the existing lock name,
+  CHAIN inventory/append/verify, and a recoverable append journal. A crash between
+  ledger and chain writes is completed from the journal on the next record.
+  Corrupt/foreign partial writes refuse and need operator investigation. Keep
+  all ledger writers on this shared path.
+* After an accepted decision, failed callback acknowledgement/message edits
+  retry on later polls; they cannot append another owner block. Telegram may
+  expire an acknowledgement; the ledger/archive remain authoritative.
+* Explicit HTTP 429/5xx receive at most four attempts with bounded delay. Other
+  HTTP errors and network failures never automatically resend a question.
+  A crash after sending but before persisting its message ID leaves `sending`;
+  failed sends leave `uncertain`. Both require operator reconciliation. Do not
+  delete those entries to retry blindly.
+* **Telegram has no sendMessage idempotency key.** Strict remote exactly-once
+  delivery cannot be guaranteed after an ambiguous server-side 5xx, response
+  loss or host crash. Durable outbox deduplication prevents normal repeated
+  sends; explicit 429/5xx retries can still duplicate a remote message. Only the
+  persisted successful message ID can approve anything.
+* **The chain/archive are evidence, not a separate security principal.** An
+  agent with the same UID and unrestricted write access to tooling/state can
+  fabricate JSON, recompute hashes, alter mode, or replace the verifier. A Bot
+  API update is not Telegram-signed proof. The stated checks prevent callback
+  spoof/replay through this receiver; preventing a privileged local agent from
+  fabricating evidence requires an owner-controlled service/storage boundary
+  (and verifier deployment), with agents denied write access to receipts and
+  mode. Mode 600 and a user unit alone do not establish that boundary.
+
+Offline regression: `python3 -m unittest sup.tests.test_owner_telegram`.
+All tests create disposable fake config, use public seed fixtures and inject a
+fake transport. Do not run the production CLI against real credentials for QA.

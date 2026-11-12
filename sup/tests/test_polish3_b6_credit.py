@@ -17,7 +17,7 @@ class ContinuedCredit(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
         self.root=Path(self.tmp.name); self.state=self.root/'baloot-state'; self.state.mkdir()
         (self.root/'sup').mkdir()
-        for name in ('plan_owner.py','plan_records.py','plan_branches.py','owner-ledger-chain.py'):
+        for name in ('plan_owner.py','plan_records.py','plan_branches.py','owner-ledger-chain.py','owner_channel.py'):
             shutil.copyfile(ROOT/'sup'/name,self.root/'sup'/name)
         from shutil import copyfile
         (self.root/'sup').mkdir(exist_ok=True)

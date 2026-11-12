@@ -1,0 +1,24 @@
+[Unit]
+Description=Baloot documented Telegram owner approvals
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Replace @PILOT_ROOT@ with the installed tooling directory before installation.
+WorkingDirectory=@PILOT_ROOT@
+ExecStart=/usr/bin/python3 @PILOT_ROOT@/sup/owner_telegram.py poll
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=@PILOT_ROOT@/baloot-state /home/khalid/work/codex-tasks
+# Read by Python at runtime after ownership/mode checks; never EnvironmentFile.
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

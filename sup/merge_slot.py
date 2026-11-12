@@ -125,6 +125,81 @@ def validate_target(row,pr,head=None,branch=None,base=None):
         raise ValueError('candidate repository/base/branch/head differs from the judged target')
 
 
+def controlled_rerun(state, pr, head, run_ids):
+    """One requested rerun per workflow, consumed only by an observed new attempt.
+
+    A lost POST response is uncertain. Reconciliation reads it again, never
+    blindly re-sends it; the supervisor can reconcile failed initiation.
+    """
+    from agreement_producer import atomic_json
+    root=Path(state);intent=root/f'timeout-rerun-intent-{head}.json';receipt=root/f'timeout-rerun-{head}'
+    if receipt.exists():return
+    if (not re.fullmatch('[0-9a-f]{40}',head) or not run_ids or
+        any(type(n)!=int or n<=0 for n in run_ids)):
+        raise ValueError('controlled rerun requires exact head and workflow run ids')
+    def save(data, path=intent):
+        atomic_json(path,data)
+        with path.open('rb') as f:os.fsync(f.fileno())
+        fd=os.open(root,os.O_DIRECTORY)
+        try:os.fsync(fd)
+        finally:os.close(fd)
+    def workflow(n):
+        r=json.loads(run(['gh','api',f'repos/{REPO}/actions/runs/{n}']))
+        if (r.get('id')!=n or r.get('head_sha')!=head or r.get('event')!='pull_request' or
+            type(r.get('run_attempt'))!=int or r['run_attempt']<1):
+            raise ValueError('rerun workflow identity differs')
+        return r
+    if intent.exists():
+        data=json.loads(intent.read_text())
+        if data.get('pr')!=pr or data.get('head')!=head or [r['id'] for r in data['runs']]!=sorted(set(run_ids)):
+            raise ValueError('controlled rerun intent differs; reconciliation required')
+    else:
+        inventory=json.loads(run(['gh','api',f'repos/{REPO}/actions/runs?head_sha={head}&per_page=100','--paginate','--slurp']))
+        if (not isinstance(inventory,list) or not inventory or
+            any(not isinstance(page,dict) or not isinstance(page.get('workflow_runs'),list) for page in inventory)):
+            raise ValueError('active-run inventory unreadable')
+        if any(r.get('status')!='completed' for page in inventory for r in page['workflow_runs']):
+            raise ValueError('active replacement run; controlled rerun waits')
+        data=dict(pr=pr,head=head,runs=[])
+        for n in sorted(set(run_ids)):
+            r=workflow(n)
+            if r.get('status')!='completed':raise ValueError('rerun workflow is busy')
+            data['runs'].append(dict(id=n,attempt=r['run_attempt'],requested=False))
+        save(data)
+    for r in data['runs']:
+        current=workflow(r['id'])
+        if current['run_attempt']>r['attempt']:
+            if not r['requested']:raise ValueError('unowned rerun attempt; reconciliation required')
+            r['confirmed_attempt']=current['run_attempt'];save(data);continue
+        if not r['requested']:
+            if current.get('status')!='completed':raise ValueError('rerun workflow is busy')
+            r['requested']=True;save(data)  # durable before the potentially ambiguous POST
+            run(['gh','api','-X','POST',f"repos/{REPO}/actions/runs/{r['id']}/rerun-failed-jobs"])
+        current=workflow(r['id'])
+        if current['run_attempt']<=r['attempt']:
+            raise ValueError('rerun initiation unconfirmed; intent retained, no code repair')
+        r['confirmed_attempt']=current['run_attempt'];save(data)
+    save(data,receipt)
+
+
+def checkout_candidate(repo, pr):
+    """Admit only a successfully checked-out, freshly verified canonical PR."""
+    row=json.loads(run(['gh','api',f'repos/{REPO}/pulls/{pr}']))
+    validate_target(row,pr)
+    if row.get('state')!='open':raise ValueError('checkout candidate is not open')
+    branch=row['head']['ref'];head=row['head']['sha']
+    git(repo,'fetch','-q','origin',branch)
+    git(repo,'checkout','-q','-B',branch,'origin/'+branch)
+    if (git(repo,'rev-parse','HEAD').strip()!=head or
+        git(repo,'rev-parse','origin/'+branch).strip()!=head or
+        git(repo,'rev-parse','--abbrev-ref','HEAD').strip()!=branch):
+        raise ValueError('candidate checkout branch/head differs')
+    fresh=json.loads(run(['gh','api',f'repos/{REPO}/pulls/{pr}']))
+    validate_target(fresh,pr,head,branch)
+    if fresh.get('state')!='open':raise ValueError('candidate closed during checkout')
+    return branch,head
+
+
 def final_authorization(state, pr, head, repo=None, base=None):
     """Refresh mutable owner/PR authorization immediately before the head-bound PUT.
 
@@ -140,6 +215,26 @@ def final_authorization(state, pr, head, repo=None, base=None):
     health = observe()
     if not threads_resolved(pr):
         raise ValueError('final candidate has unresolved or unreadable review threads')
+    # Global ordering/health work has finished. Re-read all mutable candidate
+    # evidence in this process; never reuse the earlier merge-gate snapshot.
+    required=json.loads(run(['gh','api','--jq',
+        '[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context] | unique',
+        f'repos/{REPO}/rules/branches/main']))
+    if (not isinstance(required,list) or not required or
+        not all(isinstance(x,str) and x for x in required)):
+        raise ValueError('final required contexts unreadable')
+    checks=run(['bash',os.environ.get('GA_CHECKS_JUDGE',str(SUP/'checks-judge.sh')),head])
+    if not required_green(checks,required):raise ValueError('final candidate checks changed or incomplete')
+    comments=pages(f'issues/{pr}/comments?per_page=100')
+    from merge_producer import bot_verdict
+    if not review_pass(state,pr,head,comments) or bot_verdict(comments,head) not in ('clean','findings'):
+        raise ValueError('final candidate reviews changed or incomplete')
+    if repo is not None:
+        # Reuse the installed policy, including its staged merge-record switch.
+        # This refreshes consumed source versions and owner decisions after the
+        # long global scans, in a fresh enforcement process with no provider cache.
+        run(['timeout','--kill-after=5','110',sys.executable,str(SUP/'merge_enforcement.py'),'merge','--pr',str(pr),
+             '--repo',str(repo),'--state',str(state)])
     pauses = json.loads(run(['gh', 'api', f'repos/{REPO}/issues?state=open&labels=autopilot:pause&per_page=100']))
     if not isinstance(pauses, list) or pauses:
         raise ValueError('owner pause or unreadable pause state')
@@ -183,8 +278,9 @@ def collect(repo,state,pr_number=None):
         if len(raw)>=200:raw=[api_candidate(p) for p in pages('pulls?state=open&base=main&per_page=100')]
     else:
         raw=[api_candidate(json.loads(run(['gh','api',f'repos/{REPO}/pulls/{pr_number}'])))]
-    required=json.loads(run(['gh','api',f'repos/{REPO}/rules/branches/main','--jq',
-        '[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context] | unique']))
+    required=json.loads(run(['gh','api','--jq',
+        '[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context] | unique',
+        f'repos/{REPO}/rules/branches/main']))
     if not isinstance(required,list) or not required or not all(isinstance(x,str) for x in required):
         raise ValueError('required contexts unreadable')
     rows=[]
@@ -262,14 +358,18 @@ def ruleset_execution(state,repo,plan=None):
 
 
 def main(argv=None):
-    p=argparse.ArgumentParser();p.add_argument('command',choices=['order','owner-paths','guard','reserve'])
+    p=argparse.ArgumentParser();p.add_argument('command',choices=['order','owner-paths','guard','reserve','checkout','rerun'])
     p.add_argument('--repo',default='/home/khalid/work/baloot-platform')
     p.add_argument('--state',default=str(SUP.parent/'baloot-state'))
     p.add_argument('--outbox');p.add_argument('--question-file');p.add_argument('--asked-marker');p.add_argument('--wake')
-    p.add_argument('--diff');p.add_argument('--base')
+    p.add_argument('--diff');p.add_argument('--base');p.add_argument('--runs',type=int,nargs='+')
     p.add_argument('--head');p.add_argument('--pr',type=int);p.add_argument('--kind',default='GITHUB-APPROVAL')
     a=p.parse_args(argv)
     try:
+        if a.command=='rerun':
+            controlled_rerun(a.state,a.pr,a.head,a.runs);return 0
+        if a.command=='checkout':
+            print(' '.join(checkout_candidate(a.repo,a.pr)));return 0
         if a.command=='owner-paths':
             return 1 if owner_merge(git(a.repo,'diff','--no-ext-diff','--no-textconv','--name-only','origin/main...'+a.head).splitlines()) else 0
         # Filled before stdout is published; callers fail closed on non-zero.

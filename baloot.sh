@@ -109,30 +109,53 @@ gpush() {
   printf '%s\n' "$out"; return "$rc"
 }
 
-send_back() { # kind, evidence-file, mandatory judged sha: free the merge slot; a prep slot fixes it while the next prepared PR merges
-  local ev="$S/evidence-$pr.md" _ghs hs
+send_back() { # kind, evidence, mandatory judged head; retryable disposition
+  local ev="$S/evidence-$pr.md" _ghs hs pending="$S/slot-disposition-$pr" stage draft
   [[ "${3:-}" =~ ^[0-9a-f]{40}$ ]] || { log "PR #$pr send-back refused: missing judged head"; return 2; }
-  hs=$(gh pr view "$pr" -R "$R" --json headRefOid --jq .headRefOid 2>/dev/null) || { log "PR #$pr send-back deferred: head unreadable"; return 0; }
-  [ "$hs" = "$3" ] || { log "PR #$pr head changed since judgment; send-back discarded"; return 0; }
-  # Lesson 119 (owner: check githubstatus.com before blaming the PR): a checks failure while GitHub reports an outage is infrastructure.
+  hs=$(gh pr view "$pr" -R "$R" --json headRefOid --jq .headRefOid 2>/dev/null) || { log "PR #$pr send-back deferred: head unreadable"; return 1; }
+  if [ "$hs" != "$3" ]; then
+    [ ! -d "$pending" ] || mv "$pending" "$pending.stale-$(date +%s)"
+    log "PR #$pr head changed since judgment; send-back discarded"; return 0
+  fi
+  if [ ! -d "$pending" ]; then
+    stage=$(mktemp -d "$S/.disposition.XXXXXX") || return 1
+    printf '%s\n' "$3" > "$stage/head" && printf '%s\n' "$1" > "$stage/kind" &&
+      cp "$2" "$stage/evidence" && mv -T "$stage" "$pending" || { rm -rf "$stage"; return 1; }
+  fi
+  [ "$(cat "$pending/head")" = "$hs" ] || { log "PR #$pr conflicting disposition intent retained"; return 1; }
+  printf '%s disposition pending: %s\n' "$pr" "$pending" > "$S/ESCALATE-disposition-$pr"
+  # Preserve the admitted evidence on retries, even if the caller's run is gone.
+  stage=$(mktemp "$S/.evidence.XXXXXX") || return 1
   if [ "$1" = checks ] && _ghs=$(bash "$D/sup/gh-status.sh"); then
-    { echo "# Why PR #$pr left the merge slot (checks-infra: GitHub outage, $(date -u +%FT%TZ))"; echo "githubstatus.com: $_ghs"; echo "NOT a code failure: make NO code change; the checks re-run after the outage."; echo; cat "$2" 2>/dev/null; } > "$ev"
-    log "PR #$pr: checks failed during a GitHub outage ($_ghs); classified as infrastructure, not a fix round"
+    { echo "# Why PR #$pr left the merge slot (checks-infra: GitHub outage, $(date -u +%FT%TZ))"; echo "githubstatus.com: $_ghs"; echo "NOT a code failure: make NO code change; the checks re-run after the outage."; cat "$pending/evidence"; } > "$stage"
   else
-  { echo "# Why PR #$pr left the merge slot ($1, $(date -u +%FT%TZ))"; cat "$2" 2>/dev/null; } > "$ev"
+    { echo "# Why PR #$pr left the merge slot ($1, $(date -u +%FT%TZ))"; cat "$pending/evidence"; } > "$stage"
   fi
-  gh pr ready "$pr" -R "$R" --undo > /dev/null 2>&1
-  # Supervisor 2026-11-08 (owner: CI waste, ~20 full heavy suites/day with no merge): a sent-back head is never merged, so its
-  # still-running workflow runs are pure cost. Cancel only active pull_request runs of THIS head sha; the fixed head re-runs everything.
-  if [ -n "$hs" ]; then
-    gh api "repos/$R/actions/runs?head_sha=$hs&event=pull_request&per_page=100" --jq ".workflow_runs[] | select(.status==\"in_progress\" or .status==\"queued\" or .status==\"waiting\" or .status==\"pending\") | .id" 2>/dev/null | \
-      while read -r rid; do gh run cancel "$rid" -R "$R" > /dev/null 2>&1; done
-    log "PR #$pr sent back: cancelled active CI runs on ${hs:0:8} (cost guard)"
+  mv -fT "$stage" "$ev" || return 1
+  draft=$(gh pr view "$pr" -R "$R" --json isDraft --jq .isDraft) || return 1
+  if [ "$draft" != true ]; then
+    [ "$draft" = false ] && gh pr ready "$pr" -R "$R" --undo >/dev/null 2>&1 || { log "PR #$pr draft transition failed; disposition retained"; return 1; }
   fi
-  gh pr edit "$pr" -R "$R" --add-label autopilot:needs-fix > /dev/null
-  rm -f "$S/current" "$S/fix" "$S/reviewed"
+  gh pr edit "$pr" -R "$R" --add-label autopilot:needs-fix >/dev/null || { log "PR #$pr label transition failed; disposition retained"; return 1; }
+  # Verify both required remote mutations and the head before retiring custody.
+  [ "$(gh pr view "$pr" -R "$R" --json isDraft,headRefOid,labels --jq ".isDraft and .headRefOid == \"$hs\" and ([.labels[].name] | index(\"autopilot:needs-fix\") != null)")" = true ] || return 1
+  gh api "repos/$R/actions/runs?head_sha=$hs&event=pull_request&per_page=100" --jq '.workflow_runs[] | select(.status=="in_progress" or .status=="queued" or .status=="waiting" or .status=="pending") | .id' 2>/dev/null |
+    while read -r rid; do gh run cancel "$rid" -R "$R" >/dev/null 2>&1; done
+  if [ "$(awk '{print $1}' "$S/current" 2>/dev/null)" = "$pr" ]; then rm -f "$S/current" "$S/fix" "$S/reviewed"; fi
+  rm -rf "$pending"; rm -f "$S/ESCALATE-disposition-$pr"
   log "PR #$pr sent back for fixing ($1); merge slot freed"
 }
+slot_disposition_retry() { # Recovery is independent of later review/CI gates.
+  local pending pr kind head
+  for pending in "$S"/slot-disposition-*; do
+    [ -d "$pending" ] || continue
+    pr=${pending##*/slot-disposition-}; [[ "$pr" =~ ^[1-9][0-9]*$ ]] || continue
+    kind=$(cat "$pending/kind") && head=$(cat "$pending/head") || continue
+    send_back "$kind" "$pending/evidence" "$head" || log "PR #$pr disposition retry deferred"
+  done
+  return 0
+}
+
 slot_checks() { # head, required JSON: one authoritative inventory for all early decisions
   R=$R bash "$D/sup/checks-judge.sh" "$1" > "$W/checks-current.tsv" || return 2
   python3 - "$D/sup" "$W/checks-current.tsv" "$2" <<'CHECKS'
@@ -239,10 +262,9 @@ flock -n 9 || exit 0
 paused=$(gh issue list -R "$R" --label autopilot:pause --state open --json number --jq length 2>/dev/null) || paused=unknown  # deep review: owner stop fails closed
 [ "$paused" != 0 ] && { log "paused"; exit 0; }
 merged=$(cat "$S/merged" 2>/dev/null || echo 0)
-# Lesson 331 (2026-11-11 21:50Z): once the plan was installed (20:59Z), 'observe' re-checked the completion of #1723, merged
-# before the plan existed, raised "missing/ambiguous task identity" every tick, and '|| exit 0' stopped EVERY merge tick for
-# 50 min without an alert. Observation is detection, not a merge gate: a failure is logged and alerted (CRIT file read by the
-# watchdog) and the tick continues; the per-candidate gates (candidate/merge) still fail closed.
+# Lesson 331: detection must alert and continue. Candidate merge gates remain
+# enforced even when observation fails; never turn its status into a global stop.
+slot_disposition_retry
 slot_merge_reconcile
 if ! python3 "$D/sup/merge_enforcement.py" observe --state "$S" >> "$D/baloot-log.txt" 2>&1; then
   log "merge_enforcement observe failed (detection only; merge gates still enforced) - CRIT observe-failed"
@@ -254,6 +276,7 @@ source "$D/sup/agreement-tick.sh" || log "agreement dispatch failed (advisory; t
 
 if [ -s "$S/current" ]; then
   read -r pr W < "$S/current"
+  [ ! -d "$S/slot-disposition-$pr" ] || { log "PR #$pr waits for its pending disposition"; exit 0; }
   source "$D/sup/merge-slot-yield.sh"; merge_slot_yield || exit 0
   # Supervisor 2026-10-25: a hold label set while the PR is in the slot must free the slot (never merge a held PR).
   _held=$(gh pr view "$pr" -R "$R" --json labels --jq '[.labels[].name] | (index("autopilot:hold") != null) or (index("autopilot:needs-fix") != null) or (index("autopilot:escalated") != null)' 2>/dev/null) || exit 0  # deep review: unreadable = wait
@@ -344,23 +367,18 @@ if [ -s "$S/current" ]; then
   if false; then
     gh pr update-branch "$pr" -R "$R" > /dev/null 2>&1 && { log "PR #$pr updated with main"; rm -f "$S/reviewed"; exit 0; }
   fi
-  # MERGE-SPEED (owner 2026-10-25, #1440 comment 6400597572: «اذا ما ترفع فاتورة ci اعتمد»): dispatch the gate's single
-  # CodeQL run as soon as the PR is ready, in parallel with CI, instead of after CI is green. Same one run per head sha
-  # (codeqlreq marker shared with merge_gate); merge_gate still requires CodeQL success on the exact merge sha.
+  # Exact-head CodeQL dispatch is owner-disabled; the merge gate still judges it.
   esha=$(echo "$info" | jq -r .headRefOid)
   if [ -n "$esha" ] && [ "$esha" != null ] && [ -n "$hbr" ] && [ "$hbr" != main ] && [ ! -e "$S/codeqlreq-$esha" ] && \
      [ "$(codeql_state "$esha")" = none ]; then
     : # owner 2026-11-04: heavy scans nightly only, no per-PR dispatch (was: early CodeQL dispatch)
   fi
-  # Same idea for the Codex bot (supervisor 2026-10-25): ask for the exact-head bot review as soon as the PR is ready, so it
-  # runs in parallel with CI. merge_gate still requires status=completed + no findings on this same sha.
+  # Request exact-head bot review in parallel with CI.
   if [ -n "$esha" ] && [ "$esha" != null ] && [ ! -e "$S/botreq-$esha" ] && [ "$(bot_state "$pr" "$esha")" = none ]; then
     gh pr comment "$pr" -R "$R" --body "@codex review" > /dev/null && touch "$S/botreq-$esha" && \
       log "PR #$pr early Codex bot review requested on ${esha:0:8} (parallel with CI)"
   fi
-  # Supervisor 2026-10-30 (root fix, #1752 CI-QUALITY-GATES-DURATION): Python tests moved out of "Quality gates" into its
-  # own "Python tests" job. Require every job the head's ci.yml declares from this extra list, so a split-out check can
-  # never be silently unrequired (heads without the job, i.e. before #1752, are unaffected).
+  # Require Python tests when this head declares the split-out job.
   REQ="$REQUIRED"
   if [ -n "$esha" ] && [ "$esha" != null ] && gh api "repos/$R/contents/.github/workflows/ci.yml?ref=$esha" --jq .content 2>/dev/null | base64 -d 2>/dev/null | grep -q '^    name: Python tests$'; then
     REQ=$(echo "$REQUIRED" | jq -c '. + ["Python tests"] | unique')
@@ -404,13 +422,16 @@ if [ -s "$S/current" ]; then
       fi
     fi
     if [ "$real_fail" = 0 ] && grep -q '^- CANCELLED job' "$W/ci-failure.log" && [ ! -e "$S/timeout-rerun-$sha" ]; then
-      # Lesson 1761: an active newer run must not be cancelled by rerunning an old one.
-      busy=$(gh api "repos/$R/actions/runs?head_sha=$sha&per_page=30" --jq '[.workflow_runs[] | select(.status=="in_progress" or .status=="queued" or .status=="waiting" or .status=="pending")] | length' 2>/dev/null || echo 0)
-      if [ "${busy:-0}" -gt 0 ]; then log "PR #$pr cancelled jobs on ${sha:0:8} but $busy run(s) are still active; not re-running (it would cancel them), waiting"; exit 0; fi
-      touch "$S/timeout-rerun-$sha"
-      awk -F'\t' '$2=="completed" && ($3=="cancelled" || $3=="failure") {print $4}' "$W/checks-current.tsv" | \
-        sed -n 's#.*/actions/runs/\([0-9]*\)/job/.*#\1#p' | sort -u | while read -r run; do gh run rerun "$run" -R "$R" --failed > /dev/null 2>&1; done
-      log "PR #$pr only timeout-cancelled jobs on ${sha:0:8}; re-ran them once (CI capacity, not sent back)"; exit 0
+      _reruns=$(awk -F'\t' '$2=="completed" && ($3=="cancelled" || $3=="failure") {print $4}' "$W/checks-current.tsv" |
+        sed -n 's#.*/actions/runs/\([0-9]*\)/job/.*#\1#p' | sort -u)
+      if [ -n "$_reruns" ] && python3 "$D/sup/merge_slot.py" rerun --state "$S" --pr "$pr" --head "$sha" --runs $_reruns >"$W/rerun.log" 2>&1; then
+        rm -f "$S/ESCALATE-rerun-$pr"
+        log "PR #$pr controlled rerun confirmed on ${sha:0:8}"
+      else
+        printf '%s controlled-rerun unconfirmed; see %s/rerun.log\n' "$pr" "$W" > "$S/ESCALATE-rerun-$pr"
+        log "PR #$pr controlled rerun waits for reconciliation; no code round"
+      fi
+      exit 0
     fi
     # The re-run attempt can take a moment to replace the cancelled entry in the rollup; do not send back on that stale view.
     if [ "$real_fail" = 0 ] && [ -e "$S/timeout-rerun-$sha" ] && [ $(( $(date +%s) - $(stat -c %Y "$S/timeout-rerun-$sha") )) -lt 300 ]; then
@@ -426,9 +447,7 @@ if [ -s "$S/current" ]; then
     fi
     send_back checks "$W/ci-failure.log" "$sha"; exit 0
   fi
-  # Supervisor 2026-11-04 (ROOT FIX, #1919 waited 40+ min): during GitHub incidents the ready_for_review webhook can be dropped, so NO
-  # pull_request run ever starts on the head and the slot waits forever. If the PR is ready, the head is >12 min old in the slot and
-  # there is no pull_request-event run for it, re-send the event ONCE per sha (draft -> ready), then keep waiting normally.
+  # Re-send a missing Ready webhook once after twelve minutes on this head.
   if [ "$green" != true ]; then
     [ -e "$S/waitsince-$esha" ] || touch "$S/waitsince-$esha"
     if [ ! -e "$S/rekick-$esha" ] && [ $(( $(date +%s) - $(stat -c %Y "$S/waitsince-$esha") )) -ge 720 ]; then
@@ -508,8 +527,7 @@ $(head -c 6000 "$W/review.out")" > /dev/null
     [ -e "$S/ready-$pr" ] || { touch "$S/ready-$pr"; tg "🟢 PR #$pr جاهز للدمج (الفحوص الخمسة ناجحة والمراجعة موافقة) — ينتظر موافقتك على الدمج التلقائي"; }
     log "PR #$pr ready; waiting for owner merge approval"; exit 0
   fi
-  # Owner 2026-10-30 («سولها نسخة احتياطية»): before any merge that deletes files, keep a copy of every deleted file as it is on
-  # main, plus the list and SHAs, outside the repo. A failed backup blocks the merge (fail closed).
+  # Owner requirement: archive every main-side deleted file before merging.
   dels=$(git diff --diff-filter=D --name-only origin/main...HEAD)
   if [ -n "$dels" ]; then
     bk=/home/khalid/work/baloot-backups/deleted-files/pr$pr-$(date -u +%Y%m%dT%H%M%SZ)
@@ -522,15 +540,10 @@ $(head -c 6000 "$W/review.out")" > /dev/null
       log "PR #$pr deleted-files backup FAILED ($bk); merge held"; exit 0
     fi
   fi
-  # Baloot (supervisor 2026-11-07): AGENTS "Other reserved authority" forbids administrative merge overrides and branch deletion,
-  # so the Aqar flags --admin and --delete-branch are removed. The merge is head-bound (--match-head-commit) under the standing
-  # merge authorization (AGENTS Merge Gate, owner directive #721) after merge_gate passed; repository rulesets still apply.
-  # Supervisor 2026-11-07 (root fix, #1558): `gh pr merge` refuses client-side when mergeStateStatus is BLOCKED although the
-  # repository rules allow the squash (the REST merge with the same head sha succeeded at once). Use the REST merge bound to the
-  # exact head, exactly like the previous Baloot merge train (merge.sh: PUT pulls/N/merge with sha).
+  # Standing merge authorization: SHA-bound squash via REST, with no admin
+  # override or branch deletion. Current evidence is refreshed by the final guard.
   [ "$(cat "$S/reviewed" 2>/dev/null)" = "$GATE_SHA" ] || { rm -f "$S/reviewed"; log "PR #$pr needs review on final head $GATE_SHA"; exit 0; }
   _judged_base=$(git -C "$W/repo" rev-parse origin/main) || { log "PR #$pr judged base unreadable"; exit 0; }
-  python3 "$D/sup/merge_enforcement.py" merge --pr "$pr" --repo "$W/repo" --state "$S" || exit 0
   merge_slot_yield || exit 0
   python3 "$D/sup/merge_slot.py" guard --state "$S" --pr "$pr" --head "$GATE_SHA" --base "$_judged_base" --repo "$W/repo" || exit 0
   slot_merge_intent "$pr" "$GATE_SHA" || { log "PR #$pr merge intent could not be persisted; this candidate waits"; exit 0; }
@@ -540,15 +553,8 @@ $(head -c 6000 "$W/review.out")" > /dev/null
     log "PR #$pr merge requested"
   else
     log "PR #$pr merge failed: $(head -c 300 "$W/merge.err")"
-    # Supervisor 2026-10-31 (root fix, #1803 failed the same merge every minute for 5+ minutes): mergeStateStatus is computed asynchronously and
-    # showed UNKNOWN, so the BEHIND check above did not fire although main (strict required checks) had moved. GitHub's own error is the reliable
-    # signal: when it says the head is out of date, update the branch with main exactly like the BEHIND path does.
-    # Supervisor 2026-10-31 (root fix, #1803 hogged the merge slot for an hour): a 502 from GitHub in the middle of the merge request landed the squash
-    # commit on main but left the PR OPEN; every later attempt then said "already in progress" / "out of date" and the slot never moved on to the next
-    # prepared PR. If main already carries this PR's squash commit, the merge DID happen: close the PR with an explanation and free the slot.
-    # (capture first: with pipefail, grep -q closing the pipe early makes the pipeline "fail" even on a match)
-    # deep review 2026-11-08: never close a PR or delete its branch on a subject heuristic (branch deletion is owner-reserved).
-    # Trust GitHub's own merged flag; anything ambiguous goes to the supervisor.
+    # An out-of-date head needs base integration. On an ambiguous PUT response,
+    # trust GitHub's merged flag; never close/delete by a commit-subject heuristic.
     if [ "$(gh api "repos/$R/pulls/$pr" --jq .merged 2>/dev/null)" = true ]; then
       slot_merge_reconcile "$pr"
       log "PR #$pr is merged according to GitHub although the merge call errored; slot freed"; rm -f "$S/current" "$S/fix" "$S/reviewed"; exit 0
@@ -608,17 +614,14 @@ for cand in $_ordered; do
   # autopilot:hold = owner approval required before merge (e.g. workflow/governance changes): never auto-merged.
   gh pr view "$cand" -R "$R" --json labels --jq '[.labels[].name] | (index("autopilot:prepared") != null) and (index("autopilot:preparing") == null) and (index("autopilot:needs-fix") == null) and (index("autopilot:hold") == null) and (index("autopilot:escalated") == null)' | grep -q true || continue
   # Main moved since it was prepared: the slot merges main itself below (generated-file conflicts are regenerated).
-  # Owner 2026-11-04 07:05Z: early bot review. A prepared PR whose head already carries FRESH bot findings goes straight back
-  # to fixing without taking the merge slot (the evidence holds the findings verbatim, like the in-slot path).
-  # Lesson 152 (#1696 took the merge slot at 03:51Z with no owner approval of its .github diff, blocking every other PR until the owner
-  # wakes): a PR that changes .github takes the slot only once owner-approved-github-<pr> exists (pre-approvals are recorded just above, lesson 133).
+  # Fresh bot findings return to repair before slot admission. Protected diffs
+  # wait for exact-head owner approval before occupying the merge slot.
   if [ ! -s "$S/owner-approved-github-$cand" ] && gh pr view "$cand" -R "$R" --json files --jq '[.files[].path] | any(startswith(".github/"))' 2>/dev/null | grep -q true; then
     [ -e "$S/ghwait-$cand" ] || { touch "$S/ghwait-$cand"; log "PR #$cand waits for the owner approval of its .github diff before the merge slot (lesson 152)"; }
     continue
   fi
   csha=$(gh pr view "$cand" -R "$R" --json headRefOid --jq .headRefOid 2>/dev/null)
-  # Owner 2026-11-04 20:05Z: the live auto-reviewer (baloot-autoreview.sh) replaces the supervisor review. A prepared PR takes the
-  # merge slot only with its PASS recorded for this exact head or the same net diff (sup/review.sh --check). autoreview/PAUSE lifts the gate.
+  # Auto-review PASS must cover this exact head or the verified net diff.
   if [ ! -e "$D/autoreview/PAUSE" ] && [ -n "$csha" ] && ! bash "$D/sup/review.sh" "$cand" --check > /dev/null 2>&1; then
     [ -e "$S/arwait-$cand-$csha" ] || { touch "$S/arwait-$cand-$csha"; log "PR #$cand waits for the auto-review PASS on ${csha:0:8} before the merge slot"; }
     continue
@@ -643,8 +646,7 @@ for cand in $_ordered; do
 done
 [ -z "$next" ] && { log "merge slot idle; waiting for a prepared PR"; exit 0; }
 W=$(mktemp -d "$D/baloot-runs/merge.XXXX")
-# Supervisor 2026-10-30 (root fix): one transient HTTP/2 stream reset (10:50:07Z, curl 92) failed the merge-slot clone with
-# no retry and no reason in the log. Retry once after 15 s like prep.sh, log the git error, and remove the empty run dir.
+# Retry one transport failure, retain diagnostics and remove an empty clone.
 clone_slot() {
   rm -rf "$W/repo" "$W/gitdir"
   if [ "$(cat "$S/isolation-mode" 2>/dev/null)" = enforce ]; then
@@ -658,9 +660,8 @@ clone_slot || { sleep 15; clone_slot; } || { log "clone failed (after retry): $(
 cd "$W/repo" || exit 0
 mkdir -p .autopilot "$W/gitdir/info" && echo ".autopilot/" >> "$W/gitdir/info/exclude"
 git config user.name "Baloot Autopilot (Codex)"; git config user.email "200409231+Khalid9814@users.noreply.github.com"; git config core.hooksPath /home/khalid/work/baloot-autopilot3/hooks  # Codex trailers on every commit (supervisor 2026-11-07)
-br=$(gh pr view "$next" -R "$R" --json headRefName --jq .headRefName)
-git fetch -q origin "$br" && git checkout -q -B "$br" "origin/$br"
-_candidate_head=$(git rev-parse HEAD) || exit 0
+_checkout=$(python3 "$D/sup/merge_slot.py" checkout --pr "$next" --repo "$W/repo" --state "$S" 2>"$W/checkout.err") || { log "PR #$next checkout failed; candidate stays prepared: $(head -c 200 "$W/checkout.err")"; exit 0; }
+read -r br _candidate_head <<< "$_checkout"
 gh pr view "$next" -R "$R" --json title --jq .title > .autopilot/pr-title.txt
 gh pr view "$next" -R "$R" --json body --jq .body > .autopilot/pr-body.md
 bash "$D/nm-cache.sh" "$W/repo" root > "$W/npm-ci.log" 2>&1 || log "npm ci failed (continuing)"  # shared node_modules cache
@@ -680,8 +681,7 @@ if ! git merge-base --is-ancestor origin/main HEAD; then
       log "PR #$next merged tree fails quick checks:$_qc_fail; sent back before push"
       pr=$next; send_back checks "$W/conflict.txt" "$_candidate_head"; exit 0
     fi
-    # Supervisor 2026-10-31 (root fix, #1788/#1782 sent back for a non-existent conflict): this push used to fail silently (pre-push hook / rejection), the slot then
-    # carried on with a LOCAL merge commit that GitHub never saw. A failed push is a real failure: record its output and send the PR back as the evidence.
+    # Never continue with an unpublished local integration after a failed push.
     if pe=$(gpush -q origin "HEAD:$br" 2>&1); then
       log "PR #$next merged with main in the slot (generated files regenerated)"
     else

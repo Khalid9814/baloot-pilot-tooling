@@ -3,6 +3,10 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 import re
 import math
+import os
+from functools import lru_cache
+
+MAX_LOG_BYTES = 8 * 1024 * 1024
 
 STAMP = re.compile(r'^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)')
 START = re.compile(r'fixing PR #(\d+) \(round (\d+)\b')
@@ -13,6 +17,39 @@ CHANGED = re.compile(r'PR #(\d+) fixed(?: \(push retried after the branch moved\
 LEGACY = re.compile(r'PR #(\d+) fix round (\d+) produced no change')
 
 
+@lru_cache(maxsize=4)
+def snapshot(path, identity, limit):
+    """One bounded parse per immutable file observation, shared by all windows."""
+    with path.open('rb') as stream:
+        before=os.fstat(stream.fileno())
+        if file_identity(before)!=identity:raise ValueError('telemetry changed before snapshot')
+        offset=max(0,before.st_size-limit)
+        stream.seek(max(0,offset-1))
+        raw=stream.read(min(before.st_size,limit+bool(offset)))
+        if file_identity(os.fstat(stream.fileno()))!=identity:raise ValueError('telemetry changed during snapshot')
+    if offset:
+        raw=raw[1:] if raw[:1]==b'\n' else raw.partition(b'\n')[2]
+    rows=[]
+    for n,line in enumerate(raw.decode('utf-8',errors='replace').splitlines(),1):
+        start,prevented,not_run,outcome,match,legacy=(r.search(line) for r in (START,PREVENTED,NOT_RUN,CHANGED,EVENT,LEGACY))
+        telemetry='NOCHANGE' in line
+        if not (start or prevented or not_run or outcome or match or legacy or telemetry):continue
+        stamp=STAMP.match(line);ts=None;reason=None
+        if not stamp:
+            if telemetry:reason='telemetry timestamp missing/malformed'
+            else:continue
+        else:
+            try:ts=datetime.strptime(stamp[1],'%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
+            except ValueError:reason='invalid UTC timestamp'
+        if telemetry and not (match or prevented) and reason is None:reason='malformed no-change outcome'
+        rows.append((n,line,stamp,ts,start,prevented,not_run,outcome,match,legacy,reason))
+    return tuple(rows),bool(offset)
+
+
+def file_identity(stat):
+    return stat.st_dev,stat.st_ino,stat.st_size,stat.st_mtime_ns,stat.st_ctime_ns
+
+
 def collect(paths, now=None, hours=24):
     now = now or datetime.now(timezone.utc)
     result = {'rounds': 0, 'nochange': 0, 'unclassified': 0, 'preventable': 0, 'prevented': 0,
@@ -20,7 +57,7 @@ def collect(paths, now=None, hours=24):
               'by_class': defaultdict(lambda: {'count': 0, 'minutes': 0.0, 'missing_minutes': 0}),
               'by_pr': defaultdict(lambda: {'count': 0, 'minutes': 0.0, 'missing_minutes': 0})}
     # Structured and historical events for the same round must not be counted twice.
-    events = {}
+    events = {}; prevention_events = set()
     serial = 0
     started, changed, prevented_keys = set(), set(), set()
     start_keys, orphan_keys = {}, {}
@@ -39,31 +76,26 @@ def collect(paths, now=None, hours=24):
             aliases[max(left,right)] = min(left,right)
         return key
     result.update(starts=0, completed=0, changes=0, incomplete=0, launch_failures=0, corrupt_records=[])
+    result['history_truncated']=[]
     for path in paths:
         try:
-            lines = path.read_text(encoding='utf-8', errors='replace').splitlines()
+            records,truncated=snapshot(path,file_identity(path.stat()),MAX_LOG_BYTES)
         except FileNotFoundError:
             continue
+        except ValueError as error:
+            result['corrupt_records'].append(dict(path=str(path),line=0,reason=str(error)))
+            continue
+        if truncated:
+            result['history_truncated'].append(str(path))
+            result['corrupt_records'].append(dict(path=str(path),line=0,reason='bounded telemetry history is incomplete'))
         active = {}
         latest = {}
-        for offset, line in enumerate(lines, 1):
-            stamp = STAMP.match(line)
-            if not stamp:
-                if re.search(r'\bNOCHANGE(?:-PREVENTED)?\b', line):
-                    result['corrupt_records'].append(dict(path=str(path), line=offset, reason='telemetry timestamp missing/malformed'))
+        for offset,line,stamp,ts,start,prevented,not_run,outcome,match,legacy,reason in records:
+            if reason:
+                if ts is None or now-timedelta(hours=hours)<=ts<=now:
+                    result['corrupt_records'].append(dict(path=str(path),line=offset,reason=reason))
                 continue
-            try:
-                ts = datetime.strptime(stamp[1], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
-            except ValueError:
-                result['corrupt_records'].append(dict(path=str(path), line=offset, reason='invalid UTC timestamp'))
-                continue
-            if not now - timedelta(hours=hours) <= ts <= now:
-                continue
-            if (re.search(r'\bNOCHANGE\b(?!-PREVENTED)', line) and not EVENT.search(line) or
-                'NOCHANGE-PREVENTED' in line and not PREVENTED.search(line)):
-                result['corrupt_records'].append(dict(path=str(path), line=offset, reason='malformed no-change outcome'))
-                continue
-            start = START.search(line)
+            if not now - timedelta(hours=hours) <= ts <= now:continue
             if start:
                 if line not in start_keys:
                     serial += 1
@@ -72,13 +104,11 @@ def collect(paths, now=None, hours=24):
                 started.add(key)
                 active[(start[1], start[2])] = key
                 latest[start[1]] = (start[2], key)
-            prevented = PREVENTED.search(line)
             if prevented:
-                result['prevented'] += 1
+                prevention_events.add(line)
                 if prevented[2] in latest:
                     prevented_keys.add(latest[prevented[2]][1])
                 continue
-            not_run = NOT_RUN.search(line)
             if not_run:
                 pr = not_run[1]
                 rnd, key = latest.get(pr, ('0', None))
@@ -87,11 +117,8 @@ def collect(paths, now=None, hours=24):
                     key = serial
                 events[key] = (pr, rnd, 'agent-not-run', None)
                 continue
-            outcome = CHANGED.search(line)
             if outcome and outcome[1] in latest:
                 changed.add(latest[outcome[1]][1])
-            match = EVENT.search(line)
-            legacy = LEGACY.search(line)
             if match:
                 cls, pr, rnd, minutes = match.groups()
                 if minutes is not None:
@@ -132,6 +159,7 @@ def collect(paths, now=None, hours=24):
                     active[(pr, rnd)] = key
                 reconcile(line,key)
                 events.setdefault(key, (pr, rnd, 'unclassified', None))
+    result['prevented']=len(prevention_events)
     collapsed = {}
     for key, event in events.items():
         key = canonical(key)

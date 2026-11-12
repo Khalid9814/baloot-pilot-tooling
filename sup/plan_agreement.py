@@ -53,4 +53,4 @@ def check(provider,s,packet,base):
         candidate=lambda:primary(f'https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-{ref[1]}')
     with sealed_directory(provider,directory) as saved:
         raw=provider.file(packet);installed=saved/'installed-packet.md';installed.write_bytes(raw)
-        return verify(saved,s['slice_id'],installed,base,comment,owner,require_candidate=s.get('packet_state')!='TO_WRITE' or bool(s.get('packet_source')),primary_source=primary,slice_intent=None if s.get("legacy_agreement") else s,candidate_source=candidate,surface_check=lambda cfg:verified_surface(provider,cfg))
+        return verify(saved,s['slice_id'],installed,base,comment,owner,require_candidate=s.get('packet_state')!='TO_WRITE' or bool(s.get('packet_source')),primary_source=primary,slice_intent=None if s.get("legacy_agreement") else s,candidate_source=candidate,surface_check=lambda cfg:verified_surface(provider,cfg),owner=provider.owner)

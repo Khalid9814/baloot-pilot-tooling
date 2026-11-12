@@ -7,6 +7,9 @@ side-effect free; decision() is shared by normal operation and fixture probes.
 import argparse
 import datetime as dt
 import json
+import fcntl
+import tempfile
+import uuid
 import math
 import os
 from pathlib import Path
@@ -77,7 +80,7 @@ def main(argv=None):
     if synthetic and (args.root is None or root.is_relative_to(PRODUCTION.resolve())):
         ap.error('BALOOT_GOV_TEST requires an explicit isolated --root')
     state=root/'baloot-state';watch=state/'watchdog'
-    outputs=[watch/'gov.json',watch/'gov.json.tmp',state/'load-level',state/'load-level.tmp',root/'baloot-log.txt']
+    outputs=[watch/'gov.json',state/'load-level',state/'.governor.lock',root/'baloot-log.txt']
     if any(not p.resolve().is_relative_to(root) or p.is_symlink() for p in outputs):
         ap.error('governor output escapes its isolated root or is symlinked')
     m=metrics()
@@ -88,18 +91,38 @@ def main(argv=None):
             m.update({k:float(v) for k,v in overrides.items()})
             if any(not number(m[k]) for k in overrides):raise ValueError('invalid metric')
         except ValueError as e:ap.error(str(e))
+    watch.mkdir(parents=True,exist_ok=True)
+    # Public timer/manual entrypoints share a stable lock through state read,
+    # hysteresis decision and both publications. Never lock a replaced inode.
+    with (state/'.governor.lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        return publish(root,state,watch,m)
+
+
+def atomic_write(path,text):
+    fd,tmp=tempfile.mkstemp(prefix='.'+path.name+'-',dir=path.parent)
+    try:
+        with os.fdopen(fd,'w') as f:
+            f.write(text);f.flush();os.fsync(f.fileno())
+        os.replace(tmp,path)
+    finally:
+        if os.path.exists(tmp):os.unlink(tmp)
+
+
+def publish(root,state,watch,m):
     sf=watch/'gov.json'
     try:
         with sf.open() as f:old=json.load(f)
     except (OSError,ValueError):old=None
     now=time.time();st,reasons,changed,previous=decision(m,old,os.cpu_count() or 16,now)
-    watch.mkdir(parents=True,exist_ok=True)
-    with (watch/'gov.json.tmp').open('w') as f:json.dump(st,f,allow_nan=False)
-    os.replace(watch/'gov.json.tmp',sf)
     level=st['level'];slots,workers=LEVELS[level];reason='; '.join(reasons) or 'calm'
-    with (state/'load-level.tmp').open('w') as f:
-        f.write(f"LEVEL={level}\nSLOTS={slots}\nVITEST_WORKERS={workers}\nUPDATED={int(now)}\nSINCE={int(st['since'])}\nREASON='{reason}'\n")
-    os.replace(state/'load-level.tmp',state/'load-level')
+    generation=uuid.uuid4().hex
+    st.update(generation=generation,slots=slots,workers=workers,updated=now)
+    # gov.json is writer-only hysteresis; runtime readers consume the complete
+    # load-level snapshot, installed with one atomic replace after the decision.
+    atomic_write(sf,json.dumps(st,allow_nan=False))
+    atomic_write(state/'load-level',
+        f"LEVEL={level}\nSLOTS={slots}\nVITEST_WORKERS={workers}\nUPDATED={int(now)}\nSINCE={int(st['since'])}\nGENERATION={generation}\nREASON='{reason}'\n")
     if changed:
         stamp=dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
         with (root/'baloot-log.txt').open('a') as f:f.write(f'{stamp} [governor] load level {previous} -> {level} (slots {slots}, vitest workers {workers}; {reason})\n')

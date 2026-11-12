@@ -697,16 +697,18 @@ def fetch_all_merged(state):
     head = gh(state, ['api', f'repos/{REPO}/branches/main', '--jq', '.commit.sha']).strip()
     if not re.fullmatch(r'[0-9a-f]{40}', head):
         raise Fatal('main head unreadable for the merged-PR listing')
-    memo = Path(f'/tmp/ghcache-{os.getuid()}') / f'plan-next-merged-{head}.json'
+    # Not under /tmp/ghcache-*: that directory is wiped by another cleaner, which defeated the memo (lesson 349).
+    import gzip
+    memo = Path.home() / '.cache' / 'baloot-merged' / f'plan-next-{head}.json.gz'
     if memo.is_file() and not memo.is_symlink():
         try:
-            return json.loads(memo.read_text())
-        except ValueError:
+            return json.loads(gzip.decompress(memo.read_bytes()))
+        except (ValueError, OSError):
             pass
     rows = _fetch_all_merged_pages(state)
-    memo.parent.mkdir(exist_ok=True)
+    memo.parent.mkdir(parents=True, exist_ok=True)
     tmp = memo.with_suffix(f'.{os.getpid()}')
-    tmp.write_text(json.dumps(rows)); os.replace(tmp, memo)
+    tmp.write_bytes(gzip.compress(json.dumps(rows).encode())); os.replace(tmp, memo)
     return rows
 
 

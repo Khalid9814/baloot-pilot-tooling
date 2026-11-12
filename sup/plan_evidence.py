@@ -142,12 +142,13 @@ class Provider:
         r=subprocess.run(['gh','api',f'repos/{REPO}/branches/main','--jq','.commit.sha'],capture_output=True,text=True,timeout=60)
         head=r.stdout.strip()
         if r.returncode or not re.fullmatch(r'[0-9a-f]{40}',head):raise ValueError('GitHub main head unreadable')
-        memo=Path(f'/tmp/ghcache-{os.getuid()}')/f'plan-evidence-merged-{head}.json'
+        import gzip
+        memo=Path.home()/'.cache'/'baloot-merged'/f'plan-evidence-{head}.json.gz'
         if memo.is_file() and not memo.is_symlink():
-            try:return json.loads(memo.read_text())
-            except ValueError:pass
+            try:return json.loads(gzip.decompress(memo.read_bytes()))
+            except (ValueError,OSError):pass
         rows=[p for p in self.api('pulls?state=closed&base=main&per_page=100',pages=True) if p.get('merged_at')]
-        memo.parent.mkdir(exist_ok=True);tmp=memo.with_suffix(f'.{os.getpid()}');tmp.write_text(json.dumps(rows));os.replace(tmp,memo)
+        memo.parent.mkdir(parents=True,exist_ok=True);tmp=memo.with_suffix(f'.{os.getpid()}');tmp.write_bytes(gzip.compress(json.dumps(rows).encode()));os.replace(tmp,memo)
         return rows
 
     def pr(self,n):

@@ -73,14 +73,22 @@ def escalation_revision(state,pr):
         if path.is_symlink() or not path.is_file():raise ValueError('invalid escalation authority: '+path.name)
         files[path.name]=dict(sha256=sha(path.read_bytes()))
     return revision(files)
-def install(state,incoming,baseline):
+def install(state,incoming,baseline,exact_pr=None):
     state=Path(state);staged=[]
     if not isinstance(incoming,dict) or incoming.get('version')!=1 or not isinstance(incoming.get('files'),dict):raise ValueError('invalid state manifest')
+    def allowed(name):
+        if exact_pr is None:return selected(name)
+        # Same authority as pr_revision(snapshot), including excluded source
+        # controls, but never host-local escalations or arbitrary excluded paths.
+        return (authoritative(name,exact_pr) and (selected(name) or name in ('focus-only.txt','no-light-gate-codes') or
+            bool(re.fullmatch(r'(?:github-ci-only|owner-approved-github)-'+re.escape(str(exact_pr)),name))))
+    if exact_pr is not None:
+        baseline=dict(baseline,files=dict(baseline['files'],**baseline.get('authority',{})))
     # Revision can be recomputed by a caller staging a new snapshot; bytes and
     # individual hashes are always verified, independent of metadata clocks.
     try:
         for name,row in incoming['files'].items():
-            if not selected(name):raise ValueError('unsafe state member: '+name)
+            if not allowed(name):raise ValueError('unsafe state member: '+name)
             raw=base64.b64decode(row['data'],validate=True)
             if sha(raw)!=row['sha256']:raise ValueError('state content hash differs: '+name)
             path=state/name
@@ -100,7 +108,9 @@ def install(state,incoming,baseline):
         with (state/'.claimlock.mutex').open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
             current=snapshot(state);deferred=set()
+            if exact_pr is not None:current=dict(current,files=dict(current['files'],**current.get('authority',{})))
             def owned(name):
+                if exact_pr is not None:return (state/('claimlock-'+str(exact_pr))).exists() or (state/('working-'+str(exact_pr))).exists()
                 match=re.search(r'(?:evidence|guidance|fixcount|owner-continue|lastclaim|last-block|pr-lifecycle|publication)-([0-9]+)',name)
                 return bool(match and ((state/('claimlock-'+match[1])).exists() or (state/('working-'+match[1])).exists()))
             for name,_,path in staged:
@@ -108,13 +118,14 @@ def install(state,incoming,baseline):
                 if current['files'].get(name)!=baseline['files'].get(name):raise ValueError('destination revision changed during transfer: '+name)
             for name in incoming.get('deleted',[]):
                 if isinstance(name,str) and owned(name):deferred.add(name);continue
-                if not isinstance(name,str) or not selected(name) or current['files'].get(name)!=baseline['files'].get(name):raise ValueError('invalid/conflicting state deletion')
+                if not isinstance(name,str) or not allowed(name) or current['files'].get(name)!=baseline['files'].get(name):raise ValueError('invalid/conflicting state deletion: '+str(name))
             for name,tmp,path in staged:
                 if name not in deferred and tmp is not None:os.replace(tmp,path)
             for name in incoming.get('deleted',[]):
                 if name not in deferred:(state/name).unlink(missing_ok=True)
             changed=any(tmp is not None and name not in deferred for name,tmp,_ in staged) or any(name not in deferred for name in incoming.get('deleted',[]))
             result=snapshot(state) if changed else current
+            if exact_pr is not None:return result
             from pr_lifecycle import save
             save(state/'state-generation.json',dict(version=1,revision=revision(incoming['files']),installed_revision=result['revision'],received_hashes={n:r['sha256'] for n,r in incoming['files'].items() if n not in deferred},deferred=sorted(deferred)))
             return result

@@ -177,6 +177,7 @@ class ShellSync(unittest.TestCase):
                      'github-ci-only-7', 'owner-approved-github-7', 'no-light-gate-codes'):
             (central/name).write_text('central authority')
             (worker/name).write_text('stale worker authority')
+        (central/'owner-approved-github-7').unlink()
         (worker/'owner-scope-7').write_text('absent centrally')
         (worker/'owner-grants').mkdir()
         (worker/('owner-grants/continue-7-'+('a'*64)+'.json')).write_text('obsolete grant')
@@ -199,6 +200,7 @@ class ShellSync(unittest.TestCase):
             self.assertEqual(pr_revision(snapshot(central), 7), requested)
             self.assertEqual(row['code_generation'], generation)
             self.assertFalse((worker/'owner-scope-7').exists())
+            self.assertFalse((worker/'owner-approved-github-7').exists())
             self.assertFalse(list((worker/'owner-grants').iterdir()))
             self.assertEqual((worker/'ESCALATE-7').read_text(), 'host-local incident')
             self.assertEqual((worker/'guidance-8.md').read_text(), 'other PR')
@@ -262,6 +264,23 @@ STALE
             self.assertEqual(r.returncode, 0, r.stdout+r.stderr)
             self.assertEqual((central/'evidence-7.md').read_text(), 'new worker evidence')
             self.assertEqual(json.loads((worker/'sync-result.json').read_text())['status'], 'ok')
+
+    def test_exact_release_preserves_active_worker_custody_and_reports_differences(self):
+        for marker in ('claimlock-7', 'working-7'):
+            with self.subTest(marker=marker), tempfile.TemporaryDirectory() as d:
+                root, script, env, central, worker, requested, generation = self.exact_fixture(d)
+                (worker/marker).write_text('active worker')
+                r = subprocess.run(['bash', '-c', script+f'\nrun_handler "ap3-sync 7 {requested} {generation}"'],
+                                   env=env, capture_output=True, text=True, timeout=20)
+                self.assertNotEqual(r.returncode, 0, r.stdout+r.stderr)
+                row = json.loads((worker/'sync-result.json').read_text())
+                self.assertEqual(row['status'], 'failed')
+                self.assertIn('differing files:', row['reason'])
+                self.assertIn('evidence-7.md', row['reason'])
+                self.assertEqual((worker/'evidence-7.md').read_text(), 'stale worker authority')
+                self.assertTrue((worker/'owner-scope-7').exists())
+                self.assertEqual((worker/marker).read_text(), 'active worker')
+                self.assertNotIn('SYNC-VERIFY OK', r.stdout)
 
     def test_every_failed_phase_publishes_precise_reason(self):
         for phase in ('pack', 'snapshot', 'exchange', 'install', 'receive', 'decision_inventory.py', 'receipt'):

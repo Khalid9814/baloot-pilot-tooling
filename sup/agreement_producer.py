@@ -1,7 +1,7 @@
 """Packet agreement production. All admission remains in packet_agreement.check.
 
 Round 1 remains independent and immutable. Later isolated revisions consume both
-previous positions. Only normalized strict-field consensus or a verified owner
+latest positions in turn. Only strict-field consensus or a verified owner
 selection proceeds to two explicit assents to identical final bytes and publication.
 """
 import hashlib
@@ -172,10 +172,11 @@ def position_checks(directory, base, number=1, reject=True):
     """Verify launcher proof before any reconciliation; full check runs before posting."""
     ih = pa.sha(directory/'inputs.md'); runs = set(); instances = set(); bodies = {}
     for agent in ('Codex', 'Claude'):
+        work = debate.position_directory(directory, agent, number)
         name = agent.lower()+'-position.md'
         try:
-            meta, body = pa.document(directory/name)
-            ev = directory/(agent.lower()+'-isolation'); receipt = verify(ev)
+            meta, body = pa.document(work/name)
+            ev = work/(agent.lower()+'-isolation'); receipt = verify(ev)
             cfg = json.loads((ev/'config.json').read_text())
             pa.require(meta.get('author') == agent and meta.get('fresh') is True and
                        meta.get('role') == ('independent-position' if number == 1 else 'revised-position') and
@@ -183,7 +184,7 @@ def position_checks(directory, base, number=1, reject=True):
                        'dry_run' not in meta,
                        'fresh independent position required')
             pa.require(meta.get('inputs_sha256') == ih and cfg.get('position') == dict(base=base, inputs_sha256=ih, **({} if number == 1 else
-                           dict(round=number, revision_sha256=pa.sha(directory/'revision.json')))),
+                           dict(round=number, revision_sha256=pa.sha(work/'revision.json')))),
                        'position inputs/base differs')
             pa.require(meta.get('run_id') == receipt['run_id'] and receipt['run_id'] not in runs,
                        'position run reused/differs')
@@ -195,11 +196,13 @@ def position_checks(directory, base, number=1, reject=True):
                        surface(cfg) == {k:cfg[k] for k in ('mounts', 'skeleton_dirs')}, 'position surface differs')
             pa.require(meta.get('time') == cfg.get('position_time') and
                        re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z', meta.get('time', '')) and
-                       (ev/'answer.sha256').read_text().strip() == pa.sha(directory/name), 'position output/time differs')
+                       (ev/'answer.sha256').read_text().strip() == pa.sha(work/name), 'position output/time differs')
             try:
                 pa.validate_position(body)
             except ValueError as error:
                 raise ValueError(agent+' malformed position: '+str(error)) from error
+            if work != directory:
+                debate.check_revision(meta, body, json.loads((work/'revision.json').read_text()), agent)
             if sources.packet_evidence(body):
                 raise ValueError('EVIDENCE_FILE is supplied by the pilot only')
             measured = headers(body)
@@ -207,9 +210,9 @@ def position_checks(directory, base, number=1, reject=True):
                 raise ValueError('position measured base differs')
             runs.add(receipt['run_id']); instances.add(meta['instance_id']); bodies[agent] = body
         except (OSError, ValueError, KeyError, TypeError):
-            rejected = pa.retain_rejected(directory/name, directory/(agent.lower()+'-position.rejected.md')) if reject else None
+            rejected = pa.retain_rejected(work/name, work/(agent.lower()+'-position.rejected.md')) if reject else None
             if rejected is not None:
-                (directory/name).unlink()
+                (work/name).unlink()
             raise
     return bodies
 
@@ -328,14 +331,24 @@ class Producer:
                         sources.snapshot_evidence(active, inputs, self.primary_source)
                         with (active/'revision.json').open('x') as out:
                             json.dump(dict(round=number, positions=bodies, pilot_scope=scope), out, ensure_ascii=False, indent=2)
-                    # Both launches consume exactly the same previous-round context.
+                    # Round 1 has no peer context. Revisions are sequential so
+                    # reciprocal adoption cannot just swap two different texts.
                     fixed = debate.inventory(directory)
                     for agent in ('Codex', 'Claude'):
+                        work = active
+                        if number > 1:
+                            work = active/agent.lower(); work.mkdir()
+                            shutil.copyfile(active/'inputs.md', work/'inputs.md')
+                            sources.snapshot_evidence(work, inputs, self.primary_source)
+                            latest = dict(bodies)
+                            if agent == 'Claude':
+                                latest['Codex'] = pa.document(active/'codex/codex-position.md')[1]
+                            atomic_json(work/'revision.json', dict(round=number, positions=latest, pilot_scope=scope))
                         try:
-                            self.launch(active, agent)
+                            self.launch(work, agent)
                         except (OSError, ValueError, KeyError, TypeError, RuntimeError, Fatal, subprocess.SubprocessError):
-                            position = active/(agent.lower()+'-position.md')
-                            rejected = pa.retain_rejected(position, active/(agent.lower()+'-position.rejected.md'))
+                            position = work/(agent.lower()+'-position.md')
+                            rejected = pa.retain_rejected(position, work/(agent.lower()+'-position.rejected.md'))
                             if rejected is not None: position.unlink()
                             raise
                         for name, digest in fixed.items():
@@ -352,7 +365,7 @@ class Producer:
                                differences=delta, files=debate.inventory(d))
                     status['rounds'].append(row)
                     atomic_json(d/'status.json', row)
-                    audit = dict(slice=s, rounds=status['rounds'], resolution='consensus')
+                    audit = dict(slice=s, rounds=status['rounds'], resolution='consensus', protocol=debate.CONVERGENCE_PROTOCOL)
                     atomic_json(directory/'debate.json', audit)
                     if inputs['open_questions']:
                         raise Disagreement('open owner intent/game-rule questions: '+repr(inputs['open_questions']))
@@ -373,7 +386,7 @@ class Producer:
                     atomic_json(directory/'status.json', status); atomic_json(last, status)
                     return status
             chosen = bodies['Codex'] if decision is None else bodies[{'A':'Codex', 'B':'Claude'}[decision['choice']]]
-            if not debate.resolved(bodies, scope):
+            if not debate.resolved(bodies, scope, legacy=audit.get('protocol') is None):
                 raise Disagreement('latest positions have unresolved owner/game questions')
             audit.update(resolution='owner' if decision else 'consensus')
             if decision: audit['owner_selection'] = decision
@@ -383,7 +396,7 @@ class Producer:
                 shutil.copyfile(candidate, directory/'candidate-packet.md')
             if original is not None:
                 (directory/'original-packet.md').write_text(original)
-            proposal = debate.proposal(s, scope, chosen, self.base, inputs)
+            proposal = debate.proposal(s, scope, chosen, self.base, inputs, legacy=audit.get('protocol') is None)
             pa.complete_packet(proposal, sid)
             debate.verify_audit(directory, sid, self.base, scope, proposal, self.owner)
             proposed = directory/'proposed-packet.md'; proposed.write_text(proposal)

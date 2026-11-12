@@ -76,11 +76,12 @@ class ProducerTests(unittest.TestCase):
     def produce(self, **kw):
         return self.p.produce(self.slice, self.evidence, **kw)
 
-    def debate_launcher(self, converge=2, malformed=False, mutate=False):
+    def debate_launcher(self, converge=2, malformed=False, mutate=False, adopt=False):
         old = self.p.launch
         snapshots = {}
         def launch(directory, agent):
-            number = int(directory.name.split('-')[-1]) if directory.name in [f'round-{n}' for n in range(1, 6)] else 1
+            round_dir = directory.parent if directory.name in ('codex', 'claude') else directory
+            number = int(round_dir.name.split('-')[-1]) if round_dir.name in [f'round-{n}' for n in range(1, 6)] else 1
             if number > 1:
                 context = json.loads((directory/'revision.json').read_text())
                 self.assertEqual(context['round'], number)
@@ -92,6 +93,9 @@ class ProducerTests(unittest.TestCase):
             path = directory/(agent.lower()+'-position.md')
             meta, body = pa.document(path)
             value = 'shared' if number >= converge else agent+' proposal'
+            if number > 1 and adopt:
+                peer = 'Claude' if agent == 'Codex' else 'Codex'
+                value = pa.validate_position(context['positions'][peer])['APPROACH']
             body = body.replace('APPROACH: fixture', 'APPROACH: '+value)
             if malformed and number == 2 and agent == 'Claude':
                 body = body.replace('RISKS:', 'BROKEN:')
@@ -99,6 +103,14 @@ class ProducerTests(unittest.TestCase):
                 from agreement_debate import REVISION_ATTESTATION
                 meta.update(role='revised-position', attestation=REVISION_ATTESTATION,
                             run_id=agent+'-run-'+str(number), instance_id=agent+'-instance-'+str(number))
+                from agreement_debate import PROSE_KEYS
+                peer = 'Claude' if agent == 'Codex' else 'Codex'
+                before = {name: pa.validate_position(text) for name, text in context['positions'].items()}
+                current = pa.validate_position(body) if not malformed or agent != 'Claude' or number != 2 else None
+                meta['field_decisions'] = {
+                    key: (dict(action='ADOPT', **{'from': peer}) if current and current[key] == before[peer][key]
+                          else dict(action='OBJECTION', reason='The proposed '+key+' does not satisfy the task; retain this alternative.'))
+                    for key in PROSE_KEYS if before[agent][key] != before[peer][key] or (adopt and key == 'APPROACH')}
                 cfgpath = directory/(agent.lower()+'-isolation/config.json')
                 cfg = json.loads(cfgpath.read_text())
                 cfg['instance_id'] = meta['instance_id']
@@ -146,6 +158,35 @@ class ProducerTests(unittest.TestCase):
         self.assertEqual(out['status'], 'agreed', out)
         self.assertEqual(len(self.launched), 4)
 
+    def test_explicit_reciprocal_adoption_converges_without_swapping(self):
+        self.debate_launcher(converge=99, adopt=True)
+        out = self.produce()
+        self.assertEqual(out['status'], 'agreed', out)
+        self.assertEqual([r['differences'] for r in out['rounds']], [['APPROACH'], []])
+        root = Path(out['directory'])
+        for agent, peer in (('Codex', 'Claude'), ('Claude', 'Codex')):
+            work = root/'round-2'/agent.lower()
+            meta, body = pa.document(work/(agent.lower()+'-position.md'))
+            self.assertEqual(meta['field_decisions']['APPROACH'], dict(action='ADOPT', **{'from': peer}))
+            self.assertEqual(pa.validate_position(body)['APPROACH'], 'Claude proposal')
+        self.assertIn('APPROACH: Claude proposal', (root/'packet.md').read_text())
+        self.p.validate(self.agreements/'S1', self.slice, self.p.packet_path(self.slice))
+
+    def test_prose_adoption_leaves_binding_disagreement_for_owner(self):
+        path = self.fixture.d/'claude-position.md'
+        meta, body = pa.document(path)
+        doc(path, meta, body.replace('README_IMPACT: fixture', 'README_IMPACT: REQUIRED'))
+        self.fixture.reseal('Claude')
+        self.debate_launcher(converge=99, adopt=True)
+        out = self.produce()
+        self.assertEqual(out['status'], 'owner-decision', out)
+        self.assertEqual(len(out['rounds']), 5)
+        self.assertEqual(out['rounds'][-1]['differences'], ['README_IMPACT'])
+        root = Path(out['directory'])
+        self.assertIn('README_IMPACT: fixture', (root/'owner-A.md').read_text())
+        self.assertIn('README_IMPACT: REQUIRED', (root/'owner-B.md').read_text())
+        self.assertFalse(self.posted)
+
     def test_debate_five_rounds_queue_owner_question_once(self):
         self.debate_launcher(converge=99)
         out = self.produce()
@@ -157,6 +198,11 @@ class ProducerTests(unittest.TestCase):
         manifest = json.loads((root/'owner-candidates.json').read_text())
         for choice in ('A', 'B'):
             self.assertEqual(manifest['packets'][choice], pa.sha(root/('owner-'+choice+'.md')))
+        for agent, choice in (('Codex', 'A'), ('Claude', 'B')):
+            meta, body = pa.document(root/'round-5'/agent.lower()/(agent.lower()+'-position.md'))
+            self.assertEqual(meta['field_decisions']['APPROACH']['action'], 'OBJECTION')
+            self.assertIn('APPROACH: '+agent+' proposal', body)
+            self.assertIn('APPROACH: '+agent+' proposal', (root/('owner-'+choice+'.md')).read_text())
         escalation = (self.state/'ESCALATE-agreement-S1').read_text()
         self.assertIn('النهج', escalation)
         self.assertIn('| Codex (A) | Claude (B) |', escalation)
@@ -264,12 +310,12 @@ class ProducerTests(unittest.TestCase):
         self.debate_launcher(converge=2)
         self.assertEqual(self.produce()['status'], 'agreed')
         d = self.agreements/'S1'
-        answer = d/'round-2/claude-position.md'
+        answer = d/'round-2/claude/claude-position.md'
         answer.write_text('malformed tampering')
         with self.assertRaises(ValueError):
             self.p.validate(d, self.slice, self.p.packet_path(self.slice))
         self.assertEqual(answer.read_text(), 'malformed tampering')
-        self.assertFalse((d/'round-2/claude-position.rejected.md').exists())
+        self.assertFalse((d/'round-2/claude/claude-position.rejected.md').exists())
 
     def test_forged_or_unverified_owner_selection_refuses(self):
         self.debate_launcher(converge=99)
@@ -393,6 +439,11 @@ class ProducerTests(unittest.TestCase):
 
     def test_effective_plan_expected_files_are_pilot_supplied(self):
         self.slice['expected_files'] = ['docs/another.md']
+        for agent in ('Codex', 'Claude'):
+            path = self.fixture.d/(agent.lower()+'-position.md')
+            meta, body = pa.document(path)
+            doc(path, meta, body.replace('["docs/x.md"]', '["docs/another.md"]'))
+            self.fixture.reseal(agent)
         out = self.produce()
         self.assertEqual(out['status'], 'agreed', out)
         self.assertEqual(ap.exact_files(self.dryruns[0]), {'docs/another.md'})
@@ -524,7 +575,8 @@ class ProducerTests(unittest.TestCase):
                 self.debate_launcher(converge=99)
                 launch = self.p.launch
                 def refuse(directory, agent):
-                    current = 2 if directory.name == 'round-2' else 1
+                    round_dir = directory.parent if directory.name in ('codex', 'claude') else directory
+                    current = 2 if round_dir.name == 'round-2' else 1
                     if current == number:
                         # Use the CLI's real subprocess adapter; no model/network.
                         cli.run([sys.executable, '-c', 'import sys;print('+repr(reason)+',file=sys.stderr);sys.exit(125)'])
@@ -560,7 +612,7 @@ class ProducerTests(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr); self.assertIn('tick-continues', r.stdout)
             self.assertIn('agreement-tick.sh', (SUP.parent/'baloot.sh').read_text())
 
-    def test_agent_scope_copies_are_not_debated(self):
+    def test_agent_scope_mismatch_cannot_be_hidden_by_pilot_scope(self):
         old = self.p.launch
         def divergent(d, a):
             old(d, a)
@@ -572,9 +624,11 @@ class ProducerTests(unittest.TestCase):
                     self.fixture.d = d; self.fixture.reseal(a)
                 finally: self.fixture.d = original
         self.p.launch = divergent
-        self.assertEqual(self.produce()['status'], 'agreed')
-        self.assertEqual(ap.exact_files(self.dryruns[0]), {'docs/x.md'})
-        self.assertEqual(len(self.launched), 2)
+        out = self.produce()
+        self.assertEqual(out['status'], 'failed', out)
+        self.assertEqual(out['rounds'][0]['differences'], ['EXPECTED_FILES'])
+        self.assertFalse(self.dryruns)
+        self.assertFalse(self.posted)
 
     def test_reviewer_cannot_assent_to_another_packet_hash(self):
         old = self.p.review

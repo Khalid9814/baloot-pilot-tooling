@@ -8,27 +8,69 @@ from packet_fields import POSITION_KEYS, validate_position, pilot_branches
 MAX_ROUNDS = 5
 REVISION_ATTESTATION = 'revised from shared inputs and both previous positions; I have not read any packet'
 NONE = {'none', '[]', 'no', 'لا يوجد'}
+CONVERGENCE_PROTOCOL = 'explicit-adoption-v1'
+# Treat a whole instruction-bearing field as binding: do not guess which
+# substrings are executable commands or which library receipts are optional.
+BINDING_KEYS = ('EXPECTED_FILES', 'README_IMPACT', 'LIBRARY_ADMISSION',
+                'SAFETY_CHECK', 'VERIFICATION', 'MERGE_POLICY', 'NEXT_TASK', 'MEASURED_SIZE')
+PROSE_KEYS = tuple(key for key in POSITION_KEYS if key not in BINDING_KEYS)
+PILOT_BINDING_KEYS = ('BASE_BRANCH', 'WORK_BRANCH')
 
 
-def normalized(body, scope):
+def normalized(body, scope, legacy=False):
     fields = validate_position(body)
-    fields = {key: ' '.join(value.split()) for key, value in fields.items()}
-    fields['EXPECTED_FILES'] = json.dumps(scope['expected_files'], ensure_ascii=False)
-    if fields['UNRESOLVED_QUESTIONS'].lower() in NONE:
+    if legacy:
+        fields = {key: ' '.join(value.split()) for key, value in fields.items()}
+        fields['EXPECTED_FILES'] = json.dumps(scope['expected_files'], ensure_ascii=False)
+    else:
+        # Path order is immaterial. Preserve prose and command whitespace (even
+        # whitespace inside shell quotes can be significant).
+        fields['EXPECTED_FILES'] = json.dumps(sorted(json.loads(fields['EXPECTED_FILES'])), ensure_ascii=False)
+    if legacy and fields['UNRESOLVED_QUESTIONS'].lower() in NONE:
         fields['UNRESOLVED_QUESTIONS'] = 'none'
     return fields
 
 
-def differences(bodies, scope):
-    a, b = (normalized(bodies[agent], scope) for agent in ('Codex', 'Claude'))
+def differences(bodies, scope, legacy=False):
+    a, b = (normalized(bodies[agent], scope, legacy) for agent in ('Codex', 'Claude'))
     return [key for key in POSITION_KEYS if a[key] != b[key]]
 
 
-def resolved(bodies, scope):
-    return all(normalized(body, scope)['UNRESOLVED_QUESTIONS'] == 'none' for body in bodies.values())
+def resolved(bodies, scope, legacy=False):
+    return all(normalized(body, scope, legacy)['UNRESOLVED_QUESTIONS'] == 'none' for body in bodies.values())
 
 
-def proposal(s, scope, body, base, inputs):
+def check_revision(metadata, body, context, agent):
+    """An adoption records a model's exact copy, never permission to rewrite it."""
+    peer = 'Claude' if agent == 'Codex' else 'Codex'
+    previous = {name: validate_position(text) for name, text in context['positions'].items()}
+    current = validate_position(body)
+    decisions = metadata.get('field_decisions')
+    if not isinstance(decisions, dict):
+        raise ValueError('revision requires explicit field_decisions')
+    required = {key for key in PROSE_KEYS if previous[agent][key] != previous[peer][key]}
+    if not required <= decisions.keys() or not decisions.keys() <= set(PROSE_KEYS):
+        raise ValueError('revision decisions omit prose differences or include binding fields')
+    for key, decision in decisions.items():
+        if not isinstance(decision, dict):
+            raise ValueError('invalid revision decision: '+key)
+        if decision == dict(action='ADOPT', **{'from': peer}):
+            if current[key] != previous[peer][key]:
+                raise ValueError('ADOPT must copy the other agent exact text: '+key)
+        elif (set(decision) == {'action', 'reason'} and decision['action'] == 'OBJECTION' and
+              isinstance(decision['reason'], str) and decision['reason'].strip()):
+            pass
+        else:
+            raise ValueError('revision requires ADOPT or substantive OBJECTION: '+key)
+
+
+def position_directory(directory, agent, number):
+    directory = Path(directory)
+    nested = directory/agent.lower()
+    return nested if number > 1 and nested.exists() else directory
+
+
+def proposal(s, scope, body, base, inputs, legacy=False):
     import agreement_sources as sources
     if not scope['expected_files']:
         raise ValueError('pilot requires effective expected_files before debate')
@@ -38,7 +80,9 @@ def proposal(s, scope, body, base, inputs):
         if not isinstance(value, str) or not value.strip() or len(value.splitlines()) != 1:
             raise ValueError('plan '+key+' must be a nonempty single line')
     # Use strict contract fields only; trailing free prose is preserved in positions.
-    fields = normalized(body, scope)
+    fields = normalized(body, scope, legacy)
+    if not legacy and json.loads(fields['EXPECTED_FILES']) != sorted(scope['expected_files']):
+        raise ValueError('position EXPECTED_FILES differs from binding pilot scope')
     text = ''.join(key+': '+value+'\n' for key, value in (*pilot.items(), *fields.items()))
     if sources.descriptors(inputs):
         text += 'EVIDENCE_FILE: '+json.dumps(sources.descriptors(inputs))+'\n'
@@ -85,6 +129,8 @@ def verify_audit(directory, sid, base, scope, final, owner=None):
     from agreement_producer import position_checks
     directory = Path(directory)
     audit = json.loads((directory/'debate.json').read_text())
+    pa.require(audit.get('protocol') in (None, CONVERGENCE_PROTOCOL), 'unknown debate protocol')
+    legacy = audit.get('protocol') is None
     rows = audit['rounds']
     pa.require(1 <= len(rows) <= MAX_ROUNDS, 'invalid debate round count')
     previous = None
@@ -102,12 +148,22 @@ def verify_audit(directory, sid, base, scope, final, owner=None):
         else:
             context = json.loads((d/'revision.json').read_text())
             pa.require(context == dict(round=n, positions=previous, pilot_scope=scope), 'revision context differs')
+            if not legacy:
+                latest = dict(previous)
+                for agent in ('Codex', 'Claude'):
+                    work = d/agent.lower()
+                    pa.require((work/'inputs.md').read_bytes() == (directory/'inputs.md').read_bytes(),
+                               'agent revision inputs changed')
+                    pa.require(json.loads((work/'revision.json').read_text()) ==
+                               dict(round=n, positions=latest, pilot_scope=scope), 'agent revision context differs')
+                    latest[agent] = bodies[agent]
         for agent in ('codex', 'claude'):
-            meta, _ = pa.document(d/(agent+'-position.md'))
+            work = position_directory(d, agent, n)
+            meta, _ = pa.document(work/(agent+'-position.md'))
             pa.require(meta['run_id'] not in runs and meta['instance_id'] not in instances, 'debate reused run/instance')
             runs.add(meta['run_id']); instances.add(meta['instance_id'])
-        pa.require(row['differences'] == differences(bodies, scope), 'debate differences changed')
-        expected_status = 'agreed' if not row['differences'] and resolved(bodies, scope) else 'disagreed'
+        pa.require(row['differences'] == differences(bodies, scope, legacy), 'debate differences changed')
+        expected_status = 'agreed' if not row['differences'] and resolved(bodies, scope, legacy) else 'disagreed'
         pa.require(row['status'] == expected_status, 'debate round status changed')
         pa.require(json.loads((d/'status.json').read_text()) == row, 'round status receipt changed')
         previous = bodies
@@ -118,7 +174,7 @@ def verify_audit(directory, sid, base, scope, final, owner=None):
     if final is None:
         return bodies
     if audit['resolution'] == 'consensus':
-        pa.require(not differences(bodies, scope) and resolved(bodies, scope), 'debate has no consensus')
+        pa.require(not differences(bodies, scope, legacy) and resolved(bodies, scope, legacy), 'debate has no consensus')
         chosen = bodies['Codex']
         expected_selection = None
     else:
@@ -126,8 +182,8 @@ def verify_audit(directory, sid, base, scope, final, owner=None):
         expected_selection = selection(owner, sid, directory)
         pa.require(expected_selection is not None and expected_selection == audit['owner_selection'], 'unverified owner packet selection')
         chosen = bodies[{'A': 'Codex', 'B': 'Claude'}[expected_selection['choice']]]
-    pa.require(resolved(bodies, scope), 'latest positions have unresolved questions')
-    pa.require(final == proposal(audit['slice'], scope, chosen, base, pa.document(directory/'inputs.md')[0]),
+    pa.require(resolved(bodies, scope, legacy), 'latest positions have unresolved questions')
+    pa.require(final == proposal(audit['slice'], scope, chosen, base, pa.document(directory/'inputs.md')[0], legacy),
                'final differs from debate selection')
     return expected_selection
 
@@ -140,7 +196,8 @@ def verify_candidates(directory, sid, base, scope, audit, bodies):
                'owner candidate manifest changed')
     for choice, agent in (('A', 'Codex'), ('B', 'Claude')):
         pa.require((directory/('owner-'+choice+'.md')).read_text() ==
-                   proposal(audit['slice'], scope, bodies[agent], base, pa.document(directory/'inputs.md')[0]),
+                   proposal(audit['slice'], scope, bodies[agent], base, pa.document(directory/'inputs.md')[0],
+                            legacy=audit.get('protocol') is None),
                    'owner candidate differs from latest position')
 
 def inventory(directory):

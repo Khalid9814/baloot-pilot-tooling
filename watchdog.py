@@ -6,6 +6,9 @@ Calibration (36 h, 219 prep runs): median run 41 min, p90 63, max 102; PR #1712 
 import collections, datetime as dt, fcntl, glob, json, os, re, signal, subprocess, time
 from pathlib import Path
 A = "/home/khalid/work/baloot-autopilot3"; S = A + "/baloot-state"; W = S + "/watchdog"
+import sys
+if A + "/sup" not in sys.path:
+    sys.path.insert(0, A + "/sup")  # lesson 374: detectors import sup modules; never depend on detector order
 os.makedirs(W, exist_ok=True)
 now = dt.datetime.now(dt.timezone.utc)
 parse = lambda s: dt.datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)

@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import secrets
 import stat
+import subprocess
 import sys
 import time
 import urllib.error
@@ -18,6 +19,23 @@ from owner_channel import state_root, callback_answers
 
 CONFIG = Path('/home/khalid/.config/baloot-autopilot/telegram.env')
 TASKS = Path('/home/khalid/work/codex-tasks')
+SUP = Path(__file__).resolve().parent
+REPO = 'Khalid9814/baloot-platform'
+
+
+def pr_scope(question):
+    match = re.fullmatch(r'Add to EXPECTED_FILES for Khalid9814/baloot-platform #([1-9][0-9]*): (.+)\?', question)
+    if not match: return None
+    try: paths = json.loads(match[2])
+    except ValueError: return None
+    if not isinstance(paths, list) or not paths or not all(isinstance(p, str) for p in paths): return None
+    # Byte equality with the gate's canonical serializer is mandatory.
+    if question != f'Add to EXPECTED_FILES for {REPO} #{match[1]}: {json.dumps(sorted(paths))}?': return None
+    return dict(pr=int(match[1]), paths=paths)
+
+
+# Only canonical question bytes select an applier. Keys and typed replies do not.
+APPLIERS = ((pr_scope, 'apply_scope'),)
 
 
 class Refused(ValueError): pass
@@ -227,13 +245,133 @@ class Bridge:
                   f"raw_sha256={hashlib.sha256(raw).hexdigest()} question_sha256={q['question_sha256']}")
         receipt = record(self.ledger, self.chain, self.plan, q['key'], q['question'], pending['answer'], marker)
         q.update(status='answered', receipt=receipt, notification_pending=True)
+        q.setdefault('completion_pending', True)
         self.save(data)
         self.audit('recorded', update_id=uid, line=receipt['line'])
+        self.complete(data, q)
         self.notify(data, q)
+
+    def failure(self, event, q, reason):
+        self.audit(event, update_id=q['pending']['update_id'], line=q['receipt']['line'], reason=reason)
+        path = self.state.parent/'baloot-log.txt'
+        fd = os.open(path, os.O_APPEND | os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, 'a') as f:
+            f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} [owner-telegram] {event} ledger line {q['receipt']['line']}: {reason}\n")
+            f.flush(); os.fsync(f.fileno())
+
+    def command(self, args, **kwargs):
+        env = dict(os.environ, OWNER_CHAIN_PLAN=str(self.plan),
+                   OWNER_CHAIN_CHECKPOINT=str(self.checkpoint_path()))
+        result = subprocess.run(args, env=env, capture_output=True, text=True, **kwargs)
+        if result.returncode:
+            raise Refused(result.stderr.strip() or f'command failed rc={result.returncode}')
+        return result.stdout
+
+    def checkpoint_path(self):
+        from plan_owner import CHAIN
+        return CHAIN.checkpoint_path(self.chain)
+
+    def echo_checkpoint(self, data, q):
+        from plan_owner import CHAIN
+        text = self.chain.read_text()
+        plan = json.loads(self.plan.read_text()) if self.plan.exists() else CHAIN.seed_plan(text)
+        head = CHAIN.verify(text, CHAIN.inventory(self.ledger.read_text(), plan))
+        count = len(CHAIN.decode(text))
+        echo = q.get('echo')
+        if not echo or echo['head'] != head:
+            message = f"ledger line {q['receipt']['line']}\nblock count {count}\nhead {head}"
+            response = self.call('sendMessage', dict(chat_id=q['chat_id'], text=message))
+            if (type(response.get('message_id')) is not int or response['message_id'] <= 0 or
+                response.get('chat', {}).get('id') != q['chat_id'] or response.get('text') != message):
+                raise Refused('unexpected checkpoint echo identity/bytes')
+            q['echo'] = dict(head=head, blocks=count, message_id=response['message_id'])
+            self.save(data)  # a completed send can retry the checkpoint without resending
+        self.command([sys.executable, str(SUP/'owner-ledger-chain.py'), 'checkpoint',
+                      '--ledger', str(self.ledger), '--chain', str(self.chain), '--plan', str(self.plan),
+                      '--checkpoint', str(self.checkpoint_path()), '--expected-head', head,
+                      '--echo-reference', f"telegram message_id={q['echo']['message_id']}"], timeout=30)
+        q['checkpoint_recorded'] = True; self.save(data)
+        self.audit('checkpoint-recorded', line=q['receipt']['line'], head=head,
+                   message_id=q['echo']['message_id'])
+
+    def verify_scope(self, pr):
+        # Execute the SAME Python used by prep.sh owner_grant. Never source the
+        # live shell script (it starts work), and never maintain a second verifier.
+        source = (SUP.parent/'prep.sh').read_text()
+        start = "<<'PYGRANT'\n"; end = '\nPYGRANT\n'
+        if source.count(start) != 1 or source.count(end) != 1:
+            raise Refused('owner_grant Python boundary missing or ambiguous')
+        code = source.split(start, 1)[1].split(end, 1)[0]
+        self.command([sys.executable, '-', str(SUP), str(self.state), REPO, 'scope', str(pr), '', '',
+                      str(self.ledger), str(self.chain), '', '', '', ''], input=code, timeout=30)
+
+    def unhold(self, pr):
+        self.command(['bash', str(SUP/'unhold.sh'), str(pr), 'needs-fix'], timeout=240)
+
+    def apply_scope(self, data, q, fields):
+        pr = fields['pr']
+        marker = self.state/f'owner-scope-{pr}'
+        grant = dict(evidence_url=q['receipt']['reference'], operation='scope',
+                     paths=fields['paths'], pr=pr, repo=REPO)
+        atomic(marker, json.dumps(grant, sort_keys=True).encode())
+        self.verify_scope(pr)
+        self.audit('scope-verified', pr=pr, line=q['receipt']['line'])
+        escalation = self.state/f'ESCALATE-{pr}'
+        handled = self.state/f"ESCALATE-{pr}.handled-telegram-{q['pending']['update_id']}"
+        if escalation.is_symlink() or not escalation.is_file() or handled.exists() or handled.is_symlink():
+            raise Refused('regular open escalation required; handled destination must be absent')
+        # Persist before the external release. An interrupted release is ambiguous:
+        # never repeat it automatically after restart or unhold a new incident.
+        q.update(application='releasing', handled=str(handled)); self.save(data)
+        escalation.rename(handled); syncdir(self.state)
+        try: self.unhold(pr)
+        except Exception:
+            if not escalation.exists() and not escalation.is_symlink():
+                handled.rename(escalation); syncdir(self.state)
+            raise
+        q['application'] = 'applied'; self.save(data)
+        self.audit('scope-applied', pr=pr, line=q['receipt']['line'])
+
+    def complete(self, data, q):
+        if not q.get('checkpoint_recorded'):
+            try: self.echo_checkpoint(data, q)
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+                self.failure('checkpoint-failed', q, str(error))
+                return  # remains pending; no grant or release before completed echo
+        if q.get('application') is None:
+            if q['pending']['answer'] == 'لا':
+                q.update(application='refused', application_message='تم استلام الرفض؛ لم يُطبّق أي تغيير.')
+            else:
+                for recognize, method in APPLIERS:
+                    fields = recognize(q['question'])
+                    if fields is not None:
+                        try:
+                            getattr(self, method)(data, q, fields)
+                            q['application_message'] = f"تم تطبيق اعتماد نطاق PR #{fields['pr']} وإرساله للإصلاح."
+                        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+                            q.update(application='failed', application_message=f'تم استلام الاعتماد لكن تعذّر تطبيقه: {error}')
+                            self.failure('application-failed', q, str(error))
+                        break
+                else: q['application'] = 'recorded-only'
+        elif q['application'] == 'releasing':
+            reason = 'release interrupted; operator reconciliation required (automatic replay refused)'
+            q.update(application='failed', application_message='تم استلام الاعتماد لكن تعذّر تأكيد تطبيقه: '+reason)
+            self.failure('application-failed', q, reason)
+        q['completion_pending'] = False
+        q['result_notification_pending'] = 'application_message' in q
+        q['notification_pending'] = True
+        self.save(data)
 
     def notify(self, data, q):
         pending = q['pending']
         text = f"{q['question']}\n\nسُجّل: {pending['answer']}\nledger line {q['receipt']['line']}"
+        if q.get('application_message'): text += '\n'+q['application_message']
+        if q.get('result_notification_pending'):
+            try:
+                self.call('sendMessage', dict(chat_id=q['chat_id'], text=q['application_message']))
+                q['result_notification_pending'] = False; self.save(data)
+            except Refused:
+                self.audit('notification-failed', method='sendMessage', update_id=pending['update_id'])
         # The ledger is already durable. Notification failure never rolls it back.
         failed = False
         for method, payload in [
@@ -243,7 +381,7 @@ class Bridge:
             try: self.call(method, payload)
             except Refused:
                 failed = True; self.audit('notification-failed', method=method, update_id=pending['update_id'])
-        q['notification_pending'] = failed; self.save(data)
+        q['notification_pending'] = failed or q.get('result_notification_pending', False); self.save(data)
 
     def poll_once(self):
         self.connect()
@@ -251,7 +389,9 @@ class Bridge:
             data = self.load()
             for q in data['questions'].values():
                 if q['status'] == 'recording': self.finish(data, q)
-                elif q.get('notification_pending'): self.notify(data, q)
+                elif q['status'] == 'answered':
+                    if q.get('completion_pending'): self.complete(data, q)
+                    if q.get('notification_pending'): self.notify(data, q)
             updates = self.call('getUpdates', dict(offset=data['offset'], timeout=25,
                                 allowed_updates=['callback_query', 'message']))
             for update in updates:

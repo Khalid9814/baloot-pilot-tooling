@@ -6,25 +6,67 @@ set -uo pipefail
 D=/home/khalid/work/baloot-autopilot3; S=$D/baloot-state; R=Khalid9814/baloot-platform; LOG=$D/baloot-log.txt
 log() { echo "$(date -u +%FT%TZ) [baseline] $*" >> "$LOG"; }
 exec 9> "$D/.main-baseline.lock"; flock -n 9 || exit 0
+# A killed gate gets one retry on the existing timer, after shared-host pressure
+# subsides. Keep this receipt across setup/lock deferrals and service exits.
+read -r killed_head killed_attempts < <(python3 - "$S" <<'PY'
+import json, sys
+from pathlib import Path
+root=Path(sys.argv[1]); retry=root/'main-baseline-retry.json'
+try:
+    row=json.loads((retry if retry.exists() else root/'main-baseline-last-attempt.json').read_text())
+    count=row.get('killed_attempts', int(row.get('stage')=='gate' and row.get('rc')==137))
+    if count and not retry.exists():
+        # Adopt the pre-fix killed attempt before a later setup failure can
+        # replace last-attempt.json. The baseline lock serializes this writer.
+        import os
+        row['killed_attempts']=count
+        tmp=retry.with_suffix('.tmp');tmp.write_text(json.dumps(row));os.replace(tmp,retry)
+    if count==1 and row.get('stage')=='gate' and row.get('rc')==137:
+        (root/'ESCALATE-main-baseline').unlink(missing_ok=True)
+    print(row.get('head') or '-', count)
+except (OSError,ValueError,TypeError): print('-',0)
+PY
+)
+retry_ready() {
+  # Use the governor's validated atomic observation; stale/missing is not calm.
+  PYTHONPATH="$D/sup" python3 - "$S/load-level" <<'PY'
+import sys
+from governor_snapshot import snapshot
+try: ready=snapshot(sys.argv[1])['level']=='green'
+except (OSError,ValueError,KeyError,TypeError): ready=False
+raise SystemExit(0 if ready else 1)
+PY
+}
+if [ "$killed_attempts" = 1 ] && ! retry_ready; then
+  log "retry deferred: waiting for a fresh green governor observation"; exit 0
+fi
 # Reserve while idle; setup is bounded and capacity never owns the PR gate lock.
 exec 7> "$D/.gate.lock"
 if ! flock -n 7; then log "deferred: a PR gate holds the heavy-check lock"; exit 0; fi
 W=$(mktemp -d "$D/baloot-runs/baseline.XXXXXXXX") || exit 1
-stage=clone; sha=""; gate_rc=""; started=$(date -u +%FT%TZ)
+stage=clone; sha=""; gate_rc=""; started=$(date -u +%FT%TZ); preserve_attempt=0
 finish() {
   local result=$?
   trap - EXIT
+  [ "$preserve_attempt" = 0 ] || exit "$result"
   # ESCALATE-* is already consumed by watchdog R8. This is detection only.
-  python3 - "$S" "$W" "$stage" "$result" "$sha" "$started" "$gate_rc" <<'PY'
+  python3 - "$S" "$W" "$stage" "$result" "$sha" "$started" "$gate_rc" "$killed_attempts" <<'PY'
 import json, os, sys, time
 from pathlib import Path
-state,logs,stage,rc,head,started,gate_rc=sys.argv[1:]
+state,logs,stage,rc,head,started,gate_rc,killed_attempts=sys.argv[1:]
 root=Path(state); rc=int(rc)
 data=dict(stage=stage,rc=rc,head=head,logs=logs,started=started,finished=time.time(),gate_rc=gate_rc)
+retry=root/'main-baseline-retry.json'
+if stage=='gate' and rc==137:
+    count=int(killed_attempts)+1
+    data.update(killed_attempts=count,retry_pending=count==1)
+    tmp=retry.with_suffix('.tmp');tmp.write_text(json.dumps(data));os.replace(tmp,retry)
 path=root/'main-baseline-last-attempt.json';tmp=path.with_suffix('.tmp')
 tmp.write_text(json.dumps(data));os.replace(tmp,path)
 alert=root/'ESCALATE-main-baseline'
-if rc:
+if data.get('retry_pending'):
+    alert.unlink(missing_ok=True)
+elif rc:
     # Lesson 353: only incomplete setup/execution escalates; validated main
     # failures are recorded in main-baseline.json and the known-failure registry.
     alert.write_text(f"baseline stage={stage} rc={rc} gate_rc={gate_rc}; diagnostics: {logs}; previous valid baseline retained on infrastructure failure\n")
@@ -52,6 +94,12 @@ cd "$W/repo" || exit 1
 timeout -k 5 "$setup_timeout" git checkout -q --detach origin/main >> "$W/clone.log" 2>&1 || exit 1
 sha=$(timeout -k 5 "$setup_timeout" git rev-parse HEAD) || exit 1
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || exit 1
+if [ "$sha" != "$killed_head" ]; then
+  killed_attempts=0
+elif [ "$killed_attempts" -ge 2 ]; then
+  log "gate deferred: retry exhausted for ${sha:0:12}; escalation retained"
+  preserve_attempt=1; exit 0
+fi
 stage=npm-root
 timeout -k 5 "$setup_timeout" bash "$D/nm-cache.sh" "$W/repo" root > "$W/npm-ci.log" 2>&1 || { log "npm (root) failed"; exit 1; }
 stage=npm-api
@@ -59,9 +107,16 @@ timeout -k 5 "$setup_timeout" bash "$D/nm-cache.sh" "$W/repo/apps/api" api >> "$
 export VITEST_MAX_WORKERS=$(bash -c '. "$1" 2>/dev/null; echo "${VITEST_WORKERS:-4}"' _ "$S/load-level" 2>/dev/null || echo 4)
 export BALOOT_GATE_BASELINE_OUT="$W/baseline.json"
 stage=gate
+if [ "$killed_attempts" = 1 ] && ! retry_ready; then
+  log "retry deferred: governor capacity changed during setup"; preserve_attempt=1; exit 0
+fi
 flock -n 7 || { log "gate deferred: a PR started during setup"; exit 0; }
-# The outer bound also covers waiting for a devtools gate slot.
-nice -n 10 timeout -k 5 3600 /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate_slot_run.py -- timeout 3600 \
+# Bound the actual gate group, including TERM-resistant children. The outer
+# slot-wait guard must allow the runner's 30-second shutdown before forcing KILL.
+# The waiting shell preserves 137 when timeout kills its own process group;
+# otherwise the Python slot runner converts child.wait() == -9 into exit 247.
+nice -n 10 timeout --verbose -k 45 3660 /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate_slot_run.py -- \
+  bash -c 'timeout --verbose -k 5 3600 "$@"; result=$?; exit "$result"' baseline-gate \
   /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate.py "$W/repo" --base origin/main --baseline > "$W/gate.log" 2>&1
 gate_rc=$?
 flock -u 7; exec 7>&-
@@ -81,6 +136,7 @@ tmp.write_text(json.dumps(data));os.replace(tmp,dest)
 (root/'main-baseline-failing.txt').write_text(''.join(k+'\n' for k,v in steps.items() if v not in (0,None)))
 PY
 if [ "$?" != 0 ]; then log "baseline refused: invalid or incomplete result; previous baseline kept"; exit 1; fi
+rm -f "$S/main-baseline-retry.json"
 log "main baseline on ${sha:0:8}: gate rc=$gate_rc, $(grep -c . "$S/main-baseline-failing.txt") step(s) failing on main"
 # Owner DAILY-POLISH F2: exact failing test names from this validated clean-main run.
 _mk=$(/usr/bin/python3 "$D/sup/main-known-auto.py" "$sha" "$S/main-known-failures.auto.txt" "$W/gate.log" "$W"/gate-*-logs/*.log 2>&1) \

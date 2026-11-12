@@ -15,7 +15,7 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=@PILOT_ROOT@/baloot-state /home/khalid/work/codex-tasks
+ReadWritePaths=@PILOT_ROOT@/baloot-state @PILOT_ROOT@/baloot-log.txt @PILOT_ROOT@/.prep-claim.lock /home/khalid/work/codex-tasks
 # Read by Python at runtime after ownership/mode checks; never EnvironmentFile.
 StandardOutput=journal
 StandardError=journal

@@ -1,4 +1,5 @@
 """Dry-run receipt publication with a completed launcher and immutable packet bytes."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -8,11 +9,12 @@ import unittest
 ROOT=Path(__file__).resolve().parents[2]
 
 class PacketTests(unittest.TestCase):
-    def run_dryrun(self, verdict='SCOPE_OK', rc=0, mutate=False, configured_roots=False):
+    def run_dryrun(self, verdict=None, rc=0, mutate=False, configured_roots=False):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d); (p/'pilot/sup').mkdir(parents=True); (p/'pilot/rules').mkdir()
             (p/'pilot/rules/library-docs.md').write_text('fixture policy')
-            for helper in ('preparation_stage.py','pr_lifecycle.py','task_terminal.py','task_custody.py','claim_identity.py'):
+            for helper in ('preparation_stage.py','pr_lifecycle.py','task_terminal.py','task_custody.py','claim_identity.py',
+                           'packet_dryrun_verdict.py','packet_fields.py','packet_scope.py','nochange_preflight.py'):
                 (p/'pilot/sup'/helper).write_bytes((ROOT/'sup'/helper).read_bytes())
             (p/'pilot/sup/packet-hash.sh').write_bytes((ROOT/'sup/packet-hash.sh').read_bytes())
             (p/'packet').write_text('# PRIORITY TASK\nEXPECTED_FILES: src/a.ts\n')
@@ -20,7 +22,7 @@ class PacketTests(unittest.TestCase):
 from pathlib import Path
 prompt=sys.stdin.read()
 if os.environ['MUTATE']=='1': Path(os.environ['PACKET']).write_text('changed packet')
-Path(sys.argv[sys.argv.index('-o')+1]).write_text(os.environ['VERDICT']+'\\nchecked')
+Path(sys.argv[sys.argv.index('-o')+1]).write_text(os.environ['VERDICT'])
 sys.exit(int(os.environ['TOOL_RC']))
 ''')
             (p/'bin').mkdir()
@@ -30,6 +32,7 @@ sys.exit(int(os.environ['TOOL_RC']))
             script=(ROOT/'sup/packet-dryrun.sh').read_text().replace('/home/khalid/work/baloot-autopilot3',str(p/'pilot')).replace('/home/khalid/work/baloot-platform',str(p/'base'))
             if configured_roots: script=(ROOT/'sup/packet-dryrun.sh').read_text()
             (p/'dryrun.sh').write_text(script)
+            if verdict is None: verdict=json.dumps(dict(version=1,findings=[],notes=['checked']))
             env=dict(os.environ,PATH=str(p/'bin')+':'+os.environ['PATH'],VERDICT=verdict,TOOL_RC=str(rc),MUTATE=str(int(mutate)),PACKET=str(p/'packet'))
             state=p/'pilot/baloot-state'
             if configured_roots:
@@ -44,6 +47,7 @@ sys.exit(int(os.environ['TOOL_RC']))
         self.assertNotEqual(r.returncode,0,r.stdout+r.stderr); self.assertFalse(receipts)
 
     def test_f050_verdict_is_exact_unique_first_line(self):
+        # Former first-line tokens remain refusals under the stricter JSON contract.
         for token in ('SCOPE_OK_BUT_SCOPE_GAPS','SCOPE_OK\nSCOPE_GAPS','SCOPE_OK\nSCOPE_OK',' SCOPE_OK','SCOPE_OK extra'):
             with self.subTest(token=token):
                 r,receipts=self.run_dryrun(token)

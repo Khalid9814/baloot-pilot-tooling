@@ -57,7 +57,8 @@ def source_generation(root):
     import stat,subprocess
     root=Path(root);paths=[];pilot=root/'baloot-autopilot3'
     def local(path):
-        return (any(x.endswith(('.lock','.rlock','.mutex')) or '.lock.' in x or x.startswith('.gate.lock') for x in path.parts) or
+        # lesson 376: writer temp files (add-lesson mkstemp '.lesson-*', '*.tmp', '.*.tmp.*') are transient, never code inventory.
+        return (any(x.endswith(('.lock','.rlock','.mutex','.tmp')) or '.lock.' in x or x.startswith(('.gate.lock','.lesson-','.standing-lessons.')) or '.tmp.' in x for x in path.parts) or
             (len(path.parts)>2 and path.parts[:2]==('baloot-autopilot3','autoreview') and
              (path.parts[2] in {'done','logs','fullcheck','attempts','failed'} or (len(path.parts)>3 and path.parts[2]=='cloud' and path.parts[3] not in {'system.md','pool'}))))
     excluded={'baloot-state','baloot-runs','.git','node_modules','__pycache__'}

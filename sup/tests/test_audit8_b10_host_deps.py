@@ -16,10 +16,11 @@ class HostDependencies(unittest.TestCase):
                 tool = home / name
                 tool.parent.mkdir(parents=True, exist_ok=True)
                 if name.endswith('/flutter'):
-                    # Lesson 345: the worker resolves FLUTTER_ROOT outside PATH.
-                    # The health probe must avoid the online version check.
-                    tool.write_text('#!/bin/sh\n[ "$*" = "--no-version-check --version" ] || exit 9\n'
-                                    '[ "$FLUTTER_SUPPRESS_ANALYTICS" = true ] || exit 9\necho hidden-version\n')
+                    # Lessons 345/354: the worker resolves FLUTTER_ROOT outside PATH, and the probe
+                    # reads the SDK's own version record instead of starting the (slow) tool.
+                    tool.write_text('#!/bin/sh\nexit 9\n')
+                    cache = tool.parent / 'cache'; cache.mkdir()
+                    (cache / 'flutter.version.json').write_text('{"frameworkVersion": "3.44.1", "channel": "stable"}')
                 else:
                     tool.write_text('#!/bin/sh\necho hidden-version\n')
                 tool.chmod(0o755)
@@ -31,6 +32,15 @@ class HostDependencies(unittest.TestCase):
             self.assertIn('codex missing', result.stdout.splitlines())
             self.assertIn('flutter present', result.stdout.splitlines())
             self.assertIn(str(home/'development/flutter/bin/flutter'), result.stdout)
+
+    def test_flutter_without_version_record_is_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tool = Path(tmp) / 'development/flutter/bin/flutter'
+            tool.parent.mkdir(parents=True); tool.write_text('#!/bin/sh\necho 1\n'); tool.chmod(0o755)
+            (Path(tmp) / 'worker-bin').mkdir()
+            result = subprocess.run(['bash', str(SCRIPT)], env=dict(os.environ, HOME=tmp,
+                                    BALOOT_BIN_DIR=str(Path(tmp) / 'worker-bin')), text=True, capture_output=True, timeout=55)
+            self.assertIn('flutter missing', result.stdout.splitlines())
 
     def test_selected_runtime_is_executed_and_its_path_reported(self):
         for status in (0, 9):

@@ -22,7 +22,13 @@ for t in python3 strace socat bwrap node codex gh flutter; do
     case "$t" in strace|socat) option=-V ;; flutter) option='--no-version-check --version' ;; esac
     # Lesson 345: flutter --version waits on an online version check (>4 s offline); option words are fixed literals.
     # shellcheck disable=SC2086
-    if version=$(FLUTTER_SUPPRESS_ANALYTICS=true timeout -k 1 4 "$executable" $option 2>&1); then state=present; fi
+    if [ "$t" = flutter ]; then
+      # Lesson 354: starting the flutter tool takes more than 4 s when the host is loaded (load average 18 with
+      # parallel fixers), so the probe reported a present SDK as missing. The SDK records its own installed version;
+      # an executable launcher plus a readable version record proves the same thing without starting the tool.
+      _fv="$(dirname "$(dirname "$executable")")/bin/cache/flutter.version.json"
+      if version=$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));print("Flutter",d["frameworkVersion"],d.get("channel",""))' "$_fv" 2>&1); then state=present; fi
+    elif version=$(timeout -k 1 4 "$executable" $option 2>&1); then state=present; fi
   fi
   echo "$t $state"
   # Include the selected path and probe result without changing the status protocol.

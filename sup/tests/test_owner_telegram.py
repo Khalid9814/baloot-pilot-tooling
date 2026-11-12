@@ -268,6 +268,21 @@ class Telegram(unittest.TestCase):
                 with self.assertRaises(error) as raised: self.bridge.command(args)
             if code == 1: self.assertNotIsInstance(raised.exception, tg.ReleaseDeferred)
 
+    def test_unhold_records_exact_exit_and_stderr_in_audit_and_exception(self):
+        import subprocess
+        args = ['bash', str(SUP/'unhold.sh'), '1726', 'needs-fix']
+        for code, stderr in ((3, ''), (3, 'exact revision mismatch\nsecond line\n'),
+                             (1, 'GitHub outcome uncertain\n'), (0, 'diagnostic\n')):
+            with self.subTest(code=code, stderr=stderr), patch.object(tg.subprocess, 'run',
+                    return_value=subprocess.CompletedProcess(args, code, '', stderr)):
+                if code:
+                    with self.assertRaises(tg.Refused) as raised: self.bridge.command(args)
+                    self.assertIn(f'exit_code={code}', str(raised.exception))
+                    self.assertIn(stderr or '<empty>', str(raised.exception))
+                else: self.bridge.command(args)
+            row = json.loads((self.state/'owner-telegram.audit.jsonl').read_text().splitlines()[-1])
+            self.assertEqual(row, dict(event='unhold-result', pr=1726, exit_code=code, stderr=stderr))
+
     def test_happy_path_one_block_archive_offset_and_receipt(self):
         request = self.request()
         self.assertEqual(request['question_sha256'], hashlib.sha256(self.question.encode()).hexdigest())
@@ -850,6 +865,94 @@ class Telegram(unittest.TestCase):
         q = self.stored_question(r)
         self.assertEqual((q['application'], q['release_attempts'], q['completion_pending']), ('release-deferred', 3, False))
         self.assertEqual(len(self.extra_blocks()), 1)
+        self.assertTrue((self.state/'ESCALATE-1726').is_file())
+        self.assertIn('sync unavailable', q['application_message'])
+        self.assertIn('PR #1726', q['application_message'])
+        terminal = [p for m,p in self.transport.calls if m == 'sendMessage' and p['text'] == q['application_message']]
+        self.assertEqual(len(terminal), 1)
+
+    def test_exhausted_release_sends_exact_command_diagnostic_once_and_keeps_incident(self):
+        import subprocess
+        r = self.defer_continue()
+        before = (self.state/'pr-lifecycle-1726.json').read_bytes()
+        incident = (self.state/'ESCALATE-1726').read_bytes()
+        stderr = 'sync exact snapshot refused: expected_revision='+('a'*64)+'; received_revision='+('b'*64)+'\n'
+        run = subprocess.run
+        def command(args, **kwargs):
+            if args[:2] == ['bash', str(SUP/'unhold.sh')]:
+                return subprocess.CompletedProcess(args, 3, '', stderr)
+            return run(args, **kwargs)
+        with patch.object(tg.subprocess, 'run', side_effect=command):
+            for _ in range(5): self.bridge = self.make(); self.bridge.poll_once()
+        q = self.stored_question(r)
+        self.assertEqual(q['release_attempts'], 3)
+        self.assertFalse(q['completion_pending'])
+        self.assertIn('exit_code=3', q['application_message'])
+        self.assertIn(stderr, q['application_message'])
+        self.assertFalse(q['result_notification_pending'])
+        terminal = [p for m,p in self.transport.calls if m == 'sendMessage' and p['text'] == q['application_message']]
+        self.assertEqual(len(terminal), 1)
+        rows = [json.loads(line) for line in (self.state/'owner-telegram.audit.jsonl').read_text().splitlines()]
+        results = [row for row in rows if row['event'] == 'unhold-result']
+        self.assertEqual(len(results), 2)
+        self.assertTrue(all(row['exit_code'] == 3 and row['stderr'] == stderr for row in results))
+        self.assertEqual((self.state/'ESCALATE-1726').read_bytes(), incident)
+        self.assertFalse(list(self.state.glob('ESCALATE-1726.handled-telegram-*')))
+        self.assertEqual((self.state/'pr-lifecycle-1726.json').read_bytes(), before)
+        self.assertEqual(len(self.extra_blocks()), 1)
+
+    def test_exhausted_backfill_reports_once_without_callback_message(self):
+        r = self.defer_continue(); data = self.bridge.load()
+        q = data['questions'].pop(r['id']); q.pop('message_id')
+        data['continue_backfills'] = {q['receipt']['reference']: q}
+        self.bridge.save(data)
+        with patch.object(tg.Bridge, 'unhold', side_effect=tg.ReleaseDeferred('exact sync mismatch')):
+            for _ in range(5): self.bridge = self.make(); self.bridge.poll_once()
+        q = self.bridge.load()['continue_backfills'][q['receipt']['reference']]
+        self.assertEqual(q['release_attempts'], 3)
+        self.assertFalse(q['result_notification_pending'])
+        terminal = [p for m,p in self.transport.calls if m == 'sendMessage' and p['text'] == q['application_message']]
+        self.assertEqual(len(terminal), 1)
+        self.assertIn('exact sync mismatch', terminal[0]['text'])
+        self.assertTrue((self.state/'ESCALATE-1726').is_file())
+
+    def test_legacy_exhausted_release_recovers_own_audit_reason_without_fourth_attempt(self):
+        r = self.defer_continue(); data = self.bridge.load(); q = data['questions'][r['id']]
+        q.update(release_attempts=3, completion_pending=False, notification_pending=False,
+                 result_notification_pending=False, application_message='old generic exhausted message')
+        q.pop('release_error'); self.bridge.save(data)
+        reason = 'sync exact snapshot refused: expected_revision='+('a'*64)+'; received_revision='+('b'*64)
+        self.bridge.audit('release-deferred', line=q['receipt']['line'], update_id=q['pending']['update_id'], reason=reason)
+        # A newer diagnostic for another decision must not be attributed here.
+        self.bridge.audit('release-deferred', line=q['receipt']['line']+1, update_id=q['pending']['update_id'], reason='wrong decision')
+        with patch.object(tg.Bridge, 'unhold', side_effect=AssertionError('no fourth attempt')):
+            for _ in range(3): self.bridge = self.make(); self.bridge.poll_once()
+        q = self.stored_question(r)
+        self.assertEqual(q['release_attempts'], 3)
+        self.assertTrue(q['release_exhausted_notice'])
+        self.assertEqual(q['release_error'], reason)
+        self.assertIn(reason, q['application_message'])
+        terminal = [p for m,p in self.transport.calls if m == 'sendMessage' and p['text'] == q['application_message']]
+        self.assertEqual(len(terminal), 1)
+        self.assertTrue((self.state/'ESCALATE-1726').is_file())
+
+    def test_exhausted_notice_delivery_retries_after_restart_without_releasing_again(self):
+        r = self.defer_continue()
+        with patch.object(tg.Bridge, 'unhold', side_effect=tg.ReleaseDeferred('exact sync mismatch')) as release:
+            self.bridge.poll_once()
+            self.transport.failures = [tg.HTTPFailure(400)]
+            self.bridge.poll_once()
+        self.assertEqual(release.call_count, 2)
+        q = self.stored_question(r); text = q['application_message']
+        self.assertTrue(q['result_notification_pending'])
+        with patch.object(tg.Bridge, 'unhold', side_effect=AssertionError('no fourth attempt')):
+            for _ in range(3): self.bridge = self.make(); self.bridge.poll_once()
+        q = self.stored_question(r)
+        self.assertFalse(q['result_notification_pending'])
+        self.assertFalse(q['notification_pending'])
+        attempts = [p for m,p in self.transport.calls if m == 'sendMessage' and p['text'] == text]
+        self.assertEqual(len(attempts), 2)  # one refused send, one successful send
+        self.assertTrue((self.state/'ESCALATE-1726').is_file())
 
     def test_continue_deferred_release_cannot_release_changed_incident_epoch_or_receipt(self):
         for change in ('incident', 'epoch', 'receipt', 'stop'):

@@ -168,6 +168,101 @@ class ShellSync(unittest.TestCase):
                    LOCAL_WORK=str(root/'local'), REMOTE_WORK=str(root/'remote'))
         return root, script, env
 
+    def exact_fixture(self, d):
+        from code_generation import source_generation
+        root, script, env = self.fixture(d)
+        central = root/'remote/baloot-autopilot3/baloot-state'
+        worker = root/'local/baloot-autopilot3/baloot-state'
+        for name in ('evidence-7.md', 'guidance-7.md', 'owner-continue-7',
+                     'github-ci-only-7', 'owner-approved-github-7', 'no-light-gate-codes'):
+            (central/name).write_text('central authority')
+            (worker/name).write_text('stale worker authority')
+        (worker/'owner-scope-7').write_text('absent centrally')
+        (worker/'owner-grants').mkdir()
+        (worker/('owner-grants/continue-7-'+('a'*64)+'.json')).write_text('obsolete grant')
+        (worker/'ESCALATE-7').write_text('host-local incident')
+        (worker/'guidance-8.md').write_text('other PR')
+        requested = pr_revision(snapshot(central), 7)
+        generation = source_generation(root/'remote')['generation']
+        return root, script, env, central, worker, requested, generation
+
+    def test_exact_release_installs_requested_central_authority_then_attests(self):
+        with tempfile.TemporaryDirectory() as d:
+            root, script, env, central, worker, requested, generation = self.exact_fixture(d)
+            r = subprocess.run(['bash', '-c', script+f'\nrun_handler "ap3-sync 7 {requested} {generation}"'],
+                               env=env, capture_output=True, text=True, timeout=20)
+            self.assertEqual(r.returncode, 0, r.stdout+r.stderr)
+            row = json.loads((worker/'sync-result.json').read_text())
+            self.assertEqual(row['status'], 'ok')
+            self.assertEqual(row['pr_revisions']['7'], requested)
+            self.assertEqual(pr_revision(snapshot(worker), 7), requested)
+            self.assertEqual(pr_revision(snapshot(central), 7), requested)
+            self.assertEqual(row['code_generation'], generation)
+            self.assertFalse((worker/'owner-scope-7').exists())
+            self.assertFalse(list((worker/'owner-grants').iterdir()))
+            self.assertEqual((worker/'ESCALATE-7').read_text(), 'host-local incident')
+            self.assertEqual((worker/'guidance-8.md').read_text(), 'other PR')
+            self.assertEqual(json.loads((central/'sync-result.json').read_text()), row)
+            self.assertIn('SYNC-VERIFY OK', r.stdout)
+
+    def test_exact_release_recomputes_worker_revision_after_install_and_names_difference(self):
+        with tempfile.TemporaryDirectory() as d:
+            root, script, env, central, worker, requested, generation = self.exact_fixture(d)
+            # Alter one installed member immediately before receipt publication.
+            script += '''
+eval "$(declare -f ap3_exact_state | sed '1s/ap3_exact_state/ap3_real_exact_state/')"
+ap3_exact_state() {
+  ap3_real_exact_state "$@" || return
+  printf 'concurrent worker bytes' > "$LOCAL_WORK/baloot-autopilot3/baloot-state/evidence-7.md"
+}
+'''
+            r = subprocess.run(['bash', '-c', script+f'\nrun_handler "ap3-sync 7 {requested} {generation}"'],
+                               env=env, capture_output=True, text=True, timeout=20)
+            self.assertNotEqual(r.returncode, 0, r.stdout+r.stderr)
+            row = json.loads((worker/'sync-result.json').read_text())
+            self.assertEqual(row['status'], 'failed')
+            self.assertIn('differing files: evidence-7.md', row['reason'])
+            self.assertNotEqual(row['pr_revisions']['7'], requested)
+            self.assertNotIn('SYNC-VERIFY OK', r.stdout)
+            self.assertNotIn('"status": "ok"', r.stdout)
+            self.assertEqual((central/'evidence-7.md').read_text(), 'central authority')
+
+    def test_exact_release_refuses_stale_worker_generation_or_authority_rules(self):
+        for failure in ('generation', 'authority'):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as d:
+                root, script, env, central, worker, requested, generation = self.exact_fixture(d)
+                script += '\nap3_sync_code || exit\nap3_sync_code() { :; }\n'
+                if failure == 'generation':
+                    script += '''python3 - "$d/.ap3-current.json" <<'STALE'
+import json,sys
+from pathlib import Path
+p=Path(sys.argv[1]);row=json.loads(p.read_text());row['generation']='0'*64;p.write_text(json.dumps(row))
+STALE
+'''
+                else:
+                    script += '''echo '# older authority rules' >> "$LOCAL_WORK/baloot-autopilot3/sup/state_generation.py"
+'''
+                r = subprocess.run(['bash', '-c', script+f'\nrun_handler "ap3-sync 7 {requested} {generation}"'],
+                                   env=env, capture_output=True, text=True, timeout=20)
+                self.assertNotEqual(r.returncode, 0, r.stdout+r.stderr)
+                row = json.loads((worker/'sync-result.json').read_text())
+                self.assertEqual(row['status'], 'failed')
+                self.assertIn('code generation mismatch' if failure == 'generation' else 'state_generation.py authority code mismatch', row['reason'])
+                self.assertEqual((worker/'evidence-7.md').read_text(), 'stale worker authority')
+                self.assertNotIn('SYNC-VERIFY OK', r.stdout)
+
+    def test_plain_periodic_sync_keeps_two_way_evidence_exchange(self):
+        with tempfile.TemporaryDirectory() as d:
+            root, script, env = self.fixture(d)
+            worker = root/'local/baloot-autopilot3/baloot-state'
+            central = root/'remote/baloot-autopilot3/baloot-state'
+            (worker/'evidence-7.md').write_text('new worker evidence')
+            r = subprocess.run(['bash', '-c', script+'\nrun_handler ap3-sync'], env=env,
+                               capture_output=True, text=True, timeout=20)
+            self.assertEqual(r.returncode, 0, r.stdout+r.stderr)
+            self.assertEqual((central/'evidence-7.md').read_text(), 'new worker evidence')
+            self.assertEqual(json.loads((worker/'sync-result.json').read_text())['status'], 'ok')
+
     def test_every_failed_phase_publishes_precise_reason(self):
         for phase in ('pack', 'snapshot', 'exchange', 'install', 'receive', 'decision_inventory.py', 'receipt'):
             with self.subTest(phase=phase), tempfile.TemporaryDirectory() as d:
@@ -248,6 +343,67 @@ ap3_sync || exit
 
 
 class UnholdSync(unittest.TestCase):
+    def test_exact_sync_refusal_explains_mismatch_without_labels_or_raw_receipt(self):
+        from sup.tests.c2_fixture_runtime import install as runtime
+        for failure in ('revision', 'generation', 'stale', 'failed', 'duplicate', 'malformed'):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as d:
+                root = Path(d); pilot = root/'baloot-autopilot3'; state = pilot/'baloot-state'
+                state.mkdir(parents=True); runtime(pilot/'sup')
+                (state/'evidence-7.md').write_text('unchanged authoritative evidence')
+                commands = root/'codex-tasks/sknana-cmd'; commands.mkdir(parents=True)
+                bins = root/'bin'; bins.mkdir()
+                for name, body in {'git': 'echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n',
+                                   'gh': 'touch "$TEST_LABEL_WRITES"\n'}.items():
+                    p = bins/name; p.write_text('#!/bin/bash\n'+body); p.chmod(0o755)
+                sleeper = bins/'sleep'
+                sleeper.write_text('#!'+sys.executable+'\n'+'''import json,os,time
+from pathlib import Path
+failure=os.environ['TEST_FAILURE']
+for command in Path(os.environ['TEST_COMMANDS']).glob('*.cmd'):
+    _,pr,revision,generation=command.read_text().split()
+    row=dict(version=1,status='ok',observed=time.time(),state_revision='a'*64,
+             code_generation=generation,pr_revisions={pr:revision},reason='PRIVATE_RECEIPT_TEXT')
+    if failure=='revision':row['pr_revisions'][pr]='b'*64
+    elif failure=='generation':row['code_generation']='c'*64
+    elif failure=='stale':row['observed']-=601
+    elif failure=='failed':row['status']='failed'
+    line='SYNC-RESULT: '+json.dumps(row)+'\\n'
+    if failure=='duplicate':line+=line
+    elif failure=='malformed':line='SYNC-RESULT: {\\n'
+    command.with_suffix('.out').write_text(line)
+'''); sleeper.chmod(0o755)
+                script = root/'unhold.sh'
+                script.write_text((SUP/'unhold.sh').read_text().replace('/home/khalid/work', str(root)))
+                env = dict(os.environ, PATH=str(bins)+':'+os.environ['PATH'], TEST_COMMANDS=str(commands),
+                           TEST_FAILURE=failure, TEST_LABEL_WRITES=str(root/'labels'))
+                r = subprocess.run(['bash', str(script), '7'], env=env, capture_output=True, text=True, timeout=15)
+                self.assertEqual(r.returncode, 3, r.stdout+r.stderr)
+                self.assertFalse((root/'labels').exists())
+                self.assertIn('release deferred', r.stderr)
+                self.assertNotIn('PRIVATE_RECEIPT_TEXT', r.stderr)
+                if failure in ('duplicate', 'malformed'):
+                    self.assertIn('sync exact snapshot unavailable or malformed', r.stderr)
+                else:
+                    self.assertIn('sync exact snapshot refused for PR #7', r.stderr)
+                    request = next(commands.glob('*.cmd')).read_text().split()
+                    self.assertIn('expected_revision='+request[2], r.stderr)
+                    self.assertIn('expected_generation='+request[3], r.stderr)
+                    if failure=='revision': self.assertIn('received_revision='+('b'*64), r.stderr)
+                    elif failure=='generation': self.assertIn('received_generation='+('c'*64), r.stderr)
+                    elif failure=='stale': self.assertIn('required 0..600', r.stderr)
+                    else: self.assertIn('status=failed', r.stderr)
+
+    def test_release_lock_timeout_has_diagnostic(self):
+        from sup.tests.test_audit8_b9_shell import Unhold as Fixture
+        fixture = Fixture(); fixture.setUp()
+        try:
+            flock = fixture.root/'bin/flock'; flock.write_text('#!/bin/bash\nexit 1\n'); flock.chmod(0o755)
+            r = fixture.run_('7', 'prepared')
+            self.assertEqual(r.returncode, 3, r.stdout+r.stderr)
+            self.assertIn('prep claim lock timeout; release deferred', r.stderr)
+            self.assertFalse((fixture.root/'calls').exists())
+        finally: fixture.doCleanups()
+
     def test_bound_release_rejects_changes_even_before_first_sync_revision(self):
         import hashlib
         from sup.tests.test_audit8_b9_shell import Unhold as Fixture

@@ -52,8 +52,8 @@ fi
 
 # Share both the local selector lock and the cross-host claim mutex. A remote
 # claimant cannot appear between the worker check and the label replacement.
-exec 8> "${S%/baloot-state}/.prep-claim.lock"; flock -w 30 8 || exit 3
-exec 7> "$S/.claimlock.mutex"; flock -w 30 7 || exit 3
+exec 8> "${S%/baloot-state}/.prep-claim.lock"; flock -w 30 8 || { echo 'prep claim lock timeout; release deferred' >&2; exit 3; }
+exec 7> "$S/.claimlock.mutex"; flock -w 30 7 || { echo 'claim mutex timeout; release deferred' >&2; exit 3; }
 if [ -e "$S/claimlock-$pr" ] || [ -s "$S/working-$pr" ] ||
    grep -qx "$pr" "$S/sknana-working.txt" 2>/dev/null; then
   echo "PR #$pr has a worker/claim; release refused" >&2; exit 3
@@ -78,12 +78,29 @@ CONTINUE
 [ "$(python3 "${S%/baloot-state}/sup/state_generation.py" revision "$S" "$pr")" = "$revision" ] || { echo 'PR state changed during sync; release deferred' >&2; exit 3; }
 [ "$(python3 "${S%/baloot-state}/sup/state_generation.py" escalation-revision "$S" "$pr")" = "$escalation_revision" ] || { echo 'PR state changed during sync; release deferred' >&2; exit 3; }
 python3 - "$c.out" "$pr" "$revision" "${S%/baloot-state}/sup" "$expected_generation" <<'SYNC_FINAL' || exit 3
-import json,sys
+import json,math,re,sys,time
 from pathlib import Path
 sys.path.insert(0,sys.argv[4])
 from sync_result import success
-rows=[json.loads(l[len('SYNC-RESULT: '):]) for l in Path(sys.argv[1]).read_text().splitlines() if l.startswith('SYNC-RESULT: ')]
-sys.exit(0 if len(rows)==1 and success(rows[0],sys.argv[5],sys.argv[3],sys.argv[2]) else 1)
+try:
+    rows=[json.loads(l[len('SYNC-RESULT: '):]) for l in Path(sys.argv[1]).read_text().splitlines() if l.startswith('SYNC-RESULT: ')]
+    if len(rows)!=1:raise ValueError('expected exactly one SYNC-RESULT')
+    row=rows[0]
+    if success(row,sys.argv[5],sys.argv[3],sys.argv[2]):sys.exit(0)
+    # Only hashes, a finite age and protocol status enter stderr. Do not echo
+    # command output, receipt reason text or arbitrary malformed field values.
+    def digest(value):return value if isinstance(value,str) and re.fullmatch('[0-9a-f]{64}',value) else '<invalid>'
+    row=row if isinstance(row,dict) else {}
+    observed=row.get('observed');age=time.time()-observed if type(observed) in (int,float) else float('nan')
+    revisions=row.get('pr_revisions');revisions=revisions if isinstance(revisions,dict) else {}
+    status=row.get('status');status=status if status in ('ok','failed') else '<invalid>'
+    print(f'sync exact snapshot refused for PR #{sys.argv[2]}: status={status}; '
+          f'age_seconds={round(age,3) if math.isfinite(age) else "<invalid>"} (required 0..600); '
+          f'expected_generation={sys.argv[5]}; received_generation={digest(row.get("code_generation"))}; '
+          f'expected_revision={sys.argv[3]}; received_revision={digest(revisions.get(sys.argv[2]))}; release deferred',file=sys.stderr)
+except (OSError,ValueError,KeyError,TypeError,AttributeError):
+    print('sync exact snapshot unavailable or malformed; release deferred',file=sys.stderr)
+sys.exit(1)
 SYNC_FINAL
 labels=(--remove-label autopilot:hold --remove-label autopilot:escalated)
 for state in prepared needs-fix preparing ready; do

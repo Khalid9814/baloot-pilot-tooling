@@ -293,9 +293,16 @@ class Bridge:
         env = dict(os.environ, OWNER_CHAIN_PLAN=str(self.plan),
                    OWNER_CHAIN_CHECKPOINT=str(self.checkpoint_path()))
         result = subprocess.run(args, env=env, capture_output=True, text=True, **kwargs)
+        unhold = args[:2] == ['bash', str(SUP/'unhold.sh')]
+        if unhold:
+            # This fixed local script reads release state, never Telegram config
+            # or credentials. Keep its diagnostic, including an empty stderr.
+            self.audit('unhold-result', pr=int(args[2]), exit_code=result.returncode, stderr=result.stderr)
         if result.returncode:
-            if result.returncode == 3 and args[:2] == ['bash', str(SUP/'unhold.sh')]:
-                raise ReleaseDeferred(result.stderr.strip() or 'release deferred before label mutation')
+            if unhold:
+                reason = f'unhold.sh exit_code={result.returncode}; stderr={result.stderr or "<empty>"}'
+                if result.returncode == 3: raise ReleaseDeferred(reason)
+                raise Refused(reason)
             raise Refused(result.stderr.strip() or f'command failed rc={result.returncode}')
         return result.stdout
 
@@ -470,6 +477,30 @@ class Bridge:
                 raise
         self.release(data, q, pr, 'continue')
 
+    def release_deferred(self, q, error):
+        q.update(application='release-deferred', release_error=str(error),
+                 application_message=f'تم تسجيل الاعتماد؛ أُجّل التحرير وسيُعاد التحقق: {error}')
+        self.failure('release-deferred', q, str(error))
+
+    def exhausted_notice_pending(self, q):
+        return (q.get('application') == 'release-deferred' and q.get('release_attempts', 0) >= 3
+                and not q.get('release_exhausted_notice'))
+
+    def deferred_reason(self, q):
+        if q.get('release_error'): return q['release_error']
+        # Older pollers discarded the final diagnostic from the outbox message.
+        # Recover the last recorded reason for THIS decision, without a release.
+        try:
+            for line in reversed((self.state/'owner-telegram.audit.jsonl').read_text().splitlines()):
+                try: row = json.loads(line)
+                except ValueError: continue
+                if not isinstance(row, dict): continue
+                if (row.get('event') == 'release-deferred' and row.get('line') == q['receipt']['line']
+                        and row.get('update_id') == q['pending']['update_id'] and isinstance(row.get('reason'), str)):
+                    return row['reason']
+        except OSError: pass
+        return q.get('application_message', 'release diagnostic unavailable')
+
     def complete(self, data, q):
         if not q.get('checkpoint_recorded'):
             try: self.echo_checkpoint(data, q)
@@ -482,8 +513,7 @@ class Bridge:
                 self.release(data, q, fields['pr'], 'continue')
                 q['application_message'] = f"تم تطبيق اعتماد PR #{fields['pr']} وإرساله للإصلاح."
             except ReleaseDeferred as error:
-                q.update(application='release-deferred', application_message=f'تم تسجيل الاعتماد؛ أُجّل التحرير وسيُعاد التحقق: {error}')
-                self.failure('release-deferred', q, str(error))
+                self.release_deferred(q, error)
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
                 q.update(application='failed', application_message=f'تم استلام الاعتماد لكن تعذّر تطبيقه: {error}')
                 self.failure('application-failed', q, str(error))
@@ -499,8 +529,7 @@ class Bridge:
                             q['application_message'] = f"تم تطبيق اعتماد PR #{fields['pr']} وإرساله للإصلاح."
                         except ReleaseDeferred as error:
                             if method == 'apply_continue':
-                                q.update(application='release-deferred', application_message=f'تم تسجيل الاعتماد؛ أُجّل التحرير وسيُعاد التحقق: {error}')
-                                self.failure('release-deferred', q, str(error))
+                                self.release_deferred(q, error)
                             else:
                                 q.update(application='failed', application_message=f'تم استلام الاعتماد لكن تعذّر تطبيقه: {error}')
                                 self.failure('application-failed', q, str(error))
@@ -515,21 +544,28 @@ class Bridge:
             self.failure('application-failed', q, reason)
         q['completion_pending'] = self.deferred_continue(q)
         if q.get('application') == 'release-deferred' and not q['completion_pending']:
-            q['application_message'] = 'تم حفظ الاعتماد؛ بقي التحرير مؤجلاً بعد ثلاث محاولات. يلزم فحص المزامنة.'
+            pr = continue_grant(q['question'])['pr']
+            reason = self.deferred_reason(q)
+            q.update(release_error=reason, release_exhausted_notice=True)
+            q['application_message'] = (f"PR #{pr} — ledger line {q['receipt']['line']}: "
+                f'تم حفظ الاعتماد؛ بقي التحرير مؤجلاً بعد ثلاث محاولات والتصعيد مفتوح. السبب: {reason}')
         q['result_notification_pending'] = 'application_message' in q
         q['notification_pending'] = True
         self.save(data)
 
-    def notify(self, data, q):
-        pending = q['pending']
-        text = f"{q['question']}\n\nسُجّل: {pending['answer']}\nledger line {q['receipt']['line']}"
-        if q.get('application_message'): text += '\n'+q['application_message']
+    def notify_result(self, data, q):
         if q.get('result_notification_pending'):
             try:
                 self.call('sendMessage', dict(chat_id=q['chat_id'], text=q['application_message']))
                 q['result_notification_pending'] = False; self.save(data)
             except Refused:
-                self.audit('notification-failed', method='sendMessage', update_id=pending['update_id'])
+                self.audit('notification-failed', method='sendMessage', update_id=q['pending']['update_id'])
+
+    def notify(self, data, q):
+        pending = q['pending']
+        text = f"{q['question']}\n\nسُجّل: {pending['answer']}\nledger line {q['receipt']['line']}"
+        if q.get('application_message'): text += '\n'+q['application_message']
+        self.notify_result(data, q)
         # The ledger is already durable. Notification failure never rolls it back.
         failed = False
         # Ack failure used to retry the already successful edit forever, yielding
@@ -568,8 +604,9 @@ class Bridge:
             else:
                 if ref in backfills:
                     q = backfills[ref]
-                    if q.get('completion_pending'):
+                    if q.get('completion_pending') or self.exhausted_notice_pending(q):
                         self.complete(data, q)
+                    self.notify_result(data, q)
                     continue
                 q = dict(question=pair[2], receipt=r, chat_id=self.chat, completion_pending=True,
                          pending=dict(update_id='ledger-'+str(r['line']), answer=pair[3]))
@@ -585,6 +622,7 @@ class Bridge:
                 self.audit('continue-refused', line=r['line'], reason='non-canonical-question')
             else:
                 self.complete(data, q)
+            self.notify_result(data, q)
             self.save(data)
 
     def ask_stopped_continuations(self):
@@ -603,7 +641,7 @@ class Bridge:
             for q in data['questions'].values():
                 if q['status'] == 'recording': self.finish(data, q)
                 elif q['status'] == 'answered':
-                    if q.get('completion_pending') or self.deferred_continue(q): self.complete(data, q)
+                    if q.get('completion_pending') or self.deferred_continue(q) or self.exhausted_notice_pending(q): self.complete(data, q)
                     if q.get('notification_pending'): self.notify(data, q)
             self.backfill_continuations(data)
             updates = self.call('getUpdates', dict(offset=data['offset'], timeout=25,

@@ -25,6 +25,11 @@ def staging_choice(sid, answer):
                         re.escape(STAGING[sid]) + r'\s+(?:at\s+)?([0-9a-f]{40})', answer, re.I)
 
 
+def identity_ext(sid,slices):
+    """Pre-plan slices and external tasks use the external PR identity rules."""
+    return sid not in slices or slices[sid].get('packet_state')=='PRE_PLAN_OPEN'
+
+
 class Completion:
     def __init__(self,plan,records,provider):
         self.plan=plan;self.records=records;self.provider=provider
@@ -152,7 +157,7 @@ class Completion:
             elif row and row['outcome']=='NOT_NEEDED':result=False
             elif s.get('split_children'):result=all(self.done(child) for child in s['split_children'])
             elif s['kind']=='PR':
-                ext=s.get('packet_state')=='PRE_PLAN_OPEN'
+                ext=identity_ext(sid,self.slices)
                 hits=[p for p in self.merged if identifies(p,sid,ext,p.get('task_marker')) and not self.provider.reverted(p['number'])]
                 if len(hits)>1:raise ValueError('ambiguous merged PRs for '+sid)
                 result=len(hits)==1 and self.identity_for(hits[0]['number'])==sid and complete(self.provider.pr(hits[0]['number']),s,self,ext=ext)
@@ -222,9 +227,10 @@ class Completion:
         self.visiting.add(key)
         try:
             s=self.task_for(code)
-            hits=[p for p in ([pr] if pr else self.merged) if identifies(p,code,True,p.get('task_marker')) and not self.provider.reverted(p['number'])]
+            ext=identity_ext(code,self.slices)
+            hits=[p for p in ([pr] if pr else self.merged) if identifies(p,code,ext,p.get('task_marker')) and not self.provider.reverted(p['number'])]
             if len(hits)!=1 or self.identity_for(hits[0]['number'])!=code:return False
-            return complete(self.provider.pr(hits[0]['number']),s,self,ext=True)
+            return complete(self.provider.pr(hits[0]['number']),s,self,ext=ext)
         except (ValueError,KeyError,TypeError,OSError) as e:
             self.problems[code]=str(e);return False
         finally:self.visiting.discard(key)
@@ -237,7 +243,7 @@ class Completion:
         # Hydrate full PRs for the same title/body/branch/marker identity contract.
         try:
             hits=[self.provider.pr(p['number']) for p in self.provider.open_prs]
-            hits=[p for p in hits if identifies(p,sid,sid not in self.slices,p.get('task_marker'))]
+            hits=[p for p in hits if identifies(p,sid,identity_ext(sid,self.slices),p.get('task_marker'))]
             return (len(hits)==1 and resolve_identity(hits[0],self.plan,self.queue_tasks())==sid and
                     ready(hits[0],self.provider))
         except (ValueError,KeyError,TypeError,OSError):return False
@@ -274,7 +280,7 @@ class Completion:
 
     def merge_ready(self,n):
         sid=self.identity_for(n);s=self.task_for(sid)
-        return complete(self.provider.pr(n),s,self,ext=sid not in self.slices,require_merged=False)
+        return complete(self.provider.pr(n),s,self,ext=identity_ext(sid,self.slices),require_merged=False)
 
     def admission_problem(self,s):
         try:return self._admission_problem(s)
@@ -323,7 +329,7 @@ class Completion:
         try:
             if isinstance(pr_or_sid,int):pr=self.provider.pr(pr_or_sid)
             else:
-                hits=[p for p in self.provider.open_prs if identifies(p,pr_or_sid,True,p.get('task_marker'))]
+                hits=[p for p in self.provider.open_prs if identifies(p,pr_or_sid,identity_ext(pr_or_sid,self.slices),p.get('task_marker'))]
                 if len(hits)!=1:return False
                 pr=self.provider.pr(hits[0]['number'])
             from plan_pr import merge_record
@@ -343,9 +349,9 @@ class Completion:
 
 
 def resolve_identity(pr,plan,registered):
-    slices={s['slice_id'] for s in plan['slices']}
-    adopted=slices|set(plan.get('ext_sources',{}))
-    hits=[sid for sid in [*adopted,*registered] if identifies(pr,sid,sid not in slices,pr.get('task_marker'))]
+    slices={s['slice_id']:s for s in plan['slices']}
+    adopted=set(slices)|set(plan.get('ext_sources',{}))
+    hits=[sid for sid in [*adopted,*registered] if identifies(pr,sid,identity_ext(sid,slices),pr.get('task_marker'))]
     if len(hits)!=1:raise ValueError('missing/ambiguous task identity for #'+str(pr['number']))
     return hits[0]
 

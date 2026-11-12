@@ -480,10 +480,12 @@ def main():
                                 pass
                 if options.profile == 'position':
                     import io
+                    # Lesson 356: every identity field is given verbatim; 'author' was the only one left to the model, and the
+                    # Claude writer chose "claude", which the exact author binding refuses.
                     instructions = ('You are a FRESH independent '+config['position_agent']+' packet position writer. '
                         'Use only inputs.md and the clean repo at its base, plus documentation/registry lookups. '
                         'Never read other positions, candidates or GitHub packet text. Read repo/AGENTS.md and docs/agents. '
-                        'Return a Markdown document beginning with a fenced json record containing author, fresh:true, '
+                        'Return a Markdown document beginning with a fenced json record containing author:'+config['position_agent']+' (exactly this spelling), fresh:true, '
                         'role:independent-position, attestation:written from inputs.md only; I have not read any packet, '
                         'inputs_sha256:'+config['position']['inputs_sha256']+', run_id:'+run_id+', instance_id:'+config['instance_id']+', '
                         'The pilot supplies time; omit that field. Then provide exact files, approach, risks, SAFETY_CHECK, VERIFICATION, README_IMPACT, '

@@ -24,6 +24,71 @@ def record(values):
 
 
 class StateSync(unittest.TestCase):
+    def test_central_epoch_transaction_is_replicated_during_worker_custody(self):
+        # prep.lifecycle() executes on central even for sknana slots. Neither
+        # the epoch nor its compatibility count is an output of the local slot.
+        for marker in ('claimlock-1726', 'working-1726'):
+            with self.subTest(marker=marker), tempfile.TemporaryDirectory() as d:
+                state = Path(d)
+                (state/marker).mkdir()
+                (state/'pr-lifecycle-1726.json').write_text('old epoch')
+                (state/'nochange-count-1726').write_text('3\n')
+                (state/'evidence-1726.md').write_text('worker evidence')
+                before = snapshot(state)
+                incoming = record({'pr-lifecycle-1726.json': b'continued epoch',
+                                   'nochange-count-1726': b'0\n',
+                                   'evidence-1726.md': b'central evidence'})
+                install(state, incoming, before)
+                self.assertEqual((state/'pr-lifecycle-1726.json').read_bytes(), b'continued epoch')
+                self.assertEqual((state/'nochange-count-1726').read_bytes(), b'0\n')
+                self.assertEqual((state/'evidence-1726.md').read_text(), 'worker evidence')
+                self.assertEqual(json.loads((state/'state-generation.json').read_text())['deferred'],
+                                 ['evidence-1726.md'])
+
+    def test_central_epoch_deletion_and_destination_race_keep_existing_guards(self):
+        for name in ('pr-lifecycle-1726.json', 'nochange-count-1726'):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as d:
+                state = Path(d); (state/'claimlock-1726').mkdir()
+                path = state/name; path.write_bytes(b'old')
+                before = snapshot(state)
+                path.write_bytes(b'concurrent central replica')
+                with self.assertRaisesRegex(ValueError, 'destination revision changed during transfer: '+name):
+                    install(state, record({name: b'new'}), before, exact_pr=1726)
+                self.assertEqual(path.read_bytes(), b'concurrent central replica')
+                before = snapshot(state)
+                install(state, dict(record({}), deleted=[name]), before, exact_pr=1726)
+                self.assertFalse(path.exists())
+                self.assertTrue((state/'claimlock-1726').is_dir())
+
+    def test_retained_1726_exact_revision_hash_fixture(self):
+        # Hash inventory retained with the failing 78164784... request. Only
+        # replacing the lifecycle hash with the pre-L3000 bytes yields 97ed2488....
+        hashes = {
+            'evidence-1726.md': '14fe90a1f54f038adfce998ea5aa8a58203f3db02bb678fe3a9233eede119a53',
+            'fix-round-limit': 'f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06',
+            'fixcount-1726': '917df3320d778ddbaa5c5c7742bc4046bf803c36ed2b050f30844ed206783469',
+            'focus-only.txt': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+            'github-ci-only-1726': '1ba00c2d6d087128893fee9a3aa0d4c76a377fb75db3caacc1686d13869330dd',
+            'guidance-1726.md': '50d45a85c347170707fab4255a11dd925c0de3f7ce248b8356750716c18cf3ee',
+            'last-block-1726.md': 'e5cbd686510023e9d112d0f4a8b2cc219a18a66d98b82c3723b74d320fca93f1',
+            'no-light-gate-codes': 'ac9a5a3db26d697db0785625767c56907e717173311dca12306c1eaba81e7e26',
+            'nochange-count-1726': '9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa',
+            'nochange-real-1726': '9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa',
+            'nochange-sig-1726': '83c9e3064dff73a9573f022fd8c4740e828fdcc98c261323ebea9e35ebcbee24',
+            'owner-continue-1726': 'dcc8a89bc0bb7d52259b39c9c609738c9a223ba3b4509177961704fe46ea6274',
+            'owner-grants/continue-1726-22ecaeb9ec4feead753eda289f3d9f1043ab22f314727c16d626e9ae212d3aee.json': 'dcc8a89bc0bb7d52259b39c9c609738c9a223ba3b4509177961704fe46ea6274',
+            'owner-grants/continue-1726-97c18af9fb67487d9c1b51bf62939e0b2086ec466ee8b3a69af00056b9cc8488.json': 'd318c0587bc22cc31deb86f3eaf393189f6efd6912b1886a119221d7aea80930',
+            'owner-grants/scope-1726-89041542a32d658812686037c2900e0ee93907c57e862ef37cba1e49867ca47d.json': 'd63120c3af4fe11e88584bea6b2475ea2ff5fea86d5f538fe03045856efafdd3',
+            'owner-grants/scope-1726-d01aed2d17d86aacc438ce22f0733207a49e880b683e6862f55fdec56c30482d.json': 'd4f4e31117a5ac96b414702b906373e39a7de629090535d6edfb7fc0cdbf40e2',
+            'owner-preapproved-github.tsv': '059de8e4941fd1e07371d5698ea9f9d79f3584361ef325ad528e672790e8085f',
+            'owner-scope-1726': 'd63120c3af4fe11e88584bea6b2475ea2ff5fea86d5f538fe03045856efafdd3',
+            'pr-lifecycle-1726.json': 'b0bdabae0d14ee7a5ad6c413864c220e95a9c9879e9acd98d93fad9da4eae5aa',
+        }
+        retained = dict(files={n: dict(sha256=digest) for n, digest in hashes.items()})
+        self.assertEqual(pr_revision(retained, 1726), '78164784ce9bb5640f4842ccfb19744b5a85be42c4e717422bf7a4fa294338c4')
+        retained['files']['pr-lifecycle-1726.json']['sha256'] = '803c122133be73c6a859c4d3b48e5cfaf74acd2627692497a32dfa8a5441180d'
+        self.assertEqual(pr_revision(retained, 1726), '97ed2488658cb96448d21ef596378cee2b75c997870c317bdf118f0e3198067f')
+
     def test_release_revision_excludes_bookkeeping_and_other_pr_grants(self):
         base = record({'evidence-1726.md': b'evidence', 'owner-continue-1726': b'grant'})
         expected = pr_revision(base, 1726)
@@ -206,6 +271,64 @@ class ShellSync(unittest.TestCase):
             self.assertEqual((worker/'guidance-8.md').read_text(), 'other PR')
             self.assertEqual(json.loads((central/'sync-result.json').read_text()), row)
             self.assertIn('SYNC-VERIFY OK', r.stdout)
+
+    def test_retained_1726_epoch_mismatch_installs_during_worker_custody(self):
+        # Retained u1794520891215085769.out: 78164784... versus 97ed2488...,
+        # differing only in this pre-L3000 lifecycle. Keep the real JSON bytes;
+        # unrelated authority uses the small two-host fixture's bytes.
+        old = b'{"count": 3, "epoch": 0, "grant": "", "incident_sha256": "5f48cb3249071d92aadcac96c1082ae8ed26c4377e6102ac68f24b7aa6480125", "regate": "", "signature": "", "stopped": true}'
+        new = b'{"count": 0, "epoch": 1, "grant": "22ecaeb9ec4feead753eda289f3d9f1043ab22f314727c16d626e9ae212d3aee", "incident_sha256": "5f48cb3249071d92aadcac96c1082ae8ed26c4377e6102ac68f24b7aa6480125", "regate": "", "signature": "", "stopped": false}'
+        for marker in ('claimlock-1726', 'working-1726'):
+            with self.subTest(marker=marker), tempfile.TemporaryDirectory() as d:
+                from code_generation import source_generation
+                from state_generation import authoritative, selected
+                root, script, env = self.fixture(d)
+                central = root/'remote/baloot-autopilot3/baloot-state'
+                worker = root/'local/baloot-autopilot3/baloot-state'
+                for state in (central, worker):
+                    (state/'evidence-1726.md').write_text('same evidence')
+                    (state/'owner-continue-1726').write_text('L3000 continuation')
+                    (state/'nochange-count-1726').write_text('0\n')
+                (worker/'focus-only.txt').write_bytes((central/'focus-only.txt').read_bytes())
+                (central/'pr-lifecycle-1726.json').write_bytes(new)
+                (worker/'pr-lifecycle-1726.json').write_bytes(old)
+                (worker/marker).mkdir()
+                requested = pr_revision(snapshot(central), 1726)
+                self.assertNotEqual(pr_revision(snapshot(worker), 1726), requested)
+                self.assertTrue(selected('pr-lifecycle-1726.json'))
+                self.assertTrue(authoritative('pr-lifecycle-1726.json', 1726))
+                generation = source_generation(root/'remote')['generation']
+                r = subprocess.run(['bash', '-c', script+f'\nrun_handler "ap3-sync 1726 {requested} {generation}"'],
+                                   env=env, capture_output=True, text=True, timeout=20)
+                self.assertEqual(r.returncode, 0, r.stdout+r.stderr)
+                self.assertEqual((worker/'pr-lifecycle-1726.json').read_bytes(), new)
+                self.assertTrue((worker/marker).is_dir())
+                self.assertEqual(pr_revision(snapshot(worker), 1726), requested)
+                row = json.loads((worker/'sync-result.json').read_text())
+                self.assertEqual(row['status'], 'ok')
+                self.assertEqual(row['pr_revisions']['1726'], requested)
+                self.assertEqual(json.loads((central/'sync-result.json').read_text()), row)
+
+    def test_lifecycle_rewrite_after_exact_install_still_fails_with_its_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            root, script, env, central, worker, _, generation = self.exact_fixture(d)
+            (central/'pr-lifecycle-7.json').write_text('central epoch')
+            requested = pr_revision(snapshot(central), 7)
+            script += '''
+eval "$(declare -f ap3_exact_state | sed '1s/ap3_exact_state/ap3_real_exact_state/')"
+ap3_exact_state() {
+  ap3_real_exact_state "$@" || return
+  printf 'different epoch' > "$LOCAL_WORK/baloot-autopilot3/baloot-state/pr-lifecycle-7.json"
+}
+'''
+            r = subprocess.run(['bash', '-c', script+f'\nrun_handler "ap3-sync 7 {requested} {generation}"'],
+                               env=env, capture_output=True, text=True, timeout=20)
+            self.assertNotEqual(r.returncode, 0, r.stdout+r.stderr)
+            row = json.loads((worker/'sync-result.json').read_text())
+            self.assertEqual(row['status'], 'failed')
+            self.assertIn('differing files: pr-lifecycle-7.json', row['reason'])
+            self.assertNotEqual(row['pr_revisions']['7'], requested)
+            self.assertNotIn('SYNC-VERIFY OK', r.stdout)
 
     def test_exact_release_recomputes_worker_revision_after_install_and_names_difference(self):
         with tempfile.TemporaryDirectory() as d:

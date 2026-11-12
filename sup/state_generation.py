@@ -2,7 +2,7 @@
 
 The sender snapshots complete regular records; receiver stages and verifies every
 byte, then compares destination hashes to its pre-transfer baseline under the
-same mutex before replacing any file. Active PR custody excludes PR records.
+same mutex before replacing any file. Active PR custody excludes worker output.
 Policy decisions use decision_inventory's single immutable generation contract.
 """
 import base64,fcntl,hashlib,json,os,re,stat,sys,tempfile
@@ -15,6 +15,10 @@ EXCLUDED={'load-level','watchdog','.last-clean','.last-deep-clean','host-capacit
 EXCLUDED.update({'isolation','gh','gate-logs','git-config-guards','owner-telegram',
     'sknana-working.txt','sknana-working.json','host-deps-sknana.txt'})
 def two_way(name):return bool(re.match(r'(evidence|last-block|fixcount)-',name))
+def central_epoch(name):
+    # prep.lifecycle() routes even worker operations to the central transaction.
+    # Its epoch and compatibility count are replicas here, never slot output.
+    return bool(re.fullmatch(r'(?:pr-lifecycle-[0-9]+\.json|nochange-count-[0-9]+)',name))
 def selected(name):
     p=Path(name)
     return (bool(p.parts) and not p.is_absolute() and '..' not in p.parts and p.parts[0] not in EXCLUDED and
@@ -110,6 +114,10 @@ def install(state,incoming,baseline,exact_pr=None):
             current=snapshot(state);deferred=set()
             if exact_pr is not None:current=dict(current,files=dict(current['files'],**current.get('authority',{})))
             def owned(name):
+                # A local (including legacy) custody marker cannot veto a
+                # central epoch update. Keep conflict checks and revision hashes
+                # for these records, and custody protection for worker output.
+                if central_epoch(name):return False
                 if exact_pr is not None:return (state/('claimlock-'+str(exact_pr))).exists() or (state/('working-'+str(exact_pr))).exists()
                 match=re.search(r'(?:evidence|guidance|fixcount|owner-continue|lastclaim|last-block|pr-lifecycle|publication)-([0-9]+)',name)
                 return bool(match and ((state/('claimlock-'+match[1])).exists() or (state/('working-'+match[1])).exists()))

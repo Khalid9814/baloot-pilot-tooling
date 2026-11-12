@@ -2,6 +2,7 @@
 # Lesson 173: the ONLY way to append a standing lesson. Appends the next numbered lesson and triggers ap3-sync at once,
 # so khalidWorks and sknana never differ on rules/standing-lessons.md (a hand append after a sync raised a CRIT hash mismatch).
 # Usage: sup/add-lesson.sh "<lesson text without number>"
+# Metadata JSON is an index, or {"index": ..., "core": ..., "routing": ...}.
 # Metadata-only update: sup/add-lesson.sh --update-index <json> <author> <reviewer>
 set -euo pipefail
 D=/home/khalid/work/baloot-autopilot3; F=$D/rules/standing-lessons.md
@@ -52,10 +53,31 @@ def publish(path,data,mode=0o600):
 
 sys.path.insert(0,str(root/'sup'))
 from lesson_inventory import inventory as lesson_inventory, encoded_lesson
-from lesson_index import appended_index, load_json, validate_generation, FILES
+from lesson_index import appended_index, load_json, validate_generation, validate_index_update, metadata_review_hash, FILES
 
-def validate(text, index):
-    validate_generation(text, index, *(load_json(source.parent/name) for name in FILES[1:]))
+def validate(text, index, auxiliary=None):
+    validate_generation(text, index, *(auxiliary if auxiliary is not None else
+                                      [load_json(source.parent/name) for name in FILES[1:]]))
+
+def candidate():
+    value=load_json(metadata)
+    if isinstance(value,dict) and set(value)=={'index','core','routing'}:
+        return value['index'],[value['core'],value['routing']]
+    return value,None
+
+def validate_update(old,new,old_aux,new_aux,author,reviewer):
+    validate_index_update(old,new,author,reviewer)
+    for before,after,key in zip(old_aux,new_aux,('rules','routes')):
+        if before['schema_version']>after['schema_version']:
+            raise ValueError('lesson metadata schema downgrade refused')
+        previous={item['id']:item for item in before[key]}
+        for item in after[key]:
+            if item!=previous.get(item['id']):
+                review=item['review']
+                if review['author']!=author or review['reviewer']!=reviewer:
+                    raise ValueError('core/route review must match writer identities')
+                if key=='rules' and review['source_sha256']!=metadata_review_hash(item,{row['id']:row for row in new['lessons']}):
+                    raise ValueError('changed core requires current source-bound review')
 
 def inventory(data):return lesson_inventory(data)[-1][0]
 
@@ -66,8 +88,9 @@ def identity(record):
 def finish(record):
     base={'version','id','text','number','before','after','mode','date'}
     extra={'operation','index_before','index_after','index_mode','author','reviewer'}
-    if (not isinstance(record,dict) or record.get('version') not in (2,3) or
-        set(record)!=(base if record['version']==2 else base|extra) or
+    auxiliary={'aux_before','aux_after','aux_modes'}
+    if (not isinstance(record,dict) or record.get('version') not in (2,3,4) or
+        set(record)!=(base if record['version']==2 else base|extra|(auxiliary if record['version']==4 else set())) or
         not isinstance(record.get('before'),str) or
         not isinstance(record.get('after'),str) or not isinstance(record.get('text'),str) or
         record.get('id')!=identity(record)):
@@ -99,14 +122,25 @@ def finish(record):
                     index_mode=index_path.stat().st_mode & 0o777,author='',reviewer='')
         record['id']=identity(record)
         publish(pending,json.dumps(record,sort_keys=True))
-    validate(before,record['index_before']);validate(expected,record['index_after'])
+    old_aux=record.get('aux_before',[load_json(source.parent/name) for name in FILES[1:]])
+    new_aux=record.get('aux_after',old_aux)
+    if record['version']==4:
+        if (op!='update' or not isinstance(old_aux,list) or not isinstance(new_aux,list) or
+            len(old_aux)!=2 or len(new_aux)!=2 or not isinstance(record['aux_modes'],list) or len(record['aux_modes'])!=2):
+            raise ValueError('invalid auxiliary lesson transaction')
+        for name,old,new,mode in zip(FILES[1:],old_aux,new_aux,record['aux_modes']):
+            path=source.parent/name
+            if (type(mode) is not int or mode not in (0o600,0o640,0o644,0o660,0o664) or
+                mode!=path.stat().st_mode & 0o777 or load_json(path) not in (old,new)):
+                raise ValueError('core/routing changed outside pending transaction')
+    validate(before,record['index_before'],old_aux);validate(expected,record['index_after'],new_aux)
     if op=='append':
         if record['index_after']!=appended_index(before,record['index_before'],expected):
             raise ValueError('append changed lesson metadata')
-    elif (record['text'] or not isinstance(record['author'],str) or not record['author'].strip() or
-          not isinstance(record['reviewer'],str) or not record['reviewer'].strip() or
-          record['author'].strip()==record['reviewer'].strip()):
-        raise ValueError('metadata update requires distinct author and reviewer identities')
+    else:
+        if record['text'] or not isinstance(record['author'],str) or not isinstance(record['reviewer'],str):
+            raise ValueError('invalid metadata update identities')
+        validate_update(record['index_before'],record['index_after'],old_aux,new_aux,record['author'],record['reviewer'])
     if (type(record['index_mode']) is not int or record['index_mode'] not in (0o600,0o640,0o644,0o660,0o664) or
         record['index_mode']!=index_path.stat().st_mode & 0o777):
         raise ValueError('invalid lesson index mode')
@@ -118,7 +152,11 @@ def finish(record):
     if current!=record['after']:publish(source,record['after'],record['mode'])
     if load_json(index_path)!=record['index_after']:
         publish(index_path,json.dumps(record['index_after'],ensure_ascii=False,indent=2)+'\n',record['index_mode'])
-    # Validate both actual publications before exposing synchronization intent.
+    if record['version']==4:
+        for name,value,mode in zip(FILES[1:],new_aux,record['aux_modes']):
+            path=source.parent/name
+            if load_json(path)!=value:publish(path,json.dumps(value,ensure_ascii=False,indent=2)+'\n',mode)
+    # Validate all actual publications before exposing synchronization intent.
     validate(source.read_text(),load_json(index_path))
     if op=='update':
         # Retain the exact old/new values and review identities after recovery.
@@ -138,7 +176,8 @@ if pending.exists():
     record=load_json(pending);finish(record)
     if operation=='append' and record.get('operation','append')=='append' and record['text']==text:sys.exit(0)
     if (operation=='update' and record.get('operation')=='update' and
-        record['index_after']==load_json(metadata) and record['author']==author and record['reviewer']==reviewer):sys.exit(0)
+        record['index_after']==candidate()[0] and record.get('aux_after')==candidate()[1] and
+        record['author']==author and record['reviewer']==reviewer):sys.exit(0)
     allocated=inventory(source.read_text())+1
 
 before=source.read_text();number=inventory(before)+(operation=='append')
@@ -149,14 +188,17 @@ old_index=load_json(index_path);validate(before,old_index)
 stamp=datetime.now(timezone.utc).strftime('%Y-%m-%d')
 after=(before+'\n'+str(number)+'. '+encoded_lesson(text)+' ('+stamp+')\n' if operation=='append' else before)
 if inventory(after)!=number:raise ValueError('resulting lesson inventory invalid')
-new_index=appended_index(before,old_index,after) if operation=='append' else load_json(metadata)
-validate(after,new_index)
-if operation=='update' and (not author.strip() or not reviewer.strip() or author.strip()==reviewer.strip()):
-    raise ValueError('metadata update requires distinct author and reviewer identities')
+new_index,new_aux=(appended_index(before,old_index,after),None) if operation=='append' else candidate()
+validate(after,new_index,new_aux)
+old_aux=[load_json(source.parent/name) for name in FILES[1:]]
+if operation=='update':validate_update(old_index,new_index,old_aux,new_aux if new_aux is not None else old_aux,author,reviewer)
 record=dict(version=3,text=text,number=number,before=before,after=after,
             mode=source.stat().st_mode & 0o777,date=stamp,operation=operation,
             index_before=old_index,index_after=new_index,index_mode=index_path.stat().st_mode & 0o777,
             author=author,reviewer=reviewer)
+if new_aux is not None:
+    record.update(version=4,aux_before=old_aux,aux_after=new_aux,
+                  aux_modes=[(source.parent/name).stat().st_mode & 0o777 for name in FILES[1:]])
 record['id']=identity(record)
 publish(pending,json.dumps(record,sort_keys=True))
 finish(record)

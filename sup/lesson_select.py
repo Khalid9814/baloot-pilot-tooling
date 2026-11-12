@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
 """Read-only SHADOW lesson selection; no prompt consumer uses this module.
 
-Schema v1 admits only unreviewed, universal, full-text lessons and empty core
-and routing. It cannot authorize an omission. Reviewed routing/core delivery
-requires a separately reviewed schema extension, not a bypass of validation.
+Accepts conservative v1 and reviewed-metadata v2. Stale reviews always restore
+full-source inclusion. Validation failures stop selection without raw fallback.
 """
 import argparse
 import json
 from pathlib import Path
 
 try:
-    from .lesson_index import load_generation
+    from .lesson_index import load_generation, review_status, metadata_review_hash, ROLES, FLOWS
 except ImportError:
-    from lesson_index import load_generation
+    from lesson_index import load_generation, review_status, metadata_review_hash, ROLES, FLOWS
 
 
 ROLE_MAP = {'prep': 'implementer', 'baloot': 'implementer',
@@ -20,25 +19,69 @@ ROLE_MAP = {'prep': 'implementer', 'baloot': 'implementer',
 
 
 def _select(generation, role, flow):
-    """Select from an already validated snapshot (private, schema-v1 only)."""
+    """Core + matching route tags + all unreviewed/stale, then dependencies.
+
+    Full source is retained even for reviewed classifications. A replacement
+    must be directly reviewed, fresh AND included; a chain is never assumed to
+    cover its predecessors. Dependencies always win over supersession.
+    """
     index = generation['index']
-    selected = []
-    reasons = {}
-    for row in index['lessons']:
-        # Do not let narrowed applicability, tags or future routing silently
-        # hide unreviewed material. load_generation rejects those in v1 too.
-        if row['review_status'] != 'unreviewed':
-            raise ValueError('shadow selector requires schema-v1 unreviewed lessons')
-        selected.append(row['id'])
-        reasons[str(row['id'])] = ['unreviewed: retain full source']
-    if generation['core']['rules'] or generation['routing']['routes']:
-        raise ValueError('shadow selector requires schema-v1 empty core and routes')
-    text = index['preamble'] + ''.join(row['source_text'] for row in index['lessons'])
+    rows = {row['id']: row for row in index['lessons']}
+    applicability_role = ROLE_MAP.get(role, role if role in ROLES else None)
+    known = applicability_role is not None and flow in FLOWS
+    def applicable(app):
+        return ((applicability_role is None or applicability_role in app['roles']) and
+                (flow not in FLOWS or '*' in app['flows'] or flow in app['flows']))
+    routes = [route for route in generation['routing']['routes']
+              if known and applicable(route['applicability'])]
+    tags = {tag for route in routes for tag in route['tags']}
+    selected, reasons = set(), {}
+    def include(n, reason):
+        selected.add(n)
+        if reason not in reasons.setdefault(str(n), []):
+            reasons[str(n)].append(reason)
+    core_text = []
+    for item in generation['core']['rules']:
+        fresh = item['review']['source_sha256'] == metadata_review_hash(item, rows)
+        if fresh:
+            core_text.append(item['text'])
+        for n in item['source_ids']:
+            include(n, ('core:' if fresh else 'stale-core:') + item['id'])
+    for row in rows.values():
+        n = row['id']
+        status = review_status(row)
+        if status == 'unreviewed':
+            include(n, 'unreviewed: retain full source')
+        elif status == 'reviewed' and applicable(row['applicability']):
+            if not routes:
+                include(n, 'uncertain routing: retain full source')
+            elif tags.intersection(row['tags']):
+                include(n, 'matching route tags: ' + ','.join(sorted(tags.intersection(row['tags']))))
+    # Only direct fresh reviewed replacements can justify an omission. Adding
+    # conservative superseded entries cannot make another replacement eligible.
+    for row in rows.values():
+        if review_status(row) == 'superseded':
+            if not all(review_status(rows[n]) == 'reviewed' and n in selected
+                       for n in row['superseded_by']):
+                include(row['id'], 'superseded: replacement not reviewed and included')
+    pending = sorted(selected)
+    while pending:
+        n = pending.pop()
+        for dependency in rows[n]['dependencies']:
+            if dependency not in selected:
+                pending.append(dependency)
+            include(dependency, f'dependency:{n}')
+    ordered = [n for n in rows if n in selected]
+    omitted = [n for n in rows if n not in selected]
+    text = index['preamble']
+    if core_text:
+        text += '\nCORE\n' + '\n'.join(core_text) + '\nTASK RULES\n'
+    text += ''.join(rows[n]['source_text'] for n in ordered)
     manifest = dict(generation=generation['generation'], hashes=generation['hashes'],
-                    role=role, applicability_role=ROLE_MAP.get(role), flow=flow,
-                    routing='conservative: no reviewed classification',
-                    selected_ids=selected, omitted_ids=[], reasons=reasons,
-                    delivered_count=len(selected), archive_count=len(index['lessons']),
+                    role=role, applicability_role=applicability_role, flow=flow,
+                    routing=('reviewed routes' if routes else 'conservative: no reviewed classification'),
+                    selected_ids=ordered, omitted_ids=omitted, reasons=reasons,
+                    delivered_count=len(ordered), archive_count=len(rows),
                     delivered_bytes=len(text.encode('utf-8')),
                     archive_bytes=len(generation['text'].encode('utf-8')))
     return dict(text=text, manifest=manifest)

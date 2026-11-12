@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Lossless lesson metadata, conservative publication and shadow validation.
 
-Schema v1 deliberately accepts only unreviewed behaviour/full-text records,
-empty core and empty routes. It cannot authorize selection or exemptions.
+Schema v1 remains valid. Schema v2 permits independently reviewed routing
+and supersession, with exact source-bound review freshness. Delivery remains
+full-text; operative rewrites and enforcement exemptions are not admitted.
 Source hashes cover exact UTF-8 numbered blocks, including their separators.
 All roles and the '*' flow wildcard include supervisor maintenance and future
 flows; the flow catalog records today's isolation names, not a restriction.
-Selection and reviewed exemptions need a later schema extension.
+Core/routes use reviewed records; no prompt consumer is switched here.
 """
 import argparse
+import copy
 from contextlib import contextmanager
 import fcntl
 import hashlib
@@ -66,6 +68,102 @@ ROUTING_SCHEMA = record({
 })
 
 
+# Keep the v1 schemas closed and unchanged. Versions are validated per file:
+# v2 index + empty v1 core/routing permits an index-only, recoverable migration.
+def choices(values, minimum=1):
+    return {'type': 'array', 'minItems': minimum, 'uniqueItems': True,
+            'items': {'enum': values}}
+
+
+IDS = {'type': 'array', 'minItems': 1, 'uniqueItems': True,
+       'items': {'type': 'integer', 'minimum': 1}}
+NAME = {'type': 'string', 'pattern': r'^\S(?:.*\S)?$'}
+REVIEW_SCHEMA = record({'author': NAME, 'reviewer': NAME, 'batch_id': NAME,
+                        'source_sha256': HASH})
+APPLICABILITY_SCHEMA = record({'roles': choices(ROLES), 'flows': choices(['*', *FLOWS])})
+ENTRY_V2_SCHEMA = copy.deepcopy(ENTRY_SCHEMA)
+ENTRY_V2_SCHEMA['properties'].update({
+    'tags': choices(TAGS, 0), 'applicability': APPLICABILITY_SCHEMA,
+    'review_status': {'enum': ['unreviewed', 'reviewed', 'superseded']},
+    'superseded_by': dict(IDS, minItems=0),
+    'review': {'anyOf': [{'type': 'null'}, REVIEW_SCHEMA]},
+})
+ENTRY_V2_SCHEMA['required'] += ['superseded_by', 'review']
+INDEX_V2_SCHEMA = copy.deepcopy(INDEX_SCHEMA)
+INDEX_V2_SCHEMA['properties']['schema_version'] = {'const': 2}
+INDEX_V2_SCHEMA['properties']['lessons']['items'] = ENTRY_V2_SCHEMA
+CORE_RULE_SCHEMA = record({
+    'id': NAME, 'source_ids': IDS, 'text': NAME, 'rationale': NAME, 'review': REVIEW_SCHEMA,
+})
+CORE_V2_SCHEMA = record({'schema_version': {'const': 2},
+                         'rules': {'type': 'array', 'maxItems': 20, 'items': CORE_RULE_SCHEMA}})
+ROUTE_SCHEMA = record({'id': NAME, 'tags': choices(TAGS),
+                       'applicability': APPLICABILITY_SCHEMA, 'review': REVIEW_SCHEMA})
+ROUTING_V2_SCHEMA = copy.deepcopy(ROUTING_SCHEMA)
+ROUTING_V2_SCHEMA['properties']['schema_version'] = {'const': 2}
+ROUTING_V2_SCHEMA['properties']['routes'] = {'type': 'array', 'items': ROUTE_SCHEMA}
+
+
+def versioned_schema(value, v1, v2):
+    if not isinstance(value, dict) or type(value.get('schema_version')) is not int:
+        raise ValueError('invalid lesson metadata schema version')
+    return v2 if value['schema_version'] == 2 else v1
+
+
+def validate_review(review):
+    if any(value != value.strip() for value in review.values()):
+        raise ValueError('review values must not have surrounding whitespace')
+    if review['author'].casefold() == review['reviewer'].casefold():
+        raise ValueError('review requires distinct author and reviewer identities')
+
+
+def review_status(row):
+    """Publication hashes must match; a stale review merely loses omission power."""
+    if row['review_status'] == 'unreviewed':
+        return 'unreviewed'
+    return (row['review_status'] if row['review']['source_sha256'] == row['source_sha256']
+            else 'unreviewed')
+
+
+def metadata_review_hash(item, entries=None):
+    """Core review binds its text, rationale, citations AND exact cited sources.
+
+    Route review binds its complete predicate/tags. Lesson reviews instead bind
+    the exact source block. No metadata may supply executable verification code.
+    """
+    payload = {key: value for key, value in item.items() if key != 'review'}
+    if entries is not None:
+        payload['sources'] = [entries[n]['source_sha256'] for n in item['source_ids']]
+    return sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(',', ':')))
+
+
+def migrate_index(text, index):
+    """Lossless v1 -> v2 candidate; publish ONLY through add-lesson --update-index."""
+    validate_index(text, index)
+    result = copy.deepcopy(index)
+    if result['schema_version'] == 1:
+        result['schema_version'] = 2
+        for row in result['lessons']:
+            row.update(review=None, superseded_by=[])
+    validate_index(text, result)
+    return result
+
+
+def validate_index_update(before, after, author, reviewer):
+    """Tie changed classifications to the identities in the durable writer audit."""
+    if not author.strip() or not reviewer.strip() or author.strip().casefold() == reviewer.strip().casefold():
+        raise ValueError('metadata update requires distinct author and reviewer identities')
+    if before['schema_version'] > after['schema_version']:
+        raise ValueError('lesson metadata schema downgrade refused')
+    old = {row['id']: row for row in before['lessons']}
+    for row in after['lessons']:
+        if row != old.get(row['id']) and row['review_status'] != 'unreviewed':
+            review = row['review']
+            if (review['author'] != author or review['reviewer'] != reviewer or
+                    review_status(row) == 'unreviewed'):
+                raise ValueError('changed classification requires current source review by writer identities')
+
+
 def sha256(text):
     return hashlib.sha256(text.encode('utf-8')).hexdigest()
 
@@ -81,7 +179,7 @@ def parse_archive(text):
     return text[:starts[0].start()], blocks
 
 
-def bootstrap(text):
+def bootstrap(text, schema_version=SCHEMA_VERSION):
     preamble, blocks = parse_archive(text)
     index = dict(schema_version=SCHEMA_VERSION, source_sha256=sha256(text),
                  preamble=preamble, lessons=[dict(
@@ -90,12 +188,16 @@ def bootstrap(text):
                      state='behaviour', review_status='unreviewed', delivery='full-text',
                      dependencies=[], operative=[], coverage=[], enforcement=None,
                      replacement=None) for n, source in blocks])
+    if schema_version == 2:
+        return migrate_index(text, index)
+    if schema_version != 1:
+        raise ValueError('unsupported bootstrap schema version')
     validate_index(text, index)
     return index
 
 
-def empty_core():
-    return dict(schema_version=SCHEMA_VERSION, rules=[])
+def empty_core(schema_version=SCHEMA_VERSION):
+    return dict(schema_version=schema_version, rules=[])
 
 
 def appended_index(before, index, after):
@@ -105,7 +207,7 @@ def appended_index(before, index, after):
     New entries retain bootstrap's unreviewed, universal full-text delivery.
     """
     validate_index(before, index)
-    result = bootstrap(after)
+    result = bootstrap(after, index['schema_version'])
     previous = {row['id']: row for row in index['lessons']}
     for row in result['lessons']:
         if row['id'] in previous:
@@ -115,8 +217,8 @@ def appended_index(before, index, after):
     return result
 
 
-def empty_routing():
-    return dict(schema_version=SCHEMA_VERSION, vocabulary_version=1,
+def empty_routing(schema_version=SCHEMA_VERSION):
+    return dict(schema_version=schema_version, vocabulary_version=1,
                 tags=list(TAGS), roles=list(ROLES), flows=list(FLOWS), routes=[])
 
 
@@ -134,7 +236,7 @@ def render_archive(index):
 
 
 def validate_index(text, index):
-    validate_schema(index, INDEX_SCHEMA)
+    validate_schema(index, versioned_schema(index, INDEX_SCHEMA, INDEX_V2_SCHEMA))
     preamble, blocks = parse_archive(text)
     entries = index['lessons']
     ids = [entry['id'] for entry in entries]
@@ -150,20 +252,63 @@ def validate_index(text, index):
             raise ValueError(f'lesson {entry["id"]} source text/hash mismatch')
         if any(n not in ids for n in entry['dependencies']):
             raise ValueError(f'lesson {entry["id"]} has a dangling dependency')
-        graph[entry['id']] = entry['dependencies']
+        replacements = []
+        if index['schema_version'] == 2:
+            replacements = entry['superseded_by']
+            status = entry['review_status']
+            if status == 'unreviewed':
+                if entry['review'] is not None or replacements:
+                    raise ValueError('unreviewed lesson cannot carry review or supersession')
+            else:
+                if entry['review'] is None:
+                    raise ValueError('reviewed lesson requires a review record')
+                validate_review(entry['review'])
+                if not entry['tags']:
+                    raise ValueError('reviewed lesson requires routing tags')
+                if (status == 'superseded') != bool(replacements):
+                    raise ValueError('superseded lessons require explicit replacements only')
+            if any(n not in ids for n in replacements):
+                raise ValueError('dangling superseded_by lesson')
+            flows = entry['applicability']['flows']
+            if '*' in flows and flows != ['*']:
+                raise ValueError('wildcard applicability must stand alone')
+        graph[entry['id']] = entry['dependencies'] + replacements
     # Iterative removal avoids recursion limits even on large valid archives.
     remaining = set(ids)
     while remaining:
         ready = {n for n in remaining if not remaining.intersection(graph[n])}
         if not ready:
-            raise ValueError('lesson dependency cycle')
+            raise ValueError('lesson dependency/supersession cycle')
         remaining -= ready
 
 
 def validate_generation(text, index, core, routing):
     validate_index(text, index)
-    validate_schema(core, CORE_SCHEMA)
-    validate_schema(routing, ROUTING_SCHEMA)
+    validate_schema(core, versioned_schema(core, CORE_SCHEMA, CORE_V2_SCHEMA))
+    validate_schema(routing, versioned_schema(routing, ROUTING_SCHEMA, ROUTING_V2_SCHEMA))
+    if index['schema_version'] == 1 and (core['rules'] or routing['routes']):
+        raise ValueError('v1 lesson metadata cannot authorize core/routes')
+    entries = {row['id']: row for row in index['lessons']}
+    for items in (core['rules'], routing['routes']):
+        if len({item['id'] for item in items}) != len(items):
+            raise ValueError('duplicate core/route ID')
+        for item in items:
+            validate_review(item['review'])
+    if sum(len(item['text'].split()) for item in core['rules']) > 1200:
+        raise ValueError('core exceeds 1200 words')
+    for item in core['rules']:
+        if any(n not in entries for n in item['source_ids']):
+            raise ValueError('core has dangling source citations')
+        if (item['review']['author'].casefold() != 'supervisor' or
+                item['review']['reviewer'].casefold() != 'sol'):
+            raise ValueError('core requires supervisor author and Sol review')
+        # A stale core item is withheld by selection; its full sources survive.
+    for route in routing['routes']:
+        flows = route['applicability']['flows']
+        if '*' in flows and flows != ['*']:
+            raise ValueError('wildcard route must stand alone')
+        if route['review']['source_sha256'] != metadata_review_hash(route):
+            raise ValueError('route review hash mismatch')
 
 
 def unique_object(pairs):
@@ -222,12 +367,17 @@ def validate_files(rules):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('rules', type=Path, help='rules directory to validate (read only)')
+    parser.add_argument('--migrate-v2', action='store_true', help='emit lossless candidate JSON; does not write')
     args = parser.parse_args(argv)
     try:
+        if args.migrate_v2:
+            generation = load_generation(args.rules)
+            print(json.dumps(migrate_index(generation['text'], generation['index']), ensure_ascii=False, indent=2))
+            return 0
         count = validate_files(args.rules)
     except (OSError, ValueError, UnicodeError) as exc:
         parser.exit(1, f'lesson index invalid: {exc}\n')
-    print(f'lesson index valid: {count} lessons; stage-1 shadow metadata')
+    print(f'lesson index valid: {count} lessons; shadow metadata (v1/v2)')
     return 0
 
 

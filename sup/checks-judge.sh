@@ -8,13 +8,25 @@
 set -uo pipefail
 R=${R:-Khalid9814/baloot-platform}; sha=$1
 runs=$(gh api "repos/$R/actions/runs?head_sha=$sha&per_page=100" --paginate \
-  --jq '.workflow_runs[] | [.id, .workflow_id, .event, .created_at, .status, (.conclusion // ""), .name, .html_url] | @tsv' 2>/dev/null) || exit 2
+  --jq '.workflow_runs[] | [.id, .workflow_id, .event, .created_at, .status, (.conclusion // ""), .name, .html_url, .run_attempt] | @tsv' 2>/dev/null) || exit 2
+# Lesson 350: the jobs of a COMPLETED attempt of a workflow run never change (a re-run is a new attempt number).
+# Reading them again on every merge/prep tick (about 20 calls per judgement) drained the API budget, so they are
+# memoized per run id + attempt. Pending runs and the check-run/status lists are always read fresh.
+jobs_cache=$HOME/.cache/baloot-checks; mkdir -p "$jobs_cache" 2>/dev/null
 latest=$(printf '%s\n' "$runs" | awk -F'\t' 'NF {k=$2 "/" $3; if (!(k in t) || $4 > t[k]) {t[k]=$4; r[k]=$0}} END {for (k in r) print r[k]}')
-while IFS=$'\t' read -r id wf ev ca st co name url; do
+while IFS=$'\t' read -r id wf ev ca st co name url attempt; do
   [ -n "${id:-}" ] || continue
   if [ "$st" != completed ]; then printf '%s\t%s\t%s\t%s\n' "$name ($ev) / (workflow run)" "$st" "" "$url"; continue; fi
-  jobs=$(gh api "repos/$R/actions/runs/$id/jobs?per_page=100&filter=latest" --paginate \
-    --jq '.jobs[] | [.name, .status, (.conclusion // ""), .html_url] | @tsv' 2>/dev/null) || exit 2
+  jf="$jobs_cache/$id-${attempt:-x}.tsv"
+  if [[ "${attempt:-}" =~ ^[0-9]+$ ]] && [ -f "$jf" ] && [ ! -L "$jf" ]; then jobs=$(cat "$jf")
+  else
+    jobs=$(gh api "repos/$R/actions/runs/$id/jobs?per_page=100&filter=latest" --paginate \
+      --jq '.jobs[] | [.name, .status, (.conclusion // ""), .html_url] | @tsv' 2>/dev/null) || exit 2
+    # Memoize only a fully completed job list of a known attempt.
+    if [[ "${attempt:-}" =~ ^[0-9]+$ ]] && [ -n "$jobs" ] && ! printf '%s\n' "$jobs" | awk -F'\t' 'NF && $2 != "completed" {f=1} END {exit !f}'; then
+      printf '%s' "$jobs" > "$jf.$$" && mv -f "$jf.$$" "$jf"
+    fi
+  fi
   if [ -z "$jobs" ]; then printf '%s\t%s\t%s\t%s\n' "$name ($ev) / (no jobs)" completed "$co" "$url"; continue; fi
   printf '%s\n' "$jobs" | awk -F'\t' -v p="$name ($ev) / " 'NF {print p $1 "\t" $2 "\t" $3 "\t" $4}'
 done <<< "$latest"

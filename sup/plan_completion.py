@@ -130,14 +130,61 @@ class Completion:
                 if (not independent(review,a.get('author'),sid,row['evidence_sha256']) or
                     review.get('acceptance')!=s.get('acceptance')):return False
         if s.get('closure'):
-            # Census closure is always all generated children, never a verdict line.
-            children=[x for x in self.slices.values() if x.get('generated_by')==sid or x.get('mini_replan')==sid]
-            if not children or not all(self.done(x['slice_id']) for x in children):return False
+            if not self.closure(s,row):return False
         if s.get('split_children') and not all(self.done(x) for x in s['split_children']):return False
         if sid.startswith('OWN-MERGE-') and sid.endswith('-EXECUTED'):
             target=sid[len('OWN-MERGE-'):-len('-EXECUTED')]
             return self.done(target)
         return True
+
+    def closure(self,s,row):
+        """Typed evidence adapters for the adopted prose closures; unknown types refuse."""
+        sid=s['slice_id']
+        children=[x['slice_id'] for x in self.slices.values() if x.get('generated_by')==sid or x.get('mini_replan')==sid]
+        c=artifact(row,self.provider.read).get('closure',{})
+        if sid in {'LR076-ANSWERS-CHECK','LR075-POLICY-CHECK','LR081-ANSWERS-CHECK'}:
+            if children or c.get('type')!='owner_answer_search':return False
+            if c.get('result')=='answer_found':
+                target={'LR076-ANSWERS-CHECK':'OWN-LR076-ANSWER','LR075-POLICY-CHECK':'OWN-LR075-ANSWER','LR081-ANSWERS-CHECK':'OWN-LR081-ANSWER'}[sid]
+                return bool(self.provider.owner.answer(target,c['owner']))
+            return (c.get('result')=='none_found' and isinstance(c.get('question'),str) and bool(c['question'].strip()) and
+                    utc(c['asked_utc'])<=utc(row['utc_date']))
+        if sid in {'CIWIRE-3','WD2-V0','LR157-API-3-CHECK','LR131-BETA-TRIAGE'}:
+            keep=sid=='LR157-API-3-CHECK'
+            if c.get('type')!=('keep_or_moves' if keep else 'repair_census'):return False
+            if c.get('result')==('KEEP' if keep else 'no_gaps'):return not children
+            if c.get('result')!=('moves_proposed' if keep else 'repairs_required'):return False
+        elif sid not in {'SPLIT-VERIFY-PV2-CENSUS','SPLIT-VERIFY-SEATMAP-CENSUS','LR121-3-CENSUS','LR157-M5-CENSUS'} and s['closure']!='every generated child done':
+            return False
+        return bool(children) and all(self.done(child) for child in children)
+
+    def mechanical_not_needed(self,s):
+        """Close only the declared non-executed branch, using its actual evidence."""
+        declared=s.get('mechanical_not_needed');sid=s['slice_id'];p=self.provider
+        if not declared:return False
+        if sid=='B085-1R-REPLACE':
+            pr=p.pr(1714)
+            return bool(pr.get('number')==1714 and identifies(pr,'B085-1R',True) and pr.get('merged_at') and
+                        p.on_main(pr['merge_commit_sha']) and not p.reverted(1714))
+        if sid in {'OWN-BETA-PROD-S-DEPLOY','OWN-BETA-PROD-S-DEPLOY-EXECUTED','OWN-SANDBOX-RETEST-S','OWN-SANDBOX-RETEST-S-EXECUTED'}:
+            source='SANDBOX-RECHECK-S'
+            if not self.done(source):return False
+            a=artifact(self.deciding(source),p.read)
+            return (a.get('result')=='unchanged' and all(type(a.get(k)) is int and a[k]==0 for k in ('rc_scope','rc_closure','rc_diff')) and
+                    all(isinstance(a.get(k),list) and a[k] and all(isinstance(x,str) and x.strip() for x in a[k]) for k in ('scope','closure')) and a.get('diff')=='')
+        if sid.startswith('OWN-GH-'):
+            row=self.deciding(sid)
+            if not row or row['kind']!='OWNER' or row['outcome']!='NOT_NEEDED':return False
+            a=artifact(row,p.read)
+            if a.get('slice_id')!=sid or a.get('outcome')!='NOT_NEEDED' or a.get('type')!='no_github_diff' or type(a.get('pr')) is not int:return False
+            pr=p.pr(a['pr']);paths=p.changed_files(pr['number'])
+            # The source plan's named gate target determines identity; a random
+            # terminal PR without .github files cannot retire this owner action.
+            code=sid.removeprefix('OWN-GH-')
+            terminal=bool(pr.get('merged_at') and p.on_main(pr['merge_commit_sha'])) or pr.get('state')=='closed'
+            return (terminal and identifies(pr,code,True,pr.get('task_marker')) and a.get('head')==pr['head']['sha'] and
+                    isinstance(paths,list) and a.get('paths')==paths and all(isinstance(x,str) and not x.startswith('.github/') for x in paths))
+        return False
 
     def done(self,sid):
         if sid in self.cache:return self.cache[sid]
@@ -147,7 +194,7 @@ class Completion:
             s=self.slices.get(sid)
             if s is None:return False
             row=self.deciding(sid)
-            if self.not_needed(s):result=True
+            if self.not_needed(s) or self.mechanical_not_needed(s):result=True
             elif row and row['outcome']=='NOT_NEEDED':result=False
             elif s.get('split_children'):result=all(self.done(child) for child in s['split_children'])
             elif s['kind']=='PR':
@@ -232,10 +279,58 @@ class Completion:
         a=self.provider.owner.approved('#'+str(pr['number']),r)
         return ('#'+str(pr['number'])) in a['question'] and pr['merge_commit_sha'] in a['question'] and self.provider.postmerge_attempted(pr['number'])
 
+    def dispatched_ios(self,head):
+        """Task-required dispatch proof, captured by Provider.api for audit replay."""
+        from jsonschema import Draft7Validator
+        if not re.fullmatch(r'[0-9a-f]{40}',head or ''):return False
+        if not callable(getattr(self.provider,'api',None)):raise ValueError('Actions evidence provider unavailable')
+        positive=dict(type='integer',minimum=1);text=dict(type='string');person=dict(type='object',required=['login'],properties=dict(login=text))
+        run_fields=dict(id=positive,run_attempt=positive,head_sha=text,event=text,path=text,status=text,actor=person,triggering_actor=person)
+        job_fields=dict(name=text,run_id=positive,head_sha=text,status=text,conclusion=dict(type=['string','null']))
+        def page(path,field,fields):
+            schema=dict(type='object',required=['total_count',field],properties={
+                'total_count':dict(type='integer',minimum=0,maximum=100),
+                field:dict(type='array',maxItems=100,items=dict(type='object',required=list(fields),properties=fields))})
+            value=self.provider.api(path);error=next(Draft7Validator(schema).iter_errors(value),None)
+            if error is not None:raise ValueError('malformed/truncated Actions '+field+': '+error.message)
+            if value['total_count']!=len(value[field]):raise ValueError('incomplete Actions '+field)
+            return value[field]
+        workflow='.github/workflows/mobile-release-candidate-ci.yml'
+        rows=page('actions/workflows/mobile-release-candidate-ci.yml/runs?head_sha='+head+'&event=workflow_dispatch&per_page=100','workflow_runs',run_fields)
+        rows=[r for r in rows if r['head_sha']==head and r['event']=='workflow_dispatch' and r['path']==workflow and
+              r['actor']['login'].lower()=='khalid9814' and r['triggering_actor']['login'].lower()=='khalid9814']
+        if not rows:return False
+        run=max(rows,key=lambda r:r['id'])
+        if run['status']!='completed':return False
+        jobs=page(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100",'jobs',job_fields)
+        target=[j for j in jobs if j['name']=='Mobile RC iOS No-Codesign Build']
+        return len(target)==1 and target[0]['run_id']==run['id'] and target[0]['head_sha']==head and target[0]['status']=='completed' and target[0]['conclusion']=='success'
+
+    def external_checks(self,s,pr):
+        policy=self.plan.get('execution_policy',{});sid=s['slice_id'];p=self.provider
+        before=sid in policy.get('ext_merge_prerequisites',{});after=sid in policy.get('ext_completion_extras',{})
+        if not before and not after:return True
+        try:
+            if before:
+                if sid=='MOBILE-IOS-MIN-15':
+                    if not self.dispatched_ios(pr['head']['sha']):raise ValueError('required supervisor iOS dispatch/job is missing or red on PR head '+pr['head']['sha'])
+                elif sid=='CI-READY-2-P1B3B':
+                    proof=self.ruleset_execution();owner='OWN-GH-CI-READY-2-P1B3B'
+                    if (not proof or proof['pr']!=pr['number'] or proof['head']!=pr['head']['sha'] or
+                        not self.done(owner) or not p.owner_gate(owner,self.deciding(owner),pr['number'])):raise ValueError('ruleset execution and owner prerequisite must match this PR head')
+                else:raise ValueError('unsupported declared EXT merge prerequisite')
+            if after:
+                if sid!='MOBILE-IOS-MIN-15':raise ValueError('unsupported declared EXT completion extra')
+                if pr.get('merged_at') and not self.dispatched_ios(pr['merge_commit_sha']):raise ValueError('required supervisor iOS dispatch/job is missing or red on main merge head '+pr['merge_commit_sha'])
+            return True
+        except (ValueError,KeyError,TypeError,OSError) as e:
+            self.problems[sid]='external task evidence unresolved: '+str(e);return False
+
     def merge_checks(self,s,pr):
         if self.provider.reverted(pr['number']):return False
+        if not self.external_checks(s,pr):return False
         if not all(self.dependency(d,s['slice_id']) for d in self.dependencies(s)):return False
-        if self.admission_problem(s) or not self.generated(s):return False
+        if self.admission_problem(s,historical_pr=pr if pr.get('merged_at') else None) or not self.generated(s):return False
         name=s.get('merge_gate_check') or self.plan.get('ext_merge_gate_checks',{}).get(s['slice_id'])
         if name:
             row=self.deciding(name)
@@ -254,11 +349,56 @@ class Completion:
         sid=self.identity_for(n);s=self.slices.get(sid) or dict(slice_id=sid,objective=sid,expected_files=self.provider.packet_paths(sid))
         return complete(self.provider.pr(n),s,self,ext=sid not in self.slices,require_merged=False)
 
-    def admission_problem(self,s):
-        try:return self._admission_problem(s)
+    def admission_problem(self,s,new_admission=False,started=None,historical_pr=None):
+        try:
+            if new_admission:
+                problem=self.replan_problem(s,started or set())
+                if problem:return problem
+            return self._admission_problem(s,historical_pr)
         except (ValueError,KeyError,TypeError,OSError) as e:return 'evidence unresolved: '+str(e)
 
-    def _admission_problem(self,s):
+    def replan_problem(self,s,started):
+        """100 distinct main merges stop new PR admissions, never existing merges."""
+        if s.get('kind')!='PR' or not self.plan.get('execution_policy',{}).get('replan') or 'REPLAN-50' not in self.slices:return None
+        from plan_freeze import active,allowed
+        if active(self.plan,started,self.done) and allowed(s['slice_id'],s):return None
+        if hasattr(self,'replan_status'):return self.replan_status
+        try:
+            p=self.provider;base=self.plan['base'];self.deciding('REPLAN-50')  # validate the entire attempt history
+            row=max((r for r in self.records if r.get('sid',r.get('slice_id'))=='REPLAN-50' and r.get('outcome')=='PASS'),key=lambda r:int(r['attempt']),default=None)
+            if row:
+                if row['kind']!='CHECK' or row['outcome']!='PASS':raise ValueError('latest REPLAN-50 has no approval')
+                a=artifact(row,p.read)
+                if a.get('slice_id')!='REPLAN-50' or a.get('outcome')!='PASS':raise ValueError('wrong replan identity')
+                document=sha(p.read(a['document_url']))
+                if document!=a['document_sha256']:raise ValueError('replan document changed')
+                base=a['base_sha']
+                binding=sha(json.dumps(dict(base_sha=base,document_sha256=document),sort_keys=True,separators=(',',':')).encode())
+                owner=p.owner.approved('REPLAN-50',a['owner'])
+                reviews=[artifact(r,p.read) for r in a['reviews']]
+                authority=(owner['question'] in {'REPLAN-50 approve?','Approve REPLAN-50?'} and
+                           'sha256='+binding in owner['block'].split('Question:',1)[0].split())
+                if (not authority or len(reviews)!=2 or not all(isinstance(r.get('reviewer'),dict) for r in reviews) or
+                    {r.get('reviewer',{}).get('agent') for r in reviews}!={'Claude','Codex'} or
+                    not all(independent(r,a.get('author'),'REPLAN-50',binding) for r in reviews)):
+                    raise ValueError('replan needs both reviews and digest-bound owner approval')
+            if not isinstance(base,str) or not re.fullmatch(r'[0-9a-f]{40}',base) or not p.on_main(base):raise ValueError('replan base is not on main')
+            key='replan-count:'+base
+            if not hasattr(self,'replan_counts'):self.replan_counts={}
+            if key not in self.replan_counts:
+                result=p.git('rev-list',base+'..origin/main')
+                if result.returncode:raise ValueError('replan merge range unreadable')
+                commits=set(result.stdout.split());index={}
+                for pr in self.merged:
+                    if not isinstance(pr,dict) or type(pr.get('number')) is not int or pr['number']<=0:raise ValueError('malformed merged PR number')
+                    index.setdefault(pr.get('merge_commit_sha'),set()).add(pr['number'])
+                if any(len(index.get(c,set()))!=1 for c in commits):raise ValueError('replan range has unmapped/ambiguous merges')
+                self.replan_counts[key]=len({n for c in commits for n in index[c]})
+            self.replan_status='REPLAN-50 overdue: 100 merged PRs; approved full replan required' if self.replan_counts[key]>=100 else None
+        except (ValueError,KeyError,TypeError,OSError) as e:self.replan_status='replan evidence unresolved: '+str(e)
+        return self.replan_status
+
+    def _admission_problem(self,s,historical_pr=None):
         if s['slice_id'] in self.deferred():return 'DEFERRED_BY_OWNER'
         if self.not_needed(s):return 'NOT_NEEDED: owner selected the other branch'
         if s.get('owner_gate') or s.get('owner_gate_item'):
@@ -266,7 +406,10 @@ class Completion:
             if stage not in ('decided','conditional') and not item:return 'owner_gate has no owner_gate_item'
             if stage=='admission' and not self.done(item):return 'owner_gate_item is not done'
         if s['slice_id']=='LR106-GO-PACKET':
-            try:self.provider.audit_binding(self.provider.git('rev-parse','origin/main').stdout.strip())
+            try:
+                release=historical_pr['merge_commit_sha'] if historical_pr else self.provider.git('rev-parse','origin/main').stdout.strip()
+                if not re.fullmatch(r'[0-9a-f]{40}',release) or (historical_pr and not self.provider.on_main(release)):raise ValueError('GO release is not on main')
+                self.provider.audit_binding(release)
             except (ValueError,OSError,KeyError,TypeError) as e:return 'new re-audit required: '+str(e)
         if re.fullmatch(r'LR130-(?:AUDIT|REAUDIT)(?:-[2-3])?',s['slice_id']):
             missing=[x for x in self.audit_scope(s['slice_id']) if not self.done(x)]

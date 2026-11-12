@@ -48,7 +48,7 @@ def tail_lines(path, limit, max_bytes=8*1024*1024):
     if offset and rows:
         rows.pop(0)  # the first line may have been cut mid-record
     return rows[-limit:]
-alerts = {}   # key -> (severity, message)
+alerts = {}; incidents = {}   # alert delivery binds ACKs to the observed incident
 allpr, events = [], []  # independent detectors keep running after an unavailable input
 def publish(final=False):
     observed=dict(alerts)
@@ -67,6 +67,8 @@ def publish(final=False):
         try:
             if not isinstance(row, dict) or row.get('sev') not in ('WARN', 'CRIT') or not isinstance(row.get('msg'), str):
                 raise ValueError('invalid alert record')
+            if row.get('ack_binding') is not None and not isinstance(row['ack_binding'],dict):raise ValueError('invalid ACK binding')
+            if 'incident' in row and not isinstance(row['incident'],dict):raise ValueError('invalid incident binding')
             stamp = parse(row['sent'])
             if stamp > now:
                 raise ValueError('future delivery timestamp')
@@ -79,31 +81,34 @@ def publish(final=False):
     try:
         for ln in open(S + "/ALERTS.ack"):
             parts = ln.split(None, 3)
-            if len(parts) >= 3 and parts[1].isdigit() and int(parts[1]) > now.timestamp():
+            if len(parts) >= 3 and len(parts[1])<12 and parts[1].isdigit() and int(parts[1]) > now.timestamp():
                 acks[parts[0]] = parts
     except OSError:
         pass
-    for key in list(observed):
-        a = acks.get(key)
-        if not a:
-            continue
-        m_now = re.search(r": (\d+) fix rounds", observed[key][1]); m_ack = re.search(r"rounds=(\d+)", a[2] if len(a) > 2 else "")
-        if key.startswith("cycling-") and m_now and m_ack and int(m_now.group(1)) > int(m_ack.group(1)):
-            continue  # got worse after the ack: notify again
-        observed[key] = (observed[key][0], "[ACK " + (a[3].strip() if len(a) > 3 else "") + "] " + observed[key][1])
-        state[key] = {"sev": observed[key][0], "sent": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "msg": observed[key][1]}
     for key, (sev, msg) in observed.items():
         prev = state.get(key)
         last = parse(prev["sent"]) if prev else None
-        if prev is None or mins(last) >= cool[sev] or prev["sev"] != sev:
+        cycling=key.startswith('cycling-'); match=re.search(r': rounds (\d+)/(\d+)',msg)
+        incident=incidents.get(key,dict(round=int(match[1]),limit=int(match[2])) if match else {})
+        a=acks.get(key); binding=prev.get('ack_binding') if prev else None; suppressed=False
+        if a:
+            identity=' '.join(a)
+            if not binding or binding.get('identity')!=identity:
+                binding=dict(identity=identity,incident=prev.get('incident') if prev else None,sev=prev.get('sev') if prev else None)
+            round_ack=re.search(r'\brounds=(\d+)\b',' '.join(a[2:]))
+            suppressed=bool(prev and binding.get('sev')==sev and (not cycling or
+                (round_ack and len(round_ack[1])<12 and incident.get('round') is not None and incident['round']<=int(round_ack[1]) and binding.get('incident')==incident)))
+            if suppressed:observed[key]=(sev,'[ACK '+' '.join(a[2:])+'] '+msg)
+        changed=bool(cycling and prev and prev.get('incident')!=incident)
+        if not suppressed and (prev is None or mins(last)>=cool[sev] or prev['sev']!=sev or changed):
             outbox.append(f"{'CRITICAL' if sev == 'CRIT' else 'WARNING'}: {msg}")
-            new_state[key] = {"sev": sev, "sent": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "msg": msg}
+            new_state[key]=dict(sev=sev,sent=now.strftime('%Y-%m-%dT%H:%M:%SZ'),msg=msg,incident=incident)
             with open(S + "/ALERTS.log", "a") as f:
                 f.write(f"{now.strftime('%Y-%m-%dT%H:%M:%SZ')} {sev} {key} {msg}\n")
             with open(A + "/baloot-log.txt", "a") as f:
                 f.write(f"{now.strftime('%Y-%m-%dT%H:%M:%SZ')} [watchdog] {sev} {msg}\n")
-        else:
-            new_state[key] = prev
+        else:new_state[key]=dict(prev) if prev else {}
+        if binding:new_state[key]['ack_binding']=binding
     for key in state:
         if final and key not in observed:
             with open(S + "/ALERTS.log", "a") as f:
@@ -137,12 +142,20 @@ try:
     for field in ('observed_since', 'last_merge'):
         if field in progress and parse(progress[field]) > now:
             raise ValueError('future progress timestamp')
-    for row in progress.get('prs', {}).values():
-        if not isinstance(row, dict) or parse(row['progress']) > now:
-            raise ValueError('invalid per-PR progress')
 except (OSError, ValueError, TypeError, KeyError):
     alerts['watchdog-progress-state'] = ('CRIT', 'watchdog progress state malformed; starting a new observation interval')
     progress = {}
+for key,row in list(progress.get('prs',{}).items()):
+    try:
+        if not key.isdecimal() or int(key)<=0 or not isinstance(row,dict):raise ValueError('invalid PR progress key/row')
+        if parse(row['progress'])>now or ('event' in row and parse(row['event'])>now):raise ValueError('future progress/event')
+        identity=row.get('identity')
+        if identity is not None and (not isinstance(identity,list) or len(identity)!=2 or
+            (identity[0] is not None and not isinstance(identity[0],str)) or not isinstance(identity[1],list) or
+            any(not isinstance(x,str) for x in identity[1])):raise ValueError('invalid progress identity')
+    except (ValueError,TypeError,KeyError):
+        del progress['prs'][key]
+        alerts['watchdog-progress-state']=('CRIT','malformed per-PR progress discarded; other PR observations retained')
 progress.setdefault('observed_since', now.strftime('%Y-%m-%dT%H:%M:%SZ'))
 progress.setdefault('prs', {})
 def last_progress(pr, timestamps=(), identity=None):
@@ -182,7 +195,6 @@ try:
                 pass
 except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
     alerts['watchdog-detector-1'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
-
 # Detector 5: retained cross-host sync outcome.
 try:
     checkpoint()
@@ -217,7 +229,6 @@ try:
         alerts['sync-observation'] = ('WARN', 'sknana sync observation absent, incomplete or unreadable; no verified recovery')
 except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
     alerts['watchdog-detector-5'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
-
 # Detector 6: pending remote commands.
 try:
     checkpoint()
@@ -231,7 +242,6 @@ try:
         alerts["sknana-down"] = ("CRIT", f"Suknana answers no commands: {len(_pend)} pending, newest answer {int((now.timestamp() - _newest_out) // 60)} min ago; sync-gated releases (unhold) cannot complete: ask the owner to wake/restart Suknana (lesson 243)")
 except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
     alerts['watchdog-detector-6'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
-
 # Detector 7: review dispatch.
 try:
     checkpoint()
@@ -242,7 +252,6 @@ try:
         alerts["review-dispatch"] = ("CRIT", f"cloud review dispatch failed {_nf} times in 30 min (see autoreview/cloud/dispatch.log): PRs wait for reviews that are never sent (lesson 282)")
 except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
     alerts['watchdog-detector-7'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
-
 # Detector 10: merge-slot age.
 try:
     checkpoint()
@@ -256,7 +265,6 @@ try:
             alerts["slot-held"] = ("WARN", f"merge slot has been held by #{pr} for {age:.0f} min")
 except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
     alerts['watchdog-detector-10'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
-
 # Detector 11: host load.
 try:
     checkpoint()
@@ -271,7 +279,6 @@ try:
                 alerts["load-red"] = ("WARN", f"machine load has been RED for {red_min:.0f} min ({kv.get('REASON', '')}); slots limited to 2")
 except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
     alerts['watchdog-detector-11'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
-
 # Detector 13: unhandled escalations.
 try:
     checkpoint()
@@ -290,7 +297,6 @@ try:
                 alerts[f"unhandled-esc-{key}"] = ("CRIT", f"escalation {key} unhandled for {age:.0f} min (supervisor action needed)")
 except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
     alerts['watchdog-detector-13'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
-
 # Detector 17: review wait.
 try:
     checkpoint()
@@ -312,7 +318,6 @@ try:
             alerts[f"review-wait-{pr}"] = ("WARN", f"PR #{pr} has waited {mins(t):.0f} min for the cloud review of {sha}")
 except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
     alerts['watchdog-detector-17'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
-
 # Detector 2: current preparation invocation.
 try:
     checkpoint()
@@ -361,7 +366,6 @@ try:
                     alerts[f"stalled-{slot}"] = ("CRIT" if idle > 80 else "WARN", f"slot {slot} produced no output for {idle:.0f} min while running ({what})")
 except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
     alerts['watchdog-detector-2'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
-
 # Detector 3: Claude authentication.
 try:
     checkpoint()
@@ -374,7 +378,6 @@ try:
         alerts["claude-auth"] = ("CRIT", "claude CLI is NOT logged in on khalidWorks: cloud reviews and supervisor wakes stop. Owner fix: sudo -iu khalid; ~/.npm-global/bin/claude auth login")
 except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
     alerts['watchdog-detector-3'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
-
 # Detector 4: cycling and split checkpoints.
 try:
     checkpoint()
@@ -416,11 +419,11 @@ try:
         except Exception:
             _esc = ""
         sev = "CRIT" if "split-checkpoint" in _esc else "WARN"
+        incidents[f'cycling-{pr}']=dict(round=fc,owner_continue=oc,limit=lim,checkpoint=_esc)
         alerts[f"cycling-{pr}"] = (sev, f"PR #{pr}: rounds {fc - oc}/{lim} since last owner decision; {n24} fix rounds in 24h ({rev} after independent-review CHANGES, {nochg} with no change, rest gate/env; {infra} infra-only re-runs not counted); "
                                    + (f"limit {lim} reached: SPLIT per owner rule (lesson 132)" if sev == "CRIT" else "mostly gate/env/no-change: find the shared root cause"))
 except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
     alerts['watchdog-detector-4'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
-
 # Detector 8: health invariants.
 try:
     checkpoint()
@@ -442,7 +445,6 @@ try:
                 alerts[f"escalated-{pr}"] = ("WARN", f"PR #{pr} was escalated and resolved {n} times: ask the owner whether to split or stop it")
 except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
     alerts['watchdog-detector-8'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
-
 # Detector 9: merge throughput.
 try:
     checkpoint()
@@ -460,7 +462,6 @@ try:
             alerts["no-merges"] = ("WARN", f"no PR merged for {gap:.0f} min")
 except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
     alerts['watchdog-detector-9'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
-
 # Detector 12: PR progress.
 try:
     checkpoint()
@@ -505,7 +506,6 @@ try:
                 alerts[f"stalled-{_n}"] = ("WARN", f"PR #{_n} has had no pilot event for {_age:.0f} min (labels: {', '.join(sorted(_lb))})")
 except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
     alerts['watchdog-detector-12'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
-
 # Detector 14: preparation liveness.
 try:
     checkpoint()
@@ -526,7 +526,6 @@ try:
             alerts[f"starved-{pr}"] = ("WARN" if since < 180 else "CRIT", f"PR #{pr} needs a fix but no slot started it for {since:.0f} min ({'first' if 'autopilot:first' in labels else 'normal'} priority)")
 except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
     alerts['watchdog-detector-14'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
-
 # Detector 15: review failures.
 try:
     checkpoint()
@@ -539,7 +538,6 @@ try:
                 alerts[f"orphan-{r['number']}"] = ("CRIT", f"PR #{r['number']} has the autopilot label but no state label (needs-fix/prepared/hold...): no slot will ever pick it")
 except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
     alerts['watchdog-detector-15'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
-
 # Detector 16: stale preparing recovery.
 try:
     checkpoint()

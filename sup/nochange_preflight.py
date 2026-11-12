@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Small evidence operations; executable baseline mapping stays limited to gate formats."""
 import argparse
-import fnmatch
 import hashlib
 import re
 import shlex
@@ -111,25 +110,25 @@ def cited_paths(text, repo):
     return out
 
 
-def authorised(path, guidance):
-    if path in packet_paths(guidance):
-        return True
-    for line in guidance.splitlines():
-        if path not in line or re.search(r'\b(?:not|never|outside|forbid|denied)\b', line, re.I):
-            continue
-        if re.search(r'\b(?:authoriz\w*|allow\w*|scope|EXPECTED_FILES|add|include)\b', line, re.I):
-            return True
-    return False
-
-
 def outside(paths, expected, guidance):
+    """Actual Git paths require exact admitted scope; prose grants no authority."""
+    from pathlib import PurePosixPath
+    def canonical(p):
+        return (isinstance(p, str) and bool(p) and not PurePosixPath(p).is_absolute()
+                and str(PurePosixPath(p)) == p and '..' not in PurePosixPath(p).parts
+                and not any(c in p for c in '*?[]\\'))
+    admitted = {p for p in expected if canonical(p)}
+    return sorted(p for p in paths if not canonical(p) or p not in admitted)
+
+
+def outside_citations(paths, expected, guidance):
     # Lesson 340: Markdown link text and log frames cite bare file names ("[ci-parity.sh:388](...)"). A bare name that is
     # the basename of an expected path names that path, not a new file at the repository root.
     def inside(p):
-        if any(fnmatch.fnmatchcase(p, e) for e in expected):
+        if p in expected:
             return True
         return '/' not in p and any(e.rsplit('/', 1)[-1] == p for e in expected)
-    return sorted(p for p in paths if not inside(p) and not authorised(p, guidance))
+    return sorted(p for p in paths if not inside(p))
 
 
 def baseline_plan(evidence):
@@ -190,7 +189,7 @@ def main():
         if not expected:
             print('EXPECTED_FILES unavailable')
         else:
-            print('\n'.join(outside(cited_paths(text, Path.cwd()), expected, read(args.guidance) if args.guidance else '')))
+            print('\n'.join(outside_citations(cited_paths(text, Path.cwd()), expected, read(args.guidance) if args.guidance else '')))
     else:
         print('\n'.join(baseline_plan(text)))
     return 0

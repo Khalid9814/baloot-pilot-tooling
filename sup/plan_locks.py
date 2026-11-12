@@ -82,8 +82,10 @@ class Locks:
         if not pending.exists():
             return
         journal = json.loads(pending.read_text())
-        if (not isinstance(journal, dict) or set(journal) != {'version','changes'} or
-                journal['version'] != 1 or not isinstance(journal['changes'], list) or not journal['changes']):
+        if (not isinstance(journal, dict) or journal.get('version') not in (1,2) or
+                set(journal) != ({'version','changes'} if journal.get('version')==1 else {'version','changes','phase'}) or
+                (journal.get('version')==2 and journal.get('phase') not in ('prepared','committed')) or
+                not isinstance(journal['changes'], list) or not journal['changes']):
             raise Refused('invalid lock transaction; keep locks and reconcile .pending')
         seen = set()
         for change in journal['changes']:
@@ -102,20 +104,39 @@ class Locks:
             current = json.loads(path.read_text()) if path.exists() else None
             if current != row and current != change['before']:
                 raise Refused('lock transaction conflicts with ' + str(path) + '; keep locks and reconcile')
-        # Journal was durable before the first record. Restart completes the
-        # entire reservation/binding before any reader or contender proceeds.
+        # Unfinished reservations were never returned to the chooser. Roll back
+        # exactly those records; only a committed reservation/binding rolls forward.
+        abort = journal.get('phase')=='prepared' or (journal['version']==1 and
+            all(c['before'] is None and c['after']['pr'] is None for c in journal['changes']))
         for change in journal['changes']:
-            self._save(self.path(change['after']['path']), change['after'])
+            path=self.path(change['after']['path'])
+            value=change['before'] if abort else change['after']
+            if value is None:path.unlink(missing_ok=True)
+            else:self._save(path,value)
         pending.unlink()
         self._sync()
 
-    def _commit(self, changes):
+    def _commit(self, changes, reservation=False):
         if changes:
             for change in changes:
                 row = change['after']
                 self._validate(self.path(row['path']), row)
-            self._save(self.root / '.pending', dict(version=1, changes=changes))
-            self._replay()
+            if not reservation:
+                self._save(self.root / '.pending', dict(version=1, changes=changes))
+                self._replay()
+                return
+            pending=self.root/'.pending'
+            journal=dict(version=2,phase='prepared',changes=changes)
+            self._save(pending,journal)
+            try:
+                for change in changes:self._save(self.path(change['after']['path']),change['after'])
+                self._save(pending,dict(journal,phase='committed'))
+                pending.unlink();self._sync()
+            except BaseException:
+                # Retain rollback intent even if immediate recovery also fails.
+                self._save(pending,journal)
+                self._replay()
+                raise
 
     def path(self, name):
         return self.root / (hashlib.sha256(name.encode()).hexdigest() + '.json')
@@ -181,7 +202,7 @@ class Locks:
                 raise Refused('open PR holds a requested lock (identity is irrelevant)')
             changes = [dict(before=None, after=dict(path=name,slice_id=sid,acquired=utc(self.now),pr=None))
                        for name in sorted(set(names))]
-            self._commit(changes)
+            self._commit(changes, reservation=True)
             created = [self.path(change['after']['path']) for change in changes]
         return created
 

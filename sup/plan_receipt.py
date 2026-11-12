@@ -19,6 +19,7 @@ def verify(path,files,read=None,commit_exists=None):
         if r.get('status')!='FINAL':raise ValueError('receipt is not FINAL')
         if r.get('plan_sha256')!=APPROVED:raise ValueError('receipt is not for exact owner-approved v53 bytes')
         inventory=r.get('files',{})
+        identity=sha(json.dumps(inventory,sort_keys=True,separators=(',',':')).encode())
         for file in files:
             if inventory.get(str(file))!=sha(Path(file).read_bytes()):raise ValueError('missing/stale pilot file '+str(file))
         parts=r.get('parts',[])
@@ -33,7 +34,7 @@ def verify(path,files,read=None,commit_exists=None):
             reviews=part.get('reviews',[]);agents=set();instances=set()
             for review in reviews:
                 person=review.get('reviewer',{})
-                if (review.get('commit')!=commit or review.get('outcome')!='PASS' or
+                if (review.get('commit')!=commit or review.get('outcome')!='PASS' or review.get('files_sha256')!=identity or
                     not all(person.get(k) for k in ('agent','model','instance')) or
                     person['instance']==author['instance'] or person['instance'] in instances):
                     raise ValueError('self, stale, duplicate or incomplete review')
@@ -44,7 +45,7 @@ def verify(path,files,read=None,commit_exists=None):
                     raw=read(review['evidence']['url'])
                     if sha(raw)!=review['evidence']['sha256']:raise ValueError('review evidence hash mismatch')
                     actual=json.loads(raw)
-                    if any(actual.get(k)!=review.get(k) for k in ('commit','outcome','reviewer')):raise ValueError('review citation does not contain the claimed review')
+                    if any(actual.get(k)!=review.get(k) for k in ('commit','outcome','reviewer','files_sha256')):raise ValueError('review citation does not contain the claimed review')
             if not {'Claude','Codex'}<=agents:raise ValueError('each part needs Claude and non-author Codex reviews')
         cases=r.get('cases',{})
         if set(cases)!=set('abcdefghijklmnopqrstuvwxyz'):raise ValueError('missing/extra acceptance case (a-z)')

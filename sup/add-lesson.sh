@@ -10,24 +10,76 @@ D=/home/khalid/work/baloot-autopilot3; F=$D/rules/standing-lessons.md; txt=${1:?
 # This stable lock survives atomic publication. Allocation, validation, append
 # and command publication are one transaction for every supported writer.
 exec 9> "$F.lock"; flock -w 30 9 || { echo "lesson append busy; nothing changed" >&2; exit 1; }
-inventory() {
-  awk -v expected="${2:-}" '/^[0-9]+\./ {
-    number=$0; sub(/\..*/, "", number); number+=0
-    if (number<=top) { bad=1; exit }
-    top=number
-  } END { if (bad || (expected!="" && top!=expected)) exit 1 }' "$1"
-}
-inventory "$F" || { echo "lesson inventory has duplicate/out-of-order numbers; nothing changed" >&2; exit 1; }
 n=$(grep -oE '^[0-9]+\.' "$F" | tr -d . | sort -n | tail -1); n=$((n + 1))
-lesson_tmp=; command_tmp=
-trap 'rm -f -- "${lesson_tmp:-}" "${command_tmp:-}"' EXIT
-lesson_tmp=$(mktemp "$D/rules/.standing-lessons.XXXXXX")
-command_tmp=$(mktemp /home/khalid/work/codex-tasks/sknana-cmd/.ap3-sync.XXXXXX)
-cp --preserve=mode -- "$F" "$lesson_tmp"
-printf '\n%s. %s (%s)\n' "$n" "$txt" "$(date -u +%F)" >> "$lesson_tmp"
-inventory "$lesson_tmp" "$n" || { echo "resulting lesson inventory invalid; nothing changed" >&2; exit 1; }
-printf 'ap3-sync\n' > "$command_tmp"
-mv -f -- "$lesson_tmp" "$F"
-# Queue consumers see only complete *.cmd files, after the lesson is installed.
-mv -- "$command_tmp" "/home/khalid/work/codex-tasks/sknana-cmd/s$(date +%s%N)-$$.cmd"
-echo "lesson $n added; ap3-sync queued"
+# The durable journal precedes both publications. A retry completes the same
+# transaction; a failed queue rename never destroys its synchronization intent.
+python3 - "$D" "$F" "$txt" /home/khalid/work/codex-tasks/sknana-cmd "$n" <<'PY_LESSON'
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import tempfile
+from datetime import datetime, timezone
+
+root, source, text, queue = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4])
+allocated=int(sys.argv[5])
+pending=source.parent/'.standing-lessons.pending'
+
+def sync(directory):
+    fd=os.open(directory,os.O_RDONLY|os.O_DIRECTORY)
+    try:os.fsync(fd)
+    finally:os.close(fd)
+
+def publish(path,data,mode=0o600):
+    fd,tmp=tempfile.mkstemp(prefix='.lesson-',dir=path.parent)
+    try:
+        with os.fdopen(fd,'w') as stream:
+            stream.write(data);stream.flush();os.fchmod(stream.fileno(),mode);os.fsync(stream.fileno())
+        os.replace(tmp,path);sync(path.parent)
+    finally:
+        if os.path.exists(tmp):os.unlink(tmp)
+
+def inventory(data):
+    top=0
+    for match in re.finditer(r'^([0-9]+)\.',data,re.M):
+        number=int(match[1])
+        if number<=top:raise ValueError('lesson inventory has duplicate/out-of-order numbers')
+        top=number
+    return top
+
+def finish(record):
+    if (record.get('version')!=1 or not isinstance(record.get('before'),str) or
+        not isinstance(record.get('after'),str) or not isinstance(record.get('text'),str) or
+        record.get('id')!=hashlib.sha256(record['text'].encode()).hexdigest()):
+        raise ValueError('invalid lesson transaction; retain intent and reconcile')
+    current=source.read_text()
+    if current not in (record['before'],record['after']):
+        raise ValueError('lesson changed outside pending transaction; retain intent and reconcile')
+    if current!=record['after']:publish(source,record['after'],record['mode'])
+    target=queue/('lesson-'+record['id']+'-'+str(record['number'])+'.cmd')
+    # Existing matching commands are already published; do not enqueue twice.
+    if target.is_symlink():raise ValueError('symlinked sync destination')
+    if not target.is_file() or target.read_text()!='ap3-sync\n':publish(target,'ap3-sync\n')
+    pending.unlink();sync(pending.parent)
+    print('lesson '+str(record['number'])+' added; ap3-sync queued')
+
+if pending.is_symlink():raise ValueError('symlinked lesson transaction')
+if pending.exists():
+    record=json.loads(pending.read_text());finish(record)
+    if record['text']==text:sys.exit(0)
+    allocated=inventory(source.read_text())+1
+
+before=source.read_text();number=inventory(before)+1
+if number!=allocated:raise ValueError('lesson allocation changed during transaction; retry')
+# Explicit continuation encoding: unindented numbered body instructions must
+# never enter any reader's top-level lesson inventory, even if their number grows.
+encoded=re.sub(r'(?m)^([0-9]+\.)',r'    \1',text)
+after=before+'\n'+str(number)+'. '+encoded+' ('+datetime.now(timezone.utc).strftime('%Y-%m-%d')+')\n'
+if inventory(after)!=number:raise ValueError('resulting lesson inventory invalid')
+record=dict(version=1,id=hashlib.sha256(text.encode()).hexdigest(),text=text,number=number,
+            before=before,after=after,mode=source.stat().st_mode & 0o777)
+publish(pending,json.dumps(record,sort_keys=True))
+finish(record)
+PY_LESSON

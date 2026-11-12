@@ -256,6 +256,27 @@ class AgreementTests(unittest.TestCase):
 
 
 class PlanAgreementTests(Base):
+    def test_plan_refuses_non_derived_branches_before_agreement(self):
+        s=sl('OWNER-INDEX-DOC',1,packet_state='EXISTING')
+        packet=self.packet(s)
+        text=packet.read_text()
+        env=self.env();calls=[]
+        env.agreement=lambda *args:calls.append(args) or dict(packet_sha256=pa.sha(packet))
+        plan=dict(slices=[s],execution_policy=dict(packet_agreement='required'))
+        for key,value in (('WORK_BRANCH','codex/owner-index-doc'),('BASE_BRANCH','main')):
+            for replacement in (key+': codex/impl-owner-index-doc', '', key+': '+value+'\n'+key+': '+value):
+                with self.subTest(key=key,replacement=replacement):
+                    packet.write_text(text.replace(key+': '+value,replacement))
+                    (self.state/'packet-ok'/self.phash(packet)).write_text('dry run SCOPE_OK\n')
+                    out=PN.evaluate(plan,[],env)
+                    self.assertEqual(out['result'],'PACKET_REQUEST',out)
+                    self.assertEqual(out['packet_requests'][0]['request'],'REWRITE')
+                    self.assertIn(key+' must be exactly one line equal to '+value,out['packet_requests'][0]['why'])
+        self.assertEqual(calls,[])
+        packet.write_text(text)
+        (self.state/'packet-ok'/self.phash(packet)).write_text('dry run SCOPE_OK\n')
+        self.assertEqual(PN.evaluate(plan,[],env)['result'],'ADMIT')
+
     def test_agreement_required_before_plan_admission(self):
         s=sl('S1',1);self.packet(s);env=self.env()
         plan=dict(slices=[s],execution_policy=dict(packet_agreement='required'))

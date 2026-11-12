@@ -10,11 +10,20 @@ COMPLETE = ('ISSUE_NUMBER', 'TASK_CODE', 'TASK_TITLE', 'OBJECTIVE', 'BASE_BRANCH
             'WORK_BRANCH', 'EXPECTED_FILES', 'SAFETY_CHECK', 'VERIFICATION',
             'COMMIT_MESSAGE', 'PR_TITLE', 'PR_BODY', 'MERGE_POLICY', 'NEXT_TASK',
             'README_IMPACT', 'README_IMPACT_REASON', 'LIBRARY_ADMISSION', 'MEASURED_SIZE')
-PILOT_KEYS = ('ISSUE_NUMBER', 'TASK_CODE', 'TASK_TITLE', 'OBJECTIVE')
+PILOT_KEYS = ('ISSUE_NUMBER', 'TASK_CODE', 'TASK_TITLE', 'OBJECTIVE', 'BASE_BRANCH', 'WORK_BRANCH')
 POSITION_KEYS = tuple(key for key in COMPLETE if key not in PILOT_KEYS) + ('APPROACH', 'RISKS', 'UNRESOLVED_QUESTIONS')
 PROSE_KEYS = ('APPROACH', 'RISKS', 'UNRESOLVED_QUESTIONS')
 HEADER = re.compile(r'^[A-Z][A-Z0-9_ -]*:')
 EXACT_PATH = re.compile(r'[A-Za-z0-9_.@\[\]-]+(?:/[A-Za-z0-9_.@\[\]-]+)*')
+
+
+def pilot_branches(task_code):
+    """Owner #1527 c6769881753 administrative defaults, never agent choices."""
+    return dict(BASE_BRANCH='main', WORK_BRANCH='codex/'+task_code.lower())
+
+
+BRANCH_RULE = 'BASE {BASE_BRANCH}, WORK_BRANCH {WORK_BRANCH}'.format(
+    **pilot_branches('<task-code lowercase>'))
 
 
 def section(lines, name):
@@ -86,6 +95,7 @@ def position_contract():
             'The pilot supplies '+', '.join(PILOT_KEYS)+' from the approved plan and its '
             'administrative issue constraint; agents must omit these headers. Any agent-supplied '
             'single-line copies are ignored and can never override the plan. '
+            'Branch defaults: '+BRANCH_RULE+'. '
             'Free prose may come only after the entire header block, separated by a blank line. '
             'Do not repeat header keys in prose. Malformed answers are execution failures and a fresh '
             'round will be required; the pilot never repairs answers or infers files from prose.\n'

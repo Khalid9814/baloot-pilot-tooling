@@ -22,6 +22,7 @@ from plan_errors import Fatal
 from isolation_audit import verify
 from isolation_policy import surface, POSITION_HOSTS
 from plan_scope import effective_expected_files
+from packet_fields import pilot_branches
 
 ISSUE_URL = 'https://api.github.com/repos/Khalid9814/baloot-platform/issues/1527'
 COMMENT_URL = 'https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-'
@@ -310,7 +311,7 @@ class Producer:
             # Keep the immutable positions, but exclude any copies of these
             # headers before composing the final packet from plan authority.
             pilot = dict(ISSUE_NUMBER=sources.PLAN_ISSUE, TASK_CODE=sid,
-                         TASK_TITLE=s['title'], OBJECTIVE=s['objective'])
+                         TASK_TITLE=s['title'], OBJECTIVE=s['objective'], **pilot_branches(sid))
             for key, value in pilot.items():
                 if not isinstance(value, str) or not value.strip() or len(value.splitlines()) != 1:
                     raise ValueError('plan '+key+' must be a nonempty single line')

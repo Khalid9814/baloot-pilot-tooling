@@ -1,6 +1,9 @@
 #!/bin/bash
 # lesson 44 self-check: gpush retries network errors only (counter in a file: git runs inside $(...) subshells)
 eval "$(sed -n '/^gpush() {/,/^}/p' /home/khalid/work/baloot-autopilot3/prep.sh)"
+# Lesson 346: gpush now runs the author self-check before pushing (owner SELFCHECK-APPROVE; audit8 batch 1); this test
+# isolates the retry policy, so the self-check is a passing stub here (its own behaviour is tested in test_audit8_b1_prep.py).
+author_selfcheck() { return 0; }; publication_gate() { return 0; }; published_head_matches() { return 0; }
 sleep() { :; }; LOG=/dev/null; C=$(mktemp)
 echo 0 > "$C"; git() { n=$(( $(cat "$C") + 1 )); echo $n > "$C"; if [ $n -lt 3 ]; then echo "fatal: unable to access 'https://github.com/x': Could not resolve host: github.com"; return 128; fi; return 0; }
 gpush -q origin HEAD:x >/dev/null; r1=$?; c1=$(cat "$C")

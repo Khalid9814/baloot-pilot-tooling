@@ -128,8 +128,16 @@ class Owner:
         return a
 
     def exact(self,kind,pr,head,diff,reference):
-        self.block(reference)
-        ts=reference.split('#L')[0][7:]
+        match=re.fullmatch(r'ledger:('+CHAIN.STAMP+r')(?:#L([1-9][0-9]*))?',reference)
+        if not match or kind not in {'GITHUB-APPROVAL','MERGE-APPROVAL'}:return False
+        ts=match[1]
+        identity=f'- {ts} OWNER chat {kind} pr=#{pr} head={head}'
+        if kind=='GITHUB-APPROVAL':identity+=f' diff={diff}'
+        # The timestamp alone is not unique. Verify the chain, then bind the
+        # complete tuple and any explicit line anchor before the shared verifier.
+        blocks=[b for span,b in self.blocks() if b.startswith(identity+' Question: «') and
+                (not match[2] or span.split('-')[0]==match[2])]
+        if len(blocks)!=1:return False
         args=['--merge',str(pr),head,ts] if kind=='MERGE-APPROVAL' else [str(pr),head,diff,ts]
         # The ledger snapshot is supplied by the caller; no owner ledger writes.
         import tempfile

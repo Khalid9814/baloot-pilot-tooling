@@ -57,9 +57,9 @@ SHADOW_LOG=$LOG; export SHADOW_LOG
 tg() { # optional Telegram; the owner fills ~/.config/baloot-autopilot/telegram.env himself
   local f=/home/khalid/.config/baloot-autopilot/telegram.env
   [ "${BALOOT_NOTIFY:-0}" = 1 ] && [ -r "$f" ] || return 0
-  ( . "$f"; [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ] && \
-    curl -sS -o /dev/null "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
-      --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" --data-urlencode "text=Baloot: $1" )
+  ( local response; . "$f"; [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ] && \
+    response=$(curl --fail-with-body -sS --write-out '\n%{http_code}' "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+      --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" --data-urlencode "text=Baloot: $1") && printf '%s' "$response" | jq -es 'length==2 and (.[0]|type=="object" and .ok==true) and (.[1]|type=="number" and .>=200 and .<300)' >/dev/null )
 }
 # After every MAX_FIX failed rounds: the run stops and waits for the supervisor
 # (Claude) to answer in $S/guidance.md. The next fix round must follow that guidance. Returns 0 = go fix now.
@@ -540,12 +540,12 @@ $(head -c 6000 "$W/review.out")" > /dev/null
       log "PR #$pr deleted-files backup FAILED ($bk); merge held"; exit 0
     fi
   fi
-  # Standing merge authorization: SHA-bound squash via REST, with no admin
-  # override or branch deletion. Current evidence is refreshed by the final guard.
+  # Final guard refreshes the candidate/owner holders before the SHA-bound PUT.
   [ "$(cat "$S/reviewed" 2>/dev/null)" = "$GATE_SHA" ] || { rm -f "$S/reviewed"; log "PR #$pr needs review on final head $GATE_SHA"; exit 0; }
   _judged_base=$(git -C "$W/repo" rev-parse origin/main) || { log "PR #$pr judged base unreadable"; exit 0; }
-  merge_slot_yield || exit 0
-  python3 "$D/sup/merge_slot.py" guard --state "$S" --pr "$pr" --head "$GATE_SHA" --base "$_judged_base" --repo "$W/repo" || exit 0
+  _guard_rc=0
+  python3 "$D/sup/merge_slot.py" guard --state "$S" --pr "$pr" --head "$GATE_SHA" --base "$_judged_base" --repo "$W/repo" || _guard_rc=$?
+  case "$_guard_rc" in 12|13) merge_slot_yield; exit 0 ;; 0) : ;; *) exit 0 ;; esac
   slot_merge_intent "$pr" "$GATE_SHA" || { log "PR #$pr merge intent could not be persisted; this candidate waits"; exit 0; }
   if gh api -X PUT "repos/$R/pulls/$pr/merge" -f merge_method=squash -f sha="$GATE_SHA" > "$W/merge-response.json" 2>"$W/merge.err"; then
     _merged_sha=$(jq -er 'select(.merged == true) | .sha | select(test("^[0-9a-f]{40}$"))' "$W/merge-response.json") || { slot_merge_reconcile "$pr"; log "merge response incomplete; durable intent retained until reconciled"; exit 0; }

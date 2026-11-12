@@ -380,7 +380,11 @@ def main(argv=None):
         # Filled before stdout is published; callers fail closed on non-zero.
         from owner_requests import Requests
         requests=Requests(a.state,time.time())
-        rows=request_rows(a.repo,a.state,a.pr,requests) if a.command=='reserve' else collect(a.repo,a.state)
+        # The slot holds .baloot.lock across entry and final authorization. No
+        # earlier readiness rows are reused: refresh the candidate and all current
+        # request/approval holders, including grants recorded since the entry scan.
+        targeted=a.command=='reserve' or (a.command=='guard' and a.head)
+        rows=request_rows(a.repo,a.state,a.pr,requests) if targeted else collect(a.repo,a.state)
         if a.command=='reserve':
             row=next((r for r in rows if r['number']==a.pr and r['head']==a.head),None)
             if row is None:raise ValueError('request head changed')

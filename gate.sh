@@ -1,16 +1,19 @@
 # Shared by the light gate, pre-launch baseline and author self-check. No second test mapper.
 gate_pinned_tests() { # base; include staged/unstaged new paths for the author self-check
-  local base=$1 path name
-  local changed
-  changed=$({ git diff --name-only "$base"; git ls-files --others --exclude-standard; } | sort -u)
-  { while IFS= read -r path; do
-      case "$path" in .github/workflows/*.yml|.github/workflows/*.yaml|scripts/*.mjs|scripts/*.sh)
-        name=${path##*/}
-        git grep -l -F "$name" -- 'scripts/*.test.mjs' 'scripts/**/*.test.mjs' 'apps/api/src/**/*.ci.spec.ts' 2>/dev/null ;;
-      esac
-    done <<< "$changed"
-    printf '%s\n' "$changed" | grep -E '(^scripts/.+\.test\.mjs|\.ci\.spec\.ts)$'
-  } | sort -u | while IFS= read -r path; do [ -f "$path" ] && echo "$path"; done
+  local base=$1 path name changed untracked matches rc selected=''
+  changed=$(git diff --name-only "$base") || return 2
+  untracked=$(git ls-files --others --exclude-standard) || return 2
+  changed=$(printf '%s\n%s\n' "$changed" "$untracked" | sort -u) || return 2
+  while IFS= read -r path; do
+    case "$path" in .github/workflows/*.yml|.github/workflows/*.yaml|scripts/*.mjs|scripts/*.sh)
+      name=${path##*/}; rc=0
+      matches=$(git grep -l -F "$name" -- 'scripts/*.test.mjs' 'scripts/**/*.test.mjs' 'apps/api/src/**/*.ci.spec.ts') || rc=$?
+      [ "$rc" -le 1 ] || return 2
+      selected+=$'\n'"$matches" ;;
+    esac
+    case "$path" in scripts/*.test.mjs|*.ci.spec.ts) selected+=$'\n'"$path" ;; esac
+  done <<< "$changed"
+  printf '%s\n' "$selected" | sort -u | while IFS= read -r path; do [ ! -f "$path" ] || printf '%s\n' "$path"; done
 }
 
 gate_base_run() { # base, output, argv...; clean checkout INSIDE this run, never the live checkout
@@ -218,8 +221,11 @@ gate_fast_checks() { # base, log; no heavy exception waives these protections
     echo '### commit-trailers' >> "$output"
     python3 /home/khalid/work/codex-tasks/devtools/gate.py commit-trailers "$PWD" >> "$output" 2>&1 || { echo '### FAILED: commit-trailers' >> "$output"; rc=1; }
   fi
+  echo '### git diff --check base HEAD' >> "$output"
   git diff --check "$base" HEAD >> "$output" 2>&1 || { echo '### FAILED: git diff --check base HEAD' >> "$output"; rc=1; }
+  echo '### git diff --check' >> "$output"
   git diff --check >> "$output" 2>&1 || { echo '### FAILED: git diff --check' >> "$output"; rc=1; }
+  echo '### git diff --cached --check' >> "$output"
   git diff --cached --check >> "$output" 2>&1 || { echo '### FAILED: git diff --cached --check' >> "$output"; rc=1; }
   return "$rc"
 }
@@ -318,9 +324,10 @@ local_gate() { # 0 = every check passed; output in $W/gate.log
   base=$(git merge-base origin/main HEAD)
   : > "$W/gate.log"
   gate_run() {
-    local t0=$SECONDS
+    local t0=$SECONDS command=$1 identity=${2:-$1}
     export VITEST_MAX_WORKERS=$(bash -c '. "$1" 2>/dev/null; echo "${VITEST_WORKERS:-4}"' _ "$S/load-level" 2>/dev/null || echo 4)  # shared load governor (supervisor 2026-10-30)
-    echo "### $1" >> "$W/gate.log"
+    echo "### $identity" >> "$W/gate.log"
+    [ "$identity" = "$command" ] || echo "COMMAND: $command" >> "$W/gate.log"
     # Lesson 41 (#1647): the gate.py slot is taken BEFORE the 2400 s timer (gate_slot_run.py); waiting for a slot held by an
     # agent's own gate.py run no longer turns into a fake INFRA timeout. A real timeout (exit 124) is marked explicitly.
     local _rc
@@ -332,7 +339,7 @@ local_gate() { # 0 = every check passed; output in $W/gate.log
       timeout 2400 bash -c "$1" >> "$W/gate.log" 2>&1; _rc=$?
     fi
     [ "$_rc" = 124 ] && echo "### TIMEOUT" >> "$W/gate.log"
-    if [ "$_rc" != 0 ]; then echo "### FAILED: $1" >> "$W/gate.log"; rc=1; fi
+    if [ "$_rc" != 0 ]; then echo "### FAILED: $identity" >> "$W/gate.log"; rc=1; fi
     echo "### took $((SECONDS - t0))s" >> "$W/gate.log"
   }
   # Baloot port: delegate the complete local gate and overlap policy to codex-tasks tools.
@@ -360,7 +367,7 @@ local_gate() { # 0 = every check passed; output in $W/gate.log
   done
   gate_run "python3 -B /home/khalid/work/baloot-autopilot3/removed-tests.py $base"
   gate_run "python3 -B /home/khalid/work/baloot-autopilot3/removed-refs.py $base"
-  gate_run "python3 -B /home/khalid/work/baloot-autopilot3/pr-size.py $base"
+  gate_run "python3 -B /home/khalid/work/baloot-autopilot3/pr-size.py $base" pr-size
   # Lesson 97 (#1665 self-triage: rul001-give-three.test.mjs ERR_MODULE_NOT_FOUND packages/rule-engine/dist/index.js): the workspace
   # packages are built before their tests in CI (build:rule-engine / build:game-protocol); the local gate must do the same, or every
   # affected-test bundle that imports a built package fails as a fake PR defect.
@@ -465,8 +472,9 @@ local_gate() { # owner 2026-11-02 ~21:55Z: TWO heavy checks at a time (slots .ga
     # the light gate skips HEAVY lanes only. Every fast contract test that pins a file this PR changes runs here: node tests under
     # scripts/ and apps/api *.ci.spec.ts files that name a changed .github/workflows file or a changed script (git grep, the same rule
     # as lesson 116), plus the tests the PR itself changes. The full selected set is retained; each command has an execution deadline.
-    local _pin=() _f _spec=()
-    mapfile -t _pin < <(gate_pinned_tests "$_cb")
+    local _pin=() _f _spec=() _pins
+    _pins=$(gate_pinned_tests "$_cb") || { echo '### pinned test discovery' >> "$W/gate.log"; echo '### FAILED: pinned test discovery' >> "$W/gate.log"; return 1; }
+    [ -z "$_pins" ] || mapfile -t _pin <<< "$_pins"
     if [ "${#_pin[@]}" -gt 0 ]; then
       for _f in "${_pin[@]}"; do case "$_f" in apps/api/*) _spec+=("${_f#apps/api/}") ;; esac; done
       local _nt=(); for _f in "${_pin[@]}"; do case "$_f" in scripts/*) _nt+=("$_f") ;; esac; done

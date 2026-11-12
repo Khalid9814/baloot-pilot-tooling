@@ -38,7 +38,7 @@ class ProxyShutdown(unittest.TestCase):
             with self.assertRaises(OSError):
                 server.resolve('github.com', 443)
             self.assertLess(time.monotonic()-began, 1.5)
-        self.assertTrue(server.failed)
+        self.assertFalse(server.failed)  # No upstream socket exists on DNS failure.
         self.assertTrue(all(p.poll() is not None for p in children))
         self.assertEqual(server.event.call_args.args[0], 'resolver_incomplete')
 
@@ -54,7 +54,7 @@ class ProxyShutdown(unittest.TestCase):
                 else:
                     self.assertEqual(proxy.public_addresses('github.com', resolver=server.resolve)[0][4], (address, 443))
 
-    def test_stalled_resolver_is_cancelled_reaped_and_marks_incomplete(self):
+    def test_stalled_resolver_is_cancelled_reaped_and_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             # Exercise the real threading mixin/handler/stop path with an
@@ -100,14 +100,16 @@ class ProxyShutdown(unittest.TestCase):
                     server.stop()
                     stopped = True
                     self.assertLess(time.monotonic()-began, 1.5)
-                    self.assertTrue(server.failed)
+                    self.assertFalse(server.failed)
                     self.assertTrue(children, 'DNS must execute beyond the host handler thread')
                     self.assertTrue(all(p.poll() is not None for p in children), 'resolver child leaked')
                     self.assertFalse(getattr(server, 'workers', set()), 'proxy handler leaked')
                 rows = [json.loads(line) for line in (root/'log').read_text().splitlines()]
                 self.assertEqual(rows[-1]['event'], 'complete')
-                self.assertIs(rows[-1]['ok'], False)
+                self.assertIs(rows[-1]['ok'], True)
                 self.assertTrue(any(row['event']=='resolver_incomplete' for row in rows))
+                self.assertTrue(any(row['event']=='transport_error' and row['decision']=='error' for row in rows))
+                self.assertFalse(any(row['event']=='connect' for row in rows))
             finally:
                 client.close()
                 if not stopped:

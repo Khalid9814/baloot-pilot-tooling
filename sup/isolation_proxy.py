@@ -177,7 +177,8 @@ class Proxy(socketserver.ThreadingUnixStreamServer):
             return [(family, kind, proto, canon, tuple(address))
                     for family, kind, proto, canon, address in json.loads(output)]
         except (OSError, ValueError, TypeError, subprocess.SubprocessError) as error:
-            self.failed = True
+            # Resolution precedes every upstream socket. Failure refuses this
+            # request without sending bytes; it is not an evidence gap.
             self.event('resolver_incomplete', host=host, reason=type(error).__name__)
             raise OSError('incomplete DNS resolution') from error
         finally:
@@ -263,7 +264,17 @@ class Handler(socketserver.BaseRequestHandler):
                 raise OSError('all validated addresses failed')
             with server.lock:
                 server.active.add(remote)
-            server.event('connect', host=host, port=443, ip=remote.getpeername()[0], decision='allow')
+            try:
+                peer = remote.getpeername()
+                if (ipaddress.ip_address(peer[0]) != ipaddress.ip_address(address[0]) or
+                        peer[1] != address[1]):
+                    raise ValueError('upstream peer differs from validated DNS endpoint')
+                server.event('connect', host=host, port=443, ip=peer[0], decision='allow')
+            except (OSError, ValueError, TypeError, IndexError):
+                # An established socket must be bound to validated DNS and a
+                # durable allow decision before even ClientHello is forwarded.
+                server.failed = True
+                raise
             remote.sendall(hello)
             while True:
                 ready, _, _ = select.select([client, remote], [], [], 60)

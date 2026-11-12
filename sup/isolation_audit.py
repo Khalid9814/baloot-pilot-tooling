@@ -293,9 +293,14 @@ def verify(directory, require_enforce=True):
         if any(e['would_deny'] and (e.get('opened') or e.get('connected') or e.get('executed')) for e in events):
             raise ValueError('actual access escaped the declared sandbox surface')
         proxy = [json.loads(s) for s in (directory / 'proxy.jsonl').read_text().splitlines()]
-        if not proxy or proxy[0]['event'] != 'start' or proxy[-1]['event'] != 'complete' or not proxy[-1]['ok']:
+        if not proxy or proxy[0]['event'] != 'start' or proxy[-1]['event'] != 'complete' or proxy[-1]['ok'] is not True:
             raise ValueError('proxy log is incomplete')
         for number, row in enumerate(proxy, 1):
             if row['seq'] != number or row['run_id'] != receipt['run_id'] or row['config_hash'] != receipt['config_hash']:
                 raise ValueError('proxy log binding/sequence differs')
+            if (row['event'] in ('internal_error', 'shutdown_incomplete') or
+                    (row['event'] == 'start' and number != 1) or
+                    (row['event'] == 'complete' and number != len(proxy)) or
+                    (row['event'] == 'connect' and row.get('decision') != 'allow')):
+                raise ValueError('proxy log has an evidence gap')
     return receipt

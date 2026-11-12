@@ -6,7 +6,7 @@ set -uo pipefail
 D=/home/khalid/work/baloot-autopilot3; S=$D/baloot-state; R=Khalid9814/baloot-platform; LOG=$D/baloot-log.txt
 log() { echo "$(date -u +%FT%TZ) [baseline] $*" >> "$LOG"; }
 exec 9> "$D/.main-baseline.lock"; flock -n 9 || exit 0
-# Reserve while idle and retain the same reservation until this attempt finishes.
+# Reserve while idle; setup is bounded and capacity never owns the PR gate lock.
 exec 7> "$D/.gate.lock"
 if ! flock -n 7; then log "deferred: a PR gate holds the heavy-check lock"; exit 0; fi
 W=$(mktemp -d "$D/baloot-runs/baseline.XXXXXXXX") || exit 1
@@ -33,21 +33,36 @@ PY
   exit "$result"
 }
 trap finish EXIT
+# Setup cannot reserve the PR lock; recheck idle admission when it is ready.
+flock -u 7
 export PATH=/home/khalid/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
-gh repo clone "$R" "$W/repo" -- -q --reference /home/khalid/work/baloot-platform --dissociate > "$W/clone.log" 2>&1 || { log "clone failed"; exit 1; }
+[ -z "${BALOOT_BIN_DIR:-}" ] || export PATH=$BALOOT_BIN_DIR:/usr/local/bin:/usr/bin:/bin
+# Same tool resolution and governor setting as prep.sh/local_gate.
+for _fr in "${FLUTTER_ROOT:-/nonexistent}" "$HOME/development/flutter" "$HOME/flutter" /opt/flutter; do
+  [ -x "$_fr/bin/flutter" ] && { export FLUTTER_ROOT="$_fr"; export PATH="$_fr/bin:$_fr/bin/cache/dart-sdk/bin:$PATH"; break; }
+done
+setup_timeout=${PILOT_BASELINE_SETUP_TIMEOUT:-600}
+capacity_timeout=${PILOT_BASELINE_CAPACITY_TIMEOUT:-600}
+[[ "$setup_timeout" =~ ^[1-9][0-9]*$ && "$capacity_timeout" =~ ^[1-9][0-9]*$ ]] &&
+  [ "$setup_timeout" -le 600 ] && [ "$capacity_timeout" -le 600 ] || exit 2
+timeout -k 5 "$setup_timeout" gh repo clone "$R" "$W/repo" -- -q --reference /home/khalid/work/baloot-platform --dissociate > "$W/clone.log" 2>&1 || { log "clone failed"; exit 1; }
 cd "$W/repo" || exit 1
-git checkout -q --detach origin/main >> "$W/clone.log" 2>&1 || exit 1
-sha=$(git rev-parse HEAD) || exit 1
+timeout -k 5 "$setup_timeout" git checkout -q --detach origin/main >> "$W/clone.log" 2>&1 || exit 1
+sha=$(timeout -k 5 "$setup_timeout" git rev-parse HEAD) || exit 1
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || exit 1
 stage=npm-root
-bash "$D/nm-cache.sh" "$W/repo" root > "$W/npm-ci.log" 2>&1 || { log "npm (root) failed"; exit 1; }
+timeout -k 5 "$setup_timeout" bash "$D/nm-cache.sh" "$W/repo" root > "$W/npm-ci.log" 2>&1 || { log "npm (root) failed"; exit 1; }
 stage=npm-api
-bash "$D/nm-cache.sh" "$W/repo/apps/api" api >> "$W/npm-ci.log" 2>&1 || { log "npm (api) failed"; exit 1; }
-export VITEST_MAX_WORKERS=2 BALOOT_GATE_BASELINE_OUT="$W/baseline.json"
+timeout -k 5 "$setup_timeout" bash "$D/nm-cache.sh" "$W/repo/apps/api" api >> "$W/npm-ci.log" 2>&1 || { log "npm (api) failed"; exit 1; }
+export VITEST_MAX_WORKERS=$(bash -c '. "$1" 2>/dev/null; echo "${VITEST_WORKERS:-4}"' _ "$S/load-level" 2>/dev/null || echo 4)
+export BALOOT_GATE_BASELINE_OUT="$W/baseline.json"
 stage=gate
-nice -n 10 /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate_slot_run.py -- timeout 3600 \
+flock -n 7 || { log "gate deferred: a PR started during setup"; exit 0; }
+# The outer bound also covers waiting for a devtools gate slot.
+nice -n 10 timeout -k 5 3600 /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate_slot_run.py -- timeout 3600 \
   /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/gate.py "$W/repo" --base origin/main > "$W/gate.log" 2>&1
 gate_rc=$?
+flock -u 7; exec 7>&-
 case "$gate_rc" in 0|1) ;; *) log "gate incomplete rc=$gate_rc; previous baseline kept"; exit "$gate_rc" ;; esac
 stage=publish
 # gate.py marks setup valid only after successful prerequisites and unchanged input.
@@ -69,6 +84,11 @@ log "main baseline on ${sha:0:8}: gate rc=$gate_rc, $(grep -c . "$S/main-baselin
 _mk=$(/usr/bin/python3 "$D/sup/main-known-auto.py" "$sha" "$S/main-known-failures.auto.txt" "$W/gate.log" "$W"/gate-*-logs/*.log 2>&1) \
   && log "auto main-known registry: $_mk" || log "auto main-known registry NOT written: ${_mk:0:200}"
 stage=capacity
-bash "$D/sup/capacity.sh" "$W/repo" "$sha" > "$W/capacity.log" 2>&1 || { log "capacity measurement failed"; exit 1; }
+exec 6> "$D/.baseline-capacity.lock"
+flock -n 6 || { log "capacity deferred: measurement already running"; exit 0; }
+exec 7> "$D/.gate.lock"
+flock -n 7 || { log "capacity deferred: a PR gate is running"; exit 0; }
+flock -u 7; exec 7>&-
+timeout -k 5 "$capacity_timeout" bash "$D/sup/capacity.sh" "$W/repo" "$sha" > "$W/capacity.log" 2>&1 || { log "capacity measurement failed"; exit 1; }
 stage=done
 exit 0

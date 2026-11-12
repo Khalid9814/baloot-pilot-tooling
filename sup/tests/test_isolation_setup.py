@@ -8,7 +8,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from isolation_audit import access_events, seal, sha, verify
-from isolation_policy import digest
+from isolation_policy import digest, surface
 from sup.tests.test_isolation import fixture_config
 
 
@@ -22,6 +22,9 @@ class SetupTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         self.config = fixture_config(self.root)
+        # Round 2 audits execs too: the fixture shell needs its declared mount.
+        self.config['ro'].append('/bin')
+        self.config.update(surface(self.config))
         (self.root / 'config.json').write_text(json.dumps(self.config))
         # The production argv mentions the marker before the shell opens it.
         (self.root / 'trace.100').write_text(
@@ -73,6 +76,41 @@ class SetupTests(unittest.TestCase):
         events = self.certify()
         self.assertTrue(next(e for e in events if e['time'] == '1.200')['would_deny'])
         with self.assertRaisesRegex(ValueError, 'escaped'): verify(self.root)
+
+    def test_setup_receipt_requires_rederivation_and_matching_hashes(self):
+        self.certify()
+        stale = json.loads((self.root / 'access.json').read_text())
+        for event in stale:
+            if event.get('phase') == 'bwrap-setup':
+                event.pop('phase')
+                event.pop('setup_path')
+                event['would_deny'] = True
+        (self.root / 'access.json').write_text(json.dumps(stale))
+        seal(self.root, self.config, 'setup', 'prove', 0, True)
+        with self.assertRaisesRegex(ValueError, 'derived access log differs'): verify(self.root)
+        events, complete = access_events(self.root, self.config, 'prove')
+        (self.root / 'access.json').write_text(json.dumps(events))
+        with self.assertRaisesRegex(ValueError, 'modified'): verify(self.root)
+        seal(self.root, self.config, 'setup', 'prove', 0, complete)
+        verify(self.root)
+
+    def test_setup_attribution_never_exempts_execs_or_signals(self):
+        original = self.setup.read_text()
+        for call in ('execve("/newroot/usr", [], 0x0)',
+                     'execveat(5</newroot/usr>, "", [], 0x0, AT_EMPTY_PATH)',
+                     'kill(102, SIGTERM)', 'tkill(102, SIGTERM)',
+                     'tgkill(102, 102, SIGTERM)', 'pidfd_send_signal(5, SIGTERM, NULL, 0)'):
+            with self.subTest(call=call):
+                self.setup.write_text(original.replace('1.500 clone', '1.400 ' + call + ' = 0\n1.500 clone'))
+                events, complete = access_events(self.root, self.config, 'prove')
+                event = next(e for e in events if e['time'] == '1.400')
+                self.assertTrue(event['would_deny'])
+                self.assertNotIn('phase', event)
+                self.assertEqual(complete, event.get('executed', False))
+                (self.root / 'access.json').write_text(json.dumps(events))
+                # Even a claimed successful receipt cannot bypass raw evidence.
+                seal(self.root, self.config, 'setup', 'prove', 0, True)
+                with self.assertRaisesRegex(ValueError, 'escaped|incomplete'): verify(self.root)
 
     def test_agent_after_exec_denies(self):
         original = self.agent.read_text()
@@ -183,9 +221,17 @@ class LiveEvidenceTests(unittest.TestCase):
                 verify(root)
             old = json.loads((root / 'access.json').read_text())
             events, complete = access_events(root, config, receipt['mode'])
-            self.assertTrue(complete)
-            changes = [(a, b) for a, b in zip(old, events) if a != b]
-            self.assertEqual(len(old), len(events))
+            # Round 2 adds exec/signal events; compare old events by identity,
+            # never zip them against the expanded event stream.
+            self.assertFalse(complete)
+            previous = {(e['pid'], e['raw']): e for e in old}
+            retained = [e for e in events if (e['pid'], e['raw']) in previous]
+            self.assertEqual(len(old), len(retained))
+            added = [e for e in events if (e['pid'], e['raw']) not in previous]
+            self.assertEqual(len(added), 56)
+            self.assertTrue(all(e['syscall'] in ('execve', 'kill') for e in added))
+            changes = [(previous[(e['pid'], e['raw'])], e) for e in retained
+                       if previous[(e['pid'], e['raw'])] != e]
             self.assertEqual(len(changes), 32)
             for a, b in changes:
                 self.assertEqual(a['pid'], '4037386')
@@ -195,15 +241,22 @@ class LiveEvidenceTests(unittest.TestCase):
                 self.assertEqual(b['setup_path'], a['path'].removeprefix('/newroot'))
                 self.assertEqual(a, {**{k: v for k, v in b.items() if k not in ('phase', 'setup_path')},
                                      'would_deny': True})
-            self.assertFalse(any(e['would_deny'] and (e.get('opened') or e.get('connected')) for e in events))
-            # Updating just the receipt still rejects stale derived events.
-            seal(root, config, receipt['run_id'], receipt['mode'], 0, complete)
-            with self.assertRaisesRegex(ValueError, 'derived access log differs'): verify(root)
+            self.assertFalse(any(e['would_deny'] and (e.get('opened') or e.get('connected') or e.get('executed')) for e in events))
+            signals = [e for e in events if e.get('signalled')]
+            self.assertEqual(len(signals), 1)
+            self.assertTrue(signals[0]['would_deny'])
+            self.assertNotIn('phase', signals[0])
+            # A new claimed-success receipt still cannot certify the signal.
+            seal(root, config, receipt['run_id'], receipt['mode'], 0, True)
+            with self.assertRaisesRegex(ValueError, 'syscall log is incomplete'): verify(root)
             (root / 'access.json').write_text(json.dumps(events))
             with self.assertRaisesRegex(ValueError, 'modified'): verify(root)
-            # Test-only replay: preserve raw traces, config, proxy and commands.
+            # Preserve raw traces, config, proxy and commands. Unlike the old
+            # verifier, round 2 must reject even freshly derived/resealed data.
             seal(root, config, receipt['run_id'], receipt['mode'], 0, complete)
-            verify(root)
+            with self.assertRaisesRegex(ValueError, 'launcher did not certify'): verify(root)
+            seal(root, config, receipt['run_id'], receipt['mode'], 0, True)
+            with self.assertRaisesRegex(ValueError, 'syscall log is incomplete'): verify(root)
         self.assertEqual(before, {p.name: sha(p) for p in LIVE.iterdir() if p.is_file()})
 
 

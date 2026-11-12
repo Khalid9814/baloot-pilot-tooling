@@ -96,4 +96,4 @@ def merge(repo,state,n,require_completion=False):
     if code not in p.queue_tasks():plan['ext_sources']={code:'retained queue packet'}
     engine=Completion(plan,[],p)
     if not p.up_to_date(pr['head']['sha']) or not engine.merge_ready(n):
-        raise ValueError('current-head queue/EXT merge completion incomplete')
+        raise ValueError('current-head queue/EXT merge completion incomplete: '+json.dumps(engine.problems,sort_keys=True))

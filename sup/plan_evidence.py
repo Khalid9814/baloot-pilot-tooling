@@ -138,7 +138,10 @@ class Provider:
 
     def archive(self,path):
         p=Path(path);root=self.state/'gate-logs'
-        if p.parent!=root or not re.fullmatch(r'[0-9a-f]{64}\.log',p.name):raise ValueError('gate archive outside content-addressed directory')
+        # Normalize the comparison only; file() must still inspect the original
+        # path so normalization cannot hide a symlinked evidence file.
+        if root.is_symlink() or p.parent.resolve()!=root.resolve() or not re.fullmatch(r'[0-9a-f]{64}\.log',p.name):
+            raise ValueError('gate archive outside content-addressed directory')
         return self.file(p)
 
     def all_merged(self):

@@ -193,6 +193,9 @@ def refresh(provider, value, pr, code, comments):
              'Claude':next(c['id'] for c in comments if c['html_url']==url)}
     if current!=old:return build(provider,pr,code,comments)
     validate_record(provider,value,pr)
+    # Backfill historical publications only after revalidating the exact pinned
+    # sources, latest verdicts and owner admission. Never infer a slot verdict.
+    retain_author(provider.state,pr,comments)
     return value
 
 

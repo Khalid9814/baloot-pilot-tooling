@@ -145,6 +145,8 @@ class EvidenceFlow(unittest.TestCase):
             def api(self,path):return fixture.posted[int(path.rsplit('/',1)[1])]
             class owner:
                 @staticmethod
+                def blocks():return []
+                @staticmethod
                 def block(source):return 'S1: do this exact task'
         with patch.object(src,'TASKS',self.root):
             self.assertEqual(self.produce()['status'],'agreed')

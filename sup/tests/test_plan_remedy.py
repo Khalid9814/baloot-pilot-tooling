@@ -1,0 +1,321 @@
+"""Focused prep remedy regressions; all commands and state are isolated."""
+import argparse
+from contextlib import ExitStack
+import fcntl
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import plan_remedy as R
+import plan_overlays
+import plan_owner
+
+
+class RemedyTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.a = argparse.Namespace(root=root, state=root/'state', repo=root/'repo',
+                                    plan=root/'plan.json', completions=root/'completions.tsv',
+                                    evidence_dir=root/'inputs', agreements=root/'agreements',
+                                    ledger=root/'ledger', chain=root/'chain')
+        self.a.state.mkdir(); self.a.evidence_dir.mkdir()
+        self.a.ledger.write_text('owner'); self.a.chain.write_text('chain')
+        self.base = 'a'*40
+        self.slices = [dict(slice_id='X'+str(n), order=n, title='Title '+str(n),
+                            objective='Approved objective '+str(n), expected_files=['src/f.py'],
+                            kind='PR', status='TODO') for n in (1, 2, 3)]
+        self.scope = dict(expected_files=['src/f.py'], evidence_url=None, error=None)
+        self.report = dict(result='PACKET_REQUEST', slice_id='X1', packet_requests=[])
+        self.stack = ExitStack(); self.addCleanup(self.stack.close)
+        self.stack.enter_context(patch.dict(os.environ, {'BALOOT_HOST': 'khalidWorks'}))
+        self.stack.enter_context(patch.object(R, 'load_allowed', return_value=True))
+        self.stack.enter_context(patch.object(plan_overlays, 'load_effective', return_value=dict(slices=self.slices)))
+        self.stack.enter_context(patch.object(plan_owner, 'Owner'))
+        self.stack.enter_context(patch.object(R, 'effective_expected_files', return_value=self.scope))
+        self.stack.enter_context(patch.object(R.subprocess, 'check_output', return_value=self.base+'\n'))
+        self.child = self.stack.enter_context(patch.object(R, 'run_child', return_value=0))
+
+    def request(self, remedy, n=1, raw=None):
+        path = self.a.state/'plan-packets'/f'X{n}.md'
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(raw if raw is not None else b'TASK_CODE: X1\nAPPROACH: agent choice\n')
+        row = dict(slice_id='X'+str(n), request=remedy, packet=str(path), why='test')
+        self.report['packet_requests'].append(row)
+        return path
+
+    def run_tick(self):
+        return R.tick(self.report, self.a)
+
+    def logs(self):
+        return (self.a.root/'baloot-log.txt').read_text()
+
+    def evidence(self, n=1):
+        evidence = dict(owner_instructions=['source'], primary_evidence=['base'],
+                        scope_constraints=['constraint'], open_questions=[])
+        (self.a.evidence_dir/f'X{n}.json').write_text(json.dumps(evidence))
+        return evidence
+
+    def previous(self, status, signature):
+        directory = self.a.agreements/'.rounds'/'X1'
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory/'last.json').write_text(json.dumps(dict(status=status, signature=signature)))
+
+    def test_first_eligible_in_plan_order_only_one_action(self):
+        self.request('WRITE'); packet = self.request('DRY_RUN', 2); self.request('DRY_RUN', 3)
+        self.assertEqual(self.run_tick(), 0)
+        self.child.assert_called_once()
+        command, env, fd, root, sid, timeout = self.child.call_args.args
+        self.assertEqual(command, ['bash', str(self.a.root/'sup/packet-dryrun.sh'), str(packet)])
+        self.assertEqual(sid, 'X2'); self.assertEqual(env['BALOOT_STATE'], str(self.a.state))
+        self.assertIn('X1: WRITE REPORT existing plan-next-action supervisor channel', self.logs())
+        self.assertIn('X2: DRY_RUN RESULT rc=0', self.logs())
+
+    def test_unsupported_requests_do_not_run_commands_or_modify_packets(self):
+        originals = [self.request(kind, n) for kind, n in [('WRITE', 1), ('MATERIALIZE', 2), ('REMEASURE', 3)]]
+        before = [p.read_bytes() for p in originals]
+        self.assertEqual(self.run_tick(), 0); self.child.assert_not_called()
+        self.assertEqual(before, [p.read_bytes() for p in originals])
+        for kind in ('WRITE', 'MATERIALIZE', 'REMEASURE'):
+            self.assertIn(kind+' REPORT existing', self.logs())
+
+    def test_failed_input_never_retried_but_packet_change_is_new_input(self):
+        packet = self.request('DRY_RUN')
+        self.child.return_value = 2
+        self.assertEqual(self.run_tick(), 2)
+        self.assertEqual(self.run_tick(), 0); self.child.assert_called_once()
+        packet.write_bytes(packet.read_bytes()+b'new agent content\n')
+        self.assertEqual(self.run_tick(), 2); self.assertEqual(self.child.call_count, 2)
+        records = [json.loads(p.read_text()) for p in (self.a.state/'plan-remedy-attempts').iterdir()]
+        self.assertTrue(all(row['status'] == 'failed' and row['rc'] == 2 for row in records))
+
+    def test_exception_records_failure_and_does_not_continue_to_second_remedy(self):
+        self.request('DRY_RUN'); self.request('DRY_RUN', 2)
+        self.child.side_effect = subprocess.TimeoutExpired('stub', 1)
+        self.assertEqual(self.run_tick(), 1)
+        self.child.assert_called_once()  # failure cannot fall through within a tick
+        self.assertEqual(self.run_tick(), 1)
+        self.assertEqual(self.run_tick(), 0)  # both failed inputs are now fenced
+        self.assertEqual(self.child.call_count, 2)  # next eligible slice on next tick
+        self.assertIn('X1: DRY_RUN RESULT rc=1', self.logs())
+
+    def test_hash_is_reserved_before_command_to_cover_crash(self):
+        self.request('DRY_RUN')
+        def execute(*args):
+            records = list((self.a.state/'plan-remedy-attempts').iterdir())
+            self.assertEqual(len(records), 1)
+            self.assertEqual(json.loads(records[0].read_text())['status'], 'running')
+            return 0
+        self.child.side_effect = execute
+        self.assertEqual(self.run_tick(), 0)
+
+    def test_rewrite_preserves_agent_sections_and_uses_shared_derivations(self):
+        authored = (b'APPROACH: chosen by agents\n  exact indentation\n\nRISKS: kept\n'
+                    b'PR_BODY: retain: punctuation\nMEASURED_BASE: '+self.base.encode()+b'\n\nfree prose\n')
+        packet = self.request('REWRITE', raw=b'TASK_CODE: wrong\nBASE_BRANCH: old\n'+authored)
+        with patch.object(R, 'pilot_branches', return_value=dict(BASE_BRANCH='shared', WORK_BRANCH='shared/work')) as branches:
+            self.assertEqual(self.run_tick(), 0)
+        branches.assert_called_once_with('X1')
+        result = packet.read_bytes()
+        self.assertTrue(result.endswith(authored))
+        for line in ('ISSUE_NUMBER: 1527', 'TASK_CODE: X1', 'TASK_TITLE: Title 1',
+                     'OBJECTIVE: Approved objective 1', 'BASE_BRANCH: shared',
+                     'WORK_BRANCH: shared/work', 'EXPECTED_FILES: ["src/f.py"]'):
+            self.assertIn((line+'\n').encode(), result)
+        self.child.assert_called_once()
+        self.assertEqual(self.child.call_args.args[0][-1], str(packet))
+
+    def test_amend_deduplicates_only_owned_headers_and_no_retry_after_failed_dryrun(self):
+        authored = b'APPROACH: keep\nRISKS: keep too\n'
+        packet = self.request('AMEND', raw=b'TASK_CODE: wrong\nTASK_CODE: duplicate\n'+authored)
+        self.child.return_value = 1
+        self.assertEqual(self.run_tick(), 1)
+        self.assertEqual(packet.read_bytes().count(b'TASK_CODE:'), 1)
+        self.assertTrue(packet.read_bytes().endswith(authored))
+        self.assertEqual(self.run_tick(), 0); self.child.assert_called_once()
+
+    def test_ambiguous_multiline_admin_and_agent_only_repairs_are_left_to_supervisor(self):
+        packet = self.request('REWRITE', raw=b'OBJECTIVE: old\nagent prose\nAPPROACH: kept\n')
+        before = packet.read_bytes()
+        self.assertEqual(self.run_tick(), 0); self.child.assert_not_called()
+        self.assertEqual(packet.read_bytes(), before)
+        self.assertIn('ambiguous multiline', self.logs())
+        packet.write_bytes(R.administrative_packet(b'APPROACH: kept\n', self.slices[0], self.scope))
+        self.assertEqual(self.run_tick(), 0); self.child.assert_not_called()
+        self.assertIn('no pilot-derived field changes', self.logs())
+
+    def test_bad_effective_scope_does_not_modify_packet(self):
+        packet = self.request('AMEND'); before = packet.read_bytes()
+        self.scope['error'] = 'owner scope invalid'
+        self.run_tick(); self.child.assert_not_called()
+        self.assertEqual(packet.read_bytes(), before)
+
+    def test_agreement_requires_inputs_and_skips_to_next_eligible_request(self):
+        self.request('AGREEMENT'); self.request('DRY_RUN', 2)
+        self.assertEqual(self.run_tick(), 0)
+        self.assertEqual(self.child.call_args.args[4], 'X2')
+        self.assertIn('X1: SKIP agreement inputs missing', self.logs())
+
+    def test_current_owner_decision_and_unchanged_escalation_are_never_retried(self):
+        self.request('AGREEMENT'); evidence = self.evidence()
+        signature = R.digest(dict(slice=self.slices[0], evidence=evidence, base=self.base, plan_scope=self.scope))
+        for status in ('owner-decision', 'escalated'):
+            with self.subTest(status=status):
+                self.previous(status, signature)
+                self.assertEqual(self.run_tick(), 0); self.child.assert_not_called()
+                self.assertIn('SKIP unchanged agreement '+status, self.logs())
+
+    def test_changed_signature_can_retry_escalation_or_old_owner_decision(self):
+        self.request('AGREEMENT'); self.evidence(); self.previous('escalated', 'old')
+        self.assertEqual(self.run_tick(), 0)
+        command = self.child.call_args.args[0]
+        self.assertEqual(command[:5], [sys.executable, str(self.a.root/'sup/agreement-producer.py'), '--slice-id', 'X1', '--retry'])
+        self.assertIn('--evidence-dir', command); self.assertIn('--base', command)
+        self.assertEqual(self.run_tick(), 0); self.child.assert_called_once()
+
+    def test_old_owner_decision_with_changed_inputs_can_start_fresh_round(self):
+        self.request('AGREEMENT'); self.evidence(); self.previous('owner-decision', 'old')
+        self.assertEqual(self.run_tick(), 0)
+        self.child.assert_called_once()
+        self.assertIn('--retry', self.child.call_args.args[0])
+
+    def test_admitted_later_slice_still_remedies_first_earlier_request(self):
+        self.request('DRY_RUN')
+        self.report.update(result='ADMIT', slice=dict(slice_id='X2'))
+        self.assertEqual(self.run_tick(), 0)
+        self.child.assert_called_once()
+        self.assertEqual(self.child.call_args.args[4], 'X1')
+
+    def test_no_work_when_busy_hot_or_other_host(self):
+        self.request('DRY_RUN')
+        with patch.object(R, 'load_allowed', return_value=False):
+            self.run_tick()
+        with patch.dict(os.environ, {'BALOOT_HOST': 'sknana'}):
+            self.run_tick()
+        with (self.a.state/'.claimlock.mutex').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.run_tick()
+        self.child.assert_not_called()
+        self.assertIn('SKIP governor', self.logs()); self.assertIn('lock busy', self.logs())
+
+    def test_symlink_or_different_request_packet_refused(self):
+        packet = self.request('DRY_RUN')
+        packet.unlink(); packet.symlink_to(self.a.ledger)
+        with self.assertRaisesRegex(ValueError, 'non-symlink'):
+            self.run_tick()
+        packet.unlink(); packet.write_text('valid')
+        self.report['packet_requests'][0]['packet'] = str(self.a.ledger)
+        with self.assertRaisesRegex(ValueError, 'differs'):
+            self.run_tick()
+        self.child.assert_not_called()
+
+
+class BoundaryTests(unittest.TestCase):
+    def test_parser_consumes_only_this_calls_full_packet_request_result(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/'stderr'
+            path.write_text('warning\nplan-next: '+json.dumps(dict(result='PACKET_REQUEST', packet_requests=[]))+'\n')
+            self.assertEqual(R.report_from_prep(path)['result'], 'PACKET_REQUEST')
+            for result in ('ERROR', 'NONE', 'NOT_EXECUTABLE'):
+                path.write_text('plan-next: '+json.dumps(dict(result=result))+'\n')
+                self.assertEqual(R.report_from_prep(path), {})
+
+    def test_lock_metadata_heartbeat_and_lifetime_including_inherited_child(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            with R.reservation(state, 'X') as fd:
+                row = json.loads((state/'plan-remedy.lock').read_text())
+                self.assertEqual(row['pid'], os.getpid()); self.assertEqual(row['slice_id'], 'X')
+                self.assertLess(abs(row['heartbeat']-time.time()), 2)
+                with R.reservation(state, 'other') as second:
+                    self.assertIsNone(second)
+                child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'], pass_fds=(fd,))
+            try:
+                with R.reservation(state, 'other-host') as second:
+                    self.assertIsNone(second)  # orphan child still fences a new host/tick
+            finally:
+                child.terminate(); child.wait(timeout=5)
+            with R.reservation(state, 'next') as next_fd:
+                self.assertIsNotNone(next_fd)
+
+    def test_governor_snapshot_and_live_load_threshold(self):
+        import governor_snapshot
+        with patch.object(governor_snapshot, 'decision', return_value=dict(level='green')):
+            with patch.object(os, 'sched_getaffinity', return_value={0, 1}):
+                with patch.object(os, 'getloadavg', return_value=(2.99, 0, 0)):
+                    self.assertTrue(R.load_allowed(Path('/unused')))
+                with patch.object(os, 'getloadavg', return_value=(3, 0, 0)):
+                    self.assertFalse(R.load_allowed(Path('/unused')))
+        for level in ('yellow', 'red'):
+            with patch.object(governor_snapshot, 'decision', return_value=dict(level=level)):
+                self.assertFalse(R.load_allowed(Path('/unused')))
+
+    def test_heartbeat_advances_while_reservation_is_held(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(R, 'HEARTBEAT_SECONDS', 0.01):
+            state = Path(directory)
+            with R.reservation(state, 'X'):
+                first = json.loads((state/'plan-remedy.lock').read_text())['heartbeat']
+                deadline = time.monotonic()+2
+                advanced = False
+                while time.monotonic() < deadline:
+                    time.sleep(0.005)
+                    try:
+                        latest = json.loads((state/'plan-remedy.lock').read_text())
+                    except json.JSONDecodeError:
+                        continue  # metadata is advisory; flock is authoritative
+                    if latest['heartbeat'] > first:
+                        advanced = True
+                        break
+                self.assertTrue(advanced)
+
+    def test_timeout_kills_child_and_releases_lock_after_reaping(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with R.reservation(root, 'X') as fd:
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    R.run_child([sys.executable, '-c', 'import time; time.sleep(30)'],
+                                dict(os.environ), fd, root, 'X', 0.05)
+            with R.reservation(root, 'next') as fd:
+                self.assertIsNotNone(fd)
+
+    def test_child_output_is_attributed_and_nonzero_rc_is_preserved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with R.reservation(root, 'X') as fd:
+                rc = R.run_child([sys.executable, '-c', 'print("stub result"); raise SystemExit(2)'],
+                                 dict(os.environ), fd, root, 'X', 5)
+            self.assertEqual(rc, 2)
+            self.assertIn('[plan-remedy] X: stub result', (root/'baloot-log.txt').read_text())
+
+    def test_prep_hook_consumes_existing_plan_result_before_admission_branch(self):
+        prep = (Path(__file__).resolve().parents[2]/'prep.sh').read_text()
+        branch = prep.split('  PLAN_NEXT=$(nice -n 15 python3', 1)[1].split('\nfi\n', 1)[0]
+        self.assertIn('sup/plan_remedy.py', branch)
+        self.assertIn('--report "$S/plan-next-action.json"', branch)
+        self.assertIn('--selection "$PLAN_NEXT" --chooser-rc "$_plan_next_rc"', branch)
+        self.assertLess(branch.index('sup/plan_remedy.py'), branch.index("printf 'NO_TASK:"))
+
+    def test_durable_report_is_bound_to_this_chooser_selection_and_rc(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/'action.json'
+            report = dict(result='ADMIT', slice=dict(slice_id='LATER'), packet_requests=[dict(slice_id='EARLIER')])
+            path.write_text(json.dumps(dict(details=report)))
+            self.assertEqual(R.report_from_prep(path, 'LATER', 0), report)
+            for selected, rc in [('OTHER', 0), ('NO_TASK', 1), ('LATER', 2), ('LATER', 137)]:
+                self.assertEqual(R.report_from_prep(path, selected, rc), {})
+            report.update(result='PACKET_REQUEST')
+            path.write_text(json.dumps(dict(details=report)))
+            self.assertEqual(R.report_from_prep(path, 'NO_TASK', 1), report)
+            self.assertEqual(R.report_from_prep(path, 'NO_TASK', 2), {})
+
+
+if __name__ == '__main__':
+    unittest.main()

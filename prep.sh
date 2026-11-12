@@ -2550,9 +2550,17 @@ else
   # retain their existing packets and never depend on the plan's executability.
   [ -z "$(find "$S/pause-new-prs" -mmin -360 2>/dev/null)" ] || { log "new PRs paused; no autonomous task"; exit 0; }
   rm -f .autopilot/chosen-item.txt .autopilot/task-packet.md .autopilot/NO_TASK.md
-  if PLAN_NEXT=$(nice -n 15 python3 "$D/sup/plan-next.py" choose --slice-id \
+  PLAN_NEXT=$(nice -n 15 python3 "$D/sup/plan-next.py" choose --slice-id \
       --plan /home/khalid/work/codex-tasks/master-plan.json --state "$S" \
-      --repo "$W/repo" --handoff-dir "$W/repo/.autopilot" 2> "$W/plan-next.err") &&
+      --repo "$W/repo" --handoff-dir "$W/repo/.autopilot" 2> "$W/plan-next.err")
+  _plan_next_rc=$?
+  # Consume this chooser call's durable request list, including earlier requests
+  # when a later slice was admitted. Failures remain advisory to prep.
+  nice -n 15 python3 "$D/sup/plan_remedy.py" --report "$S/plan-next-action.json" \
+    --selection "$PLAN_NEXT" --chooser-rc "$_plan_next_rc" \
+    --plan /home/khalid/work/codex-tasks/master-plan.json --state "$S" \
+    --repo "$W/repo" || log "plan-next remedy deferred or failed; see slice result in baloot-log.txt"
+  if [ "$_plan_next_rc" = 0 ] &&
       [[ "$PLAN_NEXT" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && [ "$PLAN_NEXT" != NO_TASK ] &&
       [ -s .autopilot/chosen-item.txt ] && [ -s .autopilot/task-packet.md ] &&
       [ "$(head -1 .autopilot/chosen-item.txt)" = "$PLAN_NEXT" ]; then

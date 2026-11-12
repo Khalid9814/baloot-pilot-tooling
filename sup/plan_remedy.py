@@ -1,0 +1,348 @@
+#!/usr/bin/env python3
+"""One deterministic packet remedy from prep's existing chooser diagnostic.
+
+Only khalidWorks runs roadmap remedies: both hosts' claims use its mutex.
+The mutex guards reservation, not model execution (children also need claims).
+A separate flock lives through execution; inherited by the child, it cannot be
+stolen by guessing that an old heartbeat means a process is dead.
+"""
+import argparse
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+from packet_fields import HEADER, pilot_branches
+from plan_scope import effective_expected_files
+
+ROOT = Path(__file__).resolve().parents[1]
+TASKS = Path('/home/khalid/work/codex-tasks')
+ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*')
+HEARTBEAT_SECONDS = 10
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def atomic_json(path, value):
+    fd, name = tempfile.mkstemp(prefix='.'+path.name, dir=path.parent)
+    try:
+        with os.fdopen(fd, 'w') as out:
+            json.dump(value, out, sort_keys=True)
+            out.write('\n'); out.flush(); os.fsync(out.fileno())
+        os.replace(name, path)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+
+def log(root, sid, message):
+    stamp = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    with (root/'baloot-log.txt').open('a') as out:
+        for line in str(message).splitlines():
+            out.write(f'{stamp} [plan-remedy] {sid}: {line}\n')
+
+
+def report_from_prep(path, selection=None, chooser_rc=None):
+    if selection is not None:
+        # publish_action completes before a successful --slice-id call returns.
+        # Failed/killed chooser calls cannot authorize an older durable report.
+        if chooser_rc not in (0, 1) or not Path(path).is_file():
+            return {}
+        result = json.loads(Path(path).read_text())['details']
+        if (chooser_rc == 0 and result.get('result') == 'ADMIT' and
+                result.get('slice', {}).get('slice_id') == selection):
+            return result
+        if chooser_rc == 1 and selection == 'NO_TASK' and result.get('result') == 'PACKET_REQUEST':
+            return result
+        return {}
+    # --slice-id prints NO_TASK on stdout and the full result on stderr.
+    # Never act on a durable action file from a different/older chooser call.
+    for line in Path(path).read_text().splitlines():
+        if line.startswith('plan-next: {'):
+            result = json.loads(line[len('plan-next: '):])
+            if result.get('result') == 'PACKET_REQUEST':
+                return result
+    return {}
+
+
+@contextmanager
+def reservation(state, sid):
+    """Reserve under the existing central claim lock, fail closed if busy."""
+    with (state/'.claimlock.mutex').open('a') as claim:
+        try:
+            fcntl.flock(claim, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield None
+            return
+        lock = (state/'plan-remedy.lock').open('a+')
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            lock.close()
+            yield None
+            return
+        fcntl.flock(claim, fcntl.LOCK_UN)
+        stopped = threading.Event()
+
+        def beat(status='running'):
+            # Keep the flock inode: do not atomically replace the lock file.
+            lock.seek(0); lock.truncate()
+            json.dump(dict(pid=os.getpid(), host='khalidWorks', slice_id=sid,
+                           heartbeat=time.time(), status=status), lock)
+            lock.flush(); os.fsync(lock.fileno())
+
+        def heartbeat():
+            while not stopped.wait(HEARTBEAT_SECONDS):
+                beat()
+
+        worker = threading.Thread(target=heartbeat, daemon=True)
+        try:
+            beat(); worker.start()
+            yield lock.fileno()
+        finally:
+            stopped.set()
+            if worker.ident is not None:
+                worker.join()
+            try:
+                beat('idle')
+            finally:
+                lock.close()
+
+
+def load_allowed(state):
+    from governor_snapshot import decision
+    # Heavy remedies wait for green, including the governor's hysteresis.
+    if decision(state/'load-level')['level'] != 'green':
+        return False
+    # Also check the live load against the governor's first pressure threshold.
+    return os.getloadavg()[0] < 1.5 * len(os.sched_getaffinity(0))
+
+
+def packet_path(state, s, request):
+    source = s.get('packet_source', 'baloot-state/plan-packets/'+s['slice_id']+'.md')
+    if not isinstance(source, str) or not source.startswith('baloot-state/'):
+        raise ValueError('packet source outside state')
+    relative = Path(source[len('baloot-state/'):])
+    if relative.is_absolute() or '..' in relative.parts:
+        raise ValueError('unsafe packet source')
+    path = state/relative
+    if path.resolve() != path.absolute() or not path.is_file():
+        raise ValueError('packet must be a regular non-symlink state file')
+    if Path(request['packet']).absolute() != path.absolute():
+        raise ValueError('request packet differs from effective plan')
+    return path
+
+
+def administrative_packet(raw, s, scope):
+    """Replace owned sections; retain every other byte, including free prose."""
+    from agreement_sources import PLAN_ISSUE
+    if scope['error'] or not scope['expected_files']:
+        raise ValueError(scope['error'] or 'no effective expected_files')
+    values = dict(ISSUE_NUMBER=PLAN_ISSUE, TASK_CODE=s['slice_id'],
+                  TASK_TITLE=s['title'], OBJECTIVE=s['objective'],
+                  **pilot_branches(s['slice_id']),
+                  EXPECTED_FILES=json.dumps(scope['expected_files'], ensure_ascii=False))
+    if any(not isinstance(v, str) or not v.strip() or len(v.splitlines()) != 1
+           for v in values.values()):
+        raise ValueError('plan administrative fields must be nonempty single lines')
+    text = raw.decode('utf-8')
+    lines = text.splitlines(keepends=True)
+    found, result = set(), []
+    # Only single-line administrative copies can safely be replaced. Multiline
+    # content may be agent prose; leave it for the existing supervisor channel.
+    for i, line in enumerate(lines):
+        key = line.partition(':')[0]
+        if key not in values:
+            result.append(line)
+            continue
+        if i+1 < len(lines) and lines[i+1].strip() and not HEADER.match(lines[i+1]):
+            raise ValueError('ambiguous multiline administrative field '+key)
+        if key not in found:
+            ending = '\r\n' if line.endswith('\r\n') else '\n'
+            result.append(key+': '+values[key]+ending)
+            found.add(key)
+    missing = ''.join(key+': '+value+'\n' for key, value in values.items() if key not in found)
+    return (missing+''.join(result)).encode('utf-8')
+
+
+def run_child(command, env, fd, root, sid, timeout):
+    # An orphan direct child retains the reservation until it exits. On normal
+    # cancellation/timeout kill and reap the entire process group before unlock.
+    with tempfile.TemporaryFile(mode='w+') as output:
+        child = subprocess.Popen(command, env=env, stdout=output, stderr=subprocess.STDOUT,
+                                 pass_fds=(fd,), start_new_session=True)
+        try:
+            rc = child.wait(timeout=timeout)
+        except BaseException:
+            os.killpg(child.pid, signal.SIGKILL)
+            child.wait()
+            raise
+        finally:
+            output.seek(0)
+            for line in output:
+                log(root, sid, line.rstrip('\n'))
+    return rc
+
+
+def tick(report, a):
+    requests = report.get('packet_requests', [])
+    if report.get('result') not in ('PACKET_REQUEST', 'ADMIT') or not requests:
+        return 0
+    sid = requests[0].get('slice_id', 'unknown')
+    if os.environ.get('BALOOT_HOST', 'khalidWorks') != 'khalidWorks':
+        log(a.root, sid, 'SKIP authoritative-host remedies only')
+        return 0
+    with reservation(a.state, sid) as fd:
+        if fd is None:
+            log(a.root, sid, 'SKIP claim/remedy lock busy')
+            return 0
+        if not load_allowed(a.state):
+            log(a.root, sid, 'SKIP governor pressure threshold')
+            return 0
+        from plan_overlays import load_effective
+        from plan_owner import Owner
+        plan = load_effective(a.plan, a.state, a.repo, a.completions)
+        owner = Owner(plan, a.ledger.read_text, a.chain.read_text, state=a.state)
+        by_id = {s['slice_id']: s for s in plan['slices']}
+        attempts = a.state/'plan-remedy-attempts'
+        attempts.mkdir(exist_ok=True)
+        for request in requests:  # chooser already supplies plan order
+            sid, remedy = request['slice_id'], request['request']
+            if not ID.fullmatch(sid) or sid not in by_id:
+                raise ValueError('request slice is not in the effective plan')
+            if remedy not in ('DRY_RUN', 'AGREEMENT', 'REWRITE', 'AMEND'):
+                log(a.root, sid, remedy+' REPORT existing plan-next-action supervisor channel')
+                continue
+            s = by_id[sid]
+            if s.get('kind') != 'PR' or s.get('status') not in ('TODO', 'QUEUED'):
+                log(a.root, sid, 'SKIP slice no longer executable')
+                continue
+            path = packet_path(a.state, s, request)
+            raw = path.read_bytes()
+            scope = effective_expected_files(s, owner)
+            if scope['error']:
+                log(a.root, sid, 'SKIP '+scope['error'])
+                continue
+            base = subprocess.check_output(['git', '-C', str(a.repo), 'rev-parse',
+                                            'origin/main^{commit}'], text=True, timeout=30).strip()
+            if not re.fullmatch('[0-9a-f]{40}', base):
+                raise ValueError('repository base is not a commit SHA')
+            evidence = None
+            if remedy == 'AGREEMENT':
+                evidence_path = a.evidence_dir/(sid+'.json')
+                if not evidence_path.is_file():
+                    log(a.root, sid, 'SKIP agreement inputs missing')
+                    continue
+                evidence = json.loads(evidence_path.read_text())
+                signature = digest(dict(slice=s, evidence=evidence, base=base, plan_scope=scope))
+                last = a.agreements/'.rounds'/sid/'last.json'
+                previous = json.loads(last.read_text()) if last.exists() else {}
+                if previous.get('signature') == signature and previous.get('status') in ('owner-decision', 'escalated'):
+                    log(a.root, sid, 'SKIP unchanged agreement '+previous['status'])
+                    continue
+            identity = dict(slice=s, request=remedy, packet=hashlib.sha256(raw).hexdigest(),
+                            scope=scope, base=base, evidence=evidence,
+                            ledger=hashlib.sha256(a.ledger.read_bytes()).hexdigest(),
+                            chain=hashlib.sha256(a.chain.read_bytes()).hexdigest())
+            key = digest(identity)
+            if (attempts/(key+'.json')).exists():
+                log(a.root, sid, remedy+' SKIP input already attempted '+key)
+                continue
+            replacement = None
+            if remedy in ('REWRITE', 'AMEND'):
+                try:
+                    replacement = administrative_packet(raw, s, scope)
+                except (ValueError, UnicodeError) as error:
+                    log(a.root, sid, remedy+' REPORT '+str(error))
+                    continue
+                if replacement == raw:
+                    log(a.root, sid, remedy+' REPORT no pilot-derived field changes')
+                    continue
+            record = dict(slice_id=sid, request=remedy, input_sha256=key,
+                          status='running', pid=os.getpid(), started=time.time())
+            receipts = [attempts/(key+'.json')]
+            atomic_json(receipts[0], record)  # crash/unknown outcome never silently retries
+            log(a.root, sid, remedy+' START input='+key)
+            rc = 1
+            try:
+                if replacement is not None:
+                    if path.read_bytes() != raw:
+                        raise ValueError('packet changed before administrative rewrite')
+                    # Preserve packet mode and atomically install derived fields.
+                    temp_fd, temp_name = tempfile.mkstemp(prefix='.plan-remedy-', dir=path.parent)
+                    try:
+                        with os.fdopen(temp_fd, 'wb') as out:
+                            os.fchmod(out.fileno(), path.stat().st_mode & 0o777)
+                            out.write(replacement); out.flush(); os.fsync(out.fileno())
+                        # Reserve post-rewrite inputs BEFORE installing them too.
+                        identity['packet'] = hashlib.sha256(replacement).hexdigest()
+                        receipts.append(attempts/(digest(identity)+'.json'))
+                        atomic_json(receipts[-1], record)
+                        os.replace(temp_name, path)
+                    finally:
+                        if os.path.exists(temp_name):
+                            os.unlink(temp_name)
+                    log(a.root, sid, remedy+' regenerated pilot fields; dry-run follows')
+                command = ['bash', str(a.root/'sup/packet-dryrun.sh'), str(path)]
+                timeout = 2700
+                if remedy == 'AGREEMENT':
+                    command = [sys.executable, str(a.root/'sup/agreement-producer.py'),
+                               '--slice-id', sid, '--retry']
+                    for key in ('plan', 'state', 'repo', 'completions', 'agreements', 'evidence_dir', 'ledger', 'chain'):
+                        command += ['--'+key.replace('_', '-'), str(getattr(a, key))]
+                    command += ['--base', base]
+                    timeout = 21600
+                log(a.root, sid, 'EXEC '+json.dumps(command))
+                env = dict(os.environ, PILOT_ROOT=str(a.root), PILOT_REPO=str(a.repo),
+                           BALOOT_STATE=str(a.state), PILOT_ISOLATION_STATE=str(a.state))
+                rc = run_child(command, env, fd, a.root, sid, timeout)
+            except (OSError, ValueError, subprocess.SubprocessError, InterruptedError) as error:
+                log(a.root, sid, remedy+' ERROR '+str(error))
+            finally:
+                record.update(status='succeeded' if rc == 0 else 'failed', rc=rc, finished=time.time())
+                for receipt in receipts:
+                    atomic_json(receipt, record)
+                log(a.root, sid, remedy+' RESULT rc='+str(rc)+' input='+record['input_sha256'])
+            return rc  # one remedy per prep tick, regardless of result
+    return 0
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--report', type=Path, required=True)
+    p.add_argument('--selection')
+    p.add_argument('--chooser-rc', type=int)
+    defaults = dict(root=ROOT, state=ROOT/'baloot-state', plan=TASKS/'master-plan.json',
+                    repo=Path('/home/khalid/work/baloot-platform'), completions=TASKS/'plan-completions.tsv',
+                    agreements=TASKS/'packet-agreements', evidence_dir=TASKS/'agreement-inputs',
+                    ledger=TASKS/'claude-ledger.md', chain=TASKS/'owner-answers.chain.tsv')
+    for key, default in defaults.items():
+        p.add_argument('--'+key.replace('_', '-'), type=Path, default=default)
+    a = p.parse_args(argv)
+    report = {}
+    def interrupted(signum, frame):
+        raise InterruptedError('signal '+str(signum))
+    signal.signal(signal.SIGTERM, interrupted)
+    signal.signal(signal.SIGINT, interrupted)
+    try:
+        report = report_from_prep(a.report, a.selection, a.chooser_rc)
+        return tick(report, a)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        log(a.root, report.get('slice_id', 'unknown'), 'ERROR '+str(error))
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

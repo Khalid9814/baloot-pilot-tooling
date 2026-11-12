@@ -316,6 +316,54 @@ class Telegram(unittest.TestCase):
         self.deliver(self.typed_update(request, n=11, legacy=True))
         self.assertEqual(len(self.extra_blocks()), 1)
 
+    def test_typed_refusal_audits_exact_static_reason_without_message_text(self):
+        request = self.free_request()
+        cases = [('not-a-reply', lambda m: m.pop('reply_to_message')),
+                 ('reply-question', lambda m: m['reply_to_message'].update(message_id=72)),
+                 ('message-id', lambda m: m.update(message_id=True)),
+                 ('reply-message-id', lambda m: m['reply_to_message'].update(message_id=False)),
+                 ('message-before-question', lambda m: m.update(message_id=70)),
+                 ('question-bytes', lambda m: m['reply_to_message'].update(text='PRIVATE_QUESTION')),
+                 ('missing-field:text', lambda m: m.pop('text')),
+                 ('typed answer too long', lambda m: m.update(text='PRIVATE_ANSWER'*200)),
+                 ('Telegram owner fields must be single lines', lambda m: m.update(text='PRIVATE_ANSWER\nsecond line'))]
+        for uid, (reason, mutate) in enumerate(cases, 10):
+            with self.subTest(reason=reason):
+                update = self.typed_update(request, n=uid, answer='PRIVATE_ANSWER')
+                mutate(update['message']); self.deliver(update)
+                rows = [json.loads(s) for s in (self.state/'owner-telegram.audit.jsonl').read_text().splitlines()]
+                refusal = next(r for r in rows if r.get('event') == 'refused' and r.get('update_id') == uid)
+                self.assertEqual(refusal['validation_reason'], reason)
+                self.assertEqual(self.stored_question(request)['status'], 'sent')
+        audit = (self.state/'owner-telegram.audit.jsonl').read_text()
+        self.assertNotIn('PRIVATE_', audit)
+        self.assertFalse((self.state/'owner-telegram').exists())
+        self.assertEqual(self.extra_blocks(), [])
+
+    def test_refused_text_gets_arabic_pilot_guidance_and_corrected_resend_is_accepted(self):
+        request = self.free_request()
+        update = self.typed_update(request)
+        update['message'].pop('reply_to_message')
+        self.deliver(update)
+        notices = [p['text'] for m, p in self.transport.calls if m == 'sendMessage']
+        self.assertIn('لم يُسجّل جوابك؛ استخدم «رد» على رسالة السؤال الأصلي الذي لم تُجب عنه، ثم أعد إرسال جوابك في سطر واحد.', notices)
+        self.bridge = self.make()
+        # A refusal reserves neither the question nor the typed message id.
+        self.deliver(self.typed_update(request, n=11, mid=81))
+        self.assertEqual(len(self.extra_blocks()), 1)
+        self.deliver(self.typed_update(request, n=12, mid=82))
+        rows = [json.loads(s) for s in (self.state/'owner-telegram.audit.jsonl').read_text().splitlines()]
+        self.assertEqual(next(r for r in rows if r.get('update_id') == 12 and r['event'] == 'refused')['validation_reason'],
+                         'already-answered')
+        self.assertEqual(len(self.extra_blocks()), 1)
+
+    def test_typed_refusal_does_not_notify_untrusted_sender(self):
+        request = self.free_request(); self.transport.calls.clear()
+        update = self.typed_update(request); update['message'].pop('reply_to_message')
+        update['message']['from']['id'] = 999
+        self.deliver(update)
+        self.assertFalse(any(m == 'sendMessage' for m, _ in self.transport.calls))
+
     def test_typed_reply_refuses_authority_and_packet_choice_questions(self):
         from owner_continuation import question
         questions = [self.question,
@@ -1182,6 +1230,109 @@ class Telegram(unittest.TestCase):
         self.assertEqual(next((self.state/'owner-grants').iterdir()).read_bytes(), receipt)
         self.assertEqual(len(self.extra_blocks()), 1)
 
+    def externally_released_continue(self):
+        request = self.exhaust_continue()
+        data = self.bridge.load(); q = data['questions'][request['id']]
+        (self.state/'ESCALATE-1726').rename(q['handled'])
+        # Model the old false failure after a completed external release.
+        q.update(application='failed', completion_pending=False, notification_pending=False,
+                 application_message='تم استلام الاعتماد لكن تعذّر تطبيقه: regular open escalation required; handled destination must be absent')
+        self.bridge.save(data)
+        self.transport.calls.clear()
+        return request
+
+    def test_already_released_grant_reconciles_before_any_attempt_and_notifies_once(self):
+        request = self.externally_released_continue()
+        # Later repair work must not force replay of the consumed continuation.
+        (self.state/'fixcount-1726').write_text('11')
+        with patch.object(tg.Bridge, 'command', return_value=json.dumps(dict(labels=[dict(name='autopilot:needs-fix')]))) as view, \
+                patch.object(tg.Bridge, 'unhold') as release, \
+                patch.object(tg.Bridge, 'apply_continue') as apply:
+            for _ in range(3): self.bridge = self.make(); self.bridge.poll_once()
+        release.assert_not_called(); apply.assert_not_called()
+        view.assert_called_once_with(['gh', 'pr', 'view', '1726', '-R', tg.REPO, '--json', 'labels'], timeout=30)
+        q = self.stored_question(request)
+        self.assertEqual((q['application'], q['release_attempts'], q['completion_pending']), ('applied', 3, False))
+        self.assertEqual([p['text'] for m, p in self.transport.calls if m == 'sendMessage'], [tg.result_message(q)])
+        rows = [json.loads(s) for s in (self.state/'owner-telegram.audit.jsonl').read_text().splitlines()]
+        self.assertEqual(sum(r['event'] == 'continue-applied' for r in rows), 1)
+        self.assertEqual(sum(r['event'] == 'release-attempt' for r in rows), 3)
+
+    def test_new_unrelated_escalation_is_preserved_and_never_fails_the_prior_approval(self):
+        for held in (False, True):
+            with self.subTest(held=held):
+                fixture = Telegram(); fixture.setUp()
+                try:
+                    request = fixture.externally_released_continue()
+                    escalation = fixture.state/'ESCALATE-1726'
+                    escalation.write_text('primary-evidence-collection new incident\n')
+                    labels = [dict(name='autopilot:hold')] if held else []
+                    with patch.object(fixture.bridge, 'command', return_value=json.dumps(dict(labels=labels))), \
+                            patch.object(fixture.bridge, 'unhold') as release:
+                        fixture.bridge.poll_once(); fixture.bridge.poll_once()
+                    release.assert_not_called()
+                    q = fixture.stored_question(request)
+                    self.assertEqual(q['application'], 'release-unrelated' if held else 'applied')
+                    self.assertEqual(escalation.read_text(), 'primary-evidence-collection new incident\n')
+                    self.assertTrue(Path(q['handled']).is_file())
+                    notices = [p['text'] for m, p in fixture.transport.calls if m == 'sendMessage']
+                    self.assertEqual(notices, [tg.result_message(q)])
+                    self.assertNotIn('تعذّر', notices[0])
+                finally: fixture.doCleanups()
+
+    def test_new_incident_between_grant_and_first_release_cannot_be_renamed(self):
+        request = self.continuation_request(); original_release = self.bridge.release
+        def new_incident(data, q, pr, operation):
+            self.assertIn('release_binding', q)
+            (self.state/'ESCALATE-1726').write_text('primary-evidence-collection')
+            return original_release(data, q, pr, operation)
+        with patch.object(self.bridge, 'release', side_effect=new_incident), patch.object(self.bridge, 'unhold') as release:
+            self.deliver(self.update(request))
+        release.assert_not_called()
+        q = self.stored_question(request)
+        self.assertEqual(q['application'], 'release-unrelated')
+        self.assertEqual((self.state/'ESCALATE-1726').read_text(), 'primary-evidence-collection')
+        self.assertFalse(Path(q['handled']).exists())
+
+    def test_reconciliation_waits_for_authoritative_labels_without_releasing_again(self):
+        request = self.externally_released_continue()
+        with patch.object(tg.Bridge, 'command', side_effect=tg.Refused('GitHub unavailable')), \
+                patch.object(tg.Bridge, 'unhold') as release:
+            for _ in range(3): self.bridge = self.make(); self.bridge.poll_once()
+        release.assert_not_called()
+        q = self.stored_question(request)
+        self.assertEqual(q['application'], 'release-unconfirmed')
+        self.assertEqual(len([1 for m, _ in self.transport.calls if m == 'sendMessage']), 1)
+        with patch.object(self.bridge, 'command', return_value=json.dumps(dict(labels=[]))), \
+                patch.object(self.bridge, 'unhold') as release:
+            self.bridge.poll_once(); self.bridge.poll_once()
+        release.assert_not_called()
+        self.assertEqual(self.stored_question(request)['application'], 'applied')
+        self.assertEqual(len([1 for m, _ in self.transport.calls if m == 'sendMessage']), 2)
+
+    def test_reconciliation_requires_exact_handled_binding_and_resumed_epoch(self):
+        for change in ('hash', 'grant', 'epoch', 'stopped', 'receipt', 'original-open'):
+            with self.subTest(change=change):
+                fixture = Telegram(); fixture.setUp()
+                try:
+                    request = fixture.externally_released_continue()
+                    q = fixture.stored_question(request)
+                    if change == 'hash': Path(q['handled']).write_text('different incident')
+                    elif change == 'receipt': next((fixture.state/'owner-grants').iterdir()).unlink()
+                    elif change == 'original-open': (fixture.state/'ESCALATE-1726').write_bytes(Path(q['handled']).read_bytes())
+                    else:
+                        path = fixture.state/'pr-lifecycle-1726.json'; row = json.loads(path.read_text())
+                        if change == 'epoch': row['epoch'] += 1
+                        elif change == 'grant': row['grant'] = 'f'*64
+                        else: row['stopped'] = True
+                        path.write_text(json.dumps(row))
+                    with patch.object(fixture.bridge, 'command') as view, patch.object(fixture.bridge, 'unhold') as release:
+                        fixture.bridge.poll_once()
+                    view.assert_not_called(); release.assert_not_called()
+                    self.assertEqual(fixture.stored_question(request)['application'], 'failed')
+                    self.assertFalse(any(m == 'sendMessage' for m, _ in fixture.transport.calls))
+                finally: fixture.doCleanups()
+
     def test_continue_legacy_L3000_failed_deferral_is_recovered_by_next_poll(self):
         r = self.defer_continue(); data = self.bridge.load(); q = data['questions'][r['id']]
         q.update(application='failed', completion_pending=False,
@@ -1320,8 +1471,12 @@ class Telegram(unittest.TestCase):
                     with patch.object(tg.Bridge, 'unhold') as release: fixture.bridge.poll_once()
                     release.assert_not_called()
                     q = fixture.stored_question(r)
-                    self.assertEqual((q['application'], q['release_attempts']), ('failed', 3))
+                    self.assertEqual((q['application'], q['release_attempts']),
+                                     ('release-unrelated' if change == 'incident' else 'failed', 3))
                     self.assertTrue((fixture.state/'ESCALATE-1726').is_file())
+                    if change == 'incident':
+                        self.assertEqual((fixture.state/'ESCALATE-1726').read_text(), 'new incident')
+                        self.assertNotIn('تعذّر', tg.result_message(q))
                 finally: fixture.doCleanups()
 
     def test_exhausted_release_sends_exact_command_diagnostic_once_and_keeps_incident(self):
@@ -1426,8 +1581,12 @@ class Telegram(unittest.TestCase):
                         path.write_text(json.dumps(row))
                     with patch.object(fixture.bridge, 'unhold') as release: fixture.bridge.poll_once()
                     release.assert_not_called()
-                    self.assertEqual(fixture.stored_question(r)['application'], 'failed')
+                    q = fixture.stored_question(r)
+                    self.assertEqual(q['application'], 'release-unrelated' if change == 'incident' else 'failed')
                     self.assertTrue((fixture.state/'ESCALATE-1726').is_file())
+                    if change == 'incident':
+                        self.assertEqual((fixture.state/'ESCALATE-1726').read_text(), 'new incident')
+                        self.assertNotIn('تعذّر', tg.result_message(q))
                 finally: fixture.doCleanups()
 
     def assert_continue_verification_rollback(self, previous):

@@ -98,6 +98,10 @@ def result_message(q):
         return prefix+'تم تطبيق الاعتماد وإرساله للإصلاح.'
     if application == 'refused':
         return prefix+'تم استلام الرفض؛ لم يُطبّق أي تغيير.'
+    if application == 'release-unrelated':
+        return prefix+'تم حفظ اعتماد المتابعة؛ يوجد تصعيد جديد مستقل يحتاج مراجعة المشرف، ولم يُطبّق الاعتماد عليه.'
+    if application == 'release-unconfirmed':
+        return prefix+'تم حفظ اعتماد المتابعة؛ جارٍ التحقق من حالة التحرير دون إعادة تطبيقه.'
     if application == 'release-deferred':
         text = ('تم حفظ الاعتماد؛ بقي التحرير مؤجلاً بعد ثلاث محاولات والتصعيد مفتوح.'
                 if q.get('release_attempts', 0) >= 3 else
@@ -456,6 +460,7 @@ class Bridge:
         escalation = self.state/f'ESCALATE-{pr}'
         handled = self.state/f"ESCALATE-{pr}.handled-telegram-{q['pending']['update_id']}"
         with locked(self.state/'.claimlock.mutex'):
+            if operation == 'continue' and self.reconcile_continue(data, q, pr): return
             if escalation.is_symlink() or not escalation.is_file() or handled.exists() or handled.is_symlink():
                 raise Refused('regular open escalation required; handled destination must be absent')
             if operation == 'continue':
@@ -492,6 +497,68 @@ class Bridge:
             raise
         q['application'] = 'applied'; self.save(data)
         self.audit(operation+'-applied', pr=pr, line=q['receipt']['line'])
+
+    def reconciliation_pending(self, q):
+        return (continue_grant(q['question']) is not None and bool(q.get('release_binding')) and
+                q.get('application') in ('release-deferred', 'releasing', 'failed', 'release-unconfirmed'))
+
+    def reconcile_continue(self, data, q, pr):
+        """Read completion facts before retrying; never consume a later incident."""
+        from plan_owner import Owner, PAIR
+        from pr_lifecycle import load
+        binding = q.get('release_binding')
+        if not binding or q['pending']['answer'] != 'اعتمد': return False
+        handled = self.state/f"ESCALATE-{pr}.handled-telegram-{q['pending']['update_id']}"
+        if q.get('handled', str(handled)) != str(handled): return False
+        escalation = self.state/f'ESCALATE-{pr}'
+        if (escalation.is_symlink() or handled.is_symlink() or
+                (escalation.exists() and not escalation.is_file())): return False
+        original_open = (escalation.is_file() and
+                         hashlib.sha256(escalation.read_bytes()).hexdigest() == binding['escalation_sha256'])
+        if original_open: return False
+        unrelated = escalation.is_file()
+        completed = (handled.is_file() and
+                     hashlib.sha256(handled.read_bytes()).hexdigest() == binding['escalation_sha256'])
+        if not completed and not unrelated: return False
+        identity = hashlib.sha256(q['receipt']['block'].encode()).hexdigest()
+        row = load(self.state, pr)
+        resumed = row['grant'] == identity and row['epoch'] == binding['epoch'] and not row['stopped']
+        if binding['grant'] != identity or (not resumed and not unrelated): return False
+        receipt = self.state/'owner-grants'/f'continue-{pr}-{identity}.json'
+        if receipt.parent.is_symlink() or receipt.is_symlink(): return False
+        grant = json.loads(receipt.read_bytes())
+        fields = continue_grant(q['question'])
+        expected = dict(operation='continue', repo=REPO, pr=pr, checkpoint=fields['checkpoint'],
+                        allowance=fields['allowance'], evidence_url=q['receipt']['reference'])
+        if fields['incident_sha256']: expected['incident_sha256'] = fields['incident_sha256']
+        if grant != expected: return False
+        # Revalidate immutable channel/chain evidence, without reauthorizing it
+        # against a later fixcount, marker or unrelated escalation.
+        owner = Owner({}, self.ledger.read_text, self.chain.read_text, state=self.state)
+        if owner.block(q['receipt']['reference']) != q['receipt']['block']: return False
+        pair = PAIR.fullmatch(q['receipt']['block'])
+        if not pair or pair[2] != q['question'] or pair[3] != q['pending']['answer']: return False
+        application = 'release-unrelated' if unrelated else 'release-unconfirmed'
+        if completed and resumed:
+            try:
+                labels = json.loads(self.command(['gh', 'pr', 'view', str(pr), '-R', REPO,
+                                                 '--json', 'labels'], timeout=30))['labels']
+                if (not isinstance(labels, list) or
+                        any(not isinstance(label, dict) or not isinstance(label.get('name'), str) for label in labels)):
+                    raise ValueError('invalid label response')
+                if not {'autopilot:hold', 'autopilot:escalated'} & {label['name'] for label in labels}:
+                    application = 'applied'
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+                pass  # Unknown labels cannot authorize another release or a failure notice.
+        changed = q.get('application') != application
+        q.update(application=application, completion_pending=False)
+        if changed:
+            q['application_message'] = result_message(q)
+            q.update(result_notification_pending=True, notification_pending=True)
+            self.save(data)
+            self.audit('continue-applied' if application == 'applied' else application,
+                       pr=pr, line=q['receipt']['line'])
+        return True
 
     def continue_release_binding(self, q, pr):
         """Revalidate the already consumed grant; never transact another epoch."""
@@ -591,7 +658,11 @@ class Bridge:
                 # cannot consume this decision for another epoch.
                 receipts.mkdir(exist_ok=True)
                 atomic(receipt, json.dumps(grant, sort_keys=True).encode())
-                apply_locked(self.state, pr, 'continue', grant=identity)
+                resumed = apply_locked(self.state, pr, 'continue', grant=identity)
+                q['release_binding'] = dict(grant=identity, epoch=resumed['epoch'],
+                    escalation_sha256=hashlib.sha256(escalation.read_bytes()).hexdigest())
+                q['handled'] = str(handled)
+                self.save(data)
             except (OSError, ValueError, KeyError, TypeError) as error:
                 if written:
                     if previous is None: marker.unlink(); syncdir(self.state)
@@ -630,13 +701,22 @@ class Bridge:
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
                 self.failure('checkpoint-failed', q, str(error))
                 return  # remains pending; no grant or release before completed echo
+        if self.reconciliation_pending(q):
+            try:
+                with locked(self.state/'.claimlock.mutex'):
+                    reconciled = self.reconcile_continue(data, q, continue_grant(q['question'])['pr'])
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+                reconciled = False
+            if reconciled: return
+            if not (q.get('completion_pending') or self.deferred_continue(q) or self.exhausted_notice_pending(q)):
+                return
         if q['pending'].get('kind') == 'text':
             q['application'] = 'recorded-only'
         elif self.deferred_continue(q):
             fields = continue_grant(q['question'])
             try:
                 self.release(data, q, fields['pr'], 'continue')
-                q['application_message'] = f"تم تطبيق اعتماد PR #{fields['pr']} وإرساله للإصلاح."
+                q['application_message'] = result_message(q)
             except ReleaseDeferred as error:
                 self.release_deferred(q, error)
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
@@ -651,7 +731,7 @@ class Bridge:
                     if fields is not None:
                         try:
                             getattr(self, method)(data, q, fields)
-                            q['application_message'] = f"تم تطبيق اعتماد PR #{fields['pr']} وإرساله للإصلاح."
+                            q['application_message'] = result_message(q)
                         except ReleaseDeferred as error:
                             if method == 'apply_continue':
                                 self.release_deferred(q, error)
@@ -719,25 +799,51 @@ class Bridge:
         q['notification_pending'] = failed or q.get('result_notification_pending', False) or q.get('text_ack_pending', False); self.save(data)
 
     def typed_reply(self, data, update):
-        message = update['message']; reply = message['reply_to_message']
+        message = update.get('message')
+        if not isinstance(message, dict): raise Refused('message-shape')
+        reply = message.get('reply_to_message')
+        if not isinstance(reply, dict): raise Refused('not-a-reply')
         if (type(message['from']['id']) is not int or message['from']['id'] != self.chat or
             type(message['chat']['id']) is not int or message['chat']['id'] != self.chat or
             type(reply['chat']['id']) is not int or reply['chat']['id'] != self.chat):
             raise Refused('owner-or-chat')
         mid = message['message_id']; reply_id = reply['message_id']
-        if (type(mid) is not int or type(reply_id) is not int or reply_id <= 0 or mid <= reply_id or
-            mid in data.get('typed_message_ids', [])):
-            raise Refused('message-id-or-replay')
+        if type(mid) is not int or mid <= 0: raise Refused('message-id')
+        if type(reply_id) is not int or reply_id <= 0: raise Refused('reply-message-id')
+        if mid <= reply_id: raise Refused('message-before-question')
+        if mid in data.get('typed_message_ids', []): raise Refused('message-replay')
         matches = [q for q in data['questions'].values()
                    if q.get('message_id') == reply_id and q['chat_id'] == self.chat]
         if len(matches) != 1: raise Refused('reply-question')
         q = matches[0]
-        if q['status'] != 'sent': raise Refused('already-answered-or-not-sent')
+        if q['status'] == 'answered': raise Refused('already-answered')
+        if q['status'] != 'sent': raise Refused('question-not-sent')
         if (hashlib.sha256(q['question'].encode()).hexdigest() != q['question_sha256'] or
             not question_message_matches(q['question'], reply.get('text'))):
             raise Refused('question-bytes')
         answer = text_answer(q['key'], q['question'], message['text'])
         return q, dict(callback_id='', kind='text', message_id=mid, answer=answer)
+
+    def notify_typed_refusal(self, update, reason):
+        message = update.get('message', {})
+        if not isinstance(message, dict): return
+        sender, chat = message.get('from'), message.get('chat')
+        if (not isinstance(sender, dict) or not isinstance(chat, dict) or
+                type(sender.get('id')) is not int or sender['id'] != self.chat or
+                type(chat.get('id')) is not int or chat['id'] != self.chat): return
+        text = {
+            'not-a-reply': 'لم يُسجّل جوابك؛ استخدم «رد» على رسالة السؤال الأصلي الذي لم تُجب عنه، ثم أعد إرسال جوابك في سطر واحد.',
+            'reply-question': 'لم يُسجّل جوابك؛ استخدم «رد» على رسالة السؤال الأصلي المرسلة من البوت، ثم أعد إرسال جوابك.',
+            'question-bytes': 'لم يُسجّل جوابك؛ استخدم «رد» على رسالة السؤال الأصلي، ثم أعد إرسال جوابك.',
+            'already-answered': 'لم يُسجّل جواب جديد؛ هذا السؤال أُجيب عنه بالفعل.',
+            'question-not-sent': 'لم يُسجّل جوابك؛ لم يكتمل إرسال هذا السؤال، ويلزم فحص المشرف.',
+            'typed authority/choice answer refused': 'لم يُسجّل اعتماد نصّي؛ استخدم أزرار القرار الموجودة على رسالة السؤال.',
+            'Telegram owner fields must be single lines': 'لم يُسجّل جوابك؛ أعد إرساله في سطر واحد باستخدام «رد» على السؤال الأصلي.',
+            'typed answer too long': 'لم يُسجّل جوابك؛ اختصره إلى ٢٠٠٠ وحدة نصية ثم أعد إرساله باستخدام «رد» على السؤال الأصلي.',
+        }.get(reason)
+        if text:
+            try: self.call('sendMessage', dict(chat_id=self.chat, text=text))
+            except Refused: self.audit('notification-failed', method='sendMessage', update_id=update['update_id'])
 
     def backfill_continuations(self, data):
         from plan_owner import CHAIN, PAIR
@@ -761,7 +867,7 @@ class Bridge:
             else:
                 if ref in backfills:
                     q = backfills[ref]
-                    if q.get('completion_pending') or self.deferred_continue(q) or self.exhausted_notice_pending(q):
+                    if q.get('completion_pending') or self.deferred_continue(q) or self.exhausted_notice_pending(q) or self.reconciliation_pending(q):
                         self.complete(data, q)
                     self.notify_result(data, q)
                     continue
@@ -798,7 +904,7 @@ class Bridge:
             for q in data['questions'].values():
                 if q['status'] == 'recording': self.finish(data, q)
                 elif q['status'] == 'answered':
-                    if q.get('completion_pending') or self.deferred_continue(q) or self.exhausted_notice_pending(q): self.complete(data, q)
+                    if q.get('completion_pending') or self.deferred_continue(q) or self.exhausted_notice_pending(q) or self.reconciliation_pending(q): self.complete(data, q)
                     if q.get('notification_pending'): self.notify(data, q)
             self.backfill_continuations(data)
             updates = self.call('getUpdates', dict(offset=data['offset'], timeout=25,
@@ -817,10 +923,24 @@ class Bridge:
                         q, pending = self.typed_reply(data, update)
                     else:
                         q, pending = self.button_reply(data, update)
-                except (KeyError, TypeError, ValueError):
+                except (KeyError, TypeError, ValueError) as error:
                     callback = update.get('callback_query')
                     if isinstance(callback, dict): self.acknowledge(data, callback.get('id'), uid)
-                    self.audit('refused', reason='callback-validation' if 'callback_query' in update else 'typed-validation', update_id=uid)
+                    reasons = {'message-shape', 'not-a-reply', 'owner-or-chat', 'message-id', 'reply-message-id',
+                               'message-before-question', 'message-replay', 'reply-question',
+                               'already-answered', 'question-not-sent', 'question-bytes',
+                               'typed authority/choice answer refused', 'typed answer too long',
+                               'owner fields must be nonempty without guillemets/control characters',
+                               'Telegram owner fields must be single lines',
+                               'owner header must be a single line and continuations cannot introduce ledger entries',
+                               'reserved owner header token', 'question must name PR, head and diff'}
+                    # Only static validation codes, never arbitrary exception text or message bytes.
+                    detail = str(error) if isinstance(error, ValueError) and str(error) in reasons else 'malformed-update'
+                    if isinstance(error, KeyError) and error.args[0] in ('message', 'reply_to_message', 'from', 'chat', 'id', 'message_id', 'text'):
+                        detail = 'missing-field:'+error.args[0]
+                    self.audit('refused', reason='callback-validation' if 'callback_query' in update else 'typed-validation',
+                               validation_reason=detail, update_id=uid)
+                    if 'callback_query' not in update: self.notify_typed_refusal(update, detail)
                 else:
                     raw = getattr(update, 'raw', json.dumps(update, ensure_ascii=False, separators=(',', ':')).encode())
                     q['pending'] = dict(raw=raw.decode('utf-8'), update_id=uid, **pending)

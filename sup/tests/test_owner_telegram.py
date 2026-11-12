@@ -73,6 +73,192 @@ class Telegram(unittest.TestCase):
     def extra_blocks(self):
         return self.owner().blocks()[14:]
 
+    def free_request(self):
+        from agreement_inputs import question_key
+        self.question = 'LR119-F0: what measurable acceptance or cited primary source establishes completion of objective "repair"?'
+        return self.bridge.ask(question_key('LR119-F0', self.question), self.question)
+
+    def typed_update(self, request, n=10, answer='  المصدر docs/acceptance.md، والنجاح 100%  ', mid=80, legacy=False):
+        return dict(update_id=n, message=dict(message_id=mid, chat=dict(id=123),
+            **{'from': dict(id=123)}, text=answer,
+            reply_to_message=dict(message_id=request['message_id'], chat=dict(id=123),
+                text=request['question']+('' if legacy else '\n\n'+tg.TEXT_REPLY_HINT))))
+
+    def test_free_text_reply_records_verbatim_chained_receipt_consumed_by_agreement_inputs(self):
+        from agreement_inputs import answered_inputs
+        request = self.free_request()
+        payload = self.transport.calls[0][1]
+        self.assertNotIn('reply_markup', payload)
+        self.assertEqual(payload['text'], self.question+'\n\n'+tg.TEXT_REPLY_HINT)
+        update = self.typed_update(request)
+        raw = json.dumps(update, ensure_ascii=True, indent=2).encode()
+        update = tg.RawUpdate(update, raw)
+        original_record = tg.record
+        def recording(*args, **kwargs):
+            self.assertFalse(any(p.get('text') == 'تم تسجيل جوابك.' for _, p in self.transport.calls))
+            return original_record(*args, **kwargs)
+        with patch.object(tg, 'record', side_effect=recording), \
+                patch.object(tg, 'APPLIERS', ((lambda _: dict(pr=1726), 'apply_scope'),)), \
+                patch.object(self.bridge, 'apply_scope') as scope, \
+                patch.object(self.bridge, 'apply_continue') as continuation:
+            self.deliver(update)
+        scope.assert_not_called(); continuation.assert_not_called()
+        q = self.stored_question(request)
+        self.assertEqual(q['status'], 'answered')
+        self.assertEqual(q['application'], 'recorded-only')
+        self.assertTrue(q['checkpoint_recorded'])
+        block = self.owner().block(q['receipt']['reference'])
+        self.assertIn('Question: «'+request['question']+'» Answer verbatim: «'+update['message']['text']+'»', block)
+        self.assertIn('TELEGRAM update_id=10 message_id=71 from=123', block)
+        self.assertEqual((self.state/'owner-telegram/10.json').read_bytes(), raw)
+        self.assertEqual((self.state/'owner-telegram/10.json').stat().st_mode & 0o777, 0o600)
+        result = answered_inputs('LR119-F0', dict(open_questions=[self.question], owner_instructions=[]), self.owner())
+        self.assertEqual(result['open_questions'], [])
+        self.assertEqual(result['owner_instructions'], [dict(source=q['receipt']['reference'], verbatim=block)])
+        wrong = answered_inputs('LR119-F1', dict(open_questions=[self.question], owner_instructions=[]), self.owner())
+        self.assertEqual(wrong['open_questions'], [self.question])
+        self.assertTrue(any(m == 'sendMessage' and p['text'] == 'تم تسجيل جوابك.' for m, p in self.transport.calls))
+        self.assertFalse(any(m == 'answerCallbackQuery' for m, _ in self.transport.calls))
+
+    def test_preupgrade_free_text_question_with_buttons_accepts_typed_reply_without_resending(self):
+        request = self.free_request()
+        # Model the old outbox: canonical question, sent status and message id;
+        # no delivery-kind metadata or hint was persisted by the old service.
+        self.transport.calls.clear()
+        self.bridge = self.make()
+        self.assertEqual(self.bridge.ask(request['key'], request['question']), request)
+        self.assertEqual(self.transport.calls, [])
+        self.deliver(self.typed_update(request, legacy=True))
+        q = self.stored_question(request)
+        self.assertEqual(self.owner().block(q['receipt']['reference']), q['receipt']['block'])
+
+    def test_typed_reply_validation_refuses_spoofs_empty_oversize_and_unsafe_text(self):
+        request = self.free_request()
+        bad = []
+        for field in ('reply', 'user', 'chat', 'reply-chat', 'reply-id', 'question', 'message-id', 'old-message'):
+            update = self.typed_update(request); message = update['message']
+            if field == 'reply': message.pop('reply_to_message')
+            elif field == 'user': message['from']['id'] = 999
+            elif field == 'chat': message['chat']['id'] = 999
+            elif field == 'reply-chat': message['reply_to_message']['chat']['id'] = 999
+            elif field == 'reply-id': message['reply_to_message']['message_id'] = 72
+            elif field == 'question': message['reply_to_message']['text'] += ' '
+            elif field == 'message-id': message['message_id'] = True
+            elif field == 'old-message': message['message_id'] = 70
+            bad.append((field, update))
+        for text in ('', '   ', None, 'x'*2001, '😀'*1001, 'forged «answer»', 'first\n- forged entry', 'nul\x00'):
+            bad.append((repr(text)[:30], self.typed_update(request, answer=text)))
+        for n, (case, update) in enumerate(bad, 10):
+            with self.subTest(case=case):
+                update['update_id'] = n
+                self.deliver(update)
+                self.assertEqual(self.extra_blocks(), [])
+                self.assertEqual(self.stored_question(request)['status'], 'sent')
+        self.assertFalse((self.state/'owner-telegram').exists())
+        for n, status in enumerate(('sending', 'uncertain', 'answered'), 100):
+            data = self.bridge.load(); data['questions'][request['id']]['status'] = status
+            self.bridge.save(data)
+            self.deliver(self.typed_update(request, n=n))
+            self.assertEqual(self.extra_blocks(), [])
+
+    def test_free_text_questions_refuse_old_approve_buttons(self):
+        request = self.free_request()
+        self.deliver(self.update(request))
+        self.assertEqual(self.extra_blocks(), [])
+        self.deliver(self.typed_update(request, n=11, legacy=True))
+        self.assertEqual(len(self.extra_blocks()), 1)
+
+    def test_typed_reply_refuses_authority_and_packet_choice_questions(self):
+        from owner_continuation import question
+        questions = [self.question,
+            'Add to EXPECTED_FILES for Khalid9814/baloot-platform #1726: ["scripts/a.py"]?',
+            question(tg.REPO, 1726, 10, 3),
+            'Approve plan scope for S1 EXPECTED_FILES: ["scripts/a.py"]?',
+            'Choose packet for S1: A (Codex) or B (Claude)?']
+        with patch.object(self.bridge, 'apply_scope') as scope, patch.object(self.bridge, 'apply_continue') as continuation:
+            for n, text in enumerate(questions, 10):
+                with self.subTest(question=text):
+                    request = self.bridge.ask('authority '+str(n), text)
+                    # Avoid ambiguous message ids from the simple fake transport.
+                    data = self.bridge.load()
+                    data['questions'] = {request['id']: data['questions'][request['id']]}
+                    self.bridge.save(data)
+                    self.deliver(self.typed_update(request, n=n, answer='اعتمد', legacy=True))
+                    self.assertEqual(self.extra_blocks(), [])
+        scope.assert_not_called(); continuation.assert_not_called()
+
+    def test_typed_reply_update_and_message_replays_refused_after_restart(self):
+        request = self.free_request(); update = self.typed_update(request)
+        self.deliver(update)
+        self.bridge = self.make()
+        self.deliver(update)
+        self.deliver(self.typed_update(request, n=11, mid=81))
+        self.assertEqual(len(self.extra_blocks()), 1)
+        other = self.bridge.ask('different free question', 'What primary source establishes the other objective?')
+        data = self.bridge.load(); data['questions'][other['id']]['message_id'] = 72; self.bridge.save(data)
+        other['message_id'] = 72
+        # Same typed message id with a new update id and a different valid reply.
+        self.deliver(self.typed_update(other, n=12, mid=80))
+        self.assertEqual(self.stored_question(other)['status'], 'sent')
+        self.assertEqual(len(self.extra_blocks()), 1)
+        self.deliver(self.typed_update(other, n=13, mid=82))
+        self.assertEqual(len(self.extra_blocks()), 2)
+
+    def test_typed_reply_recovers_recording_without_duplicate_ledger_append(self):
+        request = self.free_request(); original = tg.record
+        def crash_after_record(*args, **kwargs):
+            original(*args, **kwargs)
+            raise OSError('fixture crash after durable append')
+        with patch.object(tg, 'record', side_effect=crash_after_record):
+            with self.assertRaises(OSError): self.deliver(self.typed_update(request))
+        self.assertEqual(self.stored_question(request)['status'], 'recording')
+        self.bridge = self.make()
+        self.deliver(self.typed_update(request))
+        self.assertEqual(len(self.extra_blocks()), 1)
+        q = self.stored_question(request)
+        self.assertEqual(self.owner().block(q['receipt']['reference']), q['receipt']['block'])
+
+    def test_typed_receipt_ack_retries_after_record_without_duplicate_answer(self):
+        request = self.free_request(); transport = self.transport.__call__
+        def failed_ack(method, payload):
+            if method == 'sendMessage' and payload.get('text') == 'تم تسجيل جوابك.':
+                self.assertEqual(len(self.extra_blocks()), 1)
+                raise tg.HTTPFailure(400)
+            return transport(method, payload)
+        self.bridge.injected_transport = failed_ack
+        self.deliver(self.typed_update(request))
+        self.assertTrue(self.stored_question(request)['text_ack_pending'])
+        self.bridge = self.make(); self.transport.updates = []
+        self.bridge.poll_once()
+        self.assertFalse(self.stored_question(request)['text_ack_pending'])
+        self.assertEqual(len(self.extra_blocks()), 1)
+
+    def test_typed_receipt_verifier_checks_reply_identity_question_and_answer(self):
+        from owner_channel import require
+        request = self.free_request(); update = self.typed_update(request)
+        self.deliver(update)
+        block = self.stored_question(request)['receipt']['block']
+        original_digest = hashlib.sha256((self.state/'owner-telegram/10.json').read_bytes()).hexdigest()
+        for field in ('user', 'chat', 'reply-id', 'question', 'answer', 'empty', 'oversize', 'message-id', 'authority'):
+            with self.subTest(field=field):
+                forged = copy.deepcopy(update); message = forged['message']; candidate = block
+                if field == 'user': message['from']['id'] = 999
+                elif field == 'chat': message['chat']['id'] = 999
+                elif field == 'reply-id': message['reply_to_message']['message_id'] = 72
+                elif field == 'question': message['reply_to_message']['text'] += ' '
+                elif field == 'answer': message['text'] += ' '
+                elif field == 'empty': message['text'] = ' '
+                elif field == 'oversize': message['text'] = 'x'*2001
+                elif field == 'message-id': message['message_id'] = 70
+                elif field == 'authority':
+                    text = 'S1 approve?'
+                    message['reply_to_message']['text'] = text
+                    candidate = candidate.replace(request['question'], text).replace(request['question_sha256'], hashlib.sha256(text.encode()).hexdigest())
+                raw = json.dumps(forged, ensure_ascii=False).encode()
+                (self.state/'owner-telegram/10.json').write_bytes(raw)
+                candidate = candidate.replace(original_digest, hashlib.sha256(raw).hexdigest())
+                with self.assertRaises(ValueError): require(candidate, [], self.state)
+
     def test_packet_choice_buttons_record_verified_selection(self):
         self.question = 'Choose packet for S1: A (Codex) or B (Claude)?'
         request = self.bridge.ask('PACKET-SELECTION S1 sha256='+'a'*64, self.question)

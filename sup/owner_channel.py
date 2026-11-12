@@ -7,12 +7,33 @@ import re
 import stat
 
 MARKER = re.compile(r' TELEGRAM update_id=([0-9]+) message_id=([1-9][0-9]*) from=([1-9][0-9]*) raw_sha256=([0-9a-f]{64}) question_sha256=([0-9a-f]{64})(?= Question:)')
+TEXT_REPLY_HINT = 'رُدّ على هذه الرسالة بنص جوابك'
+MAX_TEXT_ANSWER = 2000
 
 
 def callback_answers(question):
     if re.fullmatch(r'Choose packet for [A-Za-z0-9][A-Za-z0-9._-]*: A \(Codex\) or B \(Claude\)\?', question):
         return {'A': 'A', 'B': 'B'}
-    return {'a': 'اعتمد', 'r': 'لا'}
+    # Closed answer forms come from the question, never its routing key.
+    if (re.fullmatch(r'(?:Approve |Authorize |Add to EXPECTED_FILES for |Continue repairs for |Merge #|تدمج #).+[?؟]', question) or
+        re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]* (?:approve|authorize action)\?', question) or
+        question.endswith('؟ (نعم / لا)')):
+        return {'a': 'اعتمد', 'r': 'لا'}
+    return {}
+
+
+def question_message_matches(question, text):
+    # Pre-upgrade free-text requests were sent without the hint (with buttons).
+    return text == question or (not callback_answers(question) and text == question+'\n\n'+TEXT_REPLY_HINT)
+
+
+def text_answer(key, question, answer):
+    from owner_record import safe_fields
+    if callback_answers(question): raise ValueError('typed authority/choice answer refused')
+    safe_fields(key, question, answer)
+    if len(answer.encode('utf-16-le'))//2 > MAX_TEXT_ANSWER:
+        raise ValueError('typed answer too long')
+    return answer
 
 
 def state_root(state=None):
@@ -54,16 +75,24 @@ def require(block, rows, state=None, read_file=None, selected_span=None):
         raise ValueError('unsafe Telegram archive permissions/owner')
     if hashlib.sha256(data).hexdigest() != digest: raise ValueError('Telegram archive sha256 mismatch')
     update = json.loads(data)
-    c = update['callback_query']; message = c['message']
+    typed = 'callback_query' not in update
+    c = update['message'] if typed else update['callback_query']
+    message = c['reply_to_message'] if typed else c['message']
     if (type(update['update_id']) is not int or update['update_id'] != int(uid) or
         type(c['from']['id']) is not int or c['from']['id'] != int(sender) or
+        (typed and (type(c['chat']['id']) is not int or c['chat']['id'] != int(sender) or
+                    type(c['message_id']) is not int or c['message_id'] <= int(mid))) or
         type(message['chat']['id']) is not int or message['chat']['id'] != int(sender) or
         type(message['message_id']) is not int or message['message_id'] != int(mid)):
         raise ValueError('Telegram archive identity mismatch')
     from plan_owner import PAIR
     pair = PAIR.fullmatch(block)
-    if not pair or hashlib.sha256(pair[2].encode()).hexdigest() != qhash or message.get('text') != pair[2]:
+    if not pair or hashlib.sha256(pair[2].encode()).hexdigest() != qhash or not question_message_matches(pair[2], message.get('text')):
         raise ValueError('Telegram archived question mismatch')
+    if typed:
+        answer = text_answer(pair[1].split(' TELEGRAM ', 1)[0], pair[2], c['text'])
+        if pair[3] != answer: raise ValueError('Telegram archived answer mismatch')
+        return
     callback = re.fullmatch(r'ot:([0-9a-f]{32}):([arAB])', c['data'])
     answers = callback_answers(pair[2])
     if not callback or callback[2] not in answers or pair[3] != answers[callback[2]]:

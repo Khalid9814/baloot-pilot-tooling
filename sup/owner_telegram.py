@@ -15,7 +15,7 @@ import urllib.error
 import urllib.request
 
 from owner_record import atomic, locked, record, safe_fields, syncdir
-from owner_channel import state_root, callback_answers
+from owner_channel import state_root, callback_answers, question_message_matches, text_answer, TEXT_REPLY_HINT
 
 CONFIG = Path('/home/khalid/.config/baloot-autopilot/telegram.env')
 TASKS = Path('/home/khalid/work/codex-tasks')
@@ -229,11 +229,17 @@ class Bridge:
                      nonce=secrets.token_hex(16), chat_id=self.chat, status='sending')
             data['questions'][qid] = q; self.save(data)  # durable intent BEFORE sending
             try:
-                response = self.call('sendMessage', dict(chat_id=self.chat, text=question,
-                    reply_markup=dict(inline_keyboard=[[dict(text=({'A':'A (Codex)', 'B':'B (Claude)'}.get(code, text)),
-                        callback_data='ot:'+q['nonce']+':'+code) for code, text in callback_answers(question).items()]])))
+                answers = callback_answers(question)
+                payload = dict(chat_id=self.chat, text=question)
+                if answers:
+                    payload['reply_markup'] = dict(inline_keyboard=[[dict(
+                        text=({'A':'A (Codex)', 'B':'B (Claude)'}.get(code, text)),
+                        callback_data='ot:'+q['nonce']+':'+code) for code, text in answers.items()]])
+                else:
+                    payload['text'] += '\n\n'+TEXT_REPLY_HINT
+                response = self.call('sendMessage', payload)
                 if (type(response.get('message_id')) is not int or response['message_id'] <= 0 or
-                    response.get('chat', {}).get('id') != self.chat or response.get('text') != question):
+                    response.get('chat', {}).get('id') != self.chat or response.get('text') != payload['text']):
                     raise Refused('unexpected sent message identity/bytes')
             except Exception:
                 q['status'] = 'uncertain'; self.save(data)
@@ -275,6 +281,7 @@ class Bridge:
                   f"raw_sha256={hashlib.sha256(raw).hexdigest()} question_sha256={q['question_sha256']}")
         receipt = record(self.ledger, self.chain, self.plan, q['key'], q['question'], pending['answer'], marker)
         q.update(status='answered', receipt=receipt, notification_pending=True)
+        if pending.get('kind') == 'text': q['text_ack_pending'] = True
         q.setdefault('completion_pending', True)
         self.save(data)
         self.audit('recorded', update_id=uid, line=receipt['line'])
@@ -544,7 +551,9 @@ class Bridge:
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
                 self.failure('checkpoint-failed', q, str(error))
                 return  # remains pending; no grant or release before completed echo
-        if self.deferred_continue(q):
+        if q['pending'].get('kind') == 'text':
+            q['application'] = 'recorded-only'
+        elif self.deferred_continue(q):
             fields = continue_grant(q['question'])
             try:
                 self.release(data, q, fields['pr'], 'continue')
@@ -604,6 +613,12 @@ class Bridge:
 
     def notify(self, data, q):
         pending = q['pending']
+        if q.get('text_ack_pending'):
+            try:
+                self.call('sendMessage', dict(chat_id=q['chat_id'], text='تم تسجيل جوابك.'))
+                q['text_ack_pending'] = False; self.save(data)
+            except Refused:
+                self.audit('notification-failed', method='sendMessage', update_id=pending['update_id'])
         text = f"{q['question']}\n\nسُجّل: {pending['answer']}\nledger line {q['receipt']['line']}"
         if q.get('application_message'): text += '\n'+q['application_message']
         self.notify_result(data, q)
@@ -621,7 +636,28 @@ class Bridge:
                 q['notified_text_sha256'] = text_hash; self.save(data)
             except Refused:
                 failed = True; self.audit('notification-failed', method='editMessageText', update_id=pending['update_id'])
-        q['notification_pending'] = failed or q.get('result_notification_pending', False); self.save(data)
+        q['notification_pending'] = failed or q.get('result_notification_pending', False) or q.get('text_ack_pending', False); self.save(data)
+
+    def typed_reply(self, data, update):
+        message = update['message']; reply = message['reply_to_message']
+        if (type(message['from']['id']) is not int or message['from']['id'] != self.chat or
+            type(message['chat']['id']) is not int or message['chat']['id'] != self.chat or
+            type(reply['chat']['id']) is not int or reply['chat']['id'] != self.chat):
+            raise Refused('owner-or-chat')
+        mid = message['message_id']; reply_id = reply['message_id']
+        if (type(mid) is not int or type(reply_id) is not int or reply_id <= 0 or mid <= reply_id or
+            mid in data.get('typed_message_ids', [])):
+            raise Refused('message-id-or-replay')
+        matches = [q for q in data['questions'].values()
+                   if q.get('message_id') == reply_id and q['chat_id'] == self.chat]
+        if len(matches) != 1: raise Refused('reply-question')
+        q = matches[0]
+        if q['status'] != 'sent': raise Refused('already-answered-or-not-sent')
+        if (hashlib.sha256(q['question'].encode()).hexdigest() != q['question_sha256'] or
+            not question_message_matches(q['question'], reply.get('text'))):
+            raise Refused('question-bytes')
+        answer = text_answer(q['key'], q['question'], message['text'])
+        return q, dict(callback_id='', kind='text', message_id=mid, answer=answer)
 
     def backfill_continuations(self, data):
         from plan_owner import CHAIN, PAIR
@@ -697,38 +733,46 @@ class Bridge:
                     if isinstance(callback, dict): self.acknowledge(data, callback.get('id'), uid)
                     self.audit('refused', reason='replay', update_id=uid); continue
                 try:
-                    c = update['callback_query']; message = c['message']
-                    match = re.fullmatch(r'ot:([0-9a-f]{32}):([arAB])', c['data'])
-                    if not match: raise Refused('nonce')
-                    matches = [q for q in data['questions'].values() if q['nonce'] == match[1]]
-                    if len(matches) != 1: raise Refused('nonce')
-                    q = matches[0]
-                    if match[2] not in callback_answers(q['question']): raise Refused('answer-contract')
-                    if (type(c['from']['id']) is not int or c['from']['id'] != self.chat or
-                        type(message['chat']['id']) is not int or message['chat']['id'] != self.chat or q['chat_id'] != self.chat):
-                        raise Refused('owner-or-chat')
-                    if q['status'] != 'sent': raise Refused('already-answered-or-not-sent')
-                    if type(message['message_id']) is not int or message['message_id'] != q['message_id']: raise Refused('message-id')
-                    if hashlib.sha256(q['question'].encode()).hexdigest() != q['question_sha256'] or message.get('text') != q['question']:
-                        raise Refused('question-bytes')
-                    if not isinstance(c['id'], str) or not c['id']: raise Refused('callback-id')
-                    if c['id'] in data.get('callback_acks', []): raise Refused('callback-replay')
+                    if 'callback_query' not in update:
+                        q, pending = self.typed_reply(data, update)
+                    else:
+                        q, pending = self.button_reply(data, update)
                 except (KeyError, TypeError, ValueError):
                     callback = update.get('callback_query')
                     if isinstance(callback, dict): self.acknowledge(data, callback.get('id'), uid)
-                    self.audit('refused', reason='callback-validation', update_id=uid)
+                    self.audit('refused', reason='callback-validation' if 'callback_query' in update else 'typed-validation', update_id=uid)
                 else:
                     raw = getattr(update, 'raw', json.dumps(update, ensure_ascii=False, separators=(',', ':')).encode())
-                    q['pending'] = dict(raw=raw.decode('utf-8'), update_id=uid,
-                                        callback_id=c['id'], answer=callback_answers(q['question'])[match[2]])
-                    q['status'] = 'recording'; self.save(data)
-                    self.acknowledge(data, c['id'], uid, accepted=True)
+                    q['pending'] = dict(raw=raw.decode('utf-8'), update_id=uid, **pending)
+                    q['status'] = 'recording'
+                    if pending.get('kind') == 'text': data.setdefault('typed_message_ids', []).append(pending['message_id'])
+                    self.save(data)
+                    self.acknowledge(data, pending['callback_id'], uid, accepted=True)
                     accepted.append(q)
                 data['offset'] = uid+1; self.save(data)
             # All callbacks in the received batch are acknowledged before any
             # ledger/checkpoint/release can delay the next callback's spinner.
             for q in accepted: self.finish(data, q)
         self.ask_stopped_continuations()
+
+    def button_reply(self, data, update):
+        c = update['callback_query']; message = c['message']
+        match = re.fullmatch(r'ot:([0-9a-f]{32}):([arAB])', c['data'])
+        if not match: raise Refused('nonce')
+        matches = [q for q in data['questions'].values() if q['nonce'] == match[1]]
+        if len(matches) != 1: raise Refused('nonce')
+        q = matches[0]
+        if match[2] not in callback_answers(q['question']): raise Refused('answer-contract')
+        if (type(c['from']['id']) is not int or c['from']['id'] != self.chat or
+            type(message['chat']['id']) is not int or message['chat']['id'] != self.chat or q['chat_id'] != self.chat):
+            raise Refused('owner-or-chat')
+        if q['status'] != 'sent': raise Refused('already-answered-or-not-sent')
+        if type(message['message_id']) is not int or message['message_id'] != q['message_id']: raise Refused('message-id')
+        if hashlib.sha256(q['question'].encode()).hexdigest() != q['question_sha256'] or message.get('text') != q['question']:
+            raise Refused('question-bytes')
+        if not isinstance(c['id'], str) or not c['id']: raise Refused('callback-id')
+        if c['id'] in data.get('callback_acks', []): raise Refused('callback-replay')
+        return q, dict(callback_id=c['id'], answer=callback_answers(q['question'])[match[2]])
 
 
 def main():

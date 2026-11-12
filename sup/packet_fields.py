@@ -1,0 +1,99 @@
+"""Packet field schema, section/path parser and independent-position contract.
+
+The chooser, agreement admission and launcher share these definitions. Legacy
+packets keep their parser; newly generated positions must use the strict block.
+"""
+import json
+import re
+
+COMPLETE = ('ISSUE_NUMBER', 'TASK_CODE', 'TASK_TITLE', 'OBJECTIVE', 'BASE_BRANCH',
+            'WORK_BRANCH', 'EXPECTED_FILES', 'SAFETY_CHECK', 'VERIFICATION',
+            'COMMIT_MESSAGE', 'PR_TITLE', 'PR_BODY', 'MERGE_POLICY', 'NEXT_TASK',
+            'README_IMPACT', 'README_IMPACT_REASON', 'LIBRARY_ADMISSION', 'MEASURED_SIZE')
+POSITION_KEYS = COMPLETE + ('APPROACH', 'RISKS', 'UNRESOLVED_QUESTIONS')
+HEADER = re.compile(r'^[A-Z][A-Z0-9_ -]*:')
+EXACT_PATH = re.compile(r'[A-Za-z0-9_.@\[\]-]+(?:/[A-Za-z0-9_.@\[\]-]+)*')
+
+
+def section(lines, name):
+    idx = [i for i, l in enumerate(lines) if l.startswith(name + ':')]
+    if len(idx) != 1:
+        return None
+    i = idx[0]
+    body = [lines[i][len(name) + 1:]]
+    for l in lines[i + 1:]:
+        if HEADER.match(l):
+            break
+        body.append(l)
+    return '\n'.join(body)
+
+def parse_expected(lines):
+    """Exact path list of a packet; any token that is not an exact path makes it unparseable."""
+    sec = section(lines, 'EXPECTED_FILES')
+    if sec is None:
+        return None, ['EXPECTED_FILES missing or repeated']
+    if sec.lstrip().startswith(('[', '{')):
+        try:
+            paths = json.loads(sec)
+        except ValueError:
+            return None, ['EXPECTED_FILES invalid JSON']
+        if (not isinstance(paths, list) or not paths or
+                any(not isinstance(path, str) or not EXACT_PATH.fullmatch(path) or
+                    any(part in ('.', '..') for part in path.split('/')) for path in paths)):
+            return None, ['EXPECTED_FILES JSON must be a nonempty exact-path array']
+        return paths, []
+    # Retained pre-JSON packets keep their existing explicit legacy parser.
+    paths, bad = [], []
+    for tok in re.split(r'[,\s]+', sec):
+        tok = tok.strip('`"\'').rstrip('.;')
+        if tok in ('', '-', '*'):
+            continue
+        if EXACT_PATH.fullmatch(tok) and '..' not in tok.split('/') and ('/' in tok or re.search(r'\.[A-Za-z0-9]+$', tok)):
+            paths.append(tok)
+        else:
+            bad.append(tok)
+    return paths, bad
+
+
+def position_template():
+    return ''.join(key+': '+('["path/to/file.ext"]' if key == 'EXPECTED_FILES' else '<value>')+'\n'
+                   for key in POSITION_KEYS)
+
+
+def position_contract():
+    return ('POSITION ANSWER CONTRACT (identical for both agents):\n'
+            'Immediately after the required fenced JSON metadata record, the answer body MUST start '
+            'with the following literal header template. Replace every value; keep every key in exactly '
+            'this order. Write one nonempty KEY: value line per key, with no blank lines, preamble, '
+            'Markdown headings, bullets or code fences inside the block. EXPECTED_FILES must be a '
+            'single-line nonempty JSON list of exact repository-relative file paths, accepted by '
+            'parse_expected; no globs, dot/dot-dot segments, absolute paths or prose. '
+            'Use none for UNRESOLVED_QUESTIONS only when there are no questions. '
+            'Prose may come only after the entire header block, separated by a blank line. '
+            'Do not repeat header keys in prose. Malformed answers are execution failures and a fresh '
+            'round will be required; the pilot never repairs answers or infers files from prose.\n'
+            '```text\n'+position_template()+'```\n')
+
+
+def validate_position(body):
+    """Validate agent output, never rewrite it or infer paths from Markdown prose."""
+    lines = body.splitlines()
+    expected = [line for line in lines if line.startswith('EXPECTED_FILES:')]
+    if len(expected) != 1:
+        raise ValueError('EXPECTED_FILES header missing or not an exact list: missing or repeated header')
+    value = expected[0].partition(':')[2].strip()
+    paths, bad = parse_expected(expected)
+    if not value.startswith('[') or paths is None or bad or not paths:
+        raise ValueError('EXPECTED_FILES header missing or not an exact list: '+
+                         '; '.join(bad or ['single-line nonempty JSON list required']))
+    for i, key in enumerate(POSITION_KEYS):
+        if i >= len(lines) or not lines[i].startswith(key+': ') or not lines[i][len(key)+2:].strip():
+            raise ValueError(key+' header missing, empty or out of order at header line '+str(i+1))
+        if section(lines, key) is None:
+            raise ValueError('duplicate position header '+key)
+    rest = lines[len(POSITION_KEYS):]
+    if rest and rest[0].strip():
+        raise ValueError('position prose must follow the header block after a blank line')
+    # Limit sections to the header block so prose cannot become a header value.
+    block = lines[:len(POSITION_KEYS)]
+    return {key: section(block, key).strip() for key in POSITION_KEYS}

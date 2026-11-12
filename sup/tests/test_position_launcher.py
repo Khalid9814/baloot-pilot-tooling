@@ -14,6 +14,7 @@ import unittest
 from unittest.mock import patch
 SUP=Path(__file__).resolve().parents[1];sys.path.insert(0,str(SUP))
 import isolate
+import packet_agreement as pa
 from isolation_policy import configuration,sandbox,surface
 from isolation_audit import verify
 from sup.tests.test_pilot_flows import Sink
@@ -30,6 +31,15 @@ class PositionLauncherTests(unittest.TestCase):
             self.assertNotEqual(before,hashlib.sha256(p.read_bytes()).hexdigest())
 
     def test_fresh_readonly_position_uses_inputs_only_and_publishes_bound_result(self):
+        body = '\n'.join(key+': '+('["docs/x.md"]' if key == 'EXPECTED_FILES' else 'fixture')
+                         for key in pa.POSITION_KEYS)+'\n'
+        self.launch_position(body)
+
+    def test_malformed_position_is_withheld_as_task_failure(self):
+        _, body = pa.document(SUP/'tests/fixtures/claude-position-prose.md')
+        self.launch_position(body, failure='EXPECTED_FILES header missing or not an exact list')
+
+    def launch_position(self, body, failure=None):
         real=os.environ.get('PILOT_REAL_ISOLATION')=='1'
         with tempfile.TemporaryDirectory(prefix='position-launch-') as tmp:
             root=Path(tmp);work=root/'position';repo=work/'repo';repo.mkdir(parents=True)
@@ -50,7 +60,7 @@ class PositionLauncherTests(unittest.TestCase):
                 'const input=fs.readFileSync(0,"utf8"); if(!input.includes("shared owner intent only")||input.includes("forbidden candidate"))process.exit(93);\n'+
                 'const r=cp.spawnSync("/bin/sh",["-c",'+json.dumps(script)+'],{cwd:'+json.dumps(str(work))+'});if(r.status!==0)process.exit(r.status||1);\n'+
                 'process.stdout.write(JSON.stringify({type:"item.completed",item:{type:"command_execution",exit_code:0,status:"completed"}})+"\\n");\n'+
-                'fs.writeFileSync(process.argv[process.argv.indexOf("-o")+1],"fixture position");')
+                'fs.writeFileSync(process.argv[process.argv.indexOf("-o")+1],'+json.dumps('```json\n{"author":"Codex"}\n```\n'+body)+');')
             def cfg(cwd,profile):
                 c=configuration(cwd,profile);c['cli']=str(js);c['ro'].append(str(js));c.update(surface(c));return c
             def fake_sandbox(c,sock,result,args):
@@ -75,10 +85,20 @@ class PositionLauncherTests(unittest.TestCase):
                     stack.enter_context(patch.object(isolate,'preflight',return_value=None));stack.enter_context(patch.object(isolate,'sandbox',side_effect=fake_sandbox))
                     stack.enter_context(patch.object(isolate,'Proxy',FixtureProxy));stack.enter_context(patch.object(isolate,'guarded_popen',side_effect=fake_trace))
                 rc=isolate.main()
-                self.assertEqual(rc,0,sys.stderr.getvalue()+sys.stderr.buffer.getvalue().decode())
+                self.assertEqual(rc,1 if failure else 0,sys.stderr.getvalue()+sys.stderr.buffer.getvalue().decode())
+            if failure:
+                evidence=next((state/'isolation').iterdir())
+                receipt=json.loads((evidence/'receipt.json').read_text())
+                self.assertIn(failure, receipt['reason'])
+                self.assertFalse(answer.exists())
+                self.assertFalse((evidence/'answer.sha256').exists())
+                self.assertFalse(list(state.glob('ESCALATE-*')))
+                return
             evidence=next((state/'isolation').iterdir());receipt=verify(evidence)
             self.assertEqual(receipt['mode'],'prove');self.assertEqual((state/'isolation-mode').read_text(),'shadow')
-            self.assertEqual(answer.read_text(),'fixture position')
+            meta, actual_body = pa.document(answer)
+            self.assertEqual(actual_body, body)
+            self.assertEqual(meta['time'], json.loads((evidence/'config.json').read_text())['position_time'])
             self.assertEqual((evidence/'answer.sha256').read_text().strip(),hashlib.sha256(answer.read_bytes()).hexdigest())
             c=json.loads((evidence/'config.json').read_text());self.assertEqual(c['position'],dict(base=base,inputs_sha256=ih));self.assertEqual(c['extra_mounts'],[])
             self.assertNotIn('api.github.com',c['hosts'])

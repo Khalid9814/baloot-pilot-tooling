@@ -30,14 +30,12 @@ class AgreementTests(unittest.TestCase):
             scope_constraints=[dict(source='owner:1',verbatim='do this exact task')],open_questions=[],
             provenance='owner/roadmap/primary evidence only; no packet-derived scope or approach')
         doc(self.d/'inputs.md',self.inputs);self.ihash=pa.sha(self.d/'inputs.md')
-        self.final='\n'.join(key+': '+('S1' if key=='TASK_CODE' else 'fixture') for key in pa.COMPLETE)+'\n'
+        self.final='\n'.join(key+': '+('S1' if key=='TASK_CODE' else '["docs/x.md"]' if key=='EXPECTED_FILES' else 'fixture') for key in pa.COMPLETE)+'\n'
         (self.d/'packet.md').write_text(self.final);self.installed=self.root/'installed.md';self.installed.write_text(self.final)
         for agent in ('Claude','Codex'):
             meta=dict(author=agent,fresh=True,role='independent-position',attestation=pa.ATTESTATION,
                       instance_id=agent+'-fresh',run_id=agent+'-run',inputs_sha256=self.ihash,time='2026-11-11T12:00:00Z')
-            if agent=='Codex':body=self.final
-            else:body='\n'.join(k+': fixture' for k in ('EXPECTED_FILES','APPROACH','RISKS','SAFETY_CHECK',
-                     'VERIFICATION','README_IMPACT','README_IMPACT_REASON','UNRESOLVED_QUESTIONS'))+'\n'
+            body=self.final+'APPROACH: fixture\nRISKS: fixture\nUNRESOLVED_QUESTIONS: fixture\n'
             doc(self.d/(agent.lower()+'-position.md'),meta,body)
             ev=self.d/(agent.lower()+'-isolation');ev.mkdir()
             cfg=fixture_config(self.root);cfg.update(profile='position',hosts=sorted(POSITION_HOSTS),
@@ -203,7 +201,7 @@ class AgreementTests(unittest.TestCase):
     def test_identical_independent_content_and_mentions_accepted(self):
         # The content can coincide; neither order nor textual references imply access.
         a,_=pa.document(self.d/'claude-position.md');a['dry_run']='SCOPE_OK'
-        body=self.final+'APPROACH: same symbol\nRISKS: fixture\nUNRESOLVED_QUESTIONS: none\nMention codex-tasks/packet-agreements/S1/codex-position.md and candidate-packet.md\n'
+        body=self.final+'APPROACH: same symbol\nRISKS: fixture\nUNRESOLVED_QUESTIONS: none\n\nMention codex-tasks/packet-agreements/S1/codex-position.md and candidate-packet.md\n'
         for agent in ('Claude','Codex'):
             meta,_=pa.document(self.d/(agent.lower()+'-position.md'));doc(self.d/(agent.lower()+'-position.md'),meta,body);self.reseal(agent)
         self.reconcile();self.check()

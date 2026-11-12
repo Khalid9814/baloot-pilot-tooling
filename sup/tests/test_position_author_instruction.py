@@ -1,19 +1,24 @@
 """Lesson 356: the position instructions name the exact author value for both agents."""
-import re
 import unittest
+import sys
 from pathlib import Path
 
-SRC = (Path(__file__).resolve().parents[1] / 'isolate.py').read_text()
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from isolate import position_instructions
 
 
 class AuthorInstruction(unittest.TestCase):
     def test_author_value_is_given_verbatim(self):
-        self.assertIn("author:'+config['position_agent']+' (exactly this spelling)", SRC)
+        for agent in ('Codex', 'Claude'):
+            prompt = position_instructions(dict(position_agent=agent, position={'inputs_sha256':'hash'},
+                                                instance_id='instance'), 'run')
+            self.assertIn('author:'+agent+' (exactly this spelling)', prompt)
 
     def test_no_identity_field_is_left_to_the_model(self):
-        block = SRC[SRC.index("instructions = ('You are a FRESH"):SRC.index("Use header KEY: value lines")]
-        for field in ('author', 'inputs_sha256', 'run_id', 'instance_id'):
-            self.assertRegex(block, field + r":'\s*\+")
+        prompt = position_instructions(dict(position_agent='Claude', position={'inputs_sha256':'hash'},
+                                            instance_id='instance'), 'run')
+        for field, value in dict(author='Claude', inputs_sha256='hash', run_id='run', instance_id='instance').items():
+            self.assertIn(field+':'+value, prompt)
 
 
 if __name__ == '__main__':

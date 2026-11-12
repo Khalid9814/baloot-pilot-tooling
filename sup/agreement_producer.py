@@ -153,7 +153,7 @@ def headers(body):
 def exact_files(body):
     paths, bad = chooser().parse_expected(body.splitlines())
     if paths is None or bad or not paths:
-        raise Disagreement('position does not specify an exact nonempty file set')
+        raise ValueError('EXPECTED_FILES header missing or not an exact list: '+ '; '.join(bad or ['nonempty exact file set required']))
     return set(paths)
 
 
@@ -180,6 +180,10 @@ def position_checks(directory, base):
         pa.require(meta.get('time') == cfg.get('position_time') and
                    re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z', meta.get('time', '')) and
                    (ev/'answer.sha256').read_text().strip() == pa.sha(directory/name), 'position output/time differs')
+        try:
+            pa.validate_position(body)
+        except ValueError as error:
+            raise ValueError(agent+' malformed position: '+str(error)) from error
         runs.add(receipt['run_id']); instances.add(meta['instance_id']); bodies[agent] = body
     return bodies
 
@@ -242,7 +246,7 @@ class Producer:
         if last.exists() and not retry:
             previous = json.loads(last.read_text())
             # Execution failures get a fresh immutable round on the next tick.
-            # Only a disagreement/malformed input awaits corrected input or retry.
+            # Only a disagreement or malformed owner input awaits correction/retry.
             if previous['signature'] == signature and previous['status'] == 'escalated':
                 return previous
         directory = rounds/('round-'+uuid.uuid4().hex); directory.mkdir()
@@ -260,7 +264,7 @@ class Producer:
             if s.get('expected_files') and exact_files(bodies['Codex']) != set(s['expected_files']):
                 raise Disagreement('independent files differ from the plan; owner/plan correction required')
             for agent, body in bodies.items():
-                question = headers(body).get('UNRESOLVED_QUESTIONS')
+                question = pa.validate_position(body)['UNRESOLVED_QUESTIONS']
                 if question is None or question.strip().lower() not in ('none', '[]', 'no', 'لا يوجد'):
                     raise Disagreement(agent+' has unresolved owner/game questions: '+str(question))
             # Candidates enter only AFTER both isolated positions have been fixed.

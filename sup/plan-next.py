@@ -689,7 +689,30 @@ def git_merges_since(repo, base, merged_prs=None, index=None):
 
 
 def fetch_all_merged(state):
-    """No date floor/cache: all REST pages, base main, explicit shape validation."""
+    """All REST pages, base main, explicit shape validation; memoized per exact GitHub main head.
+
+    Lesson 349: every main tick re-paged the whole closed-PR history (about 18 calls), which with the agreement
+    producer exhausted the 5000/h API budget. The merged-into-main set changes only when main moves, so the full
+    listing is reused while GitHub's main head SHA (one call, read fresh every time) is unchanged."""
+    head = gh(state, ['api', f'repos/{REPO}/branches/main', '--jq', '.commit.sha']).strip()
+    if not re.fullmatch(r'[0-9a-f]{40}', head):
+        raise Fatal('main head unreadable for the merged-PR listing')
+    # Not under /tmp/ghcache-*: that directory is wiped by another cleaner, which defeated the memo (lesson 349).
+    import gzip
+    memo = Path.home() / '.cache' / 'baloot-merged' / f'plan-next-{head}.json.gz'
+    if memo.is_file() and not memo.is_symlink():
+        try:
+            return json.loads(gzip.decompress(memo.read_bytes()))
+        except (ValueError, OSError):
+            pass
+    rows = _fetch_all_merged_pages(state)
+    memo.parent.mkdir(parents=True, exist_ok=True)
+    tmp = memo.with_suffix(f'.{os.getpid()}')
+    tmp.write_bytes(gzip.compress(json.dumps(rows).encode())); os.replace(tmp, memo)
+    return rows
+
+
+def _fetch_all_merged_pages(state):
     rows, page = [], 1
     while True:
         items = json.loads(gh(state, ['api', f'repos/{REPO}/pulls?state=closed&base=main&per_page=100&page={page}']))

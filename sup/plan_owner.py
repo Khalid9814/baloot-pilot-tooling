@@ -35,9 +35,20 @@ def token(name,text):
     return bool(re.search(r'(?<![A-Za-z0-9_-])'+re.escape(name)+r'(?![A-Za-z0-9_-])',text))
 
 
+def plan_scope_subject(sid,block):
+    subject=block.split('Answer verbatim:',1)[0]
+    boundary=r'(?![A-Za-z0-9._-])'
+    header=subject.split(' Question:',1)[0]
+    named=(re.search(r'(?<![A-Za-z0-9._-])'+re.escape(sid)+boundary,header) or
+           re.search(r'plan scope for '+re.escape(sid)+boundary,subject,re.I))
+    return bool(named and ('plan-scope' in subject.lower() or 'plan scope' in subject.lower()))
+
+
 def action_question(sid,row,question):
     """Closed positive contracts for approvals without an adopted plan question."""
     kind=row.get('kind')
+    if kind=='PLAN-SCOPE':
+        return question==f'Approve plan scope for {sid} EXPECTED_FILES: '+json.dumps(row['expected_files'])+'?'
     if kind=='QUEUE-SCOPE':
         return question==f'Approve queue scope for {sid} EXPECTED_FILES: '+json.dumps(row['expected_files'],ensure_ascii=False)+'?'
     if kind=='LOCAL-GATE-EXCEPTION':return question==f'Authorize LOCAL-GATE-EXCEPTION for {sid}?'
@@ -115,6 +126,7 @@ class Owner:
         selected=blocks.index(block)
         kind=row.get('kind')
         for later in blocks[selected+1:]:
+            if kind=='PLAN-SCOPE' and not plan_scope_subject(sid,later):continue
             pair=PAIR.fullmatch(later)
             subject=later.split('Answer verbatim:',1)[0]
             applies=token(sid,subject) or (pair and pair[2] in {item.get('question_ar'),item.get('question_en')})

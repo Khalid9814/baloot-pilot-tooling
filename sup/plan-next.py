@@ -310,9 +310,13 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
             problems.append('plan objective is empty or multi-line (plan fix needed)')
         elif len(objs) != 1 or objs[0] != 'OBJECTIVE: ' + obj:
             problems.append('OBJECTIVE line does not equal the plan objective exactly')
-        plan_ef = s.get('expected_files')
+        from plan_scope import effective_expected_files
+        scope = effective_expected_files(s,completion.provider.owner if completion else None)
+        plan_ef = scope['expected_files']
         ef, bad = parse_expected(lines)
-        if not isinstance(plan_ef, list) or not plan_ef or any(
+        if scope['error']:
+            problems.append(scope['error'])
+        elif not isinstance(plan_ef, list) or not plan_ef or any(
                 not isinstance(p, str) or not EXACT_PATH.fullmatch(p) for p in plan_ef):
             problems.append('plan expected_files is empty or not an exact path set (placeholder); re-measure the plan row')
         elif ef is None or bad:
@@ -333,7 +337,7 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
                 stale.append(f'packet base {bases[0][:8]} is {n} merges old (> {MAX_PACKET_MERGES})')
         if problems or stale:
             req = ('AMEND' if ps == 'EXISTING_NEEDS_AMEND' else 'WRITE' if ps == 'TO_WRITE' else 'REWRITE') if problems else 'REMEASURE'
-            return None, dict(request=req, packet=str(path), why='; '.join(problems + stale))
+            return None, dict(request=req, packet=str(path), why='; '.join(problems + stale), plan_scope=scope)
         h = env.packet_hash(path)
         if not h or not re.fullmatch(r'[0-9a-f]{64}', h) or not (env.state / 'packet-ok' / h).is_file():
             return None, dict(request='DRY_RUN', packet=str(path), why=f'no dry-run receipt packet-ok/{h}; run sup/packet-dryrun.sh')
@@ -346,7 +350,7 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
                 env.agreement_context[sid] = (dict(s), bases[0])
             except (OSError, ValueError, KeyError, TypeError, Fatal) as error:
                 return None, dict(request='AGREEMENT', packet=str(path), why=str(error))
-        return dict(path=path, paths=sorted(set(ef)), hash=h, agreement=agreement), None
+        return dict(path=path, paths=sorted(set(ef)), hash=h, agreement=agreement, plan_scope=scope), None
 
     def overlap_holders(s, packet):
         sid, own = s['slice_id'], packet['path']
@@ -465,6 +469,7 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
             continue  # advisory only: retain read-only lock checks, never reserve or admit
         admit = dict(slice_id=sid, order=s['order'], title=s.get('title', ''), packet=str(packet['path']),
                      packet_hash=packet['hash'], agreement=packet.get('agreement'), expected_files=packet['paths'], lock_files=lf,
+                     plan_scope=packet['plan_scope'],
                      rebase_files=s.get('rebase_files') or [], packet_state=s.get('packet_state'),
                      packet_ref=s.get('packet_ref'), risk=s.get('risk'), admission_gate=s.get('admission_gate'),
                      migration=s.get('migration'),
@@ -474,6 +479,7 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
     out = dict(skipped=skipped[:max_reasons], skipped_total=len(skipped), packet_requests=packet_requests,
                waiting_for_owner=waiting_owner, checks_ready=checks_ready, lock_violations=lock_violations,
                lock_recovery=lock_recovery, ambiguous_completions=sorted(set(ambiguous)), ignored_records=ignored, completion_problems=completion.problems if strict else {},
+               completion_scope_receipts=completion.scope_receipts if strict else {},
                deferral_effects=completion.deferral_effects() if strict else {})
     if agreement_report:
         order = {s['slice_id']: s['order'] for s in slices}

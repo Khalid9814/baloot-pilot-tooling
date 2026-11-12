@@ -35,6 +35,7 @@ class Completion:
         self.plan=plan;self.records=records;self.provider=provider
         self.slices={s['slice_id']:s for s in plan['slices']}
         self.merged=provider.merged
+        self.scope_receipts={}
         self.problems={r.get('sid','?'):r['invalid'] for r in records if r.get('invalid')};self.visiting=set();self.cache={}
 
     def deciding(self,sid,kind=None):

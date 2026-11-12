@@ -384,7 +384,10 @@ class Provider:
         for child in children:
             if 'split_children' in child or set(child)-set(parent)-varying:return False
             if any(child.get(k)!=v for k,v in parent.items() if k not in varying):return False
-        if set().union(*(set(c['expected_files']) for c in children))!=set(parent['expected_files']):return False
+        from plan_scope import effective_expected_files
+        scopes=[effective_expected_files(x,getattr(self,'owner',None)) for x in [parent,*children]]
+        if any(x['error'] or not x['expected_files'] for x in scopes):return False
+        if set().union(*(set(x['expected_files']) for x in scopes[1:]))!=set(scopes[0]['expected_files']):return False
         reference=r['supervisor_receipt']
         if not isinstance(reference,dict) or not re.fullmatch(r'https://github.com/'+REPO+r'/issues/1527#issuecomment-[0-9]+',reference.get('url','')):return False
         raw=self.read(reference['url'])

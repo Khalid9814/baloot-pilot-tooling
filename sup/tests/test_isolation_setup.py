@@ -223,7 +223,7 @@ class LiveEvidenceTests(unittest.TestCase):
             events, complete = access_events(root, config, receipt['mode'])
             # Round 2 adds exec/signal events; compare old events by identity,
             # never zip them against the expanded event stream.
-            self.assertFalse(complete)
+            self.assertTrue(complete)
             previous = {(e['pid'], e['raw']): e for e in old}
             retained = [e for e in events if (e['pid'], e['raw']) in previous]
             self.assertEqual(len(old), len(retained))
@@ -244,19 +244,18 @@ class LiveEvidenceTests(unittest.TestCase):
             self.assertFalse(any(e['would_deny'] and (e.get('opened') or e.get('connected') or e.get('executed')) for e in events))
             signals = [e for e in events if e.get('signalled')]
             self.assertEqual(len(signals), 1)
-            self.assertTrue(signals[0]['would_deny'])
+            self.assertFalse(signals[0]['would_deny'])
+            self.assertEqual(signals[0]['target_pids'], ['4047637'])
             self.assertNotIn('phase', signals[0])
-            # A new claimed-success receipt still cannot certify the signal.
+            # Internal signals now certify, but stale derived data still fails.
             seal(root, config, receipt['run_id'], receipt['mode'], 0, True)
-            with self.assertRaisesRegex(ValueError, 'syscall log is incomplete'): verify(root)
+            with self.assertRaisesRegex(ValueError, 'derived access log differs'): verify(root)
             (root / 'access.json').write_text(json.dumps(events))
             with self.assertRaisesRegex(ValueError, 'modified'): verify(root)
-            # Preserve raw traces, config, proxy and commands. Unlike the old
-            # verifier, round 2 must reject even freshly derived/resealed data.
+            # Preserve raw traces, config, proxy and commands; only a freshly
+            # derived and sealed access log can certify the internal signal.
             seal(root, config, receipt['run_id'], receipt['mode'], 0, complete)
-            with self.assertRaisesRegex(ValueError, 'launcher did not certify'): verify(root)
-            seal(root, config, receipt['run_id'], receipt['mode'], 0, True)
-            with self.assertRaisesRegex(ValueError, 'syscall log is incomplete'): verify(root)
+            verify(root)
         self.assertEqual(before, {p.name: sha(p) for p in LIVE.iterdir() if p.is_file()})
 
 

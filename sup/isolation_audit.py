@@ -115,6 +115,7 @@ def setup_target(path, line, config):
 
 def access_events(directory, config, mode):
     paths = sorted(Path(directory).glob('trace.*'))
+    traced = {p.suffix[1:] for p in paths}
     complete = bool(paths) and all(trace_complete(p) for p in paths)
     # Every successful process/thread creation must have a complete child log.
     complete = complete and process_coverage(paths)
@@ -159,12 +160,25 @@ def access_events(directory, config, mode):
                 if result is None or (executed and path is None):complete=False
                 event.update(path=path,executed=executed,would_deny=path is None or not visible(path,config))
             elif call[1] in ('kill','tkill','tgkill','pidfd_send_signal'):
-                # No target-process authority is declared by this file-surface
-                # policy. A successful signal cannot certify complete isolation.
                 result=re.search(r'\)\s+= (-?\d+)(?: .*)?$',line)
                 signalled=result is not None and int(result[1])==0
-                if result is None or signalled:complete=False
-                event.update(signalled=signalled,would_deny=True)
+                targets = re.match(r'^\d+\.\d+ ' + call[1] + r'\(([^,]+), ' +
+                                   (r'([^,]+), ' if call[1] == 'tgkill' else ''), record_fields(line))
+                args = targets.groups() if targets else ()
+                translated = [re.fullmatch(r"[1-9][0-9]* /\* ([1-9][0-9]*) in strace's PID NS \*/", arg)
+                              for arg in args]
+                # Numeric IDs alone are ambiguous across PID namespaces. Only
+                # positive PID/TID arguments annotated by strace prove recipients.
+                # A group's leader does not prove every member; current traces
+                # supply neither full group membership nor pidfd provenance.
+                internal = (call[1] != 'pidfd_send_signal' and bool(translated) and
+                            all(t is not None and t[1] in traced for t in translated))
+                denied = result is None or (signalled and not internal)
+                if denied:complete=False
+                event.update(signalled=signalled, would_deny=denied,
+                             target=', '.join(args) if args else None,
+                             target_pids=[t[1] for t in translated if t is not None]
+                             if call[1] != 'pidfd_send_signal' else [])
             elif call[1] == 'connect':
                 # In enforce, external connections can only be proxy tunnels. In shadow,
                 # every direct inet/host Unix connection would be denied by the new namespace.

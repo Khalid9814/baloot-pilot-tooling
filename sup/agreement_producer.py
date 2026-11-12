@@ -1,0 +1,370 @@
+"""Packet agreement production. All admission remains in packet_agreement.check.
+
+Positions are immutable. Reviewers may see fixed positions, but are never counted
+as independent positions. A reviewer cannot rewrite the proposal or resolve an
+owner/game question. Only two explicit assents to identical final bytes publish.
+"""
+import hashlib
+from functools import lru_cache
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+import uuid
+
+import packet_agreement as pa
+from plan_errors import Fatal
+from isolation_audit import verify
+from isolation_policy import surface, POSITION_HOSTS
+
+ISSUE_URL = 'https://api.github.com/repos/Khalid9814/baloot-platform/issues/1527'
+COMMENT_URL = 'https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-'
+PROVENANCE = 'owner/roadmap/primary evidence only; no packet-derived scope or approach'
+EVIDENCE_KEYS = {'owner_instructions', 'primary_evidence', 'scope_constraints', 'open_questions'}
+# Reject packet blocks even inside an otherwise correctly typed extract.
+PACKET_HEADER = re.compile(r'(?m)^\s*(?:ISSUE_NUMBER|TASK_CODE|TASK_TITLE|EXPECTED_FILES|APPROACH|WORK_BRANCH|PR_BODY|MEASURED_BASE):')
+
+
+def write_doc(path, metadata, body=''):
+    with Path(path).open('x') as out:
+        out.write('```json\n'+json.dumps(metadata, ensure_ascii=False, indent=2)+'\n```\n'+body)
+
+
+def atomic_json(path, data):
+    path = Path(path)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix='.'+path.name+'-')
+    try:
+        with os.fdopen(fd, 'w') as out:
+            json.dump(data, out, ensure_ascii=False, indent=2); out.write('\n')
+        os.replace(tmp, path)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+
+
+def build_inputs(s, evidence, base, owner_source, primary_source):
+    if not re.fullmatch(r'[0-9a-f]{40}', base):
+        raise ValueError('base must be a full repository commit identity')
+    if not evidence:
+        raise ValueError('missing owner intent/source-backed evidence')
+    if set(evidence) != EVIDENCE_KEYS:
+        raise ValueError('inputs must exclude packet fields; supply only typed evidence')
+    if not isinstance(s.get('objective'), str) or not s['objective'].strip():
+        raise ValueError('missing owner intent/objective')
+    for key in ('owner_instructions', 'primary_evidence', 'scope_constraints'):
+        rows = evidence[key]
+        if not isinstance(rows, list) or not rows:
+            raise ValueError('missing owner intent/evidence: '+key)
+        source = owner_source if key == 'owner_instructions' else primary_source
+        for row in rows:
+            if (not isinstance(row, dict) or set(row) != {'source', 'verbatim'} or
+                    not isinstance(row['verbatim'], str) or not row['verbatim'].strip()):
+                raise ValueError('malformed source-backed '+key)
+            if PACKET_HEADER.search(row['verbatim']):
+                raise ValueError('packet leaked into inputs')
+            if row['verbatim'] not in source(row['source']):
+                raise ValueError('non-verbatim '+key)
+    questions = evidence['open_questions']
+    if not isinstance(questions, list) or not all(isinstance(q, str) for q in questions):
+        raise ValueError('open_questions must be a list of strings')
+    if any(PACKET_HEADER.search(q) for q in questions) or PACKET_HEADER.search(s['objective']):
+        raise ValueError('packet leaked into inputs')
+    return dict(base=base, roadmap_row={k:s.get(k) for k in ('slice_id', 'row', 'title')},
+                objective_intent=s['objective'], provenance=PROVENANCE, **evidence)
+
+
+def approved_evidence(s, plan_path, owner, primary_source):
+    """Bootstrap from a hash-bound approved plan, never from a candidate packet.
+
+    A later/edited plan without its own chained approval does not inherit intent.
+    Explicit per-slice manifests can supply additional primary/owner extracts.
+    """
+    raw = Path(plan_path).read_bytes(); digest = hashlib.sha256(raw).hexdigest()
+    saved = json.loads(raw)
+    original = next((row for row in saved['slices'] if row['slice_id'] == s['slice_id']), None)
+    if original != s: raise ValueError('slice differs from the owner-approved plan')
+    from plan_owner import CHAIN
+    blocks = owner.blocks()
+    approvals = [(span, block) for span, block in blocks if 'OWNER chat PLAN-APPROVAL' in block and digest in block]
+    if len(approvals) != 1: raise ValueError('missing unambiguous hash-bound owner plan intent')
+    stamp = CHAIN.OWNER.match(approvals[0][1])[1]
+    owner.approved('PLAN-APPROVAL', dict(evidence_url='ledger:'+stamp+'#L'+approvals[0][0].split('-')[0]))
+    selected = [approvals[0]]
+    # Only the slice's explicit references/named owner records are included.
+    cited = set(re.findall(r'ledger:('+CHAIN.STAMP+r')', json.dumps(s)))
+    for span, block in blocks:
+        ts = CHAIN.OWNER.match(block)[1]
+        if ts in cited or re.search(r'(?<![A-Za-z0-9_.-])'+re.escape(s['slice_id'])+r'(?![A-Za-z0-9_.-])', block):
+            if (span, block) not in selected: selected.append((span, block))
+    instructions = []
+    for span, block in selected:
+        words = re.search(r' Question: «[^»]+» Answer verbatim: «[^»]+»', block)
+        if not words: raise ValueError('referenced OWNER record has no verbatim question/answer')
+        # Keep the record identity and owner's exact exchange; agent annotations
+        # following the answer are not instructions to a position writer.
+        instructions.append(dict(source='ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+span.split('-')[0],
+                                 verbatim=block[:words.end()]))
+    # Referenced transcriptions are indexes, never authority. Use their ledger
+    # citations to retrieve actual chained OWNER exchanges, excluding agent prose
+    # and all packet/scope suggestions in the transcription itself.
+    cited_lines = set()
+    for name in re.findall(r'codex-tasks/([A-Za-z0-9_.-]+\.md)', s['objective']):
+        index = Path(plan_path).parent/name
+        if index.is_file() and not index.is_symlink():
+            cited_lines.update(int(n) for n in re.findall(r'claude-ledger\.md:([0-9]+)', index.read_text()))
+    primary = []
+    for span, block in blocks:
+        start, end = map(int, span.split('-'))
+        if not any(start <= line <= end for line in cited_lines): continue
+        words = re.search(r' Question: «[^»]+» Answer verbatim: «[^»]+»', block)
+        if words:
+            primary.append(dict(source='ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+str(start),
+                                verbatim=block[:words.end()]))
+    readme = primary_source('repo:README.md')
+    agents = primary_source('repo:AGENTS.md')
+    match = re.search(r'^## Scope Control\n.*?(?=^## |\Z)', agents, re.M | re.S)
+    if not match:
+        match = re.search(r'^.*(?:Change only EXPECTED_FILES|Only files listed in EXPECTED_FILES).*$' , agents, re.M)
+    if not match: raise ValueError('missing repository scope constraints at the base')
+    return dict(owner_instructions=instructions,
+                primary_evidence=primary+[dict(source='repo:README.md', verbatim='\n\n'.join(readme.split('\n\n')[:2])),
+                                  dict(source='repo:AGENTS.md', verbatim=agents.split('\n\n', 1)[0])],
+                scope_constraints=[dict(source='repo:AGENTS.md', verbatim=match[0].rstrip())],
+                open_questions=s.get('open_questions', []))
+
+
+@lru_cache(maxsize=1)
+def chooser():
+    from importlib.util import spec_from_file_location, module_from_spec
+    spec = spec_from_file_location('agreement_plan_next', Path(__file__).with_name('plan-next.py'))
+    module = module_from_spec(spec); spec.loader.exec_module(module)
+    return module
+
+
+def headers(body):
+    """Use the chooser's existing section reader, including duplicate rejection."""
+    keys = set(re.findall(r'^([A-Z][A-Z0-9_ -]*):', body, re.M))
+    return {key:chooser().section(body.splitlines(), key) for key in keys}
+
+
+def exact_files(body):
+    paths, bad = chooser().parse_expected(body.splitlines())
+    if paths is None or bad or not paths:
+        raise Disagreement('position does not specify an exact nonempty file set')
+    return set(paths)
+
+
+def position_checks(directory, base):
+    """Verify launcher proof before any reconciliation; full check runs before posting."""
+    ih = pa.sha(directory/'inputs.md'); runs = set(); instances = set(); bodies = {}
+    for agent in ('Codex', 'Claude'):
+        name = agent.lower()+'-position.md'; meta, body = pa.document(directory/name)
+        ev = directory/(agent.lower()+'-isolation'); receipt = verify(ev)
+        cfg = json.loads((ev/'config.json').read_text())
+        pa.require(meta.get('author') == agent and meta.get('fresh') is True and
+                   meta.get('role') == 'independent-position' and meta.get('attestation') == pa.ATTESTATION,
+                   'fresh independent position required')
+        pa.require(meta.get('inputs_sha256') == ih and cfg.get('position') == dict(base=base, inputs_sha256=ih),
+                   'position inputs/base differs')
+        pa.require(meta.get('run_id') == receipt['run_id'] and receipt['run_id'] not in runs,
+                   'position run reused/differs')
+        pa.require(meta.get('instance_id') and meta['instance_id'] not in instances and
+                   cfg.get('instance_id') == meta['instance_id'] and cfg.get('position_agent') == agent,
+                   'position instance/agent differs')
+        pa.require(cfg.get('profile') == 'position' and cfg.get('extra_mounts', []) == [] and
+                   set(cfg['hosts']) <= POSITION_HOSTS | {'mcp.context7.com', 'api.anthropic.com'} and
+                   surface(cfg) == {k:cfg[k] for k in ('mounts', 'skeleton_dirs')}, 'position surface differs')
+        pa.require(meta.get('time') == cfg.get('position_time') and
+                   re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z', meta.get('time', '')) and
+                   (ev/'answer.sha256').read_text().strip() == pa.sha(directory/name), 'position output/time differs')
+        runs.add(receipt['run_id']); instances.add(meta['instance_id']); bodies[agent] = body
+    return bodies
+
+
+class Disagreement(ValueError):
+    pass
+
+
+class PublicationPending(Exception):
+    pass
+
+
+class Producer:
+    def __init__(self, state, agreements, base, owner_source, primary_source,
+                 launch, review, publish, comment, dry_run, candidate_source=None):
+        self.state, self.agreements, self.base = Path(state), Path(agreements), base
+        self.owner_source, self.primary_source = owner_source, primary_source
+        self.launch, self.review, self.publish = launch, review, publish
+        self.comment, self.dry_run, self.candidate_source = comment, dry_run, candidate_source
+
+    def validate(self, directory, s, packet, comment=None):
+        return pa.check(directory, s['slice_id'], packet, self.base, comment or self.comment,
+                        self.owner_source, require_candidate=s.get('packet_state') != 'TO_WRITE' or bool(s.get('packet_source')),
+                        primary_source=self.primary_source, slice_intent=s,
+                        candidate_source=self.candidate_source if s.get('packet_state') == 'EXISTING' else None)
+
+    def local_validate(self, directory, s, metadata):
+        # The unchanged validator checks ALL local evidence before the first API
+        # write. The sentinel callback refuses publication; it never attests a post.
+        with tempfile.TemporaryDirectory(prefix='agreement-preflight-') as tmp:
+            d = Path(tmp)/'round'; shutil.copytree(directory, d)
+            write_doc(d/'agreement.md', dict(metadata, posted_comment_url=COMMENT_URL+'0'))
+            def pending(_): raise PublicationPending()
+            try:
+                self.validate(d, s, d/'packet.md', pending)
+            except PublicationPending:
+                return
+            raise ValueError('publication preflight did not reach the authoritative comment read')
+
+    def produce(self, s, evidence, retry=False, candidate=None, original=None):
+        sid = s['slice_id']
+        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', sid):
+            raise ValueError('unsafe slice id')
+        if s.get('kind') != 'PR' or s.get('status') not in ('TODO', 'QUEUED'):
+            raise ValueError('slice is not an executable PR')
+        self.state.mkdir(parents=True, exist_ok=True); self.agreements.mkdir(parents=True, exist_ok=True)
+        rounds = self.agreements/'.rounds'/sid; rounds.mkdir(parents=True, exist_ok=True)
+        signature = hashlib.sha256(json.dumps(dict(slice=s, evidence=evidence, base=self.base), sort_keys=True).encode()).hexdigest()
+        current = self.agreements/sid
+        if current.is_symlink(): raise ValueError('agreement directory is a symlink')
+        installed = self.packet_path(s)
+        if (current/'agreement.md').is_file():
+            try:
+                self.validate(current, s, installed)
+                if pa.document(current/'inputs.md')[0] == build_inputs(s, evidence, self.base, self.owner_source, self.primary_source):
+                    return dict(status='agreed', directory=str(current), reused=True)
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        last = rounds/'last.json'
+        if last.exists() and not retry:
+            previous = json.loads(last.read_text())
+            if previous['signature'] == signature and previous['status'] != 'agreed':
+                return previous
+        directory = rounds/('round-'+uuid.uuid4().hex); directory.mkdir()
+        status = dict(status='failed', directory=str(directory), signature=signature, slice_id=sid)
+        try:
+            inputs = build_inputs(s, evidence, self.base, self.owner_source, self.primary_source)
+            write_doc(directory/'inputs.md', inputs)
+            for agent in ('Codex', 'Claude'):
+                self.launch(directory, agent)
+            bodies = position_checks(directory, self.base)
+            if inputs['open_questions']:
+                raise Disagreement('open owner intent/game-rule questions: '+repr(inputs['open_questions']))
+            if exact_files(bodies['Codex']) != exact_files(bodies['Claude']):
+                raise Disagreement('positions disagree on exact files')
+            if s.get('expected_files') and exact_files(bodies['Codex']) != set(s['expected_files']):
+                raise Disagreement('independent files differ from the plan; owner/plan correction required')
+            for agent, body in bodies.items():
+                question = headers(body).get('UNRESOLVED_QUESTIONS')
+                if question is None or question.strip().lower() not in ('none', '[]', 'no', 'لا يوجد'):
+                    raise Disagreement(agent+' has unresolved owner/game questions: '+str(question))
+            # Candidates enter only AFTER both isolated positions have been fixed.
+            if candidate is not None:
+                shutil.copyfile(candidate, directory/'candidate-packet.md')
+            if original is not None:
+                (directory/'original-packet.md').write_text(original)
+            proposal = bodies['Codex'].strip()+'\n'
+            pa.complete_packet(proposal, sid)
+            fields = headers(proposal)
+            if fields.get('OBJECTIVE', '').strip() != s['objective']:
+                raise Disagreement('Codex objective differs from owner plan intent')
+            if 'MEASURED_BASE' in fields and fields['MEASURED_BASE'] is None:
+                raise Disagreement('duplicate measured base in proposal')
+            if fields.get('MEASURED_BASE') is None:
+                proposal += 'MEASURED_BASE: '+self.base+'\n'
+            elif fields['MEASURED_BASE'].strip() != self.base:
+                raise Disagreement('proposal measured base differs')
+            proposed = directory/'proposed-packet.md'; proposed.write_text(proposal)
+            before = {str(p.relative_to(directory)):pa.sha(p) for p in directory.rglob('*') if p.is_file()}
+            reviews = []
+            for agent in ('Codex', 'Claude'):
+                review = self.review(directory, agent, proposed)
+                write_doc(directory/(agent.lower()+'-assent.md'), review)
+                reviews.append(review)
+            if any(pa.sha(directory/name) != digest for name, digest in before.items()):
+                raise ValueError('fixed positions/proposal changed during reconciliation')
+            for agent, review in zip(('Codex', 'Claude'), reviews):
+                if (review.get('author') != agent or review.get('packet_sha256') != pa.sha(proposed) or
+                        review.get('verdict') != 'agree' or review.get('questions') != [] or not review.get('reason')):
+                    raise Disagreement(agent+' did not explicitly assent to the final bytes: '+json.dumps(review))
+            # No final exists until both fixed positions and explicit assents exist.
+            with (directory/'packet.md').open('x') as out: out.write(proposal)
+            compared = {name:pa.sha(directory/name) for name in ('codex-position.md', 'claude-position.md', 'candidate-packet.md') if (directory/name).exists()}
+            comparison = dict(inputs_sha256=pa.sha(directory/'inputs.md'), packet_sha256=pa.sha(proposed),
+                              positions={k:v for k,v in compared.items() if k != 'candidate-packet.md'},
+                              compared=compared, resolution='consensus', reviews=reviews)
+            if original is not None: comparison['original_packet_sha256'] = pa.sha(directory/'original-packet.md')
+            write_doc(directory/'comparison.md', comparison, 'Both fixed positions and any candidate were compared against the proposed final.\n'+
+                      '\n'.join(r['author']+': '+r['reason'] for r in reviews)+'\n')
+            metadata = dict(slice_id=sid, inputs_sha256=comparison['inputs_sha256'], packet_sha256=pa.sha(proposed),
+                            comparison_sha256=pa.sha(directory/'comparison.md'), assents=['Codex: agree', 'Claude: agree'])
+            self.local_validate(directory, s, metadata)
+            self.dry_run(directory/'packet.md')
+            self.publish(directory, metadata)
+            self.validate(directory, s, directory/'packet.md')
+            # Publish a flat non-symlink projection for the existing validator. Old
+            # projections are moved intact, never written over a position.
+            staging = Path(tempfile.mkdtemp(dir=self.agreements, prefix='.publish-'))
+            shutil.copytree(directory, staging, dirs_exist_ok=True)
+            if current.exists(): current.rename(rounds/('previous-'+uuid.uuid4().hex))
+            staging.rename(current)
+            installed.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=installed.parent, prefix='.agreement-packet-')
+            try:
+                with os.fdopen(fd, 'wb') as out: out.write((directory/'packet.md').read_bytes())
+                os.replace(tmp, installed)
+            finally:
+                Path(tmp).unlink(missing_ok=True)
+            self.validate(current, s, installed)
+            status['status'] = 'agreed'
+            (self.state/('ESCALATE-agreement-'+sid)).unlink(missing_ok=True)
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, Fatal, subprocess.SubprocessError) as error:
+            status.update(status='escalated' if isinstance(error, Disagreement) or not (directory/'inputs.md').exists() else 'failed', reason=str(error))
+            escalation = self.state/('ESCALATE-agreement-'+sid)
+            parts = [sid+' '+status['status']+': '+str(error), 'Round: '+str(directory)]
+            for agent in ('Codex', 'Claude'):
+                p = directory/(agent.lower()+'-position.md')
+                parts.append('\n## '+agent+' position\n'+(p.read_text() if p.exists() else 'Not available; no position was invented.'))
+            escalation.write_text('\n'.join(parts)+'\n')
+        atomic_json(directory/'status.json', status); atomic_json(last, status)
+        return status
+
+    def packet_path(self, s):
+        src = s.get('packet_source')
+        if src:
+            if not src.startswith('baloot-state/') or '..' in Path(src).parts:
+                raise ValueError('unsafe packet source')
+            return self.state/src[len('baloot-state/'):]
+        return self.state/'plan-packets'/(s['slice_id']+'.md')
+
+
+def observe_wait(state, report, now=None):
+    now = time.time() if now is None else now; path = Path(state)/'agreement-wait.json'
+    requests = report.get('packet_requests', [])
+    first = report.get('first_executable') if report.get('result') == 'AGREEMENT_REPORT' else requests[0] if requests else None
+    # Chooser requests precede any ADMIT in plan order; it stops at ADMIT.
+    waiting = first and first.get('request') == 'AGREEMENT'
+    if waiting:
+        previous = json.loads(path.read_text()) if path.exists() else {}
+        since = previous.get('since', now) if previous.get('slice_id') == first['slice_id'] else now
+        atomic_json(path, dict(slice_id=first['slice_id'], since=since, observed=now))
+    else:
+        path.unlink(missing_ok=True)
+
+
+def wait_alerts(state, now=None):
+    now = time.time() if now is None else now; state = Path(state); alerts = {}
+    try:
+        path = state/'agreement-wait.json'
+        if path.exists():
+            row = json.loads(path.read_text())
+            if now-row['since'] > 30*60:
+                alerts['agreement-wait'] = ('WARN', f"{row['slice_id']} first executable slice waiting on AGREEMENT for {int((now-row['since'])/60)} min")
+        failure = state/'agreement-producer-alert.json'
+        if failure.exists(): alerts['agreement-producer'] = ('WARN', json.loads(failure.read_text())['reason'])
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        alerts['agreement-producer'] = ('WARN', 'agreement telemetry unreadable: '+str(error))
+    return alerts

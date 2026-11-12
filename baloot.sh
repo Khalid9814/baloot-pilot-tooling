@@ -164,6 +164,9 @@ if ! python3 "$D/sup/merge_enforcement.py" observe --state "$S" >> "$D/baloot-lo
   printf '%s observe failed; see baloot-log.txt\n' "$(date -u +%FT%TZ)" > "$S/enforcement-observe-failed"
 else rm -f "$S/enforcement-observe-failed"; fi
 
+# Agreement production is detection/preparation only (lesson 331).
+source "$D/sup/agreement-tick.sh" || log "agreement dispatch failed (advisory; tick continues)"
+
 if [ -s "$S/current" ]; then
   read -r pr W < "$S/current"
   source "$D/sup/merge-slot-yield.sh"; merge_slot_yield || exit 0

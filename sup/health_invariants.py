@@ -191,6 +191,12 @@ def check(now=None):
     alerts.update(lessons_alerts(A + "/rules/standing-lessons.md"))
     alerts.update(ledger_alerts())
     alerts.update(plan_alerts(S))
+    # watchdog.py loads this file by spec; that does not add sup/ to sys.path.
+    sup_path = str(Path(__file__).resolve().parent)
+    if sup_path not in sys.path:
+        sys.path.insert(0, sup_path)
+    from agreement_producer import wait_alerts
+    alerts.update(wait_alerts(S, now))
     try:
         alerts.update(results_alerts(TASKS, S + "/sup-results-seen"))
     except Exception as e:  # noqa: BLE001

@@ -9,6 +9,7 @@ immutable: use a new agreement round directory for a new run.
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -50,7 +51,7 @@ def main():
             if result.returncode:
                 return result.returncode
             meta, _ = document(answer)
-            evidence = ROOT/'baloot-state/isolation'/meta['run_id']
+            evidence = Path(os.environ.get('PILOT_ISOLATION_STATE', str(ROOT/'baloot-state')))/'isolation'/meta['run_id']
             receipt = verify(evidence)
             if (receipt['run_id'] != meta['run_id'] or meta.get('author') != a.agent or
                     meta.get('inputs_sha256') != ih or (evidence/'answer.sha256').read_text().strip() != sha(answer)):

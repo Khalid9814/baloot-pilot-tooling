@@ -189,7 +189,7 @@ class Env:
 
 
 # ---------------------------------------------------------------- decision
-def evaluate(plan, records, env, max_reasons=80):
+def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
     slices = sorted(plan['slices'], key=lambda s: s['order'])
     by_id = {s['slice_id']: s for s in slices}
     titles = env.merged_titles
@@ -389,6 +389,7 @@ def evaluate(plan, records, env, max_reasons=80):
 
     skipped, packet_requests, waiting_owner, checks_ready = [], [], [], []
     admit = None
+    agreement_ready = []
 
     def skip(sid, why):
         skipped.append(dict(slice_id=sid, reason=why))
@@ -461,6 +462,12 @@ def evaluate(plan, records, env, max_reasons=80):
         frozen = freeze_problem(plan, sid, env.started | claimed, lambda x: x in by_id and is_done(by_id[x]),
                                 env.freeze_exception(sid), env.round3_failed)
         holders = problems + ([frozen] if frozen else []) + overlap_holders(s, packet)
+        if agreement_report:
+            if holders:
+                skip(sid, 'overlap: ' + '; '.join(holders))
+            else:
+                agreement_ready.append(dict(slice_id=sid, request='READY'))
+            continue  # advisory only: never acquire a lock or admit work
         if not holders and env.locks is not None:
             try:
                 env.locks.acquire(sid, lf)
@@ -481,7 +488,11 @@ def evaluate(plan, records, env, max_reasons=80):
                waiting_for_owner=waiting_owner, checks_ready=checks_ready, lock_violations=lock_violations,
                lock_recovery=lock_recovery, ambiguous_completions=sorted(set(ambiguous)), ignored_records=ignored, completion_problems=completion.problems if strict else {},
                deferral_effects=completion.deferral_effects() if strict else {})
-    if admit:
+    if agreement_report:
+        order = {s['slice_id']: s['order'] for s in slices}
+        pending = sorted(packet_requests + agreement_ready, key=lambda r: order[r['slice_id']])
+        out.update(result='AGREEMENT_REPORT', ready=agreement_ready, first_executable=pending[0] if pending else None)
+    elif admit:
         out.update(result='ADMIT', slice=admit)
     elif packet_requests:
         out.update(result='PACKET_REQUEST', slice_id=packet_requests[0]['slice_id'])
@@ -699,18 +710,12 @@ def real_env(a):
     def owner_source(source):
         match = re.fullmatch(r'https://github.com/Khalid9814/baloot-platform/issues/(1527|929)#issuecomment-([0-9]+)', source)
         if not match:
-            ledger_match = re.fullmatch(r'ledger:([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)', source)
-            if not ledger_match:
-                raise Fatal('owner instruction needs an authoritative owner comment or chained chat timestamp')
-            import importlib.util
-            spec = importlib.util.spec_from_file_location('owner_chain', PILOT/'sup/owner-ledger-chain.py')
-            chain = importlib.util.module_from_spec(spec); spec.loader.exec_module(chain)
-            expected = chain.inventory((TASKS/'claude-ledger.md').read_text(), a.plan_obj)
-            chain.verify((TASKS/'owner-answers.chain.tsv').read_text(), expected)
-            blocks = [json.loads(r[4]) for r in expected if chain.OWNER.match(json.loads(r[4]))[1] == ledger_match[1]]
-            if len(blocks) != 1:
-                raise Fatal('owner chat timestamp missing or ambiguous')
-            return blocks[0]
+            # Reuse the chain verifier and its exact #L selector. Some real
+            # OWNER records share a timestamp; a line selector disambiguates
+            # without accepting either an agent quote or an unverified ledger.
+            from plan_owner import Owner
+            return Owner(a.plan_obj, lambda:(TASKS/'claude-ledger.md').read_text(),
+                         lambda:(TASKS/'owner-answers.chain.tsv').read_text()).block(source)
         row = comment(int(match[2]))
         if (row.get('user', {}).get('login') != 'Khalid9814' or
                 row.get('issue_url') != f'https://api.github.com/repos/{REPO}/issues/{match[1]}'):
@@ -827,6 +832,7 @@ def main(argv=None):
     ap.add_argument('cmd', nargs='?', default='choose', choices=['choose', 'verify-receipt'])
     for k in ('plan', 'state', 'completions', 'receipt', 'repo'):
         ap.add_argument(f'--{k}', default=str(DEF[k]))
+    ap.add_argument('--agreement-report', action='store_true', help='advisory packet requests across executable slices; never acquire locks or admit')
     ap.add_argument('--slice-id', action='store_true', help='stdout is exactly one admitted slice id or NO_TASK')
     ap.add_argument('--agreements', default=str(TASKS / 'packet-agreements'))
     ap.add_argument('--handoff-dir', help='with --slice-id, atomically copy the admitted packet and chosen-item.txt here')
@@ -836,6 +842,8 @@ def main(argv=None):
     ap.add_argument('--max-reasons', type=int, default=80)
     a = ap.parse_args(argv)
     try:
+        if a.agreement_report and (a.slice_id or a.handoff_dir):
+            raise Fatal('--agreement-report cannot admit a slice or write a handoff')
         if a.handoff_dir and not a.slice_id:
             raise Fatal('--handoff-dir requires --slice-id')
         plan = load_plan(a.plan)
@@ -860,7 +868,7 @@ def main(argv=None):
         a.plan_obj = plan
         env = real_env(a)
         plan=getattr(env,'effective_plan',plan)
-        out = evaluate(plan, records, env, a.max_reasons)
+        out = evaluate(plan, records, env, a.max_reasons, agreement_report=a.agreement_report)
         if a.slice_id:
             if out['result'] != 'ADMIT':
                 print('NO_TASK')
@@ -882,7 +890,7 @@ def main(argv=None):
             print(json.dumps(out, indent=1))
         for r in out['lock_recovery']:
             print(f'plan-next: {r}', file=sys.stderr)
-        return 0 if out['result'] == 'ADMIT' else 1
+        return 0 if out['result'] in ('ADMIT', 'AGREEMENT_REPORT') else 1
     except (Fatal, ValueError, KeyError, TypeError, OSError, UnicodeError, subprocess.SubprocessError) as exc:
         reason = f'{type(exc).__name__}: {exc}'
         if a.slice_id:

@@ -78,8 +78,35 @@ handoff() {
 }
 handoff
 deliver_pending
-if timeout -k 5 50 python3 -B "$A/watchdog.py"; then :; else
-  rc=$?; spool_alert "CRITICAL: watchdog detector failed or exceeded observation deadline rc=$rc; local notifications retained"
+# Detector guards total 379 s; 400 s adds 21 s publication/startup reserve.
+# Whole wrapper configured bound: (400+5) + 2*(60+5) + 7*(5+2) = 584 s.
+# Seven submission slots conservatively cover the five below. Service 590 s,
+# timer 600 s. Delivery/selftest subprocesses retain their separate guards.
+breaches="$A/baloot-state/watchdog/wrapper-deadlines"
+started=$SECONDS
+if timeout -k 5 400 python3 -B "$A/watchdog.py"; then
+  rm -f "$breaches"
+else
+  rc=$?; duration=$((SECONDS-started))
+  if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
+    count=0
+    if [ -e "$breaches" ]; then
+      read -r count < "$breaches"
+      if [[ ! "$count" =~ ^[1-3]$ ]]; then
+        spool_alert "CRITICAL: watchdog wrapper deadline streak state malformed; reset"
+        count=0
+      fi
+    fi
+    count=$((count < 3 ? count+1 : 3))
+    if ! { printf '%s\n' "$count" > "$breaches.tmp" && mv "$breaches.tmp" "$breaches"; }; then
+      spool_alert "CRITICAL: watchdog wrapper deadline streak could not be saved"
+    fi
+    severity=WARNING; [ "$count" -lt 3 ] || severity=CRITICAL
+    spool_alert "$severity: infrastructure watchdog detector deadline breach duration=${duration}s guard=400s consecutive=$count/3 rc=$rc; local notifications retained"
+  else
+    rm -f "$breaches"
+    spool_alert "CRITICAL: watchdog detector failed rc=$rc duration=${duration}s; local notifications retained"
+  fi
 fi
 handoff
 deliver_pending

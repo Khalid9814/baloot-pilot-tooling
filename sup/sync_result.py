@@ -13,7 +13,13 @@ def success(row,generation,revision=None,pr=None,now=None):
 
 def publish(state,status,generation,reason='',pr=None):
     from state_generation import snapshot,pr_revision
-    record=snapshot(state)
+    if status!='ok':reason=reason.strip() or 'sync failed without a phase diagnostic'
+    try:record=snapshot(state)
+    except (OSError,ValueError,TypeError,KeyError) as exc:
+        if status=='ok':raise
+        # A failed state read must not prevent recording the original failure.
+        reason+='; failure snapshot unavailable: '+str(exc)
+        record=dict(files={},revision='')
     import re
     prs={m[1] for n in record['files'] if (m:=re.search(r'(?:evidence|guidance|fixcount|owner-continue)-([0-9]+)',n))}
     if pr is not None:

@@ -1,0 +1,228 @@
+"""New sync regression tests; every shell runs in two disposable host roots."""
+import base64
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+SUP = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SUP))
+from state_generation import exchange, install, revision, snapshot
+from sync_result import publish
+from sup.tests.test_audit8_b4_sync import SyncTests
+
+
+def record(values):
+    import hashlib
+    files = {name: dict(data=base64.b64encode(raw).decode(), sha256=hashlib.sha256(raw).hexdigest())
+             for name, raw in values.items()}
+    return dict(version=1, files=files, revision=revision(files))
+
+
+class StateSync(unittest.TestCase):
+    def test_first_exchange_uses_central_guidance_and_claim_stamps(self):
+        local = record({'guidance-7.md': b'old', 'lastclaim-7': b'999'})
+        central = record({'guidance-7.md': b'new', 'lastclaim-7': b'100'})
+        self.assertEqual(exchange(local, central)['pull']['files'], central['files'])
+
+    def test_two_way_evidence_conflicts_preserve_both(self):
+        for name in ('evidence-7.md', 'last-block-7', 'fixcount-7'):
+            local, central = record({name: b'worker'}), record({name: b'central'})
+            with self.assertRaisesRegex(ValueError, name):
+                exchange(local, central)
+            previous = {name: central['files'][name]['sha256']}
+            self.assertEqual(exchange(local, central, previous)['push']['files'], local['files'])
+
+    def test_runtime_directories_are_pruned_before_walk_and_read(self):
+        with tempfile.TemporaryDirectory() as d:
+            state = Path(d)
+            for name in ('isolation/run/proxy.jsonl', 'gh/cache.json', 'gate-logs/x.out',
+                         'git-config-guards/run/config', 'sknana-working.json', 'host-deps-sknana.txt'):
+                p = state/name; p.parent.mkdir(parents=True, exist_ok=True); p.write_text('runtime')
+            (state/'guidance-7.md').write_text('shared')
+            real_walk = os.walk
+            visited = []
+            def walk(*args, **kwargs):
+                for parent, dirs, files in real_walk(*args, **kwargs):
+                    visited.append(Path(parent).relative_to(state).as_posix())
+                    yield parent, dirs, files
+            with patch('state_generation.os.walk', side_effect=walk):
+                row = snapshot(state)
+            self.assertEqual(set(row['files']), {'guidance-7.md'})
+            self.assertEqual(visited, ['.'])
+
+    def test_unchanged_files_are_not_replaced_or_fsynced_and_deletions_still_work(self):
+        with tempfile.TemporaryDirectory() as d:
+            state = Path(d); p = state/'lastclaim-7'; p.write_text('100')
+            before = snapshot(state); inode = p.stat().st_ino
+            with patch('state_generation.tempfile.mkstemp', wraps=__import__('tempfile').mkstemp) as stage, \
+                    patch('state_generation.snapshot', wraps=snapshot) as scan:
+                install(state, before, before)
+            self.assertFalse(any(k.get('prefix') == '.state-stage-' for _, k in stage.call_args_list))
+            self.assertEqual(scan.call_count, 1)
+            self.assertEqual(p.stat().st_ino, inode)
+            pulled = exchange(snapshot(state), record({}), {p.name: before['files'][p.name]['sha256']})['pull']
+            install(state, pulled, snapshot(state))
+            self.assertFalse(p.exists())
+
+    def test_failed_receipt_has_reason_even_if_snapshot_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertTrue(publish(d, 'failed', 'unknown')['reason'])
+            with patch('state_generation.snapshot', side_effect=ValueError('source state changed: evidence-7.md')):
+                row = publish(d, 'failed', 'unknown', 'state pull failed rc=17')
+            self.assertEqual(row['status'], 'failed')
+            self.assertIn('evidence-7.md', row['reason'])
+            self.assertEqual(json.loads((Path(d)/'sync-result.json').read_text()), row)
+
+    def test_symlink_destination_is_refused_and_mode_does_not_change_content_identity(self):
+        with tempfile.TemporaryDirectory() as d:
+            state = Path(d); p = state/'guidance-7.md'; p.write_text('old')
+            before = snapshot(state); p.chmod(0o600)
+            self.assertEqual(snapshot(state), before)
+            p.unlink(); p.symlink_to(state/'outside')
+            with self.assertRaisesRegex(ValueError, 'symlink'):
+                install(state, record({p.name: b'new'}), before)
+            self.assertFalse((state/'outside').exists())
+
+    def test_shared_source_mutation_and_corrupt_content_name_the_member(self):
+        with tempfile.TemporaryDirectory() as d:
+            state = Path(d); p = state/'evidence-7.md'; p.write_text('before')
+            before = snapshot(state); read = Path.read_bytes
+            def changing(path):
+                raw = read(path)
+                if path == p: path.write_text('concurrent bytes')
+                return raw
+            with patch.object(Path, 'read_bytes', changing):
+                with self.assertRaisesRegex(ValueError, 'changed during snapshot: evidence-7.md'):
+                    snapshot(state)
+            incoming = record({p.name: b'new'})
+            incoming['files'][p.name]['sha256'] = '0'*64
+            with self.assertRaisesRegex(ValueError, 'hash differs: evidence-7.md'):
+                install(state, incoming, before)
+            self.assertEqual(p.read_text(), 'concurrent bytes')
+            self.assertFalse(list(state.glob('.state-stage-*')))
+
+
+class ShellSync(unittest.TestCase):
+    def fixture(self, d):
+        root = Path(d); script = SyncTests().fixture(root)
+        env = dict(os.environ, PATH=str(root/'bin')+':'+os.environ['PATH'],
+                   LOCAL_WORK=str(root/'local'), REMOTE_WORK=str(root/'remote'))
+        return root, script, env
+
+    def test_every_failed_phase_publishes_precise_reason(self):
+        for phase in ('pack', 'snapshot', 'exchange', 'install', 'receive', 'decision_inventory.py', 'receipt'):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as d:
+                root, script, env = self.fixture(d)
+                if phase in ('exchange', 'install'):
+                    name = 'evidence-7-fixture.md' if phase == 'exchange' else 'guidance-7-fixture.md'
+                    for host in ('local', 'remote'):
+                        (root/host/'baloot-autopilot3/baloot-state'/name).write_text(host)
+                ssh = root/'bin/ssh'
+                ssh.write_text('''#!/bin/bash
+cmd=${!#}; cmd=${cmd//"$LOCAL_WORK"/"$REMOTE_WORK"}
+case "$FAIL_PHASE" in
+  pack|snapshot|receive) [[ "$cmd" == *"$FAIL_PHASE"* ]] && { echo "fixture $FAIL_PHASE refused" >&2; exit 17; };;
+  decision_inventory.py) [[ "$cmd" == *decision_inventory.py* ]] && { echo 'fixture decision pull refused' >&2; exit 18; };;
+  receipt) [[ "$cmd" == *sync-result.json* ]] && { echo 'fixture receipt transport refused' >&2; exit 19; };;
+esac
+if [ "$FAIL_PHASE" = install ] && [[ "$cmd" == *state_generation.py*"snapshot"* ]]; then
+  printf 'concurrent write' > "$LOCAL_WORK/baloot-autopilot3/baloot-state/guidance-7-fixture.md"
+fi
+bash -c "$cmd"
+''')
+                env['FAIL_PHASE'] = phase
+                r = subprocess.run(['bash', '-c', script+'\nrun_handler ap3-sync'], env=env,
+                                   capture_output=True, text=True, timeout=20)
+                self.assertNotEqual(r.returncode, 0, r.stdout+r.stderr)
+                row = json.loads((root/'local/baloot-autopilot3/baloot-state/sync-result.json').read_text())
+                self.assertEqual(row['status'], 'failed')
+                self.assertIn('fixture', row['reason'])
+                self.assertIn('rc=', row['reason'])
+                self.assertIn('SYNC-RESULT: ', r.stdout)
+
+    def test_invalid_request_and_silent_transport_have_failure_receipts(self):
+        for command, silent in (('run_handler "ap3-sync 7 invalid invalid"', False),
+                                ('run_handler ap3-sync', True)):
+            with self.subTest(silent=silent), tempfile.TemporaryDirectory() as d:
+                root, script, env = self.fixture(d)
+                if silent: (root/'bin/ssh').write_text('#!/bin/bash\nexit 17\n')
+                r = subprocess.run(['bash', '-c', script+'\n'+command], env=env,
+                                   capture_output=True, text=True, timeout=20)
+                self.assertNotEqual(r.returncode, 0)
+                row = json.loads((root/'local/baloot-autopilot3/baloot-state/sync-result.json').read_text())
+                self.assertEqual(row['status'], 'failed')
+                self.assertIn('code transfer/install failed (rc=17)' if silent else 'invalid exact sync request', row['reason'])
+                self.assertIn('SYNC-RESULT: ', r.stdout)
+
+    def test_repeat_sync_with_many_claim_stamps_preserves_inodes_and_host_data(self):
+        with tempfile.TemporaryDirectory() as d:
+            root, script, env = self.fixture(d)
+            for host in ('local', 'remote'):
+                s = root/host/'baloot-autopilot3/baloot-state'
+                (s/'sknana-working.json').write_text(host)
+                for n in range(2000): (s/f'lastclaim-{n}').write_text(host)
+            code = '''
+ap3_sync || exit
+inode=$(stat -c %i "$d/../baloot-autopilot3/baloot-state/lastclaim-7")
+ap3_sync || exit
+[ "$inode" = "$(stat -c %i "$d/../baloot-autopilot3/baloot-state/lastclaim-7")" ]
+'''
+            r = subprocess.run(['bash', '-c', script+code], env=env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(r.returncode, 0, r.stdout+r.stderr)
+            for host in ('local', 'remote'):
+                s = root/host/'baloot-autopilot3/baloot-state'
+                self.assertEqual((s/'sknana-working.json').read_text(), host)
+                self.assertEqual((s/'lastclaim-7').read_text(), 'remote')
+
+    def test_code_generation_matches_source_despite_writer_temps(self):
+        from code_generation import source_generation
+        with tempfile.TemporaryDirectory() as d:
+            root, script, env = self.fixture(d)
+            for name in ('.lesson-random', 'sup/helper.py.tmp', 'sup/.writer.tmp.random'):
+                p = root/'remote/baloot-autopilot3'/name; p.write_text('changing writer temp')
+            expected = source_generation(root/'remote')['generation']
+            r = subprocess.run(['bash', '-c', script+'\nap3_sync_code'], env=env,
+                               capture_output=True, text=True, timeout=20)
+            self.assertEqual(r.returncode, 0, r.stdout+r.stderr)
+            pointer = json.loads((root/'local/codex-tasks/.ap3-current.json').read_text())
+            self.assertEqual(pointer['generation'], expected)
+
+
+class UnholdSync(unittest.TestCase):
+    def test_generic_success_cannot_release_a_pr_without_exact_receipt(self):
+        from sup.tests.c2_fixture_runtime import install as runtime
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d); pilot = root/'baloot-autopilot3'; state = pilot/'baloot-state'
+            state.mkdir(parents=True); runtime(pilot/'sup')
+            commands = root/'codex-tasks/sknana-cmd'; commands.mkdir(parents=True)
+            bin_dir = root/'bin'; bin_dir.mkdir()
+            for name, body in {
+                'git': 'echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n',
+                'gh': 'touch "$TEST_LABEL_WRITES"\n',
+                'sleep': '''[ ! -e "$TEST_SLEEP_SEEN" ] || exit 7
+touch "$TEST_SLEEP_SEEN"
+for p in "$TEST_COMMANDS"/*.cmd; do printf 'SYNC-VERIFY OK\\n' > "${p%.cmd}.out"; done
+''',
+            }.items():
+                p = bin_dir/name; p.write_text('#!/bin/bash\n'+body); p.chmod(0o755)
+            (state/'evidence-7.md').write_text('exact evidence')
+            script = root/'unhold.sh'
+            script.write_text((SUP/'unhold.sh').read_text().replace('/home/khalid/work', str(root)))
+            env = dict(os.environ, PATH=str(bin_dir)+':'+os.environ['PATH'], TEST_COMMANDS=str(commands),
+                       TEST_SLEEP_SEEN=str(root/'polled'), TEST_LABEL_WRITES=str(root/'labels'))
+            r = subprocess.run(['bash', str(script), '7'], env=env, capture_output=True, text=True, timeout=10)
+            self.assertNotEqual(r.returncode, 0, r.stdout+r.stderr)
+            self.assertFalse((root/'labels').exists())
+            rows = list(commands.glob('*.cmd')); self.assertEqual(len(rows), 1)
+            request = rows[0].read_text().split()
+            self.assertEqual(request[:2], ['ap3-sync', '7'])
+            self.assertEqual(len(request), 4)
+            self.assertTrue(all(len(digest) == 64 for digest in request[2:]))
+
+
+if __name__ == '__main__': unittest.main()

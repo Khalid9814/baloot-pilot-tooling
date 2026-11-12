@@ -204,7 +204,18 @@ class Completion:
             if self.provider.before_base(pr['merge_commit_sha']):return True
             code=self.identity_for(pr['number'])
             return self.ext_done(code,pr=pr)
-        if dep.startswith('EXT:'):return self.ext_done(dep[4:])
+        if dep.startswith('EXT:'):
+            code=dep[4:];ext=identity_ext(code,self.slices)
+            hits=[p for p in self.merged if identifies(p,code,ext,p.get('task_marker'))]
+            # Historical queue prerequisites predate admitted packets/records.
+            # Only a unique, non-reverted identity on main before the plan base
+            # gets the same ancestry rule as merged:#N. Never recurse through
+            # those historical packets or manufacture a completion identity.
+            if len(hits)==1 and not self.provider.reverted(hits[0]['number']):
+                pr=self.provider.pr(hits[0]['number'])
+                if (identifies(pr,code,ext,pr.get('task_marker')) and pr.get('merged_at') and
+                    self.provider.on_main(pr['merge_commit_sha']) and self.provider.before_base(pr['merge_commit_sha'])):return True
+            return self.ext_done(code)
         if dep in self.deferred():return consumer in self.deferred()
         return self.done(dep)
 
@@ -261,26 +272,41 @@ class Completion:
         return ('#'+str(pr['number'])) in a['question'] and pr['merge_commit_sha'] in a['question'] and self.provider.postmerge_attempted(pr['number'])
 
     def merge_checks(self,s,pr):
-        if self.provider.reverted(pr['number']):return False
-        if not all(self.dependency(d,s['slice_id']) for d in self.dependencies(s)):return False
-        if self.admission_problem(s) or not self.generated(s):return False
+        def refuse(detail):
+            self.problems[s['slice_id']]='merge_checks: '+detail
+            return False
+        if self.provider.reverted(pr['number']):return refuse('PR has been reverted')
+        for dep in self.dependencies(s):
+            if not self.dependency(dep,s['slice_id']):return refuse('dependency incomplete: '+dep)
+        problem=self.admission_problem(s)
+        if problem:return refuse('admission: '+problem)
+        if not self.generated(s):return refuse('generated slice admission incomplete')
         name=s.get('merge_gate_check') or self.plan.get('ext_merge_gate_checks',{}).get(s['slice_id'])
         if name:
             row=self.deciding(name)
-            if not row or not self.done(name):return False
+            if not row or not self.done(name):return refuse('merge gate check incomplete: '+name)
             a=artifact(row,self.provider.read)
             if a.get('head')!=pr['head']['sha']:
-                self.problems[name]='scope check failed/stale: route exact diff to owner';return False
+                self.problems[name]='scope check failed/stale: route exact diff to owner'
+                return refuse('merge gate check stale: '+name)
         item=s.get('owner_gate_item')
-        if s.get('owner_gate') and not item and s.get('owner_gate_stage') not in ('decided','conditional'):return False
-        if s.get('owner_gate_stage')=='merge' and (not item or not self.done(item)):return False
+        if s.get('owner_gate') and not item and s.get('owner_gate_stage') not in ('decided','conditional'):return refuse('owner_gate has no owner_gate_item')
+        if s.get('owner_gate_stage')=='merge' and (not item or not self.done(item)):return refuse('owner merge gate incomplete: '+str(item))
         if s.get('owner_gate_stage')=='merge' and item.startswith('OWN-GH-'):
-            if not self.provider.owner_gate(item,self.deciding(item),pr['number']):return False
+            if not self.provider.owner_gate(item,self.deciding(item),pr['number']):return refuse('exact GitHub owner gate refused: '+item)
         return True
 
     def merge_ready(self,n):
-        sid=self.identity_for(n);s=self.task_for(sid)
-        return complete(self.provider.pr(n),s,self,ext=identity_ext(sid,self.slices),require_merged=False)
+        key='PR #'+str(n)
+        try:
+            sid=self.identity_for(n);key=sid;s=self.task_for(sid)
+            result=complete(self.provider.pr(n),s,self,ext=identity_ext(sid,self.slices),require_merged=False)
+            if not result:self.problems.setdefault(key,'merge_ready: completion refused without a condition')
+            return result
+        except Exception as exc:
+            # Detection only: preserve the original exception and caller policy.
+            self.problems[key]='merge_ready: '+type(exc).__name__+': '+str(exc)
+            raise
 
     def admission_problem(self,s):
         try:return self._admission_problem(s)

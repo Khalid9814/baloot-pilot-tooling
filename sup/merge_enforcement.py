@@ -248,7 +248,7 @@ def main(argv=None):
             sid=env.completion.identity_for(a.pr)
             policy_gate(plan,a.state,a.pr,sid,env.started,env.completion.done,
                         env.completion.freeze_exception(a.pr),env.round3_failed)
-            if not env.completion.merge_ready(a.pr):raise ValueError('current-head merge evidence incomplete')
+            if not env.completion.merge_ready(a.pr):raise ValueError('current-head merge evidence incomplete: '+json.dumps(env.completion.problems,sort_keys=True))
         else:
             from plan_observe import observe
             observe(plan,a.state,git(a.repo,'rev-parse','origin/main').strip(),env.completion.merged,

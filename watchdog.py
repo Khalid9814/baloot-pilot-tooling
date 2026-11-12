@@ -13,7 +13,17 @@ os.makedirs(W, exist_ok=True)
 now = dt.datetime.now(dt.timezone.utc)
 parse = lambda s: dt.datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
 mins = lambda t: (now - t).total_seconds() / 60
-external_deadline = time.monotonic()+1
+# fix4/B timing receipt: local detectors <= .307 s; 3=.379 s, 4=.765 s,
+# 8=1.005 s, other external failures <= .139 s at load 17.86. Successful
+# GitHub/systemd paths were unavailable: margins retain existing subprocess
+# guards, not inferred p99s. Local guards >=9x; external guards reserve cleanup
+# and multiple calls. Health gets 167 s + 13 s import/escalation reserve.
+DETECTOR_GUARDS = {1:3, 2:20, 3:35, 4:20, 5:3, 6:3, 7:3, 8:180, 9:20,
+                   10:3, 11:3, 12:30, 13:3, 14:15, 15:15, 16:20, 17:3}  # sum 379 s
+from sup.health_invariants import DeadlineHistory, deadline_alert
+external_deadline = time.monotonic()
+detector_started = None
+history = DeadlineHistory(Path(W)/'deadlines.json')
 def sh(cmd):
     remaining = external_deadline-time.monotonic()
     if remaining <= 0:
@@ -53,6 +63,8 @@ def tail_lines(path, limit, max_bytes=8*1024*1024):
     return rows[-limit:]
 alerts = {}; incidents = {}   # alert delivery binds ACKs to the observed incident
 allpr, events = [], []  # independent detectors keep running after an unavailable input
+if history.corrupt:
+    alerts['watchdog-deadline-state'] = ('CRIT', 'watchdog deadline streak state unreadable or malformed; reset')
 def publish(final=False):
     observed=dict(alerts)
     for key,value in list(observed.items()):
@@ -129,12 +141,28 @@ class DetectorDeadline(BaseException):
     pass
 def deadline_signal(signum, frame):
     raise DetectorDeadline('watchdog individual observation deadline exceeded')
-def checkpoint(budget=1):
-    global external_deadline
+def checkpoint(detector):
+    global external_deadline, detector_started, detector_guard
     signal.setitimer(signal.ITIMER_REAL, 0)
+    detector_started = None
     publish()
-    external_deadline=time.monotonic()+budget
-    signal.setitimer(signal.ITIMER_REAL,budget)
+    detector_guard = DETECTOR_GUARDS[detector]
+    detector_started = time.monotonic()
+    external_deadline = detector_started+detector_guard
+    signal.setitimer(signal.ITIMER_REAL, detector_guard)
+
+def detector_failed(key, error):
+    signal.setitimer(signal.ITIMER_REAL, 0)
+    if detector_started is not None and isinstance(error, (DetectorDeadline, subprocess.TimeoutExpired, TimeoutError)):
+        elapsed = time.monotonic()-detector_started
+        alerts[key] = deadline_alert(history, key, error, elapsed, detector_guard)
+    else:
+        history.finish(key, False)
+        alerts[key] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
+
+def detector_completed(key):
+    signal.setitimer(signal.ITIMER_REAL, 0)
+    history.finish(key, False)
 signal.signal(signal.SIGALRM, deadline_signal)
 try:
     progress_path = Path(W, 'progress.json')
@@ -180,7 +208,7 @@ try:
                               rf'AUTOREVIEW #{pr} \w+ (?:PASS|CHANGES))', msg))
     # Detector 1: read bounded event histories.
     try:
-        checkpoint()
+        checkpoint(1)
         lines = tail_lines(A + "/baloot-log.txt", 30000)
         try:
             lines += [re.sub(r"\[prep(\d+)\]", r"[sk-prep\1]", x) for x in tail_lines(S + "/sknana-log.txt", 15000)]
@@ -197,10 +225,12 @@ try:
                 except ValueError:
                     pass
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
-        alerts['watchdog-detector-1'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
+        detector_failed('watchdog-detector-1', error)
+    else:
+        detector_completed('watchdog-detector-1')
     # Detector 5: retained cross-host sync outcome.
     try:
-        checkpoint()
+        checkpoint(5)
         from sync_result import success
         path=Path(S)/'sync-result.json'
         try:
@@ -224,10 +254,12 @@ try:
                 retained.write_text(json.dumps(legacy));alerts['sync-mismatch']=('CRIT','prior sync failure retained until fresh verified generation/revision success')
 
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
-        alerts['watchdog-detector-5'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
+        detector_failed('watchdog-detector-5', error)
+    else:
+        detector_completed('watchdog-detector-5')
     # Detector 6: pending remote commands.
     try:
-        checkpoint()
+        checkpoint(6)
         _cd = "/home/khalid/work/codex-tasks/sknana-cmd/"
         entries = {p.name: p for p in Path(_cd).iterdir() if p.is_file()}
         _pend = [p for name,p in entries.items() if p.suffix in (".cmd", ".taking") and p.stem+".out" not in entries]
@@ -237,20 +269,24 @@ try:
         if _oldest_pend is not None and now.timestamp() - _oldest_pend > 900:
             alerts["sknana-down"] = ("CRIT", f"Suknana answers no commands: {len(_pend)} pending, newest answer {int((now.timestamp() - _newest_out) // 60)} min ago; sync-gated releases (unhold) cannot complete: ask the owner to wake/restart Suknana (lesson 243)")
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
-        alerts['watchdog-detector-6'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
+        detector_failed('watchdog-detector-6', error)
+    else:
+        detector_completed('watchdog-detector-6')
     # Detector 7: review dispatch.
     try:
-        checkpoint()
+        checkpoint(7)
         _arl = "/home/khalid/work/baloot-autopilot3/autoreview/autoreview.log"
         _cut = (now - dt.timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
         _nf = sum(1 for _l in tail_lines(_arl, 3000) if " failed for #" in _l and _l[:20] >= _cut)
         if _nf >= 2:
             alerts["review-dispatch"] = ("CRIT", f"cloud review dispatch failed {_nf} times in 30 min (see autoreview/cloud/dispatch.log): PRs wait for reviews that are never sent (lesson 282)")
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
-        alerts['watchdog-detector-7'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
+        detector_failed('watchdog-detector-7', error)
+    else:
+        detector_completed('watchdog-detector-7')
     # Detector 10: merge-slot age.
     try:
-        checkpoint()
+        checkpoint(10)
         cur = S + "/current"
         if os.path.exists(cur) and os.path.getsize(cur) > 0:
             age = (now.timestamp() - os.path.getmtime(cur)) / 60
@@ -260,10 +296,12 @@ try:
             elif age > 45:
                 alerts["slot-held"] = ("WARN", f"merge slot has been held by #{pr} for {age:.0f} min")
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
-        alerts['watchdog-detector-10'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
+        detector_failed('watchdog-detector-10', error)
+    else:
+        detector_completed('watchdog-detector-10')
     # Detector 11: host load.
     try:
-        checkpoint()
+        checkpoint(11)
         from governor_snapshot import snapshot as governor_snapshot, alerts as governor_alerts
         lf = S + "/load-level"
         alerts.update(governor_alerts(lf,now.timestamp()))
@@ -273,10 +311,12 @@ try:
                 red_min=(now.timestamp()-observation['since'])/60
                 if red_min>20:alerts['load-red']=('CRIT' if red_min>60 else 'WARN',f'machine load has been RED for {red_min:.0f} min; slots limited to 2')
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
-        alerts['watchdog-detector-11'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
+        detector_failed('watchdog-detector-11', error)
+    else:
+        detector_completed('watchdog-detector-11')
     # Detector 13: unhandled escalations.
     try:
-        checkpoint()
+        checkpoint(13)
         for name in os.listdir(S):
             m = re.fullmatch(r"ESCALATE(?:-([0-9a-z-]+))?", name)
             if m:
@@ -291,10 +331,12 @@ try:
                 if age > 10:
                     alerts[f"unhandled-esc-{key}"] = ("CRIT", f"escalation {key} unhandled for {age:.0f} min (supervisor action needed)")
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
-        alerts['watchdog-detector-13'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
+        detector_failed('watchdog-detector-13', error)
+    else:
+        detector_completed('watchdog-detector-13')
     # Detector 17: review wait.
     try:
-        checkpoint()
+        checkpoint(17)
         waits = {}   # deep review 2026-11-08: latest waiting sha per PR; cleared by its verdict, a newer head, or the merge
         for t, msg in events:
             m = re.match(r"PR #(\d+) waits for the auto-review PASS on (\w+)", msg)
@@ -312,10 +354,12 @@ try:
             if mins(t) > 75 and mins(t) < 24 * 60:
                 alerts[f"review-wait-{pr}"] = ("WARN", f"PR #{pr} has waited {mins(t):.0f} min for the cloud review of {sha}")
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
-        alerts['watchdog-detector-17'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
+        detector_failed('watchdog-detector-17', error)
+    else:
+        detector_completed('watchdog-detector-17')
     # Detector 2: current preparation invocation.
     try:
-        checkpoint()
+        checkpoint(2)
         _slots = sorted({int(x) for x in re.findall(r"baloot-autopilot-prep@(\d+)\.service", sh("systemctl --user list-units 'baloot-autopilot-prep@*' --all --no-legend --plain"))} | set(range(1, 7)))
         for slot in _slots:  # lesson 122: derived from the real units (dedicated slot 7 was never watched)
             st = sh(f"systemctl --user show baloot-autopilot-prep@{slot}.service -p ActiveState -p InactiveExitTimestampMonotonic --value | tr '\\n' ' '").split()
@@ -360,22 +404,28 @@ try:
                     if idle > 40 and q_since is None:
                         alerts[f"stalled-{slot}"] = ("CRIT" if idle > 80 else "WARN", f"slot {slot} produced no output for {idle:.0f} min while running ({what})")
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
-        alerts['watchdog-detector-2'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
+        detector_failed('watchdog-detector-2', error)
+    else:
+        detector_completed('watchdog-detector-2')
     # Detector 3: Claude authentication.
     try:
-        checkpoint()
+        checkpoint(3)
         try:
             _ca = subprocess.run([os.path.expanduser("~/.npm-global/bin/claude"), "auth", "status"], capture_output=True, text=True, timeout=30)
             _logged = '"loggedIn": true' in (_ca.stdout or "")
+        except (subprocess.TimeoutExpired, TimeoutError):
+            raise
         except Exception as _e:  # noqa: BLE001 - any failure to read the status is itself the alert
             _logged = False
         if not _logged:
             alerts["claude-auth"] = ("CRIT", "claude CLI is NOT logged in on khalidWorks: cloud reviews and supervisor wakes stop. Owner fix: sudo -iu khalid; ~/.npm-global/bin/claude auth login")
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
-        alerts['watchdog-detector-3'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
+        detector_failed('watchdog-detector-3', error)
+    else:
+        detector_completed('watchdog-detector-3')
     # Detector 4: cycling and split checkpoints.
     try:
-        checkpoint()
+        checkpoint(4)
         rounds = collections.defaultdict(list)
         for t, msg in events:
             m = re.match(r"\[(?:sk-)?prep\d+\] fixing PR #(\d+)", msg)
@@ -418,7 +468,9 @@ try:
             alerts[f"cycling-{pr}"] = (sev, f"PR #{pr}: rounds {fc - oc}/{lim} since last owner decision; {n24} fix rounds in 24h ({rev} after independent-review CHANGES, {nochg} with no change, rest gate/env; {infra} infra-only re-runs not counted); "
                                        + (f"limit {lim} reached: SPLIT per owner rule (lesson 132)" if sev == "CRIT" else "mostly gate/env/no-change: find the shared root cause"))
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
-        alerts['watchdog-detector-4'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
+        detector_failed('watchdog-detector-4', error)
+    else:
+        detector_completed('watchdog-detector-4')
     # Detector 8: health invariants.
     try:
         checkpoint(8)
@@ -426,6 +478,8 @@ try:
             import importlib.util as _ilu
             _hs = _ilu.spec_from_file_location("health_invariants", A + "/sup/health_invariants.py"); _hm = _ilu.module_from_spec(_hs); _hs.loader.exec_module(_hm)
             alerts.update(_hm.check(now.timestamp()))
+        except (subprocess.TimeoutExpired, TimeoutError):
+            raise
         except Exception as _e:  # noqa: BLE001
             alerts["health-invariants"] = ("CRIT", f"health invariant block failed to run: {type(_e).__name__}: {str(_e)[:120]}")
         esc = collections.Counter()
@@ -439,10 +493,12 @@ try:
                 if state == "OPEN":
                     alerts[f"escalated-{pr}"] = ("WARN", f"PR #{pr} was escalated and resolved {n} times: ask the owner whether to split or stop it")
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
-        alerts['watchdog-detector-8'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
+        detector_failed('watchdog-detector-8', error)
+    else:
+        detector_completed('watchdog-detector-8')
     # Detector 9: merge throughput.
     try:
-        checkpoint()
+        checkpoint(9)
         merges = [t for t, msg in events if re.search(r"PR #\d+ merged \(", msg)]
         _ghs = gh_status()
         if _ghs.startswith("OUTAGE"):
@@ -456,10 +512,12 @@ try:
             elif gap > 120:
                 alerts["no-merges"] = ("WARN", f"no PR merged for {gap:.0f} min")
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
-        alerts['watchdog-detector-9'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
+        detector_failed('watchdog-detector-9', error)
+    else:
+        detector_completed('watchdog-detector-9')
     # Detector 12: PR progress.
     try:
-        checkpoint()
+        checkpoint(12)
         if not gh_status().startswith("OUTAGE"):
             _prs = gh_rows("gh pr list -R Khalid9814/baloot-platform --state open --limit 200 --json number,labels,headRefOid", 200)
             for _p in _prs:
@@ -484,6 +542,8 @@ try:
                             request = Requests(S, now.timestamp())
                             if request.refresh(request.load(), current)['active']:
                                 continue
+                    except (subprocess.TimeoutExpired, TimeoutError):
+                        raise
                     except Exception as error:
                         alerts['owner-wait-observation'] = ('WARN', 'owner wait could not be validated: '+str(error)[:160])
                 _w, _c = (60, 120) if "autopilot:prepared" in _lb else (120, 180)
@@ -500,10 +560,12 @@ try:
                 elif _age > _w:
                     alerts[f"stalled-{_n}"] = ("WARN", f"PR #{_n} has had no pilot event for {_age:.0f} min (labels: {', '.join(sorted(_lb))})")
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
-        alerts['watchdog-detector-12'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
+        detector_failed('watchdog-detector-12', error)
+    else:
+        detector_completed('watchdog-detector-12')
     # Detector 14: preparation liveness.
     try:
-        checkpoint()
+        checkpoint(14)
         rows = gh_rows("gh pr list -R Khalid9814/baloot-platform --state open --limit 100 --label autopilot:needs-fix --json number,labels,updatedAt", 100)
         for r in rows:
             labels = {l["name"] for l in r["labels"]}
@@ -520,10 +582,12 @@ try:
             if since is not None and since > 90:
                 alerts[f"starved-{pr}"] = ("WARN" if since < 180 else "CRIT", f"PR #{pr} needs a fix but no slot started it for {since:.0f} min ({'first' if 'autopilot:first' in labels else 'normal'} priority)")
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
-        alerts['watchdog-detector-14'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
+        detector_failed('watchdog-detector-14', error)
+    else:
+        detector_completed('watchdog-detector-14')
     # Detector 15: review failures.
     try:
-        checkpoint()
+        checkpoint(15)
         allpr = gh_rows("gh pr list -R Khalid9814/baloot-platform --state open --limit 100 --label autopilot --json number,labels", 100)
         for r in allpr:
             labels = {l["name"] for l in r["labels"]}
@@ -532,10 +596,12 @@ try:
                 if str(r["number"]) != cur:
                     alerts[f"orphan-{r['number']}"] = ("CRIT", f"PR #{r['number']} has the autopilot label but no state label (needs-fix/prepared/hold...): no slot will ever pick it")
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
-        alerts['watchdog-detector-15'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
+        detector_failed('watchdog-detector-15', error)
+    else:
+        detector_completed('watchdog-detector-15')
     # Detector 16: stale preparing recovery.
     try:
-        checkpoint()
+        checkpoint(16)
         try:
             _skw_fresh = (now.timestamp() - os.path.getmtime(S + "/sknana-working.txt")) < 180
             _skw = set(open(S + "/sknana-working.txt").read().split()) if _skw_fresh else None
@@ -582,7 +648,9 @@ try:
                     with open(A + '/baloot-log.txt', 'a') as f:
                         f.write(f"{now.strftime('%Y-%m-%dT%H:%M:%SZ')} [watchdog] HEALED PR #{n}: autopilot:preparing without a live round for {age:.0f} min; label removed so a slot picks it\n")
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
-        alerts['watchdog-detector-16'] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
+        detector_failed('watchdog-detector-16', error)
+    else:
+        detector_completed('watchdog-detector-16')
     with progress_path.with_suffix('.tmp').open('w') as out:
         json.dump(progress, out)
     os.replace(progress_path.with_suffix('.tmp'), progress_path)

@@ -6,4 +6,4 @@ Description=Baloot watchdog (stuck run / looping PR detector, notify-only)
 Type=oneshot
 ExecStart=/home/khalid/work/baloot-autopilot3/watchdog.sh
 Nice=15
-TimeoutStartSec=300
+TimeoutStartSec=590

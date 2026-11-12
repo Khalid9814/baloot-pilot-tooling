@@ -13,6 +13,8 @@ import json
 import shlex
 import tempfile
 import importlib.util
+import signal
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -20,6 +22,77 @@ A = "/home/khalid/work/baloot-autopilot3"
 S = A + "/baloot-state"
 TASKS = "/home/khalid/work/codex-tasks"
 SKNANA_STALE_S = 45 * 60   # ap3-sync runs every ~5 min; 45 min without a refresh means the sync itself is not running
+
+# fix4/B timings-before-2.jsonl at load 17.86: local readers <= .031 s,
+# host-deps .315 s, ledger .110 s, nochange .381 s (network failed).
+# These are hang guards, not successful-network latency claims: retain the
+# 20/60/60 s subprocess limits plus 5 s cleanup; local readers get >= 96x.
+HEALTH_GUARDS = {'host-deps':25, 'lessons-text':3, 'ledger-chain':65,
+                 'enforcement-health':3, 'agreement-health':3,
+                 'unread-results':3, 'nochange-telemetry':65}  # total 167 s
+BREACH_CRIT_COUNT = 3  # tolerate two transient stalls; persistent blindness escalates on tick three
+
+
+class ObservationDeadline(BaseException):
+    """Bypass semantic-error catches inside readers; handled at their boundary."""
+
+
+@contextmanager
+def observation_deadline(seconds):
+    handler = signal.getsignal(signal.SIGALRM)
+    prior = signal.setitimer(signal.ITIMER_REAL, 0)
+    started = time.monotonic()
+    def expired(*_):
+        raise ObservationDeadline('individual observation deadline exceeded')
+    signal.signal(signal.SIGALRM, expired)
+    signal.setitimer(signal.ITIMER_REAL, min(seconds, prior[0]) if prior[0] else seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, handler)
+        if prior[0]:
+            signal.setitimer(signal.ITIMER_REAL, max(.001, prior[0]-(time.monotonic()-started)), prior[1])
+
+
+class DeadlineHistory:
+    """Durable per-source streaks, separate from alert-delivery cooldowns."""
+    def __init__(self, path):
+        self.path = Path(path)
+        self.corrupt = False
+        try:
+            self.counts = json.loads(self.path.read_text()) if self.path.exists() else {}
+            if (not isinstance(self.counts, dict) or
+                    any(not isinstance(k, str) or type(v) is not int or not 1 <= v <= BREACH_CRIT_COUNT
+                        for k, v in self.counts.items())):
+                raise ValueError('invalid deadline streaks')
+        except (OSError, ValueError):
+            self.counts = {}
+            self.corrupt = True
+
+    def finish(self, key, breached):
+        if not breached and key not in self.counts and not self.corrupt:
+            return 0
+        count = min(BREACH_CRIT_COUNT, self.counts.get(key, 0)+1) if breached else 0
+        if count:
+            self.counts[key] = count
+        else:
+            self.counts.pop(key, None)
+        tmp = self.path.with_suffix('.tmp')
+        with tmp.open('w') as out:
+            json.dump(self.counts, out)
+            out.flush(); os.fsync(out.fileno())
+        os.replace(tmp, self.path)
+        self.corrupt = False
+        return count
+
+
+def deadline_alert(history, key, error, elapsed, guard):
+    count = history.finish(key, True)
+    return ('CRIT' if count >= BREACH_CRIT_COUNT else 'WARN',
+            f'infrastructure observation deadline breach: {key}; duration={elapsed:.3f}s; '
+            f'guard={guard:g}s; consecutive={count}/{BREACH_CRIT_COUNT}; '
+            f'{type(error).__name__}: {str(error)[:160]}')
 
 
 def expected_deps():
@@ -111,6 +184,8 @@ def ledger_alerts(run=subprocess.run):
             return {}
         why = (r.stdout + r.stderr).strip().splitlines()
         return {"ledger-chain": ("CRIT", f"owner ledger chain verify FAILED (rc={r.returncode}): {(why[-1] if why else '')[:160]}")}
+    except (subprocess.TimeoutExpired, TimeoutError):
+        raise  # infrastructure latency is classified by the reader boundary
     except Exception as e:  # noqa: BLE001 - fail closed
         return {"ledger-chain": ("CRIT", f"owner ledger chain verify could not run: {type(e).__name__}")}
 
@@ -236,11 +311,15 @@ def nochange_alerts(paths, now, state=None):
                 finally:os.unlink(tmp)
             if actionable:alerts['nochange-owner']=('WARN','OWNER escalation required for PRs: '+', '.join(sorted(actionable)))
             observation.unlink(missing_ok=True)
+        except (subprocess.TimeoutExpired, TimeoutError):
+            raise
         except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as exc:
             reason=f'owner no-change observation unavailable: {exc}'
             alerts['nochange-owner-observation']=('WARN',reason)
             observation.write_text(json.dumps(dict(severity='WARN',reason=reason))+'\n')
         return alerts
+    except (subprocess.TimeoutExpired, TimeoutError):
+        raise
     except Exception as e:  # noqa: BLE001 - observation errors only alert, never gate
         return {'nochange-telemetry':('WARN',f'no-change telemetry unavailable: {e}')}
 
@@ -249,7 +328,6 @@ def check(now=None,publish=None):
     now=now or time.time()
     sup_path=str(Path(__file__).resolve().parent)
     if sup_path not in sys.path:sys.path.insert(0,sup_path)
-    from observation_budget import collect
     def deps():
         report=subprocess.run(['bash',A+'/sup/host-deps.sh'],capture_output=True,text=True,timeout=20)  # lesson 377: hang guard, not a speed bound (0.5 s failed at load 28)
         if report.returncode:raise ValueError('dependency producer failed')
@@ -258,12 +336,31 @@ def check(now=None,publish=None):
     def agreements():
         from agreement_producer import wait_alerts
         return wait_alerts(S,now)
-    return collect([
+    readers = [
         ('host-deps',deps),('lessons-text',lambda:lessons_alerts(A+'/rules/standing-lessons.md')),
         ('ledger-chain',ledger_alerts),('enforcement-health',lambda:plan_alerts(S)),
         ('agreement-health',agreements),('unread-results',lambda:results_alerts(TASKS,S+'/sup-results-seen')),
         ('nochange-telemetry',lambda:nochange_alerts([A+'/baloot-log.txt',S+'/sknana-log.txt'],datetime.fromtimestamp(now,timezone.utc),state=S))
-    ],budget=.6,publish=publish)
+    ]
+    history = DeadlineHistory(Path(S)/'health-deadlines.json')
+    result = {}
+    if history.corrupt:
+        result['health-deadline-state'] = ('CRIT', 'health deadline streak state unreadable or malformed; reset')
+    for key, reader in readers:
+        started = time.monotonic()
+        try:
+            with observation_deadline(HEALTH_GUARDS[key]):
+                result.update(reader())
+        except (ObservationDeadline, subprocess.TimeoutExpired, TimeoutError) as error:
+            result[key] = deadline_alert(history, key, error, time.monotonic()-started, HEALTH_GUARDS[key])
+        except Exception as error:
+            history.finish(key, False)
+            result[key] = ('CRIT', f'health observation failed: {type(error).__name__}: {error}')
+        else:
+            history.finish(key, False)
+        if publish:
+            publish(dict(result))
+    return result
 
 
 if __name__ == "__main__":

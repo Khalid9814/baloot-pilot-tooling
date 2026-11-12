@@ -39,6 +39,9 @@ def exact_scope(expected):
 def complete(pr,slice_,engine,ext=False,require_merged=True):
     p=engine.provider;head=pr['head']['sha'];code=slice_['slice_id']
     def refuse(condition,detail):
+        receipts=getattr(engine,'scope_receipts',{})
+        scope=receipts.get(code) if isinstance(receipts,dict) else None
+        if scope and scope['evidence_url']:detail+='; plan_scope='+json.dumps(scope,sort_keys=True)
         problems=getattr(engine,'problems',None)
         if isinstance(problems,dict):problems[code]='complete: '+condition+': '+detail
         return False
@@ -47,7 +50,14 @@ def complete(pr,slice_,engine,ext=False,require_merged=True):
     if not identifies(pr,code,ext,pr.get('task_marker')):return refuse('identifies','PR does not identify '+code)
     paths=p.changed_files(pr['number'])
     expected=slice_.get('expected_files')
-    if not slice_.get('queue_registered'):expected=expected or p.packet_paths(code)
+    slices=getattr(engine,'slices',{})
+    if isinstance(slices,dict) and code in slices:
+        from plan_scope import effective_expected_files
+        scope=effective_expected_files(slice_,p.owner)
+        engine.scope_receipts[code]=scope
+        if scope['error']:return refuse('expected_files',scope['error'])
+        expected=scope['expected_files']
+    elif not slice_.get('queue_registered'):expected=expected or p.packet_paths(code)
     if not exact_scope(expected):return refuse('expected_files','missing/invalid exact EXPECTED_FILES JSON list for '+code)
     # GitHub's actual diff is completion scope; prose packets are not parsed.
     if not paths or not set(paths)<=set(expected):return refuse('expected_files','empty diff or changed files outside admitted scope: '+repr(set(paths)-set(expected)))

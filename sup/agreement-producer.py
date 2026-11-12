@@ -218,7 +218,7 @@ def main():
                         if row.get('issue_url') != ISSUE_URL: raise ValueError('candidate is on another issue')
                         return row['body']
                 producer = Producer(a.state, a.agreements, base, owner_source, primary_source, launch, review,
-                                    publish, comment, dry_run, candidate_source)
+                                    publish, comment, dry_run, candidate_source, owner=owner)
                 candidate = producer.packet_path(s) if s.get('packet_state') != 'TO_WRITE' or s.get('packet_source') else None
                 # Candidate bytes remain outside the isolated launch directories.
                 original = None

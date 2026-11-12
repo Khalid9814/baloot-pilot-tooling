@@ -21,6 +21,7 @@ import agreement_sources as sources
 from plan_errors import Fatal
 from isolation_audit import verify
 from isolation_policy import surface, POSITION_HOSTS
+from plan_scope import effective_expected_files
 
 ISSUE_URL = 'https://api.github.com/repos/Khalid9814/baloot-platform/issues/1527'
 COMMENT_URL = 'https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-'
@@ -212,13 +213,21 @@ class PublicationPending(Exception):
 
 class Producer:
     def __init__(self, state, agreements, base, owner_source, primary_source,
-                 launch, review, publish, comment, dry_run, candidate_source=None):
+                 launch, review, publish, comment, dry_run, candidate_source=None, owner=None):
         self.state, self.agreements, self.base = Path(state), Path(agreements), base
         self.owner_source, self.primary_source = owner_source, primary_source
         self.launch, self.review, self.publish = launch, review, publish
         self.comment, self.dry_run, self.candidate_source = comment, dry_run, candidate_source
+        self.owner = owner
 
     def validate(self, directory, s, packet, comment=None):
+        scope = effective_expected_files(s,self.owner)
+        if scope['error']:raise ValueError(scope['error'])
+        if scope['expected_files'] and exact_files(Path(packet).read_text()) != set(scope['expected_files']):
+            raise ValueError('packet files differ from effective plan scope: '+json.dumps(scope))
+        recorded = pa.document(Path(directory)/'agreement.md')[0].get('plan_scope')
+        if (recorded is not None or scope['evidence_url']) and recorded != scope:
+            raise ValueError('agreement plan-scope receipt differs from current owner decision')
         return pa.check(directory, s['slice_id'], packet, self.base, comment or self.comment,
                         self.owner_source, require_candidate=s.get('packet_state') != 'TO_WRITE' or bool(s.get('packet_source')),
                         primary_source=self.primary_source, slice_intent=s,
@@ -245,7 +254,8 @@ class Producer:
             raise ValueError('slice is not an executable PR')
         self.state.mkdir(parents=True, exist_ok=True); self.agreements.mkdir(parents=True, exist_ok=True)
         rounds = self.agreements/'.rounds'/sid; rounds.mkdir(parents=True, exist_ok=True)
-        signature = hashlib.sha256(json.dumps(dict(slice=s, evidence=evidence, base=self.base), sort_keys=True).encode()).hexdigest()
+        scope = effective_expected_files(s,self.owner)
+        signature = hashlib.sha256(json.dumps(dict(slice=s, evidence=evidence, base=self.base, plan_scope=scope), sort_keys=True).encode()).hexdigest()
         current = self.agreements/sid
         if current.is_symlink(): raise ValueError('agreement directory is a symlink')
         installed = self.packet_path(s)
@@ -253,7 +263,7 @@ class Producer:
             try:
                 self.validate(current, s, installed)
                 if pa.document(current/'inputs.md')[0] == build_inputs(s, evidence, self.base, self.owner_source, self.primary_source):
-                    return dict(status='agreed', directory=str(current), reused=True)
+                    return dict(status='agreed', directory=str(current), reused=True, plan_scope=scope)
             except (OSError, ValueError, KeyError, TypeError):
                 pass
         last = rounds/'last.json'
@@ -264,8 +274,9 @@ class Producer:
             if previous['signature'] == signature and previous['status'] == 'escalated':
                 return previous
         directory = rounds/('round-'+uuid.uuid4().hex); directory.mkdir()
-        status = dict(status='failed', directory=str(directory), signature=signature, slice_id=sid)
+        status = dict(status='failed', directory=str(directory), signature=signature, slice_id=sid, plan_scope=scope)
         try:
+            if scope['error']:raise Disagreement(scope['error'])
             inputs = build_inputs(s, evidence, self.base, self.owner_source, self.primary_source)
             write_doc(directory/'inputs.md', inputs)
             sources.snapshot_evidence(directory, inputs, self.primary_source)
@@ -283,7 +294,7 @@ class Producer:
                 raise Disagreement('open owner intent/game-rule questions: '+repr(inputs['open_questions']))
             if exact_files(bodies['Codex']) != exact_files(bodies['Claude']):
                 raise Disagreement('positions disagree on exact files')
-            if s.get('expected_files') and exact_files(bodies['Codex']) != set(s['expected_files']):
+            if scope['expected_files'] and exact_files(bodies['Codex']) != set(scope['expected_files']):
                 raise Disagreement('independent files differ from the plan; owner/plan correction required')
             for agent, body in bodies.items():
                 fields = pa.validate_position(body)
@@ -342,7 +353,8 @@ class Producer:
             write_doc(directory/'comparison.md', comparison, 'Both fixed positions and any candidate were compared against the proposed final.\n'+
                       '\n'.join(r['author']+': '+r['reason'] for r in reviews)+'\n')
             metadata = dict(slice_id=sid, inputs_sha256=comparison['inputs_sha256'], packet_sha256=pa.sha(proposed),
-                            comparison_sha256=pa.sha(directory/'comparison.md'), assents=['Codex: agree', 'Claude: agree'])
+                            comparison_sha256=pa.sha(directory/'comparison.md'), assents=['Codex: agree', 'Claude: agree'],
+                            plan_scope=scope)
             self.local_validate(directory, s, metadata)
             self.dry_run(directory/'packet.md')
             self.publish(directory, metadata)

@@ -28,6 +28,7 @@ class OwnerOverride(unittest.TestCase):
         self.rows = CHAIN.inventory(self.ledger, self.plan)
         (self.tasks / 'claude-ledger.md').write_text(self.ledger)
         self.chain = self.tasks / 'owner-answers.chain.tsv'; self.chain.write_text(CHAIN.encode(self.rows))
+        CHAIN.record_checkpoint(CHAIN.checkpoint_path(self.chain),self.rows[-1][3],'fixture:supervisor-echo')
         spec = importlib.util.spec_from_file_location('audit8_override', SUP / 'plan-next.py')
         self.pn = importlib.util.module_from_spec(spec); spec.loader.exec_module(self.pn)
 

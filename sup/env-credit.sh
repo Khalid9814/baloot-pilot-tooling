@@ -19,62 +19,35 @@ if [ -e "$S/claimlock-$pr" ] || [ -e "$S/working-$pr" ] || grep -qx "$pr" "$S/sk
 fi
 # Preserve archived incidents. Credit resumes only after a later chained owner
 # answer explicitly continues that incident; marker presence is not authority.
-python3 - "$S" "$pr" /home/khalid/work/baloot-autopilot3/sup <<'PY_CONTINUE' || exit 1
-import os, re, sys
+python3 - "$S" "$pr" "${S%/baloot-state}/sup" <<'PY_CONTINUE' || exit 1
+import sys
+sys.path.insert(0,sys.argv[3])
+from pr_lifecycle import apply_locked
+apply_locked(sys.argv[1],int(sys.argv[2]),'check',persist_migration=False)
 from pathlib import Path
-state, pr, sup = sys.argv[1:]
-state = Path(state)
-stops = [p for p in state.glob('ESCALATE-'+pr+'*')
-         if p.name in ('ESCALATE-'+pr,) or p.name.startswith(('ESCALATE-'+pr+'.', 'ESCALATE-'+pr+'-'))]
-stops = [p for p in stops if p.is_file() and re.search(r'\bnochange-owner\b',p.read_text())]
-counters = []
-for name in ('nochange-count-', 'nochange-real-'):
-    path = state/(name+pr)
-    if path.is_file():
-        value = path.read_text().strip()
-        if not re.fullmatch(r'[0-9]+', value):sys.exit('no-change boundary unreadable; no credit')
-        if int(value) >= 2:counters.append(path)
-if not stops and not counters:sys.exit(0)
-try:
-    if not stops or any(p.name == 'ESCALATE-'+pr for p in stops):
-        raise ValueError('active or unidentified no-change stop')
-    marker = state/('owner-continue-'+pr)
-    rounds = marker.read_text().strip()
-    if not re.fullmatch(r'[1-9][0-9]*', rounds):raise ValueError('continuation round missing')
-    sys.path.insert(0, sup)
-    from plan_owner import Owner, CHAIN, PAIR, AFFIRM
-    from plan_records import sha, utc
-    ledger = Path(os.environ.get('LEDGER','/home/khalid/work/codex-tasks/claude-ledger.md'))
-    chain = Path(os.environ.get('OWNER_CHAIN','/home/khalid/work/codex-tasks/owner-answers.chain.tsv'))
-    owner = Owner({}, ledger.read_text, chain.read_text)
-    blocks = owner.blocks()
-    continued = []
-    for stop in stops:
-        digest = sha(stop.read_bytes()); sid = 'CONTINUE-'+pr+'-'+digest
-        prefix = f'Continue #{pr} after nochange-owner incident sha256={digest} at round '
-        candidates = []
-        for span, block in blocks:
-            pair = PAIR.fullmatch(block)
-            if not pair:continue
-            match = re.fullmatch(re.escape(prefix)+r'([1-9][0-9]*)\?',pair[2])
-            if not match or int(match[1]) > int(rounds):continue
-            stamp = CHAIN.OWNER.match(block)[1]
-            if utc(stamp) <= stop.stat().st_mtime or marker.stat().st_mtime <= stop.stat().st_mtime:continue
-            candidates.append((int(span.split('-')[0]),stamp,span,block,pair[2]))
-        if not candidates:raise ValueError('no chained continuation for incident '+digest)
-        # Inspect the latest applicable candidate, not an earlier affirmative
-        # that Owner.answer correctly refuses as superseded by its renewal.
-        _,stamp,span,block,question = max(candidates)
-        verifier = Owner(dict(slices=[dict(slice_id=sid,question_en=question)]),ledger.read_text,chain.read_text)
-        answer = verifier.answer(sid,dict(evidence_url='ledger:'+stamp+'#L'+span.split('-')[0],evidence_sha256=sha(block.encode())))
-        if answer['answer'] not in AFFIRM:raise ValueError('continuation is not affirmative')
-        continued.append(utc(stamp))
-    if counters and max(p.stat().st_mtime for p in counters) >= max(continued):
-        raise ValueError('new no-change boundary after continuation')
-except (OSError, ValueError, KeyError, TypeError) as error:
-    sys.exit('owner no-change stop unresolved; no credit: '+str(error))
+state=Path(sys.argv[1]);pr=int(sys.argv[2]);checkpoint=state/f'ESCALATE-{pr}'
+if checkpoint.is_file() and 'split-checkpoint' in checkpoint.read_text():
+    from owner_continuation import verify_grant
+    verify_grant(state,pr,int((state/f'fixcount-{pr}').read_text()),int((state/'fix-round-limit').read_text()) if (state/'fix-round-limit').exists() else 5)
 PY_CONTINUE
-old=$(cat "$f" 2>/dev/null || echo 0); new=$(( old > n ? old - n : 0 ))
+
+counts=$(python3 - "$f" "$n" <<'PY_COUNTER'
+import re
+import sys
+from pathlib import Path
+path = Path(sys.argv[1])
+try:
+    raw = path.read_text().strip() if path.exists() else '0'
+    if not re.fullmatch(r'[0-9]{1,10}', raw):
+        raise ValueError('expected bounded nonnegative decimal')
+    old = int(raw, 10)
+    if old > 2147483647:raise ValueError('counter exceeds supported range')
+    print(old, max(0, old-int(sys.argv[2], 10)))
+except (OSError, ValueError) as error:
+    sys.exit('invalid fix counter; no credit: '+str(error))
+PY_COUNTER
+) || exit 1
+read -r old new <<< "$counts"
 printf '%s\n' "$new" > "$f.tmp" && mv "$f.tmp" "$f"
 ev="$S/evidence-$pr.md"; [ -s "$ev" ] && cp "$ev" "$S/evidence-$pr.pre-envfix-$(date -u +%m%d%H%M).md"
 printf '# Why PR #%s left the queue (checks-infra: pilot environment defect fixed at the root by the supervisor; re-gate this head)\nSupervisor %s: %s\nThe previous evidence described a pilot environment failure, not a PR defect. Re-run the local gate on the current head; if it fails, its fresh output is the evidence for the next round.\n' "$pr" "$(date -u +%FT%TZ)" "$why" > "$ev.tmp" && mv "$ev.tmp" "$ev"

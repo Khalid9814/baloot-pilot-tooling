@@ -94,11 +94,15 @@ class Gate(unittest.TestCase):
 
     def test_G029_baseline_requires_the_captured_base(self):
         s=g.CommandSpec('lint','npm run lint',argv=['npm','run','lint'],cwd=self.repo)
-        baseline=dict(schema=2,created=time.time(),main_sha='a'*40,environment=speed.environment_identity(self.repo),steps={s.display:1})
+        # audit11 fix-ledger G014: exit-code equality alone must never excuse a failure.
+        failures={'same assertion':1}
+        baseline=dict(schema=2,created=time.time(),main_sha='a'*40,environment=speed.environment_identity(self.repo),steps={s.display:1},failures={s.display:failures})
         # Matching local environment is insufficient when the captured base differs.
-        self.assertEqual(speed.preexisting_on_main(baseline,s,1,self.head),'')
+        self.assertEqual(speed.preexisting_on_main(baseline,s,1,self.head,failures),'')
         baseline['main_sha']=self.head
-        self.assertIn('PRE-EXISTING',speed.preexisting_on_main(baseline,s,1,self.head))
+        self.assertIn('PRE-EXISTING',speed.preexisting_on_main(baseline,s,1,self.head,failures))
+        self.assertEqual(speed.preexisting_on_main(baseline,s,1,self.head),'')
+        self.assertEqual(speed.preexisting_on_main(baseline,s,1,self.head,{'new assertion':1}),'')
 
     def test_G103_identity_uses_target_dependencies_independent_of_caller(self):
         other=Path(self.tmp.name)/'caller';other.mkdir()
@@ -110,9 +114,12 @@ class Gate(unittest.TestCase):
             self.assertNotEqual(speed.environment_identity(self.repo),a)
             subdir=self.repo/'subdir';subdir.mkdir()
             s=g.CommandSpec('check','check',cwd=subdir,repository=self.repo)
+            # audit11 fix-ledger G014: supply matching assertions while checking
+            # that environment identity is rooted in the target, not the caller.
+            failures={'same assertion':1}
             baseline=dict(schema=2,created=time.time(),main_sha=self.head,
-                          environment=speed.environment_identity(self.repo),steps={s.display:1})
-            self.assertIn('PRE-EXISTING',speed.preexisting_on_main(baseline,s,1,self.head))
+                          environment=speed.environment_identity(self.repo),steps={s.display:1},failures={s.display:failures})
+            self.assertIn('PRE-EXISTING',speed.preexisting_on_main(baseline,s,1,self.head,failures))
         finally:os.chdir(previous)
 
     def test_G102_selection_and_commands_use_one_base_and_movement_refuses(self):

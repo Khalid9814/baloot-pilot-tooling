@@ -20,10 +20,13 @@ def copy_state(source,destination):
     names=[NAME,'deferred','priority-task.md','heavy-gate-pass.tsv','gate-logs','sup-reviewed','no-light-gate-codes',
            'priority-queue','dedicated-queue','plan-packets','merge-assessments','author-assessments',
            'enforcement-plan-installed','plan-locks.json','plan-next-locks.json',
-           'lock-decisions','plan-splits','audit-binding-invalid','plan-progress.json']
+           'lock-decisions','plan-splits','plan-scopes','plan-amendments','audit-binding-invalid','plan-progress.json',
+           'review-publications','review-deployments','review-output-blocks']
     paths=[source/name for name in names]
     paths+=list(source.glob('priority-task.taken-*.md'))+list(source.glob('priority-task.inflight-*.md'))+list(source.glob('owner-approved-github-*'))
     paths+=list(source.glob('postmerge-heavy-*.attempt.json'))
+    for pattern in ('ci-contract-*.json','ready-head-*.json','timeout-rerun-*','required-*.txt','evidence-*.md','guidance-*.md'):
+        paths+=list(source.glob(pattern))
     for path in paths:
         if path.is_symlink():raise ValueError('symlinked probe evidence')
         if path.is_dir():shutil.copytree(path,destination/path.name,dirs_exist_ok=True,symlinks=True)

@@ -18,7 +18,7 @@ class OwnerContracts(unittest.TestCase):
         ledger=f.ledger+block+'\n'
         if later:ledger+=f'- 2026-11-12T00:00:01Z OWNER chat {subject} Question: «{question}» Answer verbatim: «{later}»\n'
         chain=CHAIN.encode(CHAIN.inventory(ledger,f.plan))
-        return Owner(f.plan,lambda:ledger,lambda:chain),dict(evidence_url='ledger:2026-11-12T00:00:00Z',evidence_sha256=sha(block.encode()))
+        return Owner(f.plan,lambda:ledger,lambda:chain,expected_head=CHAIN.decode(chain)[-1][3]),dict(evidence_url='ledger:2026-11-12T00:00:00Z',evidence_sha256=sha(block.encode()))
     def disposition(self,question=None,answer='yes',later=None,attempted=True):
         p=Provider();p.owner,ref=self.owner(question or ('Approve LOCAL-GATE-DISPOSITION for #7 at '+'a'*40+'?'),answer,later)
         p.postmerge_attempted=lambda _:attempted

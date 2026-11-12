@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import merge_slot as slot
+from sup.tests.ci_fixture import install as ci_evidence
 
 HEAD, BASE = 'a'*40, 'b'*40
 
@@ -26,7 +27,7 @@ class FinalCandidate(unittest.TestCase):
         self.state = Path(self.tmp.name)
         (self.state/'MERGE_APPROVED').touch()
         self.row = target()
-        self.checks = 'Quality / quality\tcompleted\tsuccess\turl\n'
+        self.checks = ci_evidence(self.state, HEAD, context='Quality / quality')
         self.calls = []
 
     def transport(self, argv):

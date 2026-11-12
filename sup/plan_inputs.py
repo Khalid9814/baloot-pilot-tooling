@@ -11,7 +11,7 @@ def read_texts(paths):
 
 def claim_files(state):
     fs = sorted((state / 'claims').glob('*')) if (state / 'claims').is_dir() else []
-    return [f for f in fs if f.is_file()] + sorted(state.glob('priority-task.inflight-*.md')) + \
+    return sorted((state/'task-leases').glob('*.md')) + [f for f in fs if f.is_file()] + sorted(state.glob('priority-task.inflight-*.md')) + \
         [f for f in [state / 'priority-task.md'] if f.is_file()]
 
 

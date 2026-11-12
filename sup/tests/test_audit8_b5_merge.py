@@ -19,7 +19,7 @@ class Regate(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name); self.tools = self.root/'tools'; self.tools.mkdir()
-        for name in ('gate_slots.py', 'gate_slot_run.py'):
+        for name in ('gate_slots.py', 'gate_slot_run.py','resource_lifetime.py'):
             shutil.copy2(Path(os.environ.get('PILOT_TEST_TOOLS_ROOT', '/home/khalid/work/codex-tasks'))/'devtools'/name, self.tools/name)
         self.repo = self.root/'repo'; self.repo.mkdir()
         self.log = self.root/'regate.log'; self.locks = self.root/'slots'; self.locks.mkdir()
@@ -75,6 +75,10 @@ class Regate(unittest.TestCase):
 
 
 class Candidate(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.root=Path(self.tmp.name);self.state=self.root/'state';self.state.mkdir()
+        self.repo=self.root/'repo';self.repo.mkdir()
     def row(self):
         repo = {'full_name':'Khalid9814/baloot-platform'}
         return {'number':7, 'state':'open', 'head':{'sha':'a'*40,'ref':'codex/task','repo':repo},
@@ -87,7 +91,7 @@ class Candidate(unittest.TestCase):
             if args[0]=='diff': return 'src/ok.py\n'
             return ''
         with patch.object(m,'run',return_value=json.dumps(row)), patch.object(m,'git',side_effect=git):
-            return m.candidate('/tmp/fake', '/tmp/fake-state',7)
+            return m.candidate(self.repo,self.state,7)
 
     def test_F030_release_base_cannot_use_main_evidence(self):
         row=self.row();row['base']['ref']='release'
@@ -100,9 +104,11 @@ class Candidate(unittest.TestCase):
 
     def test_F030_wrong_origin_is_rejected_before_fetch(self):
         with patch.object(m,'run',return_value=json.dumps(self.row())),patch.object(m,'git',return_value='https://github.com/other/repo.git'):
-            with self.assertRaises(ValueError):m.candidate('/tmp/fake','/tmp/state',7)
+            with self.assertRaises(ValueError):m.candidate(self.repo,self.state,7)
 
-    def test_canonical_candidate_remains_admissible(self):self.assertEqual(self.candidate(self.row())['number'],7)
+    def test_canonical_candidate_remains_admissible(self):
+        self.assertEqual(self.candidate(self.row())['number'],7)
+        self.assertTrue((self.state/'.claimlock.mutex').is_file())
 
 
 class CheckEvidence(unittest.TestCase):

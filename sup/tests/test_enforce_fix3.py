@@ -18,6 +18,7 @@ from merge_slot import review_reference, review_pass
 from owner_requests import Requests,publish_question,deliver_questions
 from health_invariants import plan_alerts
 from sup.tests.test_enforce_0d import row
+from sup.tests.owner_delivery_fixture import success_receipt
 from sup.tests.test_enforce_fix1_evidence import comment,H,STAMP
 from sup.tests import test_enforce_fix1_runtime as runtime
 
@@ -40,7 +41,10 @@ class CommentURLs(unittest.TestCase):
             with self.subTest(kind=kind):
                 c=dict(payload,html_url=payload['html_url'].replace('/pull/',f'/{kind}/'))
                 url,cid,stamp=review_reference(c,1725)
-                self.assertTrue(review_pass('',1725,H,[c],f'1725 {H} pid {url} {cid} {stamp}'))
+                from sup.tests import review_fixture
+                tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);state=Path(tmp.name)
+                api=review_fixture.install(state,c,1725,H)
+                self.assertTrue(review_pass(state,1725,H,[c],f'1725 {H} pid {url} {cid} {stamp}',api=api))
                 p=Provider.__new__(Provider);p.api=lambda _:c
                 self.assertEqual(p.read(url),c['body'].encode())
                 c['body']=json.dumps(dict(head=H,model='Claude',verdict='PASS'))
@@ -75,9 +79,15 @@ class DurableDelivery(unittest.TestCase):
                     self.assertEqual(deliver_questions(state,1180),1)
                 self.assertEqual(plan_alerts(state,Path(d)/'missing')['enforcement-question-delivery'][0],'CRIT')
                 self.assertEqual(q.load()['active']['delivery']['attempts'],3)
-                with patch('owner_requests.subprocess.run') as wake:
-                    wake.return_value.returncode=0
-                    self.assertEqual(deliver_questions(state,1420),0)
+                with patch('owner_requests.subprocess.run',side_effect=success_receipt) as wake:
+                    if isinstance(error,subprocess.TimeoutExpired):
+                        # A timed-out enqueue can still complete. Reconcile its
+                        # missing terminal receipt before the next bounded retry.
+                        self.assertEqual(deliver_questions(state,1420),1)
+                        wake.assert_not_called()
+                        retry=q.load()['active']['delivery']['next_retry']
+                        self.assertEqual(deliver_questions(state,retry),0)
+                    else:self.assertEqual(deliver_questions(state,1420),0)
                     self.assertEqual(wake.call_count,1)
                 self.assertTrue(q.load()['active']['delivery']['woken'])
                 self.assertTrue(marker.exists());self.assertEqual(outbox.read_text().count('exact head question'),1)
@@ -178,8 +188,13 @@ class WriterE2E(unittest.TestCase):
                     c['created_at']=STAMP
                 f.pr['body']='(S)\nMERGE_ASSESSMENT: '+json.dumps(value)+'\n'
                 f.data['comments']=f.comments
+                from sup.tests import ci_fixture
+                ci=ci_fixture.install(f.state,f.head,context='CI (pull_request) / quality')
+                f.data['ci_meta']=json.loads(ci.strip().split('\t')[4])
                 (f.root/'data.json').write_text(json.dumps(f.data))
                 log=f.root/'gate.log';log.write_text('actual fixture local gate pass\n')
+                from sup.tests.gate_manifest_fixture import write as gate_manifest
+                gate_manifest(log,f.head)
                 subprocess.run([sys.executable,str(SUP/'record-gate-pass.py'),'--state',str(f.state),
                     '--head',f.head,'--branch','topic','--log',str(log),'--mode','heavy'],check=True,capture_output=True)
         self.flow=Flow();self.flow.setUp();self.addCleanup(self.flow.doCleanups)
@@ -221,9 +236,10 @@ class WriterE2E(unittest.TestCase):
         text=(SUP.parent/'baloot.sh').read_text();gate=(SUP.parent/'mergegate.sh').read_text()
         # G005: completion is now refreshed inside the last guard, before PUT.
         guard=text.index('  python3 "$D/sup/merge_slot.py" guard')
-        put=text.index('  if gh api -X PUT',guard)
+        put=text.index('    gh api -X PUT',guard)
         self.assertLess(text.index('  merge_gate "$pr" "$hbr"'),guard)
-        self.assertLess(text.index('  merge_slot_yield || exit 0',text.index('  merge_gate "$pr" "$hbr"')),guard)
+        # audit11 b3-ledger G056: guard requests global yield on changed priority.
+        self.assertIn('12|13) merge_slot_yield; exit 0',text[guard:put])
         self.assertLess(guard,put)
         import inspect,merge_slot
         final=inspect.getsource(merge_slot.final_authorization)
@@ -244,6 +260,8 @@ class WriterE2E(unittest.TestCase):
 
     def test_actual_review_mark_check_and_landing_migration(self):
         f=self.flow;c=comment(f.head);f.data['head_comments']=[c]
+        from sup.tests import review_fixture
+        review_fixture.install(f.state,c,7,f.head,comments=[c,*f.comments.values()],metadata=f.pr,context='CI (pull_request) / quality')
         (f.root/'data.json').write_text(json.dumps(f.data))
         (f.state/'sup-reviewed').write_text(f'7 {f.head} pid\n')
         env=dict(f.env,REVIEW_STATE=str(f.state),REVIEW_REPO=str(f.repo))

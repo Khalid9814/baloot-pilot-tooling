@@ -9,6 +9,7 @@
 #                Every signal uses a pidfd after a fresh identity check; unknown unit state protects the process.
 # Every removal and termination request is logged (baloot-log.txt; full removal list in clean-runs.log). --dry-run changes nothing.
 import os, re, shutil, signal, subprocess, sys, time
+from pathlib import Path
 
 A = "/home/khalid/work/baloot-autopilot3"
 RUNS = A + "/baloot-runs"
@@ -36,23 +37,39 @@ def say(msg, dry, full=None):
 
 
 def procs():
-    """[(pid, cwd, argv, cgroup, start_epoch)] for every readable process."""
+    """Process references, including unknown same-user consumers (cwd=None)."""
     out, btime = [], None
-    for ln in open("/proc/stat"):
+    for ln in Path('/proc/stat').read_text().splitlines():
         if ln.startswith("btime "):
             btime = int(ln.split()[1])
     hz = os.sysconf("SC_CLK_TCK")
     for p in os.listdir("/proc"):
         if not p.isdigit():
             continue
+        proc = Path('/proc') / p
+        owner = None
         try:
-            argv = open(f"/proc/{p}/cmdline", "rb").read().split(b"\0")
+            owner = proc.stat().st_uid
+            st = (proc/'stat').read_text().rsplit(")", 1)[1].split()
+            if st[0] in ('Z', 'X'):  # exited processes hold no filesystem references
+                continue
+            argv = (proc/'cmdline').read_bytes().split(b"\0")
             argv = [a.decode(errors="replace") for a in argv if a]
-            cwd = os.readlink(f"/proc/{p}/cwd")
-            cg = open(f"/proc/{p}/cgroup").read().strip().splitlines()[-1].split(":", 2)[-1]
-            st = open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()
+            cwd = os.readlink(proc/'cwd')
+            cg = (proc/'cgroup').read_text().strip().splitlines()[-1].split(":", 2)[-1]
             start = btime + int(st[19]) / hz
         except (OSError, IndexError, ValueError):
+            if owner is not None and owner != os.geteuid():
+                continue  # unreadable other-user processes were never observable
+            # Only an absent /proc entry proves exit. Permission errors (including
+            # non-dumpable same-user children) must survive into disk eligibility.
+            try:
+                proc.stat()
+            except FileNotFoundError:
+                continue
+            except OSError:
+                pass
+            out.append((int(p), None, [], '', 0))
             continue
         out.append((int(p), cwd, argv, cg, start))
     return out
@@ -95,6 +112,8 @@ def newest_mtime(d):
 def used_paths(ps):
     refs = set()
     for pid, cwd, argv, _, _ in ps:
+        if cwd is None:
+            raise PermissionError(f'live process {pid} reference inventory unreadable')
         refs.add(cwd.replace(" (deleted)", ""))
         refs.update(a for a in argv if a.startswith("/"))
         refs.update(f for f in fds(pid) if f.startswith("/"))
@@ -120,15 +139,25 @@ def disk(dry, now=None, runs=RUNS, repo=REPO, ps=None):
         d = e.path
         if not e.is_dir(follow_symlinks=False) or e.name == "main-baseline" or d == cur.rstrip("/"):
             continue
+        from task_custody import protects
+        if protects(Path(A)/'baloot-state',d):continue
         if now - newest_mtime(d) < DAY:
             continue
         if any(under(r, d) for r in refs):
             kept_inuse += 1
             continue
         if not dry:
-            shutil.rmtree(d, ignore_errors=True)
-            if os.path.exists(d):
-                continue
+            from resource_lifetime import retire
+            def eligible(path):
+                try:
+                    current=Path(A+'/baloot-state/current').read_text().split()
+                    current=current[1] if len(current)>1 else ''
+                except OSError:current=''
+                try:fresh_refs=used_paths(procs())
+                except OSError:return False
+                return (not protects(Path(A)/'baloot-state',path) and str(path)!=current.rstrip('/') and now-newest_mtime(path)>=DAY and
+                        not any(under(r,str(path)) for r in fresh_refs))
+            if not retire(d,eligible):continue
         removed.append(d)
     wts = []
     if os.path.isdir(repo):
@@ -145,8 +174,13 @@ def disk(dry, now=None, runs=RUNS, repo=REPO, ps=None):
                     continue
                 if now - newest_mtime(w) < DAY or any(under(r, w) for r in refs):
                     continue
-                if not dry and subprocess.run(["git", "-C", repo, "worktree", "remove", w], capture_output=True).returncode:
-                    continue
+                if not dry:
+                    from resource_lifetime import retire
+                    def eligible(path):
+                        try:fresh_refs=used_paths(procs())
+                        except OSError:return False
+                        return now-newest_mtime(path)>=DAY and not any(under(r,str(path)) for r in fresh_refs)
+                    if not retire(w,eligible,remove=lambda path:subprocess.run(['git','-C',repo,'worktree','remove',str(path)],capture_output=True).returncode==0):continue
                 wts.append(w)
         if not dry:
             subprocess.run(["git", "-C", repo, "worktree", "prune"], capture_output=True)

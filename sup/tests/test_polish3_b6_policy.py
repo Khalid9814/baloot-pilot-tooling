@@ -13,8 +13,19 @@ class DatabaseLanePolicy(unittest.TestCase):
         self.assertNotIn('no env-gated skip', static)
         for step in (static, blocking):
             self.assertIn('non-database lanes', step)
-            self.assertIn('0 skipped', step)
-            self.assertIn('required database lane', step)
+            # audit11 b4-ledger G022: draft static review and post-Ready execution
+            # have separate evidence requirements; both still forbid lane skips.
+            self.assertRegex(step, r'0 skipped|zero skipped|zero-skipped')
+        self.assertIn('required database lane', blocking)
+        self.assertIn('stage-specific evidence rule in 5b', blocking)
+        self.assertIn('Before Ready, review database-lane wiring and static safety', static)
+        self.assertIn('the lane provides its disposable database and opt-in', static)
+        self.assertIn('selects every affected suite', static)
+        self.assertIn('requires zero skipped tests', static)
+        self.assertIn('assertions use only rows the test created', static)
+        self.assertIn('missing Ready-only execution logs are a merge prerequisite', static)
+        self.assertIn('After Ready', static)
+        self.assertIn('exact final head', static)
         self.assertIn('Never run real PostgreSQL suites', static)
 
 

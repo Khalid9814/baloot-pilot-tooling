@@ -28,6 +28,8 @@ class Detector(Fixture):
         sync.unlink()
         self.assertIn('sync-mismatch', self.run_watchdog()['alerts'])
         (commands/'success.out').write_text('ap3-sync done\nSYNC-VERIFY OK\n')
+        self.assertIn('sync-mismatch', self.run_watchdog()['alerts'])
+        (self.state/'sync-result.json').write_text(json.dumps(dict(version=1,status='ok',observed=time.time(),code_generation='a'*64,state_revision='b'*64,pr_revisions={})))
         self.assertNotIn('sync-mismatch', self.run_watchdog()['alerts'])
 
     def test_g161_adoption_uses_current_invocation(self):
@@ -51,19 +53,30 @@ class Detector(Fixture):
         self.command = command
         self.run_watchdog()
 
-    def test_g057_nested_observer_cannot_swallow_shared_deadline(self):
-        original=self.command
+    def test_g057_nested_observer_preserves_independent_deadlines(self):
+        import signal
+        from unittest.mock import patch
+        original=self.command;clock=[0.0];handlers={};timers=[];fired=[];after_deadline=[]
         def command(cmd, **kw):
-            if isinstance(cmd,str) and 'systemctl --user list-units' in cmd:time.sleep(1)
+            if fired:after_deadline.append(cmd)
+            if isinstance(cmd,str) and 'systemctl --user list-units' in cmd:
+                self.assertGreater(timers[-1], 0, 'deadline must be armed before the observer')
+                clock[0]=41.0
+                fired.append(True)
+                handlers[signal.SIGALRM](signal.SIGALRM,None)
             return original(cmd,**kw)
         self.command=command
-        from unittest.mock import patch
-        source=(ROOT/'watchdog.py').read_text();real_read=Path.read_text
-        began=time.monotonic()
-        with patch.object(Path,'read_text',autospec=True,side_effect=lambda path,*a,**kw: source.replace('time.monotonic()+40','time.monotonic()+.15') if path==ROOT/'watchdog.py' else real_read(path,*a,**kw)):
+        with patch('time.monotonic',side_effect=lambda:clock[0]), \
+             patch('signal.signal',side_effect=lambda number,handler:handlers.update({number:handler})), \
+             patch('signal.setitimer',side_effect=lambda kind,delay:timers.append(delay)):
             result=self.run_watchdog()
-        self.assertLess(time.monotonic()-began,.9)
-        self.assertTrue(any('deadline' in msg for _,msg in result['alerts'].values()))
+        self.assertEqual(fired,[True])
+        self.assertTrue(after_deadline, 'slow observation starved independent later detectors')
+        self.assertTrue(any('gh' in str(cmd) for cmd in after_deadline),'later GitHub detector never received its own budget')
+        self.assertTrue(any(0<delay<=40 for delay in timers),'shared deadline was never armed')
+        self.assertIn('DetectorDeadline', result['alerts']['watchdog-detector-2'][1])
+        self.assertIn('deadline', result['alerts']['watchdog-detector-2'][1])
+        self.assertEqual(timers[-1], 0, 'deadline timer must be disarmed after detection')
 
     def test_g059_spool_commits_before_cooldown_replacement(self):
         from unittest.mock import patch

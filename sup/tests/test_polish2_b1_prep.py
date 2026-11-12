@@ -7,6 +7,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+from sup.tests.c2_fixture_runtime import prefix,install
 
 ROOT = Path(__file__).resolve().parents[2]
 PREP = Path(os.environ.get('POLISH2_B1_PREP', ROOT / 'prep.sh'))
@@ -15,7 +16,7 @@ PREP = Path(os.environ.get('POLISH2_B1_PREP', ROOT / 'prep.sh'))
 def function(name):
     match = re.search(r'^' + re.escape(name) + r'\(\) \{.*?^\}', PREP.read_text(), re.M | re.S)
     if match:
-        return match.group(0)
+        return prefix(name,PREP.read_text())+match.group(0)
     # Relocated old entry blocks allow a true behavioral red run against 539e9b1.
     source = PREP.read_text()
     if name == 'c21_review':
@@ -44,6 +45,8 @@ class Prep(unittest.TestCase):
             (self.root / 'tools/rules' / name).touch()
         self.repo = self.root / 'repo'
         (self.root / 'work/repo').symlink_to(self.repo)
+        install(self.root/'tools/sup')
+        (self.root/'tools/sup/queue_readiness.py').write_text('raise SystemExit(0)\n') # other cases exercise reservation lifetime; c3 covers the full readiness evaluator
         self.sh('git init -q; git config user.email fixture@example.invalid; git config user.name Fixture; '
                 'echo initial > source; git add source; git commit -qm initial; '
                 'git update-ref refs/remotes/origin/main HEAD')
@@ -54,7 +57,7 @@ S="$CASE/state"; W="$CASE/work"; D="$CASE/tools"; LA_ARCH="$CASE/archive"
 SLOT=2; R=fixture; MODEL=fixture; DOCS_FLAGS=(); KW_SSH=false
 log(){ echo "$*" >> "$S/events"; }
 wake_sup(){ echo "wake $*" >> "$S/events"; }
-gh(){ echo "gh $*" >> "$S/events"; }
+gh(){ echo "gh $*" >> "$S/events"; case "$*" in *"--json title,body,headRefName"*) printf '[]';; esac; }
 '''
         return subprocess.run(['bash', '-c', pre + script], cwd=self.repo, capture_output=True, text=True,
                               env=dict(os.environ, CASE=str(self.root), **env))
@@ -298,6 +301,9 @@ TASK_START_HEAD=$(git rev-parse HEAD); newpr=7
 
     def test_G078_incomplete_run_keeps_committed_delta_and_escalates(self):
         p = self.sh(self.funcs('task_incident', 'codex_run') + '''
+# This probe isolates incomplete-session custody; admission is covered by
+# test_polish4_c1_execution's actual append/archive/frozen mutation fixture.
+writer_admission_before(){ :; }; writer_admission_after(){ :; }
 TASK_START_HEAD=$(git rev-parse HEAD)
 echo prompt > "$W/task.md"
 timeout(){ echo committed > source; git add source; git commit -qm model-repair; return 124; }
@@ -308,6 +314,7 @@ echo PUBLISHED
         incidents = list((self.root / 'state').glob('task-incident-*'))
         self.assertEqual(len(incidents), 1, p.stderr)
         self.assertIn('committed', (incidents[0] / 'work.patch').read_text())
+        self.assertIn('model-incomplete-rc-124',(incidents[0]/'incident').read_text())
         self.assertIn('wake', self.events())
 
     def test_G087_pause_exception_is_per_packet_at_reservation(self):

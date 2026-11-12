@@ -127,6 +127,45 @@ class EvidenceFlow(unittest.TestCase):
         packet=(self.agreements/'S1/packet.md').read_text()
         self.assertEqual(ap.headers(packet)['ISSUE_NUMBER'].strip(), '1527')
 
+    def test_sealed_agreement_captures_pinned_tasks_for_replay(self):
+        import shutil
+        import agreement_sources as src
+        from plan_agreement import check
+        from plan_evidence import Provider as LiveProvider
+        from plan_audit import Replay as SnapshotProvider
+        from types import SimpleNamespace
+        source=self.root/'source.md';source.write_bytes(self.raw)
+        fixture=self
+        class Provider:
+            task_document=LiveProvider.task_document
+            def __init__(self):self.inputs={}
+            def agreement_directory(self):return fixture.agreements
+            def file(self,path):
+                raw=Path(path).read_bytes();self.inputs[str(path)]=raw;return raw
+            def api(self,path):return fixture.posted[int(path.rsplit('/',1)[1])]
+            class owner:
+                @staticmethod
+                def block(source):return 'S1: do this exact task'
+        with patch.object(src,'TASKS',self.root):
+            self.assertEqual(self.produce()['status'],'agreed')
+            provider=Provider();packet=self.state/'plan-packets/S1.md'
+            live=check(provider,self.slice,packet,self.p.base)
+            saved=dict(provider.inputs)
+            self.assertEqual(saved['task-source:'+self.source],self.raw)
+            source.write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError,'sha256'):check(provider,self.slice,packet,self.p.base)
+            source.unlink();shutil.rmtree(self.agreements);packet.unlink()
+            class Replay(Provider):
+                task_document=SnapshotProvider.task_document
+                snapshots=SimpleNamespace(read=lambda key:saved[key])
+                def file(self,path):return saved[str(path)]
+                def agreement_inventory(self,path):return json.loads(saved['agreement-inventory:'+str(path)])
+                def surface_fact(self,key):return json.loads(saved[key])
+            replay=check(Replay(),self.slice,packet,self.p.base)
+            self.assertEqual(replay,live)
+            del saved['task-source:'+self.source]
+            with self.assertRaises(KeyError):check(Replay(),self.slice,packet,self.p.base)
+
 
 class Handoff(selection_fixture.Base):
     def setUp(self):
@@ -135,7 +174,9 @@ class Handoff(selection_fixture.Base):
         self.plan_path = self.root/'plan.json'
         self.receipt = self.root/'receipt.md'
         self.handoff = self.root/'.autopilot'; self.handoff.mkdir()
+        self.approve_fixture_source()
 
+    approve_fixture_source = selection_fixture.SliceOutput.approve_fixture_source
     save = selection_fixture.SliceOutput.save
     receipt_ok = selection_fixture.SliceOutput.receipt_ok
     choose = selection_fixture.SliceOutput.choose

@@ -1,0 +1,151 @@
+"""Regression pairs through real helper subprocesses with private state."""
+import importlib.util
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location('b5_'+name.replace('-', '_'), ROOT/'sup'/name)
+    module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+    return module
+
+
+def executable(path, body):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('#!/bin/bash\n'+body+'\n'); path.chmod(0o755)
+
+
+class Helpers(unittest.TestCase):
+    def test_G082_baloot_source_citations_and_missing_coordinate(self):
+        guidance = load('guidance-check.py')
+        with tempfile.TemporaryDirectory() as td:
+            for suffix in ('dart', 'tsx', 'yaml', 'ts', 'jsx', 'sql', 'py', 'mjs'):
+                text = 'The repository contract requires stale stateVersion rejection: apps/mobile/lib/x.'+suffix+':12'
+                self.assertEqual(guidance.check('7', text, Path(td)), [], suffix)
+            self.assertTrue(guidance.check('7', 'The repository contract requires stale stateVersion rejection', Path(td)))
+
+    def test_G082_real_guidance_publisher_accepts_baloot_coordinates_and_refuses_uncited_claim(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td); (root/'sup').mkdir(); state = root/'baloot-state'; state.mkdir()
+            for name in ('guidance-check.py', 'publish-guidance.sh'):
+                (root/'sup'/name).write_text((ROOT/'sup'/name).read_text().replace('/home/khalid/work/baloot-autopilot3', str(root)))
+            draft = root/'draft.md'; published = state/'guidance-7.md'
+            for suffix in ('dart', 'tsx', 'yaml'):
+                draft.write_text('The repository contract requires stale stateVersion rejection: apps/mobile/lib/x.'+suffix+':12\n')
+                result = subprocess.run(['bash', str(root/'sup/publish-guidance.sh'), '7', str(draft)], capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(published.read_bytes(), draft.read_bytes())
+            before = published.read_bytes()
+            draft.write_text('The repository contract requires stale stateVersion rejection.\n')
+            self.assertNotEqual(subprocess.run(['bash', str(root/'sup/publish-guidance.sh'), '7', str(draft)], capture_output=True, timeout=10).returncode, 0)
+            self.assertEqual(published.read_bytes(), before)
+
+    def test_G089_credit_decimal_counter_and_code_injection_refusal(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td); state = root/'baloot-state'; state.mkdir()
+            script = root/'credit.sh'
+            from shutil import copyfile
+            (root/'sup').mkdir(exist_ok=True)
+            for helper in ('plan_owner.py','plan_records.py','plan_branches.py','owner-ledger-chain.py','pr_lifecycle.py','owner_continuation.py','resource-lifetime.sh','resource_lifetime.py','lease-publish.py','claim_identity.py','primary_evidence.py','publication_fence.py'):
+                copyfile(ROOT/'sup'/helper,root/'sup'/helper)
+            script.write_text((ROOT/'sup/env-credit.sh').read_text().replace('/home/khalid/work/baloot-autopilot3', str(root)))
+            sentinel = root/'executed'
+            for value in ('5', '0005', '-1', '9'*200, 'PATH[$(touch '+str(sentinel)+')]'):
+                with self.subTest(value=value):
+                    counter = state/'fixcount-7'; counter.write_text(value+'\n')
+                    evidence = state/'evidence-7.md'; evidence.write_text('original\n')
+                    result = subprocess.run(['bash', str(script), '7', '2', 'fixture environment repair'], capture_output=True, text=True, timeout=10)
+                    self.assertFalse(sentinel.exists(), 'counter bytes executed as Bash code')
+                    if value in ('5', '0005'):
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(counter.read_text(), '3\n')
+                    else:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(counter.read_text(), value+'\n')
+                        self.assertEqual(evidence.read_text(), 'original\n')
+
+    def test_G083_real_digest_and_lost_work_keep_the_selected_roots(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td); pilot = root/'pilot'; selected = root/'selected'
+            (pilot/'sup').mkdir(parents=True); (pilot/'baloot-state').mkdir()
+            (selected/'state/priority-queue').mkdir(parents=True); (root/'bin').mkdir()
+            (pilot/'baloot-log.txt').write_text('other history\n')
+            protected = pilot/'baloot-state/unpushed-work.md'; protected.write_text('SENTINEL\n')
+            (selected/'history.txt').write_text('')
+            (pilot/'sup/digest.sh').write_text((ROOT/'sup/digest.sh').read_text())
+            (pilot/'sup/lost-work.py').write_text((ROOT/'sup/lost-work.py').read_text().replace('/home/khalid/work/baloot-autopilot3', str(pilot)))
+            executable(root/'bin/gh', 'exit 0')
+            env = dict(os.environ, DIGEST_STATE=str(selected/'state'), DIGEST_LOG=str(selected/'history.txt'),
+                       DIGEST_REPO=str(root), PATH=str(root/'bin')+':'+os.environ['PATH'])
+            result = subprocess.run(['bash', str(pilot/'sup/digest.sh'), '--collect'], env=env, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+            self.assertEqual(protected.read_text(), 'SENTINEL\n')
+            self.assertTrue((selected/'state/unpushed-work.md').is_file())
+            (selected/'history.txt').unlink()
+            cursor = (selected/'state/sup-digest/log-offset').read_bytes()
+            self.assertNotEqual(subprocess.run(['bash', str(pilot/'sup/digest.sh'), '--collect'], env=env, capture_output=True, timeout=10).returncode, 0)
+            self.assertEqual((selected/'state/sup-digest/log-offset').read_bytes(), cursor)
+
+    def test_G116_marker_writer_isolates_its_log_and_reports_write_failure(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td); pilot = root/'pilot'; state = root/'selftest-state'
+            (pilot/'sup').mkdir(parents=True); state.mkdir(); (root/'bin').mkdir()
+            (pilot/'baloot-log.txt').write_text('SENTINEL\n')
+            from shutil import copyfile
+            for helper in ('decision-sync.sh','decision_inventory.py','pr_lifecycle.py'):
+                copyfile(ROOT/'sup'/helper,pilot/'sup'/helper)
+            script = pilot/'sup/light-gate-sync.sh'
+            script.write_text((ROOT/'sup/light-gate-sync.sh').read_text().replace('/home/khalid/work/baloot-autopilot3', str(pilot)))
+            executable(root/'bin/gh', 'printf "7\\tapp/dependabot\\tfixture\\n"')
+            env = dict(os.environ, BALOOT_STATE=str(state), PILOT_TEST_ROOT=str(root), PATH=str(root/'bin')+':'+os.environ['PATH'])
+            run = lambda: subprocess.run(['bash', str(script)], env=env, capture_output=True, text=True, timeout=10)
+            result = run(); self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((pilot/'baloot-log.txt').read_text(), 'SENTINEL\n')
+            self.assertTrue((state/'github-ci-only-7').is_file())
+            self.assertTrue((state/'light-gate-sync.log').is_file())
+            (state/'github-ci-only-7').unlink()
+            (state/'light-gate-sync.log').unlink(); (state/'light-gate-sync.log').mkdir()
+            self.assertNotEqual(run().returncode, 0, 'required log write must not be swallowed')
+            (state/'github-ci-only-7').unlink(missing_ok=True)
+            (state/'light-gate-sync.log').rmdir()
+            (state/'github-ci-only-7.tmp').mkdir()
+            self.assertNotEqual(run().returncode, 0, 'required marker write must not be swallowed')
+
+    def test_G116_real_selftest_subprocess_reaches_marker_writer_without_live_log_write(self):
+        # Run the real orchestration; external services and the full-suite
+        # entrypoint are fixture stand-ins, so this stays a focused offline test.
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td); pilot = root/'pilot'; sup = pilot/'sup'; sup.mkdir(parents=True)
+            (pilot/'baloot-state').mkdir(); (root/'bin').mkdir()
+            live_log = pilot/'baloot-log.txt'; live_log.write_text('PRODUCTION SENTINEL\n')
+            for name in ('selftest.sh', 'light-gate-sync.sh'):
+                text = (ROOT/'sup'/name).read_text().replace('/home/khalid/work/baloot-autopilot3', str(pilot))
+                text = text.replace('/home/khalid/work/codex-tasks', str(root/'tools'))
+                (sup/name).write_text(text)
+            tools = root/'tools'; (tools/'devtools').mkdir(parents=True); (tools/'sknana-tools').mkdir()
+            (tools/'sknana-tools/cmdlink.sh').write_text('exit 0\n')
+            for path in (pilot/'watchdog.py', pilot/'governor.py', tools/'devtools/gate.py', tools/'devtools/overlapcheck.py'):
+                path.write_text('')
+            for name in ('checks-judge.sh', 'claim.sh', 'fair-order.sh', 'test-gpush.sh',
+                         'test-guidance-check.sh', 'test-block-sig.sh', 'enforcement-selftest.sh'):
+                executable(sup/name, 'exit 0')
+            executable(sup/'final-state-body.sh', 'exit 1')
+            executable(root/'bin/gh', 'case "$*" in *number,title,author*) printf "7\\tapp/dependabot\\tfixture\\n";; *unique*) echo "[]";; esac\nexit 0')
+            env = dict(os.environ, PILOT_TEST_ROOT=str(root/'isolated'), PATH=str(root/'bin')+':'+os.environ['PATH'])
+            result = subprocess.run(['bash', str(sup/'selftest.sh')], env=env, capture_output=True, text=True, timeout=15)
+            # Other historical GitHub selftests intentionally lack their online
+            # fixtures here; only the real selftest -> marker boundary is judged.
+            self.assertIn('light-gate markers present', result.stdout)
+            self.assertEqual(live_log.read_text(), 'PRODUCTION SENTINEL\n')
+            state = root/'isolated/selftest-state'
+            self.assertTrue((state/'github-ci-only-7').is_file())
+            self.assertIn('PR #7', (state/'light-gate-sync.log').read_text())
+
+
+if __name__ == '__main__': unittest.main()

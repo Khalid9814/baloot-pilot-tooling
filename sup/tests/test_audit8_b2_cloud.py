@@ -21,6 +21,10 @@ class Cloud(unittest.TestCase):
         for d in ('sup', 'autoreview/cloud/busy', 'autoreview/cloud/deferred', 'autoreview/done',
                   'baloot-state/priority-queue', 'rules', 'bin'):
             (self.root / d).mkdir(parents=True, exist_ok=True)
+        from shutil import copyfile
+        (self.root/'sup').mkdir(exist_ok=True)
+        for helper in ('pr_lifecycle.py','owner_continuation.py','resource-lifetime.sh','resource_lifetime.py','lease-publish.py','claim_identity.py','primary_evidence.py','publication_fence.py'):
+            copyfile(ROOT/'sup'/helper,self.root/'sup'/helper)
         self.c = self.root / 'autoreview/cloud'
         self.s = self.root / 'baloot-state'
         (self.c / 'pool').write_text('session\n')
@@ -70,6 +74,10 @@ if a and a[0]=='api':
   path=urllib.parse.unquote(endpoint.split('/contents/',1)[1].split('?',1)[0])
   if path not in s['files']:sys.exit(1)
   print(json.dumps(dict(type='file',path=path,encoding='base64',content=base64.b64encode(s['files'][path].encode()).decode())));sys.exit()
+ if '/rules/branches/main' in endpoint:
+  print('["quality"]');sys.exit()
+ if '/pulls/7/comments' in endpoint:
+  print('[[]]' if '--slurp' in a else '[]');sys.exit()
  if 'comments' in endpoint:
   data=s['comments']
   if '--slurp' in a:data=[data]
@@ -106,15 +114,28 @@ exit "${DISPATCH_RC:-0}"
     def busy(self, age=0):
         import time
         # G105: bind fetched results to this acknowledged job, never a legacy head alone.
+        (self.s/'review-deployments'/(ATTEMPT+'.json')).unlink(missing_ok=True)
         p = self.c / 'busy/session'; p.write_text(f'7 {HEAD} {int(time.time())-age} 0 acknowledged {ATTEMPT} {INPUT} session\n'); return p
 
     def run_bridge(self, **env):
+        from sup.tests.review_fixture import prepare_cloud
+        prepare_cloud(self,env)
         (self.root / 'state.json').write_text(json.dumps(self.state))
         text = SOURCE.read_text().replace('/home/khalid/work/baloot-autopilot3', str(self.root))
         # Legacy fixed PATH and new configurable PATH are both redirected safely.
         text = text.replace('/home/khalid/.npm-global/bin', str(self.root / 'bin'))
         path = self.root / 'bridge.sh'; path.write_text(text)
-        result = subprocess.run(['bash', str(path)], env=dict(self.env, **env), capture_output=True, text=True, timeout=12)
+        # The fixture owns the whole scanner group, including its bounded
+        # wrappers; a harness timeout must not leak writers into later cases.
+        import signal
+        proc=subprocess.Popen(['bash',str(path)],env=dict(self.env,**env),stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,start_new_session=True)
+        try:stdout,stderr=proc.communicate(timeout=12)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid,signal.SIGTERM)
+            try:proc.communicate(timeout=3)
+            except subprocess.TimeoutExpired:os.killpg(proc.pid,signal.SIGKILL);proc.communicate()
+            raise
+        result=subprocess.CompletedProcess(proc.args,proc.returncode,stdout,stderr)
         self.assertEqual(result.returncode, 0, result.stderr)
         return result
 
@@ -291,10 +312,10 @@ exit "${DISPATCH_RC:-0}"
         self.run_bridge()
         self.assertTrue((self.root / 'dispatched').exists())
 
-    def test_f110_changed_thread_resolution_rearms_same_head(self):
+    def test_f110_substantive_owner_thread_input_rearms_same_head(self):
         self.busy(); self.state['comments'] = [self.comment()]
         self.run_bridge(NODISPATCH='1')
-        self.state['threads'] = 1
+        self.state['comments'].append(dict(id=2,body='Owner task clarification: verify the changed server interface',updated_at='2026-11-12T00:01:00Z'))
         self.run_bridge()
         self.assertTrue((self.root / 'dispatched').exists())
 

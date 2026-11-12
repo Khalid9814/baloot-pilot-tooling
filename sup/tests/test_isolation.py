@@ -617,7 +617,7 @@ class PublicationFlowTests(unittest.TestCase):
             def fake_trace(command,**kwargs):
                 trace=Path(command[command.index('-o')+1]+'.123')
                 trace.write_text('1.000 openat(AT_FDCWD, "/run/iso-agent-start", O_RDONLY) = 3</run/iso-agent-start>\n2.000 +++ exited with 0 +++\n')
-                start=next(i for i,arg in enumerate(command) if arg.startswith('trace=open,'))+1
+                start=next(i for i,arg in enumerate(command) if arg==isolate.TRACE_CALLS)+1
                 return original_guard(command[start:],**kwargs)
             class Sink(io.StringIO):
                 def __init__(self):super().__init__();self.buffer=io.BytesIO()

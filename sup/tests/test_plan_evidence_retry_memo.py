@@ -234,3 +234,38 @@ print({json.dumps([{'filename':'a.py'}])!r} if '/files?' in sys.argv[2] else {js
         with patch.object(evidence.subprocess,'run',side_effect=[result(PR),result([])]):
             p=provider();p.pr(7);self.assertEqual(p.changed_files(7),[])
         self.assertIn('github:pulls/7',p.inputs)
+
+    def test_refreshed_mutable_inventory_invalidates_record_but_reuses_files(self):
+        self.populate()
+        current=dict(PR,updated_at='2026-11-12T01:00:00Z',body='Reverts #8')
+        with patch.object(evidence.subprocess,'run',return_value=result(current)) as run:
+            p=provider([current]);self.assertEqual(p.pr(7)['body'],'Reverts #8')
+            self.assertEqual(p.changed_files(7),['a.py']);self.assertEqual(run.call_count,1)
+
+    def test_mutable_prose_change_with_same_timestamp_invalidates_record(self):
+        self.populate()
+        current=dict(PR,body='Reverts #8')
+        with patch.object(evidence.subprocess,'run',return_value=result(current)) as run:
+            self.assertEqual(provider([current]).pr(7)['body'],'Reverts #8')
+            self.assertEqual(run.call_count,1)
+
+    def test_durable_pr_memos_share_the_completed_cache_bound(self):
+        for n in range(1,8):
+            pr=dict(PR,number=n)
+            with patch.object(evidence.subprocess,'run',side_effect=[result(pr),result([{'filename':'a.py'}])]):
+                p=provider([pr]);p.pr(n);p.changed_files(n)
+        files=list((self.root/'.cache/baloot-merged').glob('*.json.gz'))
+        self.assertLessEqual(len(files),3)
+        self.assertLessEqual(sum(p.stat().st_size for p in files),32*1024*1024)
+        with patch.object(evidence.subprocess,'run',side_effect=AssertionError('latest durable memo missed')):
+            p=provider([pr]);self.assertEqual(p.pr(7)['number'],7);self.assertEqual(p.changed_files(7),['a.py'])
+
+    def test_busy_inventory_writer_does_not_block_live_pr_evidence(self):
+        import fcntl
+        root=self.root/'.cache/baloot-merged';root.mkdir(parents=True)
+        with (root/'.inventory.lock').open('a') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX)
+            with patch.object(evidence.subprocess,'run',side_effect=[result(PR),result([{'filename':'a.py'}])]):
+                p=provider();self.assertEqual(p.pr(7)['number'],7);self.assertEqual(p.changed_files(7),['a.py'])
+        self.assertEqual(list(root.glob('*.json.gz')),[])
+        self.assertIn('github:pulls/7',p.inputs)

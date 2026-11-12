@@ -35,8 +35,12 @@ class QueueRegistry(unittest.TestCase):
         self.chain = CHAIN.encode(CHAIN.inventory(self.ledger, self.plan))
         self.p = fixtures.Provider(); self.p.state = self.state; self.p.plan = self.plan; self.p.inputs = {}
         self.p.file = lambda path, missing=None: LiveProvider.file(self.p, path, missing)
+        self.p.packet_scopes = lambda *a, **kw: LiveProvider.packet_scopes(self.p,*a,**kw)
         self.p.queue_tasks = lambda: LiveProvider.queue_tasks(self.p)
-        self.p.owner = Owner(self.plan, lambda: self.ledger, lambda: self.chain)
+        self.checkpoint=self.root/'chain.checkpoint.json'
+        CHAIN.record_checkpoint(self.checkpoint,CHAIN.inventory(self.ledger,self.plan)[-1][3],'chat:offline-queue-fixture')
+        self.p.owner = Owner(self.plan, lambda: self.ledger, lambda: self.chain,
+                             expected_head=lambda: CHAIN.checkpoint_head(self.checkpoint))
         self.p.prs[1727] = dict(number=1727, title='fix (QUEUE-NEW)', body='',
                                head=dict(ref='topic', sha='a'*40), merged_at=None)
         self.engine = Completion(self.plan, [], self.p)
@@ -179,13 +183,15 @@ class QueueRegistry(unittest.TestCase):
         from types import SimpleNamespace
         ledger = self.root/'ledger'; chain = self.root/'chain'
         ledger.write_text(self.ledger); chain.write_text(self.chain)
-        self.p.owner = Owner(self.plan, lambda: self.p.file(ledger).decode(), lambda: self.p.file(chain).decode())
+        self.p.owner = Owner(self.plan, lambda: self.p.file(ledger).decode(), lambda: self.p.file(chain).decode(),
+                             expected_head=lambda: CHAIN.checkpoint_head(self.checkpoint,self.p.file))
         self.add(); self.assertIn(self.code, self.p.queue_tasks())
         captured = dict(self.p.inputs)
         replay = Replay.__new__(Replay); replay.plan = self.plan; replay.state = self.state; replay.inputs = {}
         replay.snapshots = SimpleNamespace(read=lambda source: captured[source])
-        replay.owner = Owner(self.plan, lambda: replay.file(ledger).decode(), lambda: replay.file(chain).decode())
-        self.packet.unlink(); ledger.unlink(); chain.unlink(); (self.state/'approved-queue-tasks.tsv').unlink()
+        replay.owner = Owner(self.plan, lambda: replay.file(ledger).decode(), lambda: replay.file(chain).decode(),
+                             expected_head=lambda: CHAIN.checkpoint_head(self.checkpoint,replay.file))
+        self.packet.unlink(); ledger.unlink(); chain.unlink(); self.checkpoint.unlink(); (self.state/'approved-queue-tasks.tsv').unlink()
         self.assertIn(self.code, replay.queue_tasks())
         captured[str(self.packet)] += b'changed'
         with self.assertRaises(ValueError): replay.queue_tasks()

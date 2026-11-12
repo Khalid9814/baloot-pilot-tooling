@@ -80,6 +80,11 @@ class CompletionDiagnostics(unittest.TestCase):
             self.engine.merge_ready(1)
         self.assertIn('checks unreadable', self.engine.problems['S'])
 
+    def test_standalone_completion_contains_evidence_error_with_diagnostic(self):
+        self.p.ci_green=lambda head:(_ for _ in ()).throw(ValueError('checks unreadable'))
+        self.assertFalse(plan_pr.complete(self.pr,self.s,self.engine,require_merged=False))
+        self.assertIn('checks unreadable',self.engine.problems['S'])
+
 
 class ArchivePaths(unittest.TestCase):
     def test_relative_state_absolute_archive_and_reverse(self):
@@ -87,6 +92,8 @@ class ArchivePaths(unittest.TestCase):
             state = Path(directory)/'state'; (state/'gate-logs').mkdir(parents=True)
             raw = b'actual gate output\n'; digest = sha(raw)
             log = state/'gate-logs'/(digest+'.log'); log.write_bytes(raw)
+            from sup.tests.gate_manifest_fixture import write
+            write(log,'a'*40,output=log.with_suffix('.manifest.json'))
             relative = Path(os.path.relpath(state, Path.cwd()))
             for state_path, archive_path in [(relative, log), (state, Path(os.path.relpath(log, Path.cwd()))), (relative, Path(os.path.relpath(log, Path.cwd()))), (state, log)]:
                 with self.subTest(state=state_path, archive=archive_path):

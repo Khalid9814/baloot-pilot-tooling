@@ -16,13 +16,13 @@ cleanup() {
   rm -f "$snapshot" "$wt.prompt" "$wt.err" "$out"
 }
 trap cleanup EXIT
-git -C "$base" fetch -q origin main || exit 1
+python3 "$D/sup/preparation_stage.py" "$S" dryrun-fetch 120 git -C "$base" fetch -q origin main || exit 1
 _iso_clone=0
 if [ "$(cat "$S/isolation-mode" 2>/dev/null)" = enforce ]; then
   _iso_clone=1
-  git clone -q --no-hardlinks --reference "$base" --dissociate "$base" "$wt" && git -C "$wt" checkout -q --detach origin/main || exit 1
+  timeout -k 5 180 git clone -q --no-hardlinks --reference "$base" --dissociate "$base" "$wt" && git -C "$wt" checkout -q --detach origin/main || exit 1
 else
-  git -C "$base" worktree add -q --detach "$wt" origin/main || exit 1
+  python3 "$D/sup/preparation_stage.py" "$S" dryrun-worktree 120 git -C "$base" worktree add -q --detach "$wt" origin/main || exit 1
 fi
 { echo "READ-ONLY SCOPE DRY RUN. Do not edit anything. Below is a task packet. Read AGENTS.md, docs/agents/*.md, rules files and"
   echo "the code the packet touches. Decide whether the task can be completed WITHOUT touching any path outside EXPECTED_FILES,"
@@ -66,4 +66,5 @@ receipt=$(mktemp "$S/packet-ok/.receipt.XXXXXX") || exit 1
 printf '%s dry run SCOPE_OK\n' "$(date -u +%FT%TZ)" > "$receipt" || { rm -f "$receipt"; exit 1; }
 cmp -s -- "$pk" "$snapshot" || { rm -f "$receipt"; echo 'DRYRUN_INPUT_CHANGED: rerun the corrected packet'; exit 2; }
 mv -- "$receipt" "$S/packet-ok/$admitted_hash" || exit 1
+python3 "$D/sup/task_terminal.py" "$S" "$snapshot" || exit 1
 exit 0

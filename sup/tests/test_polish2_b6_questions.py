@@ -26,7 +26,9 @@ class Questions(unittest.TestCase):
         module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);(root/'ledger').write_text(ledger);(root/'plan').write_text(json.dumps(fixture.plan))
-            (root/'chain').write_text(module.encode(module.inventory(ledger,fixture.plan)))
+            rows=module.inventory(ledger,fixture.plan)
+            (root/'chain').write_text(module.encode(rows))
+            module.record_checkpoint(root/'chain.checkpoint.json',rows[-1][3],'chat:offline-question-fixture')
             args=['--merge','7',head,stamp] if kind=='MERGE-APPROVAL' else ['7',head,diff,stamp]
             return subprocess.run(['bash',str(SUP/'ledger-approval-check.sh'),*args],env=dict(os.environ,
                 LEDGER=str(root/'ledger'),OWNER_CHAIN=str(root/'chain'),OWNER_CHAIN_PLAN=str(root/'plan')),

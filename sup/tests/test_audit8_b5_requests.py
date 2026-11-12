@@ -9,6 +9,7 @@ from unittest.mock import patch
 SUP=Path(__file__).resolve().parents[1];sys.path.insert(0,str(SUP))
 import owner_requests as o
 from sup.tests.test_enforce_0d import row
+from sup.tests.owner_delivery_fixture import success_receipt
 
 
 class RequestLifecycle(unittest.TestCase):
@@ -27,7 +28,7 @@ class RequestLifecycle(unittest.TestCase):
     def test_F145_retirement_clears_asked_marker_but_answer_stays_terminal(self):
         r=row(7,github=True);self.q._reserve(r,'GITHUB-APPROVAL',[r])
         marker=self.state/'github-asked'/('7-'+r['head']);marker.parent.mkdir();marker.touch()
-        self.q.decision([dict(r,green=False)])
+        self.q.decision([dict(r,review_pass=False)])
         self.assertFalse(marker.exists())
         q=o.Requests(self.state,1001);q._reserve(r,'GITHUB-APPROVAL',[r])
         q.decision([dict(r,approved=True)])
@@ -60,7 +61,7 @@ class RequestLifecycle(unittest.TestCase):
 
     def test_F148_valid_retry_delivers_only_after_fresh_readiness(self):
         self.retry_state()
-        with patch('merge_slot.collect',return_value=[self.r]) as collect,patch('owner_requests.subprocess.run') as wake:
+        with patch('merge_slot.collect',return_value=[self.r]) as collect,patch('owner_requests.subprocess.run',side_effect=success_receipt) as wake:
             self.assertEqual(o.deliver_questions(self.state,1060),0)
             collect.assert_called_once();wake.assert_called_once()
         self.assertTrue(o.Requests(self.state,1060).load()['active']['delivery']['woken'])

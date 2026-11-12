@@ -10,6 +10,13 @@ import argparse, hashlib, importlib, fcntl, json, os
 from pathlib import Path
 import shutil, signal, stat, subprocess, sys
 import tempfile, threading, time, uuid
+from contextlib import ExitStack
+# Standalone invocations capture the same immutable generation as prep.
+_generation_root=Path(__file__).resolve().parents[2]
+_generation_pointer=_generation_root/'codex-tasks/.ap3-current.json'
+if __name__=='__main__' and _generation_pointer.is_file() and '.ap3-generations' not in Path(__file__).parts:
+    _generation=json.loads(_generation_pointer.read_text())
+    os.execv(sys.executable,[sys.executable,str(Path(_generation['path'])/'baloot-autopilot3/sup/isolate.py'),*sys.argv[1:]])
 from isolation_policy import configuration, digest, sandbox, BWRAP_FLAGS, outer_arguments, surface, verify_git_config
 from isolation_flows import configure as configure_flow, FLOWS
 from isolation_proxy import Proxy
@@ -85,7 +92,7 @@ def close_control(process):
     if fd is not None:
         os.close(fd)
         process.control_fd = None
-TRACE_CALLS='trace=open,openat,openat2,connect,clone,clone3,fork,vfork,execve,execveat,kill,tkill,tgkill,pidfd_send_signal'
+TRACE_CALLS='trace=%file,fchdir,connect,clone,clone3,fork,vfork,execve,execveat,kill,tkill,tgkill,pidfd_send_signal'
 def tracer_command(output,command,shadow=False):
     return [shutil.which('strace') or 'strace','-f' if shadow else '-ff','-ttt','-yy',
             '--decode-pids=pidns','-s','4096','-o',str(output),'-e',TRACE_CALLS,*command]
@@ -390,6 +397,7 @@ def main():
     print('ISOLATION mode=%s run=%s evidence=%s' % (mode, run_id, evidence), file=sys.stderr)
     config = dict(version=1, sources={}, mode=mode)
     complete, rc, reason, proxy, process, transport = False, 125, None, None, None, None
+    lifetime=ExitStack()
     output, result = None, None
     child_completed = False
     try:
@@ -400,6 +408,7 @@ def main():
             cwd, output, args = command_options(command, position=options.profile == 'position')
             config = configuration(cwd, options.profile)
             config['run_id'] = run_id
+            config['trace_initial_cwd']=os.getcwd()
             if options.profile == 'position':
                 config.update(position_agent=options.position_agent, instance_id=uuid.uuid4().hex,
                               position_time=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()))
@@ -419,6 +428,11 @@ def main():
                 configure_flow(config, options.flow, options.workspace, options.docs)
             elif options.workspace or options.docs:
                 raise ValueError('workspace/docs require a named flow')
+            if mode!='shadow' and options.flow in __import__('isolation_flows').WRITERS:
+                from isolation_flows import private_dependencies,database_capability
+                config['private_dependencies']=lifetime.enter_context(private_dependencies(config,evidence/'private-dependencies'))
+                capability=database_capability(options.workspace,cwd)
+                if capability:config['database_capability']=capability
             config.update(surface(config))
             if evidence.is_relative_to(Path(config['cwd'])):
                 raise ValueError('task directory must not expose launcher evidence')
@@ -531,6 +545,9 @@ def main():
             if mode == 'shadow':
                 reason = cap_shadow(evidence) or reason
                 if (evidence/'shadow-trace-capped.txt').exists():reason='INCOMPLETE: shadow trace capture capped'
+            from executable_evidence import objects
+            final_objects=objects(config['cwd'])
+            write(evidence/'executable-objects.json',dict(version=1,unchanged=[name for name,row in config.get('executable_objects',{}).items() if final_objects.get(name)==row]))
             events, complete = access_events(evidence, config, mode)
             if mode=='shadow' and reason:complete=False
             write(evidence / 'access.json', events)
@@ -603,6 +620,7 @@ def main():
             escalate(run_id, reason)
         return failure_code
     finally:
+        lifetime.close()
         try:
             if process:
                 close_control(process)

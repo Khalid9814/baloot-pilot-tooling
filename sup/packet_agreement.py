@@ -75,7 +75,7 @@ def complete_packet(text, sid):
     require(re.search(r'^TASK_CODE: ' + re.escape(sid) + r'$', text, re.M), 'packet task code differs')
 
 
-def check(directory, sid, packet, base, comment, owner_source, require_candidate=False, primary_source=None, slice_intent=None, candidate_source=None):
+def check(directory, sid, packet, base, comment, owner_source, require_candidate=False, primary_source=None, slice_intent=None, candidate_source=None, surface_check=surface):
     """Callbacks read authoritative GitHub/owner records; no network inside positions.
 
     The caller controls the evidence directory and comment acquisition. Never
@@ -157,7 +157,7 @@ def check(directory, sid, packet, base, comment, owner_source, require_candidate
                 'position isolation profile/inputs differs')
         require(cfg.get('extra_mounts', []) == [], 'position has extra readable paths')
         require(set(cfg['hosts']) <= POSITION_HOSTS | {'mcp.context7.com', 'api.anthropic.com'}, 'position has GitHub/undeclared network')
-        require(surface(cfg) == {k: cfg[k] for k in ('mounts','skeleton_dirs')}, 'position surface differs from policy')
+        require(surface_check(cfg) == {k: cfg[k] for k in ('mounts','skeleton_dirs')}, 'position surface differs from policy')
         require((evidence/'answer.sha256').read_text().strip() == sha(directory/name), 'position output not bound to creating run')
         require(comparison.get('positions', {}).get(name) == expected_compared[name], 'comparison omits/changes a position')
         if agent == 'Codex':

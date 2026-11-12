@@ -45,16 +45,21 @@ class RequestsTests(unittest.TestCase):
         self.assertEqual(result,dict(pause=None,next=2))
         with self.assertRaises(ValueError):self.q.reserve(row(5,github=True),'GITHUB-APPROVAL',[r,row(5,github=True)])
     def test_z_expired_github_request_does_not_hold_next(self):
-        for change in ['stale','red','aged','newhead']:
+        for change in ['stale','review-lost','aged','newhead']:
             with tempfile.TemporaryDirectory() as d:
                 q=Requests(d,100000);r=row(1,github=True);other=row(2,owner_merge=True)
                 q.reserve(r,'GITHUB-APPROVAL',[r,other])
                 with self.assertRaises(ValueError):q.reserve(other,'MERGE-APPROVAL',[r,other])
                 if change=='stale':r['up_to_date']=False
-                if change=='red':r['green']=False
+                if change=='review-lost':r['review_pass']=False
                 if change=='newhead':r['head']='b'*40
                 if change=='aged':q.now+=TTL
                 q.reserve(other,'MERGE-APPROVAL',[r,other]);self.assertEqual(q.decision([r,other])['pause'],'MERGE-APPROVAL')
+    def test_z_pending_github_CI_does_not_retire_an_early_reviewed_question(self):
+        r=row(1,github=True);other=row(2,owner_merge=True)
+        self.q.reserve(r,'GITHUB-APPROVAL',[r,other]);r['green']=False
+        with self.assertRaises(ValueError):self.q.reserve(other,'MERGE-APPROVAL',[r,other])
+        self.assertEqual(self.q.load()['active']['kind'],'GITHUB-APPROVAL')
     def test_z_malformed_and_nonfinite_request_state_refuses(self):
         import json
         for stamp,head in [(float('nan'),'a'*40),(float('inf'),'a'*40),(100000,'z'*40)]:

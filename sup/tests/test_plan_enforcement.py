@@ -439,7 +439,9 @@ class CaseG_Receipt(Base):
         f = self.root / 'tool.py'
         f.write_text('x')
         plan = dict(enforcement_status='VERIFIED', authority=dict(status='APPROVED by owner'), slices=[])
-        self.assertEqual(PN.executable_problems(plan, self.receipt([f]), [f]), [])
+        receipt=self.receipt([f])
+        self.assertEqual(PN.verify_receipt(receipt,[f]),[])
+        self.assertTrue(PN.executable_problems(plan,receipt,[f]),'legacy inspection must not grant execution')
 
     def test_draft_placeholder_or_stale_hash_refused(self):
         f = self.root / 'tool.py'
@@ -456,6 +458,27 @@ class CaseG_Receipt(Base):
         r = self.receipt([f])
         self.assertTrue(PN.executable_problems(dict(enforcement_status='PENDING_PILOT_CHANGE', authority=dict(status='APPROVED')), r, [f]))
         self.assertTrue(PN.executable_problems(dict(enforcement_status='VERIFIED', authority=dict(status='PENDING')), r, [f]))
+
+
+    def test_modern_receipt_binds_real_owner_chain_and_exact_source(self):
+        from sup.tests.plan_receipt_fixture import Qualification
+        f=self.root/'tool.py';f.write_text('x')
+        plan=dict(enforcement_status='VERIFIED',authority=dict(status='APPROVED fixture'),slices=[])
+        q=Qualification(self.root/'qualification',json.dumps(plan).encode(),files=[f])
+        receipt=q.write()
+        with q.activate(PN):
+            self.assertEqual(PN.executable_problems(q.plan,receipt,[f]),[])
+            changed=dict(q.plan,slices=[dict(slice_id='UNAPPROVED')],_source_sha256='0'*64)
+            self.assertTrue(PN.executable_problems(changed,receipt,[f]))
+            for mutation in ('draft','reviewer','inventory'):
+                document=json.loads(json.dumps(q.document))
+                if mutation=='draft':document['status']='DRAFT'
+                elif mutation=='reviewer':document['parts'][0]['reviews'][0]['reviewer']['instance']=''
+                else:document['files'][str(f)]='0'*64
+                q.write(document=document)
+                with self.subTest(mutation=mutation):self.assertTrue(PN.executable_problems(q.plan,receipt,[f]))
+            q.write();q.checkpoint.unlink()
+            self.assertTrue(PN.executable_problems(q.plan,receipt,[f]))
 
 
 class CaseH_GeneratedSlices(Base):
@@ -544,11 +567,11 @@ class FailClosed(Base):
         with self.assertRaises(PN.Fatal):
             PN.snapshot(f)
 
-    def test_packet_hash_ignores_only_pilot_lines(self):
+    def test_packet_hash_requires_authenticated_pilot_metadata(self):
         f, g = self.root / 'p.md', self.root / 'q.md'
         f.write_text('# x\nGATE-MERGED: 1\nTASK_CODE: A\nREQUEUED: y\n')
         g.write_text('# x\nTASK_CODE: A\n')
-        self.assertEqual(self.phash(f), self.phash(g))
+        self.assertNotEqual(self.phash(f), self.phash(g))
 
 
 # ---------------------------------------------------------------- git helpers

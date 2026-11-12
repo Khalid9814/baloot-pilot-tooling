@@ -9,14 +9,16 @@ import importlib.util
 import io
 import json
 import os
+import stat
 from pathlib import Path
 import re
 import subprocess
 import tempfile
 import time
 import zlib
+import sys
 from urllib.parse import urlparse
-from plan_owner import Owner
+from plan_owner import Owner, CHAIN
 from plan_records import sha,HEX40
 from plan_heavy import gate_rows
 from merge_slot import required_green,review_pass
@@ -57,17 +59,37 @@ def retry_delay(stderr,attempt):
 
 class Provider:
     def __init__(self,plan,state,repo,merged=None,open_prs=None):
-        self.plan=plan;self.state=Path(state);self.repo=Path(repo);self.inputs={};self.memo={}
+        self.plan=plan;self.state=Path(state);self.repo=Path(repo);self.inputs={};self.memo={};self.known_prs={}
         self.owner=Owner(plan,lambda:self.file(Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))/'claude-ledger.md').decode(),
-                         lambda:self.file(Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))/'owner-answers.chain.tsv').decode())
+                         lambda:self.file(Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))/'owner-answers.chain.tsv').decode(),
+                         expected_head=lambda:CHAIN.checkpoint_head(CHAIN.checkpoint_path(Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))/'owner-answers.chain.tsv'),self.file))
         self.merged=merged if merged is not None else self.all_merged()
         self.open_prs=open_prs if open_prs is not None else self.api('pulls?state=open&per_page=100',pages=True)
-        self.no_light_codes=self.file(self.state/'no-light-gate-codes',missing=b'').decode().splitlines()
-        self.gate_rows=gate_rows(self.file(self.state/'heavy-gate-pass.tsv',missing=b'').decode(),self.archive)
+        self.no_light_codes=self.exclusion_policy()
+        self.gate_problems=[]
+        self.gate_rows=gate_rows(self.file(self.state/'heavy-gate-pass.tsv',missing=b'').decode(),self.archive,self.gate_problems)
+
+    def review_file(self,path):
+        path=Path(path)
+        raw=self.file(path,missing=b'')
+        if path.name in {'system.md','standing-lessons.md','review_publishers.py'}:
+            self.inputs['review-policy:'+path.name]=raw
+        return raw
+
+    def exclusion_policy(self):
+        from light_gate_policy import load_exclusions
+        try:
+            codes=load_exclusions(self.state/'no-light-gate-codes',self.file)
+            self.inputs['exclusions-valid']=b'1'
+            return codes
+        except (OSError,ValueError):
+            self.inputs['exclusions-valid']=b'0'
+            return None  # heavy evidence remains usable; no light waiver
 
     def file(self,path,missing=None):
         path=Path(path)
         if path.is_symlink():raise ValueError('symlinked evidence file')
+        if path.exists() and not stat.S_ISREG(path.stat().st_mode):raise ValueError('evidence file is not regular')
         if not path.exists() and missing is not None:raw=missing
         else:raw=path.read_bytes()
         self.inputs[str(path)]=raw
@@ -151,7 +173,11 @@ class Provider:
                 if memo.is_symlink():return None
                 record=json.loads(gzip.decompress(memo.read_bytes()))
                 if not isinstance(record,dict) or record.get('key')!=key or record.get('binding')!=binding:return None
+                # A refreshed inventory may change mutable prose on the same SHA.
+                if not pages and record.get('updated_at')!=pr.get('updated_at'):return None
                 raw=record['raw'].encode();value=json.loads(raw)
+                if not pages and isinstance(value,dict) and any(
+                        field in pr and value.get(field)!=pr[field] for field in ('title','body','updated_at')):return None
                 if pages:
                     if (not isinstance(value,list) or not value or
                         any(not isinstance(chunk,list) or len(chunk)!=100 for chunk in value[:-1]) or
@@ -162,21 +188,32 @@ class Provider:
                 self.inputs[key]=raw;self.memo[key]=value
                 return value
             raw=self.inputs[key]
-            record=dict(key=key,binding=binding,raw=raw.decode())
+            record=dict(key=key,binding=binding,updated_at=pr.get('updated_at'),raw=raw.decode())
             memo.parent.mkdir(parents=True,exist_ok=True)
-            with tempfile.NamedTemporaryFile(dir=memo.parent,delete=False) as tmp:
-                try:
-                    tmp.write(gzip.compress(json.dumps(record).encode()));tmp.close();os.replace(tmp.name,memo)
-                finally:
-                    Path(tmp.name).unlink(missing_ok=True)
+            import fcntl
+            from merged_inventory import prune
+            # Optional publication shares the inventory's nonblocking exclusion
+            # and storage bound; no API observation holds this lock.
+            with (memo.parent/'.inventory.lock').open('a') as lock:
+                try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                except BlockingIOError:return None
+                payload=gzip.compress(json.dumps(record).encode())
+                if len(payload)>32*1024*1024:return None
+                with tempfile.NamedTemporaryFile(dir=memo.parent,delete=False) as tmp:
+                    try:
+                        tmp.write(payload);tmp.close();os.replace(tmp.name,memo)
+                    finally:
+                        Path(tmp.name).unlink(missing_ok=True)
+                prune(memo.parent,memo)
         except (OSError,ValueError,TypeError,KeyError,AttributeError,EOFError,zlib.error):
             # A memo is optional; corrupt/unreadable records always fall back to gh.
             return None
 
     def git(self,*args):
-        # Git graph/diff evidence never executes repository hooks, textconv or external diff.
-        r=subprocess.run(['git','-c','core.hooksPath=/dev/null','-c','diff.external=',
-                          '-c','core.fsmonitor=false','-C',str(self.repo),*args],capture_output=True,text=True,timeout=120)
+        # Use the chooser/regate boundary, including its environment, replacement
+        # and graft protection and local configuration inspection.
+        r=subprocess.run([sys.executable,str(SUP/'pilot_git.py'),'-C',str(self.repo),*args],
+                         capture_output=True,text=True,timeout=120)
         self.inputs['git:'+json.dumps(args)]=json.dumps(dict(returncode=r.returncode,stdout=r.stdout,stderr=r.stderr)).encode()
         return r
 
@@ -228,9 +265,10 @@ class Provider:
             from merge_slot import review_reference
             review_reference(original,value['pr'])
             comments=self.api(f'issues/{value["pr"]}/comments?per_page=100',pages=True)
-            if value.get('verdict')!='PASS' or not source_pass(original,value['head'],value['model'],comments):
+            if value.get('verdict')!='PASS' or not source_pass(original,value['head'],value['model'],comments,state=self.state,api=self.api,
+                    read=self.review_file,packet_inventory=self.review_packet_inventory):
                 raise ValueError('translated review no longer PASS')
-            latest=latest_source(comments,value['head'],value['model'])
+            latest=latest_source(comments,value['head'],value['model'],read=self.review_file)
             if not latest or latest['id']!=original['id']:
                 raise ValueError('translated review superseded by later decision')
         if value.get('kind')=='pilot-merge-decision':
@@ -251,29 +289,36 @@ class Provider:
 
     def archive(self,path):
         p=Path(path);root=self.state/'gate-logs'
-        # Normalize the comparison only; file() must still inspect the original
-        # path so normalization cannot hide a symlinked evidence file.
-        if root.is_symlink() or p.parent.resolve()!=root.resolve() or not re.fullmatch(r'[0-9a-f]{64}\.log',p.name):
-            raise ValueError('gate archive outside content-addressed directory')
+        if root.is_symlink() or p.parent.resolve()!=root.resolve() or not re.fullmatch(r'[0-9a-f]{64}\.(?:log|manifest\.json)',p.name):raise ValueError('gate archive outside content-addressed directory')
         return self.file(p)
 
     def all_merged(self):
-        # Lesson 349: memoized per exact GitHub main head (one fresh call); the full closed-PR listing was re-paged
-        # on every merge-record attempt (every main tick) and, unlogged, drained the API budget.
-        head=self.api('branches/main',fresh=True).get('commit',{}).get('sha','')
-        if not isinstance(head,str) or not re.fullmatch(r'[0-9a-f]{40}',head):raise ValueError('GitHub main head unreadable')
-        memo=Path.home()/'.cache'/'baloot-merged'/f'plan-evidence-{head}.json.gz'
-        if memo.is_file() and not memo.is_symlink():
-            try:return json.loads(gzip.decompress(memo.read_bytes()))
-            except (ValueError,OSError):pass
-        rows=[p for p in self.api('pulls?state=closed&base=main&per_page=100',pages=True) if p.get('merged_at')]
-        memo.parent.mkdir(parents=True,exist_ok=True);tmp=memo.with_suffix(f'.{os.getpid()}');tmp.write_bytes(gzip.compress(json.dumps(rows).encode()));os.replace(tmp,memo)
-        return rows
+        branch=self.api('branches/main',fresh=True)
+        if not isinstance(branch,dict) or not isinstance(branch.get('commit'),dict):raise ValueError('malformed GitHub main branch')
+        head=branch['commit'].get('sha','')
+        from merged_inventory import inventory
+        def fetch(since):
+            rows=[];page=1
+            while True:
+                path='pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100&page='+str(page)
+                chunk=self.api(path,fresh=True)
+                from merged_inventory import validate
+                validate(chunk);rows.extend(chunk)
+                if len(chunk)>100:raise ValueError('malformed PR page')
+                if len(chunk)<100 or (since and min(r['updated_at'] for r in chunk)<since):return rows
+                page+=1
+                if page>10000:raise ValueError('merged inventory pagination bound')
+        result=inventory(Path.home()/'.cache/baloot-merged',head,fetch)
+        # Cache bytes used for completion are explicit replay inputs too.
+        self.inputs['merged-inventory']=json.dumps(result).encode()
+        return result
 
     def pr(self,n):
         p=dict(self.api('pulls/'+str(n)))
         # A TASK_CODE review is allowed for pre-plan/queue work; later plan PRs name the objective.
         p['pre_plan']=bool(p.get('created_at') and p['created_at']<'2026-11-11T08:05:41Z')
+        if not hasattr(self,'known_prs'):self.known_prs={}
+        self.known_prs[n]=p
         return p
 
     def changed_files(self,n):return [f['filename'] for f in self.api(f'pulls/{n}/files?per_page=100',pages=True)]
@@ -283,7 +328,7 @@ class Provider:
     def first_parent(self,head):return head in self.git('rev-list','--first-parent','origin/main').stdout.splitlines()
     def reverted(self,n):
         # Merged revert records are explicit; ambiguous/unparseable revert evidence keeps work open.
-        return any(re.search(r'(?im)^Reverts(?::)? (?:Khalid9814/baloot-platform)?#'+str(n)+r'(?:$|\s|\.)',p.get('body','')) for p in self.merged)
+        return any(re.search(r'(?im)^Reverts(?::)? (?:Khalid9814/baloot-platform)?#'+str(n)+r'(?:$|\s|\.)',(p.get('body') or '')) for p in self.merged)
 
     def ci_green(self,head):
         key='checks:'+head
@@ -292,15 +337,40 @@ class Provider:
             if r.returncode:raise ValueError('exact-head checks unreadable')
             self.inputs[key]=r.stdout
             required=self.api('rules/branches/main')
-            contexts={x['context'] for rule in required if rule.get('type')=='required_status_checks' for x in rule['parameters']['required_status_checks']}
-            self.memo[key]=required_green(r.stdout.decode(),contexts)
+            contexts=[x for rule in required if rule.get('type')=='required_status_checks' for x in rule['parameters']['required_status_checks']]
+            numbers={p['number'] for p in [*self.merged,*self.open_prs,*getattr(self,'known_prs',{}).values()] if (p.get('head',{}).get('sha') or p.get('headRefOid'))==head}
+            if len(numbers)!=1:raise ValueError('CI evidence has no unique PR identity')
+            self.memo[key]=required_green(r.stdout.decode(),contexts,state=self.state,head=head,pr=numbers.pop(),
+                                           read=lambda path:self.file(path,missing=b''))
         return self.memo[key]
+
+    def current_check_contract(self,pr,record,code):
+        from historical_checks import verify
+        frozen=verify(record.get('required_check_contract'),pr,code)
+        rules=self.api('rules/branches/main')
+        live=[x for rule in rules if rule.get('type')=='required_status_checks' for x in rule['parameters']['required_status_checks']]
+        if sorted(json.dumps(x,sort_keys=True) for x in live)!=sorted(json.dumps(x,sort_keys=True) for x in frozen):return False
+        ci=json.loads(self.file(self.state/f"ci-contract-{pr['number']}-{pr['head']['sha']}.json"))
+        return ci.get('task_required_contexts')==record['required_check_contract']['task_required_contexts']
+
+    def historical_ci_green(self,pr,record,code):
+        from historical_checks import verify
+        required=verify(record.get('required_check_contract'),pr,code)
+        head=pr['head']['sha'];key='checks:'+head
+        if key not in self.inputs:
+            result=subprocess.run(['bash',str(SUP/'checks-judge.sh'),head],capture_output=True,timeout=120)
+            if result.returncode:raise ValueError('historical exact-head checks unreadable')
+            self.inputs[key]=result.stdout
+        ci=json.loads(self.file(self.state/f"ci-contract-{pr['number']}-{head}.json"))
+        if ci.get('task_required_contexts')!=record['required_check_contract']['task_required_contexts']:raise ValueError('historical task contract changed')
+        return required_green(self.inputs[key].decode(),required,state=self.state,head=head,pr=pr['number'],read=lambda path:self.file(path,missing=b''))
 
     def independent_head(self,pr):
         text=self.api(f'issues/{pr["number"]}/comments?per_page=100',pages=True)
         # Include the exact local collector bytes in the snapshot inventory.
         self.file(self.state/'sup-reviewed',missing=b'')
-        return review_pass(self.state,pr['number'],pr['head']['sha'],text,self.file(self.state/'sup-reviewed',missing=b'').decode())
+        return review_pass(self.state,pr['number'],pr['head']['sha'],text,self.file(self.state/'sup-reviewed',missing=b'').decode(),
+                           api=self.api,read=self.review_file,packet_inventory=self.review_packet_inventory)
 
     def github_diff(self,pr):
         # For merged PRs use its actual base parent, never today's main three-dot head.
@@ -314,23 +384,30 @@ class Provider:
         from queue_registry import tasks
         return tasks(self)
 
-    def packet_paths(self,code,packet_raw=None):
-        # Live queue and retained taken packets are candidate metadata, not completion evidence.
+    def packet_scopes(self,code,expected_digest=None,packet_raw=None):
+        from packet_scope import parse_expected
         candidates=[self.state/'plan-packets'/f'{code}.md',*self.queue_inventory()] if packet_raw is None else []
-        raws=(self.file(path,missing=b'') for path in candidates) if packet_raw is None else [packet_raw]
-        paths=[]
-        for data in raws:
-            raw=data.decode()
-            if not re.search(r'^TASK_CODE: '+re.escape(code)+r'$',raw,re.M):continue
-            fields=re.findall(r'^EXPECTED_FILES: (\[.*\])$',raw,re.M)
-            if len(fields)>1:raise ValueError('duplicate packet scope')
-            if fields:
-                value=json.loads(fields[0])
-                if not isinstance(value,list) or not all(isinstance(p,str) for p in value):raise ValueError('packet paths not a list')
-                paths.append(value)
-        if not paths:return []
-        if any(set(p)!=set(paths[0]) for p in paths):raise ValueError('conflicting retained packet scopes')
-        return paths[0]
+        scopes=[]
+        raws=(self.file(path,missing=b'') for path in dict.fromkeys(candidates)) if packet_raw is None else [packet_raw]
+        for raw in raws:
+            if expected_digest is not None and sha(raw)!=expected_digest:continue
+            text=raw.decode()
+            codes=re.findall(r'^TASK_CODE:[ \t]*(.*?)$',text,re.M)
+            if code not in codes:continue
+            if codes!=[code]:raise ValueError('ambiguous retained packet identity')
+            # A registered historical packet with no canonical scope retains
+            # empty scope and can never borrow an unpinned completion fallback.
+            if packet_raw is not None and not re.search(r'^EXPECTED_FILES:',text,re.M):continue
+            paths,bad=parse_expected(text.splitlines())
+            if not paths or bad:raise ValueError('invalid retained packet scope: '+str(bad))
+            scopes.append((paths,sha(raw)))
+        if scopes and any(set(p)!=set(scopes[0][0]) for p,_ in scopes):
+            raise ValueError('conflicting retained packet scopes')
+        return scopes
+
+    def packet_paths(self,code,packet_raw=None):
+        scopes=self.packet_scopes(code,packet_raw=packet_raw)
+        return scopes[0][0] if scopes else []
 
     def allowed_answers(self,sid):
         # Branch-specific owners remain closed to other arbitrary words.
@@ -437,8 +514,9 @@ class Provider:
         if not records:raise ValueError('CLEAN report has no artifact/receipt binding')
         report=records[-1]
         a=json.loads(self.read(report['artifact']['url']));receipt=json.loads(self.read(report['receipt']['url']))
-        if (self.state/'audit-binding-invalid').exists():
-            invalid=json.loads(self.file(self.state/'audit-binding-invalid'))
+        invalid_raw=self.file(self.state/'audit-binding-invalid',missing=b'')
+        if invalid_raw:
+            invalid=json.loads(invalid_raw)
             if not isinstance(invalid,dict) or self.git('merge-base','--is-ancestor',invalid['main'],a['audited_sha']).returncode:
                 raise ValueError('outside merge voided binding; a new re-audit is required')
         return binding(self,release,report,a,receipt,TASKS/'audit'/a['run_id'],self.plan['execution_policy']['audit_scope'],expected_audit=expected_identity(self.plan))
@@ -454,8 +532,7 @@ class Provider:
         raw=self.read(reference['url'])
         if sha(raw)!=reference['sha256']:return False
         if not pr.get('pre_plan') and code in {s['slice_id'] for s in self.plan['slices']}:
-            callback=getattr(self,'agreement_check',None)
-            if callback is None:return False
+            callback=getattr(self,'agreement_check',None) or self.check_agreement
             s=next(s for s in self.plan['slices'] if s['slice_id']==code)
             path=self.state/'plan-packets'/f'{code}.md'
             bases=re.findall(r'^MEASURED_BASE: ([0-9a-f]{40})$',self.file(path).decode(),re.M)
@@ -486,8 +563,28 @@ class Provider:
                decision.get('author',{}).get('role')=='supervisor' and decision.get('successor') and decision.get('successor_regates') is True)
         return bool(valid)
 
+    def agreement_directory(self):
+        path=Path(getattr(self,'agreements',TASKS/'packet-agreements'))
+        self.inputs['agreement-root']=str(path).encode();return path
+
+    def task_document(self,source,digest):
+        from agreement_sources import read_tasks
+        raw=read_tasks(source,digest)
+        self.inputs['task-source:'+source]=raw
+        return raw
+
+    def check_agreement(self,s,path,base):
+        from plan_agreement import check
+        return check(self,s,path,base)
+
+    def amendment_proposals(self):
+        paths=sorted((self.state/'plan-amendments').glob('*.json'))
+        self.inputs['amendment-inventory']=json.dumps([str(p) for p in paths]).encode()
+        return [json.loads(self.file(p)) for p in paths]
+
     def queue_inventory(self):
-        paths=[*self.state.glob('priority-task.taken-*.md')]
+        paths=[*self.state.glob('priority-task.taken-*.md'),*self.state.glob('priority-task.inflight-*.md')]
+        if (self.state/'priority-task.md').exists():paths.append(self.state/'priority-task.md')
         for directory in ('priority-queue','dedicated-queue'):paths+=list((self.state/directory).glob('*.md'))
         self.inputs['queue-inventory']=json.dumps([str(p) for p in paths]).encode()
         return paths
@@ -496,3 +593,14 @@ class Provider:
         paths=sorted((self.state/'plan-splits').glob('*.json'))
         self.inputs['split-inventory']=json.dumps([str(p) for p in paths]).encode()
         return [json.loads(self.file(p)) for p in paths]
+
+    def scope_proposals(self):
+        paths=sorted((self.state/'plan-scopes').glob('*.json'))
+        self.inputs['scope-inventory']=json.dumps([str(p) for p in paths]).encode()
+        from plan_scope_resolution import scope_records
+        return scope_records(paths,self.file)
+
+    def review_packet_inventory(self):
+        paths=[*self.queue_inventory(),*sorted((self.state/'plan-packets').glob('*.md')),*sorted(self.state.glob('guidance-used-*.md')),*sorted((self.state/'review-output-blocks').glob('*.json'))]
+        self.inputs['review-packet-inventory']=json.dumps([str(p) for p in paths]).encode()
+        return paths

@@ -20,8 +20,14 @@ def function(name):
 
 def shell(d,code,functions=(),env=None):
     root=Path(d);(root/'sup').mkdir(exist_ok=True);(root/'sup/gh-status.sh').write_text('exit 1\n')
+    from sup.tests.c2_fixture_runtime import install
+    install(root/'sup')
+    for helper in ('publication_fence.py','primary_evidence.py'):(root/'sup'/helper).write_bytes((ROOT/'sup'/helper).read_bytes())
+    (root/'bin').mkdir(exist_ok=True)
+    command=root/'bin/gh'
+    command.write_text('#!/bin/bash\nif [[ "$*" == api*pulls/7 ]]; then echo \'{"state":"open","head":{"sha":"'+H1+'"}}\'; else echo "$*" >> "$CASE/mutations"; [[ "$*" != "pr edit "* ]] || touch "$CASE/label"; fi\n');command.chmod(0o755)
     pre='S='+repr(d)+'; D=$S; R=fixture/repo; pr=7; W=$S; LOG=$S/log; log() { echo "$*" >> "$LOG"; };\n'
-    return subprocess.run(['bash','-c',pre+'\n'.join(function(n) for n in functions)+'\n'+code],text=True,capture_output=True,env=dict(os.environ,**(env or {})),timeout=8)
+    return subprocess.run(['bash','-c',pre+'\n'.join(function(n) for n in functions)+'\n'+code],text=True,capture_output=True,env=dict(os.environ,CASE=d,PATH=str(root/"bin")+":"+os.environ["PATH"],**(env or {})),timeout=8)
 
 
 class Slot(unittest.TestCase):
@@ -86,19 +92,18 @@ gh() { if [[ "$*" == *"--json labels"* ]]; then [ "$3" = 8 ] && echo true || ech
             self.assertFalse((root/'slot-merge-intent-7.json').exists())
 
     def test_f029_actual_lost_put_response_repairs_journal_before_freeing_slot(self):
-        text=source();start=text.index('  if gh api -X PUT')
-        if '  slot_merge_intent "$pr" "$GATE_SHA"' in text:
-            start=text.index('  slot_merge_intent "$pr" "$GATE_SHA"')
+        text=source();start=text.index('  if (\n    flock -x 7',text.index('# Final guard refreshes'))
         end=text.index('\n  exit 0\nfi',start)+len('\n  exit 0')
         actual=text[start:end]
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);(root/'current').write_text('7 work')
             payload=dict(number=7,merged=True,head={'sha':H1},merge_commit_sha=MERGE)
-            code='''GATE_SHA='''+H1+'''
+            code='''D="$PILOT"
+GATE_SHA='''+H1+'''
 gh() { if [[ "$*" == *"-X PUT"* ]]; then return 1; elif [[ "$*" == *"--jq .merged"* ]]; then echo true; else echo "$PR_JSON"; fi; }
 '''+actual
             names=[n for n in ('slot_merge_intent','slot_merge_record','slot_merge_reconcile') if n+'()' in text]
-            p=shell(d,code,names,{'PR_JSON':json.dumps(payload)})
+            p=shell(d,code,names,{'PR_JSON':json.dumps(payload),'PILOT':str(ROOT)})
             self.assertEqual(p.returncode,0,p.stderr)
             self.assertFalse((root/'current').exists())
             self.assertTrue((root/'slot-merged-heads').exists())

@@ -25,7 +25,9 @@ class PlanScope(unittest.TestCase):
         self.plan = dict(seed.plan, slices=[self.s])
         self.before = json.dumps(self.plan, sort_keys=True)
         self.ledger = self.seed
-        self.owner = Owner(self.plan, lambda: self.ledger, lambda: self.chain)
+        self.checkpoint = self.f.state/'owner-checkpoint.json'
+        self.owner = Owner(self.plan, lambda: self.ledger, lambda: self.chain,
+                           expected_head=lambda: owner_chain.CHAIN.checkpoint_head(self.checkpoint))
         self.f.p.owner = self.owner
         self.set_records([])
         for agent in ('Codex', 'Claude'):
@@ -43,7 +45,10 @@ class PlanScope(unittest.TestCase):
 
     def set_records(self, records):
         self.ledger = self.seed+''.join(records)
-        self.chain = owner_chain.CHAIN.encode(owner_chain.CHAIN.inventory(self.ledger, self.plan))
+        rows = owner_chain.CHAIN.inventory(self.ledger, self.plan)
+        self.chain = owner_chain.CHAIN.encode(rows)
+        self.checkpoint.unlink(missing_ok=True)
+        owner_chain.CHAIN.record_checkpoint(self.checkpoint,rows[-1][3],'chat:offline-plan-scope-fixture')
 
     def scope(self):
         from plan_scope import effective_expected_files

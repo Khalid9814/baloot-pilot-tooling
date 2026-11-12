@@ -50,6 +50,7 @@ class Audit(unittest.TestCase):
             code = Path(td)
             for name in audit.CODE: (code/name).write_bytes((f.root/'code'/name).read_bytes())
             script = '''import sys,json
+from pathlib import Path
 sys.path.insert(0,sys.argv[1])
 from plan_evidence import Provider
 from plan_records import sha
@@ -58,6 +59,7 @@ url='https://github.com/Khalid9814/baloot-platform/issues/7#issuecomment-1'
 original=dict(id=1,html_url=url,issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/7',created_at='2026-11-11T00:00:00Z',updated_at='2026-11-11T00:00:00Z',user=dict(login='reviewer'),body='Codex autopilot pre-review (APPROVE) on head `'+head+'`\\nVERDICT: APPROVE')
 decision=dict(kind='pilot-review-decision',pr=7,head=head,model='Codex',verdict='PASS',source={'original':True})
 p=Provider.__new__(Provider)
+p.state=Path(sys.argv[1])/'state';p.state.mkdir();p.inputs={}
 p.source_comment=lambda ref: original if ref.get('original') else dict(body=json.dumps(decision))
 p.api=lambda *a,**kw:[original]
 assert p.published({})==decision

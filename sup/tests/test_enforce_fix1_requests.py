@@ -103,22 +103,28 @@ class RequestBoundaries(unittest.TestCase):
 
     def test_actual_lock_guard_put_sequence_serializes_reservation(self):
         import subprocess
-        text=(SUP.parent/'baloot.sh').read_text().splitlines()
-        locking='\n'.join(next(l for l in text if l.startswith(prefix)) for prefix in ['exec 9>','flock -n 9'])
-        put=next(l.strip()[3:] for l in text if l.strip().startswith('if gh api -X PUT ')).removesuffix('; then')
+        text=(SUP.parent/'baloot.sh').read_text();lines=text.splitlines()
+        locking='\n'.join(next(l for l in lines if l.startswith(prefix)) for prefix in ['exec 9>','flock -n 9'])
+        start=text.index('  if (\n    flock -x 7',text.index('# Final guard refreshes'))
+        end=text.index('; then',text.index('  ) 7>"$S/.claimlock.mutex"',start))+len('; then')
+        put=text[start:end]+'\n :\nelse exit 1; fi\n'
+        start=text.index('slot_merge_intent() {');end=text.index('\n}',start)+2
+        intent=text[start:end]
+
         with tempfile.TemporaryDirectory() as d:
             state=Path(d)/'state';state.mkdir()
-            script='D="$1"; W="$1"; S="$1/state"; R=fixture; pr=7; GATE_SHA='+('a'*40)+'; '+locking+'\nmerge_slot_yield() { echo guarded; read -r continue_merge; }; gh() { echo PUT >> "$D/events"; }; merge_slot_yield || exit 0; '+put
-            proc=subprocess.Popen(['bash','-c',script,'_',d],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+            script='D="$1"; W="$1"; S="$1/state"; R=fixture; pr=7; GATE_SHA='+('a'*40)+'; '+locking+'\n'+intent+'\nmerge_slot_yield() { echo guarded; read -r continue_merge; }; gh() { echo PUT >> "$W/events"; }; merge_slot_yield || exit 0; D="$2"; '+put
+            proc=subprocess.Popen(['bash','-c',script,'_',d,str(SUP.parent)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
             ctx=multiprocessing.get_context('spawn');parent,child=ctx.Pipe();worker=ctx.Process(target=reserve_child,args=(state,child))
             try:
                 self.assertEqual(proc.stdout.readline().strip(),'guarded')
-                worker.start();self.assertEqual(parent.recv(),'starting')
+                worker.start();self.assertTrue(parent.poll(5));self.assertEqual(parent.recv(),'starting')
                 early=parent.poll(.3)
                 out,err=proc.communicate('go\n',timeout=5);self.assertEqual(proc.returncode,0,err)
                 self.assertTrue(parent.poll(5));self.assertEqual(parent.recv(),'reserved')
                 self.assertFalse(early,'owner pause was reserved between final guard and actual PUT')
                 self.assertEqual((Path(d)/'events').read_text().strip(),'PUT')
+                self.assertEqual(json.loads((state/'slot-merge-intent-7.json').read_text()),dict(pr=7,head='a'*40))
                 worker.join(5);self.assertEqual(worker.exitcode,0)
             finally:
                 if proc.poll() is None:proc.kill();proc.wait()

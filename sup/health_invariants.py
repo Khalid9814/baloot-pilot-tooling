@@ -24,14 +24,8 @@ SKNANA_STALE_S = 45 * 60   # ap3-sync runs every ~5 min; 45 min without a refres
 
 def expected_deps():
     """Read the authoritative inventory, not another independently maintained list."""
-    source=Path(__file__).with_name('host-deps.sh').read_text()
-    loop=re.search(r'^for t in ([^;\n]+); do$',source,re.M)
-    if not loop:raise ValueError('canonical host tool inventory unreadable')
-    tools=set(shlex.split(loop[1]))
-    tools.update(re.findall(r'echo "([A-Za-z0-9._-]+) present"',source))
-    if not tools or any(not re.fullmatch(r'[A-Za-z0-9._-]+',t) for t in tools):
-        raise ValueError('invalid canonical host tool inventory')
-    return tools
+    from host_prerequisites import TOOLS
+    return set(TOOLS)
 
 
 def parse_deps(text):
@@ -66,6 +60,19 @@ def deps_alerts(local_text, remote_text, remote_age_s):
     diff=sorted(t for t in set(loc)|set(rem) if loc.get(t)!=rem.get(t))
     if diff:problems.append('host dependency parity broken: '+', '.join(
         f"{t} kW={loc.get(t,'unknown')} sknana={rem.get(t,'unknown')}" for t in diff))
+    # Legacy status rows remain readable during rollout; structured reports
+    # carry actual resolved paths and versions and are checked when published.
+    from host_prerequisites import compatible
+    for host,text in [('khalidWorks',local_text),('sknana',remote_text or '')]:
+        records=re.findall(r'^# HOST-DEPS: (.+)$',text,re.M)
+        if not records:problems.append(host+' structured dependency inventory missing')
+        if records:
+            try:
+                report=json.loads(records[0])
+                if len(records)!=1 or report.get('version')!=1 or set(report['tools'])!=expected:raise ValueError('inventory shape')
+                for name,row in report['tools'].items():
+                    if not isinstance(row,dict) or not row.get('path') or not compatible(name,row.get('version','')) or row.get('compatible') is not True or row.get('status')!=(loc if host=='khalidWorks' else rem).get(name):problems.append(host+' incompatible '+name)
+            except (ValueError,KeyError,TypeError):problems.append(host+' malformed structured dependency inventory')
     if problems:return {'host-deps':('CRIT','; '.join(problems))}
     if remote_age_s is not None and remote_age_s>SKNANA_STALE_S:
         return {'host-deps':('WARN',f'sknana host dependency list is {remote_age_s//60:.0f} min old; parity unverified')}
@@ -75,26 +82,19 @@ def deps_alerts(local_text, remote_text, remote_age_s):
 def bad_lessons(text):
     """Lessons start at '^<n>. ' with n greater than every earlier lesson number (a numbered list inside a lesson is a continuation).
     Returns [(n, text)] whose text, without the trailing '(YYYY-MM-DD)', is numeric-only or shorter than 40 characters."""
-    bad, cur_n, cur, top = [], None, [], 0
-    def flush():
-        if cur_n is not None:
-            t = re.sub(r"\s*\(\d{4}-\d{2}-\d{2}\)\s*$", "", " ".join(x.strip() for x in cur).strip())
-            if re.fullmatch(r"[\d\s.]*", t) or len(t) < 40:
-                bad.append((cur_n, t))
-    for ln in text.splitlines():
-        m = re.match(r"^(\d+)\.(?:\s+|$)(.*)$", ln)
-        if m and int(m.group(1)) > top:
-            flush()
-            cur_n, cur, top = int(m.group(1)), [m.group(2)], int(m.group(1))
-        elif cur_n is not None:
-            cur.append(ln)
-    flush()
+    from lesson_inventory import inventory,body
+    try:rows=inventory(text,validate_bodies=False)
+    except ValueError as error:return [('inventory',str(error))]
+    bad=[]
+    for n,text in rows:
+        try:body(text)
+        except ValueError:bad.append((n,text))
     return bad
 
 
 def lessons_alerts(path):
     try:
-        text = open(path, encoding="utf-8").read()
+        text = Path(path).read_text(encoding="utf-8")
     except OSError as e:
         return {"lessons-text": ("CRIT", f"standing lessons unreadable: {e}")}
     bad = bad_lessons(text)
@@ -214,20 +214,18 @@ def nochange_alerts(paths, now, state=None):
             actionable=[]
             for pr,row in recent['by_pr'].items():
                 if str(pr) not in opened or row['count']<2:continue
-                # Existing supervisor handled records are a per-PR incident boundary,
-                # never an authorization to resume or to merge.
-                handled=[p.stat().st_mtime for p in root.glob(f'ESCALATE-{pr}.handled*') if p.is_file() and not p.is_symlink()]
-                # Lesson 336: an owner CONTINUE decision (owner-continue-<pr>) restarts the PR's no-change count.
-                cont=root/f'owner-continue-{pr}'
-                if cont.is_file() and not cont.is_symlink():handled.append(cont.stat().st_mtime)
-                cutoff=max([since,*handled])
-                if cutoff>epoch:raise ValueError(f'future owner handling boundary for PR #{pr}')
-                after=module.collect([Path(p) for p in paths],now,hours=(epoch-cutoff)/3600)
-                count=after['by_pr'].get(str(pr),{}).get('count',0)
-                if count<2:continue
+                # Logs remain detection only. Authoritative repair transactions
+                # enforce the owner's stop; handled files and mtime cannot resume it.
+                try:from . import pr_lifecycle
+                except ImportError:import pr_lifecycle
+                central=pr_lifecycle.transact(root,int(pr),'state')
+                if not central['stopped']:
+                    alerts['nochange-owner-observation']=('WARN',f'log detector reports PR #{pr}; central confirmed epoch has {central["count"]} no-change rounds; detection cannot stop work')
+                    continue
+                cutoff=since;count=central['count']
                 actionable.append(str(pr));dest=root/f'ESCALATE-{pr}'
                 # Publish without check-then-truncate: preserve concurrent, specific
-                # prep/supervisor evidence. Shared stop transaction is a separate task.
+                # prep/supervisor evidence. The central claim-held stop remains authoritative.
                 fd,tmp=tempfile.mkstemp(prefix='.nochange-escalation-',dir=root)
                 try:
                     with os.fdopen(fd,'w') as f:
@@ -247,42 +245,25 @@ def nochange_alerts(paths, now, state=None):
         return {'nochange-telemetry':('WARN',f'no-change telemetry unavailable: {e}')}
 
 
-def check(now=None):
-    now = now or time.time()
-    alerts = {}
-    def observe(key,reader):
-        # A failed invariant cannot discard earlier results or prevent later
-        # observers from running. Each source retains its own incident key.
-        try:alerts.update(reader())
-        except Exception as exc:  # noqa: BLE001 - observation failures alert only
-            alerts[key]=('CRIT',f'health observation failed: {type(exc).__name__}: {exc}')
-    try:
-        report = subprocess.run(["bash", A + "/sup/host-deps.sh"], capture_output=True, text=True, timeout=60)
-        if report.returncode:raise ValueError(f'host dependency producer failed rc={report.returncode}')
-        loc = report.stdout
-        rf = S + "/host-deps-sknana.txt"
-        rem = open(rf).read() if os.path.exists(rf) else ""
-        age = int(now - os.path.getmtime(rf)) if rem else None
-        alerts.update(deps_alerts(loc, rem, age))
-    except Exception as e:  # noqa: BLE001
-        alerts["host-deps"] = ("CRIT", f"host dependency check failed: {type(e).__name__}")
-    observe('lessons-text',lambda:lessons_alerts(A + "/rules/standing-lessons.md"))
-    observe('ledger-chain',ledger_alerts)
-    observe('enforcement-health',lambda:plan_alerts(S))
-    # watchdog.py loads this file by spec; that does not add sup/ to sys.path.
-    sup_path = str(Path(__file__).resolve().parent)
-    if sup_path not in sys.path:
-        sys.path.insert(0, sup_path)
+def check(now=None,publish=None):
+    now=now or time.time()
+    sup_path=str(Path(__file__).resolve().parent)
+    if sup_path not in sys.path:sys.path.insert(0,sup_path)
+    from observation_budget import collect
+    def deps():
+        report=subprocess.run(['bash',A+'/sup/host-deps.sh'],capture_output=True,text=True,timeout=.5)
+        if report.returncode:raise ValueError('dependency producer failed')
+        remote=Path(S)/'host-deps-sknana.txt'
+        return deps_alerts(report.stdout,remote.read_text() if remote.exists() else '',now-remote.stat().st_mtime if remote.exists() else None)
     def agreements():
         from agreement_producer import wait_alerts
         return wait_alerts(S,now)
-    observe('agreement-health',agreements)
-    try:
-        alerts.update(results_alerts(TASKS, S + "/sup-results-seen"))
-    except Exception as e:  # noqa: BLE001
-        alerts["unread-results"] = ("WARN", f"result-file check failed: {type(e).__name__}")
-    observe('nochange-telemetry',lambda:nochange_alerts([A + "/baloot-log.txt", S + "/sknana-log.txt"], datetime.fromtimestamp(now, timezone.utc), state=S))
-    return alerts
+    return collect([
+        ('host-deps',deps),('lessons-text',lambda:lessons_alerts(A+'/rules/standing-lessons.md')),
+        ('ledger-chain',ledger_alerts),('enforcement-health',lambda:plan_alerts(S)),
+        ('agreement-health',agreements),('unread-results',lambda:results_alerts(TASKS,S+'/sup-results-seen')),
+        ('nochange-telemetry',lambda:nochange_alerts([A+'/baloot-log.txt',S+'/sknana-log.txt'],datetime.fromtimestamp(now,timezone.utc),state=S))
+    ],budget=.6,publish=publish)
 
 
 if __name__ == "__main__":

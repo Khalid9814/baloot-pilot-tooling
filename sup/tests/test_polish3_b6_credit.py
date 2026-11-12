@@ -1,5 +1,6 @@
 """Environment accounting after a chained, incident-bound owner continuation."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -16,8 +17,12 @@ class ContinuedCredit(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
         self.root=Path(self.tmp.name); self.state=self.root/'baloot-state'; self.state.mkdir()
         (self.root/'sup').mkdir()
-        for name in ('plan_owner.py','plan_records.py','owner-ledger-chain.py'):
+        for name in ('plan_owner.py','plan_records.py','plan_branches.py','owner-ledger-chain.py'):
             shutil.copyfile(ROOT/'sup'/name,self.root/'sup'/name)
+        from shutil import copyfile
+        (self.root/'sup').mkdir(exist_ok=True)
+        for helper in ('plan_owner.py','plan_records.py','plan_branches.py','owner-ledger-chain.py','pr_lifecycle.py','owner_continuation.py','resource-lifetime.sh','resource_lifetime.py','lease-publish.py','claim_identity.py','primary_evidence.py','publication_fence.py'):
+            copyfile(ROOT/'sup'/helper,self.root/'sup'/helper)
         self.stop=self.state/'ESCALATE-7.handled-owner-continue'; self.stop.write_text('7 nochange-owner evidence-7.md\n')
         self.counter=self.state/'nochange-real-7'; self.counter.write_text('2\n')
         self.marker=self.state/'owner-continue-7'; self.marker.write_text('5\n')
@@ -28,11 +33,12 @@ class ContinuedCredit(unittest.TestCase):
         self.script.write_text((ROOT/'sup/env-credit.sh').read_text().replace('/home/khalid/work/baloot-autopilot3',str(self.root)))
 
     def env(self, *, wrong=False, revoke=False, broken=False, renew=False):
-        digest=hashlib.sha256(self.stop.read_bytes()).hexdigest()
-        question=f'Continue #7 after nochange-owner incident sha256={"b"*64 if wrong else digest} at round 5?'
+        digest=hashlib.sha256(hashlib.sha256(self.stop.read_bytes()).hexdigest().encode()).hexdigest()
+        question=f'Continue repairs for Khalid9814/baloot-platform #7 after checkpoint=6 for 1 additional rounds incident sha256={"b"*64 if wrong else digest}?'
+        self.marker.write_text(json.dumps(dict(operation='continue',repo='Khalid9814/baloot-platform',pr=7,checkpoint=6,allowance=1,incident_sha256=digest,evidence_url='ledger:2026-11-12T01:01:00Z' if renew else 'ledger:2026-11-12T01:00:00Z')))
         row=f'- 2026-11-12T01:00:00Z OWNER chat CONTINUE-7-{digest} Question: «{question}» Answer verbatim: «yes»\n'
         if revoke or renew: row+=f'- 2026-11-12T01:01:00Z OWNER chat CONTINUE-7-{digest} Question: «{question}» Answer verbatim: «{"no" if revoke else "yes"}»\n'
-        env=dict(os.environ,**owner_fixture.write(self.root,row))
+        env=dict(os.environ,**owner_fixture.write(self.root,row));env['BALOOT_OWNER_LEDGER']=env['LEDGER']
         if broken:(self.root/'chain.tsv').write_text('broken chain\n')
         return env
 

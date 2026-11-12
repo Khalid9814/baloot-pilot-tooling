@@ -74,3 +74,36 @@ def configure(config, flow, workspace=None, docs=False):
     config['flow_flags'] = flags
     config.update(surface(config))
     return config
+
+from contextlib import contextmanager
+@contextmanager
+def private_dependencies(config,directory):
+    """Independent inodes, retained only for the worker lifetime (no copy hardlinks)."""
+    import shutil
+    directory=Path(directory);directory.mkdir(parents=True,exist_ok=False)
+    mounts=[]
+    try:
+        for i,name in enumerate(config['dependency_trees']):
+            target=directory/str(i)
+            shutil.copytree(name,target,symlinks=True,copy_function=shutil.copy2)
+            mounts.append(dict(kind='bind',source=str(target),target=name))
+        yield mounts
+    finally:shutil.rmtree(directory)
+
+
+def database_capability(workspace,repo):
+    """The supervisor alone writes this record in the read-only run parent."""
+    import os,stat
+    from urllib.parse import quote
+    w=Path(workspace).resolve();repo=Path(repo).resolve();path=w/'disposable-db.json'
+    if not path.exists():return None
+    if path.is_symlink() or repo!=w/'repo' or path.stat().st_uid!=os.getuid():raise ValueError('unowned DB capability')
+    row=json.loads(path.read_text());directory=Path(row['directory']);port=row['port'];database=row['database']
+    if (row.get('version')!=1 or row.get('workspace')!=str(w) or row.get('owner_uid')!=os.getuid() or
+        type(port) is not int or not 1024<port<65536 or not __import__('re').fullmatch('baloot_tmp_prep[0-9]+',database) or
+        directory.is_symlink() or directory.parent!=w or directory.name not in ('pgsocket','pg')):raise ValueError('DB capability outside owned disposable run')
+    sock=directory/('.s.PGSQL.'+str(port));st=sock.stat()
+    if not stat.S_ISSOCK(st.st_mode) or st.st_uid!=os.getuid():raise ValueError('owned DB socket unavailable')
+    return dict(mounts=[dict(kind='ro-bind',source=str(sock),target=str(sock))],environment={
+        'DATABASE_URL':f'postgresql://baloot_ci:baloot_ci@localhost:{port}/{database}?host='+quote(str(directory),safe='')+'&schema=public',
+        'PGHOST':str(directory),'PGPORT':str(port),'PGDATABASE':database,'PGUSER':'baloot_ci','BALOOT_REAL_DB_TESTS':'1','BALOOT_DISPOSABLE_DATABASE':'1'})

@@ -30,6 +30,12 @@ class P2(unittest.TestCase):
         guard=load('ensure-plan-token.py')
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);state=root/'state';(state/'plan-splits').mkdir(parents=True)
+            from sup.tests import owner_fixture
+            owners=root/'owners';owners.mkdir();owner_env=owner_fixture.write(owners)
+            tasks=root/'tasks';tasks.mkdir()
+            (tasks/'claude-ledger.md').write_bytes((owners/'ledger').read_bytes())
+            (tasks/'owner-answers.chain.tsv').write_bytes((owners/'chain.tsv').read_bytes())
+            owner_env['PILOT_EVIDENCE_TASKS']=str(tasks)
             parent=dict(slice_id='P',kind='PR',order=1,objective='same',expected_files=['a','b'],status='TODO')
             children=[dict(parent,slice_id='A',order=1.001,expected_files=['a']),dict(parent,slice_id='B',order=1.002,expected_files=['b'])]
             receipt=dict(kind='PURE_SPLIT',author={'role':'supervisor'},parent='P',objective='same',children=children,
@@ -42,11 +48,11 @@ class P2(unittest.TestCase):
             plan=root/'plan.json';plan.write_text(json.dumps(dict(slices=[parent],execution_policy={'completion_records':True})))
             title=root/'title';title.write_text('(A)');body=root/'body';body.write_text('Description')
             args=argparse.Namespace(code='A',title=str(title),body=str(body),plan=str(plan),state=str(state),repo=str(root),completions=str(root/'completions'))
-            with patch('argparse.ArgumentParser.parse_args',return_value=args),patch.object(Provider,'read',return_value=raw):guard.main()
+            with patch.dict(os.environ,owner_env),patch('argparse.ArgumentParser.parse_args',return_value=args),patch.object(Provider,'read',return_value=raw):guard.main()
             self.assertIn('TASK_CODE: (A)',body.read_text())
             # An edited child cannot acquire identity from the proposal alone.
             proposal['children'][0]['objective']='unapproved';(state/'plan-splits/A.json').write_text(json.dumps(proposal))
-            with patch('argparse.ArgumentParser.parse_args',return_value=args),patch.object(Provider,'read',return_value=raw),self.assertRaises(ValueError):guard.main()
+            with patch.dict(os.environ,owner_env),patch('argparse.ArgumentParser.parse_args',return_value=args),patch.object(Provider,'read',return_value=raw),self.assertRaises(ValueError):guard.main()
 
     def test_G081_mutation_during_override_cannot_mint_receipt(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -13,7 +13,7 @@ class Decisions(unittest.TestCase):
         f=fixture_chain.OwnerChain();f.setUp()
         ledger=f.ledger+''.join(f'- 2026-11-12T00:00:{i:02}Z OWNER chat {block}\n' for i,block in enumerate(entries))
         plan=dict(f.plan,slices=list(slices));chain=fixture_chain.CHAIN.encode(fixture_chain.CHAIN.inventory(ledger,plan))
-        return Owner(plan,lambda:ledger,lambda:chain)
+        return Owner(plan,lambda:ledger,lambda:chain,expected_head=fixture_chain.CHAIN.decode(chain)[-1][3])
 
     def row(self,second=0,**kw):return dict(evidence_url=f'ledger:2026-11-12T00:00:{second:02}Z',**kw)
 
@@ -53,7 +53,7 @@ class Decisions(unittest.TestCase):
             else:
                 answers=[re.search(r'Answer verbatim: «([^«»]+)»',blocks[i])[1] for i in [1,0]]
             item=dict(slice_id=sid,kind='OWNER',owner_answer={f'Q{i+1}':'«'+a+'»' for i,a in enumerate(answers)})
-            o=Owner(dict(f.plan,slices=[item]),lambda:f.ledger,lambda:f.text)
+            o=Owner(dict(f.plan,slices=[item]),lambda:f.ledger,lambda:f.text,expected_head=f.rows[-1][3])
             result=o.answer(sid,dict(evidence_url='ledger:'+stamp))
             self.assertEqual(len(result['points']),len(answers))
             self.assertEqual([p['answer'] for p in result['points'].values()],answers)
@@ -69,7 +69,7 @@ class Decisions(unittest.TestCase):
     def test_G123_partial_history_and_later_refusal_are_not_adoption(self):
         f=fixture_chain.OwnerChain();f.setUp()
         item=dict(slice_id='OWN-HISTORY-CONFIRM',kind='OWNER')
-        o=Owner(dict(f.plan,slices=[item]),lambda:f.ledger,lambda:f.text)
+        o=Owner(dict(f.plan,slices=[item]),lambda:f.ledger,lambda:f.text,expected_head=f.rows[-1][3])
         with self.assertRaises(ValueError):o.answer(item['slice_id'],dict(evidence_url='ledger:2026-11-10T23:25:18Z'))
         import json,re
         econ=json.loads(f.rows[0][4]);answers=re.findall(r'-> OWNER: «([^«»]+)»',econ)

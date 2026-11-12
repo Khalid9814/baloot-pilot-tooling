@@ -22,6 +22,7 @@ class GeneratedMerge(unittest.TestCase):
             git('checkout','-q','main');f.write_text('main\n');git('commit','-qam','main');git('update-ref','refs/remotes/origin/main','HEAD')
             git('checkout','-q','work')
             shell='''source "$1/premerge.sh"
+INTEGRATION_SCOPE='["packages/game-protocol/generated/out.json"]'
 COUNT="$2/count"
 regen_generated() { echo invoked >> "$COUNT"; echo generated > packages/game-protocol/generated/out.json; git add -- packages/game-protocol/generated/out.json; }
 premerge_main

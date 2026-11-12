@@ -35,10 +35,13 @@ codeql_state() { echo none; }
 merge_check_evidence() { # exact head, failed TSV rows -> bounded failure logs
   local head=$1 bad=$2 name status conclusion url id logs cmd fetched=0
   local fetch_args=()
+  local log_status=${3:-${W:-$S}/ci-log-status.json} meta available
+  local status_rows; status_rows=$(mktemp) || return 1
   echo "Merge gate failures on exact head $head:"
-  while IFS=$'\t' read -r name status conclusion url; do
+  while IFS=$'\t' read -r name status conclusion url meta; do
     [ -n "$name" ] || continue
     printf '%s\n' "## $name $conclusion $url"
+    available=false
     cmd=""
     if [[ "$url" =~ ^https://github.com/$R/actions/runs/[0-9]+/job/([0-9]+) ]]; then
       id=${BASH_REMATCH[1]}; cmd="gh run view -R $R --job $id --log-failed"
@@ -48,10 +51,12 @@ merge_check_evidence() { # exact head, failed TSV rows -> bounded failure logs
       fetch_args=("$id")
     else
       echo "Failure logs unavailable from this provider; inspect $url and reproduce the failed check's workflow command on $head."
+      printf '%s\tfalse\n' "$name" >> "$status_rows"
       continue
     fi
     if [ "$fetched" -ge 4 ]; then
       printf '%s\n' "Failure logs unavailable in bounded collection; retrieve with: $cmd"
+      printf '%s\tfalse\n' "$name" >> "$status_rows"
       continue
     fi
     fetched=$((fetched+1))
@@ -59,14 +64,25 @@ merge_check_evidence() { # exact head, failed TSV rows -> bounded failure logs
     if [ "$?" != 0 ] || [ -z "$logs" ]; then
       printf '%s\n' "Failure logs unavailable; retrieve with: $cmd" "$logs" | tail -80
     else
+      available=true
       printf '%s\n' "$logs" | tail -160
       printf '%s\n' "Full failure logs: $cmd (reproduce the failing step command from these logs on $head)."
     fi
+    printf '%s\t%s\n' "$name" "$available" >> "$status_rows"
   done <<< "$bad"
+  python3 - "$head" "$status_rows" "$log_status" <<'LOGSTATUS'
+import json,sys
+from pathlib import Path
+rows=[line.rsplit('\t',1) for line in Path(sys.argv[2]).read_text().splitlines()]
+Path(sys.argv[3]).write_text(json.dumps(dict(head=sys.argv[1],jobs=[dict(name=n,available=v=='true') for n,v in rows])))
+LOGSTATUS
+  rm -f "$status_rows"
 }
 
 merge_gate() { # pr branch
   local pr=$1 br bs q id st cq info
+  local _decision_current=1
+  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then bash "$D/sup/decision-sync.sh" || _decision_current=0; fi
   # Read branch and sha together, fresh; a transient API failure must never dispatch on the wrong ref (it once hit main).
   info=$(gh pr view "$pr" -R "$R" --json headRefName,headRefOid --jq '"\(.headRefName) \(.headRefOid)"' 2>/dev/null)
   br=${info%% *}; GATE_SHA=${info##* }
@@ -120,7 +136,7 @@ merge_gate() { # pr branch
   # Lesson 114/223 (owner chat 2026-11-09T15:57:53Z «اعتمد التخطي الدائم», claude-ledger 2026-11-11T02:23:25Z; #1527 c6744629902 is context only): the trial is permanent while this decision file exists.
   local _perm=0; [ -s "$S/merge-gate-github-authoritative" ] && { _perm=1; _trial=1; }
   local _gmode="local full gate (devtools/gate.py) passed on this sha"
-  if [ ! -e "$S/regate-$pr" ] && { [ -e "$S/github-ci-only-$pr" ] || [ "$_trial" = 1 ]; }; then
+  if [ ! -e "$S/regate-$pr" ] && { { [ "$_decision_current" = 1 ] && [ -e "$S/github-ci-only-$pr" ]; } || [ "$_trial" = 1 ]; }; then
     # Owner exception (#1527 c6699296350): this PR's heavy lanes are judged by GitHub CI (required + every reported check on the
     # exact head, verified below/at merge); the local full gate is not re-run in the merge slot. Whitespace stays local.
     git -C "$W/repo" diff --check origin/main...HEAD > /dev/null || { log "PR #$pr merge held: git diff --check failed"; return 1; }
@@ -256,18 +272,17 @@ PYMODE
   if [ -n "$_bad" ]; then
     merge_check_evidence "$GATE_SHA" "$_bad" > "$_ev2"
     log "PR #$pr merge held: $(printf '%s\n' "$_bad" | wc -l) reported check(s) not successful on ${GATE_SHA:0:8}"
+    if python3 "$D/sup/check_log_status.py" "$S" "$pr" "$GATE_SHA" "$W/ci-log-status.json"; then return 1; fi
     send_back checks "$_ev2" "$GATE_SHA"; return 2
   fi
   # skipped/neutral never satisfies a required context; everything is completed here, so a missing/skipped required job is final
-  local _rq _rqbad=""
-  while IFS= read -r _rq; do
-    [ -n "$_rq" ] || continue
-    printf '%s\n' "$_cr" | awk -F'\t' -v n="$_rq" '(substr($1, length($1) - length(n) - 2) == " / " n) && $3 == "success" {f=1} END {exit !f}' || _rqbad="$_rqbad $_rq"
-  done <<< "$(echo "$REQUIRED" | jq -r '.[]' 2>/dev/null)"
-  if [ -n "$_rqbad" ]; then
-    echo "Merge gate: required context(s) without a success on completed head ${GATE_SHA:0:8}:$_rqbad" > "$_ev2"
-    log "PR #$pr merge held: required context(s) without success on ${GATE_SHA:0:8}:$_rqbad; sent back"
-    send_back checks "$_ev2" "$GATE_SHA"; return 2
+  if ! printf '%s\n' "$_cr" | python3 -c 'import json,sys;sys.path.insert(0,sys.argv[1]);from merge_slot import required_green;sys.exit(0 if required_green(sys.stdin.read(),json.loads(sys.argv[2])) else 1)' "$D/sup" "$REQUIRED"; then
+    log "PR #$pr required producer-bound contexts incomplete; waiting"; return 1
+  fi
+  # Exact-head execution and applicability are shared with completion/final PUT.
+  if ! printf '%s\n' "$_cr" | python3 "$D/sup/ci_contract.py" check --state "$S" --pr "$pr" --head "$GATE_SHA" --required "$REQUIRED"; then
+    log "PR #$pr gate: Ready execution, controlled-rerun or applicability proof incomplete; waiting"
+    return 1
   fi
   # deep review 2026-11-08: current base compatibility, re-read here (the slot read it before a possibly long gate)
   local _ms _bh
@@ -285,7 +300,7 @@ PYMODE
 |---|---|---|---|
 | 1 | Independent non-author review (Claude cloud reviewer) on this exact sha | PASS | $rvurl |
 | 2 | Codex bot on this sha; bot threads answered and resolved | PASS | $_botnote |
-| 3 | Every required context of ruleset (live) succeeded on this sha: $(echo "$REQUIRED" | jq -r 'join(", ")' 2>/dev/null) | PASS | PR checks |
+| 3 | Every required context of ruleset (live) succeeded on this sha: $(echo "$REQUIRED" | jq -r 'map(if type=="object" then .context else . end)|join(", ")' 2>/dev/null) | PASS | PR checks |
 | 4 | Every other reported check run on this sha completed: $_okc success, $_skc skipped/neutral (non-required only), 0 failed, 0 running, of $_total | PASS | check-runs API on $GATE_SHA |
 | 5 | Local Baloot gate | PASS | $_gmode |
 | 6 | Mergeable and 0 commits behind main (re-checked just now); overlap check clear | PASS | mergeable=$_ms behind_by=$_bh |

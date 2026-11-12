@@ -168,6 +168,25 @@ class AuthoredRuntime(unittest.TestCase):
         (self.root / 'data.json').write_text(json.dumps(self.data))
         gh = self.bin / 'gh'
         gh.write_text(gh.read_text().replace('elif "/check-runs?" in path:pass', 'elif "/statuses?" in path:pass\nelif "/check-runs?" in path:pass'))
+        AuthoredRuntime.qualify_review(self)
+
+    def qualify_review(self):
+        from sup.tests import review_fixture
+        def api(endpoint,pages=False):
+            if endpoint=='pulls/7':return self.pr
+            if endpoint.startswith('pulls/7/comments'):return []
+            if endpoint.startswith('issues/7/comments'):return self.data['head_comments']
+            if endpoint.startswith('issues/comments/'):
+                cid=endpoint.split('/')[-1]
+                return next(c for c in self.comments.values() if str(c['id'])==cid)
+            raise ValueError(endpoint)
+        review_fixture.install(self.state,self.data['head_comments'][0],7,self.head,
+                               comments=self.data['head_comments'],metadata=self.pr,api=api,context='CI (pull_request) / quality')
+        (self.root/'data.json').write_text(json.dumps(self.data))
+        gh=self.bin/'gh';text=gh.read_text()
+        if 'elif "/pulls/7/comments"' not in text:
+            text=text.replace('elif "/pulls/7" in path:', 'elif "/pulls/7/comments" in path:print("[]")\nelif "/pulls/7" in path:')
+            gh.write_text(text)
 
     def producer_cli(self):
         return subprocess.run([sys.executable, str(SUP / 'merge_record.py'), '--produce', '--state', str(self.state),

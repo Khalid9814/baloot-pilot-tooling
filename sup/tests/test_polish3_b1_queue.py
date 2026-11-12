@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import unittest
 
+from sup.tests.c2_fixture_runtime import effective
 from sup.tests.test_polish3_b1_prep import PREP, Prep, function
 
 
@@ -25,6 +26,7 @@ echo '2026-11-12T00:00:00Z dry run SCOPE_OK' > "$CASE/state/packet-ok/$h"
         return '\n'.join(function(name) for name in ('queue_publish', 'rq_dir', 'packet_admit', 'packet_reserve'))
 
     def gate_setup(self, action):
+        (self.root / 'tools/sup/queue_readiness.py').write_text('raise SystemExit(0)\n') # readiness is qualified by c3; this fixture exercises additive observation rollback
         (self.root / 'tools/sup/queue-gate.sh').write_text('#!/bin/bash\n'+action+'\n')
         packet = self.root / 'state/priority-queue/item.md'
         packet.write_text('# PRIORITY TASK\nTASK_CODE: TASK\nEXPECTED_FILES: [source]\n')
@@ -41,7 +43,7 @@ packet_reserve "$S/priority-queue/item.md"
         p = self.reserve("echo 'GATE-MERGED: 123 456' >> \"$1\"; exit 1")
         self.assertNotEqual(p.returncode, 0)
         returned = self.root / 'state/priority-queue/item.md'
-        self.assertIn('GATE-MERGED: 123 456', returned.read_text())
+        self.assertIn('GATE-MERGED: 123 456',effective(returned,self.root/'state'))
         self.assertIn('EXPECTED_FILES: [source]', returned.read_text())
         self.assertFalse(list((self.root / 'state').glob('priority-task.inflight-*')))
 

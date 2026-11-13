@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/sup/landed_entry.py" "$0" "$@" ;;
+esac
 # review finding 11: one clean-runs at a time per host (several slots may start it in the same second)
 exec 8>/tmp/baloot-clean-runs.lock; flock -n 8 || exit 0
 # Periodic cleanup (owner request 2026-10-23): free disk from finished autopilot run dirs. Run by baloot.sh every 30 min.

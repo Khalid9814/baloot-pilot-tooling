@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Supervisor full check for one PR: review.sh + 5 validators + openapi yaml/json content check vs main.
 # usage: bash sup/fullcheck.sh N   (output to stdout; run in background)
 set -u

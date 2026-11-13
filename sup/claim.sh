@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Baloot port (one pilot, two hosts), runs ON khalidWorks: atomic PR claim shared by every slot on both hosts.
 # Usage: claim.sh claim <pr> <host> <pid> | claim.sh release <pr> [<host> <pid>]
 # Deep review 2026-11-08: (1) claim and release are serialized by a mutex (two slots could both judge a lock stale, and one

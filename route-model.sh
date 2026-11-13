@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/sup/landed_entry.py" "$0" "$@" ;;
+esac
 # Review-model routing (owner 2026-10-30): sensitive PRs -> gpt-6.1-sol, everything else -> gpt-6.1-terra. Writers stay gpt-6-luna.
 # Usage: route-model.sh <repo-dir>   prints the model name; reason goes to stderr. Fails safe: any doubt -> sol.
 SOL=gpt-6.1-terra; TERRA=gpt-6.1-terra  # OWNER 2026-11-03 ~08:50Z: sol stopped completely (token cost); every review uses terra

@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Lesson 182 (#1707 merge held 13:09Z: the overlap stack named the TASK FLAKY-FIX-1 but not its PR number, because the PR was opened
 # by hand; lesson 149 relied on the supervisor remembering to re-register). Mechanical: for every overlap stack, every open PR whose
 # title carries "(TASK)" for one of the stack's tasks is added to that stack's prs (via sup/add-stack.sh, the only writer, lesson 144).

@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/sup/landed_entry.py" "$0" "$@" ;;
+esac
 # Supervisor 2026-10-25: publish the original local pre-review APPROVE for merged PRs whose receipt reused it unposted.
 R=Khalid9814/baloot-platform; B=/home/khalid/work/baloot-autopilot3/baloot-runs
 for pr in "$@"; do

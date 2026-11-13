@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Lesson 135 (ROOTFIX6-A stopped SCOPE_UPDATE_REQUIRED three times: missing CI consumer, then the execution-plan/ci-parity registration):
 # before the supervisor queues a hand-written packet, a read-only Codex dry run on fresh main lists every repository rule that would need
 # a path outside EXPECTED_FILES. Usage: sup/packet-dryrun.sh <packet.md>

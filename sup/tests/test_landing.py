@@ -48,6 +48,8 @@ class Landing(unittest.TestCase):
             if kind=='directory':path.mkdir()
             else:path.touch()
         for name in land.COMPANION_OUTPUT_DIRS:(self.stage/'codex-tasks'/name).mkdir(exist_ok=True)
+        for name in ('code_generation.py','pr_lifecycle.py'):
+            shutil.copy2(SUP/name,self.stage/'baloot-autopilot3/sup'/name)
         self.sync=self.root/'commands'
 
     def cleanup(self):

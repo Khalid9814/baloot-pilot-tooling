@@ -56,7 +56,7 @@ def prepare_fixture(fixture):
     for name in land.RUNTIME_DIRS:(pilot/name).mkdir()
     for name in land.RUNTIME_FILES:
         target=pilot/name;target.parent.mkdir(parents=True,exist_ok=True);target.touch()
-    for name in ('landing.py','run-landed.py'):shutil.copy2(SUP/name,pilot/'sup'/name)
+    for name in ('landing.py','run-landed.py','code_generation.py','pr_lifecycle.py'):shutil.copy2(SUP/name,pilot/'sup'/name)
     # Script bodies are inert probes; every launcher and mount path is real.
     probe='''import os
 from pathlib import Path

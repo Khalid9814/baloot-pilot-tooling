@@ -1,3 +1,8 @@
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/sup/landed_entry.py" "$0" "$@" ;;
+esac
 # Sourced by gate.sh (owner 2026-11-02 ~20:30Z: «نخفف الضغط»). Two things:
 # 1. gate_summary: a SHORT file (<= 200 lines) per gate run: one line per command (PASS/FAIL/INFRA + duration),
 #    and for each failure only its first 15 and last 25 output lines, plus the path of the full log. Agents read it first.

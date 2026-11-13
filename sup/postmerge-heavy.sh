@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Lesson 237 (plan v50 postmerge_heavy_rule): the ONE executor of a POSTMERGE-HEAVY-<pr> check. Runs the full local gate on a clean
 # detached worktree at the merge SHA on main and, only on a pass, archives the log and appends the post-merge-main row to
 # baloot-state/heavy-gate-pass.tsv (utc, head=merge sha, branch=main, sha256, mode=post-merge-main, archived path).

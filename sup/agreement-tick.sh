@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Advisory background production. Never return the producer's status to a tick.
 # Close the merge-slot lock in the child; never hold it while models run.
 # Lesson 347: every producer run calls plan-next, which pages through the closed-PR history on GitHub; running it

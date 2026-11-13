@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Owner 2026-11-08 («التصعيد خله يرسلك مباشرة بدل ما ينتظرك تصحى»): push an escalation / CRIT alert straight into the Baloot
 # supervisor's Claude Code cloud session (same mechanism the cloud reviewer dispatch uses: claude -p ... --cloud <session>).
 # Usage: wake-supervisor.sh <dedupe-key> <message>. Sends each key at most once per 30 min. Never blocks the caller for long.

@@ -1,0 +1,1382 @@
+[
+  {
+    "path": "autopilot.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "backfill-approvals.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "baloot-autoreview-cloud.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "baloot-autoreview.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "baloot.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "clean-runs.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "codeql-audit.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "deferred-release.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "diff-hygiene.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "gate-summary.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "gate.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "governor.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "heavy.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "install.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "kw-runners.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "mergegate.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "nm-cache.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "pr-size.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "premerge.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "prep.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "proven-kept.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "removed-refs.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "removed-tests.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "resolve_counts.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "resolve_json3.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "route-model.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "status.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "threads.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "tracker-merge.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "tracker.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "tsc-cached.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "watchdog.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "watchdog.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/accept-packet.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/ack-1408.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/ack.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/add-lesson.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/add-stack.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/agreement-producer.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/agreement-tick.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/agreement_debate.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/agreement_inputs.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/agreement_producer.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/agreement_sources.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/apply-reuse-rule.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/approve-github.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/archive-runs.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/atomic_edit.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/author_selfcheck.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/block-sig.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/capacity.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/check_log_status.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/checks-judge.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/chk.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/ci-feedback.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/ci-usage.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/ci_contract.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/ciminutes.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/claim.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/claim_identity.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/code_generation.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/decision-sync.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/decision_inventory.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/diag-1675-main.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/diag-1675-vt.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/digest.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/enforce_plan.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/enforcement-admin.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/ensure-plan-token.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/env-credit.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/executable_evidence.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/failure_census.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/fair-order.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/final-state-body.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/fix-evidence-60.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/fix-lesson34.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/fix-selftest.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/fix-selftest2.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/fix1665a.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/fix1665a2.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/fix1665a3.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/fullcheck.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/g1675v5.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/g1681.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/g1686.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/gate_manifest.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/gh-status.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/gh-status.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/ghwrap.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/git_worktree_guard.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/github-ask.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/governor_snapshot.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/guidance-check.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/health_invariants.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/historical_checks.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/host-deps.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/host_prerequisites.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/integration_scope.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/isolate.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/isolation_audit.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/isolation_claude.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/isolation_escalations.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/isolation_flows.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/isolation_guard.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/isolation_policy.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/isolation_proxy.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/kpi.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/launch_accounting.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/lease-publish.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/ledger-approval-check.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/lesson_index.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/lesson_inventory.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/lesson_select.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/lessons-digest.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/light-gate-sync.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/light_gate_policy.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/lost-work.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/main-baseline.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/main-known-auto.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/main-known-only.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/main_health.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/master-plan-merge.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/merge-live-probe.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/merge-slot-yield.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/merge_author.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/merge_enforcement.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/merge_independent.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/merge_probe.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/merge_producer.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/merge_record.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/merge_slot.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/merged_inventory.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/model-stats.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/nochange-report.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/nochange_main_gate.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/nochange_metrics.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/nochange_preflight.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/observation_budget.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/overlap-hunks.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/owner-ask.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/owner-ask.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/owner-ledger-chain.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/owner-record.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/owner_channel.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/owner_continuation.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/owner_record.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/owner_requests.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/owner_telegram.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/p2defer.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/packet-dryrun.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/packet-hash.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/packet-position.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/packet_agreement.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/packet_amendment.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/packet_dryrun_verdict.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/packet_fields.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/packet_retry.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/packet_scope.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-100.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-101.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-102.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-107.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-108.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-109.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-110.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-115.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-116.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-117.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-118.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-119.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-121.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-122.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-123.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-124.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-127.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-128.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-48.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-49.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-50.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-51.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-52.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-53.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-55.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-58.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-59.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-60.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-87.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-88.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-89.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-90.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-91.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-92.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-93.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-94.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-95.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-97.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-98.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-99.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-aqarsync.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-bodyupdate.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-chainfirst.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-ci-only.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-cionly-prompts.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-claim-release.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-clean47.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-fair.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-fastchecks-baloot.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-flutter.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-gate-baseline.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-gate-perf.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-gate-speed.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-gate-stats.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-gatecache.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-gh-approval.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-gp42.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-gp42b.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-gsr-npm.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-gsr-shm.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-hostgov.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-id.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-infra41.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-l132.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-l133.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-l136.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-l137.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-l138.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-l139.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-lessons-baloot.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-lockkey.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-merge-api.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-merge-baloot.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-mg-cionly.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-nightly.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-prep-draft.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-prep-prereview-ci.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-prep-repeat.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-push44.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-required.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-review-baloot.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-selftest36.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-sknclean.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-squash2.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-stalehead.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-sysmd-skip.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-trailers.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-wake.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-wd-claudeauth.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-wd-infra.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-wd-prereview.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-wd43.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/patch-wd45.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/pending_squash.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/pilot-git.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/pilot_git.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan-bind-locks.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan-next.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan-regate-check.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan-reminders.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan-scope.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan_agreement.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan_amendment.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan_audit.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan_audit_orders.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan_branches.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan_completion.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan_errors.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan_evidence.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan_freeze.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan_heavy.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan_inputs.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan_legacy_receipt.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan_live_inputs.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan_live_status.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan_locks.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan_observe.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan_overlays.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan_owner.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan_pr.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan_receipt.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan_records.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan_remedy.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan_scope.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan_scope_resolution.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/plan_surface.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/postmerge-heavy.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/pr_lifecycle.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/preapproved-github.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/preparation_stage.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/primary-evidence.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/primary_evidence.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/probe-pilot-flows.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/probe-position-context7.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/probe-position-github-blocked.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/probe-position.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/provchk.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/publication_fence.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/publish-guidance.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/queue-gate.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/queue_readiness.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/queue_registry.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/reap.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/rearm-1665.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/rearm-1679.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/rebase-approval.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/receipt-audit.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/record-gate-pass.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/request-delivery.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/required_checks.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/resource-lifetime.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/resource_lifetime.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/review-batch.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/review-evidence.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/review-migrate.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/review.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/review_contract.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/review_publishers.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/review_terminal.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/roadmap-body.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/round4-rerun.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/safe-edit.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/seed-firstseen.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/shadow.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/snapguard.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/split-1647.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/split1665.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/split1691.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/split1692.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/split1697.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/split1701.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/splitb3.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/stack-sync.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/state-check.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/state_generation.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/sync_dispatch.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/sync_result.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/task_custody.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/task_terminal.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/tmp-clean.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/tooling-commit.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/tooling-index.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/unhold.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/verifier-slice-check.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/wake-supervisor.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/why.sh",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
+    "path": "sup/worker-heartbeat.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  }
+]

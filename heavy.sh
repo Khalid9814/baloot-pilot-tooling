@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/sup/landed_entry.py" "$0" "$@" ;;
+esac
 # Owner 2026-11-02 ~21:55Z: Aqar may run TWO heavy checks at a time (was one). Two lock slots: .gate.lock (slot 1, the path
 # older instructions use) and .gate.lock.2 (slot 2). Usage: heavy.sh <command...>  (waits up to 60 min for a free slot)
 A=/home/khalid/work/baloot-autopilot3

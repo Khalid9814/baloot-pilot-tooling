@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Lesson 110 (owner 2026-11-09 «كم مره تتكرر نفس المشكلة لازم تعالج من جذورها!»): the ONE place that decides which open PRs run the
 # light local gate. Every reader (prep.sh, gate.sh, gate-summary.sh, mergegate.sh, guidance-check.py) only checks the PR marker
 # baloot-state/github-ci-only-<pr>; this script makes that marker exist for every open PR that qualifies, whatever path created the PR

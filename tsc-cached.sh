@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/sup/landed_entry.py" "$0" "$@" ;;
+esac
 # Owner 2026-11-02 ~20:55Z: tsc with an incremental cache (same errors as a full check, proven: a breaking change in
 # publish.ts gave 4 errors in untouched files both cold and warm). Usage: tsc-cached.sh <name> <slot> -- <tsc args...>
 # Cache per slot, keyed by node version + package-lock + every tsconfig*.json, so a dependency/config change starts cold.

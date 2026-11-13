@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Lessons 158 + 161 (owner 2026-11-10 «الطيار يحتاج صقل اكثر» -> «ابدا فيها كلها»): the ONE extra decision every queue reader asks before
 # releasing a supervisor packet (priority-queue and dedicated-queue). Exit 0 = releasable now; exit 1 = keep queued (reason on stdout).
 #  158: the packet must carry a dry-run receipt: baloot-state/packet-ok/<normalized sha256> written by sup/packet-dryrun.sh on SCOPE_OK

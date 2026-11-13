@@ -1,4 +1,12 @@
 #!/usr/bin/env python3
+# Direct landed CLI invocations re-attest before executing a writer.
+if __name__ == '__main__':
+    from pathlib import Path as _AP3Path
+    if any(p.name == 'generations' for p in _AP3Path(__file__).resolve().parents):
+        import sys as _ap3_sys
+        _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
+        from landed_entry import fence as _ap3_fence
+        _ap3_fence(__file__)
 # Owner 2026-11-11 DAILY-POLISH F2: after every main baseline (sup/main-baseline.sh) write the EXACT names of the tests that failed on
 # clean origin/main to baloot-state/main-known-failures.auto.txt, in sup/main-known-only.py's registry format:
 #   <exact test name> | MAIN-BASELINE | <main sha12>

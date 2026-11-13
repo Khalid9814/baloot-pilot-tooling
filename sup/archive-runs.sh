@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Archive autopilot run dirs older than N days (default 3) into one verified tar.gz, then remove only the archived dirs.
 # Supervisor 2026-10-30 (owner «سوها»). Never touches live runs: skips dirs younger than N days, dirs with a pgdata/postmaster.pid,
 # the current merge slot dir, and any dir used as cwd by a running process.

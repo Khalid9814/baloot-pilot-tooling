@@ -1,4 +1,12 @@
 """Lesson 53: repairs from the independent review of today's patches (findings 1-6, 11)."""
+# Direct landed CLI invocations re-attest before executing a writer.
+if __name__ == '__main__':
+    from pathlib import Path as _AP3Path
+    if any(p.name == 'generations' for p in _AP3Path(__file__).resolve().parents):
+        import sys as _ap3_sys
+        _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
+        from landed_entry import fence as _ap3_fence
+        _ap3_fence(__file__)
 A = '/home/khalid/work/baloot-autopilot3/'
 NET = r"Could not resolve host|Failed to connect to|Connection timed out|Operation timed out|Connection reset by peer|RPC failed|early EOF|remote end hung up unexpectedly|The requested URL returned error: 50[234]|gnutls_handshake|SSL_ERROR|SSL_connect|Recv failure|Send failure"
 

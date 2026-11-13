@@ -1,3 +1,8 @@
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Sourced by prep.sh. Lesson 204 (owner 2026-11-10 «طبقه»: 8 merges in 107 fix rounds; the review layers ran one after another,
 # pre-review -> prepared -> Codex bot -> cloud auto-review, each finding a new issue in its own round). ONE REVIEW BATCH PER HEAD:
 #  * rb_start   (pre-review start): marker review-batch-<pr>-<head> in khalidWorks' state dir, so the cloud auto-review takes the

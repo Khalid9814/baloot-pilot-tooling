@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""SSH entry for cmdlink: rebuild landed custody before any sync operation.
+
+The incoming command is from the authenticated supervisor/worker channel. Only
+reviewed sync operations are admitted; the sender's Python payload is matched
+against the pinned companion before execution. No arbitrary shell entry.
+"""
+# Direct landed CLI invocations re-attest before executing a writer.
+if __name__ == '__main__':
+    from pathlib import Path as _AP3Path
+    if any(p.name == 'generations' for p in _AP3Path(__file__).resolve().parents):
+        import sys as _ap3_sys
+        _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
+        from landed_entry import fence as _ap3_fence
+        _ap3_fence(__file__)
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+
+
+def dispatch(command):
+    words=shlex.split(command)
+    pilot=Path(__file__).resolve().parents[1]
+    root=Path('/home/khalid/work')
+    # Materialized worker rewrites this literal, as for all qualified helpers.
+    if len(words)==2 and words[0]=='runtime-put' and words[1] in ('sknana-log.txt','sknana-working.json'):
+        import tempfile
+        directory=Path(os.environ.get('BALOOT_STATE',str(root/'baloot-autopilot3/baloot-state')))
+        raw=sys.stdin.buffer.read()
+        if words[1].endswith('.json'):json.loads(raw)
+        fd,name=tempfile.mkstemp(dir=directory,prefix='.cmdlink-')
+        try:
+            with os.fdopen(fd,'wb') as out:out.write(raw);out.flush();os.fsync(out.fileno())
+            os.replace(name,directory/words[1])
+        finally:
+            if os.path.exists(name):os.unlink(name)
+        return 0
+    if words[:2]==['python3','-c']:
+        source=(pilot/'sup/cmdlink-worker.sh').read_text()
+        payloads=[source.split(name+"=$(cat <<'PY'\n",1)[1].split('\nPY\n)',1)[0]
+                  for name in ('AP3_SYNC_PY','AP3_CAPACITY_PY')]
+        if words[2] in payloads:
+            sys.argv=['sync-remote',*words[3:]]
+            exec(compile(words[2],'<reviewed cmdlink sync>','exec'),{'__name__':'__main__'})
+            return 0
+        if 'from pr_lifecycle import save;save(Path(' in words[2]:
+            # Result is data on stdin; never execute the submitted save program.
+            from pr_lifecycle import save
+            from sync_result import success
+            row=json.load(sys.stdin)
+            if not isinstance(row,dict) or row.get('status') not in ('ok','failed'):
+                raise ValueError('invalid sync receipt')
+            if row['status']=='ok':
+                from code_generation import source_generation
+                if not success(row,source_generation(root)['generation']):raise ValueError('sync receipt differs from active source')
+            save(Path(os.environ.get('BALOOT_STATE',str(root/'baloot-autopilot3/baloot-state')))/'sync-result.json',row)
+            print('SYNC-RESULT-SAVED')
+            return 0
+        raise ValueError('unreviewed sync Python payload')
+    if words and words[0]=='python3' and len(words)>2:
+        path=Path(words[1]);allowed={'state_generation.py','sync_result.py','decision_inventory.py'}
+        if path.name in allowed and path.parent==root/'baloot-autopilot3/sup':
+            return subprocess.call([sys.executable,'-B',str(pilot/'sup'/path.name),*words[2:]])
+    # host-deps used to send a shell redirection outside the landed namespace.
+    # Admit just its exact fixed destination and consume bytes without a shell.
+    state=str(root/'baloot-autopilot3/baloot-state')
+    expected=f'cat > {state}/host-deps-sknana.txt.tmp && mv {state}/host-deps-sknana.txt.tmp {state}/host-deps-sknana.txt'
+    if command==expected:
+        directory=Path(os.environ.get('BALOOT_STATE',state));temporary=directory/'host-deps-sknana.txt.tmp'
+        temporary.write_bytes(sys.stdin.buffer.read());os.replace(temporary,directory/'host-deps-sknana.txt');return 0
+    raise ValueError('unreviewed sync operation: '+repr(words[:2]))
+
+
+if __name__=='__main__':
+    from landed_entry import fence
+    fence(__file__)
+    try:sys.exit(dispatch(sys.argv[1]))
+    except (OSError,ValueError,IndexError) as error:
+        print('REFUSE sync: '+str(error),file=sys.stderr);sys.exit(1)

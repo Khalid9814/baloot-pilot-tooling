@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/sup/landed_entry.py" "$0" "$@" ;;
+esac
 # Shared node_modules cache (supervisor 2026-10-30, owner approved «اعتمد»). Measured on this machine (load ~17): `npm ci` = 76 s wall,
 # 80 CPU-s, 1.9 GB RSS, 82k files written; hard-linked copy of a ready tree = 5-10 s wall, 2 CPU-s.
 # Usage: nm-cache.sh <project-dir> <name: root|admin-web>

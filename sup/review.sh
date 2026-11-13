@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 A=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 source "$A/sup/patch-id.sh"
 # Supervisor one-page review of a Baloot PR (supervisor 2026-10-30, token reduction).

@@ -2,6 +2,14 @@
 """Fail when a branch adds mechanical-rewrite artifacts to TS/JS sources (supervisor 2026-10-30, #1765):
 a multi-line import collapsed into one line longer than 160 chars, and runs of 2+ added blank lines.
 A new single-line import is not flagged (only a file whose diff also removes a multi-line import header)."""
+# Direct landed CLI invocations re-attest before executing a writer.
+if __name__ == '__main__':
+    from pathlib import Path as _AP3Path
+    if any(p.name == 'generations' for p in _AP3Path(__file__).resolve().parents):
+        import sys as _ap3_sys
+        _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent / 'sup'))
+        from landed_entry import fence as _ap3_fence
+        _ap3_fence(__file__)
 import re, subprocess, sys
 
 base = sys.argv[1]

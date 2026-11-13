@@ -1,3 +1,8 @@
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/sup/landed_entry.py" "$0" "$@" ;;
+esac
 # Sourced by baloot.sh. The ruleset requires every review conversation to be resolved before merge.
 # Unresolved threads are checked by Codex against the current head: addressed ones get a reply with the
 # evidence and are resolved; any open one sends the PR back to fixing with the thread text as evidence.

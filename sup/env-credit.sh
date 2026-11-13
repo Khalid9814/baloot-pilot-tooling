@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Lesson 201 (2026-11-10, #1710): fix rounds spent on a PILOT environment defect that the supervisor confirmed and fixed at the
 # root (missing Prisma generate, stale sknana conductor) are not PR rounds; they must not consume the PR's 5-round split budget.
 # Lesson 208 (2026-11-10, #1710 round 4 after lesson 206): crediting rounds is not enough. The PR's evidence still described the

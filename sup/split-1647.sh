@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Owner 2026-11-08 «اعتمد تقسيم 1647»: #1647 becomes part A (original fixture fix only); the protocol-schema module becomes part B.
 set -euo pipefail
 R=/home/khalid/work/baloot-platform; S=/home/khalid/work/baloot-autopilot3/baloot-state

@@ -1,3 +1,11 @@
+# Direct landed CLI invocations re-attest before executing a writer.
+if __name__ == '__main__':
+    from pathlib import Path as _AP3Path
+    if any(p.name == 'generations' for p in _AP3Path(__file__).resolve().parents):
+        import sys as _ap3_sys
+        _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
+        from landed_entry import fence as _ap3_fence
+        _ap3_fence(__file__)
 p = '/home/khalid/work/baloot-autopilot3/gate.sh'
 s = open(p).read()
 old = '''GATE_PROMPT='Before you commit, run the Baloot local gate exactly as the autopilot will: python3 /home/khalid/work/codex-tasks/devtools/gate.py "$PWD" --base origin/main (it selects the repository checks GitHub CI runs without a database: lint, typecheck, verifiers, the node/vitest tests affected by your change, file-size budget, workflow contracts), plus git diff --check origin/main.'''

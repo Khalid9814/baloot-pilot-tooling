@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/sup/landed_entry.py" "$0" "$@" ;;
+esac
 # Lightweight supervisor status snapshot (read-only).
 S=/home/khalid/work/baloot-autopilot3/baloot-state; L=/home/khalid/work/baloot-autopilot3/baloot-log.txt; R=Khalid9814/baloot-platform
 echo "now $(date -u +%FT%H:%MZ) merged_total=$(cat $S/merged)"

@@ -4,6 +4,14 @@ Artifacts/receipts are JSON (even when saved with .md). FINAL_AUDIT_LR130.md
 appends `AUDIT_BINDING: <JSON>` records. Nothing here executes an audit or asserts
 that a human/agent review happened; the independently written receipts are inputs.
 """
+# Direct landed CLI invocations re-attest before executing a writer.
+if __name__ == '__main__':
+    from pathlib import Path as _AP3Path
+    if any(p.name == 'generations' for p in _AP3Path(__file__).resolve().parents):
+        import sys as _ap3_sys
+        _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
+        from landed_entry import fence as _ap3_fence
+        _ap3_fence(__file__)
 import argparse
 import ast
 import json

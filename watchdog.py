@@ -3,6 +3,14 @@ Mechanical only (no model calls). Notify-only: it never kills or changes anythin
 Writes: baloot-state/ALERTS.open (currently active alerts, read by sup/digest.sh), baloot-state/ALERTS.log (history),
         baloot-state/watchdog/outbox.txt (new alerts to push: watchdog.sh sends them to Telegram when configured).
 Calibration (36 h, 219 prep runs): median run 41 min, p90 63, max 102; PR #1712 needed 19 fix rounds."""
+# Direct landed CLI invocations re-attest before executing a writer.
+if __name__ == '__main__':
+    from pathlib import Path as _AP3Path
+    if any(p.name == 'generations' for p in _AP3Path(__file__).resolve().parents):
+        import sys as _ap3_sys
+        _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent / 'sup'))
+        from landed_entry import fence as _ap3_fence
+        _ap3_fence(__file__)
 import collections, datetime as dt, fcntl, glob, json, os, re, signal, subprocess, time
 from pathlib import Path
 A = "/home/khalid/work/baloot-autopilot3"; S = A + "/baloot-state"; W = S + "/watchdog"

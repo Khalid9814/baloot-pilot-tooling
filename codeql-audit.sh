@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/sup/landed_entry.py" "$0" "$@" ;;
+esac
 # Audit: autopilot merges without the manual pre-merge CodeQL dispatch (SUPERVISOR_RULES section 4 item 4).
 R=Khalid9814/baloot-platform
 out=/home/khalid/work/baloot-autopilot3/codeql-audit.md

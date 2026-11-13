@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Owner rule (2026-11-05, «P2 after 3+ rounds»; supervisor root fix after #1930/#1933 looped: every bot re-review produced new P2s).
 # After 3+ fix rounds, unresolved Codex-bot threads that are ONLY P2/P3 and not security/privacy/money/data-loss/failing-test are
 # copied verbatim to a follow-up queue item, answered and resolved, instead of sending the PR back again. P0/P1, human threads,

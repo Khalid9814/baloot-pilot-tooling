@@ -1,4 +1,12 @@
 #!/usr/bin/env python3
+# Direct landed CLI invocations re-attest before executing a writer.
+if __name__ == '__main__':
+    from pathlib import Path as _AP3Path
+    if any(p.name == 'generations' for p in _AP3Path(__file__).resolve().parents):
+        import sys as _ap3_sys
+        _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
+        from landed_entry import fence as _ap3_fence
+        _ap3_fence(__file__)
 # Owner 2026-11-11 DAILY-POLISH P2: merge-time overlap exemption for DISJOINT hunks (mergegate.sh overlap step only; the queue gate is
 # unchanged). Input on stdin: the overlapcheck.py output that reported CONFLICT for the PR checked out in <repo> at <self ref>.
 # Exempt (exit 0, prints "overlap exempt: disjoint hunks ...") only when EVERY CONFLICT line is "<path>  <-  open PR #<n> (...)" and,

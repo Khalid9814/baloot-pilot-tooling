@@ -8,6 +8,14 @@ For each given file with conflict markers, every conflict block must be one of:
     a PR's own narrative belongs in its evidence file, and the count generator recomputes the numbers.
 Otherwise the file is left untouched (UNRESOLVED) for a human/Codex resolution.
 """
+# Direct landed CLI invocations re-attest before executing a writer.
+if __name__ == '__main__':
+    from pathlib import Path as _AP3Path
+    if any(p.name == 'generations' for p in _AP3Path(__file__).resolve().parents):
+        import sys as _ap3_sys
+        _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent / 'sup'))
+        from landed_entry import fence as _ap3_fence
+        _ap3_fence(__file__)
 import re, sys
 BLOCK = re.compile(r'^<<<<<<< [^\n]*\n(.*?)^=======\n(.*?)^>>>>>>> [^\n]*\n', re.S | re.M)
 mask = lambda s: re.sub(r'\d+', '#', s)

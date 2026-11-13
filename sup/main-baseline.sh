@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # One clean-main gate supplies baseline exemptions. Only complete, validated setup
 # can publish repository failures; infrastructure failures keep the last valid file.
 # This is a non-database lane (owner lesson 111); gate.py supplies its build prerequisites.

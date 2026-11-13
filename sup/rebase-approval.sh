@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Lesson 156 (#1696: owner approved the .github diff at e8a0ef21; the merge slot merged main into the PR and the full-index sha256 changed
 # only because the BASE blob of ci-ready.yml moved — the approved added/removed lines were byte-identical). The approval stays bound to the
 # exact changed lines: when an approved PR's head moves and its +/- lines (excluding headers) hash to the same value as at approval time,

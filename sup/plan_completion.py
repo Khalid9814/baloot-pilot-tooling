@@ -3,6 +3,14 @@
 Legacy v5 fixtures stay in plan-next; a v53 plan never takes that permissive path.
 All input access is through the provider so audit snapshots can replay it exactly.
 """
+# Direct landed CLI invocations re-attest before executing a writer.
+if __name__ == '__main__':
+    from pathlib import Path as _AP3Path
+    if any(p.name == 'generations' for p in _AP3Path(__file__).resolve().parents):
+        import sys as _ap3_sys
+        _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
+        from landed_entry import fence as _ap3_fence
+        _ap3_fence(__file__)
 import json
 import re
 from pathlib import Path

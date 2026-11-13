@@ -1,3 +1,8 @@
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 cd /home/khalid/work/baloot-autopilot3
 date -u +%FT%TZ; bash deferred-release.sh 2>&1 | tail -4; ls baloot-state/ESCALATE-[0-9]* 2>/dev/null; cat baloot-state/current; ls baloot-state/priority-queue | tr '\n' ' '; echo
 grep -acE 'PR #[0-9]+ merged \(' baloot-log.txt; grep -aE 'merged \(|prep[0-9]\] (opened|PR|taking)|sent back' baloot-log.txt | tail -8 | cut -c1-140

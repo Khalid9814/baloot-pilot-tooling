@@ -43,7 +43,7 @@ SERVICE_ENTRIES = ('baloot.sh','prep.sh','baloot-autoreview.sh','governor.py','w
 # It must attest and rebuild runtime custody just like the eight base units.
 HELPER_ENTRIES = ('clean-runs.sh','tracker-merge.sh','sup/wake-supervisor.sh',
                   'sup/request-delivery.py','sup/owner-ask.py','sup/github-ask.sh',
-                  'sup/plan-reminders.py')
+                  'sup/plan-reminders.py','sup/sync_dispatch.py','sup/add-lesson.sh','sup/unhold.sh')
 ENTRIES = SERVICE_ENTRIES + HELPER_ENTRIES
 FENCED_UNITS = ('baloot-autopilot-main','baloot-autopilot-prep@','baloot-autoreview',
                 'baloot-governor','baloot-watchdog','baloot-ci-feedback',
@@ -55,23 +55,7 @@ FENCED_UNITS = ('baloot-autopilot-main','baloot-autopilot-prep@','baloot-autorev
 LAUNCH_PROPERTIES = frozenset('''Type ExecStart TimeoutStartSec Environment Nice
 CPUWeight IOWeight IOSchedulingClass IOSchedulingPriority KillMode Restart RestartSec
 WorkingDirectory UMask NoNewPrivileges StandardOutput StandardError'''.split())
-RUNTIME_FILES = ('sup/.ci-feedback-seen','baloot-log.txt','tracker.log','sup/p2defer.log',
-                 '.baloot.lock','.gate.lock','.gate.lock.2','.prep-claim.lock',
-                 '.prep-packet.lock','.prep-roadmap.lock','.watchdog.lock',
-                 '.watchdog-selftest.lock','.main-baseline.lock',
-                 '.baseline-capacity.lock','.tracker.lock','rules/standing-lessons.md.lock')
-RUNTIME_DIRS = ('baloot-state','baloot-runs')
-
-
-def pilot_runtime_member(path):
-    """Host-local writes, including the sync packer's mixed autoreview tree."""
-    path=Path(path);parts=path.parts;name=path.as_posix()
-    return (name in RUNTIME_FILES or any(name==d or name.startswith(d+'/') for d in RUNTIME_DIRS)
-            or any(p.endswith(('.lock','.rlock','.mutex','.tmp')) or '.lock.' in p or
-                   p.startswith(('.gate.lock','.lesson-','.standing-lessons.')) or '.tmp.' in p for p in parts)
-            or (len(parts)>1 and parts[0]=='autoreview' and
-                (parts[1] in {'done','logs','fullcheck','attempts','failed','autoreview.log'} or
-                 (len(parts)>2 and parts[1]=='cloud' and parts[2] not in {'system.md','pool'}))))
+from code_generation import RUNTIME_FILES, RUNTIME_DIRS, pilot_runtime_member
 REQUIRED = ('gate.py','overlapcheck.py','gate_slot_run.py','gate_slots.py',
             'gate_flutter_outputs.py','gate_speed.py','gate_failures.py','gate_run_manifest.py',
             'gate_test_inputs.py','gate_workflow_inputs.py','common.py')
@@ -160,6 +144,16 @@ def copy_candidate(tree, tools, dest):
         else:out.touch(exist_ok=True)
     for name in COMPANION_OUTPUT_DIRS:(dest/'codex-tasks'/name).mkdir(exist_ok=True)
     if (tools/'heavy.sh').is_file():shutil.copy2(tools/'heavy.sh',dest/'codex-tasks/heavy.sh')
+    # Reviewed companion overrides live in the candidate repository; no live
+    # source edits are needed to qualify or deploy them.
+    source=tree/'sup/cmdlink-worker.sh'
+    if source.is_file():
+        target=dest/'codex-tasks/sknana-tools/cmdlink.sh'
+        target.unlink(missing_ok=True);shutil.copy2(source,target)
+    source=tree/'sup/tests/companion_gate_speed.py'
+    if source.is_file():
+        target=dest/'codex-tasks/devtools/gate_speed.py'
+        target.unlink(missing_ok=True);shutil.copy2(source,target)
     seal_candidate_identity(dest,git(tree,'rev-parse','HEAD'))
     return pilot
 
@@ -169,7 +163,27 @@ def seal_candidate_identity(root,commit):
     # running from a frozen artifact. Use the same identity as the wire packer,
     # including the read-only modes that activation will install.
     from code_generation import source_generation
-    save(root/'generation.json',dict(schema=1,**source_generation(root,commit=commit,readonly=True)))
+    save(root/'generation.json',dict(schema=1,**source_generation(root,commit=commit,readonly=True,qualified=True)))
+
+
+# All current non-unit CLI entrypoints are reviewed in this inventory. New
+# scripts must declare their custody before E2E/qualification can accept them.
+ENTRY_FENCE_EXCEPTIONS = frozenset(('sup/landing.py','sup/run-landed.py','sup/landed_entry.py',
+    'sup/land.sh','sup/check-landed.sh','sup/test-isolated.sh','sup/selftest.sh',
+    'sup/enforcement-selftest.sh','sup/test-network-filter.py','sup/cmdlink-worker.sh'))
+
+def check_runtime_entries(pilot):
+    rows=json.loads((pilot/'sup/tests/runtime-entry-inventory.json').read_text())
+    declared={row['path'] for row in rows}
+    if len(declared)!=len(rows):raise ValueError('duplicate runtime entry inventory')
+    for directory in (pilot,pilot/'sup'):
+        for path in directory.iterdir():
+            if not path.is_file() or path.suffix not in ('.sh','.py') or path.name.startswith(('test-','test_')):continue
+            name=path.relative_to(pilot).as_posix()
+            if name in ENTRY_FENCE_EXCEPTIONS:continue
+            text=path.read_text()
+            if name not in declared or ('_ap3_fence(__file__)' if path.suffix=='.py' else '/landed_entry.py') not in text:
+                raise ValueError('unfenced runtime CLI entry: '+name)
 
 
 def check_companions(root):
@@ -273,9 +287,11 @@ def validate_report(report,policy):
         if not row.get('artifacts'):raise ValueError('E2E seam has no handoff evidence: '+row['name'])
 
 
-def verify_active(deployment, tooling, live=None, allow_pending=False,check_aliases=True):
+def verify_active(deployment, tooling, live=None, allow_pending=False,check_aliases=True,allow_sync=False):
     if (deployment/'pending.json').exists() and not allow_pending:
         raise ValueError('interrupted landing transaction; supervisor must reconcile before execution')
+    if (deployment/'sync-required.json').exists() and not allow_sync:
+        raise ValueError('CRIT landing sync unverified; supervisor must reconcile queued ap3-sync before pilot execution')
     current=deployment/'current'
     if not current.is_symlink():raise ValueError('live generation is not an atomic current symlink; supervisor bootstrap required')
     generation=current.resolve(strict=True)
@@ -793,7 +809,7 @@ def finish_bootstrap(deployment,live,companion_aliases=None):
         exchange(alias,backup)
 
 
-def activate(root, receipt, deployment, tree, base, head, evidence=None, sync_queue=None,bootstrap_live=None,companion_aliases=None):
+def activate(root, receipt, deployment, tree, base, head, evidence=None, sync_queue=None,bootstrap_live=None,companion_aliases=None,require_sync=False):
     generations=deployment/'generations';generations.mkdir(parents=True,exist_ok=True)
     receipts=deployment/'receipts';receipts.mkdir(exist_ok=True)
     identity=digest(encoded(dict(commit=head,manifest=receipt['manifest_sha256'])))
@@ -824,18 +840,22 @@ def activate(root, receipt, deployment, tree, base, head, evidence=None, sync_qu
     # Journal before CAS: interruption cannot be mistaken for a qualified active
     # generation. check-landed refuses until current and tooling agree.
     sync_queue=sync_queue or deployment/'commands'
-    save(deployment/'pending.json',dict(previous=base,commit=head,generation=identity,sync_queue=str(sync_queue),bootstrap_live=str(bootstrap_live) if bootstrap_live else None,companion_aliases=companion_aliases or {}))
+    save(deployment/'pending.json',dict(previous=base,commit=head,generation=identity,sync_queue=str(sync_queue),bootstrap_live=str(bootstrap_live) if bootstrap_live else None,companion_aliases=companion_aliases or {},require_sync=require_sync))
     # Sync intent is durable before activation, so a crash cannot lose it.
     (deployment/'sync-queue').mkdir(exist_ok=True)
     save(deployment/'sync-queue'/(identity+'.json'),dict(command='ap3-sync',generation=identity,commit=head))
+    if require_sync:save(deployment/'sync-required.json',dict(generation=identity,commit=head,queued_at=time.time()))
     git(tree,'update-ref','refs/heads/tooling',head,base)
     temporary=deployment/('.current-'+str(os.getpid()))
     temporary.symlink_to(Path('generations')/identity)
     os.replace(temporary,deployment/'current')
     if bootstrap_live:finish_bootstrap(deployment,bootstrap_live,companion_aliases)
-    verify_active(deployment,head,allow_pending=True)
+    verify_active(deployment,head,allow_pending=True,allow_sync=True)
+    # The worker may consume a visible command immediately. Lift only the
+    # activation journal first; sync-required continues fencing pilot bodies.
+    if require_sync:(deployment/'pending.json').unlink()
     queue_sync(sync_queue,identity)
-    (deployment/'pending.json').unlink()
+    if not require_sync:(deployment/'pending.json').unlink()
     return identity
 
 
@@ -849,7 +869,10 @@ def recover_pending(deployment,tree,head,live):
     if current==row['previous']:
         # No ref promotion happened. Keep the qualified old generation active
         # and require a new qualification for a later attempt.
-        verify_active(deployment,current,live,allow_pending=True)
+        verify_active(deployment,current,live,allow_pending=True,allow_sync=True)
+        if (deployment/'sync-required.json').exists():
+            requirement=json.loads((deployment/'sync-required.json').read_text())
+            if requirement.get('generation')==row['generation']:(deployment/'sync-required.json').unlink()
         path.unlink();return False
     if current!=head:raise ValueError('tooling moved beyond interrupted landing; manual reconciliation required')
     target=deployment/'generations'/row['generation']
@@ -866,9 +889,36 @@ def recover_pending(deployment,tree,head,live):
     temporary=deployment/('.current-recover-'+str(os.getpid()));temporary.symlink_to(Path('generations')/row['generation'])
     os.replace(temporary,deployment/'current')
     if row.get('bootstrap_live'):finish_bootstrap(deployment,Path(row['bootstrap_live']),row.get('companion_aliases'))
-    verify_active(deployment,head,live,allow_pending=True)
+    verify_active(deployment,head,live,allow_pending=True,allow_sync=True)
+    if row.get('require_sync'):path.unlink()
     queue_sync(Path(row['sync_queue']),row['generation'])
-    path.unlink();return True
+    if not row.get('require_sync'):path.unlink()
+    return True
+
+
+def wait_sync(deployment,identity,queue,timeout=240):
+    """Success requires delivered worker output AND its fenced runtime receipt."""
+    from sync_result import success
+    required=json.loads((deployment/'sync-required.json').read_text())
+    if required['generation']!=identity:raise ValueError('CRIT sync requirement belongs to another generation')
+    generation=deployment/'generations'/identity
+    expected=json.loads((generation/'generation.json').read_text())['generation']
+    output=queue/('ap3-land-'+identity+'.out')
+    deadline=time.monotonic()+timeout
+    while time.monotonic()<deadline:
+        if output.is_file():
+            rows=[json.loads(line[len('SYNC-RESULT: '):]) for line in output.read_text().splitlines() if line.startswith('SYNC-RESULT: ')]
+            if len(rows)!=1:raise ValueError('CRIT queued ap3-sync has missing/duplicate result: '+str(output))
+            row=rows[0]
+            if not success(row,expected) or row['observed']<required['queued_at']:
+                raise ValueError('CRIT queued ap3-sync failed or mismatched: '+str(row.get('reason','invalid receipt'))+'; '+str(output))
+            delivered=json.loads((deployment/'runtime/baloot-state/sync-result.json').read_text())
+            if delivered!=row:raise ValueError('CRIT queued ap3-sync output differs from fenced runtime result')
+            save(deployment/'sync-queue'/(identity+'.json'),dict(command='ap3-sync',generation=identity,status='ok',result=row,output_sha256=digest(output.read_bytes())))
+            (deployment/'sync-required.json').unlink()
+            return row
+        time.sleep(1)
+    raise ValueError('CRIT queued ap3-sync timed out; pilot remains fenced: '+str(output))
 
 
 def save(path,row):
@@ -891,6 +941,8 @@ def main(argv=None):
     p.add_argument('--deployment',type=Path,default=Path('/home/khalid/work/ap3-landed'))
     p.add_argument('--live',type=Path,default=Path('/home/khalid/work/baloot-autopilot3'))
     p.add_argument('--sync-queue',type=Path,default=Path('/home/khalid/work/codex-tasks/sknana-cmd'))
+    p.add_argument('--retry-sync',action='store_true',help='requeue a failed landing sync; retain previous output in sync-queue')
+    p.add_argument('--sync-timeout',type=float,default=240,help='seconds to await matching worker output and runtime receipt')
     p.add_argument('--bootstrap',action='store_true',help='first supervisor installation; requires clean live bytes and fenced service units')
     p.add_argument('--services-root',type=Path,default=Path('/home/khalid/.config/systemd/user'))
     p.add_argument('--cron-root',type=Path,default=Path('/etc'),help='cron inventory root; scans files named crontab and cron.* directories')
@@ -935,8 +987,26 @@ def main(argv=None):
             try:
                 fcntl.flock(recover_fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
                 if recover_pending(a.deployment,tree,head,a.live):
+                    if (a.deployment/'sync-required.json').exists():
+                        row=json.loads((a.deployment/'sync-required.json').read_text())
+                        wait_sync(a.deployment,row['generation'],a.sync_queue,a.sync_timeout)
                     print('RECOVERED verified landing '+head);return 0
             finally:os.close(recover_fd)
+        if (a.deployment/'sync-required.json').exists():
+            requirement=json.loads((a.deployment/'sync-required.json').read_text())
+            if a.dry_run:raise ValueError('CRIT outstanding landing sync; dry-run cannot reconcile it')
+            if requirement['commit']!=head:raise ValueError('CRIT retry original landed commit before another landing')
+            verify_active(a.deployment,head,a.live,allow_sync=True)
+            identity=requirement['generation']
+            if a.retry_sync:
+                output=a.sync_queue/('ap3-land-'+identity+'.out')
+                if output.exists():
+                    retained=a.deployment/'sync-queue'/(identity+'-retry-'+str(time.time_ns())+'.out')
+                    shutil.copy2(output,retained);output.unlink()
+                requirement['queued_at']=time.time();save(a.deployment/'sync-required.json',requirement)
+                queue_sync(a.sync_queue,identity)
+            wait_sync(a.deployment,identity,a.sync_queue,a.sync_timeout)
+            print('LANDED '+identity+'; ap3-sync verified');return 0
         git(tree,'merge-base','--is-ancestor',base,head)
         if a.bootstrap:verify_bootstrap(tree,a.live,base,a.deployment,a.services_root,a.companion_live_root,a.cron_root,a.user_crontab)
         else:verify_active(a.deployment,base,a.live)
@@ -971,11 +1041,15 @@ def main(argv=None):
                 else:
                     names=(*ALIAS_DIRS,*(['heavy.sh'] if (root/'codex-tasks/heavy.sh').is_file() else []))
                     aliases={name:str(a.companion_live_root/name) for name in names} if a.bootstrap else None
-                    print('LANDED '+activate(root,receipt,a.deployment,tree,base,head,evidence,a.sync_queue,a.live if a.bootstrap else None,aliases))
+                    identity=activate(root,receipt,a.deployment,tree,base,head,evidence,a.sync_queue,a.live if a.bootstrap else None,aliases,require_sync=True)
+                    print('WAIT ap3-sync '+identity,flush=True)
+                    wait_sync(a.deployment,identity,a.sync_queue,a.sync_timeout)
+                    print('LANDED '+identity+'; ap3-sync verified')
         finally:os.close(fd)
         return 0
     except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as error:
-        print('REFUSE: '+str(error),file=sys.stderr);return 1
+        prefix='CRIT landing sync unverified: ' if (a.deployment/'sync-required.json').exists() else 'REFUSE: '
+        print(prefix+str(error),file=sys.stderr);return 1
 
 
 if __name__=='__main__':sys.exit(main())

@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Owner 2026-11-11 DAILY-POLISH F4: the pilot ASKS (never records) the owner's exact .github approval once a PR is ready for it.
 # For each open autopilot PR that changes .github/ and has NO approval recorded for its head (baloot-state/owner-approved-github-<pr>,
 # 3rd field = head), when ALL hold on the exact head:  up to date with origin/main (lesson 242) | every reported check completed,

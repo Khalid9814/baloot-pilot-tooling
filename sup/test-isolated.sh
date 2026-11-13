@@ -27,7 +27,7 @@ bwrap --die-with-parent --unshare-pid --ro-bind / / --tmpfs /tmp --ro-bind "$A" 
   --setenv HOME "$T/home" --setenv TMPDIR "$T/tmp" --setenv PYTHONPYCACHEPREFIX "$T/cache" \
   --unsetenv PYTHONDONTWRITEBYTECODE --unsetenv GIT_DIR --unsetenv GIT_WORK_TREE \
   --unsetenv GH_TOKEN --unsetenv GITHUB_TOKEN --unsetenv TELEGRAM_BOT_TOKEN \
-  --unsetenv AP3_DEPLOYMENT --unsetenv AP3_LANDED_GENERATION --unsetenv BALOOT_SNAPSHOT \
+  --unsetenv AP3_DEPLOYMENT --unsetenv AP3_TOOLING --unsetenv AP3_LANDED_GENERATION --unsetenv BALOOT_SNAPSHOT \
   --unsetenv PILOT_ROOT --unsetenv PILOT_REPO --unsetenv BALOOT_LOG --unsetenv BALOOT_CHECKS_CACHE \
   --unsetenv BALOOT_LOCK_ROOT \
   --unsetenv LEDGER --unsetenv OWNER_CHAIN --unsetenv OWNER_CHAIN_CHECKPOINT \

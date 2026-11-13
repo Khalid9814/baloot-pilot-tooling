@@ -8,8 +8,7 @@ import tempfile
 import unittest
 from sup import lesson_index as li
 
-SOURCE = Path(os.environ.get('B2_CMDLINK', str(Path(os.environ.get(
-    'PILOT_TEST_TOOLS_ROOT', '/home/khalid/work/codex-tasks')) / 'sknana-tools/cmdlink.sh')))
+SOURCE = Path(os.environ.get('B2_CMDLINK', str(Path(__file__).resolve().parents[1] / 'cmdlink-worker.sh')))
 
 
 class ManagedSync(unittest.TestCase):

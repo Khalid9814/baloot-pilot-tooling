@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Lesson 218: the ONLY parser of an owner .github approval line in codex-tasks/claude-ledger.md (used by approve-github.sh at record
 # time and by mergegate.sh at merge time). The supervisor writes exactly ONE line per approval, in fixed fields:
 #   - <UTC ts> OWNER chat GITHUB-APPROVAL pr=#<n> head=<40-hex> diff=<64-hex> Question: «...» Answer verbatim: «...»

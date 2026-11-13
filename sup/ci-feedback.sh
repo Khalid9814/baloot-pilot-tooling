@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Lesson 83 (Aqar transfer item 1, owner doc 2026-11-09): learn from "local gate passed, GitHub CI failed".
 # Every 10 min: each FAILED pull_request workflow run on an autopilot PR head whose local FULL gate passed (heads are pushed only after
 # the gate passed) is a local-vs-CI mismatch -> baloot-state/ESCALATE-cimismatch-<pr>-<sha8> with failed jobs/steps + first error

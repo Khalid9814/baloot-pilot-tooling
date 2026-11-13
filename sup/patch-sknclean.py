@@ -1,3 +1,11 @@
+# Direct landed CLI invocations re-attest before executing a writer.
+if __name__ == '__main__':
+    from pathlib import Path as _AP3Path
+    if any(p.name == 'generations' for p in _AP3Path(__file__).resolve().parents):
+        import sys as _ap3_sys
+        _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
+        from landed_entry import fence as _ap3_fence
+        _ap3_fence(__file__)
 import time
 S = '/home/khalid/work/baloot-autopilot3/baloot-state'
 open(S + '/ALERTS.ack', 'a').write('cycling-1659 %d rounds=9 lesson 34: body-only findings had no channel in fix rounds (prep.sh now applies pr-body-update.md) 2026-11-08 13:42\n' % int(time.time()))

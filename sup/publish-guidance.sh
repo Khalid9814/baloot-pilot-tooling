@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # The ONLY way the supervisor publishes guidance (lesson 70): check the draft, then move it into place atomically and log it.
 # Usage: sup/publish-guidance.sh <pr> <draft-file>
 set -euo pipefail

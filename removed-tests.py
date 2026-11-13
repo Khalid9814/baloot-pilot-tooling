@@ -2,6 +2,14 @@
 """Supervisor 2026-10-30 (root fix, #1712 / #1743): list test cases removed or renamed against the merge base.
 A removed title passes only if it still exists somewhere in the head's test files (moved) or is named in a
 delivery/evidence/*.md file changed by this branch (mapped to deleted production code). Exit 1 otherwise."""
+# Direct landed CLI invocations re-attest before executing a writer.
+if __name__ == '__main__':
+    from pathlib import Path as _AP3Path
+    if any(p.name == 'generations' for p in _AP3Path(__file__).resolve().parents):
+        import sys as _ap3_sys
+        _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent / 'sup'))
+        from landed_entry import fence as _ap3_fence
+        _ap3_fence(__file__)
 import re, subprocess, sys
 base = sys.argv[1]
 TEST = re.compile(r'(^|/)(__tests__/|tests?/)|\.(test|spec)\.[cm]?[jt]sx?$|_test\.dart$')  # Baloot: Flutter tests too

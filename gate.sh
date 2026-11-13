@@ -1,3 +1,8 @@
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/sup/landed_entry.py" "$0" "$@" ;;
+esac
 # Shared by the light gate, pre-launch baseline and author self-check. No second test mapper.
 gate_pinned_tests() { # base; include staged/unstaged new paths for the author self-check
   local base=$1 path name changed untracked matches rc selected=''

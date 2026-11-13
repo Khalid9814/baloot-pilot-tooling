@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Lesson 155: the ONLY way the supervisor lifts autopilot:hold. Removing hold alone can leave a PR with no state label (the merge slot
 # strips "prepared" when it frees itself for a held PR) and no slot ever picks it again. Usage: sup/unhold.sh <pr> [prepared|needs-fix]
 set -euo pipefail

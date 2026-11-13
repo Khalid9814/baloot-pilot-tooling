@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Daily Baloot autopilot KPIs (adapted from Aqar sup/kpi.sh, owner transfer doc 2026-11-09). Riyadh day (UTC+3), both hosts' logs.
 # Usage: kpi.sh [YYYY-MM-DD]
 set -u

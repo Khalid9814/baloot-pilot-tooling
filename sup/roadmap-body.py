@@ -1,4 +1,12 @@
 #!/usr/bin/env python3
+# Direct landed CLI invocations re-attest before executing a writer.
+if __name__ == '__main__':
+    from pathlib import Path as _AP3Path
+    if any(p.name == 'generations' for p in _AP3Path(__file__).resolve().parents):
+        import sys as _ap3_sys
+        _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
+        from landed_entry import fence as _ap3_fence
+        _ap3_fence(__file__)
 # Lesson 192 (owner 2026-11-10: "#1527 roadmap: I can't tell what is done and what remains; it should update first"): the old conductor
 # generated the #1527 body and is stopped. This is the ONE generator of the #1527 roadmap body: source = codex-tasks/roadmap-current.json
 # (verified statuses) + live GitHub (open PRs, today's merges). Rows whose task code / LR id appears in a merged PR title move to DONE.

@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Lesson 94: the ONLY way to record an owner approval of a PR's exact .github diff.
 # Usage: sup/approve-github.sh <pr> <expected-head-sha-prefix> <approval-link>
 # Writes baloot-state/owner-approved-github-<pr> = "<sha256 of git diff --full-index origin/main...HEAD -- .github> <link>"

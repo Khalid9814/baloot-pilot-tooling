@@ -1,3 +1,8 @@
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Lesson 177 (owner 2026-11-10 «خفف استخدام gh»; the GraphQL budget is shared with the Aqar pilot on the same account):
 # _gh_call is the single gh entry point of the pilot. It (1) counts every call in baloot-state/gh-calls.log (lesson 174) and
 # (2) serves READ-ONLY calls (pr list/view/checks, issue list, run list/view, api GET) from a per-host cache shared by all slots

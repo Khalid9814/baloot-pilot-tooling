@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/sup/landed_entry.py" "$0" "$@" ;;
+esac
 # Two Baloot self-hosted runners on khalidWorks (label baloot-local). Registration token never printed.
 # Owner decision 2026-11-03: CI light jobs run on our own machine; سكنانا (WSL) proved too slow.
 set -u

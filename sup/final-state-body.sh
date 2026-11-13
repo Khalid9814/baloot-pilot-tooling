@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Supervisor 2026-11-08 (root fix, #1687 and #1682 kept stale descriptions after merge): build the authoritative "Final state" section
 # of a PR from GitHub data and put it at the top of the PR body (replacing an earlier final-state section). Works before or after merge.
 # Usage: final-state-body.sh <pr> [<expected head sha>] [--dry-run]

@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Lesson 144: the ONLY way to register an overlap stack. Usage: sup/add-stack.sh <pr1,pr2,...> <TASK1,TASK2,...> <#1527 comment URL>
 # Writes devtools/overlap-stacks.json atomically, then validates it with overlapcheck's own loader (post_packet.stack_siblings);
 # on any validation error the previous file is restored (overlapcheck fails closed for EVERY PR on a malformed file).

@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Lesson 158: explicit supervisor override for a packet whose dry run reported gaps that are already resolved (e.g. stale overlap with a
 # closed PR, or a scope adjustment recorded on #1527 after the dry run). Usage: sup/accept-packet.sh <packet> "<reason with #1527 link>"
 set -euo pipefail

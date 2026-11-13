@@ -1,4 +1,12 @@
 #!/usr/bin/env python3
+# Direct landed CLI invocations re-attest before executing a writer.
+if __name__ == '__main__':
+    from pathlib import Path as _AP3Path
+    if any(p.name == 'generations' for p in _AP3Path(__file__).resolve().parents):
+        import sys as _ap3_sys
+        _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
+        from landed_entry import fence as _ap3_fence
+        _ap3_fence(__file__)
 # #1697 (MOVE-ID-SPLIT-1A) hit the owner's 5-round limit. Same class as #1692: every allowlist entry ("beforeEach is per-test", "describe callback")
 # was bypassed by a look-alike (a local function named beforeEach, a default parameter initializer). Cut by design again, but to the MINIMAL
 # allowlist that needs no name semantics: duplicated scaffolding may only be binding imports and type-only declarations, plus describe wrappers

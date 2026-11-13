@@ -370,3 +370,58 @@ before gate execution, probe read-only home/system/deployment custody, private
 temp directories and all runtime writes, and reject moved tooling/tampered
 receipts through the hardened owner entry. The supervisor must still obtain
 eight passing real-manager launcher results before installation or resume.
+# Round 6: sync and outside-namespace callers
+
+Bootstrap aliases route execution; they are not wire code. The old packer's only
+symlink in the real live inventory was `codex-tasks/heavy.sh`, targeting
+`/home/khalid/work/ap3-landed/current/codex-tasks/heavy.sh`. Directory aliases were
+traversed as roots. `code_generation` now reads the attested immutable generation,
+excludes the shared runtime contract and emits qualified regular bytes/modes with
+the receipt commit. All qualified companions cross the wire. Assembly, source
+identity, packer and materializer share the same identity. Worker runtime links
+point to worker custody; worker prep/governor drop-ins enter the materialized root.
+
+Reviewed companion overrides are `sup/cmdlink-worker.sh` and
+`sup/tests/companion_gate_speed.py`. `copy_candidate` overlays them onto the frozen
+companion snapshot before hashing/qualification. Never edit live companion aliases.
+Worker cmdlink's existing self-update obtains the new script after activation.
+
+`sup/sync_dispatch.py` is the SSH sync entry. It re-enters `run-landed.py` before
+packing, state snapshot/receive, exact export, capacity observation, receipt saving,
+host-dependency publication, worker-log publication or heartbeat publication. It
+admits reviewed operations and treats incoming results/status as data. Standalone
+gate-speed observations use physical runtime custody after bootstrap, or inherited
+BALOOT_STATE. Conductor/localci/heavy have no other direct pilot-state writers in
+the source inventory.
+
+Every production top-level pilot/sup Python/shell CLI is declared in
+`sup/tests/runtime-entry-inventory.json`. Direct generation execution re-enters the
+launcher; imports and sourced libraries inherit the caller namespace. Mechanical
+prologues cover read-only helpers too. E2E refuses undeclared scripts and removed
+fences. add-lesson refuses in landed code: lessons are qualified source and must
+be edited in a candidate and landed. Landing/check/test infrastructure is explicitly
+excepted because it attests or builds disposable candidate fixtures itself.
+
+Run the supervisor smoke before landing (no network or worker mutation):
+
+```sh
+python3 -B sup/tests/sync_landing_smoke.py --evidence /absolute/private/evidence
+```
+
+It uses the real bootstrap exchange, all aliases and runtime binds, outside-
+namespace dispatcher, cmdlink tar packer, installer/materializer and result writer.
+It checks every wire byte/type against the qualified inventory, worker identity,
+runtime links and runtime receipt. E2E's two-host-sync runs the same smoke before
+its existing decision/lease handoffs, so qualification refuses broken sync before
+activation. The real eight-unit systemd smoke remains an additional supervisor check.
+
+Normal non-bootstrap landing verifies the current receipt/aliases, qualifies,
+activates, queues sync and waits up to 240 seconds (`--sync-timeout`) for exactly
+one fresh successful worker output matching the qualified wire identity and its
+identical runtime receipt. Only then does it print LANDED. Failure/timeout reports
+CRIT and retains `sync-required.json`; check-live and pilot entries refuse while
+sync dispatch remains usable. This is separate from the activation journal so
+sync can run. Rerun the same committed candidate with `--retry-sync` to retain old
+output under sync-queue and verify a fresh attempt. Crash recovery retains this
+requirement. The library activate primitive only queues unless require_sync is
+requested; the public landing CLI always requests and verifies it.

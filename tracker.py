@@ -8,6 +8,14 @@ final slice is merged; until then it is in_progress. Never downgrades a row that
   tracker.py apply <evidence.tsv>        -> fetch, update, PATCH the issue body/comments (backups in runs/i1476/backup-*)
 evidence.tsv columns: pr, merged date, merge sha, ids (A1-xx from the title), L2 ids, slice text, receipt sha|NONE, title
 """
+# Direct landed CLI invocations re-attest before executing a writer.
+if __name__ == '__main__':
+    from pathlib import Path as _AP3Path
+    if any(p.name == 'generations' for p in _AP3Path(__file__).resolve().parents):
+        import sys as _ap3_sys
+        _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent / 'sup'))
+        from landed_entry import fence as _ap3_fence
+        _ap3_fence(__file__)
 import json, re, subprocess, sys, time, pathlib
 
 R = "Khalid9814/baloot-platform"

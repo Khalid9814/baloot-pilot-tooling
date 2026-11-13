@@ -302,6 +302,9 @@ os.execv('/usr/bin/timeout',['timeout',*args])
         self.artifact(self.work/'task-packet.md',self.work/'chosen-item.txt',self.state/'task-leases/S1.json',self.state/'plan-admissions.jsonl')
 
     def sync(self):
+        from sup.tests.sync_landing_smoke import smoke
+        smoke(TREE,Path(os.environ['PILOT_TEST_TOOLS_ROOT']),self.root/'sync-bootstrap')
+        self.artifact(self.root/'sync-bootstrap/sync-smoke.json')
         import decision_inventory
         # These exact authoritative bytes cross a transport stub; reconciliation
         # remains the production consumer, including absence/deletion semantics.
@@ -605,8 +608,9 @@ pr=7; GATE_SHA="$E2E_HEAD"
 
 
 def main():
-    from landing import check_unit_launchers
+    from landing import check_unit_launchers,check_runtime_entries
     check_unit_launchers(TREE/'units')
+    check_runtime_entries(TREE)
     s=Scenario()
     seams=(('fixture-and-egress',s.foundation),('plan-slice-plan-next',s.plan_next),('plan-remedy',s.remedy),
        ('agreement-inputs',s.agreement_inputs),('debate-two-round-adopt',s.debate),('assent-finalization',s.assent),

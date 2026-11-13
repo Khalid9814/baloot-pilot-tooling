@@ -1,4 +1,12 @@
 #!/usr/bin/env python3
+# Direct landed CLI invocations re-attest before executing a writer.
+if __name__ == '__main__':
+    from pathlib import Path as _AP3Path
+    if any(p.name == 'generations' for p in _AP3Path(__file__).resolve().parents):
+        import sys as _ap3_sys
+        _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
+        from landed_entry import fence as _ap3_fence
+        _ap3_fence(__file__)
 # Split #1665 (owner: «نكمل جولة 1665 بعدها اذا ماضبط يقسم» + lesson 132 limit 5 -> split) into A (script+tests) and B (CI wiring).
 import os, subprocess, hashlib
 D = "/home/khalid/work/baloot-autopilot3"; S = D + "/baloot-state"; R = D + "/baloot-runs/main-baseline/repo"

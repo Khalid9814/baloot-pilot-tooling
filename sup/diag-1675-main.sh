@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Supervisor diagnostic: does the failing lifecycle test also fail on origin/main (pre-existing) or only on #1675's head?
 set -u
 OUT=/home/khalid/work/baloot-autopilot3/baloot-state/diag-1675-main.log

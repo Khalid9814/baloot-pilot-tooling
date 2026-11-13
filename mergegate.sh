@@ -1,3 +1,8 @@
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/sup/landed_entry.py" "$0" "$@" ;;
+esac
 # Sourced by baloot.sh. Repository merge gate, /home/khalid/work/codex-tasks/SUPERVISOR_RULES.md section 4 (all conditions on the SAME head sha):
 #  1. REVIEWER RECEIPT <sha>: PASS              -> posted here after every other condition holds
 #  2. Codex bot finished on <sha> with no findings (codex-review-state marker), every bot thread answered + resolved

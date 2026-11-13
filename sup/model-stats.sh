@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Review-model comparison from baloot-log.txt (terra vs sol, since the routing went live). Usage: model-stats.sh [since-iso, default 2026-10-30T12:00]
 since=${1:-2026-10-30T12:00}
 awk -v since="$since" '

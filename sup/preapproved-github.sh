@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Lesson 133 (owner 2026-11-09 «معتمد مقدما ... اهم شي الشغل لا يوقف», #1527 c6752790322): a bounded owner PRE-approval of .github diffs.
 # baloot-state/owner-preapproved-github.tsv: CODE <TAB> comma-separated allowed .github paths <TAB> approval link.
 # For each open PR whose title carries "(CODE)" and whose changed .github paths are ALL in CODE's list, record the approval of the

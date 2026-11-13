@@ -4,6 +4,14 @@ Round 1 remains independent and immutable. Later isolated revisions consume both
 latest positions in turn. Only strict-field consensus or a verified owner
 selection proceeds to two explicit assents to identical final bytes and publication.
 """
+# Direct landed CLI invocations re-attest before executing a writer.
+if __name__ == '__main__':
+    from pathlib import Path as _AP3Path
+    if any(p.name == 'generations' for p in _AP3Path(__file__).resolve().parents):
+        import sys as _ap3_sys
+        _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
+        from landed_entry import fence as _ap3_fence
+        _ap3_fence(__file__)
 import hashlib
 from functools import lru_cache
 import json

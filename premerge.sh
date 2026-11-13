@@ -1,3 +1,8 @@
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/sup/landed_entry.py" "$0" "$@" ;;
+esac
 # Sourced by prep.sh. Brings origin/main into the checked-out PR branch before Codex runs.
 # AGENTS.md §0 makes Codex stop when the branch lacks the latest main, so the merge must happen here.
 # Conflicts limited to generated files are resolved by taking main's copy and regenerating with the repo tools.

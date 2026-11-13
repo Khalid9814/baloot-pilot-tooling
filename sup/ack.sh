@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Supervisor 2026-11-08 (lesson 39): acknowledge a watchdog alert. Writes "<key> <until-epoch> <reason>" to ALERTS.ack.
 # The second field is the EXPIRY; hand-written acks used the current time and expired at once (cycling-1659 re-alerted).
 # Usage: ack.sh <key> <hours 1-24> <reason...>   (for cycling-<pr> keys include "rounds=<n>" in the reason)

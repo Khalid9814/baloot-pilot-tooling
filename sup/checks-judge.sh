@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Supervisor 2026-11-08 (deep review P1: judging check runs by display name let a failed job in workflow A be hidden by a same-named
 # success in workflow B; queued workflow runs with no jobs yet were invisible). Judge per WORKFLOW instead:
 #   GitHub Actions: for each (workflow_id, event) take the NEWEST workflow run on <sha>; a run not completed -> "pending";

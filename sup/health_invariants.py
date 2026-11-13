@@ -8,6 +8,14 @@ check() returns {key: (severity, message)} for watchdog.py. Each invariant fails
   F1(d) python3 sup/owner-ledger-chain.py verify must exit 0 -> else CRIT.
   F5    a /home/khalid/work/codex-tasks/*-result.md newer than baloot-state/sup-results-seen -> WARN (the supervisor touches the marker
         after reading the results)."""
+# Direct landed CLI invocations re-attest before executing a writer.
+if __name__ == '__main__':
+    from pathlib import Path as _AP3Path
+    if any(p.name == 'generations' for p in _AP3Path(__file__).resolve().parents):
+        import sys as _ap3_sys
+        _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
+        from landed_entry import fence as _ap3_fence
+        _ap3_fence(__file__)
 import glob, os, re, subprocess, sys, time
 import json
 import shlex

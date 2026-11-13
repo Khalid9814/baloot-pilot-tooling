@@ -21,14 +21,18 @@ def main():
     p.add_argument('--deployment',type=Path,default=Path('/home/khalid/work/ap3-landed'))
     p.add_argument('--tooling',type=Path,default=Path('/home/khalid/work/ap3-tooling.git'))
     p.add_argument('--live',type=Path,default=Path('/home/khalid/work/baloot-autopilot3'))
-    p.add_argument('entry',choices=ENTRIES)
+    p.add_argument('entry')
     p.add_argument('arguments',nargs=argparse.REMAINDER)
     a=p.parse_args()
     try:
         head=subprocess.check_output(['git','--git-dir='+str(a.tooling),'rev-parse','refs/heads/tooling'],text=True).strip()
-        gen=verify_active(a.deployment,head,a.live)
+        gen=verify_active(a.deployment,head,a.live,allow_sync=a.entry=='sup/sync_dispatch.py')
         if launcher.parents[2].parent==a.deployment/'generations' and gen!=launcher.parents[2]:
             raise ValueError('generation switched during launcher start; retry service')
+        entry=Path(a.entry)
+        if entry.is_absolute() or '..' in entry.parts or entry.suffix not in ('.sh','.py'):
+            raise ValueError('invalid landed entry')
+        if not (gen/'baloot-autopilot3'/entry).is_file():raise ValueError('entry absent from qualified generation')
         runtime=a.deployment/'runtime';runtime.mkdir(exist_ok=True)
         # A user systemd manager must create a user namespace for filesystem
         # sandbox directives. On Ubuntu that can enter unprivileged_userns
@@ -46,7 +50,7 @@ def main():
             args+=['--ro-bind','/','/','--dev-bind','/dev','/dev',
                    '--bind','/proc','/proc','--bind','/sys','/sys',
                    '--perms','1777','--tmpfs','/tmp','--perms','1777','--tmpfs','/var/tmp']
-        else:args+=['--bind','/','/']
+        else:args+=['--bind','/','/','--dev','/dev','--proc','/proc']
         args+=['--ro-bind' if hardened else '--bind',str(a.deployment),host,
               '--tmpfs',str(a.deployment),
               '--ro-bind',str(gen),str(a.deployment/'current'),
@@ -112,6 +116,7 @@ def main():
                 target=review/rel;target.parent.mkdir(parents=True,exist_ok=True);target.touch(exist_ok=True)
                 args+=['--ro-bind',str(source),mountpilot+'/autoreview/'+str(rel)]
         args+=['--setenv','AP3_DEPLOYMENT',host,'--setenv','AP3_LANDED_GENERATION',gen.name,
+               '--setenv','AP3_TOOLING',str(a.tooling),
                '--setenv','BALOOT_STATE',str(runtime/'baloot-state'),
                '--setenv','BALOOT_LOG',str(runtime/'baloot-log.txt'),
                '--setenv','BALOOT_LOCK_ROOT',str(runtime),

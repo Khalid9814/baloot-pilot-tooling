@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/sup/landed_entry.py" "$0" "$@" ;;
+esac
 # Owner approval 2026-10-23: after every merge, update that PR's row(s) in the Issue #1476 launch tracker.
 # Called by baloot.sh (async) with the merged PR number. Log: tracker.log
 # All merged PRs of the same item are passed together, so a sliced item becomes done only when every slice is merged.

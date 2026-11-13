@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Supervisor 2026-11-08 (lesson 36, owner «السبب لازم يتعالج علشان ما يتكرر»): #1685 waited 566 min because needs-fix PRs were
 # ordered by number only, so PRs that keep cycling back (1647, 1659, 1665) always took the free seat first.
 # Fair order: autopilot:first PRs first (owner 2026-11-04), then inside each group the PR whose last claim is OLDEST

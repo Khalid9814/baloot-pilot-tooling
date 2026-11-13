@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Lesson 119 (owner 2026-11-09: «الطيار بنفسه يشيّك على صفحة حالة GitHub لما يطيح شي، ويعرف إنه عطل خارجي»): the ONE place that asks
 # githubstatus.com whether GitHub itself is degraded. Prints "OUTAGE <components...>" (exit 0) when Actions, API Requests, Pull Requests,
 # Git Operations or Webhooks is not operational, else "OK" (exit 1). Cached 2 min in baloot-state/gh-status.txt; network errors = unknown

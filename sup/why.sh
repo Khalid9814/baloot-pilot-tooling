@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Why did PR <pr> leave the slot / get blocked? Compact, ANSI-free extract (supervisor 2026-10-30, token reduction).
 set -u
 pr=$1; S=/home/khalid/work/baloot-autopilot3/baloot-state; R=Khalid9814/baloot-platform; ev=$S/evidence-$pr.md

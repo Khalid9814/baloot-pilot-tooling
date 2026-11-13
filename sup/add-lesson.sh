@@ -1,10 +1,19 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Lesson 173: the ONLY way to append a standing lesson. Appends the next numbered lesson and triggers ap3-sync at once,
 # so khalidWorks and sknana never differ on rules/standing-lessons.md (a hand append after a sync raised a CRIT hash mismatch).
 # Usage: sup/add-lesson.sh "<lesson text without number>"
 # Metadata JSON is an index, or {"index": ..., "core": ..., "routing": ...}.
 # Metadata-only update: sup/add-lesson.sh --update-index <json> <author> <reviewer>
 set -euo pipefail
+if [ -n "${AP3_LANDED_GENERATION:-}" ]; then
+  echo 'REFUSE: lessons are qualified source; update a candidate and land the reviewed generation with sup/land.sh' >&2
+  exit 1
+fi
 D=/home/khalid/work/baloot-autopilot3; F=$D/rules/standing-lessons.md
 operation=append; metadata=; author=; reviewer=; txt=${1:?lesson text}
 if [ "$txt" = --update-index ]; then

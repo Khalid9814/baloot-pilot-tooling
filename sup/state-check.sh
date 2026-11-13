@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Lesson 160 (owner 2026-11-10 «ابدا فيها كلها»: #1696 left with no state label, B3a gate lines ignored, a hold wiping "prepared"):
 # one invariant pass per merge-slot tick. Repairs what is mechanically safe, alerts (ESCALATE-state-*) on the rest.
 #  I1 every open PR labelled autopilot has exactly one state label (needs-fix|prepared|preparing|hold|escalated); none -> needs-fix (safe: a prep

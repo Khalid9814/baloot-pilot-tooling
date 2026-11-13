@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from sup import lesson_index as li
 
-SOURCE=Path(os.environ.get('B4_CMDLINK', str(Path(os.environ.get('PILOT_TEST_TOOLS_ROOT', '/home/khalid/work/codex-tasks')) / 'sknana-tools/cmdlink.sh')))
+SOURCE = Path(os.environ.get('B4_CMDLINK', str(Path(__file__).resolve().parents[1] / 'cmdlink-worker.sh')))
 
 class SyncTests(unittest.TestCase):
     def fixture(self,p):
@@ -17,14 +17,16 @@ class SyncTests(unittest.TestCase):
                 (root/rel).mkdir(parents=True,exist_ok=True)
         # Both installed code generations include the shared decision protocol.
         for host in ('remote','local'):
-            for helper in ('decision-sync.sh','decision_inventory.py','pr_lifecycle.py','state_generation.py','sync_result.py','code_generation.py','lesson_index.py','lesson_inventory.py'):
-                (p/host/'baloot-autopilot3/sup'/helper).write_bytes((Path(__file__).resolve().parents[1]/helper).read_bytes())
+            for helper in ('decision-sync.sh','decision_inventory.py','pr_lifecycle.py','state_generation.py','sync_result.py','code_generation.py','lesson_index.py','lesson_inventory.py','sync_dispatch.py','landed_entry.py'):
+                (p/host/'baloot-autopilot3/sup'/helper).write_text((Path(__file__).resolve().parents[1]/helper).read_text().replace('/home/khalid/work',str(p/host)) if helper=='sync_dispatch.py' else (Path(__file__).resolve().parents[1]/helper).read_text())
             rules=p/host/'baloot-autopilot3/rules';rules.mkdir()
             text='1. Keep the complete archive and index in one validated lesson generation.\n'
             (rules/'standing-lessons.md').write_text(text)
             (rules/'standing-lessons.md.lock').touch()
             for name,value in zip(li.FILES,(li.bootstrap(text),li.empty_core(),li.empty_routing())):
                 (rules/name).write_text(json.dumps(value))
+            vendor=p/host/'baloot-autopilot3/sup/cmdlink-worker.sh'
+            vendor.parent.mkdir(parents=True,exist_ok=True);vendor.write_text(SOURCE.read_text().replace('/home/khalid/work',str(p/host)))
         root=p/'remote'
         for rel in ('baloot-autopilot3/prep.sh','baloot-autopilot3/hooks/prepare-commit-msg','baloot-autopilot3/units/worker.service','baloot-autopilot3/sup/git-bin/git','codex-tasks/devtools/gate.py','codex-tasks/devtools/gate_dart_refs.dart','codex-tasks/devtools/gate_import_refs.cjs','codex-tasks/devtools/lib-docs.mjs','codex-tasks/heavy.sh'):
             f=root/rel;f.parent.mkdir(parents=True,exist_ok=True);f.write_text('fixture '+rel)

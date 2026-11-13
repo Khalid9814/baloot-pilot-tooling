@@ -1,4 +1,9 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/landed_entry.py" "$0" "$@" ;;
+esac
 # Lesson 113 (Aqar addendum items 15b/16: measure before assuming): run each whole-project Node step on a clean main checkout under
 # the CI heap ceiling (NODE_OPTIONS=--max-old-space-size=$CAP, CI ubicloud-standard-2 = 8 GB RAM, Node default heap ~2 GB) with
 # /usr/bin/time -v, and record peak RSS per step in baloot-state/capacity.tsv. A step that fails under the cap, or peaks above 80% of

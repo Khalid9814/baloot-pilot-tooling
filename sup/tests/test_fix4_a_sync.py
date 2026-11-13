@@ -759,8 +759,17 @@ for command in Path(os.environ['TEST_COMMANDS']).glob('*.cmd'):
                 try:
                     state = fixture.root/'baloot-state'; identity = 'a'*64
                     row = dict(epoch=1, count=0, signature='', regate='', stopped=False, grant=identity)
-                    handled = state/'ESCALATE-7.handled-telegram-10'; handled.write_text('approved incident')
-                    digest = hashlib.sha256(handled.read_bytes()).hexdigest()
+                    from pr_lifecycle import save_release
+                    handled = state/'ESCALATE-7.handled-telegram-10'
+                    incident = state/'ESCALATE-7'; incident.write_text('approved incident')
+                    digest = hashlib.sha256(incident.read_bytes()).hexdigest()
+                    marker = dict(operation='continue', repo='Khalid9814/baloot-platform', pr=7,
+                                  checkpoint=0, allowance=3, evidence_url='fixture')
+                    (state/'owner-continue-7').write_text(json.dumps(marker))
+                    (state/'owner-grants').mkdir()
+                    (state/'owner-grants'/f'continue-7-{identity}.json').write_text(json.dumps(marker))
+                    save_release(state,7,dict(operation='continue',grant=identity,epoch=1,
+                        handled=handled.name,escalation_sha256=digest,phase='prepared'))
                     if change == 'grant': row['grant'] = 'b'*64
                     elif change == 'epoch': row['epoch'] = 2
                     elif change == 'open-incident': (state/'ESCALATE-7').write_text('new incident')
@@ -768,7 +777,7 @@ for command in Path(os.environ['TEST_COMMANDS']).glob('*.cmd'):
                     (state/'pr-lifecycle-7.json').write_text(json.dumps(row))
                     r = fixture.run_('7', 'needs-fix', identity, '1', handled.name, digest)
                     self.assertEqual(r.returncode, 3, r.stdout+r.stderr)
-                    self.assertIn('continuation release binding changed', r.stderr)
+                    self.assertIn('release binding changed', r.stderr)
                     self.assertFalse((fixture.root/'calls').exists())
                 finally: fixture.doCleanups()
 

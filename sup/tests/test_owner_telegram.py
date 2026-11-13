@@ -487,13 +487,16 @@ class Telegram(unittest.TestCase):
 
     def test_scope_applies_through_real_prep_verifier_before_unhold(self):
         request = self.scope_request(['scripts/b.py', 'scripts/a.py'])
-        def release(pr):
+        def release(pr, binding):
             self.assertEqual(pr, 1726)
+            self.assertEqual(binding['operation'], 'scope')
             record = json.loads((self.state/'owner-scope-1726').read_text())
             self.assertEqual(record, dict(operation='scope', pr=1726, repo=tg.REPO,
                 paths=['scripts/a.py', 'scripts/b.py'], evidence_url=self.stored_question(request)['receipt']['reference']))
-            self.assertFalse((self.state/'ESCALATE-1726').exists())
-            self.assertTrue((self.state/'ESCALATE-1726.handled-telegram-10').is_file())
+            self.assertTrue((self.state/'ESCALATE-1726').is_file())
+            self.assertFalse((self.state/'ESCALATE-1726.handled-telegram-10').exists())
+            from pr_lifecycle import release_record
+            self.assertEqual(release_record(self.state, 1726)['phase'], 'prepared')
             receipts = list((self.state/'owner-grants').glob('scope-1726-*.json'))
             self.assertEqual(len(receipts), 1)  # created only by prep's real Python
             self.assertEqual(json.loads(receipts[0].read_text()), record)
@@ -502,7 +505,9 @@ class Telegram(unittest.TestCase):
             self.assertEqual(checkpoint['echo_reference'], 'telegram message_id=71')
         with patch.object(self.bridge, 'unhold', side_effect=release) as unhold:
             self.deliver(self.update(request))
-        unhold.assert_called_once_with(1726)
+        self.assertEqual(unhold.call_count, 1)
+        self.assertEqual(unhold.call_args.args[0], 1726)
+        self.assertEqual(unhold.call_args.args[1]['operation'], 'scope')
         self.assertEqual(self.stored_question(request)['application'], 'applied')
         events = [json.loads(line)['event'] for line in (self.state/'owner-telegram.audit.jsonl').read_text().splitlines()]
         self.assertLess(events.index('recorded'), events.index('checkpoint-recorded'))
@@ -528,7 +533,9 @@ class Telegram(unittest.TestCase):
             sends = sum(m == 'sendMessage' for m, _ in self.transport.calls)
             self.bridge = self.make()
             self.deliver(update); self.deliver(self.update(request, 11))
-        unhold.assert_called_once_with(1726)
+        self.assertEqual(unhold.call_count, 1)
+        self.assertEqual(unhold.call_args.args[0], 1726)
+        self.assertEqual(unhold.call_args.args[1]['operation'], 'scope')
         self.assertEqual((self.state/'owner-scope-1726').stat().st_mtime_ns, grant)
         self.assertEqual(sum(m == 'sendMessage' for m, _ in self.transport.calls), sends)
         self.assertEqual(len(self.extra_blocks()), 1)
@@ -581,7 +588,9 @@ class Telegram(unittest.TestCase):
             unhold.assert_not_called()
             self.assertIn('checkpoint-failed', (self.root/'baloot-log.txt').read_text())
             self.bridge = self.make(); self.transport.updates = []; self.bridge.poll_once()
-        unhold.assert_called_once_with(1726)
+        self.assertEqual(unhold.call_count, 1)
+        self.assertEqual(unhold.call_args.args[0], 1726)
+        self.assertEqual(unhold.call_args.args[1]['operation'], 'scope')
         self.assertEqual(len(self.extra_blocks()), 1)
         echo = self.stored_question(request)['echo']
         self.assertEqual(echo['blocks'], 15)
@@ -624,16 +633,21 @@ class Telegram(unittest.TestCase):
     def test_interrupted_release_is_not_replayed(self):
         request = self.scope_request()
         # Simulate process death after durable release intent and before result.
-        with patch.object(self.bridge, 'unhold', side_effect=KeyboardInterrupt):
+        def interrupted(*args):
+            from pr_lifecycle import release_record, save_release
+            journal = release_record(self.state, 1726); journal['phase'] = 'mutating'
+            save_release(self.state, 1726, journal)
+            raise KeyboardInterrupt
+        with patch.object(self.bridge, 'unhold', side_effect=interrupted):
             with self.assertRaises(KeyboardInterrupt): self.deliver(self.update(request))
         self.assertEqual(self.stored_question(request)['application'], 'releasing')
         self.bridge = self.make()
-        with patch.object(self.bridge, 'unhold') as unhold:
+        with patch.object(self.bridge, 'unhold') as unhold, patch.object(self.bridge, 'command', return_value='{"labels":[]}') as view:
             self.deliver(self.update(request))
-        unhold.assert_not_called()
-        self.assertEqual(self.stored_question(request)['application'], 'failed')
+        unhold.assert_not_called(); view.assert_called_once()
+        self.assertEqual(self.stored_question(request)['application'], 'release-unconfirmed')
         self.assertEqual(len(self.extra_blocks()), 1)
-        self.assertIn('automatic replay refused', (self.root/'baloot-log.txt').read_text())
+        self.assertTrue((self.state/'ESCALATE-1726').is_file())
 
     def test_unhold_command_has_exact_fixed_destination(self):
         with patch.object(self.bridge, 'command') as command:
@@ -1272,7 +1286,7 @@ class Telegram(unittest.TestCase):
                         fixture.bridge.poll_once(); fixture.bridge.poll_once()
                     release.assert_not_called()
                     q = fixture.stored_question(request)
-                    self.assertEqual(q['application'], 'release-unrelated' if held else 'applied')
+                    self.assertEqual(q['application'], 'release-unrelated')
                     self.assertEqual(escalation.read_text(), 'primary-evidence-collection new incident\n')
                     self.assertTrue(Path(q['handled']).is_file())
                     notices = [p['text'] for m, p in fixture.transport.calls if m == 'sendMessage']
@@ -1303,7 +1317,8 @@ class Telegram(unittest.TestCase):
         q = self.stored_question(request)
         self.assertEqual(q['application'], 'release-unconfirmed')
         self.assertEqual(len([1 for m, _ in self.transport.calls if m == 'sendMessage']), 1)
-        with patch.object(self.bridge, 'command', return_value=json.dumps(dict(labels=[]))), \
+        with patch.object(self.bridge, 'command', return_value=json.dumps(dict(labels=[dict(name='autopilot:needs-fix')]))), \
+                patch.object(tg.time, 'time', return_value=self.stored_question(request)['release_reconcile_after']), \
                 patch.object(self.bridge, 'unhold') as release:
             self.bridge.poll_once(); self.bridge.poll_once()
         release.assert_not_called()
@@ -1422,10 +1437,10 @@ class Telegram(unittest.TestCase):
         with patch.object(tg.subprocess, 'run', side_effect=command): self.bridge.poll_once()
         self.assertEqual(self.stored_question(r)['application'], 'failed')
         self.generation.return_value = 'b'*64
-        with patch.object(tg.Bridge, 'unhold') as release:
+        with patch.object(tg.Bridge, 'unhold') as release, patch.object(tg.Bridge, 'command', return_value='{"labels":[]}') as view:
             for _ in range(3): self.bridge = self.make(); self.bridge.poll_once()
-        release.assert_not_called()
-        self.assertIn('exit_code=1', self.stored_question(r)['application_message'])
+        release.assert_not_called(); self.assertEqual(view.call_count, 1)  # persisted readback backoff
+        self.assertEqual(self.stored_question(r)['application'], 'release-unconfirmed')
         self.assertTrue((self.state/'ESCALATE-1726').is_file())
 
     def test_legacy_exhausted_L3000_uses_diagnostic_generation_for_renewal(self):

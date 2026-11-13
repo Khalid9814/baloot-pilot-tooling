@@ -63,22 +63,39 @@ if [ -e "$S/claimlock-$pr" ] || [ -s "$S/working-$pr" ] ||
    grep -qx "$pr" "$S/sknana-working.txt" 2>/dev/null; then
   echo "PR #$pr has a worker/claim; release refused" >&2; exit 3
 fi
-python3 - "$S" "$pr" "${S%/baloot-state}/sup" "${3:-}" "${4:-}" "${5:-}" "${6:-}" <<'CONTINUE' || exit 3
-import hashlib,re,sys
+python3 - "$S" "$pr" "${S%/baloot-state}/sup" "${3:-}" "${4:-}" "${5:-}" "${6:-}" "${7:-continue}" <<'CONTINUE' || exit 3
+import hashlib,json,re,sys
 from pathlib import Path
 sys.path.insert(0,sys.argv[3])
-from pr_lifecycle import apply_locked,load
+from pr_lifecycle import apply_locked,load,release_record,release_incident
+state,pr=Path(sys.argv[1]),sys.argv[2]
+pending=release_record(state,int(pr))
 if sys.argv[4]:
-    # Recheck the poller's consumed-grant binding under the final release locks,
-    # including changes that preceded the initial sync revision read.
-    state,pr=Path(sys.argv[1]),sys.argv[2];row=load(state,int(pr))
-    handled=state/sys.argv[6]
-    if (row['stopped'] or row['grant']!=sys.argv[4] or str(row['epoch'])!=sys.argv[5] or
-        not re.fullmatch(r'ESCALATE-'+re.escape(pr)+r'\.handled-telegram-(?:[0-9]+|ledger-[0-9]+)',sys.argv[6]) or
-        handled.is_symlink() or not handled.is_file() or (state/f'ESCALATE-{pr}').exists() or
-        (state/f'ESCALATE-{pr}').is_symlink() or hashlib.sha256(handled.read_bytes()).hexdigest()!=sys.argv[7]):
-        raise ValueError('continuation release binding changed; release deferred')
-apply_locked(sys.argv[1],int(sys.argv[2]),'check')
+    operation=sys.argv[8]
+    expected=dict(grant=sys.argv[4],epoch=int(sys.argv[5]) if operation=='continue' else '',
+                  handled=sys.argv[6],escalation_sha256=sys.argv[7],operation=operation)
+    if (not pending or pending.get('phase')!='prepared' or
+            any(pending.get(k)!=v for k,v in expected.items()) or
+            not release_incident(state,int(pr),pending) or
+            not re.fullmatch(r'ESCALATE-'+re.escape(pr)+r'\.handled-telegram-(?:[0-9]+|ledger-[0-9]+)',sys.argv[6]) or
+            (state/sys.argv[6]).exists() or (state/sys.argv[6]).is_symlink()):
+        raise ValueError('owner release binding changed; release deferred')
+    if operation=='continue':
+        row=load(state,int(pr))
+        if row['stopped'] or row['grant']!=sys.argv[4] or row['epoch']!=expected['epoch']:
+            raise ValueError('continuation release binding changed; release deferred')
+    elif operation!='scope':raise ValueError('invalid owner release operation')
+    marker=state/f'owner-{operation}-{pr}'
+    receipt=state/'owner-grants'/f'{operation}-{pr}-{sys.argv[4]}.json'
+    if (marker.is_symlink() or receipt.parent.is_symlink() or receipt.is_symlink() or
+            not receipt.is_file() or marker.read_bytes()!=receipt.read_bytes()):
+        raise ValueError('owner release grant changed; release deferred')
+else:
+    # An I3/supervisor call without the bound operation cannot become a second
+    # releaser, even if it observed stale labels/handled files before the lock.
+    if pending and pending.get('phase') in ('prepared','mutating','verified'):
+        raise ValueError('owner release is pending; unbound release refused')
+apply_locked(sys.argv[1],int(pr),'check')
 CONTINUE
 [ "$(python3 "${S%/baloot-state}/sup/state_generation.py" revision "$S" "$pr")" = "$revision" ] || { echo 'PR state changed during sync; release deferred' >&2; exit 3; }
 [ "$(python3 "${S%/baloot-state}/sup/state_generation.py" escalation-revision "$S" "$pr")" = "$escalation_revision" ] || { echo 'PR state changed during sync; release deferred' >&2; exit 3; }
@@ -113,5 +130,37 @@ for state in prepared needs-fix preparing ready; do
 done
 # Exit 3 is reserved for pre-mutation deferral. Any GitHub failure after this
 # boundary is uncertain and must never be automatically replayed by the poller.
+# Persist the external mutation boundary under both locks. After this write,
+# errors and process death require read-only reconciliation; never another edit.
+if [ -n "${3:-}" ]; then
+labels_before=$(gh pr view "$pr" -R "$R" --json labels) || exit 3
+python3 - "$S" "$pr" "${S%/baloot-state}/sup" "$labels_before" <<'MUTATING' || exit 3
+import json,sys
+sys.path.insert(0,sys.argv[3])
+from pr_lifecycle import release_record,save_release
+row=release_record(sys.argv[1],int(sys.argv[2]))
+if not row or row['phase']!='prepared':raise ValueError('release phase differs')
+labels=json.loads(sys.argv[4])['labels']
+if not isinstance(labels,list) or any(not isinstance(v,dict) or not isinstance(v.get('name'),str) for v in labels):
+    raise ValueError('invalid label snapshot')
+row.update(phase='mutating',labels_before=sorted({v['name'] for v in labels}))
+save_release(sys.argv[1],int(sys.argv[2]),row)
+MUTATING
+fi
 gh pr edit "$pr" -R "$R" "${labels[@]}" --add-label "autopilot:$st" > /dev/null || exit 1
-gh pr view "$pr" -R "$R" --json labels --jq '[.labels[].name] | join(",")' || exit 1
+if [ -n "${3:-}" ]; then
+  labels_json=$(gh pr view "$pr" -R "$R" --json labels) || exit 1
+  python3 - "$S" "$pr" "${S%/baloot-state}/sup" "$st" "$labels_json" <<'VERIFIED' || exit 1
+import json,sys
+sys.path.insert(0,sys.argv[3])
+from pr_lifecycle import release_record,save_release,finish_release_locked
+names={label['name'] for label in json.loads(sys.argv[5])['labels']}
+if {'autopilot:hold','autopilot:escalated'} & names or 'autopilot:'+sys.argv[4] not in names:
+    raise ValueError('release labels not confirmed')
+row=release_record(sys.argv[1],int(sys.argv[2]));row['phase']='verified'
+save_release(sys.argv[1],int(sys.argv[2]),row)
+finish_release_locked(sys.argv[1],int(sys.argv[2]),row)
+VERIFIED
+else
+  gh pr view "$pr" -R "$R" --json labels --jq '[.labels[].name] | join(",")' || exit 1
+fi

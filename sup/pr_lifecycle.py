@@ -10,11 +10,20 @@ if __name__ == '__main__':
 import fcntl,json,math,os,re,sys,tempfile,time,uuid
 from pathlib import Path
 
-def save(path,value):
+def save(path,value,*,text=False,durable=False):
     fd,tmp=tempfile.mkstemp(dir=path.parent,prefix='.'+path.name)
     try:
-        with os.fdopen(fd,'w') as stream:json.dump(value,stream,sort_keys=True);stream.flush();os.fsync(stream.fileno())
+        with os.fdopen(fd,'w') as stream:
+            if text:stream.write(value)
+            else:json.dump(value,stream,sort_keys=True)
+            stream.flush();os.fsync(stream.fileno())
         os.replace(tmp,path)
+        # Owner custody needs directory durability and recoverable errors. Keep
+        # the established worker hot-path contract for ordinary lifecycle saves.
+        if durable:
+            directory=os.open(path.parent,os.O_RDONLY|os.O_DIRECTORY)
+            try:os.fsync(directory)
+            finally:os.close(directory)
     finally:
         if os.path.exists(tmp):os.unlink(tmp)
 def load(state,pr):
@@ -36,6 +45,9 @@ def load(state,pr):
     return row
 def verified_continuation_locked(state,pr,row):
     """Resume only a fresh exact, chained PR checkpoint decision; no marker clocks."""
+    # A Telegram consumption intent owns the epoch until its outbox binding is durable.
+    # Other lifecycle callers must not finish half of that transaction.
+    if (Path(state)/f'.owner-consume-{pr}.json').exists():return None
     path=Path(state)/f'owner-continue-{pr}'
     if not path.is_file() or path.is_symlink():return None
     try:
@@ -50,6 +62,13 @@ def verified_continuation_locked(state,pr,row):
     except (OSError,ValueError,KeyError,TypeError):return None
 def apply_locked(state,pr,op,**args):
     state=Path(state);row=load(state,pr)
+    intent=state/f'.owner-consume-{pr}.json'
+    durable=intent.exists()
+    if intent.exists() or intent.is_symlink():
+        if intent.is_symlink():raise ValueError('symlink consumption intent')
+        pending=json.loads(intent.read_bytes())
+        if op not in ('state','continue') or (op=='continue' and args.get('grant')!=pending['identity']):
+            raise ValueError('owner continuation consumption pending')
     if args.get('persist_migration',True) and row['stopped'] and not (state/f'pr-lifecycle-{pr}.json').exists():save(state/f'pr-lifecycle-{pr}.json',row)
     lease=args.get('lease')
     if lease is not None:
@@ -79,13 +98,65 @@ def apply_locked(state,pr,op,**args):
             row.update(epoch=row['epoch']+1,count=0,signature='',regate='',stopped=False,grant=grant)
     elif op!='state':raise ValueError('invalid lifecycle operation')
     if op not in ('check','state'):
-        save(state/f'pr-lifecycle-{pr}.json',row)
+        save(state/f'pr-lifecycle-{pr}.json',row,durable=durable)
         # Derived compatibility view, written only by the authoritative transaction.
         if op in ('nochange','continue'):
-            path=state/f'nochange-count-{pr}';fd,tmp=tempfile.mkstemp(dir=state,prefix='.nochange-count-')
-            with os.fdopen(fd,'w') as stream:stream.write(str(row['count'])+'\n');stream.flush();os.fsync(stream.fileno())
-            os.replace(tmp,path)
+            save(state/f'nochange-count-{pr}',str(row['count'])+'\n',text=True,durable=durable)
     return row
+def release_path(state,pr):
+    return Path(state)/f'.owner-release-{pr}.json'
+
+def release_record(state,pr):
+    path=release_path(state,pr)
+    if path.is_symlink():raise ValueError('symlink owner release')
+    if not path.exists():return None
+    row=json.loads(path.read_bytes())
+    if not isinstance(row,dict) or row.get('phase') not in ('prepared','mutating','verified','completed','unrelated'):
+        raise ValueError('invalid owner release phase')
+    return row
+
+def scope_blocker(raw,pr,paths):
+    """Only the producer's exact path-only scope gap is covered by this decision."""
+    try:text=raw.decode()
+    except UnicodeError:return False
+    match=re.fullmatch(str(pr)+r' SCOPE_UPDATE_REQUIRED ([^\r]+)\n?',text)
+    # The producer emits one literal path per line. Splitting whitespace could
+    # mistake an unapproved filename containing spaces for two approved files.
+    needed=match[1].splitlines() if match else []
+    return bool(needed and all(path in paths for path in needed))
+
+def release_incident(state,pr,binding):
+    import hashlib
+    state=Path(state);path=state/f'ESCALATE-{pr}'
+    if path.is_symlink() or not path.is_file():return False
+    raw=path.read_bytes()
+    if hashlib.sha256(raw).hexdigest()!=binding['escalation_sha256']:return False
+    # A second open incident is not disposed by this operation either.
+    if any(p.exists() or p.is_symlink() for p in state.glob(f'ESCALATE-{pr}-*')):return False
+    return binding['operation']!='scope' or scope_blocker(raw,pr,binding['paths'])
+
+def save_release(state,pr,record):
+    save(release_path(state,pr),record,durable=True)
+
+def finish_release_locked(state,pr,record):
+    """Only a verified external release may retire the exact original incident."""
+    import hashlib
+    if record['phase'] not in ('verified','completed'):raise ValueError('release is not verified')
+    state=Path(state);handled=state/record['handled'];incident=state/f'ESCALATE-{pr}'
+    if not re.fullmatch(r'ESCALATE-'+str(pr)+r'\.handled-telegram-(?:[0-9]+|ledger-[0-9]+)',record['handled']):
+        raise ValueError('invalid handled destination')
+    if handled.is_symlink():raise ValueError('symlink handled destination')
+    if handled.exists():
+        if hashlib.sha256(handled.read_bytes()).hexdigest()!=record['escalation_sha256']:
+            raise ValueError('handled incident differs')
+    elif release_incident(state,pr,record):
+        incident.rename(handled)
+        directory=os.open(state,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(directory)
+        finally:os.close(directory)
+    else:raise ValueError('release incident changed')
+    record['phase']='completed';save_release(state,pr,record)
+
 def transact(state,pr,op,**args):
     state=Path(state)
     with (state/'.claimlock.mutex').open('a') as lock:

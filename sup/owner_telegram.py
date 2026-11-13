@@ -133,6 +133,10 @@ def result_message(q):
 class Refused(ValueError): pass
 
 
+class ConsumptionPending(ValueError):
+    """A durable consumption intent must be recovered before reporting a result."""
+
+
 class ReleaseDeferred(Refused): pass
 
 
@@ -309,6 +313,15 @@ class Bridge:
                 raise Refused('delivery blocked after failed/uncertain attempt; operator reconciliation required')
             q = dict(id=qid, key=key, question=question, question_sha256=qhash,
                      nonce=secrets.token_hex(16), chat_id=self.chat, status='sending')
+            fields = pr_scope(question)
+            if fields:
+                from pr_lifecycle import scope_blocker
+                with locked(self.state/'.claimlock.mutex'):
+                    escalation = self.state/f"ESCALATE-{fields['pr']}"
+                    if escalation.is_file() and not escalation.is_symlink():
+                        raw = escalation.read_bytes()
+                        if scope_blocker(raw, fields['pr'], fields['paths']):
+                            q['scope_incident_sha256'] = hashlib.sha256(raw).hexdigest()
             data['questions'][qid] = q; self.save(data)  # durable intent BEFORE sending
             try:
                 # Same durable intent covers both sends. An uncertain explanation
@@ -446,6 +459,7 @@ class Bridge:
         args = ['bash', str(SUP/'unhold.sh'), str(pr), 'needs-fix']
         if binding:
             args += [binding['grant'], str(binding['epoch']), binding['handled'], binding['escalation_sha256']]
+            if binding.get('operation') == 'scope': args += ['scope']
         self.command(args, timeout=240)
 
     def apply_scope(self, data, q, fields):
@@ -462,109 +476,241 @@ class Bridge:
             else: atomic(marker, previous)
             raise
         self.audit('scope-verified', pr=pr, line=q['receipt']['line'])
+        identity = hashlib.sha256(q['receipt']['block'].encode()).hexdigest()
+        q['release_binding'] = dict(grant=identity, epoch='', operation='scope', paths=fields['paths'],
+            escalation_sha256=q.get('scope_incident_sha256', ''))
+        self.save(data)
         self.release(data, q, pr, 'scope')
 
     def release(self, data, q, pr, operation):
-        escalation = self.state/f'ESCALATE-{pr}'
+        from pr_lifecycle import (release_record, save_release, release_incident,
+                                  finish_release_locked)
         handled = self.state/f"ESCALATE-{pr}.handled-telegram-{q['pending']['update_id']}"
         with locked(self.state/'.claimlock.mutex'):
-            if operation == 'continue' and self.reconcile_continue(data, q, pr): return
-            if escalation.is_symlink() or not escalation.is_file() or handled.exists() or handled.is_symlink():
-                raise Refused('regular open escalation required; handled destination must be absent')
+            if self.reconcile_release(data, q, pr): return
+            binding = q.get('release_binding')
             if operation == 'continue':
-                binding = self.continue_release_binding(q, pr)
-                if (q.get('release_binding', binding) != binding or
-                        q.get('handled', str(handled)) != str(handled)):
+                fresh = self.continue_release_binding(q, pr)
+                if binding is not None and binding != fresh:
                     raise Refused('deferred continuation epoch/grant/escalation changed')
+                binding = fresh
                 q['release_binding'] = binding
-                generation = self.release_generation()
-                generations = q.setdefault('release_generations', [])
-                previous = self.attempt_generation(q)
-                if previous and previous not in generations: generations.append(previous)
-                if q.get('release_attempts', 0) >= 3:
-                    if not self.renewable_release(q, generation):
-                        raise Refused('continuation release retries exhausted')
-                    q.update(release_attempts=0, release_exhausted_notice=False)
-                if generation not in generations: generations.append(generation)
-                q['release_generation'] = generation
-            # Persist before the external release. Only an explicit pre-mutation
-            # deferral can retry; process death during a label edit stays ambiguous.
+            if q.get('handled', str(handled)) != str(handled):
+                raise Refused('release handled destination changed')
+            if handled.exists() or handled.is_symlink():
+                raise Refused('handled destination must be absent before release')
+            if not binding or not release_incident(self.state, pr, dict(binding, operation=operation)):
+                q.update(application='release-unrelated', completion_pending=False)
+                self.save(data); return
+            journal = release_record(self.state, pr)
+            expected = dict(binding, operation=operation, handled=handled.name)
+            if journal and any(journal.get(k) != v for k, v in expected.items()):
+                # Completed older operations do not own a later incident.
+                if journal.get('phase') not in ('completed', 'unrelated'): raise Refused('another owner release is pending')
+                journal = None
+            if journal and journal['phase'] != 'prepared':
+                raise Refused('uncertain release requires read-only reconciliation')
+            generation = self.release_generation()
+            generations = q.setdefault('release_generations', [])
+            previous = self.attempt_generation(q)
+            if previous and previous not in generations: generations.append(previous)
+            if q.get('release_attempts', 0) >= 3:
+                if not self.renewable_release(q, generation):
+                    raise Refused('owner release retries exhausted')
+                q.update(release_attempts=0, release_exhausted_notice=False)
+            if generation not in generations: generations.append(generation)
+            q['release_generation'] = generation
+            # Pending custody comes first: even a crash before the outbox save
+            # leaves proof that this operation has not attempted a label edit.
+            journal = dict(expected, phase='prepared')
+            save_release(self.state, pr, journal)
             q.update(application='releasing', handled=str(handled),
-                     release_attempts=q.get('release_attempts', 0)+1); self.save(data)
-            if operation == 'continue':
-                self.audit('release-attempt', line=q['receipt']['line'], update_id=q['pending']['update_id'],
-                           generation=generation, attempt=q['release_attempts'])
-            escalation.rename(handled); syncdir(self.state)
+                     release_attempts=q.get('release_attempts', 0)+1)
+            self.save(data)
+            self.audit('release-attempt', line=q['receipt']['line'], update_id=q['pending']['update_id'],
+                       generation=generation, attempt=q['release_attempts'])
+        # The original escalation remains open. Only unhold's final locks can
+        # cross the mutation boundary and mark the operation verified.
         try:
-            if operation == 'continue': self.unhold(pr, dict(q['release_binding'], handled=handled.name))
-            else: self.unhold(pr)
-        except Exception:
-            with locked(self.state/'.claimlock.mutex'):
-                if not escalation.exists() and not escalation.is_symlink():
-                    handled.rename(escalation); syncdir(self.state)
+            self.unhold(pr, dict(binding, handled=handled.name))
+        except ReleaseDeferred:
+            # This caller did not mutate. A concurrent bound caller may have
+            # crossed that boundary; never downgrade its mutating custody.
             raise
+        except Exception:
+            # Includes timeouts before/after the POST: preserve custody and force
+            # a label read before any future edit, even for older shell versions.
+            with locked(self.state/'.claimlock.mutex'):
+                pending = release_record(self.state, pr)
+                if (pending and pending['phase'] == 'prepared' and
+                        all(pending.get(k) == v for k, v in expected.items())):
+                    pending['phase'] = 'mutating'; save_release(self.state, pr, pending)
+            raise
+        with locked(self.state/'.claimlock.mutex'):
+            journal = release_record(self.state, pr)
+            if not journal or any(journal.get(k) != v for k, v in expected.items()):
+                raise Refused('release operation changed after unhold')
+            if journal['phase'] != 'completed':
+                # Exit 0 is the unhold contract: final locked label readback succeeded.
+                journal['phase'] = 'verified'; save_release(self.state, pr, journal)
+                finish_release_locked(self.state, pr, journal)
         q['application'] = 'applied'; self.save(data)
         self.audit(operation+'-applied', pr=pr, line=q['receipt']['line'])
 
-    def reconciliation_pending(self, q):
-        return (continue_grant(q['question']) is not None and bool(q.get('release_binding')) and
-                q.get('application') in ('release-deferred', 'releasing', 'failed', 'release-unconfirmed'))
+    def consumption_pending(self, q):
+        fields = continue_grant(q['question'])
+        if fields is None or not q.get('receipt'): return False
+        path = self.state/f".owner-consume-{fields['pr']}.json"
+        if path.is_symlink(): return False
+        try: intent = json.loads(path.read_bytes())
+        except (OSError, ValueError): return False
+        # Several settled answers for this PR remain in the outbox. Recovery
+        # belongs only to the receipt named by the intent, never to all of them.
+        return isinstance(intent, dict) and intent.get('identity') == hashlib.sha256(q['receipt']['block'].encode()).hexdigest()
 
-    def reconcile_continue(self, data, q, pr):
-        """Read completion facts before retrying; never consume a later incident."""
+    def reconciliation_pending(self, q):
+        return (self.consumption_pending(q) or
+                (bool(q.get('release_binding')) and
+                 q.get('application') in ('release-deferred', 'releasing', 'failed', 'release-unconfirmed') and
+                 (q.get('application') != 'release-unconfirmed' or
+                  time.time() >= q.get('release_reconcile_after', 0))))
+
+    def retry_release(self, pr, grant):
+        """Operator only: re-arm one approved operation after unchanged-label proof.
+
+        Stop/quiesce the original unhold process first. This command never edits
+        labels or records an owner answer. Polling resumes the existing decision
+        through all normal incident, epoch, sync and final worker checks.
+        """
         from plan_owner import Owner, PAIR
-        from pr_lifecycle import load
+        from pr_lifecycle import release_record, release_incident, save_release, load
+        with locked(self.state/'.owner-telegram.lock'), \
+                locked(self.state.parent/'.prep-claim.lock'), locked(self.state/'.claimlock.mutex'):
+            journal = release_record(self.state, pr)
+            if not journal or journal['phase'] != 'mutating' or journal.get('grant') != grant:
+                raise Refused('reset requires the exact mutating owner release')
+            before = journal.get('labels_before')
+            if (not isinstance(before, list) or not all(isinstance(v, str) for v in before) or
+                    not {'autopilot:hold', 'autopilot:escalated'}.intersection(before)):
+                raise Refused('no held pre-edit label snapshot; manual investigation required')
+            if not release_incident(self.state, pr, journal): raise Refused('release incident changed')
+            if journal['operation'] == 'continue':
+                row = load(self.state, pr)
+                if row['stopped'] or row['grant'] != grant or row['epoch'] != journal['epoch']:
+                    raise Refused('continuation epoch changed')
+            data = self.load()
+            candidates = list(data['questions'].values())+list(data.get('continue_backfills', {}).values())
+            matches = [q for q in candidates if q.get('release_binding', {}).get('grant') == grant]
+            if len(matches) != 1: raise Refused('unique approved outbox operation required')
+            q = matches[0]
+            binding = dict(q['release_binding'], handled=Path(q.get('handled', '')).name)
+            if any(journal.get(k) != v for k, v in binding.items()): raise Refused('release binding changed')
+            owner = Owner({}, self.ledger.read_text, self.chain.read_text, state=self.state)
+            block = owner.block(q['receipt']['reference']); pair = PAIR.fullmatch(block)
+            if (block != q['receipt']['block'] or hashlib.sha256(block.encode()).hexdigest() != grant or
+                    not pair or pair[2] != q['question'] or pair[3] != 'اعتمد' or q['pending']['answer'] != 'اعتمد'):
+                raise Refused('approved receipt changed')
+            labels = json.loads(self.command(['gh', 'pr', 'view', str(pr), '-R', REPO,
+                                             '--json', 'labels'], timeout=30))['labels']
+            if (not isinstance(labels, list) or
+                    any(not isinstance(v, dict) or not isinstance(v.get('name'), str) for v in labels) or
+                    sorted({v['name'] for v in labels}) != before):
+                raise Refused('labels changed or unknown; reset refused')
+            # Save scheduling first. A crash before the journal reset still
+            # leaves mutating custody, which cannot replay the label mutation.
+            q.update(application='release-deferred', release_exit_code=3, release_attempts=0,
+                     release_exhausted_notice=False, completion_pending=True,
+                     release_reconcile_after=0, release_reconcile_attempts=0)
+            self.save(data)
+            journal['phase'] = 'prepared'; save_release(self.state, pr, journal)
+            self.audit('operator-release-reset', pr=pr, grant=grant, labels_unchanged=True)
+
+    def reconcile_release(self, data, q, pr):
+        """Reconcile either operation read-only; an uncertain mutation is never replayed."""
+        from plan_owner import Owner, PAIR
+        from pr_lifecycle import (load, release_record, release_incident,
+                                  save_release, finish_release_locked)
         binding = q.get('release_binding')
         if not binding or q['pending']['answer'] != 'اعتمد': return False
+        fields = continue_grant(q['question']) or pr_scope(q['question'])
+        operation = 'continue' if continue_grant(q['question']) else 'scope'
         handled = self.state/f"ESCALATE-{pr}.handled-telegram-{q['pending']['update_id']}"
         if q.get('handled', str(handled)) != str(handled): return False
         escalation = self.state/f'ESCALATE-{pr}'
-        if (escalation.is_symlink() or handled.is_symlink() or
-                (escalation.exists() and not escalation.is_file())): return False
-        original_open = (escalation.is_file() and
-                         hashlib.sha256(escalation.read_bytes()).hexdigest() == binding['escalation_sha256'])
-        if original_open: return False
-        unrelated = escalation.is_file()
+        if escalation.is_symlink() or handled.is_symlink(): return False
+        original_open = release_incident(self.state, pr, dict(binding, operation=operation))
+        unrelated = escalation.exists() and not original_open
         completed = (handled.is_file() and
                      hashlib.sha256(handled.read_bytes()).hexdigest() == binding['escalation_sha256'])
-        if not completed and not unrelated: return False
+        journal = release_record(self.state, pr)
+        if journal and any(journal.get(k) != v for k, v in dict(binding, operation=operation, handled=handled.name).items()):
+            if unrelated:
+                journal = None
+            else: return False
+        if completed and original_open: return False  # conflicting duplicate custody
+        ambiguous = q.get('application') in ('releasing', 'failed', 'release-unconfirmed')
+        if original_open and not completed and (not journal or journal['phase'] == 'prepared'):
+            if not ambiguous: return False
+            if journal and journal['phase'] == 'prepared': return False  # proven before mutation
+        elif not (original_open or completed or unrelated): return False
         identity = hashlib.sha256(q['receipt']['block'].encode()).hexdigest()
-        row = load(self.state, pr)
-        resumed = row['grant'] == identity and row['epoch'] == binding['epoch'] and not row['stopped']
-        if binding['grant'] != identity or (not resumed and not unrelated): return False
-        receipt = self.state/'owner-grants'/f'continue-{pr}-{identity}.json'
+        if binding['grant'] != identity: return False
+        resumed = True
+        if operation == 'continue':
+            row = load(self.state, pr)
+            resumed = row['grant'] == identity and row['epoch'] == binding['epoch'] and not row['stopped']
+            if not resumed and not unrelated: return False
+        receipt = self.state/'owner-grants'/f'{operation}-{pr}-{identity}.json'
         if receipt.parent.is_symlink() or receipt.is_symlink(): return False
         grant = json.loads(receipt.read_bytes())
-        fields = continue_grant(q['question'])
-        expected = dict(operation='continue', repo=REPO, pr=pr, checkpoint=fields['checkpoint'],
-                        allowance=fields['allowance'], evidence_url=q['receipt']['reference'])
-        if fields['incident_sha256']: expected['incident_sha256'] = fields['incident_sha256']
+        expected = dict(operation=operation, repo=REPO, pr=pr, evidence_url=q['receipt']['reference'])
+        if operation == 'continue':
+            expected.update(checkpoint=fields['checkpoint'], allowance=fields['allowance'])
+            if fields['incident_sha256']: expected['incident_sha256'] = fields['incident_sha256']
+        else: expected['paths'] = fields['paths']
         if grant != expected: return False
-        # Revalidate immutable channel/chain evidence, without reauthorizing it
-        # against a later fixcount, marker or unrelated escalation.
         owner = Owner({}, self.ledger.read_text, self.chain.read_text, state=self.state)
         if owner.block(q['receipt']['reference']) != q['receipt']['block']: return False
         pair = PAIR.fullmatch(q['receipt']['block'])
         if not pair or pair[2] != q['question'] or pair[3] != q['pending']['answer']: return False
         application = 'release-unrelated' if unrelated else 'release-unconfirmed'
-        if completed and resumed:
+        if unrelated and journal and journal['phase'] not in ('completed', 'unrelated'):
+            # Preserve the old operation as a terminal disposition; it must not
+            # hold custody over a later, separately authorized owner operation.
+            journal['phase'] = 'unrelated'; save_release(self.state, pr, journal)
+        proven = journal and journal['phase'] in ('verified', 'completed')
+        if not unrelated and resumed and proven:
+            if original_open: finish_release_locked(self.state, pr, journal)
+            application = 'applied'
+        elif not unrelated and resumed:
+            # Durable exponential backoff: at most one read per minute initially,
+            # rising to one per hour. Restarting the poller cannot reset it.
+            if time.time() < q.get('release_reconcile_after', 0): return True
+            attempts = q.get('release_reconcile_attempts', 0)
+            q.update(release_reconcile_attempts=attempts+1,
+                     release_reconcile_after=time.time()+min(3600, 60*2**min(attempts, 6)))
+            self.save(data)
             try:
                 labels = json.loads(self.command(['gh', 'pr', 'view', str(pr), '-R', REPO,
                                                  '--json', 'labels'], timeout=30))['labels']
                 if (not isinstance(labels, list) or
                         any(not isinstance(label, dict) or not isinstance(label.get('name'), str) for label in labels)):
                     raise ValueError('invalid label response')
-                if not {'autopilot:hold', 'autopilot:escalated'} & {label['name'] for label in labels}:
+                names = {label['name'] for label in labels}
+                if not {'autopilot:hold', 'autopilot:escalated'} & names and 'autopilot:needs-fix' in names:
+                    journal = dict(binding, operation=operation, handled=handled.name, phase='verified')
+                    save_release(self.state, pr, journal); finish_release_locked(self.state, pr, journal)
                     application = 'applied'
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
-                pass  # Unknown labels cannot authorize another release or a failure notice.
+                pass
         changed = q.get('application') != application
         q.update(application=application, completion_pending=False)
+        self.save(data)
         if changed:
             q['application_message'] = result_message(q)
             q.update(result_notification_pending=True, notification_pending=True)
             self.save(data)
-            self.audit('continue-applied' if application == 'applied' else application,
+            self.audit(operation+'-applied' if application == 'applied' else application,
                        pr=pr, line=q['receipt']['line'])
         return True
 
@@ -615,31 +761,51 @@ class Bridge:
                 and generation != self.attempt_generation(q)
                 and generation not in q.get('release_generations', []))
 
-    def deferred_continue(self, q):
-        if continue_grant(q['question']) is None: return False
+    def deferred_release(self, q):
+        if continue_grant(q['question']) is None and pr_scope(q['question']) is None: return False
         if q.get('application') == 'release-deferred':
             if q.get('release_exit_code', 3) != 3: return False
             if q.get('release_attempts', 0) < 3: return True
             try: return self.renewable_release(q, self.release_generation())
             except ReleaseDeferred: return False
+        if q.get('application') in ('releasing', 'failed') and q.get('release_binding'):
+            from pr_lifecycle import release_record
+            fields = continue_grant(q['question']) or pr_scope(q['question'])
+            journal = release_record(self.state, fields['pr'])
+            if journal and journal.get('phase') == 'prepared': return True
         # Upgrade the old, explicitly deferred transaction (including L3000).
         # The release path still verifies chain, receipt, lifecycle and incident.
         fields = continue_grant(q['question'])
+        if fields is None: return False
         expected = str(self.state/f"ESCALATE-{fields['pr']}.handled-telegram-{q['pending']['update_id']}")
         return (q.get('application') == 'failed' and q.get('handled') == expected and
                 q.get('application_message') == 'تم استلام الاعتماد لكن تعذّر تطبيقه: PR state changed during sync; release deferred')
 
     def apply_continue(self, data, q, fields):
+        try: self.consume_continue(data, q, fields)
+        except ConsumptionPending: raise
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            self.audit('continue-refused', pr=fields['pr'], line=q['receipt']['line'], reason=str(error))
+            raise
+
+    def consume_continue(self, data, q, fields):
         from owner_continuation import verify_grant, incident_digest, question
         from pr_lifecycle import load, apply_locked
         pr = fields['pr']; marker = self.state/f'owner-continue-{pr}'
+        intent_path = self.state/f'.owner-consume-{pr}.json'
+        identity = hashlib.sha256(q['receipt']['block'].encode()).hexdigest()
+        if q.get('release_binding') and not intent_path.exists():
+            expected = str(self.state/f"ESCALATE-{pr}.handled-telegram-{q['pending']['update_id']}")
+            if q.get('handled') != expected: raise Refused('continuation replay refused: outbox identity differs')
+            self.release(data, q, pr, 'continue'); return
         with locked(self.state/'.claimlock.mutex'):
-            previous = None; written = False
-            try:
+            row = load(self.state, pr)
+            current = int((self.state/f'fixcount-{pr}').read_text())
+            cap = self.state/'fix-round-limit'; cap = int(cap.read_text()) if cap.exists() else 5
+            if intent_path.is_symlink(): raise Refused('symlink consumption intent')
+            intent = json.loads(intent_path.read_bytes()) if intent_path.exists() else None
+            if intent is None:
                 if q.get('application') is not None: raise Refused('continuation replay refused')
-                row = load(self.state, pr)
-                current = int((self.state/f'fixcount-{pr}').read_text())
-                cap = self.state/'fix-round-limit'; cap = int(cap.read_text()) if cap.exists() else 5
                 incident = incident_digest(self.state, pr, row.get('incident_sha256', ''))
                 if q['question'] != question(REPO, pr, fields['checkpoint'], fields['allowance'], incident):
                     raise Refused('non-canonical continuation: required incident hash missing or different')
@@ -649,34 +815,60 @@ class Bridge:
                 if escalation.is_symlink() or not escalation.is_file(): raise Refused('regular open escalation required')
                 handled = self.state/f"ESCALATE-{pr}.handled-telegram-{q['pending']['update_id']}"
                 if handled.exists() or handled.is_symlink(): raise Refused('continuation replay refused: handled escalation exists')
-                if marker.is_symlink(): raise Refused('symlink continuation')
-                previous = marker.read_bytes() if marker.exists() else None
+                receipts = self.state/'owner-grants'
+                receipt = receipts/f'continue-{pr}-{identity}.json'
+                if receipts.is_symlink() or receipt.exists() or receipt.is_symlink() or marker.is_symlink():
+                    raise Refused('continuation replay refused')
                 grant = dict(allowance=fields['allowance'], checkpoint=fields['checkpoint'],
                              evidence_url=q['receipt']['reference'], operation='continue', pr=pr, repo=REPO)
                 if incident: grant['incident_sha256'] = incident
-                atomic(marker, json.dumps(grant, sort_keys=True).encode()); written = True
-                identity, _ = verify_grant(self.state, pr, current, cap, incident, REPO,
-                                           ledger=self.ledger, chain=self.chain)
+                target = dict(row, epoch=row['epoch']+1, count=0, signature='', regate='', stopped=False, grant=identity)
+                intent = dict(grant=grant, identity=identity, old=row, target=target,
+                              previous=marker.read_bytes().hex() if marker.exists() else None,
+                              binding=dict(grant=identity, epoch=target['epoch'],
+                                  escalation_sha256=hashlib.sha256(escalation.read_bytes()).hexdigest()))
+                try: atomic(intent_path, json.dumps(intent, sort_keys=True).encode())
+                except OSError as error: raise ConsumptionPending(str(error)) from error
+            if (intent['identity'] != identity or intent['grant']['evidence_url'] != q['receipt']['reference'] or
+                    row not in (intent['old'], intent['target']) or fields['checkpoint'] != current):
+                raise Refused('consumption intent conflicts with current checkpoint/epoch')
+            escalation = self.state/f'ESCALATE-{pr}'
+            if (escalation.is_symlink() or not escalation.is_file() or
+                    hashlib.sha256(escalation.read_bytes()).hexdigest() != intent['binding']['escalation_sha256']):
+                raise Refused('consumption incident changed')
+            try:
+                raw = json.dumps(intent['grant'], sort_keys=True).encode()
+                if not marker.exists() or marker.read_bytes() != raw: atomic(marker, raw)
+                try:
+                    verified, _ = verify_grant(self.state, pr, current, cap,
+                        fields['incident_sha256'], REPO, ledger=self.ledger, chain=self.chain)
+                    if verified != identity: raise Refused('continuation evidence differs')
+                except ValueError:
+                    # A refused authority check has not consumed anything.
+                    if row == intent['old']:
+                        if intent['previous'] is None: marker.unlink(missing_ok=True); syncdir(self.state)
+                        else: atomic(marker, bytes.fromhex(intent['previous']))
+                        intent_path.unlink(); syncdir(self.state)
+                    raise
                 receipts = self.state/'owner-grants'
                 if receipts.is_symlink(): raise Refused('symlink grant receipts')
+                receipts.mkdir(exist_ok=True); syncdir(self.state)
                 receipt = receipts/f'continue-{pr}-{identity}.json'
-                if identity == row['grant'] or receipt.exists() or receipt.is_symlink():
-                    raise Refused('continuation replay refused')
-                # Reserve durably before the central lifecycle transaction. A crash
-                # cannot consume this decision for another epoch.
-                receipts.mkdir(exist_ok=True)
-                atomic(receipt, json.dumps(grant, sort_keys=True).encode())
+                if receipt.is_symlink() or (receipt.exists() and receipt.read_bytes() != raw):
+                    raise Refused('consumption receipt conflicts')
+                if not receipt.exists(): atomic(receipt, raw)
+                # A prior rename may be visible despite a failed directory fsync.
+                # Reestablish receipt durability before making the epoch durable.
+                syncdir(receipts)
+                # Same grant repairs compatibility on replay without advancing epoch.
                 resumed = apply_locked(self.state, pr, 'continue', grant=identity)
-                q['release_binding'] = dict(grant=identity, epoch=resumed['epoch'],
-                    escalation_sha256=hashlib.sha256(escalation.read_bytes()).hexdigest())
-                q['handled'] = str(handled)
+                if resumed != intent['target']: raise Refused('consumption target differs')
+                q['release_binding'] = intent['binding']
+                q['handled'] = str(self.state/f"ESCALATE-{pr}.handled-telegram-{q['pending']['update_id']}")
                 self.save(data)
-            except (OSError, ValueError, KeyError, TypeError) as error:
-                if written:
-                    if previous is None: marker.unlink(); syncdir(self.state)
-                    else: atomic(marker, previous)
-                self.audit('continue-refused', pr=pr, line=q['receipt']['line'], reason=str(error))
-                raise
+                intent_path.unlink(); syncdir(self.state)
+            except OSError as error:
+                raise ConsumptionPending(str(error)) from error
         self.release(data, q, pr, 'continue')
 
     def release_deferred(self, q, error):
@@ -709,21 +901,24 @@ class Bridge:
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
                 self.failure('checkpoint-failed', q, str(error))
                 return  # remains pending; no grant or release before completed echo
+        if self.consumption_pending(q):
+            q.pop('application', None)  # intent facts, not a partial outbox write, own recovery
+            q['completion_pending'] = True
         if self.reconciliation_pending(q):
             try:
                 with locked(self.state/'.claimlock.mutex'):
-                    reconciled = self.reconcile_continue(data, q, continue_grant(q['question'])['pr'])
+                    reconciled = self.reconcile_release(data, q, (continue_grant(q['question']) or pr_scope(q['question']))['pr'])
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
                 reconciled = False
             if reconciled: return
-            if not (q.get('completion_pending') or self.deferred_continue(q) or self.exhausted_notice_pending(q)):
+            if not (q.get('completion_pending') or self.deferred_release(q) or self.exhausted_notice_pending(q)):
                 return
         if q['pending'].get('kind') == 'text':
             q['application'] = 'recorded-only'
-        elif self.deferred_continue(q):
-            fields = continue_grant(q['question'])
+        elif self.deferred_release(q):
+            fields = continue_grant(q['question']) or pr_scope(q['question'])
             try:
-                self.release(data, q, fields['pr'], 'continue')
+                self.release(data, q, fields['pr'], 'continue' if continue_grant(q['question']) else 'scope')
                 q['application_message'] = result_message(q)
             except ReleaseDeferred as error:
                 self.release_deferred(q, error)
@@ -740,12 +935,14 @@ class Bridge:
                         try:
                             getattr(self, method)(data, q, fields)
                             q['application_message'] = result_message(q)
+                        except ConsumptionPending as error:
+                            q.pop('application', None)
+                            q['completion_pending'] = True
+                            self.save(data)
+                            self.failure('consumption-pending', q, str(error))
+                            return
                         except ReleaseDeferred as error:
-                            if method == 'apply_continue':
-                                self.release_deferred(q, error)
-                            else:
-                                q.update(application='failed', application_message=f'تم استلام الاعتماد لكن تعذّر تطبيقه: {error}')
-                                self.failure('application-failed', q, str(error))
+                            self.release_deferred(q, error)
                         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
                             q.update(application='failed', application_message=f'تم استلام الاعتماد لكن تعذّر تطبيقه: {error}')
                             self.failure('application-failed', q, str(error))
@@ -755,9 +952,9 @@ class Bridge:
             reason = 'release interrupted; operator reconciliation required (automatic replay refused)'
             q.update(application='failed', application_message='تم استلام الاعتماد لكن تعذّر تأكيد تطبيقه: '+reason)
             self.failure('application-failed', q, reason)
-        q['completion_pending'] = self.deferred_continue(q)
+        q['completion_pending'] = self.deferred_release(q)
         if q.get('application') == 'release-deferred' and not q['completion_pending']:
-            pr = continue_grant(q['question'])['pr']
+            pr = (continue_grant(q['question']) or pr_scope(q['question']))['pr']
             reason = self.deferred_reason(q)
             q.update(release_error=reason, release_exhausted_notice=True)
             q['application_message'] = (f"PR #{pr} — ledger line {q['receipt']['line']}: "
@@ -875,7 +1072,7 @@ class Bridge:
             else:
                 if ref in backfills:
                     q = backfills[ref]
-                    if q.get('completion_pending') or self.deferred_continue(q) or self.exhausted_notice_pending(q) or self.reconciliation_pending(q):
+                    if q.get('completion_pending') or self.deferred_release(q) or self.exhausted_notice_pending(q) or self.reconciliation_pending(q):
                         self.complete(data, q)
                     self.notify_result(data, q)
                     continue
@@ -912,7 +1109,7 @@ class Bridge:
             for q in data['questions'].values():
                 if q['status'] == 'recording': self.finish(data, q)
                 elif q['status'] == 'answered':
-                    if q.get('completion_pending') or self.deferred_continue(q) or self.exhausted_notice_pending(q) or self.reconciliation_pending(q): self.complete(data, q)
+                    if q.get('completion_pending') or self.deferred_release(q) or self.exhausted_notice_pending(q) or self.reconciliation_pending(q): self.complete(data, q)
                     if q.get('notification_pending'): self.notify(data, q)
             self.backfill_continuations(data)
             updates = self.call('getUpdates', dict(offset=data['offset'], timeout=25,
@@ -994,12 +1191,17 @@ def main():
     ask = sub.add_parser('ask'); ask.add_argument('key'); ask.add_argument('question')
     poll = sub.add_parser('poll'); poll.add_argument('--once', action='store_true')
     mode = sub.add_parser('mode'); mode.add_argument('value', choices=['both', 'telegram-only'])
+    retry = sub.add_parser('retry-release', help='operator only; quiesce original unhold first; requires unchanged held labels')
+    retry.add_argument('pr', type=int); retry.add_argument('--grant', required=True)
     a = p.parse_args()
     bridge = Bridge(a.state, a.ledger, a.chain, a.plan, a.config)
     try:
         if a.command == 'ask':
             q = bridge.ask(a.key, a.question)
             print(json.dumps(dict(question_id=q['id'], message_id=q['message_id']), sort_keys=True))
+        elif a.command == 'retry-release':
+            bridge.retry_release(a.pr, a.grant)
+            print('owner release reset to prepared; normal polling may retry the existing decision')
         elif a.command == 'mode':
             from plan_owner import Owner
             owner = Owner(json.loads(a.plan.read_text()) if a.plan.exists() else {},

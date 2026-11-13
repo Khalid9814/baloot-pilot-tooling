@@ -373,10 +373,11 @@ try:
             m = re.fullmatch(r"ESCALATE(?:-([0-9a-z-]+))?", name)
             if m:
                 key = m.group(1) or "merge-slot"
+                hold_note = ''
                 if hold_unknown and key.isdecimal():
                     alerts['escalation-observation-'+key] = ('WARN',
-                        f'escalation {key} open; hold observation unknown; {Path(S,name).read_text().strip()[:200]}')
-                    continue
+                        f'escalation {key} open; hold unknown; {Path(S,name).read_text().strip()[:200]}')
+                    hold_note = '; hold unknown'
                 row = held_rows.get(key)
                 if row:
                     labels = {l['name']: l for l in row['labels']}
@@ -392,10 +393,10 @@ try:
                 if os.path.exists(_ao):
                     _ao_age = (now.timestamp() - os.path.getmtime(_ao)) / 60
                     if _ao_age > 360:
-                        alerts[f"awaiting-owner-{key}"] = ("WARN", f"escalation {key} waits for the owner for {_ao_age:.0f} min: {open(_ao).read().strip()[:120]}")
+                        alerts[f"awaiting-owner-{key}"] = ("WARN", f"escalation {key} waits for the owner for {_ao_age:.0f} min: {Path(_ao).read_text().strip()[:120]}{hold_note}")
                     continue
                 if age > 10:
-                    alerts[f"unhandled-esc-{key}"] = ("CRIT", f"escalation {key} unhandled for {age:.0f} min (supervisor action needed)")
+                    alerts[f"unhandled-esc-{key}"] = ("CRIT", f"escalation {key} unhandled for {age:.0f} min (supervisor action needed){hold_note}")
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
         detector_failed('watchdog-detector-13', error)
     else:
@@ -418,7 +419,7 @@ try:
                 waits.pop(m.group(1), None)
         waits = {(pr, sha): t for pr, (sha, t) in waits.items()}
         for (pr, sha), t in waits.items():
-            if mins(t) > 75:
+            if mins(t) > 75 and mins(t) < 24*60:
                 alerts[f"review-wait-{pr}"] = ("WARN", f"PR #{pr} has waited {mins(t):.0f} min for the cloud review of {sha}")
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
         detector_failed('watchdog-detector-17', error)

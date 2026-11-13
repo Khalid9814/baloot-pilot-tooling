@@ -39,6 +39,21 @@ E2E seam is mandatory; the expected-defect ceiling is bound to tooling's reviewe
 allowlist. Batch 0 bootstraps exactly A6-01, A6-02, A5-01 and A6-03. Later batches
 must repair these seams and remove their entries; new exceptions refuse landing.
 Expected failures are precise consumer replays, never catches of arbitrary errors.
+The four batch-0 bindings remain the immutable historical ceiling. Active receipt
+verification first checks the sealed manifest, then validates the old report
+against that generation's packaged `expected-failures.json`. A candidate's
+allowlist can only shrink relative to tooling's committed policy. Removing a
+candidate exception never invalidates the prior active receipt and never permits
+that exception in the candidate report. Fresh E2E reports must name the exact
+assembled candidate path.
+
+`--evidence` retains `landing-status.json` with the refusal reason and phase even
+when preflight refuses before any gates execute. Once qualification starts,
+`companions.log`, `selftest.log`, `e2e.log`, incremental `checks.json`, and
+`private/` (complete private logs and fresh E2E report) survive gate or report
+validation refusal. Gates that did not execute have no fabricated logs. Use a
+fresh evidence directory for each supervisor attempt.
+
 Batch 1 unit 1 repairs the legacy-scope, queue-receipt and required-object seams;
 only A6-03 writer-frozen-admission remains expected to fail. The legacy replay
 checks exact bold scope, visible malformed-scope quarantine and actual overlap.

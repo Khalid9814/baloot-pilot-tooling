@@ -19,11 +19,14 @@ sys.path.insert(0,str(SUP/'tests'))
 import landing as land
 
 
-def report():
-    return dict(version=1,seconds=1,seams=[dict(name=name,status='PASS',artifacts=[dict(path='fixture',sha256='a'*64)]) for name in sorted(land.E2E_SEAMS)])
+def report(root=None):
+    return dict(version=1,candidate=str(root/'baloot-autopilot3') if root else 'fixture',seconds=1,seams=[dict(name=name,status='PASS',artifacts=[dict(path='fixture',sha256='a'*64)]) for name in sorted(land.E2E_SEAMS)])
 
 
 def receipt(root):
+    policy=root/'baloot-autopilot3/sup/tests/e2e/expected-failures.json'
+    if not policy.exists():
+        policy.parent.mkdir(parents=True,exist_ok=True);policy.write_text('{}\n')
     manifest=land.inventory(root)
     return dict(schema=1,manifest=manifest,manifest_sha256=land.digest(land.encoded(manifest)),
                 checks=[dict(name=name,rc=0,log_sha256='b'*64,**({'report_sha256':land.digest(land.encoded(report()))} if name=='e2e' else {})) for name in ('selftest','e2e')],e2e=report())
@@ -104,10 +107,10 @@ class Landing(unittest.TestCase):
 
     def test_source_edit_during_gate_invalidates_pass_receipts(self):
         evidence=self.root/'evidence';(evidence/'private').mkdir(parents=True)
-        (evidence/'private/e2e-report.json').write_text(json.dumps(report()))
+        (evidence/'private/e2e-report.json').write_text(json.dumps(report(self.stage)))
         def run(*args,**kwargs):
             if 'e2e/run.sh' in str(args):
-                (evidence/'private/e2e-report.json').write_text(json.dumps(report()))
+                (evidence/'private/e2e-report.json').write_text(json.dumps(report(self.stage)))
             (self.stage/'codex-tasks/devtools/helper.py').write_text('edited during tests\n')
             return subprocess.CompletedProcess([],0)
         with patch.object(land,'check_companions'),patch.object(land.subprocess,'run',side_effect=run):
@@ -379,7 +382,7 @@ class Landing(unittest.TestCase):
 
     def test_reused_evidence_cannot_authorize_missing_fresh_e2e_report(self):
         evidence=self.root/'evidence';(evidence/'private').mkdir(parents=True)
-        path=evidence/'private/e2e-report.json';path.write_text(json.dumps(report()))
+        path=evidence/'private/e2e-report.json';path.write_text(json.dumps(report(self.stage)))
         with patch.object(land,'check_companions'),patch.object(land.subprocess,'run',return_value=subprocess.CompletedProcess([],0)):
             with self.assertRaisesRegex(ValueError,'fresh report'):land.qualify(self.stage,evidence,{})
         self.assertFalse(path.exists())
@@ -388,7 +391,7 @@ class Landing(unittest.TestCase):
         evidence=self.root/'evidence';(evidence/'private').mkdir(parents=True)
         path=evidence/'private/e2e-report.json'
         def run(command,**kwargs):
-            if 'e2e/run.sh' in str(command):path.write_text(json.dumps(report()))
+            if 'e2e/run.sh' in str(command):path.write_text(json.dumps(report(self.stage)))
             return subprocess.CompletedProcess([],0)
         with patch.object(land,'check_companions'),patch.object(land.subprocess,'run',side_effect=run):
             qualified=land.qualify(self.stage,evidence,{})

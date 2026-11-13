@@ -186,7 +186,7 @@ def check_runtime_entries(pilot):
                 raise ValueError('unfenced runtime CLI entry: '+name)
 
 
-def check_companions(root):
+def check_companions(root, evidence=None):
     tools = root/'codex-tasks/devtools'
     for name in REQUIRED:
         if not (tools/name).is_file():
@@ -227,6 +227,8 @@ for name in ('gate','gate_slot_run','gate_flutter_outputs','gate_speed','gate_fa
     command=['bash',str(root/'baloot-autopilot3/sup/test-isolated.sh'),'python3',
              str(root/'baloot-autopilot3/sup/test-network-filter.py'),'python3','-B','-c',script,str(tools)]
     result=subprocess.run(command,env=env,capture_output=True,text=True,timeout=120)
+    if evidence is not None:
+        (evidence/'companions.log').write_text(result.stdout+result.stderr)
     if result.returncode:raise ValueError('isolated companion import/API smoke failed: '+result.stderr[-2000:])
 
 
@@ -237,38 +239,61 @@ def expected_policy(tree, base):
     baseline=json.loads(raw.stdout) if raw.returncode==0 else BOOTSTRAP_EXPECTED
     if any(k not in baseline or baseline[k]!=v for k,v in candidate.items()):
         raise ValueError('EXPECTED_FAIL list grew or finding binding changed')
+    checked_policy(candidate)
     return candidate
 
 
+# Immutable reviewed historical ceiling. Removing a candidate exception must not
+# retroactively invalidate the still-active generation's qualification receipt.
 BOOTSTRAP_EXPECTED = {
+    'legacy-queue-scope':'A6-01',
+    'queue-receipt':'A6-02',
+    'slot-required-objects':'A5-01',
     'writer-frozen-admission':'A6-03',
 }
+
+
+def checked_policy(policy):
+    if not isinstance(policy,dict) or any(k not in BOOTSTRAP_EXPECTED or BOOTSTRAP_EXPECTED[k]!=v for k,v in policy.items()):
+        raise ValueError('unreviewed EXPECTED_FAIL policy')
+    return policy
 
 
 def qualify(root, evidence, policy):
     before=inventory(root)
     check_unit_launchers(root/'baloot-autopilot3/units')
-    check_companions(root)
+    evidence.mkdir(parents=True,exist_ok=True)
+    check_companions(root,evidence)
     env=dict(os.environ,PILOT_TREE=str(root/'baloot-autopilot3'),
              PILOT_TEST_TOOLS_ROOT=str(root/'codex-tasks'),PILOT_TEST_LOG_DIR=str(evidence/'private'))
     for key in ('GIT_DIR','GIT_WORK_TREE','PYTHONPATH','PYTHONHOME','PILOT_TEST_ROOT'):
         env.pop(key,None)
     checks=[]
+    save(evidence/'checks.json',checks)
     report_path=evidence/'private/e2e-report.json'
     for name,command,timeout in (
         ('selftest',['bash',str(root/'baloot-autopilot3/sup/selftest.sh')],3600),
         ('e2e',['bash',str(root/'baloot-autopilot3/sup/tests/e2e/run.sh'),str(root/'baloot-autopilot3')],600)):
         if name=='e2e':report_path.unlink(missing_ok=True)
         log=evidence/(name+'.log')
-        with log.open('wb') as out:
-            result=subprocess.run(command,stdout=out,stderr=subprocess.STDOUT,env=env,timeout=timeout)
+        try:
+            with log.open('wb') as out:
+                result=subprocess.run(command,stdout=out,stderr=subprocess.STDOUT,env=env,timeout=timeout)
+        except subprocess.TimeoutExpired:
+            checks.append(dict(name=name,command=command,rc=None,timeout=timeout,log_sha256=digest(log.read_bytes())))
+            save(evidence/'checks.json',checks)
+            raise
         checks.append(dict(name=name,command=command,rc=result.returncode,log_sha256=digest(log.read_bytes())))
+        save(evidence/'checks.json',checks)
         if result.returncode:raise ValueError(f'{name} failed rc={result.returncode}; log={log}')
         if name=='e2e':
             if not report_path.is_file():raise ValueError('e2e did not produce a fresh report')
             checks[-1]['report_file_sha256']=digest(report_path.read_bytes())
             checks[-1]['report_sha256']=digest(encoded(json.loads(report_path.read_text())))
+    save(evidence/'checks.json',checks)
     report=json.loads(report_path.read_text())
+    if report.get('candidate')!=str((root/'baloot-autopilot3').resolve()):
+        raise ValueError('E2E report candidate differs from qualified generation')
     validate_report(report,policy)
     if inventory(root)!=before:raise ValueError('generation changed during qualification')
     return dict(schema=SCHEMA,manifest=before,manifest_sha256=digest(encoded(before)),checks=checks,e2e=report)
@@ -280,7 +305,7 @@ def validate_report(report,policy):
         raise ValueError('E2E seam inventory missing, duplicated or changed')
     if not 0 <= report['seconds'] <= 600:raise ValueError('E2E exceeded runtime budget')
     for row in rows:
-        if row['status']=='EXPECTED_FAIL' and policy.get(row['name'])!=row.get('finding'):
+        if row['status']=='EXPECTED_FAIL' and (row['name'] not in policy or policy[row['name']]!=row.get('finding')):
             raise ValueError('unauthorized EXPECTED_FAIL: '+row['name'])
         if row['status'] not in ('PASS','EXPECTED_FAIL'):raise ValueError('failed/missing E2E seam: '+row['name'])
         if not row.get('artifacts'):raise ValueError('E2E seam has no handoff evidence: '+row['name'])
@@ -306,9 +331,12 @@ def verify_active(deployment, tooling, live=None, allow_pending=False,check_alia
         raise ValueError('landed generation lacks both passing gates')
     if next(row for row in checks if row['name']=='e2e').get('report_sha256')!=digest(encoded(receipt['e2e'])):
         raise ValueError('landed E2E report differs from check hash')
-    validate_report(receipt['e2e'],BOOTSTRAP_EXPECTED)
     if receipt['commit']!=tooling:raise ValueError('live generation != tooling HEAD')
     if inventory(generation)!=receipt['manifest']:raise ValueError('live tree has uncommitted or unverified changes')
+    # This policy is included in the verified immutable generation inventory.
+    # A newer candidate may remove seams without rewriting old attestations.
+    policy=checked_policy(json.loads((generation/'baloot-autopilot3/sup/tests/e2e/expected-failures.json').read_text()))
+    validate_report(receipt['e2e'],policy)
     if live is not None and (not Path(live).is_symlink() or Path(live).resolve()!=generation/'baloot-autopilot3'):
         raise ValueError('live pilot is not the landed generation alias')
     for name,path in (receipt.get('companion_aliases',{}) if check_aliases else {}).items():
@@ -959,7 +987,10 @@ def main(argv=None):
     p.add_argument('--check-live',action='store_true')
     a=p.parse_args(argv)
     superseded_sync=None
+    evidence=a.evidence or Path(tempfile.mkdtemp(prefix='pilot-landing-evidence-'))
     try:
+        evidence.mkdir(parents=True,exist_ok=True)
+        save(evidence/'landing-status.json',dict(status='running',phase='preflight'))
         if a.supersede_sync and (a.retry_sync or a.bootstrap or a.prepare_bootstrap or a.check_live):
             raise ValueError('--supersede-sync requires a normal newer landing')
         tree=a.worktree.resolve(strict=True)
@@ -1031,8 +1062,6 @@ def main(argv=None):
         if a.tools_root is None:raise ValueError('--tools-root is required for a complete companion generation')
         tools=a.tools_root.resolve(strict=True)
         policy=expected_policy(tree,base)
-        evidence=a.evidence or Path(tempfile.mkdtemp(prefix='pilot-landing-evidence-'))
-        evidence.mkdir(parents=True,exist_ok=True)
         # An exclusive lock on the common git directory serializes landers. It
         # requires no lock-file write in dry-run and does not need the pilot.
         common=Path(git(tree,'rev-parse','--path-format=absolute','--git-common-dir'))
@@ -1043,6 +1072,7 @@ def main(argv=None):
                 root=Path(tmp)
                 copy_candidate(tree,tools,root)
                 original=inventory(root)
+                save(evidence/'landing-status.json',dict(status='running',phase='qualification',candidate=str(root/'baloot-autopilot3'),commit=head,policy=policy))
                 receipt=qualify(root,evidence,policy)
                 # Re-read candidate and companions: even an edit reverted before
                 # testing ended cannot install bytes other than the frozen copy.
@@ -1066,10 +1096,15 @@ def main(argv=None):
                     wait_sync(a.deployment,identity,a.sync_queue,a.sync_timeout)
                     print('LANDED '+identity+'; ap3-sync verified')
         finally:os.close(fd)
+        save(evidence/'landing-status.json',dict(json.loads((evidence/'landing-status.json').read_text()),status='accepted',phase='complete',dry_run=a.dry_run,commit=head))
         return 0
     except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as error:
         prefix='CRIT landing sync unverified: ' if (a.deployment/'sync-required.json').exists() else 'REFUSE: '
-        print(prefix+str(error),file=sys.stderr);return 1
+        try:
+            status=json.loads((evidence/'landing-status.json').read_text())
+            save(evidence/'landing-status.json',dict(status,status='refused',reason=str(error)))
+        except (OSError,ValueError):pass
+        print(prefix+str(error)+'; evidence='+str(evidence),file=sys.stderr);return 1
 
 
 if __name__=='__main__':sys.exit(main())

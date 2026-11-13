@@ -49,7 +49,8 @@ def authority_drift(record,receipt):
 def expected_quarantine(row):
     """A verified exchange exception, explicitly NOT authority convergence.
 
-    Only complete evidence pairs pinned by a central owner hold are eligible.
+    Only exact evidence inventories pinned by a central owner hold are eligible.
+    A missing legacy identity sidecar is pinned as absence, never fabricated.
     New names, changed bytes, missing acknowledgement and exact release refuse.
     """
     from state_generation import evidence_names
@@ -69,8 +70,14 @@ def expected_quarantine(row):
         if not re.fullmatch('[0-9a-f]{64}',str(pin.get('hold_sha256',''))):return False
         for key in ('worker_hashes','central_hashes'):
             hashes=pin.get(key)
-            if not isinstance(hashes,dict) or set(hashes)!=pair or any(not re.fullmatch('[0-9a-f]{64}',str(h)) for h in hashes.values()):return False
+            if not isinstance(hashes,dict) or set(hashes)!=pair:return False
+            if any(not re.fullmatch('[0-9a-f]{64}',str(h)) and not (n.endswith('.identity.json') and h is None) for n,h in hashes.items()):return False
         for name in pair:
+            # Pinned absence must be an explicit observation/acknowledgement,
+            # never a missing receipt field interpreted through dict.get().
+            if name not in row['observed_hashes']:return False
+            if any(name not in section['expected_hashes'] for section in (installation,installation['peer'])):return False
+            if name not in installation['peer']['installed_hashes']:return False
             if row.get('observed_hashes',{}).get(name)!=pin['worker_hashes'][name]:return False
             for section in (row.get('installation',{}),row.get('installation',{}).get('peer',{})):
                 if section.get('expected_hashes',{}).get(name)!=pin['central_hashes'][name]:return False

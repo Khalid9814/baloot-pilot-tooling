@@ -29,6 +29,13 @@ def central_epoch(name):
     # prep.lifecycle() routes even worker operations to the central transaction.
     # Its epoch and compatibility count are replicas here, never slot output.
     return bool(re.fullmatch(r'(?:pr-lifecycle-[0-9]+\.json|nochange-count-[0-9]+)',name))
+def central_replica(name):
+    # Guidance (including consumption archives) is supervisor policy. Claim's
+    # fairness stamp is written by claim.sh on khalidWorks, even for worker
+    # slots. Neither is output owned by a local claim/working marker. Central
+    # absence revokes the replica too; evidence has separate paired arbitration.
+    return central_epoch(name) or bool(re.fullmatch(
+        r'(?:guidance-[0-9]+\.md|guidance-used-[0-9]+-[A-Za-z0-9-]+\.md|lastclaim-[0-9]+)',name))
 def selected(name):
     p=Path(name)
     return (bool(p.parts) and not p.is_absolute() and '..' not in p.parts and p.parts[0] not in EXCLUDED and
@@ -40,6 +47,31 @@ def evidence_pr(name):
     match=re.fullmatch(r'evidence-([0-9]+)\.md(?:\.identity\.json)?',name)
     return match[1] if match else None
 def evidence_names(pr):return ('evidence-'+pr+'.md','evidence-'+pr+'.md.identity.json')
+def retained_owner_hold(state,pr,files):
+    """Reviewed repair12 B4 Round 3 migration of the explicitly held #1726.
+
+    The historical hold predates .owner-hold markers and the worker sidecar.
+    Pin its exact inventories AND central incident/epoch, never infer approval
+    from arbitrary escalations. This source policy grants generic transport
+    verification only; it neither chooses evidence nor releases PR custody.
+    Removing this reviewed policy (or changing any bound input) revokes it.
+    """
+    if pr!='1726':return None
+    central={'evidence-1726.md':'5c8529dd828f0f96595964d00820fa8a2adc449338ba9d5e2ef2d191a559b592',
+             'evidence-1726.md.identity.json':'1e8220d9b3f401d8d886ccaff94d66e36348077057445302b4510bda9d712f3a'}
+    guards={'ESCALATE-1726':'0692ce1e7ed214c69d6dbae8181ad3ec4e6861aaffce7418f67a3698ab82d490',
+            'pr-lifecycle-1726.json':'28731246fcca9d79f78c122947c3b394cad887bc911d033bfcde839fa30bda7c'}
+    if any(files.get(n,{}).get('sha256')!=h for n,h in central.items()):return None
+    for name,digest in guards.items():
+        path=checked_member(state,state/name,'retained owner hold')
+        if not path.is_file() or sha(path.read_bytes())!=digest:return None
+    worker={'evidence-1726.md':'14fe90a1f54f038adfce998ea5aa8a58203f3db02bb678fe3a9233eede119a53',
+            'evidence-1726.md.identity.json':None}
+    policy=dict(approval='repair12/b4/prompt-u1r3.md: explicitly owner-held PR 1726',guards=guards,
+                central_hashes=central,worker_hashes=worker)
+    return dict(version=1,pr=pr,basis='central-owner-hold',hold_sha256=sha(json.dumps(policy,sort_keys=True).encode()),
+                central_hashes=central,worker_hashes=worker)
+
 def custody(state,files,host):
     """Observation only: never transfer or retire another host's claim markers."""
     result={}
@@ -81,6 +113,11 @@ def custody(state,files,host):
         if alert.is_file():
             pinned=json.loads(alert.read_text()).get('expected_quarantine')
             if pinned is not None:row['expected_quarantine']=pinned
+        if host=='khalidWorks' and not row.get('owner_hold'):
+            retained=retained_owner_hold(state,pr,files)
+            if retained:
+                row['owner_hold']=retained['hold_sha256']
+                row.setdefault('expected_quarantine',retained)
         row['leases']=[]
         for path in sorted((state/'task-leases').glob('*.json')):
             try:
@@ -208,8 +245,26 @@ def conflict_alerts(state):
             if not names or any(not selected(n) for n in names):raise ValueError('invalid conflict alert members')
             yield path,row,names
 
-def preserve_versions(state,folder,versions,allowed):
+def preserve_versions(state,folder,versions,allowed,packed=False):
     """Retain content-addressed copies with the same member guards as install."""
+    if packed:
+        # A central replica batch uses the existing wire inventory encoding and
+        # atomic JSON writer: one durable blob, even for thousands of stamps.
+        # No files are extracted; every name and content hash is still checked.
+        for version,files in versions.items():
+            if version not in ('local','remote') or any(n not in allowed for n in files):raise ValueError('invalid conflict inventory')
+            for name,row in files.items():
+                if sha(base64.b64decode(row['data'],validate=True))!=row['sha256']:raise ValueError('conflict backup hash differs: '+name)
+        value=dict(version=1,versions=versions)
+        path=checked_member(state,state/'.state-conflicts'/folder/(sha(json.dumps(value,sort_keys=True).encode())+'.json'),'conflict backup')
+        from pr_lifecycle import save
+        path.parent.mkdir(parents=True,exist_ok=True)
+        if path.exists() and json.loads(path.read_text())!=value:raise ValueError('conflict backup differs')
+        save(path,value,durable=True)
+        directory=os.open(path.parent.parent,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(directory)
+        finally:os.close(directory)
+        return
     for version,files in versions.items():
         if version not in ('local','remote'):raise ValueError('invalid conflict version')
         if any(n not in allowed for n in files):raise ValueError('invalid conflict member')
@@ -288,11 +343,11 @@ def install(state,incoming,baseline,exact_pr=None):
                 if pin is None:pin=central.get('expected_quarantine')
                 if pin is None and central.get('owner_hold') and not central.get('hold_blocked'):
                     pin=dict(version=1,pr=pr,basis='central-owner-hold',hold_sha256=central['owner_hold'],
-                             worker_hashes={n:r['sha256'] for n,r in conflict['versions']['local'].items()},
-                             central_hashes={n:r['sha256'] for n,r in conflict['versions']['remote'].items()})
+                             worker_hashes={n:conflict['versions']['local'].get(n,{}).get('sha256') for n in names},
+                             central_hashes={n:conflict['versions']['remote'].get(n,{}).get('sha256') for n in names})
                 active=(status=='quarantined' and not raced and not central.get('hold_blocked') and
                         isinstance(pin,dict) and pin.get('hold_sha256')==central.get('owner_hold') and
-                        all(pin.get(key)=={n:r['sha256'] for n,r in conflict['versions'][side].items()}
+                        all(pin.get(key)=={n:conflict['versions'][side].get(n,{}).get('sha256') for n in names}
                             for key,side in (('worker_hashes','local'),('central_hashes','remote'))) and
                         (baseline.get('host')!='khalidWorks' or current.get('custody',{}).get(pr)==central))
                 alert=dict(version=1,pr=int(pr),status=status,reason=reason,backup='.state-conflicts/evidence-'+pr,
@@ -313,7 +368,7 @@ def install(state,incoming,baseline,exact_pr=None):
                 # A local (including legacy) custody marker cannot veto a
                 # central epoch update. Keep conflict checks and revision hashes
                 # for these records, and custody protection for worker output.
-                if central_epoch(name):return False
+                if central_replica(name):return False
                 if exact_pr is not None:return (state/('claimlock-'+str(exact_pr))).exists() or (state/('working-'+str(exact_pr))).exists()
                 match=re.search(r'(?:evidence|guidance|fixcount|owner-continue|lastclaim|last-block|pr-lifecycle|publication)-([0-9]+)',name)
                 return bool(match and ((state/('claimlock-'+match[1])).exists() or (state/('working-'+match[1])).exists()))
@@ -333,6 +388,22 @@ def install(state,incoming,baseline,exact_pr=None):
                 row=current['files'].get(name)
                 if two_way(name) and row and row['sha256']!=previous.get('received_hashes',{}).get(name):
                     preserve_versions(state,'deleted-'+sha(name.encode()),dict(local={name:row},remote={}),[name])
+            # Retain every losing central replica before any replacement/unlink.
+            # Backup/alert failures and destination races still fail closed.
+            replicas=[(name,incoming['files'][name]) for name,_,_ in staged if name not in deferred and central_replica(name)]
+            replicas.extend((name,None) for name in incoming.get('deleted',[]) if name not in deferred and central_replica(name))
+            replicas={n:r for n,r in replicas if current['files'].get(n) and current['files'][n]!=r}
+            if replicas:
+                names=sorted(replicas);key=sha('\0'.join(names).encode());folder='authority-'+key
+                losing={n:current['files'][n] for n in names};winning={n:r for n,r in replicas.items() if r}
+                preserve_versions(state,folder,dict(local=losing,remote=winning),names,packed=True)
+                alert=dict(version=1,status='resolved',names=names,authority='khalidWorks',
+                           reason='central-owned replicas replaced by central content or absence; losing bytes preserved',
+                           backup='.state-conflicts/'+folder,losing_hashes={n:r['sha256'] for n,r in losing.items()},
+                           authority_hashes={n:r['sha256'] if r else None for n,r in replicas.items()})
+                save(checked_member(state,state/('ALERTS-state-record-'+key+'.json'),'record alert'),alert,durable=True)
+                label=', '.join(names) if len(names)<=16 else str(len(names))+' central replica records'
+                print('STATE-AUTHORITY resolved: '+label+'; '+alert['reason']+'; '+alert['backup'],file=sys.stderr)
             for name,tmp,path in staged:
                 if name not in deferred and tmp is not None:os.replace(tmp,path)
             for name in incoming.get('deleted',[]):

@@ -6,6 +6,7 @@ fixture uses real bootstrap exchange, aliases, launcher binds, tar packer,
 installer/materializer and result writer. Run before activation.
 """
 import argparse
+import base64
 import hashlib
 import io
 import tarfile
@@ -49,23 +50,39 @@ def smoke(source,tools,evidence):
         shutil.copytree(stage/'baloot-autopilot3',pilot)
         for name in (*land.ALIAS_DIRS,):shutil.copytree(stage/'codex-tasks'/name,tasks/name)
         shutil.copy2(stage/'codex-tasks/heavy.sh',tasks/'heavy.sh')
-        # A held PR has divergent complete evidence pairs and no active claim.
+        # Replay the exact landed held PR, including the absent worker sidecar
+        # and legacy central hold (no .owner-hold marker), from retained bytes.
         # Quarantine must preserve both and permit unrelated state in BOTH ways.
         central=pilot/'baloot-state';central.mkdir(exist_ok=True)
-        (central/'evidence-1726.md').write_text('central held evidence')
-        def sealed_held_pair(state,host):
-            run='prep6.held'+host
-            evidence=state/'evidence-1726.md'
-            (state/'evidence-1726.md.identity.json').write_text(json.dumps(dict(
-                version=1,pr=1726,head='a'*40,run=run,sha256=hashlib.sha256(evidence.read_bytes()).hexdigest())))
-            producer=state.parent/'baloot-runs'/run;producer.mkdir(parents=True)
-            (producer/'gate-run.json').write_text(json.dumps(dict(complete=True,head='a'*40)))
-        sealed_held_pair(central,'central')
-        (central/'ESCALATE-1726.owner-hold').write_text('owner hold; do not resume')
+        held=json.loads((SUP/'tests/fixtures/repair12-held-1726.json').read_text())['versions']
+        for name,raw in held['central'].items():(central/name).write_bytes(base64.b64decode(raw))
         (central/'guidance-1727.md').write_text('unrelated central authority')
+        (central/'lastclaim-1726').write_text('central fairness stamp')
+        # Retained post-landing failure: old worker-only guidance survives
+        # central consumption/deletion behind local custody directories.
+        stale_guidance=['guidance-'+str(pr)+'.md' for pr in
+                        (1683,1691,1693,1695,1706,1707,1708,1713,1714,1718,1726)]
         deployment=host/'ap3-landed'
         identity=land.activate(stage,receipt(stage),deployment,git,head,head,sync_queue=host/'commands',bootstrap_live=pilot,
-                    companion_aliases={n:str(tasks/n) for n in (*land.ALIAS_DIRS,'heavy.sh')})
+                    companion_aliases={n:str(tasks/n) for n in (*land.ALIAS_DIRS,'heavy.sh')},require_sync=True)
+        # Supervisor recovery keeps the failed generation/output and replaces
+        # only its sync requirement through the real supersession transaction.
+        failed_identity=identity;old_requirement=json.loads((deployment/'sync-required.json').read_text())
+        old_output=host/'commands'/('ap3-land-'+failed_identity+'.out')
+        old_output.write_text('retained failed prior sync\n')
+        prior_head=head
+        (git/'fixture').write_text('reviewed recovery fixture')
+        command(['git','-C',git,'add','.'])
+        command(['git','-C',git,'-c','user.name=Smoke','-c','user.email=smoke@invalid','commit','-qm','recovery fixture'])
+        head=command(['git','-C',git,'rev-parse','HEAD']).decode().strip()
+        land.seal_candidate_identity(stage,head)
+        identity=land.activate(stage,receipt(stage),deployment,git,prior_head,head,sync_queue=host/'commands',
+                               require_sync=True,superseded_sync=old_requirement)
+        command(['git','--git-dir='+str(host/'ap3-tooling.git'),'fetch','-q',git,'+refs/heads/tooling:refs/heads/tooling'])
+        if identity==failed_identity or json.loads((deployment/'sync-required.json').read_text())['generation']!=identity:
+            raise ValueError('supersession lost new generation fence')
+        retained=deployment/'sync-queue'/(failed_identity+'-superseded-by-'+identity+'.json')
+        if json.loads(retained.read_text())['requirement']!=old_requirement:raise ValueError('supersession lost old requirement')
         # Receipt aliases are host-visible fixture paths; alias checks after the
         # namespace translation are intentionally disabled by source_payload.
         canonical=Path('/home/khalid/work');inside=canonical/'baloot-autopilot3'
@@ -93,9 +110,13 @@ def smoke(source,tools,evidence):
         worker=base/'worker';(worker/'codex-tasks').mkdir(parents=True)
         (worker/'baloot-autopilot3/baloot-state').mkdir(parents=True)
         worker_state=worker/'baloot-autopilot3/baloot-state'
-        (worker_state/'evidence-1726.md').write_text('worker held evidence')
-        sealed_held_pair(worker_state,'worker')
+        for name,raw in held['worker'].items():(worker_state/name).write_bytes(base64.b64decode(raw))
         (worker_state/'last-block-1727').write_text('unrelated worker output')
+        losing={name:'stale worker '+name for name in [*stale_guidance,'guidance-1727.md','lastclaim-1726']}
+        for name,raw in losing.items():(worker_state/name).write_text(raw)
+        for pr in (1683,1691,1693,1695,1706,1707,1708,1713,1714,1718,1726,1727):
+            (worker_state/('claimlock-'+str(pr))).mkdir()
+        (worker_state/'working-1727').write_text('legacy local custody')
         # Runtime run siblings exist on both hosts, as after bootstrap/materialize.
         (worker/'baloot-autopilot3/baloot-runs').mkdir(exist_ok=True)
         env.update(SMOKE_WORKER=str(worker),SMOKE_ARCHIVE=str(archive_path))
@@ -117,8 +138,6 @@ def smoke(source,tools,evidence):
         if pointer['generation']!=generation_identity(expected,head,modes,types):raise ValueError('worker generation identity differs from qualified wire')
         # Owner/unhold identify source from __file__ or pilot/.., which is the
         # current generation after bootstrap, not the external Git directory.
-        release_source=command(ns+[sys.executable,'-B',inside/'sup/run-landed.py','sup/code_generation.py','--source',canonical/'ap3-landed/current'],env=env,timeout=120)
-        if json.loads(release_source)['generation']!=pointer['generation']:raise ValueError('owner release source identity differs from packed worker')
         from code_generation import RUNTIME_FILES,RUNTIME_DIRS
         for name in (*RUNTIME_DIRS,*RUNTIME_FILES):
             link=generation/'baloot-autopilot3'/name
@@ -130,23 +149,36 @@ def smoke(source,tools,evidence):
                 result.get('unresolved_prs')!=['1726'] or result['code_generation']!=pointer['generation']):
             raise ValueError('real result writer lost held PR divergence or worker generation')
         from sync_result import success
+        from state_generation import conflict_alerts
         if not success(result,pointer['generation']) or 'SYNC-VERIFY OK' in output.decode():raise ValueError('held quarantine lost landing exception or certified convergence')
         saved=json.loads((deployment/'runtime/baloot-state/sync-result.json').read_text())
         if saved!=result:raise ValueError('runtime sync receipt differs')
         if (deployment/'current/baloot-autopilot3/baloot-state/sync-result.json').exists():raise ValueError('generation state placeholder was written')
         central=deployment/'runtime/baloot-state'
+        for name,raw in losing.items():
+            if name in stale_guidance:
+                if (worker_state/name).exists() or (central/name).exists():raise ValueError('central absence did not revoke guidance: '+name)
+            elif (worker_state/name).read_bytes()!=(central/name).read_bytes():raise ValueError('central replica did not converge: '+name)
+            alert=next(a for _,a,names in conflict_alerts(worker_state) if name in names)
+            if alert.get('status')!='resolved' or alert.get('authority')!='khalidWorks':raise ValueError('authority resolution lost alert: '+name)
+            copies=[json.loads(p.read_text()) for p in (worker_state/alert['backup']).glob('*.json')]
+            if raw.encode() not in {base64.b64decode(v['versions']['local'][name]['data']) for v in copies}:raise ValueError('authority replacement lost worker bytes: '+name)
+        if result['deferred_names']!=['evidence-1726.md','evidence-1726.md.identity.json']:raise ValueError('central replicas still deferred')
         state_assertions={}
-        for label,state,own in (('central',central,'central'),('worker',worker_state,'worker')):
-            if (state/'evidence-1726.md').read_text()!=own+' held evidence':raise ValueError('quarantine replaced held evidence')
-            if json.loads((state/'evidence-1726.md.identity.json').read_text())['run']!='prep6.held'+own:raise ValueError('quarantine split held evidence pair')
+        for label,state in (('central',central),('worker',worker_state)):
+            for name in ('evidence-1726.md','evidence-1726.md.identity.json'):
+                actual=(state/name).read_bytes() if (state/name).exists() else None
+                expected=base64.b64decode(held[label][name]) if name in held[label] else None
+                if actual!=expected:raise ValueError('quarantine replaced held evidence/absence')
             if json.loads((state/'ALERTS-state-evidence-1726.json').read_text())['status']!='quarantined':raise ValueError('held evidence not quarantined')
             backups=list((state/'.state-conflicts/evidence-1726').rglob('evidence-1726.md'))
-            if {p.read_text() for p in backups}!={'central held evidence','worker held evidence'}:raise ValueError('quarantine lost a version')
+            if {p.read_bytes() for p in backups}!={base64.b64decode(held[side]['evidence-1726.md']) for side in ('central','worker')}:raise ValueError('quarantine lost a version')
             if (state/'guidance-1727.md').read_text()!='unrelated central authority' or (state/'last-block-1727').read_text()!='unrelated worker output':raise ValueError('quarantine stopped unrelated STATE exchange')
             transfer=json.loads((state/'state-generation.json').read_text())
             if not set(('evidence-1726.md','evidence-1726.md.identity.json'))<=set(transfer['deferred']):raise ValueError('quarantine missing deferred receipt')
             state_assertions[label]=dict(quarantined=True,both_versions_preserved=True,unrelated_pull_and_push=True,receipt=transfer)
-        if not (central/'ESCALATE-1726.owner-hold').is_file() or (worker_state/'ESCALATE-1726.owner-hold').exists():raise ValueError('owner hold custody changed')
+        if ((central/'ESCALATE-1726').read_bytes()!=base64.b64decode(held['central']['ESCALATE-1726']) or
+                (central/'ESCALATE-1726.owner-hold').exists() or (worker_state/'ESCALATE-1726').exists()):raise ValueError('owner hold custody changed')
         # Consume the real delivered result through the production landing wait.
         # A repeated exchange must keep its immutable exception across restarts.
         queue=host/'commands';out=queue/('ap3-land-'+identity+'.out')
@@ -160,6 +192,10 @@ def smoke(source,tools,evidence):
             out.write_bytes(output)
             verified=land.wait_sync(deployment,identity,queue,1)
             if verified['status']!='expected-quarantine' or verified['converged'] is not False:raise ValueError('landing lost quarantine distinction')
+            if (deployment/'sync-required.json').exists():raise ValueError('verified recovery did not clear fence')
+        if old_output.read_text()!='retained failed prior sync\n':raise ValueError('recovery changed old failed output')
+        release_source=command(ns+[sys.executable,'-B',inside/'sup/run-landed.py','sup/code_generation.py','--source',canonical/'ap3-landed/current'],env=env,timeout=120)
+        if json.loads(release_source)['generation']!=pointer['generation']:raise ValueError('owner release source identity differs from packed worker')
         # A NEW undecidable conflict is never covered by the old owner hold.
         (worker_state/'fixcount-1728').write_text('99')
         (central/'fixcount-1728').write_text('1')
@@ -173,7 +209,7 @@ def smoke(source,tools,evidence):
             refusal=str(error)
         else:raise ValueError('unexpected divergence did not fence landing')
         if not (deployment/'sync-required.json').exists():raise ValueError('unexpected divergence lost fence')
-        summary=dict(status='PASS',held_landing_verified=True,repeated_held_landing_verified=True,unexpected_divergence=dict(result=bad,refusal=refusal,fence_retained=True),state_exchange=state_assertions,layout='production bootstrap: live/current/generation, four companion aliases, runtime binds',
+        summary=dict(status='PASS',superseded_sync=dict(old_generation=failed_identity,new_generation=identity,old_requirement_retained=True,old_output_retained=True,new_fence_cleared=True),central_replicas_converged=True,losing_replicas_preserved_with_alerts=sorted(losing),held_landing_verified=True,repeated_held_landing_verified=True,unexpected_divergence=dict(result=bad,refusal=refusal,fence_retained=True),state_exchange=state_assertions,layout='production bootstrap: live/current/generation, four companion aliases, runtime binds',
                      generation=identity,worker=pointer,archive_sha256=hashlib.sha256(archive).hexdigest(),result=saved,
                      output=output.decode(),wire_members=len(manifest),wire_types=sorted({m['type'] for m in manifest.values()}),qualified_bytes_verified=True,owner_release_identity_verified=True,real_shell_functions=['ap3_sync_code','ap3_state_sync','ap3_sync_result'],network=False)
         land.save(evidence/'sync-smoke.json',summary)

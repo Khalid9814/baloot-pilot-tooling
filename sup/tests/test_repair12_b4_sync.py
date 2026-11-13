@@ -12,8 +12,64 @@ import sync_result as sr
 
 
 class Reconciliation(unittest.TestCase):
+    def retained_hold(self,root):
+        import base64
+        versions=json.loads((Path(__file__).parent/'fixtures/repair12-held-1726.json').read_text())['versions']
+        worker=root/'worker';central=root/'central'
+        for state,side in ((worker,'worker'),(central,'central')):
+            state.mkdir()
+            for name,raw in versions[side].items():(state/name).write_bytes(base64.b64decode(raw))
+        return worker,central
+
+    def test_retained_legacy_hold_pins_absence_without_live_state_edits(self):
+        with tempfile.TemporaryDirectory() as d:
+            worker,central=self.retained_hold(Path(d))
+            for _ in range(3):
+                self.exchange_pair(worker,central)
+                row=sr.publish(worker,'ok','a'*64)
+                self.assertEqual(row['status'],'expected-quarantine')
+                self.assertEqual(row['deferred_names'],list(sg.evidence_names('1726')))
+                self.assertIsNone(row['expected_quarantines']['1726']['worker_hashes']['evidence-1726.md.identity.json'])
+                self.assertFalse((worker/'evidence-1726.md.identity.json').exists())
+                self.assertFalse((central/'ESCALATE-1726.owner-hold').exists())
+                self.assertTrue(sr.success(row,'a'*64))
+                self.assertFalse(sr.success(row,'a'*64,row['pr_revisions']['1726'],1726))
+                sr.validate_central_exception(central,row)
+                for section,key in ((row,'observed_hashes'),(row['installation'],'expected_hashes'),
+                                    (row['installation']['peer'],'expected_hashes'),(row['installation']['peer'],'installed_hashes')):
+                    digest=section[key].pop('evidence-1726.md.identity.json')
+                    self.assertFalse(sr.success(row,'a'*64))
+                    section[key]['evidence-1726.md.identity.json']=digest
+            self.check_landing(row,True)
+
+    def test_retained_hold_cannot_cover_new_bytes_epoch_incident_custody_or_other_pr(self):
+        for fault in ('central','worker','sidecar','incident','epoch','custody','other-pr','guard-symlink'):
+            with self.subTest(fault=fault),tempfile.TemporaryDirectory() as d:
+                worker,central=self.retained_hold(Path(d))
+                self.exchange_pair(worker,central)
+                first=sr.publish(worker,'ok','a'*64)
+                if fault=='central':(central/'evidence-1726.md').write_bytes(b'new central')
+                if fault=='worker':(worker/'evidence-1726.md').write_bytes(b'new worker')
+                if fault=='sidecar':(worker/'evidence-1726.md.identity.json').write_text('{}')
+                if fault=='incident':(central/'ESCALATE-1726').write_text('new incident')
+                if fault=='epoch':(central/'pr-lifecycle-1726.json').write_text('{}')
+                if fault=='custody':(central/'working-1726').write_text('active')
+                if fault=='other-pr':
+                    (central/'evidence-7.md').write_text('central');(worker/'evidence-7.md').write_text('worker')
+                if fault=='guard-symlink':
+                    path=central/'ESCALATE-1726';raw=path.read_bytes();path.unlink()
+                    outside=Path(d)/'outside';outside.write_bytes(raw);path.symlink_to(outside)
+                    with self.assertRaisesRegex(ValueError,'symlink retained owner hold'):sg.snapshot(central,'khalidWorks')
+                    continue
+                if fault not in ('worker','sidecar','other-pr'):
+                    with self.assertRaises(ValueError):sr.validate_central_exception(central,first)
+                self.exchange_pair(worker,central)
+                row=sr.publish(worker,'ok','a'*64)
+                self.assertEqual(row['status'],'deferred')
+                self.assertFalse(sr.success(row,'a'*64))
+
     def test_deferred_delete_survives_restart_modified_local_and_unrelated_installs(self):
-        for name in ('guidance-7.md', 'evidence-7.md', 'fixcount-7'):
+        for name in ('evidence-7.md', 'fixcount-7'):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as d:
                 state=Path(d);(state/name).write_bytes(b'accepted')
                 sg.install(state,record({name:b'accepted'}),sg.snapshot(state))
@@ -55,6 +111,50 @@ class Reconciliation(unittest.TestCase):
                 self.assertIn(name,pull['deleted'])
                 sg.install(state,pull,before)
                 self.assertFalse((state/name).exists())
+
+    def test_central_replicas_converge_during_custody_preserving_losing_bytes(self):
+        for marker in ('claimlock-7','working-7'):
+            for name in ('guidance-7.md','guidance-used-7-11122100.md','lastclaim-7'):
+                for central in (b'central policy',None):
+                    with self.subTest(marker=marker,name=name,central=central),tempfile.TemporaryDirectory() as d:
+                        state=Path(d);(state/marker).mkdir();(state/name).write_bytes(b'stale replica')
+                        sg.install(state,record({name:b'stale replica'}),sg.snapshot(state))
+                        # Reproduce the already-deferred landing receipt, including
+                        # deletion intent. A restart must not perpetuate that veto.
+                        receipt=sg.transfer_receipt(state);receipt['deferred']=[name]
+                        (state/'state-generation.json').write_text(json.dumps(receipt))
+                        before=sg.snapshot(state,'sknana')
+                        incoming=sg.exchange(before,record({name:central} if central else {}),receipt['received_hashes'])
+                        self.assertNotIn(name,incoming['push']['files'])
+                        sg.install(state,incoming['pull'],before)
+                        self.assertEqual((state/name).read_bytes() if (state/name).exists() else None,central)
+                        self.assertTrue((state/marker).is_dir())
+                        self.assertEqual(sg.transfer_receipt(state)['deferred'],[])
+                        import base64
+                        backups=[json.loads(p.read_text()) for p in (state/'.state-conflicts').rglob('*.json')]
+                        self.assertIn(b'stale replica',{base64.b64decode(b['versions']['local'][name]['data']) for b in backups})
+                        alert=json.loads(next(state.glob('ALERTS-state-record-*.json')).read_text())
+                        self.assertEqual((alert['status'],alert['authority']),('resolved','khalidWorks'))
+                        self.assertEqual(alert['authority_hashes'][name],sg.sha(central) if central else None)
+                        # Repeat with a fresh receipt, keeping local custody intact.
+                        before=sg.snapshot(state,'sknana')
+                        sg.install(state,sg.exchange(before,record({name:central} if central else {}),sg.transfer_receipt(state)['received_hashes'])['pull'],before)
+                        self.assertEqual(sg.transfer_receipt(state)['deferred'],[])
+
+    def test_central_replica_backup_escape_and_destination_race_refuse(self):
+        for deleting in (False,True):
+            for fault in ('backup','alert','race'):
+                with self.subTest(deleting=deleting,fault=fault),tempfile.TemporaryDirectory() as d:
+                    state=Path(d)/'state';state.mkdir();outside=Path(d)/'outside';outside.mkdir()
+                    name='guidance-7.md';(state/name).write_bytes(b'local')
+                    before=sg.snapshot(state,'sknana')
+                    incoming=sg.exchange(before,record({} if deleting else {name:b'central'}))['pull']
+                    if fault=='backup':(state/'.state-conflicts').symlink_to(outside)
+                    if fault=='alert':(state/('ALERTS-state-record-'+sg.sha(name.encode())+'.json')).symlink_to(outside/'alert')
+                    if fault=='race':(state/name).write_bytes(b'concurrent')
+                    with self.assertRaises(ValueError):sg.install(state,incoming,before)
+                    self.assertEqual((state/name).read_bytes(),b'concurrent' if fault=='race' else b'local')
+                    self.assertEqual(list(outside.iterdir()),[])
 
     def test_first_worker_publication_ack_prevents_resurrection_before_next_pull(self):
         with tempfile.TemporaryDirectory() as d:

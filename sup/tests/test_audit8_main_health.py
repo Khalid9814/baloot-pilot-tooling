@@ -71,10 +71,12 @@ class MainHealth(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             Path(d, 'owner-merge-priority').write_text('9\n')
             block = text[start:end]
+            from sup.tests.test_audit8_b6_slot import function
+            helpers = function('slot_blocker')+function('slot_clear_blocker')
             script = '''S="$1"; _ordered="9 1"; prio=1; _main_health=red
 python3() { [ "${*: -1}" = 1 ]; }
-gh() { echo true; }
-''' + block + '\necho admitted-$cand; break; done\n'
+gh() { case "$*" in *headRefOid*) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;; *) echo true;; esac; }
+''' + helpers + block + '\necho admitted-$cand; break; done\n'
             out = subprocess.run(['bash', '-c', script, '_', d], capture_output=True, text=True)
             self.assertEqual(out.returncode, 0, out.stderr)
             self.assertEqual(out.stdout.strip(), 'admitted-1')

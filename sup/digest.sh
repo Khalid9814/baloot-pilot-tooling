@@ -48,7 +48,7 @@ PYLOG
 ) || exit 1
 size=${captured%%$'\n'*}; pending=""
 [[ "$captured" == *$'\n'* ]] && pending=${captured#*$'\n'}
-events=$(printf '%s\n' "$pending" | grep -aE 'merged \(|sent back|escalated|NO_TASK|opened draft|BLOCKED|takes the merge slot|stopped|paused|failed|ERROR|conflicts|merge held|LOW' | grep -av 'early CodeQL' | cut -c12-20,21-170)
+events=$(printf '%s\n' "$pending" | grep -aE 'merged \(|sent back|escalated|NO_TASK|opened draft|BLOCKED|takes the merge slot|stopped|paused|failed|ERROR|conflicts|merge held|LOW|ordering unreadable' | grep -av 'early CodeQL' | cut -c12-20,21-170)
 # PR table
 cd "$REPO" || exit 1
 gh -R "$R" pr list --state open --limit 10000 --json number,headRefOid,labels,title \
@@ -97,7 +97,16 @@ done
 printf '%s\n' "$n" > "$D/queue-ready"
 
 qr=$(cat $D/queue-ready 2>/dev/null || echo '?'); [ "$qr" != '?' ] && [ "$qr" -lt 3 ] && todo+="  QUEUE LOW ($qr ready) -> add items"$'\n'
-alerts=$(cat $S/ALERTS.open 2>/dev/null)
+# Evaluate durable test/blocker receipts even if the watchdog observer is down.
+lifecycle=$(python3 -B - "$A/sup" "$S" <<'PYHEALTH'
+import sys,time
+sys.path.insert(0,sys.argv[1])
+from health_invariants import selftest_alerts,blocker_alerts
+for key,(severity,message) in {**selftest_alerts(sys.argv[2],time.time()),**blocker_alerts(sys.argv[2],time.time())}.items():
+    print(f'{severity} {key}: {message}')
+PYHEALTH
+) || { echo 'lifecycle health unavailable' >&2; exit 1; }
+alerts=$(printf '%s\n%s\n' "$(cat "$S/ALERTS.open" 2>/dev/null)" "$lifecycle" | sed '/^$/d')
 [ -n "$alerts" ] && todo+="  ALERTS open (see list) -> diagnose the ROOT CAUSE; PushNotification the owner for any CRIT or a WARN not seen at the previous check"$'\n'
 # Supervisor 2026-11-04: #1881/#1882 sat ~5h with only the 'autopilot' label (prepared lost after an escalation resolve) and never re-entered the merge loop.
 while read -r n h l t; do [ "$l" = "autopilot" ] && [ "$n" != "$slot" ] && todo+="  ORPHAN #$n ${h:0:8}: no state label (prepared/needs-fix/hold) -> reviewed? add autopilot:prepared, else needs-fix"$'\n'; done < $D/prs.new

@@ -130,7 +130,7 @@ class HealthDeadlines(unittest.TestCase):
              patch.object(health, 'ledger_alerts', return_value={'ledger-chain':('CRIT','confirmed corruption')}):
             self.assertEqual(health.check()['ledger-chain'][0], 'CRIT')
         with patch.object(health, 'results_alerts', side_effect=health.ObservationDeadline('fixture')):
-            self.assertIn('consecutive=1/3', health.check()['unread-results'][1])
+            self.assertIn('consecutive=1/3', health.check()['unread-results-observation'][1])
 
     def test_host_subprocess_timeout_is_infrastructure_and_uses_twenty_seconds(self):
         def timeout(cmd, **kw):

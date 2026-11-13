@@ -1,0 +1,299 @@
+"""B5 unit 1: durable health, positive recovery and shell disposition consumers."""
+from contextlib import ExitStack, redirect_stdout
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+SUP = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SUP))
+import health_invariants as health
+import merge_slot as slot
+import primary_evidence
+from sup.tests import test_audit8_b3_p1 as watchdog_fixture
+from sup.tests import test_polish2_b5_watchdog as shell_fixture
+from sup.tests import test_polish3_b2_slot as disposition_fixture
+
+H = 'a'*40
+
+
+class SelftestReceipts(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.state = Path(self.tmp.name)
+        self.generation = self.enterContext(patch.object(primary_evidence, 'tooling_generation', return_value='1'*64))
+        self.now = time.time()-10000
+
+    def transition(self, action, rc=None, offset=0):
+        with redirect_stdout(io.StringIO()):
+            return health.selftest_transition(self.state, action, rc, self.now+offset)
+
+    def begin(self, offset=0):
+        self.transition('begin', offset=offset)
+        row = health.selftest_record(self.state)
+        (self.state/row['attempt']['log']).write_text('nested suite failure detail\n')
+
+    def alerts(self, offset=0):
+        return health.selftest_alerts(self.state, self.now+offset, self.generation.return_value)
+
+    def test_failure_retries_after_30_minutes_and_only_pass_resolves(self):
+        self.begin(); self.assertEqual(self.transition('finish', 17, 1), 17)
+        self.assertIn('FAILED rc=17', self.alerts(2)['selftest'][1])
+        self.assertEqual(self.transition('due', offset=100), 1)
+        self.assertEqual(self.transition('due', offset=1801), 0)
+        self.begin(1802)
+        self.assertEqual(self.alerts(1803)['selftest'][0], 'CRIT')
+        self.transition('finish', 0, 1804)
+        self.assertEqual(self.alerts(1805), {})
+        self.assertEqual(len(list((self.state/'selftest-runs').glob('*.log'))), 2)
+        self.assertEqual(self.transition('due', offset=1805), 1)
+
+    def test_killed_attempt_and_missing_launch_stay_actionable(self):
+        self.assertEqual(self.alerts()['selftest'][0], 'CRIT')
+        self.begin()
+        self.assertIn('abandoned', self.alerts(1901)['selftest'][1])
+        self.assertEqual(self.transition('due', offset=1901), 0)
+        self.begin(1902)
+        self.assertEqual(self.alerts(1903)['selftest'][0], 'CRIT')
+        self.assertIn('abandoned', self.alerts(1903)['selftest'][1])
+
+    def test_failed_submission_has_bounded_retry_and_health(self):
+        self.transition('submit-failed', 1)
+        self.assertIn('submission failed', self.alerts(1)['selftest'][1])
+        self.assertEqual(self.transition('due', offset=1799), 1)
+        self.assertEqual(self.transition('due', offset=1800), 0)
+        self.assertEqual(self.transition('submit-failed', 1, 1), 3)
+
+    def test_stale_pass_generation_change_and_changed_log_fail_closed(self):
+        self.begin(); self.transition('finish', 0, 1)
+        self.assertEqual(self.alerts(2), {})
+        self.assertIn('stale', self.alerts(21602)['selftest'][1])
+        self.generation.return_value = '2'*64
+        self.assertIn('generation changed', self.alerts(2)['selftest'][1])
+        self.assertEqual(self.transition('due', offset=2), 0)
+        self.generation.return_value = '1'*64
+        row = health.selftest_record(self.state)
+        (self.state/row['last_pass']['log']).write_text('tampered')
+        self.assertIn('log changed', self.alerts(2)['selftest'][1])
+
+    def test_generation_change_during_run_cannot_publish_pass(self):
+        self.begin(); self.generation.return_value = '2'*64
+        self.assertEqual(self.transition('finish', 0, 1), 125)
+        self.assertNotIn('last_pass', health.selftest_record(self.state))
+
+
+class SelftestShell(unittest.TestCase):
+    setUp = shell_fixture.Shell.setUp
+    tick = shell_fixture.Shell.tick
+
+    def test_failed_child_returns_failure_and_archives_details(self):
+        (self.root/'sup/selftest.sh').write_text('echo retained nested detail\nexit 17\n')
+        result = self.tick('--selftest')
+        self.assertEqual(result.returncode, 17, result.stderr)
+        row = health.selftest_record(self.root/'baloot-state')
+        self.assertEqual(row['completion']['rc'], 17)
+        self.assertIn('retained nested detail', (self.root/'baloot-state'/row['completion']['log']).read_text())
+        self.assertEqual(self.tick('--selftest').returncode, 0)
+        self.assertEqual(len(list((self.root/'baloot-state/selftest-runs').glob('*.log'))), 1)
+
+    def test_recent_pass_does_not_become_failed_submission_or_spool_noise(self):
+        (self.root/'sup/selftest.sh').write_text('exit 0\n')
+        self.assertEqual(self.tick('--selftest').returncode, 0)
+        (self.root/'bin/systemd-run').write_text('#!/bin/bash\nexit 9\n')
+        (self.root/'watchdog.py').write_text('pass\n')
+        self.tick()
+        row = health.selftest_record(self.root/'baloot-state')
+        self.assertNotIn('submit_failure', row)
+        self.assertFalse(list((self.w/'spool').glob('*.txt')))
+
+    def test_failed_transient_submission_is_durable(self):
+        (self.root/'bin/systemd-run').write_text('#!/bin/bash\nexit 9\n')
+        (self.root/'watchdog.py').write_text('pass\n')
+        self.tick()
+        row = health.selftest_record(self.root/'baloot-state')
+        self.assertEqual(row['submit_failure']['rc'], 9)
+        self.assertIn('submission failed', health.selftest_alerts(self.root/'baloot-state', time.time(), '1'*64)['selftest'][1])
+
+
+class PositiveObservations(watchdog_fixture.WatchdogFixture):
+    def setUp(self):
+        super().setUp()
+        (self.root/'commands').mkdir(); (self.root/'autoreview').mkdir()
+        (self.root/'autoreview/autoreview.log').touch()
+
+    def test_whole_health_observer_timeout_never_resolves_existing_critical(self):
+        module = self.root/'sup/health_invariants.py'
+        module.write_text("def check(now): return {'plan-start-override':('CRIT','still unsafe')}\n")
+        self.run_watchdog()
+        module.write_text("def check(now): raise TimeoutError('current head takes over 3 seconds')\n")
+        self.run_watchdog()
+        self.assertIn('plan-start-override', (self.state/'ALERTS.open').read_text())
+        self.assertNotIn('RESOLVED plan-start-override', (self.state/'ALERTS.log').read_text())
+        module.write_text('def check(now): return {}\n')
+        self.run_watchdog()
+        self.assertIn('RESOLVED plan-start-override', (self.state/'ALERTS.log').read_text())
+
+    def test_corrupt_plan_action_observation_preserves_prior_incident(self):
+        action = self.state/'plan-next-action.json'
+        action.write_text(json.dumps(dict(identity='a'*64, reason='unsafe action')))
+        self.run_watchdog()
+        action.write_text('{')
+        self.run_watchdog()
+        self.assertIn('plan-next-action-'+('a'*12), (self.state/'ALERTS.open').read_text())
+        self.assertNotIn('RESOLVED plan-next-action-'+('a'*12), (self.state/'ALERTS.log').read_text())
+        action.unlink(); self.run_watchdog()
+        self.assertIn('RESOLVED plan-next-action-'+('a'*12), (self.state/'ALERTS.log').read_text())
+
+    def test_outage_inhibits_no_merge_gap_without_recovery(self):
+        progress = self.state/'watchdog/progress.json'
+        progress.write_text(json.dumps(dict(observed_since='2026-01-01T00:00:00Z', prs={})))
+        self.run_watchdog()
+        original = self.command
+        def outage(cmd, **kw):
+            if isinstance(cmd, list) and any(str(x).endswith('/gh-status.sh') for x in cmd):
+                return subprocess.CompletedProcess(cmd, 0, 'OUTAGE fixture', '')
+            return original(cmd, **kw)
+        self.command = outage; self.run_watchdog()
+        self.assertIn('no-merges', (self.state/'ALERTS.open').read_text())
+        self.assertNotIn('RESOLVED no-merges', (self.state/'ALERTS.log').read_text())
+
+    def test_held_escalation_reports_once_without_mutating_pr(self):
+        self.prs = [dict(number=7, headRefOid=H, labels=[dict(name='autopilot:hold', description='owner-approved pause')])]
+        alert = self.state/'ESCALATE-7'; alert.write_text('7 deliberate held work')
+        os.utime(alert, (time.time()-7200,)*2)
+        self.run_watchdog(); self.run_watchdog()
+        text = (self.state/'ALERTS.open').read_text()
+        self.assertIn('HELD escalation 7: owner-approved pause', text)
+        self.assertNotIn('unhandled-esc-7', text)
+        state = self.state/'watchdog/state.json'; rows = json.loads(state.read_text())
+        rows['held-esc-7']['sent'] = '2026-01-01T00:00:00Z'; state.write_text(json.dumps(rows))
+        self.run_watchdog()
+        self.assertEqual((self.state/'watchdog/outbox.txt').read_text().count('HELD escalation 7'), 1)
+        self.assertFalse(any('gh pr edit' in str(c) for c, _ in self.commands))
+        self.assertEqual(alert.read_text(), '7 deliberate held work')
+
+
+class LocalHealth(unittest.TestCase):
+    def test_partial_reader_failure_keeps_critical_and_publishes_independent_sources(self):
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+            for name in ('lessons_alerts','ledger_alerts','results_alerts','nochange_alerts','selftest_alerts'):
+                stack.enter_context(patch.object(health, name, return_value={}))
+            stack.enter_context(patch('agreement_producer.wait_alerts', return_value={}))
+            stack.enter_context(patch.object(health.subprocess, 'run', return_value=subprocess.CompletedProcess([],0,'','')))
+            stack.enter_context(patch.object(health, 'deps_alerts', return_value={}))
+            with patch.object(health,'plan_alerts',return_value={'enforcement-merge-record':('CRIT','unsafe')}):
+                health.check(state=tmp)
+            with patch.object(health,'plan_alerts',side_effect=health.ObservationDeadline('slow recovery')), \
+                 patch.object(health,'results_alerts',return_value={'unread-results':('WARN','independent')}):
+                result = health.check(state=tmp)
+            self.assertEqual(result['enforcement-merge-record'][0], 'CRIT')
+            self.assertEqual(result.outcomes['enforcement-health'], 'unknown')
+            self.assertIn('unread-results', result)
+            with patch.object(health,'plan_alerts',return_value={}):
+                self.assertNotIn('enforcement-merge-record', health.check(state=tmp))
+
+    def test_local_plan_observation_does_not_reconcile_or_read_current_head(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('isolation_escalations.reconcile') as isolation, \
+             patch.object(primary_evidence,'reconcile') as recovery:
+            health.plan_alerts(tmp, Path(tmp)/'absent-plan')
+            isolation.assert_not_called(); recovery.assert_not_called()
+
+
+class Blockers(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.state = Path(self.tmp.name)
+
+    def test_failed_ordering_with_empty_slot_is_alerted_with_age_and_recovers(self):
+        with patch.object(slot,'collect',side_effect=ValueError('required contexts unreadable')):
+            self.assertEqual(slot.main(['order','--state',str(self.state)]), 1)
+        rows = json.loads((self.state/'merge-blockers.json').read_text())['order']
+        first = rows[0]['first_seen']
+        alerts = health.blocker_alerts(self.state, first+301)
+        self.assertIn('ordering-observation-failed', next(iter(alerts.values()))[1])
+        self.assertFalse((self.state/'current').exists())
+        slot.write_blockers(self.state,'order',[], first+302)
+        self.assertEqual(health.blocker_alerts(self.state, first+303), {})
+
+    def test_filtered_only_queue_retains_reason_first_seen_and_new_head_identity(self):
+        row = dict(number=7,head=H,prepared=True,held=True)
+        slot.write_blockers(self.state,'order',slot.row_blockers([row]),1000)
+        slot.write_blockers(self.state,'order',slot.row_blockers([row]),1400)
+        recorded = json.loads((self.state/'merge-blockers.json').read_text())['order'][0]
+        self.assertEqual(recorded['first_seen'],1000)
+        self.assertEqual(next(iter(health.blocker_alerts(self.state,4000).values()))[0],'WARN')
+        self.assertIn('policy-held', next(iter(health.blocker_alerts(self.state,1401).values()))[1])
+        row['head']='b'*40
+        slot.write_blockers(self.state,'order',slot.row_blockers([row]),1500)
+        self.assertEqual(json.loads((self.state/'merge-blockers.json').read_text())['order'][0]['first_seen'],1500)
+
+    def test_nonfreezing_codeql_classification_does_not_conceal_other_failures(self):
+        health_row = dict(head=H, scheduled=['CodeQL / Analyze [check 123]'])
+        alert = self.state/('ESCALATE-nightly-'+H[:8])
+        alert.write_text(f"scheduled run red on main {H}: CodeQL / Analyze [check 123] (detection only, lesson 136)\n")
+        self.assertEqual(slot.classify_scheduled(self.state,health_row),[])
+        self.assertFalse(alert.exists())
+        self.assertTrue(alert.with_name(alert.name+'.handled-codeql-nonfreezing').exists())
+        health_row['scheduled'].append('Security audit [check 456]')
+        self.assertEqual(slot.classify_scheduled(self.state,health_row),['Security audit [check 456]'])
+        self.assertEqual(slot.classify_scheduled(self.state,dict(head=H,scheduled=[])),[])
+
+
+class LateBotDisposition(unittest.TestCase):
+    setUp = disposition_fixture.Disposition.setUp
+
+    def call_gate(self, fail=''):
+        source = (SUP.parent/'mergegate.sh').read_text()
+        gate = 'merge_gate() {'+source.split('merge_gate() {',1)[1].split('\n}\n',1)[0]+'\n}\n'
+        (self.root/'merge-gate-github-authoritative').write_text('fixture owner decision')
+        (self.root/'repo').mkdir(exist_ok=True)
+        code = disposition_fixture.function('send_back')+gate+'''
+S=$FIXTURE; D=$FIXTURE; W=$FIXTURE; R=fixture/repo; pr=7
+log(){ echo "$*" >> "$S/log"; }
+git(){
+  case "$*" in *'diff --name-only'*) echo src/real.ts;; *'rev-parse origin/main'*) echo '''+'b'*40+''';; *rev-parse*) echo '''+H+''';; *diff*) return 0;; esac
+}
+python3(){ case "$*" in *merge_enforcement.py*) return 0;; *) command python3 "$@";; esac; }
+/usr/bin/true
+bot_state(){ echo findings; }
+gh(){
+  case "$*" in
+    *'--json headRefName,headRefOid'*) echo 'topic '''+H+'''';;
+    *'--json headRefOid'*) echo "'''+H+'''";;
+    *'--json isDraft --jq'*) [ -e "$S/draft" ] && echo true || echo false;;
+    *'--json isDraft,headRefOid,labels'*) [ -e "$S/draft" ] && [ -e "$S/label" ] && echo true || echo false;;
+    'pr ready '*) touch "$S/draft";;
+    'pr edit '*) [ "$FAIL" != label ] || return 1; touch "$S/label";;
+    api*) return 0;;
+  esac
+}
+merge_gate 7 topic
+'''
+        # The overlap transport is the only absolute external helper before bot
+        # disposition. Substitute its output, retaining the whole merge_gate body.
+        code = code.replace('/usr/bin/python3 /home/khalid/work/codex-tasks/devtools/overlapcheck.py', 'overlap_fixture')
+        code = 'overlap_fixture(){ echo RESULT: CLEAR; }\n'+code
+        return subprocess.run(['bash','-c',code],env=dict(os.environ,FIXTURE=str(self.root),FAIL=fail,
+            PATH=str(self.root/'bin')+os.pathsep+os.environ['PATH']),text=True,capture_output=True,timeout=10)
+
+    def test_actual_gate_seals_judged_head_and_releases_verified_disposition(self):
+        result = self.call_gate()
+        self.assertEqual(result.returncode,2,result.stderr)
+        self.assertFalse((self.root/'current').exists())
+        primary_evidence.verify(self.root/'evidence-7.md',7,H)
+        self.assertTrue((self.root/'draft').exists());self.assertTrue((self.root/'label').exists())
+
+    def test_failed_label_propagates_failure_and_retains_retry_intent(self):
+        result = self.call_gate('label')
+        self.assertEqual(result.returncode,1,result.stderr)
+        self.assertTrue((self.root/'current').exists())
+        self.assertEqual((self.root/'slot-disposition-7/head').read_text().strip(),H)
+        result = self.call_gate()
+        self.assertEqual(result.returncode,2,result.stderr)
+        self.assertFalse((self.root/'current').exists())

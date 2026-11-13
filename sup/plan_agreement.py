@@ -34,6 +34,8 @@ def sealed_directory(provider,directory):
 def check(provider,s,packet,base):
     from packet_agreement import check as verify
     from plan_surface import verified_surface
+    from agreement_debate import AuthorityContext
+    authority=AuthorityContext(s,base,provider.owner)
     directory=provider.agreement_directory()/s['slice_id']
     def comment(n):return provider.api('issues/comments/'+str(n))
     def owner(source):return provider.owner.block(source)
@@ -60,5 +62,6 @@ def check(provider,s,packet,base):
         if not ref:raise ValueError('exact candidate reference required')
         candidate=lambda:primary(f'https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-{ref[1]}')
     with sealed_directory(provider,directory) as saved:
+        authority.validate_scope(saved)
         raw=provider.file(packet);installed=saved/'installed-packet.md';installed.write_bytes(raw)
         return verify(saved,s['slice_id'],installed,base,comment,owner,require_candidate=s.get('packet_state')!='TO_WRITE' or bool(s.get('packet_source')),primary_source=primary,slice_intent=None if s.get("legacy_agreement") else s,candidate_source=candidate,surface_check=lambda cfg:verified_surface(provider,cfg),owner=provider.owner)

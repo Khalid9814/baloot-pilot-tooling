@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -40,7 +41,8 @@ class ProducerTests(unittest.TestCase):
                              lambda source:'S1: do this exact task',
                              lambda source:'S1: do this exact task', self.launch,
                              self.review, self.publish, lambda n:self.posted[n],
-                             lambda packet:self.dryruns.append(packet.read_text()))
+                             lambda packet:self.dryruns.append(packet.read_text()),
+                             owner=SimpleNamespace(blocks=lambda: []))
 
     def launch(self, directory, agent):
         self.launched.append(agent)
@@ -244,9 +246,10 @@ class ProducerTests(unittest.TestCase):
         root = Path(out['directory']); d = root/'round-2'
         # Reconstruct the old simultaneous flat revision protocol, with its
         # original shared revision context and freshly sealed fixture receipts.
+        works = {agent: ap.debate.position_directory(d, agent, 2) for agent in ('Codex', 'Claude')}
         for agent in ('Codex', 'Claude'):
             name = agent.lower()
-            work = ap.debate.position_directory(d, agent, 2)
+            work = works[agent]
             shutil.copyfile(work/(name+'-position.md'), d/(name+'-position.md'))
             ev = d/(name+'-isolation')
             shutil.copytree(work/(name+'-isolation'), ev)
@@ -266,8 +269,12 @@ class ProducerTests(unittest.TestCase):
             seal(ev, cfg, meta['run_id'], 'prove', 0, complete)
             shutil.rmtree(work)
         audit = json.loads((root/'debate.json').read_text()); audit.pop('protocol')
+        # Legacy layout is an explicit historical contract, not a fallback for
+        # a v2 round whose declared artifacts went missing.
+        (root/'position-layout.json').unlink()
         for row in audit['rounds']:
             r = root/('round-'+str(row['round']))
+            (r/'position-layout.json').unlink()
             row['files'] = ap.debate.inventory(r)
             ap.atomic_json(r/'status.json', row)
         ap.atomic_json(root/'debate.json', audit)
@@ -460,7 +467,7 @@ class ProducerTests(unittest.TestCase):
         d = self.agreements/'S1'
         pa.check(d, 'S1', self.state/'plan-packets/S1.md', self.p.base,
                  lambda n:self.posted[n], self.p.owner_source, primary_source=self.p.primary_source,
-                 slice_intent=self.slice)
+                 slice_intent=self.slice, owner=self.p.owner)
         self.assertEqual(self.reviewed, ['Codex', 'Claude'])
         self.assertEqual(len(self.dryruns), 1)
         self.produce(); self.assertEqual(len(self.launched), 2)
@@ -873,7 +880,7 @@ else:sys.exit(9)
         self.assertEqual(calls.read_text().splitlines(), ['codex','claude'])
         pa.check(self.agreements/'S1', 'S1', self.state/'plan-packets/S1.md', self.p.base,
                  lambda n:json.loads(posts.read_text()), self.p.owner_source,
-                 primary_source=self.p.primary_source, slice_intent=self.slice)
+                 primary_source=self.p.primary_source, slice_intent=self.slice, owner=self.p.owner)
         self.assertFalse((self.state/'agreement-wait.json').exists())
 
         # The real CLI launch/reporting boundary must retain stderr too. Every

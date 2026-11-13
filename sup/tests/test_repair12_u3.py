@@ -55,7 +55,8 @@ class CrossStageTests(unittest.TestCase):
         state=f.root/'state';(state/'plan-packets').mkdir(parents=True)
         (state/'plan-packets/S1.md').write_bytes(f.installed.read_bytes())
         adapter=SimpleNamespace(state=state,root=f.root,posted={1:f.posted})
-        p=self.provider(adapter,f.root,f.installed,SimpleNamespace(block=lambda source:'S1: do this exact task'))
+        p=self.provider(adapter,f.root,f.installed,SimpleNamespace(block=lambda source:'S1: do this exact task',
+                                                                blocks=lambda:[]))
         with patch('plan_evidence.Provider',return_value=p), patch('plan_overlays.load_effective',side_effect=AssertionError('legacy needs no fabricated plan')):
             self.assertEqual(integration_scope.scope(state,f.root,7),['docs/x.md'])
         intent=dict(slice_id='S1',row='R1',title='fixture',objective='objective of S1',packet_state='EXISTING_NEEDS_AMEND')

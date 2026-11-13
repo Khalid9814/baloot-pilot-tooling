@@ -64,6 +64,7 @@ GENERATED_KEYS = ('generated_by', 'mini_replan', 'added_via')
 PACKET_STATES = ('EXISTING', 'TO_WRITE', 'EXISTING_NEEDS_AMEND')
 
 from plan_errors import Fatal
+from plan_remedy import packet_request
 from packet_fields import EXACT_PATH, HEADER, section, parse_expected, pilot_branches
 
 def token_re(sid):
@@ -317,16 +318,16 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
     def packet_check(s):
         sid, ps = s['slice_id'], s.get('packet_state')
         if ps not in PACKET_STATES:
-            return None, dict(request='PLAN_FIX', why=f'packet_state {ps!r} is not one of {PACKET_STATES}')
+            return None, packet_request(request='PLAN_FIX', why=f'packet_state {ps!r} is not one of {PACKET_STATES}')
         src = s.get('packet_source')
         if src:
             if not isinstance(src, str) or not src.startswith('baloot-state/') or '..' in src:
-                return None, dict(request='PLAN_FIX', why=f'packet_source {src!r} is not under baloot-state/')
+                return None, packet_request(request='PLAN_FIX', why=f'packet_source {src!r} is not under baloot-state/')
             path = env.state / src[len('baloot-state/'):]
         else:
             path = env.state / 'plan-packets' / f'{sid}.md'
         if not path.is_file():
-            return None, dict(request='WRITE' if ps == 'TO_WRITE' else 'MATERIALIZE', packet=str(path),
+            return None, packet_request(request='WRITE' if ps == 'TO_WRITE' else 'MATERIALIZE', packet=str(path),
                               why=('no packet file; run AGREEMENT (refresh agreement_inputs, then Claude–Codex debate; '
                                    'agreement producer writes the agreed packet and runs sup/packet-dryrun.sh)'
                                    if ps == 'TO_WRITE' else
@@ -334,7 +335,7 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
         try:
             text = path.read_text(encoding='utf-8')
         except (OSError, UnicodeDecodeError) as exc:
-            return None, dict(request='REWRITE', packet=str(path), why=f'packet unreadable: {exc}')
+            return None, packet_request(request='REWRITE', packet=str(path), why=f'packet unreadable: {exc}')
         lines = text.splitlines()
         problems, stale = [], []
         tcs = [l for l in lines if l.startswith('TASK_CODE:')]
@@ -374,24 +375,24 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
                 stale.append(f'packet base {bases[0][:8]} is {n} merges old (> {MAX_PACKET_MERGES})')
         if problems or stale:
             req = ('AMEND' if ps == 'EXISTING_NEEDS_AMEND' else 'WRITE' if ps == 'TO_WRITE' else 'REWRITE') if problems else 'REMEASURE'
-            return None, dict(request=req, packet=str(path), why='; '.join(problems + stale), plan_scope=scope)
+            return None, packet_request(request=req, packet=str(path), why='; '.join(problems + stale), plan_scope=scope)
         h = env.packet_hash(path)
         resolution=s.get('scope_resolution')
         if resolution and (hashlib.sha256(path.read_bytes()).hexdigest()!=resolution['packet_sha256'] or bases[0]!=resolution['base']):
-            return None,dict(request='REWRITE',packet=str(path),why='packet differs from reviewed scope resolution')
+            return None,packet_request(request='REWRITE',packet=str(path),why='packet differs from reviewed scope resolution')
         from packet_receipt import problem as receipt_problem
         error=receipt_problem(env.state,h,path.read_text())
         if error:
-            return None, dict(request='DRY_RUN', packet=str(path), why=f'no dry-run receipt packet-ok/{h}: {error}; run sup/packet-dryrun.sh')
+            return None, packet_request(request='DRY_RUN', packet=str(path), why=f'no dry-run receipt packet-ok/{h}: {error}; run sup/packet-dryrun.sh')
         agreement = None
         if plan.get('execution_policy', {}).get('packet_agreement') or ps == 'EXISTING_NEEDS_AMEND':
             if env.agreement is None:
-                return None, dict(request='AMEND' if ps == 'EXISTING_NEEDS_AMEND' else 'AGREEMENT', packet=str(path), why='packet agreement verifier unavailable')
+                return None, packet_request(request='AMEND' if ps == 'EXISTING_NEEDS_AMEND' else 'AGREEMENT', packet=str(path), why='packet agreement verifier unavailable')
             try:
                 agreement = env.agreement(s, path, bases[0])
                 env.agreement_context[sid] = (dict(s), bases[0])
             except (OSError, ValueError, KeyError, TypeError, Fatal) as error:
-                return None, dict(request='AMEND' if ps == 'EXISTING_NEEDS_AMEND' else 'AGREEMENT', packet=str(path), why=str(error))
+                return None, packet_request(request='AMEND' if ps == 'EXISTING_NEEDS_AMEND' else 'AGREEMENT', packet=str(path), why=str(error))
         return dict(path=path, paths=sorted(set(ef)), hash=h, agreement=agreement, plan_scope=scope), None
 
     def overlap_holders(s, packet):

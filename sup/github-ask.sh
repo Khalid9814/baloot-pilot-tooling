@@ -11,7 +11,7 @@ set -uo pipefail
 # GA_* variables exist only for sup/tests/test_github_ask.py (stub gh, temp repo/state); production uses the defaults.
 D=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd); S=${GA_STATE:-$D/baloot-state}; R=Khalid9814/baloot-platform; repo=${GA_REPO:-/home/khalid/work/baloot-platform}
 REQ=${GA_REQ:-/home/khalid/work/codex-tasks/owner-morning-requests.md}; LOG=${GA_LOG:-$D/baloot-log.txt}
-CJ=${GA_CHECKS_JUDGE:-$D/sup/checks-judge.sh}; WAKE=${GA_WAKE:-systemd-run --user --collect --quiet bash $D/sup/wake-supervisor.sh}
+CJ=${GA_CHECKS_JUDGE:-$D/sup/checks-judge.sh}; WAKE=${GA_WAKE:-systemd-run --user --collect --quiet /usr/bin/python3 -B $D/sup/run-landed.py sup/wake-supervisor.sh}
 export PATH=${GA_PATH_PREFIX:+$GA_PATH_PREFIX:}/home/khalid/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
 log() { [ -n "${DRYRUN:-}" ] && echo "DRYRUN log: $*" || echo "$(date -u +%FT%TZ) [gh-ask] $*" >> "$LOG"; }
 exec 9> "$S/.github-ask.lock"; flock -n 9 || exit 0

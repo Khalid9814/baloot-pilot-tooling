@@ -41,7 +41,8 @@ def deliver(locks,state):
                 done=dict(token=token,url=url,woken=False)
                 receipt.write_text(json.dumps(done)+'\n')
             # Wake is separately retried if posting succeeded but scheduling failed.
-            subprocess.run(['systemd-run','--user','--collect','--quiet','bash',str(SUP/'wake-supervisor.sh'),
+            subprocess.run(['systemd-run','--user','--collect','--quiet','/usr/bin/python3','-B',
+                            '/home/khalid/work/baloot-autopilot3/sup/run-landed.py','sup/wake-supervisor.sh',
                             token.replace(':','-'),body+' Posted: '+done['url']],check=True,capture_output=True,timeout=30)
             done['woken']=True;receipt.write_text(json.dumps(done)+'\n')
         alert=state/'enforcement-lock-alert.json'

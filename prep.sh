@@ -1187,7 +1187,7 @@ KW_S=/home/khalid/work/baloot-autopilot3/baloot-state
 # cleaned and kept 183 finished run dirs (clone + node_modules each) on its HDD. Prep slots on any host other than khalidWorks start it
 # with the same 30-min stamp; clean-runs.sh itself skips every run dir a process uses or that changed in the last 120 minutes.
 if [ "${BALOOT_HOST:-khalidWorks}" != khalidWorks ] && [ -z "$(find "$S/.last-clean" -mmin -30 2>/dev/null)" ]; then
-  touch "$S/.last-clean"; systemd-run --user --collect --unit="baloot-clean-runs-$(date +%s)" bash "$D/clean-runs.sh" > /dev/null 2>&1 || true
+  touch "$S/.last-clean"; systemd-run --user --collect --unit="baloot-clean-runs-$(date +%s)" /usr/bin/python3 -B "$D/sup/run-landed.py" clean-runs.sh > /dev/null 2>&1 || true
 fi
 # Supervisor 2026-11-08 (lesson 44): five pushes failed today on a network blip ("Could not resolve host", sknana DNS) and each
 # threw away a whole round (hours of agent work). gpush retries ONLY network/transport errors with backoff (15,30,60,120,240 s);
@@ -1323,9 +1323,9 @@ gpush() {
 wake_sup() { # <dedupe-key> <message>
   local k=$1 m=${2//\'/}
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-    $KW_SSH "systemd-run --user --collect --quiet bash /home/khalid/work/baloot-autopilot3/sup/wake-supervisor.sh '$k' '$m (from sknana)'" > /dev/null 2>&1 || true
+    $KW_SSH "systemd-run --user --collect --quiet /usr/bin/python3 -B /home/khalid/work/baloot-autopilot3/sup/run-landed.py sup/wake-supervisor.sh '$k' '$m (from sknana)'" > /dev/null 2>&1 || true
   else
-    systemd-run --user --collect --quiet bash "$D/sup/wake-supervisor.sh" "$k" "$m" > /dev/null 2>&1 || true
+    systemd-run --user --collect --quiet /usr/bin/python3 -B "$D/sup/run-landed.py" sup/wake-supervisor.sh "$k" "$m" > /dev/null 2>&1 || true
   fi
 }
 lifecycle() { # Authoritative host; each operation takes the central claim mutex.

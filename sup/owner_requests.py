@@ -401,6 +401,14 @@ def _deliver(q,revalidate=True,repo='/home/khalid/work/baloot-platform'):
             q.save(data)
             wake=list(delivery['wake'])
             if Path(wake[0]).name=='systemd-run':
+                # Retained outbox records may predate launcher fencing. Upgrade
+                # the exact legacy notifier suffix before giving it to the
+                # user manager, which cannot inherit our runtime namespace.
+                if (len(wake)>=2 and wake[-2]=='bash' and
+                    wake[-1].endswith('/baloot-autopilot3/sup/wake-supervisor.sh')):
+                    wake[-2:]=['/usr/bin/python3','-B',
+                              '/home/khalid/work/baloot-autopilot3/sup/run-landed.py',
+                              'sup/wake-supervisor.sh']
                 wake[1:1]=['--unit=owner-question-'+attempt,'--property=RuntimeMaxSec=25']
             subprocess.run([*wake,delivery['key'],delivery['block'],'--receipt',str(receipt),'--attempt',attempt],
                            check=True,capture_output=True,timeout=30)

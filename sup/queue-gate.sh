@@ -29,7 +29,7 @@ if [ "$vrc" != 0 ]; then
   echo "$vs"
   mkdir -p "$S/packet-verifierheld"
   [ -e "$S/packet-verifierheld/$h" ] || { touch "$S/packet-verifierheld/$h"; echo "$(date -u +%FT%TZ) [queue-gate] $(basename "$pk") held: $vs" >> "$D/baloot-log.txt"
-    [ "${BALOOT_HOST:-khalidWorks}" = sknana ] || systemd-run --user --collect --quiet bash "$D/sup/wake-supervisor.sh" "f3-$h" "Packet $(basename "$pk") held by the verifier-slice rule (DAILY-POLISH F3): ${vs//\'/}. State both properties in its REQUIRED PROPERTIES, then re-run sup/packet-dryrun.sh." > /dev/null 2>&1 || true; }
+    [ "${BALOOT_HOST:-khalidWorks}" = sknana ] || systemd-run --user --collect --quiet /usr/bin/python3 -B "$D/sup/run-landed.py" sup/wake-supervisor.sh "f3-$h" "Packet $(basename "$pk") held by the verifier-slice rule (DAILY-POLISH F3): ${vs//\'/}. State both properties in its REQUIRED PROPERTIES, then re-run sup/packet-dryrun.sh." > /dev/null 2>&1 || true; }
   exit 1
 fi
 # F3 exemption (VERIFIER-SCOPE: refactor-only ...) is logged once per packet hash.

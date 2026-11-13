@@ -3,6 +3,7 @@ import copy
 import json
 import os
 import re
+import shlex
 from pathlib import Path
 import shutil
 import subprocess
@@ -14,6 +15,7 @@ from unittest.mock import patch
 
 SUP=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(SUP))
+sys.path.insert(0,str(SUP/'tests'))
 import landing as land
 
 
@@ -37,9 +39,15 @@ class Landing(unittest.TestCase):
         (self.tree/'source.py').write_text('original\n');self.commit()
         self.base=self.git('rev-parse','HEAD');self.git('update-ref','refs/heads/tooling',self.base)
         self.stage=self.root/'stage';(self.stage/'baloot-autopilot3/sup').mkdir(parents=True)
+        shutil.copytree(SUP.parent/'units',self.stage/'baloot-autopilot3/units')
         (self.stage/'baloot-autopilot3/prep.sh').write_text('old complete generation\n')
         (self.stage/'codex-tasks/devtools').mkdir(parents=True)
         (self.stage/'codex-tasks/devtools/helper.py').write_text('old helper\n')
+        for name,kind in land.COMPANION_RUNTIME.items():
+            path=self.stage/'codex-tasks'/name;path.parent.mkdir(parents=True,exist_ok=True)
+            if kind=='directory':path.mkdir()
+            else:path.touch()
+        for name in land.COMPANION_OUTPUT_DIRS:(self.stage/'codex-tasks'/name).mkdir(exist_ok=True)
         self.sync=self.root/'commands'
 
     def cleanup(self):
@@ -139,8 +147,6 @@ class Landing(unittest.TestCase):
         live,tools,services,cron,user=fixture
         cases={
             'ci-feedback':'ExecStart=/bin/bash /home/khalid/work/baloot-autopilot3/sup/ci-feedback.sh',
-            'dispatcher':'ExecStart=/usr/bin/python3 /home/khalid/work/codex-tasks/conductor/dispatcher.py --loop',
-            'proxy-relay':'WorkingDirectory=/home/khalid/work/codex-tasks/proxy-relay\nExecStart=/usr/bin/node relay.js',
             'fake-fence':'ExecStart=/bin/sh -c "echo /sup/run-landed.py ; /home/khalid/work/baloot-autopilot3/baloot.sh"',
             'extra-command':'ExecStart=/usr/bin/python3 -B /home/khalid/work/baloot-autopilot3/sup/run-landed.py baloot.sh\nExecStartPost=/bin/bash /home/khalid/work/baloot-autopilot3/prep.sh',
         }
@@ -149,7 +155,13 @@ class Landing(unittest.TestCase):
             with self.subTest(name=name),self.assertRaisesRegex(ValueError,'unfenced service'):
                 self.bootstrap_check(fixture)
             path.unlink()
-        dropin=services/'extra.service.d';dropin.mkdir();path=dropin/'override.conf'
+        for name,text in {
+            'dispatcher':'WorkingDirectory=/home/khalid/work/codex-tasks\nExecStart=/usr/bin/python3 -u /home/khalid/work/codex-tasks/conductor/dispatcher.py --loop',
+            'proxy-relay':'WorkingDirectory=/home/khalid/work/codex-tasks/proxy-relay\nExecStart=/usr/bin/node relay.js',
+        }.items():
+            (services/(name+'.service')).write_text('[Service]\n'+text+'\n')
+        self.bootstrap_check(fixture)
+        dropin=services/'baloot-ci-feedback.service.d';dropin.mkdir();path=dropin/'override.conf'
         path.write_text('[Service]\nExecStart=relative-unsafe-command\n')
         with self.assertRaisesRegex(ValueError,'Exec override'):self.bootstrap_check(fixture)
         path.unlink()
@@ -160,7 +172,7 @@ class Landing(unittest.TestCase):
         fixture=self.bootstrap_fixture();live,tools,services,cron,user=fixture
         for path in (user,cron/'crontab',cron/'cron.d/legacy',cron/'cron.hourly/legacy'):
             path.parent.mkdir(exist_ok=True)
-            path.write_text('* * * * * /home/khalid/work/codex-tasks/conductor/dispatcher.py\n')
+            path.write_text('* * * * * /home/khalid/work/codex-tasks/conductor/state.json\n')
             with self.subTest(path=path),self.assertRaisesRegex(ValueError,'unfenced cron'):
                 self.bootstrap_check(fixture)
             path.write_text('')
@@ -171,13 +183,13 @@ class Landing(unittest.TestCase):
     def test_mutable_companion_refuses_before_bootstrap_changes_anything(self):
         fixture=self.bootstrap_fixture();live,tools,services,cron,user=fixture
         for directory in land.ALIAS_DIRS:
-            for member in ('daemon.pid','dispatcher.lock','worker.log','.locks/port.lock','watchdog.state.json'):
+            for member in ('daemon.pid','dispatcher.lock','worker.log','.other-locks/port.lock','watchdog.state.json'):
                 path=tools/directory/member;path.parent.mkdir(exist_ok=True);path.write_text('mutable')
                 with self.subTest(directory=directory,member=member),self.assertRaisesRegex(ValueError,'mutable companion'):
                     self.bootstrap_check(fixture)
                 self.assertFalse(live.is_symlink());self.assertFalse(self.deployment.exists())
                 path.unlink()
-                if path.parent.name=='.locks':path.parent.rmdir()
+                if path.parent.name=='.other-locks':path.parent.rmdir()
         (tools/'conductor/backlog.json').write_text('{"live":true}')
         (tools/'conductor/playbook.yaml').write_text('live: true')
         self.bootstrap_check(fixture)
@@ -187,6 +199,163 @@ class Landing(unittest.TestCase):
         self.assertFalse((tools/'conductor').is_symlink())
         (tools/'conductor/backlog.json').write_text('{"live":"updated"}')
         self.assertEqual((tools/'conductor/playbook.yaml').read_text(),'live: true')
+
+    def test_preflight_reports_all_independent_blockers_without_changes(self):
+        fixture=self.bootstrap_fixture();live,tools,services,cron,user=fixture
+        (tools/'devtools/one.bak').write_bytes(b'backup')
+        (tools/'localci/unknown.pid').write_text('123')
+        (live/'baloot-state').symlink_to(self.root/'elsewhere')
+        (services/'baloot-watchdog.service').write_text('[Service]\nExecStart=/bin/bash /home/khalid/work/baloot-autopilot3/watchdog.sh\n')
+        user.write_text('* * * * * /home/khalid/work/codex-tasks/devtools/gate.py\n')
+        (live/'source.py').write_text('held edit')
+        with self.assertRaises(land.Prerequisites) as caught:self.bootstrap_check(fixture)
+        rows=caught.exception.rows
+        self.assertTrue({'archive-relocation','unclassified-runtime','runtime-layout','unfenced-unit',
+                         'unfenced-cron','live-tracked-change'} <= {r['class'] for r in rows})
+        self.assertTrue(all(set(r)=={'class','path','why','remedy'} for r in rows))
+        self.assertFalse(self.deployment.exists())
+        self.assertEqual((tools/'devtools/one.bak').read_bytes(),b'backup')
+
+    def test_reference_boundaries_and_unrelated_infrastructure(self):
+        for text in ('codex-tasks/proxy-relay','codex-tasks/conductor/dispatcher.py',
+                     'codex-tasks/localci-old/test','codex-tasks/devtools-other/gate.py'):
+            self.assertFalse(land.references_tree(text),text)
+        for terminator in ('', '/', ' ', '"', "'", ';', ':', '&&./baloot.sh', ')', '|tee', '>x', ',x'):
+            for root in ('/home/khalid/work/baloot-autopilot3',
+                         *(f'/home/khalid/work/codex-tasks/{name}' for name in (*land.ALIAS_DIRS,'heavy.sh'))):
+                text='cat<'+root+terminator
+                self.assertTrue(land.references_tree(text),text)
+            for name in (*land.ALIAS_DIRS,'heavy.sh'):
+                text='cd /home/khalid/work/codex-tasks; cat<'+name+terminator
+                self.assertTrue(land.references_tree(text),text)
+            for member in ('ACTIONS','backlog.json','state.json','dispatcher.lock','nested/task.state.json'):
+                text='/home/khalid/work/codex-tasks/conductor/'+member+terminator
+                self.assertTrue(land.references_tree(text),text)
+            for member in ('proxy-relay','conductor/dispatcher.py'):
+                text='/home/khalid/work/codex-tasks/'+member+terminator
+                self.assertFalse(land.references_tree(text),text)
+        for root in ('baloot-autopilot3','codex-tasks/devtools','codex-tasks/sknana-tools',
+                     'codex-tasks/localci','codex-tasks/heavy.sh'):
+            for suffix in ('-other','_other','2'):
+                self.assertFalse(land.references_tree(root+suffix),root+suffix)
+        for text in ('codex-tasks/devtools','codex-tasks/heavy.sh',
+                     'baloot-autopilot3/prep.sh','codex-tasks/conductor/ACTIONS.md',
+                     'codex-tasks/conductor/dispatcher.lock'):
+            self.assertTrue(land.references_tree(text),text)
+        fixture=self.bootstrap_fixture();live,tools,services,cron,user=fixture
+        other=services/'owner-infra.service.d';other.mkdir()
+        (other/'extra.conf').write_text('[Service]\nExecStart=/usr/bin/node proxy-relay.js\n')
+        user.write_text('* * * * * /home/khalid/work/codex-tasks/proxy-relay/health.sh\n')
+        self.bootstrap_check(fixture)
+        for line in ('* * * * * cd /home/khalid/work/baloot-autopilot3&&./watchdog.sh',
+                     '* * * * * cat</home/khalid/work/codex-tasks/devtools>x'):
+            user.write_text(line+'\n')
+            with self.assertRaisesRegex(ValueError,'unfenced cron'):self.bootstrap_check(fixture)
+        user.write_text('')
+        extra=services/'extra.service';extra.write_text('[Service]\nExecStart=/usr/bin/python3 -B /home/khalid/work/baloot-autopilot3/sup/run-landed.py baloot.sh\n')
+        extra_drop=services/'extra.service.d';extra_drop.mkdir()
+        (extra_drop/'override.conf').write_text('[Service]\nExecStart=relative-command\n')
+        with self.assertRaisesRegex(ValueError,'Exec override'):self.bootstrap_check(fixture)
+        (extra_drop/'override.conf').unlink()
+        extra.write_text('[Service]\nExecStart=/bin/sh -c "(cd /home/khalid/work/baloot-autopilot3); ./watchdog.sh"\n')
+        with self.assertRaisesRegex(ValueError,'unfenced service'):self.bootstrap_check(fixture)
+        extra.write_text('[Service]\nWorkingDirectory=/home/khalid/work/codex-tasks\nExecStart=/bin/bash devtools/run.sh\n')
+        with self.assertRaisesRegex(ValueError,'unfenced service'):self.bootstrap_check(fixture)
+        extra.unlink()
+        dispatcher=services/'dispatcher.service';dispatcher.write_text('[Service]\nWorkingDirectory=/home/khalid/work/codex-tasks\nExecStart=/usr/bin/python3 conductor/dispatcher.py\n')
+        dispatcher_drop=services/'dispatcher.service.d';dispatcher_drop.mkdir()
+        override=dispatcher_drop/'override.conf';override.write_text('[Service]\nExecStart=/bin/bash devtools/run.sh\n')
+        with self.assertRaisesRegex(ValueError,'Exec override'):self.bootstrap_check(fixture)
+        override.unlink()
+        user.write_text('* * * * * cd /home/khalid/work/codex-tasks && bash devtools/run.sh\n')
+        with self.assertRaisesRegex(ValueError,'unfenced cron'):self.bootstrap_check(fixture)
+        user.write_text('')
+        self.bootstrap_check(fixture)
+        drop=services/'baloot-owner-telegram.service.d';drop.mkdir()
+        (drop/'write-paths.conf').write_text('[Service]\nReadWritePaths=/home/khalid/work/baloot-autopilot3/.prep-claim.lock\n')
+        with self.assertRaises(land.Prerequisites) as caught:self.bootstrap_check(fixture)
+        self.assertIn('obsolete-write-paths',{r['class'] for r in caught.exception.rows})
+
+    def test_archive_inventory_streams_file_hash(self):
+        path=self.root/'large.bak';raw=b'archive\x00bytes'*200000
+        path.write_bytes(raw)
+        with patch.object(Path,'read_bytes',side_effect=AssertionError('whole-file read')):
+            row=land.archive_inventory(path)['.']
+        self.assertEqual(row,dict(type='file',mode=path.stat().st_mode & 0o7777,
+                                  bytes=len(raw),sha256=land.digest(raw)))
+
+    def test_archive_dry_run_apply_idempotence_hashes_and_runtime_inodes(self):
+        import fcntl
+        fixture=self.bootstrap_fixture();live,tools,services,cron,user=fixture
+        evidence=tools/land.ARCHIVE_TREES[0];evidence.mkdir()
+        (evidence/'run.log').write_bytes(b'log\x00bytes')
+        (evidence/'replay.py').write_text('historical code')
+        (tools/'devtools/a.bak-1').write_bytes(b'old')
+        for name,kind in land.COMPANION_RUNTIME.items():
+            path=tools/name;path.parent.mkdir(parents=True,exist_ok=True)
+            if kind=='directory':path.mkdir();path=path/'port-5432.lock'
+            path.touch()
+        lock=tools/'localci/.locks/port-5432.lock'
+        with lock.open('rb') as held:
+            fcntl.flock(held,fcntl.LOCK_EX|fcntl.LOCK_NB);inode=lock.stat().st_ino
+            before=land.inventory(tools)
+            plan=land.prepare_bootstrap(tools)
+            self.assertEqual(plan['files'],3);self.assertEqual(plan['bytes'],len(b'log\x00bytesoldhistorical code'))
+            self.assertEqual(land.inventory(tools),before)
+            self.assertFalse((tools/'ap3-landed').exists())
+            applied=land.prepare_bootstrap(tools,True)
+            manifest=json.loads((Path(applied['archive'])/'manifest.json').read_text())
+            for item in manifest['items']:
+                self.assertEqual(land.archive_inventory(Path(applied['archive'])/'members'/item['path']),item['members'])
+                self.assertFalse((tools/item['path']).exists())
+            self.assertEqual(land.prepare_bootstrap(tools,True)['relocations'],0)
+            self.assertEqual(lock.stat().st_ino,inode)
+            # Parent exchange retains the actual held inode as runtime custody.
+            self.deployment.mkdir();(self.deployment/'current').symlink_to(self.stage)
+            land.finish_bootstrap(self.deployment,live,{n:str(tools/n) for n in land.ALIAS_DIRS})
+            self.assertEqual((self.deployment/'bootstrap-companions/localci/.locks/port-5432.lock').stat().st_ino,inode)
+            with (self.deployment/'bootstrap-companions/localci/.locks/port-5432.lock').open('rb') as contender:
+                with self.assertRaises(BlockingIOError):fcntl.flock(contender,fcntl.LOCK_EX|fcntl.LOCK_NB)
+
+    def test_archive_resume_after_interruption_and_refuse_changed_or_symlink(self):
+        fixture=self.bootstrap_fixture();live,tools,services,cron,user=fixture
+        (tools/'devtools/one.bak').write_bytes(b'one')
+        (tools/'devtools/two.bak').write_bytes(b'two')
+        rename=land.relocate;calls=[]
+        def interrupted(*args):
+            calls.append(args)
+            if len(calls)==2:raise OSError('injected interruption')
+            return rename(*args)
+        with patch.object(land,'relocate',side_effect=interrupted):
+            with self.assertRaisesRegex(OSError,'injected'):land.prepare_bootstrap(tools,True)
+        result=land.prepare_bootstrap(tools)
+        self.assertEqual(result['files'],2)
+        land.prepare_bootstrap(tools,True)
+        self.assertEqual(land.prepare_bootstrap(tools)['files'],0)
+        (tools/'devtools/unsafe.bak').symlink_to(self.tree/'source.py')
+        with self.assertRaisesRegex(ValueError,'symlink'):land.prepare_bootstrap(tools,True)
+
+    def test_hidden_code_dependencies_are_qualified_and_archives_are_explicit(self):
+        fixture=self.bootstrap_fixture();live,tools,services,cron,user=fixture
+        (self.tree/'rules').mkdir();(self.tree/'rules/standing-lessons.md').write_text('rules')
+        for name in ('devtools/.hidden/config.json','devtools/node_modules/pkg/index.js',
+                     'sknana-tools/.settings'):
+            path=tools/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text('code bytes')
+        archive=tools/land.ARCHIVE_TREES[0];archive.mkdir();(archive/'old.py').write_text('historical')
+        with self.assertRaises(land.Prerequisites):self.bootstrap_check(fixture)
+        dest=self.root/'assembly';land.copy_candidate(self.tree,tools,dest)
+        for name in ('devtools/.hidden/config.json','devtools/node_modules/pkg/index.js','sknana-tools/.settings'):
+            self.assertEqual((dest/'codex-tasks'/name).read_text(),'code bytes')
+        self.assertFalse((dest/'codex-tasks'/land.ARCHIVE_TREES[0]).exists())
+
+
+    def test_bootstrap_checks_runtime_types_and_companion_mounts(self):
+        fixture=self.bootstrap_fixture();live,tools,services,cron,user=fixture
+        (tools/'localci/.locks').write_text('wrong type')
+        with self.assertRaisesRegex(ValueError,'runtime-type'):self.bootstrap_check(fixture)
+        (tools/'localci/.locks').unlink()
+        with patch.object(land.os.path,'ismount',side_effect=lambda p:p==tools/'devtools'):
+            with self.assertRaisesRegex(ValueError,'companion-device'):self.bootstrap_check(fixture)
 
     def test_bootstrap_preflights_runtime_device_mount_and_symlink(self):
         fixture=self.bootstrap_fixture();live,tools,services,cron,user=fixture
@@ -371,8 +540,226 @@ class Landing(unittest.TestCase):
         self.assertFalse(found-set(land.RUNTIME_FILES),found-set(land.RUNTIME_FILES))
         self.assertIn('sup/.ci-feedback-seen',land.RUNTIME_FILES)
         self.assertIn('SEEN=$D/sup/.ci-feedback-seen',(SUP/'ci-feedback.sh').read_text())
-        owner=(SUP.parent/'units/baloot-owner-telegram.service').read_text()
-        self.assertIn('ReadWritePaths=/home/khalid/work/ap3-landed/runtime ',owner)
+        land.check_unit_launchers(SUP.parent/'units')
+
+    def test_smoke_translates_nested_evidence_prefix_once_and_paths_exist(self):
+        from systemd_landing_smoke import translator, properties, prepare_fixture
+        # The supervisor's evidence path contains the production tools prefix.
+        nested='/home/khalid/work/codex-tasks/repair12/b0/live-smoke/private'
+        translate=translator({'/home/khalid/work/baloot-autopilot3':nested+'/live',
+                              '/home/khalid/work/ap3-landed':nested+'/deployed',
+                              '/home/khalid/work/codex-tasks':nested+'/tools'})
+        self.assertEqual(translate('/home/khalid/work/baloot-autopilot3'),nested+'/live')
+        identity,live,tools=prepare_fixture(self)
+        translate=translator({'/home/khalid/work/baloot-autopilot3':live,
+                              '/home/khalid/work/ap3-landed':self.deployment,
+                              '/home/khalid/work/codex-tasks':tools})
+        props=properties(SUP.parent/'units/baloot-owner-telegram.service',translate)
+        for prop in props:
+            if prop.startswith('WorkingDirectory='):
+                self.assertEqual(Path(prop.split('=',1)[1]),live)
+                self.assertTrue(live.is_dir())
+            if prop.startswith('ReadWritePaths='):
+                for path in prop.split('=',1)[1].split():
+                    self.assertTrue(Path(path.lstrip('-')).exists(),path)
+
+    def test_unit_capability_conflicts_refuse_before_any_gate_execution(self):
+        units=self.stage/'baloot-autopilot3/units'
+        conflicts=('PrivateTmp=yes','ProtectSystem=strict','ProtectHome=read-only',
+                   'ReadWritePaths=/tmp','ReadOnlyPaths=/home','BindReadOnlyPaths=/etc',
+                   'TemporaryFileSystem=/tmp','PrivateUsers=yes','PrivateMounts=yes',
+                   'RestrictNamespaces=~user','SystemCallFilter=~@mount',
+                   'CapabilityBoundingSet=','RootDirectory=/tmp','PrivateNetwork=yes',
+                   'ExecStartPre=/bin/true')
+        for unit in land.FENCED_UNITS:
+            path=units/(unit+'.service');original=path.read_text()
+            for prop in conflicts:
+                with self.subTest(unit=unit,property=prop):
+                    path.write_text(original+'\n[Service]\n'+prop+'\n')
+                    with patch.object(land,'check_companions') as imports,patch.object(land.subprocess,'run') as execute:
+                        with self.assertRaisesRegex(ValueError,'launcher capability conflict'):
+                            land.qualify(self.stage,self.root/'unused',{})
+                        imports.assert_not_called();execute.assert_not_called()
+            path.write_text(original)
+        land.check_unit_launchers(units)
+        for prop in ('NoNewPrivileges=yes','UMask=0077'):
+            owner=units/'baloot-owner-telegram.service';original=owner.read_text()
+            owner.write_text(original.replace(prop,prop.split('=')[0]+'=no'))
+            with self.assertRaisesRegex(ValueError,'owner launcher requires'):land.check_unit_launchers(units)
+            owner.write_text(original)
+        fixture=self.bootstrap_fixture();live,tools,services,cron,user=fixture
+        drop=services/'baloot-owner-telegram.service.d';drop.mkdir()
+        (drop/'sandbox.conf').write_text('[Service]\nPrivateTmp=yes\n')
+        with self.assertRaisesRegex(ValueError,'launcher-capability'):self.bootstrap_check(fixture)
+
+    def test_smoke_preserves_all_reviewed_properties_and_entry_arguments(self):
+        from systemd_landing_smoke import properties,launcher_command
+        for unit,entry in zip(land.FENCED_UNITS,land.SERVICE_ENTRIES):
+            path=SUP.parent/'units'/(unit+'.service')
+            props=land.service_properties(path.read_text())
+            self.assertEqual(properties(path,lambda v:v),[k+'='+v for k,v in props
+                if not k.startswith('Exec') and k not in ('Restart','RestartSec')])
+            argv=launcher_command(path,lambda v:v,self,self.root/'live')
+            expected=shlex.split(next(v for k,v in props if k=='ExecStart'))
+            self.assertEqual(argv[:3],expected[:3]);self.assertEqual(argv[9:],[v.replace('%i','1') for v in expected[3:]])
+        owner=SUP.parent/'units/baloot-owner-telegram.service'
+        self.assertEqual(launcher_command(owner,lambda v:v,self,self.root/'live')[-2:],['sup/owner_telegram.py','poll'])
+        self.assertIn('NoNewPrivileges=yes',properties(owner,lambda v:v))
+        self.assertIn('UMask=0077',properties(owner,lambda v:v))
+        with self.assertRaises(Exception):land.service_properties('[Service]\nPrivateTmp=yes\nPrivateTmp=no\n')
+
+    def test_owner_protects_host_home_system_receipts_and_private_temps(self):
+        from systemd_landing_smoke import prepare_fixture
+        identity,live,tools=prepare_fixture(self)
+        outside=self.root/'host-data';outside.mkdir();(outside/'marker').write_text('host marker')
+        (self.deployment/'owner-marker').write_text('host marker')
+        guards=dict(readonly=['/home/ap3-smoke-readonly/marker','/etc/ap3-smoke-readonly/marker'],
+                    hidden=[str(outside/'marker'),'/var/tmp/marker'])
+        command=['bwrap','--bind','/','/','--dev-bind','/dev','/dev','--tmpfs','/home','--tmpfs','/etc',
+                 '--bind',str(outside),'/home/ap3-smoke-readonly',
+                 '--bind',str(outside),'/etc/ap3-smoke-readonly','--bind',str(outside),'/var/tmp',
+                 '--setenv','AP3_SMOKE_GUARDS',json.dumps(guards),'--',sys.executable,'-B',str(live/'sup/run-landed.py'),
+                 '--deployment',str(self.deployment),'--tooling',str(self.tree/'.git'),
+                 '--live',str(live),'sup/owner_telegram.py','poll']
+        child=subprocess.run(command,capture_output=True,text=True,timeout=15)
+        self.assertEqual(child.returncode,0,child.stdout+child.stderr)
+        self.assertIn('PASS launcher',child.stdout)
+        self.assertEqual((outside/'marker').read_text(),'host marker')
+        self.assertEqual((self.deployment/'owner-marker').read_text(),'host marker')
+        # The same hardened entry still refuses a foreign tooling generation.
+        (self.tree/'source.py').write_text('new tooling commit');self.commit()
+        self.git('update-ref','refs/heads/tooling',self.git('rev-parse','HEAD'))
+        denied=subprocess.run(command,capture_output=True,text=True,timeout=15)
+        self.assertNotEqual(denied.returncode,0);self.assertIn('tooling HEAD',denied.stderr)
+        self.git('update-ref','refs/heads/tooling',self.base)
+        (self.deployment/'receipts'/(identity+'.json')).write_text('{}')
+        denied=subprocess.run(command,capture_output=True,text=True,timeout=15)
+        self.assertNotEqual(denied.returncode,0);self.assertNotIn('PASS launcher',denied.stdout)
+
+    def test_all_launchers_use_bootstrap_runtime_and_systemd_write_grants(self):
+        from systemd_landing_smoke import prepare_fixture, RUNTIME_PROBES
+        identity,live,tools=prepare_fixture(self)
+        runtime=self.deployment/'runtime'
+        retained=runtime/'autoreview/done/retained';inode=retained.stat().st_ino
+        # Same read-only outer filesystem and explicit writable custody as the
+        # hardened owner unit. Real systemd (bus/CHDIR/PrivateTmp) is a separate
+        # mandatory supervisor gate; this exercises the actual nested mounts.
+        scratch=self.root/'tmp';scratch.mkdir()
+        outer=['bwrap','--ro-bind','/','/','--dev-bind','/dev','/dev','--proc','/proc',
+               '--bind',str(scratch),str(scratch),'--setenv','TMPDIR',str(scratch)]
+        for path in (runtime,tools,*(self.deployment/'bootstrap-companions'/n for n in land.COMPANION_RUNTIME)):
+            outer+=['--bind',str(path),str(path)]
+        for entry in land.ENTRIES:
+            with self.subTest(entry=entry):
+                child=subprocess.run(outer+['--',sys.executable,'-B',str(live/'sup/run-landed.py'),
+                    '--deployment',str(self.deployment),'--tooling',str(self.tree/'.git'),
+                    '--live',str(live),entry],capture_output=True,text=True,timeout=15)
+                self.assertEqual(child.returncode,0,child.stdout+child.stderr)
+                self.assertIn('PASS launcher',child.stdout)
+        self.assertEqual(retained.read_text(),'retained job');self.assertEqual(retained.stat().st_ino,inode)
+        for name in RUNTIME_PROBES:
+            path=runtime/Path(name).with_name(Path(name).name+'.renamed')
+            self.assertEqual(path.read_text(),'runtime',name)
+        self.assertEqual((tools/'localci-reports/probe').read_text(),'runtime')
+        self.assertEqual(land.inventory(self.deployment/'current'),receipt(self.stage)['manifest'])
+
+    def test_fresh_review_runtime_does_not_inherit_sealed_modes_or_pin_job_state(self):
+        from systemd_landing_smoke import prepare_fixture
+        identity,live,tools=prepare_fixture(self)
+        review=self.deployment/'runtime/autoreview'
+        shutil.rmtree(review)
+        child=subprocess.run([sys.executable,'-B',str(live/'sup/run-landed.py'),
+            '--deployment',str(self.deployment),'--tooling',str(self.tree/'.git'),
+            '--live',str(live),'governor.py'],capture_output=True,text=True,timeout=15)
+        self.assertEqual(child.returncode,0,child.stderr)
+        self.assertTrue(review.stat().st_mode & 0o200)
+        for name in ('done/x','logs/x','fullcheck/x','attempts/x','failed/x','cloud/results/x',
+                     'cloud/passpending-x','cloud/dispatch.log','cloud/.policy.x/source.md'):
+            self.assertTrue(land.pilot_runtime_member('autoreview/'+name),name)
+        for name in ('MODE','cloud/system.md','cloud/pool'):
+            self.assertFalse(land.pilot_runtime_member('autoreview/'+name),name)
+
+    def test_copy_candidate_excludes_host_local_jobs_but_keeps_review_policy(self):
+        for name in ('autoreview/done/job','autoreview/cloud/results/job.json','autoreview/autoreview.log',
+                     'autoreview/cloud/.policy.x/source.md','autoreview/.scan.lock','tracker.log'):
+            path=self.tree/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text('host state')
+        for name in ('autoreview/MODE','autoreview/cloud/system.md','autoreview/cloud/pool'):
+            path=self.tree/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text('policy')
+        tools=self.root/'tools'
+        for name in land.COMPANION_DIRS:(tools/name).mkdir(parents=True)
+        assembled=land.copy_candidate(self.tree,tools,self.root/'assembled')
+        self.assertFalse((assembled/'autoreview/done/job').exists())
+        self.assertFalse((assembled/'autoreview/cloud/results/job.json').exists())
+        self.assertFalse((assembled/'autoreview/cloud/.policy.x/source.md').exists())
+        self.assertFalse((assembled/'autoreview/.scan.lock').exists())
+        self.assertFalse((assembled/'autoreview/autoreview.log').exists())
+        self.assertEqual((assembled/'tracker.log').read_text(),'')
+        self.assertEqual((assembled/'autoreview/cloud/system.md').read_text(),'policy')
+        self.assertEqual((assembled/'autoreview/cloud/pool').read_text(),'policy')
+
+    def test_landed_stack_writer_proposes_policy_update_in_runtime(self):
+        state=self.root/'state'
+        child=subprocess.run(['bash',str(SUP/'add-stack.sh'),'12,13','TASK-A,TASK-B','reviewed-url'],
+            env=dict(os.environ,AP3_LANDED_GENERATION='fixture',BALOOT_STATE=str(state)),
+            capture_output=True,text=True,timeout=10)
+        self.assertEqual(child.returncode,0,child.stderr)
+        self.assertEqual(json.loads((state/'stack-proposals/12-13.json').read_text()),
+                         dict(prs=[12,13],tasks=['TASK-A','TASK-B'],decision='reviewed-url'))
+        tracker=(SUP.parent/'tracker-merge.sh').read_text()
+        self.assertIn('T=$D/baloot-state/tracker/merge-$pr.tsv',tracker)
+        self.assertNotIn('$D/runs/i1476',tracker)
+
+    def test_watchdog_manager_jobs_reenter_launcher_and_keep_budgets(self):
+        # Execute the actual scheduler function. The captured command is the
+        # manager boundary; a direct script there loses the parent's mounts.
+        text=(SUP.parent/'watchdog.sh').read_text()
+        function=text[text.index('submit() {'):text.index('submit delivery ')]
+        launch=self.root/'pilot/sup/run-landed.py';launch.parent.mkdir(parents=True)
+        script='''set -eu
+A=$TEST_PILOT
+timeout() { shift 3; "$@"; }
+systemd-run() { printf '%s\\0' "$@" >> "$CAPTURE"; printf '\\n' >> "$CAPTURE"; }
+'''+function+'''
+submit delivery 45 python3 "$A/sup/request-delivery.py"
+submit selftest 1850 bash "$A/watchdog.sh" --selftest
+'''
+        capture=self.root/'argv'
+        child=subprocess.run(['bash','-c',script],env=dict(os.environ,TEST_PILOT=str(launch.parent.parent),CAPTURE=str(capture)),capture_output=True,text=True,timeout=10)
+        self.assertEqual(child.returncode,0,child.stderr)
+        commands=[line.split('\0')[:-1] for line in capture.read_text().splitlines()]
+        self.assertEqual(len(commands),2)
+        for argv,budget,entry,arguments in ((commands[0],45,'sup/request-delivery.py',[]),
+                                           (commands[1],1850,'watchdog.sh',['--selftest'])):
+            self.assertIn('--property=TimeoutStartSec='+str(budget),argv)
+            index=argv.index('/usr/bin/python3')
+            self.assertEqual(argv[index:],['/usr/bin/python3','-B',str(launch),entry,*arguments])
+        # Every other production scheduling site names the same launcher;
+        # no pilot helper body may be handed directly to the user manager.
+        for name in ('baloot.sh','prep.sh','sup/queue-gate.sh','sup/github-ask.sh',
+                     'sup/owner-ask.py','sup/plan-reminders.py'):
+            source=(SUP.parent/name).read_text()
+            for line in source.splitlines():
+                if 'systemd-run' in line and any(p in line for p in ('clean-runs.sh','tracker-merge.sh','wake-supervisor.sh')):
+                    self.assertIn('run-landed.py',line,(name,line))
+        for entry in land.HELPER_ENTRIES:
+            self.assertIn(entry,land.ENTRIES)
+            self.assertTrue(land.fenced_command('/usr/bin/python3 -B /home/khalid/work/baloot-autopilot3/sup/run-landed.py '+entry))
+
+    def test_retained_notification_outbox_upgrades_raw_manager_command(self):
+        from owner_requests import Requests,publish_question
+        state=self.root/'state';state.mkdir();queue=Requests(state,100)
+        with queue.transaction():
+            queue.save(dict(active=dict(kind='MERGE-APPROVAL',pr=7,head='a'*40,
+                requested=100,attempt=1),retired=[],ruleset_next=None))
+        legacy='/home/khalid/work/baloot-autopilot3/sup/wake-supervisor.sh'
+        with patch('owner_requests.time.time',return_value=100),patch('owner_requests.subprocess.run',return_value=subprocess.CompletedProcess([],0)) as dispatch:
+            publish_question(self.root/'outbox','private question','private-key',
+                             ['systemd-run','--user','--collect','--quiet','bash',legacy],state=state)
+        argv=dispatch.call_args.args[0];index=argv.index('/usr/bin/python3')
+        self.assertEqual(argv[index:index+4],['/usr/bin/python3','-B',
+            '/home/khalid/work/baloot-autopilot3/sup/run-landed.py','sup/wake-supervisor.sh'])
+        self.assertNotIn(legacy,argv)
+        self.assertIn('--property=RuntimeMaxSec=25',argv)
 
     def test_launcher_opens_production_locks_and_logs_but_refuses_source_write(self):
         live=self.root/'live';live.symlink_to(self.deployment/'current/baloot-autopilot3')
@@ -397,6 +784,53 @@ class Landing(unittest.TestCase):
         self.assertTrue((self.deployment/'runtime/.prep-23.lock').is_file())
         for name in land.RUNTIME_FILES:self.assertEqual((self.deployment/'runtime'/name).read_text(),'runtime')
         self.assertEqual((live/'prep.sh').read_text(),'old complete generation\n')
+
+    def test_companion_runtime_bind_uses_original_held_lock_inode(self):
+        import fcntl
+        live=self.root/'live';live.symlink_to(self.deployment/'current/baloot-autopilot3')
+        pilot=self.stage/'baloot-autopilot3'
+        (pilot/'autoreview').mkdir()
+        for name in ('baloot-state','baloot-runs'):(pilot/name).mkdir()
+        for name in land.RUNTIME_FILES:
+            path=pilot/name;path.parent.mkdir(parents=True,exist_ok=True);path.touch()
+        lock=self.deployment/'bootstrap-companions/localci/.locks/port-5432.lock'
+        lock.parent.mkdir(parents=True);lock.touch();inode=lock.stat().st_ino
+        (pilot/'governor.py').write_text("""import os,fcntl
+from pathlib import Path
+p=Path(os.environ['PILOT_TEST_TOOLS_ROOT'])/'localci/.locks/port-5432.lock'
+assert p.stat().st_ino==int(os.environ['LOCK_INODE'])
+with p.open('a') as f:
+ try:fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
+ except BlockingIOError:pass
+ else:raise AssertionError('held exclusion lost')
+ f.write('runtime')
+with (Path(os.environ['PILOT_TEST_TOOLS_ROOT'])/'sknana-tools/.cmdlink.sh.safe-edit.lock').open('a') as f:f.write('runtime')
+""")
+        with lock.open('rb') as held:
+            fcntl.flock(held,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            land.activate(self.stage,receipt(self.stage),self.deployment,self.tree,self.base,self.base,sync_queue=self.sync)
+            child=subprocess.run([sys.executable,str(SUP/'run-landed.py'),'--deployment',str(self.deployment),
+                                  '--tooling',str(self.tree/'.git'),'--live',str(live),'governor.py'],
+                                 env=dict(os.environ,LOCK_INODE=str(inode)),capture_output=True,text=True,timeout=15)
+            self.assertEqual(child.returncode,0,child.stderr)
+            self.assertEqual(lock.read_text(),'runtime')
+
+    def test_archive_refuses_a_held_lock_even_in_historical_evidence(self):
+        import fcntl
+        fixture=self.bootstrap_fixture();live,tools,services,cron,user=fixture
+        path=tools/'devtools/held.bak';path.write_bytes(b'held')
+        with path.open('rb') as held:
+            fcntl.flock(held,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            with self.assertRaisesRegex(ValueError,'held lock'):land.prepare_bootstrap(tools,True)
+        self.assertEqual(path.read_bytes(),b'held')
+        self.assertFalse((tools/'ap3-landed').exists())
+
+    def test_relocation_never_overwrites_an_existing_archive_member(self):
+        source=self.root/'source.bak';source.write_bytes(b'preserve source')
+        target=self.root/'target';target.write_bytes(b'preserve target')
+        with self.assertRaises(OSError):land.relocate(source,target)
+        self.assertEqual(source.read_bytes(),b'preserve source')
+        self.assertEqual(target.read_bytes(),b'preserve target')
 
     def test_running_service_keeps_old_pilot_and_companion_after_pointer_switch(self):
         live=self.root/'live';live.symlink_to(self.deployment/'current/baloot-autopilot3')

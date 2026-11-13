@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Service entry: attest then pin all code roots for this process and children."""
 import argparse
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -12,7 +13,7 @@ launcher=Path(__file__).resolve(strict=True)
 if Path(os.path.abspath(__file__))!=launcher:
     os.execv(sys.executable,[sys.executable,'-B',str(launcher),*sys.argv[1:]])
 sys.path[0]=str(launcher.parent)
-from landing import ENTRIES, RUNTIME_FILES, verify_active
+from landing import ENTRIES, RUNTIME_FILES, RUNTIME_DIRS, COMPANION_OUTPUT_DIRS, COMPANION_RUNTIME, pilot_runtime_member, verify_active
 
 
 def main():
@@ -29,33 +30,85 @@ def main():
         if launcher.parents[2].parent==a.deployment/'generations' and gen!=launcher.parents[2]:
             raise ValueError('generation switched during launcher start; retry service')
         runtime=a.deployment/'runtime';runtime.mkdir(exist_ok=True)
+        # A user systemd manager must create a user namespace for filesystem
+        # sandbox directives. On Ubuntu that can enter unprivileged_userns
+        # AppArmor confinement before bwrap can acquire its own profile.
+        # Own the owner's filesystem sandbox here, in the SAME namespace as
+        # generation pinning, rather than asking for a second user namespace.
+        hardened=a.entry=='sup/owner_telegram.py'
         # Mask the pointer's parent in this mount namespace. Binding onto a
         # symlink alone follows its target and would still let a later current
         # switch redirect absolute helper paths. Here current is a fixed mount.
         mount=tempfile.TemporaryDirectory(prefix='ap3-landed-pin-')
         host=mount.name
-        args=['bwrap','--die-with-parent','--bind','/','/','--bind',str(a.deployment),host,
+        args=['bwrap','--die-with-parent']
+        if hardened:
+            args+=['--ro-bind','/','/','--dev-bind','/dev','/dev',
+                   '--bind','/proc','/proc','--bind','/sys','/sys',
+                   '--perms','1777','--tmpfs','/tmp','--perms','1777','--tmpfs','/var/tmp']
+        else:args+=['--bind','/','/']
+        args+=['--ro-bind' if hardened else '--bind',str(a.deployment),host,
               '--tmpfs',str(a.deployment),
               '--ro-bind',str(gen),str(a.deployment/'current'),
               '--bind',str(runtime),str(runtime)]
         pilot=str(a.live)
         mountpilot=str(a.deployment/'current/baloot-autopilot3')
-        for name in ('baloot-state','baloot-runs'):
+        if hardened:
+            # Recreate the verified alias if a private /tmp masks a disposable
+            # deployment. The same absolute alias is already present on hosts.
+            args+=['--symlink',mountpilot,pilot,'--setenv','TMPDIR','/tmp',
+                   '--setenv','AP3_OWNER_SANDBOX','1']
+        for name in RUNTIME_DIRS:
             target=runtime/name;target.mkdir(exist_ok=True)
             args+=['--bind',str(target),mountpilot+'/'+name]
+        # Modules resolve __file__ inside current/codex-tasks. Bind only their
+        # sibling output directories from the physical host tools root. Never
+        # bind that whole parent: its code aliases point back into current.
+        aliases=json.loads((a.deployment/'receipts'/(gen.name+'.json')).read_text()).get('companion_aliases',{})
+        parents={str(Path(path).parent) for path in aliases.values()}
+        if len(parents)>1:raise ValueError('companion aliases must share one host tools root')
+        tools=Path(next(iter(parents))) if parents else runtime/'codex-tasks'
+        tools.mkdir(exist_ok=True)
+        if hardened:
+            # Equivalent to the reviewed physical-tools ReadWritePaths grant.
+            # Aliased code still resolves into the pinned read-only current.
+            args+=['--bind',str(tools),str(tools)]
+        for name in COMPANION_OUTPUT_DIRS:
+            target=tools/name;target.mkdir(exist_ok=True)
+            args+=['--bind',str(target),str(a.deployment/'current/codex-tasks'/name)]
         for name in RUNTIME_FILES:
             target=runtime/name;target.parent.mkdir(parents=True,exist_ok=True);target.touch(exist_ok=True)
             args+=['--bind',str(target),mountpilot+'/'+name]
+        # Retain companion lock inodes in the original directories. Their
+        # parent exchange never unlinks a lock, including one held by a tool.
+        # Bind writable custody over empty generation placeholders.
+        for name,kind in COMPANION_RUNTIME.items():
+            source=a.deployment/'bootstrap-companions'/name
+            if not source.exists():
+                source=runtime/'companions'/name
+                source.parent.mkdir(parents=True,exist_ok=True)
+                if kind=='directory':source.mkdir(exist_ok=True)
+                else:source.touch(exist_ok=True)
+            if source.is_symlink() or (kind=='directory')!=source.is_dir():
+                raise ValueError('invalid companion runtime custody: '+str(source))
+            args+=['--bind',str(source),str(a.deployment/'current/codex-tasks'/name)]
         # Review runtime shares a directory with qualified prompt/config files.
         # Bind writable custody first, then pin each source member read-only.
-        review=runtime/'autoreview'
-        if not review.exists():
-            import shutil
-            shutil.copytree(gen/'baloot-autopilot3/autoreview',review)
+        review=runtime/'autoreview';review.mkdir(exist_ok=True)
+        # Never copy sealed directory modes (0555) or snapshot job state into
+        # runtime. Existing bootstrap custody keeps every inode and job byte.
+        for directory in (review,*[p for p in review.rglob('*') if p.is_dir()]):
+            if directory.is_symlink():raise ValueError('runtime review directory symlink')
+            directory.chmod(directory.stat().st_mode | 0o700)
+        for target in review.rglob('*'):
+            if pilot_runtime_member(Path('autoreview')/target.relative_to(review)):
+                if target.is_symlink():raise ValueError('runtime review member symlink')
+                if target.is_file():target.chmod(target.stat().st_mode | 0o600)
         args+=['--bind',str(review),mountpilot+'/autoreview']
         for source in (gen/'baloot-autopilot3/autoreview').rglob('*'):
             if source.is_file():
                 rel=source.relative_to(gen/'baloot-autopilot3/autoreview')
+                if pilot_runtime_member(Path('autoreview')/rel):continue
                 target=review/rel;target.parent.mkdir(parents=True,exist_ok=True);target.touch(exist_ok=True)
                 args+=['--ro-bind',str(source),mountpilot+'/autoreview/'+str(rel)]
         args+=['--setenv','AP3_DEPLOYMENT',host,'--setenv','AP3_LANDED_GENERATION',gen.name,

@@ -32,7 +32,7 @@ for _fr in "$HOME/development/flutter" "$HOME/flutter" /opt/flutter; do
 done
 mkdir -p "$S" "$D/baloot-runs"
 # Disk hygiene (owner 2026-10-23): every 30 min drop the clones of finished runs (their logs stay).
-if [ -z "$(find "$S/.last-clean" -mmin -30 2>/dev/null)" ]; then touch "$S/.last-clean"; systemd-run --user --collect --unit="baloot-clean-runs-$(date +%s)" bash "$D/clean-runs.sh" > /dev/null 2>&1 || true; fi
+if [ -z "$(find "$S/.last-clean" -mmin -30 2>/dev/null)" ]; then touch "$S/.last-clean"; systemd-run --user --collect --unit="baloot-clean-runs-$(date +%s)" /usr/bin/python3 -B "$D/sup/run-landed.py" clean-runs.sh > /dev/null 2>&1 || true; fi
 LOG=$D/baloot-log.txt
 GOAL=1000
 MAX_FIX=4
@@ -297,7 +297,7 @@ if [ -s "$S/current" ]; then
     merged=$((merged + 1)); echo "$merged" > "$S/merged"; rm -f "$S/current" "$S/fix" "$S/reviewed"
     log "PR #$pr merged ($merged/$GOAL)"; tg "✅ اندمج PR #$pr ($merged/$GOAL)"
     # Owner 2026-10-23: keep the Issue #1476 tracker current after every merge (async; log: tracker.log).
-    systemd-run --user --collect --unit="baloot-tracker-$pr-$(date +%s)" bash "$D/tracker-merge.sh" "$pr" > /dev/null 2>&1 || true
+    systemd-run --user --collect --unit="baloot-tracker-$pr-$(date +%s)" /usr/bin/python3 -B "$D/sup/run-landed.py" tracker-merge.sh "$pr" > /dev/null 2>&1 || true
     [ "$merged" -ge "$GOAL" ] && { touch "$S/STOP"; tg "🏁 اكتملت التجربة: $GOAL PRs اندمجت"; }
     exit 0
   fi

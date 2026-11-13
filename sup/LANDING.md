@@ -102,19 +102,19 @@ answer, GitHub mutation, Telegram send, model, service restart or sync is execut
 
 Bootstrap requires all eight fenced units, including CI feedback, main baseline,
 and owner Telegram. Their launcher entries share the writable state/lock/log
-mounts; the hardened owner unit explicitly grants writes to `ap3-landed/runtime`.
+mounts; the hardened owner launcher explicitly grants writes to `ap3-landed/runtime`.
 CI feedback's `sup/.ci-feedback-seen` is a runtime member too. The gate
 scans every `.service` and `.conf` under `--services-root`, including disabled
-registered units and drop-ins. Every unit referencing the pilot or tools tree
+registered units and drop-ins. Every unit referencing the pilot or aliased code directories
 (including WorkingDirectory) must use only direct fenced Exec commands. Exec
 changes in drop-ins refuse and must be folded into reviewed base units. Unknown
 references refuse; a launcher path mentioned in a shell argument is insufficient.
-The legacy dispatcher and proxy relay currently refuse this inventory check.
-The supervisor must migrate their code/runtime arrangement and reviewed units
-before bootstrap; stopping them alone does not satisfy the gate.
+The independent proxy-relay tree and physical conductor dispatcher code do not
+require a pilot launcher. References to aliased code or mutable conductor members
+still refuse, including relative command paths under a tools WorkingDirectory.
 
 The gate inventories `/etc/crontab` and `/etc/cron.*` plus `crontab -l`; all pilot
-or tools references in cron refuse and must be migrated to fenced units. If user
+or aliased-code references in cron refuse and must be migrated to fenced units. If user
 crontab access fails, bootstrap refuses. `--user-crontab /path/to/export` accepts
 a complete supervisor-exported inventory (empty only when no crontab exists).
 `--cron-root` and `--services-root` support private fixture inventories; production
@@ -126,13 +126,11 @@ while paused before the supervisor proceeds.
 Conductor is never replaced with an alias: its mutable backlog, dispositions,
 ACTIONS, playbook, PID, lock and log files remain in its original physical
 directory. A generation retains a snapshot for qualified imports, including YAML.
-Registered conductor/dispatcher execution still refuses bootstrap. Only devtools,
-localci and sknana-tools directories can be aliased; PID/lock/log/state markers or
-symlinks inside them refuse bootstrap and require explicit separation by the
-supervisor first. The present host has such markers, so installing these units
-alone is insufficient. Companion snapshots preserve PowerShell, text and
+Only devtools, localci and sknana-tools directories can be aliased. Unknown
+PID/lock/log/state markers and symlinks refuse; the two reviewed runtime members
+below have explicit inode-preserving writable binds. Companion snapshots preserve PowerShell, text and
 extensionless inputs, including `kw-egress-inputs`, alongside source; no suffix
-allowlist silently drops them. Backup and bytecode exclusions remain deliberate.
+allowlist silently drops them. Backup and bytecode exclusions require retained relocation before aliasing.
 
 Before any exchange or ref promotion, bootstrap requires the live directory and
 runtime members to share the deployment filesystem, rejects mount points and
@@ -164,3 +162,211 @@ policy is the trust boundary. A maliciously edited gate could approve itself.
 `/home/khalid/.config`. These are host-specific read/mount assumptions; tests write
 only their private state. Porting requires reviewing those paths and available
 bubblewrap/seccomp capabilities.
+
+
+## Round 2: complete preflight and retained migration
+
+`--dry-run --bootstrap` reports **every independent blocking prerequisite** as
+JSON rows with `class`, `path`, `why`, and `remedy`. With `--evidence DIR` it also
+writes `bootstrap-prerequisites.json` there. It collects companion, runtime,
+service, cron, tracked/untracked live differences, transaction/backup, candidate
+cleanliness/history and qualification-source prerequisites before refusing.
+It performs no qualification or activation when this inventory is blocked.
+Unreadable inventory directories refuse rather than silently omitting members.
+Qualification failures can only be determined after prerequisites are resolved.
+
+No migration is implied by bootstrap. First review the separate plan:
+
+```sh
+bash sup/land.sh --prepare-bootstrap --tools-root /home/khalid/work/codex-tasks /path/to/candidate
+# Only the supervisor, after reviewing that plan and quiescing archive writers:
+bash sup/land.sh --prepare-bootstrap --apply --tools-root /home/khalid/work/codex-tasks /path/to/candidate
+```
+
+The default operation reads only. `--apply` uses a durable intent manifest and
+same-filesystem, no-replace rename to retain original bytes, modes and directory
+contents under `codex-tasks/ap3-landed/bootstrap-relocated/<timestamp>/members/`.
+`manifest.json` records every original relative path, SHA-256, size and mode,
+including directory/empty-directory entries. No delete, overwrite or cross-device
+copy fallback exists. Pending intents resume after checking source/archive hashes;
+repeated completed application is a no-op. Symlinks, special files, mounts,
+foreign devices, changed members, collisions and held locks refuse. Quiesce
+archive writers during supervisor application. This operation never edits units,
+production refs, runtime locks or pilot source.
+
+| Member class | Decision and reason |
+| --- | --- |
+| Dot directories/files, `node_modules`, ordinary source/data | Code: copied and qualified, including dot members and dependencies formerly skipped; symlinks/special files refuse. No generic hidden-directory exception. |
+| Any ancestor named `*.bak*` or `bak-*` | Backup: retained archive, preserving the whole subtree. These are historical copies, not executable inputs. |
+| `__pycache__`, `*.pyc` | Derived cache: retain bytes in archive; source is independently qualified. |
+| `devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z` | Reviewed historical investigation: archive the entire directory (logs, receipts, fixture repos, scripts and backups together). A log inside it is evidence, not active runtime. Other evidence/run directories get no blanket exception: ordinary code is qualified and unknown mutable members refuse pending review. |
+| `localci/.locks` | Runtime directory: the complete original directory/inodes remain in `bootstrap-companions/localci/.locks`; bind it writable over the empty generation directory for every launcher and its children. Port locks cannot be split. |
+| `sknana-tools/.cmdlink.sh.safe-edit.lock` | Runtime file: original inode retained in `bootstrap-companions/sknana-tools/` and bound writable over its generation placeholder. Never archived or individually moved, even while held. |
+| Other PID/lock/log/state members | Refuse until a reviewed runtime bind or historical archive classification is added. Never silently omit an unknown mutable input. |
+
+The original companion directories are retained by the existing atomic parent
+exchange; runtime members are never individually moved. After aliasing, all
+execution that needs writable adjacent locks must use the landed namespace;
+unfenced tools see readonly placeholders and fail closed. During the first
+exchange, the supervisor must quiesce code/archives while leaving lock custody
+intact. Runtime bind tests prove that a held port lock is still excluded through
+the launcher and has the identical inode. A non-bootstrap fixture creates private
+runtime custody when no retained original member exists.
+
+The owner entry grants the runtime root, which contains both
+`baloot-log.txt` and `.prep-claim.lock`; the old `write-paths.conf` must be retained
+outside the systemd inventory while paused. Filesystem protection now belongs
+to the launcher's single bubblewrap namespace, as detailed below. Retained
+companion runtime paths are mounted writable over their pinned placeholders.
+The preflight lists the old drop-in separately. No infrastructure proxy/dispatcher
+unit needs to be edited or removed just to satisfy bootstrap.
+
+The supervisor must complete these live steps while the pilot remains paused:
+
+1. Review/commit the qualified candidate and resolve the live source prerequisites.
+   Confirm every pilot timer and all eight pilot services are stopped before
+   installing units; keep them stopped through bootstrap. Quiesce companion code
+   and archive writers too: `/proc/locks` detects held locks, but cannot detect an
+   unlocked file still open for writing.
+2. Run the real user-manager smoke below from a real user session. A successful
+   run is a hard gate for the hardened owner unit and for activation/resume; a
+   denied bus or failed probe must be resolved before proceeding. The private
+   smoke needs no installed-unit changes, so run it before the short live
+   installation window.
+3. With `PYTHONDONTWRITEBYTECODE=1` exported, run the reviewed
+   `--prepare-bootstrap --apply` immediately before bootstrap. Export a complete
+   successful `crontab -l` to a readable file (empty only if no crontab exists)
+   and pass `--user-crontab /absolute/export`. Avoid intervening Python/tool runs
+   that could create new caches or backups; any new archive rows require another
+   prepare pass. Retain the relocation manifest/archive permanently.
+4. Install the eight reviewed base units, retain `write-paths.conf` outside the
+   systemd inventory, run `systemctl --user daemon-reload`, and run
+   `land.sh --bootstrap` with the reviewed arguments back to back. Keep existing
+   `live.conf` drop-ins that only set `BALOOT2_SHADOW=0`. Do not start timers or
+   services between installation and bootstrap: the live `sup/run-landed.py` and
+   required `ap3-landed/runtime` do not exist until bootstrap completes. Premature
+   starts fail closed; the owner service would restart every ten seconds.
+5. Verify the installed generation with `--check-live` before the separately
+   authorized activation/resume. On any refusal, keep everything stopped, resolve
+   the reported prerequisites and repeat the necessary preflight/prepare steps.
+
+Real user-manager smoke command (hard gate, from a real user session):
+
+```sh
+python3 -B sup/tests/systemd_landing_smoke.py --evidence /absolute/private/smoke-evidence
+```
+
+It creates a private deployment and disposable Git repository with synthetic
+fixture receipts, copies the actual launcher/landing code, and runs all eight
+entry paths via `systemd-run --user --wait --pipe --collect`. All security,
+resource and environment properties come from the reviewed base units with
+private paths substituted; restart is disabled so probes terminate. Only entry
+bodies are replaced with inert probes for runtime writes, companion locks and
+readonly code. No real daemon, operator credentials or installed unit is used.
+It records per-unit argv/properties/logs and refuses if any probe fails. A denied
+user bus is an unverified host prerequisite, never a passing systemd test.
+
+Round 4 runtime contract: pilot `baloot-state` and `baloot-runs`, every
+`RUNTIME_FILES` member (including the stable lessons lock), and the mixed
+`autoreview` tree use writable host custody. A fresh review directory is created
+with writable modes; it must never be copied with sealed generation modes.
+Bootstrap retains the original review directory and all job/lock inodes. The
+launcher pins qualified review files such as `MODE`, `cloud/system.md` and
+`cloud/pool` read-only over runtime placeholders. Job directories `done`, `logs`,
+`fullcheck`, `attempts`, `failed`, all cloud members except `system.md` and `pool`,
+review logs and dynamic review locks remain writable and are excluded from
+candidate packaging. This reconciles the sync packer's `host_local()` rules with
+the launcher's mounts; qualified policy files remain part of the generation.
+
+Companion code remains read-only. In addition to retained companion locks,
+`COMPANION_OUTPUT_DIRS` binds `localci-reports`, `autoreview` (merge-decision shadow
+logs) and `packet-records` from the physical host tools parent. These cover
+`__file__`-relative sibling writes from pinned modules without binding the whole
+tools parent, whose code aliases point back into `current`. Private fixtures
+without companion aliases use `runtime/codex-tasks` as their output custody.
+The owner launcher's physical tools/runtime grants cover these mounts.
+Tracker scratch data belongs in `baloot-state/tracker`, including its dormant
+legacy collector. Landed `add-stack.sh` records `baloot-state/stack-proposals`
+instead of modifying the qualified overlap registry; the supervisor must review
+and land proposed policy changes. Lessons and other qualified-source edits also
+require a new candidate and qualification, never a writable source-tree grant.
+
+The smoke uses the same production bootstrap exchange for pilot and companion
+aliases, retained review jobs and companion lock custody. Property path
+translation uses one substitution pass so an evidence directory beneath the
+production tools prefix cannot be rewritten twice. Every required working/write
+path exists before systemd starts. Probes create and rename nested review jobs,
+append every runtime file, write all companion output directories, and reject
+source/config writes and removal. Per-unit journal output is retained too,
+including the owner's journal-only probe output. The local regression reproduces
+the owner's filesystem and write grants with bubblewrap; the real user-manager
+smoke remains mandatory for systemd exec setup and the installed AppArmor policy.
+
+Transient jobs are a separate process boundary: a user manager does not inherit
+the submitting pilot's mount namespace. Cleanup, tracker, watchdog delivery,
+owner/GitHub questions, lock reminders and every supervisor-wake scheduler must
+therefore execute `/usr/bin/python3 -B .../sup/run-landed.py <helper>` directly.
+The seven `HELPER_ENTRIES` extend the entry allowlist without adding installed
+base units. Watchdog transient jobs retain their manager `TimeoutStartSec`
+budgets and selftest arguments. Retained owner-outbox records with the exact old
+raw-bash notifier suffix are upgraded when dispatched, so queued work also
+re-enters the launcher. The integration tests run all eight base entries and
+seven helper entries against the same runtime mounts, capture actual scheduler
+argv, and verify legacy outbox upgrades. No raw pilot script is handed to the
+manager at the production scheduling sites.
+
+## Owner sandbox and launcher capability contract (round 5)
+
+The owner entry always makes `/` read-only (including home), except `/dev`,
+`/proc`, `/sys`, its writable runtime root, physical tools root, and declared
+runtime overlays. `/tmp` and `/var/tmp` are private writable tmpfs mounts.
+The deployment retained at `AP3_DEPLOYMENT` is read-only in this entry; receipts,
+source generations and the host pointer cannot be changed through that alias.
+`NoNewPrivileges=yes` and `UMask=0077` stay in the unit. Generation receipt,
+tooling-ref, source inventory and alias verification still precede execution;
+the existing pointer mask/read-only generation mount still pins every helper.
+There is no option or environment switch to disable the owner sandbox.
+
+This replaces the owner unit's systemd `PrivateTmp`, `ProtectSystem`,
+`ProtectHome` and `ReadWritePaths` with equivalent filesystem protection in the
+same bubblewrap setup that enforces the generation. Those four settings each
+cause a user manager to attempt an implicit user namespace before ExecStart;
+`NoNewPrivileges` alone does not. Ubuntu's unprivileged-userns AppArmor policy
+can then restrict the launcher's namespace capabilities. Ordinary nested bwrap
+tests already run within bwrap's authorized profile and do not model that
+transition. Do not restore systemd filesystem sandbox directives alongside this
+backend. No sysctl, AppArmor profile, setuid permission or host policy is changed.
+
+Documentation receipt (consulted 2026-11-13):
+[current systemd.exec](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html),
+[installed-version systemd.exec](https://www.freedesktop.org/software/systemd/man/255/systemd.exec.html),
+[v255 exec_context_need_user_namespace](https://github.com/systemd/systemd/blob/v255/src/core/exec-invoke.c#L3477),
+[current bubblewrap manual](https://github.com/containers/bubblewrap/blob/main/bwrap.xml),
+[installed-version bubblewrap manual](https://github.com/containers/bubblewrap/blob/v0.9.0/bwrap.xml),
+and [AppArmor's systemd/userns report](https://gitlab.com/apparmor/apparmor/-/issues/585).
+Systemd 255.4 and bubblewrap 0.9.0 are installed. The host profile
+`/etc/apparmor.d/unprivileged_userns` denies capabilities and profile changes;
+explicitly entering that profile reproduces the exact bwrap namespace error.
+The original smoke did not capture the kernel AppArmor audit; the profile
+transition in that invocation is an inference from these facts, to be checked
+by the supervisor's real-manager rerun.
+
+`check_unit_launchers` runs before qualification executes any candidate imports
+or gates; standalone E2E and the full selftest enforce it too. It checks all eight
+direct ExecStart paths/entries and conservatively refuses unreviewed Service
+directives, including implicit userns, namespace/seccomp/capability restrictions,
+and extra Exec commands. The INI subset uses stdlib configparser, retaining
+repeated Service sections and refusing ambiguous/unsupported syntax. This is a
+review boundary rather than a general systemd interpreter. Supporting additional
+directives requires reviewing and testing the backend's capability needs. The
+bootstrap inventory also rejects conflicting base-unit and drop-in properties.
+
+The smoke copies every reviewed Service property except restart policy (the
+probe must terminate), translates paths once, and preserves the real ExecStart
+executable, flags and entry arguments, including `poll` and the prep instance.
+Only private fixture root arguments and inert entry bodies are substituted.
+Hermetic tests inject incompatible properties into every unit, require refusal
+before gate execution, probe read-only home/system/deployment custody, private
+temp directories and all runtime writes, and reject moved tooling/tampered
+receipts through the hardened owner entry. The supervisor must still obtain
+eight passing real-manager launcher results before installation or resume.

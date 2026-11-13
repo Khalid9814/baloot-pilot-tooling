@@ -12,10 +12,13 @@ Restart=on-failure
 RestartSec=10
 UMask=0077
 NoNewPrivileges=yes
-PrivateTmp=yes
-ProtectSystem=strict
-ProtectHome=read-only
-ReadWritePaths=/home/khalid/work/ap3-landed/runtime /home/khalid/work/codex-tasks
+# Filesystem sandbox belongs to run-landed's owner entry, in ONE bwrap
+# namespace: read-only / (including home), private /tmp and /var/tmp,
+# writable ap3-landed/runtime and physical codex-tasks, retained companion
+# locks, and immutable pinned generation/aliases. Do not add systemd mount
+# sandbox directives here: user managers implicitly enter PrivateUsers first,
+# conflicting with bwrap on Ubuntu's unprivileged_userns AppArmor policy.
+# Retire the old write-paths.conf drop-in when installing this base unit.
 # Read by Python at runtime after ownership/mode checks; never EnvironmentFile.
 StandardOutput=journal
 StandardError=journal

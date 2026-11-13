@@ -43,7 +43,8 @@ def main():
                     recollect=lambda:(collect(repo,state),ruleset_execution(state,repo,plan) if installed is not None else None),
                     revalidate=lambda:collect(repo,state,pr)[0],
                     publish=lambda request:publish_question(a.outbox,block,f'ownerask-{pr}-{head[:12]}',
-                        ['systemd-run','--user','--collect','--quiet','bash',str(SUP/'wake-supervisor.sh')],state=state))
+                        ['systemd-run','--user','--collect','--quiet','/usr/bin/python3','-B',
+                         '/home/khalid/work/baloot-autopilot3/sup/run-landed.py','sup/wake-supervisor.sh'],state=state))
             except ValueError as e:
                 print('owner ask deferred: '+str(e),file=sys.stderr);continue
             return 0

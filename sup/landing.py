@@ -6,12 +6,14 @@ A crash between ref CAS and activation fails closed; re-running reconciles it.
 """
 import argparse
 import ast
+import configparser
 import ctypes
 import fcntl
 import hashlib
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import shlex
@@ -28,16 +30,48 @@ SCHEMA = 1
 COMPANION_DIRS = ('devtools', 'sknana-tools', 'conductor', 'localci')
 # Conductor owns mutable adjacent state; it is snapshotted for imports only.
 ALIAS_DIRS = ('devtools', 'sknana-tools', 'localci')
-ENTRIES = ('baloot.sh','prep.sh','baloot-autoreview.sh','watchdog.sh','governor.py',
-           'sup/ci-feedback.sh','sup/main-baseline.sh','sup/owner_telegram.py')
+# Preserve these inodes in bootstrap-companions; never archive or move a lock.
+# The launcher binds their writable custody over qualified empty placeholders.
+COMPANION_RUNTIME = {'localci/.locks': 'directory',
+                     'sknana-tools/.cmdlink.sh.safe-edit.lock': 'file'}
+COMPANION_OUTPUT_DIRS = ('localci-reports','autoreview','packet-records')
+ARCHIVE_TREES = ('devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z',)
+
+SERVICE_ENTRIES = ('baloot.sh','prep.sh','baloot-autoreview.sh','governor.py','watchdog.sh',
+                   'sup/ci-feedback.sh','sup/main-baseline.sh','sup/owner_telegram.py')
+# A user-manager transient job starts outside its submitter's mount namespace.
+# It must attest and rebuild runtime custody just like the eight base units.
+HELPER_ENTRIES = ('clean-runs.sh','tracker-merge.sh','sup/wake-supervisor.sh',
+                  'sup/request-delivery.py','sup/owner-ask.py','sup/github-ask.sh',
+                  'sup/plan-reminders.py')
+ENTRIES = SERVICE_ENTRIES + HELPER_ENTRIES
 FENCED_UNITS = ('baloot-autopilot-main','baloot-autopilot-prep@','baloot-autoreview',
                 'baloot-governor','baloot-watchdog','baloot-ci-feedback',
                 'baloot-main-baseline','baloot-owner-telegram')
+# A conservative launch contract, not a general systemd interpreter. Adding a
+# directive requires reviewing its effect on bwrap's user/mount capability needs.
+# In particular user-manager filesystem sandboxing implicitly enters PrivateUsers;
+# RestrictNamespaces/SystemCallFilter can directly deny the launcher's syscalls.
+LAUNCH_PROPERTIES = frozenset('''Type ExecStart TimeoutStartSec Environment Nice
+CPUWeight IOWeight IOSchedulingClass IOSchedulingPriority KillMode Restart RestartSec
+WorkingDirectory UMask NoNewPrivileges StandardOutput StandardError'''.split())
 RUNTIME_FILES = ('sup/.ci-feedback-seen','baloot-log.txt','tracker.log','sup/p2defer.log',
                  '.baloot.lock','.gate.lock','.gate.lock.2','.prep-claim.lock',
                  '.prep-packet.lock','.prep-roadmap.lock','.watchdog.lock',
                  '.watchdog-selftest.lock','.main-baseline.lock',
-                 '.baseline-capacity.lock','.tracker.lock')
+                 '.baseline-capacity.lock','.tracker.lock','rules/standing-lessons.md.lock')
+RUNTIME_DIRS = ('baloot-state','baloot-runs')
+
+
+def pilot_runtime_member(path):
+    """Host-local writes, including the sync packer's mixed autoreview tree."""
+    path=Path(path);parts=path.parts;name=path.as_posix()
+    return (name in RUNTIME_FILES or any(name==d or name.startswith(d+'/') for d in RUNTIME_DIRS)
+            or any(p.endswith(('.lock','.rlock','.mutex','.tmp')) or '.lock.' in p or
+                   p.startswith(('.gate.lock','.lesson-','.standing-lessons.')) or '.tmp.' in p for p in parts)
+            or (len(parts)>1 and parts[0]=='autoreview' and
+                (parts[1] in {'done','logs','fullcheck','attempts','failed','autoreview.log'} or
+                 (len(parts)>2 and parts[1]=='cloud' and parts[2] not in {'system.md','pool'}))))
 REQUIRED = ('gate.py','overlapcheck.py','gate_slot_run.py','gate_slots.py',
             'gate_flutter_outputs.py','gate_speed.py','gate_failures.py','gate_run_manifest.py',
             'gate_test_inputs.py','gate_workflow_inputs.py','common.py')
@@ -92,18 +126,18 @@ def copy_candidate(tree, tools, dest):
     pilot.mkdir(parents=True)
     names = run(['git','-C',tree,'ls-files','--cached','--others','--exclude-standard','-z']).decode().split('\0')
     for name in filter(None,names):
+        if pilot_runtime_member(name):continue
         src = tree/name
         if src.is_symlink() or not src.is_file():
             raise ValueError('candidate member is not a regular file: '+name)
         out = pilot/name
         out.parent.mkdir(parents=True,exist_ok=True)
         shutil.copy2(src,out)
-    for name in ('baloot-state','baloot-runs'):
+    for name in (*RUNTIME_DIRS,'autoreview'):
         (pilot/name).mkdir(exist_ok=True)
     for name in RUNTIME_FILES:
         (pilot/name).parent.mkdir(parents=True,exist_ok=True)
         (pilot/name).touch(exist_ok=True)
-    (pilot/'rules/standing-lessons.md.lock').touch(exist_ok=True)
     for directory in COMPANION_DIRS:
         src = tools/directory
         if not src.is_dir():
@@ -113,13 +147,18 @@ def copy_candidate(tree, tools, dest):
         # Ship all source/data members, recursively, not just changed callers.
         for path in sorted(src.rglob('*')):
             rel = path.relative_to(src)
-            if (any(part.startswith('.') or part in ('__pycache__','node_modules') for part in rel.parts) or
-                path.suffix in ('.pyc','.log') or '.bak' in path.name or path.name.startswith('bak-')):
-                continue
+            kind=companion_class(Path(directory)/rel)
+            if kind in ('archive','runtime'):continue
             if path.is_symlink():
                 raise ValueError('companion symlink: '+str(path))
             if path.is_file() and not mutable_member(rel):
                 out=target/rel;out.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(path,out)
+    for name,kind in COMPANION_RUNTIME.items():
+        out=dest/'codex-tasks'/name
+        out.parent.mkdir(parents=True,exist_ok=True)
+        if kind=='directory':out.mkdir(exist_ok=True)
+        else:out.touch(exist_ok=True)
+    for name in COMPANION_OUTPUT_DIRS:(dest/'codex-tasks'/name).mkdir(exist_ok=True)
     if (tools/'heavy.sh').is_file():shutil.copy2(tools/'heavy.sh',dest/'codex-tasks/heavy.sh')
     seal_candidate_identity(dest,git(tree,'rev-parse','HEAD'))
     return pilot
@@ -195,6 +234,7 @@ BOOTSTRAP_EXPECTED = {
 
 def qualify(root, evidence, policy):
     before=inventory(root)
+    check_unit_launchers(root/'baloot-autopilot3/units')
     check_companions(root)
     env=dict(os.environ,PILOT_TREE=str(root/'baloot-autopilot3'),
              PILOT_TEST_TOOLS_ROOT=str(root/'codex-tasks'),PILOT_TEST_LOG_DIR=str(evidence/'private'))
@@ -278,23 +318,193 @@ def mutable_member(path):
                for part in path.parts)
 
 
-def verify_companion_aliases(tools):
-    # Never exchange conductor: its JSON/YAML/Markdown and adjacent process
-    # custody remain mutable. Its registered daemon is refused by the unit scan.
+def issue(kind,path,why,remedy):
+    return dict(class_=kind,path=str(path),why=why,remedy=remedy)
+
+
+class Prerequisites(ValueError):
+    def __init__(self,rows):
+        self.rows=[dict({'class':r['class_']},**{k:v for k,v in r.items() if k!='class_'}) for r in rows]
+        super().__init__('bootstrap prerequisites: '+json.dumps(self.rows,sort_keys=True))
+
+
+def companion_class(relative):
+    """Code is the default, including dot directories and node_modules.
+
+    Only reviewed historical evidence, backups, and derived bytecode are archives.
+    Unknown mutable members refuse rather than being silently dropped.
+    """
+    name=relative.as_posix()
+    if any(name==p or name.startswith(p+'/') for p in COMPANION_RUNTIME):return 'runtime'
+    if any(name==p or name.startswith(p+'/') for p in ARCHIVE_TREES):return 'archive'
+    if any('.bak' in p or p.startswith('bak-') or p=='__pycache__' for p in relative.parts):return 'archive'
+    if relative.suffix=='.pyc':return 'archive'
+    return 'code'
+
+
+def walk_members(root,errors):
+    """Unlike rglob, surface unreadable subdirectories as inventory failures."""
+    result=[]
+    for directory,dirs,files in os.walk(root,onerror=errors.append):
+        for name in sorted(dirs+files):
+            path=Path(directory)/name;result.append(path)
+            if name in dirs and path.is_symlink():
+                errors.append(ValueError('inventory directory symlink: '+str(path)))
+    return sorted(result)
+
+
+def held_lock_inodes():
+    # Read-only kernel inventory covers flock, POSIX and OFD locks without
+    # acquiring/releasing tools' locks or opening mutable files for writing.
+    locks=set()
+    for line in Path('/proc/locks').read_text().splitlines():
+        match=re.search(r'\b([0-9a-fA-F]+):([0-9a-fA-F]+):(\d+)\b',line)
+        if match:locks.add((int(match[1],16),int(match[2],16),int(match[3])))
+    return locks
+
+
+def companion_prerequisites(tools):
+    rows=[]
     for name in ALIAS_DIRS:
         directory=tools/name
         if directory.is_symlink() or not directory.is_dir():
-            raise ValueError('bootstrap companion must be a physical code directory: '+str(directory))
-        for path in directory.rglob('*'):
-            rel=path.relative_to(directory)
-            if '__pycache__' in rel.parts:continue
-            if mutable_member(rel):
-                raise ValueError('mutable companion cannot become a readonly alias: '+str(path))
-            if path.is_symlink():raise ValueError('bootstrap companion symlink: '+str(path))
+            rows.append(issue('companion-layout',directory,'bootstrap companion must be a physical code directory',
+                              'Restore a physical code directory from reviewed source before bootstrap.'));continue
+        for runtime,kind in COMPANION_RUNTIME.items():
+            member=tools/runtime
+            if member.parent==directory and member.exists() and ((kind=='directory')!=member.is_dir()):
+                rows.append(issue('runtime-type',member,'companion runtime placeholder type differs from custody',
+                                  'Supervisor reconciles this runtime path to the reviewed file/directory type while preserving held lock inodes.'))
+        errors=[]
+        members=walk_members(directory,errors)
+        for error in errors:rows.append(issue('companion-inventory',directory,str(error),'Restore complete readable inventory; do not omit directories.'))
+        for path in members:
+            relative=path.relative_to(tools);kind=companion_class(relative)
+            if path.is_symlink():
+                rows.append(issue('companion-symlink',path,'bootstrap companion symlink cannot be qualified or relocated safely',
+                                  'Review its target; replace with qualified regular source or relocate it manually retaining bytes.'));continue
+            if not path.is_dir() and not path.is_file():
+                rows.append(issue('companion-special',path,'nonregular companion member',
+                                  'Quiesce its owner and explicitly migrate runtime custody outside code.'));continue
+            if kind=='archive':
+                # One prerequisite per maximal relocation; manifest lists every byte.
+                if any(companion_class(parent)=='archive' for parent in relative.parents if parent!=Path('.')):continue
+                rows.append(issue('archive-relocation',path,'backup/evidence/cache must be retained outside the code alias',
+                                  f'Run bash sup/land.sh --prepare-bootstrap --tools-root {shlex.quote(str(tools))} <candidate>; review the manifest, then supervisor runs the same command with --apply.'))
+            elif kind=='code' and mutable_member(path.relative_to(directory)):
+                rows.append(issue('unclassified-runtime',path,'mutable companion cannot become a readonly alias',
+                                  'Review the writer; add a reviewed runtime bind preserving its inode, or classify historical evidence for retained relocation; rerun both gates.'))
+    return rows
+
+
+def verify_companion_aliases(tools):
+    rows=companion_prerequisites(tools)
+    if rows:raise Prerequisites(rows)
+
+
+def archive_inventory(path):
+    result={};errors=[]
+    members=[path,*walk_members(path,errors)] if path.is_dir() else [path]
+    if errors:raise ValueError('incomplete archive inventory: '+str(errors))
+    held=held_lock_inodes()
+    device=path.stat().st_dev
+    for member in members:
+        if member.is_symlink():raise ValueError('archive refuses symlink: '+str(member))
+        st=member.stat()
+        if st.st_dev!=device or os.path.ismount(member):raise ValueError('archive crosses filesystem or mount: '+str(member))
+        if (os.major(st.st_dev),os.minor(st.st_dev),st.st_ino) in held:
+            raise ValueError('archive member has a held lock; quiesce its writer, never move held runtime: '+str(member))
+        rel='.' if member==path else member.relative_to(path).as_posix()
+        if stat.S_ISDIR(st.st_mode):result[rel]=dict(type='directory',mode=stat.S_IMODE(st.st_mode))
+        elif stat.S_ISREG(st.st_mode):
+            with member.open('rb') as stream:
+                sha256=hashlib.file_digest(stream,'sha256').hexdigest()
+            result[rel]=dict(type='file',mode=stat.S_IMODE(st.st_mode),bytes=st.st_size,sha256=sha256)
+        else:raise ValueError('archive refuses nonregular member: '+str(member))
+    return result
+
+
+def prepare_bootstrap(tools,apply=False):
+    """No writes by default. Same-filesystem rename with durable resumable intent.
+
+    Runtime members are excluded, even when held. No unlink/copy/delete fallback.
+    """
+    tools=tools.resolve(strict=True)
+    store=tools/'ap3-landed/bootstrap-relocated'
+    for parent in (store,store.parent):
+        if parent.is_symlink():raise ValueError('archive parent must not be a symlink: '+str(parent))
+    rows=companion_prerequisites(tools)
+    blockers=[r for r in rows if r['class_']!='archive-relocation']
+    items=[]
+    for row in rows:
+        if row['class_']=='archive-relocation':
+            source=Path(row['path']);members=archive_inventory(source)
+            items.append(dict(path=source.relative_to(tools).as_posix(),members=members))
+    # Resume an interrupted manifest before considering newly arrived backups.
+    pending=[]
+    if store.exists():
+        for manifest in sorted(store.glob('*/manifest.json')):
+            if manifest.is_symlink() or manifest.parent.is_symlink():raise ValueError('symlink relocation manifest')
+            data=json.loads(manifest.read_text())
+            if data.get('state')!='complete':pending.append((manifest,data))
+    if len(pending)>1:raise ValueError('multiple pending relocation manifests; supervisor reconciliation required')
+    manifest=None
+    if pending:
+        manifest,data=pending[0]
+        if data.get('tools')!=str(tools):raise ValueError('relocation manifest tools mismatch')
+        items=data['items']
+    else:data=dict(schema=1,tools=str(tools),state='planned',items=items)
+    ancestor=store
+    while not ancestor.exists():ancestor=ancestor.parent
+    for item in items:
+        relative=Path(item['path'])
+        if relative.is_absolute() or '..' in relative.parts or relative.parts[0] not in ALIAS_DIRS or companion_class(relative)!='archive':
+            raise ValueError('unsafe relocation manifest path: '+str(relative))
+        source=tools/relative;target=manifest.parent/'members'/relative if manifest else None
+        for candidate in (source,target):
+            if candidate:
+                for ancestor_path in (candidate,*candidate.parents):
+                    if ancestor_path.is_symlink():raise ValueError('symlink relocation path: '+str(ancestor_path))
+        current=target if target and target.exists() else source
+        if archive_inventory(current)!=item['members']:raise ValueError('relocation member changed: '+str(current))
+        if current.stat().st_dev!=ancestor.stat().st_dev or os.path.ismount(current):
+            raise ValueError('relocation requires same filesystem and no mount: '+str(current))
+        if target and target.exists() and source.exists():raise ValueError('relocation source/destination collision: '+str(source))
+    files=[r for item in items for r in item['members'].values() if r['type']=='file']
+    summary=dict(data,apply=apply,relocations=len(items),files=len(files),bytes=sum(r['bytes'] for r in files),
+                 runtime=[dict(path=p,type=t,action='retain inode; writable launcher bind from bootstrap-companions') for p,t in COMPANION_RUNTIME.items()],
+                 blockers=[dict({'class':r['class_']},**{k:v for k,v in r.items() if k!='class_'}) for r in blockers],archive=str(manifest.parent) if manifest else str(store/'<timestamp>'))
+    if apply and blockers:raise Prerequisites(blockers)
+    if apply and items:
+        fd=os.open(tools,os.O_RDONLY)
+        try:
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            if manifest is None:
+                store.mkdir(parents=True,exist_ok=True)
+                folder=Path(tempfile.mkdtemp(prefix=time.strftime('%Y%m%dT%H%M%SZ-',time.gmtime()),dir=store))
+                manifest=folder/'manifest.json';save(manifest,data)
+            for item in items:
+                source=tools/item['path'];target=manifest.parent/'members'/item['path']
+                if target.exists():
+                    if source.exists() or archive_inventory(target)!=item['members']:raise ValueError('relocation collision or changed archive: '+str(target))
+                    continue
+                if archive_inventory(source)!=item['members']:raise ValueError('relocation source changed: '+str(source))
+                target.parent.mkdir(parents=True,exist_ok=True)
+                relocate(source,target)
+                # Persist both directory entries before marking complete.
+                for parent in (source.parent,target.parent):
+                    dfd=os.open(parent,os.O_RDONLY)
+                    try:os.fsync(dfd)
+                    finally:os.close(dfd)
+                if archive_inventory(target)!=item['members']:raise ValueError('relocated bytes changed: '+str(target))
+            data['state']='complete';save(manifest,data)
+            summary.update(state='complete',archive=str(manifest.parent))
+        finally:os.close(fd)
+    return summary
 
 
 def runtime_names(previous):
-    return tuple(dict.fromkeys(('baloot-state','baloot-runs','autoreview',*RUNTIME_FILES,
+    return tuple(dict.fromkeys((*RUNTIME_DIRS,'autoreview',*RUNTIME_FILES,
                                *(p.name for p in previous.glob('.prep-[0-9]*.lock')))))
 
 
@@ -325,55 +535,228 @@ def fenced_command(command):
             words[3] in ENTRIES and not any(c in command for c in (';', '|', '&', '\n')))
 
 
+def service_properties(text):
+    """Read the reviewed INI subset with the stdlib; retain repeated sections.
+
+    Repeated keys within a section and systemd-only escape syntaxes refuse:
+    unsupported syntax must never silently lose a hardening property in smoke.
+    """
+    result=[]
+    for section in re.split(r'(?m)(?=^\[)',text):
+        if not section.lstrip().startswith('['):continue
+        parser=configparser.ConfigParser(interpolation=None,delimiters=('=',),
+                                        empty_lines_in_values=False)
+        parser.optionxform=str
+        parser.read_string(section)
+        if parser.has_section('Service'):
+            for key,value in parser.items('Service'):
+                if '\\' in value or '\n' in value:
+                    raise ValueError('unsupported reviewed service syntax: '+key)
+                result.append((key,value))
+    return result
+
+
+def check_unit_launchers(units):
+    for unit in FENCED_UNITS:
+        path=units/(unit+'.service')
+        props=service_properties(path.read_text())
+        for key,value in props:
+            if key not in LAUNCH_PROPERTIES:
+                raise ValueError(f'launcher capability conflict or unreviewed property: {path.name}: {key}={value}; bwrap requires user/mount namespaces')
+        commands=[v for k,v in props if k=='ExecStart']
+        if len(commands)!=1 or not fenced_command(commands[0]):
+            raise ValueError('invalid fenced ExecStart: '+path.name)
+        entry=shlex.split(commands[0])[3]
+        if entry!=SERVICE_ENTRIES[FENCED_UNITS.index(unit)]:
+            raise ValueError('unit launcher entry mismatch: '+path.name)
+        if entry=='sup/owner_telegram.py':
+            values=dict(props)
+            if values.get('NoNewPrivileges')!='yes' or values.get('UMask')!='0077':
+                raise ValueError('owner launcher requires NoNewPrivileges=yes and UMask=0077')
+
+
 def references_tree(text):
-    return 'baloot-autopilot3' in text or 'codex-tasks' in text
+    if text.lstrip().startswith(('Description=','Documentation=')):return False
+    # Boundary-aware: proxy-relay, codex-tasks itself and physical conductor code
+    # are independent. Direct references to mutable conductor data still refuse.
+    roots=r'(?:baloot-autopilot3|codex-tasks/(?:devtools|sknana-tools|localci|heavy\.sh))'
+    if re.search(r'(?<![\w.-])'+roots+r'(?![\w-])',text):return True
+    # Cron/shell commands may cd to the physical tools root before naming an
+    # alias relatively. Independent proxy/dispatcher paths remain exempt.
+    if 'codex-tasks' in text and re.search(r'(?<![\w.-])(?:devtools|sknana-tools|localci|heavy\.sh)(?![\w-])',text):return True
+    # Consume path tokens, never shell punctuation. Keep physical conductor code
+    # independent while fencing direct mutable data (including bare ACTIONS).
+    for member in re.findall(r'(?<![\w.-])codex-tasks/conductor/([\w./-]+)(?![\w-])',text):
+        path=Path(member)
+        if mutable_member(path) or 'ACTIONS' in path.parts or path.suffix.lower() in ('.json','.yaml','.yml','.md'):return True
+    return False
+
+
+def reference_prerequisites(services,cron_root,user_crontab):
+    rows=[]
+    def add(kind,path,why,remedy):rows.append(issue(kind,path,why,remedy))
+    for root in (services,cron_root):
+        if not root.is_dir():add('inventory',root,'missing service/cron inventory directory','Supply the complete actual readable inventory directory.')
+    for unit in FENCED_UNITS:
+        if not (services/(unit+'.service')).is_file():
+            add('missing-unit',unit,'missing fenced service','Install reviewed units/'+unit+'.service while paused; systemctl --user daemon-reload.')
+    seen=set();errors=[];members=walk_members(services,errors)
+    for error in errors:add('inventory',services,str(error),'Supply a complete readable service inventory without directory symlinks.')
+    def unit_name(path):
+        return next((p.name[:-2] for p in path.parents if p.name.endswith('.service.d')),path.name)
+    groups={}
+    for path in members:
+        if path.suffix in ('.service','.conf') and path.is_file():
+            try:
+                lines=[line.strip() for line in path.read_text().replace('\\\n',' ').splitlines()
+                       if line.strip() and not line.lstrip().startswith(('#',';'))]
+                groups.setdefault(unit_name(path),[]).extend(lines)
+            except (OSError,UnicodeError):pass  # reported in the full pass below
+    related={u+'.service' for u in FENCED_UNITS}
+    for name,lines in groups.items():
+        if any(references_tree(line) for line in lines):related.add(name)
+        working_dirs=[line.split('=',1)[1].lstrip('-') for line in lines if line.startswith('WorkingDirectory=')]
+        for line in lines:
+            if not line.startswith('Exec') or '=' not in line:continue
+            try:words=shlex.split(line.split('=',1)[1])
+            except ValueError:words=[]
+            if any(references_tree(os.path.normpath(str(Path(wd)/word))) for wd in working_dirs for word in words if not word.startswith(('/','-'))):related.add(name)
+    for path in members:
+        if not path.is_file() or path.suffix not in ('.service','.conf'):continue
+        try:
+            real=path.resolve(strict=True)
+            if real in seen:continue
+            seen.add(real)
+            lines=[line.strip() for line in path.read_text().replace('\\\n',' ').splitlines()
+                   if line.strip() and not line.lstrip().startswith(('#',';'))]
+        except (OSError,UnicodeError) as error:
+            add('inventory',path,str(error),'Supply readable complete service inventory.');continue
+        # Resolve relative command dependencies beneath WorkingDirectory. This
+        # catches `WorkingDirectory=.../codex-tasks; ExecStart=bash devtools/x`
+        # without treating conductor/dispatcher.py as aliased code.
+        working=next((line.split('=',1)[1].lstrip('-') for line in lines if line.startswith('WorkingDirectory=')),None)
+        working_dirs=[working] if working else [line.split('=',1)[1].lstrip('-') for line in groups.get(unit_name(path),[]) if line.startswith('WorkingDirectory=')]
+        for working in working_dirs:
+            for line in list(lines):
+                if line.startswith('Exec'):
+                    try:words=shlex.split(line.split('=',1)[1])
+                    except ValueError:words=[]
+                    lines.extend(os.path.normpath(str(Path(working)/word)) for word in words if not word.startswith(('/','-')))
+        commands=[line.split('=',1)[1] for line in lines if line.startswith('Exec') and '=' in line]
+        required=path.name.removesuffix('.service') in FENCED_UNITS
+        parent_unit=next((p.name[:-2] for p in path.parents if p.name.endswith('.service.d')),None)
+        relevant=required or parent_unit in related or any(references_tree(line) for line in lines)
+        if relevant and (required or parent_unit in related or any(fenced_command(command) for command in commands)):
+            try:
+                for key,value in service_properties(path.read_text()):
+                    if key not in LAUNCH_PROPERTIES:
+                        add('launcher-capability',path,'bwrap namespace capability conflict or unreviewed property: '+key,
+                            'Use the reviewed base unit; keep filesystem hardening in the launcher so user systemd does not enter an implicit user namespace.')
+            except (configparser.Error,ValueError) as error:
+                add('launcher-capability',path,str(error),'Fold unsupported directives into a reviewed base unit and rerun both gates.')
+        if path.suffix=='.conf' and commands and relevant:
+            add('exec-override',path,'service Exec override must be reviewed',
+                'Fold Exec directives into the reviewed base unit; retain the old drop-in outside systemd inventory; daemon-reload while paused.')
+        elif (required or any(references_tree(line) for line in lines)) and not (parent_unit=='baloot-owner-telegram.service' and path.name=='write-paths.conf'):
+            if not commands or not all(fenced_command(command) for command in commands):
+                add('unfenced-unit',path,'unfenced service reference',
+                    'Install the corresponding reviewed fenced base unit from candidate units/ while paused and daemon-reload; for extra dependencies review a fenced launcher before bootstrap.')
+        if parent_unit=='baloot-owner-telegram.service' and any(line.startswith('ReadWritePaths=') and 'baloot-autopilot3/' in line for line in lines):
+            add('obsolete-write-paths',path,'drop-in grants writes to generation placeholders',
+                'Install reviewed units/baloot-owner-telegram.service granting ap3-landed/runtime (including baloot-log.txt and .prep-claim.lock); retain write-paths.conf outside systemd inventory and daemon-reload while paused.')
+    cron=[]
+    try:
+        if user_crontab is None:
+            result=subprocess.run(['crontab','-l'],capture_output=True,text=True)
+            if result.returncode and 'no crontab for' not in result.stderr.lower():
+                add('cron-inventory','user crontab','cannot inventory user crontab',
+                    'Supervisor exports complete crontab -l to a readable file (empty only if no crontab exists); rerun with --user-crontab /absolute/export.')
+            else:cron.append(('user crontab',result.stdout))
+        else:cron.append((str(user_crontab),user_crontab.read_text()))
+    except OSError as error:add('cron-inventory',user_crontab or 'user crontab',str(error),'Provide a complete readable supervisor-exported --user-crontab.')
+    errors=[];paths=[cron_root/'crontab']
+    for path in cron_root.glob('cron.*'):
+        if path.is_dir():paths.extend(walk_members(path,errors))
+        else:paths.append(path)
+    for error in errors:add('cron-inventory',cron_root,str(error),'Supply a complete readable cron inventory.')
+    for path in sorted(paths):
+        if path.is_file():
+            try:cron.append((str(path),path.read_text()))
+            except (OSError,UnicodeError) as error:add('cron-inventory',path,str(error),'Make the full cron inventory readable; do not omit entries.')
+    for name,text in cron:
+        for number,line in enumerate(text.splitlines(),1):
+            if not line.lstrip().startswith('#') and references_tree(line):
+                add('unfenced-cron',str(name)+':'+str(number),'unfenced cron reference',
+                    'Supervisor migrates this pilot/aliased-code dependency to a reviewed fenced unit while paused; retain original cron entry in audit evidence.')
+    return rows
 
 
 def verify_references(services,cron_root,user_crontab):
-    if not services.is_dir() or not cron_root.is_dir():raise ValueError('missing service/cron inventory directory')
-    for unit in FENCED_UNITS:
-        if not (services/(unit+'.service')).is_file():raise ValueError('missing fenced service: '+unit)
-    for path in sorted(services.rglob('*')):
-        if not path.is_file() or path.suffix not in ('.service','.conf'):continue
-        lines=[line.strip() for line in path.read_text().splitlines()
-               if line.strip() and not line.lstrip().startswith(('#',';'))]
-        commands=[line.split('=',1)[1] for line in lines if line.startswith('Exec') and '=' in line]
-        required=path.name.removesuffix('.service') in FENCED_UNITS
-        if path.suffix=='.conf' and any(line.startswith('Exec') for line in lines):
-            # Drop-ins can replace inherited commands, including with relative
-            # paths. Require folding them into the reviewed base unit instead.
-            raise ValueError('service Exec override must be reviewed: '+str(path))
-        if required or any(references_tree(line) for line in lines):
-            if not commands or not all(fenced_command(command) for command in commands):
-                raise ValueError('unfenced service reference: '+str(path))
-    if user_crontab is None:
-        result=subprocess.run(['crontab','-l'],capture_output=True,text=True)
-        if result.returncode and 'no crontab for' not in result.stderr.lower():
-            raise ValueError('cannot inventory user crontab; supply supervisor-exported --user-crontab')
-        cron=[('user crontab',result.stdout)]
-    else:cron=[(str(user_crontab),user_crontab.read_text())]
-    paths=([cron_root/'crontab'] + [p for d in cron_root.glob('cron.*') for p in d.rglob('*')])
-    cron += [(str(path),path.read_text()) for path in sorted(paths) if path.is_file()]
-    for name,text in cron:
-        for line in text.splitlines():
-            if not line.lstrip().startswith('#') and references_tree(line):
-                # Cron has no namespace/runtime fence; migrate to reviewed units.
-                raise ValueError('unfenced cron reference: '+name)
+    rows=reference_prerequisites(services,cron_root,user_crontab)
+    if rows:raise Prerequisites(rows)
 
 
-def verify_bootstrap(tree,live,base,deployment,services,companions,cron_root,user_crontab=None):
+def bootstrap_prerequisites(tree,live,base,deployment,services,companions,cron_root,user_crontab=None):
+    rows=[]
+    def check(kind,path,fn,remedy):
+        try:fn()
+        except (OSError,ValueError,subprocess.SubprocessError) as error:rows.append(issue(kind,path,str(error),remedy))
     if live.is_symlink() or not live.is_dir() or (deployment/'current').exists():
-        raise ValueError('bootstrap requires the original live directory and no current generation')
-    verify_runtime_device(live,deployment)
-    verify_companion_aliases(companions)
-    verify_references(services,cron_root,user_crontab)
-    common=git(tree,'rev-parse','--path-format=absolute','--git-common-dir')
-    prefix=['git','--git-dir='+common,'--work-tree='+str(live)]
-    try:run(prefix+['diff','--quiet',base,'--'])
-    except ValueError as error:raise ValueError('live tree has uncommitted tracked changes from tooling HEAD') from error
-    extras=run(prefix+['ls-files','--others','--exclude-standard']).decode().strip()
-    if extras:raise ValueError('live tree has uncommitted/untracked changes: '+extras[:1000])
-    if (deployment/'bootstrap-previous').exists():raise ValueError('bootstrap backup already exists')
+        rows.append(issue('bootstrap-layout',live,'bootstrap requires the original live directory and no current generation',
+                          'Use normal landing for an existing generation; otherwise supervisor reconciles the retained bootstrap transaction.'))
+    if live.is_dir():
+        # Per-member checks collect every runtime collision/symlink/device issue.
+        ancestor=deployment
+        while not ancestor.exists():ancestor=ancestor.parent
+        device=ancestor.stat().st_dev
+        for name in ('',*runtime_names(live)):
+            source=live/name;target=deployment/'runtime'/name
+            if source.is_symlink() or (source.exists() and (source.stat().st_dev!=device or os.path.ismount(source))) or (name and source.exists() and (target.exists() or target.is_symlink())):
+                rows.append(issue('runtime-layout',source,'bootstrap runtime symlink/crosses filesystem or is mounted/destination already exists',
+                                  'Supervisor explicitly reconciles runtime custody on the deployment filesystem, preserving lock inodes; do not copy or unlink held locks.'))
+    check('companion-inventory',companions,lambda:rows.extend(companion_prerequisites(companions)),'Restore complete readable physical companion directories.')
+    if not (companions/'conductor').is_dir():rows.append(issue('companion-layout',companions/'conductor','missing companion directory','Restore the complete physical conductor directory; it remains writable and is never aliased.'))
+    ancestor=deployment
+    while not ancestor.exists():ancestor=ancestor.parent
+    for name in (*ALIAS_DIRS,'heavy.sh'):
+        path=companions/name
+        if path.exists() and (path.stat().st_dev!=ancestor.stat().st_dev or os.path.ismount(path)):
+            rows.append(issue('companion-device',path,'companion alias exchange requires same filesystem and no mount',
+                              'Supervisor reconciles the code-directory/deployment filesystem arrangement while preserving runtime lock custody before bootstrap.'))
+    heavy=companions/'heavy.sh'
+    if heavy.is_symlink() or (heavy.exists() and not heavy.is_file()):rows.append(issue('companion-layout',heavy,'heavy.sh must be regular reviewed code','Restore the reviewed regular heavy.sh before bootstrap.'))
+    check('reference-inventory',services,lambda:rows.extend(reference_prerequisites(services,cron_root,user_crontab)),'Provide complete readable service and cron inventories.')
+    def live_diff():
+        common=git(tree,'rev-parse','--path-format=absolute','--git-common-dir')
+        prefix=['git','--git-dir='+common,'--work-tree='+str(live)]
+        result=subprocess.run(prefix+['diff','--name-only',base,'--'],capture_output=True,text=True)
+        if result.returncode:raise ValueError('cannot inventory live tracked changes: '+result.stderr)
+        for name in result.stdout.splitlines():rows.append(issue('live-tracked-change',live/name,'live tree has uncommitted tracked changes from tooling HEAD',
+            'Supervisor retains held edits as audit evidence and ports them to their assigned candidate batch, then restores this path to tooling HEAD while paused.'))
+        for name in run(prefix+['ls-files','--others','--exclude-standard']).decode().splitlines():
+            rows.append(issue('live-untracked-change',live/name,'live tree has uncommitted/untracked changes',
+                              'Supervisor retains this member outside the live source tree and includes executable changes in a reviewed candidate batch.'))
+    check('live-inventory',live,live_diff,'Provide a complete readable live source inventory against tooling HEAD.')
+    for path in (deployment/'bootstrap-previous',*[deployment/'bootstrap-companions'/n for n in (*ALIAS_DIRS,'heavy.sh')]):
+        if path.exists() or path.is_symlink():rows.append(issue('bootstrap-backup',path,'bootstrap backup already exists','Supervisor reconciles the retained transaction; never overwrite or delete its backup.'))
+    for row in rows:
+        if row['class_']=='archive-relocation':row['remedy']=row['remedy'].replace('<candidate>',shlex.quote(str(tree)))
+        if row['class_']=='unfenced-unit' and Path(row['path']).name in {u+'.service' for u in FENCED_UNITS}:
+            row['remedy']=f"While paused, retain the installed unit outside systemd inventory, install {tree/'units'/Path(row['path']).name}, then run systemctl --user daemon-reload."
+    return rows
+
+
+def verify_bootstrap(*args,**kwargs):
+    rows=bootstrap_prerequisites(*args,**kwargs)
+    if rows:raise Prerequisites(rows)
+
+
+def relocate(source,target):
+    # Linux no-replace rename: a concurrent destination can never be overwritten.
+    libc=ctypes.CDLL('libc.so.6',use_errno=True)
+    libc.renameat2.argtypes=[ctypes.c_int,ctypes.c_char_p,ctypes.c_int,ctypes.c_char_p,ctypes.c_uint]
+    if libc.renameat2(-100,os.fsencode(source),-100,os.fsencode(target),1):
+        raise OSError(ctypes.get_errno(),'retained relocation failed (no overwrite)',str(source))
 
 
 def exchange(left,right):
@@ -501,6 +884,8 @@ def save(path,row):
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('worktree',type=Path)
+    p.add_argument('--prepare-bootstrap',action='store_true',help='review retained relocation plan; no changes unless --apply')
+    p.add_argument('--apply',action='store_true',help='supervisor-only application of --prepare-bootstrap')
     p.add_argument('--dry-run',action='store_true')
     p.add_argument('--tools-root',type=Path,default=os.environ.get('PILOT_TEST_TOOLS_ROOT'))
     p.add_argument('--deployment',type=Path,default=Path('/home/khalid/work/ap3-landed'))
@@ -519,6 +904,26 @@ def main(argv=None):
         base=git(tree,'rev-parse','refs/heads/tooling')
         if a.check_live:
             print('PASS landed generation '+str(verify_active(a.deployment,base,a.live)));return 0
+        if a.apply and not a.prepare_bootstrap:raise ValueError('--apply requires --prepare-bootstrap')
+        if a.prepare_bootstrap:
+            if a.bootstrap or a.check_live:raise ValueError('--prepare-bootstrap is a separate migration operation')
+            if a.apply and a.dry_run:raise ValueError('--apply and --dry-run are mutually exclusive')
+            print(json.dumps(prepare_bootstrap(a.tools_root or a.companion_live_root,a.apply),sort_keys=True,indent=2))
+            return 0
+        if a.bootstrap:
+            rows=bootstrap_prerequisites(tree,a.live,base,a.deployment,a.services_root,a.companion_live_root,a.cron_root,a.user_crontab)
+            dirty=git(tree,'status','--porcelain','--untracked-files=all','--ignored')
+            if dirty:rows.append(issue('candidate-dirty',tree,'candidate worktree is dirty; supervisor must commit intended range',
+                                      'Review and commit the intended candidate changes after qualification; rerun bootstrap dry-run on that clean commit.'))
+            if (a.deployment/'pending.json').exists():rows.append(issue('pending-transaction',a.deployment/'pending.json','interrupted landing transaction','Supervisor reconciles the reviewed journal before a fresh bootstrap; dry-run cannot change it.'))
+            try:git(tree,'merge-base','--is-ancestor',base,git(tree,'rev-parse','HEAD'))
+            except ValueError:rows.append(issue('candidate-history',tree,'candidate is not a fast-forward of tooling','Rebase the reviewed candidate on tooling and rerun both gates.'))
+            if a.tools_root is None or not a.tools_root.is_dir():rows.append(issue('qualification-tools',a.tools_root or '--tools-root','complete companion source required','Supply --tools-root with complete reviewed companion source for assembly.'))
+            if rows:
+                if a.evidence:
+                    a.evidence.mkdir(parents=True,exist_ok=True)
+                    save(a.evidence/'bootstrap-prerequisites.json',dict(schema=1,prerequisites=[dict({'class':r['class_']},**{k:v for k,v in r.items() if k!='class_'}) for r in rows]))
+                raise Prerequisites(rows)
         # No ignored/untracked code may be tested but omitted from a commit.
         dirty=git(tree,'status','--porcelain','--untracked-files=all','--ignored')
         if dirty:raise ValueError('candidate worktree is dirty; supervisor must commit intended range: '+dirty[:1500])

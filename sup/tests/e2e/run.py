@@ -605,6 +605,8 @@ pr=7; GATE_SHA="$E2E_HEAD"
 
 
 def main():
+    from landing import check_unit_launchers
+    check_unit_launchers(TREE/'units')
     s=Scenario()
     seams=(('fixture-and-egress',s.foundation),('plan-slice-plan-next',s.plan_next),('plan-remedy',s.remedy),
        ('agreement-inputs',s.agreement_inputs),('debate-two-round-adopt',s.debate),('assent-finalization',s.assent),

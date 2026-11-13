@@ -112,9 +112,13 @@ handoff
 deliver_pending
 submit() {
   local unit=$1 budget=$2; shift 2
+  # Every submit below names a reviewed Python/bash pilot entry. The manager
+  # cannot inherit this process's generation/runtime mount namespace.
+  shift  # interpreter; run-landed selects the interpreter for its entry
+  local entry=${1#"$A/"}; shift
   timeout -k 2 5 systemd-run --user --collect --quiet --no-block --unit="baloot-watchdog-$unit" \
     --property=Type=oneshot --property="TimeoutStartSec=$budget" \
-    timeout "$budget" "$@" >> "$A/baloot-log.txt" 2>&1 || true
+    /usr/bin/python3 -B "$A/sup/run-landed.py" "$entry" "$@" >> "$A/baloot-log.txt" 2>&1 || true
 }
 submit delivery 45 python3 "$A/sup/request-delivery.py"
 submit owner-ask 300 python3 "$A/sup/owner-ask.py"

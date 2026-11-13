@@ -1,0 +1,16 @@
+Port 2222
+ListenAddress 192.168.100.100
+HostKey /home/khalid/.baloot-link-sshd/host_ed25519
+AuthorizedKeysFile /home/khalid/.baloot-link-sshd/authorized_keys
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+PermitRootLogin no
+AllowUsers khalid
+UsePAM no
+PidFile /home/khalid/.baloot-link-sshd/sshd.pid
+X11Forwarding no
+AllowTcpForwarding local
+PermitOpen 127.0.0.1:3128
+PermitTunnel no
+Subsystem sftp internal-sftp

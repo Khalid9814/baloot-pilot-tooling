@@ -35,7 +35,8 @@ ALIAS_DIRS = ('devtools', 'sknana-tools', 'localci')
 COMPANION_RUNTIME = {'localci/.locks': 'directory',
                      'sknana-tools/.cmdlink.sh.safe-edit.lock': 'file'}
 COMPANION_OUTPUT_DIRS = ('localci-reports','autoreview','packet-records')
-ARCHIVE_TREES = ('devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z',)
+ARCHIVE_TREES = ('devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z',
+                 'conductor/evidence')
 
 SERVICE_ENTRIES = ('baloot.sh','prep.sh','baloot-autoreview.sh','governor.py','watchdog.sh',
                    'sup/ci-feedback.sh','sup/main-baseline.sh','sup/owner_telegram.py')
@@ -105,7 +106,141 @@ def inventory(root):
     return result
 
 
+def companion_members(tools):
+    """The copy contract, pruning archives before even listing their contents."""
+    tools=Path(tools)
+    members={}
+    def failed(error):raise error
+    for directory in COMPANION_DIRS:
+        src=tools/directory
+        if src.is_symlink() or not src.is_dir():
+            raise ValueError('missing physical companion directory: '+str(src))
+        for parent,dirs,files in os.walk(src,onerror=failed,followlinks=False):
+            for name in sorted(dirs+files):
+                path=Path(parent)/name;rel=path.relative_to(tools)
+                if companion_class(rel) in ('archive','runtime'):
+                    if name in dirs:dirs.remove(name)
+                    continue
+                if path.is_symlink():raise ValueError('companion symlink: '+str(rel))
+                if name in files and not mutable_member(Path(*rel.parts[1:])):
+                    if not stat.S_ISREG(path.stat().st_mode):raise ValueError('nonregular companion: '+str(rel))
+                    members[rel.as_posix()]=path
+    heavy=tools/'heavy.sh'
+    if heavy.is_symlink():raise ValueError('companion symlink: heavy.sh')
+    if heavy.exists():
+        if not heavy.is_file():raise ValueError('nonregular companion: heavy.sh')
+        members['heavy.sh']=heavy
+    return dict(sorted(members.items()))
+
+
+def companion_inventory(tools):
+    return {name:dict(sha256=digest(path.read_bytes()),executable=bool(path.stat().st_mode & 0o111))
+            for name,path in companion_members(tools).items()}
+
+
+def import_companions(tools, target, adjudication, candidates):
+    """Reproducible byte-only export; screen the export before repository import.
+
+    Removed archive hashes come from the sealed receipt, never archive contents.
+    """
+    tools=Path(tools).resolve(strict=True);target=Path(target)
+    generation=tools.parent
+    receipt=json.loads((generation.parent.parent/'receipts'/(generation.name+'.json')).read_text())
+    if (receipt['generation']!=generation.name or
+        receipt['manifest_sha256']!=digest(encoded(receipt['manifest'])) or
+        digest(encoded(dict(commit=receipt['commit'],manifest=receipt['manifest_sha256'])))!=generation.name):
+        raise ValueError('invalid import generation receipt')
+    files=companion_inventory(tools)
+    baseline={n.removeprefix('codex-tasks/'):r for n,r in receipt['manifest'].items()
+              if n.startswith('codex-tasks/') and companion_class(Path(n.removeprefix('codex-tasks/')))!='runtime'}
+    removed={n:r for n,r in baseline.items() if n.startswith('conductor/evidence/')}
+    if baseline!={**files,**removed}:raise ValueError('import differs beyond reviewed archive removal')
+    rows=json.loads(Path(candidates).read_text())
+    if len(rows)!=29:raise ValueError('expected exactly 29 adjudicated screening rows')
+    manifest=dict(schema=1,source_generation=generation.name,
+                  source_identity=json.loads((generation/'generation.json').read_text()),files=files,
+                  screening=dict(reference=Path(adjudication).name,sha256=digest(Path(adjudication).read_bytes()),
+                                 candidates=rows,gitleaks=[dict(path='localci/pg_provenance.py',line=16,rule='generic-api-key')]),
+                  transition=dict(reference='prompt-ci0r2.md: supervisor archive decision; prompt-ci0r3.md: retain fix',
+                                  removed=removed,added={},changed={}))
+    target.mkdir(parents=True,exist_ok=False)
+    try:
+        for directory in COMPANION_DIRS:(target/directory).mkdir()
+        for name,path in companion_members(tools).items():
+            out=target/name;out.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(path,out)
+        if companion_inventory(target)!=files or companion_inventory(tools)!=files:
+            raise ValueError('companion changed during import')
+        save(target/'manifest.json',manifest)
+        return manifest
+    except BaseException:
+        shutil.rmtree(target)
+        raise
+
+
+def checked_companion(tree):
+    """Validate the entire candidate tree, including unclassified extra members."""
+    root=Path(tree)/'companion'
+    if root.is_symlink():raise ValueError('candidate companion must be physical')
+    record=root/'manifest.json'
+    if record.is_symlink():raise ValueError('companion manifest symlink')
+    manifest=json.loads(record.read_text())
+    actual=inventory(root);actual.pop('manifest.json',None)
+    if manifest.get('schema')!=1 or actual!=manifest['files']:
+        raise ValueError('candidate companion manifest mismatch')
+    if companion_inventory(root)!=actual:raise ValueError('candidate companion contains excluded members')
+    return manifest
+
+
+def check_companion_transition(tree, active):
+    """First landing accepts only the exact, reviewed evidence-only removal."""
+    manifest=checked_companion(tree)
+    if (active/'baloot-autopilot3/companion/manifest.json').is_file():return
+    if active.name!=manifest['source_generation']:
+        raise ValueError('first companion landing requires reviewed source generation')
+    receipt=json.loads((active.parent.parent/'receipts'/(active.name+'.json')).read_text())
+    baseline={n.removeprefix('codex-tasks/'):r for n,r in receipt['manifest'].items()
+              if n.startswith('codex-tasks/') and companion_class(Path(n.removeprefix('codex-tasks/')))!='runtime'}
+    transition=manifest['transition'];removed=transition['removed']
+    if (not removed or any(not n.startswith('conductor/evidence/') for n in removed) or
+        transition['added'] or transition['changed'] or baseline!={**manifest['files'],**removed} or
+        companion_inventory(active/'codex-tasks')!=manifest['files']):
+        raise ValueError('first companion landing differs beyond reviewed archive removal')
+    # Preserve the reviewed override effect too; no hidden first-import changes.
+    for source,target in COMPANION_OVERRIDES.items():
+        path=tree/source
+        if path.is_file() and dict(sha256=digest(path.read_bytes()),executable=bool(path.stat().st_mode & 0o111))!=manifest['files'][target]:
+            raise ValueError('first companion landing changes reviewed override: '+target)
+
+
+COMPANION_OVERRIDES = {'sup/cmdlink-worker.sh':'sknana-tools/cmdlink.sh',
+                       'sup/tests/companion_gate_speed.py':'devtools/gate_speed.py'}
+
+
+def assemble_candidate(tree, dest):
+    """Landing assembly has exactly one source, with no tools-root fallback."""
+    manifest=checked_companion(tree)
+    expected=dict(manifest['files'])
+    for source,target in COMPANION_OVERRIDES.items():
+        path=tree/source
+        if path.is_file():expected[target]=dict(sha256=digest(path.read_bytes()),executable=bool(path.stat().st_mode & 0o111))
+    pilot=_copy_candidate(tree,tree/'companion',dest)
+    if companion_inventory(dest/'codex-tasks')!=expected or checked_companion(tree)!=manifest:
+        raise ValueError('companion changed during assembly')
+    return pilot
+
+
 def copy_candidate(tree, tools, dest):
+    """Keep the explicit copier seam used by packaging and landing fixtures.
+
+    Landing always passes tree/companion, selecting the validated assembler.
+    Other explicit sources remain available for legacy packaging parity tests.
+    Neither path discovers or falls back to an installed tools root.
+    """
+    if Path(tools)==Path(tree)/'companion':return assemble_candidate(tree,dest)
+    return _copy_candidate(tree,tools,dest)
+
+
+def _copy_candidate(tree, tools, dest):
     pilot = dest/'baloot-autopilot3'
     pilot.mkdir(parents=True)
     names = run(['git','-C',tree,'ls-files','--cached','--others','--exclude-standard','-z']).decode().split('\0')
@@ -122,38 +257,22 @@ def copy_candidate(tree, tools, dest):
     for name in RUNTIME_FILES:
         (pilot/name).parent.mkdir(parents=True,exist_ok=True)
         (pilot/name).touch(exist_ok=True)
-    for directory in COMPANION_DIRS:
-        src = tools/directory
-        if not src.is_dir():
-            raise ValueError('missing companion directory: '+str(src))
-        target = dest/'codex-tasks'/directory
-        target.mkdir(parents=True)
-        # Ship all source/data members, recursively, not just changed callers.
-        for path in sorted(src.rglob('*')):
-            rel = path.relative_to(src)
-            kind=companion_class(Path(directory)/rel)
-            if kind in ('archive','runtime'):continue
-            if path.is_symlink():
-                raise ValueError('companion symlink: '+str(path))
-            if path.is_file() and not mutable_member(rel):
-                out=target/rel;out.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(path,out)
+    for directory in COMPANION_DIRS:(dest/'codex-tasks'/directory).mkdir(parents=True)
+    for name,path in companion_members(tools).items():
+        out=dest/'codex-tasks'/name;out.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(path,out)
     for name,kind in COMPANION_RUNTIME.items():
         out=dest/'codex-tasks'/name
         out.parent.mkdir(parents=True,exist_ok=True)
         if kind=='directory':out.mkdir(exist_ok=True)
         else:out.touch(exist_ok=True)
     for name in COMPANION_OUTPUT_DIRS:(dest/'codex-tasks'/name).mkdir(exist_ok=True)
-    if (tools/'heavy.sh').is_file():shutil.copy2(tools/'heavy.sh',dest/'codex-tasks/heavy.sh')
     # Reviewed companion overrides live in the candidate repository; no live
     # source edits are needed to qualify or deploy them.
-    source=tree/'sup/cmdlink-worker.sh'
-    if source.is_file():
-        target=dest/'codex-tasks/sknana-tools/cmdlink.sh'
-        target.unlink(missing_ok=True);shutil.copy2(source,target)
-    source=tree/'sup/tests/companion_gate_speed.py'
-    if source.is_file():
-        target=dest/'codex-tasks/devtools/gate_speed.py'
-        target.unlink(missing_ok=True);shutil.copy2(source,target)
+    for source,target in COMPANION_OVERRIDES.items():
+        source=tree/source
+        if source.is_file():
+            target=dest/'codex-tasks'/target
+            target.unlink(missing_ok=True);shutil.copy2(source,target)
     seal_candidate_identity(dest,git(tree,'rev-parse','HEAD'))
     return pilot
 
@@ -259,8 +378,9 @@ def checked_policy(policy):
     return policy
 
 
-def qualify(root, evidence, policy):
+def qualify(root, evidence, policy, active=None):
     before=inventory(root)
+    if active is not None:check_companion_transition(root/'baloot-autopilot3',active)
     check_unit_launchers(root/'baloot-autopilot3/units')
     evidence.mkdir(parents=True,exist_ok=True)
     check_companions(root,evidence)
@@ -972,6 +1092,9 @@ def main(argv=None):
     p.add_argument('--apply',action='store_true',help='supervisor-only application of --prepare-bootstrap')
     p.add_argument('--dry-run',action='store_true')
     p.add_argument('--tools-root',type=Path,default=os.environ.get('PILOT_TEST_TOOLS_ROOT'))
+    p.add_argument('--import-companions',type=Path,metavar='TARGET',help='export classified source for screening; target must not exist')
+    p.add_argument('--adjudication',type=Path,help='supervisor screening adjudication (import only)')
+    p.add_argument('--screen-candidates',type=Path,help='exact adjudicated location-only rows (import only)')
     p.add_argument('--deployment',type=Path,default=Path('/home/khalid/work/ap3-landed'))
     p.add_argument('--live',type=Path,default=Path('/home/khalid/work/baloot-autopilot3'))
     p.add_argument('--sync-queue',type=Path,default=Path('/home/khalid/work/codex-tasks/sknana-cmd'))
@@ -994,6 +1117,12 @@ def main(argv=None):
         if a.supersede_sync and (a.retry_sync or a.bootstrap or a.prepare_bootstrap or a.check_live):
             raise ValueError('--supersede-sync requires a normal newer landing')
         tree=a.worktree.resolve(strict=True)
+        if a.import_companions:
+            if not all((a.tools_root,a.adjudication,a.screen_candidates)):
+                raise ValueError('import requires --tools-root, --adjudication and --screen-candidates')
+            manifest=import_companions(a.tools_root,a.import_companions,a.adjudication,a.screen_candidates)
+            save(evidence/'landing-status.json',dict(status='exported-for-screening',files=len(manifest['files']),source_generation=manifest['source_generation']))
+            return 0
         base=git(tree,'rev-parse','refs/heads/tooling')
         if a.check_live:
             print('PASS landed generation '+str(verify_active(a.deployment,base,a.live)));return 0
@@ -1011,7 +1140,9 @@ def main(argv=None):
             if (a.deployment/'pending.json').exists():rows.append(issue('pending-transaction',a.deployment/'pending.json','interrupted landing transaction','Supervisor reconciles the reviewed journal before a fresh bootstrap; dry-run cannot change it.'))
             try:git(tree,'merge-base','--is-ancestor',base,git(tree,'rev-parse','HEAD'))
             except ValueError:rows.append(issue('candidate-history',tree,'candidate is not a fast-forward of tooling','Rebase the reviewed candidate on tooling and rerun both gates.'))
-            if a.tools_root is None or not a.tools_root.is_dir():rows.append(issue('qualification-tools',a.tools_root or '--tools-root','complete companion source required','Supply --tools-root with complete reviewed companion source for assembly.'))
+            try:checked_companion(tree)
+            except (OSError,ValueError,KeyError) as error:
+                rows.append(issue('qualification-tools',tree/'companion',str(error),'Supply the reviewed candidate companion tree and manifest.'))
             if rows:
                 if a.evidence:
                     a.evidence.mkdir(parents=True,exist_ok=True)
@@ -1057,10 +1188,15 @@ def main(argv=None):
                 print('LANDED '+identity+'; ap3-sync verified');return 0
         elif a.supersede_sync:raise ValueError('no outstanding sync to supersede')
         git(tree,'merge-base','--is-ancestor',base,head)
-        if a.bootstrap:verify_bootstrap(tree,a.live,base,a.deployment,a.services_root,a.companion_live_root,a.cron_root,a.user_crontab)
-        else:verify_active(a.deployment,base,a.live,allow_sync=superseded_sync is not None)
-        if a.tools_root is None:raise ValueError('--tools-root is required for a complete companion generation')
-        tools=a.tools_root.resolve(strict=True)
+        if a.tools_root is not None and a.tools_root.resolve()!=(tree/'companion').resolve():
+            print('--tools-root is ignored for landing; candidate companion/ is required',file=sys.stderr)
+        active=None
+        if a.bootstrap:
+            verify_bootstrap(tree,a.live,base,a.deployment,a.services_root,a.companion_live_root,a.cron_root,a.user_crontab)
+            if companion_inventory(a.companion_live_root)!=checked_companion(tree)['files']:
+                raise ValueError('bootstrap companion bytes differ from candidate manifest')
+        else:
+            active=verify_active(a.deployment,base,a.live,allow_sync=superseded_sync is not None)
         policy=expected_policy(tree,base)
         # An exclusive lock on the common git directory serializes landers. It
         # requires no lock-file write in dry-run and does not need the pilot.
@@ -1070,19 +1206,21 @@ def main(argv=None):
             fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
             with tempfile.TemporaryDirectory(prefix='pilot-generation-') as tmp:
                 root=Path(tmp)
-                copy_candidate(tree,tools,root)
+                copy_candidate(tree,tree/'companion',root)
                 original=inventory(root)
                 save(evidence/'landing-status.json',dict(status='running',phase='qualification',candidate=str(root/'baloot-autopilot3'),commit=head,policy=policy))
-                receipt=qualify(root,evidence,policy)
+                receipt=qualify(root,evidence,policy,active)
                 # Re-read candidate and companions: even an edit reverted before
                 # testing ended cannot install bytes other than the frozen copy.
                 with tempfile.TemporaryDirectory(prefix='pilot-recheck-') as again:
-                    copy_candidate(tree,tools,Path(again))
+                    copy_candidate(tree,tree/'companion',Path(again))
                     if inventory(Path(again))!=original:raise ValueError('candidate or companions changed during qualification')
                 if git(tree,'status','--porcelain','--untracked-files=all','--ignored'):raise ValueError('candidate became dirty during qualification')
                 if git(tree,'rev-parse','HEAD')!=head or git(tree,'rev-parse','refs/heads/tooling')!=base:raise ValueError('candidate or tooling ref moved during qualification')
                 if a.bootstrap:verify_bootstrap(tree,a.live,base,a.deployment,a.services_root,a.companion_live_root,a.cron_root,a.user_crontab)
-                else:verify_active(a.deployment,base,a.live,allow_sync=superseded_sync is not None)
+                else:
+                    if verify_active(a.deployment,base,a.live,allow_sync=superseded_sync is not None)!=active:
+                        raise ValueError('active generation changed during qualification')
                 if superseded_sync is not None and json.loads((a.deployment/'sync-required.json').read_text())!=superseded_sync:
                     raise ValueError('outstanding sync changed during qualification')
                 if a.dry_run:

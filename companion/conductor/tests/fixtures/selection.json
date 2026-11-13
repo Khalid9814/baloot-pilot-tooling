@@ -1,0 +1,43 @@
+{
+  "row": {
+    "id": "T-2",
+    "title": "Example next slice",
+    "deps": [],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "100-200",
+    "paths": [
+      "apps/api/example.ts"
+    ],
+    "paths_complete": true,
+    "status": "READY",
+    "track": "#780",
+    "owner_decision": "N",
+    "scope": "Example narrow scope",
+    "sources": [
+      "plan.md:3"
+    ],
+    "priority": 0
+  },
+  "merged": [
+    {
+      "number": 21,
+      "merged_at": "2026-10-31T08:00:00Z",
+      "title": "T-1: first slice",
+      "head": {
+        "ref": "codex/t-1"
+      },
+      "body": ""
+    }
+  ],
+  "closed_unmerged": {
+    "number": 22,
+    "merged_at": null,
+    "title": "T-1: failed slice",
+    "head": {
+      "ref": "codex/t-1"
+    },
+    "body": ""
+  }
+}

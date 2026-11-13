@@ -1,0 +1,4182 @@
+[
+  {
+    "id": "PURCHASE-SETTLE",
+    "title": "Settle joined purchase timeouts",
+    "deps": [
+      "unresolved:running; merges before S07"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "100–200",
+    "paths": [],
+    "paths_complete": false,
+    "status": "WIP",
+    "track": "#780",
+    "owner_decision": "N",
+    "scope": "Use the executor result for joined/replayed purchase-timeout calls; add the real-executor regression. The #1513 fenced non-commit and failed-result work already exists.",
+    "sources": [
+      "plan100-final.md:26"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "row status WIP"
+  },
+  {
+    "id": "S01",
+    "title": "Guard abandoned-parent follow-ups",
+    "deps": [
+      "pr:1506",
+      "pr:1290",
+      "unresolved:disposition/;  source overlap disposition"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "150–250",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "#780",
+    "owner_decision": "Y: source overlap and ordering disposition if needed",
+    "scope": "Do not reserve or settle a durable child after an abandoned parent; cover all result classes.",
+    "sources": [
+      "plan100-final.md:27"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "owner decision: Y: source overlap and ordering disposition if needed"
+  },
+  {
+    "id": "S02",
+    "title": "Purchase-scope verifier helper",
+    "deps": [
+      "S01"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "200–350",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "#780",
+    "owner_decision": "N",
+    "scope": "Stage the lazy AST helper and isolate NODE_PATH in its test child; do not switch the live verifier yet.",
+    "sources": [
+      "plan100-final.md:28"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "already has PR #884 MERGED"
+  },
+  {
+    "id": "S03",
+    "title": "Dormant start-outcome classifier",
+    "deps": [
+      "S02"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "200–350",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "#780",
+    "owner_decision": "N",
+    "scope": "Classify fenced bot-filled starts with real PostgreSQL roster, generation and unknown-state controls.",
+    "sources": [
+      "plan100-final.md:29"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "already has PR #889 MERGED"
+  },
+  {
+    "id": "S04",
+    "title": "Fenced start cancellation",
+    "deps": [
+      "S03"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "150–300",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "#780",
+    "owner_decision": "Y: S04–S10 cost approval",
+    "scope": "Stage exact-generation rollback, cancellation and persistence adapters; no live consumer yet.",
+    "sources": [
+      "plan100-final.md:30"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "owner decision: Y: S04–S10 cost approval"
+  },
+  {
+    "id": "S05",
+    "title": "Stage bot-drain proof helpers",
+    "deps": [
+      "S04"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "200–350",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "#780",
+    "owner_decision": "Y: S04–S10 cost approval",
+    "scope": "Prepare drain, recovery and proof helpers with meaningful direct-seam and real-PG tests.",
+    "sources": [
+      "plan100-final.md:31"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "owner decision: Y: S04–S10 cost approval"
+  },
+  {
+    "id": "S07",
+    "title": "Switch purchase-scope verifier",
+    "deps": [
+      "PURCHASE-SETTLE",
+      "unresolved:LR007-B (size/packet pending"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "150–300",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "#780",
+    "owner_decision": "Y: S04–S10 cost approval",
+    "scope": "Extract behavior-identical purchase command factory and switch structural verification together.",
+    "sources": [
+      "plan100-final.md:32"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "owner decision: Y: S04–S10 cost approval"
+  },
+  {
+    "id": "S08",
+    "title": "Retry purchase-start publication",
+    "deps": [
+      "S07"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "200–350",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "#780",
+    "owner_decision": "Y: S04–S10 cost approval",
+    "scope": "Harden the existing #1289 purchase-start publication retry with per-effect current-state fencing and the recovery producer; add direct controls and extract existing idempotency context/storage/key helpers.",
+    "sources": [
+      "plan100-final.md:33"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "owner decision: Y: S04–S10 cost approval"
+  },
+  {
+    "id": "S09",
+    "title": "Stage purchase test seams",
+    "deps": [
+      "S08"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "luna",
+    "risk": "low",
+    "est_lines": "0 production; tests unmeasured",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "#780",
+    "owner_decision": "Y: S04–S10 cost approval",
+    "scope": "Add only passing real-executor fixtures and characterization; no dummy or skipped tests.",
+    "sources": [
+      "plan100-final.md:34"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "owner decision: Y: S04–S10 cost approval"
+  },
+  {
+    "id": "R207-01",
+    "title": "Stage ready-room deadline reads",
+    "deps": [
+      "pr:1502",
+      "pr:1504",
+      "unresolved:split/disposition;  overlap"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "100–200",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "#780",
+    "owner_decision": "Y: approve #1502 replacement/disposition",
+    "scope": "Add dormant DB-clock deadline records/listing and direct real-PG tests.",
+    "sources": [
+      "plan100-final.md:35"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "owner decision: Y: approve #1502 replacement/disposition"
+  },
+  {
+    "id": "R207-02",
+    "title": "Stage fenced start receipts",
+    "deps": [
+      "R207-01"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "100–200",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "#780",
+    "owner_decision": "Y: approve #1502 replacement/disposition",
+    "scope": "Add dormant transactional due/generation/roster checks and uncertain-commit receipts.",
+    "sources": [
+      "plan100-final.md:36"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "owner decision: Y: approve #1502 replacement/disposition"
+  },
+  {
+    "id": "R207-03",
+    "title": "Expose deadline persistence facade",
+    "deps": [
+      "R207-02"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "100–200",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "#780",
+    "owner_decision": "Y: approve #1502 replacement/disposition",
+    "scope": "Add direct facade tests while genuinely extracting the existing bot-filled transaction.",
+    "sources": [
+      "plan100-final.md:37"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "owner decision: Y: approve #1502 replacement/disposition"
+  },
+  {
+    "id": "R207-04A",
+    "title": "Extract bot fixture",
+    "deps": [
+      "R207-03"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "luna",
+    "risk": "low",
+    "est_lines": "0 (pure move)",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "#780",
+    "owner_decision": "Y: approve #1502 replacement/disposition",
+    "scope": "Move the bot harness without changed assertions or permissive defaults.",
+    "sources": [
+      "plan100-final.md:38"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "owner decision: Y: approve #1502 replacement/disposition"
+  },
+  {
+    "id": "R207-04B",
+    "title": "Preserve legacy gateway tests",
+    "deps": [
+      "R207-04A"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "luna",
+    "risk": "low",
+    "est_lines": "0 (pure move)",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "#780",
+    "owner_decision": "Y: approve #1502 replacement/disposition",
+    "scope": "Move cohesive existing ready/start tests and preserve registration and every assertion.",
+    "sources": [
+      "plan100-final.md:39"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "owner decision: Y: approve #1502 replacement/disposition"
+  },
+  {
+    "id": "R207-05",
+    "title": "Extract initial-start fence",
+    "deps": [
+      "R207-04B",
+      "unresolved:S06 (size/packet pending"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "0 (pure move)",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "#780",
+    "owner_decision": "Y: approve #1502 replacement/disposition",
+    "scope": "Move in-flight start/finish/wait bookkeeping unchanged; preserve protected call sites.",
+    "sources": [
+      "plan100-final.md:40"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "owner decision: Y: approve #1502 replacement/disposition"
+  },
+  {
+    "id": "R207-06",
+    "title": "Stage uncertain-start coordination",
+    "deps": [
+      "R207-05"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "150–300",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "#780",
+    "owner_decision": "Y: approve #1502 replacement/disposition",
+    "scope": "Add dormant fenced outcome coordination with unwind, recovery and disconnect tests.",
+    "sources": [
+      "plan100-final.md:41"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "owner decision: Y: approve #1502 replacement/disposition"
+  },
+  {
+    "id": "R207-07",
+    "title": "Stage auto-start scheduler",
+    "deps": [
+      "R207-06"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "200–350",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "#780",
+    "owner_decision": "Y: approve #1502 replacement/disposition",
+    "scope": "Add dormant DB-clock scheduler; fence stale refreshes, shutdown and recovered-home activation.",
+    "sources": [
+      "plan100-final.md:42"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "owner decision: Y: approve #1502 replacement/disposition"
+  },
+  {
+    "id": "R207-08",
+    "title": "Stage transfer adapter",
+    "deps": [
+      "R207-07"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "50–150",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "#780",
+    "owner_decision": "Y: approve #1502 replacement/disposition",
+    "scope": "Directly test transactional capture and source supersession; keep adapter dormant.",
+    "sources": [
+      "plan100-final.md:43"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "owner decision: Y: approve #1502 replacement/disposition"
+  },
+  {
+    "id": "R207-09",
+    "title": "Stage deadline-verifier policy",
+    "deps": [
+      "R207-08"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "150–300",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "#780",
+    "owner_decision": "Y: approve #1502 replacement/disposition",
+    "scope": "Add positive and negative deadline/ownership verifier fixtures without changing the live policy.",
+    "sources": [
+      "plan100-final.md:44"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "owner decision: Y: approve #1502 replacement/disposition"
+  },
+  {
+    "id": "S32-TEST-SPLIT",
+    "title": "Split S32 status-ledger test",
+    "deps": [
+      "unresolved:resolve LOGIC=1487 / agreed move plan"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "luna",
+    "risk": "low",
+    "est_lines": "0 (pure move)",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "#780",
+    "owner_decision": "N",
+    "scope": "Move only helper declarations, preserve all 42 registrations and require strict LOGIC=0.",
+    "sources": [
+      "plan100-final.md:45"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "row status HELD"
+  },
+  {
+    "id": "SEC04-SS",
+    "title": "Classify spec-support exactly",
+    "deps": [
+      "unresolved:verify machine-local gate fix; @staged candidate"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "<10 production",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "#780",
+    "owner_decision": "N",
+    "scope": "Resume staged SEC-04 suffix fix with near-miss detector controls after local gate routing is verified.",
+    "sources": [
+      "plan100-final.md:46"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "row status HELD"
+  },
+  {
+    "id": "PARITY-SPLIT",
+    "title": "Split CI parity runner",
+    "deps": [
+      "pr:1516",
+      "unresolved:move identity"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "luna",
+    "risk": "high",
+    "est_lines": "0 (pure move)",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "#780",
+    "owner_decision": "N",
+    "scope": "After #1516, move runner functions byte-identically into checkout, lifecycle, DB and lanes modules.",
+    "sources": [
+      "plan100-final.md:47"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "dependency not MERGED: unresolved:move identity"
+  },
+  {
+    "id": "PARITY-DB",
+    "title": "Fix disposable DB env scrub",
+    "deps": [
+      "PARITY-SPLIT"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "50–150",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "#780",
+    "owner_decision": "N",
+    "scope": "Align the existing runner and PostgreSQL-helper scrubs for missing DB-variable families at both boundaries; preserve evidence paths and add regression controls.",
+    "sources": [
+      "plan100-final.md:48"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "dependency not MERGED: PARITY-SPLIT"
+  },
+  {
+    "id": "CIWIRE",
+    "title": "Wire three light governance checks",
+    "deps": [
+      "PARITY-DB"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "luna",
+    "risk": "high",
+    "est_lines": "50–150",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "#780",
+    "owner_decision": "Y: exact governance workflow edit/merge",
+    "scope": "Wire the already-existing PostgreSQL-helper test and launch-placeholder verifier/tests into governance with mutation coverage, after exact workflow authorization.",
+    "sources": [
+      "plan100-final.md:49"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "owner decision: Y: exact governance workflow edit/merge"
+  },
+  {
+    "id": "U-POLL",
+    "title": "Repair U aggregation wait window",
+    "deps": [
+      "unresolved:approved workflow packet"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "50–150",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "#780",
+    "owner_decision": "Y: U workflow edit/merge",
+    "scope": "Repair lane-completion synchronization so viable R/H/S runs are not cut short; preserve exact-SHA fail-closed checks.",
+    "sources": [
+      "plan100-final.md:50"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "owner decision: Y: U workflow edit/merge"
+  },
+  {
+    "id": "STAB-P0A",
+    "title": "Split STAB qualification entry",
+    "deps": [
+      "SEC04-SS",
+      "pr:1500",
+      "unresolved:S30-MAIN-PUSH;   and P0a repacket"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "luna",
+    "risk": "low",
+    "est_lines": "0 (pure move)",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "#780",
+    "owner_decision": "N",
+    "scope": "Move existing baseline/recovery cases with strict move identity and unchanged registration.",
+    "sources": [
+      "plan100-final.md:51"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "already has task/claim: stab-p0a-pkt.md"
+  },
+  {
+    "id": "STAB-P0B",
+    "title": "Split STAB two-process fixture",
+    "deps": [
+      "STAB-P0A"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "luna",
+    "risk": "low",
+    "est_lines": "0 (pure move)",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "#780",
+    "owner_decision": "N",
+    "scope": "Move client, process and DB evidence helpers while retaining CLI/cleanup guard anchors.",
+    "sources": [
+      "plan100-final.md:52"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "dependency not MERGED: STAB-P0A"
+  },
+  {
+    "id": "STAB-P1",
+    "title": "Harden qualification verifier",
+    "deps": [
+      "STAB-P0B"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "200–350",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "#780",
+    "owner_decision": "N",
+    "scope": "Require every mapped subcase, exact mutations and provenance; reject missing/extra/weak evidence.",
+    "sources": [
+      "plan100-final.md:53"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "dependency not MERGED: STAB-P0B"
+  },
+  {
+    "id": "S31-CLOSE",
+    "title": "Close recovery release record",
+    "deps": [
+      "unresolved:STAB-S8B (size/packet pending"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "luna",
+    "risk": "low",
+    "est_lines": "0–100",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "#780",
+    "owner_decision": "N",
+    "scope": "Replace the #1494 PENDING S31 outcome only after accepted final-mode STAB evidence and its other required lanes; retain attempt and SHA evidence.",
+    "sources": [
+      "plan100-final.md:54"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "dependency not MERGED: unresolved:STAB-S8B (size/packet pending"
+  },
+  {
+    "id": "S32",
+    "title": "README and baseline ratchet",
+    "deps": [
+      "S32-TEST-SPLIT",
+      "pr:1494",
+      "unresolved:PENDING is allowed"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "luna",
+    "risk": "low",
+    "est_lines": "0–150",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "#780",
+    "owner_decision": "N",
+    "scope": "Record S31’s actual merged disposition and SEC-04 partial/X-lane status in README; apply only a lower-only size-baseline ratchet after the verified test split.",
+    "sources": [
+      "plan100-final.md:55"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 0,
+    "admission": "already has task/claim: plan100.md"
+  },
+  {
+    "id": "API14",
+    "title": "First-trick allowance",
+    "deps": [
+      "unresolved:existing local candidate; @baseline verifier root fixes"
+    ],
+    "machine": "sknana",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "50–150",
+    "paths": [],
+    "paths_complete": false,
+    "status": "WIP",
+    "track": "rules v1.4",
+    "owner_decision": "N",
+    "scope": "Finish the in-progress first-trick +3-second server timing and mobile-ceiling candidate; retain #1472 policy and #1503 speed seal.",
+    "sources": [
+      "plan100-final.md:56"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 1,
+    "admission": "row status WIP"
+  },
+  {
+    "id": "API09A",
+    "title": "Project announcement intake",
+    "deps": [
+      "unresolved:assigned continuation impl-v14api09b; @decision c6534815864"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "300–400",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "rules v1.4",
+    "owner_decision": "N (owner decision recorded)",
+    "scope": "Complete the staged server-owned trick-one intake and exact-card record with cancellation for professional play only; then obtain the required review and merge.",
+    "sources": [
+      "plan100-final.md:57"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 1,
+    "admission": "row status HELD"
+  },
+  {
+    "id": "API11",
+    "title": "Purchase round one",
+    "deps": [
+      "unresolved:S10 (size/packet pending"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "300–400",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "rules v1.4",
+    "owner_decision": "N",
+    "scope": "Wire the merged round-one core into authoritative server purchase handling, including simultaneous server-received presses, confirmation and eligible Ashkal seats.",
+    "sources": [
+      "plan100-final.md:58"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 1,
+    "admission": "dependency not MERGED: unresolved:S10 (size/packet pending"
+  },
+  {
+    "id": "API12",
+    "title": "Purchase round two",
+    "deps": [
+      "API11"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "250–350",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "rules v1.4",
+    "owner_decision": "N",
+    "scope": "Wire the merged round-two core into server handling, including the remaining deadline, Hokom-tani/Sun flip and timeout behavior.",
+    "sources": [
+      "plan100-final.md:59"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 1,
+    "admission": "dependency not MERGED: API11"
+  },
+  {
+    "id": "PROTO03",
+    "title": "Semantic cue protocol",
+    "deps": [
+      "unresolved:generated manifest and consumer split plan"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "250–350",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "rules v1.4",
+    "owner_decision": "N",
+    "scope": "Add public semantic call cues with silence and timing contracts after generated-manifest splits.",
+    "sources": [
+      "plan100-final.md:60"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 1,
+    "admission": "row status HELD"
+  },
+  {
+    "id": "API09B",
+    "title": "Lay and reveal projects",
+    "deps": [
+      "API09A"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "300–400",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "rules v1.4",
+    "owner_decision": "N",
+    "scope": "Wire merged project-lay core and protocol to server-authored trick-two stronger-team lay/reveal, seat order and sealed timing.",
+    "sources": [
+      "plan100-final.md:61"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 1,
+    "admission": "exact path scope incomplete; impact scan/packet needed"
+  },
+  {
+    "id": "API08B",
+    "title": "Qayd reveal-all",
+    "deps": [
+      "pr:1498",
+      "unresolved:server route"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "300–400",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "rules v1.4",
+    "owner_decision": "N",
+    "scope": "Add post-confirmation reveal-all projection to entitled players and spectators; keep the merged Qayd candidate/result work and prevent early disclosure.",
+    "sources": [
+      "plan100-final.md:62"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 1,
+    "admission": "row status HELD"
+  },
+  {
+    "id": "API16",
+    "title": "Server Baloot action",
+    "deps": [
+      "API09B"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "250–350",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "rules v1.4",
+    "owner_decision": "N",
+    "scope": "Wire the merged Baloot core to server actions and laid-project eligibility; automatic or professional manual calls as specified.",
+    "sources": [
+      "plan100-final.md:63"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 1,
+    "admission": "dependency not MERGED: API09B"
+  },
+  {
+    "id": "API10",
+    "title": "Public-evidence opponent bots",
+    "deps": [
+      "pr:1498",
+      "unresolved:API06 (size/packet pending"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "300–400",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "rules v1.4",
+    "owner_decision": "N",
+    "scope": "Wire merged bot policy and public Qayd candidates to event-level level/rate decisions; map wrong-Sawa rates without reading opponent hidden hands.",
+    "sources": [
+      "plan100-final.md:64"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 1,
+    "admission": "already has task/claim: api10i.md"
+  },
+  {
+    "id": "THREE-OPEN",
+    "title": "Public opening restriction",
+    "deps": [
+      "unresolved:server/protocol signal packet"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "200–300",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "rules v1.4",
+    "owner_decision": "N",
+    "scope": "Publish and render the engine’s authoritative latest-raise restriction; do not infer legality on the client.",
+    "sources": [
+      "plan100-final.md:65"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 1,
+    "admission": "row status HELD"
+  },
+  {
+    "id": "DFIX7-CREATE",
+    "title": "Create-table level and back layout",
+    "deps": [
+      "unresolved:live packet c6534559510"
+    ],
+    "machine": "sknana",
+    "model_tier": "luna",
+    "risk": "low",
+    "est_lines": "100–250",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "design",
+    "owner_decision": "N",
+    "scope": "Port stacked level rows, help and bare chevron; preserve existing selection/contract behavior.",
+    "sources": [
+      "plan100-final.md:66"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 2,
+    "admission": "row status HELD"
+  },
+  {
+    "id": "LR220B",
+    "title": "Professional project interaction",
+    "deps": [
+      "API09A",
+      "pr:1521"
+    ],
+    "machine": "sknana",
+    "model_tier": "luna",
+    "risk": "low",
+    "est_lines": "300–400",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "design",
+    "owner_decision": "N",
+    "scope": "Implement exact selection, cancel and drag/tap interaction from server state.",
+    "sources": [
+      "plan100-final.md:67"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 2,
+    "admission": "already has task/claim: impl-lr220b.md"
+  },
+  {
+    "id": "LR220C",
+    "title": "Project lay/reveal scene",
+    "deps": [
+      "API09B",
+      "pr:1521"
+    ],
+    "machine": "sknana",
+    "model_tier": "luna",
+    "risk": "low",
+    "est_lines": "300–400",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "design",
+    "owner_decision": "N",
+    "scope": "Render server-authored project reveal and professional animation, with no client rule decision.",
+    "sources": [
+      "plan100-final.md:68"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 2,
+    "admission": "dependency not MERGED: API09B"
+  },
+  {
+    "id": "LR221C",
+    "title": "Two-tap Qayd scene",
+    "deps": [
+      "API08B",
+      "unresolved:ROUTES (size/packet pending"
+    ],
+    "machine": "sknana",
+    "model_tier": "luna",
+    "risk": "low",
+    "est_lines": "300–400",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "design",
+    "owner_decision": "N",
+    "scope": "Build the v1.4 two-tap selection/confirmation and server-authored evidence order, reveal and verdict using the existing shell/adapter.",
+    "sources": [
+      "plan100-final.md:69"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 2,
+    "admission": "dependency not MERGED: API08B"
+  },
+  {
+    "id": "LR-094",
+    "title": "B2 speed-mode activation and room-type UX",
+    "deps": [
+      "LR-085",
+      "LR-007"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#948 validates speed and #1503 seals it; interactive create-room mode/speed must follow the live room/rules contract. #1525 is a separate in-progress first-trick timing PR, not full speed UX.",
+    "sources": [
+      "plan-all929-table.md:101"
+    ],
+    "raw_disposition": "READY-AFTER(LR-085, LR-007)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-085"
+  },
+  {
+    "id": "LR-095",
+    "title": "Implement visible beginner/intermediate/professional level tiles",
+    "deps": [
+      "LR-118"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1075/#1178 already show/select and seal levels; #1471 carries level through recovery. Full per-level behavior/activation remains LR-118, and the DFIX7 layout is actively assigned on sknana (c6536579467).",
+    "sources": [
+      "plan-all929-table.md:102"
+    ],
+    "raw_disposition": "READY-AFTER(LR-118)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-118"
+  },
+  {
+    "id": "LR-098",
+    "title": "Resolve Plus benefits, initial catalog and accountant taxable-base inputs",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "OWNER-DECISION",
+    "track": "",
+    "owner_decision": "",
+    "scope": "The broad categories and earn-only currency are decided; #1412/#1422 implement pricing/offer cores. Question: which exact Plus benefits and launch items/prices, and what accountant-confirmed taxable base? Position A: approve the agents’ detailed proposal; position B: change/specify the list and accountant base. No catalogue or base is invented.",
+    "sources": [
+      "plan-all929-table.md:103"
+    ],
+    "raw_disposition": "OWNER-DECISION",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "OWNER-DECISION"
+  },
+  {
+    "id": "LR-099",
+    "title": "Public-profile report/block actions and message action after DM contract",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1105 has table-chat safety core and #1415 durable moderation intake. The proposed LR-099A name-snapshot/report route needs a schema/migration plus real-PostgreSQL atomicity proof (c6487074710); DB execution is owner-reserved. Message action also needs the DM contract.",
+    "sources": [
+      "plan-all929-table.md:104"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-100",
+    "title": "Four-human physical-device full-match live playtest (#641)",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "Owner c6471107869 item 18 explicitly defers physical-device playtesting until the project is complete and usable and connection/drop/rules issues are fixed. The release candidate and #780 chain are not complete.",
+    "sources": [
+      "plan-all929-table.md:105"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-101",
+    "title": "Bot-fill live playtest and release evidence (Task 32/PR-41)",
+    "deps": [
+      "LR-100"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "Bot-fill live playtest requires a four-human PASS and an owner-approved non-production candidate/session. Do not substitute unit tests for a physical-device result.",
+    "sources": [
+      "plan-all929-table.md:106"
+    ],
+    "raw_disposition": "READY-AFTER(LR-100)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-100"
+  },
+  {
+    "id": "LR-102",
+    "title": "Signing custody, Apple/TestFlight access and applicable Google qualification",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "OWNER-RESERVED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "Developer accounts, signing keys, Apple/TestFlight access and Android keystore custody are owner-held; #1455 supplies a TestFlight workflow but not the accounts or signing authorization.",
+    "sources": [
+      "plan-all929-table.md:107"
+    ],
+    "raw_disposition": "OWNER-RESERVED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "OWNER-RESERVED"
+  },
+  {
+    "id": "LR-104",
+    "title": "Complete legal/privacy review and approved Arabic publication text",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "DUPLICATE",
+    "track": "",
+    "owner_decision": "",
+    "scope": "Legal review was waived and Arabic publication text approved per the row; #1215/#1237/#1243 and #1444 supply bilingual/legal changes. Remaining console selections/publication and IAP reconciliation are already tracked by LR-060/LR-061/LR-134.",
+    "sources": [
+      "plan-all929-table.md:108"
+    ],
+    "raw_disposition": "DUPLICATE",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status DUPLICATE"
+  },
+  {
+    "id": "LR-105",
+    "title": "Set backup source/target, RPO/RTO, monitoring and incident owners",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "ALREADY-DONE",
+    "track": "",
+    "owner_decision": "",
+    "scope": "The decision itself is recorded: hourly backups, 1 h RPO/4 h RTO, Railway PITR, encrypted B2 copy, external uptime monitoring and incident owner; #1068/#1083 implement runbook/config. Actual provisioning, keys and restore drill remain LR-064.",
+    "sources": [
+      "plan-all929-table.md:109"
+    ],
+    "raw_disposition": "ALREADY-DONE",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status ALREADY-DONE"
+  },
+  {
+    "id": "LR-106",
+    "title": "Bind final release tuple and GO packet with named approver/operator/rollback roles",
+    "deps": [
+      "LR-130",
+      "LR-131"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "The release tuple and GO require the feature-complete audit/beta and the named build/config/environment evidence; owner remains sole GO approver/operator/rollback. This is not an executable PR on current state.",
+    "sources": [
+      "plan-all929-table.md:110"
+    ],
+    "raw_disposition": "READY-AFTER(LR-130, LR-131)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-130"
+  },
+  {
+    "id": "LR-107",
+    "title": "Empty-seat action: add exactly one bot to that seat, with beginner/intermediate/professional choice and account-persisted last level",
+    "deps": [
+      "LR-207"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1107/#1133 are bot-add/owner-guard cores. The older picker wording is superseded by #721 c6402158057 §10: table-level bot without a level prompt, with add-bot or invite; the live waiting-room actions must use the current authoritative start/seat flow.",
+    "sources": [
+      "plan-all929-table.md:111"
+    ],
+    "raw_disposition": "READY-AFTER(LR-207)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-207"
+  },
+  {
+    "id": "LR-110",
+    "title": "Implement waiting-room group type so no “coming soon” placeholder ships",
+    "deps": [
+      "LR-094"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1194 is only a placeholder guard. Display group type from authoritative room state once the room-type contract/UX exists; do not derive it locally.",
+    "sources": [
+      "plan-all929-table.md:112"
+    ],
+    "raw_disposition": "READY-AFTER(LR-094)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-094"
+  },
+  {
+    "id": "LR-115",
+    "title": "Build all create-table sections visibly marked “coming soon” for launch; remove placeholder states",
+    "deps": [
+      "LR-093",
+      "LR-094",
+      "LR-127"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1194 forbids placeholders but does not build the missing create-table features. DFIX7 is currently assigned on sknana, so its shared create-view paths are occupied (c6536579467).",
+    "sources": [
+      "plan-all929-table.md:113"
+    ],
+    "raw_disposition": "READY-AFTER(LR-093, LR-094, LR-127)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-093"
+  },
+  {
+    "id": "LR-116",
+    "title": "Create-table defaults: normal speed and spectators off; selected state is visible and saved per player account for next create",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1101/#1432 give defaults/selected appearance; #1450/#1454/#1459 add durable preference/server API/mobile client. The final create-view wiring still needs spectator/speed contracts and conflicts with active DFIX7 create-view work.",
+    "sources": [
+      "plan-all929-table.md:114"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-118",
+    "title": "Distinct per-level bot behavior (beginner/intermediate/professional)",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "OWNER-DECISION",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1483 and rules-v1.4 OWN-9 implement intermediate 15% and professional 8% wrong-Sawa misses; beginner never challenges, supported by verbatim #721 c6402158057 §4. Later supervisor record c6535655966 instead labels those rates beginner/intermediate. Question: retain intermediate 15% + professional 8% with no beginner challenge, or change the levels as that later record says? The denominator question was answered; these level labels still conflict.",
+    "sources": [
+      "plan-all929-table.md:115"
+    ],
+    "raw_disposition": "OWNER-DECISION",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "OWNER-DECISION"
+  },
+  {
+    "id": "LR-119",
+    "title": "Add process-kill/restart recovery proof at cut, purchase, play, Taqyeed and scoring with reconnect and identical state",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "OWNER-DECISION",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1289/#1383/#1456/#1522 merged partial recovery; #1290 remains open and overlaps executor/gateway/purchase files. Owner required a fresh-main split (c6525849120); question: approve the proposed S01–S10 replacement and the S04–S10 cost, or keep #1290 parked and request another split/cost plan? The owner asked for an explanation (c6536063940).",
+    "sources": [
+      "plan-all929-table.md:116"
+    ],
+    "raw_disposition": "OWNER-DECISION",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "OWNER-DECISION"
+  },
+  {
+    "id": "LR-121",
+    "title": "Extract Prisma persistence/transaction responsibilities behind small interfaces while preserving locks and semantics",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1291/#1293/#1297/#1299/#1302/#1306 extracted auth-session persistence. Remaining facade seams intersect open #1290/#1504 on prisma.service.ts; a fresh move-identity and exact-scope packet is needed after those PRs’ disposition.",
+    "sources": [
+      "plan-all929-table.md:117"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-123",
+    "title": "Activate a game-keyed server registry and route Baloot unchanged before adding another game",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#971 routes Baloot through a game-keyed registry, but durable game identity is not sealed. The LR-123B schema/storage boundary and its verification are not established; DB operations are owner-reserved.",
+    "sources": [
+      "plan-all929-table.md:118"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-125",
+    "title": "Consolidate obsolete text/hash verifiers while preserving consequential runtime, privacy, code-map and real-PG gates",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#976 was closed and the tracker explicitly requires a separately authorized re-slice. No exact obsolete verifier set or no-weakening proof has been agreed; do not remove broad classes of checks speculatively.",
+    "sources": [
+      "plan-all929-table.md:119"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-127",
+    "title": "Persist create-table settings per player account and restore them on the next table creation",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "DUPLICATE",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1450/#1454/#1459 merged the persistence/API/mobile client; compose them into create-table only after the spectator contract and active DFIX7 work on that view are resolved. This is the same remaining preference wiring as LR-116, not two PRs.",
+    "sources": [
+      "plan-all929-table.md:120"
+    ],
+    "raw_disposition": "DUPLICATE",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status DUPLICATE"
+  },
+  {
+    "id": "LR-128",
+    "title": "Use the replaced player’s selected level for substitute bots",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "The row’s earlier “replaced player selected level” is superseded/refined by #721 c6402158057 §10 and the owner index C8: table-level fallback plus opted-in behavior-profile imitation. The actual unfinished feature is LR-200; do not resurrect the old fixed-level rule.",
+    "sources": [
+      "plan-all929-table.md:121"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-129",
+    "title": "Invite players in-app to join a table; invitee joins via share link/session code and chooses an available seat",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1106/#1423 already supply invite-link domain/share code; the row also requires in-app delivery and joiner-chosen available seats. The seat and delivery contracts are not established; do not count another share-link core as completing the flow.",
+    "sources": [
+      "plan-all929-table.md:122"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-130",
+    "title": "Independent cross-model, read-only final architecture/code audit of the finished app; require a clean result",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "Owner launch rule in the tracker requires every non-gate High/Medium item complete and an independently clean final app audit. Numerous High rows remain unfinished, so a final audit now would not be that gate.",
+    "sources": [
+      "plan-all929-table.md:123"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-131",
+    "title": "Closed beta with 20–50 real players for 1–2 weeks; route every beta finding through Intake",
+    "deps": [
+      "LR-130"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "Closed beta requires a complete usable app and a clean independent final audit, then 20–50 real players for 1–2 weeks. Owner explicitly deferred device/closed testing until usability (c6471107869 item 18).",
+    "sources": [
+      "plan-all929-table.md:124"
+    ],
+    "raw_disposition": "READY-AFTER(LR-130)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-130"
+  },
+  {
+    "id": "LR-132",
+    "title": "Fulfill user data-access/export requests with a documented, evidenced workflow",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "OWNER-DECISION",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1064 provides a data-access/export foundation. Question for owner/counsel: is verified support-mediated access sufficient for the launch territories, or must the app offer another/self-service fulfilment path? Responsible operator, scope and sample evidence remain to be defined.",
+    "sources": [
+      "plan-all929-table.md:125"
+    ],
+    "raw_disposition": "OWNER-DECISION",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "OWNER-DECISION"
+  },
+  {
+    "id": "LR-133",
+    "title": "Establish privacy-reviewed mobile crash visibility and response",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "OWNER-RESERVED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1275 already selected and implemented sanitized, config-gated Crashlytics; the tracker’s telemetry selection is stale. Native Firebase configuration/secrets and real response evidence require owner-held provider configuration; do not claim crash visibility from dormant code.",
+    "sources": [
+      "plan-all929-table.md:126"
+    ],
+    "raw_disposition": "OWNER-RESERVED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "OWNER-RESERVED"
+  },
+  {
+    "id": "LR-134",
+    "title": "Acceptance: reconcile terms, actual in-app purchase behavior and store disclosures",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "OWNER-DECISION",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1061 terms conflict with the planned store/IAP launch. Question: approve revised bilingual terms matching the actual launch products/refund behavior, or defer enabling IAP until the existing terms and disclosures are reconciled? Final console and app evidence follows LR-044/LR-059.",
+    "sources": [
+      "plan-all929-table.md:127"
+    ],
+    "raw_disposition": "OWNER-DECISION",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "OWNER-DECISION"
+  },
+  {
+    "id": "LR-135",
+    "title": "Complete staging-run live checks and bind journey evidence to release tuple",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "The journey/device/build/config matrix needs a usable candidate and approved staging access. The LR-062/LR-135 tracker references are circular, so treat staging evidence as a joint sequence rather than waiting for each row to be fully Done first; #1103–#1142 are tooling, not pass/fail evidence.",
+    "sources": [
+      "plan-all929-table.md:128"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-137",
+    "title": "Move Prisma contracts/auth/OTP/users/session/profile responsibilities (P60; move-only, ≤2,000 lines per move PR)",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1241/#1255/#1257/#1268 moved major Prisma seams; P51b facade shrink remains in prisma.service.ts, a path edited by open #1290 and #1504. An exact fresh-main move proof is required.",
+    "sources": [
+      "plan-all929-table.md:129"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-139",
+    "title": "Move Prisma bot/runtime/drain and remaining helpers (P62; move-only, ≤2,000 lines per move PR)",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1286 P61 merged, but P62 bot/runtime/drain extraction touches the existing Prisma/start boundary occupied by both open PRs. The #1502 split is conditional and must not be duplicated.",
+    "sources": [
+      "plan-all929-table.md:130"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-141",
+    "title": "Move gateway bot fill/actions, teardown, start, ACK/replay, reconnect/owner/auth responsibilities (P64; move-only, ≤2,000 lines per move PR)",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1376–#1380 moved M76/M77 subsets, but gateway join/reconnect/action/replay remain. Both open PRs edit game.gateway.ts and related specs; no safe ≤400-line move is established yet.",
+    "sources": [
+      "plan-all929-table.md:131"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-153",
+    "title": "Restructure #780-related files; absorbs re-slices of LR-125/137–143",
+    "deps": [
+      "LR-137",
+      "LR-139",
+      "LR-141"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "The umbrella explicitly absorbs P51b/P62/P64. #1079/#1186/#1235–#1286/#1373–#1380 are partial moves; the remaining concrete moves are tracked once under those three rows.",
+    "sources": [
+      "plan-all929-table.md:132"
+    ],
+    "raw_disposition": "READY-AFTER(LR-137, LR-139, LR-141)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "already has task/claim: split-open.md"
+  },
+  {
+    "id": "LR-155",
+    "title": "Command descriptors replace the 14 handlers (wire unchanged)",
+    "deps": [
+      "LR-153"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1296/#1384 establish registry and room descriptor checks, but literal gateway handlers remain. Wiring them to descriptors follows the #780 restructure and must preserve transport/authority.",
+    "sources": [
+      "plan-all929-table.md:133"
+    ],
+    "raw_disposition": "READY-AFTER(LR-153)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-153"
+  },
+  {
+    "id": "LR-156",
+    "title": "Shrink root AGENTS.md below 32 KiB",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "ALREADY-DONE",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1453 completed the pinned root policy split; current main root AGENTS.md is below 32 KiB and references four active components. No additional split is needed for this row.",
+    "sources": [
+      "plan-all929-table.md:134"
+    ],
+    "raw_disposition": "ALREADY-DONE",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status ALREADY-DONE"
+  },
+  {
+    "id": "LR-157",
+    "title": "Restructure remaining files + mobile modules",
+    "deps": [
+      "LR-153"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "The tracker explicitly sequences remaining non-#780/mobile restructure after LR-153 and the chain. Existing module cards do not prove the remaining moves.",
+    "sources": [
+      "plan-all929-table.md:135"
+    ],
+    "raw_disposition": "READY-AFTER(LR-153)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-153"
+  },
+  {
+    "id": "LR-158",
+    "title": "Final composition: second fixture game passes with no platform edits",
+    "deps": [
+      "LR-157"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "The second fixture game composition requires LR-151 and the remaining LR-157 restructure; no production platform edits in the final fixture is the acceptance condition.",
+    "sources": [
+      "plan-all929-table.md:136"
+    ],
+    "raw_disposition": "READY-AFTER(LR-157)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-157"
+  },
+  {
+    "id": "LR-163",
+    "title": "Client compatibility and operations responses",
+    "deps": [
+      "LR-090"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1219/#1229/#1231/#1417 cover minimum-version/compatibility pieces. Maintenance and feature-disabled UI needs the live server operations-response contract; #1072 is still a dormant policy.",
+    "sources": [
+      "plan-all929-table.md:137"
+    ],
+    "raw_disposition": "READY-AFTER(LR-090)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-090"
+  },
+  {
+    "id": "LR-164",
+    "title": "Self-service account recovery",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "OWNER-RESERVED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1317/#1325/#1326/#1327/#1329 implement recovery core and the email provider/address are selected. Actual provider account setup/configuration and email delivery credentials remain owner-held; no production secret setup is implied.",
+    "sources": [
+      "plan-all929-table.md:138"
+    ],
+    "raw_disposition": "OWNER-RESERVED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "OWNER-RESERVED"
+  },
+  {
+    "id": "LR-166",
+    "title": "Production migrations and schema-drift gate",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "OWNER-RESERVED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1399 merged the CI schema-drift gate. Production migration execution and deployment database credentials remain owner-reserved; the deploy runbook cannot substitute for a real pre-deploy result.",
+    "sources": [
+      "plan-all929-table.md:140"
+    ],
+    "raw_disposition": "OWNER-RESERVED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "OWNER-RESERVED"
+  },
+  {
+    "id": "LR-170",
+    "title": "Launch path for owner-executed dual-control admin actions while only the owner admin exists",
+    "deps": [
+      "LR-026"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "Owner c6403037062 item 4 authorizes owner-only solo execution with audit; non-owner admins remain capability-gated. R1 starts the policy seam, but real route/session/audit wiring must follow S02.",
+    "sources": [
+      "plan-all929-table.md:141"
+    ],
+    "raw_disposition": "READY-AFTER(LR-026)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-026"
+  },
+  {
+    "id": "LR-171",
+    "title": "Operator account-deletion fulfilment workflow",
+    "deps": [
+      "LR-132",
+      "LR-038"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "Deletion fulfilment requires verified access-request workflow and privacy/retention controls. Actual deletion operations are separately owner-reserved; no production data action is planned.",
+    "sources": [
+      "plan-all929-table.md:142"
+    ],
+    "raw_disposition": "READY-AFTER(LR-132, LR-038)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-132"
+  },
+  {
+    "id": "LR-172",
+    "title": "Promotional push consent",
+    "deps": [
+      "LR-087",
+      "LR-047"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1313 implements device-local promotional consent. No complete backend registration/send path is established, so enforce opt-out when the S28/FCM delivery contracts exist.",
+    "sources": [
+      "plan-all929-table.md:143"
+    ],
+    "raw_disposition": "READY-AFTER(LR-087, LR-047)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-087"
+  },
+  {
+    "id": "LR-174",
+    "title": "Wire the Hokom Tani purchase-Ace timeout",
+    "deps": [
+      "LR-119"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1480 models the Hokom-tani/Sun timeout in the v1.4 round-two core, but live server purchase wiring is absent and #1290 owns the purchase persistence boundary. API11 then API12 are required before end-to-end behavior.",
+    "sources": [
+      "plan-all929-table.md:145"
+    ],
+    "raw_disposition": "READY-AFTER(LR-119)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-119"
+  },
+  {
+    "id": "LR-182",
+    "title": "JWT secret rotation and compromise runbook",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "OWNER-RESERVED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "JWT key rotation/compromise response involves secrets and production credentials and follows the LR-063 deployment/incident owner plan; no secrets are accessed in this analysis.",
+    "sources": [
+      "plan-all929-table.md:146"
+    ],
+    "raw_disposition": "OWNER-RESERVED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "OWNER-RESERVED"
+  },
+  {
+    "id": "LR-183",
+    "title": "Configure Railway graceful drain with staging evidence",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "OWNER-RESERVED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "Configuring Railway graceful drain and capturing staging evidence are Railway operations after LR-063; existing shutdown hooks do not establish the configuration.",
+    "sources": [
+      "plan-all929-table.md:147"
+    ],
+    "raw_disposition": "OWNER-RESERVED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "OWNER-RESERVED"
+  },
+  {
+    "id": "LR-184",
+    "title": "Document PostgreSQL connection budget and replica headroom",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "OWNER-RESERVED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "Actual PostgreSQL connection budget and replica headroom depend on provider ceiling and Railway/DB deployment inputs under LR-063. No production connection or credentials are inspected.",
+    "sources": [
+      "plan-all929-table.md:148"
+    ],
+    "raw_disposition": "OWNER-RESERVED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "OWNER-RESERVED"
+  },
+  {
+    "id": "LR-187",
+    "title": "Enforce WebSocket-only transport and realtime payload limits",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1279 makes WebSocket-only transport and #1276/#1277 bound inbound commands; outbound per-event cap values/contracts are not established and LR-063 remains open. Do not invent a numerical payload cap or silently truncate.",
+    "sources": [
+      "plan-all929-table.md:150"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-190",
+    "title": "Refresh mobile README and mark stale rules-version text historical",
+    "deps": [
+      "LR-130",
+      "LR-029"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1430 refreshed rules docs; historical Taqyeed audit/protocol files still need as-of labels. The tracker explicitly ties final release-doc reconciliation to LR-130 and rules-publication LR-029; no final-acceptance claim is made now.",
+    "sources": [
+      "plan-all929-table.md:151"
+    ],
+    "raw_disposition": "READY-AFTER(LR-130, LR-029)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-130"
+  },
+  {
+    "id": "LR-192",
+    "title": "Require explicit seat and team choice",
+    "deps": [
+      "LR-095"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "Seat/team choice must use the authoritative table’s actual flow; c6471776073 rejects forced random/grouping by entry source. #1075/#1178 do not implement the choice.",
+    "sources": [
+      "plan-all929-table.md:152"
+    ],
+    "raw_disposition": "READY-AFTER(LR-095)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-095"
+  },
+  {
+    "id": "LR-193",
+    "title": "End the hand immediately after resolved Taqyeed",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1470 adds a dormant immediate-end directive and #1498 adds dormant Qayd event candidates, but the complete confirmation/reveal/route/runtime coordinator remains absent. Do not mistake a dormant policy for an end-to-end hand ending.",
+    "sources": [
+      "plan-all929-table.md:153"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-194",
+    "title": "Apply owner-approved Sun Double precondition",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "ALREADY-DONE",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#921 implements Sun/Ashkal Double-only v1.4 ladders; #1448 gates Sun/Ashkal/Ashkal-tani using committed 99/100 score boundaries and covers bot options. The row’s prior Ashkal item was resolved in that merged implementation; activation remains separate.",
+    "sources": [
+      "plan-all929-table.md:154"
+    ],
+    "raw_disposition": "ALREADY-DONE",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status ALREADY-DONE"
+  },
+  {
+    "id": "LR-195",
+    "title": "Implement owner-approved Professional project challenge rules",
+    "deps": [
+      "pr:1523"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1469/#1473/#1476/#1477 supply professional claim/project cores and #1499 the protocol. Open #1523 supplies project intake and selected cards; API09b lay and API09c challenge follow before live completion.",
+    "sources": [
+      "plan-all929-table.md:155"
+    ],
+    "raw_disposition": "READY-AFTER(#1523)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "missing/unsupported machine or model tier"
+  },
+  {
+    "id": "LR-196",
+    "title": "Re-accept updated terms/privacy versions for existing accounts",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1444 shipped privacy-v3 re-acknowledgement; it explicitly does not add terms re-acceptance. A safe terms-version persistence/gate slice and its release/legal scope are not yet established; production privacy publication remains LR-061.",
+    "sources": [
+      "plan-all929-table.md:156"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-200",
+    "title": "Implement the substitute-bot behaviour profile under privacy and rules-version limits",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "OWNER-RESERVED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1444 merged BP-1 privacy-v3 code. The agreed next BP-2 (c6467338701/c6467588246) is the schema/cascade slice and requires deploying migrations and a real-PostgreSQL deletion test on a disposable DB; DB operations are owner-reserved by this task. Do not call the profile shipped; production privacy publication is a separate release gate.",
+    "sources": [
+      "plan-all929-table.md:158"
+    ],
+    "raw_disposition": "OWNER-RESERVED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "OWNER-RESERVED"
+  },
+  {
+    "id": "LR-201",
+    "title": "Retry Prisma/PostgreSQL 40P01 deadlocks in auth attempt-limit transactions",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "ALREADY-DONE",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1457 merged RT-40P01b auth attempt-limit deadlock retries after shared classifier #1433. The tracker still says packet-only.",
+    "sources": [
+      "plan-all929-table.md:159"
+    ],
+    "raw_disposition": "ALREADY-DONE",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status ALREADY-DONE"
+  },
+  {
+    "id": "LR-203",
+    "title": "Port card flight, slam gesture, and double-tap play",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "ALREADY-DONE",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1437 merged the card flight, slam gesture and double-tap slice on 2026-10-29; later design fidelity items are separate work.",
+    "sources": [
+      "plan-all929-table.md:160"
+    ],
+    "raw_disposition": "ALREADY-DONE",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status ALREADY-DONE"
+  },
+  {
+    "id": "LR-204",
+    "title": "Present authoritative hand results and hand history",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "ALREADY-DONE",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1439 merged authoritative hand result/history presentation; #1446 supplies the public result-sheet history API and #1501 ports the result layout.",
+    "sources": [
+      "plan-all929-table.md:161"
+    ],
+    "raw_disposition": "ALREADY-DONE",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status ALREADY-DONE"
+  },
+  {
+    "id": "LR-205",
+    "title": "Restyle authoritative purchase-prompt tiles",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "ALREADY-DONE",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1440 merged authoritative purchase-prompt styling; #1505 later adjusted buyer-seat contract and turn ring.",
+    "sources": [
+      "plan-all929-table.md:162"
+    ],
+    "raw_disposition": "ALREADY-DONE",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status ALREADY-DONE"
+  },
+  {
+    "id": "LR-207",
+    "title": "ROOM-START: auto-start 10 s (server time) after the 4th seat; the creator may start earlier; host transfer still applies",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "Open #1502 owns the ready-room deadline paths. The proposed R207 replacement is an alternative to that PR, not extra parallel work; its atomic P10 size/move proof and #1290 boundary are unresolved (c6526611999).",
+    "sources": [
+      "plan-all929-table.md:163"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-208",
+    "title": "A20-NOTIFY: fix lost private reconnect snapshot at the notify boundary",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "ALREADY-DONE",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1445 merged A20-NOTIFY boundary handling for oversized PostgreSQL notifications. The row’s “not started” status is stale.",
+    "sources": [
+      "plan-all929-table.md:164"
+    ],
+    "raw_disposition": "ALREADY-DONE",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status ALREADY-DONE"
+  },
+  {
+    "id": "LR-209",
+    "title": "DOCS-CONFLICT: update OWNER_DECISIONS_INDEX and stale records to the latest owner decisions (index stops at #721 c6396327067)",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1458 indexed decisions through its recorded cutoff, but later decisions were missing. The previously ready continuation is now actively assigned as impl-lr209b with its live two-file packet c6536613481; do not start a duplicate.",
+    "sources": [
+      "plan-all929-table.md:165"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-210",
+    "title": "LEAVE-PRIVATE: at unranked tables a leave records a loss only, with no −5",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "ALREADY-DONE",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1452 merged the unranked voluntary-leave loss with zero extra ranking penalty; the row still says not started.",
+    "sources": [
+      "plan-all929-table.md:166"
+    ],
+    "raw_disposition": "ALREADY-DONE",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status ALREADY-DONE"
+  },
+  {
+    "id": "LR-211",
+    "title": "VOICE: spoken calls from the owner’s design-file voice assets, plus a setting to choose which voices are used (location and scope need an agent proposal)",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1490 adds the owner’s approved 27 Najdi voice assets. Cue-to-voice playback waits on PROTO-03, which is not yet merged; the setting’s location/scope also needs the requested proposal. No voice playback or silent-Qayd completion is implied.",
+    "sources": [
+      "plan-all929-table.md:167"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-212",
+    "title": "Ranked coin-reward scale by level (Professional highest) for full games; agent proposal for owner approval",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "OWNER-DECISION",
+    "track": "",
+    "owner_decision": "",
+    "scope": "Owner requires Professional highest for full-game coin rewards but has not approved numeric amounts (c6471107869 item 11). Question: approve an agent-proposed per-level scale, or specify/amend a different scale? LR-035/LR-046 need not wait for coin values to implement non-reward eligibility.",
+    "sources": [
+      "plan-all929-table.md:168"
+    ],
+    "raw_disposition": "OWNER-DECISION",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "OWNER-DECISION"
+  },
+  {
+    "id": "LR-213",
+    "title": "GIFTS: full in-game gifts before launch (catalogue, coin cost, sender/receiver rules, server authority, display, moderation); #1442 must not merge as a «قريبًا» teaser",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "OWNER-DECISION",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1442/#1512 permit a temporary gifts teaser, not the full launch feature. Question: approve a concrete proposed gift catalogue, coin prices and sender/receiver/moderation rules, or specify/amend those values? Ledger/store foundations LR-043/LR-044 also remain incomplete.",
+    "sources": [
+      "plan-all929-table.md:169"
+    ],
+    "raw_disposition": "OWNER-DECISION",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "OWNER-DECISION"
+  },
+  {
+    "id": "LR-214",
+    "title": "DATA-02 match-record retention: 90 days of detail, then a summary; name scrub on deletion",
+    "deps": [
+      "LR-038"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "DATA-02’s 90-day match detail, summary and name-scrub behavior is decided (c6471107869 item 16). R2 stages only the retention decision; the actual durable transformation/deletion requires storage integration and owner-reserved DB operations.",
+    "sources": [
+      "plan-all929-table.md:170"
+    ],
+    "raw_disposition": "READY-AFTER(LR-038)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-038"
+  },
+  {
+    "id": "LR-215",
+    "title": "SEC-04 lane main-push evidence: the lanes are pull_request-only, so S30 cannot pass",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "OWNER-DECISION",
+    "track": "",
+    "owner_decision": "",
+    "scope": "The four SEC-04 lane workflows are pull_request-only; #1443 is a historical qualification, not current-main push evidence. Question: authorize narrowly scoped .github main-push lane wiring with exact-SHA checks, or agree an alternative explicit acceptance criterion? Owner requested a plain explanation (c6536101690).",
+    "sources": [
+      "plan-all929-table.md:171"
+    ],
+    "raw_disposition": "OWNER-DECISION",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "OWNER-DECISION"
+  },
+  {
+    "id": "LR-026",
+    "title": "Owner-solo approval policy",
+    "deps": [],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "~200–300",
+    "paths": [
+      "apps/api/src/platform/launch/admin-policy/README.md",
+      "apps/api/src/platform/launch/admin-policy/admin-capability-policy.spec.ts",
+      "apps/api/src/platform/launch/admin-policy/admin-capability-policy.ts"
+    ],
+    "paths_complete": true,
+    "status": "READY",
+    "track": "",
+    "owner_decision": "",
+    "scope": "Keep distinct-actor rule intact for normal two-person approval. Add a separate trusted OWNER-only decision requiring the exact capability; never grant other admins or wire an unauthenticated route. Audit persistence/live execution follow later.",
+    "sources": [
+      "plan-all929-table.md:24",
+      "plan-all929-table.md:50"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "already has task/claim: fix-conductor-noise.md"
+  },
+  {
+    "id": "LR-038",
+    "title": "Match-record retention decision",
+    "deps": [],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "~220–350",
+    "paths": [
+      "apps/api/src/platform/AGENTS.md",
+      "apps/api/src/platform/launch/privacy/match-record-retention-policy.spec.ts",
+      "apps/api/src/platform/launch/privacy/match-record-retention-policy.ts",
+      "apps/api/src/platform/module.json"
+    ],
+    "paths_complete": true,
+    "status": "READY",
+    "track": "",
+    "owner_decision": "",
+    "scope": "From trusted completion/deletion facts, classify detail retention versus summary and name-scrub at the owner’s 90-day boundary; fail closed on missing facts. No scheduler, schema, database operation, actual deletion or bot-profile expiry.",
+    "sources": [
+      "plan-all929-table.md:25",
+      "plan-all929-table.md:62"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "already has task/claim: impl-lr038.md"
+  },
+  {
+    "id": "LR-042",
+    "title": "Quick-play candidate compatibility",
+    "deps": [],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "~250–380",
+    "paths": [
+      "apps/api/src/platform/AGENTS.md",
+      "apps/api/src/platform/launch/matchmaking/README.md",
+      "apps/api/src/platform/launch/matchmaking/quick-play-candidate-policy.spec.ts",
+      "apps/api/src/platform/launch/matchmaking/quick-play-candidate-policy.ts",
+      "apps/api/src/platform/module.json"
+    ],
+    "paths_complete": true,
+    "status": "READY",
+    "track": "",
+    "owner_decision": "",
+    "scope": "A pure, fail-closed filter over server-owned room snapshots: open and pre-start, vacancy, matching selected level and game length. No matchmaking queue, room join, seat grouping, persistence or client-authoritative evidence.",
+    "sources": [
+      "plan-all929-table.md:26",
+      "plan-all929-table.md:64"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "already has task/claim: impl-lr042.md"
+  },
+  {
+    "id": "LR-093",
+    "title": "Spectator audience policy",
+    "deps": [],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "~220–350",
+    "paths": [
+      "apps/api/src/platform/AGENTS.md",
+      "apps/api/src/platform/launch/spectator/spectator-audience-policy.spec.ts",
+      "apps/api/src/platform/launch/spectator/spectator-audience-policy.ts",
+      "apps/api/src/platform/module.json"
+    ],
+    "paths_complete": true,
+    "status": "READY",
+    "track": "",
+    "owner_decision": "",
+    "scope": "From trusted room visibility, enabled setting and friendship-to-seated-player evidence, decide eligibility; deny missing data. No socket admission, hand projection or delivery until #780 boundary is ready.",
+    "sources": [
+      "plan-all929-table.md:27",
+      "plan-all929-table.md:100"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "already has task/claim: impl-lr093.md"
+  },
+  {
+    "id": "LR-165",
+    "title": "Mobile social-auth HTTP client",
+    "deps": [],
+    "machine": "sknana",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "~280–390",
+    "paths": [
+      "apps/mobile/lib/auth/AGENTS.md",
+      "apps/mobile/lib/auth/module.json",
+      "apps/mobile/lib/auth/social_auth_api_client.dart",
+      "apps/mobile/test/auth/social_auth_api_client_test.dart"
+    ],
+    "paths_complete": true,
+    "status": "READY",
+    "track": "",
+    "owner_decision": "",
+    "scope": "Match #1221 Google/Apple API fields and nonce contract; optional registration consent only as supplied. Use an isolated request/transport abstraction with diagnostics that redact identity token, raw nonce, authorization code and session tokens. No provider SDK, credentials, sign-in button or package change.",
+    "sources": [
+      "plan-all929-table.md:28",
+      "plan-all929-table.md:139"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "already has task/claim: conductor-lr-026b.md"
+  },
+  {
+    "id": "LR-173",
+    "title": "Interim SEC-04 lane trigger inventory",
+    "deps": [],
+    "machine": "khalidWorks",
+    "model_tier": "luna",
+    "risk": "low",
+    "est_lines": "~120–240",
+    "paths": [
+      "docs/architecture/CI_TARGET_INVENTORY.md",
+      "docs/architecture/CI_TARGET_INVENTORY_2026-10-31.md"
+    ],
+    "paths_complete": true,
+    "status": "READY",
+    "track": "",
+    "owner_decision": "",
+    "scope": "Record current R/H/S/U triggers, direct/indirect invocation and required-check identities at an explicit SHA, including PR-only/main-push limitation. Update index with a short continuation link; do not schedule jobs or claim final S33 coverage.",
+    "sources": [
+      "plan-all929-table.md:29",
+      "plan-all929-table.md:144"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "already has PR #1224 MERGED"
+  },
+  {
+    "id": "LR-185",
+    "title": "Use the approved yes/no chat age signal",
+    "deps": [],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "~160–280",
+    "paths": [
+      "apps/api/src/platform/launch/chat/README.md",
+      "apps/api/src/platform/launch/chat/chat-admission.spec.ts",
+      "apps/api/src/platform/launch/chat/chat-admission.ts"
+    ],
+    "paths_complete": true,
+    "status": "READY",
+    "track": "",
+    "owner_decision": "",
+    "scope": "Change only the existing pure eligible predicate/type and focused cases to require an authoritative true 13+ acknowledgement for sender and recipient; false/missing/malformed deny, no birth date or inferred age. Preserve pinned decide() and every other filter.",
+    "sources": [
+      "plan-all929-table.md:30",
+      "plan-all929-table.md:149"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "already has task/claim: fix-conductor-noise.md"
+  },
+  {
+    "id": "LR-199",
+    "title": "Per-player entry-source ranking evidence",
+    "deps": [],
+    "machine": "khalidWorks",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "~240–380",
+    "paths": [
+      "apps/api/src/platform/AGENTS.md",
+      "apps/api/src/platform/launch/ranking/README.md",
+      "apps/api/src/platform/launch/ranking/ranking-entry-source.spec.ts",
+      "apps/api/src/platform/launch/ranking/ranking-entry-source.ts",
+      "apps/api/src/platform/module.json"
+    ],
+    "paths_complete": true,
+    "status": "READY",
+    "track": "",
+    "owner_decision": "",
+    "scope": "Build trusted per-player ranked/unranked evidence from actual creator/quick-play/link-or-code source, table level and full-game mode; fail closed on unknown evidence. No rating or coin payout and no client-provided entitlement.",
+    "sources": [
+      "plan-all929-table.md:31",
+      "plan-all929-table.md:157"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "already has task/claim: impl-lr199.md"
+  },
+  {
+    "id": "LR-007",
+    "title": "S18b create/join compensation and session code",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "S18b1/2 #1205/#1209 and dormant PR-A #1447 merged; P07 PR-B must follow the bot-start boundary in the proposed LR-119 S06 split. #1290/#1506 still occupy relevant paths and the replacement/cost plan is not yet approved (c6525849120).",
+    "sources": [
+      "plan-all929-table.md:43"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-018",
+    "title": "S30 qualification and architecture record",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "OWNER-DECISION",
+    "track": "",
+    "owner_decision": "",
+    "scope": "S30 historical record #1443 is qualified for its stated SHA; current-main push evidence remains open. Question: should SEC-04 lanes gain a SHA-bound main-push trigger or should an explicitly agreed alternative evidence criterion replace it? Both require preserving the lane checks; owner requested an explanation (c6536101690), no answer yet.",
+    "sources": [
+      "plan-all929-table.md:44"
+    ],
+    "raw_disposition": "OWNER-DECISION",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "OWNER-DECISION"
+  },
+  {
+    "id": "LR-019",
+    "title": "S30a STAB verifier remainder",
+    "deps": [
+      "LR-018",
+      "pr:1500"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1451/#1456 are partial STAB pieces. S30 current evidence is open and #1500 is the unmerged move-identity prerequisite; P0 entry/fixture moves precede the stronger verifier. The parity runner #1516 has now merged, but that alone does not finish S30a.",
+    "sources": [
+      "plan-all929-table.md:45"
+    ],
+    "raw_disposition": "READY-AFTER(LR-018, #1500)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "already has PR #1451 MERGED"
+  },
+  {
+    "id": "LR-020",
+    "title": "S31 recovery qualification/release record",
+    "deps": [
+      "LR-019"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1494 merged the S31 record, but it explicitly says PENDING; final-mode STAB and its required recovery lanes are not complete. This is not an already-completed qualification.",
+    "sources": [
+      "plan-all929-table.md:46"
+    ],
+    "raw_disposition": "READY-AFTER(LR-019)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "already has task/claim: lr020-packet.md"
+  },
+  {
+    "id": "LR-021",
+    "title": "S32 README/final baseline ratchet",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1494 satisfies the amended S31-record prerequisite even while PENDING (c6489157165). The S32 test split must prove unchanged registrations and strict move identity; its candidate returned LOGIC=1487 (c6522130761), so the proposed ratchet is not yet safely executable.",
+    "sources": [
+      "plan-all929-table.md:47"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-022",
+    "title": "S33 X stress/final CI lane",
+    "deps": [
+      "LR-021"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "The S33 X/stress lane follows S32. Its final CI wiring may also need a separately authorized .github scope; the S32 prerequisite has not merged.",
+    "sources": [
+      "plan-all929-table.md:48"
+    ],
+    "raw_disposition": "READY-AFTER(LR-021)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "already has task/claim: opener-claims.md"
+  },
+  {
+    "id": "LR-025",
+    "title": "S01B MFA, credentials, sessions/guard",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1409/#1435 supply MFA enrollment and backup-code FK; main has AdminMfaGuard but no trusted adminPrincipal issuer or admin_session persistence (admin bootstrap specs assert those tables absent). A complete session/recovery packet and safe storage seam are still missing; this is not blocked merely by sensitivity.",
+    "sources": [
+      "plan-all929-table.md:49"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-027",
+    "title": "S03 web shell/separate service/private API boundary",
+    "deps": [
+      "LR-026"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#958/#1319 provide the manifest and shell, not an authenticated private API/service boundary. The first live protected admin surface depends on S02 and a trusted session; deploying the separate Railway service is owner-reserved.",
+    "sources": [
+      "plan-all929-table.md:51"
+    ],
+    "raw_disposition": "READY-AFTER(LR-026)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-026"
+  },
+  {
+    "id": "LR-028",
+    "title": "S04 IAP mapping and server validation",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1085 provides branded verified-purchase input, purchase records and a fake verifier, not Apple/Google verification. S02/S03 remain partial and real developer accounts/product IDs are not supplied (c6403037062 item 7); do not treat the fake as store validation.",
+    "sources": [
+      "plan-all929-table.md:52"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-029",
+    "title": "S17 rules publication/versioning and activation audit",
+    "deps": [
+      "LR-027"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1073 supplies dormant publication/audit core. Live authenticated publication/activation administration still needs the S02/S03 boundary; rules activation has its own completed-feature gate.",
+    "sources": [
+      "plan-all929-table.md:53"
+    ],
+    "raw_disposition": "READY-AFTER(LR-027)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-027"
+  },
+  {
+    "id": "LR-030",
+    "title": "S20 configurable rewards/economy controls",
+    "deps": [
+      "LR-076"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#938/#944 implement reward policy pieces; configurable live rewards require a balanced economy ledger plus values supplied through the admin flow. Do not invent award amounts.",
+    "sources": [
+      "plan-all929-table.md:54"
+    ],
+    "raw_disposition": "READY-AFTER(LR-076)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-076"
+  },
+  {
+    "id": "LR-031",
+    "title": "S21 cosmetics/Elaabha Plus entitlements",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "OWNER-DECISION",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#939/#985 supply entitlement policy only. Question: which benefits and launch items are Plus-only and which are available as standard catalogue purchases? Position A: approve a proposed Plus-only list; position B: amend/specify a different list. Actual catalog values and S04–S16 foundations are also outstanding (LR-098).",
+    "sources": [
+      "plan-all929-table.md:55"
+    ],
+    "raw_disposition": "OWNER-DECISION",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "OWNER-DECISION"
+  },
+  {
+    "id": "LR-032",
+    "title": "S22 moderation, sanctions, anti-cheat review/config",
+    "deps": [
+      "LR-026"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#947/#1338/#1340/#1411/#1415/#1418/#1421 supply policy and report/review pieces; durable protected sanction routes still need the trusted RBAC/maker-checker/audit boundary from S02.",
+    "sources": [
+      "plan-all929-table.md:56"
+    ],
+    "raw_disposition": "READY-AFTER(LR-026)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "already has PR #1421 MERGED"
+  },
+  {
+    "id": "LR-033",
+    "title": "S23 support/player report queue and email intake/config",
+    "deps": [
+      "LR-027"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#943/#1080 supply support queue/intake domain only. Authenticated configuration and live queue/email routes need S02/S03; the selected support address is already recorded in LR-053.",
+    "sources": [
+      "plan-all929-table.md:57"
+    ],
+    "raw_disposition": "READY-AFTER(LR-027)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-027"
+  },
+  {
+    "id": "LR-034",
+    "title": "S24 public-safe rooms/fenced force-release",
+    "deps": [
+      "LR-007",
+      "LR-207"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "S24 has no complete public-safe listing/force-release implementation in the tracker. It must operate behind #780 room/privacy fences and the ready-room start/ownership boundary, not guess from stale room state.",
+    "sources": [
+      "plan-all929-table.md:58"
+    ],
+    "raw_disposition": "READY-AFTER(LR-007, LR-207)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-007"
+  },
+  {
+    "id": "LR-035",
+    "title": "S25 ranking administration",
+    "deps": [
+      "LR-026",
+      "LR-199"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#946/#956 supply dormant ranking eligibility/season projection. Protected admin operations and per-player entry-source evidence remain; the separate coin scale decision is LR-212 and must not block the narrow eligibility policy R8.",
+    "sources": [
+      "plan-all929-table.md:59"
+    ],
+    "raw_disposition": "READY-AFTER(LR-026, LR-199)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-026"
+  },
+  {
+    "id": "LR-036",
+    "title": "S26 tournament administration",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#945/#1337 provide tournament visibility and schedule contracts, not the tournament engine or catalog needed for live administration. New tournament formats remain owner-reserved under platform AGENTS.md; no format is invented here.",
+    "sources": [
+      "plan-all929-table.md:60"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-037",
+    "title": "S27 referrals administration",
+    "deps": [
+      "LR-027"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "S27 has no referral implementation in the tracker; S02/S03 and an actual player-referral contract are missing. The latter must be defined before live admin routes; a merge of S03 alone does not supply it.",
+    "sources": [
+      "plan-all929-table.md:61"
+    ],
+    "raw_disposition": "READY-AFTER(LR-027)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-027"
+  },
+  {
+    "id": "LR-041",
+    "title": "B1 public profile/roster, own profile/avatar, legal/device-local parity",
+    "deps": [
+      "LR-099"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#942/#1070/#1081/#1248 already project and navigate profiles. Public-profile report/block and DM actions remain; LR-099 supplies those target contracts and reporting actions.",
+    "sources": [
+      "plan-all929-table.md:63"
+    ],
+    "raw_disposition": "READY-AFTER(LR-099)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-099"
+  },
+  {
+    "id": "LR-043",
+    "title": "C1 economy ledger, rewards/claims, wallet and streak UI",
+    "deps": [
+      "LR-076",
+      "LR-030"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#944/#1412/#1422/#1428/#1434 cover reward/pricing/redemption fragments; wallet, claims and streaks still require the balanced ledger and approved configuration. A zero-price redemption is not a complete economy.",
+    "sources": [
+      "plan-all929-table.md:65"
+    ],
+    "raw_disposition": "READY-AFTER(LR-076, LR-030)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-076"
+  },
+  {
+    "id": "LR-044",
+    "title": "C2 store/catalog, IAP, entitlements, cosmetics, refunds",
+    "deps": [
+      "LR-028",
+      "LR-082"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#778/#782/#796/#939 and #1085 contain catalogue/entitlement pieces; real store verification, approved product IDs, refund/ledger contracts and account setup remain. Store sandbox/account work is owner-held separately.",
+    "sources": [
+      "plan-all929-table.md:66"
+    ],
+    "raw_disposition": "READY-AFTER(LR-028, LR-082)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-028"
+  },
+  {
+    "id": "LR-045",
+    "title": "D1 table chat, emoji, report/block/mute, private messaging",
+    "deps": [
+      "LR-007",
+      "LR-032"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#941/#954/#984/#1105 provide admission/filter/safety domain, but live delivery/DM need the #780 private-delivery boundary and staff moderation route. LR-185 independently fixes the already-merged dormant age-policy contract.",
+    "sources": [
+      "plan-all929-table.md:67"
+    ],
+    "raw_disposition": "READY-AFTER(LR-007, LR-032)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-007"
+  },
+  {
+    "id": "LR-046",
+    "title": "E1 ranking/season UI and tournaments/weekend tournament",
+    "deps": [
+      "LR-035",
+      "LR-036"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#946/#956/#945 are eligibility/season/tournament projections, not ranking/tournament delivery. Tournament ranked status is undecided and defaults unranked; coin scale is LR-212. Do not infer tournament format or prize amounts.",
+    "sources": [
+      "plan-all929-table.md:68"
+    ],
+    "raw_disposition": "READY-AFTER(LR-035, LR-036)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-035"
+  },
+  {
+    "id": "LR-047",
+    "title": "F1 FCM, player security/session, and support tickets",
+    "deps": [
+      "LR-033",
+      "LR-087"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#940/#1221/#1256/#1243 supply pieces of push, auth and disclosure; notification delivery/support tickets need their server/admin contracts and provider configuration. LR-165 can independently implement its mobile HTTP client now.",
+    "sources": [
+      "plan-all929-table.md:69"
+    ],
+    "raw_disposition": "READY-AFTER(LR-033, LR-087)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-033"
+  },
+  {
+    "id": "LR-049",
+    "title": "Implement approved side-menu destinations and navigation",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1248 wires the profile destination only; other menu targets have to be chosen from the approved destination and navigation contracts. A working destination cannot be promised by adding an inert menu button.",
+    "sources": [
+      "plan-all929-table.md:70"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-050",
+    "title": "End-to-end help/support, share and physical-device checks",
+    "deps": [
+      "LR-033",
+      "LR-047"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "End-to-end support/share requires the S23 queue and ticket surface; physical-device acceptance also waits for a usable complete candidate (owner c6471107869 item 18).",
+    "sources": [
+      "plan-all929-table.md:71"
+    ],
+    "raw_disposition": "READY-AFTER(LR-033, LR-047)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-033"
+  },
+  {
+    "id": "LR-053",
+    "title": "Set actual support email/domain in admin and listing",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "DUPLICATE",
+    "track": "",
+    "owner_decision": "",
+    "scope": "The owner selected support@elaabha.app; the row explicitly assigns the remaining audited admin setting to LR-033 and listing submission to LR-060. No second address decision remains.",
+    "sources": [
+      "plan-all929-table.md:72"
+    ],
+    "raw_disposition": "DUPLICATE",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status DUPLICATE"
+  },
+  {
+    "id": "LR-059",
+    "title": "Apple/Google developer accounts, IAP products and sandbox verification",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "OWNER-RESERVED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "Apple/Google developer accounts, product identifiers, console credentials and sandbox purchase/restore/refund execution require owner account access. #1085 is a server-side foundation, not live store proof; c6403037062 item 7 defers actual accounts/products.",
+    "sources": [
+      "plan-all929-table.md:73"
+    ],
+    "raw_disposition": "OWNER-RESERVED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "OWNER-RESERVED"
+  },
+  {
+    "id": "LR-060",
+    "title": "Arabic/English store listing, age/content/privacy/support declarations",
+    "deps": [
+      "LR-061",
+      "LR-059"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#820/#855/#1180/#1184 supply draft listing and 13+ material. Final console age/privacy/audience choices, screenshots and reconciled product disclosures are still required; submission is owner-held.",
+    "sources": [
+      "plan-all929-table.md:74"
+    ],
+    "raw_disposition": "READY-AFTER(LR-061, LR-059)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-061"
+  },
+  {
+    "id": "LR-061",
+    "title": "Publish terms/privacy/retention disclosures",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "OWNER-RESERVED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1444 merged privacy-v3 copy and re-acknowledgement code. Actual bilingual legal-site production publication and verified rollout remain deployment operations; terms/store reconciliation is LR-134 and must not be claimed published by a merge.",
+    "sources": [
+      "plan-all929-table.md:75"
+    ],
+    "raw_disposition": "OWNER-RESERVED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "OWNER-RESERVED"
+  },
+  {
+    "id": "LR-062",
+    "title": "Staging acceptance, latency measurement, live smoke (journey-by-journey evidence)",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1103/#1114/#1119/#1142 provide offline/read-only smoke tooling and #1252 wakelock; named journey and device evidence requires a usable complete build and approved staging access (c6471107869 item 18).",
+    "sources": [
+      "plan-all929-table.md:76"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-063",
+    "title": "Production environment/deployment readiness (execution separately authorized)",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "OWNER-RESERVED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "Production/Railway environment creation, credentials and deployment require explicit execution authorization and the final LR-106 GO tuple. No production work is proposed.",
+    "sources": [
+      "plan-all929-table.md:77"
+    ],
+    "raw_disposition": "OWNER-RESERVED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "OWNER-RESERVED"
+  },
+  {
+    "id": "LR-064",
+    "title": "Monitoring, alerting, backups and restore drill",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "OWNER-RESERVED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1099/#1110/#1113 provide offline evidence checkers. Provisioning B2/Railway backups and keys, an offline copy and a production-like restore drill are owner-operated infrastructure/DB operations (LR-105).",
+    "sources": [
+      "plan-all929-table.md:78"
+    ],
+    "raw_disposition": "OWNER-RESERVED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "OWNER-RESERVED"
+  },
+  {
+    "id": "LR-065",
+    "title": "Signed mobile builds and production live acceptance",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "OWNER-RESERVED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "Signed builds and live production acceptance require owner-held signing material, TestFlight/store accounts, exact release tuple and production execution (LR-102/LR-106). #1455 adds a build workflow, not release acceptance.",
+    "sources": [
+      "plan-all929-table.md:79"
+    ],
+    "raw_disposition": "OWNER-RESERVED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "OWNER-RESERVED"
+  },
+  {
+    "id": "LR-073",
+    "title": "S05 purchase ledger",
+    "deps": [
+      "LR-028",
+      "LR-026"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1085 already records store purchase/grants and handles duplicate transactions, contrary to the tracker’s “not started”; the full audited finance ledger still depends on real S04 validation and S02 audit. This is code work, not a ban on money-sensitive tasks.",
+    "sources": [
+      "plan-all929-table.md:80"
+    ],
+    "raw_disposition": "READY-AFTER(LR-028, LR-026)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-028"
+  },
+  {
+    "id": "LR-074",
+    "title": "S06 subscriptions",
+    "deps": [
+      "LR-073"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1085 can hold dated Plus grants, but full subscription lifecycle and store renewal events are not established. S06 follows the purchase ledger; no account or credential is assumed.",
+    "sources": [
+      "plan-all929-table.md:81"
+    ],
+    "raw_disposition": "READY-AFTER(LR-073)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-073"
+  },
+  {
+    "id": "LR-075",
+    "title": "S07 refunds and clawback",
+    "deps": [
+      "LR-073",
+      "LR-074"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1085 has applyRefund/applyRevoke for purchase grants, but does not establish complete store-event reconciliation and coin clawback. S07 requires S05/S06; do not count the partial method as full refunds.",
+    "sources": [
+      "plan-all929-table.md:82"
+    ],
+    "raw_disposition": "READY-AFTER(LR-073, LR-074)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-073"
+  },
+  {
+    "id": "LR-076",
+    "title": "S08 currency liability and balanced ledger",
+    "deps": [
+      "LR-073",
+      "LR-074",
+      "LR-075"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "Balanced currency liability ledger S08 follows the purchase, subscription and refund foundations in the tracker. Existing #1428 coin redemption is not a balanced financial ledger.",
+    "sources": [
+      "plan-all929-table.md:83"
+    ],
+    "raw_disposition": "READY-AFTER(LR-073, LR-074, LR-075)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-073"
+  },
+  {
+    "id": "LR-077",
+    "title": "S09 reconciliation",
+    "deps": [
+      "LR-076"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "S09 store reconciliation needs the S05–S08 ledgers plus actual settlement inputs; #1085 purchase records alone do not reconcile store statements.",
+    "sources": [
+      "plan-all929-table.md:84"
+    ],
+    "raw_disposition": "READY-AFTER(LR-076)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-076"
+  },
+  {
+    "id": "LR-078",
+    "title": "S10 finance reports",
+    "deps": [
+      "LR-077"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "S10 finance reports need the balanced and reconciled ledger (S08–S09); the #1066 Zoho monthly-summary helper is not a complete finance report.",
+    "sources": [
+      "plan-all929-table.md:85"
+    ],
+    "raw_disposition": "READY-AFTER(LR-077)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-077"
+  },
+  {
+    "id": "LR-079",
+    "title": "S11 VAT threshold monitor",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "BLOCKED",
+    "track": "",
+    "owner_decision": "",
+    "scope": "Owner selected SAR 375,000 rolling 12-month VAT threshold and 80%/95% alerts in admin plan c6071637219; accountant taxable-base input remains missing, and S08–S10 are incomplete. Do not fabricate the taxable base.",
+    "sources": [
+      "plan-all929-table.md:86"
+    ],
+    "raw_disposition": "BLOCKED",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "row status BLOCKED"
+  },
+  {
+    "id": "LR-080",
+    "title": "S12 Zoho summary sync",
+    "deps": [
+      "LR-078"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1066 provides a Zoho monthly-summary/fake-client slice. Full sync needs S08–S10 reconciled data and owner-provided Zoho access; do not treat the fake as a successful external sync.",
+    "sources": [
+      "plan-all929-table.md:87"
+    ],
+    "raw_disposition": "READY-AFTER(LR-078)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-078"
+  },
+  {
+    "id": "LR-081",
+    "title": "S13 cost export",
+    "deps": [
+      "LR-078"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "S13 cost export is listed as not started and depends on the S08–S10 accounting/reporting model. No input schema or live export is established by #1066.",
+    "sources": [
+      "plan-all929-table.md:88"
+    ],
+    "raw_disposition": "READY-AFTER(LR-078)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-078"
+  },
+  {
+    "id": "LR-082",
+    "title": "S14 price catalogue",
+    "deps": [],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "OWNER-DECISION",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1412 already supplies store-pricing core, although the tracker says S14 not started. Question: which initial items/Plus benefits and price values should be published? Position A: approve the agents’ concrete catalogue proposal; position B: modify/specify the item list and prices. No numeric prices are assumed (LR-098).",
+    "sources": [
+      "plan-all929-table.md:89"
+    ],
+    "raw_disposition": "OWNER-DECISION",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "OWNER-DECISION"
+  },
+  {
+    "id": "LR-083",
+    "title": "S15 promo codes",
+    "deps": [
+      "LR-082",
+      "LR-076"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "Promo code redemption needs the approved price catalogue and balanced ledger; there is no evidence #1412 alone implements promos or their accounting.",
+    "sources": [
+      "plan-all929-table.md:90"
+    ],
+    "raw_disposition": "READY-AFTER(LR-082, LR-076)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-082"
+  },
+  {
+    "id": "LR-084",
+    "title": "S16 manual compensation",
+    "deps": [
+      "LR-076",
+      "LR-026"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "Manual compensation needs a balanced ledger plus owner-solo/maker-checker and immutable audit. It is allowed money-sensitive work with sol/high review once those foundations merge.",
+    "sources": [
+      "plan-all929-table.md:91"
+    ],
+    "raw_disposition": "READY-AFTER(LR-076, LR-026)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-076"
+  },
+  {
+    "id": "LR-085",
+    "title": "S18 speed and timer tables",
+    "deps": [
+      "LR-029"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#948 supplies speed configuration and #1472/#1503 supply v1.4 speed policy/sealing; S18 admin publication and control still depend on S17 and must not activate an incomplete rules version.",
+    "sources": [
+      "plan-all929-table.md:92"
+    ],
+    "raw_disposition": "READY-AFTER(LR-029)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-029"
+  },
+  {
+    "id": "LR-086",
+    "title": "S19 bot administration",
+    "deps": [
+      "LR-029"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1095 supplies bot-admin repository-interface core. Live configuration needs rules publication and an approved, safe bot contract; v1.4 behavior is separately tracked by LR-118.",
+    "sources": [
+      "plan-all929-table.md:93"
+    ],
+    "raw_disposition": "READY-AFTER(LR-029)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-029"
+  },
+  {
+    "id": "LR-087",
+    "title": "S28 push administration",
+    "deps": [
+      "LR-027"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1090/#940 provide campaign/envelope cores, not protected admin routes or actual provider delivery. S02/S03 and approved FCM policy are prerequisites.",
+    "sources": [
+      "plan-all929-table.md:94"
+    ],
+    "raw_disposition": "READY-AFTER(LR-027)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-027"
+  },
+  {
+    "id": "LR-088",
+    "title": "S29 analytics administration",
+    "deps": [
+      "LR-027"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1094 supplies analytics-admin domain only. Authenticated admin wiring and privacy controls remain dependent on S02/S03.",
+    "sources": [
+      "plan-all929-table.md:95"
+    ],
+    "raw_disposition": "READY-AFTER(LR-027)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-027"
+  },
+  {
+    "id": "LR-089",
+    "title": "S31 content administration",
+    "deps": [
+      "LR-027"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1089 supplies content-administration core only. Protected routes/service separation and the approved content policy remain.",
+    "sources": [
+      "plan-all929-table.md:96"
+    ],
+    "raw_disposition": "READY-AFTER(LR-027)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-027"
+  },
+  {
+    "id": "LR-090",
+    "title": "S32 maintenance and kill switches",
+    "deps": [
+      "LR-027"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1072 defines maintenance/kill-switch policy in isolation. It is not wired to authoritative room admission or the admin service; complete S02/S03 first.",
+    "sources": [
+      "plan-all929-table.md:97"
+    ],
+    "raw_disposition": "READY-AFTER(LR-027)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-027"
+  },
+  {
+    "id": "LR-091",
+    "title": "S33 health and restore verification",
+    "deps": [
+      "LR-027"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1096/#955 supply health/restore-verification records; protected admin view and operations/restore evidence remain, with actual restore DB operations owner-reserved.",
+    "sources": [
+      "plan-all929-table.md:98"
+    ],
+    "raw_disposition": "READY-AFTER(LR-027)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-027"
+  },
+  {
+    "id": "LR-092",
+    "title": "S34 launch acceptance administration",
+    "deps": [
+      "LR-038",
+      "LR-089",
+      "LR-090",
+      "LR-091"
+    ],
+    "machine": "",
+    "model_tier": "",
+    "risk": "",
+    "est_lines": "",
+    "paths": [],
+    "paths_complete": false,
+    "status": "READY_AFTER",
+    "track": "",
+    "owner_decision": "",
+    "scope": "#1097 supplies launch-acceptance domain core; S34 requires completed S30–S33 and actual release evidence, which do not exist yet.",
+    "sources": [
+      "plan-all929-table.md:99"
+    ],
+    "raw_disposition": "READY-AFTER(LR-038, LR-089, LR-090, LR-091)",
+    "snapshot_at": "2026-10-31T00:47:00Z",
+    "priority": 3,
+    "admission": "dependency not MERGED: LR-038"
+  },
+  {
+    "id": "LR-127C2",
+    "title": "Restore account create-table preferences",
+    "deps": [
+      "DFIX7-CREATE",
+      "unresolved:DFIX7-CREATE; @LR-093/LR-094 room/spectator contracts"
+    ],
+    "machine": "sknana",
+    "model_tier": "sol",
+    "risk": "high",
+    "est_lines": "250–400",
+    "paths": [],
+    "paths_complete": false,
+    "status": "HELD",
+    "track": "TIER2:app",
+    "owner_decision": "N",
+    "scope": "Compose the existing preferences client with validated session refresh and restore/save server-owned speed and spectator selections; preserve conflicts and disabled states.",
+    "sources": [
+      "plan100-final.md:70",
+      "plan-extra-table.md:17"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 3,
+    "admission": "row status HELD"
+  },
+  {
+    "id": "LR-209-FOLLOW-UP",
+    "title": "Index later recorded owner decisions",
+    "deps": [],
+    "machine": "khalidWorks",
+    "model_tier": "luna",
+    "risk": "low",
+    "est_lines": "0",
+    "paths": [
+      "docs/decisions/OWNER_DECISIONS_INDEX.md",
+      "docs/decisions/OWNER_DECISIONS_INDEX_2026-10-30.md"
+    ],
+    "paths_complete": true,
+    "status": "READY",
+    "track": "TIER2:decisions",
+    "owner_decision": "N",
+    "scope": "Add a bounded continuation for verified decision-bearing #721 comments after #1458’s cutoff through c6513178426, preserving later supersession and unresolved questions.",
+    "sources": [
+      "plan100-final.md:71",
+      "plan-extra-table.md:18"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 3,
+    "admission": "already has task/claim: impl-lr209b.md"
+  },
+  {
+    "id": "LR-190-A",
+    "title": "Mark historical Taqyeed records",
+    "deps": [
+      "unresolved:LR-130 final audit; @LR-029 rules publication"
+    ],
+    "machine": "khalidWorks",
+    "model_tier": "luna",
+    "risk": "low",
+    "est_lines": "0",
+    "paths": [
+      "docs/taqyeed/TAQYEED_AUDIT_001.md",
+      "docs/taqyeed/TAQYEED_BACKEND_PROTOCOL_001.md"
+    ],
+    "paths_complete": true,
+    "status": "HELD",
+    "track": "TIER2:docs",
+    "owner_decision": "N",
+    "scope": "Add historical/as-of labels to the old audit and backend protocol documents without rewriting evidence or deciding rules.",
+    "sources": [
+      "plan100-final.md:72",
+      "plan-extra-table.md:19"
+    ],
+    "raw_disposition": "",
+    "snapshot_at": "2026-10-30T22:31:00Z",
+    "priority": 3,
+    "admission": "row status HELD"
+  }
+]

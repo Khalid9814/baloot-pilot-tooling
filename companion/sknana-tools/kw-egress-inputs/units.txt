@@ -1,0 +1,23 @@
+# /home/khalid/.config/systemd/user/baloot-link-sshd.service
+[Unit]
+Description=Baloot sknana link sshd (user-level, 192.168.100.100:2222; config ~/.baloot-link-sshd/sshd_config, unchanged)
+After=network-online.target
+
+[Service]
+ExecStart=/usr/sbin/sshd -D -E /home/khalid/.baloot-link-sshd/sshd.log -f /home/khalid/.baloot-link-sshd/sshd_config
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=default.target
+
+# /home/khalid/.config/systemd/user/baloot-proxy-relay.service
+[Unit]
+Description=Baloot sknana internet failover relay (127.0.0.1:3128, reached via ssh -L only)
+[Service]
+WorkingDirectory=/home/khalid/work/codex-tasks/proxy-relay
+ExecStart=/usr/bin/node relay.js
+Restart=always
+RestartSec=10
+[Install]
+WantedBy=default.target

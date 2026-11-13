@@ -32,69 +32,190 @@ def pilot_runtime_member(path):
                  (len(parts)>2 and parts[1]=='cloud' and parts[2] not in {'system.md','pool'}))))
 
 
+BUNDLE_SCHEMA=1
+# Non-Python helpers/data and late imports are explicit: an installed package
+# with the same name must never substitute for a missing captured dependency.
+BUNDLE_REQUIRED=tuple('codex-tasks/devtools/'+name for name in (
+    'gate_dart_inputs.py','mainsync.py','workflow_composites.py','workflow_classification.py',
+    'flutter_machine.py','wt.py','gate_import_refs.cjs','gate_workflow_refs.cjs',
+    'gate_dart_refs.dart','trailer-grandfathered.json'))+('codex-tasks/localci/lane_workflow.py',)
+
+
+def check_bundle(stage):
+    from landing import check_companions
+    for name in BUNDLE_REQUIRED:
+        path=Path(stage)/name
+        if path.is_symlink() or not path.is_file():raise ValueError('missing tooling bundle dependency: '+name)
+    if not isinstance(json.loads((Path(stage)/'codex-tasks/devtools/trailer-grandfathered.json').read_bytes()),dict):
+        raise ValueError('invalid tooling bundle data: trailer-grandfathered.json')
+    check_companions(Path(stage))
+
+
+def validate_bundle(contents, modes=None, types=None):
+    """Use the landing dependency/API gate on precisely the captured wire bytes."""
+    with tempfile.TemporaryDirectory(prefix='ap3-bundle-check-') as temporary:
+        stage=Path(temporary)
+        for name,raw in contents.items():
+            member=Path(name)
+            if member.is_absolute() or '..' in member.parts or not member.parts:
+                raise ValueError('unsafe code member: '+name)
+            if (types or {}).get(name,'file')!='file':
+                # Executable dependency closure must not escape this private view.
+                if name.startswith('codex-tasks/devtools/'):
+                    raise ValueError('symlinked tooling dependency: '+name)
+                continue
+            path=stage/member;path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_bytes(raw);path.chmod((modes or {}).get(name,0o644))
+        check_bundle(stage)
+
+
+def _layout(root,dest,contents,modes,types):
+    """Deterministic installed view, including every runtime alias and directory."""
+    import posixpath
+    rows={};data={}
+    for name,raw in contents.items():
+        member=Path(name)
+        if (member.is_absolute() or '..' in member.parts or len(member.parts)<2 or
+                member.parts[0] not in ('baloot-autopilot3','codex-tasks')):
+            raise ValueError('unsafe code member: '+name)
+        kind=types.get(name,'file')
+        if kind=='symlink':
+            target=os.fsdecode(raw)
+            if target.startswith('/home/khalid/work/'):target=target[len('/home/khalid/work/'):]
+            elif not target.startswith('/'):target=posixpath.normpath(str(member.parent/target))
+            else:raise ValueError('generation symlink points outside source inventory')
+            if target not in contents and not any(n.startswith(target.rstrip('/')+'/') for n in contents):
+                raise ValueError('unmanaged generation symlink target: '+name+' -> '+target)
+            rows[name]=dict(type='symlink',target=str(dest/target));continue
+        if kind!='file':raise ValueError('unsupported generation member type')
+        if name.endswith(('.py','.sh')) or name.endswith('/git'):
+            try:
+                text=raw.decode()
+                # Build canonical inputs from relative names so materializing
+                # this verifier cannot rewrite its own verification constants.
+                for relative in ('baloot-autopilot3','codex-tasks/devtools','codex-tasks/conductor','codex-tasks/localci'):
+                    old='/home/khalid/work'+'/'+relative
+                    text=re.sub(re.escape(old)+r"(?!/(?:baloot-state|baloot-runs|baloot-log\.txt)(?:[/\"' ]|$))",lambda _:str(dest/relative),text)
+                raw=text.encode()
+            except UnicodeError:pass
+        rows[name]=dict(type='file',mode=modes.get(name,0o755 if name.endswith('.sh') or name.endswith('/git') else 0o644)&~0o222,
+                        sha256=hashlib.sha256(raw).hexdigest());data[name]=raw
+    links={ 'baloot-autopilot3/'+n:str(root/'baloot-autopilot3'/n) for n in (*RUNTIME_DIRS,*RUNTIME_FILES)}
+    links.update({'baloot-autopilot3/autoreview/'+n:str(root/'baloot-autopilot3/autoreview'/n)
+                  for n in ('done','logs','fullcheck','attempts','failed','autoreview.log')})
+    links.update({'baloot-autopilot3/autoreview/cloud/'+n:str(root/'baloot-autopilot3/autoreview/cloud'/n)
+                  for n in ('busy','deferred','uncertain','results','deployments','dispatch.log','dispatch-outcomes.jsonl')})
+    links.update({'codex-tasks/'+n:str(root/'codex-tasks'/n) for n in (*COMPANION_RUNTIME,*COMPANION_OUTPUT_DIRS)})
+    for name,target in links.items():
+        if name in contents:raise ValueError('runtime member in code generation: '+name)
+        rows[name]=dict(type='symlink',target=target)
+    for name in list(rows):
+        for parent in Path(name).parents:
+            if parent==Path('.'):continue
+            key=parent.as_posix()
+            if key in rows and rows[key]['type']!='directory':raise ValueError('overlapping generation member: '+key)
+            rows[key]=dict(type='directory',mode=0o555)
+    return rows,data
+
+
+def _inventory(path):
+    import stat
+    result={}
+    for parent,dirs,files in os.walk(path,followlinks=False):
+        for name in dirs+files:
+            member=Path(parent)/name;relative=member.relative_to(path).as_posix()
+            if relative=='generation.json':continue
+            st=member.lstat()
+            if stat.S_ISLNK(st.st_mode):row=dict(type='symlink',target=os.readlink(member))
+            elif stat.S_ISDIR(st.st_mode):row=dict(type='directory',mode=stat.S_IMODE(st.st_mode))
+            elif stat.S_ISREG(st.st_mode):row=dict(type='file',mode=stat.S_IMODE(st.st_mode),sha256=hashlib.sha256(member.read_bytes()).hexdigest())
+            else:raise ValueError('unsupported installed generation member: '+relative)
+            result[relative]=row
+    return result
+
+
+def verify_generation(root,path,generation,commit,manifest_sha256=None):
+    """Re-derive installed bytes from the independently content-bound source."""
+    import base64,stat
+    root=Path(root);path=Path(path)
+    if (not re.fullmatch('[0-9a-f]{64}',generation) or not re.fullmatch('[0-9a-f]{40}',commit) or
+            path.parent!=root/'codex-tasks/.ap3-generations' or path.name!=generation or path.is_symlink() or
+            path.parent.is_symlink() or not path.is_dir()):raise ValueError('invalid generation pointer')
+    metadata=path/'generation.json'
+    if metadata.is_symlink() or stat.S_IMODE(metadata.stat().st_mode)!=0o444 or stat.S_IMODE(path.stat().st_mode)!=0o555:
+        raise ValueError('immutable generation metadata mode/type differs')
+    raw=metadata.read_bytes()
+    if manifest_sha256 is not None and hashlib.sha256(raw).hexdigest()!=manifest_sha256:
+        raise ValueError('immutable generation manifest corrupted')
+    record=json.loads(raw)
+    if (set(record)!={'version','generation','commit','modes','types','source','originals'} or
+            record.get('version')!=2 or record.get('commit')!=commit or record.get('generation')!=generation):
+        raise ValueError('immutable generation identity differs; resync required')
+    actual=_inventory(path)
+    contents={}
+    # Source hashes are recomputed, including original bytes for rewritten files.
+    # Editing both installed bytes and the local manifest cannot preserve identity.
+    for name,row in record['source'].items():
+        member=Path(name)
+        if member.is_absolute() or '..' in member.parts:raise ValueError('unsafe source manifest member')
+        target=path/name
+        if name in record['originals']:value=base64.b64decode(record['originals'][name],validate=True)
+        else:
+            if actual.get(name,{}).get('type')!='file':raise ValueError('immutable generation member type differs')
+            value=target.read_bytes()
+        if hashlib.sha256(value).hexdigest()!=row:raise ValueError('immutable generation corrupted: '+name)
+        contents[name]=value
+    if generation_identity(contents,commit,record['modes'],record['types'])!=generation:
+        raise ValueError('immutable generation source identity differs')
+    expected,installed=_layout(root,path,contents,record['modes'],record['types'])
+    originals={n:base64.b64encode(value).decode() for n,value in contents.items()
+               if record['types'].get(n)=='symlink' or installed.get(n)!=value}
+    if record['originals']!=originals:raise ValueError('immutable generation manifest differs')
+    if actual!=expected:raise ValueError('immutable generation corrupted: content/type/mode inventory differs')
+    return path
+
+
 def materialize(root,contents,commit,modes=None,types=None):
+    import base64
     root=Path(root);base=root/'codex-tasks/.ap3-generations';base.mkdir(parents=True,exist_ok=True)
+    if base.is_symlink():raise ValueError('symlink generation directory')
     if not re.fullmatch('[0-9a-f]{40}',commit):raise ValueError('full source commit required')
-    identity=generation_identity(contents,commit,modes,types)
-    dest=base/identity
+    validate_bundle(contents,modes,types)
+    identity=generation_identity(contents,commit,modes,types);dest=base/identity
+    rows,data=_layout(root,dest,contents,modes or {},types or {})
     if not dest.exists():
         stage=Path(tempfile.mkdtemp(prefix='.generation-',dir=base))
         try:
-            # Absolute code references are installed as generation-local paths;
-            # mutable state/runs/log/locks remain explicitly host-owned aliases.
-            for name,raw in contents.items():
+            for name,row in rows.items():
                 path=stage/name;path.parent.mkdir(parents=True,exist_ok=True)
-                if name.endswith(('.py','.sh')) or name.endswith('/git'):
-                    try:
-                        text=raw.decode()
-                        for old in ('/home/khalid/work/baloot-autopilot3','/home/khalid/work/codex-tasks/devtools','/home/khalid/work/codex-tasks/conductor','/home/khalid/work/codex-tasks/localci'):
-                            relative=old.removeprefix('/home/khalid/work/')
-                            text=re.sub(re.escape(old)+r'(?!/(?:baloot-state|baloot-runs|baloot-log\.txt)(?:[/\"\' ]|$))',lambda _:str(dest/relative),text)
-                        raw=text.encode()
-                    except UnicodeError:pass
-                if (types or {}).get(name)=='symlink':
-                    import posixpath
-                    target=os.fsdecode(raw)
-                    if target.startswith('/home/khalid/work/'):target=target[len('/home/khalid/work/'):]
-                    elif not target.startswith('/'):target=posixpath.normpath(str(Path(name).parent/target))
-                    else:raise ValueError('generation symlink points outside source inventory')
-                    if target not in contents and not any(n.startswith(target.rstrip('/')+'/') for n in contents):raise ValueError('unmanaged generation symlink target: '+name+' -> '+target)
-                    path.symlink_to(dest/target);continue
-                path.write_bytes(raw);path.chmod((modes or {}).get(name,0o755 if name.endswith('.sh') or name.endswith('/git') else 0o644))
-            pilot=stage/'baloot-autopilot3';pilot.mkdir(exist_ok=True)
-            for name in (*RUNTIME_DIRS,*RUNTIME_FILES):
-                path=pilot/name
-                path.parent.mkdir(parents=True,exist_ok=True)
-                if path.exists() or path.is_symlink():path.unlink()
-                path.symlink_to(root/'baloot-autopilot3'/name)
-            for name in ('done','logs','fullcheck','attempts','failed','autoreview.log'):
-                path=pilot/'autoreview'/name;path.parent.mkdir(parents=True,exist_ok=True)
-                if not path.exists():path.symlink_to(root/'baloot-autopilot3/autoreview'/name)
-            cloud=pilot/'autoreview/cloud';cloud.mkdir(parents=True,exist_ok=True)
-            for name in ('busy','deferred','uncertain','results','deployments','dispatch.log','dispatch-outcomes.jsonl'):
-                path=cloud/name
-                if not path.exists():path.symlink_to(root/'baloot-autopilot3/autoreview/cloud'/name)
-            for name in (*COMPANION_RUNTIME,*COMPANION_OUTPUT_DIRS):
-                path=stage/'codex-tasks'/name;path.parent.mkdir(parents=True,exist_ok=True)
-                if not path.exists():path.symlink_to(root/'codex-tasks'/name)
-            links={str(path.relative_to(stage)):os.readlink(path) for path in stage.rglob('*') if path.is_symlink()}
-            hashes={str(path.relative_to(stage)):hashlib.sha256(path.read_bytes()).hexdigest() for path in stage.rglob('*') if path.is_file() and not path.is_symlink()}
-            save(stage/'generation.json',dict(generation=identity,commit=commit,files=hashes,links=links))
-            os.rename(stage,dest)
+                if row['type']=='directory':path.mkdir(exist_ok=True)
+                elif row['type']=='symlink':path.symlink_to(row['target'])
+                else:path.write_bytes(data[name]);path.chmod(row['mode'])
+            record=dict(version=2,generation=identity,commit=commit,modes=modes or {},types=types or {},
+                        source={n:hashlib.sha256(raw).hexdigest() for n,raw in contents.items()},
+                        originals={n:base64.b64encode(raw).decode() for n,raw in contents.items()
+                                   if (types or {}).get(n)=='symlink' or data.get(n)!=raw})
+            save(stage/'generation.json',record);(stage/'generation.json').chmod(0o444)
+            for name,row in sorted(rows.items(),key=lambda item:len(Path(item[0]).parts),reverse=True):
+                if row['type']=='directory':(stage/name).chmod(0o555)
+            stage.chmod(0o555);os.rename(stage,dest)
         finally:
-            if stage.exists():shutil.rmtree(stage)
-    # Verify the installed generation before switching; never rewrite a retained one.
-    record=json.loads((dest/'generation.json').read_text())
-    if record['commit']!=commit or any((dest/name).is_symlink() or hashlib.sha256((dest/name).read_bytes()).hexdigest()!=digest for name,digest in record['files'].items()) or any(not (dest/name).is_symlink() or os.readlink(dest/name)!=target for name,target in record.get('links',{}).items()):raise ValueError('immutable generation corrupted')
-    save(root/'codex-tasks/.ap3-current.json',dict(generation=identity,path=str(dest),commit=commit))
+            if stage.exists():
+                for parent,_,_ in os.walk(stage,followlinks=False):Path(parent).chmod(0o755)
+                shutil.rmtree(stage)
+    verify_generation(root,dest,identity,commit)
+    save(root/'codex-tasks/.ap3-current.json',dict(generation=identity,path=str(dest),commit=commit,
+        manifest_sha256=hashlib.sha256((dest/'generation.json').read_bytes()).hexdigest()))
     return dest
 
+
 def pinned(root):
-    root=Path(root);row=json.loads((root/'codex-tasks/.ap3-current.json').read_text());path=Path(row['path'])
-    if path.parent!=root/'codex-tasks/.ap3-generations' or path.name!=row['generation']:raise ValueError('invalid generation pointer')
-    record=json.loads((path/'generation.json').read_text())
-    if record['commit']!=row['commit'] or record['generation']!=row['generation'] or any((path/name).is_symlink() or hashlib.sha256((path/name).read_bytes()).hexdigest()!=value for name,value in record['files'].items()) or any(not (path/name).is_symlink() or os.readlink(path/name)!=target for name,target in record.get('links',{}).items()):raise ValueError('immutable generation corrupted')
-    return path
+    root=Path(root);pointer=root/'codex-tasks/.ap3-current.json'
+    if pointer.is_symlink():raise ValueError('symlink generation pointer')
+    row=json.loads(pointer.read_text())
+    if not re.fullmatch('[0-9a-f]{64}',str(row.get('manifest_sha256',''))):
+        raise ValueError('unbound generation pointer; resync required')
+    return verify_generation(root,Path(row['path']),row['generation'],row['commit'],row['manifest_sha256'])
 
 def source_payload(root, *, commit=None, readonly=False, pilot=None, tasks=None, qualified=False):
     """Same source inventory as the wire packer; no state, locks or runtime files."""

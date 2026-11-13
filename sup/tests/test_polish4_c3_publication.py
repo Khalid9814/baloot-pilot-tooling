@@ -86,9 +86,11 @@ class Publication(unittest.TestCase):
         from code_generation import materialize,pinned
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);src=root/'source';(src/'sup').mkdir(parents=True);(src/'prep.sh').write_text('old');(src/'sup/helper.py').write_text('old helper')
-            first=materialize(root,{'baloot-autopilot3/prep.sh':b'old','baloot-autopilot3/sup/helper.py':b'old helper'},'a'*40)
+            from sup.tests.test_audit8_b4_sync import generation_fixture
+            contents,modes,types=generation_fixture(root,{'baloot-autopilot3/prep.sh':b'old','baloot-autopilot3/sup/helper.py':b'old helper'})
+            first=materialize(root,contents,'a'*40,modes,types)
             worker=pinned(root)
-            materialize(root,{'baloot-autopilot3/prep.sh':b'new','baloot-autopilot3/sup/helper.py':b'new helper'},'b'*40)
+            materialize(root,dict(contents,**{'baloot-autopilot3/prep.sh':b'new','baloot-autopilot3/sup/helper.py':b'new helper'}),'b'*40,modes,types)
             self.assertEqual((worker/'baloot-autopilot3/sup/helper.py').read_text(),'old helper');self.assertNotEqual(worker,pinned(root));self.assertTrue(first.exists())
 
     def test_G102_fresh_generation_and_revision_success_required(self):

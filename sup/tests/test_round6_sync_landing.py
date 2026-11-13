@@ -56,7 +56,9 @@ class WorkerMaterialize(unittest.TestCase):
         import code_generation as code
         with tempfile.TemporaryDirectory() as d:
             root=Path(d)
-            gen=code.materialize(root,{'baloot-autopilot3/prep.sh':b'echo qualified\n'},'a'*40)
+            from sup.tests.test_audit8_b4_sync import generation_fixture
+            contents,modes,types=generation_fixture(root,{'baloot-autopilot3/prep.sh':b'echo qualified\n'})
+            gen=code.materialize(root,contents,'a'*40,modes,types)
             for name in (*code.RUNTIME_DIRS,*code.RUNTIME_FILES):
                 link=gen/'baloot-autopilot3'/name
                 self.assertTrue(link.is_symlink(),name)
@@ -64,6 +66,7 @@ class WorkerMaterialize(unittest.TestCase):
             for name in (*code.COMPANION_RUNTIME,*code.COMPANION_OUTPUT_DIRS):
                 self.assertEqual((gen/'codex-tasks'/name).readlink(),root/'codex-tasks'/name)
             self.assertEqual(code.pinned(root),gen)
+            (gen/'baloot-autopilot3').chmod(0o755)
             link=gen/'baloot-autopilot3/baloot-state';link.unlink();link.symlink_to(root/'foreign-state')
             with self.assertRaisesRegex(ValueError,'corrupted'):code.pinned(root)
 

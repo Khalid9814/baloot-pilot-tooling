@@ -32,6 +32,8 @@ class ManagedSync(unittest.TestCase):
         for name in ('baloot-autopilot3/prep.sh', 'codex-tasks/devtools/gate.py',
                      'codex-tasks/devtools/gate_dart_refs.dart', 'codex-tasks/heavy.sh'):
             (self.remote/name).write_text('new code')
+        from sup.tests.test_audit8_b4_sync import bundle_fixture
+        for root in (self.remote,self.local):bundle_fixture(root)
         source_root=self.remote
         subprocess.run(['git','init','-q',str(source_root)],check=True)
         subprocess.run(['git','-C',str(source_root),'add','.'],check=True)

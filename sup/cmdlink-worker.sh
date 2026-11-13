@@ -107,9 +107,11 @@ if mode == 'pack':
             result=subprocess.run(args,capture_output=True,text=True)
             if result.returncode==0 and __import__('re').fullmatch('[0-9a-f]{40}',result.stdout.strip()):commit=result.stdout.strip();break
         if commit is None:raise ValueError('source tooling commit unavailable')
-    for info in entries.values():info['source_commit']=commit
+    for info in entries.values():info.update(source_commit=commit,bundle_schema=1)
     if not all(p in entries for p in REQUIRED):
         raise ValueError('incomplete manifest: missing required runtime member')
+    from code_generation import validate_bundle
+    validate_bundle(contents, {n:r['mode'] for n,r in entries.items()}, {n:r['type'] for n,r in entries.items()})
     with tarfile.open(fileobj=sys.stdout.buffer, mode='w|') as archive:
         manifest = json.dumps(entries, sort_keys=True).encode()
         item = tarfile.TarInfo('manifest.json'); item.size = len(manifest)
@@ -150,10 +152,29 @@ elif mode == 'install':
         for name, info in entries.items():
             if not valid_name(name) or info['type'] not in ('file','symlink') or type(info['mode']) is not int:
                 raise ValueError('unsafe manifest member')
+            if info.get('bundle_schema')!=1:raise ValueError('incompatible tooling bundle schema')
             data = archive.extractfile(name).read()
             if hashlib.sha256(data).hexdigest() != info['sha256']:
                 raise ValueError('manifest hash mismatch: '+name)
             contents[name] = data
+        # Validate the complete captured bundle BEFORE mutating any host code,
+        # managed journal, or active pointer. A partial install retains the old bundle.
+        with tempfile.TemporaryDirectory(prefix='ap3-incoming-') as check:
+            check=Path(check)
+            for name,data in contents.items():
+                if entries[name]['type']!='file':
+                    if name.startswith('codex-tasks/devtools/'):raise ValueError('symlinked tooling dependency')
+                    continue
+                path=check/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(data)
+            # Run the shared landing check inside the existing kernel boundary,
+            # including the checker imports. Bootstrap needs no installed helper.
+            command=['bash',str(check/'baloot-autopilot3/sup/test-isolated.sh'),'python3',
+                     str(check/'baloot-autopilot3/sup/test-network-filter.py'),'python3','-B','-c',
+                     'import sys;from pathlib import Path;sys.path.insert(0,sys.argv[1]+"/baloot-autopilot3/sup");from code_generation import check_bundle;check_bundle(Path(sys.argv[1]))',str(check)]
+            env=dict(os.environ,PILOT_TREE=str(check/'baloot-autopilot3'),PILOT_TEST_TOOLS_ROOT=str(check/'codex-tasks'))
+            for key in ('GIT_DIR','GIT_WORK_TREE','PYTHONPATH','PYTHONHOME','PILOT_TEST_ROOT','PILOT_TEST_LOG_DIR'):
+                env.pop(key,None)
+            subprocess.run(command,env=env,check=True,timeout=120)
         retired = set(previous) - set(entries)
         for name in set(entries) | retired:
             path = root/name
@@ -341,10 +362,13 @@ ap3_sync_step() {
 }
 
 ap3_sync_result() {
-  local status=$1 requested_pr=${2:-} state=${d%/codex-tasks}/baloot-autopilot3/baloot-state generation helper result rc reason=${AP3_SYNC_REASON:-}
+  local requested_status=$1 status=$1 requested_pr=${2:-} state=${d%/codex-tasks}/baloot-autopilot3/baloot-state generation helper result rc reason=${AP3_SYNC_REASON:-}
   helper=${d%/codex-tasks}/baloot-autopilot3/sup/sync_result.py
   [ -f "$helper" ] || { echo "sync receipt helper missing: $helper" >&2; return 1; }
-  generation=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["generation"])' "$d/.ap3-current.json" 2>/dev/null) || generation=unknown
+  generation=$(python3 -c 'import sys;from pathlib import Path;root=Path(sys.argv[1]);sys.path.insert(0,str(root/"baloot-autopilot3/sup"));from code_generation import pinned;print(pinned(root).name)' "${d%/codex-tasks}" 2>/dev/null) || {
+    generation=unknown
+    if [ "$status" = ok ]; then status=failed; reason='code generation integrity verification failed'; fi
+  }
   if [ -n "${3:-}" ]; then result=$(python3 "$helper" publish "$state" "$status" "$generation" "$reason" "$requested_pr" "$3" "$4" "$5") || return 1
   elif [ -n "$requested_pr" ]; then result=$(python3 "$helper" publish "$state" "$status" "$generation" "$reason" "$requested_pr") || return 1
   else result=$(python3 "$helper" publish "$state" "$status" "$generation" "$reason") || return 1; fi
@@ -358,6 +382,7 @@ ap3_sync_result() {
       echo 'SYNC-VERIFY OK'
     else echo 'SYNC-DEFERRED: transport complete; authority remains unresolved'; fi
   fi
+  [ "$requested_status" != ok ] || [ "$status" = ok ] || return 1
   return "$rc"
 }
 
@@ -368,7 +393,7 @@ ap3_exact_state() {
   local state=${d%/codex-tasks}/baloot-autopilot3/baloot-state helper=${d%/codex-tasks}/baloot-autopilot3/sup/sync_result.py
   remote_cmd=$(ap3_command python3 "$helper" export-exact "$state" "$pr" "$revision" "$generation")
   ap3_remote "$remote_cmd" > "$manifest" || return 1
-  python3 "$helper" install-exact "$state" "$manifest" "$pr" "$revision" "$generation"
+  BALOOT_HOST=sknana python3 "$helper" install-exact "$state" "$manifest" "$pr" "$revision" "$generation"
 }
 
 ap3_release_sync() (
@@ -593,10 +618,8 @@ run_handler() {  # $1 = full command line
       echo "wrapper: $(head -2 $c | tail -1)"; ls -l $c $c.real
       ;;
     sync-devtools)
-      # copy ONE allowlisted devtools file from khalidWorks (exact names only), keep a backup
-      case "$2" in post_packet.py|overlap-stacks.json|gate_slots.py|gate.py|gate_test_inputs.py|gate_import_refs.cjs|trailer-grandfathered.json|heavy_receipts.py|overlap-claim-paths.json|overlap-retired-claims.json|overlap-released-paths.json|overlapcheck.py|overlap_claim_paths.py|overlap_retirements.py) ;; *) echo "REFUSED: file not allowlisted"; return;; esac
-      cp "$d/devtools/$2" "$d/devtools/$2.bak-$(date -u +%H%M%S)" 2>/dev/null
-      $SCP "$R:$d/devtools/$2" "$d/devtools/$2.new" && mv "$d/devtools/$2.new" "$d/devtools/$2" && sha256sum "$d/devtools/$2"
+      # Coupled gate APIs are published only as one validated generation.
+      ap3_sync_code
       ;;
     *) echo "REFUSED: not in allowlist (status | tail <task> | kill-task <task> | win-procs | restart-dc | sync-task <task> | ping | sync-devtools <file> | install-relay-failover | queue | dequeue <task> | heavy-log <job-id> | sync-doc <file>)";;
   esac

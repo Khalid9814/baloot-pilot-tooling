@@ -364,6 +364,10 @@ def install(state,incoming,baseline,exact_pr=None):
                 save(checked_member(state,state/('ALERTS-state-record-'+sha(name.encode())+'.json'),'record alert'),alert)
                 print('STATE-RECORD quarantined: '+name+'; '+alert['reason'],file=sys.stderr)
             if exact_pr is not None:current=dict(current,files=dict(current['files'],**current.get('authority',{})))
+            custody_status=None
+            if exact_pr is not None:
+                from claim_identity import reconcile_exact_custody
+                custody_status=reconcile_exact_custody(state,exact_pr,incoming.get('release_custody'),os.environ.get('BALOOT_HOST','khalidWorks'))
             def owned(name):
                 # A local (including legacy) custody marker cannot veto a
                 # central epoch update. Keep conflict checks and revision hashes
@@ -436,6 +440,7 @@ def install(state,incoming,baseline,exact_pr=None):
                          pending_deletions=sorted((set(previous.get('pending_deletions',[]))|set(incoming.get('deleted',[])))-acknowledged),
                          expected_hashes=expected,installed_hashes=dict({n:r['sha256'] for n,r in observed.items()},
                              **{n:observed.get(n,{}).get('sha256') for n in expected}))
+            if custody_status is not None:receipt['custody']=custody_status
             if exact_pr is not None and previous.get('peer'):
                 updates={n:expected[n] for n in acknowledged}
                 receipt['peer']=dict(previous['peer'],deferred=[n for n in previous['peer'].get('deferred',[]) if n not in acknowledged],

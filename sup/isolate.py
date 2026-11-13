@@ -23,8 +23,9 @@ from contextlib import ExitStack
 _generation_root=Path(__file__).resolve().parents[2]
 _generation_pointer=_generation_root/'codex-tasks/.ap3-current.json'
 if __name__=='__main__' and _generation_pointer.is_file() and '.ap3-generations' not in Path(__file__).parts:
-    _generation=json.loads(_generation_pointer.read_text())
-    os.execv(sys.executable,[sys.executable,str(Path(_generation['path'])/'baloot-autopilot3/sup/isolate.py'),*sys.argv[1:]])
+    from code_generation import pinned
+    _generation=pinned(_generation_root)
+    os.execv(sys.executable,[sys.executable,str(_generation/'baloot-autopilot3/sup/isolate.py'),*sys.argv[1:]])
 from isolation_policy import configuration, digest, sandbox, BWRAP_FLAGS, outer_arguments, surface, verify_git_config
 from isolation_flows import configure as configure_flow, FLOWS
 from isolation_proxy import Proxy

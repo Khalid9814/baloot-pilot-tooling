@@ -59,6 +59,17 @@ fi
 # claimant cannot appear between the worker check and the label replacement.
 exec 8> "${S%/baloot-state}/.prep-claim.lock"; flock -w 30 8 || { echo 'prep claim lock timeout; release deferred' >&2; exit 3; }
 exec 7> "$S/.claimlock.mutex"; flock -w 30 7 || { echo 'claim mutex timeout; release deferred' >&2; exit 3; }
+# Reconcile positively dead central custody under both release locks. Unknown
+# identities and unproved remote liveness retain their hold for the next attempt.
+python3 - "$S" "$pr" "${S%/baloot-state}/sup" <<'CUSTODY' || exit 3
+import sys
+sys.path.insert(0,sys.argv[3])
+from claim_identity import custody_observation,retire_observed
+observed=custody_observation(sys.argv[1],sys.argv[2])
+if observed['present'] and retire_observed(sys.argv[1],sys.argv[2],observed) is None:
+    print('active-or-unknown-custody; release deferred; retry with fresh identity/death proof',file=sys.stderr)
+    sys.exit(1)
+CUSTODY
 if [ -e "$S/claimlock-$pr" ] || [ -s "$S/working-$pr" ] ||
    grep -qx "$pr" "$S/sknana-working.txt" 2>/dev/null; then
   echo "PR #$pr has a worker/claim; release refused" >&2; exit 3

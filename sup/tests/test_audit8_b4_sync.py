@@ -3,11 +3,41 @@ import os
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from sup import lesson_index as li
 
 SOURCE = Path(os.environ.get('B4_CMDLINK', str(Path(__file__).resolve().parents[1] / 'cmdlink-worker.sh')))
+
+def bundle_fixture(root):
+    """Small valid dependency bundle; the real landing checker runs unchanged."""
+    sup=Path(__file__).resolve().parents[1]
+    if str(sup) not in sys.path:sys.path.insert(0,str(sup))
+    from sup import landing
+    for name in ('code_generation.py','pr_lifecycle.py','landing.py','test-isolated.sh','test-network-filter.py','claim_identity.py'):
+        target=root/'baloot-autopilot3/sup'/name
+        target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes((sup/name).read_bytes())
+    for name in landing.REQUIRED:
+        target=root/'codex-tasks/devtools'/name;target.parent.mkdir(parents=True,exist_ok=True)
+        target.write_text('# valid fixture companion '+name+'\n')
+    from sup.code_generation import BUNDLE_REQUIRED
+    for name in BUNDLE_REQUIRED:
+        target=root/name;target.parent.mkdir(parents=True,exist_ok=True)
+        if not target.exists():target.write_text('{}' if name.endswith('.json') else '# fixture dependency\n')
+    (root/'codex-tasks/devtools/gate_speed.py').write_text(
+        'def client_or_docs_only(changed): return False\n'
+        'def area_skip(specs, changed, selection_error): return 0\n'
+        'def preexisting_on_main(spec, repo, timeout, task, root): return False\n')
+
+
+def generation_fixture(root, extras):
+    from code_generation import source_payload
+    bundle_fixture(root/'source')
+    contents,_,modes,types=source_payload(root/'source',commit='a'*40)
+    contents.update(extras)
+    return contents,modes,types
+
 
 class SyncTests(unittest.TestCase):
     def fixture(self,p):
@@ -30,6 +60,7 @@ class SyncTests(unittest.TestCase):
         root=p/'remote'
         for rel in ('baloot-autopilot3/prep.sh','baloot-autopilot3/hooks/prepare-commit-msg','baloot-autopilot3/units/worker.service','baloot-autopilot3/sup/git-bin/git','codex-tasks/devtools/gate.py','codex-tasks/devtools/gate_dart_refs.dart','codex-tasks/devtools/gate_import_refs.cjs','codex-tasks/devtools/lib-docs.mjs','codex-tasks/heavy.sh'):
             f=root/rel;f.parent.mkdir(parents=True,exist_ok=True);f.write_text('fixture '+rel)
+        bundle_fixture(root)
         (root/'baloot-autopilot3/baloot-state/focus-only.txt').write_text('SAFE')
         (p/'bin').mkdir()
         (p/'bin/ssh').write_text('''#!/bin/bash

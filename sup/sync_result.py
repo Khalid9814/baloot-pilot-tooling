@@ -145,8 +145,9 @@ def authority_code():
     return hashlib.sha256(Path(state_generation.__file__).read_bytes()).hexdigest()
 
 def check_exact_code(state,manifest,generation):
-    pointer=Path(state).parent.parent/'codex-tasks/.ap3-current.json'
-    installed=json.loads(pointer.read_text())['generation']
+    from code_generation import pinned
+    try:installed=pinned(Path(state).parent.parent).name
+    except (OSError,ValueError,KeyError,TypeError) as exc:raise ValueError('code generation mismatch: integrity verification failed: '+str(exc)) from exc
     if installed!=generation or manifest['code_generation']!=generation:
         raise ValueError('code generation mismatch: requested='+generation+' worker='+installed+' central='+manifest['code_generation'])
     if authority_code()!=manifest['authority_code']:
@@ -155,10 +156,16 @@ def check_exact_code(state,manifest,generation):
 def export_exact(state,pr,requested_revision,generation):
     from code_generation import source_generation
     from state_generation import snapshot,pr_revision,revision
+    from claim_identity import custody_observation,retire_observed
     current=source_generation(Path(state).parent.parent)['generation']
     if current!=generation:raise ValueError('central code generation mismatch: requested='+generation+' central='+current)
     with (Path(state)/'.claimlock.mutex').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
+        central_custody=custody_observation(state,pr)
+        if central_custody['present']:
+            # Positive-death central reconciliation precedes the worker pull;
+            # otherwise stale markers on both hosts would veto each other.
+            retire_observed(state,pr,central_custody)
         record=snapshot(state);actual=pr_revision(record,pr)
         if actual!=requested_revision:raise ValueError('central PR revision mismatch: requested='+requested_revision+' central='+actual)
         files=authority_files(record,pr)
@@ -170,7 +177,8 @@ def export_exact(state,pr,requested_revision,generation):
                 if hashlib.sha256(raw).hexdigest()!=row['sha256']:raise ValueError('central authority changed: '+name)
                 row['data']=base64.b64encode(raw).decode()
         return dict(version=1,files=files,revision=revision(files),pr=str(pr),requested_revision=requested_revision,
-                    code_generation=generation,authority_code=authority_code())
+                    code_generation=generation,authority_code=authority_code(),
+                    release_custody=custody_observation(state,pr))
 
 def install_exact(state,manifest,pr,requested_revision,generation):
     from state_generation import snapshot,pr_revision,install
@@ -211,7 +219,9 @@ def _publish_locked(state,status,generation,reason='',pr=None,requested_revision
             status='failed';reason=str(exc)
     deferred,installation=outstanding(state)
     if status=='ok':deferred=sorted(set(deferred)|authority_drift(record,installation))
-    installation={k:v for k,v in installation.items() if k in ('attempt','deferred','pending_deletions','expected_hashes','installed_hashes','peer')}
+    installation={k:v for k,v in installation.items() if k in ('attempt','deferred','pending_deletions','expected_hashes','installed_hashes','peer','custody')}
+    if status=='failed' and installation.get('custody',{}).get('status') not in (None,'none','retired-stale-custody'):
+        reason+='; custody='+installation['custody']['status']+'; retry exact sync with fresh identity/death proof'
     if status=='ok' and relevant(deferred,pr if requested_revision is not None else None):
         status='deferred';reason='transport complete; authority unresolved: '+', '.join(deferred)
     prs={m[1] for n in record['files'] if (m:=re.search(r'(?:evidence|guidance|fixcount|owner-continue)-([0-9]+)',n))}
@@ -242,5 +252,6 @@ if __name__=='__main__':
         state,path,pr,requested_revision,generation=sys.argv[2:]
         install_exact(state,json.loads(Path(path).read_text()),pr,requested_revision,generation)
     elif sys.argv[1]=='verify':
-        state=Path(sys.argv[2]);row=json.loads((state/'sync-result.json').read_text());generation=(state.parent.parent/'codex-tasks/.ap3-current.json')
-        current=json.loads(generation.read_text())['generation'];print('SYNC-EXACT OK' if success(row,current,sys.argv[4],sys.argv[3]) else 'SYNC-EXACT REFUSED');sys.exit(0 if success(row,current,sys.argv[4],sys.argv[3]) else 1)
+        from code_generation import pinned
+        state=Path(sys.argv[2]);row=json.loads((state/'sync-result.json').read_text())
+        current=pinned(state.parent.parent).name;print('SYNC-EXACT OK' if success(row,current,sys.argv[4],sys.argv[3]) else 'SYNC-EXACT REFUSED');sys.exit(0 if success(row,current,sys.argv[4],sys.argv[3]) else 1)

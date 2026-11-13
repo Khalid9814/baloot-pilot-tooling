@@ -76,7 +76,8 @@ class Prep(unittest.TestCase):
         for phrase in ('fix: address merge-slot findings', 'chore: finish preparation for merge', 'fix: address pre-push hook findings'):
             with self.subTest(phrase=phrase):
                 line = next(x for x in source.splitlines() if phrase in x)
-                r = self.shell(function('commit_repair')+'\nfixpr=7; adopt=7\n'+line+'\necho GATE_RAN\n')
+                # Preserve the publisher call site's function return context.
+                r = self.shell(function('commit_repair')+'\ncommit_attempt() {\nfixpr=7; adopt=7\n'+line+'\necho GATE_RAN\n}\ncommit_attempt\n')
                 self.assertNotIn('GATE_RAN', r.stdout)
                 self.assertEqual((self.repo / 'source').read_text(), 'completed repair\n')
                 self.assertIn('source', self.shell('git diff --cached --name-only').stdout)

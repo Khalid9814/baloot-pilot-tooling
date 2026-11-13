@@ -415,7 +415,7 @@ gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/p
         prep = (ROOT / 'prep.sh').read_text()
         self.assertIn('author_selfcheck "${fixpr:-${adopt:-${newpr:-}}}" || return 1', prep)
         self.assertIn('author_selfcheck "$pr" || return 1', prep)
-        self.assertIn('author_selfcheck "" || exit 0', prep)
+        self.assertIn('author_selfcheck "" || return 0', prep)
         self.assertIn('nochange_prelaunch "$fixpr" "$br"', prep)
         self.assertIn('nochange_record_round "$fixpr" "$br"', prep)
 

@@ -129,13 +129,17 @@ la_load_pr 7
         code=function('task_lease')+'\n'+function('packet_branches')+'''
 TASK_LEASE_RECORD=$(task_lease reserve khalidWorks $$ < .autopilot/task-packet.md) || exit 1
 git(){ if [ "$1" = fetch ]; then printf '%s\\n' "$@" > "$W/fetched"; else command git "$@"; fi; }
-gh(){ printf '%s\\n' "$@" > "$W/created"; echo https://github.com/owner/repo/pull/7; }
+gh(){
+  if [ "$2" = list ]; then printf '%s\\n' "$@" > "$W/looked-up"; return 0; fi
+  printf '%s\\n' "$@" > "$W/created"; echo https://github.com/owner/repo/pull/7
+}
 bail(){ echo "$*" >&2; exit 1; }
 PRIO_FILE=""; PRIO_LABEL=""
 '''+checkout+'\n'+create
         p=self.sh(code)
         self.assertEqual(p.returncode,0,p.stderr)
         self.assertEqual(self.git('branch','--show-current'),'codex/agreed-task')
+        self.assertIn('--head',(self.root/'work/looked-up').read_text().splitlines())
         args=(self.root/'work/created').read_text().splitlines()
         self.assertEqual(args[args.index('--base')+1],'release/test')
         packet.write_text('TASK_CODE: OLDER-TASK\n')

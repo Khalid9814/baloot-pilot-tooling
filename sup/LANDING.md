@@ -558,3 +558,41 @@ a new dry-run. Historical marker-only packet-ok files are intentionally refused;
 run a fresh packet dry-run or record explicit supervisor acceptance before
 admission. A central retry envelope keeps its receipt bound to original packet
 bytes while effective prerequisite checks use the verified added metadata.
+
+## Batch 1 unit 4 recovery notes
+
+The isolation grammar requires distro package `python3-pyparsing` (qualified with
+3.1.1); selftest checks the import explicitly before its historical cases.
+Initial plan PR jobs retain `baloot-state/initial-publications/<slice>.json` and
+the original task lease/run until PR/head reconciliation and lock binding finish.
+Do not remove these records or their retained runs during cleanup. The original
+prep slot resumes its job through current authority, agreement, scope and normal
+commit/gate/push checks; unrelated tasks receive no shared roadmap patch.
+Agreement finalization reuses validated exact outputs and assents. Comment
+allocation has a retained unique operation marker and paginated reconciliation;
+uncertain PATCH responses require exact readback. Never manually rename a partial
+round to force new positions or a second comment. Historical rejected artifacts
+remain retained. Owner decisions continue through the documented chained channel.
+Remedy infrastructure failures and abandoned intents get at most three attempts
+per semantic input/executing generation, with 60/120-second minimum retry delays.
+Semantic refusals, completed sends and real disputes stay fenced. A repaired
+qualified generation renews only the infrastructure budget; unrelated ledger
+traffic changes no retry identity. Legacy receipts remain retained; the new
+identity starts one bounded budget without rewriting historical records.
+
+Round 2: initial publication attempts are durable before the first commit/gate
+executor, capped at three, with 60/120-second backoff after failed attempts.
+Interrupted attempts consume the same budget. Incomplete publication returns
+nonzero and writes `ESCALATE-initial-<task>.json` with stage, attempt, retained
+run and retry time; exhaustion and authority/custody refusal become terminal-held.
+Malformed job bytes are quarantined in a held envelope; uninspectable/nonregular
+paths are retained with a per-path alert. Other jobs and ordinary prep work
+continue; held work remains protected from cleanup. A successful handoff retires
+its active retry alert. Do not reset counters or edit held jobs to bypass review.
+Older jobs missing admission epoch/context are held rather than guessing a proof.
+`LA_EPOCH` and `LA_ARCH` are now included in the durable fixed recovery fields.
+Initial admission comments reconcile a stable task/hash marker and exact body
+before posting, including lost responses. Closed/merged branch PRs are held with
+an alert. Non-plan unqueued commit failures retain a task-labelled patch and
+ESCALATE instead of producing the unused shared roadmap patch. Remedy budget
+exhaustion also writes a per-slice/remedy ESCALATE record.

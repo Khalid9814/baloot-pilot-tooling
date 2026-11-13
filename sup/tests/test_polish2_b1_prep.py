@@ -173,7 +173,8 @@ la_load_pr 7
         p = self.sh('''
 LA_SHA=abc; LA_TC=TASK-7; newpr=7; LA_HEAD=$(git rev-parse HEAD)
 la_put(){ return 255; }; la_publish(){ echo PUBLISHED; }
-''' + flow + '\necho HANDOFF\n')
+publish_attempt() {
+''' + flow + '\necho HANDOFF\n}\npublish_attempt\n')
         self.assertNotIn('HANDOFF', p.stdout)
         self.assertNotIn('PUBLISHED', p.stdout)
 

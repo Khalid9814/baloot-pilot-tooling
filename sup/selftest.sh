@@ -16,6 +16,7 @@ echo "selftest: offline historical REST replay against $A"
 pass=0; fail=0
 ok()  { pass=$((pass+1)); echo "PASS  $1"; }
 bad() { fail=$((fail+1)); echo "FAIL  $1"; }
+python3 -c 'import pyparsing' && ok "runtime dependency python3-pyparsing" || bad "missing runtime dependency python3-pyparsing"
 for f in "$A"/*.sh "$A"/sup/*.sh "$PILOT_TEST_TOOLS_ROOT/sknana-tools/cmdlink.sh"; do bash -n "$f" 2>/dev/null || bad "bash -n $f"; done
 for f in "$A"/watchdog.py "$A"/governor.py "$CODEX_TASKS_DEVTOOLS/gate.py" "$CODEX_TASKS_DEVTOOLS/overlapcheck.py"; do
   python3 -m py_compile "$f" 2>/dev/null || bad "py_compile $f"; done

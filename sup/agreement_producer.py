@@ -40,9 +40,24 @@ EVIDENCE_KEYS = {'owner_instructions', 'primary_evidence', 'scope_constraints', 
 PACKET_HEADER = re.compile(r'(?m)^\s*(?:ISSUE_NUMBER|TASK_CODE|TASK_TITLE|EXPECTED_FILES|APPROACH|WORK_BRANCH|PR_BODY|MEASURED_BASE):')
 
 
+def fixed_text(path, text):
+    """Resume immutable outputs only when they equal their rederived bytes."""
+    path = Path(path)
+    if path.exists():
+        if path.is_symlink() or path.read_text() != text:
+            raise ValueError('fixed finalization output differs: '+path.name)
+    else:
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix='.fixed-')
+        try:
+            with os.fdopen(fd, 'w') as out:
+                out.write(text); out.flush(); os.fsync(out.fileno())
+            os.link(tmp, path)
+        finally:
+            Path(tmp).unlink(missing_ok=True)
+
+
 def write_doc(path, metadata, body=''):
-    with Path(path).open('x') as out:
-        out.write('```json\n'+json.dumps(metadata, ensure_ascii=False, indent=2)+'\n```\n'+body)
+    fixed_text(path, '```json\n'+json.dumps(metadata, ensure_ascii=False, indent=2)+'\n```\n'+body)
 
 
 def atomic_json(path, data):
@@ -54,6 +69,44 @@ def atomic_json(path, data):
         os.replace(tmp, path)
     finally:
         Path(tmp).unlink(missing_ok=True)
+
+
+def publish_github(directory, metadata, request):
+    """Reconcile uncertain comment allocation before another POST."""
+    intent = directory/'publication-intent.json'
+    allocation = directory/'publication.json'
+    if not intent.exists(): atomic_json(intent, dict(marker='<!-- agreement-operation:'+uuid.uuid4().hex+' -->',
+                                                    legacy_allocation=allocation.exists()))
+    operation = json.loads(intent.read_text()); marker = operation['marker']
+    if allocation.exists():
+        row = json.loads(allocation.read_text())
+    else:
+        pages = json.loads(request(['api', 'repos/Khalid9814/baloot-platform/issues/1527/comments', '--paginate', '--slurp']))
+        matches = [r for page in pages for r in page if marker in r.get('body', '')]
+        if len(matches) > 1: raise ValueError('ambiguous publication allocation')
+        row = matches[0] if matches else json.loads(request(['api', '--method', 'POST',
+                  'repos/Khalid9814/baloot-platform/issues/1527/comments', '-f', 'body='+marker]))
+        atomic_json(allocation, row)
+    if row.get('issue_url') != ISSUE_URL or row.get('html_url') != COMMENT_URL+str(row['id']):
+        raise ValueError('publication allocation is not on #1527')
+    expected = dict(metadata, posted_comment_url=row['html_url'])
+    if (directory/'agreement.md').exists():
+        if pa.document(directory/'agreement.md')[0] != expected:
+            raise ValueError('fixed publication metadata differs')
+    else:
+        write_doc(directory/'agreement.md', expected, marker+'\n')
+    body = (directory/'agreement.md').read_text()
+    current = json.loads(request(['api', 'repos/Khalid9814/baloot-platform/issues/comments/'+str(row['id'])]))
+    if current.get('body') != body:
+        legacy_pending = operation.get('legacy_allocation') and current.get('body') == row.get('body')
+        if marker not in current.get('body', '') and not legacy_pending:
+            raise ValueError('publication operation marker differs')
+        atomic_json(directory/'publication-body.json', dict(body=body))
+        request(['api', '--method', 'PATCH', 'repos/Khalid9814/baloot-platform/issues/comments/'+str(row['id']),
+                 '--input', str(directory/'publication-body.json')])
+    current = json.loads(request(['api', 'repos/Khalid9814/baloot-platform/issues/comments/'+str(row['id'])]))
+    if current.get('body') != body or current.get('issue_url') != ISSUE_URL:
+        raise ValueError('publication readback differs')
 
 
 def build_inputs(s, evidence, base, owner_source, primary_source):
@@ -267,6 +320,7 @@ class Producer:
         # write. The sentinel callback refuses publication; it never attests a post.
         with tempfile.TemporaryDirectory(prefix='agreement-preflight-') as tmp:
             d = Path(tmp)/'round'; shutil.copytree(directory, d)
+            (d/'agreement.md').unlink(missing_ok=True)
             write_doc(d/'agreement.md', dict(metadata, posted_comment_url=COMMENT_URL+'0'))
             def pending(_): raise PublicationPending()
             try:
@@ -294,14 +348,28 @@ class Producer:
             try:
                 self.validate(current, s, installed)
                 if pa.document(current/'inputs.md')[0] == build_inputs(s, evidence, self.base, self.owner_source, self.primary_source):
+                    # Installation may have committed before the process died,
+                    # leaving only completion bookkeeping to reconcile.
+                    saved = rounds/'last.json'
+                    row = json.loads(saved.read_text()) if saved.exists() else {}
+                    if row.get('signature') == signature:
+                        row.update(status='agreed'); row.pop('reason', None)
+                        directory = Path(row['directory'])
+                        if directory.parent != rounds or directory.is_symlink():
+                            raise ValueError('unsafe completed debate directory')
+                        atomic_json(directory/'status.json', row)
+                        atomic_json(current/'status.json', row); atomic_json(saved, row)
+                        (self.state/('ESCALATE-agreement-'+sid)).unlink(missing_ok=True)
                     return dict(status='agreed', directory=str(current), reused=True, plan_scope=scope)
             except (OSError, ValueError, KeyError, TypeError):
                 pass
         last = rounds/'last.json'
         previous = json.loads(last.read_text()) if last.exists() else None
         same = bool(previous and previous['signature'] == signature)
-        consensus_resume = bool(same and previous['status'] == 'failed' and previous.get('rounds') and
-                                previous['rounds'][-1]['status'] == 'agreed')
+        consensus_resume = bool(same and (Path(previous['directory'])/'debate.json').is_file() and
+                                ((previous['status'] in ('failed', 'agreed') and previous.get('rounds') and
+                                  previous['rounds'][-1]['status'] == 'agreed') or
+                                 previous.get('finalizing') or (Path(previous['directory'])/'finalization.json').exists()))
         resume = bool(same and previous['status'] == 'owner-decision') or consensus_resume
         if previous and not retry and previous['signature'] == signature and previous['status'] == 'escalated':
             return previous
@@ -327,12 +395,9 @@ class Producer:
                 bodies = debate.verify_audit(directory, sid, self.base, scope, None)
                 decision = None
                 if consensus_resume:
-                    pa.require(audit['resolution'] == 'consensus', 'saved debate is not consensus')
-                    # Resume the pre-assent failure without replacing any later
-                    # finalization or publication evidence from another attempt.
-                    pa.require(not any((directory/name).exists() for name in
-                               ('codex-assent.md', 'claude-assent.md', 'packet.md', 'comparison.md',
-                                'agreement.md', 'publication.json')), 'saved finalization already started')
+                    if audit['resolution'] == 'owner':
+                        decision = debate.selection(self.owner, sid, directory)
+                        pa.require(decision == audit['owner_selection'], 'saved owner selection differs')
                 else:
                     awaiting_owner = True
                     decision = debate.selection(self.owner, sid, directory)
@@ -412,20 +477,28 @@ class Producer:
             audit.update(resolution='owner' if decision else 'consensus')
             if decision: audit['owner_selection'] = decision
             atomic_json(directory/'debate.json', audit)
+            status.update(status='failed', finalizing=True)
+            atomic_json(last, status)  # durable resume intent precedes the first final output
             # Candidates enter only AFTER both isolated positions have been fixed.
             if candidate is not None:
-                shutil.copyfile(candidate, directory/'candidate-packet.md')
+                fixed_text(directory/'candidate-packet.md', Path(candidate).read_text())
             if original is not None:
-                (directory/'original-packet.md').write_text(original)
+                fixed_text(directory/'original-packet.md', original)
             proposal = debate.proposal(s, scope, chosen, self.base, inputs, legacy=audit.get('protocol') is None)
             pa.complete_packet(proposal, sid)
             debate.verify_audit(directory, sid, self.base, scope, proposal, self.owner)
-            proposed = directory/'proposed-packet.md'; proposed.write_text(proposal)
+            proposed = directory/'proposed-packet.md'; fixed_text(proposed, proposal)
+            binding = dict(signature=signature, proposal_sha256=pa.sha(proposed),
+                           debate_sha256=pa.sha(directory/'debate.json'))
+            fixed_text(directory/'finalization.json', json.dumps(binding, sort_keys=True))
+            status['status'] = 'failed'
+            atomic_json(last, status)  # intent survives process death at any later boundary
             before = {str(p.relative_to(directory)):pa.sha(p) for p in directory.rglob('*') if p.is_file()}
             reviews = []
             for agent in ('Codex', 'Claude'):
-                review = self.review(directory, agent, proposed)
-                write_doc(directory/(agent.lower()+'-assent.md'), review)
+                assent = directory/(agent.lower()+'-assent.md')
+                review = pa.document(assent)[0] if assent.exists() else self.review(directory, agent, proposed)
+                write_doc(assent, review)
                 reviews.append(review)
             if any(pa.sha(directory/name) != digest for name, digest in before.items()):
                 raise ValueError('fixed positions/proposal changed during reconciliation')
@@ -434,7 +507,7 @@ class Producer:
                         review.get('verdict') != 'agree' or review.get('questions') != [] or not review.get('reason')):
                     raise Disagreement(agent+' did not explicitly assent to the final bytes: '+json.dumps(review))
             # No final exists until both fixed positions and explicit assents exist.
-            with (directory/'packet.md').open('x') as out: out.write(proposal)
+            fixed_text(directory/'packet.md', proposal)
             compared = {agent+'-position.md': pa.sha(debate.position_directory(directory, agent, 1)/(agent+'-position.md'))
                         for agent in ('codex', 'claude')}
             if (directory/'candidate-packet.md').exists():
@@ -452,7 +525,10 @@ class Producer:
                             comparison_sha256=pa.sha(directory/'comparison.md'), assents=['Codex: agree', 'Claude: agree'],
                             plan_scope=scope)
             self.local_validate(directory, s, metadata)
-            self.dry_run(directory/'packet.md')
+            dry_receipt = directory/'final-dry-run.json'
+            dry_binding = json.dumps(binding, sort_keys=True)
+            if not dry_receipt.exists(): self.dry_run(directory/'packet.md')
+            fixed_text(dry_receipt, dry_binding)
             self.publish(directory, metadata)
             self.validate(directory, s, directory/'packet.md')
             # Publish a flat non-symlink projection for the existing validator. Old

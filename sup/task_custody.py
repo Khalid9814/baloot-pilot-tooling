@@ -101,6 +101,11 @@ def reconcile_all(state):
         except (OSError,ValueError,KeyError,TypeError):continue
 
 def protects(state,run):
+    for path in (Path(state)/'initial-publications').glob('*.json'):
+        try:
+            job=json.loads(path.read_text())
+            if job['status']!='bound' and job['values']['W']==str(run):return True
+        except (OSError,ValueError,KeyError,TypeError):return True
     for path in (Path(state)/'task-leases').glob('*.json'):
         try:
             row=json.loads(path.read_text())
@@ -108,9 +113,195 @@ def protects(state,run):
         except (OSError,ValueError):return True
     return False
 
+
+# Initial implementations retain their original run and task custody until bound.
+INITIAL_FIELDS = ('W', 'SLOT', 'PLAN_NEXT', 'TASK_BASE_BRANCH', 'TASK_WORK_BRANCH',
+                  'TASK_LEASE_RECORD', 'TASK_START_HEAD', 'LA_SHA', 'LA_TC', 'LA_AT',
+                  'LA_EPOCH', 'LA_ARCH', 'LA_HEAD', 'LA_REL', 'LA_NOTE',
+                  'PRIO_FILE', 'PRIO_TAKEN', 'PRIO_LABEL')
+
+def initial_alert(state, path, row, reason):
+    """One durable, task-specific diagnostic; never a global recovery stop."""
+    save(Path(state)/('ESCALATE-initial-'+path.stem+'.json'),
+         dict(task_code=row.get('task_code',path.stem),job=str(path),
+              status=row.get('status','terminal-held'),reason=reason,
+              attempt=row.get('attempt',0),next_attempt_at=row.get('next_attempt_at'),
+              run=row.get('values',{}).get('W'),observed=time.time()))
+
+def initial_hold(state, path, row, reason):
+    row.update(status='terminal-held',last_error=reason)
+    save(path,row);initial_alert(state,path,row,reason)
+
+def initial_jobs(state, slot, sid=None):
+    """Quarantine invalid records in place, retaining the original bytes/run."""
+    for path in sorted((Path(state)/'initial-publications').glob('*.json')):
+        if sid is not None and path.stem!=sid:continue
+        raw=None
+        try:
+            if path.is_symlink() or not path.is_file():raise ValueError('job must be a regular non-symlink file')
+            raw=path.read_bytes();row=json.loads(raw)
+            if not isinstance(row,dict):raise ValueError('job must be an object')
+            if row.get('status') in ('bound','terminal-held'):continue
+            values=row['values']
+            if row['status']!='pending':raise ValueError('unknown job status')
+            if any(not isinstance(values[k],str) for k in INITIAL_FIELDS):
+                raise ValueError('initial values must be strings')
+            if code('TASK_CODE: '+row['task_code'])!=path.stem or values['PLAN_NEXT']!=row['task_code']:
+                raise ValueError('job task identity differs')
+            if values['LA_SHA'] and (not values['LA_EPOCH'].isdigit() or int(values['LA_EPOCH'])<=0):
+                raise ValueError('missing valid admission archive epoch')
+            if values['LA_SHA'] and any(not values[k] for k in ('LA_TC','LA_AT','LA_ARCH','LA_HEAD','LA_REL')):
+                raise ValueError('missing durable admission context')
+            if type(row.get('attempt',0)) is not int or not 0<=row.get('attempt',0)<=3:
+                raise ValueError('invalid initial attempt count')
+            if row.get('attempt',0):
+                last=row['last_attempt'];due=row.get('next_attempt_at',last+60*row['attempt'])
+                if (type(last) not in (int,float) or type(due) not in (int,float)
+                        or not 0<last<=due<float('inf') or due<last+60*row['attempt']):
+                    raise ValueError('invalid initial retry clock')
+            if slot is not None and values['SLOT']!=str(slot):continue
+            if row.get('attempt',0)>=3:
+                initial_hold(state,path,row,'initial publication retry budget exhausted');continue
+            if time.time()<row.get('next_attempt_at',row.get('last_attempt',0)+60*row.get('attempt',0)):
+                continue
+            yield path,row
+        except (OSError,ValueError,KeyError,TypeError,AttributeError,RecursionError) as error:
+            # Preserve even malformed bytes inside the held envelope. Cleanup
+            # conservatively protects unknown runs rather than losing work.
+            held=dict(status='terminal-held',quarantined=base64.b64encode(raw).decode() if raw is not None else None,encoding='base64')
+            reason='invalid initial publication record: '+str(error)+'; run cleanup is disabled by this corrupt job until owner repair/removal'
+            if raw is None:initial_alert(state,path,held,reason)
+            else:initial_hold(state,path,held,reason)
+
+def initial_attempt(path, row):
+    row.update(attempt=row.get('attempt',0)+1,last_attempt=time.time())
+    row['next_attempt_at']=row['last_attempt']+60*row['attempt']
+    save(path,row)
+
+def initial_start(state, sid):
+    for path,row in initial_jobs(state,None,sid):
+        initial_attempt(path,row);return
+    raise ValueError('initial publication held or in retry backoff')
+
+def initial_result(state, sid, rc, stage):
+    path=Path(state)/'initial-publications'/(sid+'.json');row=json.loads(path.read_text())
+    if row['status']=='bound':return int(rc)
+    if row['status']=='terminal-held':return int(rc) or 1
+    reason='initial publication incomplete at '+stage+' (rc='+str(rc)+')'
+    row.update(last_error=reason,next_attempt_at=time.time()+60*row['attempt'])
+    if row['attempt']>=3:initial_hold(state,path,row,reason+'; retry budget exhausted')
+    else:save(path,row);initial_alert(state,path,row,reason)
+    return int(rc) or 1
+
+def initial_save(state, values):
+    import hashlib, subprocess
+    state=Path(state); lease=json.loads(values['TASK_LEASE_RECORD']);sid=lease['task_code']
+    run=Path(values['W']);packet=run/'repo/.autopilot/task-packet.md'
+    if code(packet.read_text())!=sid or packet.read_text()!=lease['packet']:
+        raise ValueError('initial publication packet differs from custody')
+    root=state/'initial-publications';root.mkdir(exist_ok=True)
+    path=root/(sid+'.json')
+    if path.exists():
+        old=json.loads(path.read_text())
+        if old['generation']!=lease['generation'] or old['values']['W']!=str(run):
+            raise ValueError('initial publication already has custody')
+        return path
+    save(path,dict(task_code=sid,generation=lease['generation'],status='pending',attempt=0,
+                   packet_sha256=hashlib.sha256(packet.read_bytes()).hexdigest(),
+                   head=subprocess.check_output(['git','-C',str(run/'repo'),'rev-parse','HEAD'],text=True).strip(),values=values))
+    return path
+
+def initial_authority(state, repo, row):
+    """Replay current authority before any recovery writer or publication."""
+    from plan_evidence import Provider, TASKS
+    from plan_overlays import load_effective
+    from plan_completion import Completion
+    from plan_agreement import check
+    from agreement_producer import headers
+    from integration_scope import stage
+    import agreement_producer as ap
+    tasks=Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))
+    plan=load_effective(tasks/'master-plan.json',state,repo,tasks/'plan-completions.tsv')
+    if ap.chooser().executable_problems(plan, str(tasks/'plan-enforcement-receipt.md')):
+        raise ValueError('plan no longer executable')
+    provider=Provider(plan,state,repo)
+    sid=row['task_code'];s=next(s for s in plan['slices'] if s['slice_id']==sid)
+    if s.get('kind')!='PR' or s.get('status') not in ('TODO','QUEUED'):
+        raise ValueError('initial publication slice no longer executable')
+    records=ap.chooser().load_records(tasks/'plan-completions.tsv',set(x['slice_id'] for x in plan['slices']))
+    engine=Completion(plan,records,provider)
+    problem=engine.admission_problem(s,new_admission=False,started={sid})
+    if problem or engine.done(sid) or not all(engine.dependency(d) for d in engine.dependencies(s)):
+        raise ValueError(problem or 'initial publication dependencies/completion changed')
+    packet=Path(repo)/'.autopilot/task-packet.md';base=headers(packet.read_text())['MEASURED_BASE'].strip()
+    check(provider,s,packet,base)
+    from nochange_preflight import packet_paths
+    paths=packet_paths(packet.read_text())
+    from integration_scope import git
+    changed=set(filter(None,git(repo,'diff','--name-only','-z','origin/main...HEAD').decode().split('\0')))
+    if changed-set(paths):raise ValueError('retained initial commits exceed agreed scope')
+    stage(repo,paths)
+    # Retained reservations cannot be replaced by another slice during recovery.
+    from plan_locks import Locks
+    open_prs=[dict(number=p['number'],files=[f['filename'] for f in provider.api('pulls/'+str(p['number'])+'/files',pages=True)])
+              for p in provider.open_prs if p['head']['ref']!=row['values']['TASK_WORK_BRANCH']]
+    locks=Locks(tasks/'locks',time.time(),open_prs,lambda pr:'OPEN',lambda sid:True)
+    with locks.transaction():
+        held={r['path']:r for _,r in locks.records()}
+        if any(held.get(p,{}).get('slice_id',sid)!=sid for p in s.get('lock_files',[])):
+            raise ValueError('initial publication lock has another owner')
+        missing=[p for p in s.get('lock_files',[]) if p not in held]
+        if missing:locks.acquire(sid,missing)
+
+def initial_next(state, slot, authority=initial_authority):
+    import hashlib, shlex, subprocess
+    from plan_errors import Fatal
+    state=Path(state)
+    for path,row in initial_jobs(state,slot):
+        try:
+            values=row['values'];run=Path(values['W']);repo=run/'repo'
+            if run.is_symlink() or repo.is_symlink() or run.parent.resolve()!=(state.parent/'baloot-runs').resolve():
+                raise ValueError('unsafe initial publication run')
+            lease=json.loads((state/'task-leases'/(row['task_code']+'.json')).read_text())
+            if lease['generation']!=row['generation'] or lease.get('run')!=str(run) or lease['phase'] not in ('branching','recovery-required','bound'):
+                raise ValueError('initial publication custody changed')
+            packet=repo/'.autopilot/task-packet.md'
+            if hashlib.sha256(packet.read_bytes()).hexdigest()!=row['packet_sha256']:
+                raise ValueError('initial publication packet changed')
+            branch=subprocess.check_output(['git','-C',str(repo),'branch','--show-current'],text=True).strip()
+            if branch!=values['TASK_WORK_BRANCH']:raise ValueError('initial publication branch changed')
+            subprocess.run(['git','-C',str(repo),'fetch','-q','origin',values['TASK_BASE_BRANCH']],check=True)
+            authority(state,repo,row)
+            values=dict(values,INITIAL_JOB=str(path),INITIAL_RESUME='1')
+            return '\n'.join(key+'='+shlex.quote(value) for key,value in values.items() if key in (*INITIAL_FIELDS,'INITIAL_JOB','INITIAL_RESUME'))
+        except (OSError,ValueError,KeyError,TypeError,StopIteration,Fatal,subprocess.SubprocessError) as error:
+            # Provider uses ValueError for unavailable REST evidence as well as
+            # semantic refusals. Only its transport/budget markers are retryable.
+            transient=isinstance(error,(OSError,subprocess.SubprocessError)) or (
+                isinstance(error,ValueError) and any(marker in str(error) for marker in (
+                    'REST evidence budget exhausted','GitHub evidence unreadable:',
+                    'exact-head checks unreadable')))
+            if transient:
+                initial_attempt(path,row)
+                initial_result(state,row['task_code'],1,'recovery scan: '+str(error))
+            else:initial_hold(state,path,row,'initial recovery refused: '+str(error))
+    return ''
+
 if __name__=='__main__':
     op,state,*args=sys.argv[1:]
-    if op=='reserve':
+    if op=='initial-pending':
+        print('1' if list(initial_jobs(state,args[0])) else '')
+    elif op=='initial-save':print(initial_save(state,{k:os.environ.get(k,'') for k in INITIAL_FIELDS}))
+    elif op=='initial-next':print(initial_next(state,args[0]))
+    elif op=='initial-start':initial_start(state,args[0])
+    elif op=='initial-result':sys.exit(initial_result(state,args[0],int(args[1]),args[2]))
+    elif op=='initial-hold':
+        path=Path(state)/'initial-publications'/(args[0]+'.json')
+        initial_hold(state,path,json.loads(path.read_text()),args[1])
+    elif op=='initial-done':
+        path=Path(state)/'initial-publications'/(args[0]+'.json');row=json.loads(path.read_text());row['status']='bound';save(path,row)
+        (Path(state)/('ESCALATE-initial-'+args[0]+'.json')).unlink(missing_ok=True)
+    elif op=='reserve':
         host,pid,*identity=args;print(json.dumps(reserve(state,sys.stdin.read(),host,int(pid),json.loads(identity[0]) if identity else None)))
     elif op=='reconcile':
         if args:

@@ -162,8 +162,28 @@ def clear_deferral(state, sid, remedy):
 
 
 def agreement_tooling(root):
-    return {name: hashlib.sha256((root/'sup'/name).read_bytes()).hexdigest()
-            for name in AGREEMENT_TOOLING}
+    paths = [p for directory in (root, root/'sup') for p in directory.iterdir()
+             if p.is_file() and p.suffix in ('.py', '.sh', '.json')]
+    return dict(files={str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(paths)},
+                generation=os.environ.get('AP3_LANDED_GENERATION'))
+
+
+def retry_number(prior, now):
+    """Reservation proves no prior child is executing; unknown outcomes reconcile."""
+    if not prior: return 1
+    if prior.get('status') not in ('failed', 'running'): return None
+    count = prior.get('attempt', 1)
+    if count >= 3 or now - prior.get('finished', prior.get('started', now)) < 60 * count:
+        return None
+    return count + 1
+
+
+def retry_alert(state, sid, remedy, record):
+    path=state/('ESCALATE-remedy-'+sid+'-'+remedy+'.json')
+    if record.get('status') in ('failed','running') and record.get('attempt',0)>=3:
+        atomic_json(path,
+                    dict(record,reason='remedy infrastructure retry budget exhausted; supervisor recovery required'))
+    elif record.get('status')=='succeeded':path.unlink(missing_ok=True)
 
 
 def agreement_error(previous):
@@ -297,14 +317,16 @@ def tick(report, a):
             writing = remedy == 'WRITE'
             if remedy == 'AMEND':
                 if not eligible(request, s, a.state):
-                    raise ValueError('AMEND request differs from effective packet state')
+                    log(a.root, sid, 'AMEND SKIP request differs from effective packet state')
+                    continue
                 remedy = 'AGREEMENT'
             if writing:
                 # L2946: new packets come from the Claude–Codex debate, using
                 # AGREEMENT's load gate, input bootstrap and attempt fences.
                 remedy = 'AGREEMENT'
             if remedy not in ('DRY_RUN', 'AGREEMENT', 'REWRITE'):
-                raise ValueError('unknown packet remedy '+remedy)
+                log(a.root, sid, 'SKIP unknown packet remedy '+remedy)
+                continue
             if s.get('kind') != 'PR' or s.get('status') not in ('TODO', 'QUEUED'):
                 log(a.root, sid, 'SKIP slice no longer executable')
                 continue
@@ -328,6 +350,7 @@ def tick(report, a):
             env = dict(os.environ, PILOT_ROOT=str(a.root), PILOT_REPO=str(a.repo),
                        BALOOT_STATE=str(a.state), PILOT_ISOLATION_STATE=str(a.state))
             evidence = None
+            signature = None
             tooling = None
             questions = []
             if remedy == 'AGREEMENT':
@@ -383,23 +406,21 @@ def tick(report, a):
                 tooling = agreement_tooling(a.root)
             identity = dict(slice=s, request=remedy,
                             packet=None if raw is None else hashlib.sha256(raw).hexdigest(),
-                            scope=scope, base=base, evidence=evidence,
-                            ledger=hashlib.sha256(a.ledger.read_bytes()).hexdigest(),
-                            chain=hashlib.sha256(a.chain.read_bytes()).hexdigest())
-            guard = None
+                            scope=scope, base=base, evidence=evidence)
+            guard = attempts/(digest(identity)+'.json')
+            semantic = json.loads(guard.read_text()) if guard.exists() else {}
+            tooling = agreement_tooling(a.root)
+            identity['tooling'] = tooling
             if tooling is not None:
-                # Retain the old input fence as well: tooling cannot retry a
-                # running/unknown outcome, successful ask, or real disagreement.
-                guard = attempts/(digest(identity)+'.json')
-                if guard.exists():
-                    prior = json.loads(guard.read_text())
-                    if (prior.get('status') != 'failed' or not agreement_error(previous) or
-                            prior.get('tooling') == tooling):
-                        log(a.root, sid, remedy+' SKIP input already attempted '+guard.stem)
-                        continue
-                identity['agreement_signature'] = digest(dict(signature=signature, tooling=tooling))
+                identity['agreement_signature'] = signature
             key = digest(identity)
-            if (attempts/(key+'.json')).exists():
+            receipt = attempts/(key+'.json')
+            prior = json.loads(receipt.read_text()) if receipt.exists() else semantic
+            if prior.get('status') == 'failed' and prior.get('tooling') != tooling:
+                prior = {}  # a repaired qualified generation gets a fresh bounded budget
+            attempt = retry_number(prior, time.time())
+            if attempt is None:
+                retry_alert(a.state, sid, remedy, prior)
                 log(a.root, sid, remedy+' SKIP input already attempted '+key)
                 continue
             replacement = None
@@ -413,8 +434,8 @@ def tick(report, a):
                     log(a.root, sid, remedy+' REPORT no pilot-derived field changes')
                     continue
             record = dict(slice_id=sid, request=remedy, input_sha256=key,
-                          status='running', pid=os.getpid(), started=time.time())
-            receipts = ([guard] if guard is not None else []) + [attempts/(key+'.json')]
+                          status='running', pid=os.getpid(), started=time.time(), attempt=attempt)
+            receipts = [guard, receipt]
             if tooling is not None:
                 record['tooling'] = tooling
                 record['agreement_signature'] = identity['agreement_signature']
@@ -473,9 +494,12 @@ def tick(report, a):
             except (OSError, ValueError, subprocess.SubprocessError, InterruptedError) as error:
                 log(a.root, sid, remedy+' ERROR '+str(error))
             finally:
-                record.update(status='succeeded' if rc == 0 else 'failed', rc=rc, finished=time.time())
+                record.update(status=('succeeded' if rc == 0 else
+                                      'semantic-refusal' if remedy != 'AGREEMENT' and rc == 2 else 'failed'),
+                              rc=rc, finished=time.time())
                 for receipt in receipts:
                     atomic_json(receipt, record)
+                retry_alert(a.state, sid, remedy, record)
                 log(a.root, sid, remedy+' RESULT rc='+str(rc)+' input='+record['input_sha256'])
             return rc  # one remedy per prep tick, regardless of result
     return 0

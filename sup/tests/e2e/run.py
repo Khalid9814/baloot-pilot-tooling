@@ -28,6 +28,7 @@ from sup.tests.test_agreement_producer import ProducerTests
 from sup.tests.test_agreement_inputs import AgreementInputs
 from sup.tests.test_plan_enforcement import PN
 from sup.tests.test_polish3_b1_prep import function
+import agreement_producer as ap
 import agreement_inputs as ai
 import agreement_sources as sources
 import packet_agreement as pa
@@ -214,10 +215,13 @@ else exec /usr/bin/git "${original[@]}"; fi
                 if cmd==['e2e-chooser']:
                     return subprocess.CompletedProcess(cmd,0,json.dumps(PN.evaluate(self.plan,[],self.penv)),'')
                 return real_run(cmd,*args,**kwargs)
+            interrupted=set()
             def external(cmd,payload=None,**kwargs):
                 mode=cmd[0]
                 if mode=='e2e-position':
                     model(Path(cmd[cmd.index('--directory')+1]),cmd[cmd.index('--agent')+1]);return ''
+                if mode=='e2e-review' and payload['agent']=='Claude' and not interrupted:
+                    interrupted.add('assent');raise OSError('injected transient review failure')
                 if mode=='e2e-review':return json.dumps(p.p.review(Path(payload['directory']),payload['agent'],Path(payload['packet'])))
                 if mode=='e2e-publish':p.p.publish(Path(payload['directory']),payload['metadata']);return ''
                 if mode=='e2e-comment':return json.dumps(p.posted[payload['comment_id']])
@@ -228,7 +232,10 @@ else exec /usr/bin/git "${original[@]}"; fi
                 arguments+=['--'+flag+'-command-json',json.dumps(['e2e-chooser' if flag=='plan-next' else 'e2e-'+flag])]
             output=io.StringIO()
             with patch.object(sys,'argv',arguments),patch.object(cli,'Owner',return_value=self.inputs.owner),patch.object(cli,'run',external),patch.object(subprocess,'run',transport),redirect_stdout(output):
+                require(cli.main()==1,'missing injected review failure')
+                output.seek(0);output.truncate()
                 require(cli.main()==0,output.getvalue())
+                require(len(p.launched)==4 and p.reviewed==['Codex','Claude'],'partial finalization relaunched completed work')
             self.out=json.loads(output.getvalue())[0];require(self.out['status']=='agreed',self.out)
             data=self.db()
             for cid,comment in p.posted.items():
@@ -285,6 +292,7 @@ else exec /usr/bin/git "${original[@]}"; fi
         with patch('plan_evidence.Provider',return_value=provider),patch('plan_overlays.load_effective',return_value=self.plan):
             require(integration_scope.scope(self.state,self.repo,7)==self.slice['expected_files'],
                     'integration adapter refused modern debate')
+        self.replay_provider=provider
         self.artifact(self.packet,self.producer.agreements/'S1/agreement.md')
 
     def dry_run(self,packet):
@@ -530,11 +538,43 @@ gpush -q -u origin HEAD
         record=self.work/'published-head';record.write_text(remote+'\n');self.artifact(record)
 
     def pr_create(self):
+        provider=self.replay_provider;provider.open_prs=[];provider.merged=[]
+        from sup.tests.plan_receipt_fixture import Qualification
+        approved=dict(self.plan,enforcement_status='VERIFIED',authority=dict(status='APPROVED fixture'))
+        q=Qualification(self.root/'recovery-qualification',json.dumps(approved).encode())
+        receipt=q.write(q.tasks/'plan-enforcement-receipt.md')
+        # Substitute immutable fixture authority and external transports. The
+        # real executable/receipt/owner-chain verifiers now run during recovery.
+        with q.activate(ap.chooser()),patch.object(Provider,'__init__',lambda obj,*args:obj.__dict__.update(provider.__dict__)),patch('plan_overlays.load_effective',return_value=q.plan):
+            task_custody.initial_authority(self.state,self.repo,dict(task_code='S1',values=dict(TASK_WORK_BRANCH='codex/s1')))
+            run=self.root/'baloot-runs/prep1.recovery';run.mkdir(parents=True)
+            shutil.copytree(self.repo,run/'repo')
+            task_custody.update(self.state,'S1',self.lease['generation'],run=str(run),branch='codex/s1',phase='branching')
+            values={k:'' for k in task_custody.INITIAL_FIELDS}
+            values.update(W=str(run),SLOT='1',PLAN_NEXT='S1',TASK_BASE_BRANCH='main',TASK_WORK_BRANCH='codex/s1',
+                          TASK_LEASE_RECORD=json.dumps(self.lease),LA_EPOCH='1')
+            job=task_custody.initial_save(self.state,values)
+            (job.parent/'00-corrupt.json').write_text('{broken')
+            resumed=task_custody.initial_next(self.state,1)
+            require(str(run) in resumed and 'LA_EPOCH=1' in resumed,'corrupt job prevented exact recovery of valid job')
+            self.artifact(job,self.state/'ESCALATE-initial-00-corrupt.json')
+            receipt.write_text('{}')
+            try:task_custody.initial_authority(self.state,self.repo,dict(task_code='S1',values=dict(TASK_WORK_BRANCH='codex/s1')))
+            except ValueError as error:require('plan no longer executable' in str(error),'wrong executability refusal')
+            else:raise AssertionError('recovery accepted invalid enforcement receipt')
+            q.write(receipt)
+            blocked=dict(self.slice,owner_gate=True,owner_gate_item='OWNER-PENDING')
+            plan=dict(q.plan,slices=[blocked,dict(slice_id='OWNER-PENDING',kind='OWNER',order=2)])
+            with patch('plan_overlays.load_effective',return_value=plan):
+                try:task_custody.initial_authority(self.state,self.repo,dict(task_code='S1'))
+                except ValueError as error:require('owner_gate_item' in str(error),'wrong recovery refusal')
+                else:raise AssertionError('recovery skipped pending owner authority')
+        self.artifact(receipt,q.tasks/'owner-answers.chain.tsv',q.checkpoint)
         source=(TREE/'prep.sh').read_text()
         start=source.index('url=""\nfor try in 1 2 3; do')
         end=source.index('\nnewpr=${url##*/};',start)
         # Execute the entire production creation/reconciliation loop.
-        result=self.shell('TASK_BASE_BRANCH=main; PRIO_LABEL=""\n'+source[start:end]+'\nprintf "%s\\n" "$url" > "$W/pr-url"\n')
+        result=self.shell(function('initial_pr_matches')+'\nTASK_BASE_BRANCH=main; PRIO_LABEL=""\n'+source[start:end]+'\nprintf "%s\\n" "$url" > "$W/pr-url"\n')
         data=self.db();pr=data['pr']
         require(data['created'] and pr['head']['sha']==self.head and pr['head']['ref']=='codex/s1','PR binding differs')
         require(pr['draft'] and set(pr['labels'])=={'autopilot','autopilot:preparing'} and '(S1)' in pr['body'],'PR handoff differs')

@@ -225,7 +225,7 @@ class RemedyTests(unittest.TestCase):
         packet.write_bytes(packet.read_bytes()+b'new agent content\n')
         self.assertEqual(self.run_tick(), 2); self.assertEqual(self.child.call_count, 2)
         records = [json.loads(p.read_text()) for p in (self.a.state/'plan-remedy-attempts').iterdir()]
-        self.assertTrue(all(row['status'] == 'failed' and row['rc'] == 2 for row in records))
+        self.assertTrue(all(row['status'] == 'semantic-refusal' and row['rc'] == 2 for row in records))
 
     def test_exception_records_failure_and_does_not_continue_to_second_remedy(self):
         self.request('DRY_RUN'); self.request('DRY_RUN', 2)
@@ -241,8 +241,8 @@ class RemedyTests(unittest.TestCase):
         self.request('DRY_RUN')
         def execute(*args):
             records = list((self.a.state/'plan-remedy-attempts').iterdir())
-            self.assertEqual(len(records), 1)
-            self.assertEqual(json.loads(records[0].read_text())['status'], 'running')
+            self.assertEqual(len(records), 2)
+            self.assertTrue(all(json.loads(p.read_text())['status'] == 'running' for p in records))
             return 0
         self.child.side_effect = execute
         self.assertEqual(self.run_tick(), 0)
@@ -569,7 +569,8 @@ class RemedyTests(unittest.TestCase):
         self.assertEqual(self.run_tick(), 1)
         self.assertEqual(self.run_tick(), 0)
         self.child.assert_called_once()
-        record = json.loads(legacy.read_text())
+        self.assertEqual(json.loads(legacy.read_text()), dict(status='failed', rc=1))
+        record = next(json.loads(p.read_text()) for p in attempts.glob('*.json') if p != legacy)
         self.assertEqual(record['tooling'], R.agreement_tooling(self.a.root))
         self.assertRegex(record['agreement_signature'], r'^[0-9a-f]{64}$')
 

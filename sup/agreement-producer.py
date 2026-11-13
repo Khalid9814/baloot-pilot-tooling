@@ -227,17 +227,8 @@ def main():
             def publish(directory, metadata):
                 if a.publish_command_json:
                     run(argv(a.publish_command_json, []), dict(directory=str(directory), metadata=metadata), timeout=120); return
-                allocation = directory/'publication.json'
-                row = json.loads(gh(a.state, ['api', '--method', 'POST', 'repos/Khalid9814/baloot-platform/issues/1527/comments',
-                                             '-f', 'body=Agreement publication pending validation; no assent receipt yet.']))
-                atomic_json(allocation, row)
-                if row.get('issue_url') != ISSUE_URL or row.get('html_url') != COMMENT_URL+str(row['id']):
-                    raise ValueError('publication allocation is not on #1527')
-                write_doc(directory/'agreement.md', dict(metadata, posted_comment_url=row['html_url']))
-                body = dict(body=(directory/'agreement.md').read_text())
-                atomic_json(directory/'publication-body.json', body)
-                gh(a.state, ['api', '--method', 'PATCH', 'repos/Khalid9814/baloot-platform/issues/comments/'+str(row['id']),
-                             '--input', str(directory/'publication-body.json')])
+                from agreement_producer import publish_github
+                publish_github(directory, metadata, lambda args: gh(a.state, args))
             def dry_run(packet):
                 command = argv(a.dry_run_command_json, ['bash', str(ROOT/'sup/packet-dryrun.sh')])
                 run([*command, str(packet)], env=dict(os.environ, PILOT_ROOT=str(ROOT), PILOT_REPO=str(a.repo), BALOOT_STATE=str(a.state), PILOT_ISOLATION_STATE=str(a.state)))

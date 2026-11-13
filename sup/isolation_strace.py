@@ -20,7 +20,7 @@ _integer = Combine(Optional(Literal('-')) + Word(string.digits))
 _fd = original_text_for(nested_expr('<', '>', ignore_expr=quoted_string))
 _fd.add_parse_action(lambda tokens: tokens[0][1:-1])
 _fd = _fd('path')
-_deleted = Literal('(deleted)')('deleted')
+_deleted = Literal('(deleted)').leave_whitespace()('deleted')
 _errno = Word(string.ascii_uppercase, string.ascii_uppercase + string.digits + '_')
 _result = (_integer('number') + Optional(_fd + Optional(_deleted)) +
            Optional(_errno('errno') + Optional(nested_expr())))

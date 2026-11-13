@@ -42,10 +42,10 @@ if args[:2]==['pr','list']:
     rows=[data['pr']] if data.get('created') else []
     state=option('--state','open')
     rows=[p for p in rows if state=='all' or ('merged' if p.get('merged') else p['state'])==state]
-    for p in rows:p.update(url='https://github.com/Khalid9814/baloot-platform/pull/7',headRefOid=p['head']['sha'],headRefName=p['head']['ref'],isDraft=p.get('draft',True))
+    for p in rows:p.update(url='https://github.com/Khalid9814/baloot-platform/pull/7',headRefOid=p['head']['sha'],headRefName=p['head']['ref'],baseRefName=p['base']['ref'],isDraft=p.get('draft',True))
     emit(rows)
 if args[:2]==['pr','view']:
-    p=data['pr'];p.update(headRefOid=p['head']['sha'],headRefName=p['head']['ref'],isDraft=p.get('draft',True),state='MERGED' if p.get('merged') else p['state'].upper());emit(p)
+    p=data['pr'];p.update(headRefOid=p['head']['sha'],headRefName=p['head']['ref'],baseRefName=p['base']['ref'],isDraft=p.get('draft',True),state='MERGED' if p.get('merged') else p['state'].upper());emit(p)
 if args[:2]==['pr','ready']:
     data['pr']['draft']=False;save();emit(data['pr'])
 if args[:2]==['pr','edit']:

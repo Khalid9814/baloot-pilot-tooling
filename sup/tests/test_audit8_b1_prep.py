@@ -414,7 +414,8 @@ printf 'task\\nPREVIOUS-ATTEMPT-PATCH: exact.patch\\n' | queue_publish "$S/dedic
         (self.root / 'packet.md').write_text('# Priority task\nTASK_CODE: FAMILY-1\n')
         (self.root / 'state/dedicated-slot-7').write_text('FAMILY-\n')
         flow = section('if [ "$push_ok" != 1 ]; then', '# Lesson 209: the PR body repeats')
-        proc = self.shell(function('rq_dir') + '\n' + function('queue_publish') + '\n' + flow, extra='''
+        # This production fragment now returns from the publisher helper.
+        proc = self.shell(function('rq_dir') + '\n' + function('queue_publish') + '\npublish_attempt() {\n' + flow + '\n}\npublish_attempt\n', extra='''
 push_ok=0; PRIO_TAKEN=$W/packet.md
 ''')
         self.assertEqual(proc.returncode, 0, proc.stderr)

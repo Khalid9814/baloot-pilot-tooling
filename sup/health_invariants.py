@@ -18,8 +18,8 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-A = "/home/khalid/work/baloot-autopilot3"
-S = A + "/baloot-state"
+A = str(Path(__file__).resolve().parent.parent)
+S = os.environ.get('BALOOT_STATE', A + "/baloot-state")
 TASKS = "/home/khalid/work/codex-tasks"
 SKNANA_STALE_S = 45 * 60   # ap3-sync runs every ~5 min; 45 min without a refresh means the sync itself is not running
 
@@ -349,25 +349,27 @@ def nochange_alerts(paths, now, state=None):
         return {'nochange-telemetry':('WARN',f'no-change telemetry unavailable: {e}')}
 
 
-def check(now=None,publish=None):
+def check(now=None,publish=None,*,state=None):
+    # A fixture may inject its complete state, including deadline persistence.
+    state = str(state if state is not None else S)
     now=now or time.time()
     sup_path=str(Path(__file__).resolve().parent)
     if sup_path not in sys.path:sys.path.insert(0,sup_path)
     def deps():
         report=subprocess.run(['bash',A+'/sup/host-deps.sh'],capture_output=True,text=True,timeout=20)  # lesson 377: hang guard, not a speed bound (0.5 s failed at load 28)
         if report.returncode:raise ValueError('dependency producer failed')
-        remote=Path(S)/'host-deps-sknana.txt'
+        remote=Path(state)/'host-deps-sknana.txt'
         return deps_alerts(report.stdout,remote.read_text() if remote.exists() else '',now-remote.stat().st_mtime if remote.exists() else None)
     def agreements():
         from agreement_producer import wait_alerts
-        return wait_alerts(S,now)
+        return wait_alerts(state,now)
     readers = [
         ('host-deps',deps),('lessons-text',lambda:lessons_alerts(A+'/rules/standing-lessons.md')),
-        ('ledger-chain',ledger_alerts),('enforcement-health',lambda:plan_alerts(S)),
-        ('agreement-health',agreements),('unread-results',lambda:results_alerts(TASKS,S+'/sup-results-seen')),
-        ('nochange-telemetry',lambda:nochange_alerts([A+'/baloot-log.txt',S+'/sknana-log.txt'],datetime.fromtimestamp(now,timezone.utc),state=S))
+        ('ledger-chain',ledger_alerts),('enforcement-health',lambda:plan_alerts(state)),
+        ('agreement-health',agreements),('unread-results',lambda:results_alerts(TASKS,state+'/sup-results-seen')),
+        ('nochange-telemetry',lambda:nochange_alerts([A+'/baloot-log.txt',state+'/sknana-log.txt'],datetime.fromtimestamp(now,timezone.utc),state=state))
     ]
-    history = DeadlineHistory(Path(S)/'health-deadlines.json')
+    history = DeadlineHistory(Path(state)/'health-deadlines.json')
     result = {}
     if history.corrupt:
         result['health-deadline-state'] = ('CRIT', 'health deadline streak state unreadable or malformed; reset')
@@ -386,6 +388,21 @@ def check(now=None,publish=None):
         if publish:
             publish(dict(result))
     return result
+
+
+def landed_alerts(deployment=None,tooling=None,live=None):
+    """Attest the running alias independently of whether the pilot is running."""
+    from landing import verify_active
+    deployment=Path(deployment or os.environ.get('AP3_DEPLOYMENT','/home/khalid/work/ap3-landed'))
+    tooling=Path(tooling or '/home/khalid/work/ap3-tooling.git')
+    live=Path(live or '/home/khalid/work/baloot-autopilot3')
+    try:
+        head=subprocess.check_output(['git','--git-dir='+str(tooling),'rev-parse','refs/heads/tooling'],text=True,timeout=10).strip()
+        pinned=bool(os.environ.get('AP3_LANDED_GENERATION'))
+        verify_active(deployment,head,None if pinned else live,check_aliases=not pinned)
+        return {}
+    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as error:
+        return {'landed-generation':('CRIT','live/tooling generation mismatch: '+str(error)[:300])}
 
 
 if __name__ == "__main__":

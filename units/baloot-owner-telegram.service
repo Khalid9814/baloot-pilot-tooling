@@ -1,0 +1,24 @@
+[Unit]
+Description=Baloot documented Telegram owner approvals
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Install with the reviewed landed launcher and its writable runtime root.
+WorkingDirectory=/home/khalid/work/baloot-autopilot3
+ExecStart=/usr/bin/python3 -B /home/khalid/work/baloot-autopilot3/sup/run-landed.py sup/owner_telegram.py poll
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/khalid/work/ap3-landed/runtime /home/khalid/work/codex-tasks
+# Read by Python at runtime after ownership/mode checks; never EnvironmentFile.
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

@@ -478,6 +478,8 @@ try:
             import importlib.util as _ilu
             _hs = _ilu.spec_from_file_location("health_invariants", A + "/sup/health_invariants.py"); _hm = _ilu.module_from_spec(_hs); _hs.loader.exec_module(_hm)
             alerts.update(_hm.check(now.timestamp()))
+            if os.environ.get('AP3_DEPLOYMENT'):
+                alerts.update(_hm.landed_alerts())
         except (subprocess.TimeoutExpired, TimeoutError):
             raise
         except Exception as _e:  # noqa: BLE001

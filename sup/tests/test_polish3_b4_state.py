@@ -99,8 +99,9 @@ class Health(unittest.TestCase):
             self.assertEqual(alerts['enforcement-blocked-locks'][0],'CRIT')
             self.assertEqual(alerts['enforcement-outside-merges'][0],'CRIT')
     def test_G146_whole_check_returns_completed_and_later_invariants(self):
+        temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup)
         with patch.object(health,'deps_alerts',return_value={'dep':('CRIT','missing')}),patch.object(health.subprocess,'run'),patch.object(health,'lessons_alerts',return_value={'lesson':('CRIT','bad')}),patch.object(health,'ledger_alerts',return_value={'ledger':('CRIT','bad')}),patch.object(health,'plan_alerts',side_effect=OSError('unreadable')),patch('agreement_producer.wait_alerts',return_value={'wait':('WARN','late')}),patch.object(health,'results_alerts',return_value={'results':('WARN','new')}),patch.object(health,'nochange_alerts',return_value={'nc':('WARN','stop')}):
-            alerts=health.check()
+            alerts=health.check(state=temporary.name)
             self.assertTrue({'lesson','ledger','wait','results','nc'}<=alerts.keys())
             self.assertEqual(alerts['enforcement-health'][0],'CRIT')
 

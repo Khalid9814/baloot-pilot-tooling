@@ -52,36 +52,42 @@ def pinned(root):
     if path.parent!=root/'codex-tasks/.ap3-generations' or path.name!=row['generation']:raise ValueError('invalid generation pointer')
     return path
 
-def source_generation(root):
+def source_generation(root, *, commit=None, readonly=False, pilot=None, tasks=None):
     """Same source inventory as the wire packer; no state, locks or runtime files."""
     import stat,subprocess
-    root=Path(root);paths=[];pilot=root/'baloot-autopilot3'
+    root=Path(root);paths=[];pilot=Path(pilot) if pilot is not None else root/'baloot-autopilot3'
+    tasks=Path(tasks) if tasks is not None else root/'codex-tasks'
+    def member(path):
+        try:return Path('baloot-autopilot3')/path.relative_to(pilot)
+        except ValueError:return Path('codex-tasks')/path.relative_to(tasks)
     def local(path):
         # lesson 376: writer temp files (add-lesson mkstemp '.lesson-*', '*.tmp', '.*.tmp.*') are transient, never code inventory.
         return (any(x.endswith(('.lock','.rlock','.mutex','.tmp')) or '.lock.' in x or x.startswith(('.gate.lock','.lesson-','.standing-lessons.')) or '.tmp.' in x for x in path.parts) or
             (len(path.parts)>2 and path.parts[:2]==('baloot-autopilot3','autoreview') and
              (path.parts[2] in {'done','logs','fullcheck','attempts','failed'} or (len(path.parts)>3 and path.parts[2]=='cloud' and path.parts[3] not in {'system.md','pool'}))))
-    excluded={'baloot-state','baloot-runs','.git','node_modules','__pycache__'}
+    excluded={'baloot-state','baloot-runs','.git','node_modules','__pycache__',
+              '.agents','.aws','.codex','.claude','.config'}
     for parent,dirs,files in os.walk(pilot,followlinks=False):
-        dirs[:]=[n for n in dirs if n not in excluded and not local(Path(parent,n).relative_to(root))]
-        paths.extend(Path(parent,n) for n in files if n not in excluded and n!='baloot-log.txt' and not local(Path(parent,n).relative_to(root)))
+        dirs[:]=[n for n in dirs if n not in excluded and not local(member(Path(parent,n)))]
+        paths.extend(Path(parent,n) for n in files if n not in excluded and n!='baloot-log.txt' and not local(member(Path(parent,n))))
         for n in list(dirs):
             path=Path(parent,n)
             if path.is_symlink():paths.append(path);dirs.remove(n)
     for directory,extensions in [('devtools',{'.py','.json','.cjs','.mjs','.sh','.dart'}),('conductor',{'.py'}),('localci',{'.py'})]:
-        target=root/'codex-tasks'/directory
+        target=tasks/directory
         if target.exists():paths.extend(p for p in target.iterdir() if p.suffix in extensions and (p.is_file() or p.is_symlink()))
-    if (root/'codex-tasks/heavy.sh').exists():paths.append(root/'codex-tasks/heavy.sh')
+    if (tasks/'heavy.sh').exists():paths.append(tasks/'heavy.sh')
     contents={};entries={};modes={};types={}
     for path in sorted(paths):
-        name=path.relative_to(root).as_posix();st=path.lstat();kind='symlink' if stat.S_ISLNK(st.st_mode) else 'file'
+        name=member(path).as_posix();st=path.lstat();kind='symlink' if stat.S_ISLNK(st.st_mode) else 'file'
         if not stat.S_ISREG(st.st_mode) and kind!='symlink':raise ValueError('unsupported code inventory member')
-        raw=os.readlink(path).encode() if kind=='symlink' else path.read_bytes();contents[name]=raw;modes[name]=stat.S_IMODE(st.st_mode);types[name]=kind
+        raw=os.readlink(path).encode() if kind=='symlink' else path.read_bytes();contents[name]=raw;modes[name]=stat.S_IMODE(st.st_mode) & (~0o222 if readonly else 0o7777);types[name]=kind
         entries[name]=dict(type=kind,mode=modes[name],sha256=hashlib.sha256(raw).hexdigest())
-    commit=None
-    for args in (['git','-C',str(pilot),'rev-parse','HEAD'],['git','--git-dir='+str(root/'ap3-tooling.git'),'rev-parse','HEAD']):
-        result=subprocess.run(args,capture_output=True,text=True,timeout=10)
-        if result.returncode==0 and re.fullmatch('[0-9a-f]{40}',result.stdout.strip()):commit=result.stdout.strip();break
+    if commit is not None and not re.fullmatch('[0-9a-f]{40}',commit):raise ValueError('full source tooling commit required')
+    if commit is None:
+        for args in (['git','-C',str(pilot),'rev-parse','HEAD'],['git','--git-dir='+str(root/'ap3-tooling.git'),'rev-parse','HEAD']):
+            result=subprocess.run(args,capture_output=True,text=True,timeout=10)
+            if result.returncode==0 and re.fullmatch('[0-9a-f]{40}',result.stdout.strip()):commit=result.stdout.strip();break
     if commit is None:raise ValueError('source tooling commit unavailable')
     identity=generation_identity(contents,commit,modes,types)
     return dict(generation=identity,commit=commit)

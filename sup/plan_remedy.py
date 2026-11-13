@@ -53,7 +53,7 @@ def atomic_json(path, value):
 
 def log(root, sid, message):
     stamp = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-    with (root/'baloot-log.txt').open('a') as out:
+    with Path(os.environ.get('BALOOT_LOG', str(root/'baloot-log.txt'))).open('a') as out:
         for line in str(message).splitlines():
             out.write(f'{stamp} [plan-remedy] {sid}: {line}\n')
 

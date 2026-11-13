@@ -137,7 +137,9 @@ class Helpers(unittest.TestCase):
                 executable(sup/name, 'exit 0')
             executable(sup/'final-state-body.sh', 'exit 1')
             executable(root/'bin/gh', 'case "$*" in *number,title,author*) printf "7\\tapp/dependabot\\tfixture\\n";; *unique*) echo "[]";; esac\nexit 0')
-            env = dict(os.environ, PILOT_TEST_ROOT=str(root/'isolated'), PATH=str(root/'bin')+':'+os.environ['PATH'])
+            env = dict(os.environ, PILOT_TREE=str(pilot), PILOT_TEST_TOOLS_ROOT=str(tools),
+                       CODEX_TASKS_DEVTOOLS=str(tools/'devtools'), PILOT_TEST_ROOT=str(root/'isolated'),
+                       PATH=str(root/'bin')+':'+os.environ['PATH'])
             result = subprocess.run(['bash', str(sup/'selftest.sh')], env=env, capture_output=True, text=True, timeout=15)
             # Other historical GitHub selftests intentionally lack their online
             # fixtures here; only the real selftest -> marker boundary is judged.

@@ -2,14 +2,15 @@
 # Existing selftest.sh is the pilot consumer; all enforcement and isolation suites
 # run in temporary fixtures without production/GitHub mutation commands.
 # PILOT_TEST_TOOLS_ROOT selects the devtools/sknana-tools checkout under test.
-# Default: /home/khalid/work/codex-tasks (installed live tools).
+# Companion root is explicit; qualification supplies its frozen generation.
 # Integration: PILOT_TEST_TOOLS_ROOT=/home/khalid/work/devtools3-wt
 set -euo pipefail
-export CODEX_TASKS_DEVTOOLS=${CODEX_TASKS_DEVTOOLS:-${PILOT_TEST_TOOLS_ROOT:-/home/khalid/work/codex-tasks}/devtools}
+export PILOT_TREE=$(readlink -f "${PILOT_TREE:-$(dirname "$(dirname "$(readlink -f "$0")")")}")
+export CODEX_TASKS_DEVTOOLS=${CODEX_TASKS_DEVTOOLS:-${PILOT_TEST_TOOLS_ROOT:?explicit companion root required}/devtools}
 if [ -z "${PILOT_TEST_ROOT:-}" ]; then
-  exec bash "$(dirname "$(readlink -f "$0")")/test-isolated.sh" bash "$0" "$@"
+  exec bash "$PILOT_TREE/sup/test-isolated.sh" bash "$PILOT_TREE/sup/enforcement-selftest.sh" "$@"
 fi
-cd "$(dirname "$(readlink -f "$0")")/.."
+cd "$PILOT_TREE"
 # The suite contains real child-process wall-clock deadlines. Demoting only
 # its processes lets unrelated normal-priority work starve those contracts.
 exec python3 -m unittest discover -v -s sup/tests -p 'test_*.py'

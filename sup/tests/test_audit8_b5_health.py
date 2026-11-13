@@ -87,7 +87,7 @@ class Health(unittest.TestCase):
              patch.object(h,'lessons_alerts',return_value={}),patch.object(h,'ledger_alerts',return_value={}), \
              patch.object(h,'plan_alerts',return_value={}),patch.object(h,'results_alerts',return_value={}), \
              patch.object(h,'nochange_alerts',return_value={}):
-            self.assertEqual(h.check(self.now.timestamp())['host-deps'][0],'CRIT')
+            self.assertEqual(h.check(self.now.timestamp(),state=self.root)['host-deps'][0],'CRIT')
 
     def test_complete_inventory_remains_healthy(self):self.assertEqual(h.deps_alerts(ALL,ALL,0),{})
 

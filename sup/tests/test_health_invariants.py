@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for sup/health_invariants.py (owner DAILY-POLISH F1 b/c/d and F5). Run: python3 -m unittest sup/tests/test_health_invariants.py"""
 import os, subprocess, sys, tempfile, time, types, unittest
+from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import health_invariants as h  # noqa: E402
@@ -51,7 +52,14 @@ class Lessons(unittest.TestCase):
         self.assertEqual(h.bad_lessons(txt), [])
 
     def test_live_file_is_clean(self):
-        self.assertEqual(h.lessons_alerts(h.A + "/rules/standing-lessons.md"), {})
+        # Inspect the candidate bytes under a private stable reader/writer lock.
+        # The source checkout is read-only and does not carry runtime lock files.
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp:
+            rules=Path(tmp)/'rules'
+            shutil.copytree(Path(h.A)/'rules',rules)
+            (rules/'standing-lessons.md.lock').touch()
+            self.assertEqual(h.lessons_alerts(rules/'standing-lessons.md'), {})
 
     def test_unreadable_is_crit(self):
         self.assertEqual(h.lessons_alerts("/nonexistent/lessons.md")["lessons-text"][0], "CRIT")

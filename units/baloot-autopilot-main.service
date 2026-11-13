@@ -4,7 +4,7 @@ Description=Baloot autopilot on Khalid9814/baloot-platform (Codex, 10 PRs)
 
 [Service]
 Type=oneshot
-ExecStart=/home/khalid/work/baloot-autopilot3/baloot.sh
+ExecStart=/usr/bin/python3 -B /home/khalid/work/baloot-autopilot3/sup/run-landed.py baloot.sh
 TimeoutStartSec=infinity
 
 # /home/khalid/.config/systemd/user/baloot-autopilot-main.service.d/tz-utc.conf

@@ -13,7 +13,9 @@ def tooling_generation():
         generation=json.loads(manifest.read_text())['generation']
     else:
         from code_generation import source_generation
-        generation=source_generation(root)['generation']
+        pilot=Path(__file__).resolve().parents[1]
+        tasks=Path(os.environ.get('PILOT_TEST_TOOLS_ROOT',str(root/'codex-tasks')))
+        generation=source_generation(root,pilot=pilot,tasks=tasks)['generation']
     if not re.fullmatch('[0-9a-f]{64}',generation):raise ValueError('invalid tooling generation')
     return generation
 

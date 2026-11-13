@@ -1,25 +1,30 @@
 #!/bin/bash
 # Owner 2026-11-08 («الطيار يحتاج تطوير اكثر فيه ثغرات»): regression self-test of the pilot's decision logic on REAL past cases.
-# Read-only (GitHub GET + local temp files). Run after EVERY pilot change: bash sup/selftest.sh  -> exit 0 only if all cases pass.
+# Offline REST replay + complete regression suite, with private state only.
+# Run after EVERY pilot change; exit 0 only if all cases pass.
 set -uo pipefail
+export PILOT_TREE=$(readlink -f "${PILOT_TREE:-$(dirname "$(dirname "$(readlink -f "$0")")")}")
 if [ -z "${PILOT_TEST_ROOT:-}" ]; then
-  exec bash "$(dirname "$(readlink -f "$0")")/test-isolated.sh" bash "$0" "$@"
+  exec bash "$PILOT_TREE/sup/test-isolated.sh" bash "$PILOT_TREE/sup/selftest.sh" "$@"
 fi
 export BALOOT_STATE="$PILOT_TEST_ROOT/selftest-state"
 mkdir -p "$BALOOT_STATE"
-A=/home/khalid/work/baloot-autopilot3; export R=Khalid9814/baloot-platform
+A=$PILOT_TREE; export R=${R:-Khalid9814/baloot-platform}
+# Historical cases are deterministic REST fixtures; online observation is separate.
+export PATH="$A/sup/tests/e2e/bin:$PATH"
+echo "selftest: offline historical REST replay against $A"
 pass=0; fail=0
 ok()  { pass=$((pass+1)); echo "PASS  $1"; }
 bad() { fail=$((fail+1)); echo "FAIL  $1"; }
-for f in "$A"/*.sh "$A"/sup/*.sh /home/khalid/work/codex-tasks/sknana-tools/cmdlink.sh; do bash -n "$f" 2>/dev/null || bad "bash -n $f"; done
-for f in "$A"/watchdog.py "$A"/governor.py /home/khalid/work/codex-tasks/devtools/gate.py /home/khalid/work/codex-tasks/devtools/overlapcheck.py; do
+for f in "$A"/*.sh "$A"/sup/*.sh "$PILOT_TEST_TOOLS_ROOT/sknana-tools/cmdlink.sh"; do bash -n "$f" 2>/dev/null || bad "bash -n $f"; done
+for f in "$A"/watchdog.py "$A"/governor.py "$CODEX_TASKS_DEVTOOLS/gate.py" "$CODEX_TASKS_DEVTOOLS/overlapcheck.py"; do
   python3 -m py_compile "$f" 2>/dev/null || bad "py_compile $f"; done
 ok "syntax of every pilot script"
 
 # 1. #1684 merged with 2 failed chaos jobs: the checks judge MUST report them
 out=$(bash "$A/sup/checks-judge.sh" 6ee310220bd505a7aea46da0925605f532ec24d7); rc=$?
 nbad=$(printf '%s\n' "$out" | awk -F'\t' 'NF && $3!="success" && $3!="skipped" && $3!="neutral"' | wc -l)
-[ $rc = 0 ] && [ "$nbad" = 2 ] && printf '%s\n' "$out" | grep -q 'api-chaos-worker	completed	failure' && ok "checks-judge flags #1684's 2 failed jobs" || bad "checks-judge #1684 (rc=$rc bad=$nbad)"
+[ $rc = 0 ] && [ "$nbad" = 2 ] && grep -q 'api-chaos-worker	completed	failure' <<<"$out" && ok "checks-judge flags #1684's 2 failed jobs" || bad "checks-judge #1684 (rc=$rc bad=$nbad)"
 # 2. #1687 is all green: no failure, every required context success
 out=$(bash "$A/sup/checks-judge.sh" b4d6385f2d279c6eb12bc05e8560d9781aff331e); rc=$?
 nbad=$(printf '%s\n' "$out" | awk -F'\t' 'NF && $3!="success" && $3!="skipped" && $3!="neutral"' | wc -l)
@@ -47,10 +52,10 @@ CLAIM_GENERATION=$(bash "$A/sup/claim.sh" claim $P khalidWorks $$) && ! bash "$A
 bash "$A/sup/claim.sh" release $P khalidWorks 1; [ -d "$S/claimlock-$P" ] && ok "foreign release refused" || bad "foreign release removed the lock"
 bash "$A/sup/claim.sh" release $P khalidWorks $$ "$CLAIM_GENERATION"; [ ! -d "$S/claimlock-$P" ] && ok "owner release works" || { bad "owner release"; rm -rf "$S/claimlock-$P"; }
 # 7. .github approval marker for any open owner-approved PR matches the sha256 format
-S=$A/baloot-state
+S=$BALOOT_STATE
 for m in "$S"/owner-approved-github-*; do [ -e "$m" ] || continue; pr=${m##*-}; [[ $pr =~ ^[0-9]+$ ]] || continue
   [ "$(gh pr view "$pr" -R "$R" --json state --jq .state 2>/dev/null)" = OPEN ] || continue
-  awk '{print $1; exit}' "$m" | grep -qE '^[0-9a-f]{64}$' && ok "approval marker #$pr is sha256" || bad "approval marker #$pr is not sha256 (patch-id format no longer accepted)"
+  awk 'NR==1 {print $1}' "$m" | grep -E '^[0-9a-f]{64}$' >/dev/null && ok "approval marker #$pr is sha256" || bad "approval marker #$pr is not sha256 (patch-id format no longer accepted)"
 done
 # lesson 110: every open PR whose title carries a CI-cost task code has its light-gate marker (one decision point)
 bash "$(dirname "$0")/light-gate-sync.sh"

@@ -12,8 +12,7 @@ from isolation_policy import digest, surface
 from sup.tests.test_isolation import fixture_config
 
 
-LIVE = Path('/home/khalid/work/baloot-autopilot3/baloot-state/isolation/'
-            '20261112T022949Z-c54948b2d9ca')
+from sup.tests.retained_isolation_fixture import retained
 
 
 class SetupTests(unittest.TestCase):
@@ -261,12 +260,14 @@ class SetupTests(unittest.TestCase):
 
 
 class LiveEvidenceTests(unittest.TestCase):
-    @unittest.skipUnless(LIVE.is_dir(), 'read-only live evidence is available only on the investigation host')
+    def setUp(self):
+        self.retained = self.enterContext(retained('setup'))
+
     def test_live_copy_requires_rederivation_and_new_receipt(self):
-        before = {p.name: sha(p) for p in LIVE.iterdir() if p.is_file()}
+        before = {p.name: sha(p) for p in self.retained.iterdir() if p.is_file()}
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / 'evidence'
-            shutil.copytree(LIVE, root)
+            shutil.copytree(self.retained, root)
             config = json.loads((root / 'config.json').read_text())
             receipt = json.loads((root / 'receipt.json').read_text())
             # The launcher sealed this run as failed after the original denial.
@@ -309,7 +310,7 @@ class LiveEvidenceTests(unittest.TestCase):
             # derived and sealed access log can certify the internal signal.
             seal(root, config, receipt['run_id'], receipt['mode'], 0, complete)
             verify(root)
-        self.assertEqual(before, {p.name: sha(p) for p in LIVE.iterdir() if p.is_file()})
+        self.assertEqual(before, {p.name: sha(p) for p in self.retained.iterdir() if p.is_file()})
 
 
 if __name__ == '__main__':

@@ -222,7 +222,8 @@ class PrimaryEvidenceReconcile(unittest.TestCase):
         pilot=self.root/'baloot-autopilot3';(pilot/'sup').mkdir(parents=True)
         (pilot/'sup/primary_evidence.py').write_text('# producer\n')
         devtools=self.root/'codex-tasks/devtools';devtools.mkdir(parents=True)
-        with patch.object(evidence,'__file__',str(pilot/'sup/primary_evidence.py')), \
+        with patch.dict(os.environ,PILOT_TEST_TOOLS_ROOT=str(devtools.parent)), \
+             patch.object(evidence,'__file__',str(pilot/'sup/primary_evidence.py')), \
              patch('subprocess.run',return_value=subprocess.CompletedProcess([],0,'c'*40+'\n','')):
             first=PrimaryEvidenceReconcile.original_generation()
             helper=devtools/'gate_flutter_outputs.py';helper.write_text('# helper\n')

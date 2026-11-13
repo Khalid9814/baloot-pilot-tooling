@@ -9,8 +9,7 @@ from sup.tests import test_isolation as fixtures
 from isolation_audit import access_events, seal, sha, verify
 
 
-LIVE = Path('/home/khalid/work/baloot-autopilot3/baloot-state/isolation/'
-            '20261112T040548Z-8910301fd850')
+from sup.tests.retained_isolation_fixture import retained
 
 
 class SignalTests(unittest.TestCase):
@@ -100,12 +99,14 @@ class SignalTests(unittest.TestCase):
 
 
 class LiveSignalEvidenceTests(unittest.TestCase):
-    @unittest.skipUnless(LIVE.is_dir(), 'live evidence is available only on the investigation host')
+    def setUp(self):
+        self.retained = self.enterContext(retained('signals'))
+
     def test_live_copy_rederived_and_resealed_verifies(self):
-        before = {p.name: sha(p) for p in LIVE.iterdir() if p.is_file()}
+        before = {p.name: sha(p) for p in self.retained.iterdir() if p.is_file()}
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / 'evidence'
-            shutil.copytree(LIVE, root)
+            shutil.copytree(self.retained, root)
             config = json.loads((root / 'config.json').read_text())
             receipt = json.loads((root / 'receipt.json').read_text())
             with self.assertRaisesRegex(ValueError, 'launcher did not certify'):
@@ -128,7 +129,7 @@ class LiveSignalEvidenceTests(unittest.TestCase):
                 verify(root)
             seal(root, config, receipt['run_id'], receipt['mode'], 0, complete)
             verify(root)
-        self.assertEqual(before, {p.name: sha(p) for p in LIVE.iterdir() if p.is_file()})
+        self.assertEqual(before, {p.name: sha(p) for p in self.retained.iterdir() if p.is_file()})
 
 
 if __name__ == '__main__':

@@ -4,7 +4,7 @@ Description=Baloot autopilot preparation slot %i
 
 [Service]
 Type=oneshot
-ExecStart=/home/khalid/work/baloot-autopilot3/prep.sh %i
+ExecStart=/usr/bin/python3 -B /home/khalid/work/baloot-autopilot3/sup/run-landed.py prep.sh %i
 TimeoutStartSec=infinity
 
 # /home/khalid/.config/systemd/user/baloot-autopilot-prep@.service.d/limits.conf

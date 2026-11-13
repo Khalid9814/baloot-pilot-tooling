@@ -3,7 +3,7 @@
 Description=Baloot live auto-review (Sonnet)
 [Service]
 Type=oneshot
-ExecStart=/home/khalid/work/baloot-autopilot3/baloot-autoreview.sh
+ExecStart=/usr/bin/python3 -B /home/khalid/work/baloot-autopilot3/sup/run-landed.py baloot-autoreview.sh
 KillMode=process
 
 # /home/khalid/.config/systemd/user/baloot-autoreview.service.d/tz-utc.conf

@@ -1,0 +1,35 @@
+#!/usr/bin/python3
+"""Strict offline GitHub boundary. Unsupported operations fail closed."""
+import json, os, subprocess, sys
+from pathlib import Path
+args=sys.argv[1:]
+if os.environ.get('E2E_GH_TRANSCRIPT'):
+    with open(os.environ['E2E_GH_TRANSCRIPT'],'a') as f:f.write(json.dumps(args)+'\n')
+if args[:2]==['pr','list']:
+    data=[]
+elif args[:2]==['pr','view']:
+    data={'state':'OPEN','headRefOid':os.environ.get('E2E_HEAD','a'*40)}
+elif args and args[0]=='api':
+    endpoint=args[1]
+    red='6ee310220bd505a7aea46da0925605f532ec24d7' in endpoint
+    sha=os.environ.get('E2E_HEAD','b4d6385f2d279c6eb12bc05e8560d9781aff331e')
+    count=int(os.environ.get('E2E_CHECK_COUNT','8'))
+    names=['api-chaos-worker','api-chaos-secondary']+['required-'+str(i) for i in range(count-2)]
+    if '/rules/branches/main' in endpoint:
+        data=[{'type':'required_status_checks','parameters':{'required_status_checks':[{'context':n,'integration_id':7} for n in names[2:8]]}}]
+    elif '/actions/runs?' in endpoint:
+        data={'workflow_runs':[dict(id=11 if red else 10,workflow_id=20,event='pull_request',created_at='2026-11-12T00:00:00Z',status='completed',conclusion='failure' if red else 'success',name='CI',html_url='https://fixture.invalid/runs/10',run_attempt=1)]}
+    elif any('/actions/runs/'+str(n)+'/attempts/1/jobs?' in endpoint for n in (10,11)):
+        red='/runs/11/' in endpoint
+        data={'jobs':[dict(id=100+i,run_id=11 if red else 10,run_attempt=1,name=n,status='completed',conclusion=('failure' if red and i<2 else 'success'),html_url='https://fixture.invalid/jobs/'+str(i),check_run_url='https://fixture.invalid/check-runs/'+str(100+i),started_at='2026-11-12T00:00:00Z',completed_at='2026-11-12T00:01:00Z',steps=[]) for i,n in enumerate(names)]}
+    elif '/check-runs?' in endpoint:
+        head=endpoint.split('/commits/')[1].split('/')[0]
+        data={'check_runs':[dict(id=100+i,name=n,status='completed',conclusion=('failure' if red and i<2 else 'success'),html_url='https://fixture.invalid/check/'+str(i),app={'id':7,'slug':'github-actions'},check_suite={'id':30,'head_sha':head},output={'summary':'fixture padding '*40}) for i,n in enumerate(names)]}
+    elif '/statuses?' in endpoint:data=[]
+    else:sys.exit('unsupported fixture GitHub endpoint: '+endpoint)
+else:sys.exit('unsupported fixture gh operation: '+repr(args))
+if '--jq' in args:
+    q=args[args.index('--jq')+1]
+    result=subprocess.run(['jq','-r',q],input=json.dumps(data),text=True)
+    sys.exit(result.returncode)
+print(json.dumps(data))

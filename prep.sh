@@ -1,7 +1,7 @@
 #!/bin/bash
 # Capture one verified code generation before loading any helper.
 _code_root=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-if [ -f "$_code_root/codex-tasks/.ap3-current.json" ] && [[ "$0" != */.ap3-generations/* ]]; then
+if [ -z "${AP3_LANDED_GENERATION:-}" ] && [ -f "$_code_root/codex-tasks/.ap3-current.json" ] && [[ "$0" != */.ap3-generations/* ]]; then
   exec python3 "$(dirname -- "${BASH_SOURCE[0]}")/sup/code_generation.py" "$_code_root" prep.sh "$@"
 fi
 # Shadow is a nonexecuting preview until every state and cross-host writer can
@@ -1162,7 +1162,7 @@ fix_escalate() {
   log "PR #$fixpr: $kind; escalated (lesson 185)"
 }
 
-exec 9> "$D/.prep-$SLOT.lock"
+exec 9> "${BALOOT_LOCK_ROOT:-$D}/.prep-$SLOT.lock"
 flock -n 9 || exit 0
 [ -e "$S/STOP" ] && exit 0
 paused=$(GH_NOCACHE=1 gh issue list -R "$R" --label autopilot:pause --state open --json number --jq length 2>/dev/null) || {

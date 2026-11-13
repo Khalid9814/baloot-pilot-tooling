@@ -4,6 +4,6 @@ Description=Baloot watchdog (stuck run / looping PR detector, notify-only)
 
 [Service]
 Type=oneshot
-ExecStart=/home/khalid/work/baloot-autopilot3/watchdog.sh
+ExecStart=/usr/bin/python3 -B /home/khalid/work/baloot-autopilot3/sup/run-landed.py watchdog.sh
 Nice=15
 TimeoutStartSec=590

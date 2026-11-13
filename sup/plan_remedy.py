@@ -40,7 +40,7 @@ ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*')
 HEARTBEAT_SECONDS = 10
 STARVATION_SECONDS = 3600
 AGREEMENT_TOOLING = ('agreement-producer.py', 'agreement_producer.py',
-                     'packet-position.py', 'isolate.py', 'isolation_audit.py',
+                     'packet-position.py', 'isolate.py', 'isolation_audit.py', 'isolation_strace.py',
                      'packet_agreement.py', 'agreement_debate.py')
 
 
@@ -250,6 +250,22 @@ def run_child(command, env, fd, root, sid, timeout):
     return rc
 
 
+def supervisor_wait(state, s, request, reason=None):
+    """A non-executing request has an owner and observable completion criteria."""
+    criteria = {
+        'MATERIALIZE': 'Retain the exact plan-referenced original candidate and source proof at the requested packet path; rerun chooser, then obtain agreement.',
+        'REMEASURE': 'Measure scope at current origin/main; obtain reviewed scope resolution and any required owner authority, then renew agreement and dry-run.',
+        'PLAN_FIX': 'Install an authorized reviewed effective-plan correction; keep adopted plan bytes immutable, then rerun chooser.',
+        'WRITE': 'Retain the invalid existing packet for review; obtain a replacement through source-backed agreement, then rerun chooser. Existing bytes must not be silently overwritten.',
+    }
+    directory=state/'plan-remedy-waits';directory.mkdir(exist_ok=True)
+    row=dict(version=1, status='WAITING_SUPERVISOR', owner='supervisor',
+             slice_id=s['slice_id'], request=request['request'],
+             reason=reason or request.get('why',''), packet=request.get('packet'),
+             effective_slice_sha256=digest(s), completion_criteria=criteria[request['request']])
+    atomic_json(directory/(s['slice_id']+'.json'), row)
+
+
 def tick(report, a):
     requests = report.get('packet_requests', [])
     if report.get('result') not in ('PACKET_REQUEST', 'ADMIT') or not requests:
@@ -273,15 +289,22 @@ def tick(report, a):
             sid, remedy = request['slice_id'], request['request']
             if not ID.fullmatch(sid) or sid not in by_id:
                 raise ValueError('request slice is not in the effective plan')
+            s = by_id[sid]
+            if remedy in ('MATERIALIZE', 'REMEASURE', 'PLAN_FIX'):
+                supervisor_wait(a.state, s, request)
+                log(a.root, sid, remedy+' WAITING_SUPERVISOR plan-remedy-waits/'+sid+'.json')
+                continue
             writing = remedy == 'WRITE'
+            if remedy == 'AMEND':
+                if not eligible(request, s, a.state):
+                    raise ValueError('AMEND request differs from effective packet state')
+                remedy = 'AGREEMENT'
             if writing:
                 # L2946: new packets come from the Claude–Codex debate, using
                 # AGREEMENT's load gate, input bootstrap and attempt fences.
                 remedy = 'AGREEMENT'
-            if remedy not in ('DRY_RUN', 'AGREEMENT', 'REWRITE', 'AMEND'):
-                log(a.root, sid, remedy+' REPORT existing plan-next-action supervisor channel')
-                continue
-            s = by_id[sid]
+            if remedy not in ('DRY_RUN', 'AGREEMENT', 'REWRITE'):
+                raise ValueError('unknown packet remedy '+remedy)
             if s.get('kind') != 'PR' or s.get('status') not in ('TODO', 'QUEUED'):
                 log(a.root, sid, 'SKIP slice no longer executable')
                 continue
@@ -290,7 +313,8 @@ def tick(report, a):
                 continue
             path = packet_path(a.state, s, request, allow_absent=writing)
             if writing and (not eligible(request, s, a.state) or os.path.lexists(path)):
-                log(a.root, sid, 'WRITE SKIP packet exists or slice no longer TO_WRITE')
+                supervisor_wait(a.state, s, request, 'packet exists or slice no longer TO_WRITE')
+                log(a.root, sid, 'WRITE SKIP packet exists or slice no longer TO_WRITE; WAITING_SUPERVISOR')
                 continue
             raw = None if writing else path.read_bytes()
             scope = effective_expected_files(s, owner)
@@ -329,8 +353,12 @@ def tick(report, a):
                         return rc
                 else:
                     from agreement_inputs import generate
-                    generate(sid, tasks=a.plan.parent, repo=a.repo, base=base,
-                             output_dir=a.evidence_dir, state=a.state, owner=owner, refresh=True)
+                    try:
+                        generate(sid, tasks=a.plan.parent, repo=a.repo, base=base,
+                                 output_dir=a.evidence_dir, state=a.state, owner=owner, refresh=True)
+                    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+                        log(a.root, sid, 'AGREEMENT INPUTS ERROR '+str(error))
+                        continue  # This slice stays blocked; later requests can progress.
                 evidence = json.loads(evidence_path.read_text())
                 questions = evidence.get('open_questions', [])
                 if not isinstance(questions, list) or not all(isinstance(q, str) for q in questions):
@@ -375,7 +403,7 @@ def tick(report, a):
                 log(a.root, sid, remedy+' SKIP input already attempted '+key)
                 continue
             replacement = None
-            if remedy in ('REWRITE', 'AMEND'):
+            if remedy == 'REWRITE':
                 try:
                     replacement = administrative_packet(raw, s, scope)
                 except (ValueError, UnicodeError) as error:

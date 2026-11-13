@@ -87,14 +87,21 @@ def queue_inventory(state):
     return valid, quarantined
 
 
+def alert_packet_present(state, row):
+    # Gate callers also admit direct/retry packets outside queue_files(). Keep
+    # their diagnostics while those exact locations exist, including quarantine
+    # of a symlink. Removal still retires the diagnostic.
+    path=state/row['packet']
+    return os.path.lexists(path)
+
+
 def reconcile_alerts(state):
     """Claim/removal/move retires the old queue location's diagnostic."""
-    current = {str(p.relative_to(state)) for p in queue_files(state)}
     for path in state.glob('ALERTS-queue-packet-*.json'):
         try:
             if path.is_symlink(): continue
             row = json.loads(path.read_text())
-            if row['status'] == 'QUARANTINED' and row['packet'] not in current:
+            if row['status'] == 'QUARANTINED' and not alert_packet_present(state, row):
                 publish_alert(state, path, dict(row, status='RESOLVED', resolution='packet left queue location'))
         except (OSError, ValueError, KeyError, TypeError):
             continue  # A broken diagnostic cannot stop unrelated selection.
@@ -102,13 +109,12 @@ def reconcile_alerts(state):
 
 def quarantine_alerts(state):
     alerts = {}
-    current = {str(p.relative_to(state)) for p in queue_files(state)}
     for path in state.glob('ALERTS-queue-packet-*.json'):
         try:
             if path.is_symlink(): raise ValueError('symlinked quarantine record')
             row = json.loads(path.read_text())
             if row['status'] not in ('QUARANTINED','RESOLVED'): raise ValueError('invalid quarantine status')
-            if row['status'] == 'QUARANTINED' and row['packet'] in current:
+            if row['status'] == 'QUARANTINED' and alert_packet_present(state, row):
                 alerts[path.stem] = ('WARN', row['packet']+': '+row['reason']+'; '+row['remedy'])
         except (OSError, ValueError, KeyError, TypeError):
             alerts[path.stem] = ('WARN', 'unreadable queue quarantine: '+path.name)

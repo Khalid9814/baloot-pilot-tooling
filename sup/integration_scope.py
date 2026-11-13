@@ -7,7 +7,7 @@ if __name__ == '__main__':
         _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
-import json,subprocess,sys
+import json,os,subprocess,sys
 from pathlib import Path
 
 def git(repo,*args):return subprocess.run(['git','-C',str(repo),*args],capture_output=True,check=True).stdout
@@ -47,9 +47,22 @@ def scope(state,repo,pr):
     candidates=[provider.state/'plan-packets'/f'{sid}.md',*provider.queue_inventory()]
     packet=next((path for path in candidates if sha(provider.file(path,missing=b''))==digest),None)
     if packet is None:raise ValueError('authenticated retained packet unavailable')
-    # Scope admission authenticates the packet agreement directly. It does not
-    # activate staged merge-record enforcement as a side effect of integration.
-    result=check(provider,dict(slice_id=sid,packet_state='TO_WRITE',legacy_agreement=True),packet,inputs['base'])
+    comparison,_=document(directory/'comparison.md')
+    if comparison.get('debate_sha256') is not None or (directory/'debate.json').exists():
+        from plan_overlays import load_effective
+        from plan_evidence import TASKS
+        tasks=Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))
+        plan=load_effective(Path(os.environ.get('PILOT_PLAN',str(tasks/'master-plan.json'))),
+                            provider.state,provider.repo,tasks/'plan-completions.tsv')
+        matches=[s for s in plan['slices'] if s['slice_id']==sid]
+        if len(matches)!=1:raise ValueError('one effective plan slice required for debate integration')
+        provider.plan=plan
+        provider.owner.plan=plan
+        intent=matches[0]
+    else:
+        intent=dict(slice_id=sid,packet_state='TO_WRITE',legacy_agreement=True)
+    # Replay authenticates scope without activating merge-record enforcement.
+    result=check(provider,intent,packet,inputs['base'])
     if result['packet_sha256']!=digest:raise ValueError('agreed packet bytes differ')
     paths=packet_paths(provider.file(packet).decode())
     from plan_scope_resolution import concrete

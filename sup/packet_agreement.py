@@ -194,6 +194,9 @@ def check(directory, sid, packet, base, comment, owner_source, require_candidate
                 require(comparison.get('original_packet_sha256') == sha(original), 'original packet evidence hash differs')
     require(comparison.get('compared') == expected_compared, 'comparison must cover both positions and candidate')
     require(comparison.get('resolution') in ('consensus', 'owner'), 'unresolved disagreement')
+    require(not slice_intent or slice_intent.get('packet_state') != 'EXISTING_NEEDS_AMEND' or
+            comparison.get('debate_sha256') is not None,
+            'amendment requires a plan-bound debate and exact-byte assents')
     if comparison.get('debate_sha256') is not None:
         from agreement_debate import verify_audit
         from plan_scope import effective_expected_files

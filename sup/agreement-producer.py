@@ -252,8 +252,12 @@ def main():
                 # Missing intent is an escalation, not an invented instruction.
                 if evidence_path.exists():
                     from agreement_inputs import generate
-                    generate(s['slice_id'], tasks=a.plan.parent, repo=a.repo, base=base,
-                             output_dir=a.evidence_dir, state=a.state, owner=owner, refresh=True)
+                    try:
+                        generate(s['slice_id'], tasks=a.plan.parent, repo=a.repo, base=base,
+                                 output_dir=a.evidence_dir, state=a.state, owner=owner, refresh=True)
+                    except (OSError, ValueError, KeyError, TypeError, Fatal, subprocess.SubprocessError) as error:
+                        results.append(dict(slice_id=s['slice_id'], status='failed', reason='input refresh: '+str(error)))
+                        continue
                     evidence = json.loads(evidence_path.read_text())
                 else:
                     try:

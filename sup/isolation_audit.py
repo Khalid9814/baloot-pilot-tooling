@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 import re
 from isolation_policy import digest, visible
+from isolation_strace import open_result
 
 
 class TaskFailed(ValueError):
@@ -243,19 +244,19 @@ def access_events(directory, config, mode):
                 event['would_deny'] = not (local or relay or database)
                 event['connected'] = bool(re.search(r'\)\s+= (?:0|-1 EINPROGRESS)(?: |$)', line))
             else:
-                result = re.search(r'\s+= (-?\d+)(?:<(.*)>)?(?: [A-Z][A-Z0-9_]+(?: .*)?)?$', line)
-                opened = result is not None and int(result[1]) >= 0
+                result = open_result(line)
+                opened = result is not None and result[0] >= 0
                 attempted = re.search(r'"((?:[^"\\]|\\.)*)"', line)
                 # Only exact FD aliases with known anonymous result objects are
                 # inherited IPC. A real-file annotation still uses visible().
                 if (opened and attempted and
                         re.fullmatch(r'/(?:dev/fd|proc/self/fd)/[0-9]+', attempted[1]) and
-                        result[2] is not None and
-                        re.fullmatch(r'(?:pipe|socket):\[[0-9]+\]|anon_inode:\[[^\]\r\n]+\]', result[2])):
-                    event.update(path=None, inherited_object=result[2], would_deny=False, opened=True)
+                        result[1] is not None and
+                        re.fullmatch(r'(?:pipe|socket):\[[0-9]+\]|anon_inode:\[[^\]\r\n]+\]', result[1])):
+                    event.update(path=None, inherited_object=result[1], would_deny=False, opened=True)
                     events.append(event)
                     continue
-                encoded = result[2] if opened and result[2] is not None else attempted[1] if attempted else None
+                encoded = result[1] if opened and result[1] is not None else attempted[1] if attempted else None
                 path = None
                 try:
                     if encoded is not None:
@@ -264,7 +265,7 @@ def access_events(directory, config, mode):
                         with warnings.catch_warnings():
                             warnings.simplefilter('error')
                             path = os.fsdecode(codecs.escape_decode(encoded.encode('utf-8'))[0])
-                    if opened and (result[2] is None or not path or not path.startswith('/')):
+                    if opened and (result[1] is None or not path or not path.startswith('/')):
                         complete = False
                         path = None
                     if path and not path.startswith('/'):

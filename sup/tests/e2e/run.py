@@ -188,6 +188,18 @@ else exec /usr/bin/git "${original[@]}"; fi
             launch=p.p.launch
             def model(directory,agent):
                 launch(directory,agent)
+                # A completed position may open a lock whose FD is already
+                # unlinked when strace resolves it. Exercise actual sealing and
+                # every later position/debate replay with that valid syntax.
+                from isolation_audit import access_events,seal
+                ev=directory/(agent.lower()+'-isolation')
+                trace=ev/'trace.123'
+                trace.write_text(trace.read_text().replace('2.000 +++',
+                    '1.500 openat(AT_FDCWD, "/run/lock", O_RDONLY) = 7</run/lock>(deleted)\n2.000 +++'))
+                cfg=json.loads((ev/'config.json').read_text());receipt=json.loads((ev/'receipt.json').read_text())
+                events,complete=access_events(ev,cfg,'prove');require(complete,'deleted-FD position incomplete')
+                (ev/'access.json').write_text(json.dumps(events))
+                seal(ev,cfg,receipt['run_id'],'prove',0,complete)
                 response=directory/(agent.lower()+'-position.md')
                 result=self.command([agent.lower(),'fixture-position'],env=dict(self.env,E2E_MODEL_RESPONSE=str(response)))
                 require(result.stdout==response.read_text(),'model response transport differs')
@@ -262,10 +274,17 @@ else exec /usr/bin/git "${original[@]}"; fi
     def replay(self):
         p=self.producer
         provider=SimpleNamespace(inputs={},agreement_directory=lambda:p.agreements,
-            file=lambda path:Path(path).read_bytes(),api=lambda path:p.posted[int(path.rsplit('/',1)[1])],
+            file=lambda path,missing=None:Path(path).read_bytes() if Path(path).is_file() else missing,api=lambda path:p.posted[int(path.rsplit('/',1)[1])],
             owner=self.inputs.owner,task_document=lambda source,digest:sources.read_tasks(source,digest),git=lambda *args:self.command(['git',*args]))
         actual=plan_agreement.check(provider,self.slice,self.packet,self.base)
         require(actual==self.agreement,'sealed replay differs from producer')
+        import integration_scope
+        provider.state=self.state;provider.repo=self.repo
+        provider.pr=lambda pr:dict(body='TASK_CODE: S1',title='Synthetic S1')
+        provider.queue_inventory=lambda:[]
+        with patch('plan_evidence.Provider',return_value=provider),patch('plan_overlays.load_effective',return_value=self.plan):
+            require(integration_scope.scope(self.state,self.repo,7)==self.slice['expected_files'],
+                    'integration adapter refused modern debate')
         self.artifact(self.packet,self.producer.agreements/'S1/agreement.md')
 
     def dry_run(self,packet):

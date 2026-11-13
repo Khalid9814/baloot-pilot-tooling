@@ -95,7 +95,13 @@ class RemedyTests(unittest.TestCase):
         self.assertEqual(self.run_tick(), 0); self.child.assert_not_called()
         self.assertEqual(before, [p.read_bytes() for p in originals])
         for kind in ('PLAN_FIX', 'MATERIALIZE', 'REMEASURE'):
-            self.assertIn(kind+' REPORT existing', self.logs())
+            self.assertIn(kind+' WAITING_SUPERVISOR', self.logs())
+        waits=list((self.a.state/'plan-remedy-waits').glob('*.json'))
+        self.assertEqual(len(waits),3)
+        for path in waits:
+            row=json.loads(path.read_text())
+            self.assertEqual(row['owner'],'supervisor')
+            self.assertTrue(row['completion_criteria'])
 
     def test_write_generates_inputs_then_debate_creates_packet_once(self):
         packet = self.request('WRITE', missing=True)
@@ -257,13 +263,15 @@ class RemedyTests(unittest.TestCase):
         self.child.assert_called_once()
         self.assertEqual(self.child.call_args.args[0][-1], str(packet))
 
-    def test_amend_deduplicates_only_owned_headers_and_no_retry_after_failed_dryrun(self):
+    def test_amend_preserves_original_and_runs_debate_once_per_failed_input(self):
+        self.slices[0]['packet_state']='EXISTING_NEEDS_AMEND'
         authored = b'APPROACH: keep\nRISKS: keep too\n'
         packet = self.request('AMEND', raw=b'TASK_CODE: wrong\nTASK_CODE: duplicate\n'+authored)
+        before=packet.read_bytes();self.evidence()
         self.child.return_value = 1
         self.assertEqual(self.run_tick(), 1)
-        self.assertEqual(packet.read_bytes().count(b'TASK_CODE:'), 1)
-        self.assertTrue(packet.read_bytes().endswith(authored))
+        self.assertEqual(packet.read_bytes(),before)
+        self.assertIn('agreement-producer.py',self.child.call_args.args[0][1])
         self.assertEqual(self.run_tick(), 0); self.child.assert_called_once()
 
     def test_ambiguous_multiline_admin_and_agent_only_repairs_are_left_to_supervisor(self):
@@ -277,6 +285,7 @@ class RemedyTests(unittest.TestCase):
         self.assertIn('no pilot-derived field changes', self.logs())
 
     def test_bad_effective_scope_does_not_modify_packet(self):
+        self.slices[0]['packet_state']='EXISTING_NEEDS_AMEND'
         packet = self.request('AMEND'); before = packet.read_bytes()
         self.scope['error'] = 'owner scope invalid'
         self.run_tick(); self.child.assert_not_called()

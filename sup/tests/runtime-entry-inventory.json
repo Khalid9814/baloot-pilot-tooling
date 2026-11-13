@@ -404,6 +404,10 @@
     "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
   },
   {
+    "path": "sup/isolation_strace.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
     "path": "sup/isolation_claude.py",
     "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
   },

@@ -16,6 +16,8 @@ def eligible(request, row, state):
         return False
     if request.get('request') == 'AGREEMENT':
         return True
+    if request.get('request') == 'AMEND':
+        return row.get('packet_state') == 'EXISTING_NEEDS_AMEND'
     return (request.get('request') == 'WRITE' and row.get('packet_state') == 'TO_WRITE'
             and not row.get('packet_source') and
             not os.path.lexists(Path(state)/'plan-packets'/(row['slice_id']+'.md')))

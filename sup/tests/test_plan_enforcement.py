@@ -157,14 +157,14 @@ class CaseA_PacketAdmission(Base):
         self.packet(s, base='b' * 40)
         self.assertEqual(self.run_plan([s])['packet_requests'][0]['request'], 'REMEASURE')
 
-    def test_needs_amend_refused_until_amended_and_dry_run(self):
+    def test_needs_amend_requires_receipt_even_with_a_self_declared_marker(self):
         s = sl('S1', 1, packet_state='EXISTING_NEEDS_AMEND')
         self.packet(s)
         self.assertEqual(self.run_plan([s])['packet_requests'][0]['request'], 'AMEND')
         self.packet(s, extra='AMENDED_FOR_PLAN: S1\n', receipt=False)
         self.assertEqual(self.run_plan([s])['packet_requests'][0]['request'], 'DRY_RUN')
         self.packet(s, extra='AMENDED_FOR_PLAN: S1\n')
-        self.assertEqual(self.run_plan([s])['result'], 'ADMIT')
+        self.assertEqual(self.run_plan([s])['packet_requests'][0]['request'], 'AMEND')
 
     def test_merges_counted_on_real_git(self):
         repo = git_repo(self.root / 'r')

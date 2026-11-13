@@ -529,6 +529,27 @@ The exact retired acceptance question is removed, and verified legacy replies
 remain owner instructions. Authority/source mismatches remain blocking and must
 be reconciled through their original channels; migration grants no authority.
 No operator should hand-install the scratch regenerated manifests.
+The refresh lock `.<slice>.refresh.lock` and `.history/` are runtime custody
+inside `agreement-inputs/`; retain them with the manifests, outside qualified
+source generations. A failed refresh blocks that slice and is reported while
+later eligible slices can continue.
+
+## Batch 1 unit 3 resume notes
+
+Deleted-FD strace records are parsed with the installed `pyparsing` library;
+resolved-path authorization and complete trace/child/seal checks still apply.
+Rejected historical positions remain rejected; collect fresh eligible evidence.
+Modern integration resolves the effective plan and replays its exact debate
+slice with current owner authority; genuine no-debate agreements retain replay.
+
+EXISTING_NEEDS_AMEND now requires a plan-bound debate, retained candidate and
+fresh exact-byte assents, including when agreement policy is otherwise absent.
+`AMENDED_FOR_PLAN` alone grants nothing; AMEND runs the agreement producer.
+MATERIALIZE, REMEASURE, PLAN_FIX and existing invalid WRITE packets create
+`plan-remedy-waits/<slice>.json` with supervisor ownership and completion criteria.
+The supervisor retains original evidence and resolves the stated condition,
+then reruns the chooser; these diagnostics never grant execution authority.
+They are retained historical waits and do not override newer chooser results.
 
 On resume, plain EXPECTED_FILES must be an exact path or JSON path list (the
 canonical legacy bold header is accepted). Prose alternatives and space-separated

@@ -363,8 +363,6 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
         elif set(ef) != set(plan_ef):
             problems.append('EXPECTED_FILES set differs from the plan: missing ' + str(sorted(set(plan_ef) - set(ef)))
                             + ' extra ' + str(sorted(set(ef) - set(plan_ef))))
-        if ps == 'EXISTING_NEEDS_AMEND' and f'AMENDED_FOR_PLAN: {sid}' not in lines:
-            problems.append(f'packet_state EXISTING_NEEDS_AMEND: no AMENDED_FOR_PLAN: {sid} line (amend not done)')
         bases = [l[len('MEASURED_BASE:'):].strip() for l in lines if l.startswith('MEASURED_BASE:')]
         if len(bases) != 1 or not HEX40.fullmatch(bases[0]):
             stale.append('MEASURED_BASE must be exactly one 40-hex sha')
@@ -386,14 +384,14 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
         if error:
             return None, dict(request='DRY_RUN', packet=str(path), why=f'no dry-run receipt packet-ok/{h}: {error}; run sup/packet-dryrun.sh')
         agreement = None
-        if plan.get('execution_policy', {}).get('packet_agreement'):
+        if plan.get('execution_policy', {}).get('packet_agreement') or ps == 'EXISTING_NEEDS_AMEND':
             if env.agreement is None:
-                return None, dict(request='AGREEMENT', packet=str(path), why='packet agreement verifier unavailable')
+                return None, dict(request='AMEND' if ps == 'EXISTING_NEEDS_AMEND' else 'AGREEMENT', packet=str(path), why='packet agreement verifier unavailable')
             try:
                 agreement = env.agreement(s, path, bases[0])
                 env.agreement_context[sid] = (dict(s), bases[0])
             except (OSError, ValueError, KeyError, TypeError, Fatal) as error:
-                return None, dict(request='AGREEMENT', packet=str(path), why=str(error))
+                return None, dict(request='AMEND' if ps == 'EXISTING_NEEDS_AMEND' else 'AGREEMENT', packet=str(path), why=str(error))
         return dict(path=path, paths=sorted(set(ef)), hash=h, agreement=agreement, plan_scope=scope), None
 
     def overlap_holders(s, packet):

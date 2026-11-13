@@ -9,6 +9,9 @@ if __name__ == '__main__':
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+import fcntl
+import threading
 import hashlib
 import json
 import os
@@ -258,6 +261,9 @@ class Bridge:
         self.state = Path(state); self.ledger = Path(ledger); self.chain = Path(chain); self.plan = Path(plan)
         self.config_path = Path(config_path); self.injected_transport = transport; self.sleep = sleep
         self.store = self.state/'owner-telegram-state.json'
+        self.operation = threading.local()
+        self.executor = None
+        self.futures = {}
         if self.state.is_symlink(): raise Refused('symlinked owner Telegram state')
         self.state.mkdir(parents=True, exist_ok=True)
 
@@ -278,7 +284,20 @@ class Bridge:
         if self.store.is_symlink(): raise Refused('symlinked owner Telegram state')
         return json.loads(self.store.read_bytes()) if self.store.exists() else dict(offset=0, questions={})
 
-    def save(self, data): atomic(self.store, json.dumps(data, ensure_ascii=False, sort_keys=True).encode())
+    def save(self, data):
+        target = getattr(self.operation, 'target', None)
+        if target:
+            # A worker owns exactly one row. Intake owns offsets/acks and ask()
+            # owns new questions; merge against their latest durable snapshot.
+            section, key = target
+            with locked(self.state/'.owner-telegram.lock'):
+                latest = self.load()
+                latest.setdefault(section, {})[key] = data[section][key]
+                latest['callback_acks'] = list(dict.fromkeys(
+                    latest.get('callback_acks', [])+data.get('callback_acks', [])))
+                atomic(self.store, json.dumps(latest, ensure_ascii=False, sort_keys=True).encode())
+        else:
+            atomic(self.store, json.dumps(data, ensure_ascii=False, sort_keys=True).encode())
 
     def call(self, method, payload, attempts=4):
         for attempt in range(attempts):
@@ -301,6 +320,18 @@ class Bridge:
         safe_fields(key, question, 'اعتمد')
         if len(question.encode('utf-16-le'))//2 > 3900: raise Refused('question too long for Telegram and receipt')
         self.connect()
+        scope_incident = ''
+        fields = pr_scope(question)
+        if fields:
+            from pr_lifecycle import scope_blocker
+            # Read an exact snapshot for the question; binding is checked again
+            # under the release mutex before any mutation. Delivery never waits
+            # behind a release's readback or worker/claim locks.
+            escalation = self.state/f"ESCALATE-{fields['pr']}"
+            if escalation.is_file() and not escalation.is_symlink():
+                raw = escalation.read_bytes()
+                if scope_blocker(raw, fields['pr'], fields['paths']):
+                    scope_incident = hashlib.sha256(raw).hexdigest()
         with locked(self.state/'.owner-telegram.lock'):
             data = self.load()
             qid = hashlib.sha256(key.encode()).hexdigest()
@@ -313,15 +344,7 @@ class Bridge:
                 raise Refused('delivery blocked after failed/uncertain attempt; operator reconciliation required')
             q = dict(id=qid, key=key, question=question, question_sha256=qhash,
                      nonce=secrets.token_hex(16), chat_id=self.chat, status='sending')
-            fields = pr_scope(question)
-            if fields:
-                from pr_lifecycle import scope_blocker
-                with locked(self.state/'.claimlock.mutex'):
-                    escalation = self.state/f"ESCALATE-{fields['pr']}"
-                    if escalation.is_file() and not escalation.is_symlink():
-                        raw = escalation.read_bytes()
-                        if scope_blocker(raw, fields['pr'], fields['paths']):
-                            q['scope_incident_sha256'] = hashlib.sha256(raw).hexdigest()
+            if scope_incident: q['scope_incident_sha256'] = scope_incident
             data['questions'][qid] = q; self.save(data)  # durable intent BEFORE sending
             try:
                 # Same durable intent covers both sends. An uncertain explanation
@@ -515,9 +538,9 @@ class Bridge:
             previous = self.attempt_generation(q)
             if previous and previous not in generations: generations.append(previous)
             if q.get('release_attempts', 0) >= 3:
-                if not self.renewable_release(q, generation):
-                    raise Refused('owner release retries exhausted')
-                q.update(release_attempts=0, release_exhausted_notice=False)
+                if not self.renewable_release(q):
+                    raise ReleaseDeferred('owner release parked until its retry deadline')
+                q.update(release_attempts=0)
             if generation not in generations: generations.append(generation)
             q['release_generation'] = generation
             # Pending custody comes first: even a crash before the outbox save
@@ -569,11 +592,19 @@ class Bridge:
         return isinstance(intent, dict) and intent.get('identity') == hashlib.sha256(q['receipt']['block'].encode()).hexdigest()
 
     def reconciliation_pending(self, q):
-        return (self.consumption_pending(q) or
-                (bool(q.get('release_binding')) and
-                 q.get('application') in ('release-deferred', 'releasing', 'failed', 'release-unconfirmed') and
-                 (q.get('application') != 'release-unconfirmed' or
-                  time.time() >= q.get('release_reconcile_after', 0))))
+        if self.consumption_pending(q): return True
+        if not q.get('release_binding'): return False
+        fields = continue_grant(q['question']) or pr_scope(q['question'])
+        if not fields: return False
+        from pr_lifecycle import release_record
+        journal = release_record(self.state, fields['pr'])
+        # A crash may leave verified proof even if the row's last completion
+        # flags no longer request work. Finish custody without another edit.
+        if journal and journal['grant'] == q['release_binding']['grant'] and journal['phase'] == 'verified':
+            return True
+        return (q.get('application') in ('release-deferred', 'releasing', 'failed', 'release-unconfirmed')
+                and (q.get('application') != 'release-unconfirmed' or
+                     time.time() >= q.get('release_reconcile_after', 0)))
 
     def retry_release(self, pr, grant):
         """Operator only: re-arm one approved operation after unchanged-label proof.
@@ -584,8 +615,8 @@ class Bridge:
         """
         from plan_owner import Owner, PAIR
         from pr_lifecycle import release_record, release_incident, save_release, load
-        with locked(self.state/'.owner-telegram.lock'), \
-                locked(self.state.parent/'.prep-claim.lock'), locked(self.state/'.claimlock.mutex'):
+        with locked(self.state.parent/'.prep-claim.lock'), locked(self.state/'.claimlock.mutex'), \
+                locked(self.state/'.owner-telegram.lock'):
             journal = release_record(self.state, pr)
             if not journal or journal['phase'] != 'mutating' or journal.get('grant') != grant:
                 raise Refused('reset requires the exact mutating owner release')
@@ -620,7 +651,7 @@ class Bridge:
             # leaves mutating custody, which cannot replay the label mutation.
             q.update(application='release-deferred', release_exit_code=3, release_attempts=0,
                      release_exhausted_notice=False, completion_pending=True,
-                     release_reconcile_after=0, release_reconcile_attempts=0)
+                     release_reconcile_after=0, release_reconcile_attempts=0, release_retry_after=0)
             self.save(data)
             journal['phase'] = 'prepared'; save_release(self.state, pr, journal)
             self.audit('operator-release-reset', pr=pr, grant=grant, labels_unchanged=True)
@@ -639,7 +670,7 @@ class Bridge:
         escalation = self.state/f'ESCALATE-{pr}'
         if escalation.is_symlink() or handled.is_symlink(): return False
         original_open = release_incident(self.state, pr, dict(binding, operation=operation))
-        unrelated = escalation.exists() and not original_open
+        unrelated = not original_open and (escalation.exists() or not handled.exists())
         completed = (handled.is_file() and
                      hashlib.sha256(handled.read_bytes()).hexdigest() == binding['escalation_sha256'])
         journal = release_record(self.state, pr)
@@ -648,8 +679,11 @@ class Bridge:
                 journal = None
             else: return False
         if completed and original_open: return False  # conflicting duplicate custody
+        if journal and journal['phase'] == 'prepared' and operation == 'continue' and original_open and not completed:
+            row = load(self.state, pr)
+            unrelated |= (row['stopped'] or row['grant'] != binding['grant'] or row['epoch'] != binding['epoch'])
         ambiguous = q.get('application') in ('releasing', 'failed', 'release-unconfirmed')
-        if original_open and not completed and (not journal or journal['phase'] == 'prepared'):
+        if original_open and not completed and not unrelated and (not journal or journal['phase'] == 'prepared'):
             if not ambiguous: return False
             if journal and journal['phase'] == 'prepared': return False  # proven before mutation
         elif not (original_open or completed or unrelated): return False
@@ -754,20 +788,28 @@ class Bridge:
         match = re.search(r'expected_generation=([0-9a-f]{64})(?:;|\s|$)', q.get('release_error', ''))
         return match[1] if match else None
 
-    def renewable_release(self, q, generation):
-        # Legacy release-deferred was written only for an explicit exit 3.
+    def renewable_release(self, q):
+        # Only explicit pre-mutation deferrals may renew. A code deployment is
+        # diagnostic context, never a dependency recovery signal.
         return (q.get('application') == 'release-deferred' and q.get('release_exit_code', 3) == 3
                 and bool(q.get('release_binding')) and bool(q.get('handled'))
-                and generation != self.attempt_generation(q)
-                and generation not in q.get('release_generations', []))
+                and bool(q.get('release_retry_after'))
+                and time.time() >= q['release_retry_after'])
+
+    def park_release(self, data, q):
+        if (q.get('application') == 'release-deferred' and q.get('release_attempts', 0) >= 3
+                and not q.get('release_retry_after')):
+            parks = q.get('release_parks', 0)
+            q.update(release_parks=parks+1,
+                     release_retry_after=time.time()+min(3600, 60*2**min(parks, 6)))
+            self.save(data)
 
     def deferred_release(self, q):
         if continue_grant(q['question']) is None and pr_scope(q['question']) is None: return False
         if q.get('application') == 'release-deferred':
             if q.get('release_exit_code', 3) != 3: return False
             if q.get('release_attempts', 0) < 3: return True
-            try: return self.renewable_release(q, self.release_generation())
-            except ReleaseDeferred: return False
+            return self.renewable_release(q)
         if q.get('application') in ('releasing', 'failed') and q.get('release_binding'):
             from pr_lifecycle import release_record
             fields = continue_grant(q['question']) or pr_scope(q['question'])
@@ -872,6 +914,7 @@ class Bridge:
         self.release(data, q, pr, 'continue')
 
     def release_deferred(self, q, error):
+        q.pop('release_retry_after', None)
         q.update(application='release-deferred', release_error=str(error), release_exit_code=3,
                  application_message=f'تم تسجيل الاعتماد؛ أُجّل التحرير وسيُعاد التحقق: {error}')
         self.failure('release-deferred', q, str(error))
@@ -896,6 +939,7 @@ class Bridge:
         return q.get('application_message', 'release diagnostic unavailable')
 
     def complete(self, data, q):
+        self.park_release(data, q)
         if not q.get('checkpoint_recorded'):
             try: self.echo_checkpoint(data, q)
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
@@ -952,8 +996,10 @@ class Bridge:
             reason = 'release interrupted; operator reconciliation required (automatic replay refused)'
             q.update(application='failed', application_message='تم استلام الاعتماد لكن تعذّر تأكيد تطبيقه: '+reason)
             self.failure('application-failed', q, reason)
+        self.park_release(data, q)
         q['completion_pending'] = self.deferred_release(q)
-        if q.get('application') == 'release-deferred' and not q['completion_pending']:
+        exhausted_notice = self.exhausted_notice_pending(q)
+        if exhausted_notice and not q['completion_pending']:
             pr = (continue_grant(q['question']) or pr_scope(q['question']))['pr']
             reason = self.deferred_reason(q)
             q.update(release_error=reason, release_exhausted_notice=True)
@@ -961,8 +1007,11 @@ class Bridge:
                 f'تم حفظ الاعتماد؛ بقي التحرير مؤجلاً بعد ثلاث محاولات والتصعيد مفتوح. السبب: {reason}')
             self.audit('release-exhausted', line=q['receipt']['line'], update_id=q['pending']['update_id'],
                        generation=q.get('release_generation'), reason=reason)
-        q['result_notification_pending'] = ('application_message' in q and not q['completion_pending'])
-        q['notification_pending'] = True
+        q['result_notification_pending'] = (q.get('result_notification_pending', False) or
+            ('application_message' in q and not q['completion_pending']
+             and (q.get('application') != 'release-deferred' or exhausted_notice)))
+        q['notification_pending'] = (q.get('notification_pending', False) or
+            q.get('application') != 'release-deferred' or exhausted_notice)
         self.save(data)
 
     def notify_result(self, data, q):
@@ -1050,7 +1099,7 @@ class Bridge:
             try: self.call('sendMessage', dict(chat_id=self.chat, text=text))
             except Refused: self.audit('notification-failed', method='sendMessage', update_id=update['update_id'])
 
-    def backfill_continuations(self, data):
+    def backfill_continuations(self, data, *, process=True):
         from plan_owner import CHAIN, PAIR
         from owner_record import receipt
         # Validate the inventory before considering ledger entries. complete()
@@ -1065,6 +1114,13 @@ class Bridge:
             block = json.loads(row[4]); pair = PAIR.fullmatch(block)
             if not pair or not pair[2].startswith('Continue repairs for '): continue
             r = receipt(int(row[1].split('-')[0]), block); ref = r['reference']
+            # A recorder can have appended the ledger before saving its receipt.
+            # Leave that row to its existing operation lease, not a new backfill.
+            marker = re.search(r' TELEGRAM update_id=([0-9]+) ', block)
+            if marker and any(q.get('status') == 'recording' and
+                    str(q.get('pending', {}).get('update_id')) == marker[1]
+                    for q in data['questions'].values()):
+                continue
             q = known.get(ref)
             if q is not None:
                 if q.get('application') != 'recorded-only': continue
@@ -1072,9 +1128,9 @@ class Bridge:
             else:
                 if ref in backfills:
                     q = backfills[ref]
-                    if q.get('completion_pending') or self.deferred_release(q) or self.exhausted_notice_pending(q) or self.reconciliation_pending(q):
-                        self.complete(data, q)
-                    self.notify_result(data, q)
+                    if process:
+                        if self.operation_pending(q): self.complete(data, q)
+                        self.notify_result(data, q)
                     continue
                 q = dict(question=pair[2], receipt=r, chat_id=self.chat, completion_pending=True,
                          pending=dict(update_id='ledger-'+str(r['line']), answer=pair[3]))
@@ -1088,9 +1144,9 @@ class Bridge:
             elif continue_grant(pair[2]) is None:
                 q.update(application='refused', completion_pending=False)
                 self.audit('continue-refused', line=r['line'], reason='non-canonical-question')
-            else:
+            elif process:
                 self.complete(data, q)
-            self.notify_result(data, q)
+            if process: self.notify_result(data, q)
             self.save(data)
 
     def ask_stopped_continuations(self):
@@ -1102,63 +1158,123 @@ class Bridge:
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
                 self.audit('continue-ask-refused', pr=int(match[1]))
 
-    def poll_once(self):
-        self.connect()
+    def operation_pending(self, q):
+        if q.get('status') in ('sending', 'sent', 'uncertain'): return False
+        return (q.get('completion_pending') or self.deferred_release(q)
+                or self.exhausted_notice_pending(q) or self.reconciliation_pending(q))
+
+    def run_operation(self, section, key):
+        # Kernel lease: another poller cannot run the same row. Death releases
+        # the lease; durable recording/consumption/release phases own recovery.
+        name = hashlib.sha256((section+'\n'+key).encode()).hexdigest()
+        fd = os.open(self.state/('.owner-operation-'+name+'.lock'),
+                     os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        try:
+            try: fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError: return
+            with locked(self.state/'.owner-telegram.lock'):
+                data = self.load()
+            q = data.get(section, {}).get(key)
+            if q is None: return
+            self.operation.target = (section, key)
+            if q.get('status') == 'recording': self.finish(data, q)
+            else:
+                if self.operation_pending(q): self.complete(data, q)
+                if section == 'questions':
+                    if q.get('notification_pending'): self.notify(data, q)
+                else: self.notify_result(data, q)
+        finally:
+            self.operation.target = None
+            os.close(fd)
+
+    def dispatch_operations(self, *, wait):
+        for target, future in list(self.futures.items()):
+            if future.done():
+                del self.futures[target]
+                try: future.result()
+                except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+                    self.audit('refused', reason='operation-recovery')
         with locked(self.state/'.owner-telegram.lock'):
             data = self.load()
-            for q in data['questions'].values():
-                if q['status'] == 'recording': self.finish(data, q)
-                elif q['status'] == 'answered':
-                    if q.get('completion_pending') or self.deferred_release(q) or self.exhausted_notice_pending(q) or self.reconciliation_pending(q): self.complete(data, q)
-                    if q.get('notification_pending'): self.notify(data, q)
-            self.backfill_continuations(data)
-            updates = self.call('getUpdates', dict(offset=data['offset'], timeout=25,
+            targets = [(section, key) for section in ('questions', 'continue_backfills')
+                       for key, q in data.get(section, {}).items()
+                       if q.get('status') == 'recording' or self.operation_pending(q)
+                       or q.get('notification_pending') or q.get('result_notification_pending')]
+        if targets and self.executor is None:
+            self.executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix='owner-operation')
+        for target in targets:
+            if target not in self.futures:
+                self.futures[target] = self.executor.submit(self.run_operation, *target)
+        if wait and self.executor:
+            try:
+                for future in self.futures.values(): future.result()
+            finally:
+                self.executor.shutdown(wait=True)
+                self.executor = None; self.futures = {}
+
+    def poll_once(self, *, wait=True):
+        self.connect()
+        # Only one intake owns getUpdates/offset at a time; long polling never
+        # holds the outbox lock used by question delivery or operation saves.
+        with locked(self.state/'.owner-intake.lock'):
+            with locked(self.state/'.owner-telegram.lock'):
+                offset = self.load()['offset']
+            updates = self.call('getUpdates', dict(offset=offset, timeout=25,
                                 allowed_updates=['callback_query', 'message']))
-            accepted = []
-            for update in updates:
-                uid = update.get('update_id')
-                if type(uid) is not int or uid < 0:
-                    self.audit('refused', reason='invalid-update-id'); continue
-                if uid < data['offset']:
-                    callback = update.get('callback_query')
-                    if isinstance(callback, dict): self.acknowledge(data, callback.get('id'), uid)
-                    self.audit('refused', reason='replay', update_id=uid); continue
-                try:
-                    if 'callback_query' not in update:
-                        q, pending = self.typed_reply(data, update)
-                    else:
-                        q, pending = self.button_reply(data, update)
-                except (KeyError, TypeError, ValueError) as error:
-                    callback = update.get('callback_query')
-                    if isinstance(callback, dict): self.acknowledge(data, callback.get('id'), uid)
-                    reasons = {'message-shape', 'not-a-reply', 'owner-or-chat', 'message-id', 'reply-message-id',
-                               'message-before-question', 'message-replay', 'reply-question',
-                               'already-answered', 'question-not-sent', 'question-bytes',
-                               'typed authority/choice answer refused', 'typed answer too long',
-                               'owner fields must be nonempty without guillemets/control characters',
-                               'Telegram owner fields must be single lines',
-                               'owner header must be a single line and continuations cannot introduce ledger entries',
-                               'reserved owner header token', 'question must name PR, head and diff'}
-                    # Only static validation codes, never arbitrary exception text or message bytes.
-                    detail = str(error) if isinstance(error, ValueError) and str(error) in reasons else 'malformed-update'
-                    if isinstance(error, KeyError) and error.args[0] in ('message', 'reply_to_message', 'from', 'chat', 'id', 'message_id', 'text'):
-                        detail = 'missing-field:'+error.args[0]
-                    self.audit('refused', reason='callback-validation' if 'callback_query' in update else 'typed-validation',
-                               validation_reason=detail, update_id=uid)
-                    if 'callback_query' not in update: self.notify_typed_refusal(update, detail)
-                else:
-                    raw = getattr(update, 'raw', json.dumps(update, ensure_ascii=False, separators=(',', ':')).encode())
-                    q['pending'] = dict(raw=raw.decode('utf-8'), update_id=uid, **pending)
-                    q['status'] = 'recording'
-                    if pending.get('kind') == 'text': data.setdefault('typed_message_ids', []).append(pending['message_id'])
-                    self.save(data)
-                    self.acknowledge(data, pending['callback_id'], uid, accepted=True)
-                    accepted.append(q)
-                data['offset'] = uid+1; self.save(data)
-            # All callbacks in the received batch are acknowledged before any
-            # ledger/checkpoint/release can delay the next callback's spinner.
-            for q in accepted: self.finish(data, q)
+            with locked(self.state/'.owner-telegram.lock'):
+                self.receive_updates(updates)
+        with locked(self.state/'.owner-telegram.lock'):
+            data = self.load()
+            try: self.backfill_continuations(data, process=False)
+            except (OSError, ValueError, KeyError, TypeError):
+                self.audit('refused', reason='backfill-inventory')
+        self.dispatch_operations(wait=wait)
         self.ask_stopped_continuations()
+
+    def receive_updates(self, updates):
+        data = self.load()
+        for update in updates:
+            uid = update.get('update_id')
+            if type(uid) is not int or uid < 0:
+                self.audit('refused', reason='invalid-update-id'); continue
+            if uid < data['offset']:
+                callback = update.get('callback_query')
+                if isinstance(callback, dict): self.acknowledge(data, callback.get('id'), uid)
+                self.audit('refused', reason='replay', update_id=uid); continue
+            try:
+                if 'callback_query' not in update:
+                    q, pending = self.typed_reply(data, update)
+                else:
+                    q, pending = self.button_reply(data, update)
+            except (KeyError, TypeError, ValueError) as error:
+                callback = update.get('callback_query')
+                if isinstance(callback, dict): self.acknowledge(data, callback.get('id'), uid)
+                reasons = {'message-shape', 'not-a-reply', 'owner-or-chat', 'message-id', 'reply-message-id',
+                           'message-before-question', 'message-replay', 'reply-question',
+                           'already-answered', 'question-not-sent', 'question-bytes',
+                           'typed authority/choice answer refused', 'typed answer too long',
+                           'owner fields must be nonempty without guillemets/control characters',
+                           'Telegram owner fields must be single lines',
+                           'owner header must be a single line and continuations cannot introduce ledger entries',
+                           'reserved owner header token', 'question must name PR, head and diff'}
+                # Only static validation codes, never arbitrary exception text or message bytes.
+                detail = str(error) if isinstance(error, ValueError) and str(error) in reasons else 'malformed-update'
+                if isinstance(error, KeyError) and error.args[0] in ('message', 'reply_to_message', 'from', 'chat', 'id', 'message_id', 'text'):
+                    detail = 'missing-field:'+error.args[0]
+                self.audit('refused', reason='callback-validation' if 'callback_query' in update else 'typed-validation',
+                           validation_reason=detail, update_id=uid)
+                if 'callback_query' not in update: self.notify_typed_refusal(update, detail)
+            else:
+                raw = getattr(update, 'raw', json.dumps(update, ensure_ascii=False, separators=(',', ':')).encode())
+                q['pending'] = dict(raw=raw.decode('utf-8'), update_id=uid, **pending)
+                q['status'] = 'recording'
+                if pending.get('kind') == 'text': data.setdefault('typed_message_ids', []).append(pending['message_id'])
+                self.save(data)
+                self.acknowledge(data, pending['callback_id'], uid, accepted=True)
+            data['offset'] = uid+1; self.save(data)
+        # All callbacks in the received batch are acknowledged before any
+        # ledger/checkpoint/release can delay the next callback's spinner.
+        # Completion runs under per-operation leases after releasing intake.
 
     def button_reply(self, data, update):
         c = update['callback_query']; message = c['message']
@@ -1209,7 +1325,7 @@ def main():
             set_mode(a.state, a.value, owner)
         else:
             while True:
-                try: bridge.poll_once()
+                try: bridge.poll_once(wait=a.once)
                 except (OSError, ValueError, KeyError, TypeError):
                     bridge.audit('refused', reason='poll-cycle')
                     if a.once: raise

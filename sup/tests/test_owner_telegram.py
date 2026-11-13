@@ -1382,13 +1382,14 @@ class Telegram(unittest.TestCase):
         self.assertEqual(self.stored_question(r)['release_attempts'], 3)
         return r
 
-    def test_new_generation_retries_exhausted_grant_once_and_notifies_success_once(self):
+    def test_deadline_retries_exhausted_grant_once_and_notifies_success_once(self):
         r = self.exhaust_continue()
         before = (self.state/'pr-lifecycle-1726.json').read_bytes()
         receipt = next((self.state/'owner-grants').iterdir()).read_bytes()
         self.generation.return_value = 'b'*64
         calls = len(self.transport.calls)
-        with patch.object(tg.Bridge, 'unhold') as release:
+        deadline = self.stored_question(r)['release_retry_after']
+        with patch.object(tg.time, 'time', return_value=deadline), patch.object(tg.Bridge, 'unhold') as release:
             for _ in range(4): self.bridge = self.make(); self.bridge.poll_once()
         self.assert_continue_release(release)
         q = self.stored_question(r)
@@ -1404,12 +1405,14 @@ class Telegram(unittest.TestCase):
                          [('a'*64, 1), ('a'*64, 2), ('a'*64, 3), ('b'*64, 1)])
         self.assertEqual(sum(row['event'] == 'result-notified' and row['application'] == 'applied' for row in rows), 1)
 
-    def test_renewed_exhaustion_notifies_once_and_same_or_old_generation_stays_exhausted(self):
+    def test_scheduled_exhaustion_deduplicates_notice_and_code_churn_cannot_renew(self):
         r = self.exhaust_continue()
         self.generation.return_value = 'b'*64
         calls = len(self.transport.calls)
         reason = 'unhold.sh exit_code=3; stderr=PR #1726 has a worker/claim; release refused\n'
-        with patch.object(tg.Bridge, 'unhold', side_effect=tg.ReleaseDeferred(reason)) as release:
+        deadline = self.stored_question(r)['release_retry_after']
+        with patch.object(tg.time, 'time', return_value=deadline), \
+                patch.object(tg.Bridge, 'unhold', side_effect=tg.ReleaseDeferred(reason)) as release:
             for _ in range(6): self.bridge = self.make(); self.bridge.poll_once()
             self.assertEqual(release.call_count, 3)
             self.generation.return_value = 'a'*64
@@ -1419,12 +1422,12 @@ class Telegram(unittest.TestCase):
         self.assertEqual(q['release_attempts'], 3)
         self.assertTrue((self.state/'ESCALATE-1726').is_file())
         notices = [p for m,p in self.transport.calls[calls:] if m == 'sendMessage']
-        self.assertEqual([p['text'] for p in notices], [tg.result_message(q)])
-        self.assertIn(reason, q['application_message'])
-        self.assertIn('رمز الخروج: 3', notices[0]['text'])
-        self.assertNotIn(reason, notices[0]['text'])
+        self.assertEqual(notices, [])
+        self.assertIn(reason, q['release_error'])
+        self.assertIn('رمز الخروج: 3', tg.result_message(q))
+        self.assertNotIn(reason, tg.result_message(q))
         rows = [json.loads(s) for s in (self.state/'owner-telegram.audit.jsonl').read_text().splitlines()]
-        self.assertEqual(sum(row['event'] == 'release-exhausted' for row in rows), 2)
+        self.assertEqual(sum(row['event'] == 'release-exhausted' for row in rows), 1)
 
     def test_exit_1_never_retried_after_new_generation(self):
         import subprocess
@@ -1443,9 +1446,9 @@ class Telegram(unittest.TestCase):
         self.assertEqual(self.stored_question(r)['application'], 'release-unconfirmed')
         self.assertTrue((self.state/'ESCALATE-1726').is_file())
 
-    def test_legacy_exhausted_L3000_uses_diagnostic_generation_for_renewal(self):
+    def test_legacy_exhausted_L3000_parks_without_generation_based_renewal(self):
         r = self.exhaust_continue(); data = self.bridge.load(); q = data['questions'][r['id']]
-        for key in ('release_generation', 'release_generations', 'release_exit_code'): q.pop(key)
+        for key in ('release_generation', 'release_generations', 'release_exit_code', 'release_retry_after'): q.pop(key)
         q['release_error'] = 'sync exact snapshot refused: expected_generation='+('a'*64)+'; release deferred'
         self.bridge.save(data)
         with patch.object(tg.Bridge, 'unhold') as release:
@@ -1453,20 +1456,24 @@ class Telegram(unittest.TestCase):
             release.assert_not_called()
             self.generation.return_value = 'b'*64
             self.bridge.poll_once()
+            release.assert_not_called()
+            deadline = self.stored_question(r)['release_retry_after']
+            with patch.object(tg.time, 'time', return_value=deadline): self.bridge.poll_once()
         self.assert_continue_release(release)
         self.assertEqual(self.stored_question(r)['release_attempts'], 1)
 
-    def test_exhausted_backfill_retries_on_new_generation(self):
+    def test_exhausted_backfill_retries_on_deadline(self):
         r = self.exhaust_continue(); data = self.bridge.load()
         q = data['questions'].pop(r['id']); q.pop('message_id')
         data['continue_backfills'] = {q['receipt']['reference']: q}; self.bridge.save(data)
         self.generation.return_value = 'b'*64
-        with patch.object(tg.Bridge, 'unhold') as release:
+        with patch.object(tg.time, 'time', return_value=q['release_retry_after']), \
+                patch.object(tg.Bridge, 'unhold') as release:
             self.bridge.poll_once(); self.bridge.poll_once()
         self.assert_continue_release(release)
         self.assertEqual(self.bridge.load()['continue_backfills'][q['receipt']['reference']]['application'], 'applied')
 
-    def test_new_generation_refuses_changed_exhausted_binding(self):
+    def test_retry_deadline_refuses_changed_exhausted_binding(self):
         for change in ('incident', 'epoch', 'receipt', 'stop', 'handled'):
             with self.subTest(change=change):
                 fixture = Telegram(); fixture.setUp()
@@ -1483,11 +1490,13 @@ class Telegram(unittest.TestCase):
                         else: row['stopped'] = True
                         path.write_text(json.dumps(row))
                     fixture.generation.return_value = 'b'*64
-                    with patch.object(tg.Bridge, 'unhold') as release: fixture.bridge.poll_once()
+                    deadline = fixture.stored_question(r)['release_retry_after']
+                    with patch.object(tg.time, 'time', return_value=deadline), \
+                            patch.object(tg.Bridge, 'unhold') as release: fixture.bridge.poll_once()
                     release.assert_not_called()
                     q = fixture.stored_question(r)
                     self.assertEqual((q['application'], q['release_attempts']),
-                                     ('release-unrelated' if change == 'incident' else 'failed', 3))
+                                     ('release-unrelated' if change in ('incident', 'epoch', 'stop') else 'failed', 3))
                     self.assertTrue((fixture.state/'ESCALATE-1726').is_file())
                     if change == 'incident':
                         self.assertEqual((fixture.state/'ESCALATE-1726').read_text(), 'new incident')
@@ -1565,7 +1574,15 @@ class Telegram(unittest.TestCase):
         r = self.defer_continue()
         with patch.object(tg.Bridge, 'unhold', side_effect=tg.ReleaseDeferred('exact sync mismatch')) as release:
             self.bridge.poll_once()
-            self.transport.failures = [tg.HTTPFailure(400)]
+            original = self.transport.__call__
+            failed = []
+            def notify_failure(method, payload):
+                if method == 'sendMessage' and not failed:
+                    failed.append(True)
+                    self.transport.calls.append((method, copy.deepcopy(payload)))
+                    raise tg.HTTPFailure(400)
+                return original(method, payload)
+            self.bridge.injected_transport = notify_failure
             self.bridge.poll_once()
         self.assertEqual(release.call_count, 2)
         q = self.stored_question(r); text = tg.result_message(q)
@@ -1597,7 +1614,7 @@ class Telegram(unittest.TestCase):
                     with patch.object(fixture.bridge, 'unhold') as release: fixture.bridge.poll_once()
                     release.assert_not_called()
                     q = fixture.stored_question(r)
-                    self.assertEqual(q['application'], 'release-unrelated' if change == 'incident' else 'failed')
+                    self.assertEqual(q['application'], 'release-unrelated' if change in ('incident', 'epoch', 'stop') else 'failed')
                     self.assertTrue((fixture.state/'ESCALATE-1726').is_file())
                     if change == 'incident':
                         self.assertEqual((fixture.state/'ESCALATE-1726').read_text(), 'new incident')

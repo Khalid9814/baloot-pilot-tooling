@@ -82,7 +82,7 @@ def record(ledger, chain, plan, key, question, answer, marker='', timestamp=None
             # recovery after record() completed but the outbox wasn't saved.
             if marker:
                 found = [(span, b) for span, b in [(r[1], json.loads(r[4])) for r in expected]
-                         if ' '+marker+' Question:' in b]
+                         if ' '+marker.split(' message_id=', 1)[0]+' ' in b]
                 if found:
                     if (len(found) != 1 or f' OWNER chat {key} {marker} Question:' not in found[0][1] or
                         not found[0][1].endswith(f' Question: «{question}» Answer verbatim: «{answer}»')):
@@ -94,12 +94,12 @@ def record(ledger, chain, plan, key, question, answer, marker='', timestamp=None
             # Separate a prior continuation/EOF from the new top-level entry.
             addition = ('' if not old or old.endswith('\n') else '\n')+block+'\n'
             line = old.count('\n')+(1 if not old or old.endswith('\n') else 2)
-            pending = dict(before_sha256=CHAIN.digest(old), after_sha256=CHAIN.digest(old+addition),
+            pending = dict(before_length=len(old), before_sha256=CHAIN.digest(old), after_sha256=CHAIN.digest(old+addition),
                            addition=addition, line=line, stamp=stamp, head=head, block=block)
             atomic(journal, json.dumps(pending, ensure_ascii=False).encode())
             _finish(ledger, chain, plan, pending)
             journal.unlink(); syncdir(journal.parent)
-            return receipt(line, block)
+            return receipt(pending['line'], block)
         finally: os.close(directory)
 
 
@@ -113,15 +113,74 @@ def _finish(ledger, chain, plan, pending):
     if CHAIN.digest(old) == pending['before_sha256']:
         with ledger.open('a') as f:
             f.write(pending['addition']); f.flush(); os.fsync(f.fileno())
-    elif CHAIN.digest(old) != pending['after_sha256']:
-        raise ValueError('owner transaction ledger changed; manual recovery required')
+        return _finish(ledger, chain, plan, pending)
+    else:
+        # Bind the unchanged prefix and exact reserved append, allowing complete
+        # later supervisor records. Never interpret a suffix as our transaction.
+        length = pending.get('before_length')
+        if length is None:
+            # Upgrade an already appended legacy journal without trusting its
+            # line alone: reconstruct the prefix and check both original hashes.
+            lines = old.splitlines(keepends=True)
+            start = sum(map(len, lines[:pending['line']-1]))
+            length = start - (1 if pending['addition'].startswith('\n') else 0)
+        end = length + len(pending['addition'])
+        if length < 0 or CHAIN.digest(old[:length]) != pending['before_sha256']:
+            raise ValueError('owner transaction ledger changed; manual recovery required')
+        if old[length:end] != pending['addition'] or CHAIN.digest(old[:end]) != pending['after_sha256']:
+            # Intent persisted before append: a status writer may have extended
+            # the old EOF. Re-reserve the same immutable owner block only after
+            # proving the suffix contains no owner append (complete or partial).
+            policy = json.loads(plan.read_text()) if plan.exists() else CHAIN.seed_plan(chain.read_text())
+            before = CHAIN.inventory(old[:length], policy)
+            current = CHAIN.inventory(old, policy)
+            added = [row for row in current if row not in before]
+            own = [row for row in added if json.loads(row[4]) == pending['block']]
+            if own:
+                # The O_APPEND may have landed after another complete status
+                # entry. Locate only our immutable block, never another answer.
+                if len(own) != 1 or len(added) != 1:
+                    raise ValueError('owner transaction reserved span differs')
+                line = int(own[0][1].split('-')[0])
+                prefix = ''.join(old.splitlines(keepends=True)[:line-1])
+                addition = pending['block']+'\n'
+                if old[len(prefix):len(prefix)+len(addition)] != addition:
+                    raise ValueError('owner transaction reserved span differs')
+                pending.update(before_length=len(prefix), before_sha256=CHAIN.digest(prefix),
+                               after_sha256=CHAIN.digest(prefix+addition), addition=addition, line=line)
+                atomic(ledger.with_name(ledger.name+'.owner-record.pending.json'),
+                       json.dumps(pending, ensure_ascii=False).encode())
+            else:
+                if current != before:
+                    raise ValueError('owner transaction reserved span differs')
+                CHAIN.verify(chain.read_text(), current, expected_head=pending['head'])
+                suffix = old[length:]
+                if not old[:length].endswith('\n') and suffix.startswith('\n'): suffix = suffix[1:]
+                if suffix and (not suffix.startswith('- ') or not suffix.endswith('\n')):
+                    raise ValueError('owner transaction suffix is not a complete ledger entry')
+                addition = ('' if not old or old.endswith('\n') else '\n')+pending['block']+'\n'
+                pending.update(before_length=len(old), before_sha256=CHAIN.digest(old),
+                               after_sha256=CHAIN.digest(old+addition), addition=addition,
+                               line=old.count('\n')+(1 if not old or old.endswith('\n') else 2))
+                atomic(ledger.with_name(ledger.name+'.owner-record.pending.json'),
+                       json.dumps(pending, ensure_ascii=False).encode())
+                with ledger.open('a') as f:
+                    f.write(addition); f.flush(); os.fsync(f.fileno())
+                return _finish(ledger, chain, plan, pending)
     policy = json.loads(plan.read_text()) if plan.exists() else CHAIN.seed_plan(chain.read_text())
     expected = CHAIN.inventory(ledger.read_text(), policy)
+    reserved = [r for r in expected if r[1].split('-')[0] == str(pending['line'])]
+    if len(reserved) != 1 or json.loads(reserved[0][4]) != pending['block']:
+        raise ValueError('owner transaction reserved span differs')
+    marker = re.search(r' TELEGRAM update_id=([^ ]+) ', pending['block'])
+    if marker and sum(marker[0] in json.loads(r[4]) for r in expected) != 1:
+        raise ValueError('Telegram receipt identity collision')
     text = chain.read_text()
     rows = CHAIN.decode(text)
     matches = [r for r in rows if r[1].split('-')[0] == str(pending['line']) and json.loads(r[4]) == pending['block']]
     if not matches:
         rows = CHAIN.append_one(text, expected, pending['line'], pending['stamp'], pending['head'])
+        CHAIN.verify(CHAIN.encode(rows), expected)
         atomic(chain, CHAIN.encode(rows).encode())
     CHAIN.verify(CHAIN.encode(rows), expected)
 

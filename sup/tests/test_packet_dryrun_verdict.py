@@ -1,4 +1,5 @@
 """Mechanical scope classification and the real dry-run publication boundary."""
+from sup.tests.packet_receipt_fixture import write_receipt, install_helpers
 import json
 import os
 from pathlib import Path
@@ -137,6 +138,7 @@ class ShellIntegration(unittest.TestCase):
             (pilot / 'sup').mkdir(parents=True)
             (pilot / 'rules').mkdir()
             (pilot / 'rules/library-docs.md').write_text('fixture policy')
+            install_helpers(pilot/'sup')
             for name in ('packet-dryrun.sh', 'packet_dryrun_verdict.py', 'packet_fields.py',
                          'packet_scope.py', 'nochange_preflight.py', 'packet-hash.sh',
                          'preparation_stage.py', 'pr_lifecycle.py', 'task_terminal.py',
@@ -193,19 +195,19 @@ fi
             reports = {p.name: p.read_text() for p in (state / 'packet-dryrun').glob('*')}
             return result, receipts, reports, int((root / 'calls').read_text())
 
-    def test_notes_admit_with_backward_compatible_hash_receipt_and_parsed_gaps(self):
+    def test_notes_admit_with_bound_receipt_and_complete_parsed_report(self):
         result, receipts, reports, calls = self.run_dryrun([response(
             finding('/home/khalid/work/codex-tasks/claude-ledger.md'), notes=['Branch metadata'])])
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(calls, 1)
         self.assertEqual(len(receipts), 1)
-        self.assertEqual(receipts, reports)
         name, receipt = next(iter(receipts.items()))
         self.assertRegex(name, r'^[0-9a-f]{64}$')
-        header, parsed = receipt.split('\n', 1)
-        self.assertRegex(header, r'^\S+ dry run SCOPE_OK$')
-        self.assertEqual(json.loads(parsed)['gaps'], [])
-        self.assertEqual(len(json.loads(parsed)['notes']), 2)
+        row=json.loads(receipt)
+        self.assertEqual(row['packet_sha256'],name)
+        self.assertEqual(row['report']['gaps'], [])
+        self.assertEqual(len(row['report']['notes']), 2)
+        self.assertEqual(row['report'],json.loads(reports[name].split('\n',1)[1]))
 
     def test_real_gap_is_not_retried_and_report_records_exact_parsed_gap(self):
         gap = finding()
@@ -224,8 +226,7 @@ fi
         self.assertEqual(calls, 1)
         self.assertEqual(list(reports.values()), ['another concurrent run\n'])
         receipt = next(iter(receipts.values()))
-        self.assertIn('dry run SCOPE_OK\n', receipt)
-        self.assertEqual(json.loads(receipt.split('\n', 1)[1])['gaps'], [])
+        self.assertEqual(json.loads(receipt)['report']['gaps'], [])
 
     def test_malformed_then_valid_is_retried_exactly_once(self):
         result, receipts, reports, calls = self.run_dryrun(['SCOPE_GAPS\nprose', response()])

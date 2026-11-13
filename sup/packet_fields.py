@@ -57,15 +57,21 @@ def parse_expected(lines):
         except ValueError:
             return None, ['EXPECTED_FILES invalid JSON']
         if (not isinstance(paths, list) or not paths or
-                any(not isinstance(path, str) or not EXACT_PATH.fullmatch(path) or
+                any(not isinstance(path, str) or path.startswith('-') or not EXACT_PATH.fullmatch(path) or
                     any(part in ('.', '..') for part in path.split('/')) for path in paths)):
             return None, ['EXPECTED_FILES JSON must be a nonempty exact-path array']
         if len(set(paths)) != len(paths):return None, ['EXPECTED_FILES duplicate paths']
         return paths, []
     from nochange_preflight import packet_paths
+    # Plain legacy scopes are comma-separated paths or one path per list line.
+    # Whitespace prose must not turn words like "or another file" into paths.
+    for item in re.split(r'[,\n]+', sec):
+        item = re.sub(r'^[-*]\s+', '', item.strip()).strip('`"\'').rstrip('.;')
+        if item and not EXACT_PATH.fullmatch(item):
+            return None, ['EXPECTED_FILES needs exact paths separated by commas or list lines']
     paths = packet_paths('EXPECTED_FILES: ' + sec)
     tokens = [t.strip('`\"\'').rstrip('.;') for t in re.split(r'[,\s]+',sec) if t not in ('','-','*')]
-    bad = [t for t in tokens if t not in paths] + [p for p in paths if not EXACT_PATH.fullmatch(p) or any(x in ('.','..') for x in p.split('/'))]
+    bad = [t for t in tokens if t not in paths] + [p for p in paths if p.startswith('-') or not EXACT_PATH.fullmatch(p) or any(x in ('.','..') for x in p.split('/'))]
     return (paths, bad) if paths else (None, ['EXPECTED_FILES empty'])
 
 def position_template():

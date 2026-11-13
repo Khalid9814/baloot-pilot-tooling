@@ -241,8 +241,7 @@ def expected_policy(tree, base):
 
 
 BOOTSTRAP_EXPECTED = {
-    'legacy-queue-scope':'A6-01','queue-receipt':'A6-02',
-    'slot-required-objects':'A5-01','writer-frozen-admission':'A6-03',
+    'writer-frozen-admission':'A6-03',
 }
 
 

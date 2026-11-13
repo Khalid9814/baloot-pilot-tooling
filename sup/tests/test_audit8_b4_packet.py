@@ -1,4 +1,5 @@
 """Dry-run receipt publication with a completed launcher and immutable packet bytes."""
+from sup.tests.packet_receipt_fixture import write_receipt, install_helpers
 import json
 import os
 from pathlib import Path
@@ -11,7 +12,7 @@ ROOT=Path(__file__).resolve().parents[2]
 class PacketTests(unittest.TestCase):
     def run_dryrun(self, verdict=None, rc=0, mutate=False, configured_roots=False):
         with tempfile.TemporaryDirectory() as d:
-            p=Path(d); (p/'pilot/sup').mkdir(parents=True); (p/'pilot/rules').mkdir()
+            p=Path(d); (p/'pilot/sup').mkdir(parents=True); (p/'pilot/rules').mkdir(); install_helpers(p/'pilot/sup')
             (p/'pilot/rules/library-docs.md').write_text('fixture policy')
             for helper in ('preparation_stage.py','pr_lifecycle.py','task_terminal.py','task_custody.py','claim_identity.py',
                            'packet_dryrun_verdict.py','packet_fields.py','packet_scope.py','nochange_preflight.py'):

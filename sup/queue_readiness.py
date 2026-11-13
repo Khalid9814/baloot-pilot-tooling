@@ -58,10 +58,15 @@ def run(args,cwd=None):
     return r.stdout
 
 def observe(packet,state,family='',source_name=None):
-    packet=Path(packet);state=Path(state);text=packet.read_text()
+    from plan_inputs import queue_scope, packet_text
+    packet=Path(packet);state=Path(state);text=packet_text(packet)
     if text.startswith('PILOT_RETRY:') or '\nPILOT_RETRY:' in text:
         # CLI verifies the existing envelope; no new envelope is issued.
         text=run([sys.executable,str(SUP/'packet_retry.py'),'effective',str(state),str(packet)])
+    paths, quarantine=queue_scope(state,packet,text)
+    if quarantine:
+        return dict(task_code=__import__('task_custody').code(text),ready=False,
+                    reasons=['quarantined packet '+str(packet)+': '+quarantine['reason']])
     sid=__import__('task_custody').code(text)
     def gh(*args):return run(['gh',*args,'-R',REPO])
     opened=json.loads(gh('pr','list','--state','open','--limit','200','--json','title,body,headRefName'))
@@ -75,13 +80,15 @@ def observe(packet,state,family='',source_name=None):
         merged.extend(rows)
     a1=run(['gh','api',f'repos/{REPO}/contents/docs/architecture/A1_STATUS.md?ref=main','--jq','.content']) if 'GATE-A1-DONE:' in text else ''
     if a1:a1=__import__('base64').b64decode(a1).decode()
-    h=run(['bash',str(SUP/'packet-hash.sh'),str(packet)]).strip();receipt=state/'packet-ok'/h
-    receipt_ok=receipt.is_file() and not receipt.is_symlink() and bool(re.fullmatch(r'20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z (dry run SCOPE_OK|ACCEPTED \(supervisor override\) .+)\n?',receipt.read_text()))
+    h=run(['bash',str(SUP/'packet-hash.sh'),str(packet)]).strip()
+    from packet_receipt import problem as receipt_problem
+    # Retry observations are additive; the receipt binds the original packet.
+    original=run([sys.executable,str(SUP/'packet_retry.py'),'original',str(state),str(packet)])
+    receipt_error=receipt_problem(state,h,original)
+    receipt_ok=receipt_error is None
     verifier=subprocess.run([sys.executable,str(SUP/'verifier-slice-check.py'),str(packet)],capture_output=True,timeout=120).returncode==0
-    from packet_scope import parse_expected
-    paths,bad=parse_expected(text.splitlines())
     overlap=False
-    if paths and not bad:
+    if paths:
         tool=Path(os.environ.get('CODEX_TASKS_DEVTOOLS','/home/khalid/work/codex-tasks/devtools'))/'overlapcheck.py'
         result=subprocess.run([sys.executable,str(tool),'--self-task',sid,*paths],cwd=os.environ.get('PILOT_REPO','/home/khalid/work/baloot-platform'),capture_output=True,text=True,timeout=120)
         overlap=result.returncode==0 and len(re.findall('^RESULT:',result.stdout,re.M))==1 and bool(re.search(r'^RESULT: CLEAR(?: |$)',result.stdout,re.M))
@@ -100,7 +107,9 @@ def observe(packet,state,family='',source_name=None):
         source_name=source_name or packet.name,paused=pause.exists() and time.time()-pause.stat().st_mtime<21600,
         a1_count=sum(bool(re.search(r'\bA1-[0-9]+',p.get('title',''))) for p in opened)+sum(bool(re.search(r'\bA1-[0-9]+',c)) for c in claims),
         a1_cap=int(os.environ.get('A1_CAP','4')),followup_busy=bool(source and any(re.search(r'FOLLOWUP from cloud review of PR #'+source+r'\b|FOLLOWUP-'+source+r'\b|findings from PR #'+source+r'\b',c) for c in claims)),receipt=receipt_ok,verifier=verifier,overlap=overlap)
-    return evaluate(packet,state,facts)
+    result=evaluate(packet,state,facts)
+    if receipt_error:result['reasons'].append('receipt: '+receipt_error)
+    return result
 
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('packet');ap.add_argument('state');ap.add_argument('--family',default='');ap.add_argument('--source-name');a=ap.parse_args()

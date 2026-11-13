@@ -7,11 +7,90 @@ if __name__ == '__main__':
         _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
+import hashlib
+import json
+import os
+import tempfile
+
+from packet_scope import parse_expected
+
+
+def packet_text(path):
+    return path.read_bytes().decode('utf-8', errors='surrogateescape')
+
+
+def publish_alert(state, alert, row):
+    data = json.dumps(row, sort_keys=True, indent=2)+'\n'
+    if not alert.is_file() or alert.read_text() != data:
+        with tempfile.NamedTemporaryFile(mode='w', dir=state, prefix='.queue-alert-', delete=False) as f:
+            try:
+                f.write(data); f.flush(); os.fsync(f.fileno()); os.replace(f.name, alert)
+            finally:
+                from pathlib import Path
+                Path(f.name).unlink(missing_ok=True)
+
+
+def queue_scope(state, path, text):
+    """Logical quarantine: preserve the packet, exclude it from runnable scope.
+
+    Every queue admission reader calls this. A malformed reservation cannot
+    reserve the entire repository or launch a writer. Diagnostics retain bytes
+    and identity until an operator repairs the packet; valid scopes never drop.
+    """
+    relative = str(path.relative_to(state)) if path.is_relative_to(state) else str(path)
+    alert = state/('ALERTS-queue-packet-'+hashlib.sha256(relative.encode()).hexdigest()+'.json')
+    if alert.is_symlink(): raise ValueError('symlinked queue quarantine alert: '+str(alert))
+    packet_hash = hashlib.sha256(text.encode(errors='surrogateescape')).hexdigest()
+    paths, bad = parse_expected(text.splitlines())
+    if any('\udc80' <= c <= '\udcff' for c in text):
+        paths, bad = None, ['packet is not valid UTF-8']
+    if paths and not bad:
+        if alert.is_file():
+            old = json.loads(alert.read_text())
+            publish_alert(state, alert, dict(old, status='RESOLVED', replacement_sha256=packet_hash))
+        return paths, None
+    row = dict(status='QUARANTINED', packet=relative,
+               packet_sha256=packet_hash, packet_text=text,
+               reason='; '.join(bad or ['EXPECTED_FILES empty']),
+               remedy='Publish an exact authorized EXPECTED_FILES scope and rerun packet dry-run; this packet cannot run.')
+    archive = state/'queue-quarantine'
+    if archive.is_symlink(): raise ValueError('symlinked queue quarantine archive')
+    archive.mkdir(exist_ok=True)
+    evidence = archive/(alert.stem+'-'+packet_hash+'.json')
+    row['evidence'] = str(evidence.relative_to(state))
+    publish_alert(archive, evidence, row)
+    publish_alert(state, alert, row)
+    return None, {key:value for key,value in row.items() if key != 'packet_text'}
+
+
+def queue_inventory(state):
+    valid, quarantined = [], []
+    for path, text, _ in read_texts(queue_files(state)):
+        paths, problem = queue_scope(state, path, text)
+        if problem: quarantined.append(problem)
+        else: valid.append((path, text, paths))
+    return valid, quarantined
+
+
+def quarantine_alerts(state):
+    alerts = {}
+    for path in state.glob('ALERTS-queue-packet-*.json'):
+        try:
+            if path.is_symlink(): raise ValueError('symlinked quarantine record')
+            row = json.loads(path.read_text())
+            if row['status'] not in ('QUARANTINED','RESOLVED'): raise ValueError('invalid quarantine status')
+            if row['status'] == 'QUARANTINED':
+                alerts[path.stem] = ('WARN', row['packet']+': '+row['reason']+'; '+row['remedy'])
+        except (OSError, ValueError, KeyError, TypeError):
+            alerts[path.stem] = ('WARN', 'unreadable queue quarantine: '+path.name)
+    return alerts
+
+
 def read_texts(paths):
     out = []
     for p in paths:
         try:
-            out.append((p, p.read_text(encoding='utf-8', errors='replace'), p.stat().st_mtime))
+            out.append((p, packet_text(p), p.stat().st_mtime))
         except FileNotFoundError:
             continue  # vanished between listing and reading (claim released)
     return out

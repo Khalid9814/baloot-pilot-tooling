@@ -1,4 +1,5 @@
 """Real parser/runner/producer positives, refusals and recovery controls."""
+from sup.tests.packet_receipt_fixture import write_receipt, install_helpers
 import argparse
 import importlib.util
 import json
@@ -124,6 +125,7 @@ class Coverage(unittest.TestCase):
             root = Path(td); (root/'sup').mkdir(); (root/'baloot-state').mkdir()
             packet = root/'packet.md'
             packet.write_text('# PRIORITY TASK\nTASK_CODE: SAFE\nEXPECTED_FILES: ["docs/guide.md"]\n')
+            install_helpers(root/'sup')
             for name in ('accept-packet.sh', 'queue-gate.sh', 'packet-hash.sh', 'verifier-slice-check.py', 'nochange_preflight.py','task_terminal.py','task_custody.py','pr_lifecycle.py','claim_identity.py'):
                 text = (ROOT/'sup'/name).read_text().replace('/home/khalid/work/baloot-autopilot3', str(root))
                 text = text.replace('/home/khalid/work/baloot-platform', str(root))

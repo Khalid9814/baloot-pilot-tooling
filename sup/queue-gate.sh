@@ -7,7 +7,7 @@ esac
 # Lessons 158 + 161 (owner 2026-11-10 «الطيار يحتاج صقل اكثر» -> «ابدا فيها كلها»): the ONE extra decision every queue reader asks before
 # releasing a supervisor packet (priority-queue and dedicated-queue). Exit 0 = releasable now; exit 1 = keep queued (reason on stdout).
 #  158: the packet must carry a dry-run receipt: baloot-state/packet-ok/<normalized sha256> written by sup/packet-dryrun.sh on SCOPE_OK
-#       or by sup/accept-packet.sh (explicit, logged supervisor override). Normalization drops pilot-added REQUEUED:/GATE-MERGED: lines.
+#       or by sup/accept-packet.sh (explicit, logged supervisor override). The hash binds original bytes beneath a verified retry envelope.
 #  161: overlap pre-check: the packet's EXPECTED_FILES paths are checked with overlapcheck.py (--self-task CODE) BEFORE a Codex run;
 #       a CONFLICT adds the conflicting open PRs to GATE-MERGED: and keeps the packet queued (no wasted round).
 set -uo pipefail
@@ -21,8 +21,20 @@ if grep -q '^PILOT_RETRY:' "$pk"; then
   trap 'rm -f "$effective"' EXIT
   pk=$effective
 fi
-receipt="$S/packet-ok/$h"
-if [ ! -f "$receipt" ] || [ -L "$receipt" ] || [ "$(wc -l < "$receipt")" != 1 ] || ! grep -qE '^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z (dry run SCOPE_OK|ACCEPTED \(supervisor override\) .+)$' "$receipt"; then
+# Reuse the packet scope reader used by author checks; pass exact arguments as
+# an array. Overlapcheck accepts exact paths, so patterns need scope resolution.
+paths=$(/usr/bin/python3 - "$D/sup" "$pk" "$S" <<'PY_SCOPE'
+from pathlib import Path
+import sys
+sys.path.insert(0, sys.argv[1])
+from plan_inputs import queue_scope, packet_text
+path = Path(sys.argv[2]); state = Path(sys.argv[3])
+paths, problem = queue_scope(state, path, packet_text(path))
+if problem: sys.exit('quarantined packet '+str(path)+': '+problem['reason'])
+print('\n'.join(paths))
+PY_SCOPE
+) || { echo "packet scope unavailable; keep queued"; exit 1; }
+if ! python3 "$D/sup/packet_receipt.py" check "$S" "$h" "$pk"; then
   echo "no dry-run receipt for $(basename "$pk") ($h); run sup/packet-dryrun.sh or sup/accept-packet.sh"
   mkdir -p "$S/packet-noreceipt"; [ -e "$S/packet-noreceipt/$h" ] || { touch "$S/packet-noreceipt/$h"; echo "$(date -u +%FT%TZ) [queue-gate] $(basename "$pk") held: no dry-run receipt (lesson 158)" >> "$D/baloot-log.txt"; }
   exit 1
@@ -40,38 +52,6 @@ fi
 # F3 exemption (VERIFIER-SCOPE: refactor-only ...) is logged once per packet hash.
 case "$vs" in EXEMPT*) mkdir -p "$S/packet-verifierexempt"; [ -e "$S/packet-verifierexempt/$h" ] || { touch "$S/packet-verifierexempt/$h"; echo "$(date -u +%FT%TZ) [queue-gate] $(basename "$pk") $vs (DAILY-POLISH F3 exemption)" >> "$D/baloot-log.txt"; } ;; esac
 code=$(grep -m1 '^TASK_CODE:' "$pk" | sed 's/^TASK_CODE:[[:space:]]*//' | tr -cd 'A-Za-z0-9._-')
-# Reuse the packet scope reader used by author checks; pass exact arguments as
-# an array. Overlapcheck accepts exact paths, so patterns need scope resolution.
-paths=$(/usr/bin/python3 - "$D/sup" "$pk" <<'PY_SCOPE'
-import json
-from pathlib import Path, PurePosixPath
-import re
-import sys
-sys.path.insert(0, sys.argv[1])
-from nochange_preflight import packet_paths
-text = Path(sys.argv[2]).read_text()
-# A field ends at either the next canonical field or a Markdown section.
-# Count declarations independently so a later section cannot hide duplicates.
-headers = list(re.finditer(r'^EXPECTED_FILES:', text, re.M))
-if len(headers) != 1:
-    sys.exit('scope unavailable: need one EXPECTED_FILES section')
-tail = text[headers[0].end():]
-boundary = re.search(r'\n(?=[A-Z][A-Z_ ]*:|#{1,6}\s)', tail)
-section = tail[:boundary.start() if boundary else len(tail)].strip()
-if section.startswith('['):
-    paths = json.loads(section)
-else:
-    paths = packet_paths('EXPECTED_FILES: ' + section)
-if (not isinstance(paths, list) or not paths or
-        any(not isinstance(p, str) or not p or p.startswith('-') or
-            PurePosixPath(p).is_absolute() or str(PurePosixPath(p)) != p or
-            '..' in PurePosixPath(p).parts or
-            any(c.isspace() or c in '*?[]`\\' for c in p) for p in paths) or
-        len(set(paths)) != len(paths)):
-    sys.exit('scope unavailable: need nonempty unique exact repository paths')
-print('\n'.join(paths))
-PY_SCOPE
-) || { echo "packet scope unavailable; keep queued"; exit 1; }
 mapfile -t scope_paths <<< "$paths"
 out=$(cd /home/khalid/work/baloot-platform && timeout 120 /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/overlapcheck.py --self-task "$code" "${scope_paths[@]}" 2>&1); rc=$?
 if [ "$rc" = 3 ] || echo "$out" | grep -q '^RESULT: CONFLICT'; then

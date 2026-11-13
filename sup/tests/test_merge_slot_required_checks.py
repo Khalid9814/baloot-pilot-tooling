@@ -111,6 +111,22 @@ class RequiredChecks(unittest.TestCase):
                 self.assertTrue(slot.collect('fixture', self.state)[0]['green'])
                 self.assertTrue(self.green(with_state=False))
 
+    def test_active_slot_summary_uses_shared_bound_requirements(self):
+        for required in ([CONTEXT], [dict(context=CONTEXT)],
+                         [dict(context=CONTEXT,integration_id=None)], LIVE_REQUIRED):
+            with self.subTest(required=required):
+                self.assertEqual(slot.inventory_summary(self.text,required,state=self.state,head=HEAD,pr=7),(0,0,True))
+        self.text=self.check(CONTEXT,app_id=9)
+        self.assertEqual(slot.inventory_summary(self.text,LIVE_REQUIRED,state=self.state,head=HEAD,pr=7),(0,0,False))
+        for status,conclusion,expected in (('completed','failure',(1,1,False)),
+                                           ('completed','cancelled',(1,0,False)),
+                                           ('pending','',(0,0,False))):
+            text=self.check(CONTEXT).replace('completed\tsuccess',status+'\t'+conclusion,1)
+            self.assertEqual(slot.inventory_summary(text,LIVE_REQUIRED,state=self.state,head=HEAD,pr=7),expected)
+        for text,required in (('truncated',LIVE_REQUIRED),(self.text,[dict(context=CONTEXT,integration_id=True)])):
+            with self.assertRaisesRegex(ValueError,'invalid CI inventory'):
+                slot.inventory_summary(text,required)
+
     def test_wrong_or_missing_integration_never_establishes_green(self):
         for app_id in (9, None, '15368'):
             with self.subTest(app_id=app_id):

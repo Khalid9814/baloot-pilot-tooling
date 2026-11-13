@@ -18,7 +18,6 @@ if __name__ == '__main__':
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
 import argparse
-import fnmatch
 import fcntl
 from contextlib import contextmanager, nullcontext
 import hashlib
@@ -63,7 +62,6 @@ URL = re.compile(r'https://\S+')
 KINDS = ('COMPLETION', 'OWNER-GATE-MET', 'MINI-REPLAN-APPROVED')
 GENERATED_KEYS = ('generated_by', 'mini_replan', 'added_via')
 PACKET_STATES = ('EXISTING', 'TO_WRITE', 'EXISTING_NEEDS_AMEND')
-LOOSE_PATH = re.compile(r'[A-Za-z0-9_.@*-]+(?:/[A-Za-z0-9_.@*-]+)+/?|[A-Za-z0-9_@-][A-Za-z0-9_.@-]*\.[A-Za-z0-9]+')
 
 from plan_errors import Fatal
 from packet_fields import EXACT_PATH, HEADER, section, parse_expected, pilot_branches
@@ -150,7 +148,7 @@ def load_records(path, ids):
                          owner=bool(OWNER_EVIDENCE.fullmatch(ev)), url=bool(URL.fullmatch(ev))))
     return recs
 
-from plan_inputs import read_texts, claim_files, queue_files
+from plan_inputs import read_texts, claim_files, queue_files, queue_inventory
 
 def section(lines, name):
     idx = [i for i, l in enumerate(lines) if l.startswith(name + ':')]
@@ -225,7 +223,7 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
             continue
         claims.append((p, text))
     claimed = {sid for sid in by_id if any(token_re(sid).search(t) for _, t in claims)}
-    queue = read_texts(queue_files(env.state))
+    queue, quarantined_queue = queue_inventory(env.state)
     ambiguous = []
 
     def is_done(s):
@@ -383,8 +381,10 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
         resolution=s.get('scope_resolution')
         if resolution and (hashlib.sha256(path.read_bytes()).hexdigest()!=resolution['packet_sha256'] or bases[0]!=resolution['base']):
             return None,dict(request='REWRITE',packet=str(path),why='packet differs from reviewed scope resolution')
-        if not h or not re.fullmatch(r'[0-9a-f]{64}', h) or not (env.state / 'packet-ok' / h).is_file():
-            return None, dict(request='DRY_RUN', packet=str(path), why=f'no dry-run receipt packet-ok/{h}; run sup/packet-dryrun.sh')
+        from packet_receipt import problem as receipt_problem
+        error=receipt_problem(env.state,h,path.read_text())
+        if error:
+            return None, dict(request='DRY_RUN', packet=str(path), why=f'no dry-run receipt packet-ok/{h}: {error}; run sup/packet-dryrun.sh')
         agreement = None
         if plan.get('execution_policy', {}).get('packet_agreement'):
             if env.agreement is None:
@@ -401,16 +401,11 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
         rebase = set(s.get('rebase_files') or [])
         check = [p for p in packet['paths'] if p not in rebase]
         holders = []
-        for qp, qtext, _ in queue:
+        for qp, qtext, pats in queue:
             if qp.resolve() == own.resolve() or task_code(qtext) == sid:
                 continue  # the slice's own queue packet (case c iii)
-            sec = section(qtext.splitlines(), 'EXPECTED_FILES')
-            if sec is None:
-                holders.append(f'queued packet {qp.name} has no single EXPECTED_FILES section (ownership unknown)')
-                continue
-            pats = LOOSE_PATH.findall(sec)
             for p in check:
-                if any(p == q or (q.endswith('/') and p.startswith(q)) or ('*' in q and fnmatch.fnmatchcase(p, q)) for q in pats):
+                if p in pats:
                     holders.append(f'{p} <- queued task {task_code(qtext) or "?"} ({qp.name})')
         if holders or not check:
             return holders
@@ -530,7 +525,7 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
                      claim_line=f'{sid}: {s.get("title", "")}'[:300])
         break
 
-    out = dict(lock_waits=lock_waits[:max(1,max_reasons)],lock_wait_total=len(lock_waits),skipped=skipped[:max_reasons], skipped_total=len(skipped), packet_requests=packet_requests,
+    out = dict(quarantined_queue=quarantined_queue, lock_waits=lock_waits[:max(1,max_reasons)],lock_wait_total=len(lock_waits),skipped=skipped[:max_reasons], skipped_total=len(skipped), packet_requests=packet_requests,
                waiting_for_owner=waiting_owner, checks_ready=checks_ready, lock_violations=lock_violations,
                lock_recovery=lock_recovery, ambiguous_completions=sorted(set(ambiguous)), ignored_records=ignored, completion_problems=completion.problems if strict else {},
                completion_scope_receipts=completion.scope_receipts if strict else {},
@@ -984,9 +979,10 @@ def write_handoff(directory, admitted, env):
             raise Fatal('agreement changed after admission')
         if sha(packet) != admitted['agreement']['packet_sha256']:
             raise Fatal('packet changed after agreement')
-    receipt = env.state / 'packet-ok' / admitted['packet_hash']
-    if receipt.is_symlink() or not receipt.is_file():
-        raise Fatal('pilot final-packet dry-run receipt missing at handoff')
+    from packet_receipt import problem as receipt_problem
+    error=receipt_problem(env.state,admitted['packet_hash'],data.decode())
+    if error:
+        raise Fatal('pilot final-packet dry-run receipt missing or invalid at handoff: '+error)
     env.revalidate()  # agreement reads can be slow; check freshness after them
     title = admitted['title'].replace('\n', ' ').replace('\r', ' ')
     from agreement_sources import handoff_evidence

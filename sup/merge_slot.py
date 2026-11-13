@@ -73,6 +73,16 @@ def required_green(check_text, required, state=None, head=None, pr=None, read=No
     return all(any(required_checks.matches(r,name) and r[2]=='success' for r in rows) for name in required)
 
 
+def inventory_summary(text, required, **binding):
+    """The active shell slot and final authorization share schema/adjudication."""
+    rows=list(csv.reader(io.StringIO(text),delimiter='\t',strict=True))
+    if (not required_checks.valid(required) or not rows or
+        any(len(r)<4 or r[1] not in ('queued','in_progress','completed','waiting','pending','requested') for r in rows)):
+        raise ValueError('invalid CI inventory')
+    bad=[r for r in rows if r[1]=='completed' and r[2] not in ('success','skipped','neutral')]
+    return len(bad),sum(r[2]!='cancelled' for r in bad),required_green(text,required,**binding)
+
+
 def review_reference(comment,pr):
     from plan_records import utc
     cid=comment.get('id');url=comment.get('html_url');stamp=comment.get('updated_at')

@@ -1,4 +1,5 @@
 """Focused, disposable regression probes for batch 7's P1 boundaries."""
+from sup.tests.packet_receipt_fixture import write_receipt, install_helpers
 import importlib.util
 import os
 from pathlib import Path
@@ -29,7 +30,7 @@ def executable(path, body):
 class P1(unittest.TestCase):
     def test_G015_hash_failure_and_nonregular_receipts_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp); (root/'sup').mkdir(); (root/'baloot-state/packet-ok').mkdir(parents=True)
+            root = Path(tmp); (root/'sup').mkdir(); install_helpers(root/'sup'); (root/'baloot-state/packet-ok').mkdir(parents=True)
             packet = root/'packet'; packet.write_text('TASK_CODE: X\nEXPECTED_FILES: ["scripts/x.py"]\n')
             script = root/'queue'; script.write_text(relocated('sup/queue-gate.sh', root).replace('/home/khalid/work/baloot-platform',str(root)).replace('/home/khalid/work/codex-tasks/devtools/overlapcheck.py',str(root/'overlap.py')))
             (root/'sup/nochange_preflight.py').write_text((ROOT/'sup/nochange_preflight.py').read_text())
@@ -48,7 +49,7 @@ class P1(unittest.TestCase):
             for text in ('', 'garbage\n', '2026-11-12T01:00:00Z dry run SCOPE_OK\nextra\n'):
                 receipt.write_text(text)
                 self.assertNotEqual(subprocess.run(['bash',str(script),str(packet)],capture_output=True).returncode,0)
-            receipt.write_text('2026-11-12T01:00:00Z dry run SCOPE_OK\n')
+            write_receipt(root/'baloot-state',packet,'a'*64)
             self.assertEqual(subprocess.run(['bash',str(script),str(packet)],capture_output=True).returncode,0)
             receipt.rename(root/'saved');receipt.symlink_to(root/'saved')
             self.assertNotEqual(subprocess.run(['bash',str(script),str(packet)],capture_output=True).returncode,0)

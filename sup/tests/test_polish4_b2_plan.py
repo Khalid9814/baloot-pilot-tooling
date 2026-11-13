@@ -1,4 +1,5 @@
 """Focused b2 production predicates. Offline; consumed by enforcement-selftest discovery."""
+from sup.tests.packet_receipt_fixture import write_receipt
 import copy
 import importlib.util
 import json
@@ -165,7 +166,7 @@ class Policies(unittest.TestCase):
         env.completion=Completion(plan,[],self.p)
         packet=self.p.state/'plan-packets/S.md';packet.parent.mkdir()
         packet.write_text('TASK_CODE: S\nOBJECTIVE: '+s['objective']+'\nEXPECTED_FILES: '+json.dumps(s['expected_files'])+'\nMEASURED_BASE: '+'a'*40+'\n')
-        receipt=self.p.state/'packet-ok'/('a'*64);receipt.parent.mkdir();receipt.touch()
+        write_receipt(self.p.state,packet,'a'*64)
         out=PN.evaluate(plan,[],env)
         self.assertNotEqual(out['result'],'ADMIT')
         self.assertTrue(any('REPLAN-50 overdue' in r['reason'] for r in out['skipped']))

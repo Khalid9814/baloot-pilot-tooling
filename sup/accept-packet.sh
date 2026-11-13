@@ -22,7 +22,7 @@ h=$(bash /home/khalid/work/baloot-autopilot3/sup/packet-hash.sh "$snapshot")
 [[ "$h" =~ ^[0-9a-f]{64}$ ]] || { echo 'invalid packet hash' >&2; exit 1; }
 mkdir -p "$S/packet-ok"
 receipt=$(mktemp "$S/packet-ok/.receipt.XXXXXX")
-printf '%s ACCEPTED (supervisor override) %s snapshot=%s: %s\n' "$(date -u +%FT%TZ)" "$(basename "$pk")" "$h" "$reason" > "$receipt"
+python3 "${S%/baloot-state}/sup/packet_receipt.py" accept "$S" "$h" "$snapshot" --issued-at "$(date -u +%FT%TZ)" --reason "$reason" > "$receipt"
 cmp -s -- "$pk" "$snapshot" || { echo 'packet changed during acceptance; retry' >&2; exit 1; }
 printf '%s\n' "$snapshot_sum" | sha256sum --check --status || { echo 'acceptance snapshot changed; retry' >&2; exit 1; }
 mv -- "$receipt" "$S/packet-ok/$h"

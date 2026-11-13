@@ -241,6 +241,8 @@ def plan_alerts(state,plan=None):
     alerts=reconcile(root,time.time())
     from primary_evidence import reconcile as reconcile_primary_evidence
     alerts.update(reconcile_primary_evidence(root,time.time()))
+    from plan_inputs import quarantine_alerts
+    alerts.update(quarantine_alerts(root))
     override=root/'plan-start-override-status.json'
     if override.exists() or override.is_symlink():
         alerts['plan-start-override']=persisted_alert(override)

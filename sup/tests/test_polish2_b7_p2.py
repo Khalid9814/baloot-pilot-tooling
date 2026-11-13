@@ -15,6 +15,7 @@ from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'sup'))
 from sup.tests.test_polish2_b7_p1 import executable, relocated
+from sup.tests.packet_receipt_fixture import install_helpers
 from plan_locks import Locks
 import plan_receipt
 
@@ -57,12 +58,14 @@ class P2(unittest.TestCase):
     def test_G081_mutation_during_override_cannot_mint_receipt(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);(root/'sup').mkdir();(root/'baloot-state').mkdir()
-            pk=root/'packet';pk.write_text('# PRIORITY TASK\nTASK_CODE: A\n')
+            install_helpers(root/'sup')
+            pk=root/'packet';pk.write_text('# PRIORITY TASK\nTASK_CODE: A\nEXPECTED_FILES: ["docs/a.md"]\n')
             (root/'sup/verifier-slice-check.py').write_text('from pathlib import Path\nPath('+repr(str(pk))+').write_text("# PRIORITY TASK\\nTASK_CODE: B\\n")\nprint("OK")\n')
             executable(root/'sup/packet-hash.sh','sha256sum "$1" | cut -d" " -f1')
             script=root/'accept';script.write_text(relocated('sup/accept-packet.sh',root))
             r=subprocess.run(['bash',str(script),str(pk),'Resolved gaps in recorded #1527 decision'],capture_output=True,text=True)
             self.assertNotEqual(r.returncode,0,r.stdout+r.stderr)
+            self.assertIn('packet changed during acceptance',r.stderr)
             self.assertFalse(list((root/'baloot-state/packet-ok').glob('[0-9a-f]*')))
 
     def test_G084_final_shadow_wrapper_bounds_live_call_and_preserves_status(self):

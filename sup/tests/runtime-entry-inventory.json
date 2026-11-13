@@ -624,6 +624,10 @@
     "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
   },
   {
+    "path": "sup/packet_receipt.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
     "path": "sup/packet_retry.py",
     "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
   },

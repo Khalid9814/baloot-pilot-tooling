@@ -11,6 +11,9 @@ import re
 from packet_fields import EXACT_PATH,HEADER,parse_expected
 
 def section(lines, name):
+    # Explicit legacy spelling only. Values still pass the exact-path parser;
+    # prose alternatives/open scopes are never inferred or rewritten on disk.
+    lines = [re.sub(r'^\*\*'+re.escape(name)+r':\*\*', name+':', l) for l in lines]
     idx = [i for i, l in enumerate(lines) if l.startswith(name + ':')]
     if len(idx) != 1:
         return None

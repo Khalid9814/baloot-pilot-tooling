@@ -93,8 +93,9 @@ mv -- "$receipt" "$S/packet-dryrun/$admitted_hash" || exit 1
 if [ "$verdict_rc" = 2 ]; then exit 2; fi
 mkdir -p "$S/packet-ok" || exit 1
 receipt=$(mktemp "$S/packet-ok/.receipt.XXXXXX") || exit 1
-# Use this invocation's parsed bytes, even if another dry run replaces the report.
-{ printf '%s dry run %s\n' "$receipt_time" "$verdict"; cat "$parsed"; } > "$receipt" || { rm -f "$receipt"; exit 1; }
+# Bind this invocation's complete report and checkout; never reread a competing report.
+reviewed_base=$(git -C "$wt" rev-parse HEAD) || exit 1
+python3 "$D/sup/packet_receipt.py" dryrun "$S" "$admitted_hash" "$snapshot" --report "$parsed" --reviewed-base "$reviewed_base" --issued-at "$receipt_time" > "$receipt" || { rm -f "$receipt"; exit 1; }
 cmp -s -- "$pk" "$snapshot" || { rm -f "$receipt"; echo 'DRYRUN_INPUT_CHANGED: rerun the corrected packet'; exit 1; }
 mv -- "$receipt" "$S/packet-ok/$admitted_hash" || exit 1
 python3 "$D/sup/task_terminal.py" "$S" "$snapshot" || exit 1

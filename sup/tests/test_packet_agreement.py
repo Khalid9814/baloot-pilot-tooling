@@ -1,5 +1,6 @@
 """Case-a agreement positive/negative matrix; raw trace evidence is synthetic
 fixture data, never represented as a live qualification run."""
+from sup.tests.packet_receipt_fixture import write_receipt
 import copy
 import importlib.util
 import json
@@ -267,14 +268,14 @@ class PlanAgreementTests(Base):
             for replacement in (key+': codex/impl-owner-index-doc', '', key+': '+value+'\n'+key+': '+value):
                 with self.subTest(key=key,replacement=replacement):
                     packet.write_text(text.replace(key+': '+value,replacement))
-                    (self.state/'packet-ok'/self.phash(packet)).write_text('dry run SCOPE_OK\n')
+                    write_receipt(self.state,packet,self.phash(packet))
                     out=PN.evaluate(plan,[],env)
                     self.assertEqual(out['result'],'PACKET_REQUEST',out)
                     self.assertEqual(out['packet_requests'][0]['request'],'REWRITE')
                     self.assertIn(key+' must be exactly one line equal to '+value,out['packet_requests'][0]['why'])
         self.assertEqual(calls,[])
         packet.write_text(text)
-        (self.state/'packet-ok'/self.phash(packet)).write_text('dry run SCOPE_OK\n')
+        write_receipt(self.state,packet,self.phash(packet))
         self.assertEqual(PN.evaluate(plan,[],env)['result'],'ADMIT')
 
     def test_agreement_required_before_plan_admission(self):
@@ -293,7 +294,7 @@ class PlanAgreementTests(Base):
         out=PN.evaluate(plan,[],env)
         self.assertEqual(out['result'],'PACKET_REQUEST')
         self.assertEqual(out['packet_requests'][0]['request'],'DRY_RUN');self.assertEqual(calls,[])
-        (self.state/'packet-ok'/self.phash(pk)).write_text('pilot dry run SCOPE_OK')
+        write_receipt(self.state,pk,self.phash(pk))
         self.assertEqual(PN.evaluate(plan,[],env)['result'],'ADMIT')
 
     def test_malformed_agreement_fails_closed_only_for_its_slice(self):

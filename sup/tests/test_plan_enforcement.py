@@ -2,6 +2,7 @@
 """Master-plan enforcement cases a-h (positive + negative) and fail-closed behaviour. No network:
 plans, open/merged PR lists, claims, queue packets, completions and overlapcheck are injected; git cases
 use throw-away local repositories. Run: python3 -m unittest -v sup/tests/test_plan_enforcement.py"""
+from sup.tests.packet_receipt_fixture import write_receipt
 import importlib.machinery
 import importlib.util
 import json
@@ -75,7 +76,7 @@ class Base(unittest.TestCase):
                         f'OBJECTIVE: {objective if objective is not None else s["objective"]}\n'
                         f'EXPECTED_FILES: {", ".join(files)}\nMEASURED_BASE: {base}\n{extra}SAFETY_CHECK: only EXPECTED_FILES\n')
         if receipt:
-            (self.state / 'packet-ok' / self.phash(path)).write_text('dry run SCOPE_OK\n')
+            write_receipt(self.state,path,self.phash(path))
         return path
 
     def run_plan(self, slices, records=()):
@@ -301,12 +302,19 @@ class CaseC_Overlap(Base):
         self.assertIn('queued task OTHER-1', self.reason(out, 'S1'))
         self.assertEqual(self.overlap_calls, [])
 
-    def test_ii_queued_task_directory_holder_refused(self):
+    def test_ii_open_queue_scope_is_quarantined_until_exact_repair(self):
         s = sl('S1', 1, packet_state='EXISTING', expected_files=['scripts/m/a.mjs'])
         self.packet(s)
         (self.state / 'dedicated-queue' / '09-x.md').write_text(
             'TASK_CODE: X\nEXPECTED_FILES: new files under scripts/m/, scripts/y.mjs.\nISSUE: 1\n')
+        out=self.run_plan([s])
+        self.assertEqual(out['result'],'ADMIT')
+        self.assertEqual(out['quarantined_queue'][0]['status'],'QUARANTINED')
+        packet=self.state/'dedicated-queue/09-x.md'
+        packet.write_text('TASK_CODE: X\nEXPECTED_FILES: ["scripts/m/a.mjs"]\n')
         self.assertIn('queued task X', self.reason(self.run_plan([s]), 'S1'))
+        alert=next(self.state.glob('ALERTS-queue-packet-*.json'))
+        self.assertEqual(json.loads(alert.read_text())['status'],'RESOLVED')
 
     def test_iii_own_queue_packet_admitted(self):
         s = sl('S1', 1, packet_state='EXISTING', packet_source='baloot-state/priority-queue/07-s1.md', status='QUEUED')

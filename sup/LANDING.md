@@ -39,8 +39,20 @@ E2E seam is mandatory; the expected-defect ceiling is bound to tooling's reviewe
 allowlist. Batch 0 bootstraps exactly A6-01, A6-02, A5-01 and A6-03. Later batches
 must repair these seams and remove their entries; new exceptions refuse landing.
 Expected failures are precise consumer replays, never catches of arbitrary errors.
-The malformed legacy packet is explicitly removed after its negative replay;
-normal plan admission consumes the unchanged agreed packet and real dry-run bytes.
+Batch 1 unit 1 repairs the legacy-scope, queue-receipt and required-object seams;
+only A6-03 writer-frozen-admission remains expected to fail. The legacy replay
+checks exact bold scope, visible malformed-scope quarantine and actual overlap.
+Normal admission consumes the unchanged agreed packet and real dry-run bytes.
+
+Packet admission receipts use `packet_receipt.py` for both writers and all queue,
+plan and handoff readers. Version 1 JSON binds the packet hash, measured and
+reviewed bases, complete structured scope report and its canonical SHA-256, or
+explicit supervisor-acceptance provenance. Historical unbound marker receipts
+need a fresh dry-run or explicit acceptance; they never authorize admission.
+Malformed queue packets remain in place and cannot launch a writer. The chooser
+isolates them, retains their bytes under `queue-quarantine`, publishes a precise
+`ALERTS-queue-packet-*.json` diagnostic to health, and continues unrelated work.
+An exact repaired scope resolves the diagnostic; actual overlaps still hold.
 
 Production services use `sup/run-landed.py`, as recorded in `units/`. It verifies
 the active receipt and tooling ref, resolves one generation, masks its pointer directory in a private mount namespace, and pins the pilot
@@ -151,7 +163,7 @@ invoke `baloot.sh` or `prep.sh` as whole daemons. It patches
 `plan_remedy.run_child` and the model launcher. In particular, `load_allowed=True`
 skips the production plan authorization check; this seam is fixture-authorized,
 not an end-to-end proof of production authorization. These substitutions and the
-four finding-bound EXPECTED_FAIL seams remain part of the supervisor's review.
+remaining finding-bound EXPECTED_FAIL seam remains part of the supervisor's review.
 
 `land.sh` runs the candidate's own `landing.py` and tests. Qualification is
 self-attestation: the supervisor's independent review of the gate and exception

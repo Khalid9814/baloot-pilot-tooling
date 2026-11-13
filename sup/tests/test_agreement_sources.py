@@ -1,4 +1,5 @@
 """Pinned task documents stay outside prompts and survive the prep handoff."""
+from sup.tests.packet_receipt_fixture import write_receipt
 import hashlib
 import json
 import os
@@ -203,7 +204,7 @@ class Handoff(selection_fixture.Base):
         digest = hashlib.sha256(raw).hexdigest()
         rows = [dict(source='tasks:source.md', sha256=digest, path='.autopilot/evidence-'+digest+'.md')]
         packet.write_text(packet.read_text()+'\nEVIDENCE_FILE: '+json.dumps(rows)+'\n')
-        (self.state/'packet-ok'/self.env().packet_hash(packet)).touch()
+        write_receipt(self.state,packet,self.env().packet_hash(packet))
         with patch.object(src, 'TASKS', self.root):
             rc, out, err, _ = self.choose()
             self.assertEqual((rc, out), (0, 'S2\n'), err)

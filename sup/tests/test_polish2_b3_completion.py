@@ -1,4 +1,5 @@
 """B3 completion regressions, using the existing offline evidence provider."""
+from sup.tests.packet_receipt_fixture import write_receipt
 import sys
 import json
 from pathlib import Path
@@ -116,7 +117,7 @@ class CompletionPolicy(unittest.TestCase):
         good = chooser.sl('GOOD', 2)
         packet = helper.packet(good)
         packet.write_text(packet.read_text().replace(', '.join(good['expected_files']), json.dumps(good['expected_files'])))
-        (helper.state/'packet-ok'/helper.phash(packet)).write_text('dry run SCOPE_OK\n')
+        write_receipt(helper.state,packet,helper.phash(packet))
         row = rec('BAD', **self.p.save('bad', dict(slice_id='BAD', outcome='PASS', command='check BAD', run_id='run', exit_code=0, output=7)))
         plan = dict(slices=[bad, good], execution_policy=dict(completion_records='v53'))
         env = helper.env()

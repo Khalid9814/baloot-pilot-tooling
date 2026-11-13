@@ -1,4 +1,5 @@
 """Batch 8: authored evidence, complete queue scope and owner question polarity."""
+from sup.tests.packet_receipt_fixture import write_receipt, install_helpers
 import json
 import os
 from pathlib import Path
@@ -50,11 +51,11 @@ class AuthoredEvidence(unittest.TestCase):
 class QueueAdmission(unittest.TestCase):
     def run_gate(self, files, output='RESULT: CLEAR (open PRs + recent packets checked)', rc=0):
         self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
-        root = Path(self.temp.name); pilot = root / 'pilot'; (pilot / 'sup').mkdir(parents=True)
+        root = Path(self.temp.name); pilot = root / 'pilot'; (pilot / 'sup').mkdir(parents=True); install_helpers(pilot/'sup')
         (pilot / 'baloot-state/packet-ok').mkdir(parents=True)
         # G015: overlap tests begin with a valid hash-bound dry-run receipt.
         digest = 'a' * 64
-        (pilot / 'baloot-state/packet-ok' / digest).write_text('2026-11-12T01:00:00Z dry run SCOPE_OK\n')
+
         (root / 'product').mkdir()
         (pilot / 'sup/packet-hash.sh').write_text('echo '+digest+'\n')
         (pilot / 'sup/verifier-slice-check.py').write_text('print("not a verifier slice")\n')
@@ -65,6 +66,7 @@ class QueueAdmission(unittest.TestCase):
         source = (SUP / 'queue-gate.sh').read_text().replace('/home/khalid/work/baloot-autopilot3', str(pilot)).replace('/home/khalid/work/baloot-platform', str(root / 'product')).replace('/home/khalid/work/codex-tasks/devtools/overlapcheck.py', str(checker))
         script = root / 'gate.sh'; script.write_text(source)
         pk = root / 'packet'; pk.write_text('TASK_CODE: EXT\nEXPECTED_FILES: '+json.dumps(files)+'\nSAFETY_CHECK: checked\n')
+        write_receipt(pilot/'baloot-state',pk,digest)
         result = subprocess.run(['bash', str(script), str(pk)], capture_output=True, text=True)
         return result, (root / 'args').read_text().splitlines() if (root / 'args').exists() else []
 

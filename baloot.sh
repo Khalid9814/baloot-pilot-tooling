@@ -48,7 +48,7 @@ WRITER_MODEL=gpt-6-luna
 # AGENTS: discover the required checks from the live ruleset of main every run; fail closed (wait) if it cannot be read.
 REQUIRED=$(gh api "repos/$R/rules/branches/main" --jq '[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[]] | unique_by([.context,.integration_id])' 2>/dev/null)
 # deep review 2026-11-08: an error body (JSON or HTML) is not a ruleset; validate the shape, keep the fail-closed sentinel
-echo "$REQUIRED" | jq -e 'type=="array" and length>0 and all(.[]; type=="object" and (.context|type)=="string")' > /dev/null 2>&1 || REQUIRED='["__ruleset_unreadable__"]'
+printf '%s\n' "$REQUIRED" | python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from required_checks import valid; sys.exit(0 if valid(json.load(sys.stdin)) else 1)' "$D/sup" > /dev/null 2>&1 || REQUIRED='["__ruleset_unreadable__"]'
 # Lesson 301 (2026-11-11 13:15-13:45Z): the P1-5 Git shim refused the pilot's own `git -c` clone options, so every clone failed (22x) and no slot could work. Disabled until the shim is qualified on real pilot flows (isolation is shadow; P1-5 matters only under enforce).
 # source /home/khalid/work/baloot-autopilot3/sup/pilot-git.sh
 # Root cause (2026-11-01): python runs inside run clones left scripts/__pycache__, which made readiness validators exit 1 in the merge-slot review.
@@ -166,17 +166,15 @@ slot_disposition_retry() { # Recovery is independent of later review/CI gates.
 slot_checks() { # head, required JSON: one authoritative inventory for all early decisions
   R=$R bash "$D/sup/checks-judge.sh" "$1" > "$W/checks-current.tsv" || return 2
   python3 - "$D/sup" "$W/checks-current.tsv" "$2" "$S" "$1" "${pr:-}" <<'CHECKS'
-import csv,io,json,sys
+import csv,json,sys
 from pathlib import Path
 sys.path.insert(0,sys.argv[1])
-from merge_slot import required_green
+from merge_slot import inventory_summary
 try:
-    text=Path(sys.argv[2]).read_text();rows=list(csv.reader(io.StringIO(text),delimiter='\t',strict=True))
+    text=Path(sys.argv[2]).read_text()
     required=json.loads(sys.argv[3])
-    if (not rows or any(len(r)<4 or r[1] not in ('queued','in_progress','completed','waiting','pending','requested') for r in rows) or
-        not isinstance(required,list) or not required or not all(isinstance(r,str) and r for r in required)):raise ValueError('invalid CI inventory')
-    bad=[r for r in rows if r[1]=='completed' and r[2] not in ('success','skipped','neutral')]
-    print(len(bad),sum(r[2]!='cancelled' for r in bad),str(required_green(text,required,state=sys.argv[4],head=sys.argv[5],pr=int(sys.argv[6]) if sys.argv[6] else None)).lower())
+    bad,noncancelled,green=inventory_summary(text,required,state=sys.argv[4],head=sys.argv[5],pr=int(sys.argv[6]) if sys.argv[6] else None)
+    print(bad,noncancelled,str(green).lower())
 except (OSError,ValueError,TypeError,csv.Error) as error:
     print('early CI evidence unreadable: '+str(error),file=sys.stderr);sys.exit(2)
 CHECKS

@@ -1,4 +1,5 @@
 """Cross-row c1 production boundary regressions; all evidence fixture-local."""
+from sup.tests.packet_receipt_fixture import write_receipt
 import argparse
 import copy
 import json
@@ -233,5 +234,5 @@ class SplitSelection(chooser.Base):
         self.assertEqual(out['slice']['expected_files'],concrete)
         self.assertEqual(self.overlap_calls,[('S',concrete)])
         packet.write_text(packet.read_text().replace('SAFETY_CHECK:','CHANGED: yes\nSAFETY_CHECK:'))
-        (self.state/'packet-ok'/self.phash(packet)).touch()
+        write_receipt(self.state,packet,self.phash(packet))
         self.assertNotEqual(self.run_plan([s])['result'],'ADMIT')

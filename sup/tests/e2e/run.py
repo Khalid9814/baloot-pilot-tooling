@@ -254,8 +254,9 @@ os.execv('/usr/bin/timeout',['timeout',*args])
 
     def receipt(self):
         path=self.state/'packet-ok'/self.digest
-        lines=path.read_text().splitlines()
-        require(lines[0].endswith('dry run SCOPE_OK') and json.loads('\n'.join(lines[1:]))['verdict']=='SCOPE_OK','producer receipt differs')
+        from packet_receipt import load
+        row=load(self.state,self.digest,self.packet.read_text())
+        require(row['report']['verdict']=='SCOPE_OK' and row['complete'],'producer receipt differs')
         self.artifact(path,self.state/'packet-dryrun'/self.digest)
 
     def legacy_scope(self):
@@ -267,30 +268,49 @@ os.execv('/usr/bin/timeout',['timeout',*args])
             chosen=PN.evaluate(self.plan,[],self.penv)
             evidence=self.work/'legacy-chooser.json';evidence.write_text(json.dumps(chosen,indent=2))
             self.artifact(path,evidence)
-            if paths!=['docs/unrelated.md'] or bad or chosen['result']!='ADMIT':
-                raise ExpectedDefect('legacy scope syntax is not consumed consistently by parser and chooser inventory')
+            require(paths==['docs/unrelated.md'] and not bad and chosen['result']=='ADMIT',chosen)
+            path.write_text('TASK_CODE: LEGACY\n**EXPECTED_FILES:** docs/unrelated.md or another file\n')
+            malformed=PN.evaluate(self.plan,[],self.penv)
+            require(malformed['result']=='ADMIT' and malformed['quarantined_queue'],malformed)
+            require(list(self.state.glob('ALERTS-queue-packet-*.json')),'missing packet quarantine alert')
+            path.write_text('TASK_CODE: LEGACY\nEXPECTED_FILES: '+json.dumps(self.slice['expected_files'])+'\n')
+            overlapping=PN.evaluate(self.plan,[],self.penv)
+            require(overlapping['result']!='ADMIT' and 'queued task LEGACY' in json.dumps(overlapping),overlapping)
         finally:
             # Explicit fixture migration/removal, never a waived unknown scope.
             path.unlink()
 
     def queue_receipt(self):
-        facts=queue_readiness.observe(self.packet,self.state)
-        # Replay both independently implemented queue consumers, using the same
-        # receipt bytes. Only filesystem roots and overlap transport are mapped.
+        # Real shell, readiness and chooser consume the same production receipt.
         pilot=self.root/'queue-pilot';pilot.mkdir();(pilot/'sup').symlink_to(TREE/'sup')
         (pilot/'baloot-state').symlink_to(self.state)
-        overlap=self.work/'overlap-transport.py';overlap.write_text('print("RESULT: CLEAR (complete fixture census)")\n')
+        overlap=self.work/'overlap-transport/overlapcheck.py';overlap.parent.mkdir()
+        overlap.write_text('print("RESULT: CLEAR (complete fixture census)")\n')
         script=(TREE/'sup/queue-gate.sh').read_text().replace('/home/khalid/work/baloot-autopilot3',str(pilot)).replace('/home/khalid/work/baloot-platform',str(self.repo)).replace('/home/khalid/work/codex-tasks/devtools/overlapcheck.py',str(overlap))
         gate=self.work/'queue-gate.sh';gate.write_text(script)
-        shell=self.command(['bash',gate,self.packet],check=False)
-        observation=self.work/'queue-consumers.json';observation.write_text(json.dumps(dict(readiness=facts,shell_rc=shell.returncode,shell_stdout=shell.stdout,shell_stderr=shell.stderr),indent=2))
-        self.artifact(self.packet,self.state/'packet-ok'/self.digest,observation)
-        python_refused='receipt unavailable or held' in facts['reasons']
-        shell_refused=shell.returncode==1 and 'no dry-run receipt' in shell.stdout
-        if python_refused or shell_refused:
-            require(shell.returncode in (0,1),'unclassified queue shell failure: '+shell.stderr)
-            raise ExpectedDefect(f'exact producer receipt rejected: readiness={python_refused}, shell={shell_refused}')
-        require(facts['ready'] and shell.returncode==0,(facts,shell.stdout,shell.stderr))
+        path=self.state/'packet-ok'/self.digest;raw=path.read_bytes();row=json.loads(raw)
+        observations=[]
+        variants={'multiline':json.dumps(row,indent=2),'empty':'','malformed':'{} trailing',
+                  'wrong-hash':json.dumps(dict(row,packet_sha256='0'*64)),
+                  'wrong-base':json.dumps(dict(row,base='0'*40)),
+                  'incomplete':json.dumps(dict(row,complete=False)),
+                  'stale-report':json.dumps(dict(row,report_sha256='0'*64)),
+                  'override-without-proof':json.dumps(dict(row,report=None,report_sha256=None))}
+        try:
+            for variant,body in variants.items():
+                path.write_text(body)
+                with patch.dict(os.environ,CODEX_TASKS_DEVTOOLS=str(overlap.parent),PILOT_REPO=str(self.repo)):
+                    facts=queue_readiness.observe(self.packet,self.state)
+                shell=self.command(['bash',gate,self.packet],check=False)
+                chosen=PN.evaluate(self.plan,[],self.penv)
+                good=variant=='multiline'
+                require(facts['ready']==good,(variant,facts))
+                require(shell.returncode==(0 if good else 1),(variant,shell.stdout,shell.stderr))
+                require((chosen['result']=='ADMIT')==good,(variant,chosen))
+                observations.append(dict(variant=variant,readiness=facts,shell_rc=shell.returncode,chooser=chosen['result']))
+        finally:path.write_bytes(raw)
+        observation=self.work/'queue-consumers.json';observation.write_text(json.dumps(observations,indent=2))
+        self.artifact(self.packet,path,observation)
 
     def admit(self):
         chosen=PN.evaluate(self.plan,[],self.penv)
@@ -494,11 +514,26 @@ gpush -q -u origin HEAD
     def slot_objects(self):
         source=(TREE/'baloot.sh').read_text();start=source.index('slot_checks() {');end=source.index('\n}\n',start)+3
         code=source[start:end]+'\npr=7; slot_checks "$E2E_HEAD" "$E2E_REQUIRED"\n'
-        result=self.shell(code,env=dict(E2E_HEAD=self.head,E2E_REQUIRED=json.dumps(self.db()['required'])),check=False)
+        data=self.db();saved=json.loads(json.dumps(data))
+        variants=[['quality'],[dict(context='quality')],[dict(context='quality',integration_id=None)],saved['required']]
+        try:
+            for required in variants:
+                self.save_db(dict(saved,required=required))
+                result=self.shell(code,env=dict(E2E_HEAD=self.head,E2E_REQUIRED=json.dumps(required)),check=False)
+                require(result.returncode==0 and result.stdout.strip().endswith('true'),result.stderr+result.stdout)
+            for variant in ('wrong-app','red','pending','malformed','bad-required'):
+                row=json.loads(json.dumps(saved));required=row['required']
+                if variant=='wrong-app':required=[dict(context='quality',integration_id=999)]
+                elif variant=='red':row['jobs'][0]['conclusion']='failure'
+                elif variant=='pending':row['runs'][0]['status']='in_progress'
+                elif variant=='malformed':row['checks']='truncated'
+                else:required=[dict(context='quality',integration_id=True)]
+                self.save_db(row)
+                result=self.shell(code,env=dict(E2E_HEAD=self.head,E2E_REQUIRED=json.dumps(required),BALOOT_CHECKS_CACHE=str(self.root/('slot-cache-'+variant))),check=False)
+                if variant in ('malformed','bad-required'):require(result.returncode==2,(variant,result.stdout,result.stderr))
+                else:require(result.returncode==0 and result.stdout.strip().endswith('false'),(variant,result.stdout,result.stderr))
+        finally:self.save_db(saved)
         self.artifact(self.work/'checks-current.tsv')
-        if result.returncode==2 and 'invalid CI inventory' in result.stderr:
-            raise ExpectedDefect('active shell slot rejects object-form required checks from its own rules producer')
-        require(result.returncode==0 and result.stdout.strip().endswith('true'),result.stderr+result.stdout)
 
     def transport_consumers(self):
         # Execute the unchanged assertions from selftest, at sizes beyond both

@@ -125,9 +125,15 @@ submit() {
   # cannot inherit this process's generation/runtime mount namespace.
   shift  # interpreter; run-landed selects the interpreter for its entry
   local entry=${1#"$A/"}; shift
-  timeout -k 2 5 systemd-run --user --collect --quiet --no-block --unit="baloot-watchdog-$unit" \
-    --property=Type=oneshot --property="TimeoutStartSec=$budget" \
-    /usr/bin/python3 -B "$A/sup/run-landed.py" "$entry" "$@" >> "$A/baloot-log.txt" 2>&1
+  local -a command=(systemd-run --user --collect --quiet --no-block --unit="baloot-watchdog-$unit"
+    --property=Type=oneshot --property="TimeoutStartSec=$budget"
+    /usr/bin/python3 -B "$A/sup/run-landed.py" "$entry" "$@")
+  if [ "$unit" = recovery ]; then
+    # Marker publication and submission share the existing five-second slot.
+    # Failed launches cannot leave recovery invisible or renew startup grace.
+    command=(bash -c 'python3 -B "$1/sup/health_invariants.py" --recovery-submitted --state "$1/baloot-state" || exit; shift; exec "$@"' _ "$A" "${command[@]}")
+  fi
+  timeout -k 2 5 "${command[@]}" >> "$A/baloot-log.txt" 2>&1
   local rc=$?
   if [ "$rc" != 0 ] && [ "$unit" = selftest ]; then
     # Six submit slots plus this bounded receipt writer fit the seven-slot

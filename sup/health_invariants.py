@@ -24,6 +24,7 @@ import shlex
 import tempfile
 import importlib.util
 import signal
+import math
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -41,6 +42,43 @@ HEALTH_GUARDS = {'host-deps':25, 'lessons-text':3, 'ledger-chain':65,
                  'enforcement-health':3, 'agreement-health':3,
                  'unread-results':3, 'nochange-telemetry':65}  # total 167 s
 BREACH_CRIT_COUNT = 3  # tolerate two transient stalls; persistent blindness escalates on tick three
+RECOVERY_STARTUP_GRACE_S = 300
+
+
+def recovery_start_marker(state):
+    """Use the pinned install receipt; unlanded callers retain first submission."""
+    generation = os.environ.get('AP3_LANDED_GENERATION')
+    deployment = os.environ.get('AP3_DEPLOYMENT')
+    if generation or deployment:
+        if not deployment or not re.fullmatch('[0-9a-f]{64}', generation or ''):
+            raise ValueError('invalid recovery install marker identity')
+        return Path(deployment)/'receipts'/(generation+'.json'), 'landed_at'
+    return Path(state)/'health-recovery-submitted.json', 'submitted_at'
+
+
+def recovery_submitted(state):
+    # watchdog.sh holds its exclusive lock and calls this BEFORE systemd-run.
+    # An installed receipt is already durable. Never renew grace on retries or
+    # replace corrupt evidence; the reader reports that observation as unknown.
+    path, field = recovery_start_marker(state)
+    if field == 'submitted_at' and not path.exists() and not path.is_symlink():
+        from pr_lifecycle import save
+        save(path, {field: time.time()}, durable=True)
+
+
+def recovery_unobserved(state, now):
+    try:
+        path, field = recovery_start_marker(state)
+        if path.is_symlink():
+            raise ValueError('symlinked recovery startup marker')
+        started = json.loads(path.read_text())[field]
+        if (type(started) not in (int, float) or not 0 < started <= now or
+                not math.isfinite(started)):
+            raise ValueError('invalid recovery startup timestamp')
+        severity = 'WARN' if now-started < RECOVERY_STARTUP_GRACE_S else 'CRIT'
+        return severity, 'recovery not yet observed; local enforcement checks continue'
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return 'CRIT', 'recovery not yet observed; startup marker missing or unreadable; local enforcement checks continue'
 
 
 class ObservationDeadline(BaseException):
@@ -420,14 +458,17 @@ def plan_alerts(state,plan=None):
     root=Path(state);plan=Path(plan or TASKS+'/master-plan.json')
     alerts={}
     recovery=root/'health-recovery.json'
-    if recovery.exists():
-        try:
-            report=json.loads(recovery.read_text())
-            alerts.update(report['alerts'])
-            if time.time()-report['observed']>1200:
-                alerts['health-recovery']=('WARN','recovery observation stale; local enforcement checks continue')
-        except (OSError,ValueError,KeyError,TypeError):
-            alerts['health-recovery']=('CRIT','recovery observation unreadable; local enforcement checks continue')
+    try:
+        if recovery.is_symlink():
+            raise ValueError('symlinked recovery receipt')
+        report=json.loads(recovery.read_text())
+        alerts.update(report['alerts'])
+        if time.time()-report['observed']>1200:
+            alerts['health-recovery']=('WARN','recovery observation stale; local enforcement checks continue')
+    except FileNotFoundError:
+        alerts['health-recovery']=recovery_unobserved(root, time.time())
+    except (OSError,ValueError,KeyError,TypeError,RecursionError):
+        alerts['health-recovery']=('CRIT','recovery observation unreadable; local enforcement checks continue')
     from plan_inputs import quarantine_alerts
     alerts.update(quarantine_alerts(root))
     override=root/'plan-start-override-status.json'
@@ -615,9 +656,13 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument('--state', default=S)
     p.add_argument('--recover', action='store_true')
+    p.add_argument('--recovery-submitted', action='store_true')
     p.add_argument('--selftest', choices=['due', 'begin', 'finish', 'submit-failed', 'health'])
     p.add_argument('--rc', type=int)
     a = p.parse_args()
+    if a.recovery_submitted:
+        recovery_submitted(a.state)
+        return 0
     if a.selftest and a.selftest != 'health':
         try:
             return selftest_transition(a.state, a.selftest, a.rc)

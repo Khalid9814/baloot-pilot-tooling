@@ -302,6 +302,107 @@ class LocalHealth(unittest.TestCase):
             isolation.assert_not_called(); recovery.assert_not_called()
 
 
+class RecoveryObservation(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.state = Path(self.tmp.name)
+        self.enterContext(patch.dict(os.environ))
+        os.environ.pop('AP3_DEPLOYMENT', None)
+        os.environ.pop('AP3_LANDED_GENERATION', None)
+        self.now = time.time()
+        self.marker = self.state/'health-recovery-submitted.json'
+
+    def alerts(self, elapsed=0):
+        with patch.object(health.time, 'time', return_value=self.now+elapsed):
+            return health.plan_alerts(self.state, self.state/'absent-plan')
+
+    def submit(self):
+        with patch.object(health.time, 'time', return_value=self.now):
+            health.recovery_submitted(self.state)
+
+    def test_never_published_within_grace_is_warning(self):
+        self.submit()
+        self.assertFalse((self.state/'health-recovery.json').exists())
+        row = self.alerts(health.RECOVERY_STARTUP_GRACE_S-1)['health-recovery']
+        self.assertEqual(row[0], 'WARN')
+        self.assertIn('recovery not yet observed', row[1])
+
+    def test_never_published_after_grace_is_critical_and_retries_do_not_reset(self):
+        self.submit(); original = self.marker.read_bytes()
+        with patch.object(health.time, 'time', return_value=self.now+600):
+            health.recovery_submitted(self.state)
+        self.assertEqual(self.marker.read_bytes(), original)
+        for elapsed in (health.RECOVERY_STARTUP_GRACE_S, 3600, 86400):
+            self.assertEqual(self.alerts(elapsed)['health-recovery'][0], 'CRIT')
+
+    def test_missing_corrupt_and_unreadable_marker_are_critical(self):
+        self.assertEqual(self.alerts()['health-recovery'][0], 'CRIT')
+        for raw in ('{', '{}', 'null', '{"submitted_at":true}',
+                    '{"submitted_at":NaN}', '{"submitted_at":Infinity}',
+                    json.dumps({'submitted_at': self.now+1}),
+                    '{"submitted_at":0}'):
+            with self.subTest(marker=raw):
+                self.marker.write_text(raw)
+                self.submit()  # A retry must retain even corrupt marker bytes.
+                self.assertEqual(self.marker.read_text(), raw)
+                self.assertEqual(self.alerts()['health-recovery'][0], 'CRIT')
+        self.marker.unlink(); self.marker.mkdir()
+        self.assertEqual(self.alerts()['health-recovery'][0], 'CRIT')
+        self.marker.rmdir(); self.marker.symlink_to(self.state/'missing')
+        self.assertEqual(self.alerts()['health-recovery'][0], 'CRIT')
+
+    def test_normal_receipt_clears_alert_without_startup_marker(self):
+        self.assertEqual(self.alerts()['health-recovery'][0], 'CRIT')
+        (self.state/'health-recovery.json').write_text(json.dumps(
+            dict(observed=self.now, alerts={})))
+        self.assertNotIn('health-recovery', self.alerts())
+
+    def test_existing_install_marker_is_reused_and_invalid_install_fails_closed(self):
+        generation = 'a'*64
+        deployment = self.state/'deployment'
+        receipts = deployment/'receipts'; receipts.mkdir(parents=True)
+        os.environ.update(AP3_DEPLOYMENT=str(deployment), AP3_LANDED_GENERATION=generation)
+        installed = receipts/(generation+'.json')
+        installed.write_text(json.dumps(dict(landed_at=self.now)))
+        self.submit()
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(self.alerts(299)['health-recovery'][0], 'WARN')
+        self.assertEqual(self.alerts(300)['health-recovery'][0], 'CRIT')
+        installed.unlink()
+        self.assertEqual(self.alerts()['health-recovery'][0], 'CRIT')
+        installed.write_text('{')
+        self.assertEqual(self.alerts()['health-recovery'][0], 'CRIT')
+
+
+class RecoverySubmissionShell(unittest.TestCase):
+    setUp = shell_fixture.Shell.setUp
+    tick = shell_fixture.Shell.tick
+
+    def test_failed_submission_records_marker_before_manager_and_never_renews_it(self):
+        self.env.pop('AP3_DEPLOYMENT', None)
+        self.env.pop('AP3_LANDED_GENERATION', None)
+        (self.root/'watchdog.py').write_text('pass\n')
+        manager = self.root/'bin/systemd-run'
+        manager.write_text('''#!/bin/bash
+case "$*" in *--unit=baloot-watchdog-recovery*)
+  test -s "$MARKER" || exit 42
+  cp "$MARKER" "$CAPTURE"
+  exit 9;;
+esac
+exit 0
+''')
+        marker = self.root/'baloot-state/health-recovery-submitted.json'
+        capture = self.root/'captured-marker'
+        self.env.update(MARKER=str(marker), CAPTURE=str(capture))
+        self.assertEqual(self.tick().returncode, 0)
+        original = marker.read_bytes()
+        self.assertEqual(capture.read_bytes(), original)
+        self.assertGreater(json.loads(original)['submitted_at'], 0)
+        self.assertFalse((self.root/'baloot-state/health-recovery.json').exists())
+        self.assertEqual(self.tick().returncode, 0)
+        self.assertEqual(marker.read_bytes(), original)
+
+
 class Blockers(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)

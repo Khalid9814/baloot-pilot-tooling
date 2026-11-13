@@ -327,7 +327,7 @@ def evaluate(plan, records, env, max_reasons=80, agreement_report=False):
             path = env.state / 'plan-packets' / f'{sid}.md'
         if not path.is_file():
             return None, dict(request='WRITE' if ps == 'TO_WRITE' else 'MATERIALIZE', packet=str(path),
-                              why=('no packet file; run AGREEMENT (absent-only agreement_inputs, then Claude–Codex debate; '
+                              why=('no packet file; run AGREEMENT (refresh agreement_inputs, then Claude–Codex debate; '
                                    'agreement producer writes the agreed packet and runs sup/packet-dryrun.sh)'
                                    if ps == 'TO_WRITE' else
                                    'no packet file; write it (exact fields), then run sup/packet-dryrun.sh'))

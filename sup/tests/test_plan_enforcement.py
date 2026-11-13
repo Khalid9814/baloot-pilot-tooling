@@ -111,7 +111,7 @@ class CaseA_PacketAdmission(Base):
         self.assertEqual(out['packet_requests'][0]['request'], 'WRITE')
         why = out['packet_requests'][0]['why']
         self.assertIn('run AGREEMENT', why)
-        self.assertIn('absent-only agreement_inputs', why)
+        self.assertIn('refresh agreement_inputs', why)
         self.assertIn('Claude–Codex debate', why)
         self.assertIn('agreement producer writes the agreed packet', why)
 

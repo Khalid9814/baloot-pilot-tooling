@@ -5,9 +5,10 @@ Fixture builders are shared with the offline suite. Their signed syscall evidenc
 is rederived by the real isolation verifier; no isolation verdict is patched.
 """
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, redirect_stdout
 import hashlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -166,6 +167,12 @@ else exec /usr/bin/git "${original[@]}"; fi
     def remedy(self):
         p=self.producer
         self.out=None
+        # Resume an actual legacy generated manifest, rather than an empty dir.
+        self.inputs.generate(output_dir=self.args.evidence_dir)
+        manifest=self.args.evidence_dir/'S1.json';legacy=json.loads(manifest.read_text())
+        legacy['scope_constraints'].remove(sources.acceptance_constraint())
+        legacy['open_questions']=['S1: what measurable acceptance or cited primary source establishes completion of objective '+json.dumps(self.slice['objective'])+'?']
+        manifest.write_text(json.dumps(legacy));old_manifest=manifest.read_bytes()
         def child(command,env,fd,root,sid,timeout):
             require(sid=='S1','remedy changed identity')
             if 'agreement_inputs.py' in command[1]:
@@ -185,7 +192,32 @@ else exec /usr/bin/git "${original[@]}"; fi
                 result=self.command([agent.lower(),'fixture-position'],env=dict(self.env,E2E_MODEL_RESPONSE=str(response)))
                 require(result.stdout==response.read_text(),'model response transport differs')
             p.p.launch=model;p.p.dry_run=self.dry_run
-            self.out=p.produce();require(self.out['status']=='agreed',self.out)
+            # Execute the actual CLI parser/eligibility/production/install path.
+            # Only chooser process transport and external model/GitHub callbacks
+            # are adapted; the chooser result itself comes from real evaluate().
+            spec=importlib.util.spec_from_file_location('e2e_producer_cli',TREE/'sup/agreement-producer.py')
+            cli=importlib.util.module_from_spec(spec);spec.loader.exec_module(cli)
+            real_run=subprocess.run
+            def transport(cmd,*args,**kwargs):
+                if cmd==['e2e-chooser']:
+                    return subprocess.CompletedProcess(cmd,0,json.dumps(PN.evaluate(self.plan,[],self.penv)),'')
+                return real_run(cmd,*args,**kwargs)
+            def external(cmd,payload=None,**kwargs):
+                mode=cmd[0]
+                if mode=='e2e-position':
+                    model(Path(cmd[cmd.index('--directory')+1]),cmd[cmd.index('--agent')+1]);return ''
+                if mode=='e2e-review':return json.dumps(p.p.review(Path(payload['directory']),payload['agent'],Path(payload['packet'])))
+                if mode=='e2e-publish':p.p.publish(Path(payload['directory']),payload['metadata']);return ''
+                if mode=='e2e-comment':return json.dumps(p.posted[payload['comment_id']])
+                if mode=='e2e-dry-run':self.dry_run(Path(cmd[-1]));return ''
+                raise AssertionError(cmd)
+            arguments=[*command[1:],'--config',str(self.work/'no-config')]
+            for flag in ('plan-next','position','review','publish','comment','dry-run'):
+                arguments+=['--'+flag+'-command-json',json.dumps(['e2e-chooser' if flag=='plan-next' else 'e2e-'+flag])]
+            output=io.StringIO()
+            with patch.object(sys,'argv',arguments),patch.object(cli,'Owner',return_value=self.inputs.owner),patch.object(cli,'run',external),patch.object(subprocess,'run',transport),redirect_stdout(output):
+                require(cli.main()==0,output.getvalue())
+            self.out=json.loads(output.getvalue())[0];require(self.out['status']=='agreed',self.out)
             data=self.db()
             for cid,comment in p.posted.items():
                 url='https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-'+str(cid)
@@ -196,6 +228,8 @@ else exec /usr/bin/git "${original[@]}"; fi
         with patch('plan_overlays.load_effective',return_value=self.plan),patch('plan_owner.Owner',return_value=self.inputs.owner),patch.object(plan_remedy,'load_allowed',return_value=True),patch.object(plan_remedy,'run_child',child):
             require(plan_remedy.tick(self.chooser,self.args)==0,'remedy failed')
         require(self.out is not None,'remedy never reached debate')
+        require(sources.acceptance_constraint() in json.loads(manifest.read_text())['scope_constraints'],'legacy policy not refreshed')
+        require((self.args.evidence_dir/'.history/S1'/(sha(old_manifest)+'.json')).read_bytes()==old_manifest,'legacy bytes not retained')
         records=list((self.state/'plan-remedy-attempts').glob('*.json'))
         require(records and all(json.loads(f.read_text())['status']=='succeeded' for f in records),'unsealed attempt')
         self.artifact(*records)
@@ -309,6 +343,40 @@ os.execv('/usr/bin/timeout',['timeout',*args])
                 require((chosen['result']=='ADMIT')==good,(variant,chosen))
                 observations.append(dict(variant=variant,readiness=facts,shell_rc=shell.returncode,chooser=chosen['result']))
         finally:path.write_bytes(raw)
+        # Retry receipts bind original bytes; all scheduling checks see effective
+        # fields. Assert the actual shell->receipt process boundary as well.
+        from packet_retry import envelope
+        from plan_inputs import quarantine_alerts
+        original=self.packet.read_bytes()
+        retry=self.state/'priority-queue/retry.md';retry.parent.mkdir(exist_ok=True)
+        candidate=original.splitlines(keepends=True)
+        candidate.insert(1,b'REQUEUED: 1\n')
+        retry.write_bytes(envelope(self.state,b''.join(candidate),original))
+        checker=self.work/'receipt-boundary.py'
+        checker.write_text('import hashlib,runpy,sys\nfrom pathlib import Path\n'
+            'sys.path.insert(0,'+repr(str(TREE/'sup'))+')\n'
+            'assert hashlib.sha256(Path(sys.argv[4]).read_bytes()).hexdigest()==sys.argv[3], "receipt must consume original bytes"\n'
+            'runpy.run_path('+repr(str(TREE/'sup/packet_receipt.py'))+',run_name="__main__")\n')
+        retry_gate=self.work/'retry-gate.sh'
+        retry_gate.write_text(script.replace('"$D/sup/packet_receipt.py"',str(checker)))
+        with patch.dict(os.environ,CODEX_TASKS_DEVTOOLS=str(overlap.parent),PILOT_REPO=str(self.repo)):
+            require(queue_readiness.observe(retry,self.state)['ready'],'retry readiness held')
+        result=self.command(['bash',retry_gate,retry],check=False)
+        require(result.returncode==0,(result.stdout,result.stderr))
+        retry.unlink()
+        invalid=b'TASK_CODE: BAD\nEXPECTED_FILES: choose a file\n'
+        retry.write_bytes(envelope(self.state,invalid.splitlines(keepends=True)[0]+b'REQUEUED: 1\n'+b''.join(invalid.splitlines(keepends=True)[1:]),invalid))
+        before=set(self.state.glob('ALERTS-queue-packet-*.json'))
+        for _ in range(2):
+            result=self.command(['bash',gate,retry],check=False)
+            require(result.returncode==1,'malformed retry ran')
+        alerts=set(self.state.glob('ALERTS-queue-packet-*.json'))-before
+        require(len(alerts)==1,'retry alert identity changed with temp path')
+        alert=alerts.pop();require(json.loads(alert.read_text())['packet']=='priority-queue/retry.md','retry alert lost source identity')
+        retry.unlink();PN.evaluate(self.plan,[],self.penv)
+        require(json.loads(alert.read_text())['status']=='RESOLVED','removed retry alert stayed active')
+        require(not quarantine_alerts(self.state),'queue alert still active')
+        self.artifact(retry_gate,checker,alert)
         observation=self.work/'queue-consumers.json';observation.write_text(json.dumps(observations,indent=2))
         self.artifact(self.packet,path,observation)
 

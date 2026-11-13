@@ -13,6 +13,43 @@ from plan_inputs import quarantine_alerts
 
 
 class QueueQuarantine(Base):
+    def test_alert_retires_on_remove_claim_or_move(self):
+        item=sl('S1',1);self.packet(item)
+        path=self.state/'priority-queue/broken.md'
+        for destination in (None,self.state/'claims/slot1',self.state/'dedicated-queue/moved.md'):
+            with self.subTest(destination=destination):
+                path.write_text('TASK_CODE: BAD\n')
+                self.assertEqual(self.run_plan([item])['result'],'ADMIT')
+                alert=next(p for p in self.state.glob('ALERTS-queue-packet-*.json') if json.loads(p.read_text())['packet']=='priority-queue/broken.md')
+                if destination: path.rename(destination)
+                else: path.unlink()
+                self.assertNotIn('priority-queue/broken.md',str(quarantine_alerts(self.state)))
+                self.run_plan([item])
+                self.assertEqual(json.loads(alert.read_text())['status'],'RESOLVED')
+                if destination: destination.unlink()
+
+    def test_symlinked_alert_archive_and_evidence_isolate_only_affected_packet(self):
+        item=sl('S1',1);self.packet(item)
+        path=self.state/'priority-queue/broken.md';path.write_text('TASK_CODE: BAD\n')
+        row=self.run_plan([item])['quarantined_queue'][0]
+        evidence=self.state/row['evidence']
+        alert=next(self.state.glob('ALERTS-queue-packet-*.json'))
+        outside=self.root/'outside';outside.mkdir();sentinel=outside/'sentinel';sentinel.write_text('untouched')
+        import shutil
+        for member in (alert,evidence,evidence.parent):
+            with self.subTest(member=member):
+                if member.is_dir(): shutil.rmtree(member)
+                else: member.unlink()
+                member.symlink_to(outside if member==evidence.parent else sentinel)
+                out=self.run_plan([item])
+                self.assertEqual(out['result'],'ADMIT')
+                self.assertTrue(out['quarantined_queue'])
+                self.assertIn('symlinked',str(out['quarantined_queue']))
+                self.assertEqual(sentinel.read_text(),'untouched')
+                self.assertEqual(list(outside.iterdir()),[sentinel])
+                member.unlink()
+                self.run_plan([item])
+
     def test_legacy_and_malformed_packets_beside_valid_item(self):
         item=sl('S1',1);self.packet(item)
         legacy=self.state/'dedicated-queue/legacy.md'

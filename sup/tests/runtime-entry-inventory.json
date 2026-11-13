@@ -164,6 +164,10 @@
     "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
   },
   {
+    "path": "sup/agreement_eligibility.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
     "path": "sup/agreement_inputs.py",
     "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
   },

@@ -31,6 +31,7 @@ from plan_live_inputs import gh
 from plan_owner import Owner
 from pilot_git import command as git_command, environment as git_environment
 from packet_fields import BRANCH_RULE, PILOT_KEYS, position_content
+from agreement_eligibility import eligible
 
 ROOT = Path(__file__).resolve().parent.parent
 TASKS = Path('/home/khalid/work/codex-tasks')
@@ -162,7 +163,8 @@ def main():
             if report.get('result') not in ('ADMIT', 'PACKET_REQUEST', 'NONE', 'AGREEMENT_REPORT'):
                 raise ValueError('plan-next is not executable: '+json.dumps(report))
             observe_wait(a.state, report)
-            requests = [r for r in report.get('packet_requests', []) if r.get('request') == 'AGREEMENT']
+            requests = [r for r in report.get('packet_requests', [])
+                        if eligible(r, by_id.get(r.get('slice_id'), {}), a.state)]
             if a.slice_id:
                 # An already agreed slice is idempotent; otherwise it must actually
                 # be an executable AGREEMENT request, not an arbitrary plan row.
@@ -174,7 +176,7 @@ def main():
             else:
                 window = sorted(report.get('ready', []) + report.get('packet_requests', []),
                                 key=lambda r: by_id[r['slice_id']]['order'])[:a.count]
-                requests = [r for r in window if r.get('request') == 'AGREEMENT']
+                requests = [r for r in window if eligible(r, by_id[r['slice_id']], a.state)]
             if not requests: return 0
             base = a.base or subprocess.check_output(git_command(['-C', str(a.repo), 'rev-parse', 'origin/main^{commit}']),
                                                      env=git_environment(), text=True).strip()
@@ -249,6 +251,9 @@ def main():
                 evidence_path = a.evidence_dir/(s['slice_id']+'.json')
                 # Missing intent is an escalation, not an invented instruction.
                 if evidence_path.exists():
+                    from agreement_inputs import generate
+                    generate(s['slice_id'], tasks=a.plan.parent, repo=a.repo, base=base,
+                             output_dir=a.evidence_dir, state=a.state, owner=owner, refresh=True)
                     evidence = json.loads(evidence_path.read_text())
                 else:
                     try:

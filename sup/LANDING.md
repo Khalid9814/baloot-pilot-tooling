@@ -516,3 +516,24 @@ runtime custody remains required. Out-of-window, mismatched, failed, duplicate
 or missing results still refuse. The first worker iteration after activation
 can still use the old cmdlink script before self-update; if it fails, keep the
 fence and use `--retry-sync` on the same newly landed commit.
+
+## Batch 1 unit 2 resume notes
+
+Agreement production accepts both missing TO_WRITE/WRITE and existing AGREEMENT
+requests through one eligibility contract. Before debate or owner notification,
+producer/remedy refresh generated input manifests against the pinned adopted plan,
+current measured base and verified owner evidence. Version 2 provenance under
+`agreement-inputs/.history/<slice>/` separates generated projections from retained
+additions; original manifest bytes are retained by SHA-256 before replacement.
+The exact retired acceptance question is removed, and verified legacy replies
+remain owner instructions. Authority/source mismatches remain blocking and must
+be reconciled through their original channels; migration grants no authority.
+No operator should hand-install the scratch regenerated manifests.
+
+On resume, plain EXPECTED_FILES must be an exact path or JSON path list (the
+canonical legacy bold header is accepted). Prose alternatives and space-separated
+lists are intentionally quarantined. Publish an authorized exact scope and run
+a new dry-run. Historical marker-only packet-ok files are intentionally refused;
+run a fresh packet dry-run or record explicit supervisor acceptance before
+admission. A central retry envelope keeps its receipt bound to original packet
+bytes while effective prerequisite checks use the verified added metadata.

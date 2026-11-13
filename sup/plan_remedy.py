@@ -32,6 +32,7 @@ import time
 
 from packet_fields import HEADER, pilot_branches
 from plan_scope import effective_expected_files
+from agreement_eligibility import eligible
 
 ROOT = Path(__file__).resolve().parents[1]
 TASKS = Path('/home/khalid/work/codex-tasks')
@@ -288,7 +289,7 @@ def tick(report, a):
                 log(a.root, sid, 'SKIP governor pressure threshold '+remedy)
                 continue
             path = packet_path(a.state, s, request, allow_absent=writing)
-            if writing and (s.get('packet_state') != 'TO_WRITE' or os.path.lexists(path)):
+            if writing and (not eligible(request, s, a.state) or os.path.lexists(path)):
                 log(a.root, sid, 'WRITE SKIP packet exists or slice no longer TO_WRITE')
                 continue
             raw = None if writing else path.read_bytes()
@@ -313,7 +314,7 @@ def tick(report, a):
                     command = [sys.executable, str(a.root/'sup/agreement_inputs.py'),
                                '--slice-id', sid, '--base', base, '--repo', str(a.repo),
                                '--tasks', str(a.plan.parent), '--state', str(a.state),
-                               '--output-dir', str(a.evidence_dir)]
+                               '--output-dir', str(a.evidence_dir), '--refresh']
                     log(a.root, sid, 'AGREEMENT INPUTS EXEC '+json.dumps(command))
                     rc = 1
                     try:
@@ -326,6 +327,10 @@ def tick(report, a):
                     log(a.root, sid, 'AGREEMENT INPUTS RESULT rc='+str(rc))
                     if rc != 0:
                         return rc
+                else:
+                    from agreement_inputs import generate
+                    generate(sid, tasks=a.plan.parent, repo=a.repo, base=base,
+                             output_dir=a.evidence_dir, state=a.state, owner=owner, refresh=True)
                 evidence = json.loads(evidence_path.read_text())
                 questions = evidence.get('open_questions', [])
                 if not isinstance(questions, list) or not all(isinstance(q, str) for q in questions):

@@ -37,34 +37,49 @@ def queue_scope(state, path, text):
     reserve the entire repository or launch a writer. Diagnostics retain bytes
     and identity until an operator repairs the packet; valid scopes never drop.
     """
+    # Runtime state may be reached through the landed alias or its host path.
+    # Resolve the parent only, preserving the packet's own custody identity.
+    state = state.resolve()
+    path = path.parent.resolve()/path.name
     relative = str(path.relative_to(state)) if path.is_relative_to(state) else str(path)
     alert = state/('ALERTS-queue-packet-'+hashlib.sha256(relative.encode()).hexdigest()+'.json')
-    if alert.is_symlink(): raise ValueError('symlinked queue quarantine alert: '+str(alert))
     packet_hash = hashlib.sha256(text.encode(errors='surrogateescape')).hexdigest()
     paths, bad = parse_expected(text.splitlines())
     if any('\udc80' <= c <= '\udcff' for c in text):
         paths, bad = None, ['packet is not valid UTF-8']
-    if paths and not bad:
-        if alert.is_file():
-            old = json.loads(alert.read_text())
-            publish_alert(state, alert, dict(old, status='RESOLVED', replacement_sha256=packet_hash))
-        return paths, None
+    try:
+        if alert.is_symlink(): raise ValueError('symlinked queue quarantine alert')
+        if paths and not bad:
+            if alert.is_file():
+                old = json.loads(alert.read_text())
+                publish_alert(state, alert, dict(old, status='RESOLVED', replacement_sha256=packet_hash))
+            return paths, None
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        bad = [str(error)]
     row = dict(status='QUARANTINED', packet=relative,
                packet_sha256=packet_hash, packet_text=text,
                reason='; '.join(bad or ['EXPECTED_FILES empty']),
                remedy='Publish an exact authorized EXPECTED_FILES scope and rerun packet dry-run; this packet cannot run.')
     archive = state/'queue-quarantine'
-    if archive.is_symlink(): raise ValueError('symlinked queue quarantine archive')
-    archive.mkdir(exist_ok=True)
     evidence = archive/(alert.stem+'-'+packet_hash+'.json')
-    row['evidence'] = str(evidence.relative_to(state))
-    publish_alert(archive, evidence, row)
-    publish_alert(state, alert, row)
+    try:
+        if archive.is_symlink() or evidence.is_symlink(): raise ValueError('symlinked queue quarantine archive')
+        archive.mkdir(exist_ok=True)
+        row['evidence'] = str(evidence.relative_to(state))
+        publish_alert(archive, evidence, row)
+        if alert.is_symlink(): raise ValueError('symlinked queue quarantine alert')
+        publish_alert(state, alert, row)
+    except (OSError, ValueError) as error:
+        row['diagnostic_error'] = str(error)
+        if not alert.is_symlink():
+            try: publish_alert(state, alert, row)
+            except (OSError, ValueError): pass  # The chooser report still exposes this packet.
     return None, {key:value for key,value in row.items() if key != 'packet_text'}
 
 
 def queue_inventory(state):
     valid, quarantined = [], []
+    reconcile_alerts(state)
     for path, text, _ in read_texts(queue_files(state)):
         paths, problem = queue_scope(state, path, text)
         if problem: quarantined.append(problem)
@@ -72,14 +87,28 @@ def queue_inventory(state):
     return valid, quarantined
 
 
+def reconcile_alerts(state):
+    """Claim/removal/move retires the old queue location's diagnostic."""
+    current = {str(p.relative_to(state)) for p in queue_files(state)}
+    for path in state.glob('ALERTS-queue-packet-*.json'):
+        try:
+            if path.is_symlink(): continue
+            row = json.loads(path.read_text())
+            if row['status'] == 'QUARANTINED' and row['packet'] not in current:
+                publish_alert(state, path, dict(row, status='RESOLVED', resolution='packet left queue location'))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue  # A broken diagnostic cannot stop unrelated selection.
+
+
 def quarantine_alerts(state):
     alerts = {}
+    current = {str(p.relative_to(state)) for p in queue_files(state)}
     for path in state.glob('ALERTS-queue-packet-*.json'):
         try:
             if path.is_symlink(): raise ValueError('symlinked quarantine record')
             row = json.loads(path.read_text())
             if row['status'] not in ('QUARANTINED','RESOLVED'): raise ValueError('invalid quarantine status')
-            if row['status'] == 'QUARANTINED':
+            if row['status'] == 'QUARANTINED' and row['packet'] in current:
                 alerts[path.stem] = ('WARN', row['packet']+': '+row['reason']+'; '+row['remedy'])
         except (OSError, ValueError, KeyError, TypeError):
             alerts[path.stem] = ('WARN', 'unreadable queue quarantine: '+path.name)

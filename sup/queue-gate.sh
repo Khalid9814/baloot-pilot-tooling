@@ -11,30 +11,33 @@ esac
 #  161: overlap pre-check: the packet's EXPECTED_FILES paths are checked with overlapcheck.py (--self-task CODE) BEFORE a Codex run;
 #       a CONFLICT adds the conflicting open PRs to GATE-MERGED: and keeps the packet queued (no wasted round).
 set -uo pipefail
-pk=$1; publish_pk=$1; S=/home/khalid/work/baloot-autopilot3/baloot-state; D=/home/khalid/work/baloot-autopilot3
+pk=$1; publish_pk=$1; receipt_pk=$1; S=/home/khalid/work/baloot-autopilot3/baloot-state; D=/home/khalid/work/baloot-autopilot3
 h=$(bash "$D/sup/packet-hash.sh" "$pk") || { echo 'packet hashing failed; keep queued' >&2; exit 1; }
 [[ "$h" =~ ^[0-9a-f]{64}$ ]] || { echo 'invalid packet hash; keep queued' >&2; exit 1; }
 # Evaluate only a verified envelope. Packet receipt still binds original bytes.
 if grep -q '^PILOT_RETRY:' "$pk"; then
   effective=$(mktemp "$S/.effective-retry.XXXXXX") || exit 1
+  original=$(mktemp "$S/.original-retry.XXXXXX") || { rm -f "$effective"; exit 1; }
+  trap 'rm -f "$effective" "$original"' EXIT
   python3 "$D/sup/packet_retry.py" effective "$S" "$pk" > "$effective" || { rm -f "$effective"; exit 1; }
-  trap 'rm -f "$effective"' EXIT
+  python3 "$D/sup/packet_retry.py" original "$S" "$pk" > "$original" || exit 1
+  receipt_pk=$original
   pk=$effective
 fi
 # Reuse the packet scope reader used by author checks; pass exact arguments as
 # an array. Overlapcheck accepts exact paths, so patterns need scope resolution.
-paths=$(/usr/bin/python3 - "$D/sup" "$pk" "$S" <<'PY_SCOPE'
+paths=$(/usr/bin/python3 - "$D/sup" "$pk" "$S" "$publish_pk" <<'PY_SCOPE'
 from pathlib import Path
 import sys
 sys.path.insert(0, sys.argv[1])
 from plan_inputs import queue_scope, packet_text
 path = Path(sys.argv[2]); state = Path(sys.argv[3])
-paths, problem = queue_scope(state, path, packet_text(path))
+paths, problem = queue_scope(state, Path(sys.argv[4]), packet_text(path))
 if problem: sys.exit('quarantined packet '+str(path)+': '+problem['reason'])
 print('\n'.join(paths))
 PY_SCOPE
 ) || { echo "packet scope unavailable; keep queued"; exit 1; }
-if ! python3 "$D/sup/packet_receipt.py" check "$S" "$h" "$pk"; then
+if ! python3 "$D/sup/packet_receipt.py" check "$S" "$h" "$receipt_pk"; then
   echo "no dry-run receipt for $(basename "$pk") ($h); run sup/packet-dryrun.sh or sup/accept-packet.sh"
   mkdir -p "$S/packet-noreceipt"; [ -e "$S/packet-noreceipt/$h" ] || { touch "$S/packet-noreceipt/$h"; echo "$(date -u +%FT%TZ) [queue-gate] $(basename "$pk") held: no dry-run receipt (lesson 158)" >> "$D/baloot-log.txt"; }
   exit 1

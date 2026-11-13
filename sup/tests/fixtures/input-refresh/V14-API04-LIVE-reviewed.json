@@ -1,0 +1,41 @@
+{
+  "owner_instructions": [
+    {
+      "source": "ledger:2026-11-11T08:05:41Z#L2328",
+      "verbatim": "- 2026-11-11T08:05:41Z OWNER chat PLAN-APPROVAL v53 Question: «تعتمد الخطة v53 (بصمة الملف 973df172a1b1، بصمة خارطة الطريق 73ee6d7c2ed8)؟» Answer verbatim: «اعتمد الخطة»"
+    },
+    {
+      "source": "ledger:2026-11-12T22:54:50Z#L3005",
+      "verbatim": "- 2026-11-12T22:54:50Z OWNER chat AGREEMENT-INPUTS V14-API04-LIVE question=80df1d025fbe81b7fafea671f9184ee93e5b924d950509196c26fad69c8811a7 TELEGRAM update_id=219656014 message_id=34 from=588500705 raw_sha256=4af0eb152a22e1e91daa527b82cc3eff4112fefc7aba56f1d850859dd2238931 question_sha256=80df1d025fbe81b7fafea671f9184ee93e5b924d950509196c26fad69c8811a7 Question: «V14-API04-LIVE: what measurable acceptance or cited primary source establishes completion of objective \"v1.4-sealed hands start via start-deal-v14 (floor deal, cut bypass, all-pass/Warag next dealer) with crash recovery; verify first whether #1557 already covers it and close if so\"?» Answer verbatim: «يعتبر منتهي إذا: اختبارات آلية تثبت إن كل يد v1.4 تبدأ عبر start-deal-v14، وإن الحالات (توزيع على الأرض، تجاوز القص، الكل بس/ورق ينقل الموزّع) تشتغل حسب docs/rules لإصدار v1.4، وإن اليد ترجع صحيحة بعد انقطاع السيرفر. وإذا #1557 يغطي هذا كله بالدليل، يُقفل البند بدون شغل جديد.»"
+    }
+  ],
+  "primary_evidence": [
+    {
+      "source": "tasks:master-plan-v53.json",
+      "sha256": "973df172a1b1af02967770aa996ea1fb47c73a23dd3ca1cbcf79501371e31c46"
+    }
+  ],
+  "scope_constraints": [
+    {
+      "source": "repo:AGENTS.md",
+      "verbatim": "## Root-Cause Fixes\n\n1. **Fix the cause, not the symptom.** A fix must remove the reason the defect exists. Workarounds are not fixes: special-casing a single input, suppressing a check, hand-editing generated output, widening a timeout, or rerunning until green. Changing a test to match wrong behaviour is not a fix.\n2. **Close the defect class.** When a defect shows a class of problem, fix every in-scope instance or record the remaining places as an explicit follow-up task.\n3. **Fail closed.** A green check is evidence only when the root cause is identified. “Flake” is not a root cause. One controlled rerun is allowed; a second failure is real and must be root-caused.\n4. **Reviews enforce this.** A reviewer reports a symptom-only fix as a finding. It is not accepted as `ACCEPTED_NONBLOCKING_P2` while the underlying cause stays live.\n5. **Scope.** If the root fix needs paths outside `EXPECTED_FILES`, record a scope update on #929 through owner approval or a recorded Claude–Codex agreement before touching them. Stop rather than patch around the gap.\n\nThis section adds to the existing gates and weakens none of them."
+    },
+    {
+      "source": "repo:AGENTS.md",
+      "verbatim": "## Library-First Implementation\n\nOwner rule 2026-11-05, recorded on #1527: authors must use existing libraries.\n\n1. **Decide the library before the code.** Before writing generic logic (parsing, validation, matching, AST or tree walking, process/file/format handling, retries, locking, scheduling, diffing), the author records a `LIBRARY_ADMISSION` entry for each need: `<need> | <library>@<resolved installed version> | <exact API> | <documentation receipt> | <calling file>`. The entry is written to the task's admission artifact (`<task>-libadmit.md`) and its result file before the first code edit, and repeated in the PR body. A record that appears only after the code exists does not satisfy this rule.\n2. **Documentation.** The API is taken from current official documentation under the documentation policy in force (`Current documentation through Context7`, or an owner-approved documentation trial that replaces it). The documentation receipt names the source, the resolved version and the retrieval date; a `LIBRARY_DOCS:` receipt is required while such a trial is active.\n3. **Use the library's operation.** Do not hand-write a parser, scanner, validator or walker, and do not hand-maintain a list or switch on top of a library API, when an installed library already provides the operation.\n4. **No suitable library: request it, do not imitate it.** Stop with `STATE: DEPENDENCY_REQUEST` and a dependency request naming package@version, the need, why installed libraries do not cover it, licence, and official documentation. Record that request in the task's admission artifact (the same record that holds `LIBRARY_ADMISSION` entries) and repeat it in the task result and in the PR or issue packet, before any further work. A request that exists only in a conversation does not count. It proceeds only through the existing dependency and scope gates. A missing dependency never authorizes a hand-written substitute.\n5. **Real exceptions.** Hand-written generic logic is allowed only for a format with no maintained library. The author records the cited specification, edge-case tests and bypass tests in the admission artifact, and a non-author decision approving the exception is recorded on the PR before push. The reviewer verifies both.\n6. **Task packets** state the required property, never a hand-rolled method.\n7. **Reviews enforce this.** A violation, or a missing or after-the-fact admission, is a finding; in a verifier, security, privacy or hidden-information path it is P1."
+    },
+    {
+      "source": "repo:AGENTS.md",
+      "verbatim": "- Change only EXPECTED_FILES. Any other file change is out of scope unless the owner explicitly updates EXPECTED_FILES, or Claude and Codex record an agreed adjustment within the selected objective under `Agent-completed task packets and scope`, before the additional paths are touched."
+    },
+    {
+      "source": "repo:docs/agents/TASK_WORKFLOW.md",
+      "verbatim": "## Scope Control\nOnly files listed in EXPECTED_FILES may be changed. A scope adjustment within the selected objective may be made only by recorded Claude–Codex agreement before touching the new paths, or by the owner.\n\nREADME.md may only be updated when it is listed in EXPECTED_FILES. Do not expand scope silently to update it.\n\nBefore editing:\n- Read EXPECTED_FILES.\n- Confirm no unrelated worktree changes exist.\n- Confirm the requested change can be completed within EXPECTED_FILES.\n\nAfter editing:\n- Run `git diff --name-only`.\n- Run `git diff --cached --name-only` after staging.\n- Run `git ls-files --others --exclude-standard`.\n- Confirm every changed, staged, and untracked file is allowed by EXPECTED_FILES.\n\nStop if any unexpected file is changed, staged, or untracked."
+    },
+    {
+      "source": "pilot:acceptance-derivation",
+      "verbatim": "Under the owner-approved debate method (ledger L2946), the agents must derive acceptance criteria from the cited objective text, adopted plan slice, repository evidence, docs/rules for the sealed rules_version, and referenced PRs/issues. The debate must list measurable VERIFICATION and appropriate SAFETY_CHECK criteria in the agreed packet. Missing primary sources remain blocking; a free-text owner answer cannot replace primary evidence. Ask the owner only for reserved gaps: game-rule ambiguity under Owner-Reserved Game-Rule Decisions, missing owner authority, or conflicting owner decisions, with the reason class and concrete gap. Do not ask the owner to supply technical acceptance criteria."
+    }
+  ],
+  "open_questions": []
+}

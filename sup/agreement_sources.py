@@ -212,7 +212,7 @@ def check_evidence(directory, inputs, packet):
 
 
 def generate_inputs(*args, **kwargs):
-    """Absent-only manifest generation, also exposed by agreement_inputs.py."""
+    """Manifest generation/retained refresh, also exposed by agreement_inputs.py."""
     from agreement_inputs import generate
     return generate(*args, **kwargs)
 

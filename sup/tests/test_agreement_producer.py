@@ -829,7 +829,7 @@ mode=sys.argv[1]
 root=Path(__file__).parent
 if mode=='choose':
     ready=(root/'agreements/S1/agreement.md').exists()
-    print(json.dumps(dict(result='AGREEMENT_REPORT',ready=[dict(slice_id='S1',request='READY')] if ready else [],packet_requests=[] if ready else [dict(slice_id='S1',request='AGREEMENT')],first_executable=dict(slice_id='S1',request='READY' if ready else 'AGREEMENT'))))
+    print(json.dumps(dict(result='AGREEMENT_REPORT',ready=[dict(slice_id='S1',request='READY')] if ready else [],packet_requests=[] if ready else [dict(slice_id='S1',request='WRITE')],first_executable=dict(slice_id='S1',request='READY' if ready else 'WRITE'))))
 elif mode=='launch':
     d=Path(sys.argv[sys.argv.index('--directory')+1]);a=sys.argv[sys.argv.index('--agent')+1].lower()
     shutil.copyfile(root/'templates'/(a+'-position.md'),d/(a+'-position.md'))
@@ -865,8 +865,10 @@ else:sys.exit(9)
         self.assertIn('chained owner chat', rejected.stdout+rejected.stderr)
         self.assertFalse(calls.exists())
         (evidence_dir/'S1.json').write_text(json.dumps(evidence))
-        for _ in range(2):
-            result = subprocess.run(command, capture_output=True, text=True, timeout=20)
+        first = list(command)
+        first[first.index('--slice-id'):first.index('--slice-id')+2] = ['--next', '1']
+        for invocation in (first, command):
+            result = subprocess.run(invocation, capture_output=True, text=True, timeout=20)
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
         self.assertEqual(calls.read_text().splitlines(), ['codex','claude'])
         pa.check(self.agreements/'S1', 'S1', self.state/'plan-packets/S1.md', self.p.base,

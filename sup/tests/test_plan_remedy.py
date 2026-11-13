@@ -430,6 +430,7 @@ class RemedyTests(unittest.TestCase):
         (scripts/'agreement_inputs.py').write_text(
             'import argparse, json, os\nfrom pathlib import Path\n'
             'p = argparse.ArgumentParser()\n'
+            'p.add_argument("--refresh", action="store_true")\n'
             'for flag in ("slice-id", "base", "repo", "tasks", "state", "output-dir"):\n'
             '    p.add_argument("--"+flag, required=True)\n'
             'a = p.parse_args()\n'

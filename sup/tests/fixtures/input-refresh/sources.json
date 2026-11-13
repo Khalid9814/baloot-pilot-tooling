@@ -1,0 +1,145 @@
+{
+  "source": "Retained nonsecret agreement-inputs and fix4/acceptance-derivation snapshots; captured 2026-11-13 for offline migration tests. No live writes.",
+  "plan_sha256": "973df172a1b1af02967770aa996ea1fb47c73a23dd3ca1cbcf79501371e31c46",
+  "slices": {
+    "LR119-F0": {
+      "order": 75,
+      "slice_id": "LR119-F0",
+      "kind": "PR",
+      "row": "LR-119",
+      "title": "Dormant phase-checkpoint binding",
+      "objective": "A dormant phase-checkpoint binding ties durable checkpoints to phase and stateVersion without changing live behaviour, and the reconnect-observer failure is root-caused.",
+      "expected_files": [
+        "apps/api/src/game/start/phase-checkpoint-binding.ts",
+        "apps/api/src/game/start/phase-checkpoint-binding.spec.ts",
+        "apps/api/src/game/AGENTS.md",
+        "apps/api/src/game/module.json"
+      ],
+      "new_files": [
+        "apps/api/src/game/start/phase-checkpoint-binding.ts",
+        "apps/api/src/game/start/phase-checkpoint-binding.spec.ts"
+      ],
+      "packet_state": "EXISTING",
+      "needs_packet": false,
+      "packet_ref": "#1527 c6579118355",
+      "rebase_files": [
+        "apps/api/src/game/AGENTS.md",
+        "apps/api/src/game/module.json"
+      ],
+      "depends_on": [
+        "merged:#1633"
+      ],
+      "size": "M",
+      "est_lines": 400,
+      "est_source": "size label (S=175, M=400, L=550)",
+      "risk": "HIGH",
+      "owner_gate": null,
+      "status": "TODO",
+      "notes": "The uncommitted candidate on base db7cd700 is stale; rerun overlap on fresh main. The fresh-main reconnect observer previously failed 3 of 11 and must be root-caused, not retried."
+    },
+    "LR123-DIAG-1": {
+      "order": 131,
+      "slice_id": "LR123-DIAG-1",
+      "kind": "PR",
+      "row": "LR-123",
+      "title": "Root-cause the server-game-registry complete-trace timeout",
+      "objective": "The rules-v1.4 seed-4660 complete-runtime-trace test meets its deadline because the cause of the slow workload is removed, not by widening the timeout.",
+      "expected_files": [
+        "apps/api/src/game/server-game-registry.spec.ts",
+        "apps/api/src/game/server-game-registry.parity.ts"
+      ],
+      "packet_state": "EXISTING",
+      "needs_packet": false,
+      "packet_ref": "#1527 c6595573906",
+      "depends_on": [],
+      "size": "S",
+      "est_lines": 175,
+      "est_source": "size label (S=175, M=400, L=550)",
+      "risk": "HIGH",
+      "owner_gate": null,
+      "status": "TODO",
+      "notes": "Owner root-cause rule: no timeout widening and no reruns."
+    },
+    "V14-API04-LIVE": {
+      "order": 180,
+      "slice_id": "V14-API04-LIVE",
+      "kind": "PR",
+      "row": "V14-API04",
+      "title": "Live v1.4 start/deal path and recovery",
+      "objective": "v1.4-sealed hands start via start-deal-v14 (floor deal, cut bypass, all-pass/Warag next dealer) with crash recovery; verify first whether #1557 already covers it and close if so",
+      "expected_files": [
+        "apps/api/src/game/start/start-deal-v14.ts",
+        "apps/api/src/game/start/start-deal-v14.spec.ts"
+      ],
+      "packet_state": "TO_WRITE",
+      "needs_packet": true,
+      "depends_on": [
+        "merged:#1557"
+      ],
+      "size": "S",
+      "est_lines": 175,
+      "est_source": "size label (S=175, M=400, L=550)",
+      "risk": "HIGH",
+      "owner_gate": null,
+      "status": "TODO",
+      "v2_changes": [
+        "CL-26"
+      ],
+      "v3_changes": [
+        "CX2-3"
+      ],
+      "v5_changes": [
+        "V5-ROWS"
+      ]
+    },
+    "V14-API13-RT": {
+      "order": 184,
+      "slice_id": "V14-API13-RT",
+      "kind": "PR",
+      "row": "V14-API13",
+      "title": "Substitute durable streak consumer",
+      "objective": "committed occurrences deduplicated, account/seat bound, checkpoint+recovery feeding the existing 60 s away path; never inferred from eligible-seat count",
+      "expected_files": [
+        "apps/api/src/game/substitute-streak-v14.ts",
+        "apps/api/src/game/substitute-streak-v14.spec.ts",
+        "apps/api/src/game/module.json",
+        "apps/api/src/game/AGENTS.md"
+      ],
+      "new_files": [
+        "apps/api/src/game/substitute-streak-v14.ts",
+        "apps/api/src/game/substitute-streak-v14.spec.ts"
+      ],
+      "packet_state": "TO_WRITE",
+      "needs_packet": true,
+      "rebase_files": [
+        "apps/api/src/game/module.json",
+        "apps/api/src/game/AGENTS.md"
+      ],
+      "depends_on": [
+        "merged:#1559",
+        "merged:#1506"
+      ],
+      "size": "M",
+      "est_lines": 400,
+      "est_source": "size label (S=175, M=400, L=550)",
+      "risk": "HIGH",
+      "owner_gate": null,
+      "status": "TODO",
+      "v2_changes": [
+        "CL-26"
+      ],
+      "v3_changes": [
+        "CX2-3"
+      ],
+      "v5_changes": [
+        "V5-ROWS"
+      ]
+    }
+  },
+  "originals": {
+    "LR119-F0": "0804a7bab033641ba28c53cdd1b7d0415055d55ecc75ea1201f915f4c30ec58c",
+    "LR123-DIAG-1": "cd254f2ef2010172e1e748549fc81b18de6bd87650b7e17df2abd0c376972d9c",
+    "V14-API04-LIVE": "c588361fa4d9085487bac29cc7f31e0fdeead2f6d09c43dc31535f064f0b1044",
+    "V14-API13-RT": "68be8489d4d9fa515e15993e1d943b278fca8eca1f6245f522d5bee89ed77b96"
+  }
+}

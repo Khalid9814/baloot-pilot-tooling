@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate source-backed v53 agreement inputs; existing manifests always win.
+"""Generate source-backed v53 inputs, with retained versioned refresh on resume.
 
 The pilot may run this before agreement-producer.py with the same --base.
 Repository references resolve at that measured commit, never the working tree.
@@ -15,6 +15,7 @@ if __name__ == '__main__':
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -248,12 +249,14 @@ def build(sid, raw, owner, repo, base, tasks):
 
 
 def generate(sid, *, tasks=TASKS, repo=Path('/home/khalid/work/baloot-platform'),
-             base=None, output_dir=None, state=ROOT/'baloot-state', owner=None):
+             base=None, output_dir=None, state=ROOT/'baloot-state', owner=None, refresh=False):
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', sid):
         raise ValueError('slice id must be a single safe filename')
     tasks = Path(tasks)
     output_dir = Path(output_dir) if output_dir is not None else tasks/'agreement-inputs'
     target = output_dir/(sid+'.json')
+    if refresh:
+        return refresh_inputs(sid, tasks, repo, base, output_dir, state, owner)
     # lexists preserves even a dangling link; no existing input is ever replaced.
     if os.path.lexists(target):
         return dict(status='existing', path=str(target))
@@ -283,6 +286,113 @@ def generate(sid, *, tasks=TASKS, repo=Path('/home/khalid/work/baloot-platform')
                 open_questions=manifest['open_questions'])
 
 
+def refresh_inputs(sid, tasks, repo, base, directory, state, owner):
+    """Version 2 refresh: generated projection changes; additions stay in custody.
+
+    Content-addressed provenance is published before the atomic manifest switch.
+    A crash leaves either version readable, with its original bytes retained.
+    Legacy adoption removes only the exact obsolete generator question; all other
+    unclassified content is an addition and must still validate at consumption.
+    """
+    from agreement_producer import atomic_json
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory/(sid+'.json')
+    with os.fdopen(os.open(directory/('.'+sid+'.refresh.lock'),
+                           os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600), 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        created = not os.path.lexists(target)
+        if created:
+            generate(sid, tasks=tasks, repo=repo, base=base, output_dir=directory, state=state, owner=owner)
+        raw = sources.read_regular(directory, target.name)
+        try:
+            old = json.loads(raw)
+        except ValueError:
+            return dict(status='existing', path=str(target))
+        keys = ('owner_instructions', 'primary_evidence', 'scope_constraints', 'open_questions')
+        if (not isinstance(old, dict) or set(old) != set(keys) or
+                not all(isinstance(old[k], list) for k in keys) or
+                dict(source='tasks:'+sources.V53_FILE, sha256=sources.V53_SHA256) not in old['primary_evidence']):
+            return dict(status='existing', path=str(target))
+        plan_raw = sources.verified(sources.read_regular(tasks, sources.V53_FILE), sources.V53_SHA256)
+        plan = json.loads(plan_raw)
+        row, = [r for r in plan['slices'] if r['slice_id'] == sid]
+        obsolete = (sid+': what measurable acceptance or cited primary source establishes completion of objective '+
+                    json.dumps(row['objective'], ensure_ascii=False)+'?')
+        history = directory/'.history'/sid
+        if history.is_symlink() or history.parent.is_symlink(): raise ValueError('symlinked input history')
+        prior_name = hashlib.sha256(raw).hexdigest()+'.generated.json'
+        prior = {}
+        if history.exists():
+            try:
+                try:
+                    record = json.loads(sources.read_regular(history, prior_name))
+                except FileNotFoundError:
+                    # An authorized addition changes manifest bytes, but does
+                    # not turn the previous generated projection into additions.
+                    record = json.loads(sources.read_regular(history, 'current.generated.json'))
+                if record['version'] != 2: raise ValueError('unknown input refresh version')
+                prior = record['generated']
+            except FileNotFoundError:
+                pass
+        base = git(repo, 'rev-parse', (base or 'origin/main')+'^{commit}').decode().strip()
+        if not re.fullmatch('[0-9a-f]{40}', base): raise ValueError('base must resolve to a full commit')
+        if owner is None:
+            owner = Owner(plan, (tasks/'claude-ledger.md').read_text,
+                          (tasks/'owner-answers.chain.tsv').read_text, state=state)
+        fresh = build(sid, plan_raw, owner, repo, base, tasks)
+        # Resolve the old exact question before retiring it, retaining its verified
+        # answer even when the new policy no longer asks that question.
+        answered = answered_inputs(sid, old, owner)
+        merged = {k:list(fresh[k]) for k in keys}
+        for key in keys:
+            for item in answered[key]:
+                if key == 'open_questions' and item == obsolete: continue
+                if item not in prior.get(key, []) and item not in merged[key]:
+                    merged[key].append(item)
+        # Retained additions cannot bypass current authority/source verification.
+        def read(source, digest=None):
+            if source.startswith('ledger:'): return owner.block(source)
+            if source.startswith('tasks:'):
+                return sources.verified(sources.read_regular(tasks, sources.tasks_path(source)), digest)
+            if source.startswith('repo:'): return git(repo, 'show', base+':'+source[5:]).decode()
+            return sources.primary_special(source, digest)
+        generated = dict(fresh, open_questions=list(fresh['open_questions']))
+        for key in keys[:-1]:
+            for item in merged[key]:
+                try:
+                    if key == 'owner_instructions' and not item['source'].startswith('ledger:'):
+                        raise ValueError('owner instruction must cite chained owner chat')
+                    sources.validate_row(key, item, row['objective'], read)
+                except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+                    reason = 'owner-reserved:missing-owner-authority' if key == 'owner_instructions' else 'missing-primary-source'
+                    question = f'{sid}: [{reason}] retained {key} requires reconciliation: {error}'
+                    merged['open_questions'].append(question)
+                    generated['open_questions'].append(question)
+        merged['open_questions'] = list(dict.fromkeys(merged['open_questions']))
+        data = (json.dumps(merged, ensure_ascii=False, indent=2)+'\n').encode()
+        if history.is_symlink() or history.parent.is_symlink(): raise ValueError('symlinked input history')
+        history.mkdir(parents=True, exist_ok=True)
+        archive = history/(hashlib.sha256(raw).hexdigest()+'.json')
+        # No-replace retention; verify any existing copy instead of overwriting it.
+        try:
+            with archive.open('xb') as stream:
+                stream.write(raw); stream.flush(); os.fsync(stream.fileno())
+        except FileExistsError:
+            if sources.read_regular(history, archive.name) != raw: raise ValueError('input archive changed')
+        record = dict(version=2, base=base, generated=generated)
+        atomic_json(history/(hashlib.sha256(data).hexdigest()+'.generated.json'), record)
+        if sources.read_regular(directory, target.name) != raw: raise ValueError('inputs changed during refresh')
+        if data != raw:
+            with tempfile.NamedTemporaryFile(dir=directory, prefix='.'+sid+'-', delete=False) as stream:
+                temp = Path(stream.name)
+                stream.write(data); stream.flush(); os.fsync(stream.fileno())
+            try: os.replace(temp, target)
+            finally: temp.unlink(missing_ok=True)
+        atomic_json(history/'current.generated.json', record)
+        return dict(status='created' if created else 'refreshed', version=2, path=str(target), base=base,
+                    archive=str(archive), open_questions=merged['open_questions'])
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--slice-id', required=True)
@@ -291,10 +401,11 @@ def main(argv=None):
     parser.add_argument('--base', help='measured producer base; defaults to local origin/main')
     parser.add_argument('--output-dir', type=Path)
     parser.add_argument('--state', type=Path, default=ROOT/'baloot-state')
+    parser.add_argument('--refresh', action='store_true', help='refresh generated inputs, retaining additions and old bytes')
     args = parser.parse_args(argv)
     try:
         result = sources.generate_inputs(args.slice_id, tasks=args.tasks, repo=args.repo,
-                                        base=args.base, output_dir=args.output_dir, state=args.state)
+                                        base=args.base, output_dir=args.output_dir, state=args.state, refresh=args.refresh)
         print(json.dumps(result, ensure_ascii=False, sort_keys=True))
         return 0
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:

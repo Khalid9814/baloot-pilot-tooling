@@ -111,13 +111,16 @@ def selftest_record(state):
     if not isinstance(row, dict):
         raise ValueError('malformed selftest receipts')
     for key in ('attempt', 'completion', 'last_pass', 'submit_failure', 'failure'):
-        item = row.get(key)
-        if item is None:
+        if key not in row:
             continue
-        if (not isinstance(item, dict) or not isinstance(item.get('at'), (int, float)) or
-                item['at'] > time.time()+60 or
+        item = row[key]
+        if (not isinstance(item, dict) or type(item.get('at')) not in (int, float) or
+                not 0 <= item['at'] <= time.time()+60 or
                 not re.fullmatch('[0-9a-f]{64}', item.get('generation', ''))):
             raise ValueError('malformed selftest '+key)
+        if key in ('attempt', 'completion', 'last_pass'):
+            if not all(isinstance(item.get(k), str) and item[k] for k in ('id', 'log')):
+                raise ValueError('malformed selftest '+key)
     return row
 
 
@@ -126,7 +129,7 @@ def selftest_due(state, generation, now):
     attempt, done, passed = (row.get(k, {}) for k in ('attempt', 'completion', 'last_pass'))
     if attempt and attempt.get('id') != done.get('id'):
         return now-attempt['at'] >= 1900  # beyond both child and service guards
-    if passed and not selftest_alerts(state, now, generation):
+    if passed and not selftest_alerts(state, now, generation, scheduling=True):
         return False
     latest = max((r['at'] for r in (done, row.get('submit_failure', {}))
                   if r and r['generation'] == generation), default=0)
@@ -182,7 +185,7 @@ def selftest_transition(state, action, rc=None, now=None):
     return rc if action == 'finish' else 0
 
 
-def selftest_alerts(state, now, generation=None):
+def selftest_alerts(state, now, generation=None, *, scheduling=False):
     try:
         if generation is None:
             from primary_evidence import tooling_generation
@@ -214,6 +217,8 @@ def selftest_alerts(state, now, generation=None):
             return {'selftest': (severity, 'pilot self-test '+problem+'; same-generation PASS required')}
         return {}
     except (OSError, ValueError, KeyError, TypeError) as error:
+        if scheduling:
+            raise
         return {'selftest': ('CRIT', 'pilot self-test observation unknown: '+str(error)[:200])}
 
 
@@ -614,7 +619,13 @@ def main():
     p.add_argument('--rc', type=int)
     a = p.parse_args()
     if a.selftest and a.selftest != 'health':
-        return selftest_transition(a.state, a.selftest, a.rc)
+        try:
+            return selftest_transition(a.state, a.selftest, a.rc)
+        except Exception as error:  # Scheduling exceptions must never share "not due" rc=1.
+            if a.selftest not in ('due', 'begin'):
+                raise
+            print(f'selftest scheduling unknown: {error}', file=sys.stderr)
+            return 2
     if a.recover:
         from pr_lifecycle import save
         with observation_deadline(55):

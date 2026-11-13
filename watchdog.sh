@@ -45,7 +45,8 @@ if [ "${1:-}" = --selftest ]; then
   [ "$due" = 0 ] || { spool_alert "CRITICAL: pilot self-test scheduling unknown"; exit "$due"; }
   running="$A/baloot-state/selftest.running"
   [ ! -e "$running" ] || spool_alert "CRITICAL: pilot self-test abandoned; see baloot-state/selftest.running"
-  log=$(python3 -B "$health" --selftest begin --state "$A/baloot-state") || exit 1
+  log=$(python3 -B "$health" --selftest begin --state "$A/baloot-state"); begin_rc=$?
+  [ "$begin_rc" = 0 ] || { spool_alert "CRITICAL: pilot self-test scheduling unknown"; exit "$begin_rc"; }
   date -u +%FT%TZ > "$A/baloot-state/selftest.attempt"
   cp "$A/baloot-state/selftest.attempt" "$running"
   timeout -k 5 1800 bash "$A/sup/selftest.sh" > "$log" 2>&1; rc=$?

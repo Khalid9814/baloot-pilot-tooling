@@ -92,6 +92,65 @@ class SelftestShell(unittest.TestCase):
     setUp = shell_fixture.Shell.setUp
     tick = shell_fixture.Shell.tick
 
+    def test_corrupt_receipts_and_malformed_attempts_return_unknown_and_spool(self):
+        receipt = self.root/'baloot-state/selftest-receipts.json'
+        for raw in ('{', '{"attempt":'+'['*1100+'0'+']'*1100+'}',
+                    json.dumps({'attempt': []}),
+                    json.dumps({'attempt': None}),
+                    json.dumps({'attempt': {'at': float('nan'), 'generation': '1'*64,
+                                           'id': 'bad-time', 'log': 'selftest-runs/bad.log'}}),
+                    json.dumps({'attempt': {'at': time.time(), 'generation': '1'*64}})):
+            with self.subTest(receipt=raw):
+                receipt.write_text(raw)
+                for action in ('due', 'begin'):
+                    result = subprocess.run([sys.executable, '-B', str(self.root/'sup/health_invariants.py'),
+                        '--selftest', action, '--state', str(receipt.parent)], env=self.env,
+                        capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn('scheduling unknown', result.stderr)
+                    self.assertNotIn('Traceback', result.stderr)
+                    self.assertEqual(receipt.read_text(), raw)
+                result = self.tick('--selftest')
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertTrue(any('scheduling unknown' in p.read_text()
+                    for p in (self.w/'spool').glob('*.txt')))
+                for p in (self.w/'spool').glob('*.txt'):
+                    p.unlink()
+        self.assertFalse((self.root/'baloot-state/selftest.attempt').exists())
+
+    def test_receipt_read_error_is_unknown_for_due_and_begin(self):
+        receipt = self.root/'baloot-state/selftest-receipts.json'
+        receipt.mkdir()
+        for action in ('due', 'begin'):
+            result = subprocess.run([sys.executable, '-B', str(self.root/'sup/health_invariants.py'),
+                '--selftest', action, '--state', str(receipt.parent)], env=self.env,
+                capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn('scheduling unknown', result.stderr)
+
+    def test_begin_failure_after_due_enters_scheduling_unknown_spool(self):
+        # Corrupt the receipt between the real due and begin commands.
+        shim = self.root/'bin/python3'
+        shim.write_text('#!/bin/bash\ncase "$*" in *"--selftest begin"*) '
+            'printf "{" > "$TEST_RECEIPT";; esac\nexec '+sys.executable+' "$@"\n')
+        shim.chmod(0o755)
+        self.env['TEST_RECEIPT'] = str(self.root/'baloot-state/selftest-receipts.json')
+        result = self.tick('--selftest')
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertTrue(any('scheduling unknown' in p.read_text()
+            for p in (self.w/'spool').glob('*.txt')))
+        self.assertFalse((self.root/'baloot-state/selftest.attempt').exists())
+
+    def test_unreadable_pass_log_cannot_look_like_not_due(self):
+        (self.root/'sup/selftest.sh').write_text('exit 0\n')
+        self.assertEqual(self.tick('--selftest').returncode, 0)
+        row = health.selftest_record(self.root/'baloot-state')
+        (self.root/'baloot-state'/row['last_pass']['log']).unlink()
+        result = self.tick('--selftest')
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertTrue(any('scheduling unknown' in p.read_text()
+            for p in (self.w/'spool').glob('*.txt')))
+
     def test_failed_child_returns_failure_and_archives_details(self):
         (self.root/'sup/selftest.sh').write_text('echo retained nested detail\nexit 17\n')
         result = self.tick('--selftest')
@@ -177,6 +236,44 @@ class PositiveObservations(watchdog_fixture.WatchdogFixture):
         self.assertEqual((self.state/'watchdog/outbox.txt').read_text().count('HELD escalation 7'), 1)
         self.assertFalse(any('gh pr edit' in str(c) for c, _ in self.commands))
         self.assertEqual(alert.read_text(), '7 deliberate held work')
+
+    def test_failed_hold_inventory_keeps_unhandled_escalation_critical(self):
+        alert = self.state/'ESCALATE-7'; alert.write_text('7 real unhandled work')
+        os.utime(alert, (time.time()-7200,)*2)
+        self.run_watchdog()
+        original = self.command
+        def failed_inventory(cmd, **kw):
+            if isinstance(cmd, str) and 'gh pr list' in cmd:
+                return subprocess.CompletedProcess(cmd, 1, '', 'inventory unavailable')
+            return original(cmd, **kw)
+        self.command = failed_inventory
+        alerts = self.run_watchdog()['alerts']
+        self.assertEqual(alerts['unhandled-esc-7'][0], 'CRIT')
+        self.assertIn('hold unknown', alerts['unhandled-esc-7'][1])
+        self.assertNotIn('RESOLVED unhandled-esc-7', (self.state/'ALERTS.log').read_text())
+        # Unknown holds must also preserve the age and awaiting-owner rules.
+        owner = self.state/'awaiting-owner-7'; owner.write_text('pending owner decision')
+        self.assertNotIn('unhandled-esc-7', self.run_watchdog()['alerts'])
+        os.utime(owner, (time.time()-7*3600,)*2)
+        alerts = self.run_watchdog()['alerts']
+        self.assertEqual(alerts['awaiting-owner-7'][0], 'WARN')
+        self.assertIn('hold unknown', alerts['awaiting-owner-7'][1])
+        owner.unlink(); os.utime(alert, (time.time(),)*2)
+        self.assertNotIn('unhandled-esc-7', self.run_watchdog()['alerts'])
+
+    def test_review_wait_retains_original_24_hour_cap(self):
+        import datetime as dt
+        now = dt.datetime.now(dt.timezone.utc)
+        rows = [(76, 7), (1439, 8), (1440, 9), (1441, 10), (74, 11)]
+        (self.root/'baloot-log.txt').write_text(''.join(
+            f'{(now-dt.timedelta(minutes=age)).strftime("%Y-%m-%dT%H:%M:%SZ")} '
+            f'PR #{pr} waits for the auto-review PASS on {H}\n' for age, pr in rows))
+        alerts = self.run_watchdog()['alerts']
+        self.assertIn('review-wait-7', alerts)
+        self.assertIn('review-wait-8', alerts)
+        self.assertNotIn('review-wait-9', alerts)
+        self.assertNotIn('review-wait-10', alerts)
+        self.assertNotIn('review-wait-11', alerts)
 
 
 class LocalHealth(unittest.TestCase):

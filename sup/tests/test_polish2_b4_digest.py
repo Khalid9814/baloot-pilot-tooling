@@ -15,6 +15,8 @@ class Digest(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         self.root=Path(self.tmp.name);self.pilot=self.root/'pilot';(self.pilot/'sup').mkdir(parents=True)
+        from sup.tests.health_fixture import install_health
+        install_health(self.pilot)
         self.state=self.root/'isolated-state';self.d=self.state/'sup-digest';self.d.mkdir(parents=True)
         self.repo=self.root/'repo';self.repo.mkdir();self.bins=self.root/'bin';self.bins.mkdir()
         self.script=self.pilot/'sup/digest.sh';shutil.copy2(ROOT/'sup/digest.sh',self.script)

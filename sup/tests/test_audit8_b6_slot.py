@@ -77,7 +77,7 @@ python3() { return 0; }
 bot_state() { echo none; }
 gh() { if [[ "$*" == *"--json labels"* ]]; then [ "$3" = 8 ] && echo true || echo false; elif [[ "$*" == *"--json files"* ]]; then echo false; elif [[ "$*" == *headRefOid* ]]; then echo '''+H1+'''; fi; }
 '''+loop+'\nprintf "next=%s\\n" "$next"\n'
-            p=shell(d,code);self.assertEqual(p.returncode,0,p.stderr);self.assertIn('next=8',p.stdout)
+            p=shell(d,code,['slot_blocker','slot_clear_blocker']);self.assertEqual(p.returncode,0,p.stderr);self.assertIn('next=8',p.stdout)
 
     def test_f029_intent_recovers_lost_response_and_repairs_only_its_alert(self):
         with tempfile.TemporaryDirectory() as d:

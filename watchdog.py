@@ -69,11 +69,20 @@ def tail_lines(path, limit, max_bytes=8*1024*1024):
     if offset and rows:
         rows.pop(0)  # the first line may have been cut mid-record
     return rows[-limit:]
+sources = {}; outcomes = {'watchdog-publication':'healthy'}; inhibited_keys = set(); current_source = None; source_start = {}
 alerts = {}; incidents = {}   # alert delivery binds ACKs to the observed incident
 allpr, events = [], []  # independent detectors keep running after an unavailable input
 if history.corrupt:
     alerts['watchdog-deadline-state'] = ('CRIT', 'watchdog deadline streak state unreadable or malformed; reset')
+def capture_source():
+    if current_source:
+        for key, value in alerts.items():
+            if key not in source_start or source_start[key] != value:
+                sources[key] = current_source
+
+
 def publish(final=False):
+    capture_source()
     observed=dict(alerts)
     for key,value in list(observed.items()):
         if not isinstance(value,(tuple,list)) or len(value)!=2 or value[0] not in ('WARN','CRIT') or not isinstance(value[1],str):
@@ -98,6 +107,18 @@ def publish(final=False):
         except (ValueError, KeyError, TypeError):
             alerts['watchdog-state'] = observed['watchdog-state'] = ('CRIT', 'watchdog saved alert record is malformed; invalid dedup record discarded')
             del state[key]
+    carried = set()
+    for key, row in state.items():
+        source = row.get('source')
+        # Old untagged incidents are conservatively retained during any failed
+        # source observation. New records always carry their detector owner.
+        unknown = (outcomes.get(source) != 'healthy' if source else
+                   (not final or any(v != 'healthy' for v in outcomes.values())))
+        if key not in observed and (unknown or key in inhibited_keys):
+            observed[key] = (row['sev'], row['msg'])
+            carried.add(key)
+            if row.get('incident'):
+                incidents[key] = row['incident']
     cool = {"WARN": 180, "CRIT": 60}
     outbox, new_state = [], {} if final else dict(state)
     acks = {}
@@ -110,6 +131,9 @@ def publish(final=False):
         pass
     for key, (sev, msg) in observed.items():
         prev = state.get(key)
+        if key in carried:
+            new_state[key] = dict(prev)
+            continue
         last = parse(prev["sent"]) if prev else None
         cycling=key.startswith('cycling-'); match=re.search(r': rounds (\d+)/(\d+)',msg)
         incident=incidents.get(key,dict(round=int(match[1]),limit=int(match[2])) if match else {})
@@ -122,8 +146,8 @@ def publish(final=False):
             suppressed=bool(prev and binding.get('sev')==sev and (not cycling or
                 (round_ack and len(round_ack[1])<12 and incident.get('round') is not None and incident['round']<=int(round_ack[1]) and binding.get('incident')==incident)))
             if suppressed:observed[key]=(sev,'[ACK '+' '.join(a[2:])+'] '+msg)
-        changed=bool(cycling and prev and prev.get('incident')!=incident)
-        if not suppressed and (prev is None or mins(last)>=cool[sev] or prev['sev']!=sev or changed):
+        changed=bool((cycling or key.startswith('held-esc-')) and prev and prev.get('incident')!=incident)
+        if not suppressed and (prev is None or (mins(last)>=cool[sev] and not key.startswith('held-esc-')) or prev['sev']!=sev or changed):
             outbox.append(f"{'CRITICAL' if sev == 'CRIT' else 'WARNING'}: {msg}")
             new_state[key]=dict(sev=sev,sent=now.strftime('%Y-%m-%dT%H:%M:%SZ'),msg=msg,incident=incident)
             with open(S + "/ALERTS.log", "a") as f:
@@ -131,6 +155,7 @@ def publish(final=False):
             with open(A + "/baloot-log.txt", "a") as f:
                 f.write(f"{now.strftime('%Y-%m-%dT%H:%M:%SZ')} [watchdog] {sev} {msg}\n")
         else:new_state[key]=dict(prev) if prev else {}
+        new_state[key]['source'] = sources.get(key, prev.get('source') if prev else 'watchdog-publication')
         if binding:new_state[key]['ack_binding']=binding
     for key in state:
         if final and key not in observed:
@@ -150,16 +175,19 @@ class DetectorDeadline(BaseException):
 def deadline_signal(signum, frame):
     raise DetectorDeadline('watchdog individual observation deadline exceeded')
 def checkpoint(detector):
-    global external_deadline, detector_started, detector_guard
+    global external_deadline, detector_started, detector_guard, current_source, source_start
     signal.setitimer(signal.ITIMER_REAL, 0)
     detector_started = None
     publish()
+    current_source = f'watchdog-detector-{detector}'
+    source_start = dict(alerts)
     detector_guard = DETECTOR_GUARDS[detector]
     detector_started = time.monotonic()
     external_deadline = detector_started+detector_guard
     signal.setitimer(signal.ITIMER_REAL, detector_guard)
 
 def detector_failed(key, error):
+    outcomes[key] = 'unknown'
     signal.setitimer(signal.ITIMER_REAL, 0)
     if detector_started is not None and isinstance(error, (DetectorDeadline, subprocess.TimeoutExpired, TimeoutError)):
         elapsed = time.monotonic()-detector_started
@@ -169,6 +197,7 @@ def detector_failed(key, error):
         alerts[key] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
 
 def detector_completed(key):
+    outcomes[key] = 'healthy'
     signal.setitimer(signal.ITIMER_REAL, 0)
     history.finish(key, False)
 signal.signal(signal.SIGALRM, deadline_signal)
@@ -329,10 +358,35 @@ try:
     # Detector 13: unhandled escalations.
     try:
         checkpoint(13)
+        # One complete inventory supplies hold authority before any escalation
+        # is delivered; a failed inventory is unknown, never an unheld PR.
+        escalation_names = os.listdir(S)
+        held_rows = {}; hold_unknown = False
+        if any(re.fullmatch(r'ESCALATE-[0-9]+', name) for name in escalation_names):
+            try:
+                held_rows = {str(r['number']): r for r in gh_rows(
+                    'gh pr list -R Khalid9814/baloot-platform --state open --limit 200 --json number,labels,headRefOid', 200)}
+            except (Exception, DetectorDeadline) as error:
+                hold_unknown = True
+                detector_failed('watchdog-detector-13', error)
         for name in os.listdir(S):
             m = re.fullmatch(r"ESCALATE(?:-([0-9a-z-]+))?", name)
             if m:
                 key = m.group(1) or "merge-slot"
+                if hold_unknown and key.isdecimal():
+                    alerts['escalation-observation-'+key] = ('WARN',
+                        f'escalation {key} open; hold observation unknown; {Path(S,name).read_text().strip()[:200]}')
+                    continue
+                row = held_rows.get(key)
+                if row:
+                    labels = {l['name']: l for l in row['labels']}
+                    hold = labels.get('autopilot:hold') or labels.get('hold')
+                    if hold:
+                        reason = hold.get('description') or 'owner hold; awaiting explicit release'
+                        message = f"HELD escalation {key}: {reason}; {Path(S,name).read_text().strip()[:200]}"
+                        alerts['held-esc-'+key] = ('WARN', message)
+                        incidents['held-esc-'+key] = dict(head=row.get('headRefOid'),reason=reason)
+                        continue
                 age = (now.timestamp() - os.path.getmtime(os.path.join(S, name))) / 60
                 _ao = os.path.join(S, f"awaiting-owner-{key}")
                 if os.path.exists(_ao):
@@ -345,7 +399,8 @@ try:
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
         detector_failed('watchdog-detector-13', error)
     else:
-        detector_completed('watchdog-detector-13')
+        if not hold_unknown:
+            detector_completed('watchdog-detector-13')
     # Detector 17: review wait.
     try:
         checkpoint(17)
@@ -363,7 +418,7 @@ try:
                 waits.pop(m.group(1), None)
         waits = {(pr, sha): t for pr, (sha, t) in waits.items()}
         for (pr, sha), t in waits.items():
-            if mins(t) > 75 and mins(t) < 24 * 60:
+            if mins(t) > 75:
                 alerts[f"review-wait-{pr}"] = ("WARN", f"PR #{pr} has waited {mins(t):.0f} min for the cloud review of {sha}")
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
         detector_failed('watchdog-detector-17', error)
@@ -489,13 +544,15 @@ try:
         try:
             import importlib.util as _ilu
             _hs = _ilu.spec_from_file_location("health_invariants", A + "/sup/health_invariants.py"); _hm = _ilu.module_from_spec(_hs); _hs.loader.exec_module(_hm)
-            alerts.update(_hm.check(now.timestamp()))
+            _health_result = _hm.check(now.timestamp())
+            alerts.update(_health_result)
+            _health_unknown = 'unknown' in getattr(_health_result, 'outcomes', {}).values()
             if os.environ.get('AP3_DEPLOYMENT'):
                 alerts.update(_hm.landed_alerts())
         except (subprocess.TimeoutExpired, TimeoutError):
             raise
         except Exception as _e:  # noqa: BLE001
-            alerts["health-invariants"] = ("CRIT", f"health invariant block failed to run: {type(_e).__name__}: {str(_e)[:120]}")
+            raise  # whole-source failure must retain its prior incidents
         esc = collections.Counter()
         for name in os.listdir(S):
             m = re.match(r"ESCALATE-(?:resolved-)?(\d+)[.-]", name)
@@ -510,12 +567,15 @@ try:
         detector_failed('watchdog-detector-8', error)
     else:
         detector_completed('watchdog-detector-8')
+        if _health_unknown:
+            outcomes['watchdog-detector-8'] = 'unknown'
     # Detector 9: merge throughput.
     try:
         checkpoint(9)
         merges = [t for t, msg in events if re.search(r"PR #\d+ merged \(", msg)]
         _ghs = gh_status()
         if _ghs.startswith("OUTAGE"):
+            inhibited_keys.add("no-merges")
             alerts["github-outage"] = ("WARN", f"GitHub outage (githubstatus.com): {_ghs[7:160]}; merge slot waits, CI failures are not PR defects")
         if merges:
             progress['last_merge'] = max([*merges, *([parse(progress['last_merge'])] if 'last_merge' in progress else [])]).strftime('%Y-%m-%dT%H:%M:%SZ')
@@ -532,7 +592,8 @@ try:
     # Detector 12: PR progress.
     try:
         checkpoint(12)
-        if not gh_status().startswith("OUTAGE"):
+        _progress_outage = gh_status().startswith("OUTAGE")
+        if not _progress_outage:
             _prs = gh_rows("gh pr list -R Khalid9814/baloot-platform --state open --limit 200 --json number,labels,headRefOid", 200)
             for _p in _prs:
                 _lb = {l["name"] for l in _p.get("labels", [])}
@@ -577,6 +638,8 @@ try:
         detector_failed('watchdog-detector-12', error)
     else:
         detector_completed('watchdog-detector-12')
+        if _progress_outage:
+            outcomes['watchdog-detector-12'] = 'inhibited'
     # Detector 14: preparation liveness.
     try:
         checkpoint(14)
@@ -668,12 +731,17 @@ try:
     with progress_path.with_suffix('.tmp').open('w') as out:
         json.dump(progress, out)
     os.replace(progress_path.with_suffix('.tmp'), progress_path)
+    capture_source()
+    current_source = 'watchdog-plan-action'
+    source_start = dict(alerts)
+    outcomes[current_source] = 'healthy'
     try:
         action = Path(S, 'plan-next-action.json')
         if action.is_file():
             record = json.loads(action.read_text())
             alerts['plan-next-action-'+record['identity'][:12]] = ('CRIT', record['reason'])
     except (OSError, ValueError, KeyError, TypeError) as error:
+        outcomes[current_source] = 'unknown'
         alerts['plan-next-action'] = ('WARN', 'chooser action record unreadable: '+str(error)[:160])
     signal.setitimer(signal.ITIMER_REAL, 0)
     publish(final=True)

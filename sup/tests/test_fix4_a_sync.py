@@ -149,12 +149,11 @@ class StateSync(unittest.TestCase):
         self.assertEqual(exchange(local, central)['pull']['files'], central['files'])
 
     def test_two_way_evidence_conflicts_preserve_both(self):
-        # Counter conflicts still fail closed. Evidence now fails closed for
-        # that PR, with both copies backed up, while unrelated state can move.
+        # Every ambiguous two-way record fails closed per PR, while unrelated
+        # state continues through the same exchange.
         for name in ('last-block-7', 'fixcount-7'):
             local, central = record({name: b'worker'}), record({name: b'central'})
-            with self.assertRaisesRegex(ValueError, name):
-                exchange(local, central)
+            self.assertIn(name, exchange(local, central)['pull']['record_conflicts'])
             previous = {name: central['files'][name]['sha256']}
             self.assertEqual(exchange(local, central, previous)['push']['files'], local['files'])
         local, central = record({'evidence-7.md': b'worker'}), record({'evidence-7.md': b'central'})
@@ -426,14 +425,15 @@ class ShellSync(unittest.TestCase):
                 result = subprocess.run(['bash', '-c', script+'\nPATH="$TEST_BIN:$PATH"\nrun_handler ap3-sync'],
                                         env=env, text=True, capture_output=True, timeout=25)
                 self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
-                self.assertIn('SYNC-VERIFY OK', result.stdout)
+                self.assertEqual('SYNC-VERIFY OK' in result.stdout, owner is not None)
+                self.assertEqual('SYNC-DEFERRED' in result.stdout, owner is None)
                 self.assertEqual((root/'gh-lookups').exists(), owner is not None)
                 self.assertIn('STATE-EVIDENCE '+('resolved' if owner else 'quarantined'), result.stderr)
                 self.assertEqual((worker/'guidance-1727.md').read_bytes(), b'unrelated release authority')
                 for state in (worker, central):
                     expected = originals[state] if owner is None else originals[central if owner=='khalidWorks' else worker]
                     self.assertEqual((state/'evidence-1726.md').read_bytes(), expected)
-                    self.assertEqual(json.loads((state/'sync-result.json').read_text())['status'], 'ok')
+                    self.assertEqual(json.loads((state/'sync-result.json').read_text())['status'], 'ok' if owner else 'deferred')
                     for raw in originals.values():
                         self.assertTrue(any(p.read_bytes()==raw for p in (state/'.state-conflicts').rglob('evidence-1726.md')))
 
@@ -625,6 +625,9 @@ case "$FAIL_PHASE" in
   decision_inventory.py) [[ "$cmd" == *decision_inventory.py* ]] && { echo 'fixture decision pull refused' >&2; exit 18; };;
   receipt) [[ "$cmd" == *sync-result.json* ]] && { echo 'fixture receipt transport refused' >&2; exit 19; };;
 esac
+if [ "$FAIL_PHASE" = exchange ] && [[ "$cmd" == *state_generation.py*"snapshot"* ]]; then
+  echo 'fixture exchange malformed manifest' >&2; echo '{'; exit 0
+fi
 if [ "$FAIL_PHASE" = install ] && [[ "$cmd" == *state_generation.py*"snapshot"* ]]; then
   printf 'concurrent write' > "$LOCAL_WORK/baloot-autopilot3/baloot-state/guidance-7-fixture.md"
 fi

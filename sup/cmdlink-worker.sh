@@ -316,10 +316,11 @@ ap3_state_sync() (
   python3 "$helper" exchange "$state" sknana < "$stage/incoming.json" > "$stage/exchange.json" || { echo "state reconciliation failed rc=$?" >&2; exit 1; }
   python3 -c 'import json,sys;print(json.dumps(json.load(open(sys.argv[1]))["pull"]))' "$stage/exchange.json" | python3 "$helper" install "$state" "$stage/baseline.json" > "$stage/installed.json" || { echo "local state install failed rc=$?" >&2; exit 1; }
   remote_cmd=$(ap3_command python3 "$helper" receive "$state")
-  python3 - "$stage/exchange.json" "$stage/incoming.json" <<'STATE_PUSH' | ap3_remote "$remote_cmd" > /dev/null || { echo "remote state receive failed rc=$?" >&2; exit 1; }
+  python3 - "$stage/exchange.json" "$stage/incoming.json" <<'STATE_PUSH' | ap3_remote "$remote_cmd" > "$stage/remote-installed.json" || { echo "remote state receive failed rc=$?" >&2; exit 1; }
 import json,sys
 print(json.dumps(dict(incoming=json.load(open(sys.argv[1]))['push'],baseline=json.load(open(sys.argv[2])))))
 STATE_PUSH
+  python3 "${helper%/*}/sync_result.py" record-peer "$state" "$stage/remote-installed.json" || { echo 'remote state acknowledgement failed' >&2; exit 1; }
 )
 
 # Capture phase stderr across subshells so every failed attempt has a durable
@@ -352,6 +353,11 @@ ap3_sync_result() {
   # A failed transport still leaves the local failure receipt visible to the
   # supervisor in command output. Never print an undelivered success receipt.
   if [ "$rc" = 0 ] || [ "$status" != ok ]; then printf 'SYNC-RESULT: %s\n' "$result"; fi
+  if [ "$rc" = 0 ] && [ "$status" = ok ]; then
+    if python3 -c 'import json,sys;sys.exit(0 if json.load(sys.stdin)["status"]=="ok" else 1)' <<< "$result"; then
+      echo 'SYNC-VERIFY OK'
+    else echo 'SYNC-DEFERRED: transport complete; authority remains unresolved'; fi
+  fi
   return "$rc"
 }
 
@@ -374,7 +380,6 @@ ap3_release_sync() (
      ap3_sync_step 'code transfer/install' ap3_sync_code &&
      ap3_sync_step 'exact authority install' ap3_exact_state "$pr" "$revision" "$generation" "$stage/authority.json" &&
      ap3_sync_step 'exact sync receipt publication' ap3_sync_result ok "$pr" "$revision" "$generation" "$stage/authority.json"; then
-    echo 'SYNC-VERIFY OK'
     echo 'ap3-sync done'
   else
     ap3_sync_result failed "$pr" || true
@@ -399,7 +404,7 @@ ap3_sync() {
     ap3_sync_step 'host dependency observation' ap3_remote "cat > $A3/baloot-state/host-deps-sknana.txt.tmp && mv $A3/baloot-state/host-deps-sknana.txt.tmp $A3/baloot-state/host-deps-sknana.txt" <<< "$_hd" || return 1
   fi
   ap3_sync_capacity || echo 'WARN: host capacity observation unavailable' >&2
-  echo 'SYNC-VERIFY OK'
+  echo 'STATE-TRANSPORT complete'
   echo 'ap3-sync done'
 }
 

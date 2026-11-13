@@ -7,20 +7,127 @@ if __name__ == '__main__':
         _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
-import base64,fcntl,hashlib,json,math,re,sys,time
+import base64,fcntl,hashlib,json,math,re,sys,time,uuid
 from pathlib import Path
 from pr_lifecycle import save
 
 CLOCK_SKEW_SECONDS=120
 MAX_AGE_SECONDS=600
 
+def outstanding(state):
+    from state_generation import state_root,transfer_receipt,conflict_alerts
+    state=state_root(state);receipt=transfer_receipt(state)
+    names=set(receipt.get('deferred',[]))|set(receipt.get('peer',{}).get('deferred',[]))
+    for _,alert,members in conflict_alerts(state):
+        if alert.get('status')=='quarantined':names.update(members)
+    return sorted(names),receipt
+
+def relevant(names,pr):
+    if pr is None:return bool(names)
+    # Unknown/global authority is unresolved for every exact consumer.
+    return any(not (m:=re.search(r'-([0-9]+)(?:\D|$)',name)) or m[1]==str(pr) for name in names)
+
+def authority_drift(record,receipt):
+    """The receipt attests the bytes now present, not just a prior install."""
+    from state_generation import authoritative
+    def source(name):
+        match=re.search(r'-([0-9]+)(?:\D|$)',name)
+        return authoritative(name,match[1] if match else '')
+    current=dict(record['files'],**record.get('authority',{}));drift=set();known=set()
+    for section in (receipt,receipt.get('peer',{})):
+        for inventory in ('expected_hashes','installed_hashes'):
+            for name,digest in section.get(inventory,{}).items():
+                if not source(name):continue
+                known.add(name)
+                if current.get(name,{}).get('sha256')!=digest:drift.add(name)
+    # General state is a complete inventory. A newly created source record has
+    # not been accepted by either peer yet. Separately transferred, excluded
+    # decision controls remain in their own verified inventory contract.
+    drift.update(n for n in record['files'] if source(n) and n not in known)
+    return drift
+
+def expected_quarantine(row):
+    """A verified exchange exception, explicitly NOT authority convergence.
+
+    Only complete evidence pairs pinned by a central owner hold are eligible.
+    New names, changed bytes, missing acknowledgement and exact release refuse.
+    """
+    from state_generation import evidence_names
+    pins=row.get('expected_quarantines',{})
+    if not isinstance(pins,dict) or not pins or row.get('transport')!='complete' or row.get('converged') is not False:return False
+    installation=row.get('installation')
+    if (not isinstance(installation,dict) or not isinstance(installation.get('peer'),dict) or
+            not isinstance(row.get('observed_hashes'),dict) or not isinstance(row.get('deferred_names'),list) or
+            any(not isinstance(n,str) for n in row['deferred_names'])):return False
+    for section in (installation,installation['peer']):
+        if any(not isinstance(section.get(k),dict) for k in ('expected_hashes','installed_hashes')):return False
+    names=set()
+    for pr,pin in pins.items():
+        if not isinstance(pr,str) or not re.fullmatch('[1-9][0-9]*',pr) or not isinstance(pin,dict):return False
+        pair=set(evidence_names(pr))
+        if pin.get('version')!=1 or pin.get('pr')!=pr or pin.get('basis')!='central-owner-hold':return False
+        if not re.fullmatch('[0-9a-f]{64}',str(pin.get('hold_sha256',''))):return False
+        for key in ('worker_hashes','central_hashes'):
+            hashes=pin.get(key)
+            if not isinstance(hashes,dict) or set(hashes)!=pair or any(not re.fullmatch('[0-9a-f]{64}',str(h)) for h in hashes.values()):return False
+        for name in pair:
+            if row.get('observed_hashes',{}).get(name)!=pin['worker_hashes'][name]:return False
+            for section in (row.get('installation',{}),row.get('installation',{}).get('peer',{})):
+                if section.get('expected_hashes',{}).get(name)!=pin['central_hashes'][name]:return False
+            if row.get('installation',{}).get('peer',{}).get('installed_hashes',{}).get(name)!=pin['central_hashes'][name]:return False
+        names.update(pair)
+    return names==set(row.get('deferred_names',[]))
+
+def validate_central_exception(state,row):
+    """Recheck central hold, pin and canonical bytes before accepting delivery."""
+    from state_generation import snapshot,conflict_alerts
+    if not expected_quarantine(row):raise ValueError('invalid expected quarantine receipt')
+    record=snapshot(state,'khalidWorks')
+    alerts={str(a.get('pr')):a for _,a,_ in conflict_alerts(Path(state))}
+    for pr,pin in row['expected_quarantines'].items():
+        custody=record['custody'].get(pr,{})
+        alert=alerts.get(pr,{})
+        if (custody.get('hold_blocked') or custody.get('owner_hold')!=pin['hold_sha256'] or
+                alert.get('expected_quarantine')!=pin or not alert.get('expected_active') or
+                alert.get('status')!='quarantined' or
+                any(record['files'].get(n,{}).get('sha256')!=h for n,h in pin['central_hashes'].items())):
+            raise ValueError('central expected quarantine changed: '+pr)
+    # An additional central conflict cannot hide behind the worker's exception.
+    unresolved,receipt=outstanding(state)
+    if (set(unresolved)|authority_drift(record,receipt))!=set(row['deferred_names']):raise ValueError('unexpected central divergence')
+
 def success(row,generation,revision=None,pr=None,now=None):
     now=time.time() if now is None else now
-    return (isinstance(row,dict) and row.get('version')==1 and row.get('status')=='ok' and
+    # Generic landing verifies the completed exchange with an explicit exception;
+    # exact PR consumers still require status=ok and their matching revision.
+    held=isinstance(row,dict) and row.get('status')=='expected-quarantine' and pr is None and revision is None and expected_quarantine(row)
+    return (isinstance(row,dict) and row.get('version')==1 and (row.get('status')=='ok' or held) and
         type(row.get('observed')) in (int,float) and math.isfinite(row['observed']) and -CLOCK_SKEW_SECONDS<=now-row['observed']<=MAX_AGE_SECONDS+CLOCK_SKEW_SECONDS and
         row.get('code_generation')==generation and bool(re.fullmatch('[0-9a-f]{64}',generation or '')) and
         isinstance(row.get('state_revision'),str) and bool(re.fullmatch('[0-9a-f]{64}',row['state_revision'])) and
+        (held or not relevant(row.get('deferred_names',[]),pr)) and
         (pr is None or row.get('pr_revisions',{}).get(str(pr))==revision))
+
+def transported(row,generation):
+    """A completed exchange can carry unresolved authority; never certify it."""
+    return (isinstance(row,dict) and row.get('status') in ('ok','deferred','expected-quarantine') and
+            success(dict(row,status='ok',deferred_names=[]),generation))
+
+def record_peer(state,path):
+    from state_generation import state_root,transfer_receipt,checked_member
+    state=state_root(state)
+    peer=json.loads(Path(path).read_text())['reconciliation']
+    peer={k:peer[k] for k in ('attempt','deferred','expected_hashes','installed_hashes')}
+    with checked_member(state,state/'.claimlock.mutex','state mutex').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        row=transfer_receipt(state);row['peer']=peer
+        received=dict(row.get('received_hashes',{}))
+        # A successful push is also a central acknowledgement. Remember it
+        # before the next pull, including the first worker-only publication.
+        received.update({n:digest for n,digest in peer['expected_hashes'].items()
+                         if n not in peer['deferred'] and peer['installed_hashes'].get(n)==digest})
+        row['received_hashes']=received
+        save(checked_member(state,state/'state-generation.json','state receipt'),row)
 
 def authority_files(record,pr):
     from state_generation import authoritative
@@ -67,7 +174,14 @@ def install_exact(state,manifest,pr,requested_revision,generation):
     incoming=dict(manifest,deleted=sorted(set(authority_files(baseline,pr))-set(manifest['files'])))
     return install(state,incoming,baseline,exact_pr=pr)
 
-def publish(state,status,generation,reason='',pr=None,requested_revision=None,requested_generation=None,manifest_path=None):
+def publish(state,*args,**kwargs):
+    from state_generation import state_root,checked_member
+    state=state_root(state)
+    with checked_member(state,state/'.claimlock.mutex','state mutex').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        return _publish_locked(state,*args,**kwargs)
+
+def _publish_locked(state,status,generation,reason='',pr=None,requested_revision=None,requested_generation=None,manifest_path=None):
     from state_generation import snapshot,pr_revision
     if status!='ok':reason=reason.strip() or 'sync failed without a phase diagnostic'
     try:record=snapshot(state)
@@ -88,17 +202,34 @@ def publish(state,status,generation,reason='',pr=None,requested_revision=None,re
                 raise ValueError('worker PR revision mismatch: requested='+requested_revision+' worker='+actual+'; differing files: '+', '.join(different))
         except (OSError,ValueError,TypeError,KeyError) as exc:
             status='failed';reason=str(exc)
-    import re
+    deferred,installation=outstanding(state)
+    if status=='ok':deferred=sorted(set(deferred)|authority_drift(record,installation))
+    installation={k:v for k,v in installation.items() if k in ('attempt','deferred','pending_deletions','expected_hashes','installed_hashes','peer')}
+    if status=='ok' and relevant(deferred,pr if requested_revision is not None else None):
+        status='deferred';reason='transport complete; authority unresolved: '+', '.join(deferred)
     prs={m[1] for n in record['files'] if (m:=re.search(r'(?:evidence|guidance|fixcount|owner-continue)-([0-9]+)',n))}
     if pr is not None:
         if not re.fullmatch('[1-9][0-9]*',str(pr)):raise ValueError('invalid requested PR snapshot')
         prs.add(str(pr))
-    row=dict(version=1,status=status,observed=time.time(),code_generation=generation,state_revision=record['revision'],pr_revisions={pr:pr_revision(record,pr) for pr in prs},reason=reason)
-    save(Path(state)/'sync-result.json',row);return row
+    unresolved_prs=sorted({m[1] for n in deferred if (m:=re.search(r'-([0-9]+)(?:\D|$)',n))})
+    observed=dict(record['files'],**record.get('authority',{}))
+    row=dict(version=1,attempt=uuid.uuid4().hex,status=status,transport='failed' if status=='failed' else 'complete',
+             converged=status=='ok' and not deferred,deferred_names=deferred,unresolved_prs=unresolved_prs,installation=installation,
+             observed_hashes={n:observed.get(n,{}).get('sha256') for n in deferred},
+             observed=time.time(),code_generation=generation,state_revision=record['revision'],pr_revisions={pr:pr_revision(record,pr) for pr in prs},reason=reason)
+    if status=='deferred' and requested_revision is None:
+        from state_generation import conflict_alerts
+        row['expected_quarantines']={str(a['pr']):a['expected_quarantine'] for _,a,_ in conflict_alerts(Path(state))
+                                    if a.get('status')=='quarantined' and a.get('expected_active') and a.get('expected_quarantine')}
+        if expected_quarantine(row):
+            row.update(status='expected-quarantine',reason='transport verified with pinned central owner hold; authority remains quarantined: '+', '.join(deferred))
+    from state_generation import checked_member
+    save(checked_member(Path(state),Path(state)/'sync-result.json','sync result'),row);return row
 if __name__=='__main__':
     if sys.argv[1]=='publish':
         row=publish(*sys.argv[2:]);print(json.dumps(row))
-        if row['status']!='ok' and sys.argv[3]=='ok':print(row['reason'],file=sys.stderr);sys.exit(1)
+        if row['status']=='failed' and sys.argv[3]=='ok':print(row['reason'],file=sys.stderr);sys.exit(1)
+    elif sys.argv[1]=='record-peer':record_peer(*sys.argv[2:])
     elif sys.argv[1]=='export-exact':print(json.dumps(export_exact(*sys.argv[2:])))
     elif sys.argv[1]=='install-exact':
         state,path,pr,requested_revision,generation=sys.argv[2:]

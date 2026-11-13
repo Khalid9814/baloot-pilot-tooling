@@ -21,7 +21,8 @@ class HostState(unittest.TestCase):
                     for name in ('watchdog/gov.json','load-level','.last-deep-clean','.last-clean'):os.utime(state/name,(1,1))
             env={**os.environ,'PATH':str(root/'bin')+':'+os.environ['PATH'],
                  'LOCAL_WORK':str(root/'local'),'REMOTE_WORK':str(root/'remote')}
-            result=subprocess.run(['bash','-c',script+'\nap3_sync'],env=env,capture_output=True,text=True,timeout=20)
+            # Verification follows the receipt, after the transport helper.
+            result=subprocess.run(['bash','-c',script+'\nrun_handler ap3-sync'],env=env,capture_output=True,text=True,timeout=20)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
             self.assertIn('SYNC-VERIFY OK',result.stdout)
             state=root/'local/baloot-autopilot3/baloot-state'

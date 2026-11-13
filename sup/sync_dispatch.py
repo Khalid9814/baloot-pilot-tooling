@@ -49,14 +49,22 @@ def dispatch(command):
         if 'from pr_lifecycle import save;save(Path(' in words[2]:
             # Result is data on stdin; never execute the submitted save program.
             from pr_lifecycle import save
-            from sync_result import success
+            from sync_result import transported
             row=json.load(sys.stdin)
-            if not isinstance(row,dict) or row.get('status') not in ('ok','failed'):
+            if not isinstance(row,dict) or row.get('status') not in ('ok','deferred','expected-quarantine','failed'):
                 raise ValueError('invalid sync receipt')
-            if row['status']=='ok':
+            if row['status'] in ('ok','deferred','expected-quarantine'):
                 from code_generation import source_generation
-                if not success(row,source_generation(root)['generation']):raise ValueError('sync receipt differs from active source')
-            save(Path(os.environ.get('BALOOT_STATE',str(root/'baloot-autopilot3/baloot-state')))/'sync-result.json',row)
+                if not transported(row,source_generation(root)['generation']):raise ValueError('sync receipt differs from active source')
+            from state_generation import state_root,checked_member
+            import fcntl
+            state=state_root(os.environ.get('BALOOT_STATE',str(root/'baloot-autopilot3/baloot-state')))
+            with checked_member(state,state/'.claimlock.mutex','state mutex').open('a') as lock:
+                fcntl.flock(lock,fcntl.LOCK_EX)
+                if row['status']=='expected-quarantine':
+                    from sync_result import validate_central_exception
+                    validate_central_exception(state,row)
+                save(checked_member(state,state/'sync-result.json','sync result'),row)
             print('SYNC-RESULT-SAVED')
             return 0
         raise ValueError('unreviewed sync Python payload')

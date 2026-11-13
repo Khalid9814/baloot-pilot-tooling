@@ -239,14 +239,18 @@ try:
     # Detector 5: retained cross-host sync outcome.
     try:
         checkpoint(5)
-        from sync_result import success
+        from sync_result import success, outstanding
+        unresolved,_=outstanding(S)
+        if unresolved:
+            alerts['sync-quarantine']=('CRIT','sync authority unresolved: '+', '.join(unresolved))
         path=Path(S)/'sync-result.json'
         try:
             result=json.loads(path.read_text())
             pointer=Path('/home/khalid/work/codex-tasks/.ap3-current.json')
             generation=json.loads(pointer.read_text())['generation'] if pointer.exists() else result.get('code_generation')
             if not success(result,generation,now=now.timestamp()):
-                alerts['sync-mismatch' if result.get('status')=='failed' else 'sync-observation']=('CRIT' if result.get('status')=='failed' else 'WARN','sync failed/stale/future or generation differs; '+str(result.get('reason','')))
+                failed=result.get('status') in ('failed','deferred')
+                alerts['sync-mismatch' if failed else 'sync-observation']=('CRIT' if failed else 'WARN','sync failed/deferred/stale/future or generation differs; '+str(result.get('reason','')))
         except (OSError,ValueError,KeyError,TypeError):alerts['sync-observation']=('WARN','durable sync result absent or malformed; no verified recovery')
         if 'sync-observation' in alerts or 'sync-mismatch' in alerts:
             retained=Path(W)/'sync.json'

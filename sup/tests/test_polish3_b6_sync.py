@@ -99,7 +99,8 @@ fi
 bash -c "$cmd"
 ''')
         env=dict(self.env, FAIL_STATE=str(int(fail_state)), BENIGN_TAR=str(int(benign_tar)))
-        return subprocess.run(['bash','-c',self.script+'\nap3_sync'],env=env,
+        # The command handler certifies convergence after receipt publication.
+        return subprocess.run(['bash','-c',self.script+'\nrun_handler ap3-sync'],env=env,
                               capture_output=True,text=True,timeout=20)
 
     def test_G141_full_state_transfer_success_and_benign_live_tar_status(self):

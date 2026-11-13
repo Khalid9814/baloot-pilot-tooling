@@ -15,7 +15,7 @@ if __name__ == '__main__':
         _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
-import base64,fcntl,hashlib,json,math,os,re,stat,subprocess,sys,tempfile
+import base64,fcntl,hashlib,json,math,os,re,stat,subprocess,sys,tempfile,uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -70,6 +70,17 @@ def custody(state,files,host):
             row['producer']=dict(host=host,run=run,head=gate['head'],completed=receipt.stat().st_mtime)
         except (OSError,ValueError,KeyError,TypeError):pass
         # Task leases can further narrow a claim to an exact producing attempt.
+        row['hold_blocked']=any(p.exists() or p.is_symlink() for p in
+                                (claim/'holder',state/('working-'+pr)))
+        # An explicit central owner hold is the only automatic landing exception.
+        # Pin both versions on first observation; later edits never renew it.
+        hold=checked_member(state,state/('ESCALATE-'+pr+'.owner-hold'),'owner hold')
+        if hold.is_file() and hold.read_bytes().strip():
+            row['owner_hold']=sha(hold.read_bytes())
+        alert=checked_member(state,state/('ALERTS-state-evidence-'+pr+'.json'),'evidence alert')
+        if alert.is_file():
+            pinned=json.loads(alert.read_text()).get('expected_quarantine')
+            if pinned is not None:row['expected_quarantine']=pinned
         row['leases']=[]
         for path in sorted((state/'task-leases').glob('*.json')):
             try:
@@ -184,6 +195,35 @@ def checked_member(state,path,label):
         if (state/member).is_symlink():raise ValueError('symlink '+label+': '+str(relative))
     return path
 
+def transfer_receipt(state):
+    path=checked_member(state,state/'state-generation.json','state receipt')
+    return json.loads(path.read_text()) if path.exists() else {}
+
+def conflict_alerts(state):
+    for pattern in ('ALERTS-state-evidence-*.json','ALERTS-state-record-*.json'):
+        for path in sorted(state.glob(pattern)):
+            checked_member(state,path,'conflict alert')
+            row=json.loads(path.read_text())
+            names=row.get('names',list(evidence_names(str(row['pr']))) if 'pr' in row else [])
+            if not names or any(not selected(n) for n in names):raise ValueError('invalid conflict alert members')
+            yield path,row,names
+
+def preserve_versions(state,folder,versions,allowed):
+    """Retain content-addressed copies with the same member guards as install."""
+    for version,files in versions.items():
+        if version not in ('local','remote'):raise ValueError('invalid conflict version')
+        if any(n not in allowed for n in files):raise ValueError('invalid conflict member')
+        backup=state/'.state-conflicts'/folder/revision(files)/version
+        for name,row in files.items():
+            raw=base64.b64decode(row['data'],validate=True)
+            if sha(raw)!=row['sha256']:raise ValueError('conflict backup hash differs: '+name)
+            path=checked_member(state,backup/name,'conflict backup')
+            path.parent.mkdir(parents=True,exist_ok=True)
+            if path.exists() and path.read_bytes()!=raw:raise ValueError('conflict backup differs')
+            if not path.exists():
+                with os.fdopen(os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'wb') as stream:
+                    stream.write(raw);stream.flush();os.fsync(stream.fileno())
+
 def install(state,incoming,baseline,exact_pr=None):
     state=state_root(state);staged=[]
     if not isinstance(incoming,dict) or incoming.get('version')!=1 or not isinstance(incoming.get('files'),dict):raise ValueError('invalid state manifest')
@@ -195,6 +235,8 @@ def install(state,incoming,baseline,exact_pr=None):
             bool(re.fullmatch(r'(?:github-ci-only|owner-approved-github)-'+re.escape(str(exact_pr)),name))))
     if exact_pr is not None:
         baseline=dict(baseline,files=dict(baseline['files'],**baseline.get('authority',{})))
+    for name in incoming.get('equal_hashes',{}):
+        if not allowed(name):raise ValueError('unsafe equality member: '+name)
     # Revision can be recomputed by a caller staging a new snapshot; bytes and
     # individual hashes are always verified, independent of metadata clocks.
     try:
@@ -206,7 +248,7 @@ def install(state,incoming,baseline,exact_pr=None):
             checked_member(state,path,'state destination')
             # Revalidate these too under the mutex, but do not fsync/replace
             # thousands of identical lastclaim records on every periodic pull.
-            if row==baseline['files'].get(name):
+            if row['sha256']==baseline['files'].get(name,{}).get('sha256'):
                 staged.append((name,None,path));continue
             path.parent.mkdir(parents=True,exist_ok=True)
             fd,tmp=tempfile.mkstemp(prefix='.state-stage-',dir=path.parent)
@@ -218,26 +260,17 @@ def install(state,incoming,baseline,exact_pr=None):
             list(pool.map(sync_stage,(tmp for _,tmp,_ in staged if tmp is not None)))
         with checked_member(state,state/'.claimlock.mutex','state mutex').open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
-            current=snapshot(state,baseline.get('host'));deferred=set();resolved=set()
+            current=snapshot(state,baseline.get('host'));deferred=set();resolved=set();conflict_expected={}
+            previous=transfer_receipt(state)
+            for name in incoming.get('equal_hashes',{}):
+                checked_member(state,state/name,'state equality')
             from pr_lifecycle import save
             for pr,conflict in incoming.get('evidence_conflicts',{}).items():
                 if not re.fullmatch('[0-9]+',pr):raise ValueError('invalid evidence conflict PR')
                 names=evidence_names(pr)
+                conflict_expected.update({n:conflict['versions']['remote'].get(n,{}).get('sha256') for n in names})
                 # Preserve both complete versions before any canonical replacement.
-                for version,files in conflict['versions'].items():
-                    if version not in ('local','remote'):raise ValueError('invalid conflict version')
-                    if any(n not in names for n in files):raise ValueError('invalid conflict member')
-                    backup=state/'.state-conflicts'/('evidence-'+pr)/revision(files)/version
-                    for name,row in files.items():
-                        raw=base64.b64decode(row['data'],validate=True)
-                        if sha(raw)!=row['sha256']:raise ValueError('conflict backup hash differs: '+name)
-                        path=backup/name
-                        checked_member(state,path,'conflict backup')
-                        path.parent.mkdir(parents=True,exist_ok=True)
-                        if path.exists() and path.read_bytes()!=raw:raise ValueError('conflict backup differs')
-                        if not path.exists():
-                            with os.fdopen(os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'wb') as stream:
-                                stream.write(raw);stream.flush();os.fsync(stream.fileno())
+                preserve_versions(state,'evidence-'+pr,conflict['versions'],names)
                 raced=(current.get('custody',{}).get(pr)!=baseline.get('custody',{}).get(pr) or
                        any(current['files'].get(n)!=baseline['files'].get(n) for n in names))
                 winner=conflict['winner'];central=conflict.get('central',{})
@@ -251,9 +284,30 @@ def install(state,incoming,baseline,exact_pr=None):
                     reason='custody/evidence changed during transfer' if raced else conflict['reason'] if winner is None else 'custody/binding resolution did not verify'
                     status='quarantined'
                 else:resolved.update(names);reason=conflict['reason'];status='resolved'
-                alert=dict(version=1,pr=int(pr),status=status,reason=reason,backup='.state-conflicts/evidence-'+pr)
+                pin=current.get('custody',{}).get(pr,{}).get('expected_quarantine')
+                if pin is None:pin=central.get('expected_quarantine')
+                if pin is None and central.get('owner_hold') and not central.get('hold_blocked'):
+                    pin=dict(version=1,pr=pr,basis='central-owner-hold',hold_sha256=central['owner_hold'],
+                             worker_hashes={n:r['sha256'] for n,r in conflict['versions']['local'].items()},
+                             central_hashes={n:r['sha256'] for n,r in conflict['versions']['remote'].items()})
+                active=(status=='quarantined' and not raced and not central.get('hold_blocked') and
+                        isinstance(pin,dict) and pin.get('hold_sha256')==central.get('owner_hold') and
+                        all(pin.get(key)=={n:r['sha256'] for n,r in conflict['versions'][side].items()}
+                            for key,side in (('worker_hashes','local'),('central_hashes','remote'))) and
+                        (baseline.get('host')!='khalidWorks' or current.get('custody',{}).get(pr)==central))
+                alert=dict(version=1,pr=int(pr),status=status,reason=reason,backup='.state-conflicts/evidence-'+pr,
+                           expected_quarantine=pin,expected_active=active)
                 save(checked_member(state,state/('ALERTS-state-evidence-'+pr+'.json'),'evidence alert'),alert)
                 print('STATE-EVIDENCE '+status+': PR #'+pr+' '+reason+'; preserved '+alert['backup'],file=sys.stderr)
+            for name,conflict in incoming.get('record_conflicts',{}).items():
+                if not selected(name) or not two_way(name):raise ValueError('invalid two-way conflict member')
+                if name in incoming['files'] or name in incoming.get('deleted',[]):raise ValueError('quarantined record in install set')
+                preserve_versions(state,'record-'+sha(name.encode()),conflict['versions'],(name,))
+                conflict_expected[name]=conflict['versions']['remote'].get(name,{}).get('sha256')
+                deferred.add(name)
+                alert=dict(version=1,status='quarantined',names=[name],reason='two-way record has no proven common revision/epoch; exact central repair required')
+                save(checked_member(state,state/('ALERTS-state-record-'+sha(name.encode())+'.json'),'record alert'),alert)
+                print('STATE-RECORD quarantined: '+name+'; '+alert['reason'],file=sys.stderr)
             if exact_pr is not None:current=dict(current,files=dict(current['files'],**current.get('authority',{})))
             def owned(name):
                 # A local (including legacy) custody marker cannot veto a
@@ -266,21 +320,58 @@ def install(state,incoming,baseline,exact_pr=None):
             for name,_,path in staged:
                 if name in deferred:continue
                 if name in resolved:continue
+                if (current['files'].get(name,{}).get('sha256')==baseline['files'].get(name,{}).get('sha256')==incoming['files'][name]['sha256']):continue
                 if owned(name):deferred.add(name);continue
                 if current['files'].get(name)!=baseline['files'].get(name):raise ValueError('destination revision changed during transfer: '+name)
             for name in incoming.get('deleted',[]):
+                if not isinstance(name,str) or not allowed(name):raise ValueError('invalid state deletion: '+str(name))
                 if isinstance(name,str) and owned(name):deferred.add(name);continue
                 if not isinstance(name,str) or not allowed(name) or current['files'].get(name)!=baseline['files'].get(name):raise ValueError('invalid/conflicting state deletion: '+str(name))
                 checked_member(state,state/name,'state deletion')
+                # Central absence still wins, but never discard a locally changed
+                # two-way record without a durable content-addressed copy.
+                row=current['files'].get(name)
+                if two_way(name) and row and row['sha256']!=previous.get('received_hashes',{}).get(name):
+                    preserve_versions(state,'deleted-'+sha(name.encode()),dict(local={name:row},remote={}),[name])
             for name,tmp,path in staged:
                 if name not in deferred and tmp is not None:os.replace(tmp,path)
             for name in incoming.get('deleted',[]):
                 if name not in deferred:(state/name).unlink(missing_ok=True)
             changed=any(tmp is not None and name not in deferred for name,tmp,_ in staged) or any(name not in deferred for name in incoming.get('deleted',[]))
             result=snapshot(state) if changed else current
-            if exact_pr is not None:return result
-            save(checked_member(state,state/'state-generation.json','state receipt'),dict(version=1,revision=revision(incoming['files']),installed_revision=result['revision'],received_hashes={n:r['sha256'] for n,r in incoming['files'].items() if n not in deferred},deferred=sorted(deferred)))
-            return result
+            observed=dict(result['files'],**result.get('authority',{}))
+            # For an unresolved conflict this is the observed central version,
+            # not a chosen winner. Its names remain deferred on BOTH receivers.
+            expected=dict(conflict_expected,**{n:r['sha256'] for n,r in incoming['files'].items()})
+            expected.update({n:None for n in incoming.get('deleted',[])})
+            # Equality is a peer observation, rechecked against our baseline and
+            # current bytes. A stale observation cannot resolve an alert.
+            for name,digest in incoming.get('equal_hashes',{}).items():
+                if not allowed(name):raise ValueError('unsafe equality member: '+name)
+                if (baseline['files'].get(name,{}).get('sha256')==digest and
+                        observed.get(name,{}).get('sha256')==digest):expected[name]=digest
+            acknowledged={n for n,digest in expected.items() if n not in deferred and observed.get(n,{}).get('sha256')==digest}
+            for path,alert,names in conflict_alerts(state):
+                if alert.get('status')=='quarantined' and set(names)<=acknowledged:
+                    alert.update(status='resolved',reason='verified matching authority installation or peer equality')
+                    save(path,alert)
+            pending=(set(previous.get('deferred',[]))-acknowledged)|deferred
+            received=dict(previous.get('received_hashes',{}))
+            # None is an acknowledged central absence. Retain it across restarts
+            # so a deleted two-way record cannot later be resurrected.
+            received.update({n:expected[n] for n in acknowledged})
+            receipt=dict(version=1,attempt=uuid.uuid4().hex,revision=revision(incoming['files']),installed_revision=result['revision'],
+                         received_hashes=received,deferred=sorted(pending),
+                         pending_deletions=sorted((set(previous.get('pending_deletions',[]))|set(incoming.get('deleted',[])))-acknowledged),
+                         expected_hashes=expected,installed_hashes=dict({n:r['sha256'] for n,r in observed.items()},
+                             **{n:observed.get(n,{}).get('sha256') for n in expected}))
+            if exact_pr is not None and previous.get('peer'):
+                updates={n:expected[n] for n in acknowledged}
+                receipt['peer']=dict(previous['peer'],deferred=[n for n in previous['peer'].get('deferred',[]) if n not in acknowledged],
+                    expected_hashes=dict(previous['peer'].get('expected_hashes',{}),**updates),
+                    installed_hashes=dict(previous['peer'].get('installed_hashes',{}),**updates))
+            save(checked_member(state,state/'state-generation.json','state receipt'),receipt)
+            return dict(result,reconciliation=receipt)
     finally:
         for _,tmp,_ in staged:
             if tmp is not None:tmp.unlink(missing_ok=True)
@@ -295,11 +386,16 @@ def main():
             fcntl.flock(lock,fcntl.LOCK_EX);Path(rest[0]).write_text(json.dumps(snapshot(state,rest[1] if len(rest)>1 else None)))
     elif op=='install':print(json.dumps(install(state,json.load(sys.stdin),json.loads(Path(rest[0]).read_text()))))
     elif op=='exchange':
-        path=state/'state-generation.json'
         remote=json.load(sys.stdin)
         with (state/'.claimlock.mutex').open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
-            previous=json.loads(path.read_text()).get('received_hashes',{}) if path.exists() else {}
+            history=transfer_receipt(state)
+            previous=history.get('received_hashes',{})
+            # Old receipts retained deferred names but dropped their hashes and
+            # deletion intent. Their current central absence still revokes the
+            # replica; never bootstrap it as a new worker-only publication.
+            retained=set(history.get('pending_deletions',[]))|set(history.get('deferred',[]))
+            previous=dict(previous,**{n:previous.get(n) for n in retained})
             local=snapshot(state,rest[0] if rest else None)
         print(json.dumps(exchange(local,remote,previous,current_heads(local,remote))))
     elif op=='receive':
@@ -312,13 +408,17 @@ def exchange(local,remote,previous=None,heads=None):
     # Guidance and claim/fairness stamps have that single writer, including on
     # the first pull after migrating from tar (no received_hashes exists yet).
     # Only worker evidence/counters need two-way conflict detection.
-    previous=previous or {};pull={};push={};deleted=[];conflicts={};handled=set()
+    previous=previous or {};pull={};push={};deleted=[];conflicts={};records={};handled=set()
+    equal={n:r['sha256'] for n,r in local['files'].items() if r==remote['files'].get(n)}
+    equal.update({n:None for n in previous if selected(n) and n not in local['files'] and n not in remote['files']})
     for pr in {evidence_pr(n) for n in local['files']|remote['files']}-{None}:
         names=evidence_names(pr)
         ours={n:local['files'][n] for n in names if n in local['files']}
         theirs={n:remote['files'][n] for n in names if n in remote['files']}
         if ours==theirs:continue
         claim=remote.get('custody',{}).get(pr,{}).get('claim')
+        if not theirs and any(n in previous for n in names) and not claim:
+            deleted.extend(n for n in names if n in ours);handled.update(names);continue
         # Preserve legacy one-sided publication when there is no competing copy
         # or custody. Any pair conflict is handled together, including sidecars.
         if not (ours and theirs) and not claim:continue
@@ -341,13 +441,13 @@ def exchange(local,remote,previous=None,heads=None):
             if ours['sha256']==prior:pull[name]=row
             elif not two_way(name):pull[name]=row
             elif row['sha256']==prior:push[name]=ours
-            else:raise ValueError('conflicting state revisions; preserve both: '+name)
+            else:records[name]=dict(versions=dict(local={name:ours},remote={name:row}))
         else:pull[name]=row
     for name,row in local['files'].items():
         if name in handled:continue
-        if name not in remote['files'] and previous.get(name)==row['sha256']:
+        if name not in remote['files'] and (not two_way(name) or name in previous):
             deleted.append(name);continue
         if name not in remote['files'] and two_way(name):push[name]=row
-    return dict(pull=dict(version=1,files=pull,deleted=deleted,revision=revision(pull),evidence_conflicts=conflicts),push=dict(version=1,files=push,revision=revision(push),evidence_conflicts=conflicts))
+    return dict(pull=dict(version=1,files=pull,deleted=deleted,revision=revision(pull),evidence_conflicts=conflicts,record_conflicts=records,equal_hashes=equal),push=dict(version=1,files=push,revision=revision(push),evidence_conflicts=conflicts,record_conflicts=records,equal_hashes=equal))
 
 if __name__=='__main__':main()

@@ -126,7 +126,11 @@ def smoke(source,tools,evidence):
         lines=[line[len('SYNC-RESULT: '):] for line in output.decode().splitlines() if line.startswith('SYNC-RESULT: ')]
         if len(lines)!=1:raise ValueError('real cmdlink result writer did not publish one receipt')
         result=json.loads(lines[0])
-        if result['status']!='ok' or result['code_generation']!=pointer['generation']:raise ValueError('real result writer differs from worker generation')
+        if (result['status']!='expected-quarantine' or result.get('transport')!='complete' or result.get('converged') is not False or
+                result.get('unresolved_prs')!=['1726'] or result['code_generation']!=pointer['generation']):
+            raise ValueError('real result writer lost held PR divergence or worker generation')
+        from sync_result import success
+        if not success(result,pointer['generation']) or 'SYNC-VERIFY OK' in output.decode():raise ValueError('held quarantine lost landing exception or certified convergence')
         saved=json.loads((deployment/'runtime/baloot-state/sync-result.json').read_text())
         if saved!=result:raise ValueError('runtime sync receipt differs')
         if (deployment/'current/baloot-autopilot3/baloot-state/sync-result.json').exists():raise ValueError('generation state placeholder was written')
@@ -143,7 +147,33 @@ def smoke(source,tools,evidence):
             if not set(('evidence-1726.md','evidence-1726.md.identity.json'))<=set(transfer['deferred']):raise ValueError('quarantine missing deferred receipt')
             state_assertions[label]=dict(quarantined=True,both_versions_preserved=True,unrelated_pull_and_push=True,receipt=transfer)
         if not (central/'ESCALATE-1726.owner-hold').is_file() or (worker_state/'ESCALATE-1726.owner-hold').exists():raise ValueError('owner hold custody changed')
-        summary=dict(status='PASS',state_exchange=state_assertions,layout='production bootstrap: live/current/generation, four companion aliases, runtime binds',
+        # Consume the real delivered result through the production landing wait.
+        # A repeated exchange must keep its immutable exception across restarts.
+        queue=host/'commands';out=queue/('ap3-land-'+identity+'.out')
+        for attempt in range(2):
+            if attempt:
+                repeated=command(['bash','-c',script],env=env,timeout=180)
+                result=json.loads(next(line[len('SYNC-RESULT: '):] for line in repeated.decode().splitlines() if line.startswith('SYNC-RESULT: ')))
+                if result.get('expected_quarantines')!=saved.get('expected_quarantines'):raise ValueError('held pin was not durable')
+                output=repeated
+            land.save(deployment/'sync-required.json',dict(generation=identity))
+            out.write_bytes(output)
+            verified=land.wait_sync(deployment,identity,queue,1)
+            if verified['status']!='expected-quarantine' or verified['converged'] is not False:raise ValueError('landing lost quarantine distinction')
+        # A NEW undecidable conflict is never covered by the old owner hold.
+        (worker_state/'fixcount-1728').write_text('99')
+        (central/'fixcount-1728').write_text('1')
+        unexpected=command(['bash','-c',script],env=env,timeout=180)
+        bad=json.loads(next(line[len('SYNC-RESULT: '):] for line in unexpected.decode().splitlines() if line.startswith('SYNC-RESULT: ')))
+        if bad['status']!='deferred' or success(bad,pointer['generation']) or 'SYNC-VERIFY OK' in unexpected.decode():raise ValueError('unexpected divergence certified')
+        land.save(deployment/'sync-required.json',dict(generation=identity));out.write_bytes(unexpected)
+        try:land.wait_sync(deployment,identity,queue,1)
+        except ValueError as error:
+            if not str(error).startswith('CRIT'):raise
+            refusal=str(error)
+        else:raise ValueError('unexpected divergence did not fence landing')
+        if not (deployment/'sync-required.json').exists():raise ValueError('unexpected divergence lost fence')
+        summary=dict(status='PASS',held_landing_verified=True,repeated_held_landing_verified=True,unexpected_divergence=dict(result=bad,refusal=refusal,fence_retained=True),state_exchange=state_assertions,layout='production bootstrap: live/current/generation, four companion aliases, runtime binds',
                      generation=identity,worker=pointer,archive_sha256=hashlib.sha256(archive).hexdigest(),result=saved,
                      output=output.decode(),wire_members=len(manifest),wire_types=sorted({m['type'] for m in manifest.values()}),qualified_bytes_verified=True,owner_release_identity_verified=True,real_shell_functions=['ap3_sync_code','ap3_state_sync','ap3_sync_result'],network=False)
         land.save(evidence/'sync-smoke.json',summary)

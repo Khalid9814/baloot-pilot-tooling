@@ -18,10 +18,13 @@ if __name__ == '__main__':
         _ap3_fence(__file__)
 import glob, os, re, subprocess, sys, time
 import json
+import hashlib
+import uuid
 import shlex
 import tempfile
 import importlib.util
 import signal
+import math
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -39,6 +42,43 @@ HEALTH_GUARDS = {'host-deps':25, 'lessons-text':3, 'ledger-chain':65,
                  'enforcement-health':3, 'agreement-health':3,
                  'unread-results':3, 'nochange-telemetry':65}  # total 167 s
 BREACH_CRIT_COUNT = 3  # tolerate two transient stalls; persistent blindness escalates on tick three
+RECOVERY_STARTUP_GRACE_S = 300
+
+
+def recovery_start_marker(state):
+    """Use the pinned install receipt; unlanded callers retain first submission."""
+    generation = os.environ.get('AP3_LANDED_GENERATION')
+    deployment = os.environ.get('AP3_DEPLOYMENT')
+    if generation or deployment:
+        if not deployment or not re.fullmatch('[0-9a-f]{64}', generation or ''):
+            raise ValueError('invalid recovery install marker identity')
+        return Path(deployment)/'receipts'/(generation+'.json'), 'landed_at'
+    return Path(state)/'health-recovery-submitted.json', 'submitted_at'
+
+
+def recovery_submitted(state):
+    # watchdog.sh holds its exclusive lock and calls this BEFORE systemd-run.
+    # An installed receipt is already durable. Never renew grace on retries or
+    # replace corrupt evidence; the reader reports that observation as unknown.
+    path, field = recovery_start_marker(state)
+    if field == 'submitted_at' and not path.exists() and not path.is_symlink():
+        from pr_lifecycle import save
+        save(path, {field: time.time()}, durable=True)
+
+
+def recovery_unobserved(state, now):
+    try:
+        path, field = recovery_start_marker(state)
+        if path.is_symlink():
+            raise ValueError('symlinked recovery startup marker')
+        started = json.loads(path.read_text())[field]
+        if (type(started) not in (int, float) or not 0 < started <= now or
+                not math.isfinite(started)):
+            raise ValueError('invalid recovery startup timestamp')
+        severity = 'WARN' if now-started < RECOVERY_STARTUP_GRACE_S else 'CRIT'
+        return severity, 'recovery not yet observed; local enforcement checks continue'
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return 'CRIT', 'recovery not yet observed; startup marker missing or unreadable; local enforcement checks continue'
 
 
 class ObservationDeadline(BaseException):
@@ -101,6 +141,187 @@ def deadline_alert(history, key, error, elapsed, guard):
             f'infrastructure observation deadline breach: {key}; duration={elapsed:.3f}s; '
             f'guard={guard:g}s; consecutive={count}/{BREACH_CRIT_COUNT}; '
             f'{type(error).__name__}: {str(error)[:160]}')
+
+
+def selftest_record(state):
+    path = Path(state)/'selftest-receipts.json'
+    row = json.loads(path.read_text()) if path.exists() else {}
+    if not isinstance(row, dict):
+        raise ValueError('malformed selftest receipts')
+    for key in ('attempt', 'completion', 'last_pass', 'submit_failure', 'failure'):
+        if key not in row:
+            continue
+        item = row[key]
+        if (not isinstance(item, dict) or type(item.get('at')) not in (int, float) or
+                not 0 <= item['at'] <= time.time()+60 or
+                not re.fullmatch('[0-9a-f]{64}', item.get('generation', ''))):
+            raise ValueError('malformed selftest '+key)
+        if key in ('attempt', 'completion', 'last_pass'):
+            if not all(isinstance(item.get(k), str) and item[k] for k in ('id', 'log')):
+                raise ValueError('malformed selftest '+key)
+    return row
+
+
+def selftest_due(state, generation, now):
+    row = selftest_record(state)
+    attempt, done, passed = (row.get(k, {}) for k in ('attempt', 'completion', 'last_pass'))
+    if attempt and attempt.get('id') != done.get('id'):
+        return now-attempt['at'] >= 1900  # beyond both child and service guards
+    if passed and not selftest_alerts(state, now, generation, scheduling=True):
+        return False
+    latest = max((r['at'] for r in (done, row.get('submit_failure', {}))
+                  if r and r['generation'] == generation), default=0)
+    return not latest or now-latest >= 1800
+
+
+def selftest_transition(state, action, rc=None, now=None):
+    from primary_evidence import tooling_generation
+    from pr_lifecycle import save
+    state = Path(state); now = now if now is not None else time.time()
+    generation = tooling_generation()
+    if action in ('finish', 'submit-failed') and (type(rc) is not int or not 0 <= rc <= 255):
+        raise ValueError('selftest return code required')
+    row = selftest_record(state)
+    if action == 'due':
+        return 0 if selftest_due(state, generation, now) else 1
+    if action == 'begin':
+        old = row.get('attempt')
+        if old and old.get('id') != row.get('completion', {}).get('id'):
+            row['failure'] = dict(old, reason='abandoned attempt; log='+old['log'])
+        ident = uuid.uuid4().hex
+        logs = state/'selftest-runs'; logs.mkdir(exist_ok=True)
+        row['attempt'] = dict(id=ident, at=now, generation=generation,
+                              log='selftest-runs/'+ident+'.log')
+        row.pop('submit_failure', None)
+        save(logs/(ident+'.json'), row['attempt'], durable=True)
+        save(state/'selftest-receipts.json', row, durable=True)
+        print(state/row['attempt']['log'])
+        return 0
+    if action == 'submit-failed':
+        if not selftest_due(state, generation, now):
+            return 3
+        row['submit_failure'] = dict(at=now, generation=generation, rc=rc)
+        row['failure'] = dict(row['submit_failure'], reason='submission failed; retry within 30 min')
+    elif action == 'finish':
+        attempt = row['attempt']
+        log = state/attempt['log']
+        if log.is_symlink() or not log.is_file():
+            raise ValueError('selftest log missing')
+        if generation != attempt['generation']:
+            rc = 125
+        done = dict(attempt, at=now, rc=rc, log_sha256=hashlib.sha256(log.read_bytes()).hexdigest())
+        row['completion'] = done
+        save(state/'selftest-runs'/(attempt['id']+'.json'), done, durable=True)
+        if rc == 0:
+            row['last_pass'] = done
+            row.pop('failure', None)
+        else:
+            row['failure'] = dict(done, reason=f'FAILED rc={rc}; log='+attempt['log'])
+    else:
+        raise ValueError('unknown selftest transition')
+    save(state/'selftest-receipts.json', row, durable=True)
+    return rc if action == 'finish' else 0
+
+
+def selftest_alerts(state, now, generation=None, *, scheduling=False):
+    try:
+        if generation is None:
+            from primary_evidence import tooling_generation
+            generation = tooling_generation()
+        row = selftest_record(state)
+        attempt, done, passed = (row.get(k, {}) for k in ('attempt', 'completion', 'last_pass'))
+        problem = ''
+        if row.get('failure'):
+            problem = row['failure']['reason']
+        elif row.get('submit_failure'):
+            problem = 'submission failed; retry within 30 min'
+        elif attempt and attempt.get('id') != done.get('id'):
+            problem = ('abandoned' if now-attempt['at'] >= 1900 else 'running; PASS pending')
+        elif done and done.get('rc') != 0:
+            problem = f"FAILED rc={done.get('rc')}; log={done.get('log')}"
+        elif not passed:
+            problem = 'no verified PASS or launch receipt'
+        elif passed['generation'] != generation:
+            problem = 'source generation changed since last PASS'
+        elif now-passed['at'] >= 6*3600:
+            problem = 'last PASS stale (over 6 hours)'
+        else:
+            log = Path(state)/passed['log']
+            if (log.is_symlink() or hashlib.sha256(log.read_bytes()).hexdigest() != passed['log_sha256']):
+                problem = 'PASS log changed or missing'
+        # A new run never clears the preceding failed/unknown-generation result.
+        if problem:
+            severity = 'WARN' if problem == 'running; PASS pending' and not done else 'CRIT'
+            return {'selftest': (severity, 'pilot self-test '+problem+'; same-generation PASS required')}
+        return {}
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        if scheduling:
+            raise
+        return {'selftest': ('CRIT', 'pilot self-test observation unknown: '+str(error)[:200])}
+
+
+def blocker_alerts(state, now):
+    path = Path(state)/'merge-blockers.json'
+    if not path.exists():
+        return {}
+    try:
+        stages = json.loads(path.read_text())
+        alerts = {}
+        for stage, rows in stages.items():
+            for row in rows:
+                age = now-row['first_seen']
+                stale = now-row['last_seen'] > 1200
+                if age < 300 and not stale:
+                    continue
+                status = 'unknown (observation stale)' if stale else row['status']
+                severity = 'CRIT' if age >= 900 and row['status'] != 'inhibited' else 'WARN'
+                key = f"merge-blocker-{stage}-{row.get('pr') or 'queue'}"
+                alerts[key] = (severity, f"merge {stage} pr={row.get('pr')} head={row.get('head')}: "
+                    f"{row['reason_code']}; dependency={row['dependency']}; {status}; "
+                    f"first_seen={row['first_seen']}; last_seen={row['last_seen']}; {row.get('detail','')[:300]}")
+        return alerts
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        return {'merge-blockers': ('CRIT', 'merge blocker observation unreadable: '+str(error)[:160])}
+
+
+def recovery_alerts(state, now):
+    """Separate service budget: recovery may read GitHub and mutate custody."""
+    from isolation_escalations import reconcile
+    from primary_evidence import reconcile as primary_reconcile
+    alerts = reconcile(Path(state), now)
+    alerts.update(primary_reconcile(Path(state), now))
+    return alerts
+
+
+class ObservationResult(dict):
+    def __init__(self):
+        super().__init__()
+        self.outcomes = {}
+
+
+def cached_observation(state, source, reader, now):
+    """Only a complete positive observation replaces this source's incidents."""
+    from pr_lifecycle import save
+    root = Path(state)/'health-observations'; root.mkdir(exist_ok=True)
+    path = root/(source+'.json')
+    rows = reader()
+    save(path, dict(outcome='healthy' if not rows else 'alert', observed=now, alerts=rows), durable=True)
+    return rows
+
+
+def previous_observation(state, source):
+    path = Path(state)/'health-observations'/(source+'.json')
+    if not path.exists():
+        return {}
+    try:
+        row = json.loads(path.read_text())
+        rows = row['alerts']
+        if not isinstance(rows, dict) or any(not isinstance(v, (tuple, list)) or len(v) != 2 or
+                v[0] not in ('WARN', 'CRIT') or not isinstance(v[1], str) for v in rows.values()):
+            raise ValueError('malformed saved observation')
+        return rows
+    except (OSError,ValueError,KeyError,TypeError):
+        return {'health-observation-state-'+source: ('CRIT','saved health observation unreadable: '+source)}
 
 
 def expected_deps():
@@ -234,13 +455,20 @@ def persisted_alert(path):
 
 
 def plan_alerts(state,plan=None):
-    import json
-    from pathlib import Path
     root=Path(state);plan=Path(plan or TASKS+'/master-plan.json')
-    from isolation_escalations import reconcile
-    alerts=reconcile(root,time.time())
-    from primary_evidence import reconcile as reconcile_primary_evidence
-    alerts.update(reconcile_primary_evidence(root,time.time()))
+    alerts={}
+    recovery=root/'health-recovery.json'
+    try:
+        if recovery.is_symlink():
+            raise ValueError('symlinked recovery receipt')
+        report=json.loads(recovery.read_text())
+        alerts.update(report['alerts'])
+        if time.time()-report['observed']>1200:
+            alerts['health-recovery']=('WARN','recovery observation stale; local enforcement checks continue')
+    except FileNotFoundError:
+        alerts['health-recovery']=recovery_unobserved(root, time.time())
+    except (OSError,ValueError,KeyError,TypeError,RecursionError):
+        alerts['health-recovery']=('CRIT','recovery observation unreadable; local enforcement checks continue')
     from plan_inputs import quarantine_alerts
     alerts.update(quarantine_alerts(root))
     override=root/'plan-start-override-status.json'
@@ -375,25 +603,33 @@ def check(now=None,publish=None,*,state=None):
         return wait_alerts(state,now)
     readers = [
         ('host-deps',deps),('lessons-text',lambda:lessons_alerts(A+'/rules/standing-lessons.md')),
-        ('ledger-chain',ledger_alerts),('enforcement-health',lambda:plan_alerts(state)),
+        ('ledger-chain',ledger_alerts),('enforcement-health',lambda:{**plan_alerts(state), **selftest_alerts(state,now), **blocker_alerts(state,now)}),
         ('agreement-health',agreements),('unread-results',lambda:results_alerts(TASKS,state+'/sup-results-seen')),
         ('nochange-telemetry',lambda:nochange_alerts([A+'/baloot-log.txt',state+'/sknana-log.txt'],datetime.fromtimestamp(now,timezone.utc),state=state))
     ]
     history = DeadlineHistory(Path(state)/'health-deadlines.json')
-    result = {}
+    result = ObservationResult()
     if history.corrupt:
         result['health-deadline-state'] = ('CRIT', 'health deadline streak state unreadable or malformed; reset')
     for key, reader in readers:
         started = time.monotonic()
         try:
             with observation_deadline(HEALTH_GUARDS[key]):
-                result.update(reader())
+                rows = cached_observation(state,key,reader,now)
+                result.update(rows)
         except (ObservationDeadline, subprocess.TimeoutExpired, TimeoutError) as error:
-            result[key] = deadline_alert(history, key, error, time.monotonic()-started, HEALTH_GUARDS[key])
+            result.outcomes[key] = 'unknown'
+            prior = previous_observation(state,key)
+            result.update(prior)
+            result[key+'-observation' if key in prior else key] = deadline_alert(history, key, error, time.monotonic()-started, HEALTH_GUARDS[key])
         except Exception as error:
+            result.outcomes[key] = 'unknown'
+            prior = previous_observation(state,key)
+            result.update(prior)
             history.finish(key, False)
-            result[key] = ('CRIT', f'health observation failed: {type(error).__name__}: {error}')
+            result[key+'-observation' if key in prior else key] = ('CRIT', f'health observation failed: {type(error).__name__}: {error}')
         else:
+            result.outcomes[key] = 'alert' if rows else 'healthy'
             history.finish(key, False)
         if publish:
             publish(dict(result))
@@ -415,6 +651,37 @@ def landed_alerts(deployment=None,tooling=None,live=None):
         return {'landed-generation':('CRIT','live/tooling generation mismatch: '+str(error)[:300])}
 
 
-if __name__ == "__main__":
-    for k, (sev, msg) in sorted(check().items()):
+def main():
+    import argparse
+    p = argparse.ArgumentParser()
+    p.add_argument('--state', default=S)
+    p.add_argument('--recover', action='store_true')
+    p.add_argument('--recovery-submitted', action='store_true')
+    p.add_argument('--selftest', choices=['due', 'begin', 'finish', 'submit-failed', 'health'])
+    p.add_argument('--rc', type=int)
+    a = p.parse_args()
+    if a.recovery_submitted:
+        recovery_submitted(a.state)
+        return 0
+    if a.selftest and a.selftest != 'health':
+        try:
+            return selftest_transition(a.state, a.selftest, a.rc)
+        except Exception as error:  # Scheduling exceptions must never share "not due" rc=1.
+            if a.selftest not in ('due', 'begin'):
+                raise
+            print(f'selftest scheduling unknown: {error}', file=sys.stderr)
+            return 2
+    if a.recover:
+        from pr_lifecycle import save
+        with observation_deadline(55):
+            rows = recovery_alerts(a.state, time.time())
+        save(Path(a.state)/'health-recovery.json', dict(observed=time.time(), alerts=rows), durable=True)
+        return 0
+    rows = selftest_alerts(a.state, time.time()) if a.selftest else check(state=a.state)
+    for k, (sev, msg) in sorted(rows.items()):
         print(f"{sev} {k}: {msg}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

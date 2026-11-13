@@ -9,6 +9,7 @@ if __name__ == '__main__':
         _ap3_fence(__file__)
 import json
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from packet_fields import POSITION_KEYS, validate_position, pilot_branches
@@ -16,13 +17,46 @@ from packet_fields import POSITION_KEYS, validate_position, pilot_branches
 MAX_ROUNDS = 5
 REVISION_ATTESTATION = 'revised from shared inputs and both previous positions; I have not read any packet'
 NONE = {'none', '[]', 'no', 'لا يوجد'}
-CONVERGENCE_PROTOCOL = 'explicit-adoption-v1'
+NESTED_PROTOCOL = 'explicit-adoption-v1'
+CONVERGENCE_PROTOCOL = 'explicit-adoption-v2'
 # Treat a whole instruction-bearing field as binding: do not guess which
 # substrings are executable commands or which library receipts are optional.
 BINDING_KEYS = ('EXPECTED_FILES', 'README_IMPACT', 'LIBRARY_ADMISSION',
                 'SAFETY_CHECK', 'VERIFICATION', 'MERGE_POLICY', 'NEXT_TASK', 'MEASURED_SIZE')
 PROSE_KEYS = tuple(key for key in POSITION_KEYS if key not in BINDING_KEYS)
 PILOT_BINDING_KEYS = ('BASE_BRANCH', 'WORK_BRANCH')
+
+
+@dataclass(frozen=True)
+class AuthorityContext:
+    """Every production/replay entry must supply the same owner authority."""
+    slice_intent: dict
+    base: str
+    owner: object
+
+    def __post_init__(self):
+        if self.owner is None or not callable(getattr(self.owner, 'blocks', None)):
+            raise ValueError('explicit agreement authority context requires owner')
+        if not re.fullmatch(r'[0-9a-f]{40}', self.base):
+            raise ValueError('agreement authority requires a full base identity')
+
+    def scope(self):
+        from plan_scope import effective_expected_files
+        return effective_expected_files(self.slice_intent, self.owner)
+
+    def validate_scope(self, directory):
+        import packet_agreement as pa
+        scope = self.scope()
+        pa.require(not scope['error'], scope['error'] or 'scope authority refused')
+        recorded = pa.document(Path(directory)/'agreement.md')[0].get('plan_scope')
+        pa.require((recorded is None and not scope['evidence_url']) or recorded == scope,
+                   'agreement plan-scope receipt differs from current owner decision')
+        return scope
+
+
+def position_layout(number):
+    return dict(version=1, protocol=CONVERGENCE_PROTOCOL, round=number,
+                positions={agent: '.' if number == 1 else agent.lower() for agent in ('Codex', 'Claude')})
 
 
 def normalized(body, scope, legacy=False):
@@ -73,10 +107,46 @@ def check_revision(metadata, body, context, agent):
 
 
 def position_directory(directory, agent, number):
-    """Resolve revision artifacts, retaining compatibility with flat old rounds."""
+    """One versioned locator for launch, finalization, review and sealed replay.
+
+    Historical unversioned debates are flat; adoption v1 revisions are nested.
+    New v2 rounds declare their layout before either launcher executes. Never
+    select a different contract merely because an unexpected path exists.
+    """
     directory = Path(directory)
-    nested = directory/agent.lower()
-    return nested if number > 1 and nested.exists() else directory
+    agent = {'codex': 'Codex', 'claude': 'Claude'}.get(agent.lower())
+    if agent is None or type(number) is not int or not 1 <= number <= MAX_ROUNDS:
+        raise ValueError('invalid position agent/round')
+    root = directory.parent if directory.name == f'round-{number}' else directory
+    audit = root/'debate.json'
+    if directory.is_symlink() or root.is_symlink() or audit.is_symlink():
+        raise ValueError('symlinked position layout')
+    protocol = json.loads(audit.read_text()).get('protocol') if audit.exists() else None
+    if protocol not in (None, NESTED_PROTOCOL, CONVERGENCE_PROTOCOL):
+        raise ValueError('unknown debate protocol')
+    manifest = directory/'position-layout.json'
+    if manifest.is_symlink():
+        raise ValueError('symlinked position layout')
+    if manifest.exists():
+        declared = json.loads(manifest.read_text())
+        if (not isinstance(declared, dict) or type(declared.get('version')) is not int or
+                type(declared.get('round')) is not int or declared != position_layout(number) or
+                audit.exists() and protocol != CONVERGENCE_PROTOCOL):
+            raise ValueError('position layout manifest differs from protocol')
+        nested = number > 1
+    else:
+        if protocol == CONVERGENCE_PROTOCOL or number > 1 and not audit.exists():
+            raise ValueError('missing versioned position layout')
+        nested = number > 1 and protocol == NESTED_PROTOCOL
+    for author in ('codex', 'claude'):
+        wrong = ([directory/(author+'-position.md'), directory/(author+'-isolation'),
+                  directory/(author+'-launcher.log')] if nested else [directory/author])
+        if any(p.exists() or p.is_symlink() for p in wrong):
+            raise ValueError('mixed/unexpected position layout')
+    work = directory/agent.lower() if nested else directory
+    if directory.is_symlink() or work.is_symlink():
+        raise ValueError('symlinked position layout')
+    return work
 
 
 def proposal(s, scope, body, base, inputs, legacy=False):
@@ -132,13 +202,16 @@ def selection(owner, sid, directory):
     return dict(**evidence, choice=pair[3], packet_sha256=sha(directory/('owner-'+pair[3]+'.md')))
 
 
-def verify_audit(directory, sid, base, scope, final, owner=None):
+def verify_audit(directory, sid, base, scope, final, owner):
     """Replay every round's receipts/context/hashes at admission and on resume."""
     import packet_agreement as pa
     from agreement_producer import position_checks
     directory = Path(directory)
     audit = json.loads((directory/'debate.json').read_text())
-    pa.require(audit.get('protocol') in (None, CONVERGENCE_PROTOCOL), 'unknown debate protocol')
+    authority = AuthorityContext(audit['slice'], base, owner)
+    pa.require(audit['slice']['slice_id'] == sid and authority.scope() == scope and not scope['error'],
+               'debate authority context differs')
+    pa.require(audit.get('protocol') in (None, NESTED_PROTOCOL, CONVERGENCE_PROTOCOL), 'unknown debate protocol')
     legacy = audit.get('protocol') is None
     rows = audit['rounds']
     pa.require(1 <= len(rows) <= MAX_ROUNDS, 'invalid debate round count')

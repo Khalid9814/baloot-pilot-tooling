@@ -79,6 +79,8 @@ class Helpers(unittest.TestCase):
             protected = pilot/'baloot-state/unpushed-work.md'; protected.write_text('SENTINEL\n')
             (selected/'history.txt').write_text('')
             (pilot/'sup/digest.sh').write_text((ROOT/'sup/digest.sh').read_text())
+            from sup.tests.health_fixture import install_health
+            install_health(pilot)
             (pilot/'sup/lost-work.py').write_text((ROOT/'sup/lost-work.py').read_text().replace('/home/khalid/work/baloot-autopilot3', str(pilot)))
             executable(root/'bin/gh', 'exit 0')
             env = dict(os.environ, DIGEST_STATE=str(selected/'state'), DIGEST_LOG=str(selected/'history.txt'),

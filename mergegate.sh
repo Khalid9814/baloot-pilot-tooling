@@ -211,7 +211,8 @@ merge_gate() { # pr branch
         log "PR #$pr gate: bot findings on ${GATE_SHA:0:8} are P2-only after 3+ rounds; deferred to follow-up and resolved (owner rule)"
       else
         { echo "The Codex bot reported findings on head $GATE_SHA (SUPERVISOR_RULES section 4 item 2). Fix them; the review threads hold the details."; } > "$W/bot-findings.txt"
-        send_back review "$W/bot-findings.txt"; return 2
+        send_back review "$W/bot-findings.txt" "$GATE_SHA" || return $?
+        return 2
       fi ;;
   esac
   # 4. (Aqar-only, removed for Baloot by the supervisor 2026-11-07) Aqar's owner decision 2026-11-04 blocks merges on its NIGHTLY

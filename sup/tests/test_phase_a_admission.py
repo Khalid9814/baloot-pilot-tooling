@@ -27,7 +27,13 @@ class PhaseA(Prep):
         script = functions + r'''
 LA_TC=TASK; LA_ARCH="$CASE/archive"; LA_NEW=""; ISOLATION_FLOW=prep-fix
 claim_fence(){ :; }
-la_archive(){ cp ".autopilot/$LA_TC-libadmit.md" "$LA_ARCH/$LA_TC/latest.md"; echo archived >> "$W/events"; }
+la_archive(){
+  [ "$MODE" != archive-fail ] || return 1
+  cp ".autopilot/$LA_TC-libadmit.md" "$LA_ARCH/$LA_TC/latest.md"
+  [ "$MODE" != archive-tamper ] || echo tampered >> "$LA_ARCH/$LA_TC/latest.md"
+  echo archived >> "$W/events"
+}
+nochange_verdict_round(){ echo CHARGED >> "$W/round-charges"; return 92; }
 fix_escalate(){ echo "STOP $*"; exit 0; }
 codex_run(){
   [ "$ISOLATION_FLOW" = prep-library ] || return 91
@@ -40,7 +46,7 @@ import hashlib, json, sys
 from pathlib import Path
 path = Path('.autopilot/TASK-libadmit.md')
 mode = sys.argv[2]
-if mode == 'append':
+if mode in ('append', 'archive-fail', 'archive-tamper'):
     with path.open('ab') as stream:
         stream.write(b'LIBRARY_ADMISSION: parsing | Python@3.12 | json.load | installed docs | source\n')
 if mode == 'missing':
@@ -48,8 +54,9 @@ if mode == 'missing':
 elif mode == 'dependency':
     Path(sys.argv[1]).write_text('STATE: DEPENDENCY_REQUEST\n')
 else:
-    receipt = dict(verdict='ADMITTED', paths=[str(path)] if mode == 'append' else [],
+    receipt = dict(verdict='ADMITTED', paths=[str(path)] if mode in ('append', 'archive-fail', 'archive-tamper') else [],
                    admission_sha256=hashlib.sha256(path.read_bytes()).hexdigest(), reason='Existing entries cover writer')
+    if mode.startswith('verdict-'): receipt['verdict'] = mode[len('verdict-'):]
     if mode == 'bad-sha': receipt['admission_sha256'] = '0'*64
     if mode == 'bad-paths': receipt['paths'] = ['.autopilot/round-verdict.json']
     if mode == 'old-contract':
@@ -94,6 +101,24 @@ writer_admission_after || exit 24
         p = self.run_writer()
         self.assertEqual(p.returncode, 23, p.stdout+p.stderr)
         self.assertNotIn('WRITER', p.stdout)
+
+    def test_archive_failure_or_changed_archive_prevents_writer_without_round_charge(self):
+        for mode in ('archive-fail', 'archive-tamper'):
+            with self.subTest(mode=mode):
+                self.admission.write_bytes(self.original)
+                (self.root/'archive/TASK/latest.md').write_bytes(self.original)
+                p = self.run_writer(mode)
+                self.assertEqual(p.returncode, 23, p.stdout+p.stderr)
+                self.assertNotIn('WRITER', p.stdout)
+                self.assertFalse((self.root/'work/round-charges').exists())
+
+    def test_implementation_verdicts_never_authorize_admission_or_charge_round(self):
+        for verdict in ('CHANGED', 'MAIN_DEFECT', 'STALE', 'LIBRARY_ADMISSION_MISSING'):
+            with self.subTest(verdict=verdict):
+                p = self.run_writer('verdict-'+verdict)
+                self.assertEqual(p.returncode, 23, p.stdout+p.stderr)
+                self.assertNotIn('WRITER', p.stdout)
+                self.assertFalse((self.root/'work/round-charges').exists())
 
     def test_append_archived_before_writer_and_frozen_mutation_stops(self):
         p = self.run_writer('append', after='echo changed >> .autopilot/TASK-libadmit.md\nwriter_admission_after || exit 24\n')

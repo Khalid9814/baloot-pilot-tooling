@@ -59,7 +59,7 @@ class IsolationEscalations(unittest.TestCase):
     def test_health_tick_closes_superseded_with_verified_evidence_and_logs_it_once(self):
         later = self.later()
         verify(later)  # the fixture goes through the production verifier
-        health.plan_alerts(self.state, self.root/'missing-plan')
+        health.recovery_alerts(self.state, 1794528000)
         self.assertFalse(self.path.exists())
         handled = list(self.state.glob(self.path.name+'.handled-superseded-*'))
         self.assertEqual(len(handled), 1)

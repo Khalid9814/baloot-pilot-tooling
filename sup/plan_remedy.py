@@ -17,6 +17,7 @@ if __name__ == '__main__':
 import argparse
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from dataclasses import dataclass
 import fcntl
 import hashlib
 import json
@@ -42,6 +43,34 @@ STARVATION_SECONDS = 3600
 AGREEMENT_TOOLING = ('agreement-producer.py', 'agreement_producer.py',
                      'packet-position.py', 'isolate.py', 'isolation_audit.py', 'isolation_strace.py',
                      'packet_agreement.py', 'agreement_debate.py')
+
+
+@dataclass(frozen=True)
+class RequestState:
+    transition: str | None
+    completion_criteria: str
+    next_state: str = 'RERUN_CHOOSER'
+
+
+# The chooser constructs requests through packet_request; the remedy dispatches
+# this same algebra. Every transition has an explicit supervisor recovery exit.
+REQUEST_STATES = {
+    'MATERIALIZE': RequestState(None, 'Retain the exact plan-referenced original candidate and source proof at the bound packet path; rerun chooser, then obtain agreement.'),
+    'REMEASURE': RequestState(None, 'Measure scope at current origin/main; obtain reviewed scope resolution and any required owner authority, then renew agreement and dry-run.'),
+    'PLAN_FIX': RequestState(None, 'Install an authorized reviewed effective-plan correction for the bound slice; keep adopted plan bytes immutable, then rerun chooser.'),
+    'WRITE': RequestState('AGREEMENT', 'Retain the bound invalid existing packet for review; obtain a new revision through source-backed agreement, then rerun chooser. Existing bytes must not be silently overwritten.'),
+    'AMEND': RequestState('AGREEMENT', 'Retain the bound original; resolve the amendment against the effective plan and obtain a new agreed revision, then rerun chooser.'),
+    'AGREEMENT': RequestState('AGREEMENT', 'Resolve the bound agreement inputs or outstanding owner decision through verified authority; resume agreement, then rerun chooser.'),
+    'REWRITE': RequestState('REWRITE', 'Review the bound administrative mismatch; retain the original and obtain a corrected agreed revision or authorized scope resolution, then renew dry-run and rerun chooser.'),
+    'DRY_RUN': RequestState('DRY_RUN', 'Inspect the bound dry-run refusal and retained evidence; obtain reviewed scope resolution and any required canonical owner authority for gaps, renew agreement and dry-run, then rerun chooser. Never infer approval from a refusal.'),
+}
+UNKNOWN_REQUEST = RequestState(None, 'Review the bound unknown request against the chooser/remedy protocol; install a reviewed protocol correction, then rerun chooser.')
+
+
+def packet_request(request, **fields):
+    # Fail at emission if a future chooser state lacks a declared consumer.
+    REQUEST_STATES[request]
+    return dict(request=request, **fields)
 
 
 def digest(value):
@@ -204,7 +233,7 @@ def agreement_error(previous):
 
 
 def packet_path(state, s, request, *, allow_absent=False):
-    source = s.get('packet_source', 'baloot-state/plan-packets/'+s['slice_id']+'.md')
+    source = s.get('packet_source') or 'baloot-state/plan-packets/'+s['slice_id']+'.md'
     if not isinstance(source, str) or not source.startswith('baloot-state/'):
         raise ValueError('packet source outside state')
     relative = Path(source[len('baloot-state/'):])
@@ -214,7 +243,7 @@ def packet_path(state, s, request, *, allow_absent=False):
     absent = allow_absent and not os.path.lexists(path)
     if path.resolve() != path.absolute() or (not path.is_file() and not absent):
         raise ValueError('packet must be a regular non-symlink state file')
-    if Path(request['packet']).absolute() != path.absolute():
+    if Path(request.get('packet', path)).absolute() != path.absolute():
         raise ValueError('request packet differs from effective plan')
     return path
 
@@ -270,20 +299,39 @@ def run_child(command, env, fd, root, sid, timeout):
     return rc
 
 
-def supervisor_wait(state, s, request, reason=None):
-    """A non-executing request has an owner and observable completion criteria."""
-    criteria = {
-        'MATERIALIZE': 'Retain the exact plan-referenced original candidate and source proof at the requested packet path; rerun chooser, then obtain agreement.',
-        'REMEASURE': 'Measure scope at current origin/main; obtain reviewed scope resolution and any required owner authority, then renew agreement and dry-run.',
-        'PLAN_FIX': 'Install an authorized reviewed effective-plan correction; keep adopted plan bytes immutable, then rerun chooser.',
-        'WRITE': 'Retain the invalid existing packet for review; obtain a replacement through source-backed agreement, then rerun chooser. Existing bytes must not be silently overwritten.',
-    }
-    directory=state/'plan-remedy-waits';directory.mkdir(exist_ok=True)
-    row=dict(version=1, status='WAITING_SUPERVISOR', owner='supervisor',
-             slice_id=s['slice_id'], request=request['request'],
-             reason=reason or request.get('why',''), packet=request.get('packet'),
-             effective_slice_sha256=digest(s), completion_criteria=criteria[request['request']])
-    atomic_json(directory/(s['slice_id']+'.json'), row)
+def supervisor_wait(state, s, request, reason=None, *, binding=None):
+    """One deduplicated supervisor task bound to exact request/plan/packet inputs."""
+    spec = REQUEST_STATES.get(request['request'], UNKNOWN_REQUEST)
+    packet_sha256, packet_problem = None, None
+    packet = request.get('packet')
+    try:
+        path = packet_path(state, s, request, allow_absent=True)
+        packet = str(path)
+        if path.exists():
+            packet_sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
+    except (OSError, ValueError, KeyError) as error:
+        packet_problem = str(error)
+    directory = state/'plan-remedy-waits'; directory.mkdir(exist_ok=True)
+    row = dict(version=2, status='WAITING_SUPERVISOR', owner='supervisor',
+               slice_id=s['slice_id'], request=request['request'],
+               reason=reason or request.get('why', ''), packet=packet,
+               request_sha256=digest(request), effective_slice_sha256=digest(s),
+               packet_sha256=packet_sha256, packet_binding_problem=packet_problem,
+               binding=binding, completion_criteria=spec.completion_criteria,
+               next_state=spec.next_state)
+    row['wait_id'] = digest(row)
+    target = directory/(s['slice_id']+'.json')
+    if not target.exists() or json.loads(target.read_text()) != row:
+        atomic_json(target, row)
+    return row
+
+
+def attempted_wait(state, s, request, identity, record):
+    return supervisor_wait(state, s, request,
+                           'Automatic remedy outcome requires supervisor review: '+str(record.get('status')),
+                           binding=dict(input_sha256=record.get('input_sha256', digest(identity)),
+                                        base=identity['base'], scope_sha256=digest(identity['scope']),
+                                        status=record.get('status'), rc=record.get('rc')))
 
 
 def tick(report, a):
@@ -310,25 +358,22 @@ def tick(report, a):
             if not ID.fullmatch(sid) or sid not in by_id:
                 raise ValueError('request slice is not in the effective plan')
             s = by_id[sid]
-            if remedy in ('MATERIALIZE', 'REMEASURE', 'PLAN_FIX'):
+            spec = REQUEST_STATES.get(remedy, UNKNOWN_REQUEST)
+            if spec.transition is None:
                 supervisor_wait(a.state, s, request)
                 log(a.root, sid, remedy+' WAITING_SUPERVISOR plan-remedy-waits/'+sid+'.json')
                 continue
             writing = remedy == 'WRITE'
             if remedy == 'AMEND':
                 if not eligible(request, s, a.state):
-                    log(a.root, sid, 'AMEND SKIP request differs from effective packet state')
+                    supervisor_wait(a.state, s, request, 'AMEND request differs from effective packet state')
+                    log(a.root, sid, 'AMEND WAITING_SUPERVISOR request differs from effective packet state')
                     continue
-                remedy = 'AGREEMENT'
-            if writing:
-                # L2946: new packets come from the Claude–Codex debate, using
-                # AGREEMENT's load gate, input bootstrap and attempt fences.
-                remedy = 'AGREEMENT'
-            if remedy not in ('DRY_RUN', 'AGREEMENT', 'REWRITE'):
-                log(a.root, sid, 'SKIP unknown packet remedy '+remedy)
-                continue
+            # New packets use AGREEMENT's load gate and input/attempt fences.
+            remedy = spec.transition
             if s.get('kind') != 'PR' or s.get('status') not in ('TODO', 'QUEUED'):
-                log(a.root, sid, 'SKIP slice no longer executable')
+                supervisor_wait(a.state, s, request, 'slice no longer executable')
+                log(a.root, sid, 'WAITING_SUPERVISOR slice no longer executable')
                 continue
             if not load_allowed(a.state, remedy, sid):
                 log(a.root, sid, 'SKIP governor pressure threshold '+remedy)
@@ -341,7 +386,8 @@ def tick(report, a):
             raw = None if writing else path.read_bytes()
             scope = effective_expected_files(s, owner)
             if scope['error']:
-                log(a.root, sid, 'SKIP '+scope['error'])
+                supervisor_wait(a.state, s, request, scope['error'])
+                log(a.root, sid, 'WAITING_SUPERVISOR '+scope['error'])
                 continue
             base = subprocess.check_output(['git', '-C', str(a.repo), 'rev-parse',
                                             'origin/main^{commit}'], text=True, timeout=30).strip()
@@ -421,6 +467,8 @@ def tick(report, a):
             attempt = retry_number(prior, time.time())
             if attempt is None:
                 retry_alert(a.state, sid, remedy, prior)
+                if prior.get('status') in ('semantic-refusal', 'succeeded') or prior.get('attempt', 0) >= 3:
+                    attempted_wait(a.state, s, request, identity, prior)
                 log(a.root, sid, remedy+' SKIP input already attempted '+key)
                 continue
             replacement = None
@@ -428,10 +476,12 @@ def tick(report, a):
                 try:
                     replacement = administrative_packet(raw, s, scope)
                 except (ValueError, UnicodeError) as error:
-                    log(a.root, sid, remedy+' REPORT '+str(error))
+                    supervisor_wait(a.state, s, request, str(error), binding=identity)
+                    log(a.root, sid, remedy+' WAITING_SUPERVISOR '+str(error))
                     continue
                 if replacement == raw:
-                    log(a.root, sid, remedy+' REPORT no pilot-derived field changes')
+                    supervisor_wait(a.state, s, request, 'no pilot-derived field changes', binding=identity)
+                    log(a.root, sid, remedy+' WAITING_SUPERVISOR no pilot-derived field changes')
                     continue
             record = dict(slice_id=sid, request=remedy, input_sha256=key,
                           status='running', pid=os.getpid(), started=time.time(), attempt=attempt)
@@ -480,7 +530,8 @@ def tick(report, a):
                 timeout = 2700
                 if remedy == 'AGREEMENT':
                     if writing and os.path.lexists(path):
-                        log(a.root, sid, 'WRITE SKIP packet appeared before debate')
+                        supervisor_wait(a.state, s, request, 'packet appeared before debate')
+                        log(a.root, sid, 'WRITE SKIP packet appeared before debate; WAITING_SUPERVISOR')
                         rc = 0
                         return 0
                     command = [sys.executable, str(a.root/'sup/agreement-producer.py'),
@@ -500,6 +551,8 @@ def tick(report, a):
                 for receipt in receipts:
                     atomic_json(receipt, record)
                 retry_alert(a.state, sid, remedy, record)
+                if record['status'] == 'semantic-refusal':
+                    attempted_wait(a.state, s, request, identity, record)
                 log(a.root, sid, remedy+' RESULT rc='+str(rc)+' input='+record['input_sha256'])
             return rc  # one remedy per prep tick, regardless of result
     return 0

@@ -298,14 +298,10 @@ class Producer:
 
     def validate(self, directory, s, packet, comment=None):
         # Scope authority is needed for production/admission, not health telemetry.
-        from plan_scope import effective_expected_files
-        scope = effective_expected_files(s,self.owner)
-        if scope['error']:raise ValueError(scope['error'])
+        authority = debate.AuthorityContext(s, self.base, self.owner)
+        scope = authority.validate_scope(directory)
         if scope['expected_files'] and exact_files(Path(packet).read_text()) != set(scope['expected_files']):
             raise ValueError('packet files differ from effective plan scope: '+json.dumps(scope))
-        recorded = pa.document(Path(directory)/'agreement.md')[0].get('plan_scope')
-        if (recorded is not None or scope['evidence_url']) and recorded != scope:
-            raise ValueError('agreement plan-scope receipt differs from current owner decision')
         if s.get('scope_resolution'):
             from packet_agreement import sha
             if sha(packet)!=s['scope_resolution']['packet_sha256'] or self.base!=s['scope_resolution']['base']:
@@ -338,8 +334,8 @@ class Producer:
         self.state.mkdir(parents=True, exist_ok=True); self.agreements.mkdir(parents=True, exist_ok=True)
         rounds = self.agreements/'.rounds'/sid; rounds.mkdir(parents=True, exist_ok=True)
         # Scope authority is needed for production/admission, not health telemetry.
-        from plan_scope import effective_expected_files
-        scope = effective_expected_files(s,self.owner)
+        authority = debate.AuthorityContext(s, self.base, self.owner)
+        scope = authority.scope()
         signature = hashlib.sha256(json.dumps(dict(slice=s, evidence=evidence, base=self.base, plan_scope=scope), sort_keys=True).encode()).hexdigest()
         current = self.agreements/sid
         if current.is_symlink(): raise ValueError('agreement directory is a symlink')
@@ -392,7 +388,7 @@ class Producer:
                 awaiting_owner = False
                 pa.require(audit['slice'] == s and audit['rounds'] == status['rounds'] and
                            pa.document(directory/'inputs.md')[0] == inputs, 'saved debate inputs/slice/rounds differ')
-                bodies = debate.verify_audit(directory, sid, self.base, scope, None)
+                bodies = debate.verify_audit(directory, sid, self.base, scope, None, self.owner)
                 decision = None
                 if consensus_resume:
                     if audit['resolution'] == 'owner':
@@ -417,13 +413,14 @@ class Producer:
                         sources.snapshot_evidence(active, inputs, self.primary_source)
                         with (active/'revision.json').open('x') as out:
                             json.dump(dict(round=number, positions=bodies, pilot_scope=scope), out, ensure_ascii=False, indent=2)
+                    fixed_text(active/'position-layout.json', json.dumps(debate.position_layout(number), sort_keys=True))
                     # Round 1 has no peer context. Revisions are sequential so
                     # reciprocal adoption cannot just swap two different texts.
                     fixed = debate.inventory(directory)
                     for agent in ('Codex', 'Claude'):
-                        work = active
+                        work = debate.position_directory(active, agent, number)
                         if number > 1:
-                            work = active/agent.lower(); work.mkdir()
+                            work.mkdir()
                             shutil.copyfile(active/'inputs.md', work/'inputs.md')
                             sources.snapshot_evidence(work, inputs, self.primary_source)
                             latest = dict(bodies)

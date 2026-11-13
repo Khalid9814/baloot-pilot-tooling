@@ -47,7 +47,7 @@ class PrimaryEvidenceReconcile(unittest.TestCase):
         self.assertEqual(self.row()['reason_class'],'tooling')
         self.assertEqual(self.row()['generation'],'1'*64)
         self.generation.return_value='2'*64
-        health.plan_alerts(self.state,self.root/'missing-plan')
+        health.recovery_alerts(self.state, self.now)
         self.assertFalse(self.alert.exists())
         handled=list(self.state.glob('ESCALATE-1726.handled-tooling-*'))
         self.assertEqual(len(handled),1)

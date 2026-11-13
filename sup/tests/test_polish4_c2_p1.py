@@ -106,6 +106,8 @@ class SealedAgreementEntryPoint(unittest.TestCase):
             def api(self,path):return fixture.posted
             class owner:
                 @staticmethod
+                def blocks():return []  # explicit legacy fixture authority; no plan-scope decisions
+                @staticmethod
                 def block(source):return 'S1: do this exact task'
         provider=Provider();item=dict(slice_id='S1',packet_state='TO_WRITE',legacy_agreement=True)
         live=check(provider,item,fixture.installed,BASE)

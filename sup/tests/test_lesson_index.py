@@ -187,7 +187,7 @@ class FilesAndHealth(unittest.TestCase):
             stack.enter_context(patch('agreement_producer.wait_alerts', return_value={}))
             stack.enter_context(patch.object(health.subprocess, 'run', return_value=
                                            subprocess.CompletedProcess([], 0, '', '')))
-            for name in ('deps_alerts', 'ledger_alerts', 'plan_alerts', 'results_alerts', 'nochange_alerts'):
+            for name in ('deps_alerts', 'ledger_alerts', 'plan_alerts', 'results_alerts', 'nochange_alerts', 'selftest_alerts', 'blocker_alerts'):
                 stack.enter_context(patch.object(health, name, return_value={}))
             snapshots = []
             for _ in range(4):

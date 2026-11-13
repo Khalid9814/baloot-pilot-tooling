@@ -130,8 +130,22 @@ class DurableDelivery(unittest.TestCase):
         self.assertLess(text.index('request-delivery.py'),text.index('owner-ask.py'))
         # F226: submit bounds and isolates every independent service.
         submit=text[text.index('submit() {'):text.index('submit delivery')]
-        self.assertIn('|| true',submit)
         self.assertIn('TimeoutStartSec=$budget',submit)
+        # A failed collector must not prevent subsequent independent submissions;
+        # selftest failure is now retained rather than discarded with || true.
+        calls=text[text.index('submit delivery'):text.rindex('exit 0')]
+        with tempfile.TemporaryDirectory() as d:
+            import subprocess
+            script='''A="$1"
+timeout() { shift 3; "$@"; }
+systemd-run() { printf '%s\\n' "$*" >> "$A/calls"; case "$*" in *owner-ask.py*) return 9;; esac; }
+'''+submit+calls+'\nexit 0\n'
+            result=subprocess.run(['bash','-c',script,'_',d],capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            observed=(Path(d)/'calls').read_text()
+            self.assertLess(observed.index('request-delivery.py'),observed.index('owner-ask.py'))
+            self.assertLess(observed.index('owner-ask.py'),observed.index('github-ask.sh'))
+            self.assertIn('watchdog.sh --selftest',observed)
 
 
 class CollectorMigration(unittest.TestCase):

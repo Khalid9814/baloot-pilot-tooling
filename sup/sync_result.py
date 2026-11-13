@@ -11,10 +11,13 @@ import base64,fcntl,hashlib,json,math,re,sys,time
 from pathlib import Path
 from pr_lifecycle import save
 
+CLOCK_SKEW_SECONDS=120
+MAX_AGE_SECONDS=600
+
 def success(row,generation,revision=None,pr=None,now=None):
     now=time.time() if now is None else now
     return (isinstance(row,dict) and row.get('version')==1 and row.get('status')=='ok' and
-        type(row.get('observed')) in (int,float) and math.isfinite(row['observed']) and 0<=now-row['observed']<=600 and
+        type(row.get('observed')) in (int,float) and math.isfinite(row['observed']) and -CLOCK_SKEW_SECONDS<=now-row['observed']<=MAX_AGE_SECONDS+CLOCK_SKEW_SECONDS and
         row.get('code_generation')==generation and bool(re.fullmatch('[0-9a-f]{64}',generation or '')) and
         isinstance(row.get('state_revision'),str) and bool(re.fullmatch('[0-9a-f]{64}',row['state_revision'])) and
         (pr is None or row.get('pr_revisions',{}).get(str(pr))==revision))

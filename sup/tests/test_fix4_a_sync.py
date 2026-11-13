@@ -711,7 +711,7 @@ for command in Path(os.environ['TEST_COMMANDS']).glob('*.cmd'):
              code_generation=generation,pr_revisions={pr:revision},reason='PRIVATE_RECEIPT_TEXT')
     if failure=='revision':row['pr_revisions'][pr]='b'*64
     elif failure=='generation':row['code_generation']='c'*64
-    elif failure=='stale':row['observed']-=601
+    elif failure=='stale':row['observed']-=721
     elif failure=='failed':row['status']='failed'
     line='SYNC-RESULT: '+json.dumps(row)+'\\n'
     if failure=='duplicate':line+=line
@@ -736,7 +736,7 @@ for command in Path(os.environ['TEST_COMMANDS']).glob('*.cmd'):
                     self.assertIn('expected_generation='+request[3], r.stderr)
                     if failure=='revision': self.assertIn('received_revision='+('b'*64), r.stderr)
                     elif failure=='generation': self.assertIn('received_generation='+('c'*64), r.stderr)
-                    elif failure=='stale': self.assertIn('required 0..600', r.stderr)
+                    elif failure=='stale': self.assertIn('required -120..720', r.stderr)
                     else: self.assertIn('status=failed', r.stderr)
 
     def test_release_lock_timeout_has_diagnostic(self):

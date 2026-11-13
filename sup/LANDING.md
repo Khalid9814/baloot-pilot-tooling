@@ -425,3 +425,67 @@ sync can run. Rerun the same committed candidate with `--retry-sync` to retain o
 output under sync-queue and verify a fresh attempt. Crash recovery retains this
 requirement. The library activate primitive only queues unless require_sync is
 requested; the public landing CLI always requests and verifies it.
+
+Round-7 STATE contract and failed-sync recovery
+----------------------------------------------
+
+STATE evidence quarantine is a successful partial reconciliation. A held PR with
+unresolved custody/head/run binding keeps its canonical evidence and sidecar on
+each host, preserves both versions in `.state-conflicts`, writes a quarantined
+`ALERTS-state-evidence-<pr>.json`, and lists the pair in the transfer receipt's
+`deferred` set. Unrelated records still transfer both ways. It does not release an
+owner hold. Invalid bytes, unsafe destinations, revision races and failed backup
+writes remain fatal. The production sync smoke now invokes real `ap3_state_sync`
+(snapshot/baseline/exchange/install/receive), in addition to code and result steps,
+with #1726 held evidence and unrelated traffic in both directions.
+
+Central `baloot-autopilot3` is a legitimate symlink through pinned `current`.
+STATE resolves that root only after checking directory identity against the
+launcher's BALOOT_STATE and AP3_DEPLOYMENT/runtime/baloot-state. Snapshots then
+find producer receipts in runtime/baloot-runs. On sknana, cmdlink passes physical
+host custody while its materialized helper lives under `.ap3-generations` and
+its baloot-state/baloot-runs links point to that custody. Every destination and
+backup member below the chosen state root still refuses symlinks, including links
+back inside state. An unbound state-root symlink refuses; routing never grants
+permission to follow arbitrary member links or escape the reviewed runtime.
+
+If a bug in the active generation prevents sync, the supervisor can land a
+reviewed fix while the pilot remains fenced. Use a clean, committed newer
+candidate and the EXACT generation from `sync-required.json`:
+
+```sh
+bash sup/land.sh --dry-run --tools-root /home/khalid/work/codex-tasks \
+  --supersede-sync 57cbd72fe1c5c44d1045be0ab73c25a6bb6aa1eb6a005bdfc414444b9267851b \
+  --evidence /absolute/fresh/dryrun /home/khalid/work/repair12-wt
+bash sup/land.sh --tools-root /home/khalid/work/codex-tasks \
+  --supersede-sync 57cbd72fe1c5c44d1045be0ab73c25a6bb6aa1eb6a005bdfc414444b9267851b \
+  --evidence /absolute/fresh/landing /home/khalid/work/repair12-wt
+```
+
+This is a supervisor operation, like activation and prepare-bootstrap --apply;
+it is never an automatic worker or pilot recovery. No daemon privilege boundary
+is claimed for the same-UID CLI. It requires an outstanding requirement matching
+the active tooling commit and generation, fast-forward history, both full gates,
+unchanged candidate/companions/ref and unchanged requirement. Dry-run performs the
+same qualification and changes no deployment state. Do not delete the fence.
+Wrong IDs, same-commit supersession, or mixing retry/bootstrap/migration options
+refuse. Without this explicit option, a newer landing still refuses.
+
+Until activation, the old requirement stays intact. Activation journals the old
+requirement, retains it in the new receipt and a `sync-queue/*-superseded-by-*.json`
+record, and atomically replaces the fence with the new requirement before CAS.
+Old output and receipt remain retained. A crash before CAS restores the old
+requirement; a crash after CAS recovers the new activation with its fence intact.
+Only verified new worker output plus its identical runtime receipt clears it.
+Failure leaves the new generation fenced; `--retry-sync` then retries that new
+commit. Pending activation journals must be reconciled for their original
+candidate before superseding an outstanding sync.
+
+Result clocks allow 120 seconds of skew (age -120 through 720 seconds, retaining
+the nominal 600-second freshness window). Landing does not compare worker
+`observed` with supervisor `queued_at`: the generation-specific output and
+retry's archived/removed prior output provide delivery freshness, and matching
+runtime custody remains required. Out-of-window, mismatched, failed, duplicate
+or missing results still refuse. The first worker iteration after activation
+can still use the old cmdlink script before self-update; if it fails, keep the
+fence and use `--retry-sync` on the same newly landed commit.

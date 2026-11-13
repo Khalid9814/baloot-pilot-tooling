@@ -122,7 +122,7 @@ class SyncLanding(unittest.TestCase):
                         identity,live=self.prepare_wait();row=dict(self.row)
                         if fault=='failed':row.update(status='failed',reason='materialize refused')
                         if fault=='generation':row['code_generation']='c'*64
-                        if fault=='stale':row['observed']=self.required['queued_at']-1
+                        if fault=='stale':row['observed']=time.time()-721
                         self.write_result(row)
                         if fault=='duplicate':self.output.write_text(self.output.read_text()*2)
                         if fault=='delivery':land.save(self.state,dict(row,status='failed'))

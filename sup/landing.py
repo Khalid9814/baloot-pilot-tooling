@@ -809,7 +809,7 @@ def finish_bootstrap(deployment,live,companion_aliases=None):
         exchange(alias,backup)
 
 
-def activate(root, receipt, deployment, tree, base, head, evidence=None, sync_queue=None,bootstrap_live=None,companion_aliases=None,require_sync=False):
+def activate(root, receipt, deployment, tree, base, head, evidence=None, sync_queue=None,bootstrap_live=None,companion_aliases=None,require_sync=False,superseded_sync=None):
     generations=deployment/'generations';generations.mkdir(parents=True,exist_ok=True)
     receipts=deployment/'receipts';receipts.mkdir(exist_ok=True)
     identity=digest(encoded(dict(commit=head,manifest=receipt['manifest_sha256'])))
@@ -829,6 +829,11 @@ def activate(root, receipt, deployment, tree, base, head, evidence=None, sync_qu
     if companion_aliases is None and (deployment/'current').is_symlink():
         old=(deployment/'current').resolve().name
         companion_aliases=json.loads((receipts/(old+'.json')).read_text()).get('companion_aliases',{})
+    if superseded_sync is not None:
+        if not require_sync or json.loads((deployment/'sync-required.json').read_text())!=superseded_sync:
+            raise ValueError('outstanding sync changed before supersession')
+        receipt['superseded_sync']=superseded_sync
+        save(deployment/'sync-queue'/(superseded_sync['generation']+'-superseded-by-'+identity+'.json'),dict(requirement=superseded_sync,superseded_by=identity,commit=head))
     receipt.update(commit=head,previous=base,generation=identity,landed_at=time.time(),companion_aliases=companion_aliases or {})
     if evidence is not None:
         target_evidence=deployment/'qualification'/identity
@@ -840,7 +845,7 @@ def activate(root, receipt, deployment, tree, base, head, evidence=None, sync_qu
     # Journal before CAS: interruption cannot be mistaken for a qualified active
     # generation. check-landed refuses until current and tooling agree.
     sync_queue=sync_queue or deployment/'commands'
-    save(deployment/'pending.json',dict(previous=base,commit=head,generation=identity,sync_queue=str(sync_queue),bootstrap_live=str(bootstrap_live) if bootstrap_live else None,companion_aliases=companion_aliases or {},require_sync=require_sync))
+    save(deployment/'pending.json',dict(previous=base,commit=head,generation=identity,sync_queue=str(sync_queue),bootstrap_live=str(bootstrap_live) if bootstrap_live else None,companion_aliases=companion_aliases or {},require_sync=require_sync,previous_sync=superseded_sync))
     # Sync intent is durable before activation, so a crash cannot lose it.
     (deployment/'sync-queue').mkdir(exist_ok=True)
     save(deployment/'sync-queue'/(identity+'.json'),dict(command='ap3-sync',generation=identity,commit=head))
@@ -872,7 +877,9 @@ def recover_pending(deployment,tree,head,live):
         verify_active(deployment,current,live,allow_pending=True,allow_sync=True)
         if (deployment/'sync-required.json').exists():
             requirement=json.loads((deployment/'sync-required.json').read_text())
-            if requirement.get('generation')==row['generation']:(deployment/'sync-required.json').unlink()
+            if requirement.get('generation')==row['generation']:
+                if row.get('previous_sync'):save(deployment/'sync-required.json',row['previous_sync'])
+                else:(deployment/'sync-required.json').unlink()
         path.unlink();return False
     if current!=head:raise ValueError('tooling moved beyond interrupted landing; manual reconciliation required')
     target=deployment/'generations'/row['generation']
@@ -910,7 +917,7 @@ def wait_sync(deployment,identity,queue,timeout=240):
             rows=[json.loads(line[len('SYNC-RESULT: '):]) for line in output.read_text().splitlines() if line.startswith('SYNC-RESULT: ')]
             if len(rows)!=1:raise ValueError('CRIT queued ap3-sync has missing/duplicate result: '+str(output))
             row=rows[0]
-            if not success(row,expected) or row['observed']<required['queued_at']:
+            if not success(row,expected):
                 raise ValueError('CRIT queued ap3-sync failed or mismatched: '+str(row.get('reason','invalid receipt'))+'; '+str(output))
             delivered=json.loads((deployment/'runtime/baloot-state/sync-result.json').read_text())
             if delivered!=row:raise ValueError('CRIT queued ap3-sync output differs from fenced runtime result')
@@ -941,6 +948,7 @@ def main(argv=None):
     p.add_argument('--deployment',type=Path,default=Path('/home/khalid/work/ap3-landed'))
     p.add_argument('--live',type=Path,default=Path('/home/khalid/work/baloot-autopilot3'))
     p.add_argument('--sync-queue',type=Path,default=Path('/home/khalid/work/codex-tasks/sknana-cmd'))
+    p.add_argument('--supersede-sync',metavar='GENERATION',help='supervisor-only: replace this failed sync with a fully qualified newer landing; keep pilot fenced')
     p.add_argument('--retry-sync',action='store_true',help='requeue a failed landing sync; retain previous output in sync-queue')
     p.add_argument('--sync-timeout',type=float,default=240,help='seconds to await matching worker output and runtime receipt')
     p.add_argument('--bootstrap',action='store_true',help='first supervisor installation; requires clean live bytes and fenced service units')
@@ -951,7 +959,10 @@ def main(argv=None):
     p.add_argument('--evidence',type=Path)
     p.add_argument('--check-live',action='store_true')
     a=p.parse_args(argv)
+    superseded_sync=None
     try:
+        if a.supersede_sync and (a.retry_sync or a.bootstrap or a.prepare_bootstrap or a.check_live):
+            raise ValueError('--supersede-sync requires a normal newer landing')
         tree=a.worktree.resolve(strict=True)
         base=git(tree,'rev-parse','refs/heads/tooling')
         if a.check_live:
@@ -994,22 +1005,30 @@ def main(argv=None):
             finally:os.close(recover_fd)
         if (a.deployment/'sync-required.json').exists():
             requirement=json.loads((a.deployment/'sync-required.json').read_text())
-            if a.dry_run:raise ValueError('CRIT outstanding landing sync; dry-run cannot reconcile it')
-            if requirement['commit']!=head:raise ValueError('CRIT retry original landed commit before another landing')
-            verify_active(a.deployment,head,a.live,allow_sync=True)
-            identity=requirement['generation']
-            if a.retry_sync:
-                output=a.sync_queue/('ap3-land-'+identity+'.out')
-                if output.exists():
-                    retained=a.deployment/'sync-queue'/(identity+'-retry-'+str(time.time_ns())+'.out')
-                    shutil.copy2(output,retained);output.unlink()
-                requirement['queued_at']=time.time();save(a.deployment/'sync-required.json',requirement)
-                queue_sync(a.sync_queue,identity)
-            wait_sync(a.deployment,identity,a.sync_queue,a.sync_timeout)
-            print('LANDED '+identity+'; ap3-sync verified');return 0
+            if a.supersede_sync:
+                if requirement['generation']!=a.supersede_sync or requirement['commit']!=base or head==base:
+                    raise ValueError('supersede requires the exact outstanding generation and a newer candidate based on active tooling')
+                active=verify_active(a.deployment,base,a.live,allow_sync=True)
+                if active.name!=requirement['generation']:raise ValueError('outstanding sync differs from active generation')
+                superseded_sync=requirement
+            else:
+                if a.dry_run:raise ValueError('CRIT outstanding landing sync; dry-run cannot reconcile it')
+                if requirement['commit']!=head:raise ValueError('CRIT retry original landed commit or use supervisor --supersede-sync GENERATION')
+                verify_active(a.deployment,head,a.live,allow_sync=True)
+                identity=requirement['generation']
+                if a.retry_sync:
+                    output=a.sync_queue/('ap3-land-'+identity+'.out')
+                    if output.exists():
+                        retained=a.deployment/'sync-queue'/(identity+'-retry-'+str(time.time_ns())+'.out')
+                        shutil.copy2(output,retained);output.unlink()
+                    requirement['queued_at']=time.time();save(a.deployment/'sync-required.json',requirement)
+                    queue_sync(a.sync_queue,identity)
+                wait_sync(a.deployment,identity,a.sync_queue,a.sync_timeout)
+                print('LANDED '+identity+'; ap3-sync verified');return 0
+        elif a.supersede_sync:raise ValueError('no outstanding sync to supersede')
         git(tree,'merge-base','--is-ancestor',base,head)
         if a.bootstrap:verify_bootstrap(tree,a.live,base,a.deployment,a.services_root,a.companion_live_root,a.cron_root,a.user_crontab)
-        else:verify_active(a.deployment,base,a.live)
+        else:verify_active(a.deployment,base,a.live,allow_sync=superseded_sync is not None)
         if a.tools_root is None:raise ValueError('--tools-root is required for a complete companion generation')
         tools=a.tools_root.resolve(strict=True)
         policy=expected_policy(tree,base)
@@ -1034,14 +1053,16 @@ def main(argv=None):
                 if git(tree,'status','--porcelain','--untracked-files=all','--ignored'):raise ValueError('candidate became dirty during qualification')
                 if git(tree,'rev-parse','HEAD')!=head or git(tree,'rev-parse','refs/heads/tooling')!=base:raise ValueError('candidate or tooling ref moved during qualification')
                 if a.bootstrap:verify_bootstrap(tree,a.live,base,a.deployment,a.services_root,a.companion_live_root,a.cron_root,a.user_crontab)
-                else:verify_active(a.deployment,base,a.live)
+                else:verify_active(a.deployment,base,a.live,allow_sync=superseded_sync is not None)
+                if superseded_sync is not None and json.loads((a.deployment/'sync-required.json').read_text())!=superseded_sync:
+                    raise ValueError('outstanding sync changed during qualification')
                 if a.dry_run:
                     save(evidence/'dry-run.json',dict(receipt,commit=head,previous=base,activation=False))
                     print('ACCEPT dry-run: full selftest + E2E passed; complete generation '+receipt['manifest_sha256'])
                 else:
                     names=(*ALIAS_DIRS,*(['heavy.sh'] if (root/'codex-tasks/heavy.sh').is_file() else []))
                     aliases={name:str(a.companion_live_root/name) for name in names} if a.bootstrap else None
-                    identity=activate(root,receipt,a.deployment,tree,base,head,evidence,a.sync_queue,a.live if a.bootstrap else None,aliases,require_sync=True)
+                    identity=activate(root,receipt,a.deployment,tree,base,head,evidence,a.sync_queue,a.live if a.bootstrap else None,aliases,require_sync=True,superseded_sync=superseded_sync)
                     print('WAIT ap3-sync '+identity,flush=True)
                     wait_sync(a.deployment,identity,a.sync_queue,a.sync_timeout)
                     print('LANDED '+identity+'; ap3-sync verified')

@@ -117,7 +117,7 @@ def authoritative(name,pr):
         bool(re.fullmatch(r'(?:evidence|guidance|fixcount|last-block|nochange-real|nochange-count|nochange-sig|pr-lifecycle|owner-scope|owner-continue|owner-approved-github|github-ci-only|squash|packet-amendment|pending-squash|ESCALATE)-'+re.escape(str(pr))+r'(?:\.md(?:\.identity\.json)?|\.json|\.bundle)?',name)) or
         bool(re.fullmatch(r'owner-grants/(?:continue|scope)-'+re.escape(str(pr))+r'-[0-9a-f]{64}\.json',name)))
 def snapshot(state,host=None):
-    state=Path(state);files={}
+    state=state_root(state);files={}
     for parent,dirs,names in os.walk(state,followlinks=False):
         dirs[:]=[n for n in dirs if selected((Path(parent)/n).relative_to(state)) and not (Path(parent)/n).is_symlink()]
         for filename in names:
@@ -158,8 +158,34 @@ def escalation_revision(state,pr):
         if path.is_symlink() or not path.is_file():raise ValueError('invalid escalation authority: '+path.name)
         files[path.name]=dict(sha256=sha(path.read_bytes()))
     return revision(files)
+def state_root(state):
+    """Anchor routing at the launcher's reviewed runtime, never at a member link.
+
+    The central live pilot alias survives inside the pinned namespace. Its state
+    bind is the SAME directory as BALOOT_STATE, not a conflict. Worker callers
+    supply their physical custody directory; generation runtime links are code
+    routing and must never become permission to follow links inside state.
+    """
+    state=Path(state)
+    if os.environ.get('AP3_LANDED_GENERATION'):
+        expected=Path(os.environ['BALOOT_STATE'])
+        reviewed=Path(os.environ['AP3_DEPLOYMENT'])/'runtime/baloot-state'
+        if expected.is_symlink() or not expected.samefile(reviewed) or not state.samefile(expected):
+            raise ValueError('state root differs from reviewed runtime')
+        return expected.resolve(strict=True)
+    if state.is_symlink():raise ValueError('symlink state root outside reviewed runtime')
+    return state.resolve(strict=True)
+
+def checked_member(state,path,label):
+    # Check ONLY members: parents above the trusted root can be runtime routing.
+    relative=path.relative_to(state)
+    for member in (relative,*relative.parents):
+        if member==Path('.'):continue
+        if (state/member).is_symlink():raise ValueError('symlink '+label+': '+str(relative))
+    return path
+
 def install(state,incoming,baseline,exact_pr=None):
-    state=Path(state);staged=[]
+    state=state_root(state);staged=[]
     if not isinstance(incoming,dict) or incoming.get('version')!=1 or not isinstance(incoming.get('files'),dict):raise ValueError('invalid state manifest')
     def allowed(name):
         if exact_pr is None:return selected(name)
@@ -177,7 +203,7 @@ def install(state,incoming,baseline,exact_pr=None):
             raw=base64.b64decode(row['data'],validate=True)
             if sha(raw)!=row['sha256']:raise ValueError('state content hash differs: '+name)
             path=state/name
-            if path.is_symlink() or any(p.is_symlink() for p in path.parents if p!=state):raise ValueError('symlink state destination: '+name)
+            checked_member(state,path,'state destination')
             # Revalidate these too under the mutex, but do not fsync/replace
             # thousands of identical lastclaim records on every periodic pull.
             if row==baseline['files'].get(name):
@@ -190,7 +216,7 @@ def install(state,incoming,baseline,exact_pr=None):
         # flush a batch of small records together instead of serial barriers.
         with ThreadPoolExecutor(max_workers=8) as pool:
             list(pool.map(sync_stage,(tmp for _,tmp,_ in staged if tmp is not None)))
-        with (state/'.claimlock.mutex').open('a') as lock:
+        with checked_member(state,state/'.claimlock.mutex','state mutex').open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
             current=snapshot(state,baseline.get('host'));deferred=set();resolved=set()
             from pr_lifecycle import save
@@ -206,7 +232,7 @@ def install(state,incoming,baseline,exact_pr=None):
                         raw=base64.b64decode(row['data'],validate=True)
                         if sha(raw)!=row['sha256']:raise ValueError('conflict backup hash differs: '+name)
                         path=backup/name
-                        if path.is_symlink() or any(p.is_symlink() for p in path.parents if p!=state):raise ValueError('symlink conflict backup')
+                        checked_member(state,path,'conflict backup')
                         path.parent.mkdir(parents=True,exist_ok=True)
                         if path.exists() and path.read_bytes()!=raw:raise ValueError('conflict backup differs')
                         if not path.exists():
@@ -226,7 +252,7 @@ def install(state,incoming,baseline,exact_pr=None):
                     status='quarantined'
                 else:resolved.update(names);reason=conflict['reason'];status='resolved'
                 alert=dict(version=1,pr=int(pr),status=status,reason=reason,backup='.state-conflicts/evidence-'+pr)
-                save(state/('ALERTS-state-evidence-'+pr+'.json'),alert)
+                save(checked_member(state,state/('ALERTS-state-evidence-'+pr+'.json'),'evidence alert'),alert)
                 print('STATE-EVIDENCE '+status+': PR #'+pr+' '+reason+'; preserved '+alert['backup'],file=sys.stderr)
             if exact_pr is not None:current=dict(current,files=dict(current['files'],**current.get('authority',{})))
             def owned(name):
@@ -245,6 +271,7 @@ def install(state,incoming,baseline,exact_pr=None):
             for name in incoming.get('deleted',[]):
                 if isinstance(name,str) and owned(name):deferred.add(name);continue
                 if not isinstance(name,str) or not allowed(name) or current['files'].get(name)!=baseline['files'].get(name):raise ValueError('invalid/conflicting state deletion: '+str(name))
+                checked_member(state,state/name,'state deletion')
             for name,tmp,path in staged:
                 if name not in deferred and tmp is not None:os.replace(tmp,path)
             for name in incoming.get('deleted',[]):
@@ -252,7 +279,7 @@ def install(state,incoming,baseline,exact_pr=None):
             changed=any(tmp is not None and name not in deferred for name,tmp,_ in staged) or any(name not in deferred for name in incoming.get('deleted',[]))
             result=snapshot(state) if changed else current
             if exact_pr is not None:return result
-            save(state/'state-generation.json',dict(version=1,revision=revision(incoming['files']),installed_revision=result['revision'],received_hashes={n:r['sha256'] for n,r in incoming['files'].items() if n not in deferred},deferred=sorted(deferred)))
+            save(checked_member(state,state/'state-generation.json','state receipt'),dict(version=1,revision=revision(incoming['files']),installed_revision=result['revision'],received_hashes={n:r['sha256'] for n,r in incoming['files'].items() if n not in deferred},deferred=sorted(deferred)))
             return result
     finally:
         for _,tmp,_ in staged:

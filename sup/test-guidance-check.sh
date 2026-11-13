@@ -1,14 +1,15 @@
 #!/bin/bash
 # Regression tests for guidance-check.py using my three real guidance mistakes of 2026-11-09 (must block) and fixed versions (must pass).
-C=/home/khalid/work/baloot-autopilot3/sup/guidance-check.py
+A=$(readlink -f "${PILOT_TREE:-$(dirname "$(dirname "$(readlink -f "$0")")")}")
+C="$A/sup/guidance-check.py"
 T=$(mktemp -d); trap 'rm -rf $T' EXIT
 S=$T/state; mkdir -p $S; touch $S/github-ci-only-901        # PR 901 = CI-exception PR, no .github approval
 pass=0; fail=0
 expect() { # expect <0|1> <name> <pr> <text>
   printf '%s\n' "$4" > $T/g.md
-  python3 - "$3" $T/g.md $S <<'PY' >/dev/null; rc=$?
+  python3 - "$3" $T/g.md $S "$C" <<'PY' >/dev/null; rc=$?
 import sys, importlib.util
-spec = importlib.util.spec_from_file_location("gc", "/home/khalid/work/baloot-autopilot3/sup/guidance-check.py"); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+spec = importlib.util.spec_from_file_location("gc", sys.argv[4]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 from pathlib import Path
 sys.exit(1 if m.check(sys.argv[1], Path(sys.argv[2]).read_text(), Path(sys.argv[3])) else 0)
 PY

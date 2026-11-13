@@ -24,7 +24,7 @@ python3 - "$S/sync-result.json" "$pr" "$revision" "$expected_generation" <<'CURR
 import json,sys
 from pathlib import Path
 sys.path.insert(0,str(Path(sys.argv[1]).parent.parent/'sup'))
-from sync_result import success
+from sync_result import success,CLOCK_SKEW_SECONDS,MAX_AGE_SECONDS
 try:
     row=json.loads(Path(sys.argv[1]).read_text())
     if success(row,sys.argv[4],sys.argv[3],sys.argv[2]):print('SYNC-RESULT: '+json.dumps(row))
@@ -41,7 +41,7 @@ for _ in $(seq 1 30); do
 import json,sys
 from pathlib import Path
 sys.path.insert(0,sys.argv[4])
-from sync_result import success
+from sync_result import success,CLOCK_SKEW_SECONDS,MAX_AGE_SECONDS
 rows=[json.loads(line[len('SYNC-RESULT: '):]) for line in Path(sys.argv[1]).read_text().splitlines() if line.startswith('SYNC-RESULT: ')]
 if len(rows)!=1:sys.exit(1)
 row=rows[0]
@@ -86,7 +86,7 @@ python3 - "$c.out" "$pr" "$revision" "${S%/baloot-state}/sup" "$expected_generat
 import json,math,re,sys,time
 from pathlib import Path
 sys.path.insert(0,sys.argv[4])
-from sync_result import success
+from sync_result import success,CLOCK_SKEW_SECONDS,MAX_AGE_SECONDS
 try:
     rows=[json.loads(l[len('SYNC-RESULT: '):]) for l in Path(sys.argv[1]).read_text().splitlines() if l.startswith('SYNC-RESULT: ')]
     if len(rows)!=1:raise ValueError('expected exactly one SYNC-RESULT')
@@ -100,7 +100,7 @@ try:
     revisions=row.get('pr_revisions');revisions=revisions if isinstance(revisions,dict) else {}
     status=row.get('status');status=status if status in ('ok','failed') else '<invalid>'
     print(f'sync exact snapshot refused for PR #{sys.argv[2]}: status={status}; '
-          f'age_seconds={round(age,3) if math.isfinite(age) else "<invalid>"} (required 0..600); '
+          f'age_seconds={round(age,3) if math.isfinite(age) else "<invalid>"} (required {-CLOCK_SKEW_SECONDS}..{MAX_AGE_SECONDS+CLOCK_SKEW_SECONDS}); '
           f'expected_generation={sys.argv[5]}; received_generation={digest(row.get("code_generation"))}; '
           f'expected_revision={sys.argv[3]}; received_revision={digest(revisions.get(sys.argv[2]))}; release deferred',file=sys.stderr)
 except (OSError,ValueError,KeyError,TypeError,AttributeError):

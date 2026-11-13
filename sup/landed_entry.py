@@ -30,6 +30,7 @@ def fence(filename):
 
 if __name__=='__main__':
     # Shell scripts invoke this before their first executable statement. It
-    # execs the original script when it is outside a landed generation.
+    # requires a generation entry; checkout callers must run their script directly.
     filename=sys.argv.pop(1)
     fence(filename)
+    raise SystemExit("REFUSE landed entry: target did not enter a generation")

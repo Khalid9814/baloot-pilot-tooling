@@ -1,6 +1,7 @@
 #!/bin/bash
 # lesson 74: same blocker in differently-worded reviews -> same signature; different blocker -> different signature
-B=/home/khalid/work/baloot-autopilot3/sup/block-sig.py; T=$(mktemp -d); trap 'rm -rf $T' EXIT
+A=$(readlink -f "${PILOT_TREE:-$(dirname "$(dirname "$(readlink -f "$0")")")}")
+B="$A/sup/block-sig.py"; T=$(mktemp -d); trap 'rm -rf $T' EXIT
 cat > $T/a <<'E'
 VERDICT: BLOCK
 | Required GitHub CI was unverified | **STILL OPEN** — the job [x](https://a/b) remains skipped. |

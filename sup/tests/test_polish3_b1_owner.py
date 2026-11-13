@@ -86,7 +86,7 @@ wait "$first"; wait "$second"
         (central/'squash-7').write_bytes((self.root/'state/squash-7').read_bytes())
         code = function('owner_grant')+'''
 KW_S="$CASE/central"; KW_SSH=transport
-transport(){ "$@"; }
+transport(){ env BALOOT_HOST=khalidWorks "$@"; }
 owner_grant squash 7 "$(git rev-parse HEAD)" 1
 '''
         env = dict(BALOOT_HOST='sknana', BALOOT_OWNER_LEDGER=str(self.root/'state/ledger'), OWNER_CHAIN=str(self.root/'state/chain'))

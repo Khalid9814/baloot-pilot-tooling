@@ -177,6 +177,21 @@ def verify(text, expected, allow_prefix=False, expected_head=None):
     return rows[-1][3]
 
 
+def evidence_identity(ledger,chain,plan,checkpoint):
+    """Versioned identity of verified bytes and an independent echoed anchor.
+
+    This describes local evidence; it is not a central freshness attestation.
+    A worker must not promote a transported identity into that trust root.
+    """
+    if not isinstance(checkpoint,str) or not re.fullmatch('[0-9a-f]{64}',checkpoint):
+        raise Refused('latest echoed owner checkpoint required')
+    if 'owner_answers_chain_seed' not in plan.get('execution_policy',{}):
+        plan=seed_plan(chain)
+    head=verify(chain,inventory(ledger,plan),expected_head=checkpoint)
+    return dict(version=1,ledger_sha256=digest(ledger),chain_sha256=digest(chain),
+                head=head,checkpoint=checkpoint)
+
+
 def checkpoint_path(chain):
     return Path(os.environ.get('OWNER_CHAIN_CHECKPOINT',str(chain)+'.checkpoint.json'))
 

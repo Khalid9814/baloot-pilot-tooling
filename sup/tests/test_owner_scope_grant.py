@@ -24,7 +24,7 @@ class Scope(Grants):
     def scope(self, remote=False):
         code = function('owner_grant') + f'\nR={self.repo_name}\n'
         if remote:
-            code += 'KW_S="$CASE/central"; KW_SSH=transport\ntransport(){ "$@"; }\n'
+            code += 'KW_S="$CASE/central"; KW_SSH=transport\ntransport(){ env BALOOT_HOST=khalidWorks "$@"; }\n'
         return self.sh(code+'owner_grant scope 7 "" ""',
                        BALOOT_HOST='sknana' if remote else 'khalidWorks',
                        BALOOT_OWNER_LEDGER=str(self.root/'state/ledger'),

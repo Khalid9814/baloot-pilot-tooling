@@ -138,6 +138,15 @@ def verify_generation(root,path,generation,commit,manifest_sha256=None):
     """Re-derive installed bytes from the independently content-bound source."""
     import base64,stat
     root=Path(root);path=Path(path)
+    # Landed v1 had no version field, readonly modes or manifest binding. Keep
+    # its pointer and files/links checks unchanged; never apply v2 assumptions
+    # to a retained generation. New materializations use a distinct v2 identity.
+    if path.parent!=root/'codex-tasks/.ap3-generations' or path.name!=generation:
+        raise ValueError('invalid generation pointer')
+    record=json.loads((path/'generation.json').read_text())
+    if 'version' not in record:
+        if record['commit']!=commit or record['generation']!=generation or any((path/name).is_symlink() or hashlib.sha256((path/name).read_bytes()).hexdigest()!=value for name,value in record['files'].items()) or any(not (path/name).is_symlink() or os.readlink(path/name)!=target for name,target in record.get('links',{}).items()):raise ValueError('immutable generation corrupted')
+        return path
     if (not re.fullmatch('[0-9a-f]{64}',generation) or not re.fullmatch('[0-9a-f]{40}',commit) or
             path.parent!=root/'codex-tasks/.ap3-generations' or path.name!=generation or path.is_symlink() or
             path.parent.is_symlink() or not path.is_dir()):raise ValueError('invalid generation pointer')
@@ -171,7 +180,9 @@ def verify_generation(root,path,generation,commit,manifest_sha256=None):
     originals={n:base64.b64encode(value).decode() for n,value in contents.items()
                if record['types'].get(n)=='symlink' or installed.get(n)!=value}
     if record['originals']!=originals:raise ValueError('immutable generation manifest differs')
-    if actual!=expected:raise ValueError('immutable generation corrupted: content/type/mode inventory differs')
+    if actual!=expected:
+        changed=sorted(n for n in actual.keys()|expected.keys() if actual.get(n)!=expected.get(n))
+        raise ValueError('immutable generation corrupted: content/type/mode inventory differs: '+', '.join(changed))
     return path
 
 
@@ -211,11 +222,16 @@ def materialize(root,contents,commit,modes=None,types=None):
 
 def pinned(root):
     root=Path(root);pointer=root/'codex-tasks/.ap3-current.json'
-    if pointer.is_symlink():raise ValueError('symlink generation pointer')
     row=json.loads(pointer.read_text())
-    if not re.fullmatch('[0-9a-f]{64}',str(row.get('manifest_sha256',''))):
-        raise ValueError('unbound generation pointer; resync required')
-    return verify_generation(root,Path(row['path']),row['generation'],row['commit'],row['manifest_sha256'])
+    path=Path(row['path'])
+    if path.parent!=root/'codex-tasks/.ap3-generations' or path.name!=row['generation']:
+        raise ValueError('invalid generation pointer')
+    record=json.loads((path/'generation.json').read_text())
+    if 'version' in record:
+        if pointer.is_symlink():raise ValueError('symlink generation pointer')
+        if not re.fullmatch('[0-9a-f]{64}',str(row.get('manifest_sha256',''))):
+            raise ValueError('unbound generation pointer; resync required')
+    return verify_generation(root,Path(row['path']),row['generation'],row['commit'],row.get('manifest_sha256'))
 
 def source_payload(root, *, commit=None, readonly=False, pilot=None, tasks=None, qualified=False):
     """Same source inventory as the wire packer; no state, locks or runtime files."""
@@ -291,7 +307,7 @@ def source_generation(root, **kwargs):
     return dict(generation=generation_identity(contents,commit,modes,types),commit=commit)
 
 def generation_identity(contents,commit,modes=None,types=None):
-    return hashlib.sha256(json.dumps(dict(commit=commit,files={n:hashlib.sha256(v).hexdigest() for n,v in contents.items()},modes=modes or {},types=types or {}),sort_keys=True).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(dict(version=2,commit=commit,files={n:hashlib.sha256(v).hexdigest() for n,v in contents.items()},modes=modes or {},types=types or {}),sort_keys=True).encode()).hexdigest()
 if __name__=='__main__':
     if sys.argv[1]=='--source':
         print(json.dumps(source_generation(sys.argv[2])));sys.exit(0)

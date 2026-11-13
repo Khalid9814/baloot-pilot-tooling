@@ -68,7 +68,9 @@ class WorkerMaterialize(unittest.TestCase):
             self.assertEqual(code.pinned(root),gen)
             (gen/'baloot-autopilot3').chmod(0o755)
             link=gen/'baloot-autopilot3/baloot-state';link.unlink();link.symlink_to(root/'foreign-state')
-            with self.assertRaisesRegex(ValueError,'corrupted'):code.pinned(root)
+            (gen/'baloot-autopilot3').chmod(0o555)
+            self.assertEqual((gen/'baloot-autopilot3').stat().st_mode&0o777,0o555)
+            with self.assertRaisesRegex(ValueError,'inventory differs: baloot-autopilot3/baloot-state$'):code.pinned(root)
 
     def test_worker_enable_pins_both_prep_and_governor(self):
         source=(SUP/'cmdlink-worker.sh').read_text()

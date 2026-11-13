@@ -65,8 +65,15 @@ def verify_grant(state,pr,current,cap,incident='',repo='Khalid9814/baloot-platfo
     if incident and grant.get('incident_sha256')!=incident:raise ValueError('continuation incident differs')
     ledger=Path(ledger or os.environ.get('BALOOT_OWNER_LEDGER',os.environ.get('LEDGER','/home/khalid/work/codex-tasks/claude-ledger.md')))
     chain=Path(chain or os.environ.get('OWNER_CHAIN','/home/khalid/work/codex-tasks/owner-answers.chain.tsv'))
-    owner=Owner({},ledger.read_text,chain.read_text,state=state);blocks=[b for _,b in owner.blocks()]
-    block=owner.block(grant['evidence_url'],grant.get('evidence_sha256'));pair=PAIR.fullmatch(block)
+    owner=Owner({},ledger.read_text,chain.read_text,state=state)
+    digest=grant.get('evidence_sha256')
+    if digest is None:
+        # Historical central producers omit this field. Resolve it only through
+        # the verified owner chain, never from marker bytes; worker authority
+        # already refuses in Owner.checkpoint until central transport exists.
+        digest=hashlib.sha256(owner.block(grant['evidence_url']).encode()).hexdigest()
+    bound,block,proof=owner.bind(grant['evidence_url'],digest)
+    blocks=[b for _,b in bound.blocks()];pair=PAIR.fullmatch(block)
     if not pair or pair[2]!=question(repo,pr,checkpoint,allowance,incident) or pair[3].strip().rstrip('.!،').lower() not in AFFIRM:raise ValueError('no positive chained continuation')
     for later in blocks[blocks.index(block)+1:]:
         subject=later.split('Answer verbatim:',1)[0]
@@ -78,6 +85,7 @@ def verify_grant(state,pr,current,cap,incident='',repo='Khalid9814/baloot-platfo
     stamp=utc(CHAIN.OWNER.match(block)[1])
     for observed in [*state.glob(f'ESCALATE-{pr}*'),state/f'nochange-real-{pr}']:
         if observed.is_file() and re.fullmatch(r'(?:ESCALATE-'+str(pr)+r'(?:[.-].*)?|nochange-real-'+str(pr)+')',observed.name) and observed.stat().st_mtime>=stamp:raise ValueError('new incident/checkpoint observation after continuation')
+    owner.unchanged(proof)
     return hashlib.sha256(block.encode()).hexdigest(),checkpoint+allowance
 
 if __name__=='__main__':

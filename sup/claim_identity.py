@@ -38,6 +38,7 @@ def retire_dead(state,pr,local_host='khalidWorks'):
     from pr_lifecycle import publication_retired
     state=Path(state);claim=state/f'claimlock-{pr}';working=state/f'working-{pr}'
     publication=state/f'publication-{pr}.json'
+    if publication.is_symlink():return False
     if local_host=='sknana' and publication.exists():
         try:
             record=json.loads(publication.read_text())

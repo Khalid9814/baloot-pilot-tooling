@@ -83,17 +83,43 @@ class Owner:
         else:self.expected_head=expected_head
 
     def checkpoint(self):
+        import socket
+        if os.environ.get('BALOOT_HOST',socket.gethostname())=='sknana':
+            # decision-sync currently transports markers only. Even a complete
+            # local chain/checkpoint pair can be rolled back together. Until the
+            # central publication/transport is implemented, no worker-local
+            # callback or checkpoint may authorize an owner action.
+            raise ValueError('DEFERRED-NEEDS-FILE: central owner freshness attestation unavailable on worker')
         value=self.expected_head() if callable(self.expected_head) else self.expected_head
         if not isinstance(value,str) or not re.fullmatch('[0-9a-f]{64}',value):
             raise ValueError('latest echoed owner checkpoint required')
         return value
 
+    def authority(self):
+        ledger=self.ledger();chain=self.chain();checkpoint=self.checkpoint()
+        identity=CHAIN.evidence_identity(ledger,chain,self.plan,checkpoint)
+        return ledger,chain,identity
+
+    def bind(self,reference,digest):
+        """Bind a grant to exact evidence bytes, chain head and echoed anchor."""
+        if not isinstance(digest,str) or not re.fullmatch('[0-9a-f]{64}',digest):
+            raise ValueError('owner grant evidence_sha256 required')
+        ledger,chain,identity=self.authority()
+        frozen=Owner(self.plan,lambda:ledger,lambda:chain,
+                     expected_head=identity['checkpoint'],state=self.state,read_file=self.read_file)
+        block=frozen.block(reference,digest)
+        return frozen,block,dict(identity,evidence_sha256=digest)
+
+    def unchanged(self,identity):
+        if self.authority()[2]!={k:v for k,v in identity.items() if k!='evidence_sha256'}:
+            raise ValueError('owner authority changed during grant verification')
+
     def blocks(self):
+        ledger,chain,_=self.authority()
         plan=self.plan
         if 'owner_answers_chain_seed' not in plan.get('execution_policy',{}):
-            plan=CHAIN.seed_plan(self.chain())
-        expected=CHAIN.inventory(self.ledger(),plan)
-        CHAIN.verify(self.chain(),expected,expected_head=self.checkpoint())
+            plan=CHAIN.seed_plan(chain)
+        expected=CHAIN.inventory(ledger,plan)
         return [(r[1],json.loads(r[4])) for r in expected]
 
     def block(self,reference,digest=None):
@@ -112,6 +138,14 @@ class Owner:
         return block
 
     def answer(self,sid,row,point=None):
+        ledger,chain,identity=self.authority()
+        frozen=Owner(self.plan,lambda:ledger,lambda:chain,
+                     expected_head=identity['checkpoint'],state=self.state,read_file=self.read_file)
+        result=frozen._answer(sid,row,point)
+        self.unchanged(identity)
+        return result
+
+    def _answer(self,sid,row,point=None):
         block=self.block(row['evidence_url'],row.get('evidence_sha256'))
         item=next((s for s in self.plan.get('slices',[]) if s['slice_id']==sid),{})
         if sid in ADOPTED and sha(block.encode())==ADOPTED[sid][0]:

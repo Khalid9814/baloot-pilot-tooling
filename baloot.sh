@@ -101,7 +101,7 @@ review_fix() { # uses globals pr, W, fixes; fixes the last review findings
 # threw away a whole round (hours of agent work). gpush retries ONLY network/transport errors with backoff (15,30,60,120,240 s);
 # hook rejections, non-fast-forward and lease failures return at once with the same output, so their existing handling is unchanged.
 gpush() {
-  local out rc i d
+  local pr=$1 out rc i d; shift; [[ $pr =~ ^[1-9][0-9]*$ ]] || return 2
   for i in 1 2 3 4 5 6; do
     local expected; expected=$(git rev-parse "origin/$br") || return 1
     out=$(python3 "$D/sup/publication_fence.py" "$S" "$pr" "$expected" -- git push "$@" 2>&1); rc=$?
@@ -738,7 +738,7 @@ if ! git merge-base --is-ancestor origin/main HEAD; then
       pr=$next; send_back checks "$W/conflict.txt" "$_candidate_head"; exit 0
     fi
     # Never continue with an unpublished local integration after a failed push.
-    if pe=$(gpush -q origin "HEAD:$br" 2>&1); then
+    if pe=$(gpush "$next" -q origin "HEAD:$br" 2>&1); then
       log "PR #$next merged with main in the slot (generated files regenerated)"
     else
       pe=$(printf '%s' "$pe" | sed 's/\x1b\[[0-9;]*m//g')

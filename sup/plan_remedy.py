@@ -445,7 +445,11 @@ def tick(report, a):
                 last = a.agreements/'.rounds'/sid/'last.json'
                 previous = json.loads(last.read_text()) if last.exists() else {}
                 from agreement_producer_parts.scheduling import owner_selection
-                decision = owner_selection(previous, signature, a.agreements, sid, owner) if not questions else None
+                try: decision = owner_selection(previous, signature, a.agreements, sid, owner) if not questions else None
+                except (OSError, ValueError, KeyError, TypeError) as error:
+                    supervisor_wait(a.state, s, request, 'owner selection refused: '+str(error))
+                    log(a.root, sid, 'WAITING_OWNER selection refused: '+str(error))
+                    continue
                 if (not questions and previous.get('signature') == signature and
                         ((previous.get('status') == 'owner-decision' and decision is None) or
                          (previous.get('status') == 'escalated' and not agreement_error(previous)))):

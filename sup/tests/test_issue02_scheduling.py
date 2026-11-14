@@ -84,6 +84,24 @@ class OwnerResume(unittest.TestCase):
         with patch.object(agreement_debate,'selection',return_value=changed):
             self.assertEqual(f.run_tick(),0);self.assertEqual(f.child.call_count,2)
 
+    def test_stale_owner_selection_blocks_only_its_own_request(self):
+        f=fixtures.RemedyTests();f.setUp()
+        self.addCleanup(f.stack.close);self.addCleanup(f.tmp.cleanup)
+        f.request('AGREEMENT');f.request('AGREEMENT',2)
+        evidence=f.evidence();f.evidence(2)
+        f.stack.enter_context(patch('agreement_inputs.generate',return_value={}))
+        signature=plan_remedy.digest(dict(slice=f.slices[0],evidence=evidence,base=f.base,plan_scope=f.scope))
+        directory=f.a.agreements/'.rounds/X1'/('round-'+'a'*32);directory.mkdir(parents=True)
+        row=dict(status='owner-decision',signature=signature,directory=str(directory))
+        (directory.parent/'last.json').write_text(json.dumps(row))
+        with patch.object(agreement_debate,'selection',side_effect=ValueError('owner packet selection does not bind these candidate hashes')):
+            self.assertEqual(f.run_tick(),0)
+        self.assertEqual(f.child.call_count,1);self.assertEqual(f.child.call_args.args[4],'X2')
+        self.assertEqual(json.loads((directory.parent/'last.json').read_text()),row)
+        wait=json.loads((f.a.state/'plan-remedy-waits/X1.json').read_text())
+        self.assertIn('selection refused',wait['reason'])
+        self.assertIn('X1: WAITING_OWNER',f.logs())
+
     def test_forged_saved_directory_is_never_read(self):
         with tempfile.TemporaryDirectory() as tmp:
             with patch.object(agreement_debate,'selection') as read:

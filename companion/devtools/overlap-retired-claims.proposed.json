@@ -1,0 +1,102 @@
+{
+  "status": "PROPOSED — INACTIVE; requires Claude's recorded approval before activation",
+  "active_ledger": "devtools/overlap-retired-claims.json",
+  "entries": {
+    "6563041104": {
+      "task": "diag-a181-causal-capture-r2",
+      "reason": "Claude corrected the sknana routing and replaced r2 with r3 on khalidWorks. The six r2 launches remain failed setup evidence; A18.1 stays OPEN. Read-only diagnosis declared no repository edits and owns none of the reconnect paths.",
+      "evidence": [
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6563065168"
+      ],
+      "retired_by": null,
+      "retired_at": null
+    },
+    "6558266626": {
+      "task": "C-PUR0 / PURCHASE-HANDLER-SPLIT",
+      "reason": "The undefined-capability blocker was repaired in merged #1555; the later resume2 report explicitly says the contradiction is resolved and retains the eight-file current packet c6558095641. C-PUR0 itself is unmerged and stays blocked; its eight edit paths exclude all three reconnect paths.",
+      "evidence": [
+        "https://github.com/Khalid9814/baloot-platform/pull/1555",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6562350193"
+      ],
+      "retired_by": null,
+      "retired_at": null
+    },
+    "6553091274": {
+      "task": "WD2-S1 / plan-impl-wd2-s1b",
+      "reason": "Claude replaced this S6-overlap stop by serializing S6 behind S1 and relaunching S1c. The later S1c report records a different genuine route-lifetime blocker and preserves its six settings paths. S1 is unmerged; neither report owns reconnect verifier paths.",
+      "evidence": [
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6553179327",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6553993104"
+      ],
+      "retired_by": null,
+      "retired_at": null
+    },
+    "6548899751": {
+      "task": "WD2-S2 / plan-impl-wd2-s2b",
+      "reason": "Batch 4 item 3 expressly resolves this local-PG verification-authority question and relaunches S2c; the later active continuation adopts that decision. Retire only this obsolete stop report. WD2-S2 remains unfinished under later claims; its four cosmetics paths exclude all three reconnect paths.",
+      "evidence": [
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6548942303",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6548987764"
+      ],
+      "retired_by": null,
+      "retired_at": null
+    },
+    "6547379544": {
+      "task": "diag-l10n-drift / PREREQ-L10N",
+      "reason": "#1542 merged the generated formatting repair at 94ae1ba0b578fde4456f2262509deac3585a0a29; batch 4 confirms the root fixed. Only apps/mobile/lib/l10n/app_localizations.dart was edited; it owns none of the reconnect paths.",
+      "evidence": [
+        "https://github.com/Khalid9814/baloot-platform/pull/1542",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6548942303"
+      ],
+      "retired_by": null,
+      "retired_at": null
+    },
+    "6546275376": {
+      "task": "C-PUR0",
+      "reason": "Claude explicitly accepts c6558095641 as the current-main packet for the same retained C-PUR0 candidate, not a duplicate implementation. That accepted packet supersedes this original eight-file scope packet; all eight paths are outside reconnect privacy. Current C-PUR0 claims and unresolved gates remain.",
+      "evidence": [
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6558095641",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6558159909"
+      ],
+      "retired_by": null,
+      "retired_at": null
+    },
+    "6544558780": {
+      "task": "impl-lr220bflow / LR220B",
+      "reason": "The stale-base stop was superseded by the recorded normal-merge continuation, then the exact ten-file standalone flow merged in #1537 at 60c65ac954f7d0ec5211c239c7ee91095156a811. Mobile flow/gesture/registry/PNG paths exclude reconnect privacy.",
+      "evidence": [
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544791522",
+        "https://github.com/Khalid9814/baloot-platform/pull/1537"
+      ],
+      "retired_by": null,
+      "retired_at": null
+    },
+    "6544168717": {
+      "task": "DFIX5-PLATES",
+      "reason": "The exact compact purchase-plate slice merged in #1539 at 6b76db477d33be9046ef4f06ecd94dd36881e0de. Its purchase part/test and four PNG paths exclude reconnect privacy; no open successor owns this packet.",
+      "evidence": [
+        "https://github.com/Khalid9814/baloot-platform/pull/1539"
+      ],
+      "retired_by": null,
+      "retired_at": null
+    },
+    "6544168439": {
+      "task": "LR221B",
+      "reason": "The standalone Sawa/Akka controls merged in #1536 at afa38a39d1079c278065a76753989d995e4b045e. Ten component/string/test/registry/PNG paths exclude reconnect privacy; later live integration is a separate task.",
+      "evidence": [
+        "https://github.com/Khalid9814/baloot-platform/pull/1536"
+      ],
+      "retired_by": null,
+      "retired_at": null
+    },
+    "6544168148": {
+      "task": "LR220B",
+      "reason": "The standalone professional project interaction merged in #1537 at 60c65ac954f7d0ec5211c239c7ee91095156a811. Its exact ten mobile/PNG paths exclude reconnect privacy; later table integration is separate.",
+      "evidence": [
+        "https://github.com/Khalid9814/baloot-platform/pull/1537"
+      ],
+      "retired_by": null,
+      "retired_at": null
+    }
+  }
+}

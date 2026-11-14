@@ -1,0 +1,143 @@
+{
+ "6551438700": {
+  "kind": "claim_paths",
+  "id": "6551438700",
+  "paths": [
+   "apps/mobile/lib/settings/profile_section.dart",
+   "apps/mobile/test/settings/wd2_profile_states_test.dart",
+   "apps/mobile/lib/settings/AGENTS.md",
+   "apps/mobile/lib/settings/module.json"
+  ],
+  "reason": "WD2-S3 continues on exactly four paths; preserve the operative allowance of at most 300 changed test/registry lines, production <=200 and total logic <=400. No additional path is granted.",
+  "evidence": [
+   "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6551438700",
+   "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6549681263",
+   "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6564803539"
+  ],
+  "adjudicated_by": "claude-supervisor",
+  "adjudicated_at": "2026-11-01T22:30:28Z"
+ },
+ "6546605140": {
+  "kind": "claim_paths",
+  "id": "6546605140",
+  "paths": [
+   "scripts/move-identity/classify.mjs",
+   "scripts/move-identity/retained-consumers.mjs",
+   "scripts/move-identity/strict-pairs.mjs",
+   "scripts/move-identity/class-members.mjs",
+   "scripts/move-identity/class-member-bindings.mjs",
+   "scripts/move-identity/class-members.test.mjs",
+   "scripts/move-identity/class-members-adversarial.test.mjs",
+   "scripts/move-identity/class-members-match-progression.test.mjs",
+   "scripts/verify-move-identity-review.test.mjs",
+   "docs/architecture/C_MATCH0_CLASS_MEMBER_IDENTITY.md",
+   "docs/architecture/C_MATCH0_MOVE_MAP.json"
+  ],
+  "reason": "C-MATCH0-IDENTITY reserves the eleven exact move-identity/docs paths in its future prerequisite packet. Runtime source/destination names in the move map and verification commands are references, not additional edit scope. successor of PR #1500 (waits for #1500): runs for STAB-P0-MI/#1500 batches MUST pass --self-task C-MATCH0-IDENTITY; this is a documented dependency, not a bypass",
+  "evidence": [
+   "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6546605140",
+   "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6564803539"
+  ],
+  "adjudicated_by": "claude-supervisor",
+  "adjudicated_at": "2026-11-01T22:30:28Z"
+ },
+ "6546346418": {
+  "kind": "claim_paths",
+  "id": "6546346418",
+  "paths": [
+   "apps/api/prisma/store-notification.prisma",
+   "apps/api/prisma/migrations/20261031210000_store_notification_inbox/migration.sql",
+   "apps/api/src/platform/launch/purchases/store-notification-inbox.ts",
+   "apps/api/src/platform/launch/purchases/store-notification-inbox.spec.ts",
+   "apps/api/src/platform/launch/purchases/store-notification-inbox.real-postgres.spec.ts",
+   "apps/api/src/platform/AGENTS.md",
+   "apps/api/src/platform/module.json",
+   "docs/architecture/CI_TARGET_INVENTORY.md"
+  ],
+  "reason": "B028-1 retains its eight exact proposed inbox/inventory paths. The blocked packet and merged inventory prerequisite do not retire the unfinished inbox claim or authorize implementation.",
+  "evidence": [
+   "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6546346418",
+   "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6564803539"
+  ],
+  "adjudicated_by": "claude-supervisor",
+  "adjudicated_at": "2026-11-01T22:30:28Z"
+ },
+ "6544494616": {
+  "kind": "claim_paths",
+  "id": "6544494616",
+  "paths": [
+   "scripts/verify-platform-v2-architecture.mjs",
+   "scripts/verify-platform-v2-architecture.test.mjs"
+  ],
+  "reason": "Only the still-unfinished two platform verifier paths remain from the separate four-file verifier prerequisite. The two reconnect prerequisite paths and the later runtime CLI remain released per c6564313349/c6563165367. Per the explicit c6564803539 ruling, exclude the completed smoke part-02 spec verified in merged PR #1502 (1 path), original LR-038 scope verified in merged PR #1531 (4 paths), and Sawa/Akka mobile files plus delivery/lr221b PNGs verified in merged PR #1536 (10 paths). Every excluded exact path was checked against its merged PR file list. Generated-localization discard permission creates no maintained edit claim.",
+  "evidence": [
+   "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544494616",
+   "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544440664",
+   "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544203132",
+   "https://github.com/Khalid9814/baloot-platform/pull/1531",
+   "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544334055",
+   "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544168439",
+   "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6564313349",
+   "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6563165367",
+   "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6564803539",
+   "https://github.com/Khalid9814/baloot-platform/pull/1502",
+   "https://github.com/Khalid9814/baloot-platform/pull/1536"
+  ],
+  "adjudicated_by": "claude-supervisor",
+  "adjudicated_at": "2026-11-01T22:30:28Z"
+ },
+ "6679190641": {
+  "kind": "claim_paths",
+  "id": "6679190641",
+  "paths": [
+   "scripts/ci-execution-plan.json",
+   "scripts/ci-execution-plan.test.mjs"
+  ],
+  "reason": "Repair packet for PR #1669 (same PR/branch) states EXPECTED_FILES in prose; exact paths are the two files of PR #1669. No additional path is granted. Re-audited 2026-11-06 after the 11:26Z edit: the comment now carries a standalone C24 EXPECTED_FILES line with the same two paths.",
+  "evidence": [
+   "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6679190641",
+   "https://github.com/Khalid9814/baloot-platform/pull/1669"
+  ],
+  "adjudicated_by": "claude-supervisor",
+  "adjudicated_at": "2026-11-06T12:26:28Z"
+ },
+ "6681886388": {
+  "kind": "claim_paths",
+  "id": "6681886388",
+  "paths": [
+   "ops/backup/Dockerfile",
+   "scripts/ops/verify-backup-cron-image.mjs",
+   "scripts/ops/backup-cron-image.test.mjs"
+  ],
+  "reason": "BACKUP-KEY-BOOTSTRAP packet states EXPECTED_FILES inline in prose (not a standalone C24 line); exact paths per recorded scope adjustment c6681808615. No other path granted.",
+  "evidence": [
+   "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6681886388",
+   "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6681808615"
+  ],
+  "adjudicated_by": "claude-supervisor",
+  "adjudicated_at": "2026-11-06T10:14:59Z"
+ },
+ "6705871735": {
+  "kind": "claim_paths",
+  "id": "6705871735",
+  "paths": [
+   "apps/mobile/.gitignore",
+   "apps/mobile/pubspec.lock",
+   "scripts/mobile-support-surface-scope.mjs",
+   "scripts/verifier-targets.allowlist.json",
+   "scripts/verifier-targets.declared-absent.json",
+   "scripts/verify-mobile-env-config.mjs",
+   "scripts/verify-mobile-env-config.test.mjs",
+   "scripts/verify-mobile-support-surface.mjs",
+   "scripts/verify-mobile-support-surface.version.test.mjs",
+   "scripts/verify-verifier-targets.test.mjs"
+  ],
+  "reason": "Owner scope decision for #1678 MOBILE-PUBLOCK-001 lists EXPECTED_FILES inline as a comma list (supervisor record). Exact paths = the 10 owner-approved paths; no other path granted.",
+  "evidence": [
+   "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6705871735",
+   "https://github.com/Khalid9814/baloot-platform/pull/1678"
+  ],
+  "adjudicated_by": "claude-supervisor",
+  "adjudicated_at": "2026-11-07T10:53:41Z"
+ }
+}

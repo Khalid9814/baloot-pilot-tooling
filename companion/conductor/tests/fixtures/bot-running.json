@@ -1,0 +1,8 @@
+{
+  "code_review": {
+    "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "status": "running",
+    "has_any_findings": null,
+    "has_unresolved_findings": null
+  }
+}

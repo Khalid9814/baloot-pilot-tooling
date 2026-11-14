@@ -1,0 +1,62 @@
+{
+ "schemaVersion": 1,
+ "allowedHosts": [
+  "nestjs.com",
+  "docs.nestjs.com",
+  "prisma.io",
+  "www.prisma.io",
+  "zod.dev",
+  "vitest.dev",
+  "typescriptlang.org",
+  "www.typescriptlang.org",
+  "nodejs.org",
+  "socket.io",
+  "github.com",
+  "eemeli.org",
+  "docs.flutter.dev",
+  "api.flutter.dev",
+  "pub.dev"
+ ],
+ "packages": {
+  "@nestjs/core": {
+   "urls": [
+    "https://docs.nestjs.com/"
+   ]
+  },
+  "@prisma/client": {
+   "urls": [
+    "https://www.prisma.io/docs/orm/reference/prisma-client-reference"
+   ]
+  },
+  "prisma": {
+   "urls": [
+    "https://www.prisma.io/docs/orm/reference/prisma-cli-reference"
+   ]
+  },
+  "zod": {
+   "urls": [
+    "https://zod.dev/"
+   ]
+  },
+  "vitest": {
+   "urls": [
+    "https://vitest.dev/api/"
+   ]
+  },
+  "typescript": {
+   "urls": [
+    "https://github.com/microsoft/TypeScript/wiki/Using-the-Compiler-API"
+   ]
+  },
+  "socket.io": {
+   "urls": [
+    "https://socket.io/docs/v4/server-api/"
+   ]
+  },
+  "yaml": {
+   "urls": [
+    "https://eemeli.org/yaml/"
+   ]
+  }
+ }
+}

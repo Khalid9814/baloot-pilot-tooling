@@ -1,0 +1,34 @@
+[
+  {
+    "name": "merge",
+    "expected": "MERGE_ELIGIBLE"
+  },
+  {
+    "name": "draft",
+    "expected": "DRAFT_REVIEW_PASS"
+  },
+  {
+    "name": "missing",
+    "expected": "REVIEW_PASS_BOT_MISSING"
+  },
+  {
+    "name": "stuck",
+    "expected": "BOT_RUNNING_STUCK"
+  },
+  {
+    "name": "running",
+    "expected": "READY_CI_RUNNING"
+  },
+  {
+    "name": "dirty",
+    "expected": "DIRTY"
+  },
+  {
+    "name": "red",
+    "expected": "CI_RED"
+  },
+  {
+    "name": "stale",
+    "expected": "STALE_REVIEW"
+  }
+]

@@ -1,0 +1,162 @@
+# roadmap_live: tracker moved to issue #1527 (owner 2026-10-31); #929 is the archive; roadmap_live.py regenerates #1527 (see ../roadmap_live.py)
+# p0_rule (owner standing order 2026-10-31, highest priority): all 8 agents (khalidWorks 4 + sknana 4; owner 2026-11-02 reduced khalidWorks 6->4 to stop load holds) must run without stopping; fill idle slots first; see ../P0_RULE.md
+# Owner order 2026-10-31. This is the only source of conductor policy.
+version: 1
+repo: Khalid9814/baloot-platform
+host: khalidWorks
+timezone: Asia/Riyadh
+utc_offset: '+03:00'
+interval_seconds: 300
+merge_target_per_hour: 5
+paths:
+  tasks: /home/khalid/work/codex-tasks
+  repository: /home/khalid/work/baloot-platform
+  overlapcheck: /home/khalid/work/codex-tasks/devtools/overlapcheck.py
+  receipt_verifier: /home/khalid/work/baloot-autopilot/receipt_signature.py
+  check_app_pins: /home/khalid/work/baloot-autopilot/required-app-pins.json
+plans:
+  - {file: plan100-final.md, optional: false}
+  - {file: plan-extra-table.md, optional: false}
+  - {file: plan-all929-table.md, optional: true}
+slots: {khalidWorks: 4, sknana: 4}
+queues: {khalidWorks: feeder.queue, sknana: sknana.queue}
+priorities:
+  - {name: '#780 chain', pattern: '(?i)#780|^chain$', rank: 0}
+  - {name: 'rules v1.4', pattern: '(?i)rules.?v?1\.4|^v14', rank: 1}
+  - {name: design, pattern: '(?i)design', rank: 2}
+  - {name: rest, pattern: '.*', rank: 3}
+owner_only: [decision, reserved, quota_exhaustion]
+owner_decision_patterns:
+  - '(?i)\bowner\b'
+  - '(?i)\b(?:choose|decide|resolve)\b[^\n]*(?:game.?rules?|the rule|activation)|\b(production|Railway|secrets|database operations)\b'
+  - '(?i)(?<![\w/])(?:AGENTS\.md|CLAUDE\.md|docs/agents/)|\.github/'
+owner_arabic_prompts:
+  S01: 'هل تعتمد ترتيب معالجة تداخل #1506 و#1290 قبل متابعة S01؟'
+  S04: 'هل تعتمد تكلفة تنفيذ S04–S10، أم تبقي هذه المجموعة متوقفة؟'
+  S05: 'هل تعتمد تكلفة تنفيذ S04–S10، أم تبقي هذه المجموعة متوقفة؟'
+  S07: 'هل تعتمد تكلفة تنفيذ S04–S10، أم تبقي هذه المجموعة متوقفة؟'
+  S08: 'هل تعتمد تكلفة تنفيذ S04–S10، أم تبقي هذه المجموعة متوقفة؟'
+  S09: 'هل تعتمد تكلفة تنفيذ S04–S10، أم تبقي هذه المجموعة متوقفة؟'
+  R207-01: 'هل تعتمد استبدال #1502 بالتقسيم المقترح، أم تبقيه وتحدد مصير البديل؟'
+  R207-02: 'هل تعتمد استبدال #1502 بالتقسيم المقترح، أم تبقيه وتحدد مصير البديل؟'
+  R207-03: 'هل تعتمد استبدال #1502 بالتقسيم المقترح، أم تبقيه وتحدد مصير البديل؟'
+  R207-04A: 'هل تعتمد استبدال #1502 بالتقسيم المقترح، أم تبقيه وتحدد مصير البديل؟'
+  R207-04B: 'هل تعتمد استبدال #1502 بالتقسيم المقترح، أم تبقيه وتحدد مصير البديل؟'
+  R207-05: 'هل تعتمد استبدال #1502 بالتقسيم المقترح، أم تبقيه وتحدد مصير البديل؟'
+  R207-06: 'هل تعتمد استبدال #1502 بالتقسيم المقترح، أم تبقيه وتحدد مصير البديل؟'
+  R207-07: 'هل تعتمد استبدال #1502 بالتقسيم المقترح، أم تبقيه وتحدد مصير البديل؟'
+  R207-08: 'هل تعتمد استبدال #1502 بالتقسيم المقترح، أم تبقيه وتحدد مصير البديل؟'
+  R207-09: 'هل تعتمد استبدال #1502 بالتقسيم المقترح، أم تبقيه وتحدد مصير البديل؟'
+  CIWIRE: 'هل تعتمد تعديل workflow الحوكمة لإضافة الفحوص الثلاثة المحددة في صف CIWIRE؟'
+  LR-018: 'هل تعتمد تشغيل مسارات SEC-04 على دفع main بإثبات SHA مطابق، أم تعتمد معيار قبول بديلًا صريحًا يحافظ على الفحوص؟'
+  LR-215: 'هل تعتمد تشغيل مسارات SEC-04 على دفع main بإثبات SHA مطابق، أم تعتمد معيار قبول بديلًا صريحًا يحافظ على الفحوص؟'
+  LR-031: 'حدد مزايا وعناصر Plus الحصرية مقابل عناصر الشراء العادي، أو عدّل القائمة المقترحة.'
+  LR-082: 'اعتمد أو عدّل قائمة عناصر المتجر الأولية ومزايا Plus وأسعارها؛ لا توجد أسعار مفترضة.'
+  LR-098: 'حدد مزايا Plus وعناصر وأسعار الإطلاق والأساس الضريبي المعتمد من المحاسب، أو عدّل المقترح.'
+  LR-118: 'احسم تعارض تسميات مستويات سوا: متوسط 15٪ ومحترف 8٪ بلا اعتراض المبتدئ، أم التسميات اللاحقة مبتدئ/متوسط؟'
+  LR-119: 'هل تعتمد بديل #1290 بتقسيم S01–S10 وتكلفة S04–S10، أم تبقي #1290 متوقفًا وتطلب خطة أخرى؟'
+  LR-132: 'هل يكفي تنفيذ طلبات الوصول للبيانات عبر الدعم الموثّق لدول الإطلاق، أم يلزم مسار إضافي أو ذاتي؟'
+  LR-134: 'هل تعتمد شروطًا باللغتين تطابق مشتريات الإطلاق والاسترداد، أم تؤجل تفعيل الشراء حتى تسوية الشروط والإفصاحات؟'
+  LR-212: 'اعتمد سلم مكافآت العملات المقترح لكل مستوى، أو حدد قيمًا بديلة مع بقاء المحترف الأعلى للعبة الكاملة.'
+  LR-213: 'اعتمد أو عدّل كتالوج الهدايا وأسعار العملات وقواعد المرسل والمتلقي والإشراف؛ المؤقت الحالي لا يغطي الميزة.'
+  LR-059: 'حسابات المطورين ومعرّفات المنتجات وبيانات الدخول واختبارات الشراء والاسترداد في sandbox محجوزة لتنفيذ المالك.'
+  LR-061: 'نشر الخصوصية باللغتين على الموقع الإنتاجي والتحقق من طرحها محجوز للمالك؛ دمج الكود لا يثبت النشر.'
+  LR-063: 'إنشاء بيئة الإنتاج وRailway وبياناتها والنشر محجوز للمالك بعد اعتماد حزمة GO الخاصة بـLR-106.'
+  LR-064: 'إعداد النسخ الاحتياطي ومفاتيح B2/Railway والنسخة المنفصلة وتجربة الاستعادة محجوز لتنفيذ المالك.'
+  LR-065: 'التوقيع وحسابات المتاجر وTestFlight وقبول اللعب الإنتاجي محجوزة للمالك مع إثبات الإصدار المحدد.'
+  LR-102: 'عهدة مفاتيح التوقيع وحسابات Apple/TestFlight وAndroid محجوزة للمالك؛ وجود workflow لا يمنح وصولًا.'
+  LR-133: 'إعداد Firebase الأصلي وأسراره وإثبات وصول تقارير الأعطال محجوز للمالك؛ اختيار Crashlytics محسوم.'
+  LR-164: 'إعداد حساب مزود البريد وبيانات الإرسال الحقيقية محجوز للمالك؛ أساس الاسترداد البرمجي مدمج.'
+  LR-166: 'تنفيذ ترحيلات قاعدة الإنتاج واستخدام بياناتها محجوز للمالك بعد إثبات فحص ما قبل النشر.'
+  LR-182: 'تدوير مفاتيح JWT والاستجابة للاختراق والأسرار الإنتاجية محجوزة للمالك ضمن خطة LR-063.'
+  LR-183: 'ضبط الإيقاف المتدرج على Railway وجمع إثبات staging محجوزان للمالك بعد LR-063.'
+  LR-184: 'حدد سقف اتصالات PostgreSQL وهامش النسخ بحسب مزود الخدمة وبيئة Railway؛ لا يُفحص اتصال إنتاجي.'
+  LR-200: 'عمليات ترحيل BP-2 واختبار الحذف على PostgreSQL المؤقت محجوزة للمالك؛ الملف السلوكي والنشر الإنتاجي لم يكتملَا.'
+owner_reserved:
+  paths: ['^AGENTS\.md$', '^CLAUDE\.md$', '^\.github/', '^\.codex/', '^docs/agents/', '^prisma/migrations/', '/prisma/migrations/', '^railway', '(^|/)\.env($|\.)', '(^|/)(secrets|credentials)/']
+  flags: [owner-reserved, owner-decision, owner-decision-needed=Y]
+  decisions: [game rules and ambiguity, rules activation, production, Railway, secrets, database operations, root AGENTS.md, root CLAUDE.md, docs/agents]
+  # Existing explicitly approved rule implementations may proceed on row owner=N;
+  # never choose/activate a rule or infer an approval from a plan's prose.
+approved_github_items:
+  - id: SEC-04-AGGREGATOR
+    pr: 1524
+    plan_items: [U-POLL]
+    scope: SEC-04 U aggregator selects meaningful lane check-runs; preserve fail-closed checks
+    auto_launch: false
+  - id: RT-TZ-01-POSTGRES-SERVICE
+    pr: 1504
+    scope: runtime-job PostgreSQL service only if independent review proves it necessary for RT-TZ-01
+    conditional: true
+    auto_launch: false
+owner_deferred:
+  F1: 1517
+  F5: 1517
+  F6: 1517
+  N2: 1517
+  N5: 1517
+  # Owner evidence binds the finding/follow-up inside the thread, or maps the
+  # exact discussion reference from a PR comment/#1517 to this PR. A matching
+  # label elsewhere in a review never waives an unrelated thread.
+auto_proceed:
+  - queue an unclaimed READY scope from these plans, on merged prerequisites
+  - instantiate packet-first task with the row's MODEL and exact paths
+  - request Codex only after exact-head Claude PASS, missing bot or running >60m
+never: [merge, mark Ready, re-draft, resolve threads, sign receipts, workflow dispatch, production operations, read private receipt key]
+no_conflict:
+  command: python3 /home/khalid/work/codex-tasks/devtools/overlapcheck.py
+  skip_exit_codes: [2, 3]
+  api_error_exit: 2
+  frozen_reference_pr: 780
+  shared_readme: append-only; inspect independent sections
+  registry_warnings: require impact scan and non-adjacent entries; not blanket clearance
+  recheck: before packet, first edit, every push
+already_implemented:
+  rule: search merged/open PR titles, TASK_CODE/LR-id and current main; DONE stops, PARTIAL shrinks scope
+  automatic_evidence: exact task-code title/branch or explicit TASK_CODE marker; existing tasks and claims reserve scope
+  worker_required: prove behaviour on origin/main before any packet or edit; search git log and code as well as PRs
+  unknown_scope: hold and ask Claude for exact paths; never guess file names
+github:
+  ruleset_id: 18533694
+  bot_login: 'chatgpt-codex-connector[bot]'
+  claude_logins: [Khalid9814]
+  claude_attribution: '_Generated by [Claude Code](https://claude.ai/code)_'
+  require_signed_receipt_for_merge_eligible: true
+  minimum_core_remaining: 300
+  request_timeout_seconds: 45
+  max_bot_rerequests_per_head: 2
+  bot_stuck_minutes: 60
+  inactive_minutes: 90
+  required_check_logic: latest by started_at-or-created_at then id, same head and pinned app; success only
+  post_ready: require authoritative check created/started after last ready_for_review; draft skips never count
+detection:
+  idle_minutes: 10
+  heartbeat_stale_minutes: 5
+  signal_repeat_minutes: 60
+  stalled_minutes: 25
+  long_minutes: 150
+  token_limit: 3000000
+  result_lookback_hours: 48
+  quota_error_pattern: '(?im)^(?:ERROR:|Error:)[^\n]*(?:usage limit|quota[^\n]{0,40}(?:exceed|exhaust)|rate limit[^\n]{0,30}exceed)|^You(?:''ve| have) hit your usage limit'
+  silent_exit_grace_minutes: 10
+  silent_exit_lookback_hours: 6
+  result_artifacts:
+    plan100: [plan100-table.md]
+    plan100-verify2: [plan100-final.md]
+    plan-extra: [plan-extra-table.md]
+    plan-all929: [plan-all929-table.md]
+reporting:
+  file: ACTIONS.md
+  order: priority then newest first; stable ID de-duplication
+  action_fields: [id, what, why, next, priority]
+  stdout_blocks: [ACTIONS, OWNER]
+  owner_language: Arabic one-liners, only owner_only kinds
+  result_header: [NEEDS-CLAUDE, STATE, HEAD, FINDINGS, GATE, DECISION_NEEDED, SCOPE]
+safety:
+  pause_file: PAUSE
+  cycle_lock: cycle.lock
+  daemon_lock: daemon.lock
+  queue_lock: /home/khalid/work/codex-tasks/feeder.queue.lock
+  github_writes: exact-head '@codex review' comments with Claude attribution; generator-only updates to ROADMAP-LIVE issue 1527 and its marked pinned tables
+  fail_closed: any observation/planning API error suppresses all cycle actions; mutation error stops remaining actions
+  dry_run: reads and reports only; no queue/task/state/comment mutation

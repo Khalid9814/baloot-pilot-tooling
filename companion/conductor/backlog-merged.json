@@ -1,0 +1,1258 @@
+{
+ "since": "2026-10-31",
+ "merged_pr_count": 127,
+ "rows": {
+  "LR-007": {
+   "track": "A #780 chain",
+   "title": "S18b create/join compensation and session code",
+   "status": "BLOCKED",
+   "merged_by_title": [],
+   "body_mentions": [
+    1643
+   ]
+  },
+  "LR-018": {
+   "track": "A #780 chain",
+   "title": "S30 qualification and architecture record",
+   "status": "READY_AFTER",
+   "merged_by_title": [
+    {
+     "pr": 1551,
+     "title": "LR-018: enable exact-main SEC-04 manual qualification",
+     "at": "2026-11-01T12:19:44Z"
+    }
+   ],
+   "body_mentions": []
+  },
+  "LR-019": {
+   "track": "A #780 chain",
+   "title": "S30a STAB verifier remainder",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-020": {
+   "track": "A #780 chain",
+   "title": "S31 recovery qualification/release record",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": [
+    1571
+   ]
+  },
+  "LR-021": {
+   "track": "A #780 chain",
+   "title": "S32 README/final baseline ratchet",
+   "status": "BLOCKED",
+   "merged_by_title": [],
+   "body_mentions": [
+    1568
+   ]
+  },
+  "LR-022": {
+   "track": "A #780 chain",
+   "title": "S33 X stress/final CI lane",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "S32-TEST-SPLIT": {
+   "track": "#780",
+   "title": "Split S32 status-ledger test",
+   "status": "HELD",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "PARITY-SPLIT": {
+   "track": "#780",
+   "title": "Split CI parity runner",
+   "status": "HELD",
+   "merged_by_title": [],
+   "body_mentions": [
+    1544
+   ]
+  },
+  "CIWIRE": {
+   "track": "#780",
+   "title": "Wire three light governance checks",
+   "status": "HELD",
+   "merged_by_title": [],
+   "body_mentions": [
+    1516
+   ]
+  },
+  "U-POLL": {
+   "track": "#780",
+   "title": "Repair U aggregation wait window",
+   "status": "HELD",
+   "merged_by_title": [],
+   "body_mentions": [
+    1624
+   ]
+  },
+  "STAB-P0A": {
+   "track": "#780",
+   "title": "Split STAB qualification entry",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "STAB-P0B": {
+   "track": "#780",
+   "title": "Split STAB two-process fixture",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": [
+    1601
+   ]
+  },
+  "STAB-P1": {
+   "track": "#780",
+   "title": "Harden qualification verifier",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": [
+    1606
+   ]
+  },
+  "S31-CLOSE": {
+   "track": "#780",
+   "title": "Close recovery release record",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "S32": {
+   "track": "#780",
+   "title": "README and baseline ratchet",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": [
+    1568,
+    1551
+   ]
+  },
+  "API11": {
+   "track": "rules v1.4",
+   "title": "Purchase round one",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "API12": {
+   "track": "rules v1.4",
+   "title": "Purchase round two",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "PROTO03": {
+   "track": "rules v1.4",
+   "title": "Semantic cue protocol",
+   "status": "HELD",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "API09B": {
+   "track": "rules v1.4",
+   "title": "Lay and reveal projects",
+   "status": "HELD",
+   "merged_by_title": [],
+   "body_mentions": [
+    1642,
+    1592,
+    1553
+   ]
+  },
+  "API08B": {
+   "track": "rules v1.4",
+   "title": "Qayd reveal-all",
+   "status": "HELD",
+   "merged_by_title": [],
+   "body_mentions": [
+    1592,
+    1550
+   ]
+  },
+  "API16": {
+   "track": "rules v1.4",
+   "title": "Server Baloot action",
+   "status": "READY_AFTER",
+   "merged_by_title": [
+    {
+     "pr": 1642,
+     "title": "API16-A: prepare dormant v1.4 Baloot call adapter",
+     "at": "2026-11-04T11:43:24Z"
+    }
+   ],
+   "body_mentions": [
+    1536
+   ]
+  },
+  "API10": {
+   "track": "rules v1.4",
+   "title": "Public-evidence opponent bots",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "THREE-OPEN": {
+   "track": "rules v1.4",
+   "title": "Public opening restriction",
+   "status": "HELD",
+   "merged_by_title": [
+    {
+     "pr": 1560,
+     "title": "THREE-OPEN: publish the authoritative play restriction",
+     "at": "2026-11-01T17:19:37Z"
+    }
+   ],
+   "body_mentions": []
+  },
+  "LR220C": {
+   "track": "design",
+   "title": "Project lay/reveal scene",
+   "status": "READY_AFTER",
+   "merged_by_title": [
+    {
+     "pr": 1632,
+     "title": "Implement dormant LR220C project reveal scene",
+     "at": "2026-11-03T23:14:38Z"
+    }
+   ],
+   "body_mentions": []
+  },
+  "LR221C": {
+   "track": "design",
+   "title": "Two-tap Qayd scene",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": [
+    1632
+   ]
+  },
+  "LR-094": {
+   "track": "C App features",
+   "title": "B2 speed-mode activation and room-type UX",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": [
+    1595
+   ]
+  },
+  "LR-095": {
+   "track": "C App features",
+   "title": "Implement visible beginner/intermediate/professional level tiles",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-098": {
+   "track": "",
+   "title": "Resolve Plus benefits, initial catalog and accountant taxable-base inputs",
+   "status": "OWNER-DECISION",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-099": {
+   "track": "C App features",
+   "title": "Public-profile report/block actions and message action after DM contract",
+   "status": "BLOCKED",
+   "merged_by_title": [
+    {
+     "pr": 1648,
+     "title": "LR-099: Store reported-name evidence in dormant intake",
+     "at": "2026-11-04T11:01:42Z"
+    }
+   ],
+   "body_mentions": [
+    1589
+   ]
+  },
+  "LR-100": {
+   "track": "E Infra/Release/Store",
+   "title": "Four-human physical-device full-match live playtest (#641)",
+   "status": "BLOCKED",
+   "merged_by_title": [
+    {
+     "pr": 1567,
+     "title": "docs(release): reconcile LR-100 readiness and session checklist",
+     "at": "2026-11-02T15:20:00Z"
+    }
+   ],
+   "body_mentions": [
+    1581,
+    1580,
+    1570,
+    1566
+   ]
+  },
+  "LR-101": {
+   "track": "E Infra/Release/Store",
+   "title": "Bot-fill live playtest and release evidence (Task 32/PR-41)",
+   "status": "READY_AFTER",
+   "merged_by_title": [
+    {
+     "pr": 1570,
+     "title": "docs(playtest): prepare LR-101 bot-fill acceptance",
+     "at": "2026-11-02T17:11:27Z"
+    }
+   ],
+   "body_mentions": []
+  },
+  "LR-102": {
+   "track": "",
+   "title": "Signing custody, Apple/TestFlight access and applicable Google qualification",
+   "status": "OWNER-RESERVED",
+   "merged_by_title": [],
+   "body_mentions": [
+    1584,
+    1581
+   ]
+  },
+  "LR-106": {
+   "track": "E Infra/Release/Store",
+   "title": "Bind final release tuple and GO packet with named approver/operator/rollback roles",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": [
+    1581,
+    1578
+   ]
+  },
+  "LR-107": {
+   "track": "C App features",
+   "title": "Empty-seat action: add exactly one bot to that seat, with beginner/intermediate/professional choice and account-persisted last level",
+   "status": "HELD",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-110": {
+   "track": "C App features",
+   "title": "Implement waiting-room group type so no “coming soon” placeholder ships",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-115": {
+   "track": "C App features",
+   "title": "Build all create-table sections visibly marked “coming soon” for launch; remove placeholder states",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-116": {
+   "track": "C App features",
+   "title": "Create-table defaults: normal speed and spectators off; selected state is visible and saved per player account for next create",
+   "status": "BLOCKED",
+   "merged_by_title": [],
+   "body_mentions": [
+    1595
+   ]
+  },
+  "LR-118": {
+   "track": "C App features",
+   "title": "Distinct per-level bot behavior (beginner/intermediate/professional)",
+   "status": "HELD",
+   "merged_by_title": [],
+   "body_mentions": [
+    1526
+   ]
+  },
+  "LR-119": {
+   "track": "F Quality/bugs",
+   "title": "Add process-kill/restart recovery proof at cut, purchase, play, Taqyeed and scoring with reconnect and identical state",
+   "status": "HELD",
+   "merged_by_title": [
+    {
+     "pr": 1290,
+     "title": "LR-119-B1 Purchase Actions: persist human, bot, and timeout selections",
+     "at": "2026-10-31T12:29:24Z"
+    }
+   ],
+   "body_mentions": []
+  },
+  "LR-121": {
+   "track": "F Quality/bugs",
+   "title": "Extract Prisma persistence/transaction responsibilities behind small interfaces while preserving locks and semantics",
+   "status": "BLOCKED",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-123": {
+   "track": "F Quality/bugs",
+   "title": "Activate a game-keyed server registry and route Baloot unchanged before adding another game",
+   "status": "BLOCKED",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-125": {
+   "track": "F Quality/bugs",
+   "title": "Consolidate obsolete text/hash verifiers while preserving consequential runtime, privacy, code-map and real-PG gates",
+   "status": "BLOCKED",
+   "merged_by_title": [
+    {
+     "pr": 1569,
+     "title": "LR-125: record legacy stub verifier retirement obligations",
+     "at": "2026-11-02T15:30:49Z"
+    }
+   ],
+   "body_mentions": [
+    1617,
+    1608,
+    1607
+   ]
+  },
+  "LR-128": {
+   "track": "C App features",
+   "title": "Use the replaced player’s selected level for substitute bots",
+   "status": "BLOCKED",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-129": {
+   "track": "C App features",
+   "title": "Invite players in-app to join a table; invitee joins via share link/session code and chooses an available seat",
+   "status": "BLOCKED",
+   "merged_by_title": [],
+   "body_mentions": [
+    1580
+   ]
+  },
+  "LR-130": {
+   "track": "G Final release gates",
+   "title": "Independent cross-model, read-only final architecture/code audit of the finished app; require a clean result",
+   "status": "BLOCKED",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-131": {
+   "track": "G Final release gates",
+   "title": "Closed beta with 20–50 real players for 1–2 weeks; route every beta finding through Intake",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": [
+    1584
+   ]
+  },
+  "LR-132": {
+   "track": "E Infra/Release/Store",
+   "title": "Fulfill user data-access/export requests with a documented, evidenced workflow",
+   "status": "HELD",
+   "merged_by_title": [
+    {
+     "pr": 1565,
+     "title": "docs(privacy): clarify LR-132 data-access coverage and acceptance",
+     "at": "2026-11-02T13:55:25Z"
+    }
+   ],
+   "body_mentions": [
+    1572
+   ]
+  },
+  "LR-133": {
+   "track": "",
+   "title": "Establish privacy-reviewed mobile crash visibility and response",
+   "status": "OWNER-RESERVED",
+   "merged_by_title": [
+    {
+     "pr": 1579,
+     "title": "docs(operations): prepare mobile crash readiness and response (LR-133)",
+     "at": "2026-11-03T00:17:16Z"
+    }
+   ],
+   "body_mentions": []
+  },
+  "LR-134": {
+   "track": "E Infra/Release/Store",
+   "title": "Acceptance: reconcile terms, actual in-app purchase behavior and store disclosures",
+   "status": "OWNER-DECISION",
+   "merged_by_title": [],
+   "body_mentions": [
+    1583
+   ]
+  },
+  "LR-135": {
+   "track": "E Infra/Release/Store",
+   "title": "Complete staging-run live checks and bind journey evidence to release tuple",
+   "status": "BLOCKED",
+   "merged_by_title": [],
+   "body_mentions": [
+    1581,
+    1566
+   ]
+  },
+  "LR-137": {
+   "track": "F Quality/bugs",
+   "title": "Move Prisma contracts/auth/OTP/users/session/profile responsibilities (P60; move-only, ≤2,000 lines per move PR)",
+   "status": "BLOCKED",
+   "merged_by_title": [],
+   "body_mentions": [
+    1605
+   ]
+  },
+  "LR-139": {
+   "track": "F Quality/bugs",
+   "title": "Move Prisma bot/runtime/drain and remaining helpers (P62; move-only, ≤2,000 lines per move PR)",
+   "status": "BLOCKED",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-141": {
+   "track": "F Quality/bugs",
+   "title": "Move gateway bot fill/actions, teardown, start, ACK/replay, reconnect/owner/auth responsibilities (P64; move-only, ≤2,000 lines per move PR)",
+   "status": "BLOCKED",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-153": {
+   "track": "H Restructure",
+   "title": "Restructure #780-related files; absorbs re-slices of LR-125/137–143",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": [
+    1577
+   ]
+  },
+  "LR-155": {
+   "track": "H Restructure",
+   "title": "Command descriptors replace the 14 handlers (wire unchanged)",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-157": {
+   "track": "H Restructure",
+   "title": "Restructure remaining files + mobile modules",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": [
+    1577
+   ]
+  },
+  "LR-158": {
+   "track": "H Restructure",
+   "title": "Final composition: second fixture game passes with no platform edits",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-163": {
+   "track": "E Infra/Release/Store",
+   "title": "Client compatibility and operations responses",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": [
+    1582
+   ]
+  },
+  "LR-164": {
+   "track": "",
+   "title": "Self-service account recovery",
+   "status": "OWNER-RESERVED",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-166": {
+   "track": "",
+   "title": "Production migrations and schema-drift gate",
+   "status": "OWNER-RESERVED",
+   "merged_by_title": [
+    {
+     "pr": 1588,
+     "title": "docs(deployment): prepare LR-166 migration handoff",
+     "at": "2026-11-03T01:21:50Z"
+    }
+   ],
+   "body_mentions": []
+  },
+  "LR-170": {
+   "track": "B Admin v1.0",
+   "title": "Launch path for owner-executed dual-control admin actions while only the owner admin exists",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-171": {
+   "track": "E Infra/Release/Store",
+   "title": "Operator account-deletion fulfilment workflow",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": [
+    1572
+   ]
+  },
+  "LR-172": {
+   "track": "E Infra/Release/Store",
+   "title": "Promotional push consent",
+   "status": "READY_AFTER",
+   "merged_by_title": [
+    {
+     "pr": 1591,
+     "title": "LR-172: add dormant promotional push consent seam",
+     "at": "2026-11-03T02:59:49Z"
+    }
+   ],
+   "body_mentions": []
+  },
+  "LR-174": {
+   "track": "C App features",
+   "title": "Wire the Hokom Tani purchase-Ace timeout",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-182": {
+   "track": "",
+   "title": "JWT secret rotation and compromise runbook",
+   "status": "OWNER-RESERVED",
+   "merged_by_title": [],
+   "body_mentions": [
+    1587
+   ]
+  },
+  "LR-183": {
+   "track": "",
+   "title": "Configure Railway graceful drain with staging evidence",
+   "status": "OWNER-RESERVED",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-184": {
+   "track": "",
+   "title": "Document PostgreSQL connection budget and replica headroom",
+   "status": "OWNER-RESERVED",
+   "merged_by_title": [
+    {
+     "pr": 1578,
+     "title": "docs(operations): prepare PostgreSQL connection budget (LR-184)",
+     "at": "2026-11-03T22:51:18Z"
+    }
+   ],
+   "body_mentions": []
+  },
+  "LR-187": {
+   "track": "E Infra/Release/Store",
+   "title": "Enforce WebSocket-only transport and realtime payload limits",
+   "status": "BLOCKED",
+   "merged_by_title": [],
+   "body_mentions": [
+    1575
+   ]
+  },
+  "LR-190": {
+   "track": "G Final release gates",
+   "title": "Refresh mobile README and mark stale rules-version text historical",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-192": {
+   "track": "C App features",
+   "title": "Require explicit seat and team choice",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": [
+    1616
+   ]
+  },
+  "LR-193": {
+   "track": "C App features",
+   "title": "End the hand immediately after resolved Taqyeed",
+   "status": "BLOCKED",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-195": {
+   "track": "C App features",
+   "title": "Implement owner-approved Professional project challenge rules",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-196": {
+   "track": "E Infra/Release/Store",
+   "title": "Re-accept updated terms/privacy versions for existing accounts",
+   "status": "BLOCKED",
+   "merged_by_title": [
+    {
+     "pr": 1640,
+     "title": "feat(api): add dormant LR-196 terms acceptance storage",
+     "at": "2026-11-04T15:46:52Z"
+    }
+   ],
+   "body_mentions": []
+  },
+  "LR-200": {
+   "track": "",
+   "title": "Implement the substitute-bot behaviour profile under privacy and rules-version limits",
+   "status": "OWNER-RESERVED",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-210": {
+   "track": "C App features",
+   "title": "LEAVE-PRIVATE: at unranked tables a leave records a loss only, with no −5",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": [
+    1618
+   ]
+  },
+  "LR-211": {
+   "track": "C App features",
+   "title": "VOICE: spoken calls from the owner’s design-file voice assets, plus a setting to choose which voices are used (location and scope need an agent proposal)",
+   "status": "BLOCKED",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-212": {
+   "track": "",
+   "title": "Ranked coin-reward scale by level (Professional highest) for full games; agent proposal for owner approval",
+   "status": "OWNER-DECISION",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-213": {
+   "track": "",
+   "title": "GIFTS: full in-game gifts before launch (catalogue, coin cost, sender/receiver rules, server authority, display, moderation); #1442 must not merge as a «قريبًا» teaser",
+   "status": "OWNER-DECISION",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-214": {
+   "track": "E Infra/Release/Store",
+   "title": "DATA-02 match-record retention: 90 days of detail, then a summary; name scrub on deletion",
+   "status": "HELD",
+   "merged_by_title": [],
+   "body_mentions": [
+    1603,
+    1572
+   ]
+  },
+  "LR-215": {
+   "track": "F Quality/bugs",
+   "title": "SEC-04 lane main-push evidence: the lanes are pull_request-only, so S30 cannot pass",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": [
+    1571
+   ]
+  },
+  "LR-026": {
+   "track": "B Admin v1.0",
+   "title": "Owner-solo approval policy",
+   "status": "HELD",
+   "merged_by_title": [
+    {
+     "pr": 1532,
+     "title": "LR-026: add owner-only solo approval policy",
+     "at": "2026-10-31T11:49:48Z"
+    }
+   ],
+   "body_mentions": [
+    1609,
+    1548
+   ]
+  },
+  "LR-093": {
+   "track": "C App features",
+   "title": "Spectator audience policy",
+   "status": "READY_AFTER",
+   "merged_by_title": [
+    {
+     "pr": 1529,
+     "title": "LR-093: dormant spectator audience policy",
+     "at": "2026-10-31T11:34:53Z"
+    }
+   ],
+   "body_mentions": [
+    1595,
+    1534
+   ]
+  },
+  "LR-165": {
+   "track": "C App features",
+   "title": "Mobile social-auth HTTP client",
+   "status": "HELD",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-199": {
+   "track": "C App features",
+   "title": "Per-player entry-source ranking evidence",
+   "status": "HELD",
+   "merged_by_title": [
+    {
+     "pr": 1608,
+     "title": "LR-199: derive dormant per-player entry-source ranking evidence (replacement for #1530, clean commits)",
+     "at": "2026-11-03T15:37:43Z"
+    }
+   ],
+   "body_mentions": [
+    1534,
+    1531
+   ]
+  },
+  "LR-025": {
+   "track": "B Admin v1.0",
+   "title": "S01B MFA, credentials, sessions/guard",
+   "status": "BLOCKED",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-027": {
+   "track": "B Admin v1.0",
+   "title": "S03 web shell/separate service/private API boundary",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-028": {
+   "track": "B Admin v1.0",
+   "title": "S04 IAP mapping and server validation",
+   "status": "BLOCKED",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-029": {
+   "track": "B Admin v1.0",
+   "title": "S17 rules publication/versioning and activation audit",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-030": {
+   "track": "B Admin v1.0",
+   "title": "S20 configurable rewards/economy controls",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": [
+    1604,
+    1590
+   ]
+  },
+  "LR-031": {
+   "track": "",
+   "title": "S21 cosmetics/Elaabha Plus entitlements",
+   "status": "OWNER-DECISION",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-032": {
+   "track": "B Admin v1.0",
+   "title": "S22 moderation, sanctions, anti-cheat review/config",
+   "status": "READY_AFTER",
+   "merged_by_title": [
+    {
+     "pr": 1625,
+     "title": "LR-032 MOD5: bounded durable report-intake snapshot (replaces #1615)",
+     "at": "2026-11-03T20:04:31Z"
+    }
+   ],
+   "body_mentions": [
+    1617
+   ]
+  },
+  "LR-033": {
+   "track": "B Admin v1.0",
+   "title": "S23 support/player report queue and email intake/config",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": [
+    1617,
+    1580
+   ]
+  },
+  "LR-034": {
+   "track": "B Admin v1.0",
+   "title": "S24 public-safe rooms/fenced force-release",
+   "status": "READY_AFTER",
+   "merged_by_title": [
+    {
+     "pr": 1643,
+     "title": "LR-034: add dormant admin room projection",
+     "at": "2026-11-04T09:10:49Z"
+    }
+   ],
+   "body_mentions": []
+  },
+  "LR-035": {
+   "track": "B Admin v1.0",
+   "title": "S25 ranking administration",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-036": {
+   "track": "B Admin v1.0",
+   "title": "S26 tournament administration",
+   "status": "BLOCKED",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-037": {
+   "track": "B Admin v1.0",
+   "title": "S27 referrals administration",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-041": {
+   "track": "C App features",
+   "title": "B1 public profile/roster, own profile/avatar, legal/device-local parity",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": [
+    1589
+   ]
+  },
+  "LR-043": {
+   "track": "C App features",
+   "title": "C1 economy ledger, rewards/claims, wallet and streak UI",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-044": {
+   "track": "C App features",
+   "title": "C2 store/catalog, IAP, entitlements, cosmetics, refunds",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-045": {
+   "track": "C App features",
+   "title": "D1 table chat, emoji, report/block/mute, private messaging",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-046": {
+   "track": "C App features",
+   "title": "E1 ranking/season UI and tournaments/weekend tournament",
+   "status": "READY_AFTER",
+   "merged_by_title": [
+    {
+     "pr": 1602,
+     "title": "LR-046: add dormant mobile public ranking result consumer",
+     "at": "2026-11-03T06:23:25Z"
+    }
+   ],
+   "body_mentions": []
+  },
+  "LR-047": {
+   "track": "C App features",
+   "title": "F1 FCM, player security/session, and support tickets",
+   "status": "READY_AFTER",
+   "merged_by_title": [
+    {
+     "pr": 1617,
+     "title": "LR-047 P0: project generic provider messages",
+     "at": "2026-11-03T17:59:27Z"
+    }
+   ],
+   "body_mentions": [
+    1591,
+    1580
+   ]
+  },
+  "LR-049": {
+   "track": "C App features",
+   "title": "Implement approved side-menu destinations and navigation",
+   "status": "BLOCKED",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-050": {
+   "track": "C App features",
+   "title": "End-to-end help/support, share and physical-device checks",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": [
+    1580
+   ]
+  },
+  "LR-059": {
+   "track": "",
+   "title": "Apple/Google developer accounts, IAP products and sandbox verification",
+   "status": "OWNER-RESERVED",
+   "merged_by_title": [],
+   "body_mentions": [
+    1594,
+    1583
+   ]
+  },
+  "LR-060": {
+   "track": "E Infra/Release/Store",
+   "title": "Arabic/English store listing, age/content/privacy/support declarations",
+   "status": "READY_AFTER",
+   "merged_by_title": [
+    {
+     "pr": 1594,
+     "title": "docs(release): reconcile LR-060 store draft evidence",
+     "at": "2026-11-03T04:19:34Z"
+    }
+   ],
+   "body_mentions": [
+    1583
+   ]
+  },
+  "LR-061": {
+   "track": "",
+   "title": "Publish terms/privacy/retention disclosures",
+   "status": "OWNER-RESERVED",
+   "merged_by_title": [
+    {
+     "pr": 1585,
+     "title": "docs(release): prepare LR-061 legal publication handoff",
+     "at": "2026-11-03T01:10:02Z"
+    }
+   ],
+   "body_mentions": [
+    1594
+   ]
+  },
+  "LR-062": {
+   "track": "E Infra/Release/Store",
+   "title": "Staging acceptance, latency measurement, live smoke (journey-by-journey evidence)",
+   "status": "BLOCKED",
+   "merged_by_title": [
+    {
+     "pr": 1566,
+     "title": "docs: prepare LR-062 staging acceptance journey matrix",
+     "at": "2026-11-02T14:40:52Z"
+    }
+   ],
+   "body_mentions": [
+    1581,
+    1580
+   ]
+  },
+  "LR-063": {
+   "track": "",
+   "title": "Production environment/deployment readiness (execution separately authorized)",
+   "status": "OWNER-RESERVED",
+   "merged_by_title": [
+    {
+     "pr": 1637,
+     "title": "docs(deployment): prepare LR-063 owner handoff",
+     "at": "2026-11-04T05:45:56Z"
+    }
+   ],
+   "body_mentions": [
+    1578,
+    1575
+   ]
+  },
+  "LR-064": {
+   "track": "",
+   "title": "Monitoring, alerting, backups and restore drill",
+   "status": "OWNER-RESERVED",
+   "merged_by_title": [
+    {
+     "pr": 1586,
+     "title": "docs(operations): add LR-064 preparation handoff index",
+     "at": "2026-11-03T01:19:00Z"
+    }
+   ],
+   "body_mentions": []
+  },
+  "LR-065": {
+   "track": "",
+   "title": "Signed mobile builds and production live acceptance",
+   "status": "OWNER-RESERVED",
+   "merged_by_title": [],
+   "body_mentions": [
+    1581
+   ]
+  },
+  "LR-073": {
+   "track": "B Admin v1.0",
+   "title": "S05 purchase ledger",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-074": {
+   "track": "B Admin v1.0",
+   "title": "S06 subscriptions",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-075": {
+   "track": "B Admin v1.0",
+   "title": "S07 refunds and clawback",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-076": {
+   "track": "B Admin v1.0",
+   "title": "S08 currency liability and balanced ledger",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": [
+    1622,
+    1590
+   ]
+  },
+  "LR-077": {
+   "track": "B Admin v1.0",
+   "title": "S09 reconciliation",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": [
+    1593
+   ]
+  },
+  "LR-078": {
+   "track": "B Admin v1.0",
+   "title": "S10 finance reports",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": [
+    1620,
+    1597,
+    1596
+   ]
+  },
+  "LR-079": {
+   "track": "B Admin v1.0",
+   "title": "S11 VAT threshold monitor",
+   "status": "BLOCKED",
+   "merged_by_title": [],
+   "body_mentions": [
+    1622
+   ]
+  },
+  "LR-080": {
+   "track": "B Admin v1.0",
+   "title": "S12 Zoho summary sync",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": [
+    1620,
+    1617
+   ]
+  },
+  "LR-081": {
+   "track": "B Admin v1.0",
+   "title": "S13 cost export",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": [
+    1597
+   ]
+  },
+  "LR-082": {
+   "track": "",
+   "title": "S14 price catalogue",
+   "status": "OWNER-DECISION",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-083": {
+   "track": "B Admin v1.0",
+   "title": "S15 promo codes",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-084": {
+   "track": "B Admin v1.0",
+   "title": "S16 manual compensation",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": [
+    1600
+   ]
+  },
+  "LR-085": {
+   "track": "B Admin v1.0",
+   "title": "S18 speed and timer tables",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-086": {
+   "track": "B Admin v1.0",
+   "title": "S19 bot administration",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-087": {
+   "track": "B Admin v1.0",
+   "title": "S28 push administration",
+   "status": "READY_AFTER",
+   "merged_by_title": [
+    {
+     "pr": 1650,
+     "title": "LR-087: document push administration integration contract",
+     "at": "2026-11-04T12:24:12Z"
+    }
+   ],
+   "body_mentions": [
+    1617,
+    1591
+   ]
+  },
+  "LR-088": {
+   "track": "B Admin v1.0",
+   "title": "S29 analytics administration",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-089": {
+   "track": "B Admin v1.0",
+   "title": "S31 content administration",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-090": {
+   "track": "B Admin v1.0",
+   "title": "S32 maintenance and kill switches",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-091": {
+   "track": "B Admin v1.0",
+   "title": "S33 health and restore verification",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-092": {
+   "track": "B Admin v1.0",
+   "title": "S34 launch acceptance administration",
+   "status": "READY_AFTER",
+   "merged_by_title": [],
+   "body_mentions": []
+  },
+  "LR-127C2": {
+   "track": "TIER2:app",
+   "title": "Restore account create-table preferences",
+   "status": "HELD",
+   "merged_by_title": [
+    {
+     "pr": 1595,
+     "title": "LR-127C2: add authenticated preferences runtime",
+     "at": "2026-11-03T04:35:49Z"
+    }
+   ],
+   "body_mentions": []
+  },
+  "LR-190-A": {
+   "track": "TIER2:docs",
+   "title": "Mark historical Taqyeed records",
+   "status": "HELD",
+   "merged_by_title": [],
+   "body_mentions": []
+  }
+ }
+}

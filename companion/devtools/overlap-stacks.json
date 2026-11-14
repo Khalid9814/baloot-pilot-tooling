@@ -1,0 +1,257 @@
+{
+  "stacks": [
+    {
+      "prs": [
+        1558,
+        1675
+      ],
+      "tasks": [
+        "B029-1",
+        "B029-1B"
+      ],
+      "decision": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6700823027"
+    },
+    {
+      "prs": [
+        1669,
+        1680
+      ],
+      "tasks": [
+        "ROOTFIX-2A-REPORTER-ENV",
+        "ROOTFIX-2B-EXECUTION-CONTEXT"
+      ],
+      "decision": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6700823027"
+    },
+    {
+      "prs": [
+        1676,
+        1681
+      ],
+      "tasks": [
+        "s-gw-spec-r5",
+        "s-gw-spec-r7",
+        "s-gw-spec-r7-B",
+        "s-gw-spec-r7-C"
+      ],
+      "decision": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6701647131"
+    },
+    {
+      "prs": [
+        1558,
+        1682
+      ],
+      "tasks": [
+        "B029-1",
+        "CI-PARITY-LANE-STDIN-001"
+      ],
+      "decision": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6708061254"
+    },
+    {
+      "prs": [
+        1647,
+        1665,
+        1614,
+        1682,
+        1672
+      ],
+      "tasks": [
+        "FIX-MAIN-ARCH-SIDECAR-FIXTURE",
+        "ROOTFIX-6-PG-FIXTURE-ISOLATION",
+        "FIX-DOC-READER-GATE",
+        "CI-PARITY-LANE-STDIN-001",
+        "FIX-MAIN-ARCH-SIDECAR-FIXTURE-B"
+      ],
+      "decision": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6709041931"
+    },
+    {
+      "prs": [
+        1684,
+        1682
+      ],
+      "tasks": [
+        "B029-1A2",
+        "CI-PARITY-LANE-STDIN-001"
+      ],
+      "decision": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6713823266"
+    },
+    {
+      "prs": [
+        1684,
+        1675
+      ],
+      "tasks": [
+        "B029-1A2",
+        "B029-1B"
+      ],
+      "decision": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6713730031"
+    },
+    {
+      "prs": [
+        1687,
+        1682,
+        1672,
+        1665,
+        1647,
+        1686
+      ],
+      "tasks": [
+        "B029-1A2-FIX",
+        "CI-PARITY-LANE-STDIN-001",
+        "FIX-MAIN-ARCH-SIDECAR-FIXTURE",
+        "ROOTFIX-6-PG-FIXTURE-ISOLATION",
+        "CI-READY-2-P1",
+        "FIX-MAIN-ARCH-SIDECAR-FIXTURE-B"
+      ],
+      "decision": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6718953489",
+      "decision2": "https://github.com/Khalid9814/baloot-platform/issues/1527 (supervisor #1686 overlap update 2026-11-08)"
+    },
+    {
+      "prs": [
+        1675,
+        1672,
+        1665,
+        1647
+      ],
+      "tasks": [
+        "B029-1B",
+        "FIX-MAIN-ARCH-SIDECAR-FIXTURE",
+        "ROOTFIX-6-PG-FIXTURE-ISOLATION",
+        "FIX-MAIN-ARCH-SIDECAR-FIXTURE-B"
+      ],
+      "decision": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6722911901"
+    },
+    {
+      "prs": [
+        1693,
+        1696
+      ],
+      "tasks": [
+        "CI-READY-2-P1B2A",
+        "SEC-SCANS-FIX-1"
+      ],
+      "decision": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6756275567"
+    },
+    {
+      "prs": [
+        1696
+      ],
+      "tasks": [
+        "SEC-SCANS-FIX-1",
+        "CI-READY-2-P1B2B",
+        "CI-READY-2-P1B2C",
+        "CI-READY-2-P1B3",
+        "CI-READY-2-P1B3A",
+        "CI-READY-2-P1B3B"
+      ],
+      "decision": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6756582991"
+    },
+    {
+      "prs": [
+        1696,
+        1698
+      ],
+      "tasks": [
+        "SEC-SCANS-FIX-1",
+        "CI-READY-2-P1B2B"
+      ],
+      "decision": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6756582991"
+    },
+    {
+      "prs": [
+        1696,
+        1700
+      ],
+      "tasks": [
+        "SEC-SCANS-FIX-1",
+        "CI-READY-2-P1B2C"
+      ],
+      "decision": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6756582991"
+    },
+    {
+      "prs": [
+        1701
+      ],
+      "tasks": [
+        "ROOTFIX6-B",
+        "CI-READY-2-P1B3",
+        "CI-READY-2-P1B3B",
+        "CI-READY-2-P1B3A"
+      ],
+      "decision": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6759053403"
+    },
+    {
+      "prs": [
+        1706
+      ],
+      "tasks": [
+        "ROOTFIX6-B2",
+        "FLAKY-FIX-1"
+      ],
+      "decision": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6765640916"
+    },
+    {
+      "prs": [
+        1706,
+        1707
+      ],
+      "tasks": [
+        "ROOTFIX6-B2",
+        "FLAKY-FIX-1"
+      ],
+      "decision": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6765640916"
+    },
+    {
+      "prs": [
+        1696,
+        1724
+      ],
+      "tasks": [
+        "SEC-SCANS-FIX-1",
+        "CI-READY-2-P1B2B",
+        "CI-READY-2-P1B2C",
+        "CI-READY-2-P1B3",
+        "CI-READY-2-P1B3A",
+        "CI-READY-2-P1B3B"
+      ],
+      "decision": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6756582991"
+    },
+    {
+      "prs": [
+        1701,
+        1724
+      ],
+      "tasks": [
+        "ROOTFIX6-B",
+        "CI-READY-2-P1B3",
+        "CI-READY-2-P1B3B",
+        "CI-READY-2-P1B3A"
+      ],
+      "decision": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6759053403"
+    },
+    {
+      "prs": [
+        1723,
+        1724
+      ],
+      "tasks": [
+        "MOVE-ID-SPLIT-1D-A",
+        "CI-READY-2-P1B3A",
+        "MOVE-ID-SPLIT-1D-A-PROOF"
+      ],
+      "decision": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6797292481"
+    },
+    {
+      "prs": [
+        1723,
+        1724,
+        1725
+      ],
+      "tasks": [
+        "MOVE-ID-SPLIT-1D-A",
+        "CI-READY-2-P1B3A",
+        "MOVE-ID-SPLIT-1D-A-PROOF"
+      ],
+      "decision": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6797292481"
+    }
+  ]
+}

@@ -117,7 +117,9 @@ class Cases(unittest.TestCase):
 class Watchdog(unittest.TestCase):
     def test_F226_alerts_precede_collectors_in_independent_units(self):
         with tempfile.TemporaryDirectory() as tmp:
-            d=Path(tmp);(d/'baloot-state/watchdog').mkdir(parents=True);(d/'sup').mkdir();(d/'bin').mkdir()
+            d=Path(tmp)/'pilot';(d/'baloot-state/watchdog').mkdir(parents=True);(d/'sup').mkdir();(d/'bin').mkdir()
+            from sup.tests.health_fixture import install_health
+            install_health(d)
             log=d/'events';(d/'baloot.sh').write_text('tg(){\n echo notify >> "'+str(log)+'"\n}\n')
             (d/'watchdog.py').write_text('from pathlib import Path\nPath('+repr(str(d/'baloot-state/watchdog/outbox.txt'))+').write_text("CRITICAL: fixture\\n")\n')
             (d/'sup/wake-supervisor.sh').write_text('echo wake >> "'+str(log)+'"\n')
@@ -133,7 +135,9 @@ class Watchdog(unittest.TestCase):
 
     def test_F226_failed_delivery_is_durable_and_retried_before_new_detection(self):
         with tempfile.TemporaryDirectory() as tmp:
-            d=Path(tmp);(d/'baloot-state/watchdog').mkdir(parents=True);(d/'sup').mkdir();(d/'bin').mkdir()
+            d=Path(tmp)/'pilot';(d/'baloot-state/watchdog').mkdir(parents=True);(d/'sup').mkdir();(d/'bin').mkdir()
+            from sup.tests.health_fixture import install_health
+            install_health(d)
             log=d/'events';fail=d/'fail';fail.touch();counter=d/'detected'
             (d/'baloot.sh').write_text('tg(){\n echo notify >> "'+str(log)+'"\n [ ! -e "'+str(fail)+'" ]\n}\n')
             (d/'watchdog.py').write_text('from pathlib import Path\np=Path('+repr(str(counter))+')\nwith open('+repr(str(log))+',"a") as f:f.write("detect\\n")\nPath('+repr(str(d/'baloot-state/watchdog/outbox.txt'))+').write_text("" if p.exists() else "CRITICAL: fixture\\n")\np.touch()\n')

@@ -58,7 +58,7 @@ class Watchdog(WatchdogFixture):
             return original(cmd, **kw)
         self.command = command
         p = self.state / 'ESCALATE-9'; p.touch(); os.utime(p, (time.time()-1200,)*2)
-        self.assertIn('unhandled-esc-9', self.run_watchdog()['alerts'])
+        self.assertIn('escalation-observation-9', self.run_watchdog()['alerts'])
 
     def test_f230_current_gate_queue_is_capacity_not_stall(self):
         run = self.root / 'baloot-runs/prep1.abc'; run.mkdir(parents=True)

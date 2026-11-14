@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 class PlanShape(unittest.TestCase):
     def test_G125_valid_policy_including_approved_v53_loads(self):
         # No authority/source/decision is changed by shape validation.
-        plan = PN.load_plan('/home/khalid/work/codex-tasks/master-plan.json')
+        plan = PN.load_plan(ROOT/'sup/tests/fixtures/ci0/approved-v53.json')
         self.assertEqual(plan['version'], 'v53')
         self.assertIsInstance(plan['execution_policy'], dict)
 

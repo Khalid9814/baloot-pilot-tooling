@@ -38,25 +38,29 @@ spool_alert() {
 }
 if [ "${1:-}" = --selftest ]; then
   exec 8> "$A/.watchdog-selftest.lock"; flock -n 8 || exit 0
-  st="$A/baloot-state/selftest.completed"
+  health="$A/sup/health_invariants.py"
+  # The lifecycle receipt, not completion mtime, controls retry and PASS health.
+  python3 -B "$health" --selftest due --state "$A/baloot-state"; due=$?
+  [ "$due" = 1 ] && exit 0
+  [ "$due" = 0 ] || { spool_alert "CRITICAL: pilot self-test scheduling unknown"; exit "$due"; }
   running="$A/baloot-state/selftest.running"
-  if [ -e "$running" ]; then
-    spool_alert "CRITICAL: pilot self-test abandoned; see baloot-state/selftest.running"
-  elif [ -n "$(find "$st" -mmin -360 2>/dev/null)" ]; then
-    exit 0
-  fi
+  [ ! -e "$running" ] || spool_alert "CRITICAL: pilot self-test abandoned; see baloot-state/selftest.running"
+  log=$(python3 -B "$health" --selftest begin --state "$A/baloot-state"); begin_rc=$?
+  [ "$begin_rc" = 0 ] || { spool_alert "CRITICAL: pilot self-test scheduling unknown"; exit "$begin_rc"; }
   date -u +%FT%TZ > "$A/baloot-state/selftest.attempt"
   cp "$A/baloot-state/selftest.attempt" "$running"
-  # Lesson 352: selftest.sh runs the whole offline enforcement suite, which grew from 598 tests (about 520 s) to 1107
-  # tests (500-830 s) with polish rounds 1-2; the 600 s budget killed a healthy run (rc 124). The budget matches the
-  # suite budget used everywhere else (1800 s); a real hang is still killed and reported.
-  timeout -k 5 1800 bash "$A/sup/selftest.sh" > "$A/baloot-state/selftest.last" 2>&1; rc=$?
-  printf '%s rc=%s\n' "$(date -u +%FT%TZ)" "$rc" > "$st.tmp"
+  timeout -k 5 1800 bash "$A/sup/selftest.sh" > "$log" 2>&1; rc=$?
+  # Archive every attempt before installing the compatibility pointers/stamps.
+  cp "$log" "$A/baloot-state/selftest.last" || exit 1
+  python3 -B "$health" --selftest finish --state "$A/baloot-state" --rc "$rc"; receipt_rc=$?
+  [ "$receipt_rc" = 0 ] || rc=$receipt_rc
+  printf '%s rc=%s log=%s\n' "$(date -u +%FT%TZ)" "$rc" "$log" > "$A/baloot-state/selftest.completed.tmp"
+  mv "$A/baloot-state/selftest.completed.tmp" "$A/baloot-state/selftest.completed" || exit 1
+  rm -f "$running"
   if [ "$rc" != 0 ]; then
-    spool_alert "CRITICAL: pilot self-test FAILED rc=$rc; see baloot-state/selftest.last" || exit 1
+    spool_alert "CRITICAL: pilot self-test FAILED rc=$rc; see $log" || exit 1
   fi
-  mv "$st.tmp" "$st"; rm -f "$running"
-  exit 0
+  exit "$rc"
 fi
 exec 9> "$A/.watchdog.lock"; flock -n 9 || exit 0
 pending="$A/baloot-state/watchdog/pending.txt"
@@ -121,13 +125,31 @@ submit() {
   # cannot inherit this process's generation/runtime mount namespace.
   shift  # interpreter; run-landed selects the interpreter for its entry
   local entry=${1#"$A/"}; shift
-  timeout -k 2 5 systemd-run --user --collect --quiet --no-block --unit="baloot-watchdog-$unit" \
-    --property=Type=oneshot --property="TimeoutStartSec=$budget" \
-    /usr/bin/python3 -B "$A/sup/run-landed.py" "$entry" "$@" >> "$A/baloot-log.txt" 2>&1 || true
+  local -a command=(systemd-run --user --collect --quiet --no-block --unit="baloot-watchdog-$unit"
+    --property=Type=oneshot --property="TimeoutStartSec=$budget"
+    /usr/bin/python3 -B "$A/sup/run-landed.py" "$entry" "$@")
+  if [ "$unit" = recovery ]; then
+    # Marker publication and submission share the existing five-second slot.
+    # Failed launches cannot leave recovery invisible or renew startup grace.
+    command=(bash -c 'python3 -B "$1/sup/health_invariants.py" --recovery-submitted --state "$1/baloot-state" || exit; shift; exec "$@"' _ "$A" "${command[@]}")
+  fi
+  timeout -k 2 5 "${command[@]}" >> "$A/baloot-log.txt" 2>&1
+  local rc=$?
+  if [ "$rc" != 0 ] && [ "$unit" = selftest ]; then
+    # Six submit slots plus this bounded receipt writer fit the seven-slot
+    # allowance above. A current PASS/retry window returns 3 without re-alerting.
+    timeout -k 2 5 python3 -B "$A/sup/health_invariants.py" --selftest submit-failed --state "$A/baloot-state" --rc "$rc"
+    local receipt_rc=$?
+    if [ "$receipt_rc" != 3 ]; then
+      spool_alert "CRITICAL: pilot self-test submission failed rc=$rc receipt_rc=$receipt_rc; retry within 30 min"
+    fi
+  fi
+  return "$rc"
 }
 submit delivery 45 python3 "$A/sup/request-delivery.py"
 submit owner-ask 300 python3 "$A/sup/owner-ask.py"
 submit github-ask 300 bash "$A/sup/github-ask.sh"
 submit reminders 120 python3 "$A/sup/plan-reminders.py"
+submit recovery 60 python3 "$A/sup/health_invariants.py" --recover
 submit selftest 1850 bash "$A/watchdog.sh" --selftest  # lesson 352: outer budget > inner 1800 s
 exit 0

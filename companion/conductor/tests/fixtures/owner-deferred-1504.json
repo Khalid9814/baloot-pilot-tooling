@@ -1,0 +1,188 @@
+{
+  "number": 1504,
+  "title": "Example",
+  "body": "",
+  "head": {
+    "sha": "9c111814eed5dff1d31aee08643eb163eebb6c8c"
+  },
+  "base": {
+    "ref": "main"
+  },
+  "draft": true,
+  "mergeable": true,
+  "mergeable_state": "clean",
+  "updated_at": "2026-10-31T10:00:00Z",
+  "state": "open",
+  "reviews": [],
+  "threads": [
+    {
+      "id": "PRRT_kwDOSYPzxs6x91oZ",
+      "isResolved": false,
+      "comments": {
+        "pageInfo": {
+          "hasNextPage": false
+        },
+        "nodes": [
+          {
+            "body": "**<sub><sub>![P2 Badge](https://img.shields.io/badge/P2-yellow?style=flat)</sub></sub>  Inspect bracket-access and aliased raw SQL tags**\n\nWhen a raw SQL template uses bracket access or an aliased SQL tag, this textual tag-name check silently skips it. At the exact head, using `db[\"$queryRaw\"]` as the tag for `SELECT * FROM \"AuthSession\" WHERE \"expiresAt\" > clock_timestamp()` makes `checkSource` return no errors with the repository schema catalog, whereas the equivalent `db.$queryRaw` template is rejected. Likewise, `const sql = Prisma.sql` followed by a template tagged with `sql` inside `db.$queryRaw(...)` passes unchecked. This allows unsafe timestamp comparisons through the new CI guard. Normalize member access and track SQL-tag aliases, or report unsupported raw-query arguments as unresolved, with regression coverage for both forms.\n\nAGENTS.md reference: [AGENTS.md:L42-L44](https://github.com/Khalid9814/baloot-platform/blob/c7356a4f2b7319e43c4b5852bebf9afbefa7b70e/AGENTS.md#L42-L44)\n\nUseful? React with \ud83d\udc4d\u00a0/ \ud83d\udc4e.\n\n<!-- codex-code-review-finding:v1 -->",
+            "url": "https://github.com/Khalid9814/baloot-platform/pull/1504#discussion_r4423674979",
+            "author": {
+              "login": "chatgpt-codex-connector"
+            }
+          },
+          {
+            "body": "F6 remains OPEN on verified head e1c170856adf67d0f998508fd86221cfc766d2e5. No implementation was authorized for F1/F5/F6 in this repair. My own probes confirm bracket-access tags, Prisma.sql aliases and query.call silently skip inspection while the equivalent direct query rejects. Codex declines ACCEPTED_NONBLOCKING_P2 under docs/agents/REVIEW_REPAIR_MERGE.md: aliases/binding can be ordinary refactors, and a connect-time UTC assertion cannot cover skipped post-connect SQL/session changes. Detailed assessment and concrete protected-property consequences: https://github.com/Khalid9814/baloot-platform/pull/1504#issuecomment-6524346312 . Claude proposed acceptance; there is no two-agent agreement. Keep this thread visible and unresolved; proposed default-deny parser/compiler follow-up needs its separate packet. This is a disposition, not a fixed/accepted claim.",
+            "url": "https://github.com/Khalid9814/baloot-platform/pull/1504#discussion_r4425143456",
+            "author": {
+              "login": "Khalid9814"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "PRRT_kwDOSYPzxs6yFHxi",
+      "isResolved": false,
+      "comments": {
+        "pageInfo": {
+          "hasNextPage": false
+        },
+        "nodes": [
+          {
+            "body": "**<sub><sub>![P2 Badge](https://img.shields.io/badge/P2-yellow?style=flat)</sub></sub>  Recognize lowercase escape-string prefixes before decoding**\n\nAt the exact head, both `checkSql` and `checkSource` accept `UPDATE \"AuthSession\" SET \"expiresAt\" = e'\\156ow'` and the equivalent `u&'\\006eow'` with the repository schema catalog, while rejecting their uppercase-prefix equivalents. PostgreSQL explicitly supports lowercase prefixes in its [escape-string syntax](https://www.postgresql.org/docs/16/sql-syntax-lexical.html#SQL-SYNTAX-STRINGS-ESCAPE), so these literals still decode to `now`. The case-sensitive prefix match prevents decoding, and subsequent string masking silently removes the datetime input from validation. The earlier plain-literal reproduction is fixed; the fresh evidence is that lowercase escaped literals bypass the newly added decoder. Make prefix recognition case-insensitive and add regression coverage through both verifier entry points to close the defect class required by root `AGENTS.md`.\n\nAGENTS.md reference: [AGENTS.md:L42-L42](https://github.com/Khalid9814/baloot-platform/blob/3aae1a38c88f20f99d2cf0754f2f421da30cb6c5/AGENTS.md#L42-L42)\n\nUseful? React with \ud83d\udc4d\u00a0/ \ud83d\udc4e.\n\n<!-- codex-code-review-finding:v1 -->",
+            "url": "https://github.com/Khalid9814/baloot-platform/pull/1504#discussion_r4426758997",
+            "author": {
+              "login": "chatgpt-codex-connector"
+            }
+          },
+          {
+            "body": "Fixed and verified on `066ed5cccbf1e14b6d9cf33bf5ed4dfe04b37843`. The shared special-literal detector now matches E and U& prefixes case-insensitively; regressions cover the lowercase octal, hex, Unicode, and custom UESCAPE forms through `checkSql` and `checkSource`. Restoring the case-sensitive matcher makes the N2 regression fail.\n",
+            "url": "https://github.com/Khalid9814/baloot-platform/pull/1504#discussion_r4428404104",
+            "author": {
+              "login": "Khalid9814"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "PRRT_kwDOSYPzxs6yJETn",
+      "isResolved": false,
+      "comments": {
+        "pageInfo": {
+          "hasNextPage": false
+        },
+        "nodes": [
+          {
+            "body": "**<sub><sub>![P2 Badge](https://img.shields.io/badge/P2-yellow?style=flat)</sub></sub>  Reject lowercase Unicode-escaped session identifiers**\n\nAt the exact head, both `checkSql` and `checkSource` accept `SET u&\"TimeZone\" = 'Asia/Riyadh'`, while rejecting its uppercase-`U&` equivalent. PostgreSQL permits either case for the [Unicode identifier prefix](https://www.postgresql.org/docs/16/sql-syntax-lexical.html#SQL-SYNTAX-IDENTIFIERS), so this changes the session timezone despite the guard reporting PASS. The later SET/RESET matcher does not recognize the prefixed identifier either. This leaves a session-mutation bypass that can invalidate the UTC assumption used by naive timestamp defaults. Make this unsupported-identifier check case-insensitive and cover lowercase SET and RESET forms through both verifier entry points.\n\nAGENTS.md reference: [AGENTS.md:L42-L42](https://github.com/Khalid9814/baloot-platform/blob/066ed5cccbf1e14b6d9cf33bf5ed4dfe04b37843/AGENTS.md#L42-L42)\n\nUseful? React with \ud83d\udc4d\u00a0/ \ud83d\udc4e.\n\n<!-- codex-code-review-finding:v1 -->",
+            "url": "https://github.com/Khalid9814/baloot-platform/pull/1504#discussion_r4428431405",
+            "author": {
+              "login": "chatgpt-codex-connector"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "PRRT_kwDOSYPzxs6yMUEG",
+      "isResolved": false,
+      "comments": {
+        "pageInfo": {
+          "hasNextPage": false
+        },
+        "nodes": [
+          {
+            "body": "**<sub><sub>![P2 Badge](https://img.shields.io/badge/P2-yellow?style=flat)</sub></sub>  Combine continued string literals before checking datetime inputs**\n\nWith the repository schema catalog, both `checkSql` and `checkSource` accept `UPDATE \"AuthSession\" SET \"expiresAt\" = 'n'\\n'ow'` when `\\n` represents an actual newline. PostgreSQL [concatenates string constants separated by newline-containing whitespace](https://www.postgresql.org/docs/16/sql-syntax-lexical.html#SQL-SYNTAX-STRINGS), so this assigns the session-dependent datetime input `now`, but the detector checks each fragment independently before string masking removes both. The earlier single-literal examples are rejected; the fresh evidence is that a continued literal still bypasses the repaired detector. Normalize continued literals, or report them as unresolved, and cover both verifier entry points.\n\nAGENTS.md reference: [AGENTS.md:L42-L42](https://github.com/Khalid9814/baloot-platform/blob/9c111814eed5dff1d31aee08643eb163eebb6c8c/AGENTS.md#L42-L42)\n\nUseful? React with \ud83d\udc4d\u00a0/ \ud83d\udc4e.\n\n<!-- codex-code-review-finding:v1 -->",
+            "url": "https://github.com/Khalid9814/baloot-platform/pull/1504#discussion_r4429834889",
+            "author": {
+              "login": "chatgpt-codex-connector"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "PRRT_kwDOSYPzxs6yMUEJ",
+      "isResolved": false,
+      "comments": {
+        "pageInfo": {
+          "hasNextPage": false
+        },
+        "nodes": [
+          {
+            "body": "**<sub><sub>![P2 Badge](https://img.shields.io/badge/P2-yellow?style=flat)</sub></sub>  Validate timezone-sensitive wrappers around native clocks**\n\nWith the repository schema and migration catalog, both verifier entry points accept `UPDATE private_delivery_scope SET updated_at = date_trunc('day', clock_timestamp())`. Although the clock and destination are both timestamptz, PostgreSQL's two-argument [`date_trunc` uses the session TimeZone](https://www.postgresql.org/docs/16/functions-datetime.html#FUNCTIONS-DATETIME-TRUNC): this stores midnight Riyadh rather than midnight UTC under `Asia/Riyadh`. Classifying the clock solely by its immediate suffix therefore lets a session-dependent write pass the new guard. Validate the enclosing expression, requiring a proven explicit timezone for such wrappers or rejecting unsupported wrappers as unresolved, with regression coverage through both entry points.\n\nAGENTS.md reference: [AGENTS.md:L42-L42](https://github.com/Khalid9814/baloot-platform/blob/9c111814eed5dff1d31aee08643eb163eebb6c8c/AGENTS.md#L42-L42)\n\nUseful? React with \ud83d\udc4d\u00a0/ \ud83d\udc4e.\n\n<!-- codex-code-review-finding:v1 -->",
+            "url": "https://github.com/Khalid9814/baloot-platform/pull/1504#discussion_r4429834895",
+            "author": {
+              "login": "chatgpt-codex-connector"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "timeline": [
+    {
+      "event": "ready_for_review",
+      "created_at": "2026-10-31T09:00:00Z"
+    }
+  ],
+  "checks": [
+    {
+      "id": 101,
+      "name": "gate",
+      "app": {
+        "id": 15368
+      },
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "created_at": "2026-10-31T09:01:00Z",
+      "started_at": "2026-10-31T09:01:30Z",
+      "status": "completed",
+      "conclusion": "success"
+    }
+  ],
+  "comments": [
+    {
+      "id": 6536993985,
+      "user": {
+        "login": "Khalid9814"
+      },
+      "body": "## Claude independent review\n\nRepository: Khalid9814/baloot-platform, PR #1504 (RT-TZ-01), draft\nBase: `38a73fdc974e43f06c21025ffdbeb9a2a669da90` (main). Head reviewed: `9c111814eed5dff1d31aee08643eb163eebb6c8c`\nExecution surface: Claude subagent, cloud container (detached worktree at the exact head). Workspace: /home/user/baloot-platform.\nType: DELTA review against my r7 PASS-for-in-scope at `066ed5cc` (https://github.com/Khalid9814/baloot-platform/pull/1504#issuecomment-6533589998), covering fix1504j/k/l (`59418fdb5` plus the `main` merges `4f5751d8e`, `9c111814e`) and every interaction with the rest of the PR. OWNER_DEFERRED to #1517 (F1/F5/F6/N2/N5) not raised.\n\n**Verdict: PASS** (in scope; exact-head CI on the runtime/chaos lanes is not yet established, see Limitations).\n\n",
+      "created_at": "2026-10-31T01:11:55Z"
+    },
+    {
+      "id": 6537255126,
+      "user": {
+        "login": "Khalid9814"
+      },
+      "body": "Marking Ready on exact head 9c111814eed5dff1d31aee08643eb163eebb6c8c: independent Claude review PASS (https://github.com/Khalid9814/baloot-platform/pull/1504#issuecomment-6536993985); the Codex review of this head is completed with findings only on the three OWNER_DEFERRED threads (F6 4423674979, N2 4426758997, u&\"TimeZone\" 4428431405 \u2014 deferred to LR-224 / #1517 by the owner, not fixed, kept open); no new bot finding. Ready runs the real api-runtime-verification / chaos lanes that were skipped on the draft; if they fail, a root-cause task follows, not a rerun.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+      "created_at": "2026-10-31T01:36:02Z"
+    }
+  ],
+  "deferred_issues": [
+    {
+      "number": 1517,
+      "body": "## Why this exists\nOwner decision 2026-10-30: findings **F1, F5, F6** of PR #1504 (RT-TZ-01) are **OWNER_DEFERRED** to this task. They are **not** ACCEPTED_NONBLOCKING_P2, are **not** fixed, and their review threads in #1504 stay open.\n\n- **F1** \u2014 lexer-order bypass via crafted `$$` / `E'\\\\''` strings and `CREATE FUNCTION \u2026 $$ SET TIME ZONE $$`.\n- **F5** \u2014 constructor/loader residuals such as `eval`, `Function(...)`, prototype-chain `.constructor`, `pg.native.Pool`.\n- **F6** \u2014 raw-SQL sinks via computed names, aliases, bracket access (`db[\"$queryRaw\"]`, `const sql = Prisma.sql`), `.call/.apply/.bind` (bot thread 4423674979 on #1504).\n\nEach needs deliberate obfuscation; none is a plausible accidental form. Runtime UTC pinning and the connect-time UTC assertion are unchanged and are the real protection.\n\n## Goal\nRebuild the static time-zone verifier so the whole class closes at the root: **TypeScript compiler API** for source analysis first, then **pgsql-parser** for SQL (libraries agreement #929 c6519958190; pgsql-parser comes after #1504).\n\n## Status\nNot started. Outside the current plan focus (designs / rules v1.4 / #780 chain). Needs owner selection and a complete task packet (EXPECTED_FILES, SAFETY_CHECK, verification, README_IMPACT) before work.\n\nRefs: #929 (tracker), PR #1504, owner decision comment https://github.com/Khalid9814/baloot-platform/pull/1504#issuecomment-6528725681\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+      "user": {
+        "login": "Khalid9814"
+      },
+      "comments": [
+        {
+          "id": 6531254188,
+          "user": {
+            "login": "Khalid9814"
+          },
+          "body": "**Scope added by owner decision 2026-10-30:** besides F1, F5 and F6, this task now also carries **N2** (lowercase `e'\u2026'` / `u&'\u2026'` / `uescape` bypass of the special-literal decoder, PR #1504 bot thread 4426758997) and **N5** (the production verifier imports its detector from its own `.test.mjs`; move the detector to a shared module). Both come from the Claude delta review r6 on #1504: https://github.com/Khalid9814/baloot-platform/pull/1504#issuecomment-6530163304\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+          "created_at": "2026-10-30T19:04:35Z"
+        },
+        {
+          "id": 6533595411,
+          "user": {
+            "login": "Khalid9814"
+          },
+          "body": "**Scope added (owner-deferred remainder of N2), from the independent re-assessment on #1504 head 066ed5cc** (https://github.com/Khalid9814/baloot-platform/pull/1504#issuecomment-6533589998): **P2-A** \u2014 E-string decoding does not handle a backslash before an arbitrary character (`e'n\\ow'`, `e'no\\w'`, `E'to\\day'` resolve to special datetime words on PostgreSQL 16 but are accepted); **P2-B** (bot thread 4428431405) \u2014 `SET u&\"TimeZone\" = ...` / `RESET u&\"TimeZone\"` with a lowercase `u&` prefix is accepted. Both need deliberately obfuscated SQL; runtime UTC pinning and the connect-time UTC assertion are unchanged. They join F1, F5, F6, N2, N5 in this task. The verifier file is at 599/600 lines, so the real fix is the rebuild on real analysis tools, not another patch.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+          "created_at": "2026-10-30T21:14:16Z"
+        }
+      ]
+    }
+  ]
+}

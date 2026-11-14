@@ -1,0 +1,2887 @@
+{
+  "version": 1,
+  "source": {
+    "report": "/home/khalid/work/codex-tasks/refresh-roadmap-backlog-result.md",
+    "report_sha256": "5707bd53ab7e0a2aaf166b297efd5bebce0a92a53a9b5bfc4c4c01ba1b2525b1",
+    "backup_sha256": "c84d3878af24b17c7d7ee7661fbc9648abf9a16d4f4c293f8f028b5f3e965b90",
+    "snapshot_sha256": "fda05e0dccb8a722a6f2c0c5c60bb587d0e5145b44e0e29b518734609eeecffd",
+    "expected_rows": 158,
+    "expected_completion_reviews": 6
+  },
+  "policy": "Reapply after every plan rebuild. Reject changed/removed source rows or invalid evidence. Recheck named PR merges and active task claims from each live observation. Owner holds in the reviewed snapshot remain untouched.",
+  "rows": {
+    "PURCHASE-SETTLE": {
+      "source_sha256": "14f07fd183cf9600c8600c32395fa520df002487fd2a4f66e651a249e337e72c",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1522",
+          "sha": "38a73fdc974e43f06c21025ffdbeb9a2a669da90"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1522 merged"
+        ],
+        "status": "ALREADY-DONE",
+        "admission": "Verified 2026-11-01: recorded scope merged: #1522 https://github.com/Khalid9814/baloot-platform/pull/1522 @ 38a73fdc974e43f06c21025ffdbeb9a2a669da90. No broader activation or release acceptance inferred."
+      },
+      "named_prs": [
+        {
+          "number": 1522,
+          "merge_sha": "38a73fdc974e43f06c21025ffdbeb9a2a669da90"
+        }
+      ]
+    },
+    "S01": {
+      "source_sha256": "b64516b030102a52b2c4aef3ccbb5ace77a97ddd17de60e3dc9ebb835b9b25e6",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6536987875"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1290",
+          "sha": "7b7abfc34d4985e48de3325ae37854a09781bb0f"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1290 merged"
+        ],
+        "status": "DUPLICATE",
+        "admission": "Owner retired this replacement plan: https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6536987875; accepted original #1290 merged https://github.com/Khalid9814/baloot-platform/pull/1290 @ 7b7abfc34d4985e48de3325ae37854a09781bb0f. Replacement slices must not launch."
+      },
+      "named_prs": []
+    },
+    "S02": {
+      "source_sha256": "d18ba746b34abf23b75f0a0a953db63ffac4547c96cb6764e1d2275ca79167a8",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6536987875"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1290",
+          "sha": "7b7abfc34d4985e48de3325ae37854a09781bb0f"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1290 merged"
+        ],
+        "status": "DUPLICATE",
+        "admission": "Owner retired this replacement plan: https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6536987875; accepted original #1290 merged https://github.com/Khalid9814/baloot-platform/pull/1290 @ 7b7abfc34d4985e48de3325ae37854a09781bb0f. Replacement slices must not launch."
+      },
+      "named_prs": []
+    },
+    "S03": {
+      "source_sha256": "7a58506ea0c2ad3b7e59a9a19db1994bd4377a3d272b2133ba3fe71e08cb8861",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6536987875"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1290",
+          "sha": "7b7abfc34d4985e48de3325ae37854a09781bb0f"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1290 merged"
+        ],
+        "status": "DUPLICATE",
+        "admission": "Owner retired this replacement plan: https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6536987875; accepted original #1290 merged https://github.com/Khalid9814/baloot-platform/pull/1290 @ 7b7abfc34d4985e48de3325ae37854a09781bb0f. Replacement slices must not launch."
+      },
+      "named_prs": []
+    },
+    "S04": {
+      "source_sha256": "711238d3486e7f0fd6a744120db232bd89f06a5ca6b0a2480109d6a036bba314",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6536987875"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1290",
+          "sha": "7b7abfc34d4985e48de3325ae37854a09781bb0f"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1290 merged"
+        ],
+        "status": "DUPLICATE",
+        "admission": "Owner retired this replacement plan: https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6536987875; accepted original #1290 merged https://github.com/Khalid9814/baloot-platform/pull/1290 @ 7b7abfc34d4985e48de3325ae37854a09781bb0f. Replacement slices must not launch."
+      },
+      "named_prs": []
+    },
+    "S05": {
+      "source_sha256": "ab2e9a1f1102300cc5733b0ea88dffd31ebfeb02621cae2a4b8c94a211d32089",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6536987875"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1290",
+          "sha": "7b7abfc34d4985e48de3325ae37854a09781bb0f"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1290 merged"
+        ],
+        "status": "DUPLICATE",
+        "admission": "Owner retired this replacement plan: https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6536987875; accepted original #1290 merged https://github.com/Khalid9814/baloot-platform/pull/1290 @ 7b7abfc34d4985e48de3325ae37854a09781bb0f. Replacement slices must not launch."
+      },
+      "named_prs": []
+    },
+    "S07": {
+      "source_sha256": "2cb599d6850809019242670427b2df13e51f6b5dca8c7b74515c3e7bc8f3c038",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6536987875"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1290",
+          "sha": "7b7abfc34d4985e48de3325ae37854a09781bb0f"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1290 merged"
+        ],
+        "status": "DUPLICATE",
+        "admission": "Owner retired this replacement plan: https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6536987875; accepted original #1290 merged https://github.com/Khalid9814/baloot-platform/pull/1290 @ 7b7abfc34d4985e48de3325ae37854a09781bb0f. Replacement slices must not launch."
+      },
+      "named_prs": []
+    },
+    "S08": {
+      "source_sha256": "46c282da61aaa4a08224e64788cb8386da9f2e21b48784a17ddb6c63539d56e3",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6536987875"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1290",
+          "sha": "7b7abfc34d4985e48de3325ae37854a09781bb0f"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1290 merged"
+        ],
+        "status": "DUPLICATE",
+        "admission": "Owner retired this replacement plan: https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6536987875; accepted original #1290 merged https://github.com/Khalid9814/baloot-platform/pull/1290 @ 7b7abfc34d4985e48de3325ae37854a09781bb0f. Replacement slices must not launch."
+      },
+      "named_prs": []
+    },
+    "S09": {
+      "source_sha256": "25a6d439d7f3a3a49bae8cc2965096e8e606b934ef4c0226d7e78c2ca34c58c9",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6536987875"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1290",
+          "sha": "7b7abfc34d4985e48de3325ae37854a09781bb0f"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1290 merged"
+        ],
+        "status": "DUPLICATE",
+        "admission": "Owner retired this replacement plan: https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6536987875; accepted original #1290 merged https://github.com/Khalid9814/baloot-platform/pull/1290 @ 7b7abfc34d4985e48de3325ae37854a09781bb0f. Replacement slices must not launch."
+      },
+      "named_prs": []
+    },
+    "R207-01": {
+      "source_sha256": "e2f7869af7cf9f909c7fcb979009baceebee93c36c5aa18f2805e6f7ab452f65",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1502",
+          "sha": "1d576f26653e09d91e0d0e3afe2a2834412cedc6"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1502 merged"
+        ],
+        "status": "DUPLICATE",
+        "admission": "Owner retired this replacement plan: https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998; accepted original #1502 merged https://github.com/Khalid9814/baloot-platform/pull/1502 @ 1d576f26653e09d91e0d0e3afe2a2834412cedc6. Replacement slices must not launch."
+      },
+      "named_prs": []
+    },
+    "R207-02": {
+      "source_sha256": "096a40abd85574789351ecd980946d5f3cef34f433b97528393907ea1203d2fe",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1502",
+          "sha": "1d576f26653e09d91e0d0e3afe2a2834412cedc6"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1502 merged"
+        ],
+        "status": "DUPLICATE",
+        "admission": "Owner retired this replacement plan: https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998; accepted original #1502 merged https://github.com/Khalid9814/baloot-platform/pull/1502 @ 1d576f26653e09d91e0d0e3afe2a2834412cedc6. Replacement slices must not launch."
+      },
+      "named_prs": []
+    },
+    "R207-03": {
+      "source_sha256": "1878ba15b4b8bb586016139f57aa1ab73b47d52870594fe9a05d8a9b356d69e2",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1502",
+          "sha": "1d576f26653e09d91e0d0e3afe2a2834412cedc6"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1502 merged"
+        ],
+        "status": "DUPLICATE",
+        "admission": "Owner retired this replacement plan: https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998; accepted original #1502 merged https://github.com/Khalid9814/baloot-platform/pull/1502 @ 1d576f26653e09d91e0d0e3afe2a2834412cedc6. Replacement slices must not launch."
+      },
+      "named_prs": []
+    },
+    "R207-04A": {
+      "source_sha256": "ef5b31d3a83f877978f68f462838a111d73bccc6b103485ddaf310dff5648409",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1502",
+          "sha": "1d576f26653e09d91e0d0e3afe2a2834412cedc6"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1502 merged"
+        ],
+        "status": "DUPLICATE",
+        "admission": "Owner retired this replacement plan: https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998; accepted original #1502 merged https://github.com/Khalid9814/baloot-platform/pull/1502 @ 1d576f26653e09d91e0d0e3afe2a2834412cedc6. Replacement slices must not launch."
+      },
+      "named_prs": []
+    },
+    "R207-04B": {
+      "source_sha256": "b752062d76c348a63a228a1127e20628609806fe3d25379698d7438972d13358",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1502",
+          "sha": "1d576f26653e09d91e0d0e3afe2a2834412cedc6"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1502 merged"
+        ],
+        "status": "DUPLICATE",
+        "admission": "Owner retired this replacement plan: https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998; accepted original #1502 merged https://github.com/Khalid9814/baloot-platform/pull/1502 @ 1d576f26653e09d91e0d0e3afe2a2834412cedc6. Replacement slices must not launch."
+      },
+      "named_prs": []
+    },
+    "R207-05": {
+      "source_sha256": "9a219104d4510ad5e7a7769b88c68a128dcce074312d037a9a8da8ad9fbecd37",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1502",
+          "sha": "1d576f26653e09d91e0d0e3afe2a2834412cedc6"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1502 merged"
+        ],
+        "status": "DUPLICATE",
+        "admission": "Owner retired this replacement plan: https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998; accepted original #1502 merged https://github.com/Khalid9814/baloot-platform/pull/1502 @ 1d576f26653e09d91e0d0e3afe2a2834412cedc6. Replacement slices must not launch."
+      },
+      "named_prs": []
+    },
+    "R207-06": {
+      "source_sha256": "fa80834d40b48b3940b5d2f3897d857a7f83ffecb3d86ef42510301d7623bb1d",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1502",
+          "sha": "1d576f26653e09d91e0d0e3afe2a2834412cedc6"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1502 merged"
+        ],
+        "status": "DUPLICATE",
+        "admission": "Owner retired this replacement plan: https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998; accepted original #1502 merged https://github.com/Khalid9814/baloot-platform/pull/1502 @ 1d576f26653e09d91e0d0e3afe2a2834412cedc6. Replacement slices must not launch."
+      },
+      "named_prs": []
+    },
+    "R207-07": {
+      "source_sha256": "190317d616076f2bc62a87ee1fc9669eb76f70fd154b8202d68a8799b30a08a4",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1502",
+          "sha": "1d576f26653e09d91e0d0e3afe2a2834412cedc6"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1502 merged"
+        ],
+        "status": "DUPLICATE",
+        "admission": "Owner retired this replacement plan: https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998; accepted original #1502 merged https://github.com/Khalid9814/baloot-platform/pull/1502 @ 1d576f26653e09d91e0d0e3afe2a2834412cedc6. Replacement slices must not launch."
+      },
+      "named_prs": []
+    },
+    "R207-08": {
+      "source_sha256": "ff4f4f516d97c1629d5a0f4513d26513f3354973df360167bb68921274a6c747",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1502",
+          "sha": "1d576f26653e09d91e0d0e3afe2a2834412cedc6"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1502 merged"
+        ],
+        "status": "DUPLICATE",
+        "admission": "Owner retired this replacement plan: https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998; accepted original #1502 merged https://github.com/Khalid9814/baloot-platform/pull/1502 @ 1d576f26653e09d91e0d0e3afe2a2834412cedc6. Replacement slices must not launch."
+      },
+      "named_prs": []
+    },
+    "R207-09": {
+      "source_sha256": "05f12f7a4bab61af5f3d2cc614ab9f592f8e0bee033c33a43c63600cb3c30e52",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1502",
+          "sha": "1d576f26653e09d91e0d0e3afe2a2834412cedc6"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1502 merged"
+        ],
+        "status": "DUPLICATE",
+        "admission": "Owner retired this replacement plan: https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998; accepted original #1502 merged https://github.com/Khalid9814/baloot-platform/pull/1502 @ 1d576f26653e09d91e0d0e3afe2a2834412cedc6. Replacement slices must not launch."
+      },
+      "named_prs": []
+    },
+    "S32-TEST-SPLIT": {
+      "source_sha256": "4fbd2da3564eb217bd3644d66a8e6172720cef9e9c8b7b1b4663f5e6850c9d86",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544150425"
+        }
+      ],
+      "fields": {
+        "admission": "Verified 2026-11-01: HELD retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544150425; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "SEC04-SS": {
+      "source_sha256": "a2c18f076de243b409ce298bcbaf2449124a246eec49f6954a9809a67317b4a8",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1540",
+          "sha": "fda5ea862f8dd0e437b9a4328680f6f2d44534e0"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1540 merged"
+        ],
+        "status": "ALREADY-DONE",
+        "admission": "Verified 2026-11-01: recorded scope merged: #1540 https://github.com/Khalid9814/baloot-platform/pull/1540 @ fda5ea862f8dd0e437b9a4328680f6f2d44534e0. No broader activation or release acceptance inferred."
+      },
+      "named_prs": [
+        {
+          "number": 1540,
+          "merge_sha": "fda5ea862f8dd0e437b9a4328680f6f2d44534e0"
+        }
+      ]
+    },
+    "PARITY-SPLIT": {
+      "source_sha256": "09f5edc24b52cf4727392ed982c1c0b4cd8f323dbb525c068d709919f645ad60",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1516",
+          "sha": "f688538bf58ed6f5af28504f2568e3009449ca3b"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544150425"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1516 merged",
+          "unresolved:move identity"
+        ],
+        "status": "HELD",
+        "admission": "#1516 merged https://github.com/Khalid9814/baloot-platform/pull/1516 @ f688538bf58ed6f5af28504f2568e3009449ca3b; byte-identical Bash move proof and an agreed current-base split packet remain unresolved. https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544150425; open repair #1549 is not the planned modular move."
+      },
+      "named_prs": []
+    },
+    "PARITY-DB": {
+      "source_sha256": "0e3aca2ca81dc9c891c5d7d90568ac8e9abb92abcc085d80f6906305380074c6",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1549"
+        }
+      ],
+      "fields": {
+        "status": "WIP",
+        "admission": "Open implementation PR #1549 https://github.com/Khalid9814/baloot-platform/pull/1549; exact published head 7e406dcacecf8b9f2315388e3beb1b915396c3ad; verified 2026-11-01T11:22:35.198Z. PR includes database NAME/PORT scrub and output ownership repair; verification is partial, merge required."
+      },
+      "named_prs": [
+        {
+          "number": 1549
+        }
+      ]
+    },
+    "CIWIRE": {
+      "source_sha256": "8e5b7ff42f3919e106f8f17cffb26835fd1ed6da90b7b01bbebfd47716af82fb",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544150425"
+        }
+      ],
+      "fields": {
+        "admission": "Verified 2026-11-01: HELD retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544150425; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "U-POLL": {
+      "source_sha256": "41c6f34011c01179b481b1b589716e1d3f9bcce9f6962ddac394b4871a6ee3bc",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544150425"
+        }
+      ],
+      "fields": {
+        "admission": "Verified 2026-11-01: HELD retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544150425; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "STAB-P0A": {
+      "source_sha256": "71b216622905b00f556a4e7e50a949fa89d41639a2137070825d1f51fed3e8c9",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544150425"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1500",
+          "unresolved:LR-018 same-main-SHA manual-dispatch evidence; STAB-P0A identity repacket"
+        ],
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544150425; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "STAB-P0B": {
+      "source_sha256": "9e825d2a73bb236bc5d5577a90d23a813ff528b1338cef747295c72bddd5efb2",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544150425"
+        }
+      ],
+      "fields": {
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544150425; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "STAB-P1": {
+      "source_sha256": "1019293ec86a2cc456ebd1934a832c0be2cae527dc8d5374c372044505c9d4f5",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544150425"
+        }
+      ],
+      "fields": {
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544150425; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "S31-CLOSE": {
+      "source_sha256": "6ff2ebc95a71f660675a96357780b1e3bdcda2554d6a69429c80323156ac648a",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544150425"
+        }
+      ],
+      "fields": {
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544150425; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "S32": {
+      "source_sha256": "01b74df559466e242e3d63991690ebc38aec326660178e4005dd870d7bb708ff",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544150425"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "S32-TEST-SPLIT",
+          "pr:1494 merged"
+        ],
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544150425; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "API14": {
+      "source_sha256": "6131acc38c0a0127d514d3048a2dc34f32f8b07b9f92f8e39446382c4e1aaf89",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1525",
+          "sha": "5f24156f959923faf61eb11dfbc9cebf25c595ec"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1525 merged"
+        ],
+        "admission": "Verified 2026-11-01: recorded scope merged: #1525 https://github.com/Khalid9814/baloot-platform/pull/1525 @ 5f24156f959923faf61eb11dfbc9cebf25c595ec. No broader activation or release acceptance inferred."
+      },
+      "named_prs": [
+        {
+          "number": 1525,
+          "merge_sha": "5f24156f959923faf61eb11dfbc9cebf25c595ec"
+        }
+      ]
+    },
+    "API09A": {
+      "source_sha256": "d64192486028e27799a00174630c86acf01c19363471c94d0516151c6c3f5428",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1523",
+          "sha": "bd49051a42866296d39d602f6c8d6394a26e6187"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1523 merged"
+        ],
+        "status": "ALREADY-DONE",
+        "admission": "Verified 2026-11-01: recorded scope merged: #1523 https://github.com/Khalid9814/baloot-platform/pull/1523 @ bd49051a42866296d39d602f6c8d6394a26e6187. No broader activation or release acceptance inferred."
+      },
+      "named_prs": [
+        {
+          "number": 1523,
+          "merge_sha": "bd49051a42866296d39d602f6c8d6394a26e6187"
+        }
+      ]
+    },
+    "API11": {
+      "source_sha256": "6082b492aadcc17c79b130f82ab55957463f79aa7b104ec0c54e24aa75a3cdf7",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544187914"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "unresolved:PURCHASE-HANDLER-SPLIT complete impact/identity packet"
+        ],
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544187914; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "API12": {
+      "source_sha256": "7db696f28f3c1ce2b54aa9b112eea6e4b561d1912178e554e8503e5d7898f115",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544187914"
+        }
+      ],
+      "fields": {
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544187914; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "PROTO03": {
+      "source_sha256": "9fbc36268fbfa71c16528e0597a0f9bb2b3e2143fca28359042b270ba96fc362",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544187914"
+        }
+      ],
+      "fields": {
+        "admission": "Verified 2026-11-01: HELD retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544187914; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "API09B": {
+      "source_sha256": "dfa2d9167970988ac00c008dfcc63f5ac88bb0dbf2e090b40abbd79be6652eaf",
+      "verified_at": "2026-11-01T14:33:11Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6557045434"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544187914"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1523"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1553",
+          "sha": "65acd81ae20b349c69f53039bc7b4af64525d7d8"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6558982821"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6559070732"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "unresolved:Q-LAY owner decision on reveal/publication timing and card-play deadline",
+          "unresolved:durable private-intake/ordinary-play writer and receipt/restore design"
+        ],
+        "status": "HELD",
+        "admission": "Partial #1553 dormant prepareV14ProjectLay only; HELD for Q-LAY owner decision and the shared durable writer design. API16 and LR220C remain blocked. Supervisor: https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6559070732; NOT-READY packet: https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6558982821",
+        "completion": "partial",
+        "remaining_scope": "Server-authored trick-two stronger-team lay/reveal wired to play, seat order and sealed recoverable state; durable publication and deadline remain unfinished."
+      },
+      "named_prs": [
+        {
+          "number": 1553,
+          "merge_sha": "65acd81ae20b349c69f53039bc7b4af64525d7d8"
+        }
+      ],
+      "active_tasks": [
+        {
+          "machine": "khalidWorks",
+          "task": "plan-impl-v14-api-09b-core",
+          "started_at": "2026-11-01T10:56:01Z"
+        }
+      ]
+    },
+    "API08B": {
+      "source_sha256": "a06cafec2b0c030dce99b39c31bc51dc212fd1b6ffa1f97f0164f45e3bbdbf1c",
+      "verified_at": "2026-11-01T15:10:50Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1550",
+          "sha": "87936b0c0c51a78e40edd2bafa17591215ac2ab4"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6559039580"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6559707447"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1498 merged",
+          "pr:1502 merged",
+          "unresolved:API08B-RUNTIME NOT READY: durable confirmation/recovery and entitled player/spectator delivery"
+        ],
+        "machine": "sknana",
+        "status": "HELD",
+        "admission": "Partial #1550: dormant confirmation-gated reveal projection only. HELD per API08B-RUNTIME NOT READY (c6559039580); no durable confirmation, live caller or entitled delivery is established. Supervisor ruling: https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6559707447",
+        "completion": "partial",
+        "remaining_scope": "Commit authoritative v1.4 Qayd confirmation, room/hand/stateVersion-bound durable confirmation and deadline, replay/restore and publication state; wire the confirmation-gated reveal proposal to current entitled players and spectators with no early disclosure. C-QCONF/C-QDEL runtime, shared durable play/recovery and the recorded Sawa/Q-LAY owner-held prerequisites remain; #1550 is only the pure projection."
+      },
+      "named_prs": [
+        {
+          "number": 1550,
+          "merge_sha": "87936b0c0c51a78e40edd2bafa17591215ac2ab4"
+        }
+      ]
+    },
+    "API16": {
+      "source_sha256": "330c6e9e94078274129683a8fd645af25a49f63b25158933621cf86de33c6483",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544187914"
+        }
+      ],
+      "fields": {
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544187914; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "API10": {
+      "source_sha256": "99086c2e7e6716df893c1e8fa3d61515e0a533b15f9fe03047132c24b18488fb",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544187914"
+        }
+      ],
+      "fields": {
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544187914; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "THREE-OPEN": {
+      "source_sha256": "e34cd8173dbdadaa5d52202938596a23d9e90c12186d29a9e0b2f9a702b57030",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544187914"
+        }
+      ],
+      "fields": {
+        "admission": "Verified 2026-11-01: HELD retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544187914; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "DFIX7-CREATE": {
+      "source_sha256": "66d2f6fcf95f035a8e87453a79d759a60b541e8c81dd2c074ea92cc75699ce8d",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1528",
+          "sha": "0c8f7ae2978ae9874c9d99ac93b7d3da30be0432"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1528 merged"
+        ],
+        "status": "ALREADY-DONE",
+        "admission": "Verified 2026-11-01: recorded scope merged: #1528 https://github.com/Khalid9814/baloot-platform/pull/1528 @ 0c8f7ae2978ae9874c9d99ac93b7d3da30be0432. No broader activation or release acceptance inferred."
+      },
+      "named_prs": [
+        {
+          "number": 1528,
+          "merge_sha": "0c8f7ae2978ae9874c9d99ac93b7d3da30be0432"
+        }
+      ]
+    },
+    "LR220B": {
+      "source_sha256": "129d1e81e0605542704294fefd68a7a7712e2be7b61f10ce60bb9bed1d3068d7",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1537",
+          "sha": "60c65ac954f7d0ec5211c239c7ee91095156a811"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1537 merged"
+        ],
+        "status": "ALREADY-DONE",
+        "admission": "Verified 2026-11-01: recorded scope merged: #1537 https://github.com/Khalid9814/baloot-platform/pull/1537 @ 60c65ac954f7d0ec5211c239c7ee91095156a811. No broader activation or release acceptance inferred."
+      },
+      "named_prs": [
+        {
+          "number": 1537,
+          "merge_sha": "60c65ac954f7d0ec5211c239c7ee91095156a811"
+        }
+      ]
+    },
+    "LR220C": {
+      "source_sha256": "40dc2203d2644c4306daf78a2a248a59f9f280b3167e191701ca1c01ad54d0cc",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544168148"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "API09B",
+          "pr:1521 merged"
+        ],
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544168148; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR221C": {
+      "source_sha256": "7bb56a124d50382515bf2bd76761ebe769311f9a1f20fd6462ca44ca1fad01ae",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544168148"
+        }
+      ],
+      "fields": {
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544168148; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-094": {
+      "source_sha256": "1582d660079d3f1c44a692b2a8ff68c016fcc425f8a89e907a3f2672b174032b",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-095": {
+      "source_sha256": "e89b6f154fa843816c2056b1acdcc1af0b5f03ceed0142afdf941a4a196484c5",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-099": {
+      "source_sha256": "870f710293f2a58c499f3f87b1aec0c7e0358de6db2ffddf88fe7300709ff284",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: BLOCKED retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-100": {
+      "source_sha256": "136836f63dfd2e2aadd5d7f83b4a6aa10b51c16e12ca41ec8f54c3f8fe8a01ed",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "E Infra/Release/Store",
+        "admission": "Verified 2026-11-01: BLOCKED retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-101": {
+      "source_sha256": "dd4f1e98df8f0f5bd5abe6270674f496b12cda90cc2b497a7ffbdd6ea05d4d4a",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "E Infra/Release/Store",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-104": {
+      "source_sha256": "4760ea40bfa897af877f9947fd74647ecb179f56d5f6bfaf07f8f11ae48005a7",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "E Infra/Release/Store",
+        "admission": "Verified 2026-11-01: DUPLICATE retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-105": {
+      "source_sha256": "fc3c62633604f7f79c4c4018d61610ce632a1f06ce790786e165e274f0c8a880",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1068",
+          "sha": "a109bd1df11e99c9855c58667520e0c035d0f19c"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1083",
+          "sha": "958ee47154f2e4d42a5c33f2b0a540daeb5f39ff"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1068 merged",
+          "pr:1083 merged"
+        ],
+        "track": "D Owner decisions",
+        "admission": "Verified 2026-11-01: recorded scope merged: #1068 https://github.com/Khalid9814/baloot-platform/pull/1068 @ a109bd1df11e99c9855c58667520e0c035d0f19c; #1083 https://github.com/Khalid9814/baloot-platform/pull/1083 @ 958ee47154f2e4d42a5c33f2b0a540daeb5f39ff. No broader activation or release acceptance inferred."
+      },
+      "named_prs": [
+        {
+          "number": 1068,
+          "merge_sha": "a109bd1df11e99c9855c58667520e0c035d0f19c"
+        },
+        {
+          "number": 1083,
+          "merge_sha": "958ee47154f2e4d42a5c33f2b0a540daeb5f39ff"
+        }
+      ]
+    },
+    "LR-106": {
+      "source_sha256": "87a11bfac29581216c8255964fec36147b041737751ed4535dda9a8a0ee276d9",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "E Infra/Release/Store",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-107": {
+      "source_sha256": "7bb4e9403d8bb8ce1220ae89c626fa63da925ca9b3f60b3bb194bf4202597f68",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1502"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "deps": [],
+        "status": "HELD",
+        "track": "C App features",
+        "admission": "Prerequisite first slice merged https://github.com/Khalid9814/baloot-platform/pull/1502; complete current implementation/acceptance packet not established. https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Live waiting-room add-bot/invite interaction and exact seat/start-contract packet remain pending."
+      },
+      "named_prs": []
+    },
+    "LR-110": {
+      "source_sha256": "7279fd93af1165e9ab3da524ce97de1ebe41205b8e409b03cca95f4262ce258e",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-115": {
+      "source_sha256": "ebb411ecacf9d97f06148ee799e14161ac236f2d9b849c0d2d4f784409329bcf",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "unresolved:LR-093 live room discovery/spectator admission (audience policy #1529 merged)",
+          "LR-094",
+          "LR-127"
+        ],
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission. Dependency review: Dropped satisfied audience-policy slice while retaining missing live admission contract."
+      },
+      "named_prs": []
+    },
+    "LR-116": {
+      "source_sha256": "3a7da14e6d9c712b325b681bb440b7c638571069a490745dd788ce104c46e9c7",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: BLOCKED retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-118": {
+      "source_sha256": "6a98f4aa64257300f9ab1f71faa8fc74b75d3c3e3382ac371668cda533d702fe",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1483"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1526"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "unresolved:live per-level bot wiring/activation after API10 and remaining v1.4 runtime"
+        ],
+        "status": "HELD",
+        "track": "C App features",
+        "admission": "Owner resolved the mislabeled rates: https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998 item 1; intermediate 15%, professional 8%, beginner never challenges. #1483 https://github.com/Khalid9814/baloot-platform/pull/1483 supplies the dormant core; #1526 https://github.com/Khalid9814/baloot-platform/pull/1526 corrects the decision index. Complete live bot behavior still depends on API10/runtime and no complete current implementation packet is established."
+      },
+      "named_prs": [],
+      "owner_resolution_url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998"
+    },
+    "LR-119": {
+      "source_sha256": "5d9ee63ba304fc3707b24f6308a2b39ed9e02ca96e2f83db0f4dd69f9912bd47",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6536987875"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1290",
+          "sha": "7b7abfc34d4985e48de3325ae37854a09781bb0f"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "unresolved:accepted process-kill/restart evidence at all cut/purchase/play/Taqyeed/scoring phases"
+        ],
+        "status": "HELD",
+        "track": "F Quality/bugs",
+        "admission": "Owner retired the #1290 replacement/cost question: https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6536987875; #1290 merged https://github.com/Khalid9814/baloot-platform/pull/1290 @ 7b7abfc34d4985e48de3325ae37854a09781bb0f. Durable purchase/recovery foundations are merged; the full recorded multi-phase restart/kill qualification remains unproven. No complete current packet or live full-scope task found."
+      },
+      "named_prs": [],
+      "owner_resolution_url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6536987875"
+    },
+    "LR-121": {
+      "source_sha256": "ee0c6f862d62771be2f7df16f6bc8a8977ed4ebd06f5a9c4877ecbec8f42500a",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "F Quality/bugs",
+        "admission": "Verified 2026-11-01: BLOCKED retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-123": {
+      "source_sha256": "faca4087cfb52064cf6f6db9f98a6650f2861f872505ff80c189a82457b7721a",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "F Quality/bugs",
+        "admission": "Verified 2026-11-01: BLOCKED retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-125": {
+      "source_sha256": "12d220488984964a81e402d4cdaa2fa47dc4e7db565a961f43072b495820ba18",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "F Quality/bugs",
+        "admission": "Verified 2026-11-01: BLOCKED retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-127": {
+      "source_sha256": "8f502e7c78e66740117b11d076b5164bde30fce0f4e7b2a46ae8f67fd2f5b6ac",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: DUPLICATE retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-128": {
+      "source_sha256": "a509100cf169876078610a7002282351099aff2a541c6db5e499965da45621b3",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: BLOCKED retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-129": {
+      "source_sha256": "3f2f3f4cac0a808716260b52bd396c45c50977a7ead499fd502cd660d796ac34",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: BLOCKED retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-130": {
+      "source_sha256": "05ab8c27a15c45f8b45221d4e9d7e4d314be46559e0df3bb317653406fdcde20",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711"
+        }
+      ],
+      "fields": {
+        "track": "G Final release gates",
+        "admission": "Verified 2026-11-01: BLOCKED retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-131": {
+      "source_sha256": "66799b34e91e68404b087d6fe9babd1a7ff22ddbe6356839bde26b4d10a06121",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711"
+        }
+      ],
+      "fields": {
+        "track": "G Final release gates",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-132": {
+      "source_sha256": "b5f99bdb98c92ef77d23aca649845cfc8eb6f0095ad37aed6d5c659a404e6878",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1064"
+        }
+      ],
+      "fields": {
+        "status": "HELD",
+        "track": "E Infra/Release/Store",
+        "admission": "Owner selected verified support-mediated data access: https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998 item 8. #1064 https://github.com/Khalid9814/baloot-platform/pull/1064 is the export/register foundation. Responsible operator, exact fulfilment workflow and sample acceptance evidence still need a complete packet; no current live task/open full-scope PR found."
+      },
+      "named_prs": [],
+      "owner_resolution_url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998"
+    },
+    "LR-134": {
+      "source_sha256": "636572825e05164f1fe01917156f2829f38f6ebec69e3b8f1aa6e280a82e33da",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998"
+        }
+      ],
+      "fields": {
+        "track": "E Infra/Release/Store",
+        "admission": "Owner authorized a revised bilingual draft matching actual launch products/refunds: https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998 item 8; final owner text approval is still required before publication. OWNER-DECISION retained for that final approval; no publication or completed acceptance evidence inferred."
+      },
+      "named_prs": []
+    },
+    "LR-135": {
+      "source_sha256": "09ff7c89271b530b68c4a53cad559652ab0a089b2931b46a528efc20c93f586d",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "E Infra/Release/Store",
+        "admission": "Verified 2026-11-01: BLOCKED retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-137": {
+      "source_sha256": "e44bb47cf2b75a22c006ba846acac6528b46ae0da82aba447f6f7833293c04be",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "F Quality/bugs",
+        "admission": "Verified 2026-11-01: BLOCKED retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-139": {
+      "source_sha256": "64cc0777058bd88911d4f1360288fa94b3700f5a1d6ba7e70d4be284b2731b23",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "F Quality/bugs",
+        "admission": "Verified 2026-11-01: BLOCKED retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-141": {
+      "source_sha256": "c4985ea53dbc766e2248e2e05d89b7138398f106817b40dfecbbcf3195b9b7a3",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "F Quality/bugs",
+        "admission": "Verified 2026-11-01: BLOCKED retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-153": {
+      "source_sha256": "810d6f78bacf956e756482ec7dc546608d6ea5211c48ea4f4c757beca780c28d",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711"
+        }
+      ],
+      "fields": {
+        "track": "H Restructure",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-155": {
+      "source_sha256": "e0f7a51f238ec8f35c1e317ec298d0995bf9c7353d13963b9bccfe9505deb3e1",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711"
+        }
+      ],
+      "fields": {
+        "track": "H Restructure",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-156": {
+      "source_sha256": "c251e1e764862d5ee8997505b8c5be59d75284c16872fc25edca4d71e6cc6da8",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1453",
+          "sha": "ac1d106f2a48c91cb1142e989b3f190fc41f4f05"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1453 merged"
+        ],
+        "track": "H Restructure",
+        "admission": "Verified 2026-11-01: recorded scope merged: #1453 https://github.com/Khalid9814/baloot-platform/pull/1453 @ ac1d106f2a48c91cb1142e989b3f190fc41f4f05. No broader activation or release acceptance inferred."
+      },
+      "named_prs": [
+        {
+          "number": 1453,
+          "merge_sha": "ac1d106f2a48c91cb1142e989b3f190fc41f4f05"
+        }
+      ]
+    },
+    "LR-157": {
+      "source_sha256": "94336122bf850136d5788bb98db798e89d1bdfa87657e33ddd638a843ec7154b",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711"
+        }
+      ],
+      "fields": {
+        "track": "H Restructure",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-158": {
+      "source_sha256": "913d4e1c80fb78f6a7302b5210501477189136616fdc31247e9da387342a79db",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711"
+        }
+      ],
+      "fields": {
+        "track": "H Restructure",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-163": {
+      "source_sha256": "1452f9cda632bf00abbd3dc75bb07a2a44e2b9bf82b72fcbb4a634e859f44af6",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711"
+        }
+      ],
+      "fields": {
+        "track": "E Infra/Release/Store",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-170": {
+      "source_sha256": "bce09a3563d810ab913541c258e1870b936584a626fe54451f89177de46f3da9",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "unresolved:ADMIN-S02 protected RBAC/maker-checker/audit wiring (owner-solo policy #1532 merged)"
+        ],
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission. Dependency review: Narrow owner-solo policy is merged; broader live admin enforcement remains unresolved."
+      },
+      "named_prs": []
+    },
+    "LR-171": {
+      "source_sha256": "5b3a4fd5ca771bbe355f3ac62a340c3b878dc18ebc98825af66aedf8d12f9f10",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "LR-132",
+          "LR-214"
+        ],
+        "track": "E Infra/Release/Store",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission. Dependency review: Retention decision #1531 is merged; remaining durable DATA-02 lifecycle is LR-214."
+      },
+      "named_prs": []
+    },
+    "LR-172": {
+      "source_sha256": "7e2d27ade00a60ad30789e286ec18e6416bfb6f5c7555318e879b04a353c6497",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711"
+        }
+      ],
+      "fields": {
+        "track": "E Infra/Release/Store",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-174": {
+      "source_sha256": "f2eb4b9e4548f7530d4fa7bacb7b588a8b9cfbea21b6726c03cbbb9c700acc37",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711"
+        }
+      ],
+      "fields": {
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-187": {
+      "source_sha256": "7a06ecff3347959e8382059f5087b3b9773385a01b94485dfce344b4762fe8b2",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711"
+        }
+      ],
+      "fields": {
+        "track": "E Infra/Release/Store",
+        "admission": "Verified 2026-11-01: BLOCKED retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-190": {
+      "source_sha256": "afd2a5af20b74ee2ca7e0aa7fad9e37f088fbdbdb602e8b0c90e8876ec6d219f",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711"
+        }
+      ],
+      "fields": {
+        "track": "G Final release gates",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-192": {
+      "source_sha256": "aefdbf9758d64b48a511f10e981668c01168c067a61a4e64cca990ccdd24c108",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711"
+        }
+      ],
+      "fields": {
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-193": {
+      "source_sha256": "41ca6b9b34a643a892d7e5e3c4a22724a1022e8325dd32743f5a2cc231a1323e",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711"
+        }
+      ],
+      "fields": {
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: BLOCKED retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-194": {
+      "source_sha256": "65d25fa481810b6bff88983657135cfacd0b9e4e0831ddc2f8331b01136cb0d2",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/921",
+          "sha": "2e640c2f2eea324e3a2e4d9f3e7cb16bd49afd24"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1448",
+          "sha": "2573dd5ac28ac35c9d3dd405e940d287be7b0c38"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:921 merged",
+          "pr:1448 merged"
+        ],
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: recorded scope merged: #921 https://github.com/Khalid9814/baloot-platform/pull/921 @ 2e640c2f2eea324e3a2e4d9f3e7cb16bd49afd24; #1448 https://github.com/Khalid9814/baloot-platform/pull/1448 @ 2573dd5ac28ac35c9d3dd405e940d287be7b0c38. No broader activation or release acceptance inferred."
+      },
+      "named_prs": [
+        {
+          "number": 921,
+          "merge_sha": "2e640c2f2eea324e3a2e4d9f3e7cb16bd49afd24"
+        },
+        {
+          "number": 1448,
+          "merge_sha": "2573dd5ac28ac35c9d3dd405e940d287be7b0c38"
+        }
+      ]
+    },
+    "LR-195": {
+      "source_sha256": "a90cd6e76caf5f702e9591e078fe1a97437cce2c48a3a564f0fa5a229be4c25e",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1523 merged",
+          "API09B",
+          "unresolved:V14-API-09C project-challenge runtime"
+        ],
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-196": {
+      "source_sha256": "e13fcecd3765294afeb00e8306742c64d5b5692370693d040577f3d599192ef4",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711"
+        }
+      ],
+      "fields": {
+        "track": "E Infra/Release/Store",
+        "admission": "Verified 2026-11-01: BLOCKED retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-201": {
+      "source_sha256": "29e747195c50dc1fe1a7c4a941349d6f98a6bcd8536401e9f23d0feb6ffee9f7",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1457",
+          "sha": "2c8930401a8a0d9a3f872b62c8ea24445b5aaf06"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1457 merged"
+        ],
+        "track": "F Quality/bugs",
+        "admission": "Verified 2026-11-01: recorded scope merged: #1457 https://github.com/Khalid9814/baloot-platform/pull/1457 @ 2c8930401a8a0d9a3f872b62c8ea24445b5aaf06. No broader activation or release acceptance inferred."
+      },
+      "named_prs": [
+        {
+          "number": 1457,
+          "merge_sha": "2c8930401a8a0d9a3f872b62c8ea24445b5aaf06"
+        }
+      ]
+    },
+    "LR-203": {
+      "source_sha256": "9dbc6276b820d1abe5e0708e65dd7fa8e4a11c222f98451dbb502c2ae0c4346a",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1437",
+          "sha": "85cdbb23c1ae34dac59887d429c6cdc3c7cd5f68"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1437 merged"
+        ],
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: recorded scope merged: #1437 https://github.com/Khalid9814/baloot-platform/pull/1437 @ 85cdbb23c1ae34dac59887d429c6cdc3c7cd5f68. No broader activation or release acceptance inferred."
+      },
+      "named_prs": [
+        {
+          "number": 1437,
+          "merge_sha": "85cdbb23c1ae34dac59887d429c6cdc3c7cd5f68"
+        }
+      ]
+    },
+    "LR-204": {
+      "source_sha256": "0f90faa13d6f096cc595fafd61cb0a24dc26d52e351931f9e91aa5b0579e21d3",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1439",
+          "sha": "a8a6d8e808e72cdfa62b8fd08de1ea0deddda743"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1446",
+          "sha": "1596a63ed84b8e1cef11f999e0194d58e7c53b99"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1501",
+          "sha": "9e1e4c7c399db98384a12820d50c56de8b9c7c11"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1439 merged",
+          "pr:1446 merged",
+          "pr:1501 merged"
+        ],
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: recorded scope merged: #1439 https://github.com/Khalid9814/baloot-platform/pull/1439 @ a8a6d8e808e72cdfa62b8fd08de1ea0deddda743; #1446 https://github.com/Khalid9814/baloot-platform/pull/1446 @ 1596a63ed84b8e1cef11f999e0194d58e7c53b99; #1501 https://github.com/Khalid9814/baloot-platform/pull/1501 @ 9e1e4c7c399db98384a12820d50c56de8b9c7c11. No broader activation or release acceptance inferred."
+      },
+      "named_prs": [
+        {
+          "number": 1439,
+          "merge_sha": "a8a6d8e808e72cdfa62b8fd08de1ea0deddda743"
+        },
+        {
+          "number": 1446,
+          "merge_sha": "1596a63ed84b8e1cef11f999e0194d58e7c53b99"
+        },
+        {
+          "number": 1501,
+          "merge_sha": "9e1e4c7c399db98384a12820d50c56de8b9c7c11"
+        }
+      ]
+    },
+    "LR-205": {
+      "source_sha256": "0821da48d7ea646daf63b17e139540a092e3731840642f6f65c4523901ef5448",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1440",
+          "sha": "e4866b21975962acf6751cef70ee4651fb65a19b"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1505",
+          "sha": "e96f73856b22ab09926cd3570aaed1f21f30c0e4"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1440 merged",
+          "pr:1505 merged"
+        ],
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: recorded scope merged: #1440 https://github.com/Khalid9814/baloot-platform/pull/1440 @ e4866b21975962acf6751cef70ee4651fb65a19b; #1505 https://github.com/Khalid9814/baloot-platform/pull/1505 @ e96f73856b22ab09926cd3570aaed1f21f30c0e4. No broader activation or release acceptance inferred."
+      },
+      "named_prs": [
+        {
+          "number": 1440,
+          "merge_sha": "e4866b21975962acf6751cef70ee4651fb65a19b"
+        },
+        {
+          "number": 1505,
+          "merge_sha": "e96f73856b22ab09926cd3570aaed1f21f30c0e4"
+        }
+      ]
+    },
+    "LR-207": {
+      "source_sha256": "97f2a06630576798383af8aa66db43762e901f66ab1bb503a81ff3b68972cbcd",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1502",
+          "sha": "1d576f26653e09d91e0d0e3afe2a2834412cedc6"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1502 merged"
+        ],
+        "status": "ALREADY-DONE",
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: recorded scope merged: #1502 https://github.com/Khalid9814/baloot-platform/pull/1502 @ 1d576f26653e09d91e0d0e3afe2a2834412cedc6. No broader activation or release acceptance inferred."
+      },
+      "named_prs": [
+        {
+          "number": 1502,
+          "merge_sha": "1d576f26653e09d91e0d0e3afe2a2834412cedc6"
+        }
+      ]
+    },
+    "LR-208": {
+      "source_sha256": "03fcd4aefd7749f6549b9629a1c11d9b332858271b53b9f4051e94a7ed3c39c8",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1445",
+          "sha": "f2f991312513ad33e5f2dae545bd94d711a9411e"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1445 merged"
+        ],
+        "track": "F Quality/bugs",
+        "admission": "Verified 2026-11-01: recorded scope merged: #1445 https://github.com/Khalid9814/baloot-platform/pull/1445 @ f2f991312513ad33e5f2dae545bd94d711a9411e. No broader activation or release acceptance inferred."
+      },
+      "named_prs": [
+        {
+          "number": 1445,
+          "merge_sha": "f2f991312513ad33e5f2dae545bd94d711a9411e"
+        }
+      ]
+    },
+    "LR-209": {
+      "source_sha256": "be04124838d760b03be8d58a28cb11d3828d0cfc7f4071a1e0ae93a5ffd96ec7",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1526",
+          "sha": "304f4a0d691824cb4dd8e40de335755758257e80"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1526 merged"
+        ],
+        "status": "ALREADY-DONE",
+        "track": "G Final release gates",
+        "admission": "Verified 2026-11-01: recorded scope merged: #1526 https://github.com/Khalid9814/baloot-platform/pull/1526 @ 304f4a0d691824cb4dd8e40de335755758257e80. Complete for the recorded continuation through its published decision cutoff; later decision maintenance is separate."
+      },
+      "named_prs": [
+        {
+          "number": 1526,
+          "merge_sha": "304f4a0d691824cb4dd8e40de335755758257e80"
+        }
+      ]
+    },
+    "LR-210": {
+      "source_sha256": "4df67fc9b89439b048dd9f305a11151d05b9a8503d36f5ffe17f952c4b20a6de",
+      "verified_at": "2026-11-01T15:10:50Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1452",
+          "sha": "81a8618cc2591235c09f7da2c6265c3a75b73a32"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6559707447"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1452 merged",
+          "unresolved:trusted production voluntary-leave/ranking-result consumer and durable persistence"
+        ],
+        "track": "C App features",
+        "admission": "Partial #1452: dormant LEAVE-PRIVATE ranking policy only. READY_AFTER production consumer and durable result integration; the merged policy explicitly has no production caller or persistence path. Supervisor ruling: https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6559707447",
+        "status": "READY_AFTER",
+        "completion": "partial",
+        "remaining_scope": "Integrate evaluateRankingEligibility and the ranking-result projection with a production voluntary-leave/result consumer and durable persistence, deriving per-player eligibility from trusted server facts. Prove that an unranked voluntary leaver records the loss with zero extra ranking penalty and remains unrated/omitted from the ranked result, while the existing ranked-leave loss and minus-five behavior stays intact. #1452 is only the dormant ranking policy; it supplies no production caller or persistence path."
+      },
+      "named_prs": [
+        {
+          "number": 1452,
+          "merge_sha": "81a8618cc2591235c09f7da2c6265c3a75b73a32"
+        }
+      ]
+    },
+    "LR-211": {
+      "source_sha256": "3712586980ef2635b92ffd6f41371bb88ada46ce04d277ba983e63c8c00e6f4e",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711"
+        }
+      ],
+      "fields": {
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: BLOCKED retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-214": {
+      "source_sha256": "c03473f09fa5ab0b43f51359681ed401c279999a03688362452918afbbc8100f",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1531"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711"
+        }
+      ],
+      "fields": {
+        "deps": [],
+        "status": "HELD",
+        "track": "E Infra/Release/Store",
+        "admission": "Prerequisite first slice merged https://github.com/Khalid9814/baloot-platform/pull/1531; complete current implementation/acceptance packet not established. https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6473815711; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Durable DATA-02 transformation and authorized database execution remain unimplemented."
+      },
+      "named_prs": []
+    },
+    "LR-215": {
+      "source_sha256": "7b936f6950d6edcd3b5a5b20dd85fed355de7168c7eab3dd2c1fb2c7b83b4cc6",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6557153548"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "LR-018"
+        ],
+        "status": "READY_AFTER",
+        "track": "F Quality/bugs",
+        "admission": "Owner resolved the trigger decision in https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998 item 3: narrowly scoped exact-SHA workflow_dispatch on main. Wait for the LR-018/A-S30D dispatch implementation and accepted same-main-SHA R/H/S/U run evidence; current implementation admission https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6557153548. No READY or qualification claim."
+      },
+      "named_prs": [],
+      "owner_resolution_url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998"
+    },
+    "LR-026": {
+      "source_sha256": "16c1e4f63e2f0411184b1726948d494024ed362525110302988f79de912bc725",
+      "verified_at": "2026-11-01T15:10:50Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1532",
+          "sha": "162c0128ea48273b9bf9a1248d682c509b91ccfd"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6558455056"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6559707447"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1532 merged",
+          "unresolved:ADMIN-S02 protected RBAC/maker-checker/live execution and atomic audit; owner-held data and trusted-session prerequisites"
+        ],
+        "status": "HELD",
+        "track": "B Admin v1.0",
+        "admission": "Partial #1532: dormant trusted OWNER-only approval policy only. HELD for the unadmitted ADMIN-S02 protected RBAC, live execution and durable audit foundation described in c6558455056; the policy has no runtime caller. Supervisor ruling: https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6559707447",
+        "completion": "partial",
+        "remaining_scope": "Complete ADMIN-S02 protected RBAC and server-resolved authenticated session/recent-MFA capability checks, durable grants and approval/replay receipts, live owner-solo execution with normal distinct-actor maker-checker preserved, and execution plus immutable audit in one atomic durable transaction. #1532 is only the dormant owner-solo decision. ADMIN-S02 staged DDL/data authorization and the trusted LR-025 login/session prerequisite remain owner-held or unadmitted; no live protected-route or durable-audit completion is proved."
+      },
+      "named_prs": [
+        {
+          "number": 1532,
+          "merge_sha": "162c0128ea48273b9bf9a1248d682c509b91ccfd"
+        }
+      ]
+    },
+    "LR-038": {
+      "source_sha256": "92b9101fcf1fdbacd19fdc055e485588fb1fe9c43ab82c887225dcefe23286fb",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1531",
+          "sha": "69b987ef7f6cbc8293e2e9ede8cfc0c5e75ef5f5"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1531 merged"
+        ],
+        "status": "ALREADY-DONE",
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: recorded scope merged: #1531 https://github.com/Khalid9814/baloot-platform/pull/1531 @ 69b987ef7f6cbc8293e2e9ede8cfc0c5e75ef5f5. Only the named dormant first slice is complete; live routing, storage/delivery and release acceptance remain separate."
+      },
+      "named_prs": [
+        {
+          "number": 1531,
+          "merge_sha": "69b987ef7f6cbc8293e2e9ede8cfc0c5e75ef5f5"
+        }
+      ]
+    },
+    "LR-042": {
+      "source_sha256": "41ef505be2d0dedfc298cd27ddf38e8e0343de98f47093f6016c4426fed0dc9b",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1534",
+          "sha": "48ab5cfa25ef14376f9658fbdc70e5278d7eb5d9"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1534 merged"
+        ],
+        "status": "ALREADY-DONE",
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: recorded scope merged: #1534 https://github.com/Khalid9814/baloot-platform/pull/1534 @ 48ab5cfa25ef14376f9658fbdc70e5278d7eb5d9. Only the named dormant first slice is complete; live routing, storage/delivery and release acceptance remain separate."
+      },
+      "named_prs": [
+        {
+          "number": 1534,
+          "merge_sha": "48ab5cfa25ef14376f9658fbdc70e5278d7eb5d9"
+        }
+      ]
+    },
+    "LR-093": {
+      "source_sha256": "33b64e76f1c9a349c4ffbddccd28b5187e071338a50e88a53d5afd2600f21320",
+      "verified_at": "2026-11-01T15:10:50Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1529",
+          "sha": "483d7b09cb3ccc94f262434c7f7000ad5c4a0a60"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6559707447"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1529 merged",
+          "unresolved:#780 boundary for live spectator socket admission and public-only projection/delivery"
+        ],
+        "status": "READY_AFTER",
+        "track": "C App features",
+        "admission": "Partial #1529: dormant audience eligibility policy only. READY_AFTER the recorded #780 boundary for actual socket admission and public-only projection/delivery; no live caller was supplied by this merge. Supervisor ruling: https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6559707447",
+        "completion": "partial",
+        "remaining_scope": "Wire trusted live room discovery and fenced spectator socket admission using current server-resolved viewer identity, room visibility, spectator setting, seated-player friendship and entitlement; implement public-only projection/delivery and reconnect/revocation currentness behind the recorded #780 boundary. #1529 supplies only dormant audience eligibility and is neither an admission token nor proof of socket admission or hidden-information-safe runtime delivery."
+      },
+      "named_prs": [
+        {
+          "number": 1529,
+          "merge_sha": "483d7b09cb3ccc94f262434c7f7000ad5c4a0a60"
+        }
+      ]
+    },
+    "LR-165": {
+      "source_sha256": "f803d36089308cbd77b7c99b032c7f7eaf79856cda8f3b8b633712ec8f7b154e",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6538836234"
+        }
+      ],
+      "fields": {
+        "status": "HELD",
+        "track": "C App features",
+        "admission": "Preserved local candidate 5057aa0e025340337de0bdc6aea649e83e6bc1c7 has not been pushed; no PR or live task. Required verification stopped; see https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6538836234 and /home/khalid/work/codex-tasks/conductor-lr-165b-result.md. A new verification continuation is required before admission."
+      },
+      "named_prs": []
+    },
+    "LR-173": {
+      "source_sha256": "a58963b9031935e6c71fc9183667894eba6153b8d5bee3bf35bd50f298f7665f",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1535",
+          "sha": "d749474c7b978bb41c59a40422fe3db3af18023a"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1535 merged"
+        ],
+        "status": "ALREADY-DONE",
+        "track": "F Quality/bugs",
+        "admission": "Verified 2026-11-01: recorded scope merged: #1535 https://github.com/Khalid9814/baloot-platform/pull/1535 @ d749474c7b978bb41c59a40422fe3db3af18023a. No broader activation or release acceptance inferred."
+      },
+      "named_prs": [
+        {
+          "number": 1535,
+          "merge_sha": "d749474c7b978bb41c59a40422fe3db3af18023a"
+        }
+      ]
+    },
+    "LR-185": {
+      "source_sha256": "50540705f6ed835f4b6bd1fb70b41270f7c82979a06c6f49bc5cc69144d45c81",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1538"
+        }
+      ],
+      "fields": {
+        "status": "WIP",
+        "track": "C App features",
+        "admission": "Open implementation PR #1538 https://github.com/Khalid9814/baloot-platform/pull/1538; exact published head ab2189997714b38698ca8e2ee77ec49b0fe403bc; verified 2026-11-01T11:22:35.198Z. Draft/open is work in progress; no merge or broader chat delivery inferred."
+      },
+      "named_prs": [
+        {
+          "number": 1538
+        }
+      ]
+    },
+    "LR-199": {
+      "source_sha256": "6c199540d7e938d13d177f52167e6cf7e01a6c9be07b8b565d0492b97eb80c3a",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1530"
+        }
+      ],
+      "fields": {
+        "status": "WIP",
+        "track": "C App features",
+        "admission": "Open implementation PR #1530 https://github.com/Khalid9814/baloot-platform/pull/1530; exact published head b80f5b16d3ccef249693c2366343dc3f3d6b0843; verified 2026-11-01T11:22:35.198Z. Local repair 9360f412958d7ef0ccc5ca84b8c68fa26741dec0 is unpublished; the open PR is the WIP evidence."
+      },
+      "named_prs": [
+        {
+          "number": 1530
+        }
+      ]
+    },
+    "LR-007": {
+      "source_sha256": "e93b08f6384a2e4b5b55e2da3bf731825120d3d75adef1f1bf85d5c5a1ead734",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "A #780 chain",
+        "admission": "Verified 2026-11-01: BLOCKED retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-018": {
+      "source_sha256": "63fe30afd7d32b8631f7df817cf9ceb4bf560317f534912cf0acc27fc0adfef6",
+      "verified_at": "2026-11-01T15:10:50Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6557153548"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544150822"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1551",
+          "sha": "2f79e87eadacdbb7f9b98989576205c87c6fb6f6"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6558460499"
+        },
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6559707447"
+        }
+      ],
+      "fields": {
+        "machine": "khalidWorks",
+        "status": "READY_AFTER",
+        "track": "A #780 chain",
+        "admission": "Partial #1551: exact-main R/H/S/U dispatch mechanism only. READY_AFTER the outstanding STAB qualification chain and complete evidence record; c6558460499 explicitly limits the four manual lanes to partial custom-spec evidence. Supervisor ruling: https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6559707447",
+        "completion": "partial",
+        "remaining_scope": "Complete the current-main S30/STAB qualification and architecture/evidence record, then S31 recovery closure and S33 separate-process/stress/final-CI qualification under their recorded prerequisites. #1551 supplies only exact-main dispatch. The four custom-spec R/H/S/U manual runs at a06fcf4d68c73e264fe6036b7bb1e17cebaf1d2c are partial evidence, not a full SEC-04 pass, S30/STAB, S31 or S33 completion, nor evidence for a later main SHA.",
+        "deps": [
+          "pr:1500",
+          "unresolved:S30/STAB full qualification and architecture record; S31 closure and S33 stress/final-CI evidence remain"
+        ]
+      },
+      "named_prs": [
+        {
+          "number": 1551,
+          "merge_sha": "2f79e87eadacdbb7f9b98989576205c87c6fb6f6"
+        }
+      ],
+      "active_tasks": [
+        {
+          "machine": "khalidWorks",
+          "task": "plan-impl-a-s30d",
+          "started_at": "2026-11-01T11:06:33Z"
+        }
+      ],
+      "owner_resolution_url": "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998"
+    },
+    "LR-019": {
+      "source_sha256": "f985e454b826d599a28fdb1c494c75426f9c7d327c23d94340b25f03f7f74b72",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "A #780 chain",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-020": {
+      "source_sha256": "f2d17da903ad405dda411a51787120b6cf0521dce98c603a1efbba9156b9a633",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "A #780 chain",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-021": {
+      "source_sha256": "3476553a06d14e5ab3b49f386181706b8a078039337eba1c2d010cbace4c1bf6",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "A #780 chain",
+        "admission": "Verified 2026-11-01: BLOCKED retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-022": {
+      "source_sha256": "8f84f98dd08ff4520a4eafcb3d42ddd3df5e5ba9dee7cca30d876413481d7c24",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "A #780 chain",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-025": {
+      "source_sha256": "6433cde7c947a0507111706e89b0e6cda766307fc67f1d8fc6a65e0807f84e96",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: BLOCKED retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-027": {
+      "source_sha256": "bffee88625009561192953568e94675b0e6dec06958a965d508e08f37093eb01",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "unresolved:ADMIN-S02 protected RBAC/maker-checker/audit wiring (owner-solo policy #1532 merged)"
+        ],
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission. Dependency review: Narrow owner-solo policy is merged; broader live admin enforcement remains unresolved."
+      },
+      "named_prs": []
+    },
+    "LR-028": {
+      "source_sha256": "0e2e4a02e035c77512a2e3e6c7b8d3ef1953447dddb0fd1898e4de6e83dedc9a",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: BLOCKED retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-029": {
+      "source_sha256": "cc47bee2544a2b2e9e43806c902a50f26d4bf320d63a65d20fed5215af86eb5f",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-030": {
+      "source_sha256": "98c7d5abb5f1aab8f9ef0cb8184f8e42fa8b7c89e9d45e4720c9762b85c29842",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-032": {
+      "source_sha256": "59e21d29586ffa6fcee69d7c68d39ef6392ea5afbb8447d6ca284d8e8568ad66",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "unresolved:ADMIN-S02 protected RBAC/maker-checker/audit wiring (owner-solo policy #1532 merged)"
+        ],
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission. Dependency review: Narrow owner-solo policy is merged; broader live admin enforcement remains unresolved."
+      },
+      "named_prs": []
+    },
+    "LR-033": {
+      "source_sha256": "509c4993a7f931947b25966c1e23324bf3b6f77130ca059e822dbcf16a9b6f00",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-034": {
+      "source_sha256": "6c0e0466b0aba57820928ec3480c6a48fb8d9236fc75285a7e6c662508fe610b",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "LR-007"
+        ],
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission. Dependency review: Dropped fulfilled server room-start dependency #1502."
+      },
+      "named_prs": []
+    },
+    "LR-035": {
+      "source_sha256": "a60469102f0ac01500af376fbef89581bd6020ba08d7cdba0ece1eaba487dbb0",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "unresolved:ADMIN-S02 protected RBAC/maker-checker/audit wiring (owner-solo policy #1532 merged)",
+          "LR-199"
+        ],
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission. Dependency review: Narrow owner-solo policy is merged; broader live admin enforcement remains unresolved."
+      },
+      "named_prs": []
+    },
+    "LR-036": {
+      "source_sha256": "c8e732d312ffc74f6582ab41a2d3d4adeda3f38d46d079494b8757801d3442e3",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: BLOCKED retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-037": {
+      "source_sha256": "35816c8105a982d1627b1df60af9ef57ed431a3bde4a13787790cec85434afb0",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-041": {
+      "source_sha256": "1440299ddb08602a652b128f674df6f7de108a7038171a1851db8049821f59fb",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-043": {
+      "source_sha256": "c5a874ce60d1823ae5bee015bdc57bc294f9fa839a3d78bd3147c2afc70148e9",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-044": {
+      "source_sha256": "2d29764e3e575e809856e696f11a2d2668867c830e3a1747b5cb355335d2ac70",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-045": {
+      "source_sha256": "f019d44393793dc3c42535eeb70852dd68ff137aeb2dcce4e1a078bf690657e6",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-046": {
+      "source_sha256": "ebbccf1dafb2f5674259c9044653e54a9f4f3a74ebaf69bb3e2cdcaff3c6b18f",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-047": {
+      "source_sha256": "411656149cd0d0b2c8629e850e974d0787afa408778daa4ce71d1224fb7378e3",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-049": {
+      "source_sha256": "7c2957a8736109d2e5cb0edfa999bfefd1108d34b56593dcada37a191f7341c6",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: BLOCKED retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-050": {
+      "source_sha256": "d9e762042604baf70e3c990ff08d583fab92af272898b6bd9397fa80b4ca4ce4",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "C App features",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-053": {
+      "source_sha256": "9f0714cc48e9f7164f3021c2f0502854944a9aedf2bce3e86cbd98493d65b7b4",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "D Owner decisions",
+        "admission": "Verified 2026-11-01: DUPLICATE retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-060": {
+      "source_sha256": "bd9b9a4d00b9e07723db1a392050497d8b0b085f89c81f4026064b97263a0b78",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "E Infra/Release/Store",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-062": {
+      "source_sha256": "e119f74dedded75af118c3677f894802378b2aab5df46600750e07a78e22a01f",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "E Infra/Release/Store",
+        "admission": "Verified 2026-11-01: BLOCKED retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-073": {
+      "source_sha256": "c556d7e558f24e73a5154da19fe32af1a098765abe1c30fdb1b914c5c4a865a3",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "LR-028",
+          "unresolved:ADMIN-S02 protected RBAC/maker-checker/audit wiring (owner-solo policy #1532 merged)"
+        ],
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission. Dependency review: Narrow owner-solo policy is merged; broader live admin enforcement remains unresolved."
+      },
+      "named_prs": []
+    },
+    "LR-074": {
+      "source_sha256": "16ec6ef2f8c12f31e5975c75eaa0481d21d5799a157be0c5506c967dffa3490e",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-075": {
+      "source_sha256": "52a5966280ba70a6399d76b1e341efe70481911d43780238bd6b98e74ce85eca",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-076": {
+      "source_sha256": "130cc779f1d70de962572b084153f1e8b675221776fed3e2171ef346108c91be",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-077": {
+      "source_sha256": "5be153094ddde76deca580bf02ec217f2b1bc87b1224e5a2f99a7beb627272d2",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-078": {
+      "source_sha256": "3d0879d846a12d3bab42035ac5e6249806ef001d1945969fde03e74fd2de40e1",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-079": {
+      "source_sha256": "8d49228151a3d025e51590a5f3a4b7ef1a9cbb517648833fbbc97a6fa57cf47f",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: BLOCKED retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-080": {
+      "source_sha256": "b5ded2f245ab2c604893fae6d423f14840f52e58f0488f4ee2fd9dbf7c32ed7b",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-081": {
+      "source_sha256": "94d99443fbe31c7e255098fbcb5bda845d57778a8291c29229fec93ef48c4b4f",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-083": {
+      "source_sha256": "c4367490aaae4b036ef0c9e8f1727e40d3d7cad2ceead7c585b930663881f8de",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-084": {
+      "source_sha256": "5817601deccc1857e9069bc89710ad66b4e4191f3e6a7dffd61c2798447b3c3b",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "LR-076",
+          "unresolved:ADMIN-S02 protected RBAC/maker-checker/audit wiring (owner-solo policy #1532 merged)"
+        ],
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission. Dependency review: Narrow owner-solo policy is merged; broader live admin enforcement remains unresolved."
+      },
+      "named_prs": []
+    },
+    "LR-085": {
+      "source_sha256": "7364c46b44c7cf8c165d4e19d2df99b052f0e983b87cf8a99e7fc086a93d0d6b",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-086": {
+      "source_sha256": "5a43a93fc7440e1e5adca347d06a1183f59f09495ce2f425d42de516311476ad",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-087": {
+      "source_sha256": "acfe4d2f1fe9fbacf695c32c22287f005b8fba6d06d5d1a662e8b8cea02e2878",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-088": {
+      "source_sha256": "aadb39c3891db2898314acb9d833fdddff544b78a98350bdeadca61368a5e7f3",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-089": {
+      "source_sha256": "f624c6c2e493f5dd1e3421fc54b51758841bf6d4d70f97d3845e17ca1eb3f6bf",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-090": {
+      "source_sha256": "19645e00d9ae51fa280e7cc3770f454abb60e80d9c29048da97a65e517895c30",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-091": {
+      "source_sha256": "ab9e34344b6f3b907baeca50e679cec7e438ad00f50a18cbda3aace76fad3aac",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-092": {
+      "source_sha256": "689496dc4a5fc64e5d345728feba087603cb1896b9eb995bc8f523303f0e149e",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/929"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "LR-214",
+          "LR-089",
+          "LR-090",
+          "LR-091"
+        ],
+        "track": "B Admin v1.0",
+        "admission": "Verified 2026-11-01: READY_AFTER retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/929; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission. Dependency review: Retention decision #1531 is merged; remaining durable DATA-02 lifecycle is LR-214."
+      },
+      "named_prs": []
+    },
+    "LR-127C2": {
+      "source_sha256": "fda60ac098b55da6f114c4bd1616fc794aafb4eb3b0bcad49c58173aac174434",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544168148"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "unresolved:LR-093/LR-094 room/spectator contracts"
+        ],
+        "admission": "Verified 2026-11-01: HELD retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544168148; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    },
+    "LR-209-FOLLOW-UP": {
+      "source_sha256": "07908ca80f8937784c09c79c42de6572936bad1e04d3ee4aba42eb4b5517317d",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/pull/1526",
+          "sha": "304f4a0d691824cb4dd8e40de335755758257e80"
+        }
+      ],
+      "fields": {
+        "deps": [
+          "pr:1526 merged"
+        ],
+        "status": "ALREADY-DONE",
+        "admission": "Verified 2026-11-01: recorded scope merged: #1526 https://github.com/Khalid9814/baloot-platform/pull/1526 @ 304f4a0d691824cb4dd8e40de335755758257e80. Complete for the recorded continuation through its published decision cutoff; later decision maintenance is separate."
+      },
+      "named_prs": [
+        {
+          "number": 1526,
+          "merge_sha": "304f4a0d691824cb4dd8e40de335755758257e80"
+        }
+      ]
+    },
+    "LR-190-A": {
+      "source_sha256": "05dec418cc25ac1b8e5530e41c27a3f0ca95e6c2276d2e14b546189373af54f0",
+      "verified_at": "2026-11-01T11:42:27Z",
+      "evidence": [
+        {
+          "url": "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544168148"
+        }
+      ],
+      "fields": {
+        "admission": "Verified 2026-11-01: HELD retained for the recorded scope; https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544168148; main fda5ea862f8dd0e437b9a4328680f6f2d44534e0. Exact scope/packet and unresolved dependencies still govern admission."
+      },
+      "named_prs": []
+    }
+  },
+  "completion_reviews": {
+    "API09B": {
+      "verified_at": "2026-11-01T14:33:11Z",
+      "evidence_urls": [
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6557045434",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544187914",
+        "https://github.com/Khalid9814/baloot-platform/pull/1523",
+        "https://github.com/Khalid9814/baloot-platform/pull/1553",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6558982821",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6559070732"
+      ]
+    },
+    "API08B": {
+      "verified_at": "2026-11-01T15:10:50Z",
+      "evidence_urls": [
+        "https://github.com/Khalid9814/baloot-platform/pull/1550",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6559039580",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6559707447"
+      ]
+    },
+    "LR-018": {
+      "verified_at": "2026-11-01T15:10:50Z",
+      "evidence_urls": [
+        "https://github.com/Khalid9814/baloot-platform/issues/929#issuecomment-6537597998",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6557153548",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544150822",
+        "https://github.com/Khalid9814/baloot-platform/pull/1551",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6558460499",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6559707447"
+      ]
+    },
+    "LR-026": {
+      "verified_at": "2026-11-01T15:10:50Z",
+      "evidence_urls": [
+        "https://github.com/Khalid9814/baloot-platform/pull/1532",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6558455056",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6559707447"
+      ]
+    },
+    "LR-093": {
+      "verified_at": "2026-11-01T15:10:50Z",
+      "evidence_urls": [
+        "https://github.com/Khalid9814/baloot-platform/pull/1529",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6559707447"
+      ]
+    },
+    "LR-210": {
+      "verified_at": "2026-11-01T15:10:50Z",
+      "evidence_urls": [
+        "https://github.com/Khalid9814/baloot-platform/pull/1452",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6559707447"
+      ]
+    }
+  }
+}

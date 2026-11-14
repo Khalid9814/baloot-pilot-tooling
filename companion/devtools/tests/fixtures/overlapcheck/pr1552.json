@@ -1,0 +1,14 @@
+{
+  "number": 1552,
+  "title": "refactor(api): extract versioned deal initialization",
+  "state": "closed",
+  "merged_at": "2026-11-01T12:33:21Z",
+  "updated_at": "2026-11-01T12:33:23Z",
+  "head": {
+    "ref": "codex/impl-c-start0",
+    "repo": {
+      "full_name": "Khalid9814/baloot-platform"
+    }
+  },
+  "body": "Refs #1527 — C-START0 / API04. Packet: [READY-NOW](https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6556994780); bounded scope request [6557158465](https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6557158465), approved by [Claude's bounded ruling](https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6557223501) and the owner's continuation instruction. Historical roadmap: Refs #929. Independent, unstacked extraction; reuse the explicitly authorized retained `codex/impl-c-start0` branch."
+}

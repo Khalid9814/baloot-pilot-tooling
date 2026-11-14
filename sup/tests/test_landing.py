@@ -720,6 +720,8 @@ class Landing(unittest.TestCase):
         text=(SUP.parent/'watchdog.sh').read_text()
         function=text[text.index('submit() {'):text.index('submit delivery ')]
         launch=self.root/'pilot/sup/run-landed.py';launch.parent.mkdir(parents=True)
+        from sup.tests.health_fixture import install_health
+        install_health(launch.parent.parent)
         script='''set -eu
 A=$TEST_PILOT
 timeout() { shift 3; "$@"; }

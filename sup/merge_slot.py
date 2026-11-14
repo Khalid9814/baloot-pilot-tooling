@@ -28,6 +28,86 @@ from merge_enforcement import candidate, github_approval, git, owner_merge, run,
 REPO='Khalid9814/baloot-platform'
 
 
+def write_blockers(state, stage, rows, now=None):
+    """A complete stage scan replaces only that stage's durable observations."""
+    import fcntl
+    from pr_lifecycle import save
+    now = time.time() if now is None else now
+    root = Path(state)
+    with (root/'.merge-blockers.mutex').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        path = root/'merge-blockers.json'
+        data = json.loads(path.read_text()) if path.exists() else {}
+        previous = data.get(stage, [])
+        for row in rows:
+            identity = {k: row.get(k) for k in ('pr', 'head', 'reason_code', 'dependency')}
+            old = next((r for r in previous if all(r.get(k) == v for k, v in identity.items())), {})
+            row.update(stage=stage, first_seen=old.get('first_seen', now), last_seen=now)
+        data[stage] = rows
+        save(path, data, durable=True)
+
+
+def row_blockers(rows):
+    result = []
+    for row in rows:
+        if row.get('pilot') is False:
+            continue
+        reason = None
+        if row.get('collection_error'):
+            reason, dependency, status = 'candidate-observation-failed', 'GitHub/readiness', 'unknown'
+        elif row.get('held'):
+            reason, dependency, status = 'policy-held', 'owner/policy', 'inhibited'
+        elif not row.get('prepared'):
+            reason, dependency, status = 'not-prepared', 'prep', 'inhibited'
+        elif row.get('owner_merge'):
+            reason, dependency, status = 'owner-merge-required', 'owner', 'inhibited'
+        elif row.get('github') and not (row.get('approved') and slot_ready(row)):
+            reason, dependency, status = 'owner-readiness-wait', 'approval/CI/review', 'retry'
+        if reason:
+            result.append(dict(pr=row['number'], head=row.get('head', ''), reason_code=reason,
+                               dependency=dependency, status=status, detail=row.get('collection_error', '')))
+    return result
+
+
+def observe_order(state, rows):
+    write_blockers(state, 'order', row_blockers(rows))
+    # A full fresh inventory positively retires waits for closed, superseded or
+    # returned-to-prep candidates. A failed candidate observation retires none.
+    path = Path(state)/'merge-blockers.json'
+    recorded = json.loads(path.read_text())
+    current = {r['number']: r for r in rows}
+    for stage, blockers in recorded.items():
+        if not stage.startswith(('admission-', 'gate-', 'checkout-')) or not blockers:
+            continue
+        old = blockers[0]; row = current.get(old.get('pr'))
+        if row and row.get('collection_error'):
+            continue
+        if (row is None or not row.get('prepared') or row.get('held') or
+                (old.get('head') and old['head'] != row.get('head'))):
+            write_blockers(state, stage, [])
+
+
+def classify_scheduled(state, health):
+    """main_health already proved schedule-only suite provenance; retain that proof."""
+    from pr_lifecycle import save
+    head = health.get('head', '')
+    rows = health.get('scheduled', [])
+    if not re.fullmatch('[0-9a-f]{40}', head) or not isinstance(rows, list):
+        raise ValueError('scheduled health provenance missing')
+    known = [r for r in rows if isinstance(r, str) and re.fullmatch(r'(?i).*\bCodeQL\b.* \[check [0-9]+\]', r)]
+    unknown = [r for r in rows if r not in known]
+    if known:
+        path = Path(state)/('nightly-classification-'+head+'.json')
+        save(path, dict(head=head, classification='codeql-nonfreezing', dependency='main_health/schedule-only',
+                        checks=known), durable=True)
+        alert = Path(state)/('ESCALATE-nightly-'+head[:8])
+        # Only retire a legacy alert whose complete recorded inventory is covered.
+        expected = f"scheduled run red on main {head}: {', '.join(rows)} (detection only, lesson 136)\n"
+        if not unknown and alert.is_file() and not alert.is_symlink() and alert.read_text() == expected:
+            alert.rename(alert.with_name(alert.name+'.handled-codeql-nonfreezing'))
+    return unknown
+
+
 def ready(row):
     return (row.get('up_to_date') is True and row.get('green') is True and
             row.get('review_pass') is True and row.get('state','OPEN') == 'OPEN')
@@ -347,7 +427,7 @@ def collect(repo,state,pr_number=None,early_ask=False):
             row=collect_row(repo,state,p,required)
         except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as error:
             print(f"WARN owner-readiness #{p['number']} refused: {error}",file=sys.stderr)
-            row=dict(number=p['number'],head=p['headRefOid'],prepared=False,held=True,
+            row=dict(number=p['number'],head=p['headRefOid'],pilot='autopilot' in {l['name'] for l in p['labels']},prepared=False,held=True,
                      up_to_date=False,green=False,review_pass=False,collection_error=str(error))
         rows.append(row)
     return rows
@@ -362,7 +442,7 @@ def collect_row(repo,state,p,required):
     paths=([f['filename'] for f in pages(f"pulls/{p['number']}/files?per_page=100")]
            if files is None or len(files)>=100 else [f['path'] for f in files])
     if not paths:raise ValueError('candidate paths unavailable')
-    row=dict(number=p['number'],head=p['headRefOid'],title=p['title'],branch=p['headRefName'],
+    row=dict(number=p['number'],head=p['headRefOid'],title=p['title'],branch=p['headRefName'],pilot='autopilot' in labels,
              task_code='CI-READY-2-P1B3B' if '(CI-READY-2-P1B3B)' in p['title'] else '',
              github=any(f.startswith('.github/') for f in paths),owner_merge=owner_merge(paths),
              prepared='autopilot:prepared' in labels,held=bool(labels & BLOCKING_LABELS),
@@ -431,14 +511,26 @@ def ruleset_execution(state,repo,plan=None):
 
 
 def main(argv=None):
-    p=argparse.ArgumentParser();p.add_argument('command',choices=['order','owner-paths','guard','reserve','checkout','rerun'])
+    p=argparse.ArgumentParser();p.add_argument('command',choices=['order','owner-paths','guard','reserve','checkout','rerun','blocker','scheduled'])
     p.add_argument('--repo',default='/home/khalid/work/baloot-platform')
     p.add_argument('--state',default=str(SUP.parent/'baloot-state'))
     p.add_argument('--outbox');p.add_argument('--question-file');p.add_argument('--asked-marker');p.add_argument('--wake')
     p.add_argument('--diff');p.add_argument('--base');p.add_argument('--runs',type=int,nargs='+')
     p.add_argument('--diagnosis-file');p.add_argument('--head');p.add_argument('--pr',type=int);p.add_argument('--kind',default='GITHUB-APPROVAL')
+    p.add_argument('--stage');p.add_argument('--reason');p.add_argument('--dependency',default='');p.add_argument('--detail',default='')
+    p.add_argument('--status',choices=['retry','unknown','inhibited','healthy'],default='retry')
+    p.add_argument('--health-json')
     a=p.parse_args(argv)
     try:
+        if a.command=='scheduled':
+            print(', '.join(classify_scheduled(a.state,json.loads(a.health_json))))
+            return 0
+        if a.command=='blocker':
+            if not a.stage:raise ValueError('blocker stage required')
+            rows=[] if a.status=='healthy' else [dict(pr=a.pr,head=a.head or '',reason_code=a.reason,
+                dependency=a.dependency,status=a.status,detail=a.detail)]
+            write_blockers(a.state,a.stage,rows)
+            return 0
         if a.command=='rerun':
             controlled_rerun(a.state,a.pr,a.head,a.runs,a.diagnosis_file);return 0
         if a.command=='checkout':
@@ -475,7 +567,11 @@ def main(argv=None):
             return 0
         execution=requests.current_execution(rows,ruleset_execution(a.state,a.repo))
         decision=requests.decision(rows,execution)
+        if a.command=='order':
+            observe_order(a.state,rows)
         if decision['pause']:
+            if a.command=='order':
+                write_blockers(a.state,'order',[dict(pr=decision.get('next'),head='',reason_code='owner-request-pause',dependency='owner',status='inhibited')])
             if a.command=='guard':return 13
             print('');return 0
         result=ordered(rows)
@@ -491,6 +587,8 @@ def main(argv=None):
         print(' '.join(str(r['number']) for r in result))
         return 0
     except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as error:
+        if a.command=='order':
+            write_blockers(a.state,'order',[dict(pr=None,head='',reason_code='ordering-observation-failed',dependency='GitHub/ruleset/readiness',status='unknown',detail=str(error))])
         print('merge-slot refused: '+str(error),file=sys.stderr)
         return 1
 

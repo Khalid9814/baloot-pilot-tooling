@@ -1,0 +1,2787 @@
+{
+  "m0038": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "Split prerequisite delivered by m0038-split/#1515; harness continuation absorbed in #1519 (#929 c6532131785)."
+  },
+  "impl-lr220a": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "Scope approved, continued as impl-lr220b (#929 c6532399916)."
+  },
+  "impl-dfix7": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "Self-packet overlap blocker dispositioned by supervisor; --self-task is implemented. Continue the approved DFIX7 task."
+  },
+  "impl-v14api09b": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "Self-packet overlap blocker handled; later impl-v14api09c result supersedes it."
+  },
+  "impl-v14api14": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "Later impl-v14api14b/c replaces the old base-gate hold."
+  },
+  "impl-v14api14b": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "Hold declined; publish with disclosed evidence; continued as impl-v14api14c (#929 c6536555975)."
+  },
+  "fix1504g": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "Baseline mismatch dispositioned; continued as fix1504h and later j/k/l (#929 c6529263210)."
+  },
+  "fix-sec04-agg": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "Auth prerequisite declined as blocker; continued as fix-sec04-agg2 (#929 c6536555975)."
+  },
+  "fix-counter": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "Objective already delivered by #1498; registry expansion declined (#929 c6536937862)."
+  },
+  "devlib-pos": {
+    "at": "2026-10-31T01:54:52.547129Z",
+    "by": "khalid",
+    "note": "Superseded by the Claude-Codex library reconciliation on #929 c6519958190, after the devlib-pos result; bounded pilots were selected."
+  },
+  "ciwire-plan": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "Scope hold handled by separate ciparity-fix before the split resumes (#929 c6525360802); does not authorize CIWIRE workflow work."
+  },
+  "opener1032": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "Packet agreed; continued as impl-v14api14/b/c (#929 c6532122592)."
+  },
+  "opener1035": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "Packet agreed; continued as impl-lr220a/b (#929 c6532122592)."
+  },
+  "split1290-plan": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "Owner reversed the split: merge #1506 then #1290 as one PR; replacement slices must not launch (#929 c6536987875)."
+  },
+  "audit-v14": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "OQ-1=a, OQ-3=a, activation authorized after all prerequisites; OQ-2 closed (#929 c6535546472, c6535655966). Does not claim activation implemented."
+  },
+  "plan100-verify": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "Superseded by plan100-verify2-last.md and plan100-final.md, posted #1520 c6534889401."
+  },
+  "devtools-fix1": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "Machine-local tooling delivery handled per current supervisor instruction; no remaining review request on this result."
+  },
+  "devtools-fix3": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "Machine-local tooling delivery handled per current supervisor instruction; disclosed main failures remain separate work."
+  },
+  "p2a1519": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "Read p2a1519-last.md in full: assessment delivered on #929 c6535751726 and PR #1519. No silent exit; exact-head review/acceptance remains governed by current PR state."
+  },
+  "S01": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "Obsolete #1290 replacement-slice approval request; owner reversed split (#929 c6536987875). Reporting disposition only; no replacement launch authorization."
+  },
+  "S04": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "Obsolete #1290 replacement-slice approval request; owner reversed split (#929 c6536987875). Reporting disposition only; no replacement launch authorization."
+  },
+  "S05": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "Obsolete #1290 replacement-slice approval request; owner reversed split (#929 c6536987875). Reporting disposition only; no replacement launch authorization."
+  },
+  "S07": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "Obsolete #1290 replacement-slice approval request; owner reversed split (#929 c6536987875). Reporting disposition only; no replacement launch authorization."
+  },
+  "S08": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "Obsolete #1290 replacement-slice approval request; owner reversed split (#929 c6536987875). Reporting disposition only; no replacement launch authorization."
+  },
+  "S09": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "Obsolete #1290 replacement-slice approval request; owner reversed split (#929 c6536987875). Reporting disposition only; no replacement launch authorization."
+  },
+  "LR-119": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "Obsolete #1290 replacement-slice approval request; owner reversed split (#929 c6536987875). Reporting disposition only; no replacement launch authorization."
+  },
+  "LR-118": {
+    "at": "2026-10-31T01:40:07Z",
+    "by": "Khalid9814 (supervisor, fix-conductor-noise instruction)",
+    "note": "OQ-2 resolved by the owner (#929 c6535655966); no remaining miss-rate decision from this stale plan row."
+  },
+  "plan-packet-lr174": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-lr027": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-lr163": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "impl-lr125-c1-verifier-map": {
+    "at": "2026-11-02T15:05:03Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580486138; see that comment for the exact disposition."
+  },
+  "impl-lr196-terms-reaccept-storage": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "impl-pr-b1-scan-scope": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-verifier-match-history-allowlist": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-arch-gate-typeerror": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "impl-lr036-schedule-command": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-lr033": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-lr153": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-lr030": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-lr032": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-lr029": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-lr026": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-lr093": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-lr165": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-authrecov-parent-fence-refresh": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-lr118": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-lr095": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-lr119": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-lr214": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-lr215": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-lr101": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-lr107": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-lr195": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "impl-lr123-b1-game-identity": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "fix-governor-receipt-format": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-lr158": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-lr007": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-lr019": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-lr022": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-lr018": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-api16": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-proto03b": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-purchase-handler-split": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-api09b-wire": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-routes": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "impl-c-pur0-resume3": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "impl-lr220c-reveal-scene-partial-r4": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "plan-packet-stab-timing-isolation": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "diag-a181-causal-capture-r3": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "sync-governor-node-sknana": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "verify-lr036-gate-sknana": {
+    "at": "2026-11-02T14:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579899166; see that comment for the exact disposition."
+  },
+  "impl-verifier-match-history-slice": {
+    "at": "2026-11-02T16:12:33Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6582026304; see that comment for the exact disposition."
+  },
+  "impl-lr187-e187a0-evidence": {
+    "at": "2026-11-02T22:07:47Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6589681106; see that comment for the exact disposition."
+  },
+  "impl-lr211-p1-voice-adapter": {
+    "at": "2026-11-02T23:35:26Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6591162820; see that comment for the exact disposition."
+  },
+  "impl-lr099-name-evidence-storage": {
+    "at": "2026-11-02T14:51:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580186732; see that comment for the exact disposition."
+  },
+  "impl-lr193-evidence-extraction": {
+    "at": "2026-11-02T14:51:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580186732; see that comment for the exact disposition."
+  },
+  "impl-lr220c-reveal-scene-partial": {
+    "at": "2026-11-02T17:50:47Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584214317; see that comment for the exact disposition."
+  },
+  "impl-lr220c-reveal-scene-partial-r5": {
+    "at": "2026-11-02T14:51:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580186732; see that comment for the exact disposition."
+  },
+  "plan-packet-lr157": {
+    "at": "2026-11-02T14:51:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580186732; see that comment for the exact disposition."
+  },
+  "plan-packet-lr130": {
+    "at": "2026-11-02T14:51:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580186732; see that comment for the exact disposition."
+  },
+  "plan-packet-lr131": {
+    "at": "2026-11-02T14:51:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580186732; see that comment for the exact disposition."
+  },
+  "plan-packet-lr135": {
+    "at": "2026-11-02T14:51:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580186732; see that comment for the exact disposition."
+  },
+  "plan-packet-lr170": {
+    "at": "2026-11-02T14:51:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580186732; see that comment for the exact disposition."
+  },
+  "plan-packet-lr171": {
+    "at": "2026-11-02T14:51:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580186732; see that comment for the exact disposition."
+  },
+  "plan-packet-lr172": {
+    "at": "2026-11-02T14:51:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580186732; see that comment for the exact disposition."
+  },
+  "plan-packet-lr079": {
+    "at": "2026-11-02T14:51:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580186732; see that comment for the exact disposition."
+  },
+  "plan-packet-lr025": {
+    "at": "2026-11-02T14:51:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580186732; see that comment for the exact disposition."
+  },
+  "plan-packet-lr036": {
+    "at": "2026-11-02T14:51:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580186732; see that comment for the exact disposition."
+  },
+  "plan-packet-lr062": {
+    "at": "2026-11-02T14:51:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580186732; see that comment for the exact disposition."
+  },
+  "plan-packet-lr132": {
+    "at": "2026-11-02T14:51:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580186732; see that comment for the exact disposition."
+  },
+  "plan-packet-lr125": {
+    "at": "2026-11-02T14:51:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580186732; see that comment for the exact disposition."
+  },
+  "plan-packet-lr137": {
+    "at": "2026-11-02T14:51:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580186732; see that comment for the exact disposition."
+  },
+  "impl-lr137-profile-read-move": {
+    "at": "2026-11-02T14:51:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580186732; see that comment for the exact disposition."
+  },
+  "plan-packet-library-docs-rule": {
+    "at": "2026-11-02T14:51:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580186732; see that comment for the exact disposition."
+  },
+  "impl-lr018-evidence-gaps": {
+    "at": "2026-11-02T14:51:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580186732; see that comment for the exact disposition."
+  },
+  "impl-arch-gate-a": {
+    "at": "2026-11-02T14:54:32Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580245711; see that comment for the exact disposition."
+  },
+  "fix1567a": {
+    "at": "2026-11-02T14:54:32Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580245711; see that comment for the exact disposition."
+  },
+  "verify-pr-b1-gate-sknana": {
+    "at": "2026-11-02T14:54:32Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580245711; see that comment for the exact disposition."
+  },
+  "verify-lr196-gate-sknana": {
+    "at": "2026-11-02T14:54:32Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580245711; see that comment for the exact disposition."
+  },
+  "plan-packet-arch-protocol-cycle": {
+    "at": "2026-11-02T15:11:12Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580628546; see that comment for the exact disposition."
+  },
+  "verify-lr036-gate-sknana-r2": {
+    "at": "2026-11-02T14:54:32Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580245711; see that comment for the exact disposition."
+  },
+  "impl-ci-drift-edited-base-only": {
+    "at": "2026-11-02T14:59:05Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580352139; see that comment for the exact disposition."
+  },
+  "fix-mobile0039-prereq": {
+    "at": "2026-11-02T15:05:03Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580486138; see that comment for the exact disposition."
+  },
+  "impl-lr220c-reveal-scene-partial-r6": {
+    "at": "2026-11-02T15:11:12Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580628546; see that comment for the exact disposition."
+  },
+  "plan-packet-arch-protocol-cycle-r2": {
+    "at": "2026-11-02T15:11:12Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580628546; see that comment for the exact disposition."
+  },
+  "diag-ci-parity-main-sknana": {
+    "at": "2026-11-02T18:15:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584631360; see that comment for the exact disposition."
+  },
+  "fix-mobile0039-roots": {
+    "at": "2026-11-02T15:20:54Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580856009; see that comment for the exact disposition."
+  },
+  "plan-packet-lr155": {
+    "at": "2026-11-02T15:20:54Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580856009; see that comment for the exact disposition."
+  },
+  "impl-arch-gate-ab": {
+    "at": "2026-11-02T15:20:54Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580856009; see that comment for the exact disposition."
+  },
+  "impl-stab-timing-isolation": {
+    "at": "2026-11-02T15:30:14Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6581066064; see that comment for the exact disposition."
+  },
+  "fix1558e": {
+    "at": "2026-11-02T15:25:49Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580966855; see that comment for the exact disposition."
+  },
+  "fix-ci-parity-fixture-deadline": {
+    "at": "2026-11-02T15:25:49Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6580966855; see that comment for the exact disposition."
+  },
+  "impl-lr163-ui1-ops-notice": {
+    "at": "2026-11-02T15:30:14Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6581066064; see that comment for the exact disposition."
+  },
+  "plan-packet-lr037": {
+    "at": "2026-11-02T15:30:14Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6581066064; see that comment for the exact disposition."
+  },
+  "plan-packet-lr106": {
+    "at": "2026-11-02T15:30:14Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6581066064; see that comment for the exact disposition."
+  },
+  "impl-lr172-push-consent-seam": {
+    "at": "2026-11-02T15:35:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6581183662; see that comment for the exact disposition."
+  },
+  "plan-packet-lr041": {
+    "at": "2026-11-02T15:35:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6581183662; see that comment for the exact disposition."
+  },
+  "fix-overlap-self-packet": {
+    "at": "2026-11-02T15:35:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6581183662; see that comment for the exact disposition."
+  },
+  "plan-packet-lr043": {
+    "at": "2026-11-02T15:40:05Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6581288971; see that comment for the exact disposition."
+  },
+  "plan-packet-lr190": {
+    "at": "2026-11-02T15:40:05Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6581288971; see that comment for the exact disposition."
+  },
+  "plan-packet-lr190a": {
+    "at": "2026-11-02T16:49:12Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6582849622; see that comment for the exact disposition."
+  },
+  "plan-packet-lr044": {
+    "at": "2026-11-02T15:43:05Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6581343037; see that comment for the exact disposition."
+  },
+  "fix-mobile0039-roots-r2": {
+    "at": "2026-11-02T16:12:33Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6582026304; see that comment for the exact disposition."
+  },
+  "impl-arch-gate-ab-r2": {
+    "at": "2026-11-02T16:12:33Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6582026304; see that comment for the exact disposition."
+  },
+  "fix-ci-parity-fixture-deadline-r2": {
+    "at": "2026-11-02T17:50:47Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584214317; see that comment for the exact disposition."
+  },
+  "verify-pr-b1-gate-sknana-r2": {
+    "at": "2026-11-02T16:12:33Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6582026304; see that comment for the exact disposition."
+  },
+  "fix1558e-r2": {
+    "at": "2026-11-02T16:12:33Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6582026304; see that comment for the exact disposition."
+  },
+  "impl-stab-timing-isolation-r2": {
+    "at": "2026-11-02T16:36:55Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6582579483; see that comment for the exact disposition."
+  },
+  "codex-position-lr212": {
+    "at": "2026-11-02T16:49:12Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6582849622; see that comment for the exact disposition."
+  },
+  "fix-mobile0039-roots-r3": {
+    "at": "2026-11-02T16:49:12Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6582849622; see that comment for the exact disposition."
+  },
+  "impl-lr107-p0": {
+    "at": "2026-11-02T16:49:12Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6582849622; see that comment for the exact disposition."
+  },
+  "impl-lr118-c0": {
+    "at": "2026-11-03T23:30:24Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6618165638; see that comment for the exact disposition."
+  },
+  "impl-lr119-f0": {
+    "at": "2026-11-02T16:53:33Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6582947381; see that comment for the exact disposition."
+  },
+  "impl-verifier-match-history-slice-r3": {
+    "at": "2026-11-02T16:49:12Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6582849622; see that comment for the exact disposition."
+  },
+  "plan-packet-lr045": {
+    "at": "2026-11-02T16:49:12Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6582849622; see that comment for the exact disposition."
+  },
+  "plan-packet-lr046": {
+    "at": "2026-11-02T16:49:12Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6582849622; see that comment for the exact disposition."
+  },
+  "plan-packet-lr047": {
+    "at": "2026-11-02T16:49:12Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6582849622; see that comment for the exact disposition."
+  },
+  "plan-packet-lr127c2": {
+    "at": "2026-11-02T16:49:12Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6582849622; see that comment for the exact disposition."
+  },
+  "plan-packet-lr192": {
+    "at": "2026-11-02T16:49:12Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6582849622; see that comment for the exact disposition."
+  },
+  "plan-packet-lr210": {
+    "at": "2026-11-02T16:49:12Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6582849622; see that comment for the exact disposition."
+  },
+  "impl-stab-timing-isolation-r3": {
+    "at": "2026-11-02T16:53:33Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6582947381; see that comment for the exact disposition."
+  },
+  "impl-arch-protocol-cycle": {
+    "at": "2026-11-02T17:41:31Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584021909; see that comment for the exact disposition."
+  },
+  "impl-lr093-contract1": {
+    "at": "2026-11-02T17:41:31Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584021909; see that comment for the exact disposition."
+  },
+  "fix-authrecov-r2": {
+    "at": "2026-11-02T17:50:47Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584214317; see that comment for the exact disposition."
+  },
+  "impl-lr195-s1": {
+    "at": "2026-11-02T17:50:47Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584214317; see that comment for the exact disposition."
+  },
+  "impl-lr214-scrub1": {
+    "at": "2026-11-02T17:50:47Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584214317; see that comment for the exact disposition."
+  },
+  "impl-lr220c-reveal-scene-partial-r8": {
+    "at": "2026-11-02T17:50:47Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584214317; see that comment for the exact disposition."
+  },
+  "impl-lr220c-reveal-scene-partial-r8-prior-canonical": {
+    "at": "2026-11-02T17:50:47Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584214317; see that comment for the exact disposition."
+  },
+  "verify-lr196-gate-sknana-r3": {
+    "at": "2026-11-02T17:50:47Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584214317; see that comment for the exact disposition."
+  },
+  "diag-ci-parity-remaining-sknana": {
+    "at": "2026-11-02T17:50:47Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584214317; see that comment for the exact disposition."
+  },
+  "impl-arch-gate-combined": {
+    "at": "2026-11-02T18:15:19Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584727442; see that comment for the exact disposition."
+  },
+  "impl-lr026-s02-p1": {
+    "at": "2026-11-02T18:15:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584631360; see that comment for the exact disposition."
+  },
+  "impl-lr030-cfg1": {
+    "at": "2026-11-02T18:15:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584631360; see that comment for the exact disposition."
+  },
+  "impl-lr033-b0": {
+    "at": "2026-11-02T18:15:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584631360; see that comment for the exact disposition."
+  },
+  "impl-n1-fs-member-inversion-r2": {
+    "at": "2026-11-02T18:15:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584631360; see that comment for the exact disposition."
+  },
+  "impl-reconnect-privacy-scope6": {
+    "at": "2026-11-02T18:15:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584631360; see that comment for the exact disposition."
+  },
+  "plan-packet-lr028": {
+    "at": "2026-11-02T18:15:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584631360; see that comment for the exact disposition."
+  },
+  "plan-packet-lr196": {
+    "at": "2026-11-02T18:15:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584631360; see that comment for the exact disposition."
+  },
+  "fix1573a": {
+    "at": "2026-11-02T18:15:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584631360; see that comment for the exact disposition."
+  },
+  "plan-packet-library-gaps": {
+    "at": "2026-11-02T18:16:38Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584756042; see that comment for the exact disposition."
+  },
+  "plan-packet-lr211": {
+    "at": "2026-11-02T18:15:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584631360; see that comment for the exact disposition."
+  },
+  "plan-terms-v2-codex": {
+    "at": "2026-11-02T18:15:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584631360; see that comment for the exact disposition."
+  },
+  "plan-packet-lr021": {
+    "at": "2026-11-02T18:15:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584631360; see that comment for the exact disposition."
+  },
+  "plan-packet-lr100": {
+    "at": "2026-11-02T18:15:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584631360; see that comment for the exact disposition."
+  },
+  "plan-packet-lr123": {
+    "at": "2026-11-02T18:15:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584631360; see that comment for the exact disposition."
+  },
+  "plan-packet-lr099": {
+    "at": "2026-11-03T22:12:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6616709118; see that comment for the exact disposition."
+  },
+  "plan-packet-lr187": {
+    "at": "2026-11-02T18:15:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584631360; see that comment for the exact disposition."
+  },
+  "plan-packet-lr141": {
+    "at": "2026-11-02T18:15:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584631360; see that comment for the exact disposition."
+  },
+  "plan-packet-lr121": {
+    "at": "2026-11-02T18:15:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584631360; see that comment for the exact disposition."
+  },
+  "plan-packet-lr139": {
+    "at": "2026-11-02T18:15:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584631360; see that comment for the exact disposition."
+  },
+  "plan-packet-admin-s02-impl": {
+    "at": "2026-11-02T18:15:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584631360; see that comment for the exact disposition."
+  },
+  "plan-packet-lr050": {
+    "at": "2026-11-02T18:17:18Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584771299; see that comment for the exact disposition."
+  },
+  "impl-stab-split": {
+    "at": "2026-11-02T18:20:37Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584834364; see that comment for the exact disposition."
+  },
+  "fix-mobile0039-combined": {
+    "at": "2026-11-02T18:20:37Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584834364; see that comment for the exact disposition."
+  },
+  "plan-packet-lr060": {
+    "at": "2026-11-02T18:22:05Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584872435; see that comment for the exact disposition."
+  },
+  "impl-lr007-b0": {
+    "at": "2026-11-02T18:27:32Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584985571; see that comment for the exact disposition."
+  },
+  "impl-lr032-mod5-snapshot": {
+    "at": "2026-11-02T18:27:32Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6584985571; see that comment for the exact disposition."
+  },
+  "impl-arch-gate-p1": {
+    "at": "2026-11-02T18:28:21Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6585001458; see that comment for the exact disposition."
+  },
+  "plan-packet-lr073": {
+    "at": "2026-11-02T18:42:31Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6585286435; see that comment for the exact disposition."
+  },
+  "impl-stab-split-r3": {
+    "at": "2026-11-02T18:53:39Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6585541763; see that comment for the exact disposition."
+  },
+  "fix-reconnect-observer": {
+    "at": "2026-11-02T19:02:59Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6585815494; see that comment for the exact disposition."
+  },
+  "fix-ranking-verifier-reconcile": {
+    "at": "2026-11-02T19:05:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6585873705; see that comment for the exact disposition."
+  },
+  "impl-arch-gate-p1-r2": {
+    "at": "2026-11-02T19:08:43Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6585972076; see that comment for the exact disposition."
+  },
+  "plan-packet-lib-yaml": {
+    "at": "2026-11-02T19:12:34Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6586070842; see that comment for the exact disposition."
+  },
+  "plan-packet-a181-historical": {
+    "at": "2026-11-02T19:29:08Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6586457808; see that comment for the exact disposition."
+  },
+  "verify-impl-lr026-s02-p1-gate-sknana": {
+    "at": "2026-11-02T19:29:08Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6586457808; see that comment for the exact disposition."
+  },
+  "fix-ranking-verifier-reconcile-r2": {
+    "at": "2026-11-02T19:33:07Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6586543015; see that comment for the exact disposition."
+  },
+  "impl-verifier-match-history-slice-r4": {
+    "at": "2026-11-02T19:35:57Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6586543015; see that comment for the exact disposition."
+  },
+  "fix-doc-reader-gate": {
+    "at": "2026-11-02T19:46:06Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6586814041; see that comment for the exact disposition."
+  },
+  "fix-heavy-async-lost": {
+    "at": "2026-11-02T19:47:23Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6586661890; see that comment for the exact disposition."
+  },
+  "impl-n1-fs-member-inversion-r3-recheck-20261102T194310Z": {
+    "at": "2026-11-02T19:48:39Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6586867213; see that comment for the exact disposition."
+  },
+  "fix-authrecov-r3": {
+    "at": "2026-11-02T19:50:29Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6586905712; see that comment for the exact disposition."
+  },
+  "fix-ranking-verifier-reconcile-r3": {
+    "at": "2026-11-05T08:43:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6653633381; see that comment for the exact disposition."
+  },
+  "verify-1558-gate-sknana-r4": {
+    "at": "2026-11-03T22:35:16Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6617220383; see that comment for the exact disposition."
+  },
+  "impl-b028-1-r2": {
+    "at": "2026-11-02T20:09:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6587300169; see that comment for the exact disposition."
+  },
+  "impl-lr021-doc1": {
+    "at": "2026-11-02T20:09:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6587300169; see that comment for the exact disposition."
+  },
+  "fix-doc-reader-gate-r2": {
+    "at": "2026-11-02T20:24:20Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6587603846; see that comment for the exact disposition."
+  },
+  "plan-packet-lr074": {
+    "at": "2026-11-02T20:24:20Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6587603846; see that comment for the exact disposition."
+  },
+  "plan-packet-mobile-nav-smooth": {
+    "at": "2026-11-02T20:26:30Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6587648192; see that comment for the exact disposition."
+  },
+  "plan-packet-lr075": {
+    "at": "2026-11-02T20:38:52Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6587896791; see that comment for the exact disposition."
+  },
+  "verify-fix1573b-gate-sknana": {
+    "at": "2026-11-02T20:38:52Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6587896791; see that comment for the exact disposition."
+  },
+  "impl-lr033-b0-r2": {
+    "at": "2026-11-02T20:44:04Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6587998338; see that comment for the exact disposition."
+  },
+  "plan-packet-lr076": {
+    "at": "2026-11-02T20:44:04Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6587998338; see that comment for the exact disposition."
+  },
+  "plan-packet-lr077": {
+    "at": "2026-11-02T20:44:04Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6587998338; see that comment for the exact disposition."
+  },
+  "review-1574-codex": {
+    "at": "2026-11-02T20:44:04Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6587998338; see that comment for the exact disposition."
+  },
+  "codex-position-lr164-lr200": {
+    "at": "2026-11-02T20:49:18Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6588104112; see that comment for the exact disposition."
+  },
+  "verify-b028-1-ledger-baseline-build": {
+    "at": "2026-11-02T20:49:41Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6588104112; see that comment for the exact disposition."
+  },
+  "fix-localci-dpkg-dependency": {
+    "at": "2026-11-02T20:49:41Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6588104112; see that comment for the exact disposition."
+  },
+  "impl-lr139-p62-reads": {
+    "at": "2026-11-02T20:58:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6588287479; see that comment for the exact disposition."
+  },
+  "verify-lr214-gate-sknana-r2": {
+    "at": "2026-11-02T20:58:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6588287479; see that comment for the exact disposition."
+  },
+  "plan-packet-lr164-email-adapter": {
+    "at": "2026-11-02T21:03:02Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6588381649; see that comment for the exact disposition."
+  },
+  "plan-packet-lr078": {
+    "at": "2026-11-02T21:05:22Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6588433993; see that comment for the exact disposition."
+  },
+  "plan-packet-wf-split-p0": {
+    "at": "2026-11-02T21:12:49Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6588586614; see that comment for the exact disposition."
+  },
+  "plan-packet-lr080": {
+    "at": "2026-11-02T21:12:49Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6588586614; see that comment for the exact disposition."
+  },
+  "impl-lr123-b1": {
+    "at": "2026-11-02T21:22:19Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6588776703; see that comment for the exact disposition."
+  },
+  "impl-wf-split-p0": {
+    "at": "2026-11-02T21:27:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6588880578; see that comment for the exact disposition."
+  },
+  "plan-packet-lr081": {
+    "at": "2026-11-02T21:27:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6588880578; see that comment for the exact disposition."
+  },
+  "plan-packet-lr083": {
+    "at": "2026-11-02T21:27:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6588880578; see that comment for the exact disposition."
+  },
+  "impl-lr187-e187a0": {
+    "at": "2026-11-02T21:34:40Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6589022198; see that comment for the exact disposition."
+  },
+  "plan-packet-lr084": {
+    "at": "2026-11-02T21:36:16Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6589047757; see that comment for the exact disposition."
+  },
+  "impl-wf-split-p0-r2": {
+    "at": "2026-11-02T21:48:44Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6589317517; see that comment for the exact disposition."
+  },
+  "impl-wf-split-p0-r3": {
+    "at": "2026-11-02T22:07:47Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6589681106; see that comment for the exact disposition."
+  },
+  "impl-api16-adapter": {
+    "at": "2026-11-02T22:07:47Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6589681106; see that comment for the exact disposition."
+  },
+  "impl-proto03": {
+    "at": "2026-11-02T22:15:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6589834138; see that comment for the exact disposition."
+  },
+  "fix-gate-composite-discovery": {
+    "at": "2026-11-03T19:58:07Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6614064142; see that comment for the exact disposition."
+  },
+  "plan-packet-lr088": {
+    "at": "2026-11-02T22:15:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6589834138; see that comment for the exact disposition."
+  },
+  "plan-packet-lr089": {
+    "at": "2026-11-02T22:15:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6589834138; see that comment for the exact disposition."
+  },
+  "impl-wf-split-p0-r4": {
+    "at": "2026-11-02T22:22:10Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6589959003; see that comment for the exact disposition."
+  },
+  "impl-lr130-prep": {
+    "at": "2026-11-02T22:22:10Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6589959003; see that comment for the exact disposition."
+  },
+  "plan-packet-lr090": {
+    "at": "2026-11-02T22:27:43Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6590079279; see that comment for the exact disposition."
+  },
+  "diag-1558-typecheck-heap": {
+    "at": "2026-11-03T22:35:16Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6617220383; see that comment for the exact disposition."
+  },
+  "plan-packet-lr092": {
+    "at": "2026-11-02T22:33:42Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6590183852; see that comment for the exact disposition."
+  },
+  "plan-packet-lr064": {
+    "at": "2026-11-02T22:54:01Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6590546085; see that comment for the exact disposition."
+  },
+  "plan-packet-wf-resolver-flowseq": {
+    "at": "2026-11-02T22:54:01Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6590546085; see that comment for the exact disposition."
+  },
+  "impl-lr025-s1": {
+    "at": "2026-11-02T23:35:26Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6591162820; see that comment for the exact disposition."
+  },
+  "plan-packet-lr182-r2": {
+    "at": "2026-11-02T23:35:26Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6591162820; see that comment for the exact disposition."
+  },
+  "plan-packet-lr166-r2": {
+    "at": "2026-11-02T23:35:26Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6591162820; see that comment for the exact disposition."
+  },
+  "impl-wf-split-p0-r5": {
+    "at": "2026-11-02T23:35:26Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6591162820; see that comment for the exact disposition."
+  },
+  "impl-lr079-bands": {
+    "at": "2026-11-02T23:35:26Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6591162820; see that comment for the exact disposition."
+  },
+  "plan-packet-lr184": {
+    "at": "2026-11-02T23:42:22Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6591314416; see that comment for the exact disposition."
+  },
+  "plan-packet-lr133": {
+    "at": "2026-11-02T23:42:22Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6591314416; see that comment for the exact disposition."
+  },
+  "plan-packet-lr061": {
+    "at": "2026-11-02T23:42:22Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6591314416; see that comment for the exact disposition."
+  },
+  "plan-packet-lr059": {
+    "at": "2026-11-02T23:42:22Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6591314416; see that comment for the exact disposition."
+  },
+  "plan-packet-lr065": {
+    "at": "2026-11-02T23:55:27Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6591550540; see that comment for the exact disposition."
+  },
+  "plan-packet-lr102": {
+    "at": "2026-11-02T23:55:27Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6591550540; see that comment for the exact disposition."
+  },
+  "fix-wt-main-sync-trailers": {
+    "at": "2026-11-03T00:31:09Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6592122673; see that comment for the exact disposition."
+  },
+  "impl-lr065-prep1": {
+    "at": "2026-11-03T00:31:09Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6592122673; see that comment for the exact disposition."
+  },
+  "diag-wf-split-p0-lifecycle-r2": {
+    "at": "2026-11-03T00:33:00Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6592135244; see that comment for the exact disposition."
+  },
+  "plan-packet-prisma-type-budget": {
+    "at": "2026-11-03T00:33:00Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6592135244; see that comment for the exact disposition."
+  },
+  "plan-packet-proto03c": {
+    "at": "2026-11-03T00:33:00Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6592135244; see that comment for the exact disposition."
+  },
+  "impl-lr130-prep-r2": {
+    "at": "2026-11-03T00:40:21Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6592233017; see that comment for the exact disposition."
+  },
+  "verify-lr195-gate-sknana": {
+    "at": "2026-11-03T00:45:06Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6592330089; see that comment for the exact disposition."
+  },
+  "fix-localci-sknana-runner": {
+    "at": "2026-11-03T00:53:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6592454359; see that comment for the exact disposition."
+  },
+  "fix-localci-sknana-runner-r2": {
+    "at": "2026-11-03T00:59:21Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6592537297; see that comment for the exact disposition."
+  },
+  "impl-lr130-prep-r3": {
+    "at": "2026-11-03T00:59:21Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6592537297; see that comment for the exact disposition."
+  },
+  "impl-prisma-type-budget-s1": {
+    "at": "2026-11-03T01:17:02Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6592809191; see that comment for the exact disposition."
+  },
+  "verify-impl-wf-resolver-yaml-gate-sknana": {
+    "at": "2026-11-03T01:30:56Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6593023147; see that comment for the exact disposition."
+  },
+  "plan-packet-lr020": {
+    "at": "2026-11-03T01:39:50Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6593160772; see that comment for the exact disposition."
+  },
+  "fix-localci-sknana-runner-r3": {
+    "at": "2026-11-03T02:32:50Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6593885979; see that comment for the exact disposition."
+  },
+  "fix-localci-plan-installs-workers": {
+    "at": "2026-11-03T02:32:50Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6593885979; see that comment for the exact disposition."
+  },
+  "diag-otp-hook-timeout-sknana": {
+    "at": "2026-11-03T02:32:50Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6593885979; see that comment for the exact disposition."
+  },
+  "verify-impl-lr026-s02-p1-gate-sknana-r2": {
+    "at": "2026-11-03T02:32:50Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6593885979; see that comment for the exact disposition."
+  },
+  "impl-lr044-map1": {
+    "at": "2026-11-03T02:32:50Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6593885979; see that comment for the exact disposition."
+  },
+  "plan-packet-stabp0a": {
+    "at": "2026-11-03T02:39:55Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594040251; see that comment for the exact disposition."
+  },
+  "impl-stab-split-r4": {
+    "at": "2026-11-03T02:39:55Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594040251; see that comment for the exact disposition."
+  },
+  "fix-localci-sknana-runner-r4": {
+    "at": "2026-11-03T02:45:04Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594108080; see that comment for the exact disposition."
+  },
+  "impl-lr107-p0-r2": {
+    "at": "2026-11-03T02:45:04Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594108080; see that comment for the exact disposition."
+  },
+  "plan-packet-upoll": {
+    "at": "2026-11-03T02:45:04Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594108080; see that comment for the exact disposition."
+  },
+  "impl-lr026-s02-p1-r2": {
+    "at": "2026-11-03T02:51:26Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594158191; see that comment for the exact disposition."
+  },
+  "plan-packet-s32": {
+    "at": "2026-11-03T02:55:15Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594249725; see that comment for the exact disposition."
+  },
+  "plan-packet-stabp0b": {
+    "at": "2026-11-03T02:55:15Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594249725; see that comment for the exact disposition."
+  },
+  "plan-packet-stabp1": {
+    "at": "2026-11-03T02:55:15Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594249725; see that comment for the exact disposition."
+  },
+  "fix-localci-sknana-runner-r5": {
+    "at": "2026-11-03T02:59:13Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594307311; see that comment for the exact disposition."
+  },
+  "plan-packet-api08b": {
+    "at": "2026-11-03T03:10:54Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594458447; see that comment for the exact disposition."
+  },
+  "plan-packet-api10": {
+    "at": "2026-11-03T03:10:54Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594458447; see that comment for the exact disposition."
+  },
+  "plan-packet-api11": {
+    "at": "2026-11-03T03:10:54Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594458447; see that comment for the exact disposition."
+  },
+  "plan-packet-api12": {
+    "at": "2026-11-03T03:10:54Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594458447; see that comment for the exact disposition."
+  },
+  "plan-packet-api09b": {
+    "at": "2026-11-03T03:10:54Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594458447; see that comment for the exact disposition."
+  },
+  "fix-purchase-ledger-admission-cwd": {
+    "at": "2026-11-03T03:25:32Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594651828; see that comment for the exact disposition."
+  },
+  "plan-packet-threeopen": {
+    "at": "2026-11-03T03:25:32Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594651828; see that comment for the exact disposition."
+  },
+  "plan-packet-lr220c": {
+    "at": "2026-11-03T03:25:32Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594651828; see that comment for the exact disposition."
+  },
+  "plan-packet-lr221c": {
+    "at": "2026-11-03T03:25:32Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594651828; see that comment for the exact disposition."
+  },
+  "impl-lr047-p0": {
+    "at": "2026-11-03T03:25:32Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594651828; see that comment for the exact disposition."
+  },
+  "impl-lr210-p0-results-split": {
+    "at": "2026-11-03T03:36:42Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594717984; see that comment for the exact disposition."
+  },
+  "fix-1592-p2": {
+    "at": "2026-11-03T03:42:35Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594874093; see that comment for the exact disposition."
+  },
+  "impl-lr060-doc1": {
+    "at": "2026-11-03T03:42:35Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594874093; see that comment for the exact disposition."
+  },
+  "impl-lr046-readmodel1": {
+    "at": "2026-11-03T03:43:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594874093; see that comment for the exact disposition."
+  },
+  "fix-localci-sknana-runner-r6": {
+    "at": "2026-11-03T03:47:01Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594929442; see that comment for the exact disposition."
+  },
+  "impl-nav-smooth-01": {
+    "at": "2026-11-03T19:58:07Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6614064142; see that comment for the exact disposition."
+  },
+  "impl-lr076-s08-bal1": {
+    "at": "2026-11-03T03:47:01Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594929442; see that comment for the exact disposition."
+  },
+  "impl-lr073-s05-audit1": {
+    "at": "2026-11-03T03:51:39Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6594988765; see that comment for the exact disposition."
+  },
+  "impl-nav-smooth-01-r2": {
+    "at": "2026-11-03T04:05:17Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6595143382; see that comment for the exact disposition."
+  },
+  "impl-lr073-s05-audit1-r2": {
+    "at": "2026-11-03T04:05:17Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6595143382; see that comment for the exact disposition."
+  },
+  "impl-lr210-p0-results-split-r2": {
+    "at": "2026-11-03T04:06:24Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6595061453; see that comment for the exact disposition."
+  },
+  "impl-b028-1-r3": {
+    "at": "2026-11-03T04:17:48Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6595325758; see that comment for the exact disposition."
+  },
+  "impl-lr164-mail1": {
+    "at": "2026-11-03T04:17:48Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6595325758; see that comment for the exact disposition."
+  },
+  "impl-lr139-p62-reads-r2": {
+    "at": "2026-11-03T04:17:48Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6595325758; see that comment for the exact disposition."
+  },
+  "verify-impl-prisma-type-budget-s1-gate-kw": {
+    "at": "2026-11-03T04:33:50Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6595517091; see that comment for the exact disposition."
+  },
+  "impl-lr080-contract1": {
+    "at": "2026-11-03T04:36:20Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6595517091; see that comment for the exact disposition."
+  },
+  "verify-impl-wf-resolver-yaml-gate-sknana-r2": {
+    "at": "2026-11-03T04:38:49Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6595593526; see that comment for the exact disposition."
+  },
+  "impl-lr164-mail1-r2": {
+    "at": "2026-11-03T04:38:49Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6595593526; see that comment for the exact disposition."
+  },
+  "impl-lr123-b1-r2": {
+    "at": "2026-11-03T04:38:49Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6595593526; see that comment for the exact disposition."
+  },
+  "fix-rtl-locale-bootstrap-matcher": {
+    "at": "2026-11-03T04:41:43Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6595630130; see that comment for the exact disposition."
+  },
+  "verify-lr214-r3-chaos-khalidworks": {
+    "at": "2026-11-03T04:41:43Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6595630130; see that comment for the exact disposition."
+  },
+  "fix-mobile-support-partial-scope": {
+    "at": "2026-11-03T05:25:37Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6596186763; see that comment for the exact disposition."
+  },
+  "impl-lr088-b1": {
+    "at": "2026-11-03T05:25:37Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6596186763; see that comment for the exact disposition."
+  },
+  "impl-stab-split-r5": {
+    "at": "2026-11-03T05:40:58Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6596383903; see that comment for the exact disposition."
+  },
+  "impl-lr090-pub1": {
+    "at": "2026-11-03T05:40:58Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6596383903; see that comment for the exact disposition."
+  },
+  "impl-lr046-readmodel1-r2": {
+    "at": "2026-11-03T06:02:06Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6596662076; see that comment for the exact disposition."
+  },
+  "impl-lr092-doc1": {
+    "at": "2026-11-03T06:02:06Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6596662076; see that comment for the exact disposition."
+  },
+  "verify-impl-lr030-cfg1-gate-kw": {
+    "at": "2026-11-03T06:02:06Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6596662076; see that comment for the exact disposition."
+  },
+  "impl-lr088-b1-r2": {
+    "at": "2026-11-03T06:15:32Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6596858533; see that comment for the exact disposition."
+  },
+  "impl-sec04-t02-harness-race3": {
+    "at": "2026-11-03T06:15:32Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6596858533; see that comment for the exact disposition."
+  },
+  "impl-lr083-contract1": {
+    "at": "2026-11-03T06:15:32Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6596858533; see that comment for the exact disposition."
+  },
+  "verify-impl-lr090-pub1-r2-gate-sknana": {
+    "at": "2026-11-03T06:41:17Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6597154970; see that comment for the exact disposition."
+  },
+  "verify-fix-ci-parity-lane-census-startup-localci-sknana": {
+    "at": "2026-11-03T06:52:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6597369364; see that comment for the exact disposition."
+  },
+  "verify-fix-mobile0039-combined-gate-kw": {
+    "at": "2026-11-03T06:52:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6597369364; see that comment for the exact disposition."
+  },
+  "verify-impl-lr032-mod5-snapshot-gate-kw": {
+    "at": "2026-11-03T07:01:20Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6597506636; see that comment for the exact disposition."
+  },
+  "verify-impl-lr007-b0-gate-kw": {
+    "at": "2026-11-03T07:01:20Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6597506636; see that comment for the exact disposition."
+  },
+  "verify-impl-wf-resolver-yaml-gate-sknana-r3": {
+    "at": "2026-11-03T07:06:40Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6597590478; see that comment for the exact disposition."
+  },
+  "verify-impl-prisma-type-budget-s1-gate-sknana": {
+    "at": "2026-11-03T07:06:40Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6597590478; see that comment for the exact disposition."
+  },
+  "terms-v2-finalize": {
+    "at": "2026-11-03T07:29:31Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6597945333; see that comment for the exact disposition."
+  },
+  "verify-impl-verifier-match-history-slice-gate-kw": {
+    "at": "2026-11-03T07:40:53Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6598124292; see that comment for the exact disposition."
+  },
+  "plan-packet-verifier-historical-scope": {
+    "at": "2026-11-03T07:48:41Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6598243203; see that comment for the exact disposition."
+  },
+  "fix-1601-p1": {
+    "at": "2026-11-03T07:48:41Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6598243203; see that comment for the exact disposition."
+  },
+  "verify-fix-doc-reader-gate-r2-gate-kw": {
+    "at": "2026-11-03T08:31:09Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6598942058; see that comment for the exact disposition."
+  },
+  "verify-impl-lr033-b0-r2-gate-kw": {
+    "at": "2026-11-03T08:41:13Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6599131627; see that comment for the exact disposition."
+  },
+  "terms-v2-final-r2": {
+    "at": "2026-11-03T08:45:15Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6599204987; see that comment for the exact disposition."
+  },
+  "diag-census-r2-failures-sknana": {
+    "at": "2026-11-03T08:53:20Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6599345595; see that comment for the exact disposition."
+  },
+  "impl-sec04-t02-harness-race4": {
+    "at": "2026-11-05T08:43:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6653633381; see that comment for the exact disposition."
+  },
+  "impl-lr025-s1-r2": {
+    "at": "2026-11-03T08:56:56Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6599412454; see that comment for the exact disposition."
+  },
+  "impl-lr079-bands-r2": {
+    "at": "2026-11-03T09:00:53Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6599480896; see that comment for the exact disposition."
+  },
+  "privacy-v4-draft": {
+    "at": "2026-11-03T09:05:33Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6599567533; see that comment for the exact disposition."
+  },
+  "impl-proto03-contract-split": {
+    "at": "2026-11-03T09:09:14Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6599635335; see that comment for the exact disposition."
+  },
+  "impl-lr088-b1-r3": {
+    "at": "2026-11-03T09:15:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6599749311; see that comment for the exact disposition."
+  },
+  "plan-packet-selfhosted-runners": {
+    "at": "2026-11-03T09:20:01Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6599839242; see that comment for the exact disposition."
+  },
+  "plan-packet-paritysplit": {
+    "at": "2026-11-03T09:25:23Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6599938656; see that comment for the exact disposition."
+  },
+  "impl-verifier-match-history-slice-r6": {
+    "at": "2026-11-03T09:25:23Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6599938656; see that comment for the exact disposition."
+  },
+  "verify-authrecov-first-sknana": {
+    "at": "2026-11-03T09:31:04Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6600050350; see that comment for the exact disposition."
+  },
+  "diag-main-node-verifier-red": {
+    "at": "2026-11-03T09:36:03Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6600144528; see that comment for the exact disposition."
+  },
+  "diag-sec04-t02-race4-qualification-failure": {
+    "at": "2026-11-03T09:39:23Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6600204609; see that comment for the exact disposition."
+  },
+  "plan-packet-ciwire": {
+    "at": "2026-11-03T09:39:23Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6600204609; see that comment for the exact disposition."
+  },
+  "plan-packet-display-name-moderation-cost": {
+    "at": "2026-11-03T09:40:52Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6600234395; see that comment for the exact disposition."
+  },
+  "impl-display-name-cost-s1": {
+    "at": "2026-11-03T09:51:24Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6600438308; see that comment for the exact disposition."
+  },
+  "verify-rank1-gate-kw": {
+    "at": "2026-11-03T09:51:24Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6600438308; see that comment for the exact disposition."
+  },
+  "diag-1601-a06-start-failed": {
+    "at": "2026-11-03T09:51:24Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6600438308; see that comment for the exact disposition."
+  },
+  "impl-lr107-p0-r3": {
+    "at": "2026-11-04T00:24:04Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6619036112; see that comment for the exact disposition."
+  },
+  "s32-split-r2": {
+    "at": "2026-11-03T10:09:31Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6600802328; see that comment for the exact disposition."
+  },
+  "diag-1601-a06-r3": {
+    "at": "2026-11-03T10:16:37Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6600940094; see that comment for the exact disposition."
+  },
+  "impl-upoll-completion-1": {
+    "at": "2026-11-03T10:21:23Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6601033951; see that comment for the exact disposition."
+  },
+  "diag-sec04-t02-race4-causal-r3": {
+    "at": "2026-11-03T10:32:57Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6601260876; see that comment for the exact disposition."
+  },
+  "impl-lr220c-reveal-scene-partial-r9": {
+    "at": "2026-11-03T10:37:54Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6601374433; see that comment for the exact disposition."
+  },
+  "plan-packet-ubicloud-draft-qualification": {
+    "at": "2026-11-03T10:47:20Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6601618183; see that comment for the exact disposition."
+  },
+  "verify-impl-wf-resolver-yaml-gate-sknana-r4": {
+    "at": "2026-11-03T11:02:23Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6602030687; see that comment for the exact disposition."
+  },
+  "verify-arch-gate-p1-gate-kw-r2": {
+    "at": "2026-11-03T11:02:23Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6602030687; see that comment for the exact disposition."
+  },
+  "privacy-v4-draft-r2": {
+    "at": "2026-11-03T11:02:23Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6602030687; see that comment for the exact disposition."
+  },
+  "impl-lr164-mail1-r4": {
+    "at": "2026-11-03T19:05:52Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6612961734; see that comment for the exact disposition."
+  },
+  "impl-stab-p1-t0": {
+    "at": "2026-11-03T11:19:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6602434535; see that comment for the exact disposition."
+  },
+  "fix-localci-heavy-admission": {
+    "at": "2026-11-03T11:19:49Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6602449545; see that comment for the exact disposition."
+  },
+  "impl-lr221c-reveal0": {
+    "at": "2026-11-03T11:19:49Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6602449545; see that comment for the exact disposition."
+  },
+  "privacy-v4-draft-r3": {
+    "at": "2026-11-03T11:22:44Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6602507820; see that comment for the exact disposition."
+  },
+  "plan-packet-move-identity-sh-dart": {
+    "at": "2026-11-03T11:24:08Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6602533988; see that comment for the exact disposition."
+  },
+  "impl-lr032-mod5-snapshot-r2": {
+    "at": "2026-11-03T11:27:39Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6602595608; see that comment for the exact disposition."
+  },
+  "impl-lr047-p0-r2": {
+    "at": "2026-11-03T11:27:39Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6602595608; see that comment for the exact disposition."
+  },
+  "plan-packet-arch-main-green": {
+    "at": "2026-11-03T11:27:39Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6602595608; see that comment for the exact disposition."
+  },
+  "impl-move-identity-sh-dart": {
+    "at": "2026-11-03T11:33:06Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6602694917; see that comment for the exact disposition."
+  },
+  "fix-mobile0039-combined-r2": {
+    "at": "2026-11-03T11:33:06Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6602694917; see that comment for the exact disposition."
+  },
+  "verify-1601-stab-requal-sknana": {
+    "at": "2026-11-03T11:33:06Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6602694917; see that comment for the exact disposition."
+  },
+  "verify-impl-wf-resolver-yaml-gate-sknana-r5": {
+    "at": "2026-11-03T11:37:33Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6602785220; see that comment for the exact disposition."
+  },
+  "impl-lr032-mod5-snapshot-r3": {
+    "at": "2026-11-03T11:37:33Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6602785220; see that comment for the exact disposition."
+  },
+  "impl-lr007-b0-r2": {
+    "at": "2026-11-03T11:37:33Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6602785220; see that comment for the exact disposition."
+  },
+  "impl-verifier-hist-p02": {
+    "at": "2026-11-03T11:37:33Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6602785220; see that comment for the exact disposition."
+  },
+  "impl-move-identity-sh-dart-r2": {
+    "at": "2026-11-03T11:48:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6602998817; see that comment for the exact disposition."
+  },
+  "fix-1601-pr-record": {
+    "at": "2026-11-03T12:02:17Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6603267696; see that comment for the exact disposition."
+  },
+  "impl-verifier-hist-p00": {
+    "at": "2026-11-03T12:02:17Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6603267696; see that comment for the exact disposition."
+  },
+  "impl-verifier-hist-p02-r2": {
+    "at": "2026-11-03T12:10:22Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6603425290; see that comment for the exact disposition."
+  },
+  "diag-007g-s08-ack-timeout": {
+    "at": "2026-11-03T12:28:29Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6603778325; see that comment for the exact disposition."
+  },
+  "impl-move-identity-sh-dart-r3": {
+    "at": "2026-11-03T12:33:15Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6603879209; see that comment for the exact disposition."
+  },
+  "impl-room-create-serialization-retry": {
+    "at": "2026-11-04T00:09:50Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6618799990; see that comment for the exact disposition."
+  },
+  "diag-1578-lease-rejoin": {
+    "at": "2026-11-03T12:39:27Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6604002314; see that comment for the exact disposition."
+  },
+  "fix-mobile0039-combined-r3": {
+    "at": "2026-11-03T12:47:07Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6604155234; see that comment for the exact disposition."
+  },
+  "plan-packet-007g-smoke-bootstrap-failfast": {
+    "at": "2026-11-03T12:47:07Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6604155234; see that comment for the exact disposition."
+  },
+  "impl-move-identity-sh-dart-r4": {
+    "at": "2026-11-03T12:52:50Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6604276085; see that comment for the exact disposition."
+  },
+  "fix1530-mainsync-requal": {
+    "at": "2026-11-03T13:01:32Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6604487584; see that comment for the exact disposition."
+  },
+  "plan-packet-lr182b": {
+    "at": "2026-11-03T13:01:32Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6604487584; see that comment for the exact disposition."
+  },
+  "plan-packet-plus-overlap-refund": {
+    "at": "2026-11-03T13:05:51Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6604588809; see that comment for the exact disposition."
+  },
+  "plan-packet-zoho-vat": {
+    "at": "2026-11-03T13:05:51Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6604588809; see that comment for the exact disposition."
+  },
+  "fix-doc-reader-gate-r3": {
+    "at": "2026-11-03T13:15:31Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6604811155; see that comment for the exact disposition."
+  },
+  "impl-move-identity-sh-dart-r5": {
+    "at": "2026-11-03T13:15:31Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6604811155; see that comment for the exact disposition."
+  },
+  "plan-packet-execution-boundary": {
+    "at": "2026-11-03T13:15:31Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6604811155; see that comment for the exact disposition."
+  },
+  "fix-loadgov-stop-provenance": {
+    "at": "2026-11-03T13:18:40Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6604839771; see that comment for the exact disposition."
+  },
+  "plan-packet-readme-split": {
+    "at": "2026-11-03T13:20:52Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6604927279; see that comment for the exact disposition."
+  },
+  "impl-readme-split": {
+    "at": "2026-11-03T13:24:22Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6604927279; see that comment for the exact disposition."
+  },
+  "impl-lr033-b0-r3": {
+    "at": "2026-11-03T13:30:37Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6605125114; see that comment for the exact disposition."
+  },
+  "plan-packet-backup-monitor-hourly": {
+    "at": "2026-11-03T13:35:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6605226760; see that comment for the exact disposition."
+  },
+  "verify-fix-ci-parity-fixture-deadline-r3-gate-sknana": {
+    "at": "2026-11-03T13:39:16Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6605311970; see that comment for the exact disposition."
+  },
+  "impl-readme-split-r2": {
+    "at": "2026-11-05T08:43:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6653633381; see that comment for the exact disposition."
+  },
+  "impl-lr033-b0-r4": {
+    "at": "2026-11-03T13:45:41Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6605455259; see that comment for the exact disposition."
+  },
+  "impl-readme-split-r3": {
+    "at": "2026-11-03T13:54:27Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6605654385; see that comment for the exact disposition."
+  },
+  "fix-conductor-transient-gh": {
+    "at": "2026-11-03T14:00:08Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6605778473; see that comment for the exact disposition."
+  },
+  "publish-impl-lr026-s02-p1-r2": {
+    "at": "2026-11-03T14:04:52Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6605885269; see that comment for the exact disposition."
+  },
+  "publish-fix-ci-parity-fixture-deadline-r3": {
+    "at": "2026-11-03T14:19:08Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6606215080; see that comment for the exact disposition."
+  },
+  "impl-lr199-replacement-pr": {
+    "at": "2026-11-03T14:28:55Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6606445100; see that comment for the exact disposition."
+  },
+  "impl-readme-split-r4": {
+    "at": "2026-11-03T14:28:55Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6606445100; see that comment for the exact disposition."
+  },
+  "publish-impl-lr199-replacement": {
+    "at": "2026-11-03T14:38:36Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6606676420; see that comment for the exact disposition."
+  },
+  "verify-impl-prisma-type-budget-s1-gate-sknana-r2": {
+    "at": "2026-11-03T14:38:36Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6606676420; see that comment for the exact disposition."
+  },
+  "publish-impl-lr026-s02-p1-r3": {
+    "at": "2026-11-03T14:43:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6606793626; see that comment for the exact disposition."
+  },
+  "impl-backup-monitor-hourly": {
+    "at": "2026-11-03T14:43:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6606793626; see that comment for the exact disposition."
+  },
+  "verify-lr214-r4-chaos-sknana": {
+    "at": "2026-11-03T14:43:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6606793626; see that comment for the exact disposition."
+  },
+  "diag-prisma-type-budget-red-lanes": {
+    "at": "2026-11-03T14:57:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6607121321; see that comment for the exact disposition."
+  },
+  "impl-lr182b": {
+    "at": "2026-11-03T15:07:44Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6607356914; see that comment for the exact disposition."
+  },
+  "plan-packet-ci-cost-ready-only": {
+    "at": "2026-11-03T15:24:06Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6607757147; see that comment for the exact disposition."
+  },
+  "publish-fix-purchase-ledger-admission-cwd": {
+    "at": "2026-11-03T15:24:06Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6607757147; see that comment for the exact disposition."
+  },
+  "plan-ci-trigger-table": {
+    "at": "2026-11-03T15:41:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6608177325; see that comment for the exact disposition."
+  },
+  "plan-packet-generic-real-pg-ci": {
+    "at": "2026-11-03T15:41:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6608177325; see that comment for the exact disposition."
+  },
+  "publish-impl-lr080-contract1": {
+    "at": "2026-11-03T15:50:07Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6608177325; see that comment for the exact disposition."
+  },
+  "publish-impl-prisma-type-budget-s1": {
+    "at": "2026-11-03T15:50:07Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6608177325; see that comment for the exact disposition."
+  },
+  "publish-impl-lr032-r3": {
+    "at": "2026-11-03T15:54:10Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6608570014; see that comment for the exact disposition."
+  },
+  "publish-impl-lr047-p0-r2": {
+    "at": "2026-11-03T15:54:10Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6608570014; see that comment for the exact disposition."
+  },
+  "impl-ci-ready-1": {
+    "at": "2026-11-03T15:55:12Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6608609398; see that comment for the exact disposition."
+  },
+  "publish-impl-lr080-contract1-sknana": {
+    "at": "2026-11-03T16:00:09Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6608755362; see that comment for the exact disposition."
+  },
+  "impl-ci-ready-1-r2": {
+    "at": "2026-11-03T16:04:49Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6608899290; see that comment for the exact disposition."
+  },
+  "impl-lr182b-r2": {
+    "at": "2026-11-03T16:04:49Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6608899290; see that comment for the exact disposition."
+  },
+  "impl-ci-ready-1-r3": {
+    "at": "2026-11-03T16:24:34Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6609452742; see that comment for the exact disposition."
+  },
+  "impl-lr210-p0-results-split-r3": {
+    "at": "2026-11-03T16:24:34Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6609453464; see that comment for the exact disposition."
+  },
+  "publish-fix-doc-reader-gate-r4": {
+    "at": "2026-11-03T16:33:33Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6609668951; see that comment for the exact disposition."
+  },
+  "publish-fix-doc-reader-gate-r5": {
+    "at": "2026-11-03T16:39:02Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6609801238; see that comment for the exact disposition."
+  },
+  "publish-impl-lr047-p0-r2-b": {
+    "at": "2026-11-03T16:39:02Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6609801238; see that comment for the exact disposition."
+  },
+  "verify-impl-lr182b-r2-pg-sknana": {
+    "at": "2026-11-03T16:39:02Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6609801238; see that comment for the exact disposition."
+  },
+  "impl-lr079-bands-r3": {
+    "at": "2026-11-03T16:40:48Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6609842148; see that comment for the exact disposition."
+  },
+  "verify-impl-wf-resolver-yaml-gate-sknana-r6": {
+    "at": "2026-11-03T16:40:48Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6609842148; see that comment for the exact disposition."
+  },
+  "impl-upoll-completion-2": {
+    "at": "2026-11-03T16:40:48Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6609842148; see that comment for the exact disposition."
+  },
+  "impl-sec04-t02-lifecycle-cleanup": {
+    "at": "2026-11-03T19:36:14Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6613611622; see that comment for the exact disposition."
+  },
+  "impl-007g-lease-rejoin-instrumentation": {
+    "at": "2026-11-03T16:52:50Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6610118472; see that comment for the exact disposition."
+  },
+  "plan-packet-legal-consent-guard-coverage": {
+    "at": "2026-11-03T16:54:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6610149869; see that comment for the exact disposition."
+  },
+  "publish-impl-lr080-contract1-sknana-r2": {
+    "at": "2026-11-03T16:57:40Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6610231325; see that comment for the exact disposition."
+  },
+  "impl-zoho-vat-contract1": {
+    "at": "2026-11-03T23:54:18Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6618542816; see that comment for the exact disposition."
+  },
+  "s32-split-r3": {
+    "at": "2026-11-03T17:11:55Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6610553012; see that comment for the exact disposition."
+  },
+  "impl-007g-lease-rejoin-instrumentation-r2": {
+    "at": "2026-11-03T17:11:55Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6610553012; see that comment for the exact disposition."
+  },
+  "diag-heavy-lane-timeouts": {
+    "at": "2026-11-03T17:12:27Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6610565211; see that comment for the exact disposition."
+  },
+  "verify-fix-ci-parity-lane-census-startup-localci-sknana-r2": {
+    "at": "2026-11-03T17:12:27Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6610565211; see that comment for the exact disposition."
+  },
+  "impl-verifier-hist-p02-r3": {
+    "at": "2026-11-03T17:24:15Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6610825892; see that comment for the exact disposition."
+  },
+  "publish-impl-lr182b": {
+    "at": "2026-11-03T17:55:06Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6611475726; see that comment for the exact disposition."
+  },
+  "plan-packet-rec-sec-phase-timing": {
+    "at": "2026-11-03T17:39:11Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6611143280; see that comment for the exact disposition."
+  },
+  "impl-rec-sec-phase-timing": {
+    "at": "2026-11-03T17:55:06Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6611475726; see that comment for the exact disposition."
+  },
+  "fix-mobile0039-combined-r4": {
+    "at": "2026-11-03T17:55:06Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6611475726; see that comment for the exact disposition."
+  },
+  "publish-impl-wf-resolver-yaml": {
+    "at": "2026-11-03T17:55:06Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6611475726; see that comment for the exact disposition."
+  },
+  "plan-packet-otp-lane-orchestration": {
+    "at": "2026-11-03T17:55:06Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6611475726; see that comment for the exact disposition."
+  },
+  "impl-display-name-cost-s1-r2": {
+    "at": "2026-11-03T18:08:48Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6611762522; see that comment for the exact disposition."
+  },
+  "publish-impl-wf-resolver-yaml-r2": {
+    "at": "2026-11-03T18:09:55Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6611785705; see that comment for the exact disposition."
+  },
+  "impl-007g-lease-rejoin-instrumentation-r3": {
+    "at": "2026-11-03T18:09:55Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6611785705; see that comment for the exact disposition."
+  },
+  "fix-pr1615-prisma-typing": {
+    "at": "2026-11-03T18:26:43Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6612144245; see that comment for the exact disposition."
+  },
+  "impl-zoho-vat-contract1-r2": {
+    "at": "2026-11-03T18:28:37Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6612192736; see that comment for the exact disposition."
+  },
+  "plan-packet-results-projection-coverage": {
+    "at": "2026-11-03T18:40:18Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6612277844; see that comment for the exact disposition."
+  },
+  "fix-mobile0039-combined-r5": {
+    "at": "2026-11-03T18:37:35Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6612379676; see that comment for the exact disposition."
+  },
+  "plan-packet-ci-ready-2": {
+    "at": "2026-11-03T18:40:12Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6612435101; see that comment for the exact disposition."
+  },
+  "verify-pr1621-jwt-rotation-pg-sknana": {
+    "at": "2026-11-03T18:42:18Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6612477223; see that comment for the exact disposition."
+  },
+  "diag-governance-validators-duration": {
+    "at": "2026-11-03T18:42:18Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6612477223; see that comment for the exact disposition."
+  },
+  "fix-mobile0039-combined-r6": {
+    "at": "2026-11-03T18:54:19Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6612726916; see that comment for the exact disposition."
+  },
+  "diag-pr1621-jwt-timeout": {
+    "at": "2026-11-03T19:03:46Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6612918856; see that comment for the exact disposition."
+  },
+  "s32-split-r4": {
+    "at": "2026-11-03T19:05:52Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6612961734; see that comment for the exact disposition."
+  },
+  "impl-ci-ready-1-r4": {
+    "at": "2026-11-03T19:05:52Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6612961734; see that comment for the exact disposition."
+  },
+  "publish-impl-lr164-mail1": {
+    "at": "2026-11-03T19:16:58Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6613213072; see that comment for the exact disposition."
+  },
+  "impl-ci-ready-1-r5": {
+    "at": "2026-11-03T19:16:58Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6613213072; see that comment for the exact disposition."
+  },
+  "fix-mobile0039-combined-r7": {
+    "at": "2026-11-03T19:22:21Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6613326771; see that comment for the exact disposition."
+  },
+  "verify-pr1621-jwt-rotation-pg-sknana-r2": {
+    "at": "2026-11-03T19:36:14Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6613611622; see that comment for the exact disposition."
+  },
+  "plan-packet-mobile0039-pin-design": {
+    "at": "2026-11-03T19:36:14Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6613611622; see that comment for the exact disposition."
+  },
+  "fix-mobile0039-combined-r8": {
+    "at": "2026-11-03T19:53:57Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6613978591; see that comment for the exact disposition."
+  },
+  "diag-stab-a063-nondeterminism": {
+    "at": "2026-11-03T19:56:44Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6614035680; see that comment for the exact disposition."
+  },
+  "impl-nav-smooth-01-r3": {
+    "at": "2026-11-03T21:41:54Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6616121484; see that comment for the exact disposition."
+  },
+  "plan-v14-next-steps": {
+    "at": "2026-11-03T20:09:24Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6614294364; see that comment for the exact disposition."
+  },
+  "plan-packet-serialization-retry-class": {
+    "at": "2026-11-03T20:09:24Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6614294364; see that comment for the exact disposition."
+  },
+  "fix-legal-consent-update-case": {
+    "at": "2026-11-03T20:15:42Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6614420568; see that comment for the exact disposition."
+  },
+  "impl-legal-consent-guard-coverage": {
+    "at": "2026-11-03T20:15:42Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6614420568; see that comment for the exact disposition."
+  },
+  "publish-fix-doc-reader-gate-r6": {
+    "at": "2026-11-03T21:08:44Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6615477893; see that comment for the exact disposition."
+  },
+  "fix-mobile0039-combined-r9": {
+    "at": "2026-11-03T21:41:54Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6616121484; see that comment for the exact disposition."
+  },
+  "fix-pr1630-recut": {
+    "at": "2026-11-03T21:41:54Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6616121484; see that comment for the exact disposition."
+  },
+  "diag-verifier-targets-hang": {
+    "at": "2026-11-03T21:50:27Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6616285764; see that comment for the exact disposition."
+  },
+  "fix-pr1629-review": {
+    "at": "2026-11-03T21:55:29Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6616386163; see that comment for the exact disposition."
+  },
+  "impl-lr099-storage": {
+    "at": "2026-11-03T21:55:29Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6616386163; see that comment for the exact disposition."
+  },
+  "plan-packet-a-qa": {
+    "at": "2026-11-03T22:02:07Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6616512140; see that comment for the exact disposition."
+  },
+  "fix-rtl-verifier-runapp-args": {
+    "at": "2026-11-03T22:07:55Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6616623417; see that comment for the exact disposition."
+  },
+  "diag-pr1613-typecheck-specs-crash": {
+    "at": "2026-11-03T22:12:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6616709118; see that comment for the exact disposition."
+  },
+  "fix-gate-composite-discovery-r2": {
+    "at": "2026-11-03T22:12:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6616709118; see that comment for the exact disposition."
+  },
+  "fix-pr1574-refresh": {
+    "at": "2026-11-03T23:28:27Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6618133780; see that comment for the exact disposition."
+  },
+  "fix-typecheck-specs-memory": {
+    "at": "2026-11-04T03:54:03Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6622088871; see that comment for the exact disposition."
+  },
+  "fix-verifier-targets-runtime": {
+    "at": "2026-11-03T23:28:27Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6618133780; see that comment for the exact disposition."
+  },
+  "impl-lr007-b0-r3": {
+    "at": "2026-11-03T23:30:24Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6618165638; see that comment for the exact disposition."
+  },
+  "plan-packet-s32testsplit": {
+    "at": "2026-11-03T23:30:24Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6618165638; see that comment for the exact disposition."
+  },
+  "impl-a-qa": {
+    "at": "2026-11-03T23:54:18Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6618542816; see that comment for the exact disposition."
+  },
+  "fix-main-arch-sidecar-fixture": {
+    "at": "2026-11-04T00:09:50Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6618799990; see that comment for the exact disposition."
+  },
+  "impl-lr192-c0": {
+    "at": "2026-11-04T00:09:50Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6618799990; see that comment for the exact disposition."
+  },
+  "fix-pr1629-review-r3": {
+    "at": "2026-11-04T00:24:04Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6619036112; see that comment for the exact disposition."
+  },
+  "fix-pr1629-review-r4": {
+    "at": "2026-11-04T01:29:40Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6620045118; see that comment for the exact disposition."
+  },
+  "plan-packet-api16-r2": {
+    "at": "2026-11-04T03:54:03Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6622088871; see that comment for the exact disposition."
+  },
+  "plan-packet-api11-r2": {
+    "at": "2026-11-04T03:54:03Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6622088871; see that comment for the exact disposition."
+  },
+  "plan-packet-lr110-r2": {
+    "at": "2026-11-04T03:54:03Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6622088871; see that comment for the exact disposition."
+  },
+  "plan-packet-api12-r2": {
+    "at": "2026-11-04T03:54:03Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6622088871; see that comment for the exact disposition."
+  },
+  "fix-pr1634-head-branch": {
+    "at": "2026-11-04T03:54:03Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6622088871; see that comment for the exact disposition."
+  },
+  "plan-packet-lr034-r2": {
+    "at": "2026-11-04T04:26:18Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6622534333; see that comment for the exact disposition."
+  },
+  "plan-packet-lr027-r2": {
+    "at": "2026-11-04T04:26:18Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6622534333; see that comment for the exact disposition."
+  },
+  "plan-packet-s31close-r2": {
+    "at": "2026-11-04T04:26:18Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6622534333; see that comment for the exact disposition."
+  },
+  "plan-packet-lr094-r2": {
+    "at": "2026-11-04T04:26:18Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6622534333; see that comment for the exact disposition."
+  },
+  "fix-pr1641-stable-allowance": {
+    "at": "2026-11-04T04:55:59Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6622935333; see that comment for the exact disposition."
+  },
+  "impl-ci-ready-2-p1": {
+    "at": "2026-11-05T08:43:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6653633381; see that comment for the exact disposition."
+  },
+  "impl-ci-ready-2-p1-initial-held": {
+    "at": "2026-11-04T04:55:59Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6622935333; see that comment for the exact disposition."
+  },
+  "impl-api16-a": {
+    "at": "2026-11-04T04:55:59Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6622935333; see that comment for the exact disposition."
+  },
+  "fix-pr1636-sync-sigkill": {
+    "at": "2026-11-04T04:55:59Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6622935333; see that comment for the exact disposition."
+  },
+  "refresh-pr1640": {
+    "at": "2026-11-04T14:28:02Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6633223552; see that comment for the exact disposition."
+  },
+  "fix-pr1640-updatedat": {
+    "at": "2026-11-04T14:28:02Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6633223552; see that comment for the exact disposition."
+  },
+  "impl-sec04-t02-lifecycle-cleanup-r8": {
+    "at": "2026-11-04T14:54:32Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6633825445; see that comment for the exact disposition."
+  },
+  "fix-main-move-identity-fixture-corpus": {
+    "at": "2026-11-04T14:54:32Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6633825445; see that comment for the exact disposition."
+  },
+  "impl-lr049-menu-shell-r2": {
+    "at": "2026-11-05T08:39:37Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6653564619; see that comment for the exact disposition."
+  },
+  "impl-lr049-menu-shell-r3": {
+    "at": "2026-11-04T15:40:20Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6634513626; see that comment for the exact disposition."
+  },
+  "fix-main-rtl-verifier": {
+    "at": "2026-11-04T16:25:06Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6635728290; see that comment for the exact disposition."
+  },
+  "fix-main-rtl-verifier-r2": {
+    "at": "2026-11-04T16:25:06Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6635728290; see that comment for the exact disposition."
+  },
+  "plan-packet-lr049": {
+    "at": "2026-11-05T08:39:37Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6653564619; see that comment for the exact disposition."
+  },
+  "plan-packet-lr063": {
+    "at": "2026-11-05T08:39:37Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6653564619; see that comment for the exact disposition."
+  },
+  "impl-lr063-prep1": {
+    "at": "2026-11-05T08:39:37Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6653564619; see that comment for the exact disposition."
+  },
+  "fix-pr1657-r1": {
+    "at": "2026-11-05T08:43:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6653633381; see that comment for the exact disposition."
+  },
+  "impl-sec04-t02-harness-race-reviewfix": {
+    "at": "2026-11-05T08:43:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6653633381; see that comment for the exact disposition."
+  },
+  "fix-main-move-identity-fixture-corpus-repair": {
+    "at": "2026-11-05T08:43:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6653633381; see that comment for the exact disposition."
+  },
+  "fix-pr1656-ci-r4": {
+    "at": "2026-11-05T08:43:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6653633381; see that comment for the exact disposition."
+  },
+  "impl-ci-ready-1-r3-pre-r4": {
+    "at": "2026-11-05T08:43:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6653633381; see that comment for the exact disposition."
+  },
+  "impl-verifier-hist-p00-r2": {
+    "at": "2026-11-05T08:43:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6653633381; see that comment for the exact disposition."
+  },
+  "impl-scale-metrics-r2": {
+    "at": "2026-11-05T08:43:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6653633381; see that comment for the exact disposition."
+  },
+  "impl-007g-lease-rejoin-instrumentation-r1": {
+    "at": "2026-11-05T08:43:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6653633381; see that comment for the exact disposition."
+  },
+  "impl-ciwire-pg-helper": {
+    "at": "2026-11-05T08:43:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6653633381; see that comment for the exact disposition."
+  },
+  "impl-ciwire-pg-helper-r2": {
+    "at": "2026-11-05T08:43:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6653633381; see that comment for the exact disposition."
+  },
+  "fix-pr1649-auto-0bbd8b27": {
+    "at": "2026-11-05T08:43:28Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6653633381; see that comment for the exact disposition."
+  },
+  "fix-ranking-verifier-reconcile-r4": {
+    "at": "2026-11-05T09:03:58Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6654005673; see that comment for the exact disposition."
+  },
+  "impl-verifier-hist-p00-r3": {
+    "at": "2026-11-05T09:53:44Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6654966328; see that comment for the exact disposition."
+  },
+  "impl-verifier-hist-p00-r5": {
+    "at": "2026-11-05T12:17:25Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6657775839; see that comment for the exact disposition."
+  },
+  "impl-rules-v14-sawa-qayd-wording": {
+    "at": "2026-11-05T14:43:56Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6660866540; see that comment for the exact disposition."
+  },
+  "fix-devtools-gate-docs-only-lane": {
+    "at": "2026-11-05T16:04:45Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6662784145; see that comment for the exact disposition."
+  },
+  "cleanup-hosts-sknana": {
+    "at": "2026-11-06T07:25:21.508806Z",
+    "by": "khalid",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6679597127; see that comment for the exact disposition."
+  },
+  "diag-move-identity-git-timeouts": {
+    "at": "2026-11-06T07:25:21.701346Z",
+    "by": "khalid",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6679597127; see that comment for the exact disposition."
+  },
+  "fix-devtools-gate-imports-ast-r2": {
+    "at": "2026-11-06T07:25:21.838140Z",
+    "by": "khalid",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6679597127; see that comment for the exact disposition."
+  },
+  "fix-pr1558-auto-866bb758": {
+    "at": "2026-11-06T07:34:36.059291Z",
+    "by": "khalid",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6679740932; requeued as -r2."
+  },
+  "impl-agents-md-library-first-v2": {
+    "at": "2026-11-06T07:34:36.071742Z",
+    "by": "khalid",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6679740932; requeued as -r2."
+  },
+  "fix-pr1647-auto-9c2e78dd": {
+    "at": "2026-11-06T07:34:36.149456Z",
+    "by": "khalid",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6679740932; requeued as -r2."
+  },
+  "plan-unblock-backlog-sknana": {
+    "at": "2026-11-06T07:57:53.679999Z",
+    "by": "khalid",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6680114297"
+  },
+  "fix-verifier-baseline": {
+    "at": "2026-11-06T07:57:53.917647Z",
+    "by": "khalid",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6680114297"
+  },
+  "fix-pr1665-auto-5678729e-r3": {
+    "at": "2026-11-06T07:57:54.264145Z",
+    "by": "khalid",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6680114297"
+  },
+  "incident-main-frozen-corpus-git-timeout": {
+    "at": "2026-11-06T07:57:54.871427Z",
+    "by": "khalid",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6680114297"
+  },
+  "review-pr1671-luna": {
+    "at": "2026-11-06T08:45:34.815763Z",
+    "by": "khalid",
+    "note": "Decided on #1527 (Claude supervisor 09:05Z decisions comment)."
+  },
+  "diag-arch-gate-current-main-sknana": {
+    "at": "2026-11-06T08:45:34.891706Z",
+    "by": "khalid",
+    "note": "Decided on #1527 (Claude supervisor 09:05Z decisions comment)."
+  },
+  "fix-pr1667-auto-03ce19f2": {
+    "at": "2026-11-06T08:45:34.943108Z",
+    "by": "khalid",
+    "note": "Decided on #1527 (Claude supervisor 09:05Z decisions comment)."
+  },
+  "fix-pr1672-auto-39ea6bb4-r2": {
+    "at": "2026-11-06T16:57:39Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6690459068; see that comment for the exact disposition."
+  },
+  "split-pr1558-r6": {
+    "at": "2026-11-06T17:55:18Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6691660548; see that comment for the exact disposition."
+  },
+  "impl-telemetry-child-attribution-r2": {
+    "at": "2026-11-06T17:55:18Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6691660548; see that comment for the exact disposition."
+  },
+  "plan-autoreview-gate-evidence-r2": {
+    "at": "2026-11-06T17:55:18Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6691660548; see that comment for the exact disposition."
+  },
+  "fix-pr1659-auto-fab3af34": {
+    "at": "2026-11-06T17:55:18Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6691660548; see that comment for the exact disposition."
+  },
+  "s-gw-spec-r9": {
+    "at": "2026-11-06T17:56:49Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6691689610; see that comment for the exact disposition."
+  },
+  "fix-pr1665-auto-8957fbfb": {
+    "at": "2026-11-06T17:56:49Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6691689610; see that comment for the exact disposition."
+  },
+  "split-pr1558-r7": {
+    "at": "2026-11-06T18:31:42Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6692380746; see that comment for the exact disposition."
+  },
+  "split-pr1558-r8": {
+    "at": "2026-11-06T19:18:46Z",
+    "by": "Claude supervisor (new supervisor session, 2026-11-02)",
+    "note": "Decided on #1527 https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6693345650; see that comment for the exact disposition."
+  }
+}

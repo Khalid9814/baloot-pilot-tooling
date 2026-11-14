@@ -14,6 +14,8 @@ class Digest(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix='b7-digest-');self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name);self.pilot=self.root/'pilot';(self.pilot/'sup').mkdir(parents=True)
+        from sup.tests.health_fixture import install_health
+        install_health(self.pilot)
         self.state=self.pilot/'baloot-state';self.d=self.state/'sup-digest';self.d.mkdir(parents=True);(self.state/'priority-queue').mkdir()
         self.repo=self.root/'repo';self.repo.mkdir();bins=self.root/'bin';bins.mkdir()
         source=(ROOT/'sup/digest.sh').read_text().replace(LIVE,str(self.pilot)).replace('/home/khalid/work/baloot-platform',str(self.repo))

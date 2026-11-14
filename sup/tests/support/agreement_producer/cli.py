@@ -77,6 +77,7 @@ elif mode=='launch':
     shutil.copyfile(root/'templates'/(a+'-position.md'),d/(a+'-position.md'))
     shutil.copytree(root/'templates'/(a+'-isolation'),d/(a+'-isolation'))
     with (root/'calls').open('a') as out:out.write(a+'\n')
+    with (root/'models').open('a') as out:out.write(sys.argv[sys.argv.index('--model')+1]+'\n')
 elif mode=='review':
     r=json.load(sys.stdin);print(json.dumps(dict(author=r['agent'],packet_sha256=r['packet_sha256'],verdict='agree',questions=[],reason='Both fixed positions match the final scope and approach.')))
 elif mode=='publish':
@@ -95,7 +96,8 @@ else:sys.exit(9)
                    '--plan', str(plan), '--state', str(self.state), '--agreements', str(self.agreements),
                    '--repo', str(self.root/'unused-repo'), '--base', self.p.base,
                    '--evidence-dir', str(evidence_dir), '--config', str(self.root/'no-config'),
-                   '--ledger', str(ledger), '--chain', str(chain)]
+                   '--ledger', str(ledger), '--chain', str(chain),
+                   '--codex-model','fixture-codex','--claude-model','fixture-claude']
         for flag, mode in [('plan-next','choose'),('position','launch'),('review','review'),('publish','publish'),('comment','comment'),('dry-run','dryrun')]:
             command += ['--'+flag+'-command-json', self._test_api.json.dumps([self._test_api.sys.executable,str(script),mode])]
         # A GitHub comment cannot authorize intent, even from the owner.
@@ -109,9 +111,22 @@ else:sys.exit(9)
         (evidence_dir/'S1.json').write_text(self._test_api.json.dumps(evidence))
         first = list(command)
         first[first.index('--slice-id'):first.index('--slice-id')+2] = ['--next', '1']
+        # The scheduler now honors the same real governor gate as prep. Keep
+        # the observation and all process output inside this private fixture.
+        import os
+        now=int(self._test_api.time.time())
+        (self.state/'load-level').write_text('LEVEL=green\nSLOTS=5\nVITEST_WORKERS=4\nGENERATION='+'a'*32+f'\nUPDATED={now}\nSINCE={now}\n')
+        process_env=dict(os.environ,BALOOT_HOST='khalidWorks',BALOOT_LOG=str(self.root/'remedy.log'))
         for invocation in (first, command):
-            result = self._test_api.subprocess.run(invocation, capture_output=True, text=True, timeout=20)
+            result = self._test_api.subprocess.run(invocation, capture_output=True, text=True, timeout=20,env=process_env)
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+            # A skipped --next followed by successful direct production must
+            # not accidentally satisfy the scheduler integration assertion.
+            if invocation is first:
+                self.assertTrue(posts.is_file(),result.stdout+result.stderr)
+                self.assertEqual(calls.read_text().splitlines(),['codex','claude'])
+                self.assertTrue((self.agreements/'S1/agreement.md').is_file())
+                self.assertEqual((self.root/'models').read_text().splitlines(),['fixture-codex','fixture-claude'])
         self.assertEqual(calls.read_text().splitlines(), ['codex','claude'])
         self._test_api.pa.check(self.agreements/'S1', 'S1', self.state/'plan-packets/S1.md', self.p.base,
                  lambda n:self._test_api.json.loads(posts.read_text()), self.p.owner_source,

@@ -148,6 +148,9 @@ def main():
     if a.count is not None and not 1 <= a.count <= 3:
         raise ValueError('--next must be 1..3 (concurrency is always 1)')
     a.state.mkdir(parents=True, exist_ok=True)
+    if a.count is not None:
+        from agreement_producer_parts.scheduling import scheduled
+        return scheduled(a, ROOT)
     # Lock persists across the whole worker, including position/model subprocesses.
     with (a.state/'agreement-producer.lock').open('a') as lock:
         try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -232,10 +235,10 @@ def main():
             def dry_run(packet):
                 command = argv(a.dry_run_command_json, ['bash', str(ROOT/'sup/packet-dryrun.sh')])
                 run([*command, str(packet)], env=dict(os.environ, PILOT_ROOT=str(ROOT), PILOT_REPO=str(a.repo), BALOOT_STATE=str(a.state), PILOT_ISOLATION_STATE=str(a.state)))
-            def ask_owner(key, question):
-                # Documented durable outbox API; transport/config are owned by the bridge.
+            def ask_owner(key, question, *, context=None):
+                # Context disclosure completes before canonical selection buttons.
                 from owner_telegram import Bridge
-                return Bridge(a.state, a.ledger, a.chain, a.plan).ask(key, question)
+                return Bridge(a.state, a.ledger, a.chain, a.plan).ask(key, question, context=context)
             results = []
             for request in requests:
                 s = by_id[request['slice_id']]

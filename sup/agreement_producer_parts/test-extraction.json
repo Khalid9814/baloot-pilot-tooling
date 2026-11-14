@@ -6,7 +6,7 @@
       "class_name": "ProducerTests",
       "api_name": "_test_api",
       "parent_sha256": "3e3bf44a4d4bd0bac38bbcb37260cbdb9041138e40531f85c1420872e8f40358",
-      "entry_sha256": "d753a926079b6476fa9ba691091cb22cfdfdf9244792ef00d31281204dc20b44",
+      "entry_sha256": "942312da468297086442e36125a3339d1ed05ddd84b3ac22394ee3100a558085",
       "methods": [
         {
           "name": "test_debate_converges_after_revisions_and_preserves_first_round",
@@ -252,7 +252,9 @@
           "name": "test_cli_with_stub_launchers_publishes_valid_bound_artifacts",
           "module": "sup/tests/support/agreement_producer/cli.py",
           "sha256": "f7b43e251e342fec22788e97bb39378d1b2ff202fd48a10743a3bde80039ff4e",
-          "ast_sha256": "9877262230d2554c94a35584d7f2ef94c28c834a2bf3ec01f54ad336b792b05c"
+          "ast_sha256": "9877262230d2554c94a35584d7f2ef94c28c834a2bf3ec01f54ad336b792b05c",
+          "adapted_sha256": "e231a83f5a59f4dd9ac1f4546cd9ba64be5b14ac8657f32c227c7faed77fd198",
+          "revision_reason": "Issue #2 A1-13: exercise the shared real governor and child CLI boundary with explicitly isolated fake adapters"
         },
         {
           "name": "test_watchdog_dynamic_health_loader_reports_agreement_warn",
@@ -276,7 +278,9 @@
         "test_report_scans_past_ready_slices_without_acquiring_admission_locks",
         "test_transcription_supplies_only_cited_chained_owner_primary_evidence"
       ],
-      "class_fields": []
+      "class_fields": [],
+      "entry_revision_from_sha256": "d753a926079b6476fa9ba691091cb22cfdfdf9244792ef00d31281204dc20b44",
+      "revision_reason": "Issue #2 A1-13/A1-15: unified advisory scheduling and hash-bound owner candidate disclosure"
     }
   ]
 }

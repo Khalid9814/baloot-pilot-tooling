@@ -10,6 +10,10 @@ import symtable
 def verify(root, certificate_path="sup/owner_telegram_parts/extraction.json"):
     root=Path(root)
     certificate=json.loads((root/certificate_path).read_bytes())
+    revisions_path=root/'sup/checks/method-behavior-revisions.json'
+    revisions=json.loads(revisions_path.read_bytes()) if revisions_path.exists() else []
+    keys=[(r['entry'],r['class_name'],r['module'],r['name']) for r in revisions]
+    if len(set(keys))!=len(keys):raise ValueError('duplicate method behavior revision')
     counts={}
     for unit in certificate['units']:
         if unit.get('dispatch')=='public-context':
@@ -44,7 +48,14 @@ def verify(root, certificate_path="sup/owner_telegram_parts/extraction.json"):
                 if row['module']!=name:raise ValueError('method domain mismatch')
                 content=b''.join(lines[method.lineno-1:method.end_lineno])
                 original=content.replace(('self.'+unit['api_name']+'.').encode(),b'')
-                if hashlib.sha256(original).hexdigest()!=row.get('adapted_sha256',row['sha256']):
+                key=(unit['path'],unit['class_name'],name,method.name)
+                revision=next((r for r in revisions if (r['entry'],r['class_name'],r['module'],r['name'])==key),None)
+                expected_digest=row.get('adapted_sha256',row['sha256'])
+                if revision is not None:
+                    if revision['original_sha256']!=expected_digest or not revision.get('reason'):
+                        raise ValueError('method behavior revision does not bind original proof')
+                    expected_digest=revision['adapted_sha256']
+                if hashlib.sha256(original).hexdigest()!=expected_digest:
                     raise ValueError('moved method bytes differ: '+method.name)
             def check_globals(table):
                 for symbol in table.get_symbols():

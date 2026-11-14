@@ -393,13 +393,17 @@ class Producer:
         return status
 
     def queue_owner(self, directory, sid, status):
-        if status.get('owner_question_queued'): return
+        from owner_telegram_parts.selection_context import load, serialized, digest
         try:
+            key, question, context = load(directory, sid)
+            context_sha = digest(serialized(context))
+            if status.get('owner_question_queued') and status.get('owner_context_sha256') == context_sha: return
             if self.ask_owner is None: raise ValueError('owner Telegram outbox callback unavailable')
-            self.ask_owner(debate.selection_key(sid, pa.sha(directory/'owner-candidates.json')), debate.selection_question(sid))
-            status['owner_question_queued'] = True
+            self.ask_owner(key, question, context=context)
+            status.update(owner_question_queued=True, owner_context_sha256=context_sha)
             status.pop('owner_delivery_error', None)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            status['owner_question_queued'] = False
             status['owner_delivery_error'] = str(error)
 
     def owner_question(self, directory, sid, bodies, scope):
@@ -415,7 +419,8 @@ class Producer:
         for key in debate.differences(bodies, scope):
             def brief(agent): return fields[agent][key].replace('|', '&#124;')[:240]
             parts.append('| اختلاف في '+labels.get(key, key)+' | '+brief('Codex')+' | '+brief('Claude')+' |')
-        for agent, body in bodies.items(): parts.append('\n## '+agent+' latest position\n'+body)
+        from owner_telegram_parts.selection_context import load, render
+        parts.append(render(load(directory, sid)[2]))
         (self.state/('ESCALATE-agreement-'+sid)).write_text('\n'.join(parts)+'\n')
 
     def packet_path(self, s):

@@ -391,7 +391,7 @@ def tick(report, a):
                 supervisor_wait(a.state, s, request, scope['error'])
                 log(a.root, sid, 'WAITING_SUPERVISOR '+scope['error'])
                 continue
-            base = subprocess.check_output(['git', '-C', str(a.repo), 'rev-parse',
+            base = getattr(a, 'base', None) or subprocess.check_output(['git', '-C', str(a.repo), 'rev-parse',
                                             'origin/main^{commit}'], text=True, timeout=30).strip()
             if not re.fullmatch('[0-9a-f]{40}', base):
                 raise ValueError('repository base is not a commit SHA')
@@ -444,8 +444,10 @@ def tick(report, a):
                 signature = digest(dict(slice=s, evidence=evidence, base=base, plan_scope=scope))
                 last = a.agreements/'.rounds'/sid/'last.json'
                 previous = json.loads(last.read_text()) if last.exists() else {}
+                from agreement_producer_parts.scheduling import owner_selection
+                decision = owner_selection(previous, signature, a.agreements, sid, owner) if not questions else None
                 if (not questions and previous.get('signature') == signature and
-                        (previous.get('status') == 'owner-decision' or
+                        ((previous.get('status') == 'owner-decision' and decision is None) or
                          (previous.get('status') == 'escalated' and not agreement_error(previous)))):
                     log(a.root, sid, 'SKIP unchanged agreement '+previous['status'])
                     continue
@@ -455,6 +457,7 @@ def tick(report, a):
             identity = dict(slice=s, request=remedy,
                             packet=None if raw is None else hashlib.sha256(raw).hexdigest(),
                             scope=scope, base=base, evidence=evidence)
+            if remedy == 'AGREEMENT' and decision is not None: identity['owner_selection'] = decision
             guard = attempts/(digest(identity)+'.json')
             semantic = json.loads(guard.read_text()) if guard.exists() else {}
             tooling = agreement_tooling(a.root)
@@ -541,6 +544,8 @@ def tick(report, a):
                     for key in ('plan', 'state', 'repo', 'completions', 'agreements', 'evidence_dir', 'ledger', 'chain'):
                         command += ['--'+key.replace('_', '-'), str(getattr(a, key))]
                     command += ['--base', base]
+                    from agreement_producer_parts.scheduling import producer_options
+                    command += producer_options(a)
                     timeout = 21600
                 log(a.root, sid, 'EXEC '+json.dumps(command))
                 rc = run_child(command, env, fd, a.root, sid, timeout)

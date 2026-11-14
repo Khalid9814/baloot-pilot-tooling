@@ -1,0 +1,11 @@
+[
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/delivery.py",
+    "name": "ask",
+    "original_sha256": "2171c4f070b5c91af39679e152850a62122295c69e1044a11b4fa5535c727823",
+    "adapted_sha256": "5f40fa05bc6d25351b286bd42b983c6f1ce03555d77acbce02d1ea81d7a3f307",
+    "reason": "Issue #2 A1-15: disclose exact hash-bound A/B candidates and differences before canonical selection buttons; persist context, payload digest and confirmed message IDs; fail closed on incomplete/uncertain context delivery."
+  }
+]

@@ -160,7 +160,7 @@ def revision(files):return sha(json.dumps({n:r['sha256'] for n,r in files.items(
 def authoritative(name,pr):
     # Source authority only. Inventories, delivery state, claim/fairness stamps
     # and attempts are derived bookkeeping, even if their names contain the PR.
-    return (name.startswith('task-terminal') or name in {'fix-round-limit','no-light-gate-codes','focus-only.txt','prep-first.txt',
+    return (name in {'fix-round-limit','no-light-gate-codes','focus-only.txt','prep-first.txt',
                      'owner-approval-mode','owner-approval-cutover.json','owner-preapproved-github.tsv'} or
         bool(re.fullmatch(r'(?:evidence|guidance|fixcount|last-block|nochange-real|nochange-count|nochange-sig|pr-lifecycle|owner-scope|owner-continue|owner-approved-github|github-ci-only|squash|packet-amendment|pending-squash|ESCALATE)-'+re.escape(str(pr))+r'(?:\.md(?:\.identity\.json)?|\.json|\.bundle)?',name)) or
         bool(re.fullmatch(r'owner-grants/(?:continue|scope)-'+re.escape(str(pr))+r'-[0-9a-f]{64}\.json',name)))
@@ -196,7 +196,18 @@ def snapshot(state,host=None):
 def pr_revision(record,pr):
     # Presence/content/deletion of source authority counts, never cache churn.
     files=dict(record['files'],**record.get('authority',{}))
-    return revision({n:r for n,r in files.items() if authoritative(n,pr)})
+    terminal=set()
+    for name in files:
+        match=re.fullmatch(r'task-terminal/([A-Za-z0-9][A-Za-z0-9._-]*)\.json',name)
+        if not match:continue
+        lease=files.get('task-leases/'+match[1]+'.json')
+        if lease is None:continue  # An unpublished/unbound task is not PR-wide authority.
+        row=json.loads(base64.b64decode(lease['data'],validate=True))
+        if (not isinstance(row,dict) or row.get('task_code')!=match[1] or
+            (row.get('pr') is not None and (type(row['pr']) is not int or row['pr']<=0))):
+            raise ValueError('invalid terminal task PR binding')
+        if row.get('pr') is not None and str(row['pr'])==str(pr):terminal.add(name)
+    return revision({n:r for n,r in files.items() if authoritative(n,pr) or n in terminal})
 def escalation_revision(state,pr):
     # Escalations are central, host-local authority, never synchronized from a
     # worker's old incident copies. Guard them separately across the same sync.

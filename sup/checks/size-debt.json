@@ -1,10 +1,5 @@
 [
   {
-    "path": "sup/agreement_producer.py",
-    "base_blob": "df5abf2050544b8d05174da84a83ff8b18e211ca",
-    "count": 642
-  },
-  {
     "path": "sup/cmdlink-worker.sh",
     "base_blob": "63431ce8795a161bb8dff8147f8b1743fa777b12",
     "count": 644
@@ -23,11 +18,6 @@
     "path": "sup/tests/e2e/run.py",
     "base_blob": "661eb4eda01e7b0623d75267f63fbd4f75f951bc",
     "count": 790
-  },
-  {
-    "path": "sup/tests/test_agreement_producer.py",
-    "base_blob": "742dafb08a5f6028cae086fce42d9c33af17e69b",
-    "count": 978
   },
   {
     "path": "sup/tests/test_fix4_a_sync.py",

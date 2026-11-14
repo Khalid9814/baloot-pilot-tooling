@@ -40,242 +40,56 @@ EVIDENCE_KEYS = {'owner_instructions', 'primary_evidence', 'scope_constraints', 
 PACKET_HEADER = re.compile(r'(?m)^\s*(?:ISSUE_NUMBER|TASK_CODE|TASK_TITLE|EXPECTED_FILES|APPROACH|WORK_BRANCH|PR_BODY|MEASURED_BASE):')
 
 
+from agreement_producer_parts import publication as _agreement_producer_publication
+from agreement_producer_parts import evidence as _agreement_producer_evidence
+from agreement_producer_parts import validation as _agreement_producer_validation
+from agreement_producer_parts import monitoring as _agreement_producer_monitoring
+
+
 def fixed_text(path, text):
-    """Resume immutable outputs only when they equal their rederived bytes."""
-    path = Path(path)
-    if path.exists():
-        if path.is_symlink() or path.read_text() != text:
-            raise ValueError('fixed finalization output differs: '+path.name)
-    else:
-        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix='.fixed-')
-        try:
-            with os.fdopen(fd, 'w') as out:
-                out.write(text); out.flush(); os.fsync(out.fileno())
-            os.link(tmp, path)
-        finally:
-            Path(tmp).unlink(missing_ok=True)
+    'Resume immutable outputs only when they equal their rederived bytes.'
+    return _agreement_producer_publication.fixed_text(globals(), path, text)
 
 
 def write_doc(path, metadata, body=''):
-    fixed_text(path, '```json\n'+json.dumps(metadata, ensure_ascii=False, indent=2)+'\n```\n'+body)
+    return _agreement_producer_publication.write_doc(globals(), path, metadata, body)
 
 
 def atomic_json(path, data):
-    path = Path(path)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix='.'+path.name+'-')
-    try:
-        with os.fdopen(fd, 'w') as out:
-            json.dump(data, out, ensure_ascii=False, indent=2); out.write('\n')
-        os.replace(tmp, path)
-    finally:
-        Path(tmp).unlink(missing_ok=True)
+    return _agreement_producer_publication.atomic_json(globals(), path, data)
 
 
 def publish_github(directory, metadata, request):
-    """Reconcile uncertain comment allocation before another POST."""
-    intent = directory/'publication-intent.json'
-    allocation = directory/'publication.json'
-    if not intent.exists(): atomic_json(intent, dict(marker='<!-- agreement-operation:'+uuid.uuid4().hex+' -->',
-                                                    legacy_allocation=allocation.exists()))
-    operation = json.loads(intent.read_text()); marker = operation['marker']
-    if allocation.exists():
-        row = json.loads(allocation.read_text())
-    else:
-        pages = json.loads(request(['api', 'repos/Khalid9814/baloot-platform/issues/1527/comments', '--paginate', '--slurp']))
-        matches = [r for page in pages for r in page if marker in r.get('body', '')]
-        if len(matches) > 1: raise ValueError('ambiguous publication allocation')
-        row = matches[0] if matches else json.loads(request(['api', '--method', 'POST',
-                  'repos/Khalid9814/baloot-platform/issues/1527/comments', '-f', 'body='+marker]))
-        atomic_json(allocation, row)
-    if row.get('issue_url') != ISSUE_URL or row.get('html_url') != COMMENT_URL+str(row['id']):
-        raise ValueError('publication allocation is not on #1527')
-    expected = dict(metadata, posted_comment_url=row['html_url'])
-    if (directory/'agreement.md').exists():
-        if pa.document(directory/'agreement.md')[0] != expected:
-            raise ValueError('fixed publication metadata differs')
-    else:
-        write_doc(directory/'agreement.md', expected, marker+'\n')
-    body = (directory/'agreement.md').read_text()
-    current = json.loads(request(['api', 'repos/Khalid9814/baloot-platform/issues/comments/'+str(row['id'])]))
-    if current.get('body') != body:
-        legacy_pending = operation.get('legacy_allocation') and current.get('body') == row.get('body')
-        if marker not in current.get('body', '') and not legacy_pending:
-            raise ValueError('publication operation marker differs')
-        atomic_json(directory/'publication-body.json', dict(body=body))
-        request(['api', '--method', 'PATCH', 'repos/Khalid9814/baloot-platform/issues/comments/'+str(row['id']),
-                 '--input', str(directory/'publication-body.json')])
-    current = json.loads(request(['api', 'repos/Khalid9814/baloot-platform/issues/comments/'+str(row['id'])]))
-    if current.get('body') != body or current.get('issue_url') != ISSUE_URL:
-        raise ValueError('publication readback differs')
+    'Reconcile uncertain comment allocation before another POST.'
+    return _agreement_producer_publication.publish_github(globals(), directory, metadata, request)
 
 
 def build_inputs(s, evidence, base, owner_source, primary_source):
-    if not re.fullmatch(r'[0-9a-f]{40}', base):
-        raise ValueError('base must be a full repository commit identity')
-    if not evidence:
-        raise ValueError('missing owner intent/source-backed evidence')
-    if set(evidence) != EVIDENCE_KEYS:
-        raise ValueError('inputs must exclude packet fields; supply only typed evidence')
-    if not isinstance(s.get('objective'), str) or not s['objective'].strip():
-        raise ValueError('missing owner intent/objective')
-    for key in ('owner_instructions', 'primary_evidence', 'scope_constraints'):
-        rows = evidence[key]
-        if not isinstance(rows, list) or not rows:
-            raise ValueError('missing owner intent/evidence: '+key)
-        source = owner_source if key == 'owner_instructions' else primary_source
-        for row in rows:
-            sources.validate_row(key, row, s['objective'], source)
-            if 'verbatim' in row and PACKET_HEADER.search(row['verbatim']):
-                raise ValueError('packet leaked into inputs')
-    # The same recorded administrative default is consumed by prep.sh. It is
-    # scope evidence, never inferred from a roadmap row or an agent's position.
-    evidence = dict(evidence, scope_constraints=list(evidence['scope_constraints']))
-    if sources.issue_constraint() not in evidence['scope_constraints']:
-        evidence['scope_constraints'].append(sources.issue_constraint())
-    questions = evidence['open_questions']
-    if not isinstance(questions, list) or not all(isinstance(q, str) for q in questions):
-        raise ValueError('open_questions must be a list of strings')
-    if any(PACKET_HEADER.search(q) for q in questions) or PACKET_HEADER.search(s['objective']):
-        raise ValueError('packet leaked into inputs')
-    return dict(base=base, roadmap_row={k:s.get(k) for k in ('slice_id', 'row', 'title')},
-                objective_intent=s['objective'], provenance=PROVENANCE, **evidence)
+    return _agreement_producer_evidence.build_inputs(globals(), s, evidence, base, owner_source, primary_source)
 
 
 def approved_evidence(s, plan_path, owner, primary_source):
-    """Bootstrap from a hash-bound approved plan, never from a candidate packet.
-
-    A later/edited plan without its own chained approval does not inherit intent.
-    Explicit per-slice manifests can supply additional primary/owner extracts.
-    """
-    raw = Path(plan_path).read_bytes(); digest = hashlib.sha256(raw).hexdigest()
-    saved = json.loads(raw)
-    original = next((row for row in saved['slices'] if row['slice_id'] == s['slice_id']), None)
-    if original != s: raise ValueError('slice differs from the owner-approved plan')
-    from plan_owner import CHAIN
-    blocks = owner.blocks()
-    approvals = [(span, block) for span, block in blocks if 'OWNER chat PLAN-APPROVAL' in block and digest in block]
-    if len(approvals) != 1: raise ValueError('missing unambiguous hash-bound owner plan intent')
-    stamp = CHAIN.OWNER.match(approvals[0][1])[1]
-    owner.approved('PLAN-APPROVAL', dict(evidence_url='ledger:'+stamp+'#L'+approvals[0][0].split('-')[0]))
-    selected = [approvals[0]]
-    # Only the slice's explicit references/named owner records are included.
-    cited = set(re.findall(r'ledger:('+CHAIN.STAMP+r')', json.dumps(s)))
-    for span, block in blocks:
-        ts = CHAIN.OWNER.match(block)[1]
-        if ts in cited or re.search(r'(?<![A-Za-z0-9_.-])'+re.escape(s['slice_id'])+r'(?![A-Za-z0-9_.-])', block):
-            if (span, block) not in selected: selected.append((span, block))
-    instructions = []
-    for span, block in selected:
-        owner.block('ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+span.split('-')[0])
-        words = re.search(r' Question: «[^»]+» Answer verbatim: «[^»]+»', block)
-        if not words: raise ValueError('referenced OWNER record has no verbatim question/answer')
-        # Keep the record identity and owner's exact exchange; agent annotations
-        # following the answer are not instructions to a position writer.
-        instructions.append(dict(source='ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+span.split('-')[0],
-                                 verbatim=block[:words.end()]))
-    # Referenced transcriptions are indexes, never authority. Use their ledger
-    # citations to retrieve actual chained OWNER exchanges, excluding agent prose
-    # and all packet/scope suggestions in the transcription itself.
-    cited_lines = set()
-    documents, questions = [], list(s.get('open_questions', []))
-    for name in re.findall(r'codex-tasks/([A-Za-z0-9_.-]+\.md)', s['objective']):
-        if saved.get('owner_decisions_index') != 'codex-tasks/'+name or not saved.get('owner_decisions_index_sha256'):
-            questions.append('Owner must supply a sha256-pinned tasks:'+name+' source document.')
-            continue
-        row = dict(source='tasks:'+name, sha256=saved['owner_decisions_index_sha256'])
-        raw = sources.validate_row('primary_evidence', row, s['objective'], primary_source)
-        documents.append(row)
-        cited_lines.update(int(n) for n in re.findall(r'claude-ledger\.md:([0-9]+)', raw.decode('utf-8')))
-    primary = []
-    for span, block in blocks:
-        start, end = map(int, span.split('-'))
-        if not any(start <= line <= end for line in cited_lines): continue
-        words = re.search(r' Question: «[^»]+» Answer verbatim: «[^»]+»', block)
-        if words:
-            owner.block('ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+str(start))
-            primary.append(dict(source='ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+str(start),
-                                verbatim=block[:words.end()]))
-    readme = primary_source('repo:README.md')
-    agents = primary_source('repo:AGENTS.md')
-    match = re.search(r'^## Scope Control\n.*?(?=^## |\Z)', agents, re.M | re.S)
-    if not match:
-        match = re.search(r'^.*(?:Change only EXPECTED_FILES|Only files listed in EXPECTED_FILES).*$' , agents, re.M)
-    if not match: raise ValueError('missing repository scope constraints at the base')
-    return dict(owner_instructions=instructions,
-                primary_evidence=primary+[dict(source='repo:README.md', verbatim='\n\n'.join(readme.split('\n\n')[:2])),
-                                  dict(source='repo:AGENTS.md', verbatim=agents.split('\n\n', 1)[0])]+documents,
-                scope_constraints=[dict(source='repo:AGENTS.md', verbatim=match[0].rstrip())],
-                open_questions=questions)
+    'Bootstrap from a hash-bound approved plan, never from a candidate packet.\n\n    A later/edited plan without its own chained approval does not inherit intent.\n    Explicit per-slice manifests can supply additional primary/owner extracts.\n    '
+    return _agreement_producer_evidence.approved_evidence(globals(), s, plan_path, owner, primary_source)
 
 
 @lru_cache(maxsize=1)
 def chooser():
-    from importlib.util import spec_from_file_location, module_from_spec
-    spec = spec_from_file_location('agreement_plan_next', Path(__file__).with_name('plan-next.py'))
-    module = module_from_spec(spec); spec.loader.exec_module(module)
-    return module
+    return _agreement_producer_validation.chooser(globals())
 
 
 def headers(body):
-    """Use the chooser's existing section reader, including duplicate rejection."""
-    keys = set(re.findall(r'^([A-Z][A-Z0-9_ -]*):', body, re.M))
-    return {key:chooser().section(body.splitlines(), key) for key in keys}
+    "Use the chooser's existing section reader, including duplicate rejection."
+    return _agreement_producer_validation.headers(globals(), body)
 
 
 def exact_files(body):
-    paths, bad = chooser().parse_expected(body.splitlines())
-    if paths is None or bad or not paths:
-        raise ValueError('EXPECTED_FILES header missing or not an exact list: '+ '; '.join(bad or ['nonempty exact file set required']))
-    return set(paths)
+    return _agreement_producer_validation.exact_files(globals(), body)
 
 
 def position_checks(directory, base, number=1, reject=True):
-    """Verify launcher proof before any reconciliation; full check runs before posting."""
-    ih = pa.sha(directory/'inputs.md'); runs = set(); instances = set(); bodies = {}
-    for agent in ('Codex', 'Claude'):
-        work = debate.position_directory(directory, agent, number)
-        name = agent.lower()+'-position.md'
-        try:
-            meta, body = pa.document(work/name)
-            ev = work/(agent.lower()+'-isolation'); receipt = verify(ev)
-            cfg = json.loads((ev/'config.json').read_text())
-            pa.require(meta.get('author') == agent and meta.get('fresh') is True and
-                       meta.get('role') == ('independent-position' if number == 1 else 'revised-position') and
-                       meta.get('attestation') == (pa.ATTESTATION if number == 1 else debate.REVISION_ATTESTATION) and
-                       'dry_run' not in meta,
-                       'fresh independent position required')
-            pa.require(meta.get('inputs_sha256') == ih and cfg.get('position') == dict(base=base, inputs_sha256=ih, **({} if number == 1 else
-                           dict(round=number, revision_sha256=pa.sha(work/'revision.json')))),
-                       'position inputs/base differs')
-            pa.require(meta.get('run_id') == receipt['run_id'] and receipt['run_id'] not in runs,
-                       'position run reused/differs')
-            pa.require(meta.get('instance_id') and meta['instance_id'] not in instances and
-                       cfg.get('instance_id') == meta['instance_id'] and cfg.get('position_agent') == agent,
-                       'position instance/agent differs')
-            pa.require(cfg.get('profile') == 'position' and cfg.get('extra_mounts', []) == [] and
-                       set(cfg['hosts']) <= POSITION_HOSTS | {'mcp.context7.com', 'api.anthropic.com'} and
-                       surface(cfg) == {k:cfg[k] for k in ('mounts', 'skeleton_dirs')}, 'position surface differs')
-            pa.require(meta.get('time') == cfg.get('position_time') and
-                       re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z', meta.get('time', '')) and
-                       (ev/'answer.sha256').read_text().strip() == pa.sha(work/name), 'position output/time differs')
-            try:
-                pa.validate_position(body)
-            except ValueError as error:
-                raise ValueError(agent+' malformed position: '+str(error)) from error
-            if work != directory:
-                debate.check_revision(meta, body, json.loads((work/'revision.json').read_text()), agent)
-            if sources.packet_evidence(body):
-                raise ValueError('EVIDENCE_FILE is supplied by the pilot only')
-            measured = headers(body)
-            if 'MEASURED_BASE' in measured and (measured['MEASURED_BASE'] is None or measured['MEASURED_BASE'].strip() != base):
-                raise ValueError('position measured base differs')
-            runs.add(receipt['run_id']); instances.add(meta['instance_id']); bodies[agent] = body
-        except (OSError, ValueError, KeyError, TypeError):
-            rejected = pa.retain_rejected(work/name, work/(agent.lower()+'-position.rejected.md')) if reject else None
-            if rejected is not None:
-                (work/name).unlink()
-            raise
-    return bodies
+    'Verify launcher proof before any reconciliation; full check runs before posting.'
+    return _agreement_producer_validation.position_checks(globals(), directory, base, number, reject)
 
 
 class Disagreement(ValueError):
@@ -614,29 +428,8 @@ class Producer:
 
 
 def observe_wait(state, report, now=None):
-    now = time.time() if now is None else now; path = Path(state)/'agreement-wait.json'
-    requests = report.get('packet_requests', [])
-    first = report.get('first_executable') if report.get('result') == 'AGREEMENT_REPORT' else requests[0] if requests else None
-    # Chooser requests precede any ADMIT in plan order; it stops at ADMIT.
-    waiting = first and first.get('request') == 'AGREEMENT'
-    if waiting:
-        previous = json.loads(path.read_text()) if path.exists() else {}
-        since = previous.get('since', now) if previous.get('slice_id') == first['slice_id'] else now
-        atomic_json(path, dict(slice_id=first['slice_id'], since=since, observed=now))
-    else:
-        path.unlink(missing_ok=True)
+    return _agreement_producer_monitoring.observe_wait(globals(), state, report, now)
 
 
 def wait_alerts(state, now=None):
-    now = time.time() if now is None else now; state = Path(state); alerts = {}
-    try:
-        path = state/'agreement-wait.json'
-        if path.exists():
-            row = json.loads(path.read_text())
-            if now-row['since'] > 30*60:
-                alerts['agreement-wait'] = ('WARN', f"{row['slice_id']} first executable slice waiting on AGREEMENT for {int((now-row['since'])/60)} min")
-        failure = state/'agreement-producer-alert.json'
-        if failure.exists(): alerts['agreement-producer'] = ('WARN', json.loads(failure.read_text())['reason'])
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        alerts['agreement-producer'] = ('WARN', 'agreement telemetry unreadable: '+str(error))
-    return alerts
+    return _agreement_producer_monitoring.wait_alerts(globals(), state, now)

@@ -431,8 +431,9 @@ gate_and_fix() { # after the commit, before the push: 0 = gate passes, possibly 
   # Supervisor 2026-10-29 (root fix): Codex repeatedly forgot to regenerate the package manifest / README counts / code map
   # after its last edit (#1729, #1733 x2), failing the gate on generated files alone. Regenerate them mechanically first.
   if declare -F regen_generated > /dev/null && regen_generated; then
-    git diff --cached --quiet || git commit -q -m "chore: regenerate generated artifacts (autopilot)"
+    gate_save_commit generated "chore: regenerate generated artifacts (autopilot)" 0
   fi
+  gate_save_clean initial
   local_gate && { log "local CI gate passed"; record_gate_pass || return 1; return 0; }
   log "local CI gate failed ($(grep -c '^### FAILED' "$W/gate.log") checks); Codex fixing"
   gate_failures "$W/gate.log" | tail -400 > .autopilot/local-gate.log
@@ -445,8 +446,7 @@ gate_and_fix() { # after the commit, before the push: 0 = gate passes, possibly 
     "After all edits: git add -A; if you changed packages/game-protocol/src run npm run generate:game-protocol; git add -A; re-run python3 /home/khalid/work/codex-tasks/devtools/gate.py \"\$PWD\" --base origin/main LAST." \
     "Do not push." > "$W/gate-fix.md"
   codex_run "$W/repo" "$W/gate-fix.md" "$W/gate-fix.out"
-  if [ -n "$(git diff --name-only --diff-filter=U)" ] || [ -e "$(git rev-parse --git-dir)/MERGE_HEAD" ]; then git merge --abort 2>/dev/null; fi
-  git add -A; git diff --cached --quiet || git commit -q -m "fix: local CI gate findings (autopilot)" || git reset -q --hard HEAD
+  gate_save_commit repair "fix: local CI gate findings (autopilot)" 1
   local_gate && { log "local CI gate passed after fix"; record_gate_pass || return 1; return 0; }
   return 1
 }

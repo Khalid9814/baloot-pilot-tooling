@@ -45,10 +45,77 @@ gate_only_infra() { # $1 = gate.log -> 0 when every failure is an infrastructure
   echo "$s" | grep -q '^INFRA' && ! echo "$s" | grep -q '^FAIL '
 }
 
+gate_save_abort() { # phase, command rc, log; terminal: callers must not clean/squash/push.
+  local phase=$1 command_rc=$2 output=$3 recovery capture_rc=0 head='unknown'
+  # Retain independent captures even if an earlier task incident already exists.
+  if recovery=$(mktemp -d "${S:-$W}/gate-save-failure.XXXXXX"); then
+    head=$(git rev-parse HEAD) || capture_rc=1
+    git diff --no-ext-diff --no-textconv --binary --cached HEAD > "$recovery/index.patch" || capture_rc=1
+    git diff --no-ext-diff --no-textconv --binary > "$recovery/worktree.patch" || capture_rc=1
+    git ls-files --others --exclude-standard -z > "$recovery/untracked.list" || capture_rc=1
+    tar --null --verbatim-files-from -T "$recovery/untracked.list" -cf "$recovery/untracked.tar" 2> "$recovery/tar.log" || capture_rc=1
+    cp "$output" "$recovery/command.log" || capture_rc=1
+    git status --porcelain=v1 -z > "$recovery/status.z" || capture_rc=1
+    printf 'phase: %s\ncommand_rc: %s\nhead: %s\nworktree: %s\nrun: %s\ncapture_rc: %s\n' \
+      "$phase" "$command_rc" "$head" "$PWD" "$W" "$capture_rc" > "$recovery/incident" || capture_rc=1
+    # Patches restore index then working tree; untracked.tar restores new files.
+    # The original checkout (including Git metadata/unpublished commits) stays intact.
+    [ "$capture_rc" != 0 ] || printf '%s\n' "$head" > "$recovery/complete" || capture_rc=1
+    printf 'TASK RECOVERY: gate-save-%s; recovery=%s; pr=%s\n' \
+      "$phase" "$recovery" "${pr:-${fixpr:-${adopt:-${newpr:-}}}}" \
+      > "${S:-$W}/ESCALATE-task-${recovery##*/}" || capture_rc=1
+    log "gate save refused ($phase rc=$command_rc); recovery=$recovery capture_rc=$capture_rc; original checkout retained at $PWD" || true
+  else
+    log "gate save refused ($phase rc=$command_rc); capture unavailable; original checkout retained at $PWD; log=$output" || true
+  fi
+  # A return is insufficient: some callers squash before inspecting gate status.
+  # Existing EXIT traps may also retain task custody; none may receive success.
+  exit 70
+}
+
+gate_save_clean() { # phase, optional command log; never send unsaved work to cleanup.
+  local phase=$1 output=${2:-$W/gate-save-$1.log} status rc
+  if status=$(git status --porcelain=v1 --untracked-files=all 2>> "$output"); then
+    [ -n "$status" ] || return 0
+    printf 'Unsaved changes after %s:\n%s\n' "$phase" "$status" >> "$output"
+    gate_save_abort "$phase-dirty" 1 "$output"
+  else
+    rc=$?; gate_save_abort "$phase-status" "$rc" "$output"
+  fi
+}
+
+gate_save_commit() { # phase, message, stage-all (0/1); preserve all failed writes.
+  local phase=$1 message=$2 stage=$3 output rc merge_head
+  output=$(mktemp "$W/gate-save-$phase.XXXXXX.log") || gate_save_abort "$phase-log" 1 /dev/null
+  if merge_head=$(git rev-parse --git-path MERGE_HEAD 2>> "$output"); then
+    if [ -e "$merge_head" ]; then
+      echo 'Unfinished merge retained; refusing automatic abort or commit.' >> "$output"
+      gate_save_abort "$phase-merge" 1 "$output"
+    fi
+  else
+    rc=$?; gate_save_abort "$phase-gitdir" "$rc" "$output"
+  fi
+  if [ "$stage" = 1 ]; then
+    if git add -A >> "$output" 2>&1; then :; else rc=$?; gate_save_abort "$phase-add" "$rc" "$output"; fi
+  fi
+  if git diff --cached --quiet >> "$output" 2>&1; then
+    gate_save_clean "$phase" "$output"; return 0
+  else
+    rc=$?
+    [ "$rc" = 1 ] || gate_save_abort "$phase-index" "$rc" "$output"
+  fi
+  if git commit -q -m "$message" >> "$output" 2>&1; then
+    gate_save_clean "$phase" "$output"
+  else
+    rc=$?; gate_save_abort "$phase-commit" "$rc" "$output"
+  fi
+}
+
 gate_and_fix() { # after the commit, before the push: 0 = gate passes, possibly after one Codex fix round
   if declare -F regen_generated > /dev/null && regen_generated; then
-    git diff --cached --quiet || git commit -q -m "chore: regenerate generated artifacts (autopilot)"
+    gate_save_commit generated "chore: regenerate generated artifacts (autopilot)" 0
   fi
+  gate_save_clean initial
   local_gate && { log "local CI gate passed"; return 0; }
   if gate_only_infra "$W/gate.log"; then
     # Lesson 48 (slot 1 queued 86 min): the in-place retry kept the heavy-check slot for a second 40 min run while every other
@@ -75,8 +142,7 @@ gate_and_fix() { # after the commit, before the push: 0 = gate passes, possibly 
     "Do not push." > "$W/gate-fix.md"
   codex_run "$W/repo" "$W/gate-fix.md" "$W/gate-fix.out"
   rm -f .autopilot/local-gate-full.log
-  if [ -n "$(git diff --name-only --diff-filter=U)" ] || [ -e "$(git rev-parse --git-dir)/MERGE_HEAD" ]; then git merge --abort 2>/dev/null; fi
-  git add -A; git diff --cached --quiet || git commit -q -m "fix: local CI gate findings (autopilot)" || git reset -q --hard HEAD
+  gate_save_commit repair "fix: local CI gate findings (autopilot)" 1
   local_gate && { log "local CI gate passed after fix"; return 0; }
   return 1
 }

@@ -103,3 +103,7 @@ retain every assertion and public discovery ID.
 Delivery 8 retains isolation fences/coordinator in `sup/isolate.py` and moves
 helper bodies to `sup/isolate_parts/`. Public isolation test classes compose
 non-TestCase method domains with unchanged assertions and boundary checks.
+
+Delivery 9 separates `sup/watchdog_parts/` observations/publication from the
+original ordered detector entry and divides health invariants into
+`sup/health_parts/`, retaining public state, classes and CLI.

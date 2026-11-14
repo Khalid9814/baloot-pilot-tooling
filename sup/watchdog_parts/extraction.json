@@ -1,0 +1,87 @@
+{
+  "parent_commit": "dc2dc5c00ab89a430df25786a541e8e69327b10c",
+  "parent_sha256": "b10d20cda8306eff5adb1a40b9ffc316a1418b06c1afd85f5f4a9d2f6c472841",
+  "entry_sha256": "ce826984c10af168661fc367e84e88fb27a69b35e267fda40fa0b65d7dae35d2",
+  "functions": [
+    {
+      "name": "sh",
+      "module": "sup/watchdog_parts/observations.py",
+      "original_sha256": "b100b0ee073efe52510b768df6ae06d0dcf3f2393b3b97b87913652679167185",
+      "header": "def sh(cmd):\n",
+      "body_sha256": "420c8fba8e7aca99bde5b30bc3e5a23588e74a986d4cd5b1e9d8e465c8af260c",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='cmd')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "gh_status",
+      "module": "sup/watchdog_parts/observations.py",
+      "original_sha256": "de8df5a6bb89487c6477f97b77d4fc35c6a4878b866f4aa08cdd2ca993e87db0",
+      "header": "def gh_status():\n",
+      "body_sha256": "d056af5a6c758244a5ddcd72e009bcb48f49118820be01dd4894dadaa08c0d76",
+      "signature": "arguments(posonlyargs=[], args=[], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "gh_rows",
+      "module": "sup/watchdog_parts/observations.py",
+      "original_sha256": "3ab736dccc418f7e63188cce2b043954ee99c9ee7e5b071266655b1c2ce28cde",
+      "header": "def gh_rows(cmd, limit):\n",
+      "body_sha256": "27bc838f1cf3411c1576957c24565eb2a329d58036799df5281c0ceaf0533891",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='cmd'), arg(arg='limit')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "tail_lines",
+      "module": "sup/watchdog_parts/observations.py",
+      "original_sha256": "578a387e22be99fda566d3a65aa9a700777a16f65de804f1f9b98b78430bd117",
+      "header": "def tail_lines(path, limit, max_bytes=8*1024*1024):\n",
+      "body_sha256": "7aa7050c50a1773ecb163ee01073128b3dc5db0502ecc5baebc43cf0880f6218",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='path'), arg(arg='limit'), arg(arg='max_bytes')], kwonlyargs=[], kw_defaults=[], defaults=[BinOp(left=BinOp(left=Constant(value=8), op=Mult(), right=Constant(value=1024)), op=Mult(), right=Constant(value=1024))])"
+    },
+    {
+      "name": "capture_source",
+      "module": "sup/watchdog_parts/publication.py",
+      "original_sha256": "a24d92d202baddb41aa363d13a1a56393813b81583be8e0e20780a28f1b86b7a",
+      "header": "def capture_source():\n",
+      "body_sha256": "97ce4c3e224853a5306383197ee4e81440e362eedff3c10ce150fbb6abe3e5de",
+      "signature": "arguments(posonlyargs=[], args=[], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "publish",
+      "module": "sup/watchdog_parts/publication.py",
+      "original_sha256": "f70a0c64cc9fcba9c3849469101a6dab6d653e68206e7ae4db62c21e55046cc6",
+      "header": "def publish(final=False):\n",
+      "body_sha256": "4616c8ffc3eba2a08190b9425eb8c8b7fc56db5a70bc3464cfb375dad885e2e0",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='final')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=False)])"
+    },
+    {
+      "name": "deadline_signal",
+      "module": "sup/watchdog_parts/deadlines.py",
+      "original_sha256": "a4d761cab697a60fda0227d12a644390ba9c05bcf5a82c8c22793e6cc1c1667b",
+      "header": "def deadline_signal(signum, frame):\n",
+      "body_sha256": "fcadf2e82c3960c038136c2002703c44a1793d2975afb130120eccf1e2d4a3a6",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='signum'), arg(arg='frame')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "detector_failed",
+      "module": "sup/watchdog_parts/deadlines.py",
+      "original_sha256": "9dd787e4ac3aea557031c8803017b0a7a82db8d56b5649577b75f44c32ab7346",
+      "header": "def detector_failed(key, error):\n",
+      "body_sha256": "c76d555a5c7097d4f34ddc8b20ef95b99b09dc71b26325ea0b4cffcc14a6fd4e",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='key'), arg(arg='error')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "detector_completed",
+      "module": "sup/watchdog_parts/deadlines.py",
+      "original_sha256": "ba7290909309a627343d24c9101aa83b143605ff1a372f3fce0fe92b5fb1e4e4",
+      "header": "def detector_completed(key):\n",
+      "body_sha256": "71cb1e1c6654eec2f6ab04907992cc313241a0d3aa4f579ac95fe0e16d5fb3e5",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='key')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "cycling_detector",
+      "module": "sup/watchdog_parts/cycling.py",
+      "original_sha256": "5601b6180ff9ec423fc517a8f4959cdf526fcd04e174b9189853a7be90cbb30b",
+      "header": "def cycling_detector():\n",
+      "body_sha256": "008d359e6fd8547b96cdc744f09f5ceaa2209baffa7e01e1ef980196a0c3decd",
+      "signature": "arguments(posonlyargs=[], args=[], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    }
+  ]
+}

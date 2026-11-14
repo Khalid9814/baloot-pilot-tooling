@@ -302,4 +302,3 @@ if __name__=='__main__':
     os.environ['PYTHONPYCACHEPREFIX']='/dev/null'
     options=['-B','-X','pycache_prefix=/dev/null'] if entry.endswith('.py') else []
     os.execv(interpreter,[interpreter,*options,str(candidate),*sys.argv[3:]])
-

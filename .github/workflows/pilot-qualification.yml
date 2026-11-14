@@ -15,7 +15,7 @@ concurrency:
 jobs:
   qualification:
     name: Pilot selftest and E2E
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04 # Existing user namespaces; keep the mandatory isolation probe.
     timeout-minutes: 45
     env:
       PYTHONDONTWRITEBYTECODE: '1'

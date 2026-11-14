@@ -1,10 +1,5 @@
 [
   {
-    "path": "sup/cmdlink-worker.sh",
-    "base_blob": "63431ce8795a161bb8dff8147f8b1743fa777b12",
-    "count": 644
-  },
-  {
     "path": "sup/tests/e2e/run.py",
     "base_blob": "661eb4eda01e7b0623d75267f63fbd4f75f951bc",
     "count": 790

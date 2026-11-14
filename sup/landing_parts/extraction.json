@@ -1,7 +1,7 @@
 {
   "parent_commit": "bfb8c085629a008e0e0a37270e8cb162bba9d345",
   "parent_sha256": "22e42c10e50d5010f87532fa251805ea147ec96b443b994fd6f63c5de47216d7",
-  "entry_sha256": "b7dd50fd4e378e471a698be73964250accb6ef49bd3b7c19a2340a6796140708",
+  "entry_sha256": "a44ebf12b3213506820c2eb9a2cf9e11f1d95acf253ce15dabd098b6c696e5b2",
   "functions": [
     {
       "name": "digest",
@@ -81,7 +81,9 @@
       "original_sha256": "dbe2cebf781ea42857ddbf88d39ad65e02a814286b1b1e4fe434a1aca99e06e6",
       "header": "def check_companion_transition(tree, active):\n",
       "body_sha256": "affb53e4b85e4bfc82687e9c8a7f24f96ad68e99aa6a0e461b2e017c0de73f5d",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='tree'), arg(arg='active')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='tree'), arg(arg='active')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+      "context_fix_body_sha256": "bb6f6150b05077efb3965bba84e41b07d56fc1f3e99fc2b240bae016f47e1b8a",
+      "change": "Delivery 10 assembles the current digest-checked cmdlink payload closure for override bytes and expected/transition identities; emitted standalone worker matches pre-extraction bytes."
     },
     {
       "name": "assemble_candidate",
@@ -89,7 +91,9 @@
       "original_sha256": "87ba547a600f859ac34413b72313dc1b85566b68d8443a151f3b5b27d43ec3b3",
       "header": "def assemble_candidate(tree, dest):\n",
       "body_sha256": "e2cb68c2234d47095ff7f25496c739baf07e0ddc7bbcc612875cd966173083d4",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='tree'), arg(arg='dest')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='tree'), arg(arg='dest')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+      "context_fix_body_sha256": "371f9f1c6aa33219e249d7c35e4ee5f158799a2e51e04690ba7897f339bccc1a",
+      "change": "Delivery 10 assembles the current digest-checked cmdlink payload closure for override bytes and expected/transition identities; emitted standalone worker matches pre-extraction bytes."
     },
     {
       "name": "copy_candidate",
@@ -105,7 +109,9 @@
       "original_sha256": "025cde11286876211e876518eeafa8a2e07095fa60e3eab3251144c0e3aa515f",
       "header": "def _copy_candidate(tree, tools, dest):\n",
       "body_sha256": "f34c4bd5bc4eda5f4f5803c810271548273d15d8210472d9ecc72ac9904bc90e",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='tree'), arg(arg='tools'), arg(arg='dest')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='tree'), arg(arg='tools'), arg(arg='dest')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+      "context_fix_body_sha256": "709b234d2055962efac690945c9c19602c93f77476ba7c43883f4b690c7f2cea",
+      "change": "Delivery 10 assembles the current digest-checked cmdlink payload closure for override bytes and expected/transition identities; emitted standalone worker matches pre-extraction bytes."
     },
     {
       "name": "seal_candidate_identity",

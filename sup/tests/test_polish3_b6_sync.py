@@ -1,4 +1,5 @@
 """Adversarial transfer inputs and full state transfers in disposable host trees."""
+from sup.cmdlink.source import read_cmdlink
 import hashlib
 import io
 import json
@@ -17,7 +18,7 @@ class SyncBoundaries(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.script = SyncTests().fixture(self.root)
         self.remote = self.root/'remote'; self.local = self.root/'local'
-        self.code = SOURCE.read_text().split("AP3_SYNC_PY=$(cat <<'PY'\n",1)[1].split('\nPY\n)',1)[0]
+        self.code = read_cmdlink(SOURCE).split("AP3_SYNC_PY=$(cat <<'PY'\n",1)[1].split('\nPY\n)',1)[0]
         self.archive = self.root/'code.tar'
         self.target = self.local/'baloot-autopilot3/prep.sh'
         self.target.write_text('original destination')

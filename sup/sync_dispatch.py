@@ -39,7 +39,8 @@ def dispatch(command):
             if os.path.exists(name):os.unlink(name)
         return 0
     if words[:2]==['python3','-c']:
-        source=(pilot/'sup/cmdlink-worker.sh').read_text()
+        from cmdlink.source import read_cmdlink
+        source=read_cmdlink(pilot/'sup/cmdlink-worker.sh')
         payloads=[source.split(name+"=$(cat <<'PY'\n",1)[1].split('\nPY\n)',1)[0]
                   for name in ('AP3_SYNC_PY','AP3_CAPACITY_PY')]
         if words[2] in payloads:

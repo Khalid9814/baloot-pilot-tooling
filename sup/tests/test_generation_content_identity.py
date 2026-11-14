@@ -1,4 +1,5 @@
 """F09: mutable metadata cannot certify different bytes as the old generation."""
+from sup.cmdlink.source import read_cmdlink
 import hashlib
 import json
 from pathlib import Path
@@ -75,7 +76,7 @@ class GenerationContentIdentity(unittest.TestCase):
         for name in ('devtools','conductor','localci'):(root/'codex-tasks'/name).mkdir(parents=True,exist_ok=True)
         (root/'codex-tasks/heavy.sh').write_text('echo gate')
         payload,commit,modes,types=code.source_payload(root,commit='a'*40)
-        script=(Path(code.__file__).parent/'cmdlink-worker.sh').read_text().split("AP3_SYNC_PY=$(cat <<'PY'\n",1)[1].split("mode, root =",1)[0]
+        script=read_cmdlink(Path(code.__file__).parent/'cmdlink-worker.sh').split("AP3_SYNC_PY=$(cat <<'PY'\n",1)[1].split("mode, root =",1)[0]
         ns={};exec(compile(script,'wire-inventory','exec'),ns)
         wire={p.relative_to(root).as_posix() for p in ns['inventory'](root)}
         self.assertEqual(wire,set(payload))

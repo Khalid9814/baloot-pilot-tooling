@@ -144,7 +144,7 @@ def check_companion_transition(_module_context, /, tree, active):
     # Preserve the reviewed override effect too; no hidden first-import changes.
     for source,target in _module_context['COMPANION_OVERRIDES'].items():
         path=tree/source
-        if path.is_file() and dict(sha256=_module_context['digest'](path.read_bytes()),executable=bool(path.stat().st_mode & 0o111))!=manifest['files'][target]:
+        if path.is_file() and dict(sha256=_module_context['digest'](_module_context['companion_override_bytes'](path)),executable=bool(path.stat().st_mode & 0o111))!=manifest['files'][target]:
             raise ValueError('first companion landing changes reviewed override: '+target)
     return dict(observed,mode='reviewed-archive-removal',
                 companion_inventory_sha256=_module_context['digest'](_module_context['encoded'](manifest['files'])),removed_members=len(removed))

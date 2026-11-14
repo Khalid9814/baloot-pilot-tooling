@@ -600,3 +600,13 @@ jobs to bypass review. Older jobs missing admission epoch/context are held rathe
 marker and exact body before posting, including lost responses. Closed/merged branch PRs are held with an alert.
 Non-plan unqueued commit failures retain a task-labelled patch and ESCALATE instead of producing the unused shared
 roadmap patch. Remedy budget exhaustion also writes a per-slice/remedy ESCALATE record.
+
+## Generation identity format 2 (F09)
+
+New materializations bind the source bytes and modes, deterministic host path rewrites,
+installed tree, and runtime aliases to the generation identity. The current pointer
+also pins the immutable manifest bytes. Mutable version 1 generations are refused;
+run a fresh source sync/materialization to produce a format 2 generation before
+starting a worker. Existing generation directories remain intact for investigation;
+no legacy directory is resealed or overwritten. This source repair does not qualify
+a deployment or authorize resuming the paused pilot.

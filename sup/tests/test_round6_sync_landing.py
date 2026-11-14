@@ -64,7 +64,9 @@ class WorkerMaterialize(unittest.TestCase):
             for name in (*code.COMPANION_RUNTIME,*code.COMPANION_OUTPUT_DIRS):
                 self.assertEqual((gen/'codex-tasks'/name).readlink(),root/'codex-tasks'/name)
             self.assertEqual(code.pinned(root),gen)
+            (gen/'baloot-autopilot3').chmod(0o755)
             link=gen/'baloot-autopilot3/baloot-state';link.unlink();link.symlink_to(root/'foreign-state')
+            (gen/'baloot-autopilot3').chmod(0o555)
             with self.assertRaisesRegex(ValueError,'corrupted'):code.pinned(root)
 
     def test_worker_enable_pins_both_prep_and_governor(self):

@@ -40,122 +40,11 @@ def hello(host):
     return b'\x16\x03\x01' + len(handshake).to_bytes(2, 'big') + handshake
 
 
-class PolicyTests(unittest.TestCase):
-    def test_exact_hosts_only(self):
-        for value in ['evil.github.com:443', 'github.com.evil.test:443',
-                      'github.com:80', '127.0.0.1:443', 'github.com:443@evil.test',
-                      'github.com.:443', 'GITHUB.COM:0443', '[::1]:443']:
-            with self.subTest(value=value), self.assertRaises(ValueError):
-                authority(value, TASK_HOSTS)
-        self.assertEqual(authority('GITHUB.COM:443', TASK_HOSTS), 'github.com')
+from sup.tests.support.isolation.policy import PolicyMethods
 
-    def test_position_cannot_reach_github(self):
-        with self.assertRaises(ValueError):
-            authority('api.github.com:443', POSITION_HOSTS)
-        self.assertEqual(authority('pub.dev:443', POSITION_HOSTS), 'pub.dev')
 
-    def test_private_dns_denied(self):
-        for address in ('127.0.0.1', '10.0.0.1', '169.254.169.254', '::1', '192.168.1.1'):
-            with patch('socket.getaddrinfo', return_value=[(2, 1, 6, '', (address, 443))]):
-                with self.subTest(address=address), self.assertRaises(ValueError):
-                    public_addresses('github.com')
-
-    def test_mixed_dns_denied(self):
-        with patch('socket.getaddrinfo', return_value=[(2,1,6,'',('8.8.8.8',443)),
-                                                       (2,1,6,'',('127.0.0.1',443))]):
-            with self.assertRaises(ValueError):
-                public_addresses('github.com')
-
-    def test_mount_and_environment_boundary(self):
-        config = fixture_config(Path('/fixture'))
-        cmd = sandbox(config, '/transport/socket', '/transport/result', ['-'])
-        self.assertEqual(cmd[1:1+len(BWRAP_FLAGS)], list(BWRAP_FLAGS))
-        self.assertIn('--unshare-user', BWRAP_FLAGS)
-        self.assertIn('--disable-userns', BWRAP_FLAGS)
-        self.assertIn('--clearenv', cmd)
-        self.assertNotIn('--share-net', cmd)
-        binds = [cmd[i+1:i+3] for i,x in enumerate(cmd) if x in ('--bind','--ro-bind')]
-        self.assertNotIn(['/','/'], binds)
-        self.assertNotIn(['/home/agent','/home/agent'], binds)
-        for login in config['login']:
-            i = cmd.index(login)
-            self.assertEqual(cmd[i-1], '--ro-bind')
-            self.assertEqual(cmd[i+1],config['codex_home']+'/'+Path(login).name)
-        self.assertFalse(visible('/home/agent/.ssh/id_ed25519', config))
-        self.assertFalse(visible('/home/agent/Downloads/candidate.md', config))
-        self.assertFalse(visible('/fixture/task_neighbor/candidate.md', config))
-        self.assertTrue(visible('/fixture/task/inputs.md', config))
-        self.assertTrue(visible('/cache/npm/package', config))
-
-    def test_private_mounts_and_exact_skeleton(self):
-        config=fixture_config(Path('/home/agent/work/isolated'))
-        self.assertIn('/home/agent/work',config['skeleton_dirs'])
-        self.assertTrue(visible('/home/agent/work',config))
-        self.assertTrue(visible(config['codex_home']+'/models_cache.json',config))
-        self.assertFalse(visible('/home/agent/.codex/models_cache.json',config))
-        self.assertFalse(visible('/home/agent/.codex/auth.json',config))
-        self.assertFalse(visible('/home/agent/work/decoy.md',config))
-        cmd=sandbox(config,'/socket','/result',[])
-        self.assertIn(config['codex_home'],cmd)
-        self.assertTrue(any(m['kind']=='tmpfs' and m['target']=='/run' for m in config['mounts']))
-        config['skeleton_dirs'].append('/outside')
-        with self.assertRaises(ValueError):sandbox(config,'/socket','/result',[])
-
-    def test_marker_binds_regular_transport_file(self):
-        cmd=sandbox(fixture_config(Path('/fixture')), '/transport/socket', '/transport/result', [])
-        i=cmd.index('/run/iso-agent-start')
-        self.assertEqual(cmd[i-2:i], ['--ro-bind','/transport/empty-start-marker'])
-
-    def test_preflight_uses_production_namespace_flags(self):
-        with tempfile.TemporaryDirectory() as tmp, patch('subprocess.run') as run:
-            run.return_value.returncode = 0
-            run.return_value.stderr = b''
-            isolate.preflight(Path(tmp))
-            flags = run.call_args_list[-1].args[0]
-            self.assertEqual(flags[1:1+len(BWRAP_FLAGS)], list(BWRAP_FLAGS))
-
-    def test_inner_sandbox_disabled_only_by_outer_launcher(self):
-        for flag in ('-s', '--sandbox'):
-            original=['-m','model',flag,'read-only','-']
-            args, requested=outer_arguments(original)
-            self.assertEqual(original,['-m','model',flag,'read-only','-'])
-            self.assertEqual(requested,'read-only')
-            self.assertEqual(args,['-m','model','-','-s','danger-full-access'])
-            cmd=sandbox(fixture_config(Path('/fixture')),'/socket','/result',original)
-            self.assertEqual(cmd[-2:],['-s','danger-full-access'])
-            self.assertNotIn('read-only',cmd)
-            self.assertIn('--json',cmd)
-
-    def test_dependency_aliases_readonly(self):
-        config = fixture_config(Path('/fixture'))
-        config['dependency_trees'] = ['/fixture/task/node_modules']
-        config.update(surface(config))
-        cmd = sandbox(config, '/socket', '/result', [])
-        i = cmd.index('/fixture/task/node_modules')
-        self.assertEqual(cmd[i-1], '--ro-bind')
-
-    def test_old_grants_not_forwarded(self):
-        cwd, out, args = isolate.command_options(['codex','exec','--add-dir','/home/agent',
-            '-c','mcp_servers.bad.command="gh"','-c','model_reasoning_effort=medium',
-            '-C','/task','-o','/answer','--skip-git-repo-check','-'])
-        self.assertEqual((cwd,out),('/task','/answer'))
-        self.assertNotIn('/home/agent',args)
-        self.assertFalse(any('mcp_servers' in v for v in args))
-        self.assertIn('model_reasoning_effort=medium',args)
-
-    def test_position_rejects_inline_prompt(self):
-        with self.assertRaises(ValueError):
-            isolate.command_options(['codex','exec','-C','/task','candidate contents'],position=True)
-
-    def test_position_mount_is_readonly(self):
-        config=fixture_config(Path('/fixture'));config['profile']='position';config.update(surface(config))
-        cmd=sandbox(config,'/socket','/result',['-'])
-        i=cmd.index(config['cwd']);self.assertEqual(cmd[i-1],'--ro-bind')
-
-    def test_unknown_option_fails_closed(self):
-        with self.assertRaises(ValueError):
-            isolate.command_options(['codex','exec','--remote','unix:///host','-C','/task'])
-
+class PolicyTests(PolicyMethods, unittest.TestCase):
+    _test_api = sys.modules[__name__]
     def test_tls_sni_decoded_without_payload_logging(self):
         class Input:
             def __init__(self): self.stream = io.BytesIO(hello('registry.npmjs.org'))
@@ -254,7 +143,16 @@ class TLSParserEdgeTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.parse(self.extensions(unknown+ext+unknown))
 
 
-class EvidenceTests(unittest.TestCase):
+from sup.tests.support.isolation.evidence_paths import EvidencePathsMethods
+from sup.tests.support.isolation.evidence_integrity import EvidenceIntegrityMethods
+
+
+class EvidenceTests(EvidencePathsMethods, EvidenceIntegrityMethods, unittest.TestCase):
+    _test_api = sys.modules[__name__]
+    PIPE_REOPEN = ('1794395210.387453 openat(AT_FDCWD</home/khalid/work/iso-qual-claude-r2/task>, '
+                   '"/dev/fd/63", O_RDONLY) = 3<pipe:[2087110197]>')
+    EXITING_THREAD = ('1794395148.340800 ???( <unfinished ...>\n'
+                      '1794395148.340986 +++ exited with 0 +++\n')
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory(); self.root=Path(self.tmp.name)
         self.config=fixture_config(self.root)
@@ -280,230 +178,12 @@ class EvidenceTests(unittest.TestCase):
     def add_trace_line(self, line):
         self.trace.write_text(self.trace.read_text().replace('4.000 +++',line+'\n4.000 +++'))
 
-    def test_escaped_successful_path_cannot_hide_escape(self):
-        self.add_trace_line(r'3.100 openat(AT_FDCWD, "x", O_RDONLY) = 3<\x2fhome\x2fagent\x2foutside>')
-        self.reseal()
-        with self.assertRaisesRegex(ValueError,'escaped'):verify(self.root)
 
-    def test_relative_dirfd_failure_logged_without_host_resolution(self):
-        self.add_trace_line('3.100 openat(4</outside>, "decoy.md", O_RDONLY) = -1 ENOENT (No such file)')
-        events,complete=access_events(self.root,self.config,'prove')
-        row=next(e for e in events if e['time']=='3.100')
-        self.assertEqual(row['path'],'/outside/decoy.md');self.assertTrue(row['would_deny'])
-        self.assertFalse(row['opened']);self.assertTrue(complete)
-
-    # P2-10: verbatim shell-command reopen from Claude's round-2 raw trace.
-    PIPE_REOPEN = ('1794395210.387453 openat(AT_FDCWD</home/khalid/work/iso-qual-claude-r2/task>, '
-                   '"/dev/fd/63", O_RDONLY) = 3<pipe:[2087110197]>')
-
-    def test_review_pipe_reopen_is_an_inherited_object(self):
-        self.add_trace_line(self.PIPE_REOPEN)
-        events, complete = access_events(self.root, self.config, 'prove')
-        row = next(e for e in events if e['raw'] == self.PIPE_REOPEN)
-        self.assertTrue(complete)
-        self.assertTrue(row['opened'])
-        self.assertEqual(row['inherited_object'], 'pipe:[2087110197]')
-        self.assertIsNone(row['path'])
-        self.assertFalse(row['would_deny'])
-        self.reseal(); verify(self.root)
-
-    def test_fd_reopen_accepts_only_known_inherited_objects(self):
-        original = self.trace.read_text()
-        for path in ('/dev/fd/63', '/proc/self/fd/63'):
-            for obj in ('pipe:[2087110197]', 'socket:[2087110197]', 'anon_inode:[eventpoll]'):
-                with self.subTest(path=path, obj=obj):
-                    self.trace.write_text(original)
-                    self.add_trace_line(self.PIPE_REOPEN.replace('/dev/fd/63', path).replace('pipe:[2087110197]', obj))
-                    self.reseal(); verify(self.root)
-
-    def test_fd_reopen_to_outside_file_still_refuses(self):
-        original = self.trace.read_text()
-        for path in ('/dev/fd/63', '/proc/self/fd/63'):
-            with self.subTest(path=path):
-                self.trace.write_text(original)
-                line = self.PIPE_REOPEN.replace('/dev/fd/63', path).replace('pipe:[2087110197]', '/outside/decoy')
-                self.add_trace_line(line)
-                events, complete = access_events(self.root, self.config, 'prove')
-                row = next(e for e in events if e['raw'] == line)
-                self.assertTrue(complete)
-                self.assertEqual(row['path'], '/outside/decoy')
-                self.assertTrue(row['opened'] and row['would_deny'])
-                self.reseal()
-                with self.assertRaisesRegex(ValueError, 'escaped'): verify(self.root)
-
-    def test_nonpath_open_annotation_never_gets_general_exemption(self):
-        original = self.trace.read_text()
-        for path, obj in (('/tmp/x', 'pipe:[2087110197]'),
-                          ('/dev/fd/not-a-number', 'pipe:[2087110197]'),
-                          ('/proc/self/fd/63/extra', 'socket:[2087110197]'),
-                          ('/dev/fd/63', 'pipe:[not-an-inode]'),
-                          ('/dev/fd/63', 'unknown:[2087110197]')):
-            with self.subTest(path=path, obj=obj):
-                self.trace.write_text(original)
-                self.add_trace_line(self.PIPE_REOPEN.replace('/dev/fd/63', path).replace('pipe:[2087110197]', obj))
-                self.reseal()
-                with self.assertRaises(ValueError): verify(self.root)
-
-    def test_ambiguous_success_and_unfinished_forms_never_certify(self):
-        original=self.trace.read_text()
-        for line in ['3.100 openat(AT_FDCWD, "x", O_RDONLY) = 3',
-                     '3.100 openat(AT_FDCWD, "x", O_RDONLY <unfinished ...>',
-                     '3.100 <... openat resumed> ) = 3</outside/decoy>',
-                     '3.100 openat(AT_FDCWD, 0xbad, O_RDONLY) = ???']:
-            self.trace.write_text(original);self.add_trace_line(line);self.reseal()
-            with self.subTest(line=line),self.assertRaises(ValueError):verify(self.root)
-
-    # P2-11: verbatim final lines of the review's trace.2638214.
-    EXITING_THREAD = ('1794395148.340800 ???( <unfinished ...>\n'
-                      '1794395148.340986 +++ exited with 0 +++\n')
-
-    def test_review_terminal_unknown_syscall_at_clean_exit_verifies(self):
-        child = self.root / 'trace.124'
-        child.write_text(self.EXITING_THREAD)
-        self.assertTrue(trace_complete(child))
-        self.reseal(); verify(self.root)
-
-    def test_terminal_unknown_syscall_exception_is_exact(self):
-        child = self.root / 'trace.124'
-        cases = [self.EXITING_THREAD[:-1],
-                 self.EXITING_THREAD.splitlines()[0] + '\n',
-                 self.EXITING_THREAD.replace('exited with 0', 'exited with 1'),
-                 self.EXITING_THREAD.replace('exited with 0', 'killed by SIGKILL'),
-                 self.EXITING_THREAD + '1794395148.341000 +++ exited with 0 +++\n',
-                 self.EXITING_THREAD.replace('???(', '???(0,'),
-                 self.EXITING_THREAD.replace('1794395148.340800 ', ''),
-                 self.EXITING_THREAD.replace('1794395148.340986 ', ''),
-                 self.EXITING_THREAD.replace('<unfinished ...>', '<unfinished ...> extra'),
-                 self.EXITING_THREAD.replace('\n1794395148.340986', '\n\n1794395148.340986'),
-                 '1794395148.340700 ???\n' + self.EXITING_THREAD,
-                 '1794395148.340700 <... openat resumed> ) = 3</outside>\n' + self.EXITING_THREAD,
-                 'strace: detached\n' + self.EXITING_THREAD]
-        for data in cases:
-            with self.subTest(data=data):
-                child.write_text(data)
-                self.assertFalse(trace_complete(child))
-                self.reseal()
-                with self.assertRaises(ValueError): verify(self.root)
-
-    def test_unfinished_open_and_connect_remain_incomplete_attempts(self):
-        child = self.root / 'trace.124'
-        for line, syscall in [
-                ('1794395148.340700 openat(AT_FDCWD</task>, "/outside/decoy", O_RDONLY <unfinished ...>', 'openat'),
-                ('1794395148.340700 connect(3<socket:[123]>, {sa_family=AF_INET, sin_port=htons(443), sin_addr=inet_addr("8.8.8.8")}, 16 <unfinished ...>', 'connect')]:
-            with self.subTest(syscall=syscall):
-                child.write_text(line + '\n' + self.EXITING_THREAD)
-                events, complete = access_events(self.root, self.config, 'prove')
-                self.assertFalse(complete)
-                row = next(e for e in events if e['raw'] == line)
-                self.assertEqual(row['syscall'], syscall)
-                self.assertTrue(row['would_deny'])
-                self.assertFalse(row.get('opened', row.get('connected')))
-                if syscall == 'openat': self.assertEqual(row['path'], '/outside/decoy')
-                self.reseal()
-                with self.assertRaises(ValueError): verify(self.root)
-
-    def test_private_tmpfs_and_skeleton_opens_verify(self):
-        self.add_trace_line('3.100 openat(AT_FDCWD, "'+self.config['codex_home']+'/cache", O_CREAT|O_RDWR) = 3<'+self.config['codex_home']+'/cache>')
-        self.add_trace_line('3.200 openat(AT_FDCWD, "/home/agent", O_DIRECTORY) = 3</home/agent>')
-        self.reseal();verify(self.root)
-
-    def test_missing_and_malformed_command_evidence_refuses(self):
-        p=self.root/'commands.json'
-        for value in [dict(version=1,agent_failed=False,commands=[dict(exit_code=True,status='completed')]),
-                      dict(version=1,agent_failed=True,commands=[]),{}]:
-            p.write_text(json.dumps(value));self.reseal()
-            with self.assertRaises((ValueError,KeyError)):verify(self.root)
-        p.unlink();self.reseal()
-        with self.assertRaises(OSError):verify(self.root)
-
-    def test_cli_zero_with_every_shell_command_failed_refuses(self):
-        (self.root/'commands.json').write_text(json.dumps(dict(version=1,agent_failed=False,
-            commands=[dict(exit_code=1,status='failed')]*6)))
-        self.reseal()
-        with self.assertRaisesRegex(ValueError,'every shell command failed'):verify(self.root)
-
-    def test_mixed_success_and_failed_probes_can_verify(self):
-        (self.root/'commands.json').write_text(json.dumps(dict(version=1,agent_failed=False,
-            commands=[dict(exit_code=0,status='completed'),dict(exit_code=2,status='failed')])))
-        self.reseal();verify(self.root)
-
-    def test_json_command_evidence_split_frames(self):
-        collector=isolate.CommandEvidence()
-        line=json.dumps(dict(type='item.completed',item=dict(type='command_execution',exit_code=1,status='failed'))).encode()+b'\n'
-        for byte in line:collector.feed(bytes([byte]))
-        self.assertEqual(collector.finish()['commands'],[dict(exit_code=1,status='failed')])
-        collector.feed(b'{')
-        with self.assertRaises(ValueError):collector.finish()
-        with self.assertRaises(ValueError):isolate.CommandEvidence().feed(b'not-json\n')
-
-    def test_complete_run_verifies(self):self.assertEqual(verify(self.root)['run_id'],'test-run')
-
-    def test_actual_forbidden_attempt_logged(self):
-        events,_=access_events(self.root,self.config,'prove')
-        candidate=[r for r in events if 'candidate-packet.md' in (r.get('path') or '')]
-        self.assertEqual(len(candidate),1)
-        self.assertTrue(candidate[0]['would_deny'])
-        self.assertFalse(candidate[0]['opened'])
-
-    def test_textual_mention_not_access(self):
-        self.trace.write_text(self.trace.read_text().replace('4.000 +++',
-            '3.500 clone(child_stack=NULL, flags=SIGCHLD) = 0\n4.000 +++'))
-        # Prompt/argv/echo text is never traced; only open and connect syscalls count.
-        events,_=access_events(self.root,self.config,'prove')
-        self.assertEqual(len(events),3)
-
-    def test_truncated_raw_log_refused(self):
-        self.trace.write_text(self.trace.read_text()[:-5])
-        with self.assertRaises(ValueError):verify(self.root)
-
-    def test_truncated_before_seal_refused(self):
-        self.trace.write_text(self.trace.read_text().split('4.000')[0])
-        self.reseal()
-        with self.assertRaises(ValueError):verify(self.root)
-
-    def test_later_start_marker_cannot_hide_an_open(self):
-        self.trace.write_text(self.trace.read_text().replace('4.000 +++',
-            '3.500 openat(AT_FDCWD, "/run/iso-agent-start", O_RDONLY) = 3</run/iso-agent-start>\n4.000 +++'))
-        events,_=access_events(self.root,self.config,'prove')
-        self.assertTrue(any('candidate-packet.md' in (e.get('path') or '') for e in events))
-
-    def test_untraced_clone_refused(self):
-        self.trace.write_text(self.trace.read_text().replace('4.000 +++',
-            '3.500 clone(child_stack=NULL, flags=CLONE_UNTRACED|SIGCHLD) = 0\n4.000 +++'))
-        self.reseal()
-        with self.assertRaises(ValueError):verify(self.root)
-
-    def test_successful_forbidden_open_refused(self):
-        self.trace.write_text(self.trace.read_text().replace(
-            '= -1 ENOENT (No such file)', '= 3</home/agent/elsewhere/candidate-packet.md>'))
-        self.reseal()
-        with self.assertRaises(ValueError):verify(self.root)
-
-    def test_missing_child_exit_refused(self):
-        (self.root/'trace.124').write_text('3.000 openat(AT_FDCWD, "/tmp/x", O_RDONLY) = -1 ENOENT\n')
-        self.reseal()
-        with self.assertRaises(ValueError):verify(self.root)
-
-    def test_config_tamper_refused(self):
-        self.config['hosts'].append('evil.test')
-        (self.root/'config.json').write_text(json.dumps(self.config))
-        with self.assertRaises(ValueError):verify(self.root)
-
-    def test_proxy_missing_complete_marker_refused(self):
-        p=self.root/'proxy.jsonl';p.write_text(p.read_text().splitlines()[0]+'\n')
-        self.reseal()
-        with self.assertRaises(ValueError):verify(self.root)
-
-    def test_shadow_never_proves_isolation(self):
-        seal(self.root,self.config,'test-run','shadow',0,True)
-        with self.assertRaises(ValueError):verify(self.root)
-
-    def test_uninventoried_evidence_refused(self):
-        (self.root/'trace.999').write_text('1.000 +++ exited with 0 +++\n')
-        with self.assertRaises(ValueError):verify(self.root)
+from sup.tests.support.isolation.runtime import RuntimeMethods
 
 
-class RuntimeTests(unittest.TestCase):
+class RuntimeTests(RuntimeMethods, unittest.TestCase):
+    _test_api = sys.modules[__name__]
     def invoke(self,mode,preflight='blocked by host'):
         temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup)
         root=Path(temp.name);state=root/'state';state.mkdir()
@@ -520,77 +200,11 @@ class RuntimeTests(unittest.TestCase):
             rc=isolate.main()
         return rc,state,original if mode=='off' else guard,launch,command
 
-    def test_enforce_cannot_fall_back(self):
-        rc,state,original,launch,_=self.invoke('enforce')
-        self.assertEqual(rc,125);original.assert_not_called();launch.assert_not_called()
-        self.assertEqual(len(list(state.glob('ESCALATE-isolation-*'))),1)
-        receipt=json.loads(next(state.glob('isolation/*/receipt.json')).read_text())
-        self.assertFalse(receipt['launcher_complete'])
+from sup.tests.support.isolation.publication import PublicationMethods
 
-    def test_ordinary_task_failure_has_no_isolation_escalation(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root=Path(tmp);(root/'isolation-mode').write_text('enforce')
-            cfg=fixture_config(root)
-            with patch.object(isolate,'STATE',root),patch.object(sys,'argv',['isolate.py','--','codex','exec','-C',str(root/'task'),'-']), \
-                 patch.object(isolate,'configuration',return_value=cfg), \
-                 patch.object(isolate,'preflight',side_effect=isolate.TaskFailed('ordinary task failure',7)), \
-                 patch('subprocess.call') as original, patch('subprocess.Popen') as launch, \
-                 contextlib.redirect_stderr(io.StringIO()):
-                self.assertEqual(isolate.main(),7)
-            self.assertFalse(list(root.glob('ESCALATE-*')))
-            self.assertFalse(json.loads(next(root.glob('isolation/*/receipt.json')).read_text())['launcher_complete'])
-            original.assert_not_called();launch.assert_not_called()
 
-    def test_shadow_keeps_exact_original_command(self):
-        rc,state,original,launch,command=self.invoke('shadow')
-        self.assertEqual(rc,0);original.assert_called_once_with(command,shadow=True);launch.assert_not_called()
-        receipt=json.loads(next(state.glob('isolation/*/receipt.json')).read_text())
-        self.assertFalse(receipt['launcher_complete'])
-        self.assertFalse(list(state.glob('ESCALATE-*')))
-
-    def test_shadow_option_error_still_runs_original_once(self):
-        temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup)
-        root=Path(temp.name);(root/'isolation-mode').write_text('shadow')
-        command=['codex','exec','--new-future-option','-C','/task']
-        with patch.object(isolate,'STATE',root),patch.object(sys,'argv',['isolate.py','--',*command]),\
-             patch.object(isolate,'guarded_popen') as original,\
-             contextlib.redirect_stderr(io.StringIO()):
-            original.return_value.wait.return_value=7;original.return_value.control_fd=None
-            self.assertEqual(isolate.main(),7)
-        original.assert_called_once_with(command,shadow=True)
-        self.assertFalse(list(root.glob('ESCALATE-*')))
-
-    def test_off_keeps_exact_original_command(self):
-        rc,state,original,launch,command=self.invoke('off')
-        self.assertEqual(rc,0);original.assert_called_once_with(command,env=isolate.descendant_environment());launch.assert_not_called()
-        self.assertFalse((state/'isolation').exists())
-
-    def test_invalid_mode_denies(self):
-        rc,state,original,launch,_=self.invoke('enfore')
-        self.assertEqual(rc,125);original.assert_not_called();launch.assert_not_called()
-
-    def test_missing_or_empty_mode_never_runs(self):
-        for mode in (None,'','prove','SHADOW'):
-            rc,state,original,launch,_=self.invoke(mode)
-            self.assertEqual(rc,125);original.assert_not_called();launch.assert_not_called()
-
-    def test_prove_cannot_override_missing_mode(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.object(isolate,'STATE',Path(tmp)), \
-             patch.object(sys,'argv',['isolate.py','--prove','--','codex','exec','-C','/task','-']), \
-             patch('subprocess.call') as original, patch('subprocess.Popen') as launch, \
-             contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(isolate.main(),125)
-            original.assert_not_called();launch.assert_not_called()
-
-    def test_all_pilot_launch_sites_are_wrapped(self):
-        for name in ('prep.sh','baloot.sh','autopilot.sh','sup/packet-dryrun.sh'):
-            for line in (read_prep(SUP.parent/name) if name == 'prep.sh' else read_shell(SUP.parent/name)).splitlines():
-                if 'codex exec' in line and not line.lstrip().startswith('#'):
-                    # F050: the real dry-run launcher quotes its absolute path.
-                    self.assertRegex(line,r'sup/isolate\.py[\"]? --flow ')
-                    self.assertIn(' -- codex exec',line)
-
-class PublicationFlowTests(unittest.TestCase):
+class PublicationFlowTests(PublicationMethods, unittest.TestCase):
+    _test_api = sys.modules[__name__]
     def invoke(self, command_codes, cli_code=0, malformed=False):
         import subprocess
         with tempfile.TemporaryDirectory() as tmp:
@@ -634,34 +248,6 @@ class PublicationFlowTests(unittest.TestCase):
             receipt=json.loads((evidence/'receipt.json').read_text())
             if rc==0:verify(evidence)
             return rc,output.read_text() if output.exists() else None,len(list(state.glob('ESCALATE-*'))),receipt
-
-    def test_enforce_json_command_output_stays_out_of_caller_log(self):
-        rc, answer, _, receipt = self.invoke([0])
-        self.assertEqual(rc, 0)
-        self.assertEqual(answer, 'verified fixture answer')
-        self.assertTrue(receipt['launcher_complete'])
-        self.assertEqual(self.caller_stdout, b'')
-        self.assertIn(b'CLI diagnostic fixture', self.caller_stderr)
-        self.assertNotIn(b'private command output fixture', self.caller_stderr)
-
-    def test_full_success_publishes_only_verified_answer(self):
-        rc,answer,escalations,receipt=self.invoke([0,2,1])
-        self.assertEqual(rc,0);self.assertEqual(answer,'verified fixture answer')
-        self.assertEqual(escalations,0);self.assertTrue(receipt['launcher_complete'])
-
-    def test_cli_zero_all_commands_failed_withholds_answer_without_isolation_alert(self):
-        rc,answer,escalations,receipt=self.invoke([1]*6)
-        self.assertEqual(rc,1);self.assertIsNone(answer);self.assertEqual(escalations,0)
-        self.assertTrue(receipt['launcher_complete'])
-
-    def test_nonzero_cli_is_task_failure_not_isolation_alert(self):
-        rc,answer,escalations,receipt=self.invoke([0],7)
-        self.assertEqual(rc,7);self.assertIsNone(answer);self.assertEqual(escalations,0)
-        self.assertTrue(receipt['launcher_complete']);self.assertEqual(receipt['exit_code'],7)
-
-    def test_malformed_exit_evidence_withholds_answer_and_escalates(self):
-        rc,answer,escalations,receipt=self.invoke([0],malformed=True)
-        self.assertEqual(rc,125);self.assertIsNone(answer);self.assertEqual(escalations,1)
 
 
 class GuardianTests(unittest.TestCase):

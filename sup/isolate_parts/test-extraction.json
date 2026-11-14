@@ -1,0 +1,400 @@
+{
+  "parent_commit": "eefbc16850635845c68688bc7282c201425e1842",
+  "units": [
+    {
+      "path": "sup/tests/test_isolation.py",
+      "class_name": "PolicyTests",
+      "api_name": "_test_api",
+      "parent_sha256": "6fb2e1e3229ebb24827d5c9795407fe917f28a0d38fac1b7b37eece5ca4d6df9",
+      "entry_sha256": "4bb4aa3674c599d940da357a51078873e5b76fd984ed32b007074ee4e27896ad",
+      "methods": [
+        {
+          "name": "test_exact_hosts_only",
+          "module": "sup/tests/support/isolation/policy.py",
+          "sha256": "88d2811613a09919dc129e5208158ab456cdbba5586beceb6261571e7f037e4c",
+          "ast_sha256": "855a04fb85a637c3c170fa646bce679e1b2eafd09aea742ddcf11504a2851d24"
+        },
+        {
+          "name": "test_position_cannot_reach_github",
+          "module": "sup/tests/support/isolation/policy.py",
+          "sha256": "6300d72e47fb74e04279eaf11d21a5a6f0c17a501582c188c203ad87ae554797",
+          "ast_sha256": "5e1de3021b762fef1c1febaba33c76bba42591b233547ef3283bb3b4270861ee"
+        },
+        {
+          "name": "test_private_dns_denied",
+          "module": "sup/tests/support/isolation/policy.py",
+          "sha256": "d364d4ec33cf256cbe1600a56a1bae9f3157c793571959d2de0f17b7085d9539",
+          "ast_sha256": "001549a6e635f00cffe136b274319c046bc2cab7449316243a1db7e0dabcb069"
+        },
+        {
+          "name": "test_mixed_dns_denied",
+          "module": "sup/tests/support/isolation/policy.py",
+          "sha256": "e2d6b7b2427fc21404132bc304cfbe9b6e2a1fd2c69aae264c8f7ba7af4500fd",
+          "ast_sha256": "b816db8852bdd9b6128172d025f66ba1a6748e480c59ee3f3e8c0ecc80c3ceaf"
+        },
+        {
+          "name": "test_mount_and_environment_boundary",
+          "module": "sup/tests/support/isolation/policy.py",
+          "sha256": "67dc20046a4d02fb0324f689f37234820c735ac503ccfe83d858c34c6c2955aa",
+          "ast_sha256": "bfd6cbf95d11951dd573c080ae2ebfb9377fe3f640b810a4bee39994709f0a88"
+        },
+        {
+          "name": "test_private_mounts_and_exact_skeleton",
+          "module": "sup/tests/support/isolation/policy.py",
+          "sha256": "a2c0d1c2ddd6119346ad73d2756a73b676af3d71260eac4432b765dd325e49ea",
+          "ast_sha256": "3779e133fef7c1d2c8ce722f2ac7ad91ff1ef87a24accd508e23e7630c6850a3"
+        },
+        {
+          "name": "test_marker_binds_regular_transport_file",
+          "module": "sup/tests/support/isolation/policy.py",
+          "sha256": "e0bacefb0eeed2067a98a47b9b9b7347fdb812bd0df0660e2149386e7c0d095f",
+          "ast_sha256": "308dd7e50bcd0262c99a194396b59e0d3d20a5c5df2ed8c153d43dfce1199f37"
+        },
+        {
+          "name": "test_preflight_uses_production_namespace_flags",
+          "module": "sup/tests/support/isolation/policy.py",
+          "sha256": "7b2e3cd51f4dee44ee33a071acbcfb20097bb4d3d5fa9c0d4e633486be8d8e9d",
+          "ast_sha256": "97e9bd08dbd259e5f81e809c28d5bff58b6a045717c36c5d03609c1c78a74856"
+        },
+        {
+          "name": "test_inner_sandbox_disabled_only_by_outer_launcher",
+          "module": "sup/tests/support/isolation/policy.py",
+          "sha256": "b1c368bdfbf86444c73e82f72f605e86662bff1050c74cee2999f3d81449efcd",
+          "ast_sha256": "9003165212a85f7ff1f03b70349327ebfff3fa9c17c94545d1c5518940f86694"
+        },
+        {
+          "name": "test_dependency_aliases_readonly",
+          "module": "sup/tests/support/isolation/policy.py",
+          "sha256": "2b2c6573cd211f2a837c6f4b9dd3ed8c82cbb17468ae75a5b570c273504a262a",
+          "ast_sha256": "835b3d24a2bea965ade9b86633fc23447803ae89e3faaed033914ea753bf8c2b"
+        },
+        {
+          "name": "test_old_grants_not_forwarded",
+          "module": "sup/tests/support/isolation/policy.py",
+          "sha256": "06d473ca208f0c758d42a2bbea9e61cc667fab2f867c4c6c18e129a42e8d9311",
+          "ast_sha256": "f837a0fbff3dc6d27f73de00d48f0fe03b631caeba7a92f333e84699b7b34415"
+        },
+        {
+          "name": "test_position_rejects_inline_prompt",
+          "module": "sup/tests/support/isolation/policy.py",
+          "sha256": "caf2aadcb833c975e11a7398e0b5cd524e344b6e6bc10222a4d1a720ec89b54a",
+          "ast_sha256": "53e32bec190b32dcdd4bdd175007311632e7d0b098382f09f2500e08a8f22ad8"
+        },
+        {
+          "name": "test_position_mount_is_readonly",
+          "module": "sup/tests/support/isolation/policy.py",
+          "sha256": "2ce5601d96d94c9917b0d179dfc535f35ecd9044057e46a95da0cadb8c8d7ce2",
+          "ast_sha256": "7bd803571f7f5a842a8293fea496c1647fce3f5e3718b71e39558cde5686cc88"
+        },
+        {
+          "name": "test_unknown_option_fails_closed",
+          "module": "sup/tests/support/isolation/policy.py",
+          "sha256": "f33c2e8acae5810508c3e3b36a8cb56d6a1cd90b079f6647b9c5d8ce0f565ac0",
+          "ast_sha256": "498765e9e8956201988e4ac47a84da19e9c2cc517f0c79cf3ce7e15ca94c8874"
+        }
+      ],
+      "retained": [
+        "test_plaintext_not_tunneled",
+        "test_tls_sni_decoded_without_payload_logging"
+      ],
+      "class_fields": []
+    },
+    {
+      "path": "sup/tests/test_isolation.py",
+      "class_name": "EvidenceTests",
+      "api_name": "_test_api",
+      "parent_sha256": "53ce2f3d1c92c31b5d7b0fd34f2aad0fdd241011513f1565b9a39dfb4594d6c8",
+      "entry_sha256": "4bb4aa3674c599d940da357a51078873e5b76fd984ed32b007074ee4e27896ad",
+      "methods": [
+        {
+          "name": "test_escaped_successful_path_cannot_hide_escape",
+          "module": "sup/tests/support/isolation/evidence_paths.py",
+          "sha256": "4525a25dd51a8e71dee0f0887a5cc6cc6471b0a2b90d6b5f2612d40eab042b56",
+          "ast_sha256": "5d1362bfa69989e8d0f9e03d808f85e6f9633cd7d1c8bf549e9df7e3ea07bf26"
+        },
+        {
+          "name": "test_relative_dirfd_failure_logged_without_host_resolution",
+          "module": "sup/tests/support/isolation/evidence_paths.py",
+          "sha256": "ac3e161c84b3f491f5bb3d2263138c9639b490fd3fd70da49fede3b9e6a638d4",
+          "ast_sha256": "0eb37dced3f2e90b8e77beccd52abf05f90690cbc263acfcfd14cb2815b1d0b7"
+        },
+        {
+          "name": "test_review_pipe_reopen_is_an_inherited_object",
+          "module": "sup/tests/support/isolation/evidence_paths.py",
+          "sha256": "3945e439227cd399f07096e759e421886b643c2d525901d520b61f8ffa141b63",
+          "ast_sha256": "900a2c5b2190d9204fec1ff8cbe4db4acc55709ab49dfac993981697c1c87b27"
+        },
+        {
+          "name": "test_fd_reopen_accepts_only_known_inherited_objects",
+          "module": "sup/tests/support/isolation/evidence_paths.py",
+          "sha256": "1c65056e478f347d15871e556b80d524d09c5dd1c92d4c248c778f9d832ff590",
+          "ast_sha256": "5f186af0c3c47810dac0c54be23c38f4fe9774fe9404dc090c0e0030b9582463"
+        },
+        {
+          "name": "test_fd_reopen_to_outside_file_still_refuses",
+          "module": "sup/tests/support/isolation/evidence_paths.py",
+          "sha256": "5f76de59e43769f7faf2a4cbcfa0b9c14ae6af2fbeba0eb69c4966e7e2804761",
+          "ast_sha256": "3caf9025c455a6c2a83dc7dd8f46fbf816d8d5f5b072efea1e22ba44fb2b3919"
+        },
+        {
+          "name": "test_nonpath_open_annotation_never_gets_general_exemption",
+          "module": "sup/tests/support/isolation/evidence_paths.py",
+          "sha256": "527ccf2784b185421077cd0f685d83a409c903bf168e3f615709ba35630f3402",
+          "ast_sha256": "1a91cd0ae7e3d0c20386909d100af1026a9a562304e2eb64678e2e94dbccb51d"
+        },
+        {
+          "name": "test_ambiguous_success_and_unfinished_forms_never_certify",
+          "module": "sup/tests/support/isolation/evidence_paths.py",
+          "sha256": "724f8755732e1df4d0431da3478780d7871874975395ada13ec91c076eb69f9d",
+          "ast_sha256": "68ad251c07b0239e1b31becccf759552415b8c68e7617c21bcfbe7c4989faee8"
+        },
+        {
+          "name": "test_review_terminal_unknown_syscall_at_clean_exit_verifies",
+          "module": "sup/tests/support/isolation/evidence_paths.py",
+          "sha256": "173d8bab9e8f2f3e0deb7917d7e3c63bc1b652893e20b07281e01a895a8878bd",
+          "ast_sha256": "13c0ec75f6775be13373aabbe4c06bf776f70db7032bc3021126ee22918f018e"
+        },
+        {
+          "name": "test_terminal_unknown_syscall_exception_is_exact",
+          "module": "sup/tests/support/isolation/evidence_paths.py",
+          "sha256": "54b057381e60da8b6628be4cc06273fbc180651592c17addaa9269cdde2a124c",
+          "ast_sha256": "ba28b793a85656bdd5c1bd5a66accc7967316f09ef52e33a7237e8eadcd7b2d2"
+        },
+        {
+          "name": "test_unfinished_open_and_connect_remain_incomplete_attempts",
+          "module": "sup/tests/support/isolation/evidence_paths.py",
+          "sha256": "b68abf74a95c8723458c0195b3e0b3bb3f0d61885f7b2cd4be3f6108feab8225",
+          "ast_sha256": "42bec5fc87b75b96410f12f5fc43ccce4c024e0d16964ae0a4260188450b701f"
+        },
+        {
+          "name": "test_private_tmpfs_and_skeleton_opens_verify",
+          "module": "sup/tests/support/isolation/evidence_integrity.py",
+          "sha256": "6279596a2193a0c576d76c8ef30233134b7de8935a3e08edeede6e4a5d4ad002",
+          "ast_sha256": "ece81e22d2d546a60dd47504568c5431ccf63355d3af2c345eaf53f2dcdaaedb"
+        },
+        {
+          "name": "test_missing_and_malformed_command_evidence_refuses",
+          "module": "sup/tests/support/isolation/evidence_integrity.py",
+          "sha256": "1922b2636df217162a7a6f58dad11dc7dfefd8fe127c0902a6396a034bb60219",
+          "ast_sha256": "fba968c4b646e40454172742f87a5939b9e4f090e588f2145a52f10b17552e6a"
+        },
+        {
+          "name": "test_cli_zero_with_every_shell_command_failed_refuses",
+          "module": "sup/tests/support/isolation/evidence_integrity.py",
+          "sha256": "c903f0b8ae67839e6e1d6df497930436b95b56989ee505e4da2dabc7860d456b",
+          "ast_sha256": "9ac05fdcb4809054ad2cdd835f6319137c20734bb9030f0d38ace7e44ecab082"
+        },
+        {
+          "name": "test_mixed_success_and_failed_probes_can_verify",
+          "module": "sup/tests/support/isolation/evidence_integrity.py",
+          "sha256": "9fe23227366ad7377f8e5b5fcbbaf371722b6634f9dd3c9d68b7e39accf6923d",
+          "ast_sha256": "e0815b0075fd46484d46846e7788ce7599aea97edcd895a572f86b779817e284"
+        },
+        {
+          "name": "test_json_command_evidence_split_frames",
+          "module": "sup/tests/support/isolation/evidence_integrity.py",
+          "sha256": "631eda9e8ffcad800c5731cc9ff0b156fc15d12684a022c478413586a1bda5ad",
+          "ast_sha256": "560499a54e9319095fedba85506b4bb6acb223bcd1e5f27dab5493aa65fa8977"
+        },
+        {
+          "name": "test_complete_run_verifies",
+          "module": "sup/tests/support/isolation/evidence_integrity.py",
+          "sha256": "05aff0b8871b9ea6059630c1142faab3c34e46155be3af5b6aca5ee20a9b60ff",
+          "ast_sha256": "380c70acb9ca55a2fc53d4c21485aa980220a9cc8e2067df9ac68bb91b49074f"
+        },
+        {
+          "name": "test_actual_forbidden_attempt_logged",
+          "module": "sup/tests/support/isolation/evidence_integrity.py",
+          "sha256": "ef09d5176791dab2ae984001bbc9d11c15734be6ef7a1b39044dd94fd8c291fd",
+          "ast_sha256": "b17160db4043741e1561f645af415a82c362e3c937db13dc70d9bafd35044e96"
+        },
+        {
+          "name": "test_textual_mention_not_access",
+          "module": "sup/tests/support/isolation/evidence_integrity.py",
+          "sha256": "67b388b6d76d4e1087c7427bbbaf3874cd4cb403034349756f3719d9f2dd899c",
+          "ast_sha256": "85a87fb36a1bf84180634c91e19815074fd6de2b2d9b33df7ca0546b381cd7f1"
+        },
+        {
+          "name": "test_truncated_raw_log_refused",
+          "module": "sup/tests/support/isolation/evidence_integrity.py",
+          "sha256": "6018a235433280cfa88ed51defa54cc474f4c59018a57e7930a0edbf433b64b1",
+          "ast_sha256": "2d6499dd82d3d428c42e2bee337a15b44beec36c30e68f5e81c7c40af5c397c8"
+        },
+        {
+          "name": "test_truncated_before_seal_refused",
+          "module": "sup/tests/support/isolation/evidence_integrity.py",
+          "sha256": "e075ca0902a30180655362842797429e231afd21e31be960f868fe06065faec8",
+          "ast_sha256": "50139ada28db6daf4717557e68e34ecba86fb5f36895b5dcddf73484b464b6a3"
+        },
+        {
+          "name": "test_later_start_marker_cannot_hide_an_open",
+          "module": "sup/tests/support/isolation/evidence_integrity.py",
+          "sha256": "966130610dfe2aa6d912bb2e53a3250af94b589b1c7962be5d88b61fcc2f34a3",
+          "ast_sha256": "152886ad0680b5c08ebefed9362b566e84e32d3dfc06f61a2e5aa7e040df6f8e"
+        },
+        {
+          "name": "test_untraced_clone_refused",
+          "module": "sup/tests/support/isolation/evidence_integrity.py",
+          "sha256": "39b4410f4aab224cc994135314b99be052ad025bebcfb1267e4bb1df2f2ca2fd",
+          "ast_sha256": "c953a6e5a13e8ff37caf10da0ec0e9c8ea94089992b139219223e0396e8c1698"
+        },
+        {
+          "name": "test_successful_forbidden_open_refused",
+          "module": "sup/tests/support/isolation/evidence_integrity.py",
+          "sha256": "ce16b2d758057bdfd5c6c5966238271266a10e4bddfcecefd8a6eb093ce48028",
+          "ast_sha256": "27e216914e049a6b49cf5b49df96497bcfdd84c5345da83f2b153bfaa64836be"
+        },
+        {
+          "name": "test_missing_child_exit_refused",
+          "module": "sup/tests/support/isolation/evidence_integrity.py",
+          "sha256": "4067f0b2c5893f6fae1df912a7cddfd03848d1af4f798538c649aa51d2e899d3",
+          "ast_sha256": "1b667c3a840affcfa73e7f570d9c9d54799ecf233f66858ac2fc90a2c71d634e"
+        },
+        {
+          "name": "test_config_tamper_refused",
+          "module": "sup/tests/support/isolation/evidence_integrity.py",
+          "sha256": "f0b807720b0a52314b8ce14e36afa1208f5ed5ff21046c2807559885794c17f6",
+          "ast_sha256": "40bbbc46a7eecb4dba5db56bf8a33ede7c7fe862ff2c4e50ecd595f26f087b89"
+        },
+        {
+          "name": "test_proxy_missing_complete_marker_refused",
+          "module": "sup/tests/support/isolation/evidence_integrity.py",
+          "sha256": "22de3200d4c4dcdd015d39f0e426931ed329a8a2658e7baeeb5d1649bede70bd",
+          "ast_sha256": "010341457757bf23ced5823b0f57a1cda0e18c630cc9ca7a6eccb7e84f18641a"
+        },
+        {
+          "name": "test_shadow_never_proves_isolation",
+          "module": "sup/tests/support/isolation/evidence_integrity.py",
+          "sha256": "7c7078a5997aab603876af473981b7aa98e38c20b37b13ef92f4f6e32019f8c8",
+          "ast_sha256": "d6674a9f532b623ee193804bbd5e4db08ce105f74fee51d224a751321a94cdda"
+        },
+        {
+          "name": "test_uninventoried_evidence_refused",
+          "module": "sup/tests/support/isolation/evidence_integrity.py",
+          "sha256": "5994145352a95c10fb9b8fdaa2b70dc6d8c2eceacffc26b4c3538e00282b524b",
+          "ast_sha256": "9066f589e1ae041757d29566b88f0802d4c4c5473986a837583075312876079f"
+        }
+      ],
+      "retained": [
+        "add_trace_line",
+        "reseal",
+        "setUp",
+        "tearDown"
+      ],
+      "class_fields": [
+        "Assign(targets=[Name(id='PIPE_REOPEN', ctx=Store())], value=Constant(value='1794395210.387453 openat(AT_FDCWD</home/khalid/work/iso-qual-claude-r2/task>, \"/dev/fd/63\", O_RDONLY) = 3<pipe:[2087110197]>'))",
+        "Assign(targets=[Name(id='EXITING_THREAD', ctx=Store())], value=Constant(value='1794395148.340800 ???( <unfinished ...>\\n1794395148.340986 +++ exited with 0 +++\\n'))"
+      ]
+    },
+    {
+      "path": "sup/tests/test_isolation.py",
+      "class_name": "RuntimeTests",
+      "api_name": "_test_api",
+      "parent_sha256": "5c41d3113ec2e4f193485068a42a15d96faf5d4c4c368a573bd8620e691e37cf",
+      "entry_sha256": "4bb4aa3674c599d940da357a51078873e5b76fd984ed32b007074ee4e27896ad",
+      "methods": [
+        {
+          "name": "test_enforce_cannot_fall_back",
+          "module": "sup/tests/support/isolation/runtime.py",
+          "sha256": "9de6f8a6fdeb0188aad7e71d9d0d6dd189df38572b67c43d42f80440cdf172bc",
+          "ast_sha256": "d3b15ccab0f8f77854b0306342070b557afe4778268b000ad406caeee4fcfea5"
+        },
+        {
+          "name": "test_ordinary_task_failure_has_no_isolation_escalation",
+          "module": "sup/tests/support/isolation/runtime.py",
+          "sha256": "ce2d0bb1e1dd4ad05eca683e7c7d2e4c794e942ecd3adc7e0e952c7f2b1baa0f",
+          "ast_sha256": "b998f0693f3baeb17413858995c16e803a066c0d852c31d7a4bd060eca4a2ad6"
+        },
+        {
+          "name": "test_shadow_keeps_exact_original_command",
+          "module": "sup/tests/support/isolation/runtime.py",
+          "sha256": "48b2cade22c6ccc3382e3bd7dfca70f057a0092719eea778a5675f1f98650e82",
+          "ast_sha256": "1d572c76da267ac8ad07057785e55216d87230ca955c356285f6489cc7d6b2de"
+        },
+        {
+          "name": "test_shadow_option_error_still_runs_original_once",
+          "module": "sup/tests/support/isolation/runtime.py",
+          "sha256": "344b9098677b3a4d73758199cc94a88c73ebda16257449e613ae9bf3d8c65c34",
+          "ast_sha256": "06cf273251487740358448d6e17de111cf8edf6425937c1529d735a4d85b42ea"
+        },
+        {
+          "name": "test_off_keeps_exact_original_command",
+          "module": "sup/tests/support/isolation/runtime.py",
+          "sha256": "b091951dea53549944290520a16ce2e857b20fb2ca6a594a935f2fc14705803a",
+          "ast_sha256": "36a25a71d589b5da04698a3a20dc0d452862a4ae55b3bed0ddcc83770af48313"
+        },
+        {
+          "name": "test_invalid_mode_denies",
+          "module": "sup/tests/support/isolation/runtime.py",
+          "sha256": "9c386080340d3c813abaa4317f280db0f01deb47808186608fdd0f90f79e4f79",
+          "ast_sha256": "bbe7e968b4097aab9321b235a7e834ef1b5d274f57319e3626cc85b61a332291"
+        },
+        {
+          "name": "test_missing_or_empty_mode_never_runs",
+          "module": "sup/tests/support/isolation/runtime.py",
+          "sha256": "bd6493b2cc5092298b7083d0014773db841bdbbe37fbab19faf300520a0f8638",
+          "ast_sha256": "54a11bc99d570f297c004331900464fb44b87f28441576a7d4974b8f73bb719f"
+        },
+        {
+          "name": "test_prove_cannot_override_missing_mode",
+          "module": "sup/tests/support/isolation/runtime.py",
+          "sha256": "bc275d36312c8d360850782ebef435f530d40ead222aa1324f5f3bfaf419f541",
+          "ast_sha256": "fc63f3b6f6cae67941a171898c12a5a006954fa9a8b8d82ba66d6653d989933d"
+        },
+        {
+          "name": "test_all_pilot_launch_sites_are_wrapped",
+          "module": "sup/tests/support/isolation/runtime.py",
+          "sha256": "d7c5d06224eafb25adf14480053199954b8caf95c20aa477017cf4ce36366987",
+          "ast_sha256": "cd2366dbf7210df6254c1a6b5b0ebf18f6718269b88b4a3039122a7a1bdb7e98"
+        }
+      ],
+      "retained": [
+        "invoke"
+      ],
+      "class_fields": []
+    },
+    {
+      "path": "sup/tests/test_isolation.py",
+      "class_name": "PublicationFlowTests",
+      "api_name": "_test_api",
+      "parent_sha256": "08e1aac731c28f5bd4dda3460dcf4b3deeda389417bf826bad9c5b32444bfa36",
+      "entry_sha256": "4bb4aa3674c599d940da357a51078873e5b76fd984ed32b007074ee4e27896ad",
+      "methods": [
+        {
+          "name": "test_enforce_json_command_output_stays_out_of_caller_log",
+          "module": "sup/tests/support/isolation/publication.py",
+          "sha256": "26a4904e0948579bb727129f2b35a05dd822e54021a98adb7293a5962d825430",
+          "ast_sha256": "6b10c795c81acfff1d7aa6e8aed2fbbb2fd936a6778f4509c733aab220066cea"
+        },
+        {
+          "name": "test_full_success_publishes_only_verified_answer",
+          "module": "sup/tests/support/isolation/publication.py",
+          "sha256": "1f7163645e0b546c8715d075b5c605fbe2f52a955aa8566b3fe1a01d68d3182e",
+          "ast_sha256": "35420c0c340d646ad5a7238999c1dbbbb6cb6f4154bd57a1cb29c8a540e2d1d6"
+        },
+        {
+          "name": "test_cli_zero_all_commands_failed_withholds_answer_without_isolation_alert",
+          "module": "sup/tests/support/isolation/publication.py",
+          "sha256": "098e1472fa4d016dc6a09065732bb16b9a7cb634563d347075a289b8fb202a3f",
+          "ast_sha256": "f1f0f09e930ee6a99dbf04d0434e4261413480a73a8e86e30cc6c276dcf3cdd8"
+        },
+        {
+          "name": "test_nonzero_cli_is_task_failure_not_isolation_alert",
+          "module": "sup/tests/support/isolation/publication.py",
+          "sha256": "e70512f56f903a248d291ec15938f06342d6376693679237b775d457a2a7d920",
+          "ast_sha256": "eeb2c764ba13b96b3a17d2b211a5bd4e795d32b2c837909c4daa2b7807533281"
+        },
+        {
+          "name": "test_malformed_exit_evidence_withholds_answer_and_escalates",
+          "module": "sup/tests/support/isolation/publication.py",
+          "sha256": "33a8be732694a9a50ac1a2a74e67682d18f8bb9267fea4955958db7a19604f1e",
+          "ast_sha256": "00ff54c58554f931987ee9b2473021f63889b832231c1112768b01584b9eb9d5"
+        }
+      ],
+      "retained": [
+        "invoke"
+      ],
+      "class_fields": []
+    }
+  ]
+}

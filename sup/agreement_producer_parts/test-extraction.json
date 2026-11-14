@@ -275,7 +275,8 @@
         "test_report_keeps_persisted_lock_checks_without_reserving",
         "test_report_scans_past_ready_slices_without_acquiring_admission_locks",
         "test_transcription_supplies_only_cited_chained_owner_primary_evidence"
-      ]
+      ],
+      "class_fields": []
     }
   ]
 }

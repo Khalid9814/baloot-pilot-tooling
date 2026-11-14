@@ -99,3 +99,7 @@ history, authority and agreement methods into `sup/plan_evidence_parts/`.
 Delivery 7 retains the agreement production state machine in its public class
 and splits helpers into `sup/agreement_producer_parts/`. Producer test mixins
 retain every assertion and public discovery ID.
+
+Delivery 8 retains isolation fences/coordinator in `sup/isolate.py` and moves
+helper bodies to `sup/isolate_parts/`. Public isolation test classes compose
+non-TestCase method domains with unchanged assertions and boundary checks.

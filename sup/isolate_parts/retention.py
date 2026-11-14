@@ -1,0 +1,65 @@
+"""Plan chooser retention; explicit call-time context preserves public dependency seams."""
+
+
+def cap_shadow(_module_context, /, directory, limit):
+    """Bound retained raw data after tracing ends; shadow never interrupts work."""
+    traces = list(directory.glob('trace.*'))
+    if sum(p.stat().st_size for p in traces) <= limit:
+        return None
+    for path in traces:
+        path.unlink()
+    reason = 'shadow trace retention cap exceeded; raw traces discarded (INCOMPLETE)'
+    (directory / 'shadow-trace-capped.txt').write_text(reason + '\n')
+    return reason
+
+
+def rotate_shadow(_module_context, /, directory, count, limit):
+    """Rotate sealed shadow runs only; active runs and enforce proofs are retained."""
+    if not directory.exists():
+        return
+    fd = _module_context['os'].open(directory, _module_context['os'].O_RDONLY | _module_context['os'].O_DIRECTORY)
+    try:
+        _module_context['fcntl'].flock(fd, _module_context['fcntl'].LOCK_EX)
+        sealed = []
+        for path in directory.iterdir():
+            if not path.is_dir() or path.is_symlink():
+                continue
+            try:
+                receipt = _module_context['json'].loads((path / 'receipt.json').read_text())
+            except (OSError, ValueError):
+                try:import psutil
+                except ImportError:continue
+                try:
+                    owner=_module_context['json'].loads((path/'owner.json').read_text())
+                    if owner.get('mode')!='shadow' or not owner.get('processes'):continue
+                    active=False
+                    for row in owner['processes']:
+                        try:active |= psutil.Process(row['pid']).create_time()==row['created']
+                        except psutil.NoSuchProcess:pass
+                    if not active:_module_context['shutil'].rmtree(path)
+                except (OSError,ValueError,KeyError,TypeError,psutil.Error):pass
+                continue
+            if receipt.get('mode') == 'shadow':
+                size = sum(p.stat().st_size for p in path.iterdir() if p.is_file())
+                sealed.append((path, size))
+        total = 0
+        for index, (path, size) in enumerate(sorted(sealed, reverse=True)):
+            if index >= count or total + size > limit:
+                _module_context['shutil'].rmtree(path)
+            else:
+                total += size
+    finally:
+        _module_context['os'].close(fd)
+
+
+def shadow_fallback(_module_context, /, command, reason):
+    """Observation setup failed before launch; execute the original task once."""
+    print('ISOLATION SHADOW INCOMPLETE: ' + reason, file=_module_context['sys'].stderr)
+    child = _module_context['guarded_popen'](command, shadow=True)
+    try:
+        return child.wait()
+    finally:
+        try:
+            _module_context['close_control'](child)
+        except OSError as observation:
+            print('ISOLATION SHADOW INCOMPLETE: cleanup: ' + str(observation), file=_module_context['sys'].stderr)

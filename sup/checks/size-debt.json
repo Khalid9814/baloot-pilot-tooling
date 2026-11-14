@@ -10,11 +10,6 @@
     "count": 687
   },
   {
-    "path": "sup/isolate.py",
-    "base_blob": "f0feaf9d7c0405c6240a6ee91571a14cf61e2f53",
-    "count": 717
-  },
-  {
     "path": "sup/tests/e2e/run.py",
     "base_blob": "661eb4eda01e7b0623d75267f63fbd4f75f951bc",
     "count": 790
@@ -23,11 +18,6 @@
     "path": "sup/tests/test_fix4_a_sync.py",
     "base_blob": "a759d6f57789bf6c27cea424e0df0a1528eea431",
     "count": 863
-  },
-  {
-    "path": "sup/tests/test_isolation.py",
-    "base_blob": "9dd69b1a9fdccb72a8747c582ca7fa4b39b9ef6c",
-    "count": 897
   },
   {
     "path": "sup/tests/test_plan_enforcement.py",

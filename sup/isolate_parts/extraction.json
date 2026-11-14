@@ -1,0 +1,143 @@
+{
+  "parent_commit": "eefbc16850635845c68688bc7282c201425e1842",
+  "parent_sha256": "95814cd902702c8b75b2c1cb4e9ccf4ee0af682e943c99f4fd15541c886265a1",
+  "entry_sha256": "6719dc692bde288c1c0f9408163a320a28028ef8152f4a6e3467f078a7d84a76",
+  "functions": [
+    {
+      "name": "write",
+      "module": "sup/isolate_parts/commands.py",
+      "original_sha256": "ed548293c0343ebc79e21f6c65957e2abee387ae6af5219ba38420f9b7be42ec",
+      "header": "def write(path, data):\n",
+      "body_sha256": "0b85f8d0087a04d0310ad68adeae4ce082bb0d58c18592f2090656cb91f1663d",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='path'), arg(arg='data')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "escalate",
+      "module": "sup/isolate_parts/commands.py",
+      "original_sha256": "6b392148ddcfd33ed1c198b3d90d4ebcc21a994df998150f9179e7c94622d143",
+      "header": "def escalate(run_id, reason):\n",
+      "body_sha256": "207ba87f78a2c60c844b043fb7bc6ad058271be192d7cc3e528f481e9ee93b49",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='run_id'), arg(arg='reason')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "command_options",
+      "module": "sup/isolate_parts/commands.py",
+      "original_sha256": "9b8df8e435f4631dc99f4fb85bedfeeee47d52daed19e8f77c25b532824ec646",
+      "header": "def command_options(command, position=False):\n",
+      "body_sha256": "9577b373568a76345cc091d59543f1b31d96475920e86e84d7c79c0e7f279d48",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='command'), arg(arg='position')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=False)])"
+    },
+    {
+      "name": "descendant_environment",
+      "module": "sup/isolate_parts/commands.py",
+      "original_sha256": "47dc53c6f6c518ae7737d6d43355746b9d2bcae09b1b1ab465e3dac4c866763e",
+      "header": "def descendant_environment():\n",
+      "body_sha256": "fb0b8a6a9e5375cb077dc6fa90e3e4320b0e05a69a357979d512061fdeddb215",
+      "signature": "arguments(posonlyargs=[], args=[], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "guarded_popen",
+      "module": "sup/isolate_parts/commands.py",
+      "original_sha256": "04897eba005fb744ff337d36922c6ebb4520e363e78d66a0be43db38f4db6a86",
+      "header": "def guarded_popen(command, shadow=False, **kwargs):\n",
+      "body_sha256": "11f48b29e6214cccc500d953c64105bee146cdacf1738c03d8c398122615f973",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='command'), arg(arg='shadow')], kwonlyargs=[], kw_defaults=[], kwarg=arg(arg='kwargs'), defaults=[Constant(value=False)])"
+    },
+    {
+      "name": "close_control",
+      "module": "sup/isolate_parts/commands.py",
+      "original_sha256": "85714debbada0909e348ed88e1eedb0e17fd7ed8dd2c2aa054743087c2594a3d",
+      "header": "def close_control(process):\n",
+      "body_sha256": "2a0ed22bee68de518a71493b78a47aba8a117cff92b1524395f76accc6d7a58e",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='process')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "tracer_command",
+      "module": "sup/isolate_parts/commands.py",
+      "original_sha256": "e703e1d560960c6763fedb06a207a00b33bcc6f432e91c9d957ee5bd479dceed",
+      "header": "def tracer_command(output,command,shadow=False):\n",
+      "body_sha256": "369ef8e75faefa82d87511f56fcc1655d5849778112f5def55b1629ff91184d7",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='output'), arg(arg='command'), arg(arg='shadow')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=False)])"
+    },
+    {
+      "name": "shadow_task",
+      "module": "sup/isolate_parts/shadow.py",
+      "original_sha256": "94acddc0feee75661643254af0c9e31e50e07faf0fbe8b6de3fa79e3527ab070",
+      "header": "def shadow_task(directory,command):\n",
+      "body_sha256": "8cfe60844c01594c80edbffcb987479604585c48fc5884a0a113430901d2c51e",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='directory'), arg(arg='command')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "shadow_worker",
+      "module": "sup/isolate_parts/shadow.py",
+      "original_sha256": "a65e8e05433964762f5db4530240677ad4e4df04a21301504a84c6bb4f1627c8",
+      "header": "def shadow_worker(command,directory,limit=16*1024*1024):\n",
+      "body_sha256": "444809ecab17e485feeba266a7a58b3d243f119bb17f2c88493a041a13bd0271",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='command'), arg(arg='directory'), arg(arg='limit')], kwonlyargs=[], kw_defaults=[], defaults=[BinOp(left=BinOp(left=Constant(value=16), op=Mult(), right=Constant(value=1024)), op=Mult(), right=Constant(value=1024))])"
+    },
+    {
+      "name": "preflight",
+      "module": "sup/isolate_parts/preflight.py",
+      "original_sha256": "67322fe6f79a5c354fcdd92f2c94423e2dbd8c84db0a752baa76a9902ab5eeb0",
+      "header": "def preflight(directory, network=True):\n",
+      "body_sha256": "e0d94a6031791cf5a91f199f794b8bcc2154a54abc64384d04447ad1b472b2f2",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='directory'), arg(arg='network')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=True)])"
+    },
+    {
+      "name": "position_inputs",
+      "module": "sup/isolate_parts/positions.py",
+      "original_sha256": "87f3f4d5f3ee82b68b5c60ac56149ef4c486a51e13c5ef157fa75b6f3b7bbdca",
+      "header": "def position_inputs(cwd, base, expected):\n",
+      "body_sha256": "b6fa18da8b6770fc29de026f26779dde8786ddfdd5f9be10a3348190e47a89a4",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='cwd'), arg(arg='base'), arg(arg='expected')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "position_instructions",
+      "module": "sup/isolate_parts/positions.py",
+      "original_sha256": "824472773fcfe30bd7c0422f06f53a99d51d612cba029b6f7d14af0bf2533683",
+      "header": "def position_instructions(config, run_id):\n",
+      "body_sha256": "c865b7ebacd94e41606ecdd8d6be41c3155663d0df45a57e685d9f5294f93797",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='config'), arg(arg='run_id')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "stamp_position_inputs",
+      "module": "sup/isolate_parts/positions.py",
+      "original_sha256": "b73feba867fb9b1d392b152a7ef73b4ffc29c710fcbb6d1fc1a68de20fe97d5e",
+      "header": "def stamp_position_inputs(answer, config):\n",
+      "body_sha256": "d445cd88da32c818a85b8dba7118d42fe6def0409d0ac87148ed9d1446ec452a",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='answer'), arg(arg='config')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "stamp_position_time",
+      "module": "sup/isolate_parts/positions.py",
+      "original_sha256": "81043367c1724ba319aa6c9991d70cbabd559c25368537ed38d4d4fe79d86339",
+      "header": "def stamp_position_time(answer, config):\n",
+      "body_sha256": "43a0a3c06d90ff389b93494eea4ee9e3e0ae164efb3fb85b9dafc4d6798c5ea0",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='answer'), arg(arg='config')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "cap_shadow",
+      "module": "sup/isolate_parts/retention.py",
+      "original_sha256": "e60bb40873f4eb6d076831a4492700434e22be225c6e396e1a6bcb236fc510be",
+      "header": "def cap_shadow(directory, limit=16 * 1024 * 1024):\n",
+      "body_sha256": "45d2fac2ca5052293c1591197f7920ea7cd3d72e13bbfafc010b0628031b5916",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='directory'), arg(arg='limit')], kwonlyargs=[], kw_defaults=[], defaults=[BinOp(left=BinOp(left=Constant(value=16), op=Mult(), right=Constant(value=1024)), op=Mult(), right=Constant(value=1024))])"
+    },
+    {
+      "name": "rotate_shadow",
+      "module": "sup/isolate_parts/retention.py",
+      "original_sha256": "f1c93a8265f552777faf679c1dfe6e47bd1019084acf76c2e66b1c4946627635",
+      "header": "def rotate_shadow(directory, count=4, limit=64 * 1024 * 1024):\n",
+      "body_sha256": "625796752fd505e12f20e14f586302c80cb887fdbab0f7c72677fa48495c430d",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='directory'), arg(arg='count'), arg(arg='limit')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=4), BinOp(left=BinOp(left=Constant(value=64), op=Mult(), right=Constant(value=1024)), op=Mult(), right=Constant(value=1024))])"
+    },
+    {
+      "name": "shadow_fallback",
+      "module": "sup/isolate_parts/retention.py",
+      "original_sha256": "c9a4c7667186e81ec8a9d09fa89010873e738c2329df853d5c064c4b24cbfb4a",
+      "header": "def shadow_fallback(command, reason):\n",
+      "body_sha256": "bd052d24fdbd7309380e9ab833ed097d12a4ec29c2fc8cb25bd6f16fb6ecebae",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='command'), arg(arg='reason')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    }
+  ]
+}

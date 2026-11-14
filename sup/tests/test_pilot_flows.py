@@ -8,6 +8,8 @@ import hashlib
 import io
 import json
 import os
+import re
+import shlex
 from pathlib import Path
 import shutil
 import subprocess
@@ -53,7 +55,10 @@ class FlowTests(unittest.TestCase):
                 if source.exists():shutil.copyfile(source,tools/name)
                 else:(tools/name).touch()
             # Fixture copy changes only its anchor; the production wrapper bytes stay untouched.
-            (tools/'heavy.sh').write_text((tools/'heavy.sh').read_text().replace(str(SUP.parent),str(tools)))
+            heavy, count = re.subn(r'(?m)^A=.*$', 'A='+shlex.quote(str(tools)),
+                                   (tools/'heavy.sh').read_text())
+            self.assertEqual(count, 1, 'heavy fixture must replace exactly one root assignment')
+            (tools/'heavy.sh').write_text(heavy)
             shutil.copy2(SUP.parent/'hooks/commit-msg',tools/'hooks/commit-msg')
             subprocess.run(['git','-C',str(repo),'config','core.hooksPath',str(tools/'hooks')],check=True)
             cache=home/'.npm';(cache/'_cacache').mkdir(parents=True)
@@ -89,7 +94,7 @@ class FlowTests(unittest.TestCase):
                            'printf lock > '+str(home/'.cache/baloot-gate-slots/fixture'),
                            'mkdir -p '+str(root/'npm-work'),
                            'cp -a '+str(cache/'_cacache')+' '+str(root/'npm-work/_cacache'),
-                           'bash '+str(tools/'heavy.sh')+' npm ci --offline --ignore-scripts --no-audit --no-fund --cache '+str(root/'npm-work'),
+                           'HEAVY_WAIT_SECONDS=2 bash '+str(tools/'heavy.sh')+' npm ci --offline --ignore-scripts --no-audit --no-fund --cache '+str(root/'npm-work'),
                            'node -e '+repr('if(require("pilot-fixture-dep")!==42)process.exit(93)')]
             elif flow == 'prep-library':
                 script += ['printf "NONE: fixture\\n" > .autopilot/FIXTURE-libadmit.md']

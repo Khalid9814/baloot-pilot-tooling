@@ -1,7 +1,8 @@
 # Full qualification on an Ubuntu runner
 
-Target Ubuntu 24.04 (the locally qualified package baseline: Python 3.12 and
-pyparsing 3.1.1). Run on a fresh VM with sudo, apt access, npm registry access, and working
+The hosted workflow selects Ubuntu 22.04 and explicitly installs Python 3.12.16
+and bubblewrap 0.11.1. Ubuntu 24.04 remains the standalone local baseline
+(Python 3.12 and pyparsing 3.1.1). Run on a fresh VM with sudo, apt access, npm registry access, and working
 unprivileged user namespaces. No authentication or operator state is needed.
 The install script installs bubblewrap and the suite's system/Python dependencies,
 including `python3-markdown-it` for the companion overlap parser. Shell utilities
@@ -126,3 +127,59 @@ model or reads operator login/config contents.
 active-generation receipt. That deployment qualification is separate from a
 fresh runner's selftest/E2E commands; do not bypass its clean-tree or deployment
 checks. This unit creates no workflow.
+
+## GitHub pull-request gate (G01)
+
+`.github/workflows/pilot-qualification.yml` runs the existing complete selftest
+and connected E2E on pull requests and pushes to main. It uses a fresh Ubuntu
+22.04 runner, immutable action commits, read-only repository permission and no
+persisted checkout credential. The policy anchor comes from GitHub's PR base
+(or the previous main commit on push), never from candidate code. Full history
+is fetched and `PILOT_SIZE_GIT_ROOT` names that checkout for the Git-free
+assembly. Provisioning, namespace enforcement and pinned dependency checks are
+mandatory; there is no skip or unsandboxed fallback. E2E still runs after a
+selftest failure if provisioning succeeded, while the job remains failed.
+Logs are retained on success and failure. No model request or deployment runs.
+
+After a successful real run, repository administration must require the check
+`Pilot selftest and E2E` for main, require reviewed changes, and disallow direct
+unreviewed updates. Workflow installation alone does not establish branch
+protection. A failed provisioning or qualification run must block the merge;
+do not rename, bypass or downgrade the check to make a candidate pass.
+
+The hosted 24.04 image denied the mandatory bubblewrap UID mapping. Hosted
+26.04 passed an outer namespace but denied nested namespaces in the actual suite.
+The 22.04 image needs newer runtimes: its Python 3.10 lacks hashlib.file_digest
+and bubblewrap 0.6.1 lacks --disable-userns. Hosted provisioning therefore builds
+bubblewrap 0.11.1 from its SHA-256-verified official release archive, unprivileged,
+then installs the binary root-owned with mode 0755. Python is pinned separately.
+No sysctl, AppArmor, setuid or sandbox flag changes are made. Provisioning now
+requires two nested real wrappers to pass before publishing its environment.
+
+Selftest streams the enforcement suite into both its retained file and the CI
+log. The workflow bounds selftest to 30 minutes (timeout is failure), leaving
+time for the mandatory E2E and evidence upload within the 45-minute job limit.
+
+Python is pinned to 3.12.16 with setup-python under
+`/usr/local/lib/pilot-python`, an existing production read-only system bind.
+The interpreter and eight direct/transitive dependency versions are fixed in
+`qualify_python.sh`, preserving the Python 3.12 AST inventory and parser baseline.
+After apt finishes, the cache is root-owned and not group/other writable, and
+`/usr/bin/python3` resolves to that exact runtime. No `/opt` mount is added.
+The enforcement runner retains complete unittest discovery and exit semantics,
+prints failures immediately, and emits a traceback every 120 seconds inside a
+long-running test so blocked subprocess calls are diagnosable.
+
+Standalone `--install` retains distro Python and bubblewrap and the same mandatory
+preflights. `--local` remains offline. Hosted Actions requires PILOT_CI_PYTHON;
+only that explicit setup-python path (or GITHUB_ACTIONS=true) selects hosted
+runtime installation. A hosted run missing its pin fails closed. Standalone
+Ubuntu 24.04 must itself permit both namespace levels to qualify.
+
+The Python shared library is registered with ldconfig after ownership is locked.
+The existing production `/etc/ld.so.cache` bind resolves it without inheriting
+setup-python's LD_LIBRARY_PATH; a cleared-environment import probe is mandatory.
+Nested provisioning invokes the assembled wrapper, so a source checkout below
+`/tmp` remains valid after the private tmpfs hides the original source path.
+The pilot-flow fixture rewrites the actual heavy.sh root assignment and gives
+its private lock acquisition a two-second deadline; it never waits on host locks.

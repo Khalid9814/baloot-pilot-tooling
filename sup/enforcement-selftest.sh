@@ -13,4 +13,4 @@ fi
 cd "$PILOT_TREE"
 # The suite contains real child-process wall-clock deadlines. Demoting only
 # its processes lets unrelated normal-priority work starve those contracts.
-exec python3 -m unittest discover -v -s sup/tests -p 'test_*.py'
+exec python3 "$PILOT_TREE/sup/ci/run_unittests.py"

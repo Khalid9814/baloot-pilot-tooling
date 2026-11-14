@@ -131,6 +131,8 @@ class SplitAck(Fixture):
         (state/'ESCALATE-7').write_text('7 split-checkpoint rounds=10\n')
         (state/'fixcount-7').write_text('10\n')
         if split:
+            # Establish ordering explicitly even on coarse-resolution filesystems.
+            os.utime(state/'ESCALATE-7', (1, 1))
             (state/'split-7.md').write_text('# Split #7 rounds=10\nApproved split plan\n')
         else:
             from hashlib import sha256

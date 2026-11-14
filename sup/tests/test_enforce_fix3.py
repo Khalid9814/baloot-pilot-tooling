@@ -261,7 +261,7 @@ class WriterE2E(unittest.TestCase):
         self.assertIn('merge_enforcement.py',inspect.getsource(merge_slot.completion_command))
         self.assertLess(gate.index('merge_record.py'),gate.index('  # 1b. Supervisor'))
         # Run the real publication-failure branch: only explicit staged bypasses it.
-        f=self.flow;start=gate.index('  # Publish both collected decisions');end=gate.index('  # Supervisor 2026-11-08 (AGENTS "update',start)
+        f=self.flow;start=gate.index('  # Publish both collected decisions');end=gate.index('  # A successful body edit is an asynchronous workflow trigger.',start)
         block=gate[start:end]
         for mode in (None,'staged','invalid'):
             with self.subTest(mode=mode):

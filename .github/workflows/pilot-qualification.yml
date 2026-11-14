@@ -1,0 +1,83 @@
+name: Pilot qualification
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pilot-qualification-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qualification:
+    name: Pilot selftest and E2E
+    runs-on: ubuntu-22.04 # Pin modern runtimes; retain nested namespace enforcement.
+    timeout-minutes: 45
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      TRUSTED_PR_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+    steps:
+      - name: Check out candidate and policy history
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prepare Python cache within the production system bind
+        run: sudo install -d -o "$(id -u)" -g "$(id -g)" /usr/local/lib/pilot-python
+
+      - name: Install qualified Python series
+        id: python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        env:
+          AGENT_TOOLSDIRECTORY: /usr/local/lib/pilot-python
+        with:
+          python-version: '3.12.16'
+
+      - name: Provision pinned runtime and isolated candidate
+        id: provision
+        env:
+          PILOT_CI_PYTHON: ${{ steps.python.outputs.python-path }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+          mkdir -p "$RUNNER_TEMP/pilot-logs"
+          [[ "$TRUSTED_PR_BASE" =~ ^[0-9a-f]{40}$ ]]
+          git cat-file -e "$TRUSTED_PR_BASE^{commit}"
+          export PILOT_SIZE_GIT_ROOT="$GITHUB_WORKSPACE"
+          bash sup/ci/provision.sh --install "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pilot-qualification" \
+            2>&1 | tee "$RUNNER_TEMP/pilot-logs/provision.log"
+
+      - name: Run complete selftest
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/pilot-qualification/env.sh"
+          export PILOT_SIZE_GIT_ROOT="$GITHUB_WORKSPACE"
+          export PILOT_TEST_LOG_DIR="$RUNNER_TEMP/pilot-logs/selftest"
+          timeout --signal=TERM --kill-after=15s 30m bash "$PILOT_TREE/sup/selftest.sh" 2>&1 | tee "$RUNNER_TEMP/pilot-logs/selftest.log"
+
+      - name: Run connected E2E scenario
+        if: ${{ !cancelled() && steps.provision.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/pilot-qualification/env.sh"
+          export PILOT_SIZE_GIT_ROOT="$GITHUB_WORKSPACE"
+          export PILOT_TEST_LOG_DIR="$RUNNER_TEMP/pilot-logs/e2e"
+          bash "$PILOT_TREE/sup/tests/e2e/run.sh" "$PILOT_TREE" \
+            2>&1 | tee "$RUNNER_TEMP/pilot-logs/e2e.log"
+
+      - name: Retain qualification evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: pilot-qualification-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pilot-logs
+          if-no-files-found: error
+          retention-days: 14

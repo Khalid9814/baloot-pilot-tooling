@@ -21,12 +21,14 @@ if [ -n "$fixpr" ]; then
   _trl=$(python3 /home/khalid/work/codex-tasks/devtools/gate.py commit-trailers . --head "origin/$br" 2>&1)
   if printf '%s\n' "$_trl" | grep -qE '^FAIL commit-trailers: [0-9a-f]{40}:'; then  # only real per-commit failures, never identity/config errors
     gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:needs-fix --add-label autopilot:hold > /dev/null
-    { echo "# Why PR #$fixpr needs the supervisor (published commits fail commit-trailers; history rewrite not authorized, $(date -u +%FT%TZ))"; printf '%s\n' "$_trl" | tail -40; } > "$S/evidence-$fixpr.md"
-    echo "$fixpr published-trailers: REPLACE with a clean-history PR (lesson 169) $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
-    wake_sup "esc-$fixpr" "PR #$fixpr: published commits fail commit-trailers; queue a clean-history replacement (lesson 169). Evidence: baloot-state/evidence-$fixpr.md"
+    { echo "# Why PR #$fixpr needs the supervisor (published commits fail commit-trailers; history rewrite not authorized, $(date -u +%FT%TZ))"; printf '%s\n' "$_trl" | tail -40; } > "$S/repair-notes-$fixpr.md"
+    echo "$fixpr published-trailers: REPLACE with a clean-history PR (lesson 169) $S/repair-notes-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
+    wake_sup "esc-$fixpr" "PR #$fixpr: published commits fail commit-trailers; queue a clean-history replacement (lesson 169). Evidence: baloot-state/repair-notes-$fixpr.md"
     log "PR #$fixpr: published commits fail commit-trailers; held and escalated for a clean-history replacement (lesson 169)"; exit 0
   fi
-  cp "$S/evidence-$fixpr.md" .autopilot/fix-evidence.md 2>/dev/null
+  cp "$S/evidence-$fixpr.md" .autopilot/fix-evidence.md || exit 1
+  rm -f .autopilot/repair-notes.md
+  [ ! -s "$S/repair-notes-$fixpr.md" ] || cp "$S/repair-notes-$fixpr.md" .autopilot/repair-notes.md
   if [ -s "$S/guidance-$fixpr.md" ]; then
     mv "$S/guidance-$fixpr.md" "$S/guidance-used-$fixpr-$(date -u +%m%d%H%M).md"
   fi
@@ -105,7 +107,7 @@ SCOPE_ADDITIONS
     # Supervisor 2026-10-30 (root fix, #1712 escalated 14 times): supervisor guidance only reached the normal fix run, never the conflict-resolution run, and a failing
     # generator (regen_generated after unpark) was invisible to Codex, so it resolved README/manifest and stopped. Copy (not consume) the guidance and state the generator rule.
     standing_guidance "$fixpr" .autopilot/supervisor-guidance.md || true
-    printf '%s\n' "Supervisor guidance for this PR, if the file exists: .autopilot/supervisor-guidance.md - read it and follow it first. After your resolution the harness regenerates the generated files (code-map, architecture inventory, package manifest, README counts, functional-readiness table and summary, theme and feedback inventories); EVERY generator must exit 0 on your result. If one fails (for example 'missing route-bound assertion at <test file>:<line>'), run it yourself, find the SOURCE cause in the PR's own files and fix that; never edit generated output by hand and never weaken the generator." >> "$W/conflict.md"
+    printf '%s\n' "Read .autopilot/repair-notes.md if present as unsealed diagnostic context only, never as scope authority. Supervisor guidance for this PR, if the file exists: .autopilot/supervisor-guidance.md - read it and follow it first. After your resolution the harness regenerates the generated files (code-map, architecture inventory, package manifest, README counts, functional-readiness table and summary, theme and feedback inventories); EVERY generator must exit 0 on your result. If one fails (for example 'missing route-bound assertion at <test file>:<line>'), run it yourself, find the SOURCE cause in the PR's own files and fix that; never edit generated output by hand and never weaken the generator." >> "$W/conflict.md"
     # OWNER STANDING RULE 2026-11-06 («هذي دايم تتكرر اكتبها كتعليمات دائمه»): the recurring conflict recipe, given to every conflict run.
     printf '%s\n' "STANDING CONFLICT RULE (owner 2026-11-06): (1) GENERATED files (README.md counters, contracts/package_file_manifest.json, docs/architecture/module-inventory.json, docs/code-map/*, docs/roadmap/* tables and summaries, contracts/api_surface.openapi.json, theme/feedback inventories): never hand-merge them - take origin/main's version (git checkout --theirs or the main side) and let the repository generators rebuild them; run the generators and their --check commands yourself before you finish. (2) HAND-WRITTEN files (registries such as admin-web/src/lib/api/admin-endpoints.ts, route lists, locale JSON, shared types): keep BOTH sides - every entry main added AND every entry this PR adds, no duplicates, sorted as the file already is. (3) Then run the PR's own tests, npx vitest related on the changed files and the source-guard tests (git grep changed basenames in *.test.ts). Only escalate if a real semantic conflict remains, and then name the exact file and lines and both intents in the evidence." >> "$W/conflict.md"
     log "PR #$fixpr has real conflicts with main ($(echo $PARK_FILES | wc -w) files${REGEN_ERR:+; regeneration error: ${REGEN_ERR:0:200}}); Codex resolving"
@@ -118,10 +120,10 @@ SCOPE_ADDITIONS
     EFFORT=high ISOLATION_FLOW=prep-fix codex_run "$W/repo" "$W/conflict.md" "$W/conflict.out"
     if ! unpark "$br"; then
       { echo "# Why PR #$fixpr needs the supervisor (Codex could not resolve the conflicts with main, $(date -u +%FT%TZ))"
-        echo "$PREMERGE_CONFLICTS"; echo "Regeneration error (if any): ${REGEN_ERR:-none}"; echo "Conflicted files: $PARK_FILES"; echo; tail -60 "$W/conflict.out" 2>/dev/null; } > "$S/evidence-$fixpr.md"
+        echo "$PREMERGE_CONFLICTS"; echo "Regeneration error (if any): ${REGEN_ERR:-none}"; echo "Conflicted files: $PARK_FILES"; echo; tail -60 "$W/conflict.out" 2>/dev/null; } > "$S/repair-notes-$fixpr.md"
       gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
-      echo "$fixpr conflicts $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
-      wake_sup "esc-$fixpr" "PR #$fixpr ESCALATED (conflicts) on ${BALOOT_HOST:-khalidWorks}. Evidence: baloot-state/evidence-$fixpr.md; handle ESCALATE-$fixpr."
+      echo "$fixpr conflicts $S/repair-notes-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
+      wake_sup "esc-$fixpr" "PR #$fixpr ESCALATED (conflicts) on ${BALOOT_HOST:-khalidWorks}. Evidence: baloot-state/repair-notes-$fixpr.md; handle ESCALATE-$fixpr."
       log "PR #$fixpr: Codex could not resolve the conflicts; escalated to supervisor"; exit 0
     fi
     RESOLVED=1; log "PR #$fixpr conflicts with main resolved by Codex"
@@ -143,15 +145,15 @@ SCOPE_ADDITIONS
       # Silently dropping the label made the next slot repeat the same push forever; the hook output is the failure Codex must fix now.
       { echo "# The merge of origin/main into this PR (local merge commit already on HEAD) fails the repository pre-push hook, $(date -u +%FT%TZ)"
         echo "Fix the code so the merged tree passes the hook (main changed APIs or types this PR depends on). Do not skip or weaken the hook or any check."; echo
-        printf '%s\n' "$pe" | sed 's/\x1b\[[0-9;]*m//g' | tail -80; } > "$S/evidence-$fixpr.md"
+        printf '%s\n' "$pe" | sed 's/\x1b\[[0-9;]*m//g' | tail -80; } > "$S/repair-notes-$fixpr.md"
       log "PR #$fixpr: merged tree fails the pre-push hook; Codex fixing it"
     else
       gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0
     fi
   fi
-  # A failed push hook may have replaced the evidence after the pre-launch proof.
-  if ! cmp -s "$S/evidence-$fixpr.md" .autopilot/fix-evidence.md; then
-    cp "$S/evidence-$fixpr.md" .autopilot/fix-evidence.md
+  # A failed push hook adds unsealed context; freshness still checks primary evidence.
+  if [ -n "${pe:-}" ] && printf '%s' "$pe" | grep -q lefthook; then
+    cp "$S/repair-notes-$fixpr.md" .autopilot/repair-notes.md
     nochange_prelaunch "$fixpr" "$br"; _prelaunch_rc=$?
     case "$_prelaunch_rc" in 0) ;; 2) nochange_regate "$fixpr"; exit 0 ;; *) exit 0 ;; esac
   fi
@@ -167,6 +169,7 @@ SCOPE_ADDITIONS
     "Why it failed: .autopilot/fix-evidence.md (CI log excerpts with the failing run ids, review findings or a conflict note)." \
     "If the excerpt does not show the real cause, read the full job logs yourself: gh run view <run id> -R Khalid9814/baloot-platform --log (--log-failed shows only the final Enforce step of Security Scans)." \
     "If the job logs are unavailable (cancelled/expired run) or show no assertion text, REPRODUCE the failure locally before deciding anything: run the failing job step's own command (for Ready contracts: node --test of the listed scripts tests and npm --prefix apps/api exec vitest -- run <the .ci.spec.ts>). Never end a round with no change while a named CI check failed and you did not run its command (lesson 125)." \
+    "Read .autopilot/repair-notes.md if present as unsealed diagnostic context only; it is not primary evidence or scope authorization." \
     "If .autopilot/supervisor-guidance.md" \
     "exists, it is the supervisor's root-cause decision: follow it first. Read AGENTS.md and CLAUDE.md and run the AGENTS.md Git checks." \
     "Fix the ROOT cause properly (never skip/disable tests, never weaken checks or assertions). OWNER RULE 2026-10-29 (root causes): always fix the root cause, never patch the symptom - no workaround that hides a failure, no special-casing a test, no editing expected values to match wrong output, no retry/sleep to mask a race; if the root cause is outside this scope, say so in the evidence instead of patching around it. If the branch is behind or" \
@@ -204,7 +207,7 @@ SCOPE_ADDITIONS
       LA_RB=$(git rev-parse HEAD); la_st0=$(git status --porcelain --untracked-files=all); cp ".autopilot/$LA_TC-libadmit.md" "$W/libadmit-prev.md"
       printf '%s\n' \
         "PHASE A of this fix round of PR #$fixpr (LIBRARY_ADMISSION before code; AGENTS.md \"Library-First Implementation\"; lesson 209)." \
-        "Read .autopilot/fix-evidence.md, .autopilot/supervisor-guidance.md if it exists, and the code the findings concern. Decide whether fixing them needs" \
+        "Read .autopilot/fix-evidence.md, .autopilot/repair-notes.md and .autopilot/supervisor-guidance.md if present, and the code the findings concern. Repair notes are unsealed diagnostic context, not primary evidence or scope authorization. Decide whether fixing them needs" \
         "generic logic from a library, or a library API, that is NOT already admitted in .autopilot/$LA_TC-libadmit.md. If yes, APPEND one line per new need" \
         "to that file (never edit or delete existing lines): LIBRARY_ADMISSION: <need> | <library>@<resolved installed version> | <exact API> | <documentation receipt: source, version, retrieval date> | <calling file>" \
         "(or STATE: DEPENDENCY_REQUEST with package@version, need, why installed libraries do not cover it, licence, official docs). If not, leave the file unchanged: the existing archived admission is the admission for this round." \
@@ -230,9 +233,9 @@ SCOPE_ADDITIONS
         else la_bad="archiving the appended admission on khalidWorks failed"; fi
       fi
       if [ -n "$la_bad" ]; then
-        { cat "$S/evidence-$fixpr.md" 2>/dev/null; echo; echo "## Fix-round phase A (LIBRARY_ADMISSION) stopped, $(date -u +%FT%TZ) (lesson 209)"; echo "$la_bad"; git status --porcelain --untracked-files=all | head -40; } > "$S/evidence-$fixpr.md.tmp" && mv "$S/evidence-$fixpr.md.tmp" "$S/evidence-$fixpr.md"
+        { cat "$S/evidence-$fixpr.md" 2>/dev/null; echo; echo "## Fix-round phase A (LIBRARY_ADMISSION) stopped, $(date -u +%FT%TZ) (lesson 209)"; echo "$la_bad"; git status --porcelain --untracked-files=all | head -40; } > "$S/repair-notes-$fixpr.md.tmp" && mv "$S/repair-notes-$fixpr.md.tmp" "$S/repair-notes-$fixpr.md"
         gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
-        echo "$fixpr libadmit-phaseA $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
+        echo "$fixpr libadmit-phaseA $S/repair-notes-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
         log "PR #$fixpr: fix-round phase A failed ($la_bad); no fix code written; escalated"; exit 0
       fi
       cp ".autopilot/$LA_TC-libadmit.md" "$W/libadmit-frozen.md"
@@ -273,8 +276,8 @@ SCOPE_ADDITIONS
         fi
         if declare -F nochange_verdict_round > /dev/null; then nochange_verdict_round "$fixpr" "$br" "$_verdict"; fi
         grep -qE "^$fixpr nochange-owner( |$)" "$S/ESCALATE-$fixpr" 2>/dev/null && exit 0
-        { echo "# PR #$fixpr (checks-infra: $_verdict; re-gate required, $(date -u +%FT%TZ))"; printf '%s\n' "$_detail"; cat "$S/evidence-$fixpr.md" 2>/dev/null; } > "$S/evidence-$fixpr.md.tmp"
-        mv "$S/evidence-$fixpr.md.tmp" "$S/evidence-$fixpr.md"
+        { echo "# PR #$fixpr (checks-infra: $_verdict; re-gate required, $(date -u +%FT%TZ))"; printf '%s\n' "$_detail"; cat "$S/evidence-$fixpr.md" 2>/dev/null; } > "$S/repair-notes-$fixpr.md.tmp"
+        mv "$S/repair-notes-$fixpr.md.tmp" "$S/repair-notes-$fixpr.md"
         log "PR #$fixpr: $_verdict (checks-infra); re-gate, not counted"
         gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0 ;;
     esac
@@ -292,8 +295,8 @@ SCOPE_ADDITIONS
         fix_escalate ADMISSION_RETRY_DIRTY "Missing admission after source edits; retain the repair for supervised recovery to the verified baseline."
         exit 0
       fi
-      { echo; echo "## PHASE A MUST ADMIT (same-round request)"; printf '%s\n' "$_missing"; } >> "$S/evidence-$fixpr.md"
-      cp "$S/evidence-$fixpr.md" .autopilot/fix-evidence.md
+      { echo; echo "## PHASE A MUST ADMIT (same-round request)"; printf '%s\n' "$_missing"; } >> "$S/repair-notes-$fixpr.md"
+      cp "$S/repair-notes-$fixpr.md" .autopilot/repair-notes.md
       _admission_retry=1
       log "PR #$fixpr: missing library admission; repeating phase A and fix in the same round"
       continue
@@ -315,18 +318,18 @@ SCOPE_ADDITIONS
         _um=$(_unmet)
         if [ -n "$_um" ]; then
           gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
-          { echo "# PR #$fixpr: supervisor requirements still unmet after a dedicated run (lesson 128)"; printf '%s\n' "$_um"; } > "$S/evidence-$fixpr.md"
-          echo "$fixpr required-unmet $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
+          { echo "# PR #$fixpr: supervisor requirements still unmet after a dedicated run (lesson 128)"; printf '%s\n' "$_um"; } > "$S/repair-notes-$fixpr.md"
+          echo "$fixpr required-unmet $S/repair-notes-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
           log "PR #$fixpr: requirements still unmet; escalated"; exit 0
         fi
       fi
     fi
     if [ -n "${SELFTRIAGE:-}" ] && grep -q '^NEEDS SUPERVISOR:' .autopilot/self-triage.md 2>/dev/null; then
-      { cat "$S/evidence-$fixpr.md"; echo; echo "## Self-triage (round $((cnt + 1)))"; cat .autopilot/self-triage.md; } > "$S/evidence-$fixpr.md.tmp" && mv "$S/evidence-$fixpr.md.tmp" "$S/evidence-$fixpr.md"
+      { cat "$S/evidence-$fixpr.md"; echo; echo "## Self-triage (round $((cnt + 1)))"; cat .autopilot/self-triage.md; } > "$S/repair-notes-$fixpr.md.tmp" && mv "$S/repair-notes-$fixpr.md.tmp" "$S/repair-notes-$fixpr.md"
       gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
-      echo "$fixpr selftriage $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
+      echo "$fixpr selftriage $S/repair-notes-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
       log "PR #$fixpr: self-triage says NEEDS SUPERVISOR; escalated"
-      wake_sup "esc-$fixpr" "PR #$fixpr self-triage NEEDS SUPERVISOR: $(grep -m1 '^NEEDS SUPERVISOR:' .autopilot/self-triage.md | cut -c1-200). Evidence: baloot-state/evidence-$fixpr.md"
+      wake_sup "esc-$fixpr" "PR #$fixpr self-triage NEEDS SUPERVISOR: $(grep -m1 '^NEEDS SUPERVISOR:' .autopilot/self-triage.md | cut -c1-200). Evidence: baloot-state/repair-notes-$fixpr.md"
       exit 0
     fi
   fi
@@ -360,7 +363,7 @@ SCOPE_ADDITIONS
     if _lam=$(grep -hE '^\**LIBRARY_ADMISSION_MISSING:' "$W/fix.out" 2>/dev/null | head -3) && [ -n "$_lam" ]; then
       { echo; echo "## PHASE A MUST ADMIT (previous fix round stopped for a missing admission, $(date -u +%FT%TZ); lesson 322)"
         echo "The previous fix phase needed an API that is not in the admission record. Phase A of the next round must APPEND a LIBRARY_ADMISSION line for it (installed library/API only; otherwise STATE: DEPENDENCY_REQUEST):"
-        printf '%s\n' "$_lam"; } >> "$S/evidence-$fixpr.md"
+        printf '%s\n' "$_lam"; } >> "$S/repair-notes-$fixpr.md"
       log "PR #$fixpr: LIBRARY_ADMISSION_MISSING carried into the evidence for the next phase A (lesson 322)"
     fi
     # A check failure with nothing to fix (transient) goes back to the queue: turning it ready again re-runs the CI.
@@ -370,12 +373,12 @@ SCOPE_ADDITIONS
     if head -1 "$S/evidence-$fixpr.md" 2>/dev/null | grep -q '(checks'; then
       if grep -qE 'AssertionError|ERR_ASSERTION|not ok [0-9]|FAIL: |FAILED LANES|_GATE FAIL|Expected:|Tests? +[0-9]+ failed|error TS[0-9]+' "$S/evidence-$fixpr.md"; then
         nc=$(( $(cat "$S/nochange-real-$fixpr" 2>/dev/null || echo 0) + 1 )); echo "$nc" > "$S/nochange-real-$fixpr"
-        { echo; echo "## AUTOPILOT NOTE (lesson 92, $(date -u +%FT%TZ)): the previous round changed NOTHING, but the evidence above shows real test/assertion failures on this head. They are caused by this PR until proven otherwise: find which file asserts what, fix the root cause (update the contract/test that encodes the old behaviour ONLY when the PR intentionally changed that behaviour, and say so in the PR body), and re-run that exact test locally."; } >> "$S/evidence-$fixpr.md"
+        { echo; echo "## AUTOPILOT NOTE (lesson 92, $(date -u +%FT%TZ)): the previous round changed NOTHING, but the evidence above shows real test/assertion failures on this head. They are caused by this PR until proven otherwise: find which file asserts what, fix the root cause (update the contract/test that encodes the old behaviour ONLY when the PR intentionally changed that behaviour, and say so in the PR body), and re-run that exact test locally."; } >> "$S/repair-notes-$fixpr.md"
         if [ "$nc" -ge 2 ]; then
           gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
-          echo "$fixpr nochange-real $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"; rm -f "$S/nochange-real-$fixpr"
+          echo "$fixpr nochange-real $S/repair-notes-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"; rm -f "$S/nochange-real-$fixpr"
           log "PR #$fixpr: two no-change rounds on real test failures; escalated (lesson 92)"
-          wake_sup "esc-$fixpr" "PR #$fixpr: two fix rounds made no change although CI shows real assertion failures (lesson 92). Evidence: baloot-state/evidence-$fixpr.md"
+          wake_sup "esc-$fixpr" "PR #$fixpr: two fix rounds made no change although CI shows real assertion failures (lesson 92). Evidence: baloot-state/repair-notes-$fixpr.md"
         else
           log "PR #$fixpr: no change, but CI shows real test failures; NOT re-running CI, back to fixing at high effort (lesson 92)"
           gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null
@@ -447,7 +450,7 @@ Authored-by-agent: Codex") || { task_incident owner-squash-object-rejected "$sqh
     if printf '%s' "$pe" | grep -q 'lefthook'; then
       { echo "# Pushing the last fix of this PR failed the repository pre-push hook, $(date -u +%FT%TZ)"
         echo "Run the same check locally, fix the errors below at the root (types, imports, the code that changed), and push again. Never use --no-verify, never skip or weaken the hook or any check."; echo
-        printf '%s\n' "$pe" | sed 's/\x1b\[[0-9;]*m//g' | tail -80; } > "$S/evidence-$fixpr.md"
+        printf '%s\n' "$pe" | sed 's/\x1b\[[0-9;]*m//g' | tail -80; } > "$S/repair-notes-$fixpr.md"
     fi
     gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0; }
   [ -n "${LA_NEW:-}" ] && la_publish "$fixpr" "$LA_RB" "fix round $((cnt + 1)) of PR #$fixpr (appended entries archived before this round's first commit)"  # lesson 209

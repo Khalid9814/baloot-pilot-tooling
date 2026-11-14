@@ -1,0 +1,128 @@
+commit_repair() { # A hook rejection must never reach the gate's destructive cleanup.
+  local recovery rc
+  git add -A || return 1
+  git diff --cached --quiet && return 0
+  if git commit -q -m "$1" > "$W/commit-failure.log" 2>&1; then return 0; else rc=$?; fi
+  recovery=$(mktemp -d "$S/commit-rejected-${SLOT:-unknown}-XXXXXX") || {
+    log "commit rejected rc=$rc; uncommitted repair retained in $PWD and $W/commit-failure.log"; return 1;
+  }
+  git diff --binary HEAD > "$recovery/work.patch"
+  cp "$W/commit-failure.log" "$recovery/hook.log"
+  [ ! -s "${PRIO_TAKEN:-${PRIO_FILE:-/nonexistent}}" ] || cp "${PRIO_TAKEN:-$PRIO_FILE}" "$recovery/packet.md"
+  printf '%s\n' "$PWD" > "$recovery/worktree"
+  log "commit rejected rc=$rc; repair and hook output retained in $recovery; no gate or push"
+  return 1
+}
+prep_gate_and_fix() { # Retain the existing gate; reuse its pass only for its exact final inputs.
+  local rc head base key final
+  setup_tree || return 1
+  key=""; if declare -F publication_gate > /dev/null; then key=$(publication_gate --key) || return 1; fi
+  gate_and_fix; rc=$?
+  [ "$rc" = 0 ] || return "$rc"
+  head=$(git rev-parse HEAD) && base=$(git rev-parse origin/main) || return 1
+  record_gate_pass || return 1
+  final=changed; if [ -n "$key" ]; then final=$(publication_gate --key) || return 1; fi
+  if [ "$(cat "$W/publication-gate-head" 2>/dev/null)" = "$final" ] || [ "$final" = "$key" ]; then printf '%s\n' "$final" > "$W/publication-gate-head"; else rm -f "$W/publication-gate-head"; fi
+}
+local_gate() { # Each real execution publishes only its unchanged final-input receipt.
+  local before after rc
+  before=$(publication_gate --key) || return 1
+  prep_local_gate; rc=$?
+  [ "$rc" = 0 ] || { rm -f "$W/publication-gate-head"; return "$rc"; }
+  after=$(publication_gate --key) || return 1
+  [ "$before" = "$after" ] && git diff --quiet && git diff --cached --quiet || return 1
+  printf '%s\n' "$after" > "$W/publication-gate-head"
+}
+publication_gate() { # Verification belongs to the final clean HEAD, after any self-check repair.
+  local head base key mode=full policy final f cp=${pr:-${fixpr:-${adopt:-}}}
+  setup_tree || return 2
+  git diff --quiet && git diff --cached --quiet || {
+    log "publication refused: uncommitted repair retained; commit must succeed first"; return 1;
+  }
+  head=$(git rev-parse HEAD) && base=$(git rev-parse origin/main) || return 1
+  if declare -F gate_light_authorized > /dev/null && GH_NOCACHE=1 gate_light_authorized "$cp"; then mode=light; fi
+  policy=$({
+    printf '%s\n' "$mode" "${GATE_LIGHT_AUTHOR:-}" "${BALOOT_HEAVY_LOCKS:-1}"
+    for f in "${BALOOT_OWNER_LEDGER:-/home/khalid/work/codex-tasks/claude-ledger.md}" "$S/no-light-gate-codes" \
+        "$D/gate.sh" "$D/gate-summary.sh" "$D/sup/author_selfcheck.py" /home/khalid/work/codex-tasks/devtools/gate.py; do
+      if [ -e "$f" ]; then sha256sum "$f" || return 1; else printf 'missing %s\n' "$f"; fi
+    done
+  } | sha256sum) || return 1
+  key="$head $base $(cat "$W/setup-tree" 2>/dev/null) $policy"
+  [ "${1:-}" != --key ] || { printf '%s\n' "$key"; return 0; }
+  [ "$(cat "$W/publication-gate-head" 2>/dev/null)" != "$key" ] || return 0
+  if ! local_gate; then
+    git diff --binary origin/main > "$W/publication-gate-failed.patch"
+    log "publication refused: final local gate failed; work and logs retained in $W"
+    if gate_only_infra "$W/gate.log"; then return 2; fi
+    return 1
+  fi
+  [ "$(git rev-parse HEAD)" = "$head" ] && git diff --quiet && git diff --cached --quiet || return 1
+  final=$(publication_gate --key) || return 1
+  [ "$final" = "$key" ] || { log "publication authority changed during the gate; no cached pass"; return 1; }
+  record_gate_pass || return 1
+  printf '%s\n' "$key" > "$W/publication-gate-head"
+}
+published_head_matches() { # Full local == remote branch == fresh PR head before review/labels.
+  claim_fence "${1:-${fixpr:-${adopt:-}}}" || return 1
+  local pr=${1:-} branch head remote prhead
+  branch=$(git branch --show-current) && [ -n "$branch" ] || return 1
+  head=$(git rev-parse HEAD) || return 1
+  remote=$(timeout 60 git ls-remote --exit-code origin "refs/heads/$branch") || return 1
+  [ "${remote%%[[:space:]]*}" = "$head" ] || { log "publication moved on origin/$branch; no handoff"; return 1; }
+  if [ -n "$pr" ]; then
+    prhead=$(GH_NOCACHE=1 gh pr view "$pr" -R "$R" --json headRefOid --jq .headRefOid) || return 1
+    [ "$prhead" = "$head" ] || { log "PR #$pr head differs from the verified local head; no handoff"; return 1; }
+  fi
+}
+
+ensure_draft() {
+  local pr=$1 draft
+  draft=$(GH_NOCACHE=1 gh pr view "$pr" -R "$R" --json isDraft --jq .isDraft) || return 1
+  case "$draft" in
+    true) return 0 ;;
+    false) gh pr ready "$pr" -R "$R" --undo > /dev/null || return 1 ;;
+    *) return 1 ;;
+  esac
+  [ "$(GH_NOCACHE=1 gh pr view "$pr" -R "$R" --json isDraft --jq .isDraft)" = true ]
+}
+
+gpush() {
+  local draft_pr=${fixpr:-${adopt:-${newpr:-}}}
+  claim_fence "${fixpr:-${adopt:-}}" || return 1
+  [ -z "$draft_pr" ] || ensure_draft "$draft_pr" || return 1
+  author_selfcheck "${fixpr:-${adopt:-${newpr:-}}}" || return 1
+  publication_gate || return 1
+  local out rc i d
+  # Lesson 129 (#1665: a gate-fix round pushed without the owner-approved line; lesson 128 only checked the fix.md path): EVERY push of a
+  # PR head checks its baloot-state/required-<pr>.txt against the committed HEAD. Unmet -> no push (fail closed, logged, not network).
+  local _rp=${fixpr:-${adopt:-${pr:-}}} _rl _rt _miss=""
+  if [[ "$_rp" =~ ^[0-9]+$ ]] && [ -s "$S/required-$_rp.txt" ]; then
+    while IFS=$'\t' read -r _rl _rt; do [ -n "$_rl" ] || continue
+      git show "HEAD:$_rl" 2>/dev/null | grep -qF -- "$_rt" || _miss="$_miss | $_rl must contain: $_rt"; done < "$S/required-$_rp.txt"
+    if [ -n "$_miss" ]; then
+      echo "REQUIRED-UNMET (lesson 129):$_miss" >&2; log "PR #$_rp: push refused, supervisor/owner requirement unmet:$_miss"
+      { echo "# Why PR #$_rp left the queue (supervisor requirement unmet, $(date -u +%FT%TZ))"; echo "The push was refused: these owner/supervisor requirements are not in the committed head:$_miss"; echo "Apply them exactly, then commit."; } > "$S/evidence-$_rp.md"
+      return 3
+    fi
+  fi
+  for i in 1 2 3 4 5 6; do
+    claim_fence "${fixpr:-${adopt:-}}" || return 1
+    out=$(lease_publish git push "$@" 2>&1); rc=$?
+    [ "$rc" = 0 ] && {
+      [ -n "$out" ] && printf '%s\n' "$out"
+      published_head_matches "${fixpr:-${adopt:-${newpr:-}}}" || return 1
+      if [ -n "${WRITER_RECOVERY:-}" ]; then
+        writer_verification_release || return 1
+        writer_verification_resolved published || return 1
+      fi
+      return 0
+    }
+    printf '%s' "$out" | grep -qE 'Could not resolve host|Failed to connect to|Connection timed out|Operation timed out|Connection reset by peer|RPC failed|early EOF|remote end hung up unexpectedly|The requested URL returned error: 50[234]|gnutls_handshake|SSL_ERROR|SSL_connect|Recv failure|Send failure' || break
+    [ "$i" = 6 ] && break
+    d=$(( 15 * (1 << (i - 1)) )); [ "$d" -gt 240 ] && d=240
+    echo "$(date -u +%FT%TZ) [push] network error (attempt $i), retrying in ${d}s: $(printf '%s' "$out" | tr '\n' ' ' | head -c 160)" >> "${LOG:-/dev/null}"
+    sleep "$d"
+  done
+  printf '%s\n' "$out"; return "$rc"
+}

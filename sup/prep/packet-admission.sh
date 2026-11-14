@@ -24,7 +24,7 @@ import base64,json,sys
 from pathlib import Path
 print(json.dumps(dict(candidate=base64.b64encode(Path(sys.argv[1]).read_bytes()).decode(),baseline=base64.b64encode(Path(sys.argv[2]).read_bytes()).decode())))
 RETRY_REQUEST
-      $KW_SSH "python3 '$D/sup/packet_retry.py' stream '$KW_S'" | python3 "$D/sup/packet_retry.py" receive "$S"
+      $KW_SSH "python3 '${KW_S%/baloot-state}/sup/packet_retry.py' stream '$KW_S'" | python3 "$D/sup/packet_retry.py" receive "$S"
   else python3 "$D/sup/packet_retry.py" envelope "$S" "$1" "$2"; fi
 }
 queue_publish() { # Complete stdin becomes visible at one exact destination, atomically, without replacement.

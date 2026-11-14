@@ -724,13 +724,13 @@ class BoundaryTests(unittest.TestCase):
             self.assertEqual(rc, 2)
             self.assertIn('[plan-remedy] X: stub result', (root/'baloot-log.txt').read_text())
 
-    def test_prep_hook_consumes_existing_plan_result_before_admission_branch(self):
+    def test_prep_hook_uses_private_report_after_roadmap_unlock(self):
         prep = read_prep((Path(__file__).resolve().parents[2]/'prep.sh'))
         branch = prep.split('  PLAN_NEXT=$(nice -n 15 python3', 1)[1].split('\nfi\n', 1)[0]
         self.assertIn('sup/plan_remedy.py', branch)
-        self.assertIn('--report "$S/plan-next-action.json"', branch)
+        self.assertIn('--report "$W/plan-next-action.json"', branch)
         self.assertIn('--selection "$PLAN_NEXT" --chooser-rc "$_plan_next_rc"', branch)
-        self.assertLess(branch.index('sup/plan_remedy.py'), branch.index("printf 'NO_TASK:"))
+        self.assertLess(branch.index('flock -u 7; exec 7>&-'), branch.index('sup/plan_remedy.py'))
 
     def test_durable_report_is_bound_to_this_chooser_selection_and_rc(self):
         with tempfile.TemporaryDirectory() as directory:

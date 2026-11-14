@@ -16,6 +16,14 @@ def original_modules(root=ROOT):
     wiring = {r['path']: r['replacements'] for r in manifest['wiring']}
     for row in manifest['ranges']:
         data = (root / row['path']).read_bytes()
+        changes = {r['path']: r for r in manifest.get('behavior_revisions', [])}
+        if row['path'] in changes:
+            change = changes[row['path']]
+            if hashlib.sha256(data).hexdigest() != change['current_sha256']:
+                raise ValueError('unaudited behavior revision: ' + row['path'])
+            data = (root / change['historical_path']).read_bytes()
+            if hashlib.sha256(data).hexdigest() != change['historical_sha256']:
+                raise ValueError('historical behavior bytes changed: ' + row['path'])
         if row['path'] != 'prep.sh' and (row['module_start'] != 0 or len(data) != row['module_end']):
             raise ValueError('unaccounted module bytes: ' + row['path'])
         raw = data[row['module_start']:row['module_end']]
@@ -71,7 +79,8 @@ def wiring_diff(root=ROOT):
                                        fromfile='parent bootstrap (lines 1-26)',
                                        tofile='candidate entry + explicit stage sequence'))
     for row, original in original_modules(root):
-        candidate = (root / row['path']).read_bytes()[row['module_start']:row['module_end']]
+        candidate = (root / row['path']).read_bytes()
+        if row['path'] == 'prep.sh':candidate = candidate[row['module_start']:row['module_end']]
         delta += ''.join(difflib.unified_diff(
             original.decode().splitlines(True), candidate.decode().splitlines(True),
             fromfile='parent range -> ' + row['path'], tofile=row['path'], n=0))
@@ -98,6 +107,13 @@ def verify(root=ROOT):
         from prep_source import read_prep
     read_prep(root / 'prep.sh')
     manifest = json.loads((root / 'sup/prep/extraction.json').read_bytes())
+    if manifest.get('behavior_revisions'):
+        historical = root / 'sup/prep/history/s1-extraction.json'
+        if hashlib.sha256(historical.read_bytes()).hexdigest() != manifest['historical_certificate_sha256']:
+            raise ValueError('historical extraction certificate changed')
+        old = json.loads(historical.read_bytes())
+        for key in ('ranges', 'wiring', 'entry_parent_ranges', 'parent_blob', 'parent_sha256'):
+            if manifest[key] != old[key]:raise ValueError('historical extraction map changed')
     parent = reconstruct(root)
     blob_id = hashlib.sha1(b'blob ' + str(len(parent)).encode() + b'\0' + parent).hexdigest()
     if blob_id != manifest['parent_blob']:
@@ -134,7 +150,8 @@ def verify(root=ROOT):
         raise ValueError('audited wiring diff mismatch')
     return dict(parent_bytes=len(parent), mapped_modules=len(shell_files)-1,
                 functions=len(old_names), recursive_bash_n='PASS',
-                reconstruction='PASS', declare_f='PASS', wiring='PASS')
+                reconstruction='PASS', declare_f='HISTORICAL_PASS' if manifest.get('behavior_revisions') else 'PASS',
+                behavior_revisions=len(manifest.get('behavior_revisions', [])), wiring='PASS')
 
 
 if __name__ == '__main__':

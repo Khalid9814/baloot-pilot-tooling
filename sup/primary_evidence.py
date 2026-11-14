@@ -57,7 +57,9 @@ def seal(path,pr,head,run):
     save(Path(str(path)+'.identity.json'),dict(version=1,pr=int(pr),head=head,run=str(run),sha256=sha(raw)))
 
 def verify(path,pr,head):
-    path=Path(path);raw=path.read_bytes();record=json.loads(Path(str(path)+'.identity.json').read_text())
+    path=Path(path)
+    if (path.parent/f'.claim-install-{pr}.json').exists():raise ValueError('claim snapshot recovery required')
+    raw=path.read_bytes();record=json.loads(Path(str(path)+'.identity.json').read_text())
     if path.is_symlink() or not raw.strip() or record.get('version')!=1 or record.get('pr')!=int(pr) or record.get('head')!=head or not record.get('run') or record.get('sha256')!=sha(raw):raise ValueError('primary evidence missing/stale/unbound')
     return True
 

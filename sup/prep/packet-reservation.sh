@@ -2,7 +2,7 @@ task_lease() {
   local op=$1; shift
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
     local quoted; printf -v quoted '%q ' "$@"
-    $KW_SSH "python3 '$D/sup/task_custody.py' '$op' '$KW_S' $quoted"
+    $KW_SSH "python3 '${KW_S%/baloot-state}/sup/task_custody.py' '$op' '$KW_S' $quoted"
   else python3 "$D/sup/task_custody.py" "$op" "$S" "$@"; fi
 }
 task_release() {

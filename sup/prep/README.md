@@ -117,3 +117,31 @@ structural split. Do not silently reseal an extraction certificate after a
 behavior edit; preserve this historical certificate or supersede it explicitly.
 Reserved ci-0b integration and scratch qualification details are recorded in the
 S1 output `final.md`. Full merged qualification remains required before landing.
+
+## F15/F16/F18/F19 behavior revision
+
+This revision explicitly supersedes structural equivalence for the modules in
+`extraction.json.behavior_revisions`. The original S1 certificate is retained in
+`history/s1-extraction.json`; each changed module retains its exact pre-repair
+bytes with independent before/after digests. Reconstruction and the 86-function
+comparison now describe those historical bytes (`declare_f=HISTORICAL_PASS`),
+not the repaired behavior. `wiring.diff` shows the full current module delta.
+Current closure hashes, entry pin, Bash syntax and behavioral tests apply to the
+repaired code. No original qualification or parent identity was fabricated.
+
+Claim refresh validates and journals the complete previous batch under the local
+claim mutex before any replacement. A failure rolls back the batch; interrupted
+or failed rollback retains the journal and primary evidence refuses consumption
+until the next refresh recovers it. An I/O failure that also prevents rollback
+requires recovery; it never produces a success acknowledgement. Central helper
+paths derive from the central state root, not the worker's immutable code root.
+Unsealed repair notes are two-way diagnostics: claim refresh retains worker-only
+notes and combines differing local/central bytes without repeating an already
+included version. The same rollback journal protects that reconciliation.
+
+Repair diagnostics use `repair-notes-<pr>.md`. They are unsealed context for the
+writer and supervisor, never a replacement for producer-bound primary evidence.
+Escalation mirroring sends notes and the escalation, while the existing paired
+publisher/state sync owns primary evidence. Roadmap choice freezes its action
+report under the lock and persists the slot claim before unlocking; potentially
+long remedy work runs with descriptor 7 closed (including the no-task path).

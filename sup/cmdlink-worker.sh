@@ -39,7 +39,7 @@ REQUIRED = ('baloot-autopilot3/prep.sh', 'codex-tasks/devtools/gate.py',
 def host_local(path):
     # Synchronization inodes belong to this host for their entire lifetime.
     # Reviewer job state is runtime too, even when it lives outside baloot-state.
-    return (any(p.endswith((".lock", ".rlock", ".mutex", ".tmp")) or ".lock." in p or p.startswith(('.gate.lock','.lesson-','.standing-lessons.')) or ".tmp." in p for p in path.parts)
+    return (path.as_posix() in {"baloot-autopilot3/"+n for n in ("sup/.ci-feedback-seen","tracker.log","sup/p2defer.log","autoreview/autoreview.log")} or any(p.endswith((".lock", ".rlock", ".mutex", ".tmp")) or ".lock." in p or p.startswith(('.gate.lock','.lesson-','.standing-lessons.')) or ".tmp." in p for p in path.parts)
             or (len(path.parts) > 2 and path.parts[:2] == ("baloot-autopilot3", "autoreview")
                 and (path.parts[2] in {"done", "logs", "fullcheck", "attempts", "failed"}
                      or (len(path.parts) > 3 and path.parts[2] == "cloud"

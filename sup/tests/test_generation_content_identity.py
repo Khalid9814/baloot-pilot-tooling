@@ -68,5 +68,20 @@ class GenerationContentIdentity(unittest.TestCase):
         for name in ('../escaped.py','/tmp/escaped.py','baloot-autopilot3/../escaped.py'):
             with self.subTest(name=name),self.assertRaises(ValueError):code.materialize(self.root,{name:b'bad'},'b'*40)
 
+    def test_source_and_wire_inventory_exclude_runtime_aliases(self):
+        root=self.root/'source';pilot=root/'baloot-autopilot3'
+        for name in ('prep.sh','sup/.ci-feedback-seen','tracker.log','sup/p2defer.log','autoreview/autoreview.log'):
+            p=pilot/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text('runtime' if name!='prep.sh' else 'echo source')
+        for name in ('devtools','conductor','localci'):(root/'codex-tasks'/name).mkdir(parents=True,exist_ok=True)
+        (root/'codex-tasks/heavy.sh').write_text('echo gate')
+        payload,commit,modes,types=code.source_payload(root,commit='a'*40)
+        script=(Path(code.__file__).parent/'cmdlink-worker.sh').read_text().split("AP3_SYNC_PY=$(cat <<'PY'\n",1)[1].split("mode, root =",1)[0]
+        ns={};exec(compile(script,'wire-inventory','exec'),ns)
+        wire={p.relative_to(root).as_posix() for p in ns['inventory'](root)}
+        self.assertEqual(wire,set(payload))
+        self.assertEqual(wire,{'baloot-autopilot3/prep.sh','codex-tasks/heavy.sh'})
+        gen=code.materialize(self.root/'destination',payload,commit,modes,types)
+        self.assertTrue((gen/'baloot-autopilot3/sup/.ci-feedback-seen').is_symlink())
+
 
 if __name__=='__main__':unittest.main()

@@ -251,7 +251,7 @@ def source_payload(root, *, commit=None, readonly=False, pilot=None, tasks=None,
         except ValueError:return Path('codex-tasks')/path.relative_to(tasks)
     def local(path):
         # lesson 376: writer temp files (add-lesson mkstemp '.lesson-*', '*.tmp', '.*.tmp.*') are transient, never code inventory.
-        return (any(x.endswith(('.lock','.rlock','.mutex','.tmp')) or '.lock.' in x or x.startswith(('.gate.lock','.lesson-','.standing-lessons.')) or '.tmp.' in x for x in path.parts) or
+        return (path.as_posix() in {'baloot-autopilot3/'+n for n in RUNTIME_FILES}|{'baloot-autopilot3/autoreview/autoreview.log'} or any(x.endswith(('.lock','.rlock','.mutex','.tmp')) or '.lock.' in x or x.startswith(('.gate.lock','.lesson-','.standing-lessons.')) or '.tmp.' in x for x in path.parts) or
             (len(path.parts)>2 and path.parts[:2]==('baloot-autopilot3','autoreview') and
              (path.parts[2] in {'done','logs','fullcheck','attempts','failed'} or (len(path.parts)>3 and path.parts[2]=='cloud' and path.parts[3] not in {'system.md','pool'}))))
     excluded={'baloot-state','baloot-runs','.git','node_modules','__pycache__',

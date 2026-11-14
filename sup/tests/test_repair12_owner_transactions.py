@@ -1,17 +1,14 @@
 """Offline fault replays for A3-02/03/04/05; authority uses the real owner channel."""
-import hashlib
-import json
+import hashlib, json
 import os
 from pathlib import Path
 import subprocess
 import unittest
 from unittest.mock import patch
-
 from sup.tests import test_owner_telegram as telegram_fixture
 from sup.tests import test_audit8_b9_shell as shell_fixture
 import owner_telegram as tg
 import pr_lifecycle as lifecycle
-
 
 class Transactions(unittest.TestCase):
     def fixture(self):
@@ -455,7 +452,6 @@ class Transactions(unittest.TestCase):
         view.assert_not_called(); release.assert_not_called()
         self.assertEqual(f.stored_question(request)['application'], 'release-unrelated')
         self.assertEqual((f.state/'ESCALATE-1726').read_text(), '1726 replacement\n')
-
 
 class FinalGuard(unittest.TestCase):
     def fixture(self):

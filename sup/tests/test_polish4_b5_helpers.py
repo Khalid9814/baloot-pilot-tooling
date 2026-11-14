@@ -142,7 +142,19 @@ class Helpers(unittest.TestCase):
             env = dict(os.environ, PILOT_TREE=str(pilot), PILOT_TEST_TOOLS_ROOT=str(tools),
                        CODEX_TASKS_DEVTOOLS=str(tools/'devtools'), PILOT_TEST_ROOT=str(root/'isolated'),
                        PATH=str(root/'bin')+':'+os.environ['PATH'])
+            from sup.tests.support.size_policy import policy_parent
+            env.update(policy_parent(pilot, ROOT))
+            # An isolated caller has no implicit parent, even if the outer
+            # suite supplied one. Missing input must refuse before any marker.
+            missing = dict(env); missing.pop('TRUSTED_PR_BASE')
+            refused = subprocess.run(['bash', str(sup/'selftest.sh')], env=missing,
+                                     capture_output=True, text=True, timeout=15)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn('set the reviewed parent commit', refused.stderr)
+            self.assertFalse((root/'isolated/selftest-state/github-ci-only-7').exists())
             result = subprocess.run(['bash', str(sup/'selftest.sh')], env=env, capture_output=True, text=True, timeout=15)
+            self.assertIn('PASS  syntax of every pilot script; size ratchet', result.stdout,
+                          result.stdout + result.stderr)
             # Other historical GitHub selftests intentionally lack their online
             # fixtures here; only the real selftest -> marker boundary is judged.
             self.assertIn('light-gate markers present', result.stdout)

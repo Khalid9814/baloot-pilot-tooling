@@ -6,6 +6,7 @@ non-fast-forward promotion. Implementers never run a real landing.
 
 ```sh
 env -u GIT_DIR -u GIT_WORK_TREE \
+  TRUSTED_PR_BASE=<reviewed-full-parent-commit> \
   PILOT_TREE=/path/to/candidate PILOT_TEST_TOOLS_ROOT=/path/to/companions \
   PILOT_TEST_LOG_DIR=/path/to/evidence bash /path/to/candidate/sup/selftest.sh
 
@@ -15,6 +16,44 @@ env -u GIT_DIR -u GIT_WORK_TREE \
 
 bash sup/land.sh --dry-run --tools-root /path/to/companions /path/to/clean-candidate
 ```
+
+Selftest requires `TRUSTED_PR_BASE` in every context: direct runs, landing, CI prepare and
+nested/isolated subprocesses. This is the full parent commit selected by the trusted supervisor/CI,
+never inferred from candidate HEAD or a fallback. The isolation wrapper inherits it. A fixture that
+replaces the environment must explicitly supply its own policy-bearing parent through this same
+variable; `sup/tests/support/size_policy.py` constructs disposable Git-backed test parents. Missing
+input refuses before tests or state writes. For a Git-free assembly also set `PILOT_SIZE_GIT_ROOT`
+to its source checkout; candidate bytes still come from `PILOT_TREE`. b4-u3 round 8 supplies these
+inputs automatically in landing.py and CI prepare. Until that dependency lands, the operator must
+export them before either caller, and preserve them in any environment it constructs.
+
+S1 is the one PR that introduces `sup/checks/size-debt.json`. Its reviewed main parent
+`45b782d09210287ecf4bf3f89557f3ad2ece682e` has no policy. After review and commit, the supervisor's
+exact bootstrap dry-run command is (with the three provisioned `PILOT_CODEX_INSTALL`,
+`PILOT_TEST_HOST_HOME` and `PILOT_TEST_HOST_CONFIG` inputs already exported):
+
+```sh
+env -u GIT_DIR -u GIT_WORK_TREE PYTHONDONTWRITEBYTECODE=1 \
+  TRUSTED_PR_BASE=45b782d09210287ecf4bf3f89557f3ad2ece682e \
+  PILOT_SIZE_GIT_ROOT=/home/khalid/work/repair12-wt \
+  PILOT_SIZE_BOOTSTRAP_MIGRATION=1 \
+  bash /home/khalid/work/repair12-wt/sup/land.sh --dry-run \
+  --tools-root /home/khalid/work/codex-tasks \
+  --evidence /home/khalid/work/codex-tasks/repair12/split/s1r2-supervisor-dryrun \
+  /home/khalid/work/repair12-wt
+```
+
+For the approved landing use the same environment and command without `--dry-run` and with a fresh
+evidence directory. This size-policy migration is separate from landing's deployment `--bootstrap`
+option. Selftest translates the explicit `PILOT_SIZE_BOOTSTRAP_MIGRATION=1` switch into guard
+`--migration`; the guard requires an explicit `--base` too. Only that exact pre-policy main commit
+and the original inventory anchor `0c06debbdf31e8d3bd2101eaeb433303917978d8` are accepted in
+migration mode, and a policy-bearing base refuses migration. All original blob/count validation,
+size ceilings and retired-debt checks remain enforced. The environment switch alone cannot disable
+the ratchet for ordinary PRs: `--migration` with any other trusted parent fails. The trusted
+supervisor/CI must control the parent as well; replacing both inputs with a historical base is not a
+supported qualification. After S1 merges, unset the switch and always supply the current reviewed
+parent carrying policy. Never reuse the bootstrap parent.
 
 The full selftest retains its historical red/green assertions using deterministic
 REST fixtures and runs the entire unittest discovery. It is an offline gate, not
@@ -29,23 +68,18 @@ stale-receipt and immutability assertions all remain mandatory.
 E2E additionally inherits a kernel seccomp socket denial (network namespaces are
 unavailable on this host). Unknown GitHub, service, SSH and model operations refuse.
 
-`land.sh` assembles all tracked pilot files and companion source/data directories,
-writes source identity metadata for Git-free frozen evidence producers (including installed read-only modes), checks Python import closure, imports the staged gate and binds the changed speed
-APIs, then runs both gates against that assembly. Both before/after manifests must
-match. Source and companion changes during qualification refuse promotion. Every
-landing entrypoint suppresses Python bytecode writes, including sibling imports;
-qualification itself must leave the candidate clean. Every
-E2E seam is mandatory; the expected-defect ceiling is bound to tooling's reviewed
-allowlist. Batch 0 bootstraps exactly A6-01, A6-02, A5-01 and A6-03. Later batches
-must repair these seams and remove their entries; new exceptions refuse landing.
-Expected failures are precise consumer replays, never catches of arbitrary errors.
-The four batch-0 bindings remain the immutable historical ceiling. Active receipt
-verification first checks the sealed manifest, then validates the old report
-against that generation's packaged `expected-failures.json`. A candidate's
-allowlist can only shrink relative to tooling's committed policy. Removing a
-candidate exception never invalidates the prior active receipt and never permits
-that exception in the candidate report. Fresh E2E reports must name the exact
-assembled candidate path.
+`land.sh` assembles all tracked pilot files and companion source/data directories, writes source identity metadata for
+Git-free frozen evidence producers (including installed read-only modes), checks Python import closure, imports the
+staged gate and binds the changed speed APIs, then runs both gates against that assembly. Both before/after manifests
+must match. Source and companion changes during qualification refuse promotion. Every landing entrypoint suppresses
+Python bytecode writes, including sibling imports; qualification itself must leave the candidate clean. Every E2E seam
+is mandatory; the expected-defect ceiling is bound to tooling's reviewed allowlist. Batch 0 bootstraps exactly A6-01,
+A6-02, A5-01 and A6-03. Later batches must repair these seams and remove their entries; new exceptions refuse landing.
+Expected failures are precise consumer replays, never catches of arbitrary errors. The four batch-0 bindings remain the
+immutable historical ceiling. Active receipt verification first checks the sealed manifest, then validates the old
+report against that generation's packaged `expected-failures.json`. A candidate's allowlist can only shrink relative to
+tooling's committed policy. Removing a candidate exception never invalidates the prior active receipt and never permits
+that exception in the candidate report. Fresh E2E reports must name the exact assembled candidate path.
 
 `--evidence` retains `landing-status.json` with the refusal reason and phase even
 when preflight refuses before any gates execute. Once qualification starts,
@@ -69,20 +103,16 @@ isolates them, retains their bytes under `queue-quarantine`, publishes a precise
 `ALERTS-queue-packet-*.json` diagnostic to health, and continues unrelated work.
 An exact repaired scope resolves the diagnostic; actual overlaps still hold.
 
-Production services use `sup/run-landed.py`, as recorded in `units/`. It verifies
-the active receipt and tooling ref, resolves one generation, masks its pointer directory in a private mount namespace, and pins the pilot
-and all companion roots read-only in a mount namespace for the entire process
-and its children. State, runs, logs, locks and review custody remain host-owned.
-A current-pointer switch cannot redirect an already pinned process's helpers.
-Root lock files and diagnostic logs have explicit writable runtime mounts,
-including watchdog, roadmap, tracker and baseline locks and the p2defer log.
-Prep's instance-dependent lock follows `BALOOT_LOCK_ROOT`, supplied by the
-launcher, so every slot keeps its original exclusion without writing source.
-Bootstrap preserves existing slot lock inodes. The launcher regression executes
-the production lock statements, writes every declared runtime member, and proves
-the same process cannot overwrite a qualified source file.
-Prep must not redirect a landed invocation through the older `.ap3-current.json`
-worker snapshot selector. Directly edited source is never a service input.
+Production services use `sup/run-landed.py`, as recorded in `units/`. It verifies the active receipt and tooling ref,
+resolves one generation, masks its pointer directory in a private mount namespace, and pins the pilot and all companion
+roots read-only in a mount namespace for the entire process and its children. State, runs, logs, locks and review
+custody remain host-owned. A current-pointer switch cannot redirect an already pinned process's helpers. Root lock files
+and diagnostic logs have explicit writable runtime mounts, including watchdog, roadmap, tracker and baseline locks and
+the p2defer log. Prep's instance-dependent lock follows `BALOOT_LOCK_ROOT`, supplied by the launcher, so every slot
+keeps its original exclusion without writing source. Bootstrap preserves existing slot lock inodes. The launcher
+regression executes the production lock statements, writes every declared runtime member, and proves the same process
+cannot overwrite a qualified source file. Prep must not redirect a landed invocation through the older
+`.ap3-current.json` worker snapshot selector. Directly edited source is never a service input.
 
 Normal activation compares live bytes with the previous qualified manifest,
 retains old generations, writes qualification/landing receipts and a recovery
@@ -329,18 +359,14 @@ including the owner's journal-only probe output. The local regression reproduces
 the owner's filesystem and write grants with bubblewrap; the real user-manager
 smoke remains mandatory for systemd exec setup and the installed AppArmor policy.
 
-Transient jobs are a separate process boundary: a user manager does not inherit
-the submitting pilot's mount namespace. Cleanup, tracker, watchdog delivery,
-owner/GitHub questions, lock reminders and every supervisor-wake scheduler must
-therefore execute `/usr/bin/python3 -B .../sup/run-landed.py <helper>` directly.
-The seven `HELPER_ENTRIES` extend the entry allowlist without adding installed
-base units. Watchdog transient jobs retain their manager `TimeoutStartSec`
-budgets and selftest arguments. Retained owner-outbox records with the exact old
-raw-bash notifier suffix are upgraded when dispatched, so queued work also
-re-enters the launcher. The integration tests run all eight base entries and
-seven helper entries against the same runtime mounts, capture actual scheduler
-argv, and verify legacy outbox upgrades. No raw pilot script is handed to the
-manager at the production scheduling sites.
+Transient jobs are a separate process boundary: a user manager does not inherit the submitting pilot's mount namespace.
+Cleanup, tracker, watchdog delivery, owner/GitHub questions, lock reminders and every supervisor-wake scheduler must
+therefore execute `/usr/bin/python3 -B .../sup/run-landed.py <helper>` directly. The seven `HELPER_ENTRIES` extend the
+entry allowlist without adding installed base units. Watchdog transient jobs retain their manager `TimeoutStartSec`
+budgets and selftest arguments. Retained owner-outbox records with the exact old raw-bash notifier suffix are upgraded
+when dispatched, so queued work also re-enters the launcher. The integration tests run all eight base entries and seven
+helper entries against the same runtime mounts, capture actual scheduler argv, and verify legacy outbox upgrades. No raw
+pilot script is handed to the manager at the production scheduling sites.
 
 ## Owner sandbox and launcher capability contract (round 5)
 
@@ -354,15 +380,12 @@ tooling-ref, source inventory and alias verification still precede execution;
 the existing pointer mask/read-only generation mount still pins every helper.
 There is no option or environment switch to disable the owner sandbox.
 
-This replaces the owner unit's systemd `PrivateTmp`, `ProtectSystem`,
-`ProtectHome` and `ReadWritePaths` with equivalent filesystem protection in the
-same bubblewrap setup that enforces the generation. Those four settings each
-cause a user manager to attempt an implicit user namespace before ExecStart;
-`NoNewPrivileges` alone does not. Ubuntu's unprivileged-userns AppArmor policy
-can then restrict the launcher's namespace capabilities. Ordinary nested bwrap
-tests already run within bwrap's authorized profile and do not model that
-transition. Do not restore systemd filesystem sandbox directives alongside this
-backend. No sysctl, AppArmor profile, setuid permission or host policy is changed.
+This replaces the owner unit's systemd `PrivateTmp`, `ProtectSystem`, `ProtectHome` and `ReadWritePaths` with equivalent
+filesystem protection in the same bubblewrap setup that enforces the generation. Those four settings each cause a user
+manager to attempt an implicit user namespace before ExecStart; `NoNewPrivileges` alone does not. Ubuntu's
+unprivileged-userns AppArmor policy can then restrict the launcher's namespace capabilities. Ordinary nested bwrap tests
+already run within bwrap's authorized profile and do not model that transition. Do not restore systemd filesystem
+sandbox directives alongside this backend. No sysctl, AppArmor profile, setuid permission or host policy is changed.
 
 Documentation receipt (consulted 2026-11-13):
 [current systemd.exec](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html),
@@ -442,16 +465,13 @@ runtime links and runtime receipt. E2E's two-host-sync runs the same smoke befor
 its existing decision/lease handoffs, so qualification refuses broken sync before
 activation. The real eight-unit systemd smoke remains an additional supervisor check.
 
-Normal non-bootstrap landing verifies the current receipt/aliases, qualifies,
-activates, queues sync and waits up to 240 seconds (`--sync-timeout`) for exactly
-one fresh successful worker output matching the qualified wire identity and its
-identical runtime receipt. Only then does it print LANDED. Failure/timeout reports
-CRIT and retains `sync-required.json`; check-live and pilot entries refuse while
-sync dispatch remains usable. This is separate from the activation journal so
-sync can run. Rerun the same committed candidate with `--retry-sync` to retain old
-output under sync-queue and verify a fresh attempt. Crash recovery retains this
-requirement. The library activate primitive only queues unless require_sync is
-requested; the public landing CLI always requests and verifies it.
+Normal non-bootstrap landing verifies the current receipt/aliases, qualifies, activates, queues sync and waits up to 240
+seconds (`--sync-timeout`) for exactly one fresh successful worker output matching the qualified wire identity and its
+identical runtime receipt. Only then does it print LANDED. Failure/timeout reports CRIT and retains
+`sync-required.json`; check-live and pilot entries refuse while sync dispatch remains usable. This is separate from the
+activation journal so sync can run. Rerun the same committed candidate with `--retry-sync` to retain old output under
+sync-queue and verify a fresh attempt. Crash recovery retains this requirement. The library activate primitive only
+queues unless require_sync is requested; the public landing CLI always requests and verifies it.
 
 Round-7 STATE contract and failed-sync recovery
 ----------------------------------------------
@@ -498,15 +518,12 @@ same qualification and changes no deployment state. Do not delete the fence.
 Wrong IDs, same-commit supersession, or mixing retry/bootstrap/migration options
 refuse. Without this explicit option, a newer landing still refuses.
 
-Until activation, the old requirement stays intact. Activation journals the old
-requirement, retains it in the new receipt and a `sync-queue/*-superseded-by-*.json`
-record, and atomically replaces the fence with the new requirement before CAS.
-Old output and receipt remain retained. A crash before CAS restores the old
-requirement; a crash after CAS recovers the new activation with its fence intact.
-Only verified new worker output plus its identical runtime receipt clears it.
-Failure leaves the new generation fenced; `--retry-sync` then retries that new
-commit. Pending activation journals must be reconciled for their original
-candidate before superseding an outstanding sync.
+Until activation, the old requirement stays intact. Activation journals the old requirement, retains it in the new
+receipt and a `sync-queue/*-superseded-by-*.json` record, and atomically replaces the fence with the new requirement
+before CAS. Old output and receipt remain retained. A crash before CAS restores the old requirement; a crash after CAS
+recovers the new activation with its fence intact. Only verified new worker output plus its identical runtime receipt
+clears it. Failure leaves the new generation fenced; `--retry-sync` then retries that new commit. Pending activation
+journals must be reconciled for their original candidate before superseding an outstanding sync.
 
 Result clocks allow 120 seconds of skew (age -120 through 720 seconds, retaining
 the nominal 600-second freshness window). Landing does not compare worker
@@ -519,20 +536,16 @@ fence and use `--retry-sync` on the same newly landed commit.
 
 ## Batch 1 unit 2 resume notes
 
-Agreement production accepts both missing TO_WRITE/WRITE and existing AGREEMENT
-requests through one eligibility contract. Before debate or owner notification,
-producer/remedy refresh generated input manifests against the pinned adopted plan,
-current measured base and verified owner evidence. Version 2 provenance under
-`agreement-inputs/.history/<slice>/` separates generated projections from retained
-additions; original manifest bytes are retained by SHA-256 before replacement.
-The exact retired acceptance question is removed, and verified legacy replies
-remain owner instructions. Authority/source mismatches remain blocking and must
-be reconciled through their original channels; migration grants no authority.
-No operator should hand-install the scratch regenerated manifests.
-The refresh lock `.<slice>.refresh.lock` and `.history/` are runtime custody
-inside `agreement-inputs/`; retain them with the manifests, outside qualified
-source generations. A failed refresh blocks that slice and is reported while
-later eligible slices can continue.
+Agreement production accepts both missing TO_WRITE/WRITE and existing AGREEMENT requests through one eligibility
+contract. Before debate or owner notification, producer/remedy refresh generated input manifests against the pinned
+adopted plan, current measured base and verified owner evidence. Version 2 provenance under
+`agreement-inputs/.history/<slice>/` separates generated projections from retained additions; original manifest bytes
+are retained by SHA-256 before replacement. The exact retired acceptance question is removed, and verified legacy
+replies remain owner instructions. Authority/source mismatches remain blocking and must be reconciled through their
+original channels; migration grants no authority. No operator should hand-install the scratch regenerated manifests. The
+refresh lock `.<slice>.refresh.lock` and `.history/` are runtime custody inside `agreement-inputs/`; retain them with
+the manifests, outside qualified source generations. A failed refresh blocks that slice and is reported while later
+eligible slices can continue.
 
 ## Batch 1 unit 3 resume notes
 
@@ -561,38 +574,27 @@ bytes while effective prerequisite checks use the verified added metadata.
 
 ## Batch 1 unit 4 recovery notes
 
-The isolation grammar requires distro package `python3-pyparsing` (qualified with
-3.1.1); selftest checks the import explicitly before its historical cases.
-Initial plan PR jobs retain `baloot-state/initial-publications/<slice>.json` and
-the original task lease/run until PR/head reconciliation and lock binding finish.
-Do not remove these records or their retained runs during cleanup. The original
-prep slot resumes its job through current authority, agreement, scope and normal
-commit/gate/push checks; unrelated tasks receive no shared roadmap patch.
-Agreement finalization reuses validated exact outputs and assents. Comment
-allocation has a retained unique operation marker and paginated reconciliation;
-uncertain PATCH responses require exact readback. Never manually rename a partial
-round to force new positions or a second comment. Historical rejected artifacts
-remain retained. Owner decisions continue through the documented chained channel.
-Remedy infrastructure failures and abandoned intents get at most three attempts
-per semantic input/executing generation, with 60/120-second minimum retry delays.
-Semantic refusals, completed sends and real disputes stay fenced. A repaired
-qualified generation renews only the infrastructure budget; unrelated ledger
-traffic changes no retry identity. Legacy receipts remain retained; the new
-identity starts one bounded budget without rewriting historical records.
+The isolation grammar requires distro package `python3-pyparsing` (qualified with 3.1.1); selftest checks the import
+explicitly before its historical cases. Initial plan PR jobs retain `baloot-state/initial-publications/<slice>.json` and
+the original task lease/run until PR/head reconciliation and lock binding finish. Do not remove these records or their
+retained runs during cleanup. The original prep slot resumes its job through current authority, agreement, scope and
+normal commit/gate/push checks; unrelated tasks receive no shared roadmap patch. Agreement finalization reuses validated
+exact outputs and assents. Comment allocation has a retained unique operation marker and paginated reconciliation;
+uncertain PATCH responses require exact readback. Never manually rename a partial round to force new positions or a
+second comment. Historical rejected artifacts remain retained. Owner decisions continue through the documented chained
+channel. Remedy infrastructure failures and abandoned intents get at most three attempts per semantic input/executing
+generation, with 60/120-second minimum retry delays. Semantic refusals, completed sends and real disputes stay fenced. A
+repaired qualified generation renews only the infrastructure budget; unrelated ledger traffic changes no retry identity.
+Legacy receipts remain retained; the new identity starts one bounded budget without rewriting historical records.
 
-Round 2: initial publication attempts are durable before the first commit/gate
-executor, capped at three, with 60/120-second backoff after failed attempts.
-Interrupted attempts consume the same budget. Incomplete publication returns
-nonzero and writes `ESCALATE-initial-<task>.json` with stage, attempt, retained
-run and retry time; exhaustion and authority/custody refusal become terminal-held.
-Malformed job bytes are quarantined in a held envelope; uninspectable/nonregular
-paths are retained with a per-path alert. Other jobs and ordinary prep work
-continue; held work remains protected from cleanup. A successful handoff retires
-its active retry alert. Do not reset counters or edit held jobs to bypass review.
-Older jobs missing admission epoch/context are held rather than guessing a proof.
-`LA_EPOCH` and `LA_ARCH` are now included in the durable fixed recovery fields.
-Initial admission comments reconcile a stable task/hash marker and exact body
-before posting, including lost responses. Closed/merged branch PRs are held with
-an alert. Non-plan unqueued commit failures retain a task-labelled patch and
-ESCALATE instead of producing the unused shared roadmap patch. Remedy budget
-exhaustion also writes a per-slice/remedy ESCALATE record.
+Round 2: initial publication attempts are durable before the first commit/gate executor, capped at three, with
+60/120-second backoff after failed attempts. Interrupted attempts consume the same budget. Incomplete publication
+returns nonzero and writes `ESCALATE-initial-<task>.json` with stage, attempt, retained run and retry time; exhaustion
+and authority/custody refusal become terminal-held. Malformed job bytes are quarantined in a held envelope;
+uninspectable/nonregular paths are retained with a per-path alert. Other jobs and ordinary prep work continue; held work
+remains protected from cleanup. A successful handoff retires its active retry alert. Do not reset counters or edit held
+jobs to bypass review. Older jobs missing admission epoch/context are held rather than guessing a proof. `LA_EPOCH` and
+`LA_ARCH` are now included in the durable fixed recovery fields. Initial admission comments reconcile a stable task/hash
+marker and exact body before posting, including lost responses. Closed/merged branch PRs are held with an alert.
+Non-plan unqueued commit failures retain a task-labelled patch and ESCALATE instead of producing the unused shared
+roadmap patch. Remedy budget exhaustion also writes a per-slice/remedy ESCALATE record.

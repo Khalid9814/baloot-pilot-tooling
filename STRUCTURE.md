@@ -19,11 +19,21 @@ Maintained verification:
 - `python3 -B sup/checks/size_guard.py --base <trusted-PR-parent>`: tracked
   first-party Python/Shell cap, with frozen migration debt. The initial base is
   `0c06debbdf31e8d3bd2101eaeb433303917978d8` (accepted only with explicit
-  `--migration`). Selftest requires `TRUSTED_PR_BASE` from the supervisor and
+  `--migration --base`); the exact pre-policy main commit
+  `45b782d09210287ecf4bf3f89557f3ad2ece682e` is the other permitted S1 bootstrap
+  base. No other base accepts migration. Selftest requires `TRUSTED_PR_BASE`
+  from the supervisor in every context, including nested isolated runs, and
   enforces the guard as part of its script check. Never use a candidate-selected
   head as the trust anchor. For a frozen artifact without `.git`, also supply
   `PILOT_SIZE_GIT_ROOT` pointing at its source checkout; the guard reads candidate
   bytes from `PILOT_TREE` and Git history/tracked names from that checkout.
+  b4-u3 round 8 owns automatic landing/CI-prepare propagation; until it lands,
+  the operator must export these inputs. Fixtures that replace environments
+  supply their own parent through the same channel (see
+  `sup/tests/support/size_policy.py`). Unset parents fail closed. The explicit
+  `PILOT_SIZE_BOOTSTRAP_MIGRATION=1` switch only forwards `--migration`; it cannot
+  relax an ordinary parent's ratchet. Use it only for S1, then unset it. The
+  exact operator command and handoff are in [sup/LANDING.md](sup/LANDING.md).
 - `sup/checks/size-debt.json`: exact path/base-blob/count, frozen against that
   initial base. A trusted parent may only retire entries. Existing debt cannot
   grow beyond either its original or immediately preceding base size.

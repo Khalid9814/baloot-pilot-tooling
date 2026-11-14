@@ -5,22 +5,41 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from sup.checks.size_guard import count, validate_debt, check, ANCHOR
+from sup.checks.size_guard import count, validate_debt, check, ANCHOR, BOOTSTRAP_BASE
+from sup.tests.support.size_policy import policy_parent
 
 
 class SizeGuard(unittest.TestCase):
     def test_guard_on_real_candidate_tree(self):
         root = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as temp:
+            fixture = Path(temp)
+            inputs = policy_parent(fixture, root, real_tree=True)
+            result = subprocess.run(['python3', '-B', str(root/'sup/checks/size_guard.py'),
+                                     '--root', str(root), '--git-root', str(fixture),
+                                     '--base', inputs['TRUSTED_PR_BASE']],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_bootstrap_is_explicit_and_bound_to_pre_policy_commits(self):
+        root = Path(__file__).resolve().parents[2]
         repository = Path(os.environ.get('PILOT_SIZE_GIT_ROOT', root))
-        # This round's reviewed parent, not the pre-extraction migration anchor.
-        base = os.environ.get('TRUSTED_PR_BASE', '22883e1f27b7729a608fe7728475afb73c825bc3')
-        result = subprocess.run(['python3', '-B', str(root/'sup/checks/size_guard.py'),
-                                 '--root', str(root), '--git-root', str(repository), '--base', base],
-                                capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for base in (ANCHOR, BOOTSTRAP_BASE):
+            with self.subTest(base=base):
+                self.assertEqual(check(root, base, migration=True, git_root=repository)[0], [])
+                with self.assertRaisesRegex(ValueError, 'requires --migration'):
+                    check(root, base, git_root=repository)
+        with tempfile.TemporaryDirectory() as temp:
+            fixture = Path(temp)
+            inputs = policy_parent(fixture, root, real_tree=True)
+            with self.assertRaisesRegex(ValueError, 'restricted'):
+                check(root, inputs['TRUSTED_PR_BASE'], migration=True, git_root=fixture)
+        for base in (None, 'HEAD', 'f'*40):
+            with self.subTest(base=base), self.assertRaises(ValueError):
+                check(root, base, migration=True, git_root=repository)
 
     def test_anchor_and_omitted_base_require_explicit_migration(self):
-        for base in (None, ANCHOR):
+        for base in (None, ANCHOR, BOOTSTRAP_BASE):
             with self.subTest(base=base), self.assertRaisesRegex(ValueError, 'trusted parent'):
                 check(Path('.'), base)
         root = Path(__file__).resolve().parents[2]

@@ -3,6 +3,15 @@
 # Offline REST replay + complete regression suite, with private state only.
 # Run after EVERY pilot change; exit 0 only if all cases pass.
 set -uo pipefail
+# The supervisor/CI supplies the reviewed parent; wrappers inherit these inputs.
+# A fixture subprocess must supply its own parent through this same channel.
+: "${TRUSTED_PR_BASE:?set the reviewed parent commit for the size ratchet}"
+_size_options=()
+case "${PILOT_SIZE_BOOTSTRAP_MIGRATION:-0}" in
+  0) ;;
+  1) _size_options=(--migration) ;;
+  *) echo 'selftest: PILOT_SIZE_BOOTSTRAP_MIGRATION must be 0 or 1' >&2; exit 1 ;;
+esac
 export PILOT_TREE=$(readlink -f "${PILOT_TREE:-$(dirname "$(dirname "$(readlink -f "$0")")")}")
 if [ -z "${PILOT_TEST_ROOT:-}" ]; then
   exec bash "$PILOT_TREE/sup/test-isolated.sh" bash "$PILOT_TREE/sup/selftest.sh" "$@"
@@ -23,7 +32,7 @@ for f in "$A"/watchdog.py "$A"/governor.py "$CODEX_TASKS_DEVTOOLS/gate.py" "$COD
   # the private run; other children can still read installed stdlib caches.
   PYTHONPYCACHEPREFIX="$PILOT_TEST_ROOT/cache" python3 -m py_compile "$f" 2>/dev/null || bad "py_compile $f"; done
 python3 -B "$A/sup/checks/size_guard.py" --root "$A" \
-  --git-root "${PILOT_SIZE_GIT_ROOT:-$A}" --base "${TRUSTED_PR_BASE:?set the reviewed parent commit for the size ratchet}" \
+  --git-root "${PILOT_SIZE_GIT_ROOT:-$A}" --base "$TRUSTED_PR_BASE" "${_size_options[@]}" \
   && ok "syntax of every pilot script; size ratchet" || bad "script size ratchet"
 
 # 1. #1684 merged with 2 failed chaos jobs: the checks judge MUST report them

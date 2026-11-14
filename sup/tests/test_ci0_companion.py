@@ -267,10 +267,10 @@ class Companion(unittest.TestCase):
                   Path(__file__).resolve().relative_to(ROOT).as_posix()}
         def failed(error):raise error
         for parent,dirs,files in os.walk(root,onerror=failed,followlinks=False):
-            dirs[:]=[d for d in dirs if d not in ('.git','evidence')]
+            dirs[:]=[d for d in dirs if d not in ('.git','evidence','__pycache__')]
             for name in sorted(files):
                 path=Path(parent)/name;relative=path.relative_to(root).as_posix()
-                if relative in excluded or relative=='.git':continue
+                if relative in excluded or relative=='.git' or path.suffix=='.pyc':continue
                 data=path.read_text(errors='replace')
                 if relative.startswith('companion/') and name not in ('manifest.json','FILES.txt') and 'FILES.txt' in data:
                     consumers.append(relative)
@@ -289,6 +289,13 @@ class Companion(unittest.TestCase):
 
     def test_nothing_depends_on_archived_evidence(self):
         self.assert_no_archived_evidence_consumers(ROOT)
+
+    def test_archive_search_ignores_planted_bytecode(self):
+        reference=str(Path('conductor')/'evidence/old.json')
+        for name in ('companion/__pycache__/consumer.py', 'companion/consumer.pyc'):
+            path=self.tree/name;path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_bytes(b'\x00\xff'+reference.encode())
+        self.assert_no_archived_evidence_consumers(self.tree)
 
     def test_archive_search_fails_on_planted_references(self):
         # Exercise the same assertion used on the real tree, without external tools.

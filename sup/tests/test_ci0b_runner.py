@@ -1,0 +1,115 @@
+"""Runner inputs fail closed and retain the real kernel write boundary."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class RunnerIsolation(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix='ci0b-inputs-')
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.home = self.root/'home'
+        (self.home/'.config').mkdir(parents=True)
+        self.env = dict(os.environ, PILOT_TREE=str(ROOT),
+            PILOT_TEST_HOST_HOME=str(self.home), PILOT_TEST_HOST_CONFIG=str(self.home/'.config'))
+        self.env.pop('PILOT_TEST_ROOT', None)
+        self.env.pop('PILOT_TEST_LOG_DIR', None)
+        self.env.pop('GIT_DIR', None)
+        self.env.pop('GIT_WORK_TREE', None)
+
+    def run_wrapper(self, *command):
+        return subprocess.run(['bash', str(ROOT/'sup/test-isolated.sh'), *command],
+            env=self.env, text=True, capture_output=True, timeout=30)
+
+    def test_missing_explicit_inputs_never_execute_payload(self):
+        for variable in ('PILOT_CODEX_INSTALL', 'PILOT_TEST_TOOLS_ROOT',
+                         'PILOT_TEST_HOST_HOME', 'PILOT_TEST_HOST_CONFIG'):
+            with self.subTest(variable=variable):
+                value = self.env.pop(variable)
+                result = self.run_wrapper('/bin/echo', 'PAYLOAD_EXECUTED')
+                self.env[variable] = value
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(variable, result.stderr)
+                self.assertNotIn('PAYLOAD_EXECUTED', result.stdout)
+
+    def test_relative_missing_and_overbroad_masks_fail_closed(self):
+        for value in ('relative', str(self.root/'missing'), '/', str(self.home)):
+            with self.subTest(value=value):
+                self.env['PILOT_TEST_HOST_CONFIG'] = value
+                result = self.run_wrapper('/bin/echo', 'PAYLOAD_EXECUTED')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn('PAYLOAD_EXECUTED', result.stdout)
+
+    def test_invalid_cli_metadata_refused_even_with_python_optimization(self):
+        cli = self.root/'invalid-cli'
+        (cli/'bin').mkdir(parents=True)
+        (cli/'bin/codex.js').write_text('// invalid package fixture; never executed\n')
+        (cli/'package.json').write_text(json.dumps(dict(name='wrong-package', version='0.162.1')))
+        self.env.update(PILOT_CODEX_INSTALL=str(cli), PYTHONOPTIMIZE='1')
+        result = self.run_wrapper('/bin/echo', 'PAYLOAD_EXECUTED')
+        self.assertEqual(result.returncode, 125, result.stderr)
+        self.assertIn('invalid Codex package metadata', result.stderr)
+        self.assertNotIn('PAYLOAD_EXECUTED', result.stdout)
+
+    def test_namespace_denial_is_failure_without_fallback(self):
+        binary = self.root/'bin'
+        binary.mkdir()
+        bwrap = binary/'bwrap'
+        bwrap.write_text('#!/bin/sh\necho namespace-denied-fixture >&2\nexit 1\n')
+        bwrap.chmod(0o755)
+        self.env['PATH'] = str(binary)+':'+os.environ['PATH']
+        result = self.run_wrapper('/bin/echo', 'PAYLOAD_EXECUTED')
+        self.assertEqual(result.returncode, 125, result.stderr)
+        self.assertIn('unprivileged user namespaces', result.stderr)
+        self.assertNotIn('PAYLOAD_EXECUTED', result.stdout)
+
+    def test_real_boundary_readonly_trees_mask_and_private_writes(self):
+        (self.home/'.config/sentinel').write_text('private fixture')
+        probe = r'''
+import errno, os
+from pathlib import Path
+for root in (os.environ['PILOT_TREE'], os.environ['PILOT_TEST_TOOLS_ROOT']):
+    try:
+        (Path(root)/'.ci0b-write-probe').touch()
+        raise AssertionError('readonly tree was writable')
+    except OSError as error:
+        assert error.errno == errno.EROFS, error
+assert not (Path(os.environ['PILOT_TEST_HOST_CONFIG'])/'sentinel').exists()
+assert Path(os.environ['CODEX_HOME'], 'auth.json').read_text() == '{}\n'
+assert os.environ['PYTHONDONTWRITEBYTECODE'] == '1'
+assert 'PYTHONPYCACHEPREFIX' not in os.environ
+assert 'GIT_DIR' not in os.environ and 'GIT_WORK_TREE' not in os.environ
+assert all(name not in os.environ for name in ('GH_TOKEN', 'GITHUB_TOKEN', 'TELEGRAM_BOT_TOKEN'))
+assert Path(os.environ['PILOT_CODEX_INSTALL'], 'package.json').is_file()
+Path(os.environ['HOME'], 'private-write').touch()
+Path(os.environ['BALOOT_STATE'], 'private-write').touch()
+print('BOUNDARY_OK')
+'''
+        self.env.update(GH_TOKEN='fixture', GITHUB_TOKEN='fixture', TELEGRAM_BOT_TOKEN='fixture')
+        result = self.run_wrapper('python3', '-B', '-c', probe)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'BOUNDARY_OK')
+        self.assertEqual((self.home/'.config/sentinel').read_text(), 'private fixture')
+        self.assertFalse((self.home/'private-write').exists())
+
+    def test_pin_and_provision_contract(self):
+        # Local mode's pin rejection is exercised without invoking apt/network.
+        cli = self.root/'wrong-cli'
+        cli.mkdir()
+        (cli/'package.json').write_text(json.dumps(dict(name='@openai/codex', version='0.0.0')))
+        result = subprocess.run(['bash', str(ROOT/'sup/ci/provision.sh'), '--local',
+            str(ROOT), str(self.root/'provision'), str(cli)],
+            env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('expected exact @openai/codex@0.162.1', result.stderr)
+        self.assertFalse((self.root/'provision/env.sh').exists())
+
+
+if __name__ == '__main__':
+    unittest.main()

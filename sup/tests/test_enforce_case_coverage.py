@@ -8,8 +8,8 @@ import unittest
 
 class PlanCaseInventory(unittest.TestCase):
     def test_all_attributed_cases_have_named_behavior_tests(self):
-        raw=Path('/home/khalid/work/codex-tasks/master-plan-v53.json').read_bytes()
-        self.assertEqual(hashlib.sha256(raw).hexdigest(),'973df172a1b1af02967770aa996ea1fb47c73a23dd3ca1cbcf79501371e31c46')
+        raw=(Path(__file__).parent/'fixtures/ci0b/enforcement-acceptance-v53.json').read_bytes()
+        self.assertEqual(hashlib.sha256(raw).hexdigest(),'b76c8111d0b2fd9fe37052f6e04e1731f8a4da4f27918471ffe1bb11faac40c4')
         plan=json.loads(raw);parts={'PILOT-ENFORCE-0B','PILOT-ENFORCE-0D','PILOT-ENFORCE-0E','PILOT-ENFORCE-0C'}
         expected={key.split('_')[0]:case['part'] for key,case in plan['execution_policy']['enforcement_acceptance'].items() if isinstance(case,dict) and case.get('part') in parts}
         mapping=json.loads((Path(__file__).resolve().parents[1]/'enforce-case-map.json').read_text())

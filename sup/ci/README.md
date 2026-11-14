@@ -1,8 +1,8 @@
 # Full qualification on an Ubuntu runner
 
-The hosted workflow selects Ubuntu 26.04 for its current Python and bubblewrap
-packages. Ubuntu 24.04 remains the original local baseline (Python 3.12 and
-pyparsing 3.1.1). Run on a fresh VM with sudo, apt access, npm registry access, and working
+The hosted workflow selects Ubuntu 26.04 for working bubblewrap namespaces and
+installs Python 3.12.16 explicitly. Ubuntu 24.04 remains the original local
+baseline (Python 3.12 and pyparsing 3.1.1). Run on a fresh VM with sudo, apt access, npm registry access, and working
 unprivileged user namespaces. No authentication or operator state is needed.
 The install script installs bubblewrap and the suite's system/Python dependencies,
 including `python3-markdown-it` for the companion overlap parser. Shell utilities
@@ -157,3 +157,13 @@ sysctl or AppArmor policy changes are permitted in the workflow.
 Selftest streams the enforcement suite into both its retained file and the CI
 log. The workflow bounds selftest to 30 minutes (timeout is failure), leaving
 time for the mandatory E2E and evidence upload within the 45-minute job limit.
+
+Python is pinned to 3.12.16 with setup-python under
+`/usr/local/lib/pilot-python`, an existing production read-only system bind.
+The interpreter and eight direct/transitive dependency versions are fixed in
+`qualify_python.sh`, preserving the Python 3.12 AST inventory and parser baseline.
+After apt finishes, the cache is root-owned and not group/other writable, and
+`/usr/bin/python3` resolves to that exact runtime. No `/opt` mount is added.
+The enforcement runner retains complete unittest discovery and exit semantics,
+prints failures immediately, and emits a traceback every 120 seconds inside a
+long-running test so blocked subprocess calls are diagnosable.

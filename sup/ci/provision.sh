@@ -18,6 +18,7 @@ case "$mode" in
     sudo apt-get install -y --no-install-recommends bubblewrap libseccomp2 git jq curl strace socat iproute2 \
       ca-certificates bash coreutils findutils diffutils grep sed gawk util-linux procps \
       python3 python3-yaml python3-jsonschema python3-pyparsing python3-psutil python3-markdown-it
+    bash "$tree/sup/ci/qualify_python.sh"
     mkdir -p "$root"
     node_destination=$(python3 -B "$tree/sup/ci/install_node.py" --system-destination)
     [ ! -e "$node_destination" ] && [ ! -L "$node_destination" ] || { echo 'system Node destination must not exist' >&2; exit 2; }

@@ -27,8 +27,21 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Prepare Python cache within the production system bind
+        run: sudo install -d -o "$(id -u)" -g "$(id -g)" /usr/local/lib/pilot-python
+
+      - name: Install qualified Python series
+        id: python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        env:
+          AGENT_TOOLSDIRECTORY: /usr/local/lib/pilot-python
+        with:
+          python-version: '3.12.16'
+
       - name: Provision pinned runtime and isolated candidate
         id: provision
+        env:
+          PILOT_CI_PYTHON: ${{ steps.python.outputs.python-path }}
         shell: bash
         run: |
           set -euo pipefail

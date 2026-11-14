@@ -105,7 +105,8 @@ gh() { if [[ "$*" == *"-X PUT"* ]]; then return 1; elif [[ "$*" == *"--jq .merge
             names=[n for n in ('slot_merge_intent','slot_merge_record','slot_merge_reconcile') if n+'()' in text]
             p=shell(d,code,names,{'PR_JSON':json.dumps(payload),'PILOT':str(ROOT)})
             self.assertEqual(p.returncode,0,p.stderr)
-            self.assertFalse((root/'current').exists())
+            # F14 retains the slot until the ordinary merged-PR accounting tick.
+            self.assertEqual((root/'current').read_text(), '7 work')
             self.assertTrue((root/'slot-merged-heads').exists())
             self.assertEqual((root/'slot-merged-heads').read_text().split(),[MERGE,'7',H1])
 

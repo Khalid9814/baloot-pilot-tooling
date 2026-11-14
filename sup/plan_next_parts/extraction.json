@@ -1,0 +1,224 @@
+{
+  "parent_commit": "8fe3111f84fd33cb4ac505011be4474c0f60bbfa",
+  "parent_sha256": "f0044a9d2467e5552888de3239d6a4116069ee4bcb3bbfa0af07f644703fa23e",
+  "entry_sha256": "e20875fef4e436046720f1d0d266b1d42c4983fa038fafe4f1921bae7fa4b222",
+  "functions": [
+    {
+      "name": "token_re",
+      "module": "sup/plan_next_parts/inputs.py",
+      "original_sha256": "840c3a8687590f8d43a8c1e7c23ac3d2dcc8855aafe016642f4328f79b2821a6",
+      "header": "def token_re(sid):\n",
+      "body_sha256": "2175e57a6287a3953408720ed70b1cdcaca35852f4ab25c5c65a6338345e1972",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='sid')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "titled",
+      "module": "sup/plan_next_parts/inputs.py",
+      "original_sha256": "4b86e15be61137fee3441913fc0b93848e2af497a48419801b56708ce96899bd",
+      "header": "def titled(titles, code):\n",
+      "body_sha256": "75d59ae6ce513b56ac0be044c0bf638da3bc6f8d7407706cdb88eccb80e5e538",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='titles'), arg(arg='code')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "load_plan",
+      "module": "sup/plan_next_parts/inputs.py",
+      "original_sha256": "d708ad6e3f012d0f644c70d62d6cfb0f17a267cb38507923495421b10d070d12",
+      "header": "def load_plan(path):\n",
+      "body_sha256": "b1afe67f2f6a97fb4e51ac3f3f18e3b17eb762fe9a731d64d6f18e54505433fb",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='path')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "load_records",
+      "module": "sup/plan_next_parts/inputs.py",
+      "original_sha256": "11cadee18bd5ccbcbc472d84d9b824dc84a4f8cf10ebee366e6d063a87262c67",
+      "header": "def load_records(path, ids):\n",
+      "body_sha256": "c93f18e0b07d60f18b9c54c8924567b1e7a858a30b05571945bbeebcbeef0384",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='path'), arg(arg='ids')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "section",
+      "module": "sup/plan_next_parts/inputs.py",
+      "original_sha256": "4203a25914a52cacd3bb0ea12e0e7501fdfd1f928010af1bc7a839ee6f8a3938",
+      "header": "def section(lines, name):\n",
+      "body_sha256": "2594f081e839703f830126cbef633e29255da0f679ef76927e12d2d95436c7c1",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='lines'), arg(arg='name')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "task_code",
+      "module": "sup/plan_next_parts/inputs.py",
+      "original_sha256": "caa928ab0f89fc6f7841ae64efacec811a17c082303bd95dff2f1df03a2a9e0b",
+      "header": "def task_code(text):\n",
+      "body_sha256": "16a98672bb2e31585f7ea45125c57c37b346a77e828e0810fb3edcf263b9f6a1",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='text')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "evaluate",
+      "module": "sup/plan_next_parts/selection.py",
+      "original_sha256": "602017054d5b7e33f7e1fbf8aa5f606f5a06d9ffe08b86ad3eeba6dce784a179",
+      "header": "def evaluate(plan, records, env, max_reasons=80, agreement_report=False):\n",
+      "body_sha256": "a2ea001468e40ed206acd83f617b2d92a4ca401b9a036cdc2a34d5c2d6f7b9c7",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='plan'), arg(arg='records'), arg(arg='env'), arg(arg='max_reasons'), arg(arg='agreement_report')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=80), Constant(value=False)])"
+    },
+    {
+      "name": "sha256_file",
+      "module": "sup/plan_next_parts/authority.py",
+      "original_sha256": "be99be3a6a192f500ab14fa604904c63c27a46ecd72f6c83a633e6170eaf64f1",
+      "header": "def sha256_file(p):\n",
+      "body_sha256": "71973606aea4c0fbb31f0b4c0ddbc5d80da1ded681f0704dbab6b98bdcfd3d6c",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='p')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "verify_receipt",
+      "module": "sup/plan_next_parts/authority.py",
+      "original_sha256": "7143247368e3eeed220dc8da1c23ec89ae33fe7cd3001090d7643527332548a6",
+      "header": "def verify_receipt(path, files=None):\n",
+      "body_sha256": "4723f9781e037842a922c84fe9dc452c6f72cdbb13e555124f544c083ab80829",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='path'), arg(arg='files')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])"
+    },
+    {
+      "name": "owner_start_override",
+      "module": "sup/plan_next_parts/authority.py",
+      "original_sha256": "df286e96262ca00ebd683fdc2f7f75661595a33dfd0db98f673fa8cd82f5c865",
+      "header": "def owner_start_override(plan):\n",
+      "body_sha256": "d7cb916956fe84886a94b21b4b2fd8de716ef99042ddadd534f26082270b0cfd",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='plan')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "packet_owner_source",
+      "module": "sup/plan_next_parts/authority.py",
+      "original_sha256": "26ab7cce3d3ed0247717350298a056300f55614a52977cf40cd7a2c0cf81f55a",
+      "header": "def packet_owner_source(plan, source):\n",
+      "body_sha256": "8bfb44edf2e46763b6ac11468b1ae5ab1542c53dd22f33aa19adaea33238d7f2",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='plan'), arg(arg='source')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "adoption_problems",
+      "module": "sup/plan_next_parts/authority.py",
+      "original_sha256": "9fabae4f3ce84056b22665ae378a69ee3a98c3534a85084550702f88ff6eabf1",
+      "header": "def adoption_problems(plan):\n",
+      "body_sha256": "1c57c583ed15bc0279131b82ac766f605bf3a05cda5f77cdf6e80f9965d7b5e1",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='plan')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "executable_problems",
+      "module": "sup/plan_next_parts/authority.py",
+      "original_sha256": "f9f422e5bfaabacd555d799ddf443a4f3254af5442d58aa59cd23e4317493e50",
+      "header": "def executable_problems(plan, receipt, files=None):\n",
+      "body_sha256": "5044ddcc9b639b25c9c2268854d98f93da896d249fb74ecf20a2adecd4a60ab5",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='plan'), arg(arg='receipt'), arg(arg='files')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])"
+    },
+    {
+      "name": "report_owner_start_override",
+      "module": "sup/plan_next_parts/authority.py",
+      "original_sha256": "199c33bc6512d83f13988e7ec65f297b04e2153e16918da52e150eb2b3b3aa38",
+      "header": "def report_owner_start_override(plan):\n",
+      "body_sha256": "9e30f59dea96d533fc2fddf89661f37aac2aeb3d1f9c5573e6c60d1ebb37aa84",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='plan')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "norm_open",
+      "module": "sup/plan_next_parts/github.py",
+      "original_sha256": "f23b7efe892a3138ed58c118c94b78ec8c8abffc5a6f53fa2c6aa13593397990",
+      "header": "def norm_open(prs):\n",
+      "body_sha256": "2c96eacc63a52e685031359ef93baee5aa853efd7eda56ab8f2302d24d2f5f3b",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='prs')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "fetch_merged",
+      "module": "sup/plan_next_parts/github.py",
+      "original_sha256": "2cd986f983f67204147057513b41e39ec2ac4abb998effa17215c2c9c116b997",
+      "header": "def fetch_merged(state, since):\n",
+      "body_sha256": "7adc1b3ce222032c421f432402c26583a7c87cb945eae31cd9a2fcd2b090948b",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='since')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "merged_commit_index",
+      "module": "sup/plan_next_parts/github.py",
+      "original_sha256": "22a9bb23b222180f73a6acd57f3b0b8fbe52eb7b6a5c0097e67729dbc4fbd001",
+      "header": "def merged_commit_index(rows):\n",
+      "body_sha256": "d1115113c2db7d436db4ccea561c0e5f00b98f4d0d62543e3535db6fff23c28f",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='rows')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "git_merges_since",
+      "module": "sup/plan_next_parts/github.py",
+      "original_sha256": "74ed8ef4d8ec61a53eb44a96a5fd641f3d8f8988e0a2188c2a75fe96c2c948fa",
+      "header": "def git_merges_since(repo, base, merged_prs=None, index=None):\n",
+      "body_sha256": "2d5c491f46e4a06014c2a88cbcafe112d9f9bf6e04e96a33aab8193b99091209",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='repo'), arg(arg='base'), arg(arg='merged_prs'), arg(arg='index')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None), Constant(value=None)])"
+    },
+    {
+      "name": "fetch_all_merged",
+      "module": "sup/plan_next_parts/github.py",
+      "original_sha256": "c290508be7c17e80cdd87f1cf60061111fd7054211f336f98d13918459cc289f",
+      "header": "def fetch_all_merged(state):\n",
+      "body_sha256": "f99ead189794286877caa2a0aa5dd71e4d160df4e53a630685c4b82e053a5078",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "_fetch_all_merged_pages",
+      "module": "sup/plan_next_parts/github.py",
+      "original_sha256": "2e8f205c6c93eea729e258ef70a2e52a8d08c3b28a750957b98753ba1fdd487b",
+      "header": "def _fetch_all_merged_pages(state,since=None):\n",
+      "body_sha256": "0c5e8090768c794bf00b947ab40893b47687a934784fc89e8e7af331ddb19ad0",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='since')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])"
+    },
+    {
+      "name": "admission_inputs",
+      "module": "sup/plan_next_parts/live.py",
+      "original_sha256": "ef1e2ac7883ed934d700b8d31d86ed3a0eb2e593ae168f807cf1bf697c4448e2",
+      "header": "def admission_inputs(a):\n",
+      "body_sha256": "32d9e8d713514a02ad9a46f4c1d7af424bf2c33cbdc5d2dc7a79dc29e1fffc2e",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='a')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "pr_snapshot",
+      "module": "sup/plan_next_parts/live.py",
+      "original_sha256": "50212b5a052d629de6a97c7e8ee246da22a14ebddab81caa86ad02404e78cf6b",
+      "header": "def pr_snapshot(prs):\n",
+      "body_sha256": "873faf70be6c288fe47410b2a9f3b68af351c67680d01406d4b412546eb8ea88",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='prs')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "real_env",
+      "module": "sup/plan_next_parts/live.py",
+      "original_sha256": "6adbcfb59ecba0bb74cb9324956ed9f1b43b04af3d4c97e65dc214ad5f96db06",
+      "header": "def real_env(a):\n",
+      "body_sha256": "27de1fc092c8ebca7aa3f2b4fb436ce927cd0d5a341d861df2e4c433da0e6179",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='a')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "write_handoff",
+      "module": "sup/plan_next_parts/publication.py",
+      "original_sha256": "ea9b41347813e41ba6f6216311f9899b3bf599aa69f33e069a395bebed77bee5",
+      "header": "def write_handoff(directory, admitted, env):\n",
+      "body_sha256": "fbfd53f731f2e12ea5960518d32e13203e129d94c0ef9962ce18a0dd6653de5f",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='directory'), arg(arg='admitted'), arg(arg='env')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "release_attempt",
+      "module": "sup/plan_next_parts/publication.py",
+      "original_sha256": "6216a74c490f60eace96ea8d9025115753cdd3d70928465cb594deea1c7b60e0",
+      "header": "def release_attempt(env):\n",
+      "body_sha256": "436da33a47b1f83e38967ffff67cf3fcdfad86c98bb5e0ff158ec2c9a148bbc2",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='env')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "publish_admission",
+      "module": "sup/plan_next_parts/publication.py",
+      "original_sha256": "7586d38004c312850c9f20efa9283d925bb9e210886db19dfdeddf27e4c44bd7",
+      "header": "def publish_admission(directory, admitted, env):\n",
+      "body_sha256": "09ef6d17b9a38aba65a6124b0eceda048c4033d2eb4deab43c96004b0fdb5fdc",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='directory'), arg(arg='admitted'), arg(arg='env')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "publish_action",
+      "module": "sup/plan_next_parts/publication.py",
+      "original_sha256": "e80b078c759e20f499eac093b437e7cd4648e4268207df17220242d27ab3087e",
+      "header": "def publish_action(state, plan, out, input_identity=None):\n",
+      "body_sha256": "6845d0627bc1bf2a3480ff6f19683e06f9683d18ddc57e238f53d2da667e4853",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='plan'), arg(arg='out'), arg(arg='input_identity')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])"
+    }
+  ],
+  "entry_adaptation": "Extend legacy receipt file inventory to cover the extracted chooser closure."
+}

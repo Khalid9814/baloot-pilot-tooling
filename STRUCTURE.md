@@ -88,3 +88,7 @@ before qualifying a committed candidate. No commit is made by this unit.
 Delivery 4 keeps `sup/landing.py` as the supervisor transaction entry and moves
 48 functions into seven explicit `sup/landing_parts/` domains. Landing tests
 retain their public class and IDs through `sup/tests/support/landing/` mixins.
+
+Delivery 5 keeps `sup/plan-next.py` as the fenced chooser CLI and extracts six
+`sup/plan_next_parts/` domains, including the unchanged deterministic selection
+function. The legacy receipt covers the full extracted executable closure.

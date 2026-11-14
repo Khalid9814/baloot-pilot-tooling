@@ -20,11 +20,6 @@
     "count": 717
   },
   {
-    "path": "sup/plan-next.py",
-    "base_blob": "5a2517a3db51b197a39445e908c3e7b8b9627a7a",
-    "count": 1175
-  },
-  {
     "path": "sup/plan_evidence.py",
     "base_blob": "66396237ed4bef03da74a185d1c5c7e0af7e706a",
     "count": 615

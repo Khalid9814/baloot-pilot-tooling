@@ -143,10 +143,10 @@ def publish(final=False):
             if not binding or binding.get('identity')!=identity:
                 binding=dict(identity=identity,incident=prev.get('incident') if prev else None,sev=prev.get('sev') if prev else None)
             round_ack=re.search(r'\brounds=(\d+)\b',' '.join(a[2:]))
-            suppressed=bool(prev and binding.get('sev')==sev and (not cycling or
-                (round_ack and len(round_ack[1])<12 and incident.get('round') is not None and incident['round']<=int(round_ack[1]) and binding.get('incident')==incident)))
+            suppressed=bool(prev and binding.get('sev')==sev and binding.get('incident')==incident and (not cycling or
+                (round_ack and len(round_ack[1])<12 and incident.get('round') is not None and incident['round']<=int(round_ack[1]))))
             if suppressed:observed[key]=(sev,'[ACK '+' '.join(a[2:])+'] '+msg)
-        changed=bool((cycling or key.startswith('held-esc-')) and prev and prev.get('incident')!=incident)
+        changed=bool(prev and prev.get('incident')!=incident)
         if not suppressed and (prev is None or (mins(last)>=cool[sev] and not key.startswith('held-esc-')) or prev['sev']!=sev or changed):
             outbox.append(f"{'CRITICAL' if sev == 'CRIT' else 'WARNING'}: {msg}")
             new_state[key]=dict(sev=sev,sent=now.strftime('%Y-%m-%dT%H:%M:%SZ'),msg=msg,incident=incident)
@@ -524,9 +524,9 @@ try:
             except Exception:
                 fc = 0
             try:
-                oc = int(open(os.path.join(S, f"owner-continue-{pr}")).read().strip() or 0)
-            except Exception:
-                oc = 0
+                from continuation_record import checkpoint as continuation_checkpoint
+                oc = continuation_checkpoint(S,pr)
+            except FileNotFoundError: oc = 0
             try:
                 _esc = open(os.path.join(S, f"ESCALATE-{pr}")).read()
             except Exception:

@@ -74,7 +74,8 @@ def verify_grant(state,pr,current,cap,incident='',repo='Khalid9814/baloot-platfo
     state=Path(state);path=state/f'owner-continue-{pr}'
     incident=incident_digest(state,pr,incident)
     if path.is_symlink():raise ValueError('symlink continuation')
-    grant=json.loads(path.read_bytes())
+    from continuation_record import load as load_record
+    grant=load_record(state,pr,repo)
     if not isinstance(grant,dict):raise ValueError('JSON continuation record required')
     checkpoint=grant.get('checkpoint');allowance=grant.get('allowance')
     if (grant.get('operation')!='continue' or grant.get('repo')!=repo or type(grant.get('pr')) is not int or grant['pr']!=int(pr) or

@@ -172,6 +172,115 @@ class NodeInstallation(unittest.TestCase):
         self.assertEqual(next(h for h in build.call_args.args
             if isinstance(h, installer.urllib.request.ProxyHandler)).proxies, {})
 
+    def test_tmp_node_and_dangling_system_link_are_refused(self):
+        self.archive()
+        installed = self.install()
+        for tool in ('node', 'npm'):
+            with self.subTest(tool=tool), self.assertRaisesRegex(ValueError, 'isolation_policy.SYSTEM_TREES'):
+                installer.check_system_executable(installed/'bin'/tool)
+        node = installed/'bin/node'
+        link = self.root/'system-node'
+        link.symlink_to(node)
+        with self.assertRaisesRegex(ValueError, 'isolation_policy.SYSTEM_TREES'):
+            installer.check_system_executable(link)
+        node.unlink()
+        with self.assertRaises(FileNotFoundError):
+            installer.check_system_executable(link)
+
+    def test_usr_local_install_is_accepted_only_if_resolved_file_exists(self):
+        # Model the privileged publication without writing host system files.
+        node = Path('/usr/local/lib/node-' + self.pin['version'] + '/bin/node')
+        with mock.patch.object(Path, 'resolve', return_value=node), \
+                mock.patch.object(Path, 'is_file', return_value=True):
+            self.assertEqual(installer.check_system_executable(), node)
+        with mock.patch.object(Path, 'resolve', return_value=node), \
+                mock.patch.object(Path, 'is_file', return_value=False):
+            with self.assertRaisesRegex(ValueError, 'real file'):
+                installer.check_system_executable()
+
+    def test_policy_module_owns_mounts_and_destination_selection(self):
+        self.archive()
+        node = self.install()/'bin/node'
+        self.assertEqual(Path(installer.isolation_policy.__file__).resolve(),
+                         ROOT/'sup/isolation_policy.py')
+        self.assertEqual(installer.system_destination(self.pin),
+                         Path('/usr/local/lib/node-' + self.pin['version']))
+        # A changed production policy changes admission immediately, with no
+        # parallel mount allowlist in provisioning.
+        with mock.patch.object(installer.isolation_policy, 'SYSTEM_TREES', (str(self.root),)):
+            self.assertEqual(installer.check_system_executable(node), node)
+            with self.assertRaisesRegex(ValueError, 'no Node installation location'):
+                installer.system_destination(self.pin)
+        with mock.patch.object(installer.isolation_policy, 'SYSTEM_TREES', ('/usr/lib',)):
+            self.assertEqual(installer.system_destination(self.pin),
+                             Path('/usr/lib/node-pinned-' + self.pin['version']))
+
+    def test_unmounted_node_prevents_environment_publication(self):
+        with mock.patch.object(sys, 'path', [str(ROOT/'sup/ci'), *sys.path]):
+            spec = importlib.util.spec_from_file_location('ci0b_prepare_node', ROOT/'sup/ci/prepare.py')
+            prepare = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(prepare)
+        self.archive()
+        node = self.install()/'bin/node'
+        cli = self.root/'cli'
+        (cli/'bin').mkdir(parents=True)
+        (cli/'package.json').write_text(json.dumps(dict(name='@openai/codex', version='0.162.1')))
+        (cli/'bin/codex.js').touch()
+        provision = self.root/'provision'
+        provision.mkdir()
+        with mock.patch.object(prepare, 'check_toolchain'), \
+                mock.patch.object(prepare, 'check_system_executable',
+                                  side_effect=lambda: installer.check_system_executable(node)), \
+                mock.patch.dict(os.environ, HOME=str(self.root)):
+            with self.assertRaisesRegex(ValueError, 'isolation_policy.SYSTEM_TREES'):
+                prepare.prepare(ROOT, provision, cli, local=True)
+        self.assertFalse((provision/'env.sh').exists())
+        self.assertFalse((provision/'provision.json').exists())
+
+
+class ProductionNodeResolution(unittest.TestCase):
+    def test_node_resolves_inside_production_sandbox(self):
+        # Reuse the production sandbox and existing fixture helper. Synthetic
+        # login files and socket placeholders only; no model or network calls.
+        from sup.tests.test_isolation import fixture_config
+        from isolation_policy import sandbox, surface, SYSTEM_TREES, SYSTEM_FILES
+        with tempfile.TemporaryDirectory(prefix='ci0b-node-sandbox-') as temp:
+            root = Path(temp)
+            (root/'task').mkdir()
+            result = root/'result'
+            result.mkdir()
+            socket_path = root/'socket'
+            socket_path.touch()
+            (root/'empty-start-marker').touch()
+            login = root/'login'
+            login.mkdir()
+            for name in ('auth.json', 'config.toml'):
+                (login/name).write_text('{}\n')
+            config = fixture_config(root)
+            config['login'] = [str(login/name) for name in ('auth.json', 'config.toml')]
+            config['ro'] = [path for path in (*SYSTEM_TREES, *SYSTEM_FILES) if Path(path).exists()]
+            config.update(surface(config))
+            command = sandbox(config, str(socket_path), str(result), [])
+            # Same filesystem-only probe pattern as FilesystemIntegrationTests.
+            probe = '''
+const fs = require('fs');
+const resolved = fs.realpathSync('/usr/bin/node');
+if (!fs.statSync(resolved).isFile()) throw Error('Node target missing');
+const npm = fs.realpathSync('/usr/bin/npm');
+if (!fs.statSync(npm).isFile()) throw Error('npm target missing');
+require('child_process').execFileSync('/usr/bin/npm', ['--version']);
+if (fs.readdirSync('/tmp').length) throw Error('/tmp is not private');
+console.log('NODE_SANDBOX_OK ' + resolved + ' ' + process.version);
+'''
+            command = command[:command.index('/bin/sh')] + ['/usr/bin/node', '-e', probe]
+            run = subprocess.run(command, capture_output=True, text=True, timeout=30)
+            if run.returncode and ('Operation not permitted' in run.stderr or
+                                   'No permissions to create new namespace' in run.stderr):
+                self.skipTest('host denies production namespaces: ' + run.stderr.strip())
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual(run.stdout.strip(), 'NODE_SANDBOX_OK ' +
+                str(installer.check_system_executable()) + ' v' + installer.read_pin()['version'])
+
 
 if __name__ == '__main__':
     unittest.main()

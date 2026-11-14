@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import sys
 
-from install_node import check_toolchain, read_pin
+from install_node import check_system_executable, check_toolchain, read_pin, system_destination
 
 CODEX_VERSION = '0.162.1'
 
@@ -49,12 +49,17 @@ def prepare(tree, root, codex, local):
     pin = read_pin()
     check_toolchain(pin)
     # Tests and the production isolation launcher hardcode this path.
-    check_toolchain(pin, '/usr/bin/node')
+    check_system_executable()
+    check_system_executable('/usr/bin/npm')
+    check_toolchain(pin, '/usr/bin/node', '/usr/bin/npm',
+                    env=dict(os.environ, PATH='/usr/bin:/bin'))
     node_environment = {}
     if not local:
         node = physical_directory(os.environ['PILOT_NODE_INSTALL'])
-        if node != root/'node' or not (node/'bin/node').samefile('/usr/bin/node'):
-            raise ValueError('/usr/bin/node must resolve to the provisioned Node')
+        if (node != system_destination(pin) or
+                not (node/'bin/node').samefile('/usr/bin/node') or
+                not (node/'bin/npm').samefile('/usr/bin/npm')):
+            raise ValueError('/usr/bin/node and /usr/bin/npm must resolve to the provisioned Node distribution')
         check_toolchain(pin, node/'bin/node', node/'bin/npm')
         node_environment = dict(PILOT_NODE_INSTALL=str(node), PATH=os.environ['PATH'])
     if local:

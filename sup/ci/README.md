@@ -17,14 +17,27 @@ after shell DNS failed. No apt Node or apt npm is installed.
 `install_node.py` verifies the committed SHA-256 before opening the archive and
 uses Python's tarfile data filter to retain npm's safe internal symlinks.
 Its downloads use the same no-proxy/no-redirect transport guard as Codex.
-Node is installed unprivileged in `ROOT/node`; provisioning uses sudo to create
-`/usr/bin/node` as a symlink to its `bin/node` (apt also requires sudo).
-`ROOT/node/bin` leads PATH, preserving bundled npm. The wrapper binds the explicit
-`PILOT_NODE_INSTALL` tree read-only so an installation under `/tmp` survives the
-private tmpfs. Every existing isolation setting and kernel preflight is retained.
+Node is verified and extracted unprivileged in `ROOT/node`, then published with
+sudo into `/usr/local/lib/node-24.21.0`, owned by root and without group/other write
+permission. Provisioning uses sudo to create `/usr/bin/node` and `/usr/bin/npm`
+as symlinks to its `bin/node` and `bin/npm` (apt also requires sudo). Existing
+installation directories are refused. The npm link is required because the
+production sandbox uses `PATH=/usr/bin:/bin`.
+The destination selector imports `SYSTEM_TREES` from `sup/isolation_policy.py`:
+the current `/usr` bind covers `/usr/local/lib`, while `/opt` is not mounted.
+If policy changes, the selector considers `/opt/node-<version>`, then
+`/usr/lib/node-pinned-<version>`, and fails if none is covered by an existing bind.
+`PILOT_NODE_INSTALL/bin` leads PATH, preserving bundled npm. Both the production
+sandbox and outer wrapper already mount `/usr` read-only, so no extra Node bind
+is needed. The former wrapper-only bind has been removed. Every existing
+isolation setting and kernel preflight is retained.
 Before publishing `env.sh` or success, provisioning requires the exact pinned
 `node --version`, a working nonempty `npm --version`, acceptance of
 `node --test-isolation=none --version`, and the same Node at `/usr/bin/node`.
+In both install and local modes, `/usr/bin/node` and `/usr/bin/npm` must resolve
+strictly to real files beneath existing system trees from the imported production policy;
+a `/tmp` installation or dangling link fails before `env.sh` or success.
+The system node/npm check runs with the production `PATH=/usr/bin:/bin` too.
 
 The script then
 queries official npm metadata for the exact `@openai/codex@0.162.1` launcher and

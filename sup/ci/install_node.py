@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import hmac
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,32 @@ import urllib.request
 from install_codex import RejectRedirects, response
 
 PINS = Path(__file__).with_name('node-pins.json')
+_policy_spec = importlib.util.spec_from_file_location(
+    'ci_node_isolation_policy', Path(__file__).resolve().parents[1]/'isolation_policy.py')
+isolation_policy = importlib.util.module_from_spec(_policy_spec)
+_policy_spec.loader.exec_module(isolation_policy)
+
+
+def system_trees():
+    """Use the production policy's existing system directory binds, never a copy."""
+    return tuple(Path(path) for path in isolation_policy.SYSTEM_TREES if Path(path).is_dir())
+
+
+def check_system_executable(executable='/usr/bin/node'):
+    """A host executable must also survive the production private /tmp and /run."""
+    resolved = Path(executable).resolve(strict=True)
+    if not resolved.is_file() or not any(resolved.is_relative_to(tree) for tree in system_trees()):
+        raise ValueError(str(executable) + ' must resolve to a real file under isolation_policy.SYSTEM_TREES')
+    return resolved
+
+
+def system_destination(pin):
+    for parent, name in (('/usr/local/lib', 'node-'), ('/opt', 'node-'),
+                         ('/usr/lib', 'node-pinned-')):
+        destination = Path(parent)/(name + pin['version'])
+        if any(destination.resolve().is_relative_to(tree) for tree in system_trees()):
+            return destination
+    raise ValueError('no Node installation location in isolation_policy.SYSTEM_TREES')
 
 
 def read_pin(path=PINS):
@@ -78,10 +105,15 @@ def install(root, pins_path=PINS, opener=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--root', required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--root')
+    mode.add_argument('--system-destination', action='store_true')
     args = parser.parse_args()
     try:
-        install(args.root)
+        if args.system_destination:
+            print(system_destination(read_pin()))
+        else:
+            install(args.root)
     except (OSError, ValueError, KeyError, TypeError, tarfile.TarError, subprocess.SubprocessError) as error:
         print('Node installation failed closed: ' + str(error), file=sys.stderr)
         return 1

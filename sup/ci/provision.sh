@@ -19,11 +19,20 @@ case "$mode" in
       ca-certificates bash coreutils findutils diffutils grep sed gawk util-linux procps \
       python3 python3-yaml python3-jsonschema python3-pyparsing python3-psutil python3-markdown-it
     mkdir -p "$root"
+    node_destination=$(python3 -B "$tree/sup/ci/install_node.py" --system-destination)
+    [ ! -e "$node_destination" ] && [ ! -L "$node_destination" ] || { echo 'system Node destination must not exist' >&2; exit 2; }
     python3 -B "$tree/sup/ci/install_node.py" --root "$root"
-    export PILOT_NODE_INSTALL="$root/node"
+    # Extract/verify without privilege, then publish inside an existing policy bind.
+    sudo mkdir -p -- "$(dirname "$node_destination")"
+    sudo mv -T -- "$root/node" "$node_destination"
+    sudo chown -R root:root -- "$node_destination"
+    sudo chmod -R go-w -- "$node_destination"
+    export PILOT_NODE_INSTALL="$node_destination"
     export PATH="$PILOT_NODE_INSTALL/bin:$PATH"
-    # Only the system-path link needs privilege; archive installation is unprivileged.
+    # No extra sandbox mounts: /usr/bin/node and its target share system binds.
     sudo ln -sfn "$PILOT_NODE_INSTALL/bin/node" /usr/bin/node
+    # Production PATH is /usr/bin:/bin, not the provisioning PATH above.
+    sudo ln -sfn "$PILOT_NODE_INSTALL/bin/npm" /usr/bin/npm
     # Verify fresh metadata and both tarball byte streams against repo pins
     # before extracting either. No npm dependency fetch or lifecycle scripts.
     python3 -B "$tree/sup/ci/install_codex.py" --root "$root"

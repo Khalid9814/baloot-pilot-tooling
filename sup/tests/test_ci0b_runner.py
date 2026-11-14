@@ -16,7 +16,14 @@ class RunnerIsolation(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.home = self.root/'home'
         (self.home/'.config').mkdir(parents=True)
+        tools = self.root/'tools'
+        tools.mkdir()
+        cli = self.root/'cli'
+        (cli/'bin').mkdir(parents=True)
+        (cli/'package.json').write_text(json.dumps(dict(name='@openai/codex', version='0.162.1')))
+        (cli/'bin/codex.js').write_text('// wrapper metadata fixture; never executed\n')
         self.env = dict(os.environ, PILOT_TREE=str(ROOT),
+            PILOT_TEST_TOOLS_ROOT=str(tools), PILOT_CODEX_INSTALL=str(cli),
             PILOT_TEST_HOST_HOME=str(self.home), PILOT_TEST_HOST_CONFIG=str(self.home/'.config'))
         self.env.pop('PILOT_TEST_ROOT', None)
         self.env.pop('PILOT_TEST_LOG_DIR', None)
@@ -110,36 +117,29 @@ print('BOUNDARY_OK')
         self.assertIn('expected exact @openai/codex@0.162.1', result.stderr)
         self.assertFalse((self.root/'provision/env.sh').exists())
 
-    def test_node_dependency_under_tmp_remains_visible_and_readonly(self):
+    def test_system_node_needs_no_extra_bind_and_is_readonly(self):
         node = self.root/'node'
         node.mkdir()
-        (node/'sentinel').write_text('verified Node fixture')
+        (node/'sentinel').write_text('must stay hidden')
         self.env['PILOT_NODE_INSTALL'] = str(node)
         probe = r'''
-import errno, os
+import os, subprocess
 from pathlib import Path
 root = Path(os.environ['PILOT_NODE_INSTALL'])
-assert (root/'sentinel').read_text() == 'verified Node fixture'
-try:
-    (root/'outside-write').touch()
-    raise AssertionError('Node dependency writable')
-except OSError as error:
-    assert error.errno == errno.EROFS, error
+assert not (root/'sentinel').exists()
+node = Path('/usr/bin/node').resolve(strict=True)
+assert node.is_file()
+assert os.statvfs(node).f_flag & os.ST_RDONLY
+subprocess.run(['/usr/bin/node', '--test-isolation=none', '--version'],
+               check=True, stdout=subprocess.DEVNULL)
+subprocess.run(['/usr/bin/npm', '--version'], env=dict(os.environ, PATH='/usr/bin:/bin'),
+               check=True, stdout=subprocess.DEVNULL)
 print('NODE_BOUNDARY_OK')
 '''
         result = self.run_wrapper('python3', '-B', '-c', probe)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), 'NODE_BOUNDARY_OK')
         self.assertFalse((node/'outside-write').exists())
-
-    def test_node_dependency_cannot_cover_private_tmpfs(self):
-        for value in ('/', '/tmp'):
-            with self.subTest(value=value):
-                self.env['PILOT_NODE_INSTALL'] = value
-                result = self.run_wrapper('/bin/echo', 'PAYLOAD_EXECUTED')
-                self.assertEqual(result.returncode, 125, result.stderr)
-                self.assertIn('must not cover the private tmpfs', result.stderr)
-                self.assertNotIn('PAYLOAD_EXECUTED', result.stdout)
 
 
 if __name__ == '__main__':

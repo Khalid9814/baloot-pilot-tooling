@@ -6,7 +6,7 @@
       "class_name": "PolicyTests",
       "api_name": "_test_api",
       "parent_sha256": "6fb2e1e3229ebb24827d5c9795407fe917f28a0d38fac1b7b37eece5ca4d6df9",
-      "entry_sha256": "8948a9d6efe70230dbc74a6453fa6a45c35f28294aaa2535fc8b335c63e53d12",
+      "entry_sha256": "4bb4aa3674c599d940da357a51078873e5b76fd984ed32b007074ee4e27896ad",
       "methods": [
         {
           "name": "test_exact_hosts_only",
@@ -96,14 +96,15 @@
       "retained": [
         "test_plaintext_not_tunneled",
         "test_tls_sni_decoded_without_payload_logging"
-      ]
+      ],
+      "class_fields": []
     },
     {
       "path": "sup/tests/test_isolation.py",
       "class_name": "EvidenceTests",
       "api_name": "_test_api",
       "parent_sha256": "53ce2f3d1c92c31b5d7b0fd34f2aad0fdd241011513f1565b9a39dfb4594d6c8",
-      "entry_sha256": "8948a9d6efe70230dbc74a6453fa6a45c35f28294aaa2535fc8b335c63e53d12",
+      "entry_sha256": "4bb4aa3674c599d940da357a51078873e5b76fd984ed32b007074ee4e27896ad",
       "methods": [
         {
           "name": "test_escaped_successful_path_cannot_hide_escape",
@@ -279,6 +280,10 @@
         "reseal",
         "setUp",
         "tearDown"
+      ],
+      "class_fields": [
+        "Assign(targets=[Name(id='PIPE_REOPEN', ctx=Store())], value=Constant(value='1794395210.387453 openat(AT_FDCWD</home/khalid/work/iso-qual-claude-r2/task>, \"/dev/fd/63\", O_RDONLY) = 3<pipe:[2087110197]>'))",
+        "Assign(targets=[Name(id='EXITING_THREAD', ctx=Store())], value=Constant(value='1794395148.340800 ???( <unfinished ...>\\n1794395148.340986 +++ exited with 0 +++\\n'))"
       ]
     },
     {
@@ -286,7 +291,7 @@
       "class_name": "RuntimeTests",
       "api_name": "_test_api",
       "parent_sha256": "5c41d3113ec2e4f193485068a42a15d96faf5d4c4c368a573bd8620e691e37cf",
-      "entry_sha256": "8948a9d6efe70230dbc74a6453fa6a45c35f28294aaa2535fc8b335c63e53d12",
+      "entry_sha256": "4bb4aa3674c599d940da357a51078873e5b76fd984ed32b007074ee4e27896ad",
       "methods": [
         {
           "name": "test_enforce_cannot_fall_back",
@@ -345,14 +350,15 @@
       ],
       "retained": [
         "invoke"
-      ]
+      ],
+      "class_fields": []
     },
     {
       "path": "sup/tests/test_isolation.py",
       "class_name": "PublicationFlowTests",
       "api_name": "_test_api",
       "parent_sha256": "08e1aac731c28f5bd4dda3460dcf4b3deeda389417bf826bad9c5b32444bfa36",
-      "entry_sha256": "8948a9d6efe70230dbc74a6453fa6a45c35f28294aaa2535fc8b335c63e53d12",
+      "entry_sha256": "4bb4aa3674c599d940da357a51078873e5b76fd984ed32b007074ee4e27896ad",
       "methods": [
         {
           "name": "test_enforce_json_command_output_stays_out_of_caller_log",
@@ -387,7 +393,8 @@
       ],
       "retained": [
         "invoke"
-      ]
+      ],
+      "class_fields": []
     }
   ]
 }

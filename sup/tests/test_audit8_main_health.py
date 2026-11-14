@@ -1,5 +1,5 @@
 """Main CI identity and the independent priority-only freeze predicate."""
-import importlib.util
+import importlib.util; from sup.checks.baloot_source import read_baloot
 import json
 from pathlib import Path
 import sys
@@ -65,7 +65,7 @@ class MainHealth(unittest.TestCase):
         self.assertTrue(m.permitted(dict(state='green'), set()))
 
     def test_a1_18_live_selection_keeps_freeze_separate_from_owner_order(self):
-        text = (SUP.parent / 'baloot.sh').read_text()
+        text = read_baloot(SUP.parent / 'baloot.sh')
         start = text.index('_owner_next='); end = text.index('  # Main moved', start)
         import subprocess, tempfile
         with tempfile.TemporaryDirectory() as d:

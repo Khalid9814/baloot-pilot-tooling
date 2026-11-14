@@ -1,5 +1,5 @@
 """Round 3 regressions at actual writer, checker, collector and delivery boundaries."""
-import copy
+import copy; from sup.checks.baloot_source import read_baloot
 import importlib.util
 import json
 import os
@@ -247,7 +247,7 @@ class WriterE2E(unittest.TestCase):
         self.assertEqual(after['pr']['body'],before['pr']['body']);self.assertEqual(len(after['comments']),len(before['comments']))
 
     def test_live_slot_order_writer_checker_guard_put_and_staging_switch(self):
-        text=(SUP.parent/'baloot.sh').read_text();gate=(SUP.parent/'mergegate.sh').read_text()
+        text=read_baloot(SUP.parent/'baloot.sh');gate=(SUP.parent/'mergegate.sh').read_text()
         # G005: completion is now refreshed inside the last guard, before PUT.
         guard=text.index('  python3 "$D/sup/merge_slot.py" guard')
         put=text.index('    gh api -X PUT',guard)

@@ -1,13 +1,13 @@
 """Run baloot's actual cache-consumption block at two different heads."""
 from pathlib import Path
-import subprocess
+import subprocess; from sup.checks.baloot_source import read_baloot
 import tempfile
 import unittest
 SUP=Path(__file__).resolve().parents[1]
 
 class ReviewHead(unittest.TestCase):
     def test_slot_never_reuses_same_patch_from_another_head(self):
-        text=(SUP.parent/'baloot.sh').read_text()
+        text=read_baloot(SUP.parent/'baloot.sh')
         start=text.index('  if [ ! -e "$S/reviewed" ]; then\n    cd ')
         end=text.index('  if [ ! -e "$S/reviewed" ]; then',start+8)
         body=text[start:end]

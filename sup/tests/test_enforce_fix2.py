@@ -1,5 +1,5 @@
 """Round 2 boundary regressions. All writes, Git graphs and commands use fixtures."""
-import fcntl
+import fcntl; from sup.checks.baloot_source import read_baloot
 import importlib.util
 import json
 import multiprocessing
@@ -41,7 +41,7 @@ def request_publisher(state,pipe):
 
 def locked_put_script():
     """Execute the actual final lifecycle check, durable intent and SHA-bound PUT."""
-    source=(SUP.parent/'baloot.sh').read_text()
+    source=read_baloot(SUP.parent/'baloot.sh')
     start=source.index('  if (\n    flock -x 7',source.index('# Final guard refreshes'))
     end=source.index('; then',source.index('  ) 7>"$S/.claimlock.mutex"',start))+len('; then')
     fstart=source.index('slot_merge_intent() {')

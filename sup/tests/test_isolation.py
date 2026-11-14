@@ -11,7 +11,7 @@ import tempfile
 import threading
 import unittest
 from unittest.mock import patch
-from sup.tests.support.prep_source import read_prep
+from sup.tests.support.prep_source import read_prep; from sup.checks.baloot_source import read_shell
 SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
 import isolate
@@ -584,7 +584,7 @@ class RuntimeTests(unittest.TestCase):
 
     def test_all_pilot_launch_sites_are_wrapped(self):
         for name in ('prep.sh','baloot.sh','autopilot.sh','sup/packet-dryrun.sh'):
-            for line in (read_prep(SUP.parent/name) if name == 'prep.sh' else (SUP.parent/name).read_text()).splitlines():
+            for line in (read_prep(SUP.parent/name) if name == 'prep.sh' else read_shell(SUP.parent/name)).splitlines():
                 if 'codex exec' in line and not line.lstrip().startswith('#'):
                     # F050: the real dry-run launcher quotes its absolute path.
                     self.assertRegex(line,r'sup/isolate\.py[\"]? --flow ')

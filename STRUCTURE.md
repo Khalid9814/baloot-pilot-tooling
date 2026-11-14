@@ -5,9 +5,12 @@ service paths and exit contracts. Its one retained owner-grant function serves t
 consumer; its explicit ordered stages live in
 [`sup/prep/`](sup/prep/README.md); start there for preparation changes.
 
+`baloot.sh` now delegates to `sup/baloot/` with a verified immutable closure;
+see that domain's README for the delivery-2 extraction and lifecycle changes.
 The other existing entries retain their paths. S8 has also landed: the cloud
 review entry delegates to `sup/cloud_review/` (PR #30). The remaining structural
-migrations are S2–S7 and S9–S12 in the repair12 agreement; neither S1 nor S8
+migrations are S2–S7 and S9–S12 in the repair12 agreement; delivery 2 implements
+the S2 follow-up but remains subject to its qualification gate. Neither S1 nor S8
 claims universal size compliance. See [the execution roadmap](ROADMAP.md) for
 the owner-approved delivery sequence and evidence requirements. Existing Python
 libraries remain under `sup/` until their assigned split.
@@ -63,11 +66,12 @@ other eligible directories. The holder contract and visibility limit are in
 `sup/prep/README.md`; an invisible holder must retain a lease. The original
 landed-path/generation fences precede preview, before the snapshot bootstrap.
 
-Legacy `/tmp/baloot-snap-*.sh` regular files still have an age-based sweep:
-`baloot.sh` and the guard template in `sup/snapguard.py` contain
-`find /tmp -maxdepth 1 -name 'baloot-snap-*' -mmin +1440 -delete`.
-S1's directory sweeper does not replace those sweeps. Their consolidation remains
-an S2 follow-up; neither file is changed here.
+Legacy `/tmp/baloot-snap-*` regular files now share retirement in
+`sup/prep/snapshot.py` with directory snapshots. Unlike directory leases, old
+regular files may have no lease, so any incomplete procfs liveness inventory
+retains them. Referenced, leased, young, foreign, linked or undecidable candidates
+remain. `sup/snapguard.py` uses this helper and adds an inherited file lease.
+The baloot entry now creates a verified directory closure instead of a flat copy.
 
 `companion/` is an explicit vendor exception: byte-identical imported code sealed
 by `companion/manifest.json`, whose provenance is verified by `sup/landing.py`.

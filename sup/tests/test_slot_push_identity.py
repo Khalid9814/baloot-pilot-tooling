@@ -1,12 +1,12 @@
 """F02: publication fencing receives the selected PR, not ambient shell state."""
-import os
+import os; from sup.checks.baloot_source import read_baloot
 from pathlib import Path
 import re
 import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = (ROOT/'baloot.sh').read_text()
+SOURCE = read_baloot(ROOT/'baloot.sh')
 FUNCTION = re.search(r'^gpush\(\) \{.*?^\}', SOURCE, re.M|re.S)[0]
 
 

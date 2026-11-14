@@ -1,10 +1,5 @@
 [
   {
-    "path": "baloot.sh",
-    "base_blob": "4c26dc2ac1ff40b947b01b6483eaf10dbbbc21dd",
-    "count": 753
-  },
-  {
     "path": "sup/agreement_producer.py",
     "base_blob": "df5abf2050544b8d05174da84a83ff8b18e211ca",
     "count": 642

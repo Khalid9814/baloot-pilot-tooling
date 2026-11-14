@@ -1,5 +1,5 @@
 """Execute the slot's real shell functions with only transport calls stubbed."""
-import json
+import json; from sup.checks.baloot_source import read_baloot
 import os
 from pathlib import Path
 import re
@@ -11,7 +11,7 @@ ROOT=Path(__file__).resolve().parents[2]
 H1='a'*40; H2='b'*40; MERGE='c'*40
 
 
-def source(): return Path(os.environ.get('B6_SLOT_SOURCE',ROOT/'baloot.sh')).read_text()
+def source(): return (Path(os.environ['B6_SLOT_SOURCE']).read_text() if 'B6_SLOT_SOURCE' in os.environ else read_baloot(ROOT/'baloot.sh'))
 def function(name):
     match=re.search(r'^'+re.escape(name)+r'\(\).*?\n}\n',source(),re.M|re.S)
     if not match: raise AssertionError('missing real function '+name)

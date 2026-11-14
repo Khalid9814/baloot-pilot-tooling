@@ -72,8 +72,7 @@ from plan_evidence_parts.authority import AuthorityMethods
 from plan_evidence_parts.agreements import AgreementsMethods
 
 
-class Provider(TransportMethods, SourcesMethods, HistoryMethods, AuthorityMethods, AgreementsMethods):
-    _evidence_api = sys.modules[__name__]
+class Provider:
     def __init__(self,plan,state,repo,merged=None,open_prs=None):
         self.plan=plan;self.state=Path(state);self.repo=Path(repo);self.inputs={};self.memo={};self.known_prs={}
         self.owner=Owner(plan,lambda:self.file(Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))/'claude-ledger.md').decode(),
@@ -86,9 +85,145 @@ class Provider(TransportMethods, SourcesMethods, HistoryMethods, AuthorityMethod
         self.gate_problems=[]
         self.gate_rows=gate_rows(self.file(self.state/'heavy-gate-pass.tsv',missing=b'').decode(),self.archive,self.gate_problems)
 
+    def review_file(self,path):
+        return TransportMethods.review_file(self, path, _module_context=globals())
+
+    def exclusion_policy(self):
+        return TransportMethods.exclusion_policy(self, _module_context=globals())
+
+    def file(self,path,missing=None):
+        return TransportMethods.file(self, path, missing, _module_context=globals())
+
+    def api(self,path,pages=False,fresh=False):
+        return TransportMethods.api(self, path, pages, fresh, _module_context=globals())
+
+    def api_page(self,target):
+        return TransportMethods.api_page(self, target, _module_context=globals())
+
     @staticmethod
     def merged_binding(pr):
         if not isinstance(pr,dict) or not pr.get('merged_at'):return None
         merge=pr.get('merge_commit_sha');head=pr.get('head')
         head=head.get('sha') if isinstance(head,dict) else None
         if all(isinstance(s,str) and HEX40.fullmatch(s) for s in (merge,head)):return [merge,head]
+
+    def merged_memo(self,path,pages,key,write=False):
+        return TransportMethods.merged_memo(self, path, pages, key, write, _module_context=globals())
+
+    def git(self,*args):
+        # Use the chooser/regate boundary, including its environment, replacement
+        # and graft protection and local configuration inspection.
+        return SourcesMethods.git(self, *args, _module_context=globals())
+
+    def read(self,url):
+        return SourcesMethods.read(self, url, _module_context=globals())
+
+    def source_comment(self,ref):
+        return SourcesMethods.source_comment(self, ref, _module_context=globals())
+
+    def published(self,ref):
+        return SourcesMethods.published(self, ref, _module_context=globals())
+
+    def archive(self,path):
+        return SourcesMethods.archive(self, path, _module_context=globals())
+
+    def all_merged(self):
+        return SourcesMethods.all_merged(self, _module_context=globals())
+
+    def pr(self,n):
+        return HistoryMethods.pr(self, n, _module_context=globals())
+
+    def changed_files(self,n):return HistoryMethods.changed_files(self, n, _module_context=globals())
+
+    def on_main(self,head):return HistoryMethods.on_main(self, head, _module_context=globals())
+
+    def up_to_date(self,head):return HistoryMethods.up_to_date(self, head, _module_context=globals())
+
+    def before_base(self,head):return HistoryMethods.before_base(self, head, _module_context=globals())
+
+    def first_parent(self,head):return HistoryMethods.first_parent(self, head, _module_context=globals())
+
+    def reverted(self,n):
+        # Merged revert records are explicit; ambiguous/unparseable revert evidence keeps work open.
+        return HistoryMethods.reverted(self, n, _module_context=globals())
+
+    def ci_green(self,head):
+        return HistoryMethods.ci_green(self, head, _module_context=globals())
+
+    def current_check_contract(self,pr,record,code):
+        return HistoryMethods.current_check_contract(self, pr, record, code, _module_context=globals())
+
+    def historical_ci_green(self,pr,record,code):
+        return HistoryMethods.historical_ci_green(self, pr, record, code, _module_context=globals())
+
+    def independent_head(self,pr):
+        return HistoryMethods.independent_head(self, pr, _module_context=globals())
+
+    def github_diff(self,pr):
+        # For merged PRs use its actual base parent, never today's main three-dot head.
+        return HistoryMethods.github_diff(self, pr, _module_context=globals())
+
+    def queue_tasks(self):
+        return AuthorityMethods.queue_tasks(self, _module_context=globals())
+
+    def packet_scopes(self,code,expected_digest=None,packet_raw=None):
+        return AuthorityMethods.packet_scopes(self, code, expected_digest, packet_raw, _module_context=globals())
+
+    def packet_paths(self,code,packet_raw=None):
+        return AuthorityMethods.packet_paths(self, code, packet_raw, _module_context=globals())
+
+    def allowed_answers(self,sid):
+        # Branch-specific owners remain closed to other arbitrary words.
+        return AuthorityMethods.allowed_answers(self, sid, _module_context=globals())
+
+    def owner_gate(self,sid,row,intended_pr=None):
+        return AuthorityMethods.owner_gate(self, sid, row, intended_pr, _module_context=globals())
+
+    def owner_merge_gate(self,sid,row):
+        # Completion only: no --merge parser is invoked before the owner's merge.
+        return AuthorityMethods.owner_merge_gate(self, sid, row, _module_context=globals())
+
+    def pure_split(self,s):
+        return AgreementsMethods.pure_split(self, s, _module_context=globals())
+
+    def postmerge_attempted(self,n):
+        return AgreementsMethods.postmerge_attempted(self, n, _module_context=globals())
+
+    def ruleset_proof(self,a):
+        return AgreementsMethods.ruleset_proof(self, a, _module_context=globals())
+
+    def resolve_citation(self,c,audited):
+        return AgreementsMethods.resolve_citation(self, c, audited, _module_context=globals())
+
+    def audit_binding(self,release):
+        return AgreementsMethods.audit_binding(self, release, _module_context=globals())
+
+    def verify_agreement(self,reference,code,pr):
+        return AgreementsMethods.verify_agreement(self, reference, code, pr, _module_context=globals())
+
+    def lock_decision(self,row):
+        return AgreementsMethods.lock_decision(self, row, _module_context=globals())
+
+    def agreement_directory(self):
+        return AgreementsMethods.agreement_directory(self, _module_context=globals())
+
+    def task_document(self,source,digest):
+        return AgreementsMethods.task_document(self, source, digest, _module_context=globals())
+
+    def check_agreement(self,s,path,base):
+        return AgreementsMethods.check_agreement(self, s, path, base, _module_context=globals())
+
+    def amendment_proposals(self):
+        return AgreementsMethods.amendment_proposals(self, _module_context=globals())
+
+    def queue_inventory(self):
+        return AgreementsMethods.queue_inventory(self, _module_context=globals())
+
+    def split_proposals(self):
+        return AgreementsMethods.split_proposals(self, _module_context=globals())
+
+    def scope_proposals(self):
+        return AgreementsMethods.scope_proposals(self, _module_context=globals())
+
+    def review_packet_inventory(self):
+        return AgreementsMethods.review_packet_inventory(self, _module_context=globals())

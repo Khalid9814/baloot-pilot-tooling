@@ -2,9 +2,10 @@
 
 `plan_evidence.Provider` retains initialization and its static merged-binding
 contract. Five explicit method domains cover transport/memoization, source
-reading, history, owner authority and agreements. Methods resolve module-level
-dependencies through the public class's `_evidence_api`, preserving call-time
-monkeypatches and separate module import identities. No singleton provider state
+reading, history, owner authority and agreements. Public forwarding methods pass their module's call-time namespace explicitly
+to the domains. This preserves monkeypatches, separate import identities and
+unbound method borrowing by compatible fixture providers, without requiring
+them to inherit Provider or mutating their state. No singleton provider state
 or new I/O is introduced. Retry budgets, cache identities, custody rules and
 redaction remain byte-equivalent after reversing global qualification.
 

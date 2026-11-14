@@ -48,7 +48,9 @@ class Audit(unittest.TestCase):
         f = self.fixture()
         with tempfile.TemporaryDirectory() as td:
             code = Path(td)
-            for name in audit.CODE: (code/name).write_bytes((f.root/'code'/name).read_bytes())
+            for name in audit.CODE:
+                (code/name).parent.mkdir(parents=True,exist_ok=True)
+                (code/name).write_bytes((f.root/'code'/name).read_bytes())
             script = '''import sys,json
 from pathlib import Path
 sys.path.insert(0,sys.argv[1])

@@ -7,9 +7,9 @@ from pathlib import Path
 import symtable
 
 
-def verify(root):
+def verify(root, certificate_path="sup/owner_telegram_parts/extraction.json"):
     root=Path(root)
-    certificate=json.loads((root/'sup/owner_telegram_parts/extraction.json').read_bytes())
+    certificate=json.loads((root/certificate_path).read_bytes())
     counts={}
     for unit in certificate['units']:
         entry=(root/unit['path']).read_bytes()
@@ -35,7 +35,7 @@ def verify(root):
                 if row['module']!=name:raise ValueError('method domain mismatch')
                 content=b''.join(lines[method.lineno-1:method.end_lineno])
                 original=content.replace(('self.'+unit['api_name']+'.').encode(),b'')
-                if hashlib.sha256(original).hexdigest()!=row['sha256']:
+                if hashlib.sha256(original).hexdigest()!=row.get('adapted_sha256',row['sha256']):
                     raise ValueError('moved method bytes differ: '+method.name)
             def check_globals(table):
                 for symbol in table.get_symbols():

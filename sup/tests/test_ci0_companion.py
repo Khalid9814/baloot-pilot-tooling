@@ -300,7 +300,7 @@ class Companion(unittest.TestCase):
                         record=json.loads((root/'companion/manifest.json').read_text())
                         self.assertEqual(land.digest(path.read_bytes()),record['files']['conductor/FILES.txt']['sha256'])
                         continue
-                    if relative=='sup/landing.py' and text.strip() in allowed:continue
+                    if relative in ('sup/landing.py','sup/landing_parts/inventory.py') and text.strip() in allowed:continue
                     hits.append(relative+':'+str(number))
         self.assertEqual(hits,[])
         self.assertEqual(consumers,[])

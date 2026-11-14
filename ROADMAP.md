@@ -54,7 +54,7 @@ At `f66a87d84af3647db6af5683e4d9d035f5659d3c`:
 | 1 | Roadmap, current status, exact candidate checkout and retained CI identity | Static validation, hosted qualification and Codex review of the final head | Merged #47; qualified/reviewed 8415781 |
 | 2 | Split `baloot.sh`; consolidate legacy snapshot cleanup (S2 follow-up) | Snapshot lifecycle tests retain in-use and undecidable files | PR #48; requalify after main integration |
 | 3 | Split `sup/owner_telegram.py` and its large tests | Authority, decision application and recovery contracts preserved | Implemented; hosted qualification/review pending |
-| 4 | Split `sup/landing.py` and tests; audit trusted-base/source-root propagation | Isolated assembly and refusal/recovery tests; no candidate-selected anchor | Planned |
+| 4 | Split `sup/landing.py` and tests; audit trusted-base/source-root propagation | Isolated assembly and refusal/recovery tests; no candidate-selected anchor | Structural extraction implemented; context audit in progress |
 | 5 | Split `sup/plan-next.py` | Selection, eligibility and priority behavior preserved | Planned |
 | 6 | Split `sup/plan_evidence.py` | Evidence identity, transient retry and cache behavior preserved | Planned |
 | 7 | Split `sup/agreement_producer.py` and tests | Agreement identity and incomplete/conflicting input refusals preserved | Planned |

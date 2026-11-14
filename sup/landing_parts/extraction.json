@@ -1,0 +1,391 @@
+{
+  "parent_commit": "bfb8c085629a008e0e0a37270e8cb162bba9d345",
+  "parent_sha256": "22e42c10e50d5010f87532fa251805ea147ec96b443b994fd6f63c5de47216d7",
+  "entry_sha256": "9d5647000c4d0deb248ebe8fff0f2bd433ad214fb19d8ef192d1664598985da6",
+  "functions": [
+    {
+      "name": "digest",
+      "module": "sup/landing_parts/inventory.py",
+      "original_sha256": "884bb01e185f2d9d9430301d9fae0ad420aa9c9ab5ec6be9c82587a6bf0ed525",
+      "header": "def digest(raw):\n",
+      "body_sha256": "7f8f4ad39f82e74e0c4b59994c372f7ed514e758400e39866ba8a96e659cc623",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='raw')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "encoded",
+      "module": "sup/landing_parts/inventory.py",
+      "original_sha256": "598345b8a6ab8e0c97d10b77ed79736b07f82d4c903e598b000c8cd5631e7865",
+      "header": "def encoded(row):\n",
+      "body_sha256": "033d2d5d3368fa08649fa5e4bef86fc9626c7b818317e25ac80ca7c892e7c131",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='row')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "run",
+      "module": "sup/landing_parts/inventory.py",
+      "original_sha256": "842e5a45e05001ba78a4829ca21afc243ff6697ac59c277bb6500f15b9ec1585",
+      "header": "def run(args, **kwargs):\n",
+      "body_sha256": "6c8bf98f9cf5ae9506f9eaf573247ad8327ad1c3ebdb915945a165c168749582",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='args')], kwonlyargs=[], kw_defaults=[], kwarg=arg(arg='kwargs'), defaults=[])"
+    },
+    {
+      "name": "git",
+      "module": "sup/landing_parts/inventory.py",
+      "original_sha256": "7840dfac07d69b1a3e5c3aa073f7e4abefb705cd5a117c8ac3d6e845f7cdbdb9",
+      "header": "def git(tree, *args):\n",
+      "body_sha256": "e1e3bb9e24d39c0ddcb2759e4e1d7bd94368cbda6d0bf4450ad3766d63186975",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='tree')], vararg=arg(arg='args'), kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "inventory",
+      "module": "sup/landing_parts/inventory.py",
+      "original_sha256": "180a6391876cec98cc483fde726913dc4da157a6199315ce51ba13c6bc132f73",
+      "header": "def inventory(root):\n",
+      "body_sha256": "616911cd9bbe34a7aa5bed77d4c6ab3cc5d6fa8b362d064c53866fa473567018",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='root')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "companion_members",
+      "module": "sup/landing_parts/inventory.py",
+      "original_sha256": "261a8637a104487a79411ff2798bf513f037a6b61d88114ab1d03ac5a6bb6901",
+      "header": "def companion_members(tools):\n",
+      "body_sha256": "c29962de37d81ce71bd4c5ee15d6bdfb8cc70ef66291a6eb8ce0324843880da5",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='tools')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "companion_inventory",
+      "module": "sup/landing_parts/inventory.py",
+      "original_sha256": "58a1bd8bc9d33a936d88972e7f721df851474c3228e5103b3176a72f964660da",
+      "header": "def companion_inventory(tools):\n",
+      "body_sha256": "cf0e73d5a3b4e5f5591ffb3063720dce3ab713c7313f1000b483849c43d22ce1",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='tools')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "import_companions",
+      "module": "sup/landing_parts/inventory.py",
+      "original_sha256": "5be45fb4122c96877d054808053f3e69c4bf3526a030864c403e85297f88df95",
+      "header": "def import_companions(tools, target, adjudication, candidates):\n",
+      "body_sha256": "be7a4c3dedc9d5a90e078129a0b2e9b04f4c21bd74bb428b59ae733669ee3a50",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='tools'), arg(arg='target'), arg(arg='adjudication'), arg(arg='candidates')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "checked_companion",
+      "module": "sup/landing_parts/inventory.py",
+      "original_sha256": "9f02b52b9087b1ec74bf63212746c01ec5864be49875d31be7ae5fab108c904d",
+      "header": "def checked_companion(tree):\n",
+      "body_sha256": "5880702c11758289b99caf24760a6d6f7512549e84f4d3dd4798d336da14ce15",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='tree')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "check_companion_transition",
+      "module": "sup/landing_parts/inventory.py",
+      "original_sha256": "dbe2cebf781ea42857ddbf88d39ad65e02a814286b1b1e4fe434a1aca99e06e6",
+      "header": "def check_companion_transition(tree, active):\n",
+      "body_sha256": "affb53e4b85e4bfc82687e9c8a7f24f96ad68e99aa6a0e461b2e017c0de73f5d",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='tree'), arg(arg='active')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "assemble_candidate",
+      "module": "sup/landing_parts/assembly.py",
+      "original_sha256": "87ba547a600f859ac34413b72313dc1b85566b68d8443a151f3b5b27d43ec3b3",
+      "header": "def assemble_candidate(tree, dest):\n",
+      "body_sha256": "e2cb68c2234d47095ff7f25496c739baf07e0ddc7bbcc612875cd966173083d4",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='tree'), arg(arg='dest')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "copy_candidate",
+      "module": "sup/landing_parts/assembly.py",
+      "original_sha256": "988bd654b48242e6bab4d839be2d4329c105cecbda5c74f0fae547abab6730cc",
+      "header": "def copy_candidate(tree, tools, dest):\n",
+      "body_sha256": "2afa2689cac78226f97642ae306095520fe9b5858d72de1daadd7e86aea49b30",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='tree'), arg(arg='tools'), arg(arg='dest')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "_copy_candidate",
+      "module": "sup/landing_parts/assembly.py",
+      "original_sha256": "025cde11286876211e876518eeafa8a2e07095fa60e3eab3251144c0e3aa515f",
+      "header": "def _copy_candidate(tree, tools, dest):\n",
+      "body_sha256": "f34c4bd5bc4eda5f4f5803c810271548273d15d8210472d9ecc72ac9904bc90e",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='tree'), arg(arg='tools'), arg(arg='dest')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "seal_candidate_identity",
+      "module": "sup/landing_parts/assembly.py",
+      "original_sha256": "cd62ab158b932e821de28e34c1546e569358af6b5fb1f3a143c10736734c139e",
+      "header": "def seal_candidate_identity(root,commit):\n    # Evidence producers must not rediscover an installed Git checkout while\n    # running from a frozen artifact. Use the same identity as the wire packer,\n    # including the read-only modes that activation will install.\n",
+      "body_sha256": "c1b333c71fb9b54556aa6b9dea333da481a0f97457bafc90e7e645269571d345",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='root'), arg(arg='commit')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "check_runtime_entries",
+      "module": "sup/landing_parts/assembly.py",
+      "original_sha256": "4affe8fa13e6c02f9a661489970ad3e66d03120cd5f909c18f1fbb252909d7e1",
+      "header": "def check_runtime_entries(pilot):\n",
+      "body_sha256": "84699934e8912d006797d213006781e662c43347375dbc43c16561f82c51c646",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='pilot')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "check_companions",
+      "module": "sup/landing_parts/assembly.py",
+      "original_sha256": "1f9788aabfeb932dfe8aa318c1228bedd48f3a758f33847bc4a36919e5f1b8ae",
+      "header": "def check_companions(root, evidence=None):\n",
+      "body_sha256": "d2028153fb662d02f1038604ed1a37a8082b9e33e0e7d43d14d7732b8936530c",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='root'), arg(arg='evidence')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])"
+    },
+    {
+      "name": "expected_policy",
+      "module": "sup/landing_parts/qualification.py",
+      "original_sha256": "32ceec3b509110f3c30783b219e8a01ddf07f2fe4ea5dc4d558dd8685052bf59",
+      "header": "def expected_policy(tree, base):\n",
+      "body_sha256": "a845f8f13ce32e40a11c51f3c99083a79e9116820687db17bb00481f9bd7fdae",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='tree'), arg(arg='base')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "checked_policy",
+      "module": "sup/landing_parts/qualification.py",
+      "original_sha256": "31d113ad830e57e6e3dfcd364b5f7f60847e865e18a20040679d4da9df525fe1",
+      "header": "def checked_policy(policy):\n",
+      "body_sha256": "61ebdd1546f8239558c43170d446e12dd3066a777c215d252af042d875a5aa17",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='policy')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "qualify",
+      "module": "sup/landing_parts/qualification.py",
+      "original_sha256": "cb14cb3f9958f2945b020a177a5402cf28659bf38f4f1d42812d2d5a0e5e8422",
+      "header": "def qualify(root, evidence, policy, active=None):\n",
+      "body_sha256": "9263efa891089058c825e7a4b72618c634b3ed637c173fa32c7d68ad7994ad76",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='root'), arg(arg='evidence'), arg(arg='policy'), arg(arg='active')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])"
+    },
+    {
+      "name": "validate_report",
+      "module": "sup/landing_parts/qualification.py",
+      "original_sha256": "5a9f2220c68e4dfa8d523137cf0e183d10fcc5544a3feda4c0621a79e417a32f",
+      "header": "def validate_report(report,policy):\n",
+      "body_sha256": "de17bab764328b082deac9893f6f009ddbc2ce39ff962af05f6bd2b067c00536",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='report'), arg(arg='policy')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "verify_active",
+      "module": "sup/landing_parts/custody.py",
+      "original_sha256": "31de47c852d25dfc9d6d7462b7ba82cee41157c2cbd40ca1b671f8b74c4bb806",
+      "header": "def verify_active(deployment, tooling, live=None, allow_pending=False,check_aliases=True,allow_sync=False):\n",
+      "body_sha256": "7968f6be87351093f8c3d8d74c27522f408fc36dd898b47611be61944fa9632b",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='deployment'), arg(arg='tooling'), arg(arg='live'), arg(arg='allow_pending'), arg(arg='check_aliases'), arg(arg='allow_sync')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None), Constant(value=False), Constant(value=True), Constant(value=False)])"
+    },
+    {
+      "name": "queue_sync",
+      "module": "sup/landing_parts/custody.py",
+      "original_sha256": "291e408dc0b7b8db022b4e097c470a5b1ba141532af643dcb6d5ed086c56e432",
+      "header": "def queue_sync(queue,identity):\n",
+      "body_sha256": "81b1f4ae4f29ae204fd13cf91ede98623b92247aa21b18899b848dcfb67f6483",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='queue'), arg(arg='identity')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "mutable_member",
+      "module": "sup/landing_parts/custody.py",
+      "original_sha256": "278660aff430ba6b3878265eb7764727bac1ec0f4342761e8a3fe4f98d84697b",
+      "header": "def mutable_member(path):\n",
+      "body_sha256": "5e91fd3790f60e551a14f7930a88e22e1312cad8141df94c0c4dbc259983b0f7",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='path')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "issue",
+      "module": "sup/landing_parts/custody.py",
+      "original_sha256": "6ee275b0acfa1055af1a36deba58ff30ba3142ce05a76598d0f58458668036ce",
+      "header": "def issue(kind,path,why,remedy):\n",
+      "body_sha256": "88a6bde8b22149b1688039d193cac4f222d693a81d01734d7cc9b89838c96e25",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='kind'), arg(arg='path'), arg(arg='why'), arg(arg='remedy')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "companion_class",
+      "module": "sup/landing_parts/custody.py",
+      "original_sha256": "2aeb9af120fd8319db7d9deee00efd53bcd345ccb1ba6493b93300b886b20883",
+      "header": "def companion_class(relative):\n",
+      "body_sha256": "6b6229a1130f2cd8b94341351abd38c2da50717bf5b31c0fc5cb812bebbf92cb",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='relative')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "walk_members",
+      "module": "sup/landing_parts/custody.py",
+      "original_sha256": "506775a5dee556e71b27cf70509b9d9553ded0cf4c6b1dea9b2d0960efe01b48",
+      "header": "def walk_members(root,errors):\n",
+      "body_sha256": "2196bafc5b3b9fe1cf16a53d70ac539416c96c3947d5a028c2ff5a7d72b12e7d",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='root'), arg(arg='errors')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "held_lock_inodes",
+      "module": "sup/landing_parts/custody.py",
+      "original_sha256": "c0a3c57c4063faf6aedff55aeb744e350c974fdb96069f37b5f68c1355f3e969",
+      "header": "def held_lock_inodes():\n    # Read-only kernel inventory covers flock, POSIX and OFD locks without\n    # acquiring/releasing tools' locks or opening mutable files for writing.\n",
+      "body_sha256": "1657189d378f62c3cf0e949006a0bc08e84a537d09c6ea092cdbe02b90a42572",
+      "signature": "arguments(posonlyargs=[], args=[], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "companion_prerequisites",
+      "module": "sup/landing_parts/custody.py",
+      "original_sha256": "51e7a2f83bda410559b49f101321ac6ffa9e780cc941f5027771ffdd7723e9ac",
+      "header": "def companion_prerequisites(tools):\n",
+      "body_sha256": "c8360fe007573889be2d01b0256754143686ed58b3cf2f5e746ce8dd6ccc8bbe",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='tools')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "verify_companion_aliases",
+      "module": "sup/landing_parts/custody.py",
+      "original_sha256": "68616ec4a294fb2233efcf45bf915c6cf78fbb906594c95406d0dbe5c5f18334",
+      "header": "def verify_companion_aliases(tools):\n",
+      "body_sha256": "911bc8c881a8ebe6191401088f7d36d4f27523bc622c50df3ec03197ccfe9b37",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='tools')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "archive_inventory",
+      "module": "sup/landing_parts/custody.py",
+      "original_sha256": "9527b6eb6351a2b229fdeb13b7c24811919b26fc7c3668cf3d3403dbbc03cebd",
+      "header": "def archive_inventory(path):\n",
+      "body_sha256": "b9aa4fe26e6bb88df069df43a83e10f39ec830628fae534e49599ea2f00d711b",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='path')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "prepare_bootstrap",
+      "module": "sup/landing_parts/bootstrap.py",
+      "original_sha256": "7e6bcb8907bc64d2e68e3bfb70c095f6c820e1b8fec0eff36f0e11b1229075e9",
+      "header": "def prepare_bootstrap(tools,apply=False):\n",
+      "body_sha256": "3bede2a3a1a74198b333f6a09c18745c3b20bf5f8a436a9ac9361923ec3a6645",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='tools'), arg(arg='apply')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=False)])"
+    },
+    {
+      "name": "runtime_names",
+      "module": "sup/landing_parts/bootstrap.py",
+      "original_sha256": "4edbfe14ce29ed7aa87d36fd62880726d87642bb3b8db53c5082303fd565ec76",
+      "header": "def runtime_names(previous):\n",
+      "body_sha256": "21348f18ab8946513dd2746f7ab400901d45597f7dd1d03f471bf19835697aad",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='previous')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "verify_runtime_device",
+      "module": "sup/landing_parts/bootstrap.py",
+      "original_sha256": "09d8f13c146794aaa8f8753fbe99a7ecc4c5a6bb351e6e4bb66f9f82463d20b7",
+      "header": "def verify_runtime_device(previous,deployment):\n",
+      "body_sha256": "480a455bccff65002d32114f522a93edd745553c68c55ff06a4f320693ae2725",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='previous'), arg(arg='deployment')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "fenced_command",
+      "module": "sup/landing_parts/references.py",
+      "original_sha256": "ea7dd3beb9732a9e38d290d4374ac10c031c28282c6f2c886bafddc83c1fafb9",
+      "header": "def fenced_command(command):\n",
+      "body_sha256": "34c0d740b5ef7f54ead819394742128443368918ae603129aa769872357c8d42",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='command')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "service_properties",
+      "module": "sup/landing_parts/references.py",
+      "original_sha256": "f0d2f42c7e41af3ed9eacd8eb5f22d89f726f1e466de059250a3c4ae49f2c26c",
+      "header": "def service_properties(text):\n",
+      "body_sha256": "700f9fa3582718cc4cd33324fd221387e1e32a5c3a0e64ed38ac3b46516da527",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='text')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "check_unit_launchers",
+      "module": "sup/landing_parts/references.py",
+      "original_sha256": "0e4bb3259e82fe535441fbfa395fcfc73c331b8ea919eccf88491ac4c348dafc",
+      "header": "def check_unit_launchers(units):\n",
+      "body_sha256": "0c754d501b283cf6f22b0fc72985a0e9ec8a6d30fe129a14ce44fd81dc1bbb04",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='units')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "references_tree",
+      "module": "sup/landing_parts/references.py",
+      "original_sha256": "406e5c0433c1f4081a31a53cef05c2d494606eee56f1c195dbaaff69cca9639b",
+      "header": "def references_tree(text):\n",
+      "body_sha256": "e526a43387f910344d8455d5b283c3e66381602940e6a2a7f7064e4349fd10dd",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='text')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "reference_prerequisites",
+      "module": "sup/landing_parts/references.py",
+      "original_sha256": "e0d1998380c9ec0445d807e139b44e0ffeef70ededd0f3bdb3cc7530c8e5cbb9",
+      "header": "def reference_prerequisites(services,cron_root,user_crontab):\n",
+      "body_sha256": "b7ca27e517136a779e691d45ec92b063cb09f9f568f9a7bca768d201b7002658",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='services'), arg(arg='cron_root'), arg(arg='user_crontab')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "verify_references",
+      "module": "sup/landing_parts/references.py",
+      "original_sha256": "d1c95c3f2b3fe11806e6d45ec201c0f2ef1454f4de99453adec8f365a12f599a",
+      "header": "def verify_references(services,cron_root,user_crontab):\n",
+      "body_sha256": "8d59bb309c7253eaf0b2d0d2741f150147cd1fa3ef3f5734c660a56839e548bd",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='services'), arg(arg='cron_root'), arg(arg='user_crontab')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "bootstrap_prerequisites",
+      "module": "sup/landing_parts/references.py",
+      "original_sha256": "69641e9ef56158ae5ac2d730c75deb7c86b588db0a0387202fa2638d71238fb0",
+      "header": "def bootstrap_prerequisites(tree,live,base,deployment,services,companions,cron_root,user_crontab=None):\n",
+      "body_sha256": "a00621ed0b5e0146191b75b3621d46da52aa8b8d65f05e2de2c7d362ba5e6b6c",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='tree'), arg(arg='live'), arg(arg='base'), arg(arg='deployment'), arg(arg='services'), arg(arg='companions'), arg(arg='cron_root'), arg(arg='user_crontab')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])"
+    },
+    {
+      "name": "verify_bootstrap",
+      "module": "sup/landing_parts/references.py",
+      "original_sha256": "5ed1865046c2c82c5167236b0eab82e4eecbcede9bc7cc42a4b6f06de1d5f028",
+      "header": "def verify_bootstrap(*args,**kwargs):\n",
+      "body_sha256": "19886566928c3e1222dc425ebe836f6abed4df5759f721abe88b51e3f64a84fc",
+      "signature": "arguments(posonlyargs=[], args=[], vararg=arg(arg='args'), kwonlyargs=[], kw_defaults=[], kwarg=arg(arg='kwargs'), defaults=[])"
+    },
+    {
+      "name": "relocate",
+      "module": "sup/landing_parts/activation.py",
+      "original_sha256": "d5d97cda668bd78eefbb35bbe8ee9f5b1a225f0d706c91422ce364f5f0c23665",
+      "header": "def relocate(source,target):\n    # Linux no-replace rename: a concurrent destination can never be overwritten.\n",
+      "body_sha256": "1d9eee3295979911a92d5228e84fc64e5eb7f8213ebbfc4e8a086274f52ccb75",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='source'), arg(arg='target')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "exchange",
+      "module": "sup/landing_parts/activation.py",
+      "original_sha256": "062557eddd9a855a4b1014a4dd82bc2dd9766d4ce03a45b9351962158e8a48f2",
+      "header": "def exchange(left,right):\n",
+      "body_sha256": "52d05359f7d9d63929839ee248726fb91dd7b2357c9b2d2e47300b6fef1838fd",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='left'), arg(arg='right')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "finish_bootstrap",
+      "module": "sup/landing_parts/activation.py",
+      "original_sha256": "61a777999d2f916401f02ee67857f7d6d0add587d51f2e420c3e0d4e27145c38",
+      "header": "def finish_bootstrap(deployment,live,companion_aliases=None):\n",
+      "body_sha256": "6c2958267ab45ff900820ae41b3643239502f88ca24d4f6886a0db39832fdffe",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='deployment'), arg(arg='live'), arg(arg='companion_aliases')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])"
+    },
+    {
+      "name": "activate",
+      "module": "sup/landing_parts/activation.py",
+      "original_sha256": "358d689f2e68643355f78ca565b1181146d0c7d57b6d99a5e646f050465f30f3",
+      "header": "def activate(root, receipt, deployment, tree, base, head, evidence=None, sync_queue=None,bootstrap_live=None,companion_aliases=None,require_sync=False,superseded_sync=None):\n",
+      "body_sha256": "07ee2649bc5d06f4177ed6f3581d8a631714da549908341f8e5f699bf3d1640c",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='root'), arg(arg='receipt'), arg(arg='deployment'), arg(arg='tree'), arg(arg='base'), arg(arg='head'), arg(arg='evidence'), arg(arg='sync_queue'), arg(arg='bootstrap_live'), arg(arg='companion_aliases'), arg(arg='require_sync'), arg(arg='superseded_sync')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None), Constant(value=None), Constant(value=None), Constant(value=None), Constant(value=False), Constant(value=None)])"
+    },
+    {
+      "name": "recover_pending",
+      "module": "sup/landing_parts/activation.py",
+      "original_sha256": "2eb2842c5f5520eda3ea457920f142a89e152ac315327abb354a31035d6f7f4d",
+      "header": "def recover_pending(deployment,tree,head,live):\n",
+      "body_sha256": "a860b4525cb9888c64b772f3c0fc75656434d5525620912f82ad7dc9f61cfdd0",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='deployment'), arg(arg='tree'), arg(arg='head'), arg(arg='live')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "wait_sync",
+      "module": "sup/landing_parts/activation.py",
+      "original_sha256": "1734278aeb84d5ede1fde1007ae7fd1ee66dab33a3b739fc51efbb8f88823af7",
+      "header": "def wait_sync(deployment,identity,queue,timeout=240):\n",
+      "body_sha256": "44488b8e9f7a5a3ef6a880b283338cb4965529061dc350de608caae3726bf9db",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='deployment'), arg(arg='identity'), arg(arg='queue'), arg(arg='timeout')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=240)])"
+    },
+    {
+      "name": "save",
+      "module": "sup/landing_parts/activation.py",
+      "original_sha256": "e341282cfaf1cfc9590aa7bcb822680e9aa8907602c6b4ca4db859f815cce856",
+      "header": "def save(path,row):\n",
+      "body_sha256": "f73e28bb658d793f3bbfc18832adc26ee56b82464c77bb3bbcb18a56e3e7cc78",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='path'), arg(arg='row')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    }
+  ]
+}

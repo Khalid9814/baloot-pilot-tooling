@@ -141,7 +141,10 @@ record_gate_pass(){ echo ARCHIVED; }
 local_gate(){ calls=$((calls+1)); [ "$calls" -gt "$initial" ]; }
 gate_only_infra(){ return 1; }
 gate_failures(){ :; }
-codex_run(){ :; }
+codex_run(){
+  echo completed > "$3"
+  echo '{"verdict":"CHANGED","paths":["source"],"reason":"fixture repair"}' > .autopilot/round-verdict.json
+}
 calls=0
 initial='''+str(int(initial_failure))+'''
 printf '# fixture gate log\\n' > "$W/gate.log"

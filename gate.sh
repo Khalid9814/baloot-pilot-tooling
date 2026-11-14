@@ -445,7 +445,7 @@ gate_and_fix() { # after the commit, before the push: 0 = gate passes, possibly 
     "Use the frozen .autopilot admission file supplied by the pilot. The pilot runs append-only phase A and archives it before this repair; repeat LIBRARY_ADMISSION and the repair note in the PR body." \
     "After all edits: git add -A; if you changed packages/game-protocol/src run npm run generate:game-protocol; git add -A; re-run python3 /home/khalid/work/codex-tasks/devtools/gate.py \"\$PWD\" --base origin/main LAST." \
     "Do not push." > "$W/gate-fix.md"
-  codex_run "$W/repo" "$W/gate-fix.md" "$W/gate-fix.out"
+  gate_repair_writer
   gate_save_commit repair "fix: local CI gate findings (autopilot)" 1
   local_gate && { log "local CI gate passed after fix"; record_gate_pass || return 1; return 0; }
   return 1

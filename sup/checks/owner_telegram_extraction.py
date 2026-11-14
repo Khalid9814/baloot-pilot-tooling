@@ -17,6 +17,11 @@ def verify(root, certificate_path="sup/owner_telegram_parts/extraction.json"):
             raise ValueError('changed public entry: '+unit['path'])
         tree=ast.parse(entry)
         cls=next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name==unit['class_name'])
+        fields=[n for n in cls.body if not isinstance(n,ast.FunctionDef)
+                and not (isinstance(n,ast.Assign) and len(n.targets)==1
+                         and isinstance(n.targets[0],ast.Name) and n.targets[0].id==unit['api_name'])]
+        if [ast.dump(n,include_attributes=False) for n in fields]!=unit['class_fields']:
+            raise ValueError('retained class fields differ: '+unit['class_name'])
         retained={n.name for n in cls.body if isinstance(n,ast.FunctionDef)}
         if retained!=set(unit['retained']):raise ValueError('retained methods differ')
         expected={r['name']:r for r in unit['methods']}

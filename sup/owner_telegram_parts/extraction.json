@@ -287,7 +287,8 @@
       ],
       "retained": [
         "__init__"
-      ]
+      ],
+      "class_fields": []
     },
     {
       "path": "sup/tests/test_owner_telegram.py",
@@ -903,7 +904,8 @@
         "stored_question",
         "typed_update",
         "update"
-      ]
+      ],
+      "class_fields": []
     }
   ]
 }

@@ -149,6 +149,10 @@ from sup.tests.support.isolation.evidence_integrity import EvidenceIntegrityMeth
 
 class EvidenceTests(EvidencePathsMethods, EvidenceIntegrityMethods, unittest.TestCase):
     _test_api = sys.modules[__name__]
+    PIPE_REOPEN = ('1794395210.387453 openat(AT_FDCWD</home/khalid/work/iso-qual-claude-r2/task>, '
+                   '"/dev/fd/63", O_RDONLY) = 3<pipe:[2087110197]>')
+    EXITING_THREAD = ('1794395148.340800 ???( <unfinished ...>\n'
+                      '1794395148.340986 +++ exited with 0 +++\n')
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory(); self.root=Path(self.tmp.name)
         self.config=fixture_config(self.root)

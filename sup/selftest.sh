@@ -19,7 +19,9 @@ bad() { fail=$((fail+1)); echo "FAIL  $1"; }
 python3 -c 'import pyparsing' && ok "runtime dependency python3-pyparsing" || bad "missing runtime dependency python3-pyparsing"
 for f in "$A"/*.sh "$A"/sup/*.sh "$PILOT_TEST_TOOLS_ROOT/sknana-tools/cmdlink.sh"; do bash -n "$f" 2>/dev/null || bad "bash -n $f"; done
 for f in "$A"/watchdog.py "$A"/governor.py "$CODEX_TASKS_DEVTOOLS/gate.py" "$CODEX_TASKS_DEVTOOLS/overlapcheck.py"; do
-  python3 -m py_compile "$f" 2>/dev/null || bad "py_compile $f"; done
+  # Explicit compilation ignores PYTHONDONTWRITEBYTECODE. Its outputs belong in
+  # the private run; other children can still read installed stdlib caches.
+  PYTHONPYCACHEPREFIX="$PILOT_TEST_ROOT/cache" python3 -m py_compile "$f" 2>/dev/null || bad "py_compile $f"; done
 ok "syntax of every pilot script"
 
 # 1. #1684 merged with 2 failed chaos jobs: the checks judge MUST report them

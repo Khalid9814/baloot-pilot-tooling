@@ -1,0 +1,30 @@
+--- frozen prep wiring proof
++++ current prep behavior wiring
+@@ -27 +27 @@
+-+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
+++    if hashlib.sha256(manifest_raw).hexdigest() != '91722d53b87cf761797e18c8830da1464b30a2ab1d37647512751c36cc3ba8a0':
+@@ -417,0 +418,24 @@
++--- parent range -> sup/prep/initial-publication.sh
+++++ sup/prep/initial-publication.sh
++@@ -105,0 +106 @@
+++[ -z "${PLAN_NEXT:-}" ] || python3 "$D/sup/ensure-plan-token.py" --agreement-dispatch prepare-body "$S" "$PLAN_NEXT" .autopilot/task-packet.md .autopilot/pr-body.md || { log "plan admission provenance refused; PR not opened"; return 1; }
++@@ -145,0 +147,19 @@
+++if [ -n "${PLAN_NEXT:-}" ]; then
+++  # Re-read the remote identity at the binding boundary. The durable receipt
+++  # comes from supervisor state, never from worker-editable handoff JSON.
+++  gh pr view "$url" -R "$R" --json number,headRefOid,headRefName,baseRefName,state,body > "$W/plan-pr-binding.json" || return 1
+++  _plan_body=$(python3 "$D/sup/ensure-plan-token.py" --agreement-dispatch prepare-recovery "$S" "$PLAN_NEXT" .autopilot/task-packet.md "$W/plan-pr-binding.json" \
+++    "$(git rev-parse HEAD)" "$(git branch --show-current)" "$TASK_BASE_BRANCH" "${url##*/}" "$W/plan-pr-recovery-body.md") || return 1
+++  if [ "$_plan_body" = repair ]; then
+++    # Preserve the remote author's prose, not the local regenerated draft.
+++    # Refuse an observed concurrent edit before writing the missing own block.
+++    gh pr view "$url" -R "$R" --json number,headRefOid,headRefName,baseRefName,state,body > "$W/plan-pr-binding-fresh.json" || return 1
+++    cmp -s "$W/plan-pr-binding.json" "$W/plan-pr-binding-fresh.json" || { log "remote PR changed before provenance repair; retained for retry"; return 1; }
+++    gh pr edit "$url" -R "$R" --body-file "$W/plan-pr-recovery-body.md" || return 1
+++    gh pr view "$url" -R "$R" --json number,headRefOid,headRefName,baseRefName,state,body > "$W/plan-pr-binding.json" || return 1
+++  elif [ "$_plan_body" != current ]; then
+++    log "unknown provenance recovery state"; return 1
+++  fi
+++  python3 "$D/sup/ensure-plan-token.py" --agreement-dispatch bind "$S" "$PLAN_NEXT" .autopilot/task-packet.md "$W/plan-pr-binding.json" \
+++    "$(git rev-parse HEAD)" "$(git branch --show-current)" "$TASK_BASE_BRANCH" "${url##*/}" || { log "agreement admission binding failed; retained for recovery"; return 1; }
+++fi

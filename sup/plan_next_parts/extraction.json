@@ -193,7 +193,9 @@
       "original_sha256": "ea9b41347813e41ba6f6216311f9899b3bf599aa69f33e069a395bebed77bee5",
       "header": "def write_handoff(directory, admitted, env):\n",
       "body_sha256": "fbfd53f731f2e12ea5960518d32e13203e129d94c0ef9962ce18a0dd6653de5f",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='directory'), arg(arg='admitted'), arg(arg='env')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='directory'), arg(arg='admitted'), arg(arg='env')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+      "behavior_body_sha256": "e1de8259e7e1e1a428e68996ba98ae79214d09cddef4e316f23210828761d70f",
+      "behavior_reason": "A1-14: supervisor admission receipt and transactional agreement provenance; original extraction digest retained."
     },
     {
       "name": "release_attempt",
@@ -209,7 +211,9 @@
       "original_sha256": "7586d38004c312850c9f20efa9283d925bb9e210886db19dfdeddf27e4c44bd7",
       "header": "def publish_admission(directory, admitted, env):\n",
       "body_sha256": "09ef6d17b9a38aba65a6124b0eceda048c4033d2eb4deab43c96004b0fdb5fdc",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='directory'), arg(arg='admitted'), arg(arg='env')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='directory'), arg(arg='admitted'), arg(arg='env')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+      "behavior_body_sha256": "7f57850ddf939382f4a36e4c97beb76bb7970253f732f350134d19be7b314b57",
+      "behavior_reason": "A1-14: supervisor admission receipt and transactional agreement provenance; original extraction digest retained."
     },
     {
       "name": "publish_action",

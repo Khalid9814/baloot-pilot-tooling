@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "base_certificate_sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3",
+  "base_wiring_sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8",
+  "entry_sha256": "761e20a157d292412c295528b86630ce21c028ef632633689663c00de22d2f51",
+  "closure_sha256": "91722d53b87cf761797e18c8830da1464b30a2ab1d37647512751c36cc3ba8a0",
+  "behavior_revisions": [
+    {
+      "path": "sup/prep/initial-publication.sh",
+      "historical_path": "sup/prep/history/initial-publication.sh.before",
+      "historical_sha256": "ef5130e017ac6faab47a98f4904ca11ce11789f5155edde75c5c42027b342a9d",
+      "current_sha256": "e433601d7419c25fb3f1626d6ce02c4d1f44e239ebc9e8fb140053cd3df89d92",
+      "reason": "A1-14: exact agreement provenance before create/recovery and binding before custody release."
+    }
+  ],
+  "current_wiring_sha256": "ce36defe7a2abb748c7d1f24403fa4d4140af808ca9f24ea84046d0687159988",
+  "wiring_delta_sha256": "276d209629900003215291b103d9c1842dc049ee3db60b84ff587cbccebb840f"
+}

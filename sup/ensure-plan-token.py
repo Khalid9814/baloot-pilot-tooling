@@ -29,6 +29,10 @@ def ensure(code,title_path,body_path,ids):
 
 
 def main():
+    import sys
+    if sys.argv[1:2]==['--agreement-dispatch']:
+        from plan_next_parts.binding_cli import main as binding_main
+        return binding_main(sys.argv[2:])
     p=argparse.ArgumentParser();p.add_argument('code');p.add_argument('title');p.add_argument('body')
     p.add_argument('--plan',default='/home/khalid/work/codex-tasks/master-plan.json')
     p.add_argument('--state',default='/home/khalid/work/baloot-autopilot3/baloot-state')

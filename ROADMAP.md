@@ -58,7 +58,7 @@ At `f66a87d84af3647db6af5683e4d9d035f5659d3c`:
 | 5 | Split `sup/plan-next.py` | Selection, eligibility and priority behavior preserved | Implemented; hosted gates pending |
 | 6 | Split `sup/plan_evidence.py` | Evidence identity, transient retry and cache behavior preserved | Implemented; hosted gates pending |
 | 7 | Split `sup/agreement_producer.py` and tests | Agreement identity and incomplete/conflicting input refusals preserved | Implemented; hosted gates pending |
-| 8 | Split `sup/isolate.py` and isolation tests | Full hosted isolation regressions; no boundary relaxation | Planned |
+| 8 | Split `sup/isolate.py` and isolation tests | Full hosted isolation regressions; no boundary relaxation | Implemented; hosted gates pending |
 | 9 | Split `watchdog.py` and `sup/health_invariants.py` | Critical health signals and incident identity preserved | Planned |
 | 10 | Split `sup/cmdlink-worker.sh` | Worker execution and generation-identity contracts preserved | Planned |
 | 11 | Split remaining large sync, plan-enforcement and remedy test files | Complete discovery, original assertions and coverage retained | Planned |

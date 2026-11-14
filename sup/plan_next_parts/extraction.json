@@ -1,7 +1,7 @@
 {
   "parent_commit": "8fe3111f84fd33cb4ac505011be4474c0f60bbfa",
   "parent_sha256": "f0044a9d2467e5552888de3239d6a4116069ee4bcb3bbfa0af07f644703fa23e",
-  "entry_sha256": "e20875fef4e436046720f1d0d266b1d42c4983fa038fafe4f1921bae7fa4b222",
+  "entry_sha256": "17d137156b6a45e08df1e1ffdde6d412f17d95bc4520efd5bf16788698f4d16f",
   "functions": [
     {
       "name": "token_re",
@@ -220,5 +220,5 @@
       "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='plan'), arg(arg='out'), arg(arg='input_identity')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])"
     }
   ],
-  "entry_adaptation": "Extend legacy receipt file inventory to cover the extracted chooser closure."
+  "entry_adaptation": "Extend legacy receipt file inventory to cover the extracted chooser closure. Delivery 8 extends the legacy receipt to the extracted isolation closure."
 }

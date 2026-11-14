@@ -48,6 +48,8 @@ RECEIPT_FILES = [PILOT / 'sup' / 'plan-next.py', PILOT / 'sup' / 'plan-regate-ch
                  *[PILOT / 'sup' / name for name in ('packet_agreement.py','isolate.py',
                     'isolation_policy.py','isolation_flows.py','isolation_audit.py',
                     'isolation_proxy.py','isolation_guard.py','isolation_claude.py')],
+                 *[PILOT/'sup/isolate_parts'/name for name in
+                   ('__init__.py','commands.py','shadow.py','preflight.py','positions.py','retention.py')],
                  PILOT / 'sup/tests/test_packet_agreement.py',
                  *[PILOT/'sup/plan_next_parts'/name for name in
                    ('__init__.py','inputs.py','selection.py','authority.py','github.py','live.py','publication.py')]]

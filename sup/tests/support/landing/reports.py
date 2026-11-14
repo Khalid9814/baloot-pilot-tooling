@@ -6,7 +6,7 @@ class ReportsMethods:
         evidence=self.root/'evidence';(evidence/'private').mkdir(parents=True)
         path=evidence/'private/e2e-report.json';path.write_text(self._test_api.json.dumps(self._test_api.report(self.stage)))
         with self._test_api.patch.object(self._test_api.land,'check_companions'),self._test_api.patch.object(self._test_api.land.subprocess,'run',return_value=self._test_api.subprocess.CompletedProcess([],0)):
-            with self.assertRaisesRegex(ValueError,'fresh report'):self._test_api.land.qualify(self.stage,evidence,{})
+            with self.assertRaisesRegex(ValueError,'fresh report'):self._test_api.land.qualify(self.stage,evidence,{},source_root=self.tree,trusted_base=self.base)
         self.assertFalse(path.exists())
 
     def test_fresh_report_hash_is_bound_into_check_row(self):
@@ -16,7 +16,7 @@ class ReportsMethods:
             if 'e2e/run.sh' in str(command):path.write_text(self._test_api.json.dumps(self._test_api.report(self.stage)))
             return self._test_api.subprocess.CompletedProcess([],0)
         with self._test_api.patch.object(self._test_api.land,'check_companions'),self._test_api.patch.object(self._test_api.land.subprocess,'run',side_effect=run):
-            qualified=self._test_api.land.qualify(self.stage,evidence,{})
+            qualified=self._test_api.land.qualify(self.stage,evidence,{},source_root=self.tree,trusted_base=self.base)
         check=next(row for row in qualified['checks'] if row['name']=='e2e')
         self.assertEqual(check['report_file_sha256'],self._test_api.land.digest(path.read_bytes()))
         self.assertEqual(check['report_sha256'],self._test_api.land.digest(self._test_api.land.encoded(qualified['e2e'])))

@@ -24,13 +24,17 @@
           "name": "test_failed_selftest_cannot_change_ref_or_active_generation",
           "module": "sup/tests/support/landing/services.py",
           "sha256": "d018bdf30be42589b19ccb1445219864791c554f3f6ad347e8319276bb58e7eb",
-          "ast_sha256": "3e9f3745e406e7ddf0e6d569c048f3e5eb68869421bd0c1a460239869654dc6c"
+          "ast_sha256": "3e9f3745e406e7ddf0e6d569c048f3e5eb68869421bd0c1a460239869654dc6c",
+          "adapted_sha256": "831e627eeeb66f24284b1c42d300e10e9e96a06a72919fa472595eaddd901fac",
+          "adaptation": " Supply explicit fixture source_root and trusted_base to qualification; assertions unchanged."
         },
         {
           "name": "test_source_edit_during_gate_invalidates_pass_receipts",
           "module": "sup/tests/support/landing/services.py",
           "sha256": "7faa0d649f7fc78f48fb8c0f19cab3cd7a059ed0eb5742204a9edd95eb7868fe",
-          "ast_sha256": "90e282cafee695ea4b3e2d4d1936a0774d93fabcfe126dbafb1027510f634b4d"
+          "ast_sha256": "90e282cafee695ea4b3e2d4d1936a0774d93fabcfe126dbafb1027510f634b4d",
+          "adapted_sha256": "4dcec71475814fd04cbb778c5ca6f53ab9bf335abbbf05dd4b6b5e13d0c5f65f",
+          "adaptation": " Supply explicit fixture source_root and trusted_base to qualification; assertions unchanged."
         },
         {
           "name": "test_packaging_script_never_creates_candidate_bytecode",
@@ -110,13 +114,17 @@
           "name": "test_reused_evidence_cannot_authorize_missing_fresh_e2e_report",
           "module": "sup/tests/support/landing/reports.py",
           "sha256": "abdd335b055018f9cae26e244d56b3fa6bff380a2e8fedb6cbab4f794ae34f66",
-          "ast_sha256": "c0b9485f609a127df4c4dd26f08151ef43b31348f11ef5e7b26fafdfaad4b43e"
+          "ast_sha256": "c0b9485f609a127df4c4dd26f08151ef43b31348f11ef5e7b26fafdfaad4b43e",
+          "adapted_sha256": "f8fc722a0bb851b07a0d02fa42dab9925f1b32e92bbb7099c7f6d60313345160",
+          "adaptation": " Supply explicit fixture source_root and trusted_base to qualification; assertions unchanged."
         },
         {
           "name": "test_fresh_report_hash_is_bound_into_check_row",
           "module": "sup/tests/support/landing/reports.py",
           "sha256": "4d59c299f51b072b17f1da27b6d41f9feb4afb846e4617ec15aeb6e68bfe7a2a",
-          "ast_sha256": "3f30a42e8df8c4d46fb2f67adcc8bd2f44dacf1b85dbf99e031a5f8c271a45d4"
+          "ast_sha256": "3f30a42e8df8c4d46fb2f67adcc8bd2f44dacf1b85dbf99e031a5f8c271a45d4",
+          "adapted_sha256": "781425231aa4d534ccf038c6d4e97e622a79d972f7f4f77aec5ff02964aa706a",
+          "adaptation": " Supply explicit fixture source_root and trusted_base to qualification; assertions unchanged."
         },
         {
           "name": "test_launcher_resolves_before_import_during_pointer_race",
@@ -214,7 +222,9 @@
           "name": "test_unit_capability_conflicts_refuse_before_any_gate_execution",
           "module": "sup/tests/support/landing/runtime.py",
           "sha256": "4835ed0e7e8df2e33a3f60b04d18b88891df37602b7e4ff626fd66dfd653d3dc",
-          "ast_sha256": "86dbfc8f57e77cf92dd58f178c419aee73a0c7f433bef39ab794fbe62d86a8e4"
+          "ast_sha256": "86dbfc8f57e77cf92dd58f178c419aee73a0c7f433bef39ab794fbe62d86a8e4",
+          "adapted_sha256": "7b9a810db3948c531740094ea2be9352a4509644c5e3c3ea1b9764be37aca48c",
+          "adaptation": " Supply explicit fixture source_root and trusted_base to qualification; assertions unchanged."
         },
         {
           "name": "test_smoke_preserves_all_reviewed_properties_and_entry_arguments",

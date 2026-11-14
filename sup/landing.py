@@ -68,6 +68,7 @@ independent-review ci-judge-large-object-checks transport-consumer-negatives slo
 merge-record merge-slot-publication postmerge-close-next-slice owner-question-tap-apply-release'''.split())
 
 
+from landing_parts.context import qualification_context
 from landing_parts import inventory as _landing_inventory
 from landing_parts import assembly as _landing_assembly
 from landing_parts import qualification as _landing_qualification
@@ -179,8 +180,8 @@ def checked_policy(policy):
     return _landing_qualification.checked_policy(globals(), policy)
 
 
-def qualify(root, evidence, policy, active=None):
-    return _landing_qualification.qualify(globals(), root, evidence, policy, active)
+def qualify(root, evidence, policy, active=None, *, source_root, trusted_base):
+    return _landing_qualification.qualify(globals(), root, evidence, policy, active, source_root=source_root, trusted_base=trusted_base)
 
 
 def validate_report(report,policy):
@@ -437,7 +438,7 @@ def main(argv=None):
                 copy_candidate(tree,tree/'companion',root)
                 original=inventory(root)
                 save(evidence/'landing-status.json',dict(status='running',phase='qualification',candidate=str(root/'baloot-autopilot3'),commit=head,policy=policy))
-                receipt=qualify(root,evidence,policy,active)
+                receipt=qualify(root,evidence,policy,active,source_root=tree,trusted_base=base)
                 # Re-read candidate and companions: even an edit reverted before
                 # testing ended cannot install bytes other than the frozen copy.
                 with tempfile.TemporaryDirectory(prefix='pilot-recheck-') as again:

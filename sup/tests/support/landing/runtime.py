@@ -38,7 +38,7 @@ class RuntimeMethods:
                     path.write_text(original+'\n[Service]\n'+prop+'\n')
                     with self._test_api.patch.object(self._test_api.land,'check_companions') as imports,self._test_api.patch.object(self._test_api.land.subprocess,'run') as execute:
                         with self.assertRaisesRegex(ValueError,'launcher capability conflict'):
-                            self._test_api.land.qualify(self.stage,self.root/'unused',{})
+                            self._test_api.land.qualify(self.stage,self.root/'unused',{},source_root=self.tree,trusted_base=self.base)
                         imports.assert_not_called();execute.assert_not_called()
             path.write_text(original)
         self._test_api.land.check_unit_launchers(units)

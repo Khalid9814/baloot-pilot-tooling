@@ -28,6 +28,7 @@ class Companion(unittest.TestCase):
         self.git('-c','user.name=fixture','-c','user.email=fixture@example.invalid',
                  '-c','commit.gpgsign=false','commit','-qm','fixture')
         self.git('update-ref','refs/heads/tooling',self.git('rev-parse','HEAD'))
+        self.base=self.git('rev-parse','HEAD')
         self.tools=self.root/'source'
         for name in land.COMPANION_DIRS:(self.tools/name).mkdir(parents=True)
         for name in ('devtools/source.py','conductor/playbook.yaml','localci/data.json',
@@ -189,7 +190,7 @@ class Companion(unittest.TestCase):
         self.candidate();land.assemble_candidate(self.tree,self.root/'stage')
         with patch.object(land,'check_unit_launchers') as launch,patch.object(land,'check_companions') as smoke:
             with self.assertRaises(OSError):
-                land.qualify(self.root/'stage',self.root/'logs',{},self.root/'wrong-generation')
+                land.qualify(self.root/'stage',self.root/'logs',{},self.root/'wrong-generation',source_root=self.tree,trusted_base=self.base)
             launch.assert_not_called();smoke.assert_not_called()
 
     def transition_fixture(self):
@@ -219,7 +220,7 @@ class Companion(unittest.TestCase):
         land.assemble_candidate(self.tree,self.root/'stage')
         with patch.object(land,'check_unit_launchers',side_effect=ValueError('stop after transition')):
             with self.assertRaisesRegex(ValueError,'stop after transition'):
-                land.qualify(self.root/'stage',self.root/'logs',{},active)
+                land.qualify(self.root/'stage',self.root/'logs',{},active,source_root=self.tree,trusted_base=self.base)
         result=json.loads((self.root/'logs/companion-transition.json').read_text())
         self.assertEqual(result['observed_live_generation'],active.name)
         self.assertEqual(result['source_generation'],record['source_generation'])

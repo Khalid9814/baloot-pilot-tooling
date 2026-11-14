@@ -30,7 +30,7 @@ class ServicesMethods:
         evidence=self.root/'evidence';evidence.mkdir()
         with self._test_api.patch.object(self._test_api.land,'check_companions'),self._test_api.patch.object(self._test_api.land.subprocess,'run',return_value=self._test_api.subprocess.CompletedProcess([],1)):
             with self.assertRaisesRegex(ValueError,'selftest failed rc=1'):
-                self._test_api.land.qualify(self.stage,evidence,{})
+                self._test_api.land.qualify(self.stage,evidence,{},source_root=self.tree,trusted_base=self.base)
         self.assertEqual(self.git('rev-parse','refs/heads/tooling'),self.base)
         self.assertEqual(self._test_api.os.readlink(self.deployment/'current'),before)
 
@@ -44,7 +44,7 @@ class ServicesMethods:
             return self._test_api.subprocess.CompletedProcess([],0)
         with self._test_api.patch.object(self._test_api.land,'check_companions'),self._test_api.patch.object(self._test_api.land.subprocess,'run',side_effect=run):
             with self.assertRaisesRegex(ValueError,'generation changed'):
-                self._test_api.land.qualify(self.stage,evidence,{})
+                self._test_api.land.qualify(self.stage,evidence,{},source_root=self.tree,trusted_base=self.base)
 
     def test_packaging_script_never_creates_candidate_bytecode(self):
         sup=self.tree/'sup';sup.mkdir()

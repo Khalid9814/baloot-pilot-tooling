@@ -24,11 +24,11 @@ def verify(root):
             row=next(r for r in record['functions'] if r['name']==fn.name)
             if fn.name in seen or row['module']!=name:raise ValueError('unexpected function')
             seen.add(fn.name)
-            if ast.dump(public[fn.name].args,include_attributes=False)!=row['signature']:
+            if ast.dump(public[fn.name].args,include_attributes=False)!=row.get('context_fix_signature',row['signature']):
                 raise ValueError('changed public signature: '+fn.name)
             body=b''.join(lines[fn.body[0].lineno-1:fn.end_lineno])
             original=re.sub(rb"_module_context\['([A-Za-z_][A-Za-z_0-9]*)'\]",rb'\1',body)
-            if hashlib.sha256(original).hexdigest()!=row['body_sha256']:
+            if hashlib.sha256(original).hexdigest()!=row.get('context_fix_body_sha256',row['body_sha256']):
                 raise ValueError('changed function body: '+fn.name)
         def check(table):
             for symbol in table.get_symbols():

@@ -109,7 +109,7 @@ exit '''+str(selftest_rc)+'\n')
         with patch.object(land,'check_companions'),patch.dict(os.environ,{
             'PILOT_TREE':str(self.root/'live'),'PILOT_TEST_ROOT':str(self.root/'live'),
             'PYTHONPATH':str(self.root/'live/sup'),'PYTHONHOME':'/missing-python-home'}):
-            return land.qualify(self.stage,evidence,{'writer-frozen-admission':'A6-03'})
+            return land.qualify(self.stage,evidence,{'writer-frozen-admission':'A6-03'},source_root=self.tree,trusted_base=self.base)
 
     def test_real_gate_boundary_executes_candidate_even_with_live_environment(self):
         self.gates()

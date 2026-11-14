@@ -18,7 +18,8 @@ def checked_policy(_module_context, /, policy):
     return policy
 
 
-def qualify(_module_context, /, root, evidence, policy, active):
+def qualify(_module_context, /, root, evidence, policy, active, *, source_root, trusted_base):
+    context=_module_context['qualification_context'](root,source_root,trusted_base)
     before=_module_context['inventory'](root)
     if active is not None:
         transition=_module_context['check_companion_transition'](root/'baloot-autopilot3',active)
@@ -31,6 +32,8 @@ def qualify(_module_context, /, root, evidence, policy, active):
              PILOT_TEST_TOOLS_ROOT=str(root/'codex-tasks'),PILOT_TEST_LOG_DIR=str(evidence/'private'))
     for key in ('GIT_DIR','GIT_WORK_TREE','PYTHONPATH','PYTHONHOME','PILOT_TEST_ROOT'):
         env.pop(key,None)
+    env.update(context)
+    _module_context['save'](evidence/'qualification-context.json',context)
     checks=[]
     _module_context['save'](evidence/'checks.json',checks)
     report_path=evidence/'private/e2e-report.json'

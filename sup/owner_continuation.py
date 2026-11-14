@@ -36,10 +36,29 @@ def ask_stopped(state,pr):
         identity=hashlib.sha256(f"{row['epoch']}\n{current}\n{incident}".encode()).hexdigest()
         marker=state/f'owner-continue-ask-{pr}-{identity}.json'
         if marker.is_symlink():raise ValueError('symlink continuation request')
-        if marker.exists():return
         key=f'CONTINUE-{pr}-C{current}-{identity}'
-        atomic(marker,json.dumps(dict(key=key,question=text,status='requesting')).encode())
+        if marker.exists():
+            saved=json.loads(marker.read_bytes())
+            if saved.get('key')!=key or saved.get('question')!=text:raise ValueError('continuation request identity differs')
+            if saved.get('status')=='sent':return
+            if saved.get('status') not in ('requesting','uncertain'):raise ValueError('invalid continuation request status')
+        else:atomic(marker,json.dumps(dict(key=key,question=text,status='requesting')).encode())
     # Never hold the claim mutex while owner-ask acquires the Telegram mutex.
+    # The outbox writes an intent before any send. Absence permits retry of the
+    # SAME key; an existing intent (including an uncertain one) forbids replay.
+    with locked(state/'.owner-telegram.lock'):
+        outbox=state/'owner-telegram-state.json'
+        if outbox.is_symlink():raise ValueError('symlink owner outbox')
+        data=json.loads(outbox.read_bytes()) if outbox.exists() else dict(questions={})
+        questions=data.get('questions')
+        if not isinstance(questions,dict):raise ValueError('invalid owner outbox')
+        queued=questions.get(hashlib.sha256(key.encode()).hexdigest())
+        if queued is not None:
+            if not isinstance(queued,dict) or queued.get('key')!=key or queued.get('question')!=text:
+                raise ValueError('owner outbox request identity differs')
+            status='sent' if queued.get('status') in ('sent','recording','answered') else 'uncertain'
+            atomic(marker,json.dumps(dict(key=key,question=text,status=status)).encode())
+            return
     result=subprocess.run(['bash',str(Path(__file__).resolve().parent/'owner-ask.sh'),key,text],
                           env=dict(os.environ,OWNER_APPROVAL_STATE=str(state)),capture_output=True,timeout=60)
     atomic(marker,json.dumps(dict(key=key,question=text,status='sent' if result.returncode==0 else 'uncertain')).encode())
@@ -69,10 +88,13 @@ def verify_grant(state,pr,current,cap,incident='',repo='Khalid9814/baloot-platfo
     block=owner.block(grant['evidence_url'],grant.get('evidence_sha256'));pair=PAIR.fullmatch(block)
     if not pair or pair[2]!=question(repo,pr,checkpoint,allowance,incident) or pair[3].strip().rstrip('.!،').lower() not in AFFIRM:raise ValueError('no positive chained continuation')
     for later in blocks[blocks.index(block)+1:]:
-        subject=later.split('Answer verbatim:',1)[0]
-        if not re.search(r'#'+str(pr)+r'(?![0-9])',subject):continue
-        repos=re.findall(r'([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)\s+#'+str(pr)+r'(?![0-9])',subject)
-        if not repos or repo in repos:raise ValueError('continuation superseded')
+        later_pair=PAIR.fullmatch(later)
+        if not later_pair:continue
+        # Only a later continuation decision for this repository/PR supersedes
+        # this budget. A scope or workflow decision has a different authority.
+        subject=re.fullmatch(r'Continue repairs for '+re.escape(repo)+r' #'+str(pr)+
+            r' after checkpoint=([0-9]+) for ([1-9][0-9]*) additional rounds(?: incident sha256=([0-9a-f]{64}))?\?',later_pair[2])
+        if subject:raise ValueError('continuation superseded')
     from plan_records import utc
     from plan_owner import CHAIN
     stamp=utc(CHAIN.OWNER.match(block)[1])

@@ -260,6 +260,43 @@ print({json.dumps([{'filename':'a.py'}])!r} if '/files?' in sys.argv[2] else {js
         with patch.object(evidence.subprocess,'run',side_effect=AssertionError('latest durable memo missed')):
             p=provider([pr]);self.assertEqual(p.pr(7)['number'],7);self.assertEqual(p.changed_files(7),['a.py'])
 
+    def test_latest_pair_survives_equal_publication_mtimes_and_coarse_resolution(self):
+        replace=os.replace;utime=os.utime;stamp=1_700_000_000_000_000_000
+        def tied_replace(source,target):
+            replace(source,target);utime(target,ns=(stamp,stamp))
+        def coarse_utime(path,*,ns):
+            utime(path,ns=tuple(value//1_000_000_000*1_000_000_000 for value in ns))
+        with patch.object(evidence.os,'replace',side_effect=tied_replace), \
+             patch.object(evidence.os,'utime',side_effect=coarse_utime):
+            for n in range(1,8):
+                pr=dict(PR,number=n)
+                with patch.object(evidence.subprocess,'run',side_effect=[result(pr),result([{'filename':'a.py'}])]):
+                    p=provider([pr]);p.pr(n);p.changed_files(n)
+                files=list((self.root/'.cache/baloot-merged').glob('*.json.gz'))
+                self.assertLessEqual(len(files),3)
+                self.assertLessEqual(sum(path.stat().st_size for path in files),32*1024*1024)
+                # Both newest observations survive, independently of glob order.
+                latest=[path for path in files if path.name.startswith(f'pr-{n}-')]
+                self.assertEqual(len(latest),2)
+                record=next(path for path in latest if path.name.endswith('-record.json.gz'))
+                changed=next(path for path in latest if path.name.endswith('-files.json.gz'))
+                self.assertGreater(changed.stat().st_mtime_ns,record.stat().st_mtime_ns)
+                with patch.object(evidence.subprocess,'run',side_effect=AssertionError('latest durable memo missed')):
+                    cached=provider([pr]);self.assertEqual(cached.pr(n)['number'],n)
+                    self.assertEqual(cached.changed_files(n),['a.py'])
+                self.assertEqual(cached.inputs,p.inputs);self.assertEqual(cached.api_budget,20)
+
+    def test_unpersistable_publication_order_discards_only_optional_new_cache(self):
+        from merged_inventory import prune
+        old=self.root/'old.json.gz';current=self.root/'new.json.gz'
+        old.write_bytes(b'old')
+        for effect in (None,OSError('mtime unsupported')):
+            with self.subTest(effect=effect):
+                current.write_bytes(b'new')
+                for path in (old,current):os.utime(path,ns=(1_700_000_000_000_000_000,)*2)
+                with patch.object(evidence.os,'utime',side_effect=effect,return_value=None):prune(self.root,current)
+                self.assertEqual(old.read_bytes(),b'old');self.assertFalse(current.exists())
+
     def test_busy_inventory_writer_does_not_block_live_pr_evidence(self):
         import fcntl
         root=self.root/'.cache/baloot-merged';root.mkdir(parents=True)

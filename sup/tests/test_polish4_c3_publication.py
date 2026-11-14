@@ -7,9 +7,9 @@ class Publication(unittest.TestCase):
         from queue_readiness import evaluate
         with tempfile.TemporaryDirectory() as d:
             s=Path(d);p=s/'task.md';raw='TASK_CODE: TASK\nGATE-MERGED: 7\nGATE-TASK-MERGED: DEP\nGATE-A1-DONE: A1-1\nEXPECTED_FILES: x.py\n';p.write_text(raw)
-            facts=dict(open_prs=[],merged_prs=[{'title':'(DEP)'}],pr_states={'7':'CLOSED'},a1_status='| A1-1 | DONE |',dedicated=[],receipt=True,verifier=True,overlap=True)
+            facts=dict(open_prs=[],merged_prs=[{'title':'(DEP)'}],pr_states={'7':'MERGED'},a1_status='| A1-1 | DONE |',dedicated=[],receipt=True,verifier=True,overlap=True)
             self.assertTrue(evaluate(p,s,facts)['ready'])
-            for key,value in [('receipt',False),('verifier',False),('overlap',False),('pr_states',{'7':'OPEN'}),('a1_status',''),('merged_prs',[])]:
+            for key,value in [('receipt',False),('verifier',False),('overlap',False),('pr_states',{'7':'OPEN'}),('pr_states',{'7':'CLOSED'}),('a1_status',''),('merged_prs',[])]:
                 self.assertFalse(evaluate(p,s,dict(facts,**{key:value}))['ready'],key)
             self.assertEqual(p.read_text(),raw)
 

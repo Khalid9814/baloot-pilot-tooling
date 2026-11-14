@@ -12,10 +12,10 @@ import tempfile
 import time
 import unittest
 from unittest.mock import patch
-
 SUP=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(SUP))
 sys.path.insert(0,str(SUP/'tests'))
+from support.prep_source import read_prep
 import landing as land
 
 
@@ -770,7 +770,7 @@ submit selftest 1850 bash "$A/watchdog.sh" --selftest
 
     def test_launcher_opens_production_locks_and_logs_but_refuses_source_write(self):
         live=self.root/'live';live.symlink_to(self.deployment/'current/baloot-autopilot3')
-        slot_line=next(line for line in (SUP.parent/'prep.sh').read_text().splitlines()
+        slot_line=next(line for line in read_prep((SUP.parent/'prep.sh')).splitlines()
                        if line.startswith('exec ') and '.prep-$SLOT.lock' in line)
         watchdog_lines=[line for line in (SUP.parent/'watchdog.sh').read_text().splitlines()
                         if re.match(r'\s*exec [89]>',line)]

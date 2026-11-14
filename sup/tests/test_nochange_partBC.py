@@ -1,4 +1,5 @@
 """Author route tests: execute the functions prep.sh actually calls, in private run dirs."""
+from sup.tests.support.prep_source import read_prep
 import datetime as dt
 import json
 import os
@@ -62,7 +63,7 @@ class Routes(unittest.TestCase):
 
     def run_shell(self, body, extra=''):
         (self.w / 'events').unlink(missing_ok=True)
-        prep = (ROOT / 'prep.sh').read_text()
+        prep = read_prep((ROOT / 'prep.sh'))
         marker = '# BEGIN nochange_partBC'
         self.assertTrue(marker in prep, 'missing real prep.sh BC seams')
         block = prep.split(marker, 1)[1].split('# END nochange_partBC', 1)[0]
@@ -295,7 +296,7 @@ gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/p
 
     def test_real_push_boundary_refuses_failed_selfcheck(self):
         # F076: extracted gpush needs its successful draft dependency explicitly.
-        prep = (ROOT / 'prep.sh').read_text()
+        prep = read_prep((ROOT / 'prep.sh'))
         push = prep.split('gpush() {', 1)[1].split('\n}\n', 1)[0]
         events = self.run_shell('if gpush origin HEAD; then echo pushed >> "$W/events"; fi',
             'gpush() {' + push + '\n}\n' + 'ensure_draft() { return 0; }; publication_gate() { author_selfcheck; }; author_selfcheck() { echo checked >> "$W/events"; return 1; }\n' +
@@ -305,7 +306,7 @@ gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/p
         self.assertNotIn('pushed', events)
 
     def test_real_review_boundary_refuses_failed_selfcheck(self):
-        prep = (ROOT / 'prep.sh').read_text()
+        prep = read_prep((ROOT / 'prep.sh'))
         review = 'prereview() {' + prep.split('prereview() {', 1)[1].split('\n}\nmark_prepared()', 1)[0] + '\n}'
         extra = review + '\n' + \
             'author_selfcheck() { echo checked >> "$W/events"; return 1; }\n' + \
@@ -348,7 +349,7 @@ gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/p
         self.assertIn('original selection reused', p.stdout)
 
     def test_mark_prepared_checks_even_when_prereview_cannot_run(self):
-        prep = (ROOT / 'prep.sh').read_text()
+        prep = read_prep((ROOT / 'prep.sh'))
         mark = 'mark_prepared() {' + prep.split('mark_prepared() {', 1)[1].split('\n}\n', 1)[0] + '\n}'
         events = self.run_shell('mark_prepared 42 || :', mark + '\n' +
             # F071: mark_prepared requires completed review/publication; prereview owns self-check.
@@ -373,14 +374,14 @@ gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/p
         self.assertNotIn('agent', events)
 
     def test_prelaunch_precedes_conflict_writer(self):
-        prep = (ROOT / 'prep.sh').read_text()
+        prep = read_prep((ROOT / 'prep.sh'))
         actual = prep.index('  nochange_prelaunch "$fixpr" "$br"')
         conflict = prep.index('EFFORT=high ISOLATION_FLOW=prep-fix codex_run "$W/repo" "$W/conflict.md"')
         self.assertLess(actual, conflict)
 
     def test_github_log_is_attached_before_unmapped_job_launch(self):
         self.evidence('# Why PR #42 (checks, now)\n- job 123 contracts\n')
-        prep = (ROOT / 'prep.sh').read_text()
+        prep = read_prep((ROOT / 'prep.sh'))
         enrich = 'nochange_job_evidence() {' + prep.split('nochange_job_evidence() {', 1)[1].split('# END nochange_job_evidence', 1)[0]
         events = self.run_shell('nochange_job_evidence 42 || exit 1; cp "$S/evidence-42.md" .autopilot/fix-evidence.md; if nochange_prelaunch 42 fix; then echo launch >> "$W/events"; fi',
             enrich + '\n' + 'gh() { echo "gh $*" >> "$W/events"; echo "✖ a GitHub-only failing assertion"; }')
@@ -396,7 +397,7 @@ gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/p
 
     def test_early_verified_main_and_unverified_stale_preserve_accounting(self):
         # F058: only pilot-reproduced MAIN_DEFECT is reclassified.
-        prep=(ROOT/'prep.sh').read_text()
+        prep=read_prep((ROOT/'prep.sh'))
         flow='case "$_verdict" in'+prep.split('    case "$_verdict" in',1)[1].split('    esac',1)[0]+'esac'
         extra='nochange_main_defect() { return 0; }; fix_escalate() { echo "escalated $*" >> "$W/events"; }'
         events=self.run_shell('_verdict=MAIN_DEFECT; _detail=reason; '+flow,extra)
@@ -416,7 +417,7 @@ gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/p
         self.assertIn('NOCHANGE class=', events)
 
     def test_early_scope_decision_also_stores_nochange_signature(self):
-        prep = (ROOT / 'prep.sh').read_text()
+        prep = read_prep((ROOT / 'prep.sh'))
         escalate = 'fix_escalate() {' + prep.split('fix_escalate() {', 1)[1].split('\n}\n', 1)[0] + '\n}'
         events = self.run_shell('fix_escalate SCOPE_UPDATE_REQUIRED scope', escalate + '\nwake_sup() { :; }')
         self.assertTrue((self.w / 'state/nochange-sig-42').is_file())
@@ -433,7 +434,7 @@ gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/p
         self.assertNotIn('handover', events)
 
     def test_handover_sites_are_guarded(self):
-        prep = (ROOT / 'prep.sh').read_text()
+        prep = read_prep((ROOT / 'prep.sh'))
         self.assertIn('author_selfcheck "${fixpr:-${adopt:-${newpr:-}}}" || return 1', prep)
         self.assertIn('author_selfcheck "$pr" || return 1', prep)
         self.assertIn('author_selfcheck "" || return 0', prep)

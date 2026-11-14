@@ -1,3 +1,4 @@
+from sup.tests.support.prep_source import read_prep
 import os
 from pathlib import Path
 import subprocess
@@ -13,7 +14,7 @@ class JobEvidence(unittest.TestCase):
             root = Path(tmp)
             (root / 'evidence-42.md').write_text(evidence)
             (root / 'job.log').write_text(log)
-            script = (ROOT / 'prep.sh').read_text()
+            script = read_prep((ROOT / 'prep.sh'))
             start = script.find('nochange_job_evidence() {')
             self.assertNotEqual(start, -1, 'missing pre-launch job evidence function')
             end = script.index('\n# END nochange_job_evidence', start)

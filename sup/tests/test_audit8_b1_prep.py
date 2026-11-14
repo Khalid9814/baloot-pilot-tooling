@@ -1,4 +1,5 @@
 """Execute prep's real shell functions/dispatch fragments in private fixtures only."""
+from sup.tests.support.prep_source import read_prep
 import os
 from pathlib import Path
 import subprocess
@@ -10,12 +11,12 @@ PREP = Path(os.environ.get('AUDIT8_B1_PREP', ROOT / 'prep.sh'))
 
 
 def section(start, end):
-    source = PREP.read_text()
+    source = read_prep(PREP)
     return source[source.index(start):source.index(end, source.index(start))]
 
 
 def function(name):
-    source = PREP.read_text()
+    source = read_prep(PREP)
     start = source.index(name + '() {')
     from sup.tests.c2_fixture_runtime import prefix
     return prefix(name,source)+source[start:source.index('\n}', start) + 2]
@@ -77,7 +78,7 @@ nochange_verdict_round() { echo '42 nochange-owner evidence' > "$S/ESCALATE-42";
 
     def test_F063_empty_commit_is_no_real_change(self):
         self.git('commit', '--allow-empty', '-qm', 'empty')
-        helpers = function('nochange_snapshot_tree') + '\n' + function('nochange_has_repair') if 'nochange_has_repair() {' in PREP.read_text() else ''
+        helpers = function('nochange_snapshot_tree') + '\n' + function('nochange_has_repair') if 'nochange_has_repair() {' in read_prep(PREP) else ''
         proc = self.shell(function('nochange_verdict_round') + '\nnochange_verdict_round 42 work scope', extra='''
 nochange_record_round() { echo counted >> "$S/events"; }
 REPAIR_TREE=$(git rev-parse origin/work^{tree})
@@ -91,7 +92,7 @@ REPAIR_TREE=$(git rev-parse origin/work^{tree})
         proc = self.shell(function('nochange_verdict_round') + '\nnochange_verdict_round 42 work scope', extra='''
 nochange_record_round() { echo counted >> "$S/events"; }
 REPAIR_TREE=$(git rev-parse origin/work^{tree})
-''' + (function('nochange_snapshot_tree') + '\n' + function('nochange_has_repair') if 'nochange_has_repair() {' in PREP.read_text() else ''))
+''' + (function('nochange_snapshot_tree') + '\n' + function('nochange_has_repair') if 'nochange_has_repair() {' in read_prep(PREP) else ''))
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertNotIn('counted', self.events())
 
@@ -183,7 +184,7 @@ codex_run() {
 
 class AuthoritativeRefresh(PrepFixture):
     def refresh(self, *, fail=False, newer=False):
-        source = PREP.read_text()
+        source = read_prep(PREP)
         if 'refresh_claim_state() {' not in source:
             self.fail('missing checked consistent authoritative refresh')
         remote = self.root / 'remote'
@@ -243,7 +244,7 @@ gh() { if [[ "$*" == *isDraft* ]]; then echo true; else echo "REMOTE"; fi; }
 ''' if repair else ':')
 
     def publication_functions(self):
-        source = PREP.read_text()
+        source = read_prep(PREP)
         return '\n'.join(function(name) for name in ('publication_gate', 'published_head_matches', 'ensure_draft', 'gpush')
                          if name + '() {' in source)
 
@@ -284,7 +285,7 @@ gh() { if [[ "$*" == *isDraft* ]]; then echo true; else git rev-parse HEAD; fi; 
         self.assertIn('gate ' + remote_head, self.events())
 
     def test_F070_existing_gate_pass_is_reused_until_head_changes(self):
-        source = PREP.read_text()
+        source = read_prep(PREP)
         if 'prep_gate_and_fix() {' not in source:
             self.fail('no exact-head reuse of the completed preparation gate')
         proc = self.shell(function('prep_gate_and_fix') + '\n' + function('publication_gate') + '''
@@ -301,7 +302,7 @@ local_gate() { echo final-gate >> "$S/events"; }
         self.assertEqual(self.events().splitlines(), ['original-gate', 'final-gate'])
 
     def test_F034_draft_failure_blocks_preparation(self):
-        source = PREP.read_text()
+        source = read_prep(PREP)
         if 'ensure_draft() {' not in source:
             self.fail('no checked draft transition before repair/adoption')
         proc = self.shell(function('ensure_draft') + '\nensure_draft 42', extra='''
@@ -312,7 +313,7 @@ gh() { if [[ "$*" == *isDraft* ]]; then echo false; else return 1; fi; }
 
 class TreeSetup(PrepFixture):
     def test_F033_provisions_selected_tree_and_refreshes_after_integration(self):
-        source = PREP.read_text()
+        source = read_prep(PREP)
         if 'setup_tree() {' not in source:
             self.fail('dependency provisioning still precedes branch selection')
         (self.root / 'package-lock.json').write_text('lock one\n')
@@ -346,14 +347,14 @@ bail() { exit 1; }
         self.assertEqual(migrations, ['migrate ' + first, 'migrate ' + self.git('rev-parse', 'HEAD')])
 
     def test_F040_remote_reads_do_not_hold_host_selection_mutex(self):
-        source = PREP.read_text()
+        source = read_prep(PREP)
         self.assertNotIn('\nflock 8\n', source)
         self.assertIn('timeout 60 ssh', source)
 
 
 class QueueDispatch(PrepFixture):
     def test_F043_taken_packets_do_not_overwrite(self):
-        line = next(line.strip() for line in PREP.read_text().splitlines()
+        line = next(line.strip() for line in read_prep(PREP).splitlines()
                     if line.strip().startswith('PRIO_TAKEN='))
         proc = self.shell('''
 for SLOT in 1 2; do
@@ -377,7 +378,7 @@ packet_admit() { echo checked >> "$S/events"; return 1; }
         self.assertFalse(list((self.root / 'state').glob('*inflight*')))
 
     def test_F042_dedication_and_prerequisite_are_both_checked(self):
-        source = PREP.read_text()
+        source = read_prep(PREP)
         if 'packet_admit() {' not in source:
             self.fail('dedicated dispatch lacks common prerequisite admission')
         (self.root / 'packet').write_text('TASK_CODE: OTHER-1\nGATE-A1-DONE: A1-9\n')
@@ -392,13 +393,13 @@ gh() { echo MERGED; }; git() { return 1; }
         self.assertNotEqual(proc.returncode, 0)
 
     def test_F045_dedicated_requeues_keep_origin(self):
-        source = PREP.read_text()
+        source = read_prep(PREP)
         for line in source.splitlines():
             if any(token in line for token in ('/00-cap-wait-', '/90-archwait-', '/00-compat-wait-')):
                 self.assertNotIn('$S/priority-queue/', line)
 
     def test_F046_requeue_is_complete_at_atomic_publication(self):
-        source = PREP.read_text()
+        source = read_prep(PREP)
         if 'queue_publish() {' not in source:
             self.fail('requeue publication is not atomic')
         dest = self.root / 'state/dedicated-queue/packet.md'
@@ -428,7 +429,7 @@ push_ok=0; PRIO_TAKEN=$W/packet.md
         self.assertFalse(list((self.root / 'state/priority-queue').glob('*.md')))
 
     def test_F041_reserved_packet_is_checked_and_returned_on_failure(self):
-        if 'packet_reserve() {' not in PREP.read_text():
+        if 'packet_reserve() {' not in read_prep(PREP):
             self.fail('no final byte-bound reservation')
         (self.root / 'packet.md').write_text('exact admitted bytes\n')
         proc = self.shell(function('queue_publish') + '\n' + function('packet_reserve') + '\npacket_reserve "$W/packet.md"', extra='''

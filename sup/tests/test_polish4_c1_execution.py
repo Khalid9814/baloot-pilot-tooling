@@ -1,4 +1,5 @@
 """Cross-row execution regressions; private worktrees and fake commands only."""
+from sup.tests.support.prep_source import read_prep
 import contextlib, importlib.util, io, json, os
 from pathlib import Path
 import subprocess, sys, tempfile, unittest
@@ -45,7 +46,7 @@ class Execution(unittest.TestCase):
         self.assertFalse(remote_dead({'complete':True,'generated':0,'workers':[]},saved))
         self.assertFalse(remote_dead({'complete':True,'generated':__import__('time').time(),'workers':[]},saved))
     def test_G008_every_writer_has_shared_admission_boundary(self):
-        text=(ROOT/'prep.sh').read_text();start=text.index('codex_run() {');end=text.index('\n}',start);body=text[start:end]
+        text=read_prep((ROOT/'prep.sh'));start=text.index('codex_run() {');end=text.index('\n}',start);body=text[start:end]
         self.assertIn('writer_admission_before',body);self.assertIn('writer_admission_after',body)
         self.assertNotIn('Never create an evidence/admission file',(ROOT/'gate-summary.sh').read_text())
     def test_G010_full_qualified_death_recovers_and_old_generation_cannot_publish(self):
@@ -114,7 +115,7 @@ class Execution(unittest.TestCase):
             with self.assertRaises(ValueError):m.record(state,self.head,'topic',log,'heavy',manifest=manifest)
     def test_G008_append_archives_before_writer_and_frozen_mutation_refused(self):
         def function(name):
-            text=(ROOT/'prep.sh').read_text();start=text.index(name+'() {');return text[start:text.index('\n}',start)+2]
+            text=read_prep((ROOT/'prep.sh'));start=text.index(name+'() {');return text[start:text.index('\n}',start)+2]
         (self.repo/'.autopilot').mkdir();(self.repo/'.autopilot/T-libadmit.md').write_text('NONE: existing\n')
         (self.root/'prompt').write_text('repair task');(self.root/'archive').write_text('NONE: existing\n')
         code='''set -eu

@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""600 physical lines; trusted Git-base debt can only shrink. Offline.
+
+Canonical command: python3 -B sup/checks/size_guard.py --base <trusted-parent>
+The initial migration anchor is fixed. Later callers supply the trusted PR base,
+never the candidate head. Other text >600 is reported, not enforced until S12.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import stat
+import subprocess
+
+ANCHOR = '0c06debbdf31e8d3bd2101eaeb433303917978d8'
+DEBT = 'sup/checks/size-debt.json'
+
+
+def git(root, *args):
+    return subprocess.check_output(['git', '-C', str(root), *args])
+
+
+def count(raw):
+    return raw.count(b'\n') + bool(raw and not raw.endswith(b'\n'))
+
+
+def base_inventory(root, base):
+    records = {}
+    for row in git(root, 'ls-tree', '-rz', base).split(b'\0'):
+        if not row:
+            continue
+        meta, name = row.split(b'\t', 1)
+        mode, kind, sha = meta.decode().split()
+        name = name.decode('utf-8', 'surrogateescape')
+        if name.startswith('companion/') or kind != 'blob':
+            continue
+        raw = git(root, 'cat-file', 'blob', sha)
+        records[name] = dict(blob=sha, count=count(raw), mode=mode,
+                             text=b'\0' not in raw)
+    return records
+
+
+def validate_debt(debt, anchor, trusted=None):
+    if len({row['path'] for row in debt}) != len(debt):
+        raise ValueError('duplicate debt path')
+    permitted = {r['path']: r for r in trusted} if trusted is not None else None
+    for row in debt:
+        old = anchor.get(row['path'])
+        if (Path(row['path']).suffix not in ('.py', '.sh') or not old
+                or old['count'] <= 600 or row['base_blob'] != old['blob']
+                or row['count'] != old['count']):
+            raise ValueError('debt not frozen against anchor: ' + row['path'])
+        if permitted is not None and permitted.get(row['path']) != row:
+            raise ValueError('candidate cannot add/alter debt: ' + row['path'])
+
+
+def check(root, base):
+    anchor = base_inventory(root, ANCHOR)
+    prior = anchor if base == ANCHOR else base_inventory(root, base)
+    debt = json.loads((root / DEBT).read_bytes())
+    old_debt = None
+    if DEBT in prior:
+        old_debt = json.loads(git(root, 'show', base + ':' + DEBT))
+    elif base != ANCHOR:
+        raise ValueError('trusted base lacks size debt policy')
+    validate_debt(debt, anchor, old_debt)
+    allowed = {r['path']: r for r in debt}
+    errors, report = [], []
+    tracked = git(root, 'ls-files', '-z').split(b'\0')
+    for raw_name in tracked:
+        if not raw_name:
+            continue
+        name = raw_name.decode('utf-8', 'surrogateescape')
+        if name.startswith('companion/'):
+            continue
+        path = root / name
+        enforced = path.suffix in ('.py', '.sh')
+        try:
+            mode = path.lstat().st_mode
+            if not stat.S_ISREG(mode):
+                if enforced:
+                    errors.append(name + ': non-regular source')
+                continue
+            if not mode & 0o444:
+                raise ValueError('unreadable file')
+            raw = path.read_bytes()
+            if b'\0' in raw:
+                if enforced:
+                    errors.append(name + ': binary source')
+                continue
+            n = count(raw)
+            if not enforced:
+                if n > 600:
+                    report.append(dict(path=name, count=n,
+                                       sha256=hashlib.sha256(raw).hexdigest()))
+                continue
+            if n <= 600:
+                if name in allowed:
+                    errors.append(name + ': remove retired debt')
+                continue
+            ceiling = min(allowed.get(name, {}).get('count', 600),
+                          prior.get(name, {}).get('count', 600))
+            if n > ceiling:
+                errors.append(f'{name}: {n} > {ceiling}')
+        except (OSError, ValueError) as error:
+            errors.append(name + ': ' + str(error))
+    return errors, report
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--root', type=Path, default=Path(__file__).resolve().parents[2])
+    parser.add_argument('--base', default=ANCHOR)
+    parser.add_argument('--report', type=Path)
+    args = parser.parse_args()
+    try:
+        errors, report = check(args.root, args.base)
+        if args.report:
+            args.report.write_text(json.dumps(report, indent=2) + '\n')
+        print(f'size guard: {len(errors)} errors; other oversized text: {len(report)}')
+        for error in errors:
+            print(error)
+        raise SystemExit(bool(errors))
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        parser.exit(1, str(error) + '\n')

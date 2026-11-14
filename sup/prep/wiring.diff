@@ -1,0 +1,424 @@
+--- parent bootstrap (lines 1-26)
++++ candidate entry + explicit stage sequence
+@@ -1,4 +1,34 @@
+ #!/bin/bash
++# Shadow is a nonexecuting preview until every state and cross-host writer can
++# share a private root. Return before snapshots, queue claims or archive writes.
++if [ "${BALOOT2_SHADOW:-1}" != 0 ]; then
++  printf '%s\n' 'prep preview: live state and cross-host actions disabled'
++  exit 0
++fi
++# Pin and syntax-check the complete explicit closure before loading any helper.
++_prep_entry=$(readlink -f "${BASH_SOURCE[0]}") || exit 1
++_prep_code_origin=/home/khalid/work/baloot-autopilot3
++_prep_root=$(python3 -B - "$_prep_entry" "$_prep_code_origin" <<'PREP_SNAPSHOT'
++import hashlib, json, sys
++from pathlib import Path
++try:
++    entry = Path(sys.argv[1])
++    manifest_raw = (entry.parent / 'sup/prep/closure.json').read_bytes()
++    if hashlib.sha256(manifest_raw).hexdigest() != '2091916717c332e2e15d9dc6bdc2390ab616f3441499024bce96c2b6a0b9fddf':
++        raise ValueError('closure manifest digest mismatch')
++    name = 'sup/prep/snapshot.py'
++    path = entry.parent / name
++    if not path.stat().st_mode & 0o444:
++        raise ValueError('unreadable snapshot bootstrap')
++    raw = path.read_bytes()
++    if hashlib.sha256(raw).hexdigest() != json.loads(manifest_raw)['files'][name]:
++        raise ValueError('snapshot bootstrap digest mismatch')
++    exec(compile(raw, str(path), 'exec'))
++except Exception as error:
++    print('prep snapshot refused: ' + str(error), file=sys.stderr)
++    sys.exit(1)
++PREP_SNAPSHOT
++) || exit 1
+ # Direct landed invocations must acquire the same runtime mounts as services.
+ case "$(readlink -f "${BASH_SOURCE[0]}")" in
+   */generations/*/baloot-autopilot3/*)
+@@ -9,18 +39,161 @@
+ if [ -z "${AP3_LANDED_GENERATION:-}" ] && [ -f "$_code_root/codex-tasks/.ap3-current.json" ] && [[ "$0" != */.ap3-generations/* ]]; then
+   exec python3 "$(dirname -- "${BASH_SOURCE[0]}")/sup/code_generation.py" "$_code_root" prep.sh "$@"
+ fi
+-# Shadow is a nonexecuting preview until every state and cross-host writer can
+-# share a private root. Return before snapshots, queue claims or archive writes.
+-if [ "${BALOOT2_SHADOW:-1}" != 0 ]; then
+-  printf '%s\n' 'prep preview: live state and cross-host actions disabled'
+-  exit 0
++if [ "$_prep_entry" != "$_prep_root/prep.sh" ]; then
++  BALOOT_SNAPSHOT="$_prep_root/prep.sh" exec bash "$_prep_root/prep.sh" "$@"
++  echo 'snapshot exec failed; refusing live execution' >&2; exit 1
+ fi
+-source /home/khalid/work/baloot-autopilot3/sup/patch-id.sh
+-# Supervisor 2026-11-04 (ROOT FIX): bash reads a running script from disk as it executes, so ANY in-place edit of this
+-# file while a slot runs it shifts the bytes under it (slot 6 died with a syntax error at 08:43Z right after its gate passed,
+-# and the finished CI-NIGHTLY-SECURITY task was lost before push). Every run now executes a private, immutable snapshot.
+-if [ -z "${BALOOT_SNAPSHOT:-}" ]; then
+-  find /tmp -maxdepth 1 -name 'baloot-snap-*' -mmin +1440 -delete 2>/dev/null
+-  _snap=$(mktemp /tmp/baloot-snap-XXXXXX.sh) && cp "$0" "$_snap" && BALOOT_SNAPSHOT="$_snap" exec bash "$_snap" "$@"
+-  echo "snapshot guard failed; refusing to run the live file" >&2; exit 1
+-fi
++. "$_prep_root/sup/prep/snapshot.sh"
++source "$PREP_SOURCE_ROOT/sup/patch-id.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/runtime.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/guidance.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/primary-evidence.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/repair-rounds.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/author-selfcheck.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/premerge-runtime.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/packet-admission.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/packet-reservation.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/mirror-escalation.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/startup.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/postgres.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/load-admission.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/review.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/docs.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/incidents.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/writer-admission.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/writer-verification.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/repair-exit.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/workload-admission.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/publication.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/wake-supervisor.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/claims.sh"
++owner_grant() { # Central claim-held owner action: operation, PR, exact head/checkpoint, allowance cap (scope uses empty bindings).
++  local -a runner=(python3 -)
++  local state=$S
++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then runner=($KW_SSH python3 -); state=$KW_S; fi
++  "${runner[@]}" "$D/sup" "$state" "$R" "$1" "$2" "$3" "$4" \
++    "${BALOOT_OWNER_LEDGER:-/home/khalid/work/codex-tasks/claude-ledger.md}" \
++    "${OWNER_CHAIN:-/home/khalid/work/codex-tasks/owner-answers.chain.tsv}" "${CLAIM_GENERATION:-}" "${5:-}" "${6:-}" "${7:-}" <<'PYGRANT'
++import fcntl, hashlib, json, os, re, sys
++from pathlib import Path, PurePosixPath
++sys.path.insert(0, sys.argv[1])
++from plan_owner import Owner, PAIR, AFFIRM
++state, repo, operation, pr, binding, cap, ledger, chain, generation, result, branch, bundle_digest = sys.argv[2:]
++try:
++    verify_only=operation=='verify-squash'
++    if verify_only:operation='squash'
++    if operation not in {'squash', 'continue', 'scope'} or not pr.isdecimal(): raise ValueError('invalid owner action')
++    state = Path(state)
++    marker = state / ({'squash': 'squash-', 'continue': 'owner-continue-', 'scope': 'owner-scope-'}[operation]+pr)
++    with (state/'.claimlock.mutex').open('a') as lock:
++        fcntl.flock(lock, fcntl.LOCK_EX)
++        if operation == 'scope' and not marker.exists() and not marker.is_symlink():
++            print(json.dumps({'paths': []})); sys.exit(0)
++        if marker.is_symlink() or not marker.is_file(): raise ValueError('regular grant record required')
++        raw = marker.read_bytes(); record = json.loads(raw)
++        if not isinstance(record, dict) or record.get('operation') != operation or record.get('repo') != repo or type(record.get('pr')) is not int or record['pr'] != int(pr):
++            raise ValueError('grant repository/PR/action mismatch; migrate legacy markers through verified owner evidence')
++        if operation == 'squash':
++            if record.get('head') != binding or len(binding) != 40 or any(c not in '0123456789abcdef' for c in binding): raise ValueError('grant is not for the current published head')
++            question = f'Squash published history for {repo} #{pr} head={binding}?'
++            subject = question
++            ceiling = binding
++        elif operation == 'scope':
++            paths = record.get('paths')
++            def canonical(p):
++                return (isinstance(p, str) and p not in {'', '.'} and not PurePosixPath(p).is_absolute()
++                        and str(PurePosixPath(p)) == p and '..' not in PurePosixPath(p).parts
++                        and not any(c in p for c in '*?[]\\') and not any(ord(c) < 32 or ord(c) == 127 for c in p))
++            if repo != 'Khalid9814/baloot-platform' or not isinstance(paths, list) or not paths or not all(canonical(p) for p in paths) or len(set(paths)) != len(paths):
++                raise ValueError('exact canonical repository-relative scope paths required')
++            if not isinstance(record.get('evidence_url'), str) or not re.fullmatch(r'ledger:[^#]+#L[1-9][0-9]*', record['evidence_url']):
++                raise ValueError('scope evidence must pin a chained owner ledger line')
++            subject = f'Add to EXPECTED_FILES for {repo} #{pr}:'
++            question = subject+' '+json.dumps(sorted(paths))+'?'
++            ceiling = json.dumps(record)
++        else:
++            from owner_continuation import verify_grant
++            from pr_lifecycle import load
++            lifecycle=load(state,int(pr))
++            identity,ceiling=verify_grant(state,int(pr),int(binding),int(cap),lifecycle.get('incident_sha256',''),repo)
++            checkpoint,allowance=record['checkpoint'],record['allowance']
++        if operation in {'squash','scope'}:
++            owner = Owner({}, Path(ledger).read_text, Path(chain).read_text, state=state)
++            blocks = [b for _, b in owner.blocks()]
++            block = owner.block(record['evidence_url']); pair = PAIR.fullmatch(block)
++            if not pair or pair[2] != question or pair[3].strip().rstrip('.!،').lower() not in AFFIRM: raise ValueError('no verified positive owner action')
++            # A later decision bound to this PR/incident supersedes the grant.
++            # Unknown wording is ambiguous authority, never permission to preserve
++            # an earlier yes. Explicitly different repository/PR identities remain
++            # independent; this does not depend on recognizing a cancellation verb.
++            def same_action(later):
++                question_part = later.split('Answer verbatim:', 1)[0]
++                if subject in question_part: return True
++                # Scope decisions have their own subject; unrelated actions for
++                # the same PR do not retire an approved EXPECTED_FILES set.
++                if operation == 'scope': return False
++                if record['evidence_url'] in question_part: return True
++                if operation == 'squash' and binding in question_part: return True
++                if not re.search(r'#'+re.escape(pr)+r'(?![0-9])', question_part): return False
++                explicit_repos = re.findall(r'([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)\s+#'+re.escape(pr)+r'(?![0-9])', question_part)
++                return not explicit_repos or repo in explicit_repos
++            if any(same_action(later) for later in blocks[blocks.index(block)+1:]): raise ValueError('owner grant superseded')
++            identity = hashlib.sha256(block.encode()).hexdigest()
++        if verify_only:
++            print(ceiling);sys.exit(0)
++        directory = state/'owner-grants'
++        if directory.is_symlink(): raise ValueError('symlink grant receipt directory')
++        receipt = directory/f'{operation}-{pr}-{identity}.json'
++        if receipt.is_symlink(): raise ValueError('symlink grant receipt')
++        if operation=='squash' and generation:
++            if (state/f'claimlock-{pr}'/'generation').read_text().strip()!=generation:raise ValueError('stale squash authorization lease')
++            if result:
++                import subprocess
++                bundle=state/f'pending-squash-{pr}.bundle'
++                if not re.fullmatch('[0-9a-f]{40}',result) or not re.fullmatch('[0-9a-f]{64}',bundle_digest) or hashlib.sha256(bundle.read_bytes()).hexdigest()!=bundle_digest:raise ValueError('exact retained squash result required')
++                refs=subprocess.run(['git','bundle','list-heads',str(bundle),'refs/pilot/pending-squash'],capture_output=True,text=True,timeout=30,check=True).stdout.split()
++                if refs!=[result,'refs/pilot/pending-squash']:raise ValueError('bundle does not retain the approved result')
++                from pending_squash import prepare
++                prepare(state,int(pr),binding,result,generation,branch,identity,dict(path=str(bundle),sha256=bundle_digest))
++        if receipt.exists():
++            saved = json.loads(receipt.read_bytes())
++            if saved != record: raise ValueError('owner receipt changed')
++            if operation=='squash':
++                pending=state/f'pending-squash-{pr}.json'
++                if not generation or not pending.exists():raise ValueError('owner action already reserved; no retained result to resume')
++                previous=json.loads(pending.read_text())
++                if previous.get('phase')!='pending' or previous.get('grant')!=identity or previous.get('old_head')!=binding:raise ValueError('squash authority already completed or differs')
++        else:
++            if operation == 'continue' and checkpoint != int(binding): raise ValueError('first consumption must match the actual checkpoint')
++            if marker.read_bytes() != raw: raise ValueError('grant changed during verification')
++            directory.mkdir(exist_ok=True)
++            with receipt.open('x') as stream:
++                json.dump(record, stream, sort_keys=True); stream.flush(); os.fsync(stream.fileno())
++            fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
++            try: os.fsync(fd)
++            finally: os.close(fd)
++        if operation == 'continue':
++            from pr_lifecycle import apply_locked
++            apply_locked(state,int(pr),'continue',grant=identity)
++        # Squash marker remains pending until exact-result remote publication.
++        fd = os.open(state, os.O_RDONLY | os.O_DIRECTORY)
++        try: os.fsync(fd)
++        finally: os.close(fd)
++        print(ceiling)
++except Exception as error:
++    print(f'owner action refused: {error}', file=sys.stderr)
++    sys.exit(1)
++PYGRANT
++}
++. "$PREP_SOURCE_ROOT/sup/prep/owner-grants.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/library-admission.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/select-work.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/clone.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/setup.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/initial-publication.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/recover-publication.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/repair-existing.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/adopt-existing.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/select-task.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/implement-task.sh"
++. "$PREP_SOURCE_ROOT/sup/prep/publish-task.sh"
+--- parent range -> sup/prep/runtime.sh
++++ sup/prep/runtime.sh
+@@ -5 +5 @@
+-. /home/khalid/work/baloot-autopilot3/sup/ghwrap.sh
++. "$PREP_SOURCE_ROOT/sup/ghwrap.sh"
+@@ -21 +21 @@
+-. "$D/sup/resource-lifetime.sh"
++. "${PREP_SOURCE_ROOT:-$D}/sup/resource-lifetime.sh"
+--- parent range -> sup/prep/primary-evidence.sh
++++ sup/prep/primary-evidence.sh
+@@ -56 +56 @@
+-    . "$D/sup/primary-evidence.sh"
++    . "${PREP_SOURCE_ROOT:-$D}/sup/primary-evidence.sh"
+--- parent range -> sup/prep/premerge-runtime.sh
++++ sup/prep/premerge-runtime.sh
+@@ -2 +2 @@
+-. /home/khalid/work/baloot-autopilot3/premerge.sh
++. "$PREP_SOURCE_ROOT/premerge.sh"
+--- parent range -> sup/prep/startup.sh
++++ sup/prep/startup.sh
+@@ -1 +1 @@
+-. /home/khalid/work/baloot-autopilot3/gate.sh
++. "$PREP_SOURCE_ROOT/gate.sh"
+@@ -5 +5 @@
+-. /home/khalid/work/baloot-autopilot3/sup/review-batch.sh
++. "$PREP_SOURCE_ROOT/sup/review-batch.sh"
+@@ -11 +11 @@
+-. /home/khalid/work/baloot-autopilot3/sup/shadow.sh
++. "$PREP_SOURCE_ROOT/sup/shadow.sh"
+--- parent range -> sup/prep/clone.sh
++++ sup/prep/clone.sh
+@@ -2 +2 @@
+-. "$D/sup/resource-lifetime.sh"
++. "${PREP_SOURCE_ROOT:-$D}/sup/resource-lifetime.sh"
+--- gate.sh
++++ private snapshot only: gate.sh
+@@ -469 +469 @@
+-    . "$D/sup/primary-evidence.sh"
++    . "${PREP_SOURCE_ROOT:-$D}/sup/primary-evidence.sh"
+@@ -550,2 +550,2 @@
+-. /home/khalid/work/baloot-autopilot3/gate-summary.sh
+-
++. "$PREP_SOURCE_ROOT/gate-summary.sh"
++
+--- gate-summary.sh
++++ private snapshot only: gate-summary.sh
+@@ -122 +122 @@
+-    . "$D/sup/primary-evidence.sh"
++    . "${PREP_SOURCE_ROOT:-$D}/sup/primary-evidence.sh"
+--- sup/review-batch.sh
++++ private snapshot only: sup/review-batch.sh
+@@ -95 +95 @@
+-    . "$D/sup/primary-evidence.sh"
++    . "${PREP_SOURCE_ROOT:-$D}/sup/primary-evidence.sh"
+--- sup/shadow.sh
++++ private snapshot only: sup/shadow.sh
+@@ -6 +6 @@
+-. /home/khalid/work/baloot-autopilot3/sup/ghwrap.sh
++. "$PREP_SOURCE_ROOT/sup/ghwrap.sh"
+--- sup/resource-lifetime.sh
++++ private snapshot only: sup/resource-lifetime.sh
+@@ -9 +9 @@
+-  lock=$(python3 "${BASH_SOURCE[0]%/*}/resource_lifetime.py" lock "$path") || return 1
++  lock=$(python3 "$D/sup/resource_lifetime.py" lock "$path") || return 1
+--- premerge.sh
++++ private snapshot only: premerge.sh
+@@ -23 +23 @@
+-  local f d; d="$(dirname "${BASH_SOURCE[0]}")"
++  local f d; d="$D"
+@@ -48 +48 @@
+-      python3 -B -S "$(dirname "${BASH_SOURCE[0]}")/resolve_counts.py" "$f" | grep -q '^RESOLVED' && scope_path "$f" && git add "$f" ;;
++      python3 -B -S "$D/resolve_counts.py" "$f" | grep -q '^RESOLVED' && scope_path "$f" && git add "$f" ;;
+@@ -71 +71 @@
+-  python3 "$(dirname "${BASH_SOURCE[0]}")/sup/integration_scope.py" stage "$PWD" "$scope" || { REGEN_ERR="generated output outside authenticated scope"; return 1; }
++  python3 "$D/sup/integration_scope.py" stage "$PWD" "$scope" || { REGEN_ERR="generated output outside authenticated scope"; return 1; }
+@@ -149 +149 @@
+-    INTEGRATION_SCOPE=$(python3 "$(dirname "${BASH_SOURCE[0]}")/sup/integration_scope.py" load "$S" "$PWD" "${INTEGRATION_PR:-${fixpr:-${adopt:-}}}") || { PREMERGE_CONFLICTS="(authenticated integration scope unavailable)"; return 1; }
++    INTEGRATION_SCOPE=$(python3 "$D/sup/integration_scope.py" load "$S" "$PWD" "${INTEGRATION_PR:-${fixpr:-${adopt:-}}}") || { PREMERGE_CONFLICTS="(authenticated integration scope unavailable)"; return 1; }
+--- /dev/null
++++ sup/prep/snapshot.py (new bootstrap)
+@@ -0,0 +1,123 @@
++"""Pin the explicit prep shell closure before any source/state/network action.
++
++Loaded from digest-checked bytes by prep.sh. No directory glob or live fallback.
++Existing external shell sources are relocated only in the private snapshot.
++"""
++import hashlib
++import json
++import os
++import re
++from pathlib import Path
++import shutil
++import stat
++import subprocess
++import sys
++import tempfile
++
++
++def digest(raw):
++    return hashlib.sha256(raw).hexdigest()
++
++
++def pin(entry, manifest_raw, origin=None):
++    entry = Path(entry).resolve(strict=True)
++    root = entry.parent
++    # The existing worker materializer relocates four code prefixes in .py/.sh.
++    # The entry carries its relocated origin as a literal (never an env override),
++    # and retains it when copied to /tmp. Hash canonical bytes, execute local bytes.
++    canonical = '/home/khalid/work/' + 'baloot-autopilot3'
++    origin = str(origin or canonical)
++    pairs = []
++    if origin != canonical:
++        base = Path(origin).parent
++        if (Path(origin).name != 'baloot-autopilot3'
++                or base.parent.name != '.ap3-generations'
++                or len(base.name) != 64 or any(c not in '0123456789abcdef' for c in base.name)):
++            raise ValueError('invalid worker code origin')
++        for relative in ('baloot-autopilot3', 'codex-tasks/devtools',
++                         'codex-tasks/conductor', 'codex-tasks/localci'):
++            pairs.append((('/home/khalid/work/' + relative).encode(),
++                          str(base / relative).encode()))
++    def canonical_bytes(raw):
++        canonical_raw = raw
++        for old, relocated in pairs:
++            canonical_raw = canonical_raw.replace(relocated, old)
++        expected = canonical_raw
++        for old, relocated in pairs:
++            # Exact existing materialize() rule: host state aliases stay put.
++            pattern = re.escape(old) + rb'(?!/(?:baloot-state|baloot-runs|baloot-log\.txt)(?:[/"\' ]|$))'
++            expected = re.sub(pattern, lambda _: relocated, expected)
++        if expected != raw:
++            raise ValueError('partial or invalid worker relocation')
++        return canonical_raw
++    def local_source(old):
++        raw = old.encode()
++        for canonical_path, relocated in pairs:
++            raw = raw.replace(canonical_path, relocated)
++        return raw
++    manifest = json.loads(manifest_raw)
++    paths = {'prep.sh': entry.read_bytes(),
++             'sup/prep/closure.json': manifest_raw}
++    for name, expected in manifest['files'].items():
++        path = root / name
++        mode = path.lstat().st_mode
++        if not stat.S_ISREG(mode) or not mode & 0o444:
++            raise ValueError('missing/unreadable regular closure member: ' + name)
++        raw = path.read_bytes()
++        if os.environ.get('BALOOT_SNAPSHOT') == str(entry):
++            for old, new in reversed(manifest['source_wiring'].get(name, [])):
++                raw = raw.replace(new.encode(), local_source(old))
++        if digest(canonical_bytes(raw)) != expected:
++            raise ValueError('closure digest mismatch: ' + name)
++        paths[name] = raw
++    # Only snapshot copies of the legacy helper sources receive these audited
++    # path relocations. D remains the original state/code identity everywhere else.
++    for name, edits in manifest['source_wiring'].items():
++        for old, new in edits:
++            if local_source(old) not in paths[name]:
++                raise ValueError('missing source wiring: ' + name)
++            paths[name] = paths[name].replace(local_source(old), new.encode())
++    for name, raw in paths.items():
++        if name.endswith('.sh'):
++            result = subprocess.run(['bash', '-n'], input=raw, capture_output=True)
++            if result.returncode:
++                raise ValueError('invalid shell closure member: ' + name)
++    if entry.read_bytes() != paths['prep.sh']:
++        raise ValueError('entry changed while pinning')
++    # A valid private snapshot is already immutable to ordinary accidental edits.
++    # Revalidate all bytes on every re-entry, even if the marker was supplied.
++    if (os.environ.get('BALOOT_SNAPSHOT') == str(entry)
++            and root.name.startswith('baloot-snap-')
++            and root.parent == Path(tempfile.gettempdir()).resolve()
++            and root.stat().st_uid == os.getuid()
++            and not root.stat().st_mode & 0o222
++            and all(not path.stat().st_mode & 0o222 for path in root.rglob('*'))):
++        return str(root)
++    dest = Path(tempfile.mkdtemp(prefix='baloot-snap-'))
++    try:
++        for name, raw in paths.items():
++            path = dest / name
++            path.parent.mkdir(parents=True, exist_ok=True)
++            path.write_bytes(raw)
++            path.chmod(0o400)
++        for path in sorted(dest.rglob('*'), reverse=True):
++            if path.is_dir():
++                path.chmod(0o500)
++        dest.chmod(0o500)
++    except BaseException:
++        # Restore directory permissions solely to clean this failed private copy.
++        for path in dest.rglob('*'):
++            if path.is_dir():
++                path.chmod(0o700)
++        dest.chmod(0o700)
++        shutil.rmtree(dest)
++        raise
++    return str(dest)
++
++
++if __name__ == '__main__':
++    try:
++        print(pin(sys.argv[1], manifest_raw, sys.argv[2]))
++    except Exception as error:
++        print('prep snapshot refused: ' + str(error), file=sys.stderr)
++        sys.exit(1)
+--- /dev/null
++++ sup/prep/snapshot.sh (new bootstrap)
+@@ -0,0 +1,4 @@
++# Activate only the closure already verified and copied by the entry bootstrap.
++# Export it so Bash children retain the same shell helpers after a live switch.
++PREP_SOURCE_ROOT=$_prep_root
++export PREP_SOURCE_ROOT

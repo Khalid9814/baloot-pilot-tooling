@@ -1,4 +1,5 @@
 """Offline extracted prep paths, using real git repositories for repair retention."""
+from sup.tests.support.prep_source import read_prep
 import json
 import os
 from pathlib import Path
@@ -12,7 +13,7 @@ SOURCE = Path(os.environ.get('AUDIT8_B2_PREP', ROOT / 'prep.sh'))
 
 
 def function(name, source=None):
-    source = source if source is not None else SOURCE.read_text()
+    source = source if source is not None else read_prep(SOURCE)
     match = re.search(r'^'+re.escape(name)+r'\(\) \{.*?^\}', source, re.M | re.S)
     return match.group(0) if match else ''
 
@@ -31,7 +32,7 @@ class Prep(unittest.TestCase):
                               env=dict(os.environ, CASE=str(self.root), ROOT=str(ROOT), **env), text=True, capture_output=True)
 
     def test_f077_shadow_stops_before_snapshot_cleanup_or_live_helpers(self):
-        source = SOURCE.read_text()
+        source = read_prep(SOURCE)
         before = source.split('# Lesson 174', 1)[0]
         before = before.replace('source /home/khalid/work/baloot-autopilot3/sup/patch-id.sh', ':')
         p = self.root / 'prep.sh'; p.write_text(before+'\necho UNSAFE\n')
@@ -40,7 +41,7 @@ class Prep(unittest.TestCase):
         self.assertNotIn('UNSAFE', result.stdout)
 
     def test_f057_missing_malformed_and_unsupported_verdict_stop_handover(self):
-        source = SOURCE.read_text()
+        source = read_prep(SOURCE)
         a = source.index('    _verdict=$(fix_verdict .autopilot/round-verdict.json)')
         b = source.index('    _legacy=', a)
         route = source[a:b]
@@ -52,7 +53,7 @@ class Prep(unittest.TestCase):
                 self.assertIn('INVALID_VERDICT', r.stdout)
 
     def test_f057_changed_without_repair_is_terminal(self):
-        source = SOURCE.read_text()
+        source = read_prep(SOURCE)
         a = source.index('    _verdict=$(fix_verdict .autopilot/round-verdict.json)'); b = source.index('    _legacy=', a)
         (self.repo / '.autopilot/round-verdict.json').write_text(json.dumps(dict(verdict='CHANGED', paths=['source'], reason='fixed')))
         r = self.shell(function('fix_verdict')+'\nfix_escalate(){ echo "$*"; }; nochange_has_repair(){ return 1; }; fixpr=7; br=branch\n'+source[a:b]+'\necho HANDED_OVER\n')
@@ -60,7 +61,7 @@ class Prep(unittest.TestCase):
         self.assertIn('CHANGED_WITHOUT_REPAIR', r.stdout)
 
     def test_f062_unknown_named_check_failure_does_not_ready_rerun(self):
-        source = SOURCE.read_text()
+        source = read_prep(SOURCE)
         a = source.index('    if head -1 "$S/evidence-$fixpr.md" 2>/dev/null | grep -q \'(checks\'; then', source.index('  if ! nochange_has_repair'))
         b = source.index('\n    gh pr edit "$fixpr"', source.index('      log "PR #$fixpr: no change and no test/assertion', a))
         (self.root / 'state/evidence-7.md').write_text('# Why PR #7 (checks, now)\n- job 9 build FAILURE\n')
@@ -71,7 +72,7 @@ class Prep(unittest.TestCase):
     def test_f072_rejected_commits_preserve_staged_patch_and_stop_before_gate(self):
         hook = self.repo / '.git/hooks/commit-msg'; hook.write_text('#!/bin/bash\necho REJECTED >&2\nexit 1\n'); hook.chmod(0o755)
         (self.repo / 'source').write_text('completed repair\n')
-        source = SOURCE.read_text()
+        source = read_prep(SOURCE)
         # Execute all three real commit call sites, with the common retention helper.
         for phrase in ('fix: address merge-slot findings', 'chore: finish preparation for merge', 'fix: address pre-push hook findings'):
             with self.subTest(phrase=phrase):

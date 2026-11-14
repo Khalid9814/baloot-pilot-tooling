@@ -1,0 +1,32 @@
+[
+  {
+    "path": "rules/standing-lessons.index.json",
+    "base_blob": "e9f116e052a408020382b4c1a02ae9bcda9f6d96",
+    "count": 10095
+  },
+  {
+    "path": "rules/standing-lessons.md",
+    "base_blob": "dba285e313c50f94a53db963ec21415d105d531c",
+    "count": 808
+  },
+  {
+    "path": "sup/tests/fixtures/ci0/live-companion-inventory.json",
+    "base_blob": "5697701a7e4c4b30fe17288c6797137a8025d050",
+    "count": 1010
+  },
+  {
+    "path": "sup/tests/fixtures/enforce5/claude-ledger.md",
+    "base_blob": "bfe5ed191c2664b643b3faab63ea97f004290e24",
+    "count": 2550
+  },
+  {
+    "path": "sup/tests/runtime-entry-inventory.json",
+    "base_blob": "e3eaddd19336c4a4809f0027f3f0d97c362c7d3b",
+    "count": 1394
+  },
+  {
+    "path": "sup/tooling-exclusions.json",
+    "base_blob": "fa31a803c662547efbcb222757980e7000562752",
+    "count": 1123
+  }
+]

@@ -92,9 +92,10 @@ class CandidateHelpers(unittest.TestCase):
             root=Path(d);(root/'sup').mkdir()
             for name in ('block-sig.py','guidance-check.py'):
                 shutil.copy2(fixture.SUP/name,root/'sup'/name)
-            shutil.copy2(fixture.SUP.parent/'prep.sh',root/'prep.sh')
+            (root/'sup/prep').mkdir()
+            shutil.copy2(fixture.SUP/'prep/publication.sh',root/'sup/prep/publication.sh')
             env=dict(os.environ,PILOT_TREE=str(root))
-            for script,helper in (('test-block-sig.sh','sup/block-sig.py'),('test-guidance-check.sh','sup/guidance-check.py'),('test-gpush.sh','prep.sh')):
+            for script,helper in (('test-block-sig.sh','sup/block-sig.py'),('test-guidance-check.sh','sup/guidance-check.py'),('test-gpush.sh','sup/prep/publication.sh')):
                 argv=['bash',str(fixture.SUP/script)]
                 r=subprocess.run(argv,env=env,capture_output=True,text=True)
                 self.assertEqual(r.returncode,0,r.stdout+r.stderr)

@@ -1,9 +1,8 @@
 # Full qualification on an Ubuntu runner
 
-The hosted workflow selects Ubuntu 22.04 to use its existing unprivileged
-user-namespace support. Ubuntu 24.04 was the original local package baseline
-(Python 3.12 and pyparsing 3.1.1), but the hosted 24.04 image denied the mandatory
-bubblewrap UID mapping. Run on a fresh VM with sudo, apt access, npm registry access, and working
+The hosted workflow selects Ubuntu 26.04 for its current Python and bubblewrap
+packages. Ubuntu 24.04 remains the original local baseline (Python 3.12 and
+pyparsing 3.1.1). Run on a fresh VM with sudo, apt access, npm registry access, and working
 unprivileged user namespaces. No authentication or operator state is needed.
 The install script installs bubblewrap and the suite's system/Python dependencies,
 including `python3-markdown-it` for the companion overlap parser. Shell utilities
@@ -133,7 +132,7 @@ checks. This unit creates no workflow.
 
 `.github/workflows/pilot-qualification.yml` runs the existing complete selftest
 and connected E2E on pull requests and pushes to main. It uses a fresh Ubuntu
-22.04 runner, immutable action commits, read-only repository permission and no
+26.04 runner, immutable action commits, read-only repository permission and no
 persisted checkout credential. The policy anchor comes from GitHub's PR base
 (or the previous main commit on push), never from candidate code. Full history
 is fetched and `PILOT_SIZE_GIT_ROOT` names that checkout for the Git-free
@@ -148,8 +147,9 @@ unreviewed updates. Workflow installation alone does not establish branch
 protection. A failed provisioning or qualification run must block the merge;
 do not rename, bypass or downgrade the check to make a candidate pass.
 
-The runner change does not alter the namespace probe or sandbox policy. A denied
-probe still fails provisioning and blocks the merge. Ubuntu 22.04 is a temporary
-compatibility target: GitHub announces retirement on 2027-04-17. Requalify a
-successor before then; do not switch to ubuntu-latest implicitly.
-https://github.com/actions/runner-images/issues/14254
+The hosted 24.04 image denied the mandatory bubblewrap UID mapping. The 22.04
+image has Python 3.10 (missing hashlib.file_digest) and bubblewrap 0.6.1 (missing
+--disable-userns), so it cannot run this unchanged qualification contract.
+The 26.04 selection retains every sandbox flag and kernel preflight; successful
+provisioning and the complete suites must be demonstrated before merge. No
+sysctl or AppArmor policy changes are permitted in the workflow.

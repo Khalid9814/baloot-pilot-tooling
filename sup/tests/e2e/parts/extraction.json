@@ -1,0 +1,190 @@
+{
+  "parent_commit": "7848306a7a876f142edd8e505f8b557c5ca44114",
+  "units": [
+    {
+      "path": "sup/tests/e2e/run.py",
+      "class_name": "Scenario",
+      "api_name": "_scenario_api",
+      "parent_sha256": "0123458cef25a2b8a9c6945532915241fed9db34e507901d341259b5899b7bce",
+      "entry_sha256": "2f9e76b766e770dea2727779807a1f9e610c90e271120b8fe78c442cf66b3cbd",
+      "methods": [
+        {
+          "name": "foundation",
+          "module": "sup/tests/e2e/parts/foundation.py",
+          "sha256": "b75371a4ae1ec29d2af994b3984b81351f7ddece9739c1b3e0f020521760b948",
+          "ast_sha256": "c612126a189076f0b0ccc23e41be2d41404894bcef2d9fa1f71b472545d46fff"
+        },
+        {
+          "name": "plan_next",
+          "module": "sup/tests/e2e/parts/planning.py",
+          "sha256": "91436ca7b4b567019ae0304bbc534a478de3b797c19660815bbf1955ff0098cc",
+          "ast_sha256": "8008692a5788679949393cbe43cdab86cc9d4881abb2a6e88218f0ca5a2d7866"
+        },
+        {
+          "name": "remedy",
+          "module": "sup/tests/e2e/parts/planning.py",
+          "sha256": "870105a31f22daf866b3470e47864e14d95ae2b178372a2c24d11ed1c153be14",
+          "ast_sha256": "ae3263891cce67a1424c34b9d11ab2fb34cae94505c2e006e8319b15b017bbee"
+        },
+        {
+          "name": "agreement_inputs",
+          "module": "sup/tests/e2e/parts/agreement.py",
+          "sha256": "01de7942b647d3887c92c5ddf89c734aae0f1e7515efdcfceaa6e7ba018b6b0e",
+          "ast_sha256": "c058f9dd36569b6ed4bd7051dcc90071b569c53d19320e4b5a3f953265dfddc2"
+        },
+        {
+          "name": "debate",
+          "module": "sup/tests/e2e/parts/agreement.py",
+          "sha256": "ef17cafd5cc6e5563ed2c492c8137fd7da02c149d8ffd19cfbc5dab9ba0709af",
+          "ast_sha256": "1eaec14409db91fab256505fc38e03630dac84915c8abf55cdc312c1f4c00347"
+        },
+        {
+          "name": "assent",
+          "module": "sup/tests/e2e/parts/agreement.py",
+          "sha256": "ac6ae14b7ab420fc6dadb20f76fde1e7c789923c45bdb8d9ff597beac658d8bf",
+          "ast_sha256": "dc567b79fd21e13e1f10f3755a0958327c6f31fdcb61e9939ba8779e2740939d"
+        },
+        {
+          "name": "replay",
+          "module": "sup/tests/e2e/parts/agreement.py",
+          "sha256": "5eb514a85ac115b71b40f06cd1a0e122abf63e246276eb183584aecd698180ae",
+          "ast_sha256": "7864db79c08c0029893f8dd21c7e0ead146de2ee4a914d460050a3bdb4b591bf"
+        },
+        {
+          "name": "dry_run",
+          "module": "sup/tests/e2e/parts/agreement.py",
+          "sha256": "1df900b6939655872ace762a6bd565a63028f91fcf06de8d06885dd5a60ef489",
+          "ast_sha256": "70d61f2f024dd6981d018b8aa390fece2c19050948cdca76cf173ab804983f60"
+        },
+        {
+          "name": "receipt",
+          "module": "sup/tests/e2e/parts/agreement.py",
+          "sha256": "fe1fd0b7b4980ae771b20bbc48f997efa4ad0e569763fd4b1638cda515bddb0b",
+          "ast_sha256": "6bbbaf8c091df86e202c515716b98d004b58714ee160802fa6fc1f16a8f76c22"
+        },
+        {
+          "name": "legacy_scope",
+          "module": "sup/tests/e2e/parts/admission.py",
+          "sha256": "1761efce57628b121ecb5dfed13528a4b80537b82b69115cd578f375eb90eedc",
+          "ast_sha256": "e9f2d6673a86cf3a9a7c1c4e328dadae005f16f658f370c444440f4a02eb37a0"
+        },
+        {
+          "name": "queue_receipt",
+          "module": "sup/tests/e2e/parts/admission.py",
+          "sha256": "c7ca47cfa642c8be7d27f80c12384b203b5564ce7e5b3f9726e42174c654c32a",
+          "ast_sha256": "0e0c205f8cef68c2d2b721a35c100178abb92fadc645650c699c6d3b281c1d3d"
+        },
+        {
+          "name": "admit",
+          "module": "sup/tests/e2e/parts/admission.py",
+          "sha256": "9a3274ac580d3083c73f307d1e6347047536faa84053713ecfd3166c03fc05e4",
+          "ast_sha256": "4026771bcf6ebf05a9e4fe6a173850f2b9591c442903e6a0f2f20cf746b36b81"
+        },
+        {
+          "name": "sync",
+          "module": "sup/tests/e2e/parts/admission.py",
+          "sha256": "2aa5a06c4892c2dc9873767f3e2b84ca9404a7134a2a8255fce743e4e4b9a52a",
+          "ast_sha256": "f11df6dc50d689f93312255cadcf31e6440f949fa97b56324953b12274c931a2"
+        },
+        {
+          "name": "phase_a",
+          "module": "sup/tests/e2e/parts/execution.py",
+          "sha256": "02c671309aac57013e71068e9e1415e51db15c8dca81e65a59da0257363844a5",
+          "ast_sha256": "51b8dc500d3cb7f1f42b45c14195cad078fe11418fda8a273950504c0ee8e3de"
+        },
+        {
+          "name": "writer",
+          "module": "sup/tests/e2e/parts/execution.py",
+          "sha256": "7b4fb7047d947e86270fa20decea744b9150ac1d224b7996678d242234817d74",
+          "ast_sha256": "a04d93d42bfd3fc8232aaedf94d3e27cdc2064f2bb10d34b833f845cbb08e1fc"
+        },
+        {
+          "name": "frozen_body",
+          "module": "sup/tests/e2e/parts/execution.py",
+          "sha256": "b94e119181b2647bcf4a6b5c378679c594fbe2fb00dfc61f7d3823fd9bcf21c9",
+          "ast_sha256": "a14bd90b6163f27e1a9f7ca9efb8cebe1a3db1231cd31dd345f604d82c355428"
+        },
+        {
+          "name": "local_gate",
+          "module": "sup/tests/e2e/parts/execution.py",
+          "sha256": "aa7a6f21b575c024ee47aba6180c254fb825e649c9786b4678d281e50f83bb37",
+          "ast_sha256": "1d35e1746ae267c9b5e00cb5382b2f2364fe65b86f2f8bcf1e9eb87916f78656"
+        },
+        {
+          "name": "push",
+          "module": "sup/tests/e2e/parts/execution.py",
+          "sha256": "6bb402efca2398a2ca00340855237f4b782801d0a6e9d2cb34239e20e009861e",
+          "ast_sha256": "e52bc879bb05ec0ef74f75acba810481bc05dbe26b5cfe391c492d66da3e9c98"
+        },
+        {
+          "name": "pr_create",
+          "module": "sup/tests/e2e/parts/execution.py",
+          "sha256": "908338dd36059c0e2547af99d4c9541740c0b092f3fea7eed95997232a454502",
+          "ast_sha256": "0adb9df7cd79fc4996c3dae568bc487916e3d19d534ffd68ec64771415bb4b5f"
+        },
+        {
+          "name": "review",
+          "module": "sup/tests/e2e/parts/review.py",
+          "sha256": "0d7947004cd570589c81fe2686c389c1176e4633136ff031778eaa6eac0fdaee",
+          "ast_sha256": "68662d87c1967b0317c350294608f4e0604550ce33ea4358274518e13f65b65d"
+        },
+        {
+          "name": "ci",
+          "module": "sup/tests/e2e/parts/review.py",
+          "sha256": "f94177f5d599ad46fece54f5474859f628807b8b20f753e992f0c12867794353",
+          "ast_sha256": "184976bf2d1ee725c2d4ea5857f093ce9e65864de5dfd34bde184b30cbfa791f"
+        },
+        {
+          "name": "slot_objects",
+          "module": "sup/tests/e2e/parts/review.py",
+          "sha256": "ef0d78d4394dc9a9ba7ef2b698c653344ee87842b7ec2114758c18cade2a7a97",
+          "ast_sha256": "d93e20a50ff5d6b13d4fd73406e77e42ad1b1a636fd2e1d625be527750e82e8e"
+        },
+        {
+          "name": "transport_consumers",
+          "module": "sup/tests/e2e/parts/review.py",
+          "sha256": "ef0d7d17d489ef45860d24b466b8bf36ca948e8186991d6e6a9024f3e3323aa0",
+          "ast_sha256": "af4830016546c4ffdf900505dc895b979bfb8d3bf0566fc34b8dd39e032a0aa3"
+        },
+        {
+          "name": "merge_record",
+          "module": "sup/tests/e2e/parts/completion.py",
+          "sha256": "11462f4c16cd83e121ab167e3fd0dc31fc5986fe104cf4e849c63f22163a3d7d",
+          "ast_sha256": "547f253a6cc726a0138fe66d3a1ff1563d076d22574a0789945cb42fa99281e9"
+        },
+        {
+          "name": "merge_slot",
+          "module": "sup/tests/e2e/parts/completion.py",
+          "sha256": "bbae60c5aa144888b1f09308fb98ea2c11b74e7b587663d4cd7e9508606dd9f1",
+          "ast_sha256": "cad86b68b3710d5994df19535731091afc8b0a37e7227e236eacc5b223a5c362"
+        },
+        {
+          "name": "postmerge",
+          "module": "sup/tests/e2e/parts/completion.py",
+          "sha256": "962a8cdc10e5296af1cfa7887180b8c33df7b6c7d6c5fa2670feb9ee7358d715",
+          "ast_sha256": "208c7408b8be67b5392f2c4b6bb5e7f621be5fd1716c28215922611ac119a26d"
+        },
+        {
+          "name": "owner",
+          "module": "sup/tests/e2e/parts/completion.py",
+          "sha256": "89ebeda3e65bebe0351fbf2c1470caefd5329eb3f6e3fc47006d32459f1cd16f",
+          "ast_sha256": "0e4e24cddd413af795e69a7f8d58954652d00452e45de75500c23a653bd4b1b8"
+        }
+      ],
+      "retained": [
+        "__init__",
+        "artifact",
+        "command",
+        "db",
+        "engine",
+        "finish",
+        "git",
+        "save_db",
+        "seam",
+        "shell"
+      ],
+      "class_fields": []
+    }
+  ],
+  "main_sha256": "4a81c84b5d3f6f4fde823e288219b66d8825521bdcfd43b3e099730407320a30"
+}

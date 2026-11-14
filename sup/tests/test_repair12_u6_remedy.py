@@ -97,12 +97,17 @@ class Protocol(unittest.TestCase):
         self.assertEqual(emitted, set(R.REQUEST_STATES))
         # The chooser cannot create an undeclared state or bypass the algebra.
         self.assertIs(PN.packet_request, R.packet_request)
-        source = ast.parse(Path(PN.__file__).read_text())
+        from sup.checks.function_extraction import verify
+        root=Path(PN.__file__).resolve().parents[1]
+        verify(root,'sup/plan-next.py','sup/plan_next_parts/extraction.json')
+        source = ast.parse((root/'sup/plan_next_parts/selection.py').read_text())
         packet_check = next(n for n in ast.walk(source) if isinstance(n, ast.FunctionDef) and n.name == 'packet_check')
         for node in ast.walk(packet_check):
             if isinstance(node, ast.Call) and any(k.arg == 'request' for k in node.keywords):
-                self.assertIsInstance(node.func, ast.Name)
-                self.assertEqual(node.func.id, 'packet_request')
+                self.assertIsInstance(node.func, ast.Subscript)
+                self.assertIsInstance(node.func.value, ast.Name)
+                self.assertEqual(node.func.value.id, '_module_context')
+                self.assertEqual(node.func.slice.value, 'packet_request')
         with self.assertRaises(KeyError):
             R.packet_request('UNDECLARED')
 

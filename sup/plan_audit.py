@@ -15,8 +15,10 @@ if __name__ == '__main__':
 import argparse
 import ast
 import json
-from pathlib import Path
+import os
+from pathlib import Path, PurePosixPath
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -24,29 +26,121 @@ from plan_records import sha,HEX40,independent
 from plan_evidence import Provider
 
 def runtime_code(directory,read=None,available=None):
-    """Derive local imports, including lazy imports, from the verified roots."""
+    """Derive the package/import closure from the supplied historical source."""
     directory=Path(directory)
-    read=read or (lambda name:(directory/name).read_bytes())
-    available=set(available) if available is not None else {p.name for p in directory.iterdir() if p.is_file()}
+    read=read or (lambda name:code_bytes(directory,name))
+    if available is None:
+        available=set()
+        def failed(error):raise error
+        for parent,dirs,files in os.walk(directory,onerror=failed,followlinks=False):
+            dirs[:]=[n for n in dirs if not (Path(parent)/n).is_symlink()]
+            available.update((Path(parent)/n).relative_to(directory).as_posix() for n in files)
+    available=set(available)
     pending=['plan_audit.py','plan_receipt.py','owner-ledger-chain.py','ledger-approval-check.sh']
     names=set()
+    def module(name):
+        if not name:return
+        path=name.replace('.','/')
+        parts=path.split('/')
+        for count in range(1,len(parts)):
+            prefix='/'.join(parts[:count])
+            if prefix+'/__init__.py' in available:pending.append(prefix+'/__init__.py')
+            elif prefix+'.py' in available:
+                pending.append(prefix+'.py');return
+        options=(path+'/__init__.py',path+'.py')
+        found=next((p for p in options if p in available),None)
+        if found:
+            pending.append(found)
+            parts=PurePosixPath(found).parts[:-1]
+            for count in range(1,len(parts)+1):
+                init='/'.join(parts[:count])+'/__init__.py'
+                if init in available:pending.append(init)
     while pending:
         name=pending.pop()
         if name in names:continue
+        if not code_name(name) or name not in available:raise ValueError('missing historical replay module: '+name)
         names.add(name)
         if not name.endswith('.py'):continue
         tree=ast.parse(read(name),filename=name)
+        package=list(PurePosixPath(name).parts[:-1])
         for node in ast.walk(tree):
             if isinstance(node,ast.Constant) and isinstance(node.value,str):
-                local=Path(node.value).name
-                if local.endswith(('.py','.sh')) and local in available:pending.append(local)
-            modules=([node.module] if isinstance(node,ast.ImportFrom) else
-                     [n.name for n in node.names] if isinstance(node,ast.Import) else [])
-            for module in modules:
-                if not module:continue
-                local=module.split('.')[0]+'.py'
-                if local in available:pending.append(local)
+                # Preserve flat historical sibling-script discovery. New package
+                # siblings and explicit relative script paths use the same Git
+                # inventory; never resolve a literal against live host files.
+                value=node.value
+                if value.endswith(('.py','.sh')):
+                    for local in (PurePosixPath(value).name,value,
+                                  (PurePosixPath(*package)/value).as_posix()):
+                        if code_name(local) and local in available:pending.append(local)
+            if isinstance(node,ast.Import):
+                for item in node.names:module(item.name)
+            elif isinstance(node,ast.ImportFrom):
+                parts=[]
+                if node.level:
+                    if node.level>len(package):raise ValueError('escaping relative replay import')
+                    parts=package[:len(package)-node.level+1]
+                if node.module:parts+=node.module.split('.')
+                target='.'.join(parts);module(target)
+                for item in node.names:
+                    if item.name!='*':module('.'.join([*parts,item.name]))
     return sorted(names)
+
+
+def code_name(name):
+    return (isinstance(name,str) and bool(name) and '\\' not in name and '\x00' not in name
+            and not PurePosixPath(name).is_absolute() and name==PurePosixPath(name).as_posix()
+            and all(part not in ('','.','..') for part in name.split('/')))
+
+
+def code_root(directory):
+    """Open every ancestor without following links, including artifact roots."""
+    path=Path(os.path.abspath(directory));fd=os.open('/',os.O_RDONLY|os.O_DIRECTORY)
+    try:
+        for part in path.parts[1:]:
+            child=os.open(part,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=fd)
+            os.close(fd);fd=child
+        return fd
+    except BaseException:
+        os.close(fd);raise
+
+
+def code_bytes(directory,name):
+    if not code_name(name):raise ValueError('noncanonical replay member')
+    fd=code_root(directory)
+    try:
+        parts=PurePosixPath(name).parts
+        for part in parts[:-1]:
+            child=os.open(part,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=fd)
+            os.close(fd);fd=child
+        child=os.open(parts[-1],os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=fd)
+        with os.fdopen(child,'rb') as source:
+            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):raise ValueError('nonregular replay member')
+            return source.read()
+    finally:os.close(fd)
+
+
+def code_layout(directory,names):
+    """Only declared regular files and their required package directories exist."""
+    if not all(code_name(name) for name in names):return False
+    expected_dirs={p.as_posix() for name in names for p in PurePosixPath(name).parents if p.as_posix()!='.'}
+    files=set();directories=set()
+    def walk(fd,prefix=''):
+        with os.scandir(fd) as entries:
+            for entry in entries:
+                name=prefix+entry.name;mode=entry.stat(follow_symlinks=False).st_mode
+                if not code_name(name):raise ValueError('noncanonical replay member')
+                if stat.S_ISDIR(mode):
+                    directories.add(name)
+                    child=os.open(entry.name,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=fd)
+                    try:walk(child,name+'/')
+                    finally:os.close(child)
+                elif stat.S_ISREG(mode):files.add(name)
+                else:raise ValueError('nonregular replay member')
+    fd=code_root(directory)
+    try:walk(fd)
+    finally:os.close(fd)
+    return files==set(names) and directories==expected_dirs
 
 
 CODE=runtime_code(Path(__file__).resolve().parent)
@@ -165,32 +259,34 @@ def mechanical(root,a):
 
 
 def code_valid(root,a):
-    entries=a['code'];names={r['file'] for r in entries}
-    if len(entries)!=len(names) or not HEX40.fullmatch(a.get('pilot_commit','')):return False
-    if any(not isinstance(n,str) or Path(n).name!=n or n in ('.','..') for n in names):return False
-    code=Path(root)/'code'
-    # Reject unmanifested imports before consulting the pinned tooling tree.
-    if code.is_symlink() or {p.name for p in code.iterdir()}!=names:return False
-    # Discover the closure from the audit-time Git tree, never today's imports.
-    def git(*args):
-        return subprocess.run(['git','--git-dir=/home/khalid/work/ap3-tooling.git',*args],capture_output=True)
-    inventory=git('ls-tree','-r','--name-only',a['pilot_commit']+':sup')
-    if inventory.returncode:return False
-    available=set(inventory.stdout.decode().splitlines());committed={}
-    def read(name):
-        if name not in committed:
-            result=git('show',a['pilot_commit']+':sup/'+name)
-            if result.returncode:raise ValueError('missing historical replay module')
-            committed[name]=result.stdout
-        return committed[name]
-    if names!=set(runtime_code('.',read,available)):return False
-    # Reject unmanifested source, bytecode, packages and import hooks. The replay
-    # also copies verified bytes into a private directory to close import races.
-    for row in entries:
-        path=Path(root)/'code'/row['file']
-        if path.is_symlink() or sha(path.read_bytes())!=row['sha256']:return False
-        if sha(read(row['file']))!=row['sha256']:return False
-    return True
+    try:
+        entries=a['code'];names={r['file'] for r in entries}
+        if len(entries)!=len(names) or not HEX40.fullmatch(a.get('pilot_commit','')):return False
+        code=Path(root)/'code'
+        # Reject unmanifested imports before consulting the pinned tooling tree.
+        if not code_layout(code,names):return False
+        # Discover the closure from the audit-time Git tree, never today's imports.
+        def git(*args):
+            return subprocess.run(['git','--git-dir=/home/khalid/work/ap3-tooling.git',*args],capture_output=True)
+        inventory=git('ls-tree','-rz',a['pilot_commit']+':sup')
+        if inventory.returncode:return False
+        available=set();committed={}
+        for record in filter(None,inventory.stdout.split(b'\0')):
+            metadata,name=record.split(b'\t',1);mode,kind,_=metadata.split()
+            if mode in (b'100644',b'100755') and kind==b'blob':available.add(name.decode())
+        def read(name):
+            if name not in available or not code_name(name):raise ValueError('invalid historical replay member')
+            if name not in committed:
+                result=git('show',a['pilot_commit']+':sup/'+name)
+                if result.returncode:raise ValueError('missing historical replay module')
+                committed[name]=result.stdout
+            return committed[name]
+        if names!=set(runtime_code('.',read,available)):return False
+        for row in entries:
+            if sha(code_bytes(code,row['file']))!=row['sha256']:return False
+            if sha(read(row['file']))!=row['sha256']:return False
+        return True
+    except (OSError,ValueError,KeyError,TypeError,SyntaxError):return False
 
 
 def verify_artifact(a,receipt,root,scope,resolve,code_check=code_valid,recompute=None,artifact_digest=None,trusted_plan_sha256=None,expected_audit=None):
@@ -224,11 +320,14 @@ def verify_artifact(a,receipt,root,scope,resolve,code_check=code_valid,recompute
         if json.loads((Path(root)/'artifact.json').read_text())!=a:raise ValueError('replay artifact changed')
         with tempfile.TemporaryDirectory(prefix='pilot-audit-replay-') as tmp:
             code=Path(tmp)
+            names=[row['file'] for row in a['code']]
+            if len(names)!=len(set(names)) or not code_layout(Path(root)/'code',names):
+                raise ValueError('unmanifested replay module')
             for row in a['code']:
-                if Path(row['file']).name!=row['file']:raise ValueError('unmanifested replay module')
-                raw=(Path(root)/'code'/row['file']).read_bytes()
+                raw=code_bytes(Path(root)/'code',row['file'])
                 if sha(raw)!=row['sha256']:raise ValueError('snapshot code changed before replay')
-                (code/row['file']).write_bytes(raw)
+                target=code/row['file'];target.parent.mkdir(parents=True,exist_ok=True)
+                target.write_bytes(raw)
             # -I ignores inherited PYTHONPATH/user-site; -S disables site hooks.
             # Only the closed verified directory and trusted stdlib are searched.
             wrapper='import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); runpy.run_module("plan_audit",run_name="__main__")'

@@ -153,3 +153,7 @@ image has Python 3.10 (missing hashlib.file_digest) and bubblewrap 0.6.1 (missin
 The 26.04 selection retains every sandbox flag and kernel preflight; successful
 provisioning and the complete suites must be demonstrated before merge. No
 sysctl or AppArmor policy changes are permitted in the workflow.
+
+Selftest streams the enforcement suite into both its retained file and the CI
+log. The workflow bounds selftest to 30 minutes (timeout is failure), leaving
+time for the mandatory E2E and evidence upload within the 45-minute job limit.

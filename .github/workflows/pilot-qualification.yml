@@ -47,7 +47,7 @@ jobs:
           source "$RUNNER_TEMP/pilot-qualification/env.sh"
           export PILOT_SIZE_GIT_ROOT="$GITHUB_WORKSPACE"
           export PILOT_TEST_LOG_DIR="$RUNNER_TEMP/pilot-logs/selftest"
-          bash "$PILOT_TREE/sup/selftest.sh" 2>&1 | tee "$RUNNER_TEMP/pilot-logs/selftest.log"
+          timeout --signal=TERM --kill-after=15s 30m bash "$PILOT_TREE/sup/selftest.sh" 2>&1 | tee "$RUNNER_TEMP/pilot-logs/selftest.log"
 
       - name: Run connected E2E scenario
         if: ${{ !cancelled() && steps.provision.outcome == 'success' }}

@@ -151,7 +151,9 @@ class Proof(unittest.TestCase):
             prefix = (origin/'prep.sh').read_text().split(
                 'source "$PREP_SOURCE_ROOT/sup/patch-id.sh"', 1)[0]
             probe = origin/'probe.sh'
+            origin.chmod(0o755)  # Test-only probe; production generation stays read-only.
             probe.write_text(prefix + 'printf "%s\\n" "$_prep_root"\n')
+            origin.chmod(0o555)
             result = subprocess.run(['bash', probe, '2'],
                 env=dict(os.environ, BALOOT2_SHADOW='0', TMPDIR=str(root)), capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)

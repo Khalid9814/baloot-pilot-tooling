@@ -4,7 +4,6 @@ import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -159,6 +158,11 @@ class Companion(unittest.TestCase):
                           '--deployment',str(self.root/'deployment'),'--evidence',str(self.root/'logs')])
             self.assertEqual(rc,1);qualify.assert_not_called()
             self.assertEqual(copy.call_args.args[:2],(self.tree,self.tree/'companion'))
+        # The legacy explicit-source seam must never select production input.
+        with patch.object(land,'assemble_candidate',return_value='validated') as assemble, \
+             patch.object(land,'_copy_candidate',side_effect=AssertionError('legacy seam used')):
+            self.assertEqual(land.copy_candidate(self.tree,self.tree/'companion',self.root/'validated'),'validated')
+            assemble.assert_called_once_with(self.tree,self.root/'validated')
         with patch.dict(os.environ,{'PILOT_TEST_TOOLS_ROOT':str(self.tools)}):
             land.assemble_candidate(self.tree,self.root/'candidate-only')
         self.assertEqual(land.companion_inventory(self.root/'candidate-only/codex-tasks'),land.companion_inventory(self.tools))
@@ -166,12 +170,12 @@ class Companion(unittest.TestCase):
     def test_first_transition_precedes_any_qualification_execution(self):
         self.candidate();land.assemble_candidate(self.tree,self.root/'stage')
         with patch.object(land,'check_unit_launchers') as launch,patch.object(land,'check_companions') as smoke:
-            with self.assertRaisesRegex(ValueError,'reviewed source generation'):
+            with self.assertRaises(OSError):
                 land.qualify(self.root/'stage',self.root/'logs',{},self.root/'wrong-generation')
             launch.assert_not_called();smoke.assert_not_called()
 
-    def test_first_transition_refuses_unreviewed_diff_and_wrong_generation(self):
-        record=self.candidate();active=self.root/'deployment/generations'/record['source_generation']
+    def transition_fixture(self):
+        record=self.candidate();active=self.root/'deployment/generations'/('c'*64)
         active.mkdir(parents=True);shutil.copytree(self.tools,active/'codex-tasks')
         removed={str(Path('conductor')/'evidence/old'):dict(sha256='b'*64,executable=False)}
         record['transition']['removed']=removed
@@ -179,56 +183,122 @@ class Companion(unittest.TestCase):
         receipt=dict(manifest={'codex-tasks/'+n:r for n,r in {**record['files'],**removed}.items()})
         receipt_path=active.parent.parent/'receipts'/(active.name+'.json');receipt_path.parent.mkdir()
         land.save(receipt_path,receipt)
+        return record,active,receipt_path
+
+    def test_first_transition_accepts_identical_bytes_from_different_named_generation(self):
+        record,active,_=self.transition_fixture()
+        self.assertNotEqual(active.name,record['source_generation'])
+        result=land.check_companion_transition(self.tree,active)
+        self.assertEqual(result['observed_live_generation'],active.name)
+        self.assertEqual(result['source_generation'],record['source_generation'])
+        # Provenance never gates the transition.
+        record['source_generation']='d'*64
+        land.save(self.tree/'companion/manifest.json',record)
         land.check_companion_transition(self.tree,active)
-        for mutation in ('generation','missing','modified','unreviewed-removal','added','changed','override'):
+
+    def test_first_transition_records_observed_generation_before_qualification(self):
+        record,active,_=self.transition_fixture()
+        land.assemble_candidate(self.tree,self.root/'stage')
+        with patch.object(land,'check_unit_launchers',side_effect=ValueError('stop after transition')):
+            with self.assertRaisesRegex(ValueError,'stop after transition'):
+                land.qualify(self.root/'stage',self.root/'logs',{},active)
+        result=json.loads((self.root/'logs/companion-transition.json').read_text())
+        self.assertEqual(result['observed_live_generation'],active.name)
+        self.assertEqual(result['source_generation'],record['source_generation'])
+        self.assertEqual(result['mode'],'reviewed-archive-removal')
+
+    def test_first_transition_refuses_live_byte_mode_added_and_missing_members(self):
+        record,active,receipt_path=self.transition_fixture()
+        original_receipt=json.loads(receipt_path.read_text())
+        path=active/'codex-tasks/devtools/source.py';original=path.read_bytes()
+        for mutation in ('byte','mode','added','missing'):
+            # Even a matching receipt for the changed live bytes must refuse.
+            for reseal in (False,True):
+                with self.subTest(mutation=mutation,reseal=reseal):
+                    if mutation=='byte':path.write_bytes(bytes([original[0]^1])+original[1:])
+                    if mutation=='mode':path.chmod(0o755)
+                    if mutation=='added':(path.parent/'added.py').write_text('added\n')
+                    if mutation=='missing':path.unlink()
+                    if reseal:
+                        baseline={**land.companion_inventory(active/'codex-tasks'),**record['transition']['removed']}
+                        land.save(receipt_path,dict(manifest={'codex-tasks/'+n:r for n,r in baseline.items()}))
+                    with self.assertRaisesRegex(ValueError,'differs beyond reviewed archive removal'):
+                        land.check_companion_transition(self.tree,active)
+                    path.write_bytes(original);path.chmod(0o644)
+                    (path.parent/'added.py').unlink(missing_ok=True)
+                    land.save(receipt_path,original_receipt)
+
+    def test_first_transition_refuses_unreviewed_diff(self):
+        record,active,receipt_path=self.transition_fixture()
+        receipt=json.loads(receipt_path.read_text())
+        for mutation in ('unreviewed-removal','added','changed','override','archive-hash','archive-missing','archive-added'):
             with self.subTest(mutation=mutation):
                 changed=json.loads(json.dumps(record))
-                if mutation=='generation':changed['source_generation']='b'*64
-                if mutation=='missing':(active/'codex-tasks/devtools/source.py').unlink()
-                if mutation=='modified':(active/'codex-tasks/devtools/source.py').write_text('changed')
                 if mutation=='unreviewed-removal':changed['transition']['removed']['devtools/other']=dict(sha256='d'*64,executable=False)
                 if mutation in ('added','changed'):changed['transition'][mutation]={'devtools/other':{}}
                 if mutation=='override':
                     p=self.tree/'sup/cmdlink-worker.sh';p.parent.mkdir(exist_ok=True);p.write_text('unexpected override')
+                altered=json.loads(json.dumps(receipt))
+                archived='codex-tasks/'+next(iter(record['transition']['removed']))
+                if mutation=='archive-hash':altered['manifest'][archived]['sha256']='e'*64
+                if mutation=='archive-missing':del altered['manifest'][archived]
+                if mutation=='archive-added':altered['manifest'][archived+'-extra']=altered['manifest'][archived]
+                land.save(receipt_path,altered)
                 land.save(self.tree/'companion/manifest.json',changed)
                 with self.assertRaises((ValueError,KeyError)):land.check_companion_transition(self.tree,active)
-                (active/'codex-tasks/devtools/source.py').write_bytes((self.tools/'devtools/source.py').read_bytes())
+                (self.tree/'sup/cmdlink-worker.sh').unlink(missing_ok=True)
         # Later generations remain candidate-owned and need no live-byte import.
         land.save(self.tree/'companion/manifest.json',record)
         (active/'baloot-autopilot3/companion').mkdir(parents=True)
         (active/'baloot-autopilot3/companion/manifest.json').write_text('{}')
         land.check_companion_transition(self.tree,active)
 
-    def test_nothing_depends_on_archived_evidence(self):
+    def assert_no_archived_evidence_consumers(self,root):
         # Read-only grep of pilot, companion source and tests. Metadata fixtures
         # list the intentional removals; production references may only classify
         # those names, never consume their contents.
         needle=str(Path('conductor')/'evidence')
-        proc=subprocess.run(['rg','--hidden','--no-ignore','-n','-F',needle,'--glob','!.git/**',
-                             '--glob','!companion/manifest.json',
-                             '--glob','!sup/tests/fixtures/ci0/live-companion-inventory.json',
-                             '--glob','!**/evidence/**',str(ROOT)],capture_output=True,text=True)
-        self.assertIn(proc.returncode,(0,1),proc.stderr)
         allowed={"'conductor/evidence')",
                  "removed={n:r for n,r in baseline.items() if n.startswith('conductor/evidence/')}",
                  "if (not removed or any(not n.startswith('conductor/evidence/') for n in removed) or"}
         # Build allowed text without this test introducing a consumer reference.
-        hits=[]
-        for line in proc.stdout.splitlines():
-            path,number,text=line.split(':',2)
-            if Path(path)==Path(__file__).resolve():continue
-            # This unchanged historical filename inventory is data, not code.
-            # Nothing in companion source consumes it (checked below).
-            if Path(path)==ROOT/'companion/conductor/FILES.txt':
-                record=json.loads((ROOT/'companion/manifest.json').read_text())
-                self.assertEqual(land.digest(Path(path).read_bytes()),record['files']['conductor/FILES.txt']['sha256'])
-                continue
-            if Path(path)==ROOT/'sup/landing.py' and text.strip() in allowed:continue
-            hits.append(path+':'+number)
+        hits=[];consumers=[]
+        excluded={'companion/manifest.json','sup/tests/fixtures/ci0/live-companion-inventory.json',
+                  Path(__file__).resolve().relative_to(ROOT).as_posix()}
+        def failed(error):raise error
+        for parent,dirs,files in os.walk(root,onerror=failed,followlinks=False):
+            dirs[:]=[d for d in dirs if d not in ('.git','evidence')]
+            for name in sorted(files):
+                path=Path(parent)/name;relative=path.relative_to(root).as_posix()
+                if relative in excluded or relative=='.git':continue
+                data=path.read_text(errors='replace')
+                if relative.startswith('companion/') and name not in ('manifest.json','FILES.txt') and 'FILES.txt' in data:
+                    consumers.append(relative)
+                for number,text in enumerate(data.splitlines(),1):
+                    if needle not in text:continue
+                    # This unchanged historical filename inventory is data,
+                    # not code. Nothing in companion source may consume it.
+                    if relative=='companion/conductor/FILES.txt':
+                        record=json.loads((root/'companion/manifest.json').read_text())
+                        self.assertEqual(land.digest(path.read_bytes()),record['files']['conductor/FILES.txt']['sha256'])
+                        continue
+                    if relative=='sup/landing.py' and text.strip() in allowed:continue
+                    hits.append(relative+':'+str(number))
         self.assertEqual(hits,[])
-        consumers=subprocess.run(['rg','--hidden','--no-ignore','-l','-F','FILES.txt',str(ROOT/'companion'),
-                                  '--glob','!manifest.json','--glob','!FILES.txt'],capture_output=True,text=True)
-        self.assertEqual(consumers.returncode,1,consumers.stdout+consumers.stderr)
+        self.assertEqual(consumers,[])
+
+    def test_nothing_depends_on_archived_evidence(self):
+        self.assert_no_archived_evidence_consumers(ROOT)
+
+    def test_archive_search_fails_on_planted_references(self):
+        # Exercise the same assertion used on the real tree, without external tools.
+        for reference in (str(Path('conductor')/'evidence/old.json'),'FILES.txt'):
+            with self.subTest(reference=reference):
+                path=self.tree/'companion/.hidden/consumer.py';path.parent.mkdir(parents=True,exist_ok=True)
+                path.write_text('open('+repr(reference)+')\n')
+                with self.assertRaises(AssertionError):self.assert_no_archived_evidence_consumers(self.tree)
+                path.unlink()
+                self.assert_no_archived_evidence_consumers(self.tree)
 
 
 if __name__=='__main__':unittest.main()

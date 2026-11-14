@@ -194,9 +194,12 @@ def checked_companion(tree):
 def check_companion_transition(tree, active):
     """First landing accepts only the exact, reviewed evidence-only removal."""
     manifest=checked_companion(tree)
-    if (active/'baloot-autopilot3/companion/manifest.json').is_file():return
-    if active.name!=manifest['source_generation']:
-        raise ValueError('first companion landing requires reviewed source generation')
+    observed=dict(observed_live_generation=active.name,source_generation=manifest['source_generation'])
+    if (active/'baloot-autopilot3/companion/manifest.json').is_file():
+        return dict(observed,mode='candidate-owned')
+    # source_generation is import provenance, not a freshness gate. Other units
+    # may land pilot-only changes while preserving these exact companion bytes.
+    # Archive hashes remain receipt-only: never open removed evidence contents.
     receipt=json.loads((active.parent.parent/'receipts'/(active.name+'.json')).read_text())
     baseline={n.removeprefix('codex-tasks/'):r for n,r in receipt['manifest'].items()
               if n.startswith('codex-tasks/') and companion_class(Path(n.removeprefix('codex-tasks/')))!='runtime'}
@@ -210,6 +213,8 @@ def check_companion_transition(tree, active):
         path=tree/source
         if path.is_file() and dict(sha256=digest(path.read_bytes()),executable=bool(path.stat().st_mode & 0o111))!=manifest['files'][target]:
             raise ValueError('first companion landing changes reviewed override: '+target)
+    return dict(observed,mode='reviewed-archive-removal',
+                companion_inventory_sha256=digest(encoded(manifest['files'])),removed_members=len(removed))
 
 
 COMPANION_OVERRIDES = {'sup/cmdlink-worker.sh':'sknana-tools/cmdlink.sh',
@@ -380,7 +385,10 @@ def checked_policy(policy):
 
 def qualify(root, evidence, policy, active=None):
     before=inventory(root)
-    if active is not None:check_companion_transition(root/'baloot-autopilot3',active)
+    if active is not None:
+        transition=check_companion_transition(root/'baloot-autopilot3',active)
+        evidence.mkdir(parents=True,exist_ok=True)
+        save(evidence/'companion-transition.json',transition)
     check_unit_launchers(root/'baloot-autopilot3/units')
     evidence.mkdir(parents=True,exist_ok=True)
     check_companions(root,evidence)

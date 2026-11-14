@@ -4,13 +4,20 @@ Target Ubuntu 24.04 (the locally qualified package baseline: Python 3.12 and
 pyparsing 3.1.1). Run on a fresh VM with sudo, apt access, npm registry access, and working
 unprivileged user namespaces. No authentication or operator state is needed.
 The install script installs bubblewrap and the suite's system/Python dependencies,
-queries official npm metadata for the exact `@openai/codex@0.162.1` package,
-validates its identity/version/distribution metadata, then installs that exact
-version with npm (including platform dependencies, lifecycle scripts disabled).
-`codex-npm-metadata.json` retains the registry response in the disposable root.
-The version matches the existing host qualification installation. It is not a
-moving npm tag. npm verifies downloaded package integrity. Update this pin and
-prepare.py together, with a fresh full qualification.
+queries official npm metadata for the exact `@openai/codex@0.162.1` launcher and
+`0.162.1-linux-x64` native package. `codex-pins.json` records both official
+tarball URLs and SHA-512 integrity values, with the metadata retrieval receipt.
+Install mode currently admits only Linux x86_64. Missing metadata, any mismatch,
+and every HTTP redirect fail closed. Both downloaded tarballs must match the
+committed hashes before either is opened or extracted, using Python's tarfile
+data filter. The verified packages are placed directly in the CLI package layout;
+there is no npm dependency resolution, second fetch or lifecycle execution.
+`codex-npm-metadata-{launcher,linux-x64}.json` retains fresh registry responses in
+the disposable root. Update the pins, install_codex.py and prepare.py together
+and requalify.
+The initial receipt is a hash-verified replay of npm's public registry HTTP cache
+(retrieved 2026-11-06); fresh retrieval in the repair session failed DNS. Install
+mode always requires fresh matching metadata and has no cache fallback.
 
 ```sh
 export PYTHONDONTWRITEBYTECODE=1

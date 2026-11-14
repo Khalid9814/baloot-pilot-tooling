@@ -16,30 +16,11 @@ case "$mode" in
     # No sysctl/AppArmor relaxation. A namespace denial below is a hard failure.
     sudo apt-get update
     sudo apt-get install -y --no-install-recommends bubblewrap libseccomp2 git jq curl strace socat iproute2 \
-      nodejs npm python3 python3-yaml python3-jsonschema python3-pyparsing python3-psutil
+      nodejs python3 python3-yaml python3-jsonschema python3-pyparsing python3-psutil
     mkdir -p "$root"
-    # A fresh directory and empty npm config prevent repository/operator .npmrc
-    # files from selecting a scoped registry or supplying credentials.
-    cd "$root"
-    # npm refuses to load the same file for both configuration levels.
-    : > "$root/npm-user.npmrc"
-    : > "$root/npm-global.npmrc"
-    npm view --userconfig="$root/npm-user.npmrc" --globalconfig="$root/npm-global.npmrc" \
-      --registry=https://registry.npmjs.org '@openai/codex@0.162.1' --json \
-      > "$root/codex-npm-metadata.json"
-    python3 - "$root/codex-npm-metadata.json" <<'PY'
-import json, sys
-metadata = json.load(open(sys.argv[1]))
-if metadata.get('name') != '@openai/codex' or metadata.get('version') != '0.162.1':
-    raise ValueError('official npm metadata does not match exact Codex pin')
-if not metadata['dist']['tarball'].startswith('https://registry.npmjs.org/'):
-    raise ValueError('unexpected Codex distribution host')
-if not metadata['dist']['integrity'].startswith('sha512-'):
-    raise ValueError('missing npm SHA-512 integrity metadata')
-PY
-    npm install --userconfig="$root/npm-user.npmrc" --globalconfig="$root/npm-global.npmrc" \
-      --global --prefix "$root/npm" --registry=https://registry.npmjs.org \
-      --ignore-scripts --no-audit --no-fund '@openai/codex@0.162.1'
+    # Verify fresh metadata and both tarball byte streams against repo pins
+    # before extracting either. No npm dependency fetch or lifecycle scripts.
+    python3 -B "$tree/sup/ci/install_codex.py" --root "$root"
     cli="$root/npm/lib/node_modules/@openai/codex"
     ;;
   --local)

@@ -1,5 +1,7 @@
 """Provision the reviewed candidate and companions; no installed-tool fallback."""
 import argparse
+import ctypes
+import importlib
 import json
 import os
 from pathlib import Path
@@ -8,7 +10,23 @@ import shutil
 import subprocess
 import sys
 
+from install_node import check_toolchain, read_pin
+
 CODEX_VERSION = '0.162.1'
+
+
+def check_dependencies():
+    for name in ('bash', 'bwrap', 'git', 'jq', 'curl', 'strace', 'socat', 'ip', 'ss',
+                 'python3', 'awk', 'grep', 'sed', 'find', 'xargs', 'diff', 'cmp',
+                 'flock', 'setsid', 'ps', 'pgrep', 'timeout', 'readlink', 'realpath',
+                 'sha256sum', 'sha512sum', 'mktemp', 'cp', 'mv', 'rm', 'mkdir',
+                 'chmod', 'ln', 'cat', 'touch', 'head', 'tail', 'cut', 'sort', 'uniq',
+                 'wc', 'tr', 'tee', 'stat', 'date', 'sleep', 'env', 'dirname', 'basename'):
+        if shutil.which(name) is None:
+            raise ValueError('missing qualification tool: ' + name)
+    for name in ('yaml', 'jsonschema', 'pyparsing', 'psutil', 'markdown_it'):
+        importlib.import_module(name)
+    ctypes.CDLL('libseccomp.so.2')
 
 
 def physical_directory(value):
@@ -28,6 +46,17 @@ def prepare(tree, root, codex, local):
         raise ValueError('expected exact @openai/codex@' + CODEX_VERSION)
     if not (codex/'bin/codex.js').is_file():
         raise ValueError('Codex executable metadata missing')
+    pin = read_pin()
+    check_toolchain(pin)
+    # Tests and the production isolation launcher hardcode this path.
+    check_toolchain(pin, '/usr/bin/node')
+    node_environment = {}
+    if not local:
+        node = physical_directory(os.environ['PILOT_NODE_INSTALL'])
+        if node != root/'node' or not (node/'bin/node').samefile('/usr/bin/node'):
+            raise ValueError('/usr/bin/node must resolve to the provisioned Node')
+        check_toolchain(pin, node/'bin/node', node/'bin/npm')
+        node_environment = dict(PILOT_NODE_INSTALL=str(node), PATH=os.environ['PATH'])
     if local:
         target = root/'npm/lib/node_modules/@openai/codex'
         # Real package and platform dependencies, never a synthetic CLI stub.
@@ -37,6 +66,7 @@ def prepare(tree, root, codex, local):
                              capture_output=True, text=True, check=True, timeout=30)
     if version.stdout.strip() != 'codex-cli ' + CODEX_VERSION:
         raise ValueError('Codex binary version differs from pinned package')
+    check_dependencies()
     config = home/'.config'
     if config.is_symlink():
         raise ValueError('host .config must be physical')
@@ -54,14 +84,16 @@ def prepare(tree, root, codex, local):
                 raise ValueError('provisioned dependency symlink: ' + str(path))
     environment = dict(PILOT_TREE=str(pilot), PILOT_TEST_TOOLS_ROOT=str(tools),
                        PILOT_CODEX_INSTALL=str(codex), PILOT_TEST_HOST_HOME=str(home),
-                       PILOT_TEST_HOST_CONFIG=str(config), PYTHONDONTWRITEBYTECODE='1')
+                       PILOT_TEST_HOST_CONFIG=str(config), PYTHONDONTWRITEBYTECODE='1',
+                       **node_environment)
     # Mandatory in local and install modes, including the write-boundary probe.
     subprocess.run(['bash', str(tree/'sup/test-isolated.sh'), '/bin/true'],
                    env={**os.environ, **environment}, check=True)
-    (root/'env.sh').write_text('unset GIT_DIR GIT_WORK_TREE PILOT_TEST_ROOT\n' +
+    (root/'env.sh').write_text('unset GIT_DIR GIT_WORK_TREE PILOT_TEST_ROOT PILOT_NODE_INSTALL\n' +
         ''.join('export ' + key + '=' + shlex.quote(value) + '\n'
                 for key, value in environment.items()))
     (root/'provision.json').write_text(json.dumps(dict(codex_version=CODEX_VERSION,
+        node_version=pin['version'],
         mode='local-existing-package' if local else 'official-npm-install',
         environment=environment), indent=2) + '\n')
     print('Provisioned; source ' + str(root/'env.sh'))
@@ -77,7 +109,7 @@ def main():
     args = parser.parse_args()
     try:
         prepare(args.tree, args.root, args.codex, args.local)
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, ImportError, subprocess.SubprocessError) as error:
         print('runner provisioning failed closed: ' + str(error), file=sys.stderr)
         return 1
     return 0

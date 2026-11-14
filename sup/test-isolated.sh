@@ -10,11 +10,17 @@ directory() {
 A=$(directory PILOT_TREE "${PILOT_TREE:-$(dirname "$(dirname "$(readlink -f "$0")")")}")
 TOOLS=$(directory PILOT_TEST_TOOLS_ROOT "${PILOT_TEST_TOOLS_ROOT:?set PILOT_TEST_TOOLS_ROOT to the companion tree}")
 CLI=$(directory PILOT_CODEX_INSTALL "${PILOT_CODEX_INSTALL:?set PILOT_CODEX_INSTALL to the pinned Codex package directory}")
+NODE_ARGS=()
+if [ -n "${PILOT_NODE_INSTALL:-}" ]; then
+  NODE=$(directory PILOT_NODE_INSTALL "$PILOT_NODE_INSTALL")
+  [ "$NODE" != / ] && [ "$NODE" != /tmp ] || die "PILOT_NODE_INSTALL must not cover the private tmpfs"
+  NODE_ARGS=(--ro-bind "$NODE" "$NODE")
+fi
 HOST_HOME=$(directory PILOT_TEST_HOST_HOME "${PILOT_TEST_HOST_HOME:?set PILOT_TEST_HOST_HOME to the host home to mask}")
 HOST_CONFIG=$(directory PILOT_TEST_HOST_CONFIG "${PILOT_TEST_HOST_CONFIG:?set PILOT_TEST_HOST_CONFIG to the host .config directory to mask}")
 [ "$HOST_HOME" != / ] && [ ! -L "$HOST_HOME/.config" ] && [ "$HOST_CONFIG" = "$HOST_HOME/.config" ] \
   || die "PILOT_TEST_HOST_CONFIG must be the physical PILOT_TEST_HOST_HOME/.config directory"
-for path in "$A" "$TOOLS" "$CLI"; do
+for path in "$A" "$TOOLS" "$CLI" "${NODE:-$CLI}"; do
   [[ "$path/" != "$HOST_CONFIG/"* ]] || die "input tree would be hidden by host config mask: $path"
 done
 python3 - "$CLI" <<'PY' || die "invalid Codex package metadata"
@@ -51,6 +57,7 @@ if [ -f "$GENERATION_META" ]; then
 fi
 bwrap --die-with-parent --unshare-user --unshare-pid --ro-bind / / --tmpfs /tmp --ro-bind "$A" "$A" --ro-bind "$TOOLS" "$TOOLS" \
   "${GENERATION_ARGS[@]}" \
+  "${NODE_ARGS[@]}" \
   --bind "$T" "$T" --dev /dev --proc /proc --chdir "$A" \
   --ro-bind "$CLI" "$T/home/.npm-global/lib/node_modules/@openai/codex" \
   --tmpfs "$HOST_CONFIG" \

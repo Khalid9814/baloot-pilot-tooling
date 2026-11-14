@@ -16,8 +16,14 @@ case "$mode" in
     # No sysctl/AppArmor relaxation. A namespace denial below is a hard failure.
     sudo apt-get update
     sudo apt-get install -y --no-install-recommends bubblewrap libseccomp2 git jq curl strace socat iproute2 \
-      nodejs python3 python3-yaml python3-jsonschema python3-pyparsing python3-psutil
+      ca-certificates bash coreutils findutils diffutils grep sed gawk util-linux procps \
+      python3 python3-yaml python3-jsonschema python3-pyparsing python3-psutil python3-markdown-it
     mkdir -p "$root"
+    python3 -B "$tree/sup/ci/install_node.py" --root "$root"
+    export PILOT_NODE_INSTALL="$root/node"
+    export PATH="$PILOT_NODE_INSTALL/bin:$PATH"
+    # Only the system-path link needs privilege; archive installation is unprivileged.
+    sudo ln -sfn "$PILOT_NODE_INSTALL/bin/node" /usr/bin/node
     # Verify fresh metadata and both tarball byte streams against repo pins
     # before extracting either. No npm dependency fetch or lifecycle scripts.
     python3 -B "$tree/sup/ci/install_codex.py" --root "$root"
@@ -26,6 +32,7 @@ case "$mode" in
   --local)
     [ "$#" = 4 ] || exit 2
     cli=${4:?absolute installed Codex package required for offline local mode}
+    unset PILOT_NODE_INSTALL
     mkdir -p "$root"
     ;;
   *) echo 'expected --install or --local' >&2; exit 2;;

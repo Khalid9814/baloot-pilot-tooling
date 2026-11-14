@@ -110,6 +110,37 @@ print('BOUNDARY_OK')
         self.assertIn('expected exact @openai/codex@0.162.1', result.stderr)
         self.assertFalse((self.root/'provision/env.sh').exists())
 
+    def test_node_dependency_under_tmp_remains_visible_and_readonly(self):
+        node = self.root/'node'
+        node.mkdir()
+        (node/'sentinel').write_text('verified Node fixture')
+        self.env['PILOT_NODE_INSTALL'] = str(node)
+        probe = r'''
+import errno, os
+from pathlib import Path
+root = Path(os.environ['PILOT_NODE_INSTALL'])
+assert (root/'sentinel').read_text() == 'verified Node fixture'
+try:
+    (root/'outside-write').touch()
+    raise AssertionError('Node dependency writable')
+except OSError as error:
+    assert error.errno == errno.EROFS, error
+print('NODE_BOUNDARY_OK')
+'''
+        result = self.run_wrapper('python3', '-B', '-c', probe)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'NODE_BOUNDARY_OK')
+        self.assertFalse((node/'outside-write').exists())
+
+    def test_node_dependency_cannot_cover_private_tmpfs(self):
+        for value in ('/', '/tmp'):
+            with self.subTest(value=value):
+                self.env['PILOT_NODE_INSTALL'] = value
+                result = self.run_wrapper('/bin/echo', 'PAYLOAD_EXECUTED')
+                self.assertEqual(result.returncode, 125, result.stderr)
+                self.assertIn('must not cover the private tmpfs', result.stderr)
+                self.assertNotIn('PAYLOAD_EXECUTED', result.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()

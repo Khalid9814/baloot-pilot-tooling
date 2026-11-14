@@ -4,6 +4,29 @@ Target Ubuntu 24.04 (the locally qualified package baseline: Python 3.12 and
 pyparsing 3.1.1). Run on a fresh VM with sudo, apt access, npm registry access, and working
 unprivileged user namespaces. No authentication or operator state is needed.
 The install script installs bubblewrap and the suite's system/Python dependencies,
+including `python3-markdown-it` for the companion overlap parser. Shell utilities
+are explicitly installed through bash, coreutils, findutils, diffutils, grep,
+sed, gawk, util-linux and procps; the preflight checks their executable resolution,
+the five Python dependencies and libseccomp before emitting `env.sh`.
+Node and npm come exclusively from the official Linux x64 Node `24.21.0` tarball.
+`node-pins.json` pins that exact version, archive URL and SHA-256 from the official
+release's `SHASUMS256.txt`; the release follows baloot-platform's
+`.baloot-node-version` convention (there was no pilot-side Node pin).
+The checksum was retrieved from nodejs.org via the browser tool on 2026-11-14
+after shell DNS failed. No apt Node or apt npm is installed.
+`install_node.py` verifies the committed SHA-256 before opening the archive and
+uses Python's tarfile data filter to retain npm's safe internal symlinks.
+Its downloads use the same no-proxy/no-redirect transport guard as Codex.
+Node is installed unprivileged in `ROOT/node`; provisioning uses sudo to create
+`/usr/bin/node` as a symlink to its `bin/node` (apt also requires sudo).
+`ROOT/node/bin` leads PATH, preserving bundled npm. The wrapper binds the explicit
+`PILOT_NODE_INSTALL` tree read-only so an installation under `/tmp` survives the
+private tmpfs. Every existing isolation setting and kernel preflight is retained.
+Before publishing `env.sh` or success, provisioning requires the exact pinned
+`node --version`, a working nonempty `npm --version`, acceptance of
+`node --test-isolation=none --version`, and the same Node at `/usr/bin/node`.
+
+The script then
 queries official npm metadata for the exact `@openai/codex@0.162.1` launcher and
 `0.162.1-linux-x64` native package. `codex-pins.json` records both official
 tarball URLs and SHA-512 integrity values, with the metadata retrieval receipt.
@@ -66,7 +89,9 @@ source /tmp/qualification/env.sh
 ```
 
 Local mode validates the same exact package version and runs the same kernel
-preflight. It deliberately does not claim to exercise apt or retrieve npm
+preflight. It also requires an already installed Node matching `node-pins.json`,
+a working npm and the required isolation flag at both Node paths. It never
+changes `/usr/bin/node`. It deliberately does not claim to exercise apt or retrieve npm
 metadata; those remain installation checks. Neither mode runs the CLI against a
 model or reads operator login/config contents.
 

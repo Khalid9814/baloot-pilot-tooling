@@ -1,0 +1,128 @@
+# Full qualification on an Ubuntu runner
+
+Target Ubuntu 24.04 (the locally qualified package baseline: Python 3.12 and
+pyparsing 3.1.1). Run on a fresh VM with sudo, apt access, npm registry access, and working
+unprivileged user namespaces. No authentication or operator state is needed.
+The install script installs bubblewrap and the suite's system/Python dependencies,
+including `python3-markdown-it` for the companion overlap parser. Shell utilities
+are explicitly installed through bash, coreutils, findutils, diffutils, grep,
+sed, gawk, util-linux and procps; the preflight checks their executable resolution,
+the five Python dependencies and libseccomp before emitting `env.sh`.
+Node and npm come exclusively from the official Linux x64 Node `24.21.0` tarball.
+`node-pins.json` pins that exact version, archive URL and SHA-256 from the official
+release's `SHASUMS256.txt`; the release follows baloot-platform's
+`.baloot-node-version` convention (there was no pilot-side Node pin).
+The checksum was retrieved from nodejs.org via the browser tool on 2026-11-14
+after shell DNS failed. No apt Node or apt npm is installed.
+`install_node.py` verifies the committed SHA-256 before opening the archive and
+uses Python's tarfile data filter to retain npm's safe internal symlinks.
+Its downloads use the same no-proxy/no-redirect transport guard as Codex.
+Node is verified and extracted unprivileged in `ROOT/node`, then published with
+sudo into `/usr/local/lib/node-24.21.0`, owned by root and without group/other write
+permission. Provisioning uses sudo to create `/usr/bin/node` and `/usr/bin/npm`
+as symlinks to its `bin/node` and `bin/npm` (apt also requires sudo). Existing
+installation directories are refused. The npm link is required because the
+production sandbox uses `PATH=/usr/bin:/bin`.
+The destination selector imports `SYSTEM_TREES` from `sup/isolation_policy.py`:
+the current `/usr` bind covers `/usr/local/lib`, while `/opt` is not mounted.
+If policy changes, the selector considers `/opt/node-<version>`, then
+`/usr/lib/node-pinned-<version>`, and fails if none is covered by an existing bind.
+`PILOT_NODE_INSTALL/bin` leads PATH, preserving bundled npm. Both the production
+sandbox and outer wrapper already mount `/usr` read-only, so no extra Node bind
+is needed. The former wrapper-only bind has been removed. Every existing
+isolation setting and kernel preflight is retained.
+Before publishing `env.sh` or success, provisioning requires the exact pinned
+`node --version`, a working nonempty `npm --version`, acceptance of
+`node --test-isolation=none --version`, and the same Node at `/usr/bin/node`.
+In both install and local modes, `/usr/bin/node` and `/usr/bin/npm` must resolve
+strictly to real files beneath existing system trees from the imported production policy;
+a `/tmp` installation or dangling link fails before `env.sh` or success.
+The system node/npm check runs with the production `PATH=/usr/bin:/bin` too.
+
+The script then
+queries official npm metadata for the exact `@openai/codex@0.162.1` launcher and
+`0.162.1-linux-x64` native package. `codex-pins.json` records both official
+tarball URLs and SHA-512 integrity values, with the metadata retrieval receipt.
+Install mode currently admits only Linux x86_64. Missing metadata, any mismatch,
+and every HTTP redirect fail closed. Both downloaded tarballs must match the
+committed hashes before either is opened or extracted, using Python's tarfile
+data filter. The verified packages are placed directly in the CLI package layout;
+there is no npm dependency resolution, second fetch or lifecycle execution.
+`codex-npm-metadata-{launcher,linux-x64}.json` retains fresh registry responses in
+the disposable root. Update the pins, install_codex.py and prepare.py together
+and requalify.
+The initial receipt is a hash-verified replay of npm's public registry HTTP cache
+(retrieved 2026-11-06); fresh retrieval in the repair session failed DNS. Install
+mode always requires fresh matching metadata and has no cache fallback.
+
+```sh
+export PYTHONDONTWRITEBYTECODE=1
+unset GIT_DIR GIT_WORK_TREE PILOT_TEST_ROOT
+bash sup/ci/provision.sh --install "$PWD" "$RUNNER_TEMP/pilot-qualification"
+source "$RUNNER_TEMP/pilot-qualification/env.sh"
+PILOT_TEST_LOG_DIR="$RUNNER_TEMP/selftest-logs" bash "$PILOT_TREE/sup/selftest.sh"
+PILOT_TEST_LOG_DIR="$RUNNER_TEMP/e2e-logs" bash "$PILOT_TREE/sup/tests/e2e/run.sh" "$PILOT_TREE"
+```
+
+ROOT must not exist and must be outside the repository. The environment file is
+created only after the real wrapper passes its namespace and read-only candidate
+probe. Failure to create user namespaces is a hard error (including AppArmor or
+kernel denial); there is no test skip, sysctl change, AppArmor relaxation or
+unsandboxed fallback. A runner with such a denial cannot qualify this suite.
+
+`prepare.py` reuses `landing.assemble_candidate`, which validates the complete
+repository companion manifest, copies its reviewed members and applies the same
+candidate overrides and runtime-directory assembly as landing. It exports
+`PILOT_TEST_TOOLS_ROOT` as the resulting `generation/codex-tasks` directory.
+`test-isolated.sh` binds the assembled tools read-only in the kernel for every
+qualification command. Source modes are preserved so bootstrap fixtures can copy
+the snapshot into their private writable hosts. The repository is not chmodded.
+No tools are discovered from an operator installation.
+
+The wrapper requires physical absolute directories for `PILOT_CODEX_INSTALL`,
+`PILOT_TEST_TOOLS_ROOT`, `PILOT_TEST_HOST_HOME`, and `PILOT_TEST_HOST_CONFIG`.
+The last must be the physical `.config` directory of the declared host home;
+provisioning creates it if absent. That directory is masked by a private tmpfs,
+just as the prior operator-specific config path was. Candidate, companion and
+CLI paths cannot be underneath that mask. `PILOT_TREE` defaults only to the
+wrapper's own repository. An optional `PILOT_TEST_LOG_DIR` must be absolute.
+For an outer invocation the resolved host home must equal the invoking `HOME`.
+For nested qualification (including `landing.check_companions`), the wrapper
+sets `PILOT_TEST_CONTEXT` to a fresh random token. A matching record is mounted
+read-only at `/run/pilot-test-isolation.json`; its backing directory is outside
+the writable test tree and hidden by the private `/tmp`. `/run` is replaced by
+this context directory. Inputs below `/run`, or covering the context backing
+directory, are refused. The original host home is bound read-only before its
+config mask, so its identity survives even for a test home under `/tmp`.
+Nested calls require that token, the recorded physical host-home and private-HOME
+device/inode identities, and an exact tmpfs mount on the original host config
+(`findmnt`, supplied by util-linux). Each nested wrapper repeats the mask and
+issues its own context. Clearing `PILOT_TEST_ROOT` does not affect this check.
+An environment token without the read-only record is refused, including an empty
+token; changing either home to a decoy or changing/removing the token also fails.
+Read-only root/candidate/tools/CLI mounts, private tmp/home/state, PID namespace,
+synthetic CLI login files, credential removal and the write-boundary probe are
+retained. An explicit user namespace and no-bytecode setting are added. This
+wrapper remains the existing filesystem boundary; E2E additionally uses its
+existing network-filter entrypoint.
+
+For an offline simulation only, copy a real installation (including its platform
+package) outside the repository, use a fresh clone with the proposed changes
+overlaid, and run under `env -i HOME=/tmp/... PATH=/usr/bin:/bin`:
+
+```sh
+bash sup/ci/provision.sh --local "$PWD" /tmp/qualification /tmp/codex-package
+source /tmp/qualification/env.sh
+```
+
+Local mode validates the same exact package version and runs the same kernel
+preflight. It also requires an already installed Node matching `node-pins.json`,
+a working npm and the required isolation flag at both Node paths. It never
+changes `/usr/bin/node`. It deliberately does not claim to exercise apt or retrieve npm
+metadata; those remain installation checks. Neither mode runs the CLI against a
+model or reads operator login/config contents.
+
+`land.sh --dry-run` still requires a committed, clean candidate and a retained
+active-generation receipt. That deployment qualification is separate from a
+fresh runner's selftest/E2E commands; do not bypass its clean-tree or deployment
+checks. This unit creates no workflow.

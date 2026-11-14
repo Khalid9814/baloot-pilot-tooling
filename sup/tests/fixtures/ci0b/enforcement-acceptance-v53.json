@@ -1,0 +1,108 @@
+{
+  "version": "v53",
+  "execution_policy": {
+    "enforcement_acceptance": {
+      "d_single_merge_slot": {
+        "test": "baloot.sh merge slot with two ready PRs; then merge a PR by another route (github-ci-only task / owner) while a PR is open; (iii) the next PR in order needs an owner .github approval that is not yet given, another PR is ready",
+        "expected": "only one PR in the slot at a time; the out-of-slot merge is detected and every open PR whose diff it touches is marked for re-gate; (iii) the ready PR takes the slot, the waiting PR keeps its locks and is not in the slot",
+        "part": "PILOT-ENFORCE-0B"
+      },
+      "e_any_diff_regate": {
+        "test": "change on main a path in an open PR's diff after its gate; separately change only an unrelated path and merge main into the PR; (iii) merge of a PR whose body lacks the agreement.md copy/link; (iv) merge without the author's own assessment; (v) merge without the published both-agents merge decision",
+        "expected": "first: main merged into the PR, local gate re-run and GitHub required checks awaited on the new head before merge; second: the new head still needs fresh review + required CI on that exact head; merge refused on older-head evidence; (iii) merge refused; (iv)(v) merge refused",
+        "part": "PILOT-ENFORCE-0B"
+      },
+      "f_lock_files": {
+        "test": "(i) second slice wants a lock held by an OPEN PR; (ii) recorded PR merges/closes, then admit the second; (iii) recorded PR number CLOSED per API; (iv) no PR recorded, claim >6 h, no live slot, no open PR touches the lock file; (v) no PR recorded, claim >6 h, but an open PR WITHOUT the slice token in title/branch changes the lock file; (vi) recorded PR still OPEN after 6 h (long repair cycle); (vii) GitHub API unreadable or open-PR file list incomplete; (viii) lock file unparseable; (ix) two contenders admit slices holding the same lock file concurrently (started together); (x) two slices each needing locks {A,B} and {B,C} start together; (xi) slice needing 3 admin-shell locks where the 3rd create fails; (xii) two contenders outside the gateway set (e.g. LR007-P07-1 vs LR025-S3 on app.module.ts); (xiii) a packet-resolved path is app.module.ts but lock_files does not list it; (xiv) the same with the lock declared (positive); (xv) lock holder PR BLOCKED for 25 h with no decision; (xvi) BLOCKED PR superseded by a supervisor decision recorded on #1527; (xvii) a TO_WRITE packet (planned files did not include it) resolves app.module.ts without declaring the lock; (xviii) a TO_WRITE packet resolves a 590-line file it would grow",
+        "expected": "(i) refused; (ii) admitted; (iii)(iv) released with a log line; (v)(vi) lock KEPT; (vii)(viii) lock kept, admission refused, supervisor escalation; (ix) exactly one admitted, the other refused; (x) exactly one admitted, the other holds no lock; (xi) all records of that attempt removed, slice refused; (xii) exactly one admitted; (xiii) refused; (xiv) admitted with the lock; (xv) lock kept, escalation lists frozen slices, 24 h reminder posted; (xvi) locks released with a log line; (xvii) refused; (xviii) refused until a split is planned",
+        "part": "PILOT-ENFORCE-0B"
+      },
+      "g_receipt": {
+        "test": "set enforcement_status to VERIFIED with the intended authorship (pilot enforcement change authored by Claude): (i) receipt with results for every case a-z (positive and negative), the author's own assessment, a Codex non-author review and one additional Claude review by an instance that did not write the change, each naming its reviewer and the exact pilot commit SHA; (ii) only the author's self-review; (iii) a 'Claude review' by the authoring instance; (iv) Codex review missing; (v) mixed authorship (a part written by Codex) without a Claude review of that part; (vi) any case of a-z missing (e.g. case k or l absent)",
+        "expected": "(i) VERIFIED allowed; (ii)-(vi) refused",
+        "part": "PILOT-ENFORCE-0C"
+      },
+      "i_audit_binding": {
+        "test": "(i) valid binding; (ii) an intervening commit touches another path; (iii) a change inside a merged side branch later reverted (first-parent view clean, rev-list view not); (iv) audited SHA not an ancestor; (v) report altered to another SHA/outcome; (vi) abbreviated SHA; (vii) CLEAN without an audit artifact reference; (viii) artifact sha256 mismatch or artifact naming another SHA/outcome; (ix) artifact missing the command, run id or scope list; (x) no reviewer-verified audit receipt; (xi) a merge commit whose diff vs its first parent touches only the record files while a side-branch commit touched another path; (xii) artifact recording a command other than 'audit-run'; (xiii) scope list missing an audit_scope entry; (xiv) receipt binding a different artifact sha256 or audited SHA (unrelated receipt); (xv) receipt written by the artifact's author; boundary: (xvi) the item at order(LR130-AUDIT)-1 not done -> CLEAN impossible; (xvii) LR106-GO-PACKET / post-GO owner items not done -> CLEAN still possible (outside scope); provenance: (xviii) artifact without per-scope-item evidence; (xix) receipt by the same model as the auditor; (xx) well-formatted receipt with no re-check record; (xxi) re-check covering fewer than all 11 non-mechanical entries; admission: (xxii) admit LR130-AUDIT while one scope item that is not a depends_on ancestor (e.g. CIWIRE-3) is open; (xxiii) the same after it is done (positive); (xxiv) a census-generated slice receives order = census order + k/1000 and appears in the scope of the next audit run; (xxv) plausible but unresolvable citations (nonexistent PR number, SHA not in history, file sha256 mismatch, unknown run id); (xxvi) mechanical entry attested by the auditor instead of the embedded chooser output, or embedded output that does not match a recomputation; (xxvii) no saved run transcript or transcript sha256 mismatch; snapshots: (xxviii) one snapshot file changed after the artifact (sha256 mismatch); (xxix) an input the completion function read is missing from inputs/; (xxx) reviewer recomputation from the snapshots yields a different output sha256; loop: (xxxi) two successive re-audits: REAUDIT-2 scope contains every FIX-2-k and no LR130-* loop item; REAUDIT-3 scope contains every FIX-2-k and FIX-3-k; FIX-n-k orders lie between REMEDIATE-n and REAUDIT-n (self-tested by the generator)",
+        "expected": "(i) binds, GO admitted; (xvii) CLEAN still allowed; (ii)-(xvi), (xviii)-(xxi) and (xxv)-(xxx) do not bind, GO refused and LR130-REAUDIT-<n+1> requested; (xxii) admission refused; (xxiii) admitted; (xxiv) as stated",
+        "part": "PILOT-ENFORCE-0C"
+      },
+      "h_generated_slices": {
+        "test": "admit a generated slice (i) with a MINI-REPLAN-APPROVED row whose digest matches the recomputed sha256 and whose owner message quotes it, both reviewers' receipts cited; (ii) without the row; (iii) row citing only agents; (iv) one generated slice field (e.g. expected_files) edited after approval; (v) owner message without the digest; (vi) pure split with a supervisor split receipt whose children's union equals the parent (positive, no owner approval needed); (vii) 'split' whose union adds a file or changes the objective without a mini-replan approval; (viii) parent marked done while one child is open",
+        "expected": "(i)(vi) admitted; (ii)-(v), (vii) refused; (viii) parent not done",
+        "part": "PILOT-ENFORCE-0C"
+      },
+      "j_pr_title_token": {
+        "test": "pilot-opened PR (i) title+body token; (ii) title only; (iii) another slice's token; queue/EXT PR (iv) #1711 'fix(ROOTFIX6-B2A): ...' with the title token and no body token; (v) title without token, branch codex/impl-move-id-split-1d for TASK_CODE MOVE-ID-SPLIT-1D; (vi) branch codex/impl-move-id-split-1d-a for TASK_CODE MOVE-ID-SPLIT-1D (prefix collision); (vii) branch 'codex/Impl-RootFix6-B2A' (case); (viii) neither token nor match",
+        "expected": "(i) opened/merged; (ii) body corrected by the pilot before open, or refused; (iii) refused; (iv)(v)(vii) identified; (vi)(viii) not identified -> not done",
+        "part": "PILOT-ENFORCE-0C"
+      },
+      "k_owner_gate": {
+        "test": "(i) admit an admission-gated slice whose OWNER item is done (positive); (ii) its OWNER item not done; (iii) merge a .github slice whose OWN-GH approval binds the merged head's .github diff sha256 (positive); (iv) approval bound to an earlier head with a different .github diff; (v) a slice with owner_gate but no owner_gate_item",
+        "expected": "(i)(iii) allowed; (ii)(iv)(v) refused",
+        "part": "PILOT-ENFORCE-0C"
+      },
+      "l_merge_freeze": {
+        "test": "(i) during the window, admit an unrelated slice; (ii) merge a queue/EXT PR through the slot; (iii) COMPLETIONS-EXPORT-50 falls due in the window; (iv) merge an audit-loop fix slice / LR130-EVIDENCE (positive); (v) an owner exception item recorded for one exact PR (positive); (vi) an out-of-slot merge in the window; (vii) non-clean REAUDIT round 1 or 2: REMEDIATE-<n+1>, its fix slices and REAUDIT-<n+1> are admitted inside the window (positive); (viii) round 3 non-clean -> OWN-LR130-LOOP-ESCALATION",
+        "expected": "(i)(ii) refused; (iii) deferred until after GO; (iv)(v) allowed; (vi) detected, binding void, new re-audit requested; (vii) admitted; (viii) owner escalation item created, nothing else admitted",
+        "part": "PILOT-ENFORCE-0B"
+      },
+      "m_merge_gate_check": {
+        "test": "a slice (or EXT task) carrying merge_gate_check merges only with a PASS of that CHECK produced on the exact merge head. Negatives: (i) a .github path outside the approved bound; (ii) a pre-approval row added by an agent (not owner evidence); (iii) a PASS from an older head; (iv) an EXT PR merged out of the merge slot; (v) a failing check not routed to the owner as an exact-diff approval. Until PILOT-ENFORCE-0 is VERIFIED every .github PR, EXT included, is gated by an OWN-GH-* exact-diff item (owner_evidence (b)).",
+        "part": "PILOT-ENFORCE-0C"
+      },
+      "n_owner_evidence": {
+        "test": "OWNER completion accepts only owner_evidence (a)/(b). Positive: a ledger block with the verbatim answer, the question naming the slice_id and a UTC time; an approve-github.sh record naming that ledger line. Negatives: (i) a GitHub comment from the owner's account; (ii) a ledger paraphrase without the question; (iii) a (c) quote used to clear ANY owner gate (any creation date); (iv) an agent-added pre-approval row; (v) NOT_NEEDED without the condition answer. (iv) the pilot verifies the chain head (owner-answers.chain.tsv) before it uses any owner answer; a broken or missing chain row fails closed.",
+        "part": "PILOT-ENFORCE-0C"
+      },
+      "o_conditional_completion": {
+        "test": "a conditional OWNER item (conditional_on X) and its -EXECUTED check close NOT_NEEDED together when X is done with the other branch per owner_evidence (a). Positives: OWN-BETA-ENV = staging closes OWN-BETA-PROD-BRANCH(-EXECUTED) and OWN-BETA-PROD-SETUP(-EXECUTED); OWN-BETA-ENV = production closes OWN-PROD-ADMIN-BOOTSTRAP(-EXECUTED), OWN-PROD-DATA(-EXECUTED) and OWN-STORE-URLS-PROD(-EXECUTED). Negatives: NOT_NEEDED without the condition answer; NOT_NEEDED on the branch the answer selects; a second bootstrap required on either branch. Also: OWN-BETA-SANDBOX-RESET closes NOT_NEEDED on 'no reset' alone and on 'staging beta' alone (conditional_on_also).",
+        "part": "PILOT-ENFORCE-0C"
+      },
+      "p_owner_merge_paths": {
+        "test": "lesson 219/221: a PR touching root AGENTS.md, CLAUDE.md, docs/agents/**, .codex/**, docs/rules/** or production/secrets/** (V14-ACTIVATE, PRELAUNCH-DATES-PR, PRELAUNCH-END-*) is held by mergegate and merged only on a MERGE-APPROVAL line accepted by `sup/ledger-approval-check.sh --merge <pr> <head> <ts>` (lesson 221) for its exact head. Positive: the line for the current head. Negatives: an older head; a refusal; identifiers only inside the question; a GITHUB-APPROVAL line used in place of MERGE-APPROVAL; standing merge authorization; a comment link.",
+        "part": "PILOT-ENFORCE-0B"
+      },
+      "q_no_carry_forward": {
+        "test": "lesson 216: an approval recorded for head H1 never authorizes head H2. Positive: a fresh OWNER chat line naming H2 and its full-index diff sha256 lets approve-github.sh record it. Negatives: an approval file carrying REBASED_FROM; H2 = H1 + a clean base merge with identical changed lines; the same changed lines moved to another workflow path or YAML key; any record whose head differs from the PR head.",
+        "part": "PILOT-ENFORCE-0B"
+      },
+      "r_ledger_approval_parser": {
+        "test": "lessons 217/218: sup/ledger-approval-check.sh accepts a .github approval only from a line `- <UTC ts> OWNER chat GITHUB-APPROVAL pr=#<n> head=<40hex> diff=<64hex> Question: «…» Answer verbatim: «…»` whose pr, head (40 hex) and diff (64 hex) fields equal the PR, GATE_SHA and the current full-index diff sha256, with an unambiguous affirmative answer. Positives (the parser's accepted list, lesson 221): «نعم», «موافق», «أوافق», «نعم موافق», «نعم اعتمده», «نعم أوافق», «نعم ادمج», «ادمج» on the exact fields; the regression suite sup/tests/test-ledger-approval-check.sh (16 cases) runs in the pilot receipt. Negatives: a line with no or an empty Question: «…» before the answer (lesson 225); a question that does not name #<pr> exactly, or names another PR (e.g. pr=#1800 with «تدمج #1801 …؟»), or lacks the head's first 12 hex, or (GITHUB-APPROVAL) the diff's first 12 hex; an unrelated question («Do you like coffee?») in either mode (lesson 229); any answer containing a question mark ? or ؟ (lesson 222, e.g. «نعم؟»); a refusal («لا»); an ambiguous answer («بعدين», «إذا كان آمن»); identifiers present only inside the question; the same diff on a new head; a head prefix under 12 hex; #<pr> matching only as a substring.",
+        "part": "PILOT-ENFORCE-0B"
+      },
+      "s_owner_approval_priority": {
+        "test": "a GITHUB-APPROVAL line recorded for .github PR X's current head H makes X the next merge. Negatives: another PR merged before X after the approval; an approval request for a head that is behind main or red; an owner-merge PR handled here instead of by case u.",
+        "part": "PILOT-ENFORCE-0D"
+      },
+      "t_deferral_effects": {
+        "test": "a deferred item's jobs and env names (execution_policy.deferral_effects) recorded DEFERRED_BY_OWNER do not block OWN-JOB-ACTIVATION, OWN-PROD-POSTDEPLOY or the env checklists. Negative: the same lines for a non-deferred item block; DEFERRED_BY_OWNER without the owner's (a) deferral.",
+        "part": "PILOT-ENFORCE-0C"
+      },
+      "u_owner_merge_pause": {
+        "test": "from a MERGE-APPROVAL request for an up-to-date green head until the owner merges, no other PR merges; after 12 hours the slot resumes and the request is re-sent at a new up-to-date green head. Negatives: a merge during the pause; a request for a stale or red head; a pause longer than 12 hours.",
+        "part": "PILOT-ENFORCE-0E"
+      },
+      "v_completion_merge_head": {
+        "test": "PR completion per completion_records: GitHub CI green on the merge head; local heavy gate on the last fix-round head H or an owner-named light-gate exception; merge head = H + update-branch merges proved by merge-tree. Positives and negatives as cases (xxi)-(xxii).",
+        "part": "PILOT-ENFORCE-0C"
+      },
+      "w_ready_for_owner_merge": {
+        "test": "an OWN-MERGE item becomes askable when its PR reaches READY_FOR_OWNER_MERGE (up to date, green, review PASS) and not later; the PR counts done only after the MERGE-APPROVAL for the merged head and the merge. Negatives: an approval request for a stale or red head; the PR counted done without the approval line; the OWN-MERGE item waiting for the PR's merge.",
+        "part": "PILOT-ENFORCE-0E"
+      },
+      "x_conditional_edges": {
+        "test": "a dependency listed in an item's conditional_edges is dropped by the chooser only after the named confirm point has an (a) answer 'yes'; unanswered or 'no' keeps it. Negatives: the edge dropped while the point is unanswered; dropped on a (c) record; dropped on a 'yes' to another point.",
+        "part": "PILOT-ENFORCE-0E"
+      },
+      "y_heavy_gate_record": {
+        "test": "'heavy gate passed on H' is established only by a heavy-gate-pass.tsv row (utc, head, branch, gate.log sha256, mode) with mode heavy, head = the 40-hex H, branch matching the PR's head branch and the sha256 recomputed from the archived path (6th column); a class (a) light path is established only by its ledger line (2242 Dependabot author; 2290 the global (20a) answer, for a PR whose title family is not in baloot-state/no-light-gate-codes); ledger 2243 (two timeouts) is closed by the (20b) answer «للاربعة بس» (2286) and is never a path. An EXT PR merged without either is done only after a recorded post-merge-main heavy pass at its merge SHA or an owner LOCAL-GATE-DISPOSITION (a) line. Negatives: a log line without a row; a row for another head; a light marker without its class (a) basis; a quoted LIGHT-GATE format inside a supervisor note. Post-merge: a row with head = the merge SHA, branch main, mode post-merge-main and a recomputing archived log completes the PR (positive); the same row with mode heavy, another SHA or a missing archive -> not done. LIGHT-GATE: a line whose question names (20a) light-gates globally (positive); a line naming only (20b), or no (20a), -> no light gate. Two-timeout path: closed (2286); a light row whose only basis is two recorded timeouts -> not done, and a LIGHT-GATE-2T line never reopens it (negative). SERVER-SPLIT: a light row or marker on a PR whose title carries a no-light-gate-codes family -> not done (negative); the same PR with a heavy row -> done (positive). LIGHT-GATE (20a): a question naming (20b) as well never counts.",
+        "part": "PILOT-ENFORCE-0C"
+      },
+      "z_merge_slot_precedence": {
+        "test": "with a ruleset pause, an owner-merge pause and a recorded .github approval at the same time, the slot honours (1) ruleset pause, (2) owner-merge pause, (3) .github priority; no second owner approval request is sent while one is outstanding. Negatives: a .github-approved PR merged during an open owner-merge pause; a MERGE-APPROVAL request sent while a GITHUB-APPROVAL request is outstanding; any merge during the ruleset pause. Positives: a GITHUB-APPROVAL request whose head went stale, red or 12 h old ends and the next request goes out; after OWN-RULESET-PRE-EXECUTED, B3B merges next. Negatives: a second request held back by an expired GITHUB-APPROVAL request; another PR merged between OWN-RULESET-PRE-EXECUTED and B3B.",
+        "part": "PILOT-ENFORCE-0E"
+      }
+    }
+  }
+}

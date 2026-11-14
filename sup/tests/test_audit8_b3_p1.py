@@ -39,7 +39,14 @@ class WatchdogFixture(unittest.TestCase):
         source = (ROOT / 'watchdog.py').read_text().replace(
             '/home/khalid/work/baloot-autopilot3', str(self.root)).replace(
             '/home/khalid/work/codex-tasks/sknana-cmd', str(self.root / 'commands'))
-        with patch('subprocess.run', side_effect=self.command):
+        read_text = Path.read_text
+        def fixture_read(path, *args, **kwargs):
+            # Both systemctl and its consumer see a host older than the fixture run.
+            if path == Path('/proc/uptime'):
+                return '604800.0 0.0\n'
+            return read_text(path, *args, **kwargs)
+        with patch('subprocess.run', side_effect=self.command), \
+                patch.object(Path, 'read_text', fixture_read):
             scope = {'__name__': 'audit8_watchdog'}
             exec(compile(source, str(ROOT / 'watchdog.py'), 'exec'), scope)
         return scope

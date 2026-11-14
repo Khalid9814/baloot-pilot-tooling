@@ -95,7 +95,7 @@ def smoke(source,tools,evidence):
         row=json.loads((deployment/'receipts'/(identity+'.json')).read_text())
         row['companion_aliases']={n:str(canonical/'codex-tasks'/n) for n in (*land.ALIAS_DIRS,'heavy.sh')}
         land.save(deployment/'receipts'/(identity+'.json'),row)
-        ns=['bwrap','--die-with-parent','--bind','/','/','--dev','/dev','--proc','/proc','--tmpfs',str(canonical),'--bind',str(host),str(canonical),'--chdir','/','--']
+        ns=['bwrap','--unshare-user','--die-with-parent','--bind','/','/','--dev','/dev','--proc','/proc','--tmpfs','/home','--tmpfs',str(canonical),'--bind',str(host),str(canonical),'--chdir','/','--']
         env=dict(os.environ)
         for k in ('GIT_DIR','GIT_WORK_TREE','AP3_DEPLOYMENT','AP3_LANDED_GENERATION','BALOOT_STATE','PYTHONPATH','PYTHONHOME'):env.pop(k,None)
         # Run the REAL shell producers. Only SSH transport is replaced: each

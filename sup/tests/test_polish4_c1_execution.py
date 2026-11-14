@@ -167,6 +167,8 @@ writer_admission_after
         self.assertEqual(run('release','42','khalidWorks',str(os.getpid()),first.stdout.strip()).returncode,0)
         self.assertEqual((state/'claimlock-42/generation').read_text().strip(),second.stdout.strip())
     def test_G010_remote_publication_callback_revalidates_and_releases(self):
+        # Remote callbacks resolve code relative to the central state's home.
+        (self.root/'sup').symlink_to(ROOT/'sup', target_is_directory=True)
         state=self.root/'state';state.mkdir();env=dict(os.environ,BALOOT_STATE=str(state));claim=subprocess.run(['bash',str(ROOT/'sup/claim.sh'),'claim','42','sknana','123','fixture-boot','1'],env=env,capture_output=True,text=True)
         self.assertEqual(claim.returncode,0,claim.stderr)
         ssh=self.root/'ssh';ssh.write_text('#!/bin/bash\nexec /bin/bash -c "$1"\n');ssh.chmod(0o755)

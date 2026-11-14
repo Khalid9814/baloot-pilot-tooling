@@ -89,11 +89,12 @@ class Coverage(unittest.TestCase):
 
     def test_G118_active_keyed_unit_protects_same_run_and_retires_prior_run(self):
         reap = reap_fixture.reap
-        now = time.time(); boot = now-time.monotonic(); start = now-2*86400
+        now = time.time(); uptime = 7*86400; boot = now-uptime; start = now-2*86400
         row = (999999, '/tmp/baloot-runs/private/repo', ['node', '--test', 'fixture'], reap_fixture.UNIT, start)
         def observe(active, since):
             return subprocess.CompletedProcess([], 0, 'ActiveState='+active+'\nInactiveExitTimestampMonotonic='+str(int(since*1e6))+'\n', '')
-        with tempfile.TemporaryDirectory() as td, patch.object(reap, 'LOG', td+'/log'), patch.object(reap, 'CLOG', td+'/cleanup'):
+        with tempfile.TemporaryDirectory() as td, patch.object(reap, 'LOG', td+'/log'), patch.object(reap, 'CLOG', td+'/cleanup'), \
+                patch.object(time, 'monotonic', return_value=uptime):
             for active, since, expected in (('active', max(0, start-boot-1), []), ('active', time.monotonic(), [999999]), ('inactive', 0, [999999])):
                 with patch.object(reap.subprocess, 'run', return_value=observe(active, since)):
                     result = reap.orphans(True, now=now, ps=[row], unit_state=reap.unit_active_since)

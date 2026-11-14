@@ -61,10 +61,13 @@ la_transition_pr 7 MODE
         self.assertFalse((self.root/'archive/ADOPT-PR-7/latest.meta').exists())
 
     def test_G014_failed_transition_leaves_actionable_recovery_before_a_writer(self):
+        original = self.root/'state/evidence-7.md'
+        original.write_text('sealed original evidence')
         p = self.sh(function('la_transition_hold')+'\nla_transition_hold 7\necho WRITER')
         self.assertNotIn('WRITER', p.stdout)
         self.assertIn('admission-transition', (self.root/'state/ESCALATE-7').read_text())
-        self.assertIn('before implementation', (self.root/'state/evidence-7.md').read_text())
+        self.assertIn('before implementation', (self.root/'state/repair-notes-7.md').read_text())
+        self.assertEqual(original.read_text(), 'sealed original evidence')
 
 
 def load_tests(loader, tests, pattern):

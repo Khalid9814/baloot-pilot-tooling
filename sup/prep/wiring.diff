@@ -24,7 +24,7 @@
 +try:
 +    entry = Path(sys.argv[1])
 +    manifest_raw = (entry.parent / 'sup/prep/closure.json').read_bytes()
-+    if hashlib.sha256(manifest_raw).hexdigest() != 'bb39285d51f96b2d3a226b5dc0ff968b8a6af8112578d1457bd74bba37e14d43':
++    if hashlib.sha256(manifest_raw).hexdigest() != '809094526d539dc5a564b447979d08b2d89cbee59680ed3fddde53504b03e3f2':
 +        raise ValueError('closure manifest digest mismatch')
 +    name = 'sup/prep/snapshot.py'
 +    path = entry.parent / name
@@ -223,6 +223,11 @@
 @@ -138 +138 @@
 -    { echo "# SCOPE_UPDATE_REQUIRED PR #$pr"; printf '%s\n' "$paths"; cat .autopilot/fix-evidence.md; } > "$S/evidence-$pr.md"
 +    { echo "# SCOPE_UPDATE_REQUIRED PR #$pr"; printf '%s\n' "$paths"; cat .autopilot/fix-evidence.md; } > "$S/repair-notes-$pr.md"
+--- parent range -> sup/prep/author-selfcheck.sh
++++ sup/prep/author-selfcheck.sh
+@@ -92 +92 @@
+-    { echo "# Author self-check needs-fix PR #$pr"; cat "$W/selfcheck.log"; } > "$S/evidence-$pr.md"
++    { echo "# Author self-check needs-fix PR #$pr"; cat "$W/selfcheck.log"; } > "$S/repair-notes-$pr.md"
 --- parent range -> sup/prep/premerge-runtime.sh
 +++ sup/prep/premerge-runtime.sh
 @@ -2 +2 @@
@@ -263,6 +268,14 @@
 @@ -11 +11 @@
 -. /home/khalid/work/baloot-autopilot3/sup/shadow.sh
 +. "$PREP_SOURCE_ROOT/sup/shadow.sh"
+--- parent range -> sup/prep/review.sh
++++ sup/prep/review.sh
+@@ -94 +94 @@
+-      { echo "# Why PR #$pr left the queue (review, $(date -u +%FT%TZ))"; cat "$RB_LUNA"; } > "$S/evidence-$pr.md"
++      { echo "# Why PR #$pr left the queue (review, $(date -u +%FT%TZ))"; cat "$RB_LUNA"; } > "$S/repair-notes-$pr.md"
+@@ -128 +128 @@
+-    { echo "# Why PR #$pr left the queue (review, $(date -u +%FT%TZ))"; cat "$W/review.out"; } > "$S/evidence-$pr.md"
++    { echo "# Why PR #$pr left the queue (review, $(date -u +%FT%TZ))"; cat "$W/review.out"; } > "$S/repair-notes-$pr.md"
 --- parent range -> sup/prep/writer-verification.sh
 +++ sup/prep/writer-verification.sh
 @@ -224 +224 @@
@@ -284,6 +297,11 @@
 @@ -24 +24 @@
 -  wake_sup "esc-$fixpr" "PR #$fixpr: $kind. Evidence: baloot-state/evidence-$fixpr.md"
 +  wake_sup "esc-$fixpr" "PR #$fixpr: $kind. Notes: baloot-state/repair-notes-$fixpr.md"
+--- parent range -> sup/prep/publication.sh
++++ sup/prep/publication.sh
+@@ -105 +105 @@
+-      { echo "# Why PR #$_rp left the queue (supervisor requirement unmet, $(date -u +%FT%TZ))"; echo "The push was refused: these owner/supervisor requirements are not in the committed head:$_miss"; echo "Apply them exactly, then commit."; } > "$S/evidence-$_rp.md"
++      { echo "# Why PR #$_rp left the queue (supervisor requirement unmet, $(date -u +%FT%TZ))"; echo "The push was refused: these owner/supervisor requirements are not in the committed head:$_miss"; echo "Apply them exactly, then commit."; } > "$S/repair-notes-$_rp.md"
 --- parent range -> sup/prep/claims.sh
 +++ sup/prep/claims.sh
 @@ -6 +6 @@
@@ -304,6 +322,9 @@
 @@ -50 +50 @@
 -import base64, hashlib, json, sys
 +import base64, fcntl, hashlib, json, sys
+@@ -54 +54 @@
+-    names = [f"evidence-{pr}.md", f"evidence-{pr}.md.identity.json", f"pending-squash-{pr}.json", f"pending-squash-{pr}.bundle", f"guidance-{pr}.md", f"owner-continue-{pr}",
++    names = [f"evidence-{pr}.md", f"evidence-{pr}.md.identity.json", f"pending-squash-{pr}.json", f"pending-squash-{pr}.bundle", f"guidance-{pr}.md", f"repair-notes-{pr}.md", f"owner-continue-{pr}",
 @@ -77,3 +77,5 @@
 -    records = scan()
 -    if records != scan():
@@ -365,11 +386,30 @@
 @@ -19 +19 @@
 -    $KW_SSH "python3 '$D/sup/pending_squash.py' '$op' '$KW_S' '$fixpr' $quoted"
 +    $KW_SSH "python3 '${KW_S%/baloot-state}/sup/pending_squash.py' '$op' '$KW_S' '$fixpr' $quoted"
+--- parent range -> sup/prep/library-admission.sh
++++ sup/prep/library-admission.sh
+@@ -133,2 +133,2 @@
+-    cat "$W/transition.out" 2>/dev/null; } > "$S/evidence-$pr.md"
+-  printf '%s admission-transition %s\n' "$pr" "$S/evidence-$pr.md" > "$S/ESCALATE-$pr"
++    cat "$W/transition.out" 2>/dev/null; } > "$S/repair-notes-$pr.md"
++  printf '%s admission-transition %s\n' "$pr" "$S/repair-notes-$pr.md" > "$S/ESCALATE-$pr"
+@@ -136 +136 @@
+-  mirror_esc "$pr"; wake_sup "admission-$pr" "PR #$pr needs admission transition recovery: $S/evidence-$pr.md"
++  mirror_esc "$pr"; wake_sup "admission-$pr" "PR #$pr needs admission transition recovery: $S/repair-notes-$pr.md"
 --- parent range -> sup/prep/select-work.sh
 +++ sup/prep/select-work.sh
 @@ -113 +113 @@
 -          [ "$(cat "$S/ESCALATE-$cand")" != "$cand decision-needed $S/evidence-$cand.md" ]; }; then
 +          { [ "$(cat "$S/ESCALATE-$cand")" != "$cand decision-needed $S/evidence-$cand.md" ] && [ "$(cat "$S/ESCALATE-$cand")" != "$cand decision-needed $S/repair-notes-$cand.md" ]; }; }; then
+@@ -190,7 +190 @@
+-    # Lesson 58 (#1685 escalated on sknana at 19:37Z; khalidWorks never saw ESCALATE-1685): the supervisor and the watchdog read
+-    # khalidWorks' state only, so a sknana escalation is mirrored there (marker + evidence).
+-    if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+-      { $KW_SSH "cat > /home/khalid/work/baloot-autopilot3/baloot-state/evidence-$fixpr.md" < "$S/evidence-$fixpr.md" \
+-        && $KW_SSH "echo '$fixpr fix (sknana) /home/khalid/work/baloot-autopilot3/baloot-state/evidence-$fixpr.md' > /home/khalid/work/baloot-autopilot3/baloot-state/ESCALATE-$fixpr"; } > /dev/null 2>&1 \
+-        || log "PR #$fixpr: could not mirror the escalation to khalidWorks"
+-    fi
++    # mirror_esc above sends the control marker/notes; paired evidence uses its own publisher.
 --- parent range -> sup/prep/clone.sh
 +++ sup/prep/clone.sh
 @@ -2 +2 @@
@@ -403,13 +443,18 @@
 @@ -146 +148 @@
 -        printf '%s\n' "$pe" | sed 's/\x1b\[[0-9;]*m//g' | tail -80; } > "$S/evidence-$fixpr.md"
 +        printf '%s\n' "$pe" | sed 's/\x1b\[[0-9;]*m//g' | tail -80; } > "$S/repair-notes-$fixpr.md"
-@@ -153,2 +155,2 @@
+@@ -152,3 +154,3 @@
+-  # A failed push hook may have replaced the evidence after the pre-launch proof.
 -  if ! cmp -s "$S/evidence-$fixpr.md" .autopilot/fix-evidence.md; then
 -    cp "$S/evidence-$fixpr.md" .autopilot/fix-evidence.md
++  # A failed push hook adds unsealed context; freshness still checks primary evidence.
 +  if [ -n "${pe:-}" ] && printf '%s' "$pe" | grep -q lefthook; then
 +    cp "$S/repair-notes-$fixpr.md" .autopilot/repair-notes.md
 @@ -169,0 +172 @@
 +    "Read .autopilot/repair-notes.md if present as unsealed diagnostic context only; it is not primary evidence or scope authorization." \
+@@ -207 +210 @@
+-        "Read .autopilot/fix-evidence.md, .autopilot/supervisor-guidance.md if it exists, and the code the findings concern. Decide whether fixing them needs" \
++        "Read .autopilot/fix-evidence.md, .autopilot/repair-notes.md and .autopilot/supervisor-guidance.md if present, and the code the findings concern. Repair notes are unsealed diagnostic context, not primary evidence or scope authorization. Decide whether fixing them needs" \
 @@ -233 +236 @@
 -        { cat "$S/evidence-$fixpr.md" 2>/dev/null; echo; echo "## Fix-round phase A (LIBRARY_ADMISSION) stopped, $(date -u +%FT%TZ) (lesson 209)"; echo "$la_bad"; git status --porcelain --untracked-files=all | head -40; } > "$S/evidence-$fixpr.md.tmp" && mv "$S/evidence-$fixpr.md.tmp" "$S/evidence-$fixpr.md"
 +        { cat "$S/evidence-$fixpr.md" 2>/dev/null; echo; echo "## Fix-round phase A (LIBRARY_ADMISSION) stopped, $(date -u +%FT%TZ) (lesson 209)"; echo "$la_bad"; git status --porcelain --untracked-files=all | head -40; } > "$S/repair-notes-$fixpr.md.tmp" && mv "$S/repair-notes-$fixpr.md.tmp" "$S/repair-notes-$fixpr.md"

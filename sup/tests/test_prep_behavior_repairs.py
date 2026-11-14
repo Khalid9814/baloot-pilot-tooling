@@ -104,6 +104,15 @@ python3(){
             output=subprocess.run([sys.executable,str(ROOT/'sup/nochange_preflight.py'),'stale',str(root/'.autopilot/fix-evidence.md'),'--head','a'*40],capture_output=True,text=True)
             self.assertNotEqual(output.returncode,0)
 
+    def test_control_writers_do_not_redirect_to_primary_evidence(self):
+        import re
+        for name in ('repair-existing.sh','repair-exit.sh','repair-rounds.sh','review.sh',
+                     'publication.sh','author-selfcheck.sh','library-admission.sh'):
+            source=(ROOT/'sup/prep'/name).read_text()
+            self.assertIsNone(re.search(r'>+\s*"\$S/evidence-[^" ]+"',source),name)
+        self.assertNotIn('cat > /home/khalid/work/baloot-autopilot3/baloot-state/evidence-',
+                         (ROOT/'sup/prep/select-work.sh').read_text())
+
     def test_behavior_certificate_keeps_original_reconstruction_honest(self):
         result=verify(ROOT);self.assertEqual(result['declare_f'],'HISTORICAL_PASS')
         self.assertGreater(result['behavior_revisions'],0)

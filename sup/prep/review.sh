@@ -91,7 +91,7 @@ prereview() { # pr -> 0 approved, 1 blocked (evidence written), 2 review could n
   if git -C "$W/repo" diff --name-only origin/main...HEAD 2>/dev/null | grep -qiE '(^|/)(verify-[^/]*|[^/]*verifier[^/]*|[^/]*validator[^/]*|move-identity/[^/]*|[^/]*fixture-isolation[^/]*|[^/]*guard[^/]*|[^/]*gate[^/]*|[^/]*evidence[^/]*|[^/]*queue[^/]*|[^/]*lock[^/]*|[^/]*admission[^/]*)\.(m?js|ts|sh|py|dart)$|^(AGENTS\.md|CLAUDE\.md|\.codex/|docs/agents/)'; then
     c21_review "$pr" "$review_head" || return 2
     if grep -qE '^P[01] ' "$RB_LUNA"; then
-      { echo "# Why PR #$pr left the queue (review, $(date -u +%FT%TZ))"; cat "$RB_LUNA"; } > "$S/evidence-$pr.md"
+      { echo "# Why PR #$pr left the queue (review, $(date -u +%FT%TZ))"; cat "$RB_LUNA"; } > "$S/repair-notes-$pr.md"
       rb_block "$pr" "$RB_LUNA"; return 1
     fi
   fi
@@ -125,7 +125,7 @@ $(head -c 6000 "$W/review.out")" > /dev/null || return 2
     log "PR #$pr pre-review approved"; return 0
   fi
   if [ "$v" = "VERDICT: BLOCK" ]; then
-    { echo "# Why PR #$pr left the queue (review, $(date -u +%FT%TZ))"; cat "$W/review.out"; } > "$S/evidence-$pr.md"
+    { echo "# Why PR #$pr left the queue (review, $(date -u +%FT%TZ))"; cat "$W/review.out"; } > "$S/repair-notes-$pr.md"
     { git -C "$W/repo" rev-parse HEAD; cat "$W/review.out"; } > "$S/last-block-$pr.md"
     rb_block "$pr" "$W/review.out"  # lesson 204: no fix round until the cloud auto-review and the bot reported on this head (max 40 min)
     lease_publish gh pr comment "$pr" -R "$R" --body "Codex autopilot pre-review:

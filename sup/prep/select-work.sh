@@ -187,13 +187,7 @@ if [ -n "$fixpr" ] && [ -z "${WRITER_RECOVERY:-}" ] && [ "${EVIDENCE_RETIRED:-0}
   if [ -z "${_continued:-}" ] && [ -z "$SELFTRIAGE" ] && [ "$cnt" -ge 3 ] && [ -z "$_gfresh" ] && [ -z "$_infra_only" ] && ! head -1 "$S/evidence-$fixpr.md" 2>/dev/null | grep -q '(conflicts'; then
     gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
     echo "$fixpr fix $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
-    # Lesson 58 (#1685 escalated on sknana at 19:37Z; khalidWorks never saw ESCALATE-1685): the supervisor and the watchdog read
-    # khalidWorks' state only, so a sknana escalation is mirrored there (marker + evidence).
-    if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-      { $KW_SSH "cat > /home/khalid/work/baloot-autopilot3/baloot-state/evidence-$fixpr.md" < "$S/evidence-$fixpr.md" \
-        && $KW_SSH "echo '$fixpr fix (sknana) /home/khalid/work/baloot-autopilot3/baloot-state/evidence-$fixpr.md' > /home/khalid/work/baloot-autopilot3/baloot-state/ESCALATE-$fixpr"; } > /dev/null 2>&1 \
-        || log "PR #$fixpr: could not mirror the escalation to khalidWorks"
-    fi
+    # mirror_esc above sends the control marker/notes; paired evidence uses its own publisher.
     log "PR #$fixpr escalated to supervisor after $cnt fix rounds"
     # Owner 2026-11-08: wake the supervisor session directly instead of waiting for its next watch (no-op without supervisor-session)
     wake_sup "esc-$fixpr" "PR #$fixpr ESCALATED after $cnt fix rounds on ${BALOOT_HOST:-khalidWorks}. Evidence: baloot-state/evidence-$fixpr.md; handle ESCALATE-$fixpr."

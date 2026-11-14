@@ -130,10 +130,10 @@ la_transition_hold() { # Failed adoption/legacy migration needs a repairable, pe
   local pr=$1
   { echo "# PR #$pr admission transition failed before implementation"
     echo "Inspect $W/transition.out and the archive/mapping; source work has not been authorized."
-    cat "$W/transition.out" 2>/dev/null; } > "$S/evidence-$pr.md"
-  printf '%s admission-transition %s\n' "$pr" "$S/evidence-$pr.md" > "$S/ESCALATE-$pr"
+    cat "$W/transition.out" 2>/dev/null; } > "$S/repair-notes-$pr.md"
+  printf '%s admission-transition %s\n' "$pr" "$S/repair-notes-$pr.md" > "$S/ESCALATE-$pr"
   gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
-  mirror_esc "$pr"; wake_sup "admission-$pr" "PR #$pr needs admission transition recovery: $S/evidence-$pr.md"
+  mirror_esc "$pr"; wake_sup "admission-$pr" "PR #$pr needs admission transition recovery: $S/repair-notes-$pr.md"
   log "PR #$pr: admission transition held for recovery; no implementation writer"
   exit 0
 }

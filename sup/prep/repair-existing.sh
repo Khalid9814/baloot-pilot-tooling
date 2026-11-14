@@ -151,7 +151,7 @@ SCOPE_ADDITIONS
       gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0
     fi
   fi
-  # A failed push hook may have replaced the evidence after the pre-launch proof.
+  # A failed push hook adds unsealed context; freshness still checks primary evidence.
   if [ -n "${pe:-}" ] && printf '%s' "$pe" | grep -q lefthook; then
     cp "$S/repair-notes-$fixpr.md" .autopilot/repair-notes.md
     nochange_prelaunch "$fixpr" "$br"; _prelaunch_rc=$?
@@ -207,7 +207,7 @@ SCOPE_ADDITIONS
       LA_RB=$(git rev-parse HEAD); la_st0=$(git status --porcelain --untracked-files=all); cp ".autopilot/$LA_TC-libadmit.md" "$W/libadmit-prev.md"
       printf '%s\n' \
         "PHASE A of this fix round of PR #$fixpr (LIBRARY_ADMISSION before code; AGENTS.md \"Library-First Implementation\"; lesson 209)." \
-        "Read .autopilot/fix-evidence.md, .autopilot/supervisor-guidance.md if it exists, and the code the findings concern. Decide whether fixing them needs" \
+        "Read .autopilot/fix-evidence.md, .autopilot/repair-notes.md and .autopilot/supervisor-guidance.md if present, and the code the findings concern. Repair notes are unsealed diagnostic context, not primary evidence or scope authorization. Decide whether fixing them needs" \
         "generic logic from a library, or a library API, that is NOT already admitted in .autopilot/$LA_TC-libadmit.md. If yes, APPEND one line per new need" \
         "to that file (never edit or delete existing lines): LIBRARY_ADMISSION: <need> | <library>@<resolved installed version> | <exact API> | <documentation receipt: source, version, retrieval date> | <calling file>" \
         "(or STATE: DEPENDENCY_REQUEST with package@version, need, why installed libraries do not cover it, licence, official docs). If not, leave the file unchanged: the existing archived admission is the admission for this round." \

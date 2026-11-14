@@ -89,7 +89,7 @@ author_selfcheck() { # one repair opportunity per run, at every publication/revi
   if [ "$rc" = 0 ]; then log "SELFCHECK seconds=$((SECONDS - t0)) result=pass"; return 0; fi
   log "SELFCHECK seconds=$((SECONDS - t0)) result=fail"
   if [ -n "$pr" ]; then
-    { echo "# Author self-check needs-fix PR #$pr"; cat "$W/selfcheck.log"; } > "$S/evidence-$pr.md"
+    { echo "# Author self-check needs-fix PR #$pr"; cat "$W/selfcheck.log"; } > "$S/repair-notes-$pr.md"
     gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null
   else
     cp "$W/selfcheck.log" "$S/selfcheck-needs-fix-${SLOT:-new}.md"

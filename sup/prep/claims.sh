@@ -51,7 +51,7 @@ import base64, fcntl, hashlib, json, sys
 from pathlib import Path
 root, pr = Path(sys.argv[1]), sys.argv[2]
 def scan():
-    names = [f"evidence-{pr}.md", f"evidence-{pr}.md.identity.json", f"pending-squash-{pr}.json", f"pending-squash-{pr}.bundle", f"guidance-{pr}.md", f"owner-continue-{pr}",
+    names = [f"evidence-{pr}.md", f"evidence-{pr}.md.identity.json", f"pending-squash-{pr}.json", f"pending-squash-{pr}.bundle", f"guidance-{pr}.md", f"repair-notes-{pr}.md", f"owner-continue-{pr}",
              f"fixcount-{pr}", f"github-ci-only-{pr}", "fix-round-limit",
              f"ESCALATE-{pr}"]
     names += sorted(p.name for p in root.glob(f"guidance-used-{pr}-*.md"))

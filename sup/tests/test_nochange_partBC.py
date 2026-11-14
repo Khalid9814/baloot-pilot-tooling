@@ -219,7 +219,10 @@ gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/p
         self.assertIn('SCOPE_UPDATE_REQUIRED', self.prelaunch())
 
     def selfcheck(self, extra=''):
-        return self.run_shell('if author_selfcheck 42; then echo handover >> "$W/events"; else echo needs-fix >> "$W/events"; fi', extra)
+        before=self.ev.read_bytes()
+        result=self.run_shell('if author_selfcheck 42; then echo handover >> "$W/events"; else echo needs-fix >> "$W/events"; fi', extra)
+        self.assertEqual(self.ev.read_bytes(),before)
+        return result
 
     def test_selfcheck_pass(self):
         events = self.selfcheck()
@@ -243,7 +246,7 @@ gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/p
         self.assertEqual(events.count('repair\n'), 1)
         self.assertIn('result=fail', events)
         self.assertNotIn('handover', events)
-        self.assertIn('file-size', self.ev.read_text())
+        self.assertIn('file-size', (self.w/'state/repair-notes-42.md').read_text())
 
     def test_missing_budget_script_stops(self):
         self.write('package.json', '{"scripts":{}}')
@@ -275,14 +278,14 @@ gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/p
         events = self.selfcheck('codex_run() { :; }')
         self.assertIn('result=fail', events)
         self.assertNotIn('handover', events)
-        self.assertIn('no authoritative admission entries', self.ev.read_text())
+        self.assertIn('no authoritative admission entries', (self.w/'state/repair-notes-42.md').read_text())
 
     def test_selfcheck_outside_expected_paths_stops(self):
         self.write('other.js', 'const other = 2;\n')
         self.git('add', '.')
         self.git('commit', '-qm', 'outside scope')
         self.assertIn('result=fail', self.selfcheck('codex_run() { :; }'))
-        self.assertIn('other.js', self.ev.read_text())
+        self.assertIn('other.js', (self.w/'state/repair-notes-42.md').read_text())
 
     def test_selfcheck_discovers_and_runs_pinned_test(self):
         # F073: self-check delegates pins to the shared base-qualified gate.
@@ -290,7 +293,7 @@ gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/p
         self.write('scripts/check.test.mjs', (self.repo / 'scripts/check.test.mjs').read_text() + '\n// tool.mjs\n')
         events = self.selfcheck('publication_gate() { gate_pinned_tests origin/main | while read -r pin; do node --test --test-reporter=tap "$pin" || return 1; done; }; codex_run() { echo repair >> "$W/events"; }')
         self.assertIn('result=fail', events)
-        self.assertIn('known main assertion', self.ev.read_text())
+        self.assertIn('known main assertion', (self.w/'state/repair-notes-42.md').read_text())
 
     def test_owner_escalation_after_two_nochange_rounds(self):
         events = self.run_shell('nochange_record_round 42 fix; nochange_record_round 42 fix')
@@ -367,7 +370,7 @@ gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/p
         self.write('other.js', 'changed outside original scope\n')
         events = self.selfcheck('codex_run() { :; }')
         self.assertIn('result=fail', events)
-        self.assertIn('other.js', self.ev.read_text())
+        self.assertIn('other.js', (self.w/'state/repair-notes-42.md').read_text())
 
     def test_signature_regate_does_not_run_gate_repair_agent(self):
         events = self.run_shell('nochange_regate 42',

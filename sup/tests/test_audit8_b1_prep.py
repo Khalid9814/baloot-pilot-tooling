@@ -191,6 +191,7 @@ class AuthoritativeRefresh(PrepFixture):
         remote = self.root / 'remote'
         remote.mkdir()
         (remote / 'evidence-42.md').write_text('authoritative\n')
+        (remote / 'repair-notes-42.md').write_text('unsealed diagnostic\n')
         (self.root / 'state/evidence-42.md').write_text('old local\n')
         os.utime(self.root / 'state/evidence-42.md', (1, 1))
         if newer:
@@ -210,6 +211,7 @@ transport() { TRANSPORT; }
         proc = self.refresh()
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual((self.root / 'state/evidence-42.md').read_text(), 'authoritative\n')
+        self.assertEqual((self.root / 'state/repair-notes-42.md').read_text(), 'unsealed diagnostic\n')
         self.assertFalse((self.root / 'state/owner-continue-42').exists())
 
     def test_F038_newer_unsynced_local_evidence_requires_reconciliation(self):

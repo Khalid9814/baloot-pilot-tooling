@@ -34,7 +34,8 @@ fi
   echo "the code the packet touches. Report required file changes under repository rules (CI consumers for new tests,"
   echo "registered workflows, pinning tests, size budgets, contract indexes, generated files, README gate)."
   echo 'Return ONLY one JSON object, without fences, preamble, verdict or extra fields:'
-  echo '{"version":1,"findings":[{"path":"repository/relative/file","action":"CHANGE","required_change":true,"rule":{"path":"AGENTS.md","line":1,"quote":"Exact full line(s) from the rule, starting at this 1-based line"},"reason":"Why this rule requires changing this file for this packet"}],"notes":["Other observations"]}'
+  echo '{"version":2,"complete":true,"blockers":[],"findings":[{"path":"repository/relative/file","action":"CHANGE","required_change":true,"rule":{"path":"AGENTS.md","line":1,"quote":"Exact full line(s) from the rule, starting at this 1-based line"},"reason":"Why this rule requires changing this file for this packet"}],"notes":["Other observations"]}'
+  echo 'complete must be a JSON boolean. Set it true only after inspecting every required input and reference-census member. If any input cannot be read or inspection is unfinished, set complete=false and list the reasons in blockers. Never hide an inspection blocker in notes. Empty findings alone do not mean inspection completed.'
   echo 'Use empty arrays when appropriate. Every finding must have exactly those five fields; rule may be null.'
   echo 'action is CHANGE, READ or NONE. required_change is a JSON boolean: true only for a mandatory repository-rule change.'
   echo 'A scope gap can ONLY be an exact repository-relative file outside EXPECTED_FILES that a cited repository rule requires to CHANGE.'

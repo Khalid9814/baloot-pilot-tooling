@@ -94,9 +94,11 @@ checks exact bold scope, visible malformed-scope quarantine and actual overlap.
 Normal admission consumes the unchanged agreed packet and real dry-run bytes.
 
 Packet admission receipts use `packet_receipt.py` for both writers and all queue,
-plan and handoff readers. Version 1 JSON binds the packet hash, measured and
+plan and handoff readers. Version 2 JSON binds the packet hash, measured and
 reviewed bases, complete structured scope report and its canonical SHA-256, or
-explicit supervisor-acceptance provenance. Historical unbound marker receipts
+explicit supervisor-acceptance provenance. A reviewed report must explicitly
+attest `complete: true` with an empty `blockers` array; an empty findings list
+alone cannot authorize admission. Version 1 and historical unbound receipts
 need a fresh dry-run or explicit acceptance; they never authorize admission.
 Malformed queue packets remain in place and cannot launch a writer. The chooser
 isolates them, retains their bytes under `queue-quarantine`, publishes a precise

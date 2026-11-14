@@ -66,9 +66,11 @@ def canonical(rows):
 
 def classify(raw, packet, repository):
     model = json.loads(raw, object_pairs_hook=unique_object, parse_constant=invalid_constant)
-    record(model, ('version', 'findings', 'notes'), 'response')
-    if type(model['version']) is not int or model['version'] != 1:
+    record(model, ('version', 'complete', 'blockers', 'findings', 'notes'), 'response')
+    if type(model['version']) is not int or model['version'] != 2:
         raise ValueError('unsupported response version')
+    if model['complete'] is not True or model['blockers'] != []:
+        raise ValueError('scope inspection incomplete or blocked; no admission verdict')
     if not isinstance(model['findings'], list) or not isinstance(model['notes'], list):
         raise ValueError('findings and notes must be arrays')
     if not all(isinstance(note, str) and note.strip() for note in model['notes']):
@@ -109,7 +111,7 @@ def classify(raw, packet, repository):
             continue
         notes.append(dict(reason=why, finding=finding))
     gaps = canonical(gaps)
-    return dict(version=1, verdict='SCOPE_GAPS' if gaps else 'SCOPE_OK',
+    return dict(version=2, complete=model['complete'], blockers=model['blockers'], verdict='SCOPE_GAPS' if gaps else 'SCOPE_OK',
                 expected_files=sorted(expected), gaps=gaps, notes=canonical(notes))
 
 

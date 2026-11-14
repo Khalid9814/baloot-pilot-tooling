@@ -24,7 +24,7 @@ def finding(path='scripts/check.py', **changes):
 
 
 def response(*findings, notes=None):
-    return json.dumps(dict(version=1, findings=list(findings), notes=notes or []))
+    return json.dumps(dict(version=2, complete=True, blockers=[], findings=list(findings), notes=notes or []))
 
 
 class Classification(unittest.TestCase):
@@ -106,8 +106,8 @@ class Classification(unittest.TestCase):
                    response() + '\ntrailing prose', '[]', '{}',
                    '{"version":1,"version":1,"findings":[],"notes":[]}',
                    '{"version":NaN,"findings":[],"notes":[]}',
-                   response().replace('"version": 1', '"version": true')]
-        for key, value in (('version', 2), ('findings', {}), ('notes', [None]), ('verdict', 'SCOPE_OK')):
+                   response().replace('"version": 2', '"version": true')]
+        for key, value in (('version', 1), ('findings', {}), ('notes', [None]), ('verdict', 'SCOPE_OK')):
             invalid.append(json.dumps(dict(good, **{key: value})))
         for key, value in (('path', None), ('action', 'WRITE'), ('required_change', 'true'),
                            ('reason', ''), ('extra', 'ignored?')):
@@ -251,6 +251,17 @@ fi
         self.assertEqual(calls, 2)
         self.assertFalse(receipts)
         self.assertFalse(reports)
+
+    def test_incomplete_or_blocked_inspection_never_publishes_admission(self):
+        for changes in ({'complete': False}, {'blockers': ['Cannot read repository rules']}):
+            with self.subTest(changes=changes):
+                raw = json.dumps(dict(json.loads(response()), **changes))
+                result, receipts, reports, calls = self.run_dryrun([raw])
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertEqual(calls, 2)
+                self.assertIn('DRYRUN_INFRA_ERROR', result.stderr)
+                self.assertFalse(receipts)
+                self.assertFalse(reports)
 
     def test_tool_failure_is_infrastructure_even_with_valid_model_output(self):
         result, receipts, reports, calls = self.run_dryrun([response()], tool_rc=9)

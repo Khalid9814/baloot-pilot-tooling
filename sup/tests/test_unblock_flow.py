@@ -116,7 +116,7 @@ class Receipts(unittest.TestCase):
                   json.dumps(dict(self.row,report_sha256='b'*64)),json.dumps(dict(self.row,reviewed_base=None)),
                   json.dumps(dict(self.row,report=None,report_sha256=None)),
                   json.dumps(dict(self.row,override={'kind':'supervisor-acceptance'})),
-                  json.dumps(self.row).replace('"version": 1','"version": 1, "version": 1',1)]
+                  json.dumps(self.row).replace('"version": 2','"version": 2, "version": 2',1)]
         for raw in variants:
             with self.subTest(raw=raw):
                 self.path.write_text(raw)

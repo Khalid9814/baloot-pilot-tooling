@@ -298,7 +298,7 @@ else exec /usr/bin/git "${original[@]}"; fi
     def dry_run(self,packet):
         # Only the external OS/model launch is scheduled. The actual shell
         # producer does git checkout, census, classification and receipt writes.
-        response=self.work/'scope-response.json';response.write_text(json.dumps(dict(version=1,findings=[],notes=[])))
+        response=self.work/'scope-response.json';response.write_text(json.dumps(dict(version=2,complete=True,blockers=[],findings=[],notes=[])))
         timeout=self.bin/'timeout'
         timeout.write_text('''#!/usr/bin/python3
 import os,subprocess,sys

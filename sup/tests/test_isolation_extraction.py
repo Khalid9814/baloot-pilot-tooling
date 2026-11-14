@@ -8,6 +8,10 @@ from sup.tests.test_plan_enforcement import PN,SUP
 
 
 class IsolationExtraction(unittest.TestCase):
+    def test_evidence_constants_remain_on_public_fixture(self):
+        self.assertIn('openat(',fixture.EvidenceTests.PIPE_REOPEN)
+        self.assertIn('+++ exited with 0 +++',fixture.EvidenceTests.EXITING_THREAD)
+
     def test_launcher_function_and_existing_test_bodies_are_preserved(self):
         root=Path(__file__).resolve().parents[2]
         self.assertEqual(functions(root,'sup/isolate.py','sup/isolate_parts/extraction.json'),17)

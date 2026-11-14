@@ -313,7 +313,8 @@
         "git",
         "install",
         "setUp"
-      ]
+      ],
+      "class_fields": []
     }
   ]
 }

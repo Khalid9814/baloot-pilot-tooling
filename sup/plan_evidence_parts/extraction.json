@@ -282,7 +282,8 @@
       "retained": [
         "__init__",
         "merged_binding"
-      ]
+      ],
+      "class_fields": []
     }
   ]
 }

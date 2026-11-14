@@ -21,7 +21,7 @@ class Census(unittest.TestCase):
             (pilot/'sup/isolate.py').write_text('''import os,sys
 from pathlib import Path
 Path(os.environ['PROMPT']).write_text(sys.stdin.read())
-Path(sys.argv[sys.argv.index('-o')+1]).write_text('{"version":1,"findings":[],"notes":["all references checked"]}')
+Path(sys.argv[sys.argv.index('-o')+1]).write_text('{"version":2,"complete":true,"blockers":[],"findings":[],"notes":["all references checked"]}')
 ''')
             def git(*args):return subprocess.run(['git','-C',str(repo),*args],check=True,capture_output=True)
             git('init','-q');(repo/'package.json').write_text('{}');(repo/'scripts').mkdir();(repo/'AGENTS.md').write_text('package.json consumer\n')

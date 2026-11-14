@@ -33,7 +33,7 @@ sys.exit(int(os.environ['TOOL_RC']))
             script=(ROOT/'sup/packet-dryrun.sh').read_text().replace('/home/khalid/work/baloot-autopilot3',str(p/'pilot')).replace('/home/khalid/work/baloot-platform',str(p/'base'))
             if configured_roots: script=(ROOT/'sup/packet-dryrun.sh').read_text()
             (p/'dryrun.sh').write_text(script)
-            if verdict is None: verdict=json.dumps(dict(version=1,findings=[],notes=['checked']))
+            if verdict is None: verdict=json.dumps(dict(version=2,complete=True,blockers=[],findings=[],notes=['checked']))
             env=dict(os.environ,PATH=str(p/'bin')+':'+os.environ['PATH'],VERDICT=verdict,TOOL_RC=str(rc),MUTATE=str(int(mutate)),PACKET=str(p/'packet'))
             state=p/'pilot/baloot-state'
             # selftest.sh exports its own state root. This fixture must select

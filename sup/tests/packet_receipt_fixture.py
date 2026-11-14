@@ -14,7 +14,7 @@ def write_receipt(state, packet, packet_hash=None):
     target=Path(state)/'packet-ok'/packet_hash
     target.parent.mkdir(parents=True,exist_ok=True)
     paths,bad=parse_expected(text.splitlines())
-    report=dict(version=1,verdict='SCOPE_OK',expected_files=sorted(paths or []),gaps=[],notes=[])
+    report=dict(version=2,complete=True,blockers=[],verdict='SCOPE_OK',expected_files=sorted(paths or []),gaps=[],notes=[])
     try:raw=encode(packet_hash,text,'2026-11-12T00:00:00Z',report,'a'*40)
     except ValueError:
         # Invalid packet fixtures exercise a rejection before receipt admission.

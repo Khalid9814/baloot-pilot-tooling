@@ -44,7 +44,7 @@ def validate(row, packet_hash, text):
         raise ValueError('invalid packet hash')
     if (not isinstance(row, dict) or set(row) != {'version','packet_sha256','base','reviewed_base','issued_at',
                                                'verdict','complete','report','report_sha256','override'} or
-        type(row['version']) is not int or row['version'] != 1 or row['packet_sha256'] != packet_hash or
+        type(row['version']) is not int or row['version'] != 2 or row['packet_sha256'] != packet_hash or
         row['base'] != measured_base(text) or row['verdict'] != 'SCOPE_OK' or row['complete'] is not True):
         raise ValueError('receipt version, packet, base or completeness mismatch')
     datetime.strptime(row['issued_at'], '%Y-%m-%dT%H:%M:%SZ')
@@ -60,8 +60,9 @@ def validate(row, packet_hash, text):
     else:
         report = row['report']
         if (not isinstance(row['reviewed_base'], str) or not re.fullmatch('[0-9a-f]{40}', row['reviewed_base']) or
-            not isinstance(report, dict) or set(report) != {'version','verdict','expected_files','gaps','notes'} or
-            type(report['version']) is not int or report['version'] != 1 or report['verdict'] != 'SCOPE_OK' or
+            not isinstance(report, dict) or set(report) != {'version','complete','blockers','verdict','expected_files','gaps','notes'} or
+            type(report['version']) is not int or report['version'] != 2 or report['verdict'] != 'SCOPE_OK' or
+            report['complete'] is not True or report['blockers'] != [] or
             report['gaps'] != [] or not isinstance(report['notes'], list) or
             report['expected_files'] != sorted(paths) or row['report_sha256'] != digest(canonical(report))):
             raise ValueError('reviewed report identity, scope or verdict mismatch')
@@ -69,8 +70,9 @@ def validate(row, packet_hash, text):
 
 
 def encode(packet_hash, text, issued_at, report=None, reviewed_base=None, reason=None):
-    row = dict(version=1, packet_sha256=packet_hash, base=measured_base(text), reviewed_base=reviewed_base,
-               issued_at=issued_at, verdict='SCOPE_OK', complete=True, report=report,
+    complete = report.get('complete') if isinstance(report, dict) else reason is not None
+    row = dict(version=2, packet_sha256=packet_hash, base=measured_base(text), reviewed_base=reviewed_base,
+               issued_at=issued_at, verdict='SCOPE_OK', complete=complete, report=report,
                report_sha256=digest(canonical(report)) if report is not None else None,
                override=dict(kind='supervisor-acceptance', reason=reason) if reason is not None else None)
     validate(row, packet_hash, text)

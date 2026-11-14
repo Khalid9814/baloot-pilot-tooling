@@ -5,9 +5,12 @@ service paths and exit contracts. Its one retained owner-grant function serves t
 consumer; its explicit ordered stages live in
 [`sup/prep/`](sup/prep/README.md); start there for preparation changes.
 
-The other existing entries retain their paths. Their structural migrations are
-S2–S12 in the repair12 agreement; no universal size-compliance claim is made by
-S1. Existing Python libraries remain under `sup/` until their assigned split.
+The other existing entries retain their paths. S8 has also landed: the cloud
+review entry delegates to `sup/cloud_review/` (PR #30). The remaining structural
+migrations are S2–S7 and S9–S12 in the repair12 agreement; neither S1 nor S8
+claims universal size compliance. See [the execution roadmap](ROADMAP.md) for
+the owner-approved delivery sequence and evidence requirements. Existing Python
+libraries remain under `sup/` until their assigned split.
 Tests remain flat at `sup/tests/test_*.py`; shared fixtures live in
 `sup/tests/support/` and have no discovered test methods. E2E remains one
 connected scenario at `sup/tests/e2e/run.sh`.

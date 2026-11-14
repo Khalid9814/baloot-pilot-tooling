@@ -13,9 +13,12 @@ migrations are S2–S7 and S9–S12 in the repair12 agreement; delivery 2 implem
 the S2 follow-up but remains subject to its qualification gate. Neither S1 nor S8
 claims universal size compliance. See [the execution roadmap](ROADMAP.md) for
 the owner-approved delivery sequence and evidence requirements. Existing Python
-libraries remain under `sup/` until their assigned split.
+libraries remain under `sup/` until their assigned split. Delivery 3 retains
+`sup/owner_telegram.py` as the public entry while composing method domains in
+`sup/owner_telegram_parts/`. Its `Telegram` fixture retains discovery IDs while
+test bodies reside in non-TestCase mixins under `sup/tests/support/owner_telegram/`.
 Tests remain flat at `sup/tests/test_*.py`; shared fixtures live in
-`sup/tests/support/` and have no discovered test methods. E2E remains one
+`sup/tests/support/` and have no independently discovered cases. E2E remains one
 connected scenario at `sup/tests/e2e/run.sh`.
 
 Maintained verification:

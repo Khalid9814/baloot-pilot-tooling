@@ -1,0 +1,52 @@
+"""Bridge: state methods; dependencies resolve through the public entry."""
+
+
+class StateMethods:
+    def audit(self, event, **fields):
+        # Deliberately omit raw exceptions, request/response bodies, URLs and config values.
+        path = self.state/'owner-telegram.audit.jsonl'
+        fd = self._owner_api.os.open(path, self._owner_api.os.O_APPEND | self._owner_api.os.O_CREAT | self._owner_api.os.O_WRONLY | self._owner_api.os.O_NOFOLLOW, 0o600)
+        with self._owner_api.os.fdopen(fd, 'a') as f:
+            f.write(self._owner_api.json.dumps(dict(event=event, **fields), sort_keys=True)+'\n'); f.flush(); self._owner_api.os.fsync(f.fileno())
+
+    def connect(self):
+        try: token, self.chat = self._owner_api.config(self.config_path)
+        except self._owner_api.Refused:
+            self.audit('refused', reason='config'); raise
+        self.transport = self.injected_transport if self.injected_transport is not None else self._owner_api.Transport(token)
+
+    def load(self):
+        if self.store.is_symlink(): raise self._owner_api.Refused('symlinked owner Telegram state')
+        return self._owner_api.json.loads(self.store.read_bytes()) if self.store.exists() else dict(offset=0, questions={})
+
+    def save(self, data):
+        target = getattr(self.operation, 'target', None)
+        if target:
+            # A worker owns exactly one row. Intake owns offsets/acks and ask()
+            # owns new questions; merge against their latest durable snapshot.
+            section, key = target
+            with self._owner_api.locked(self.state/'.owner-telegram.lock'):
+                latest = self.load()
+                latest.setdefault(section, {})[key] = data[section][key]
+                latest['callback_acks'] = list(dict.fromkeys(
+                    latest.get('callback_acks', [])+data.get('callback_acks', [])))
+                self._owner_api.atomic(self.store, self._owner_api.json.dumps(latest, ensure_ascii=False, sort_keys=True).encode())
+        else:
+            self._owner_api.atomic(self.store, self._owner_api.json.dumps(data, ensure_ascii=False, sort_keys=True).encode())
+
+    def call(self, method, payload, attempts=4):
+        for attempt in range(attempts):
+            try: return self.transport(method, payload)
+            except self._owner_api.HTTPFailure as e:
+                if method == 'editMessageText' and e.not_modified:
+                    self.audit('edit-already-current'); return True
+                transient = e.status == 429 or 500 <= e.status <= 599
+                self.audit('http-failure', method=method, status=e.status)
+                if not transient or attempt == attempts-1: raise self._owner_api.Refused('Telegram HTTP request refused') from None
+                delay = e.retry_after if type(e.retry_after) in (int, float) and e.retry_after > 0 else 2**attempt
+                # Respect retry_after without one uninterruptible long sleep.
+                while delay > 0:
+                    chunk = min(30, delay); self.sleep(chunk); delay -= chunk
+            except Exception:
+                self.audit('transport-failure', method=method)
+                raise self._owner_api.Refused('Telegram transport outcome unknown') from None

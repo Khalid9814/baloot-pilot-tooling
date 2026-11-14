@@ -1,0 +1,49 @@
+"""Static S3 certificate: moved methods reverse to exact original source bytes."""
+import ast
+import builtins
+import hashlib
+import json
+from pathlib import Path
+import symtable
+
+
+def verify(root):
+    root=Path(root)
+    certificate=json.loads((root/'sup/owner_telegram_parts/extraction.json').read_bytes())
+    counts={}
+    for unit in certificate['units']:
+        entry=(root/unit['path']).read_bytes()
+        if hashlib.sha256(entry).hexdigest()!=unit['entry_sha256']:
+            raise ValueError('changed public entry: '+unit['path'])
+        tree=ast.parse(entry)
+        cls=next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name==unit['class_name'])
+        retained={n.name for n in cls.body if isinstance(n,ast.FunctionDef)}
+        if retained!=set(unit['retained']):raise ValueError('retained methods differ')
+        expected={r['name']:r for r in unit['methods']}
+        if len(expected)!=len(unit['methods']):raise ValueError('duplicate method certificate')
+        seen=set()
+        for name in sorted({r['module'] for r in unit['methods']}):
+            path=root/name;raw=path.read_bytes();lines=raw.splitlines(keepends=True)
+            module=ast.parse(raw)
+            mixin=next(n for n in module.body if isinstance(n,ast.ClassDef))
+            if mixin.name not in {n.id for n in cls.bases if isinstance(n,ast.Name)}:
+                raise ValueError('unwired mixin: '+name)
+            for method in mixin.body:
+                if not isinstance(method,ast.FunctionDef):raise ValueError('unexpected mixin body')
+                if method.name in seen or method.name not in expected:raise ValueError('unexpected method')
+                seen.add(method.name);row=expected[method.name]
+                if row['module']!=name:raise ValueError('method domain mismatch')
+                content=b''.join(lines[method.lineno-1:method.end_lineno])
+                original=content.replace(('self.'+unit['api_name']+'.').encode(),b'')
+                if hashlib.sha256(original).hexdigest()!=row['sha256']:
+                    raise ValueError('moved method bytes differ: '+method.name)
+            def check_globals(table):
+                for symbol in table.get_symbols():
+                    if (table.get_type()=='function' and symbol.is_global() and symbol.is_referenced()
+                            and symbol.get_name() not in dir(builtins)):
+                        raise ValueError('unbound moved dependency: '+symbol.get_name())
+                for child in table.get_children():check_globals(child)
+            check_globals(symtable.symtable(raw.decode(),name,'exec'))
+        if seen!=set(expected):raise ValueError('missing moved methods')
+        counts[unit['class_name']]=len(seen)+len(retained)
+    return counts

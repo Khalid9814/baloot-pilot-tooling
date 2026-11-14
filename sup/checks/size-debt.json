@@ -25,11 +25,6 @@
     "count": 1256
   },
   {
-    "path": "sup/owner_telegram.py",
-    "base_blob": "c5c610edbe7ef7250a79fdced2dad3301460df5a",
-    "count": 1342
-  },
-  {
     "path": "sup/plan-next.py",
     "base_blob": "5a2517a3db51b197a39445e908c3e7b8b9627a7a",
     "count": 1175
@@ -63,11 +58,6 @@
     "path": "sup/tests/test_landing.py",
     "base_blob": "ee7b9718eaa050e4ee44fb48e2f69b703b7ec9b7",
     "count": 875
-  },
-  {
-    "path": "sup/tests/test_owner_telegram.py",
-    "base_blob": "7cd8b9f40377e419978c380aded35d9382bbcb1e",
-    "count": 1699
   },
   {
     "path": "sup/tests/test_plan_enforcement.py",

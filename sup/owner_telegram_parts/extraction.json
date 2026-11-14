@@ -1,0 +1,909 @@
+{
+  "parent_commit": "6105b7011e68a6400ff0839aa72fa0e7d79a85ad",
+  "units": [
+    {
+      "path": "sup/owner_telegram.py",
+      "class_name": "Bridge",
+      "api_name": "_owner_api",
+      "parent_sha256": "fc886dbeb7fb9ebb69235e534e9dfc05716cc640fd23fb71e8a21f2220319a81",
+      "entry_sha256": "d431d25d30e0de4c23f7840fc5d4eb53a7f1c67dd0aaa3e2cfe5d5436aa2bcc1",
+      "methods": [
+        {
+          "name": "audit",
+          "module": "sup/owner_telegram_parts/state.py",
+          "sha256": "a71ddf0df3c0b3c9a07fe22dd790aef98b8d0ea444b2bee5183a61c900343457",
+          "ast_sha256": "50091b62884d445e4418377ed91500afe24276cb404dc0d6195da30cb8cf17e5"
+        },
+        {
+          "name": "connect",
+          "module": "sup/owner_telegram_parts/state.py",
+          "sha256": "c0f6a86078a40c58241d7ddbd753caea066b0bf9bbada0a82b58ca5d8e27aea9",
+          "ast_sha256": "5c1a53496e176e5e86436ddde9280abefecc599dc4c5f6551874df9aefc86ab9"
+        },
+        {
+          "name": "load",
+          "module": "sup/owner_telegram_parts/state.py",
+          "sha256": "9b41cd6884ac285dbc2c2eb02bdab982ff9a0105dcd836084d51be6f7c3cbcca",
+          "ast_sha256": "d4a484736e273fccde3c6d34dd1982da3ecec89177564ace2ad3f91e35e7394a"
+        },
+        {
+          "name": "save",
+          "module": "sup/owner_telegram_parts/state.py",
+          "sha256": "3c14a2c0b244536de6bd2a9510d1caf351266b8a11a7bb98979b939c0237dfa7",
+          "ast_sha256": "d4ac2217cd2c74851a70c7b8c136e88d11a33387e721389cc00eaf36ea7b230a"
+        },
+        {
+          "name": "call",
+          "module": "sup/owner_telegram_parts/state.py",
+          "sha256": "5b83d83fc909a643cd785b3ee3ce96e914deecce8334dfe19f74af4ad04d3bb4",
+          "ast_sha256": "ae13ddbc0629a998bfcce7694d0e4751e4845674cbbcb75588256a37488554de"
+        },
+        {
+          "name": "ask",
+          "module": "sup/owner_telegram_parts/delivery.py",
+          "sha256": "2171c4f070b5c91af39679e152850a62122295c69e1044a11b4fa5535c727823",
+          "ast_sha256": "2feaca788a179e9d4594c522344b7b91b52af34ec1a7022b0e19fd34f3092786"
+        },
+        {
+          "name": "send_question",
+          "module": "sup/owner_telegram_parts/delivery.py",
+          "sha256": "c9d40dec4095faf7af7725a144ee587eb9aa894b7483647d486d2287a9f7cf0f",
+          "ast_sha256": "3872fbea80e77974eb9b2b3f527da07b99282679c5d1a74260268f2ea6d0d1e9"
+        },
+        {
+          "name": "archive",
+          "module": "sup/owner_telegram_parts/delivery.py",
+          "sha256": "0847abd2037339501ebd381d3d08af51c0350bb5e40d8d3632e031fb2aa5e02a",
+          "ast_sha256": "85a3907c05f594c06515c2ffb8e0c92c5a025937f43bba9ede78b320d1552952"
+        },
+        {
+          "name": "acknowledge",
+          "module": "sup/owner_telegram_parts/delivery.py",
+          "sha256": "b29b677c24ca2792884a818ec6dafe3a3c9371a5e10074382f4d6f69f2517917",
+          "ast_sha256": "ff50838a4f9932fd4c3f53b83440aaa385a1a9c6f7d5d25fdb43176eca929577"
+        },
+        {
+          "name": "finish",
+          "module": "sup/owner_telegram_parts/delivery.py",
+          "sha256": "7da62b75837ddf55ebdc8903dab8f0142153b2864992b6f5e37c46bf583f732b",
+          "ast_sha256": "c2dcb64e05e0d4c00c857e9da40921ddf4e6ecf523ae2437b1c7f3b39314d3ce"
+        },
+        {
+          "name": "failure",
+          "module": "sup/owner_telegram_parts/delivery.py",
+          "sha256": "04dd4613ca1ef248a3dfc535b3fb42edba10994b04c8da34e6f73d4fb6ec4f18",
+          "ast_sha256": "39ac9aebc5013b68f57a477caac4daf8f1461d44cfd99c96a8efb4b5950e37f4"
+        },
+        {
+          "name": "command",
+          "module": "sup/owner_telegram_parts/application.py",
+          "sha256": "ed16554943fd003ff43b725918b32617bde31f327b042bc633923a9f838c9a29",
+          "ast_sha256": "f17fd0540e45d60df579e749c78ce424f2bc41268fe8f1d56d40b65c9501d1a1"
+        },
+        {
+          "name": "checkpoint_path",
+          "module": "sup/owner_telegram_parts/application.py",
+          "sha256": "d0415f7ebd6372d5bad6ce0986c90c38cd718d4e68c8326d725bf96828b91bf7",
+          "ast_sha256": "f3801b48d767c76762471239238b2257f1f4a825e98806d32ad8c17651766e97"
+        },
+        {
+          "name": "echo_checkpoint",
+          "module": "sup/owner_telegram_parts/application.py",
+          "sha256": "4dff8f843fbeaddfe388f424dddf929e0408044b2c2c0d15371116fd084545e4",
+          "ast_sha256": "bbf1ef4cbd4cecb82024eb84aebce532eafefb44a3daec02bca46ce219a6fd84"
+        },
+        {
+          "name": "verify_scope",
+          "module": "sup/owner_telegram_parts/application.py",
+          "sha256": "c82bad4729c310b3dd36071a994ad5e584bf3813d47a76950043890aebd81472",
+          "ast_sha256": "59ba18941b226733123ac6a61e1b4e4898796d7fd071e3e36a8a9d79cbd61f51"
+        },
+        {
+          "name": "unhold",
+          "module": "sup/owner_telegram_parts/application.py",
+          "sha256": "0dbbea7d41112f5366521d0246db7cd9c7b12f80a06cef4e2826f6d52f6f6f8e",
+          "ast_sha256": "e2f444b0115251c6c10b7bab418ef42f433ad8f876b0a75404a4e658392bada2"
+        },
+        {
+          "name": "apply_scope",
+          "module": "sup/owner_telegram_parts/application.py",
+          "sha256": "6d45a9679944ae3816f172438b84619f5a347d719edc203a8d5d0f011ad63518",
+          "ast_sha256": "e53698bbf634a6db1b97dadb7e0c61123ef03b8aa97efc3e9e14543345883018"
+        },
+        {
+          "name": "release",
+          "module": "sup/owner_telegram_parts/application.py",
+          "sha256": "f44db3fca74a0abe2ea1649c3734fb48b1789c7c6377d3beb9b3d7b9380e5fcf",
+          "ast_sha256": "0458a3a684e4013cd72eb8198a60d1f5f37981e9c1bc2d2970ef8840c5af3499"
+        },
+        {
+          "name": "consumption_pending",
+          "module": "sup/owner_telegram_parts/recovery.py",
+          "sha256": "27963e90ce638c1a9271a3a33422242c0e92d65639db006d6cef4f630abee77b",
+          "ast_sha256": "d073233f73664a1c3e557f3d3fabcdb99bcfa841fca06cfb1aee50458034b7e5"
+        },
+        {
+          "name": "reconciliation_pending",
+          "module": "sup/owner_telegram_parts/recovery.py",
+          "sha256": "24ab86e76786237654d2c4d56faaa13bd6f31b680a7d81a1bf5a5509415a4b56",
+          "ast_sha256": "43fffae46dfeab495d06574976f2a42587f5114b37b04d5126e4a3ca4227c978"
+        },
+        {
+          "name": "retry_release",
+          "module": "sup/owner_telegram_parts/recovery.py",
+          "sha256": "5cb581ed37112432b2e0a2bbf7de93625057b63ec359f3336d6ee8fa1a0f7d44",
+          "ast_sha256": "b60f20b48861edbddb327ec904e3f5215f48dcb352877d9ec86c287e73407bf0"
+        },
+        {
+          "name": "reconcile_release",
+          "module": "sup/owner_telegram_parts/recovery.py",
+          "sha256": "f1ebb38a52b595ab03163188a5fafeef53ce8fc6d990a043762ee2a3730050cd",
+          "ast_sha256": "31a2a7357e21a0e3ec849dd60988641c6732a4179699fe19d4d5355a3203a5fc"
+        },
+        {
+          "name": "continue_release_binding",
+          "module": "sup/owner_telegram_parts/continuation.py",
+          "sha256": "64d80ea5d37fc353fa6b8f9c51efbf2a76f806e748dbdd7ab38ef248c8274d7f",
+          "ast_sha256": "628f205923d5b345ed052c6d88e18bdc73596d806991427a25fe8c0df1d2719a"
+        },
+        {
+          "name": "release_generation",
+          "module": "sup/owner_telegram_parts/continuation.py",
+          "sha256": "6686faea368b7705f4c33f31d4a4c5f646bc636e0c9364e3aa34ab942a0d500b",
+          "ast_sha256": "262866cf86542b9d593c742ba2fa319d438c4fedf36df2ab9efce177ae259b68"
+        },
+        {
+          "name": "attempt_generation",
+          "module": "sup/owner_telegram_parts/continuation.py",
+          "sha256": "828793044bb40c39597371fb05ca9e83f96202e108d8fe87a67da53b7794b713",
+          "ast_sha256": "9823be9f1f48a220075c9fa5a9f085530d9ee9a2cc96831684c10f5084490209"
+        },
+        {
+          "name": "renewable_release",
+          "module": "sup/owner_telegram_parts/continuation.py",
+          "sha256": "11de868e614dbddae86b5b363e4ee143141cb54621f531ca69ed41bfdeea7aae",
+          "ast_sha256": "12a269c14bfd74ac4cb8e95bb8c56672b7a3d7836d62de744870a3c083fc25f3"
+        },
+        {
+          "name": "park_release",
+          "module": "sup/owner_telegram_parts/continuation.py",
+          "sha256": "224076526edb6c63bd75d99718a059662c7b4c16f8a8034db1e9bbbea8bfc6b1",
+          "ast_sha256": "08c588d451bb807e406477a8f9654c98abd0e3ece368765147988fd89d9a00ca"
+        },
+        {
+          "name": "deferred_release",
+          "module": "sup/owner_telegram_parts/continuation.py",
+          "sha256": "da79070560403ccd249adefcb995d843dd441ce23cea74a03f6ba514ab7b5acb",
+          "ast_sha256": "8dff46b9900d733919a26082fffc07870118106d194209c5a5f733690a3dfb11"
+        },
+        {
+          "name": "apply_continue",
+          "module": "sup/owner_telegram_parts/continuation.py",
+          "sha256": "610557747bb43d7b3d24d2f0f80199fa999811ddb866f3457cc77ebe5dd0925e",
+          "ast_sha256": "489968faf168d96a4622b554342675c0980f9e7c133cdaefbbb2aea3b81fdd47"
+        },
+        {
+          "name": "consume_continue",
+          "module": "sup/owner_telegram_parts/continuation.py",
+          "sha256": "3a890457ed469d745fca7e5b9c9c90aa299c83734a8c3c21d0600df128eee8eb",
+          "ast_sha256": "8cd1a0fcec0416fbc8ee44ee7e28434ed118690f1eea1a7def9b763689c33784"
+        },
+        {
+          "name": "release_deferred",
+          "module": "sup/owner_telegram_parts/continuation.py",
+          "sha256": "23d163386d3c7eb24e2b01890920d0fb3e0032c5496111bba342f2ef03316e99",
+          "ast_sha256": "620b2438b935a8b875cea2d0530b8c57f5bb48f0f1cc9893fd224b13e48b5ac3"
+        },
+        {
+          "name": "exhausted_notice_pending",
+          "module": "sup/owner_telegram_parts/continuation.py",
+          "sha256": "872bcb8d9df34757e1f571ea30f310de916199c1a2f8f6b9a447e5dec0ca331f",
+          "ast_sha256": "238d2550411af9bd325efa9754895b9141dcc38a7ffe1268cae8807734aa4a9f"
+        },
+        {
+          "name": "deferred_reason",
+          "module": "sup/owner_telegram_parts/continuation.py",
+          "sha256": "f28586ed585ac158d1bc5f4006c1c3aa23d2659857b8f4a74b93b132ed1ccee2",
+          "ast_sha256": "a626a4ce27e27d99457f69074ce43638e206a0471ca2ad39f138b4ee9d3f0500"
+        },
+        {
+          "name": "complete",
+          "module": "sup/owner_telegram_parts/consumption.py",
+          "sha256": "ed1af8535e0f74bd39f05bd4ea73212aed693cd1710ad80e89d16cfbf7347f31",
+          "ast_sha256": "11baaea87860ef524f06dea45b83265d2eca7a8b076ae272c3d291b9f0b8f3ac"
+        },
+        {
+          "name": "notify_result",
+          "module": "sup/owner_telegram_parts/consumption.py",
+          "sha256": "22c6543ad96309adf7ed701d7d8b06a9468f3007e81491ddc6e2e7fce0275f9d",
+          "ast_sha256": "f3d85287b8daf4ba2bcf7db0c9a7fa4954cd0a0b89433c2326751f80f126892d"
+        },
+        {
+          "name": "notify",
+          "module": "sup/owner_telegram_parts/consumption.py",
+          "sha256": "fc6f6beae3fa678c0103d4e0c33fbc4199bdb83df5648f7380171d879449901b",
+          "ast_sha256": "460b76dc4a24101a4d3cbea5acb2ed73b61d38d85a22254dbe200a934d7bccdb"
+        },
+        {
+          "name": "typed_reply",
+          "module": "sup/owner_telegram_parts/consumption.py",
+          "sha256": "fd7d3f3e3a0702cbb771b5128d8ea6f093893175e37813eb6fcdafa415652d95",
+          "ast_sha256": "c50185136a36a0cfce2660fd26de8b2a60a100bf588183712fdc92ead49022ab"
+        },
+        {
+          "name": "notify_typed_refusal",
+          "module": "sup/owner_telegram_parts/consumption.py",
+          "sha256": "0164d84f985ee75aa758d0d37a77a7b11b054df170281fd28f71acc6e7da7c3b",
+          "ast_sha256": "7b9e86eae437be613c56a447549d43861395b9c40b28e15a952d663657eb77a9"
+        },
+        {
+          "name": "backfill_continuations",
+          "module": "sup/owner_telegram_parts/polling.py",
+          "sha256": "4821c041c040752ecef4e2e31ba282aafa8854bc1cd53604c1550bba62f416c8",
+          "ast_sha256": "4db3399bf1b60bdd65d3552ce9f429b588d711c1c5b2a70df2afeeb81e443871"
+        },
+        {
+          "name": "ask_stopped_continuations",
+          "module": "sup/owner_telegram_parts/polling.py",
+          "sha256": "f3f25c3dce19649fb74fd61e4c5f69d57e45919e4881b33b022daac695524d9c",
+          "ast_sha256": "82f0cd52caca715bcc90718be883498cf88f2e3079d8024e1106f0e427204fae"
+        },
+        {
+          "name": "operation_pending",
+          "module": "sup/owner_telegram_parts/polling.py",
+          "sha256": "ab0ce3f899c7d99077c594af44694b2edb76432de9b14b9b5cafc5ecb6ee7e89",
+          "ast_sha256": "6bcd22d69149590a6019f632ed1bc3b8da6f4da614a8ede91a568d8f219ad584"
+        },
+        {
+          "name": "run_operation",
+          "module": "sup/owner_telegram_parts/polling.py",
+          "sha256": "099b60521ddfada7259511f4974e12d30668a6a74c56ffa2ccfed3f35328fb43",
+          "ast_sha256": "1b7988116a45492386161d78651d3e16c9e36ba04c4291177390c23a14bb6c23"
+        },
+        {
+          "name": "dispatch_operations",
+          "module": "sup/owner_telegram_parts/polling.py",
+          "sha256": "a148a3a2ad2de297f276a53f184c09d3b733683267ea1dacedba3666a23e5abc",
+          "ast_sha256": "185fed665a2d58e6b09efd35e74f81456c5eb3800f07a37984417513d54b6a80"
+        },
+        {
+          "name": "poll_once",
+          "module": "sup/owner_telegram_parts/polling.py",
+          "sha256": "b28ae9583e35529c389cd6c6e278f4575661facd6985ade51a2159b365f427ed",
+          "ast_sha256": "b89593259c76dd23eeb1f6f865a54cc664aa51208f37cd91b18b18f086de57a8"
+        },
+        {
+          "name": "receive_updates",
+          "module": "sup/owner_telegram_parts/polling.py",
+          "sha256": "7bedf37075eae7691e698a90ee84bfcd33e3da07d66f8d46d800cb562685e266",
+          "ast_sha256": "e08b7b010cc174f7295e713bcd68efdb1800bc4dba12a8f1fedc17c6043405fe"
+        },
+        {
+          "name": "button_reply",
+          "module": "sup/owner_telegram_parts/polling.py",
+          "sha256": "3e407f8c8e5f7825b2c759cfb0ebaf4e87caf8feb5a4fec7ae19ef7968bcc710",
+          "ast_sha256": "c8e86597668884f1c59859f1c247535922a1203d43c6eb708b93874900749a28"
+        }
+      ],
+      "retained": [
+        "__init__"
+      ]
+    },
+    {
+      "path": "sup/tests/test_owner_telegram.py",
+      "class_name": "Telegram",
+      "api_name": "_test_api",
+      "parent_sha256": "2cd933e73ed863fb3046dd7fb019a96c811e215f7ca5f1f6b198c776e4033403",
+      "entry_sha256": "906d3d6cd2fb3016a18c902b048e2d0275bf309869f4d8ec2b87d3e711d48c6f",
+      "methods": [
+        {
+          "name": "test_each_question_type_has_deterministic_arabic_explanation_before_exact_canonical",
+          "module": "sup/tests/support/owner_telegram/presentation.py",
+          "sha256": "0b2983ec79dae8e104c383292088a87de3958537603c18e7edab9a8fef8083c7",
+          "ast_sha256": "2923bebd7eb68269a42e75d3c0eb19c771845a344616a9e4ef14b60da79349fd"
+        },
+        {
+          "name": "test_explanation_is_not_authority_and_canonical_receipt_still_verifies",
+          "module": "sup/tests/support/owner_telegram/presentation.py",
+          "sha256": "ab67b810e40297121270b2337219a29beb5f39ceea3ea56b7231d2b95646887e",
+          "ast_sha256": "a3bbb4177d05f60e5084d7f4c7cbc25c2e7b73a1464717350f67344b71ec6d1f"
+        },
+        {
+          "name": "test_explanation_or_canonical_delivery_uncertainty_blocks_resend",
+          "module": "sup/tests/support/owner_telegram/presentation.py",
+          "sha256": "9c52cba6b206fc838577877c22d376a05a6f23f2440789ae6fbc3dd497ea9a61",
+          "ast_sha256": "f6e06fa87eb69f5385166205cb1828992e32deb8bf29852959c84774266092a9"
+        },
+        {
+          "name": "test_long_scope_explanation_is_split_without_changing_question",
+          "module": "sup/tests/support/owner_telegram/presentation.py",
+          "sha256": "64e5861912e56ffd49ab3e9b24b2a5fdef2f2015522334b742b289699cd4a6f9",
+          "ast_sha256": "7165ce16eea5e7df417528b3dcce436e023088f4f54cfb651297ed0660789e92"
+        },
+        {
+          "name": "test_both_question_sends_require_exact_response_identity_and_bytes",
+          "module": "sup/tests/support/owner_telegram/presentation.py",
+          "sha256": "c6043bc20cfb8466df09cda11d5cb7732831f1348d3bd2c8c870c6d7b4ce880c",
+          "ast_sha256": "f7e221fd69e923117b9b9f11bfbdab9b245db77c12815e443239dadbdf17eddf"
+        },
+        {
+          "name": "test_legacy_hinted_free_text_question_still_verifies",
+          "module": "sup/tests/support/owner_telegram/presentation.py",
+          "sha256": "3035d7e482cb3b62a8ed5cd85a3f02f6533a431b2b565ba51aafb6f6c3186ac7",
+          "ast_sha256": "19dbf33b2fe0a6360124a1157015b80cc03b2b69736cdc7a64fe414614ed00e4"
+        },
+        {
+          "name": "test_result_messages_are_arabic_and_never_forward_raw_diagnostics",
+          "module": "sup/tests/support/owner_telegram/presentation.py",
+          "sha256": "f3bca19430f1bd8f909768ee6901a8c18aa6de2fcc4c6063e5b09ffa5531e4a8",
+          "ast_sha256": "594994a4e90a17397e8dfc8da06979d310f656fe787de2ce131ee3276971f250"
+        },
+        {
+          "name": "test_typed_receipt_does_not_echo_potentially_secret_answer_to_owner",
+          "module": "sup/tests/support/owner_telegram/presentation.py",
+          "sha256": "138fde9bfa1c4869b9b29039a5fba299de4f9968a671dc2b2efd1af26e5fff47",
+          "ast_sha256": "06eea91b75bac36d02c15cf41223793c272760e8bec926243f1f35ff725511f9"
+        },
+        {
+          "name": "test_free_text_reply_records_verbatim_chained_receipt_consumed_by_agreement_inputs",
+          "module": "sup/tests/support/owner_telegram/text_answers.py",
+          "sha256": "a67a8bfc4af3f859c489a85a6556adfccdef343f6a3fb04706d428fddb021d94",
+          "ast_sha256": "303c08d69a252e8dc6764bc4508c093e8520e021ad9f9465d136eb4f334a90b2"
+        },
+        {
+          "name": "test_preupgrade_free_text_question_with_buttons_accepts_typed_reply_without_resending",
+          "module": "sup/tests/support/owner_telegram/text_answers.py",
+          "sha256": "ccf152a2a985b9459afaea108bd7843d877d96dddc86515fcec3601b70861ae5",
+          "ast_sha256": "dad824dbaca7490833946a560f20df571c354f87964c009acde2259cb2e93949"
+        },
+        {
+          "name": "test_typed_reply_validation_refuses_spoofs_empty_oversize_and_unsafe_text",
+          "module": "sup/tests/support/owner_telegram/text_answers.py",
+          "sha256": "cfeee99fff84f20d5dc6988a3791a76ae01b48e963a766d976d8803b5eeaf3ce",
+          "ast_sha256": "4e9b77be5b46fb54fc1fc990b62e7753e01ef2176143a33283cc72e10db3016a"
+        },
+        {
+          "name": "test_free_text_questions_refuse_old_approve_buttons",
+          "module": "sup/tests/support/owner_telegram/text_answers.py",
+          "sha256": "92caaf48070f6dd74908c6e1d53eff3ac88be54d652189bdcb90dca81fa2bcbd",
+          "ast_sha256": "239a808f81f89a538cc275072432c41f41c4aeedb22f3994c4f2db7adebda0ce"
+        },
+        {
+          "name": "test_typed_refusal_audits_exact_static_reason_without_message_text",
+          "module": "sup/tests/support/owner_telegram/text_answers.py",
+          "sha256": "d0e9b8462843a2ae284e3cd15501f40f66d5249e3216524567e62319acb01bd6",
+          "ast_sha256": "bc8486dbd6f485e1cc93f223ce258af03a52cf7c73abe582e9ef9b8a09037c12"
+        },
+        {
+          "name": "test_refused_text_gets_arabic_pilot_guidance_and_corrected_resend_is_accepted",
+          "module": "sup/tests/support/owner_telegram/text_answers.py",
+          "sha256": "82223d469d52126ff633efc5ec0febff9aaa7da7a77b055bb82423923fa51827",
+          "ast_sha256": "eb16c10fc7e62c65a1c36638992b9c752becae694c7691488f7d11a452d27360"
+        },
+        {
+          "name": "test_typed_refusal_does_not_notify_untrusted_sender",
+          "module": "sup/tests/support/owner_telegram/text_answers.py",
+          "sha256": "093ac0e6ae2c57eb445e6098a57bfafbf6cfd874d405304f655f40b8a9b23dd7",
+          "ast_sha256": "93da20bc892b66c810f69086b08a95988f382466ef58e3a4ba0803d40ef35e69"
+        },
+        {
+          "name": "test_typed_reply_refuses_authority_and_packet_choice_questions",
+          "module": "sup/tests/support/owner_telegram/text_answers.py",
+          "sha256": "2e1c8eefd8de338ca492e66e19e48bc5804525cc82e8ca2be757a913f80ab0dd",
+          "ast_sha256": "c967065b58b1d0564a41cb3fe505567141f3cf320528911f6630d8d77f63f79c"
+        },
+        {
+          "name": "test_typed_reply_update_and_message_replays_refused_after_restart",
+          "module": "sup/tests/support/owner_telegram/text_answers.py",
+          "sha256": "53dcca8c13c5ce3403ec3d45f1e904640d552b3ef8686203ede8b5f068ceeffa",
+          "ast_sha256": "cba3438d11ffb729ed887b90d9b56ca7414ff71c21635479de04ba2e30d10fc1"
+        },
+        {
+          "name": "test_typed_reply_recovers_recording_without_duplicate_ledger_append",
+          "module": "sup/tests/support/owner_telegram/text_answers.py",
+          "sha256": "af7a5417643ce94a2aa82e969fc06910eb22c4f428b8975fe0316266443b808f",
+          "ast_sha256": "969d969d6a87e90711c1f3e8745f4e754ad5145545944af294aec34f69b821fc"
+        },
+        {
+          "name": "test_typed_receipt_ack_retries_after_record_without_duplicate_answer",
+          "module": "sup/tests/support/owner_telegram/text_answers.py",
+          "sha256": "83abb21a6aa9547fb9d298b6ef605a7b9b057674138e3a4fa1332be9c27a8cc1",
+          "ast_sha256": "5a6103995479610000cf9551aeea5c329efa4afc95fd955cebc300ae34960f48"
+        },
+        {
+          "name": "test_typed_receipt_verifier_checks_reply_identity_question_and_answer",
+          "module": "sup/tests/support/owner_telegram/text_answers.py",
+          "sha256": "2dc6f2e357600b7350e45c61bc39a335d0ae338dd9f26e657db6a9eb6eab2abd",
+          "ast_sha256": "a0b71197f92bf103e32a0d05e559625f91c8da3e04465e1b8e373faedddde7f2"
+        },
+        {
+          "name": "test_packet_choice_buttons_record_verified_selection",
+          "module": "sup/tests/support/owner_telegram/text_answers.py",
+          "sha256": "9d19f8afb589a6616216e99df84f3a4b1fc52f81ca7f5d4df71fc3e363e8de0f",
+          "ast_sha256": "4725c385f0b5bd7287464abb949c73359dc51aa121a93a3f2de3cba9ab26e606"
+        },
+        {
+          "name": "test_packet_choice_rejects_approval_callback_and_normal_question_rejects_choice",
+          "module": "sup/tests/support/owner_telegram/text_answers.py",
+          "sha256": "3c841d48e96a970e8bbee202e0594da87bf9ca7f0f5bcbbd5a1a849bc068ce67",
+          "ast_sha256": "013b3187685998a0f76421be117749ed10f5459c8036cc375d2cb2d6807030d2"
+        },
+        {
+          "name": "test_scope_applies_through_real_prep_verifier_before_unhold",
+          "module": "sup/tests/support/owner_telegram/scope.py",
+          "sha256": "791f01b2e0225beafc46251f944432377f9d73a587e30108183959f5b28b5b52",
+          "ast_sha256": "467ba9c901d143735009cf36ab713e0064dcd4879063760d3be72c0e9027b7f4"
+        },
+        {
+          "name": "test_scope_refusal_records_no_grant_or_release_and_tells_owner",
+          "module": "sup/tests/support/owner_telegram/scope.py",
+          "sha256": "4997e3777c138b4cf08b8aa5a92efbd0e3a84e0f3fcb35ae535015d70e50d61e",
+          "ast_sha256": "5dcb114f3e0e0f1715da36cf06f28e5721b5970ac221ecbbadce947a8fd53833"
+        },
+        {
+          "name": "test_scope_duplicate_update_and_restart_do_not_reapply",
+          "module": "sup/tests/support/owner_telegram/scope.py",
+          "sha256": "605d99b7b2dbbf1df4006f5c2c78a928150dfdd077171c5fcb3f8f61bf557342",
+          "ast_sha256": "dc143c0c67be2d540cc3ecf45a7548e8c46c2b0e9bf7ef8b39adad369929d61b"
+        },
+        {
+          "name": "test_scope_real_verification_failure_keeps_hold_logs_exact_reason_and_tells_owner",
+          "module": "sup/tests/support/owner_telegram/scope.py",
+          "sha256": "377d2f69a847dd0490a4cd185da6022642549295eb78face248a3eeb36c3fbfe",
+          "ast_sha256": "a69bcf3bc58b5909da1f9f1a1a1e6ece5ed2e92fc93aae5c5b7570d1c83aa5fa"
+        },
+        {
+          "name": "test_scope_verification_failure_restores_previous_grant",
+          "module": "sup/tests/support/owner_telegram/scope.py",
+          "sha256": "54c14df1395eb65aea4d2b5981bdc8829b811bf4617a0fe50bbd42e4eaffae51",
+          "ast_sha256": "ccf76bd23780e29b0c45b1a77d0cca909f394c78c49e0a3a1f5212f2c369ebe3"
+        },
+        {
+          "name": "test_checkpoint_requires_successful_echo_then_retries_without_second_answer",
+          "module": "sup/tests/support/owner_telegram/scope.py",
+          "sha256": "b1d4c90815ab2ca4198235169ebf87c96592d9c55b09619716261d3d2dbd18fe",
+          "ast_sha256": "eaf54701793075e52ad5250160627e92f6ac1ec2d691cf33f0b43ef85aeee2c1"
+        },
+        {
+          "name": "test_echo_success_checkpoint_failure_reuses_completed_send",
+          "module": "sup/tests/support/owner_telegram/scope.py",
+          "sha256": "423722a5227bff2434a9eeb59fbbb728372e5cf8431a2e97de2207099231500b",
+          "ast_sha256": "bd2f65e7c97c3662b10e018c30b82688ca3a10470cb0c3480e425c47d0ae6996"
+        },
+        {
+          "name": "test_noncanonical_scope_and_other_forms_are_recorded_only",
+          "module": "sup/tests/support/owner_telegram/scope.py",
+          "sha256": "ae30f513e9018ba8a6e26670352dda63afadecbbb9d810c5e82f68db949d71c8",
+          "ast_sha256": "f25f182d2b4c7f77d403e3b9595c6a8fe95153f12ac213ba9ba05acde34add82"
+        },
+        {
+          "name": "test_interrupted_release_is_not_replayed",
+          "module": "sup/tests/support/owner_telegram/scope.py",
+          "sha256": "7e53ab0b65acfa33ae550cdf66ef9d05ed58f8a76a81de34a7a3c091ed34f699",
+          "ast_sha256": "7af66c2d1a3248c486dbe241dec5ea5a7f499d3fff87623b7fb0e4a8fb554a0c"
+        },
+        {
+          "name": "test_unhold_command_has_exact_fixed_destination",
+          "module": "sup/tests/support/owner_telegram/scope.py",
+          "sha256": "3c43df7c2be7e946f13ab2e44f3298e1ed998ced22661b27a3fb47fe02e1f6ba",
+          "ast_sha256": "93f1824d5bbb51e9187ec5e1b4c44852586b659a35b4ad4d24b8fcd3ed5e123d"
+        },
+        {
+          "name": "test_unhold_passes_consumed_grant_binding_to_final_release_guard",
+          "module": "sup/tests/support/owner_telegram/scope.py",
+          "sha256": "cbe61ded52c8de15946928ca6d0b7ec9777298c5121c4178f7a7584e110022a5",
+          "ast_sha256": "4a76f55bf40bba47c69f6538279b5899b977be3223e20857e522668e452e9176"
+        },
+        {
+          "name": "test_only_unhold_pre_mutation_exit_3_is_a_retryable_deferral",
+          "module": "sup/tests/support/owner_telegram/scope.py",
+          "sha256": "decc4deb529be499340309f17a2d68dbccf3381bff134c3b3f4ee38f4f25a130",
+          "ast_sha256": "35d6a7f7d2b5653e78183830bdb79f525b86d37eb64f1c38adff4212bb134acd"
+        },
+        {
+          "name": "test_unhold_records_exact_exit_and_stderr_in_audit_and_exception",
+          "module": "sup/tests/support/owner_telegram/scope.py",
+          "sha256": "ada2c06b56a5761ffa88454f8d5318a6530408558f443103261c8e609dfe20f0",
+          "ast_sha256": "a60c545697cf9a0dffb09b2c486836a7f70f931cb301e84e7f07a8e6d43a8748"
+        },
+        {
+          "name": "test_happy_path_one_block_archive_offset_and_receipt",
+          "module": "sup/tests/support/owner_telegram/receipts.py",
+          "sha256": "f2cb256228375b279aea50aadc5879d2873b0ecd8f68de52b961128151c45166",
+          "ast_sha256": "98aa6d97ed8f0ccbea6e1d9285d87712f657b6275340d7d0027046729b869ee3"
+        },
+        {
+          "name": "test_refusal_is_verbatim_and_not_approval",
+          "module": "sup/tests/support/owner_telegram/receipts.py",
+          "sha256": "a0848d46b47e6bf50aacefbb6b14fae5251da79ff12578141fb4d949b246a853",
+          "ast_sha256": "c2bed131db8e767c6e54d5c4557056a6bfef63fd0e78b556be3fa3ee9499246c"
+        },
+        {
+          "name": "test_spoofs_wrong_chat_nonce_message_free_text_refused",
+          "module": "sup/tests/support/owner_telegram/receipts.py",
+          "sha256": "8e6a38d15c464e0110f8df347b6933a06e6b34198c09e8029efb83082d1e102b",
+          "ast_sha256": "9d2ba274653bb5da04642945a9dd031f6df60a8e5f0f0bf605e7a1ce816f3893"
+        },
+        {
+          "name": "test_replay_and_double_answer_even_after_restart",
+          "module": "sup/tests/support/owner_telegram/receipts.py",
+          "sha256": "8f14cd6df1d0d6227bcbf64743acce0cfc925333e54abf54ab3f7e43efe08c9d",
+          "ast_sha256": "90ecb46696ba42e8dadd0921808b5fa088fb21ab702e8bbdec8466ebf186b013"
+        },
+        {
+          "name": "test_edited_question_bytes_and_callback_message_refused",
+          "module": "sup/tests/support/owner_telegram/receipts.py",
+          "sha256": "e195d44e6239174b118aaf6b9fee03126a1e474f826bd5b6f9341e166b8547ff",
+          "ast_sha256": "cb49a4357d7360220b496a96e725a0db3c93bb5c6926c213a6832b82ec76d98a"
+        },
+        {
+          "name": "test_missing_bad_permission_and_wrong_owner_config_fail_closed",
+          "module": "sup/tests/support/owner_telegram/receipts.py",
+          "sha256": "fdcaa164bbb8e20673633f22858f67f8cffa8c18d38492b7dfd642edc45a6e02",
+          "ast_sha256": "49b8907c2828358b47083d1be308177f6be728c89ffa073bc463d8b6ddd9e6be"
+        },
+        {
+          "name": "test_delivery_idempotent_key_bytes_pinned_and_transient_only_retry",
+          "module": "sup/tests/support/owner_telegram/receipts.py",
+          "sha256": "ef6c77a4578c77046cdb3c94c9bef6d14604e01e615ae7d344c3c65fc144cb51",
+          "ast_sha256": "6008950a793847345ead7df78532414b469ced38173d8527e120cba6d7fa171e"
+        },
+        {
+          "name": "test_retry_after_respected_and_transient_exhaustion_is_bounded",
+          "module": "sup/tests/support/owner_telegram/receipts.py",
+          "sha256": "c17ca94d150f443b486a4517f7a3848c3d17e5b533dcfcba486fa4e97c25393d",
+          "ast_sha256": "2a217b5afa3582497716da3860bdf8c3be68a9c9e84d257860314cf836fec312"
+        },
+        {
+          "name": "test_permanent_and_ambiguous_failure_never_automatically_resend",
+          "module": "sup/tests/support/owner_telegram/receipts.py",
+          "sha256": "b1f6867e6322e53c75474619665ffce2d79053e1fcb381f2d6f19a037a6c3d43",
+          "ast_sha256": "696644f32a284b4c22356e3131b962fe1f4860fd686bef1767fe67912dd5c370"
+        },
+        {
+          "name": "test_mode_grandfathers_old_but_rejects_new_manual_block",
+          "module": "sup/tests/support/owner_telegram/receipts.py",
+          "sha256": "766ea24331f2462a82f4a3fc363d29e7858b1e57c69f2dc2558979018e938a7f",
+          "ast_sha256": "9d274f4f9bfd2ddfeab7128d96520c9347c21e70ec7a724fc8c872ae2e859c9f"
+        },
+        {
+          "name": "test_archive_tamper_and_missing_refused_by_owner",
+          "module": "sup/tests/support/owner_telegram/receipts.py",
+          "sha256": "60d4392c4796df8ac7ee3053ee487e7d29a693e235c70f49d50dbeaaefc07fd9",
+          "ast_sha256": "167a2a3d3601ae4a20de2f09fd975e9a6f8275b6cc9339576a7600bd8a67c76a"
+        },
+        {
+          "name": "test_archive_collision_never_overwritten",
+          "module": "sup/tests/support/owner_telegram/receipts.py",
+          "sha256": "b66c1c03112568edc68ef5bda8dd638b5f128672a090437bfc9ae3739cdcea61",
+          "ast_sha256": "a72967a80646ae81df7dae9483c936bc29d84808954964e8a15d6726375d3598"
+        },
+        {
+          "name": "test_merge_parser_accepts_channel_and_mode_enforces_it",
+          "module": "sup/tests/support/owner_telegram/receipts.py",
+          "sha256": "1d0cd3ddc5be0b522d2db2df923c918726945e8d11a1134c8433016bc714554d",
+          "ast_sha256": "26232f25f20d022656b5b381afff028eb9e4314588f16c1f8d466858fb0418c1"
+        },
+        {
+          "name": "test_exact_wire_json_and_snapshot_reader_preserve_receipt",
+          "module": "sup/tests/support/owner_telegram/receipts.py",
+          "sha256": "05bb181320886ae761192ab15a2baef84b38291a98a28f3bedfb4272b8ea26fe",
+          "ast_sha256": "06eeb4474c470ea8339a84c1ebd9622fc6fdf5d712d5c87a50286d9a89b8b788"
+        },
+        {
+          "name": "test_journal_and_outbox_crash_recovery_append_only_once",
+          "module": "sup/tests/support/owner_telegram/receipts.py",
+          "sha256": "5215d763f2e18374368ed319474676d5829da6dc004f891d0925a5d6b98fccb1",
+          "ast_sha256": "fd7b117d9c27441ba725e1e6952a3498216f9a514cfb9f3b5810656de6c8ed56"
+        },
+        {
+          "name": "test_manual_writer_retains_distinct_line_numbers_in_same_second",
+          "module": "sup/tests/support/owner_telegram/receipts.py",
+          "sha256": "9ba24ffb10c5944931c4138753e99ea5cb5ae52d97a78a2323e770141f10548c",
+          "ast_sha256": "7dab59f9d115aa4834538d6b989cfc352a1a2cd21a68c3dd339c5f7bf3d90dfb"
+        },
+        {
+          "name": "test_failed_notification_never_rolls_back_or_duplicates_ledger",
+          "module": "sup/tests/support/owner_telegram/receipts.py",
+          "sha256": "46605640ba45949a3619423d7ea22279b32b9c84c5a1e0ce78bf9958b7b08cc5",
+          "ast_sha256": "c3c7308d3da383ab1cca2552696229b499a0e20a0b3d55a212e431990358f400"
+        },
+        {
+          "name": "test_callback_ack_precedes_ledger_and_failed_old_ack_is_never_retried",
+          "module": "sup/tests/support/owner_telegram/receipts.py",
+          "sha256": "05e41342810d124983b2f9605474d96b0615d9a7164ada5f226c19c69f14370e",
+          "ast_sha256": "62ad5e327dbdd432373a341b4b338d883d041267f8aed0baca229af5f4e86131"
+        },
+        {
+          "name": "test_rejected_callback_ack_is_neutral_and_never_records",
+          "module": "sup/tests/support/owner_telegram/receipts.py",
+          "sha256": "d76d5759d870d38e550fb9f29fc681fbb3bbd8789bdc94a0f0cfbd113d7582f9",
+          "ast_sha256": "89ec24357fb9897df42a350aaa0e483d4252d3524d3e6bee82f7e5c684efc744"
+        },
+        {
+          "name": "test_all_accepted_callbacks_in_batch_ack_before_first_ledger_write",
+          "module": "sup/tests/support/owner_telegram/receipts.py",
+          "sha256": "3373949fb3348faa776dc80cfc593c4f32f0b0a56af291d07f6b711a4a10190a",
+          "ast_sha256": "0fdd51657fe3fbd1a55de63844d2f1c2b35df899ffd29efdff54dc960eec0de4"
+        },
+        {
+          "name": "test_ack_is_not_repeated_after_crash_during_record",
+          "module": "sup/tests/support/owner_telegram/receipts.py",
+          "sha256": "d1f69eba29454be92bc49a2dfc8e848f9360cf9087bbb7cdd0535a0be13ed471",
+          "ast_sha256": "2013b3655a7fce5283e2a0a9d8040c9170db4936cb6817328e06ff86723423e4"
+        },
+        {
+          "name": "test_already_modified_edit_400_finishes_legacy_notification",
+          "module": "sup/tests/support/owner_telegram/receipts.py",
+          "sha256": "ee31cfb5b5b69540f7e2378cbd43bf1c95a0f56da56c4dfac3426958be56c884",
+          "ast_sha256": "c85258563985cdb9932c50b25ece1003d1ec317bc4540ff7bd2122a30cd55b31"
+        },
+        {
+          "name": "test_successful_edit_not_retried_when_result_notification_retries",
+          "module": "sup/tests/support/owner_telegram/receipts.py",
+          "sha256": "c547f710682f27763b280f9e87e9ac67ddfd24e06520564b5887ce494990592e",
+          "ast_sha256": "d0c6b331173901ef2e6c92a7b108e924d9175ac9139ae460c7d2b3fce0282555"
+        },
+        {
+          "name": "test_telegram_only_fails_closed_without_boundary_or_on_archive_identity_change",
+          "module": "sup/tests/support/owner_telegram/channel_policy.py",
+          "sha256": "2556623b1236970d36b1d055e5d400e7ce2e8145e004dc228454dcb0610b9166",
+          "ast_sha256": "b6b559430783aa57beb633f55022b20eab2fd5666ae3d781d56e7a4cf4a006f7"
+        },
+        {
+          "name": "test_plan_scope_and_queue_receipts_reject_new_manual_blocks_in_mode",
+          "module": "sup/tests/support/owner_telegram/channel_policy.py",
+          "sha256": "b1812a6aea7187072c2034440349064eae1d310458e5938d145158c6e571b91a",
+          "ast_sha256": "784c99d681d76845b91b7b9e272ee95ea21bbf8dff49df950acd2abbbec975f9"
+        },
+        {
+          "name": "test_light_gate_standing_approval_cannot_bypass_mode",
+          "module": "sup/tests/support/owner_telegram/channel_policy.py",
+          "sha256": "47b1ba7b5913661071331688b68619a498e4960bb71880a46010616fbfe0be4f",
+          "ast_sha256": "0e6e0b7f543edb18641fc83cec8aa52d327499240101e2abacfb05eaa07ea497"
+        },
+        {
+          "name": "test_owner_grant_rejects_manual_then_accepts_telegram_in_mode",
+          "module": "sup/tests/support/owner_telegram/channel_policy.py",
+          "sha256": "f2ba92fdbd5a3396889760b3a4c794ac7f1cf2e1c8ad44d6d3b7ff44f774e93c",
+          "ast_sha256": "be6d8b14d1b9207bd90f214e2f9a1c088a138e92bdcd05adbca2c3e779a21db3"
+        },
+        {
+          "name": "test_merge_admission_rejects_new_manual_and_accepts_telegram_after_switch",
+          "module": "sup/tests/support/owner_telegram/channel_policy.py",
+          "sha256": "f0375d2bc4542507e18f0250fd21b1f29c90900a34728eff38fd79415a19e588",
+          "ast_sha256": "80c81f160daa6dd300d92002b514b6c1985c383ce681484fce73cb44a06b93c4"
+        },
+        {
+          "name": "test_config_symlink_unreadable_and_boolean_owner_ids_refuse",
+          "module": "sup/tests/support/owner_telegram/channel_policy.py",
+          "sha256": "00f0fd9a0195b047149621f8a0a3a0d59c2b9d0217b9196a986da8bf7726fa5f",
+          "ast_sha256": "1ba144df7d0e61ec3481a67acb47b7cc929fc7d249f97f00dfb96cb85f3bc8ea"
+        },
+        {
+          "name": "test_mode_toggle_cannot_grandfather_post_cutover_manual_blocks",
+          "module": "sup/tests/support/owner_telegram/channel_policy.py",
+          "sha256": "05062a80aef7f86d42cab04b147bf74dfe849879d21fa628807c4201b870b6d5",
+          "ast_sha256": "1b95106be42fd42a6bc4ac61611cbf4bc7cd465dee269ae38047b398303f8abe"
+        },
+        {
+          "name": "test_copying_old_exact_bytes_after_switch_does_not_grandfather_new_line",
+          "module": "sup/tests/support/owner_telegram/channel_policy.py",
+          "sha256": "8818bacbd5fec5e626c9d04a7cbd3700fb2064806d5ab85a54d88b94e16c9491",
+          "ast_sha256": "3918ca749d087761f792798c3a8cea9e47c82a8473bee1d1f100129c08db7d84"
+        },
+        {
+          "name": "test_polish_manual_multiline_preserves_header_and_telegram_stays_single_line",
+          "module": "sup/tests/support/owner_telegram/channel_policy.py",
+          "sha256": "b43a26380a45b60f6b0cab318a5700510949fd92ed38be18593c2e738c3121ed",
+          "ast_sha256": "c8c74539930aebe6a4b69ab97cc35bcf01905e61d9ac4f20a4b5d1a9d8f0400e"
+        },
+        {
+          "name": "test_polish_latest_light_authority_accepts_verified_telegram_and_retires_it",
+          "module": "sup/tests/support/owner_telegram/channel_policy.py",
+          "sha256": "bd9d15abda6872430302062b481b05c00a82c78330e9f3955e7a532d43589d21",
+          "ast_sha256": "1ec7c1109a811bcf43344f32175e784b3f7b5c03fde7c067b3fc4f49498b7a2c"
+        },
+        {
+          "name": "test_polish_checkpoint_rollback_also_refuses_valid_telegram_archive",
+          "module": "sup/tests/support/owner_telegram/channel_policy.py",
+          "sha256": "4b751ac13c488fd63ea053f54fa00d0a71c31e5c68ceb4f6681718e0d09b9c92",
+          "ast_sha256": "67ce85409231070c625c2cb17556b2c6969bd5e4a5f445dcba52e19eb663abe8"
+        },
+        {
+          "name": "test_transport_exceptions_do_not_expose_token_urls",
+          "module": "sup/tests/support/owner_telegram/channel_policy.py",
+          "sha256": "74adf52b0ea46f79347d752bea5138e54b9c983f59296f7b7c8dad51a607189e",
+          "ast_sha256": "0b8e93c3df41ef9b327e09acdaccff11f6abd80a16949efe2db57c5440f0f7d1"
+        },
+        {
+          "name": "test_transport_classifies_edit_not_modified_from_HTTP_400_body_without_leaking_it",
+          "module": "sup/tests/support/owner_telegram/channel_policy.py",
+          "sha256": "546e6e18e08a068a323c7e71ac8217c1c8d32d639b6a2ec29cc0e78886cd93e0",
+          "ast_sha256": "76714ac3c2bbc6d1997be63ad2984d167ad8b2085fbd181c8245bb5a499091bd"
+        },
+        {
+          "name": "test_continue_canonical_accept_uses_real_verifier_and_central_lifecycle",
+          "module": "sup/tests/support/owner_telegram/release_recovery.py",
+          "sha256": "0c64a3d8758d8a3be5d0f0fdf2081ced6a8f0740c24e36c244a2d8475786de00",
+          "ast_sha256": "a7b0e329b9091c1de23199732bc550e3ee31399994b699b9bf5e80b5233eb2bd"
+        },
+        {
+          "name": "test_continue_noncanonical_incident_missing_refuses_L2999_form",
+          "module": "sup/tests/support/owner_telegram/release_recovery.py",
+          "sha256": "7df49fd10c544fafcee4129203b306225add8050a56144afe38ca420048765fa",
+          "ast_sha256": "17eebca55d7ced0929c55c6060b7b54df726253a4a97a4b3dfeb7ebfd329ae1e"
+        },
+        {
+          "name": "test_continue_deferred_release_retries_on_poll_without_replaying_grant",
+          "module": "sup/tests/support/owner_telegram/release_recovery.py",
+          "sha256": "176a9ac1e05128e002b498ff929f0159f858649c6bf12a720ef22c5dd0e0423e",
+          "ast_sha256": "27ebf5086cfd988668b3bc1698f6db63c66a405cb8aeb78e439c13b287bb0f88"
+        },
+        {
+          "name": "test_already_released_grant_reconciles_before_any_attempt_and_notifies_once",
+          "module": "sup/tests/support/owner_telegram/release_recovery.py",
+          "sha256": "63bddb465e945416471d29918ca9fc75267e4f264590019a8392e4c6651b4f7c",
+          "ast_sha256": "14a8525acc34ab5092e4d19defed7fa51b2ca4d75717dca54964e60003600b93"
+        },
+        {
+          "name": "test_new_unrelated_escalation_is_preserved_and_never_fails_the_prior_approval",
+          "module": "sup/tests/support/owner_telegram/release_recovery.py",
+          "sha256": "e9a310c5cfe7ac0d0cfc75659ac424d1a4e88b455a6ae7a4f1ed88c353e8fd04",
+          "ast_sha256": "55ae32d5df512af1d62aefb8f211ce2a737e62dd489801790171c6d3f353b9ce"
+        },
+        {
+          "name": "test_new_incident_between_grant_and_first_release_cannot_be_renamed",
+          "module": "sup/tests/support/owner_telegram/release_recovery.py",
+          "sha256": "6d777d043afb1098b69b003926bc0fbe1b70b8294e9a483c2f6302666f1ae521",
+          "ast_sha256": "1da14fab1048d9e6ebd44e9c220f106c4f965c8e41decef146c66ca10c21a89b"
+        },
+        {
+          "name": "test_reconciliation_waits_for_authoritative_labels_without_releasing_again",
+          "module": "sup/tests/support/owner_telegram/release_recovery.py",
+          "sha256": "0d1ba6b30ce66f18111a5bdb7cfb99e8268b307fad0146f01e72761ffb8368fc",
+          "ast_sha256": "6f1705046ebb94b164ec5ae3cba90e2abe17aa352bfc21bfece20a6b1f730c07"
+        },
+        {
+          "name": "test_reconciliation_requires_exact_handled_binding_and_resumed_epoch",
+          "module": "sup/tests/support/owner_telegram/release_recovery.py",
+          "sha256": "eeb6904e0f62d75c4f109468afb2c8dff85180cef7cc3ed2da848a1d1fcc90d5",
+          "ast_sha256": "e5989a29570c119f75ea336f9b648a68b2885ee3372150673785109f2784b65c"
+        },
+        {
+          "name": "test_continue_legacy_L3000_failed_deferral_is_recovered_by_next_poll",
+          "module": "sup/tests/support/owner_telegram/release_recovery.py",
+          "sha256": "b1454931a68499125145a1aa35d9bf44aa1fc233d763e1ad99916574c76c42f6",
+          "ast_sha256": "7bad56716d862ced2e78612fa43c0ae01902531efd04f5774081862be3ad0b3d"
+        },
+        {
+          "name": "test_continue_release_retries_are_bounded_across_restarts",
+          "module": "sup/tests/support/owner_telegram/release_recovery.py",
+          "sha256": "e619f34854af4b8c412597a6d0c06594fa1434c8bc332058e91902a47355eb36",
+          "ast_sha256": "1b830c13fa322ddde322a2f47f1e7e707120adc69ec28af8dd5ecb05dc5192fb"
+        },
+        {
+          "name": "test_deadline_retries_exhausted_grant_once_and_notifies_success_once",
+          "module": "sup/tests/support/owner_telegram/retry_deadlines.py",
+          "sha256": "62bfd5ca1a579fd8946b1202fe2e3990941dc4a65bf2fb1b2faa69ec38f37c3f",
+          "ast_sha256": "950999606ae40a45ce2d68dfb731e0983f603d53d07e9dac059e2e5608188282"
+        },
+        {
+          "name": "test_scheduled_exhaustion_deduplicates_notice_and_code_churn_cannot_renew",
+          "module": "sup/tests/support/owner_telegram/retry_deadlines.py",
+          "sha256": "43c4d40864c39b8440f44607ce3a2d81c51d8c25cf99b2c1b88ab7769c369758",
+          "ast_sha256": "0f3b4b7e701e4fac5d97c35d5b721127b3dbef50170457e8687ce1f50f04621d"
+        },
+        {
+          "name": "test_exit_1_never_retried_after_new_generation",
+          "module": "sup/tests/support/owner_telegram/retry_deadlines.py",
+          "sha256": "2e24a57dfe826f7e3cefd7d406cca8ec24bfb646fcf77010f739dfff22740f90",
+          "ast_sha256": "63e004388d97a0fd9c54ed94befaa6df551d751b78e75330b454d19641dcc744"
+        },
+        {
+          "name": "test_legacy_exhausted_L3000_parks_without_generation_based_renewal",
+          "module": "sup/tests/support/owner_telegram/retry_deadlines.py",
+          "sha256": "15fe3f8f16f0af1e22c192e6a6b81b2fc573902986c0b59c05464b1d024172f3",
+          "ast_sha256": "bfe7c3534903281ba9d443ae1435ded4cc788c54f5e0c7250212a822b878ed7d"
+        },
+        {
+          "name": "test_exhausted_backfill_retries_on_deadline",
+          "module": "sup/tests/support/owner_telegram/retry_deadlines.py",
+          "sha256": "7052be920a2f1184b0808baf12ace0537286a2be84aac80abfcf7b1338e733b7",
+          "ast_sha256": "70a375d356de0729ba0d44694d8d6d21b28a193e886661a08e0de6d61ee1a99a"
+        },
+        {
+          "name": "test_retry_deadline_refuses_changed_exhausted_binding",
+          "module": "sup/tests/support/owner_telegram/retry_deadlines.py",
+          "sha256": "30e897eb1fa884a425566a9f4cb26d82162633749857c1d69e29534134735096",
+          "ast_sha256": "198cab55a116e71b2f92cd1543d88faacca963617f0a9e461696870bdcca8618"
+        },
+        {
+          "name": "test_exhausted_release_sends_exact_command_diagnostic_once_and_keeps_incident",
+          "module": "sup/tests/support/owner_telegram/retry_deadlines.py",
+          "sha256": "a9b262b0d39822792d3e2d83508f2ddf62214db84c6cf3fc5e5a0841d9b0659d",
+          "ast_sha256": "b40475479d1bf1b0714d1ea4db94b072546d5d6398200db315e2fd000ddfb688"
+        },
+        {
+          "name": "test_exhausted_backfill_reports_once_without_callback_message",
+          "module": "sup/tests/support/owner_telegram/retry_deadlines.py",
+          "sha256": "c76bc2ef5dd15d0371a291b4b225f19cfe1afc0d0171a77165a303a76b1f09e6",
+          "ast_sha256": "ed56bb0e9f907ce3495b042d7099e216691c40680a24f15c5e4c7006f46c434b"
+        },
+        {
+          "name": "test_legacy_exhausted_release_recovers_own_audit_reason_without_fourth_attempt",
+          "module": "sup/tests/support/owner_telegram/retry_deadlines.py",
+          "sha256": "c3baff1f0852fa1b22faa0a2553e1096432e52f63abf3cf8b98ef9066d85ecca",
+          "ast_sha256": "77b2f1d1e7a247fdfb5a452f257d37bb71671880b98f9bee65975d56601dcf78"
+        },
+        {
+          "name": "test_exhausted_notice_delivery_retries_after_restart_without_releasing_again",
+          "module": "sup/tests/support/owner_telegram/retry_deadlines.py",
+          "sha256": "acf1c1e68d67f7881ee8df6f4d5fcf8c06150b9d94acb7296d15d4da452828ea",
+          "ast_sha256": "315dce49dcf72789e9aece39cfb46bc424c47e841aa967e5fbf4f803706f32ed"
+        },
+        {
+          "name": "test_continue_deferred_release_cannot_release_changed_incident_epoch_or_receipt",
+          "module": "sup/tests/support/owner_telegram/continuation.py",
+          "sha256": "ac97b9eef57ea0b3ec8c457a8f8e515cf5ffc37b733bb547864b4c2046d55bf0",
+          "ast_sha256": "63bae4c9116b2fbb098d5c99720f7d642418e7f4bf0fedfdad35225551822fb4"
+        },
+        {
+          "name": "test_continue_verify_failure_removes_new_grant",
+          "module": "sup/tests/support/owner_telegram/continuation.py",
+          "sha256": "dda8e7db6452a39d3aca1345943b8f60114666d01d50648b10ce79c5c3d7f04a",
+          "ast_sha256": "2980db4197da74aa9ebcb6c01969bfe8685000f425caed72f9b478bfef67f4c2"
+        },
+        {
+          "name": "test_continue_verify_failure_restores_previous_grant",
+          "module": "sup/tests/support/owner_telegram/continuation.py",
+          "sha256": "9d401f0af18096833a0d0b9248ba849a65e4919fa96c809266c252fe4873c5d8",
+          "ast_sha256": "a34e6e2dbb608f20f8ee12700bbb380ab88dd3fef661d6464b64a4f7c224e690"
+        },
+        {
+          "name": "test_continue_replay_refuses_after_restart_and_new_stop",
+          "module": "sup/tests/support/owner_telegram/continuation.py",
+          "sha256": "421714c2fddfb1385395c25dd3744d107aa4f12b280afdf576891af689a07dbd",
+          "ast_sha256": "717fdb2eba89d7c4183587bc39d16e4338ec333fb9c9a8a8c6469e30c8227dd4"
+        },
+        {
+          "name": "test_continue_backfills_preupgrade_recorded_only_approval_next_cycle",
+          "module": "sup/tests/support/owner_telegram/continuation.py",
+          "sha256": "820f823a4d96c609c19b369ec3fa2f020245e2cc415dbc21846f3bae62143da7",
+          "ast_sha256": "cd9e9a359be5a1b46e201ff072a19419f4b6ac91d8c18db58d5d7384f908336a"
+        },
+        {
+          "name": "test_continue_backfills_ledger_without_outbox_and_never_replays",
+          "module": "sup/tests/support/owner_telegram/continuation.py",
+          "sha256": "bfd38da6a3f2d152811f9ef95bad2565e32d902b4fe5bf96f4b4b14d4e01ffd1",
+          "ast_sha256": "110d9d5dfb673791e7851a5ee12f74471de1454515608e7ae46b5de15721ca62"
+        },
+        {
+          "name": "test_continue_noncanonical_ledger_backfill_audits_once",
+          "module": "sup/tests/support/owner_telegram/continuation.py",
+          "sha256": "ad84d52887374f68f19bf3e437bc51b6c3d5ea72f5a43294910258685c4ecd30",
+          "ast_sha256": "c42c58ebf71f7a89f360804bb6f70a92cf7a7fa136862d1f56a8ad541b9ac250"
+        }
+      ],
+      "retained": [
+        "assert_continue_release",
+        "assert_continue_verification_rollback",
+        "continuation_request",
+        "defer_continue",
+        "deliver",
+        "exhaust_continue",
+        "externally_released_continue",
+        "extra_blocks",
+        "free_request",
+        "make",
+        "owner",
+        "request",
+        "scope_request",
+        "setUp",
+        "stored_question",
+        "typed_update",
+        "update"
+      ]
+    }
+  ]
+}

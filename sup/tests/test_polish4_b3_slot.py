@@ -1,5 +1,5 @@
 """The final guard refreshes only the candidate and recorded owner holders."""
-import os
+import os; from sup.checks.baloot_source import read_baloot
 from pathlib import Path
 import subprocess
 import sys
@@ -31,7 +31,7 @@ class Budget(unittest.TestCase):
             self.assertEqual(calls,[None,7,9])
 
     def test_G056_final_shell_uses_one_guard_and_yield_on_priority_change(self):
-        source=(SUP.parent/'baloot.sh').read_text()
+        source=read_baloot(SUP.parent/'baloot.sh')
         start=source.index('  _judged_base=');end=source.index('  if (\n    flock -x 7',start)
         block=source[start:end]
         with tempfile.TemporaryDirectory() as td:

@@ -24,7 +24,7 @@
 +try:
 +    entry = Path(sys.argv[1])
 +    manifest_raw = (entry.parent / 'sup/prep/closure.json').read_bytes()
-+    if hashlib.sha256(manifest_raw).hexdigest() != '809094526d539dc5a564b447979d08b2d89cbee59680ed3fddde53504b03e3f2':
++    if hashlib.sha256(manifest_raw).hexdigest() != '3ec3e6bd95f7c71d043f4966502d3619550e93d76c4f691404f57d98db3fd9f9':
 +        raise ValueError('closure manifest digest mismatch')
 +    name = 'sup/prep/snapshot.py'
 +    path = entry.parent / name
@@ -578,8 +578,8 @@
 +    INTEGRATION_SCOPE=$(python3 "$D/sup/integration_scope.py" load "$S" "$PWD" "${INTEGRATION_PR:-${fixpr:-${adopt:-}}}") || { PREMERGE_CONFLICTS="(authenticated integration scope unavailable)"; return 1; }
 --- /dev/null
 +++ sup/prep/snapshot.py (new bootstrap)
-@@ -0,0 +1,227 @@
-+"""Pin the explicit prep shell closure before any source/state/network action.
+@@ -0,0 +1,274 @@
++"""Pin explicit prep/baloot shell closures before source/state/network actions.
 +
 +Loaded from digest-checked bytes by prep.sh. No directory glob or live fallback.
 +Existing external shell sources are relocated only in the private snapshot.
@@ -598,7 +598,7 @@
 +import time
 +
 +
-+def process_references(proc=Path('/proc')):
++def process_references(proc=Path('/proc'), *, require_complete=False):
 +    """Same-UID cmdline, exported environment, cwd and open fds protect children.
 +
 +    In particular BALOOT_SNAPSHOT/PREP_SOURCE_ROOT survive a worker's exit in
@@ -622,18 +622,32 @@
 +                try:
 +                    references.append((process / name).read_bytes())
 +                except OSError:
++                    if require_complete:
++                        raise
 +                    continue  # exited or unreadable; retain other evidence
 +            links = [process / 'cwd']
 +            try:
 +                links.extend((process / 'fd').iterdir())
 +            except OSError:
++                if require_complete:
++                    raise
 +                pass
 +            for link in links:
 +                try:
 +                    references.append(os.fsencode(os.readlink(link)))
++                except FileNotFoundError:
++                    # fd enumeration itself can create a transient descriptor
++                    # in /proc/self/fd. A closed fd is no longer a holder;
++                    # permission failures remain unknown in strict mode.
++                    if require_complete and link.parent.name != 'fd' and process.exists():
++                        raise
 +                except OSError:
++                    if require_complete:
++                        raise
 +                    pass  # closed, exited or unreadable; lease is independent
 +        except (OSError, StopIteration):
++            if require_complete:
++                raise OSError('incomplete process inventory')
 +            continue
 +    return references
 +
@@ -645,19 +659,31 @@
 +    nonblocking flock. Readable /proc references additionally protect pre-lease
 +    workers and children that closed the descriptor. An undecidable candidate
 +    (failed open/lock/validation/removal) is kept without blocking other candidates.
-+    Legacy baloot/snapguard find -delete sweeps cannot remove our nonempty 0500
-+    directories. resource_lifetime.sweep covers different resource prefixes.
++    Legacy regular files use a complete process inventory plus an exclusive
++    lease; missing liveness evidence retains them. resource_lifetime.sweep
++    covers different resource prefixes.
 +    """
 +    try:
 +        root = Path(root or tempfile.gettempdir()).resolve(strict=True)
 +        now = time.time() if now is None else now
 +        references = process_references()
++        # Legacy regular files have no inherited lease contract. If any process
++        # field is unreadable, absence of a reference cannot justify deletion.
++        try:
++            legacy_references = process_references(require_complete=True)
++        except OSError:
++            legacy_references = None
 +        for path in root.iterdir():
 +            try:
 +                info = path.lstat()
 +                if (not path.name.startswith('baloot-snap-')
-+                        or not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
++                        or info.st_uid != os.getuid()
 +                        or now - info.st_mtime <= age):
++                    continue
++                if stat.S_ISREG(info.st_mode):
++                    retire_legacy_file(path, info, legacy_references)
++                    continue
++                if not stat.S_ISDIR(info.st_mode):
 +                    continue
 +                if any(os.fsencode(path) in reference for reference in references):
 +                    continue
@@ -697,6 +723,21 @@
 +    except Exception:
 +        # Cleanup must never turn a valid run into an availability failure.
 +        return
++
++
++def retire_legacy_file(path, info, references):
++    """Only retire an old same-owner regular file with decidable liveness."""
++    if references is None or any(os.fsencode(path) in ref for ref in references):
++        return
++    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
++    try:
++        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
++        identity = lambda st: (st.st_dev, st.st_ino, st.st_uid, st.st_mode, st.st_mtime_ns)
++        if identity(os.fstat(fd)) != identity(info) or identity(path.lstat()) != identity(info):
++            return
++        path.unlink()
++    finally:
++        os.close(fd)
 +
 +
 +def digest(raw):
@@ -740,8 +781,11 @@
 +            raw = raw.replace(canonical_path, relocated)
 +        return raw
 +    manifest = json.loads(manifest_raw)
-+    paths = {'prep.sh': entry.read_bytes(),
-+             'sup/prep/closure.json': manifest_raw}
++    # Both entrypoints use this one bootstrap and retirement implementation.
++    entry_name = manifest.get('entry', 'prep.sh')
++    closure_path = {'prep.sh': 'sup/prep/closure.json',
++                    'baloot.sh': 'sup/baloot/closure.json'}[entry_name]
++    paths = {entry_name: entry.read_bytes(), closure_path: manifest_raw}
 +    for name, expected in manifest['files'].items():
 +        path = root / name
 +        mode = path.lstat().st_mode
@@ -766,7 +810,7 @@
 +            result = subprocess.run(['bash', '-n'], input=raw, capture_output=True)
 +            if result.returncode:
 +                raise ValueError('invalid shell closure member: ' + name)
-+    if entry.read_bytes() != paths['prep.sh']:
++    if entry.read_bytes() != paths[entry_name]:
 +        raise ValueError('entry changed while pinning')
 +    retire_snapshots()
 +    # A valid private snapshot is already immutable to ordinary accidental edits.
@@ -801,6 +845,9 @@
 +
 +
 +if __name__ == '__main__':
++    if sys.argv[1:] == ['--retire']:
++        retire_snapshots('/tmp')  # The legacy guard always creates files here.
++        sys.exit(0)
 +    try:
 +        print(pin(sys.argv[1], manifest_raw, sys.argv[2]))
 +    except Exception as error:

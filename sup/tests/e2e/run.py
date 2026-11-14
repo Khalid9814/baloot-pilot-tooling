@@ -23,7 +23,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 TREE=Path(sys.argv[1]).resolve()
 sys.path[:0]=[str(TREE),str(TREE/'sup')]
-from sup.tests.support.prep_source import read_prep
+from sup.tests.support.prep_source import read_prep; from sup.checks.baloot_source import read_baloot
 from sup.tests.test_agreement_producer import ProducerTests
 from sup.tests.test_agreement_inputs import AgreementInputs
 from sup.tests.test_plan_enforcement import PN
@@ -639,7 +639,7 @@ gpush -q -u origin HEAD
         self.artifact(self.checks,self.state/f'ci-contract-7-{self.head}.json',self.state/f'ready-head-7-{self.head}.json')
 
     def slot_objects(self):
-        source=(TREE/'baloot.sh').read_text();start=source.index('slot_checks() {');end=source.index('\n}\n',start)+3
+        source=read_baloot(TREE/'baloot.sh');start=source.index('slot_checks() {');end=source.index('\n}\n',start)+3
         code=source[start:end]+'\npr=7; slot_checks "$E2E_HEAD" "$E2E_REQUIRED"\n'
         data=self.db();saved=json.loads(json.dumps(data))
         variants=[['quality'],[dict(context='quality')],[dict(context='quality',integration_id=None)],saved['required']]
@@ -711,7 +711,7 @@ gpush -q -u origin HEAD
         engine=self.engine()
         require(engine.merge_ready(7),'real modern-task merge_ready refused: '+str(engine.problems))
         merge_enforcement.candidate(self.repo,self.state,7)
-        source=(TREE/'baloot.sh').read_text()
+        source=read_baloot(TREE/'baloot.sh')
         def shell_function(name):
             start=source.index(name+'() {');return source[start:source.index('\n}\n',start)+3]
         # The external GitHub squash boundary executes real local Git.

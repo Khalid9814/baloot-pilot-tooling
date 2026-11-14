@@ -1,6 +1,6 @@
 """Retired per-PR scan discovery cannot cancel an independently requested run."""
 from pathlib import Path
-import subprocess
+import subprocess; from sup.checks.baloot_source import read_baloot
 import tempfile
 import unittest
 ROOT=Path(__file__).resolve().parents[2]
@@ -8,7 +8,7 @@ ROOT=Path(__file__).resolve().parents[2]
 
 class Scans(unittest.TestCase):
     def test_G068_actual_legacy_cost_guard_does_not_discover_or_cancel_owner_scan(self):
-        source=(ROOT/'baloot.sh').read_text()
+        source=read_baloot(ROOT/'baloot.sh')
         block=source.split('    cq_now=$(codeql_state "$sha")',1)[1]
         block='    cq_now=$(codeql_state "$sha")'+block.split('    # Supervisor 2026-10-30',1)[0]
         with tempfile.TemporaryDirectory() as tmp:

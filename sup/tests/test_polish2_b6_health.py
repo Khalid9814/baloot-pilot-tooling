@@ -1,5 +1,5 @@
 """Focused health regressions. The existing enforcement selftest discovers this file."""
-import json
+import json; from sup.checks.baloot_source import read_baloot
 import os
 from pathlib import Path
 import subprocess
@@ -15,7 +15,7 @@ import health_invariants as health
 
 class Health(unittest.TestCase):
     def test_G159_actual_observe_failure_producer_reaches_health_and_recovers(self):
-        source=(SUP.parent/'baloot.sh').read_text()
+        source=read_baloot(SUP.parent/'baloot.sh')
         producer=source[source.index('if ! python3 "$D/sup/merge_enforcement.py" observe'):]
         producer=producer[:producer.index('\n\n')]
         with tempfile.TemporaryDirectory() as tmp:

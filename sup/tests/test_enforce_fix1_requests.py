@@ -1,4 +1,4 @@
-import contextlib
+import contextlib; from sup.checks.baloot_source import read_baloot
 import fcntl
 import importlib.util
 import io
@@ -61,7 +61,7 @@ class RequestBoundaries(unittest.TestCase):
                 self.assertEqual(merge_slot.main(['order','--state',str(state)]),0)
             self.assertEqual((state/'owner-merge-priority').read_text().strip(),'2')
             import subprocess
-            line=next(l for l in (SUP.parent/'baloot.sh').read_text().splitlines() if l.startswith('_owner_next='))
+            line=next(l for l in read_baloot(SUP.parent/'baloot.sh').splitlines() if l.startswith('_owner_next='))
             script='S="$1"; prio=1; _ordered="$2"; '+line+'; for cand in $_ordered; do [ -n "$prio" ] && [ "$cand" != "$prio" ] && continue; echo "$cand"; break; done'
             result=subprocess.run(['bash','-c',script,'_',str(state),out.getvalue()],capture_output=True,text=True)
             self.assertEqual(result.stdout.strip(),'2')
@@ -103,7 +103,7 @@ class RequestBoundaries(unittest.TestCase):
 
     def test_actual_lock_guard_put_sequence_serializes_reservation(self):
         import subprocess
-        text=(SUP.parent/'baloot.sh').read_text();lines=text.splitlines()
+        text=read_baloot(SUP.parent/'baloot.sh');lines=text.splitlines()
         locking='\n'.join(next(l for l in lines if l.startswith(prefix)) for prefix in ['exec 9>','flock -n 9'])
         start=text.index('  if (\n    flock -x 7',text.index('# Final guard refreshes'))
         end=text.index('; then',text.index('  ) 7>"$S/.claimlock.mutex"',start))+len('; then')

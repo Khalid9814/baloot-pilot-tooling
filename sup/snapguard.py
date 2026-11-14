@@ -14,10 +14,12 @@ GUARD = '''# Supervisor 2026-11-04 (ROOT FIX): bash reads a running script from 
 # file while a slot runs it shifts the bytes under it (slot 6 died with a syntax error at 08:43Z right after its gate passed,
 # and the finished CI-NIGHTLY-SECURITY task was lost before push). Every run now executes a private, immutable snapshot.
 if [ -z "${BALOOT_SNAPSHOT:-}" ]; then
-  find /tmp -maxdepth 1 -name 'baloot-snap-*' -mmin +1440 -delete 2>/dev/null
+  python3 -B /home/khalid/work/baloot-autopilot3/sup/prep/snapshot.py --retire || :
   _snap=$(mktemp /tmp/baloot-snap-XXXXXX.sh) && cp "$0" "$_snap" && BALOOT_SNAPSHOT="$_snap" exec bash "$_snap" "$@"
   echo "snapshot guard failed; refusing to run the live file" >&2; exit 1
 fi
+exec {BALOOT_SNAPSHOT_FD}< "$BALOOT_SNAPSHOT" || exit 1
+flock -s "$BALOOT_SNAPSHOT_FD" || exit 1
 '''
 
 for p in sys.argv[1:]:

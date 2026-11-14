@@ -71,9 +71,11 @@ Eligible directory permissions are restored with no-follow opens/fchmod before
 stdlib `shutil.rmtree`; cleanup failures never abort preparation.
 
 `resource_lifetime.sweep` handles gate/npm/Postgres resources, not snapshots.
-The legacy `baloot.sh` and `snapguard.py` top-level `find -delete` sweeps cannot
-remove these nonempty read-only directories; this bootstrap owns directory
-retirement. Legacy single-file snapshot lifecycle consolidation belongs to S2.
+Delivery 2 extends this same bootstrap to the explicit baloot closure and
+consolidates legacy regular-file cleanup here. Legacy files require a complete
+procfs inventory and exclusive file lock; any unknown liveness retains them.
+Directory retirement keeps its existing independent lease contract. The new
+snapguard template calls the common retirement helper and inherits a file lease.
 No mutable live shell-code source remains in the production module closure.
 The existing optional notification configuration is data supplied by the caller,
 not a code module; its existing opt-in behavior is unchanged.
@@ -117,6 +119,12 @@ structural split. Do not silently reseal an extraction certificate after a
 behavior edit; preserve this historical certificate or supersede it explicitly.
 Reserved ci-0b integration and scratch qualification details are recorded in the
 S1 output `final.md`. Full merged qualification remains required before landing.
+
+Delivery 2 explicitly supersedes the bootstrap wiring audit for shared baloot
+pinning and conservative legacy-file retirement. The historical extracted prep
+function bodies and parent reconstruction stay unchanged. The new closure hash,
+entry pin and `wiring.diff` identify the current bootstrap; historical evidence
+does not qualify this changed head.
 
 ## F15/F16/F18/F19 behavior revision
 

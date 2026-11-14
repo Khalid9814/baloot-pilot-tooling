@@ -16,17 +16,34 @@ At `f66a87d84af3647db6af5683e4d9d035f5659d3c`:
   verification on a later head.
 - CI portability/source assembly and G01 hosted qualification are in place
   (#27, #29 and #46).
-- Eighteen entries in `sup/checks/size-debt.json` still exceed 600 physical
+- Eighteen entries in `sup/checks/size-debt.json` exceeded 600 physical
   lines. These are recorded migration exceptions, not permission to grow them.
-- Current-head CI results and main branch protection have not been verified
-  from this cloud environment: GitHub API inspection returned Forbidden.
+- At that baseline, current-head CI and main protection had not been verified.
+  The new session can read PRs and Actions through the GitHub connector.
+
+## Current delivery evidence
+
+- PR [#47](https://github.com/Khalid9814/baloot-pilot-tooling/pull/47), delivery 1,
+  is open at `8415781332f7d1468cf2b6b39e265b2e66b9654d`. Hosted run
+  [43636366688](https://github.com/Khalid9814/baloot-pilot-tooling/actions/runs/43636366688)
+  passed checkout identity and provisioning; full qualification is still pending.
+  The prior independent Codex static review reported no actionable findings on
+  that SHA; there are no GitHub review submissions or inline threads as observed.
+- On 2026-11-14 the connector's branch read returned `protected: false`, required
+  checks empty, and the repository ruleset collection was empty. The detailed
+  protection endpoint returned `403 Resource not accessible by integration`.
+  Main protection is not established; no merge is authorized by these results.
+- Delivery 2 removes the `baloot.sh` size exception (58-line entry, 12 modules,
+  largest 332 lines). Seventeen original exceptions remain. Its source-text
+  consumers retain test IDs and assertions. Snapshot cleanup and closure wiring
+  changes are explicit in `sup/baloot/README.md`; runtime evidence is pending.
 
 ## Delivery sequence
 
 | PR | Scope | Completion evidence | Status |
 | --- | --- | --- | --- |
-| 1 | Roadmap, current status, exact candidate checkout and retained CI identity | Static validation, hosted qualification and Codex review of the final head | In progress |
-| 2 | Split `baloot.sh`; consolidate legacy snapshot cleanup (S2 follow-up) | Snapshot lifecycle tests retain in-use and undecidable files | Planned |
+| 1 | Roadmap, current status, exact candidate checkout and retained CI identity | Static validation, hosted qualification and Codex review of the final head | PR #47 open; qualification pending |
+| 2 | Split `baloot.sh`; consolidate legacy snapshot cleanup (S2 follow-up) | Snapshot lifecycle tests retain in-use and undecidable files | Implemented; hosted qualification/review pending |
 | 3 | Split `sup/owner_telegram.py` and its large tests | Authority, decision application and recovery contracts preserved | Planned |
 | 4 | Split `sup/landing.py` and tests; audit trusted-base/source-root propagation | Isolated assembly and refusal/recovery tests; no candidate-selected anchor | Planned |
 | 5 | Split `sup/plan-next.py` | Selection, eligibility and priority behavior preserved | Planned |

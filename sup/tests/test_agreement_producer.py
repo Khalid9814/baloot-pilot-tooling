@@ -1,5 +1,5 @@
 """Synthetic launcher receipts; no live model, GitHub or qualification claims."""
-import importlib.util
+import importlib.util; from sup.checks.baloot_source import read_baloot
 import json
 from pathlib import Path
 import shutil
@@ -745,7 +745,7 @@ class ProducerTests(unittest.TestCase):
             (root/'sup/agreement-producer.py').write_text('import sys; sys.exit(17)\n')
             r = subprocess.run(['bash','-euc', 'D="$1"; S="$D/state"; source "$D/sup/agreement-tick.sh"; echo tick-continues', '_', str(root)], capture_output=True, text=True, timeout=5)
             self.assertEqual(r.returncode, 0, r.stderr); self.assertIn('tick-continues', r.stdout)
-            self.assertIn('agreement-tick.sh', (SUP.parent/'baloot.sh').read_text())
+            self.assertIn('agreement-tick.sh', read_baloot(SUP.parent/'baloot.sh'))
 
     def test_agent_scope_mismatch_cannot_be_hidden_by_pilot_scope(self):
         old = self.p.launch

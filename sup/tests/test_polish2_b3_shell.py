@@ -1,5 +1,5 @@
 """Execute B3 shell paths with fixture-only transports, retaining real policy."""
-import json
+import json; from sup.checks.baloot_source import read_baloot
 import os
 from pathlib import Path
 import re
@@ -12,7 +12,7 @@ HEAD = 'a'*40
 
 
 def function(name):
-    match = re.search(r'^'+re.escape(name)+r'\(\).*?\n}\n', (ROOT/'baloot.sh').read_text(), re.M|re.S)
+    match = re.search(r'^'+re.escape(name)+r'\(\).*?\n}\n', read_baloot(ROOT/'baloot.sh'), re.M|re.S)
     return match[0] if match else ''
 
 
@@ -32,7 +32,7 @@ class SlotEvidence(unittest.TestCase):
         sup.mkdir(parents=True)
         (sup/'checks-judge.sh').write_text('printf "%s" "$CHECKS"\n')
         # The real early path must ignore its stale failed GraphQL rollup.
-        text = (ROOT/'baloot.sh').read_text()
+        text = read_baloot(ROOT/'baloot.sh')
         start = text.index('  # Supervisor 2026-10-30 (root fix, #1761') if '  # Supervisor 2026-10-30 (root fix, #1761' in text else text.index('  _ci=$(slot_checks')
         stop = text.index('  fixes=$(cat "$S/fix"', start)
         block = text[start:stop]
@@ -76,7 +76,7 @@ slot_findings_evidence 7 {HEAD} "$W/findings.json"
         self.assertLess(len(p.stdout), 14000)
 
     def test_g070_real_draft_sendback_retains_later_page_finding_and_releases_slot(self):
-        text = (ROOT/'baloot.sh').read_text()
+        text = read_baloot(ROOT/'baloot.sh')
         start = text.index('        # Fresh findings') if '        # Fresh findings' in text else text.index('        fresh_out=')
         stop = text.index('        send_back review "$W/bot-findings.txt" "$dsha"; exit 0 ;;', start)
         block = text[start:stop]+'        send_back review "$W/bot-findings.txt" "$dsha"; exit 0\n'
@@ -117,7 +117,7 @@ gh() {{
         self.assertFalse((self.root/'current').exists())
 
     def test_g009_shell_pins_judged_base_before_priority_recollection(self):
-        text = (ROOT/'baloot.sh').read_text()
+        text = read_baloot(ROOT/'baloot.sh')
         start = text.index('  _judged_base=') if '  _judged_base=' in text else text.index('  python3 "$D/sup/merge_enforcement.py" merge ')
         stop = text.index('  if (', start)
         code = f'''GATE_SHA={HEAD}; origin_base={'b'*40}

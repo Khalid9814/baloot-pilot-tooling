@@ -1,0 +1,2 @@
+BALOOT_SOURCE_ROOT=$_baloot_root
+export BALOOT_SOURCE_ROOT

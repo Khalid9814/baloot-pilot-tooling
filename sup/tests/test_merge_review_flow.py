@@ -1,5 +1,5 @@
 from pathlib import Path
-import os
+import os; from sup.checks.baloot_source import read_baloot
 import subprocess
 import tempfile
 import unittest
@@ -7,7 +7,7 @@ import unittest
 ROOT=Path(__file__).resolve().parents[2]
 class MergeReviewTests(unittest.TestCase):
  def test_actual_review_dispatch_uses_readonly_flow(self):
-  text=(ROOT/'baloot.sh').read_text()
+  text=read_baloot(ROOT/'baloot.sh')
   function=text[text.index('codex_run() {'):text.index('\n}\n',text.index('codex_run() {'))+3]
   line=next(l.strip() for l in text.splitlines() if 'CODEX_MODEL=$rm_try codex_run' in l)
   with tempfile.TemporaryDirectory() as t:

@@ -1,11 +1,11 @@
 """F14: a lost merge response must still reach normal completion accounting."""
 from pathlib import Path
-import subprocess
+import subprocess; from sup.checks.baloot_source import read_baloot
 import tempfile
 import unittest
 
 ROOT=Path(__file__).resolve().parents[2]
-SOURCE=(ROOT/'baloot.sh').read_text()
+SOURCE=read_baloot(ROOT/'baloot.sh')
 
 
 class AmbiguousMergeAccounting(unittest.TestCase):

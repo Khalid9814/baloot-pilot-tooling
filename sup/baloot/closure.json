@@ -1,0 +1,96 @@
+{
+  "entry": "baloot.sh",
+  "files": {
+    "sup/baloot/runtime.sh": "6661ca311ecf588aab0f1ac4fd7a2b78c9f8c56d7f7d0801071b5d8b9d212eed",
+    "sup/baloot/repair.sh": "b1195bb7dfbbd78625e98352526937953ecaf10514c217156187b615f32e3f7a",
+    "sup/baloot/publication.sh": "8178f6d53e5fb971366403ce767f04c22d11eaca2e3fd279dea774d39cc9cc76",
+    "sup/baloot/disposition.sh": "58edea75193ce2d3f49b3f2e91fe4e5c7d0b386939426ad9fe633bad4c6df05e",
+    "sup/baloot/evidence.sh": "dedc454f7b87b26e22eaa94871d17423997f3978cf0f75269a833d13029c12d1",
+    "sup/baloot/merge-journal.sh": "68c7c4f2cff8d4228941f39d639fd56817efe4aefff557c698e587a0b2340983",
+    "sup/baloot/review-runtime.sh": "3bd44dcddee9bc061141e65edf2ba0d91fbd2f8d48e6a4d25bd908b2c8d568ce",
+    "sup/baloot/startup.sh": "e42a514da5c70bfbc389fa24b36981dd71898780a6d5b3b7cb7b38f7d094c9dc",
+    "sup/baloot/active-slot.sh": "528c7a0addff81b8d5e60b371ea417388b140cfd5a9421ad7ba5225dca742045",
+    "sup/baloot/idle-maintenance.sh": "b5c6f6d84e10badb650c984cd61a48f539ecf063a389e37a319a4c57ee237842",
+    "sup/baloot/admission.sh": "8b80e41b95d883905c71427aa4aa3bf688bd863c8e2a798e0a1c2f28c28fac4b",
+    "sup/baloot/checkout.sh": "1919bb6dcb65b1911ff444992a2e4957a28fbd760b3b9b8369a9713e5cc23222",
+    "sup/patch-id.sh": "0251e152f3b9099ff59d68f94f24ccec715b180967d26f0ebd6e8e1fadd6ca4f",
+    "sup/ghwrap.sh": "fc2a321ba9e4d15eb82d19135d2feea16e1ec2690db0b227504a6d3bb7c3f229",
+    "sup/shadow.sh": "bf064d9c5b2c9f71364fa051faddfe93400005f5eade99cf51f9cf32eeea8fd9",
+    "threads.sh": "0c3648e62d71e4a38a4009c4f3b6b54ef1c873a0fd1c375b6d63d36fa0aab7bd",
+    "premerge.sh": "8e64dd382c1fe8f27a4174ccb96969acdedafd8cbb7f1fb9dbfafb9444ea7cdc",
+    "mergegate.sh": "89af3c9a117a02ecb8640270506eca16f7e194d737ae04d1483f4f873570b731",
+    "sup/resource-lifetime.sh": "020cb0ddd62e39e1a0810da61ff844bc4fed7b08cd2355f3ab4e1eb4cea5fe5b",
+    "sup/agreement-tick.sh": "7a2fe1903188e1dd5dca75f0faecc55908b51faee1160c62376fb58974535137",
+    "sup/merge-slot-yield.sh": "7f5569a6fd574f6f4f95d32a4df17eb8b6a51c172da871e418422130e15d9344",
+    "gate.sh": "6a97d6fe9f457b0a457c290093149d701be47cc64a0722e456bbf21970459c28",
+    "gate-summary.sh": "62dc386cb83bb618bb57ac924d1fee5af544589516ebdd3501a1bd817958ab96",
+    "sup/primary-evidence.sh": "830c0ed3f4dfabb143cf3625bad1e9713e65107d5dd4ff4f6f1469b4d3100e5e",
+    "sup/review-batch.sh": "15268bddcf97980247353c33e50b0982b7d36b280e2bbd5cefb34387ccd3de7f",
+    "sup/prep/snapshot.py": "1f8a39365c1e7deef4ef7fad46909911f72c6409c7ba06b25753dc6a5b3f912b",
+    "sup/baloot/snapshot.sh": "c6a4a0723fe7d87261c7c3dc4c0ae5c801bc1a2f2de8fcf487747db6e57083a1"
+  },
+  "source_wiring": {
+    "gate.sh": [
+      [
+        "/home/khalid/work/baloot-autopilot3/gate-summary.sh",
+        "\"$BALOOT_SOURCE_ROOT/gate-summary.sh\""
+      ],
+      [
+        "\"$D/sup/primary-evidence.sh\"",
+        "\"${BALOOT_SOURCE_ROOT:-$D}/sup/primary-evidence.sh\""
+      ]
+    ],
+    "gate-summary.sh": [
+      [
+        "\"$D/sup/primary-evidence.sh\"",
+        "\"${BALOOT_SOURCE_ROOT:-$D}/sup/primary-evidence.sh\""
+      ]
+    ],
+    "sup/review-batch.sh": [
+      [
+        "\"$D/sup/primary-evidence.sh\"",
+        "\"${BALOOT_SOURCE_ROOT:-$D}/sup/primary-evidence.sh\""
+      ],
+      [
+        "\"$D/mergegate.sh\"",
+        "\"$BALOOT_SOURCE_ROOT/mergegate.sh\""
+      ]
+    ],
+    "sup/shadow.sh": [
+      [
+        "/home/khalid/work/baloot-autopilot3/sup/ghwrap.sh",
+        "\"$BALOOT_SOURCE_ROOT/sup/ghwrap.sh\""
+      ]
+    ],
+    "sup/resource-lifetime.sh": [
+      [
+        "\"${BASH_SOURCE[0]%/*}/resource_lifetime.py\"",
+        "\"$D/sup/resource_lifetime.py\""
+      ]
+    ],
+    "premerge.sh": [
+      [
+        "d=\"$(dirname \"${BASH_SOURCE[0]}\")\"",
+        "d=\"$D\""
+      ],
+      [
+        "\"$(dirname \"${BASH_SOURCE[0]}\")/resolve_counts.py\"",
+        "\"$D/resolve_counts.py\""
+      ],
+      [
+        "\"$(dirname \"${BASH_SOURCE[0]}\")/sup/integration_scope.py\"",
+        "\"$D/sup/integration_scope.py\""
+      ]
+    ],
+    "mergegate.sh": [
+      [
+        "\"$(dirname \"$(readlink -f \"${BASH_SOURCE[0]}\")\")\"",
+        "\"$D\""
+      ],
+      [
+        "\"$D/gate-summary.sh\"",
+        "\"$BALOOT_SOURCE_ROOT/gate-summary.sh\""
+      ]
+    ]
+  }
+}

@@ -1,5 +1,5 @@
 """Fresh final merge authorization; all external observations are fixtures."""
-import json
+import json; from sup.checks.baloot_source import read_baloot
 from pathlib import Path
 import subprocess
 import sys
@@ -81,7 +81,7 @@ class FinalAuthorization(unittest.TestCase):
         self.assertEqual(merge_slot.ordered([row]), [])
 
     def test_a1_3_a1_31_live_put_executes_final_guard_and_refuses(self):
-        text = (SUP.parent / 'baloot.sh').read_text()
+        text = read_baloot(SUP.parent / 'baloot.sh')
         # G005: the final guard owns the fresh completion check.
         # audit11 b3-ledger G056: one final targeted guard owns freshness and yield.
         start = text.index('  _judged_base=')

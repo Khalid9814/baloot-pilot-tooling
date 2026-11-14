@@ -1,5 +1,5 @@
 """Offline behavioral probes for B2 merge-slot repairs; no live transports."""
-import json
+import json; from sup.checks.baloot_source import read_baloot
 import os
 from pathlib import Path
 import subprocess
@@ -12,7 +12,7 @@ HEAD='a'*40
 
 
 def function(name):
-    text=(ROOT/'baloot.sh').read_text()
+    text=read_baloot(ROOT/'baloot.sh')
     return name+'() {'+text.split(name+'() {',1)[1].split('\n}\n',1)[0]+'\n}\n'
 
 

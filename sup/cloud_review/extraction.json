@@ -1,0 +1,129 @@
+{
+  "parent_commit": "0c06debbdf31e8d3bd2101eaeb433303917978d8",
+  "parent_path": "baloot-autoreview-cloud.sh",
+  "parent_sha256": "91e0af8648869c3e2f00d15c901359eb3da87d02a2e20b440bcace8f45ccd4a1",
+  "parent_bytes": 40191,
+  "ranges": [
+    {
+      "parent": [
+        0,
+        1010
+      ],
+      "path": "baloot-autoreview-cloud.sh",
+      "destination": [
+        0,
+        1010
+      ]
+    },
+    {
+      "parent": [
+        1010,
+        2601
+      ],
+      "path": "sup/cloud_review/candidates.sh",
+      "destination": [
+        0,
+        1591
+      ]
+    },
+    {
+      "parent": [
+        2601,
+        5770
+      ],
+      "path": "baloot-autoreview-cloud.sh",
+      "destination": [
+        1691,
+        4860
+      ]
+    },
+    {
+      "parent": [
+        5770,
+        6445
+      ],
+      "path": "sup/cloud_review/claims.sh",
+      "destination": [
+        0,
+        675
+      ]
+    },
+    {
+      "parent": [
+        6445,
+        6446
+      ],
+      "path": "baloot-autoreview-cloud.sh",
+      "destination": [
+        4892,
+        4893
+      ]
+    },
+    {
+      "parent": [
+        6446,
+        10824
+      ],
+      "path": "sup/cloud_review/publication.sh",
+      "destination": [
+        0,
+        4378
+      ]
+    },
+    {
+      "parent": [
+        10824,
+        13733
+      ],
+      "path": "sup/cloud_review/followups.sh",
+      "destination": [
+        0,
+        2909
+      ]
+    },
+    {
+      "parent": [
+        13733,
+        13734
+      ],
+      "path": "baloot-autoreview-cloud.sh",
+      "destination": [
+        4965,
+        4966
+      ]
+    },
+    {
+      "parent": [
+        13734,
+        31857
+      ],
+      "path": "sup/cloud_review/collect-results.sh",
+      "destination": [
+        0,
+        18123
+      ]
+    },
+    {
+      "parent": [
+        31857,
+        40183
+      ],
+      "path": "sup/cloud_review/dispatch.sh",
+      "destination": [
+        0,
+        8326
+      ]
+    },
+    {
+      "parent": [
+        40183,
+        40191
+      ],
+      "path": "baloot-autoreview-cloud.sh",
+      "destination": [
+        5041,
+        5049
+      ]
+    }
+  ]
+}

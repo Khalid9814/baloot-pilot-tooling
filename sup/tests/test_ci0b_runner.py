@@ -37,7 +37,7 @@ class RunnerIsolation(unittest.TestCase):
         if Path('/run/pilot-test-isolation.json').exists():
             # These are outer-input fixtures. When the suite itself is isolated,
             # give them a fresh /run; the genuine outer host mask stays mounted.
-            invocation = [shutil.which('bwrap'), '--ro-bind', '/', '/', '--dev', '/dev',
+            invocation = [shutil.which('bwrap'), '--unshare-user', '--ro-bind', '/', '/', '--dev', '/dev',
                           '--proc', '/proc', '--bind', '/tmp', '/tmp', '--tmpfs', '/run',
                           '--', *invocation]
         return subprocess.run(invocation,

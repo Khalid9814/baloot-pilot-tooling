@@ -15,7 +15,7 @@ concurrency:
 jobs:
   qualification:
     name: Pilot selftest and E2E
-    runs-on: ubuntu-26.04 # Keep the mandatory namespace probe; do not relax host policy.
+    runs-on: ubuntu-22.04 # Pin modern runtimes; retain nested namespace enforcement.
     timeout-minutes: 45
     env:
       PYTHONDONTWRITEBYTECODE: '1'

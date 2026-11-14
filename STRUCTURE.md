@@ -92,3 +92,6 @@ retain their public class and IDs through `sup/tests/support/landing/` mixins.
 Delivery 5 keeps `sup/plan-next.py` as the fenced chooser CLI and extracts six
 `sup/plan_next_parts/` domains, including the unchanged deterministic selection
 function. The legacy receipt covers the full extracted executable closure.
+
+Delivery 6 keeps `plan_evidence.Provider` public and splits transport, sources,
+history, authority and agreement methods into `sup/plan_evidence_parts/`.

@@ -136,7 +136,7 @@ class SplitAck(Fixture):
             from hashlib import sha256
             from shutil import copyfile
             (self.root/'sup').mkdir(exist_ok=True)
-            for name in ('owner_continuation.py','pr_lifecycle.py','plan_owner.py','plan_records.py','plan_branches.py','owner-ledger-chain.py','owner_channel.py'):
+            for name in ('owner_continuation.py','continuation_record.py','pr_lifecycle.py','plan_owner.py','plan_records.py','plan_branches.py','owner-ledger-chain.py','owner_channel.py'):
                 copyfile(SUP/name,self.root/'sup'/name)
             incident=sha256(sha256((state/'ESCALATE-7').read_bytes()).hexdigest().encode()).hexdigest()
             question=f'Continue repairs for Khalid9814/baloot-platform #7 after checkpoint={continuation} for 1 additional rounds incident sha256={incident}?'

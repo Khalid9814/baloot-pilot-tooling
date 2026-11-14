@@ -126,3 +126,22 @@ model or reads operator login/config contents.
 active-generation receipt. That deployment qualification is separate from a
 fresh runner's selftest/E2E commands; do not bypass its clean-tree or deployment
 checks. This unit creates no workflow.
+
+## GitHub pull-request gate (G01)
+
+`.github/workflows/pilot-qualification.yml` runs the existing complete selftest
+and connected E2E on pull requests and pushes to main. It uses a fresh Ubuntu
+24.04 runner, immutable action commits, read-only repository permission and no
+persisted checkout credential. The policy anchor comes from GitHub's PR base
+(or the previous main commit on push), never from candidate code. Full history
+is fetched and `PILOT_SIZE_GIT_ROOT` names that checkout for the Git-free
+assembly. Provisioning, namespace enforcement and pinned dependency checks are
+mandatory; there is no skip or unsandboxed fallback. E2E still runs after a
+selftest failure if provisioning succeeded, while the job remains failed.
+Logs are retained on success and failure. No model request or deployment runs.
+
+After a successful real run, repository administration must require the check
+`Pilot selftest and E2E` for main, require reviewed changes, and disallow direct
+unreviewed updates. Workflow installation alone does not establish branch
+protection. A failed provisioning or qualification run must block the merge;
+do not rename, bypass or downgrade the check to make a candidate pass.

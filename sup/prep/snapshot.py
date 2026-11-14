@@ -86,12 +86,8 @@ def retire_snapshots(root=None, age=1440 * 60, now=None):
         root = Path(root or tempfile.gettempdir()).resolve(strict=True)
         now = time.time() if now is None else now
         references = process_references()
-        # Legacy regular files have no inherited lease contract. If any process
-        # field is unreadable, absence of a reference cannot justify deletion.
-        try:
-            legacy_references = process_references(require_complete=True)
-        except OSError:
-            legacy_references = None
+        legacy_references = None
+        legacy_scanned = False
         for path in root.iterdir():
             try:
                 info = path.lstat()
@@ -100,6 +96,14 @@ def retire_snapshots(root=None, age=1440 * 60, now=None):
                         or now - info.st_mtime <= age):
                     continue
                 if stat.S_ISREG(info.st_mode):
+                    # Only legacy files need the strict scan. Directory leases
+                    # retain their independent tolerant inventory contract.
+                    if not legacy_scanned:
+                        legacy_scanned = True
+                        try:
+                            legacy_references = process_references(require_complete=True)
+                        except OSError:
+                            legacy_references = None
                     retire_legacy_file(path, info, legacy_references)
                     continue
                 if not stat.S_ISDIR(info.st_mode):

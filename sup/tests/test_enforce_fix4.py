@@ -250,7 +250,8 @@ class Boundaries(unittest.TestCase):
     def test_real_shell_gate_edits_then_yields_then_judges_new_pending_and_failed_check(self):
         text=(SUP.parent/'mergegate.sh').read_text()
         start=text.index('  # Publish both collected decisions');end=text.index('  # deep review 2026-11-08: current base',start)
-        block=text[start:end]
+        publication=text[text.index('  # Final-state inputs'):text.index('  # 1a. Independent review')]
+        block=publication+text[start:end]
         self.assertLess(block.index('merge_record.py'),block.index('checks-judge.sh'))
         self.assertLess(block.index('final-state-body.sh'),block.index('checks-judge.sh'))
         with tempfile.TemporaryDirectory() as d:
@@ -267,6 +268,7 @@ class Boundaries(unittest.TestCase):
             def run():return subprocess.run(['bash','-c',script,'_',d],env=env,capture_output=True,text=True)
             first=run();self.assertNotIn('MERGE_ALLOWED',first.stdout)
             self.assertEqual((root/'trace').read_text().splitlines(),['edit'])
+            records=run();self.assertNotIn('MERGE_ALLOWED',records.stdout)
             pending=run();self.assertNotIn('MERGE_ALLOWED',pending.stdout)
             env.update(STATUS='completed',CONCLUSION='failure');failed=run()
             self.assertIn('SEND_BACK',failed.stdout);self.assertNotIn('MERGE_ALLOWED',failed.stdout)

@@ -218,6 +218,18 @@ merge_gate() { # pr branch
   # 4. (Aqar-only, removed for Baloot by the supervisor 2026-11-07) Aqar's owner decision 2026-11-04 blocks merges on its NIGHTLY
   #    Security Scans run. Baloot has no such owner decision and no security-scans.yml on main (the API answered 404, which held #1676).
   #    Baloot merges rely on AGENTS: every required check from the live ruleset plus every other check reported on the exact head.
+  # Final-state inputs must be published before consuming independent review.
+  # Yield after the edit so the next tick reviews the resulting description.
+  if [ ! -e "$S/finalbody-$GATE_SHA" ]; then
+    rm -f "$S/evidence-wait-$pr-$GATE_SHA"
+    # single source for the final-state section (also used to backfill merged PRs): sup/final-state-body.sh
+    if bash "$D/sup/final-state-body.sh" "$pr" "$GATE_SHA" >> "$LOG" 2>&1; then
+      touch "$S/finalbody-$GATE_SHA"; log "PR #$pr description updated to the final state on ${GATE_SHA:0:8}"
+      return 1
+    else
+      log "PR #$pr merge held: final-state description update failed on ${GATE_SHA:0:8}"; return 1
+    fi
+  fi
   # 1a. Independent review on THIS exact sha (Claude supervisor 2026-11-06, owner report on #1965/#1972: the receipt
   #     claimed "Independent review PASS" from the autopilot placeholder "VERDICT: APPROVE ... no Codex review run here").
   #     The only accepted evidence is the independent reviewer's line `Claude review PASS at head <GATE_SHA>`
@@ -245,17 +257,6 @@ sys.exit(0 if not completion_enforced(sys.argv[2]) else 1)
 PYMODE
     then log "CRIT UNENFORCED_MERGE_RECORD: emergency bypass for PR #$pr"
     else log "PR #$pr merge record publication failed; merge held"; return 1; fi
-  fi
-  # Supervisor 2026-11-08 (AGENTS "update the PR description to the final state before merge"; #1687 merged with a stale body):
-  # prepend one final-state section per head before merging.
-  if [ ! -e "$S/finalbody-$GATE_SHA" ]; then
-    rm -f "$S/evidence-wait-$pr-$GATE_SHA"
-    # single source for the final-state section (also used to backfill merged PRs): sup/final-state-body.sh
-    if bash "$D/sup/final-state-body.sh" "$pr" "$GATE_SHA" >> "$LOG" 2>&1; then
-      touch "$S/finalbody-$GATE_SHA"; log "PR #$pr description updated to the final state on ${GATE_SHA:0:8}"
-    else
-      log "PR #$pr merge held: final-state description update failed on ${GATE_SHA:0:8}"; return 1
-    fi
   fi
   # A successful body edit is an asynchronous workflow trigger. Always yield
   # this tick, then fetch and judge newly reported runs on the next tick.

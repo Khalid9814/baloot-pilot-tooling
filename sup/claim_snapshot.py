@@ -1,4 +1,4 @@
-"""Recoverable all-or-previous installation of an authoritative claim snapshot."""
+"""Recoverable claim authority installation with lossless unsealed diagnostics."""
 if __name__ == '__main__':
     from pathlib import Path as _AP3Path
     if any(p.name == 'generations' for p in _AP3Path(__file__).resolve().parents):
@@ -46,6 +46,20 @@ def decode(row):
     if digest(raw)!=row['sha256'] or type(row['mtime_ns']) is not int:
         raise ValueError('state checksum/mtime mismatch')
     return raw
+
+
+def reconcile_notes(old,incoming):
+    """Unsealed diagnostics have two writers; central absence cannot revoke them."""
+    if old is None:return incoming
+    if incoming is None:return old
+    local,remote=decode(old),decode(incoming)
+    if remote in local:return old
+    if local in remote:return incoming
+    # Preserve both byte streams in the writer's existing diagnostic input.
+    # This file never participates in primary-evidence or authority checks.
+    raw=local+b'\n\n## Additional central repair diagnostics (unsealed)\n\n'+remote
+    return dict(data=base64.b64encode(raw).decode(),sha256=digest(raw),
+                mtime_ns=max(old['mtime_ns'],incoming['mtime_ns']))
 
 
 def write_record(path,row):
@@ -103,6 +117,7 @@ def install(snapshot,state,pr):
                 raw=decode(row)
                 if name==evidence and old and old['mtime_ns']>row['mtime_ns'] and decode(old)!=raw:
                     raise ValueError('newer local evidence not yet synchronized; reconcile first')
+            if name==f'repair-notes-{pr}.md':row=reconcile_notes(old,row)
             before[name]=old;updates[name]=row
         save(journal,dict(version=1,pr=pr,before=before),durable=True)
         try:

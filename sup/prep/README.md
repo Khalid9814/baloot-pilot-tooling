@@ -135,6 +135,9 @@ or failed rollback retains the journal and primary evidence refuses consumption
 until the next refresh recovers it. An I/O failure that also prevents rollback
 requires recovery; it never produces a success acknowledgement. Central helper
 paths derive from the central state root, not the worker's immutable code root.
+Unsealed repair notes are two-way diagnostics: claim refresh retains worker-only
+notes and combines differing local/central bytes without repeating an already
+included version. The same rollback journal protects that reconciliation.
 
 Repair diagnostics use `repair-notes-<pr>.md`. They are unsealed context for the
 writer and supervisor, never a replacement for producer-bound primary evidence.

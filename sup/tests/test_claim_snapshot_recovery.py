@@ -74,6 +74,37 @@ class ClaimSnapshot(unittest.TestCase):
         with self.assertRaises(ValueError):claim.install(self.snapshot,self.state,7)
         for n,b in self.old.items():self.assertEqual((self.state/n).read_bytes(),b)
 
+    def test_claim_refresh_retains_unpublished_worker_notes(self):
+        name='repair-notes-7.md';raw=b'worker self-check failure before sync'
+        (self.state/name).write_bytes(raw)
+        self.records[name]=None;self.save_snapshot()
+        claim.install(self.snapshot,self.state,7)
+        self.assertEqual((self.state/name).read_bytes(),raw)
+        self.assertFalse((self.state/'.claim-install-7.json').exists())
+
+    def test_claim_refresh_combines_notes_idempotently_and_rolls_back(self):
+        name='repair-notes-7.md';local=b'worker self-check failure';remote=b'central review context'
+        (self.state/name).write_bytes(local)
+        self.records[name]=dict(data=base64.b64encode(remote).decode(),
+                               sha256=claim.digest(remote),mtime_ns=time.time_ns())
+        self.save_snapshot();claim.install(self.snapshot,self.state,7)
+        combined=(self.state/name).read_bytes()
+        self.assertIn(local,combined);self.assertIn(remote,combined)
+        claim.install(self.snapshot,self.state,7)
+        self.assertEqual((self.state/name).read_bytes(),combined)
+        # A later member failure restores the exact original local diagnostics.
+        (self.state/name).write_bytes(local)
+        self.records=dict([(name,self.records[name])]+[(n,r) for n,r in self.records.items() if n!=name])
+        self.save_snapshot();original=claim.write_record;failed=False
+        def write(path,row):
+            nonlocal failed
+            if path.name=='fixcount-7' and not failed:
+                failed=True;raise OSError('failure after merged diagnostics')
+            return original(path,row)
+        with patch.object(claim,'write_record',side_effect=write),self.assertRaises(OSError):
+            claim.install(self.snapshot,self.state,7)
+        self.assertEqual((self.state/name).read_bytes(),local)
+
     def test_newer_local_evidence_and_symlinks_are_preserved(self):
         for n in self.records:self.records[n]['mtime_ns']=0
         self.save_snapshot()

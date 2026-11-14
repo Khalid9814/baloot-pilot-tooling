@@ -8,6 +8,25 @@ TEXT_DEBT='sup/checks/other-text-debt.json'
 BYTE_LIMIT=256*1024  # New S12 implementation policy; not an inherited repair12 limit.
 
 
+# Actual first-party text formats plus common source languages covered by S12.
+# Case-insensitive suffixes and shebangs prevent NUL from hiding script lines.
+TEXT_SUFFIXES=frozenset(('.py','.pyi','.sh','.bash','.zsh','.ksh','.fish',
+    '.js','.mjs','.cjs','.jsx','.ts','.tsx','.dart','.pl','.pm','.rb','.php',
+    '.lua','.ps1','.go','.rs','.java','.c','.h','.cc','.cpp','.hpp','.cs',
+    '.swift','.kt','.kts','.scala','.sql','.r','.vue','.svelte',
+    '.md','.rst','.txt','.json','.jsonl','.yaml','.yml','.toml','.ini','.cfg',
+    '.xml','.html','.css','.scss','.csv','.tsv','.diff','.patch','.before',
+    '.in','.log','.service','.timer'))
+TEXT_NAMES=frozenset(('.gitignore','.gitattributes','makefile','dockerfile'))
+
+
+def text_member(name,raw):
+    """Declared text/shebangs are text even with NUL; other NUL data is opaque."""
+    path=Path(name)
+    return (path.suffix.lower() in TEXT_SUFFIXES or path.name.lower() in TEXT_NAMES
+            or raw.startswith(b'#!') or b'\0' not in raw)
+
+
 def oversized(record):
     return record['bytes']>BYTE_LIMIT or (record['text'] and record['count']>600
                                           and Path(record['path']).suffix not in ('.py','.sh'))
@@ -57,7 +76,7 @@ def validate_text_debt(candidate,prior,old_raw,*,migration_inventory=None):
 
 def text_bounds(name,raw,prior,exceptions,count):
     n=count(raw);size=len(raw);row=exceptions.get(name)
-    large=size>BYTE_LIMIT or (b'\0' not in raw and n>600 and Path(name).suffix not in ('.py','.sh'))
+    large=size>BYTE_LIMIT or (text_member(name,raw) and n>600 and Path(name).suffix not in ('.py','.sh'))
     if row is not None:
         if not large:return [name+': remove retired text debt']
         if (hashlib.sha256(raw).hexdigest()!=row['sha256'] or n>row['count'] or size>row['bytes']
@@ -66,6 +85,6 @@ def text_bounds(name,raw,prior,exceptions,count):
         return []
     errors=[]
     if size>BYTE_LIMIT:errors.append(f'{name}: {size} bytes > {BYTE_LIMIT}')
-    if b'\0' not in raw and n>600 and Path(name).suffix not in ('.py','.sh'):
+    if text_member(name,raw) and n>600 and Path(name).suffix not in ('.py','.sh'):
         errors.append(f'{name}: {n} > 600')
     return errors

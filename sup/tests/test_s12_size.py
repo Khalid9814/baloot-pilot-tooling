@@ -48,6 +48,19 @@ class AllTextSize(unittest.TestCase):
         path.write_text('é'*(BYTE_LIMIT//2+1))
         self.assertTrue(any('bytes >' in error for error in self.errors()))
 
+    def test_nul_does_not_hide_declared_text_or_extensionless_scripts(self):
+        cases=('script.pl','module.js','README.md','config.yaml','WORKER.TSX','launcher')
+        for name in cases:
+            path=self.root/name
+            with self.subTest(name=name):
+                raw=(b'#!/bin/sh\n' if name=='launcher' else b'')+b'x\n'*601+b'\0'
+                path.write_bytes(raw)
+                errors,report=check(self.root,self.context['TRUSTED_PR_BASE'])
+                self.assertTrue(any(name+': NUL byte in declared text'==error for error in errors),errors)
+                self.assertTrue(any(error.startswith(name+': ') and '> 600' in error for error in errors),errors)
+                self.assertIn(name,{row['path'] for row in report})
+                path.unlink()
+
     def test_binary_newlines_below_byte_cap_are_not_text_debt(self):
         (self.root/'evidence.bin').write_bytes(b'\0'+b'\n'*601)
         errors,report=check(self.root,self.context['TRUSTED_PR_BASE'])
@@ -83,6 +96,21 @@ class AllTextSize(unittest.TestCase):
 
 
 class TextDebt(unittest.TestCase):
+    def test_classification_is_shared_by_baseline_and_byte_line_ratchet(self):
+        from sup.checks.text_size_policy import text_member,oversized
+        from sup.checks.size_guard import base_inventory
+        raw=b'x\n'*601+b'\0'
+        def git(repository,*args):
+            if args[0]=='ls-tree':return b'100644 blob '+b'a'*40+b'\tUPPER.JS\0'
+            return raw
+        with patch('sup.checks.size_guard.git',side_effect=git):
+            record=base_inventory(SOURCE,'trusted')['UPPER.JS']
+        self.assertTrue(record['text'])
+        self.assertTrue(oversized(dict(record,path='UPPER.JS')))
+        self.assertTrue(text_bounds('UPPER.JS',raw,{}, {},count))
+        self.assertFalse(text_member('opaque.bin',b'\0'+b'\n'*601))
+
+
     def test_debt_bootstrap_binds_to_trusted_bytes_and_cannot_grow_or_revive(self):
         raw=b'x\n'*601;digest=hashlib.sha256(raw).hexdigest()
         row=dict(path='evidence.txt',base_blob='a'*40,count=601,bytes=len(raw),sha256=digest)

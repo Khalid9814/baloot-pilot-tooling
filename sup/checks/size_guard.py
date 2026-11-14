@@ -14,10 +14,10 @@ import subprocess
 
 if __package__:
     from .size_inventory import shipped_names,vendor_seal,check_tools,pilot_runtime_member
-    from .text_size_policy import TEXT_DEBT,BYTE_LIMIT,policy,validate_text_debt,text_bounds
+    from .text_size_policy import TEXT_DEBT,BYTE_LIMIT,policy,validate_text_debt,text_bounds,text_member
 else:
     from size_inventory import shipped_names,vendor_seal,check_tools,pilot_runtime_member
-    from text_size_policy import TEXT_DEBT,BYTE_LIMIT,policy,validate_text_debt,text_bounds
+    from text_size_policy import TEXT_DEBT,BYTE_LIMIT,policy,validate_text_debt,text_bounds,text_member
 
 TEXT_MIGRATION_ANCHOR = 'be9b43f0422a91312f352fe3c6d7ec36f4bd74c7'
 ANCHOR = '0c06debbdf31e8d3bd2101eaeb433303917978d8'
@@ -72,7 +72,7 @@ def base_inventory(root, base):
             continue
         raw = git(root, 'cat-file', 'blob', sha)
         records[name] = dict(blob=sha, count=count(raw), mode=mode, bytes=len(raw),
-                             sha256=hashlib.sha256(raw).hexdigest(),text=b'\0' not in raw)
+                             sha256=hashlib.sha256(raw).hexdigest(),text=text_member(name,raw))
     return records
 
 
@@ -132,13 +132,14 @@ def check(root, base, migration=False, git_root=None, *, tools_root=None):
         try:
             raw=candidate_bytes(root,name)
             if raw is None:continue
-            if b'\0' in raw:
-                if enforced:errors.append(name+': binary source')
-            else:raw.decode('utf-8')
+            if text_member(name,raw):
+                if b'\0' in raw:
+                    errors.append(name+(': binary source' if enforced else ': NUL byte in declared text'))
+                else:raw.decode('utf-8')
             n=count(raw)
             errors.extend(text_bounds(name,raw,prior,text_exceptions,count))
             if not enforced:
-                if (b'\0' not in raw and n>600) or len(raw)>BYTE_LIMIT:
+                if (text_member(name,raw) and n>600) or len(raw)>BYTE_LIMIT:
                     report.append(dict(path=name,count=n,bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest()))
                 continue
             if n<=600:

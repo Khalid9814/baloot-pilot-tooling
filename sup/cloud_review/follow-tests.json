@@ -1,0 +1,63 @@
+{
+  "test_audit8_b2_cloud.py": {
+    "tests": [
+      "test_f110_metadata_change_rearms_same_head_with_new_comment_cursor",
+      "test_f110_scope_evidence_comment_rearms_same_head",
+      "test_f110_substantive_owner_thread_input_rearms_same_head",
+      "test_f110_unchanged_inputs_do_not_redispatch",
+      "test_f116_applier_reservation_blocks_competing_prep_claim",
+      "test_f116_live_central_claim_defers_even_without_batch_marker",
+      "test_f117_failed_label_edit_keeps_retryable_verdict",
+      "test_f117_failed_pass_thread_label_edit_keeps_retryable_verdict",
+      "test_f117_unwritable_evidence_keeps_verdict",
+      "test_f123_deferred_pass_has_terminal_timeout_with_evidence",
+      "test_f123_replaced_head_deferred_result_is_superseded",
+      "test_f125_followups_are_proposals_outside_executable_queues",
+      "test_f126_failed_proposal_publication_is_not_acknowledged",
+      "test_f126_registry_without_proposal_recovers_durable_artifact",
+      "test_f128_shadow_has_no_state_or_child_effects",
+      "test_f129_graphql_query_wrapper_preserves_output_and_error",
+      "test_f130_dryrun_preserves_live_records_and_never_dispatches",
+      "test_f131_reservation_precedes_dispatch_and_failure_stays_ambiguous",
+      "test_f131_uncertain_job_never_redispatches_on_another_free_session",
+      "test_f132_dispatch_deadline_keeps_recoverable_reservation",
+      "test_f133_cloud_candidate_listing_is_paginated",
+      "test_f136_failed_digest_uses_current_source_not_stale_digest",
+      "test_f136_missing_policy_does_not_dispatch"
+    ],
+    "assertions_sha256": "aa2f0276a7919259789b61426a6eadf58519ce1506dad3ee9126b449da45722f"
+  },
+  "test_audit8_review_flow.py": {
+    "tests": [
+      "test_a4_10_stale_changes_is_discarded_before_any_label_or_evidence_write",
+      "test_a4_3_deferred_threads_stay_visible_in_actual_job_message",
+      "test_a4_4_mandatory_gates_are_exempt_from_convergence_in_permanent_policy",
+      "test_a4_6_unlabelled_slot_head_cannot_enable_disabled_local",
+      "test_a4_7_rejected_evidence_is_not_accepted_by_a_bare_cached_head"
+    ],
+    "assertions_sha256": "d542f78d651ba06aa1bdd785ce80dfee1fceeb5c19ead8f2b73413d68355f25d"
+  },
+  "test_audit8_b10_digest.py": {
+    "tests": [
+      "test_cli_keeps_complete_correction_after_long_historical_prefix",
+      "test_live_lesson_220_rule_is_delivered_to_already_corrected_dispatcher"
+    ],
+    "assertions_sha256": "e7e180fe5d33a696714f366035b7dbeeeaf26e29a3ee2941cf2cdc2a8353ccb1"
+  },
+  "test_enforce_fix3.py": {
+    "tests": [
+      "test_actual_collector_remarks_legacy_including_slot_before_done_shortcuts",
+      "test_actual_review_mark_check_and_landing_migration",
+      "test_crash_before_outbox_and_retired_request_never_woken",
+      "test_failure_timeout_backoff_alert_and_independent_recovery",
+      "test_live_slot_order_writer_checker_guard_put_and_staging_switch",
+      "test_missing_or_stale_source_refuses_before_publication",
+      "test_one_shot_marks_only_open_current_pass_and_reports_failures",
+      "test_real_pr_comment_coordinates_and_both_link_forms",
+      "test_real_writer_to_real_completion_checker_no_fixture_merge_record",
+      "test_unpublished_outbox_failure_is_retried_and_expiry_cancels_delivery",
+      "test_watchdog_retry_is_independent_and_precedes_collectors"
+    ],
+    "assertions_sha256": "b1e40a7bc6d0cf1761c86727ef48c06e4bd7d489fc7b487f9aae9ca52ba870ea"
+  }
+}

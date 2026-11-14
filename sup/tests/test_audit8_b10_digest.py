@@ -34,7 +34,7 @@ class OperativeLessons(unittest.TestCase):
             self.assertIn('P2', lesson)
             self.assertIn('thread', lesson.lower())
             # The other half of the original finding was fixed in fc66374.
-            dispatcher = (SUP.parent/'baloot-autoreview-cloud.sh').read_text()
+            dispatcher = (SUP/'cloud_review/dispatch.sh').read_text()
             self.assertIn('after deferring leave the thread OPEN and visible', dispatcher)
             self.assertNotIn('after deferring you MUST reply to and RESOLVE', dispatcher)
 

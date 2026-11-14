@@ -200,6 +200,50 @@ def detector_completed(key):
     outcomes[key] = 'healthy'
     signal.setitimer(signal.ITIMER_REAL, 0)
     history.finish(key, False)
+
+def cycling_detector():
+    rounds = collections.defaultdict(list)
+    for t, msg in events:
+        m = re.match(r"\[(?:sk-)?prep\d+\] fixing PR #(\d+)", msg)
+        if m:
+            rounds[m.group(1)].append(t)
+    for name in os.listdir(S):
+        match = re.fullmatch(r'ESCALATE-(\d+)', name)
+        if match and 'split-checkpoint' in Path(S, name).read_text():
+            rounds.setdefault(match[1], [])
+    for pr, ts_ in rounds.items():
+        n24 = sum(1 for t in ts_ if mins(t) <= 24 * 60)
+        infra = sum(1 for t, msg in events if mins(t) <= 24 * 60 and re.search(rf"PR #{pr}: last result was infrastructure-only", msg))
+        try:
+            lim = int(open(os.path.join(S, 'fix-round-limit')).read().strip() or 5)
+        except Exception:
+            lim = 5
+        escalation = Path(S, f'ESCALATE-{pr}')
+        split_checkpoint = escalation.is_file() and 'split-checkpoint' in escalation.read_text()
+        if n24 < max(3, lim - 2) and not split_checkpoint:
+            continue
+        state = sh(f"cd /home/khalid/work/baloot-platform && gh pr view {pr} -R Khalid9814/baloot-platform --json state --jq .state 2>/dev/null")
+        if state != "OPEN":
+            continue
+        rev = sum(1 for t, msg in events if mins(t) <= 24 * 60 and (re.match(rf"AUTOREVIEW #{pr} \w+ CHANGES", msg) or re.search(rf"PR #{pr} sent back for fixing \(review\)", msg) or re.search(rf"PR #{pr} pre-review blocked", msg)))  # lesson 64: pre-review BLOCK is a review cycle
+        nochg = sum(1 for t, msg in events if mins(t) <= 24 * 60 and re.search(rf"PR #{pr} fix round \d+ produced no change", msg))
+        try:
+            fc = int(open(os.path.join(S, f"fixcount-{pr}")).read().strip() or 0)
+        except Exception:
+            fc = 0
+        try:
+            from continuation_record import checkpoint as continuation_checkpoint
+            oc = continuation_checkpoint(S,pr)
+        except FileNotFoundError: oc = 0
+        try:
+            _esc = open(os.path.join(S, f"ESCALATE-{pr}")).read()
+        except Exception:
+            _esc = ""
+        sev = "CRIT" if "split-checkpoint" in _esc else "WARN"
+        incidents[f'cycling-{pr}']=dict(round=fc,owner_continue=oc,limit=lim,checkpoint=_esc)
+        alerts[f"cycling-{pr}"] = (sev, f"PR #{pr}: rounds {fc - oc}/{lim} since last owner decision; {n24} fix rounds in 24h ({rev} after independent-review CHANGES, {nochg} with no change, rest gate/env; {infra} infra-only re-runs not counted); "
+                                   + (f"limit {lim} reached: SPLIT per owner rule (lesson 132)" if sev == "CRIT" else "mostly gate/env/no-change: find the shared root cause"))
+
 signal.signal(signal.SIGALRM, deadline_signal)
 try:
     progress_path = Path(W, 'progress.json')
@@ -494,47 +538,7 @@ try:
     # Detector 4: cycling and split checkpoints.
     try:
         checkpoint(4)
-        rounds = collections.defaultdict(list)
-        for t, msg in events:
-            m = re.match(r"\[(?:sk-)?prep\d+\] fixing PR #(\d+)", msg)
-            if m:
-                rounds[m.group(1)].append(t)
-        for name in os.listdir(S):
-            match = re.fullmatch(r'ESCALATE-(\d+)', name)
-            if match and 'split-checkpoint' in Path(S, name).read_text():
-                rounds.setdefault(match[1], [])
-        for pr, ts_ in rounds.items():
-            n24 = sum(1 for t in ts_ if mins(t) <= 24 * 60)
-            infra = sum(1 for t, msg in events if mins(t) <= 24 * 60 and re.search(rf"PR #{pr}: last result was infrastructure-only", msg))
-            try:
-                lim = int(open(os.path.join(S, 'fix-round-limit')).read().strip() or 5)
-            except Exception:
-                lim = 5
-            escalation = Path(S, f'ESCALATE-{pr}')
-            split_checkpoint = escalation.is_file() and 'split-checkpoint' in escalation.read_text()
-            if n24 < max(3, lim - 2) and not split_checkpoint:
-                continue
-            state = sh(f"cd /home/khalid/work/baloot-platform && gh pr view {pr} -R Khalid9814/baloot-platform --json state --jq .state 2>/dev/null")
-            if state != "OPEN":
-                continue
-            rev = sum(1 for t, msg in events if mins(t) <= 24 * 60 and (re.match(rf"AUTOREVIEW #{pr} \w+ CHANGES", msg) or re.search(rf"PR #{pr} sent back for fixing \(review\)", msg) or re.search(rf"PR #{pr} pre-review blocked", msg)))  # lesson 64: pre-review BLOCK is a review cycle
-            nochg = sum(1 for t, msg in events if mins(t) <= 24 * 60 and re.search(rf"PR #{pr} fix round \d+ produced no change", msg))
-            try:
-                fc = int(open(os.path.join(S, f"fixcount-{pr}")).read().strip() or 0)
-            except Exception:
-                fc = 0
-            try:
-                from continuation_record import checkpoint as continuation_checkpoint
-                oc = continuation_checkpoint(S,pr)
-            except FileNotFoundError: oc = 0
-            try:
-                _esc = open(os.path.join(S, f"ESCALATE-{pr}")).read()
-            except Exception:
-                _esc = ""
-            sev = "CRIT" if "split-checkpoint" in _esc else "WARN"
-            incidents[f'cycling-{pr}']=dict(round=fc,owner_continue=oc,limit=lim,checkpoint=_esc)
-            alerts[f"cycling-{pr}"] = (sev, f"PR #{pr}: rounds {fc - oc}/{lim} since last owner decision; {n24} fix rounds in 24h ({rev} after independent-review CHANGES, {nochg} with no change, rest gate/env; {infra} infra-only re-runs not counted); "
-                                       + (f"limit {lim} reached: SPLIT per owner rule (lesson 132)" if sev == "CRIT" else "mostly gate/env/no-change: find the shared root cause"))
+        cycling_detector()
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
         detector_failed('watchdog-detector-4', error)
     else:

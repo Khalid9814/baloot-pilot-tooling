@@ -1,0 +1,8 @@
+{
+  "parent_commit": "d7d469bd26bd2dd396cf67d30b0bd6595fff63c5",
+  "parent_sha256": "04bea56873ddf78e2e11bd3ee7c10cf6b6863ed7f168364828ca459e14bd0c40",
+  "detector": 4,
+  "original_body_sha256": "417962ca2ba73b275b392d3c838e0a00d800eddf7bbe9cf9203047a8be51bb7b",
+  "lifted_body_sha256": "008d359e6fd8547b96cdc744f09f5ceaa2209baffa7e01e1ef980196a0c3decd",
+  "note": "Dedent detector 4 body by four spaces into cycling_detector; preserve checkpoint and exception/completion envelope in the original order."
+}

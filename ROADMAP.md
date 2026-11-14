@@ -24,27 +24,36 @@ At `f66a87d84af3647db6af5683e4d9d035f5659d3c`:
 ## Current delivery evidence
 
 - PR [#47](https://github.com/Khalid9814/baloot-pilot-tooling/pull/47), delivery 1,
-  is open at `8415781332f7d1468cf2b6b39e265b2e66b9654d`. Hosted run
+  merged as `c58b7d293fce28d7163c4c2f362e7e7e931d7a00`, after qualifying
+  `8415781332f7d1468cf2b6b39e265b2e66b9654d`. Hosted run
   [43636366688](https://github.com/Khalid9814/baloot-pilot-tooling/actions/runs/43636366688)
-  passed checkout identity and provisioning; full qualification is still pending.
-  The prior independent Codex static review reported no actionable findings on
-  that SHA; there are no GitHub review submissions or inline threads as observed.
+  passed retained identity, provisioning, 2,654 enforcement tests, 20 selftest
+  checks and 26 E2E seams. GitHub Codex review completed on that same SHA with
+  `has_any_findings=false` and `has_unresolved_findings=false` (receipt
+  [6883749377](https://github.com/Khalid9814/baloot-pilot-tooling/pull/47#issuecomment-6883749377)).
 - On 2026-11-14 the connector's branch read returned `protected: false`, required
   checks empty, and the repository ruleset collection was empty. The detailed
   protection endpoint returned `403 Resource not accessible by integration`.
-  Main protection is not established; no merge is authorized by these results.
+  Main protection is not established. Under the owner's subsequent supervisor
+  mandate to complete the plan, GitHub Codex review and successful exact-head
+  qualification are checked manually before each merge. Missing repository
+  enforcement remains an explicit administration gap.
 - Delivery 2 removes the `baloot.sh` size exception (58-line entry, 12 modules,
   largest 332 lines). Seventeen original exceptions remain. Its source-text
   consumers retain test IDs and assertions. Snapshot cleanup and closure wiring
   changes are explicit in `sup/baloot/README.md`; runtime evidence is pending.
+- Delivery 3 splits the owner Telegram bridge and tests while retaining public
+  classes and call-time dependency injection. Their two size exceptions retire;
+  fifteen original exceptions remain. Static method-byte reconstruction passes;
+  GitHub review and hosted qualification are still required.
 
 ## Delivery sequence
 
 | PR | Scope | Completion evidence | Status |
 | --- | --- | --- | --- |
-| 1 | Roadmap, current status, exact candidate checkout and retained CI identity | Static validation, hosted qualification and Codex review of the final head | PR #47 open; qualification pending |
-| 2 | Split `baloot.sh`; consolidate legacy snapshot cleanup (S2 follow-up) | Snapshot lifecycle tests retain in-use and undecidable files | Implemented; hosted qualification/review pending |
-| 3 | Split `sup/owner_telegram.py` and its large tests | Authority, decision application and recovery contracts preserved | Planned |
+| 1 | Roadmap, current status, exact candidate checkout and retained CI identity | Static validation, hosted qualification and Codex review of the final head | Merged #47; qualified/reviewed 8415781 |
+| 2 | Split `baloot.sh`; consolidate legacy snapshot cleanup (S2 follow-up) | Snapshot lifecycle tests retain in-use and undecidable files | PR #48; requalify after main integration |
+| 3 | Split `sup/owner_telegram.py` and its large tests | Authority, decision application and recovery contracts preserved | Implemented; hosted qualification/review pending |
 | 4 | Split `sup/landing.py` and tests; audit trusted-base/source-root propagation | Isolated assembly and refusal/recovery tests; no candidate-selected anchor | Planned |
 | 5 | Split `sup/plan-next.py` | Selection, eligibility and priority behavior preserved | Planned |
 | 6 | Split `sup/plan_evidence.py` | Evidence identity, transient retry and cache behavior preserved | Planned |
@@ -72,7 +81,7 @@ infer completion from file movement or a passing syntax check.
    isolation or run application/tests outside the required boundary.
 3. Require completed provisioning, selftest and E2E for the exact final candidate
    SHA, with retained identity and logs. Historical successes do not transfer.
-4. Obtain Codex review of the same final head with no unresolved error findings.
+4. Obtain GitHub Codex review of the same final head with no unresolved error findings.
    Fix findings, rerun required checks and renew review after changes. Never
    merge merely because implementation is finished or an older review passed.
 5. Do not grow the frozen size exceptions, reduce assertions or turn failures
@@ -83,5 +92,7 @@ infer completion from file movement or a passing syntax check.
 
 Repository administration must separately verify that main requires
 `Pilot selftest and E2E`, reviewed changes and protection against unreviewed
-updates. A workflow change cannot establish those settings. Record any access
-blocker and leave merge blocked rather than claiming the gate was verified.
+updates. A workflow change cannot establish those settings. Record missing
+enforcement or access blockers explicitly; never claim they were enabled.
+Per the subsequent owner mandate, the supervisor manually verifies GitHub
+Codex review and exact-head qualification before each authorized merge.

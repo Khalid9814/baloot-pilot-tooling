@@ -9,13 +9,54 @@ if __name__ == '__main__':
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
 import importlib.util
+import hashlib
+import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 
 from nochange_preflight import outside, packet_paths, read
+
+
+def assemble_body(body, admission, receipt, fallback):
+    """Repeat pilot-owned frozen bytes in the writer's complete narrative.
+
+    This changes publication metadata only. It never admits a new API or changes
+    the archive, and the ordinary read-only author check still checks the result.
+    """
+    body, admission, receipt, fallback = map(Path, (body, admission, receipt, fallback))
+    record = admission.read_bytes() if admission.is_file() else fallback.read_bytes()
+    if not re.search(rb'^(?:LIBRARY_ADMISSION:|NONE:).+', record, re.M):
+        raise ValueError('no authoritative admission entries for body assembly')
+    narrative = body.read_bytes()
+    assembled = narrative
+    if record not in narrative or b'LIBRARY_ADMISSION' not in narrative:
+        assembled += b'\n\n## LIBRARY_ADMISSION (pilot frozen record)\n\n' + record
+        if not assembled.endswith(b'\n'):
+            assembled += b'\n'
+    row = dict(version=1, body=str(body), admission_sha256=hashlib.sha256(record).hexdigest(),
+               body_sha256=hashlib.sha256(assembled).hexdigest())
+    # Keep the receipt stable on repeated assembly, including its original input
+    # digest. The output digest, not a writer assertion, binds the checked body.
+    if receipt.is_file():
+        old = json.loads(receipt.read_text())
+        if all(old.get(k) == v for k, v in row.items()):
+            return
+    row['proposed_body_sha256'] = hashlib.sha256(narrative).hexdigest()
+    for path, raw in ((body, assembled), (receipt, (json.dumps(row, sort_keys=True)+'\n').encode())):
+        fd, temporary = tempfile.mkstemp(prefix='.body-assembly-', dir=path.parent)
+        try:
+            with os.fdopen(fd, 'wb') as stream:
+                stream.write(raw)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
 
 
 def run(argv, cwd):
@@ -70,4 +111,11 @@ def main():
 
 
 if __name__ == '__main__':
+    if sys.argv[1:2] == ['--assemble']:
+        try:
+            assemble_body(*sys.argv[2:])
+        except (OSError, ValueError) as exc:
+            print('body assembly refused: '+str(exc), file=sys.stderr)
+            raise SystemExit(1)
+        raise SystemExit(0)
     raise SystemExit(main())

@@ -27,12 +27,13 @@ def relevant(names,pr):
     # Unknown/global authority is unresolved for every exact consumer.
     return any(not (m:=re.search(r'-([0-9]+)(?:\D|$)',name)) or m[1]==str(pr) for name in names)
 
-def authority_drift(record,receipt):
+def authority_drift(record,receipt,pr=None,expected=None):
     """The receipt attests the bytes now present, not just a prior install."""
-    from state_generation import authoritative
+    from state_generation import authoritative,terminal_authority
+    scoped=terminal_authority(record,pr)|terminal_authority(expected or dict(files={}),pr)
     def source(name):
         match=re.search(r'-([0-9]+)(?:\D|$)',name)
-        return authoritative(name,match[1] if match else '')
+        return name in scoped or (pr is None and name.startswith('task-terminal/')) or authoritative(name,str(pr) if pr is not None else match[1] if match else '')
     current=dict(record['files'],**record.get('authority',{}));drift=set();known=set()
     for section in (receipt,receipt.get('peer',{})):
         for inventory in ('expected_hashes','installed_hashes'):
@@ -137,8 +138,9 @@ def record_peer(state,path):
         save(checked_member(state,state/'state-generation.json','state receipt'),row)
 
 def authority_files(record,pr):
-    from state_generation import authoritative
-    return {n:r for n,r in dict(record['files'],**record.get('authority',{})).items() if authoritative(n,pr)}
+    from state_generation import authoritative,terminal_authority
+    scoped=terminal_authority(record,pr)
+    return {n:r for n,r in dict(record['files'],**record.get('authority',{})).items() if authoritative(n,pr) or n in scoped}
 
 def authority_code():
     import state_generation
@@ -210,7 +212,7 @@ def _publish_locked(state,status,generation,reason='',pr=None,requested_revision
         except (OSError,ValueError,TypeError,KeyError) as exc:
             status='failed';reason=str(exc)
     deferred,installation=outstanding(state)
-    if status=='ok':deferred=sorted(set(deferred)|authority_drift(record,installation))
+    if status=='ok':deferred=sorted(set(deferred)|authority_drift(record,installation,pr if requested_revision is not None else None,manifest if requested_revision is not None else None))
     installation={k:v for k,v in installation.items() if k in ('attempt','deferred','pending_deletions','expected_hashes','installed_hashes','peer')}
     if status=='ok' and relevant(deferred,pr if requested_revision is not None else None):
         status='deferred';reason='transport complete; authority unresolved: '+', '.join(deferred)

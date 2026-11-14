@@ -1,32 +1,83 @@
-[
-  {
-    "path": "rules/standing-lessons.index.json",
-    "base_blob": "e9f116e052a408020382b4c1a02ae9bcda9f6d96",
-    "count": 10095
-  },
-  {
-    "path": "rules/standing-lessons.md",
-    "base_blob": "dba285e313c50f94a53db963ec21415d105d531c",
-    "count": 808
-  },
-  {
-    "path": "sup/tests/fixtures/ci0/live-companion-inventory.json",
-    "base_blob": "5697701a7e4c4b30fe17288c6797137a8025d050",
-    "count": 1010
-  },
-  {
-    "path": "sup/tests/fixtures/enforce5/claude-ledger.md",
-    "base_blob": "bfe5ed191c2664b643b3faab63ea97f004290e24",
-    "count": 2550
-  },
-  {
-    "path": "sup/tests/runtime-entry-inventory.json",
-    "base_blob": "e3eaddd19336c4a4809f0027f3f0d97c362c7d3b",
-    "count": 1394
-  },
-  {
-    "path": "sup/tooling-exclusions.json",
-    "base_blob": "fa31a803c662547efbcb222757980e7000562752",
-    "count": 1123
-  }
-]
+{
+  "version": 2,
+  "byte_limit": 262144,
+  "exceptions": [
+    {
+      "path": "rules/standing-lessons.index.json",
+      "base_blob": "e9f116e052a408020382b4c1a02ae9bcda9f6d96",
+      "count": 10095,
+      "bytes": 426276,
+      "sha256": "95b17743ab3b2d642dcba3edb49f7d274fcd669cf4c53bbfaf0130cfa9cb901a"
+    },
+    {
+      "path": "rules/standing-lessons.md",
+      "base_blob": "dba285e313c50f94a53db963ec21415d105d531c",
+      "count": 808,
+      "bytes": 188572,
+      "sha256": "82174572986c97dcd22b71daa4aceee880497fa5445ea169a680076929eb903d"
+    },
+    {
+      "path": "sup/owner_telegram_parts/extraction.json",
+      "base_blob": "ed5b67d93bdf1a29e690d25325f55e8d7ebf4208",
+      "count": 911,
+      "bytes": 49826,
+      "sha256": "f0067211f1fcefadea62df10e3e92049508bc01012df7188d81e7d0b0251a61b"
+    },
+    {
+      "path": "sup/prep/extraction.json",
+      "base_blob": "26a18661d52667f35183bd16204fd9f679f2f248",
+      "count": 618,
+      "bytes": 20290,
+      "sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3"
+    },
+    {
+      "path": "sup/prep/wiring.diff",
+      "base_blob": "30499eb8e319bd29ee4642045fd561b0ef068fac",
+      "count": 866,
+      "bytes": 54686,
+      "sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8"
+    },
+    {
+      "path": "sup/tests/fixtures/ci0/live-companion-inventory.json",
+      "base_blob": "5697701a7e4c4b30fe17288c6797137a8025d050",
+      "count": 1010,
+      "bytes": 39004,
+      "sha256": "28ab5e7822d58f67b1d981c2cb8ef03bf46d5332aacfe11e6d5718500cbdfd61"
+    },
+    {
+      "path": "sup/tests/fixtures/enforce5/claude-ledger.md",
+      "base_blob": "bfe5ed191c2664b643b3faab63ea97f004290e24",
+      "count": 2550,
+      "bytes": 422238,
+      "sha256": "0c62f0a2a28bdb9a2d0ec734798cc6a3c9e170d7596532165c7230c4a94fa4f2"
+    },
+    {
+      "path": "sup/tests/fixtures/input-refresh/adopted-plan.json.gz",
+      "base_blob": "19cc4ca142908631f1c193c4d0505024163a33b9",
+      "count": 1373,
+      "bytes": 332642,
+      "sha256": "ad920e250ecaf6b190992d1e4dc45bfe4e1e27066a38332034c903d7e64e9946"
+    },
+    {
+      "path": "sup/tests/runtime-entry-inventory.json",
+      "base_blob": "cda28bc26c6d7c253a4e4f3c1a6f7c6afa310183",
+      "count": 1402,
+      "bytes": 47981,
+      "sha256": "46c9e8bd18ee9f6d63e039b393a2205f9e8f4bdb5d5871b31207972be36d21da"
+    },
+    {
+      "path": "sup/tests/support/remaining/extraction.json",
+      "base_blob": "6c9991f32c89cae845c44731c7c3ec3fd194afe0",
+      "count": 714,
+      "bytes": 38914,
+      "sha256": "acf3059d9021575d130c601dfda3c7f7b8534d8b2a49908a2fb72af2d092dd7f"
+    },
+    {
+      "path": "sup/tooling-exclusions.json",
+      "base_blob": "fa31a803c662547efbcb222757980e7000562752",
+      "count": 1123,
+      "bytes": 33098,
+      "sha256": "ca670fbf33082fe8fb19cd558a8d0d6cc419bc08076e1d7fa2369e7041efec9c"
+    }
+  ]
+}

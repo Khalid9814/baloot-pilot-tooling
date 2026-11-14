@@ -26,8 +26,12 @@ def policy_parent(root, source, *, real_tree=False):
     else:
         checks = root/'sup/checks'
         checks.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source/'sup/checks/size_guard.py', checks/'size_guard.py')
+        for name in ('size_guard.py','size_inventory.py','text_size_policy.py'):
+            shutil.copyfile(source/'sup/checks'/name, checks/name)
+        for name in ('code_generation.py','pr_lifecycle.py'):
+            shutil.copyfile(source/'sup'/name,root/'sup'/name)
         (checks/'size-debt.json').write_text('[]\n')
+        (checks/'other-text-debt.json').write_text('{"version":2,"byte_limit":262144,"exceptions":[]}\n')
         git('add', '-f', '.')
     tree = git('write-tree').decode().strip()
     parent = git('commit-tree', tree, input=b'disposable size policy fixture\n').decode().strip()

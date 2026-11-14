@@ -146,7 +146,7 @@ class ProducerTests(RoundsMethods, OwnerMethods, InputsMethods, FailuresMethods,
             if mutate and number == 2 and agent == 'Claude':
                 next(iter(snapshots)).write_text('tampered')
         self.p.launch = launch
-        self.p.ask_owner = lambda key, question: self.owner_questions.append((key, question))
+        self.p.ask_owner = lambda key, question, *, context: self.owner_questions.append((key, question, context))
         self.owner_questions = []
         return snapshots
 

@@ -1,7 +1,7 @@
 {
   "parent_commit": "fadf4fa37fb3a9cbdacd2cb7fd0e81aad2e1964f",
   "parent_sha256": "bbf03e6675fd6ebfaa3c2a288036e7b14293250d5aab96a3437573fb4ca272ac",
-  "entry_sha256": "69865913522adcda4dc2d90d6af3f26413eb2bcb9be430b0f7bbee6942f13246",
+  "entry_sha256": "2ff3ce20d6f6dfcceb78e87437f49e76f2234ee863dc7ed3144305fe999349fd",
   "functions": [
     {
       "name": "fixed_text",
@@ -99,5 +99,7 @@
       "body_sha256": "e46b7d258707e5c14d90f69e670d02a7b2d0ab1f977d19519bfb89e9e2988bc8",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])"
     }
-  ]
+  ],
+  "entry_revision_from_sha256": "69865913522adcda4dc2d90d6af3f26413eb2bcb9be430b0f7bbee6942f13246",
+  "revision_reason": "Issue #2 A1-13/A1-15: unified advisory scheduling and hash-bound owner candidate disclosure"
 }

@@ -121,10 +121,40 @@ class FollowupTests(unittest.TestCase):
         report=dict(f.report,first_executable=f.report['packet_requests'][0])
         worker=Mock();worker.produce.return_value=dict(status='agreed')
         output=io.StringIO()
-        with patch.object(cli,'Producer',return_value=worker),patch.object(cli,'Owner',return_value=f.owner),patch.object(cli.sys,'argv',command),patch.object(cli.subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout=json.dumps(report))),patch('agreement_inputs.generate',side_effect=[ValueError('symlinked manifest'),{}]),redirect_stdout(output):
-            self.assertEqual(cli.main(),1)
-        rows=json.loads(output.getvalue());self.assertEqual([r['status'] for r in rows],['failed','agreed'])
+        children=[]
+        def child(argv,*unused):
+            children.append(argv)
+            # Exercise the real per-slice CLI, but never execute a process or
+            # model: every effect is intercepted by this existing fixture.
+            with patch.object(cli.sys,'argv',argv[1:]):
+                return cli.main()
+        with patch.object(cli,'ROOT',f.a.root),patch.object(cli,'Producer',return_value=worker),patch.object(cli,'Owner',return_value=f.owner),patch.object(cli.sys,'argv',command),patch.object(cli.subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout=json.dumps(report))),patch('agreement_inputs.generate',side_effect=[ValueError('symlinked manifest'),{},{}]),patch.object(remedy.R,'run_child',side_effect=child),redirect_stdout(output):
+            # A refused earlier input is recorded; one later runnable request
+            # succeeds through the shared scheduler in this tick.
+            self.assertEqual(cli.main(),0)
+        self.assertIn('X1: AGREEMENT INPUTS ERROR symlinked manifest',f.logs())
+        self.assertEqual(len(children),1);self.assertEqual(children[0][children[0].index('--slice-id')+1],'X2')
+        rows=json.loads(output.getvalue());self.assertEqual([r['status'] for r in rows],['agreed'])
         worker.produce.assert_called_once();self.assertEqual(worker.produce.call_args.args[0]['slice_id'],'X2')
+        records=[json.loads(path.read_text()) for path in (f.a.state/'plan-remedy-attempts').glob('*.json')]
+        self.assertTrue(records);self.assertTrue(all(r['slice_id']=='X2' and r['status']=='succeeded' for r in records))
+
+    def test_shared_scheduler_preserves_resolved_cli_adapters_and_models(self):
+        from agreement_producer_parts import scheduling
+        f=remedy.RemedyTests();f.setUp();self.addCleanup(f.doCleanups)
+        f.request('AGREEMENT');f.evidence();f.a.count=1;f.a.base=f.base
+        expected={'config':str(f.a.root/'explicit-config'),'codex_model':'fixture-codex','claude_model':'fixture-claude'}
+        for name in ('position','review','publish','comment','dry_run','plan_next'):
+            expected[name+'_command_json']=json.dumps(['fixture-'+name,'argument with spaces'])
+        for name,value in expected.items():setattr(f.a,name,value)
+        report=dict(f.report,result='AGREEMENT_REPORT',ready=[])
+        with patch.object(scheduling.subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout=json.dumps(report))),patch('agreement_inputs.generate',return_value={}):
+            self.assertEqual(scheduling.scheduled(f.a,f.a.root),0)
+        f.child.assert_called_once();command=f.child.call_args.args[0]
+        for name,value in expected.items():
+            flag='--'+name.replace('_','-');self.assertEqual(command[command.index(flag)+1],value)
+        self.assertEqual(command[command.index('--base')+1],f.base)
+        self.assertIn('--slice-id',command);self.assertNotIn('--next',command)
 
     def test_refresh_failure_does_not_starve_later_dryrun(self):
         f=remedy.RemedyTests();f.setUp();self.addCleanup(f.doCleanups)

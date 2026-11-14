@@ -2,9 +2,17 @@
 
 
 class DeliveryMethods:
-    def ask(self, key, question):
+    def ask(self, key, question, *, context=None):
         self._owner_api.safe_fields(key, question, 'اعتمد')
         if len(question.encode('utf-16-le'))//2 > 3900: raise self._owner_api.Refused('question too long for Telegram and receipt')
+        from owner_telegram_parts.selection_context import validate, serialized, digest, messages
+        context_sha = None
+        if context is not None:
+            try:
+                context = validate(key, question, context)
+                context_sha = digest(serialized(context))
+            except (ValueError, TypeError, UnicodeError) as error:
+                raise self._owner_api.Refused(str(error)) from None
         self.connect()
         scope_incident = ''
         fields = self._owner_api.pr_scope(question)
@@ -26,10 +34,16 @@ class DeliveryMethods:
             if q:
                 if q['key'] != key or q['question_sha256'] != qhash or q['question'] != question:
                     raise self._owner_api.Refused('question id already binds different exact bytes; use a fresh key')
+                if q.get('context_sha256') != context_sha or q.get('context') != context:
+                    raise self._owner_api.Refused('question id already binds different candidate context; reconcile delivery')
                 if q['status'] in ('sent', 'recording', 'answered'): return q
                 raise self._owner_api.Refused('delivery blocked after failed/uncertain attempt; operator reconciliation required')
             q = dict(id=qid, key=key, question=question, question_sha256=qhash,
                      nonce=self._owner_api.secrets.token_hex(16), chat_id=self.chat, status='sending')
+            if context is not None:
+                q.update(context=context, context_sha256=context_sha, context_message_ids=[],
+                         context_messages=messages(context))
+                q['context_payload_sha256'] = digest(serialized(q['context_messages']))
             if scope_incident: q['scope_incident_sha256'] = scope_incident
             data['questions'][qid] = q; self.save(data)  # durable intent BEFORE sending
             try:
@@ -40,6 +54,10 @@ class DeliveryMethods:
                     part = explanation.encode('utf-16-le')[:7800].decode('utf-16-le', errors='ignore')
                     self.send_question(dict(chat_id=self.chat, text=part))
                     explanation = explanation[len(part):]
+                for part in q.get('context_messages', []):
+                    sent = self.send_question(dict(chat_id=self.chat, text=part))
+                    q['context_message_ids'].append(sent['message_id'])
+                    self.save(data)  # preserve each confirmed part before the next send/buttons
                 answers = self._owner_api.callback_answers(question)
                 payload = dict(chat_id=self.chat, text=question)
                 if answers:

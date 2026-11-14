@@ -134,32 +134,40 @@ def _inventory(path):
     return result
 
 
-def verify_generation(root,path,generation,commit,manifest_sha256=None):
+def verify_generation(root,path,generation,commit,manifest_sha256=None,*,require_v2_binding=False):
     """Re-derive installed bytes from the independently content-bound source."""
     import base64,stat
     root=Path(root);path=Path(path)
-    # Landed v1 had no version field, readonly modes or manifest binding. Keep
-    # its pointer and files/links checks unchanged; never apply v2 assumptions
-    # to a retained generation. New materializations use a distinct v2 identity.
     if path.parent!=root/'codex-tasks/.ap3-generations' or path.name!=generation:
         raise ValueError('invalid generation pointer')
-    record=json.loads((path/'generation.json').read_text())
+    metadata=path/'generation.json'
+    raw=metadata.read_bytes()
+    # The pointer's independent binding takes precedence over untrusted schema
+    # selection. A substituted legacy record cannot downgrade a bound pointer.
+    if manifest_sha256 is not None:
+        if (not isinstance(manifest_sha256,str) or not re.fullmatch('[0-9a-f]{64}',manifest_sha256) or
+                hashlib.sha256(raw).hexdigest()!=manifest_sha256):
+            raise ValueError('immutable generation manifest corrupted')
+    record=json.loads(raw)
+    if not isinstance(record,dict):raise ValueError('invalid generation manifest')
     if 'version' not in record:
+        if manifest_sha256 is not None:raise ValueError('bound generation cannot use legacy manifest')
+        if not isinstance(record.get('files'),dict) or not record['files']:
+            raise ValueError('empty or missing generation files map')
         if record['commit']!=commit or record['generation']!=generation or any((path/name).is_symlink() or hashlib.sha256((path/name).read_bytes()).hexdigest()!=value for name,value in record['files'].items()) or any(not (path/name).is_symlink() or os.readlink(path/name)!=target for name,target in record.get('links',{}).items()):raise ValueError('immutable generation corrupted')
         return path
+    if require_v2_binding and manifest_sha256 is None:
+        raise ValueError('unbound generation pointer; resync required')
     if (not re.fullmatch('[0-9a-f]{64}',generation) or not re.fullmatch('[0-9a-f]{40}',commit) or
             path.parent!=root/'codex-tasks/.ap3-generations' or path.name!=generation or path.is_symlink() or
             path.parent.is_symlink() or not path.is_dir()):raise ValueError('invalid generation pointer')
-    metadata=path/'generation.json'
     if metadata.is_symlink() or stat.S_IMODE(metadata.stat().st_mode)!=0o444 or stat.S_IMODE(path.stat().st_mode)!=0o555:
         raise ValueError('immutable generation metadata mode/type differs')
-    raw=metadata.read_bytes()
-    if manifest_sha256 is not None and hashlib.sha256(raw).hexdigest()!=manifest_sha256:
-        raise ValueError('immutable generation manifest corrupted')
-    record=json.loads(raw)
     if (set(record)!={'version','generation','commit','modes','types','source','originals'} or
             record.get('version')!=2 or record.get('commit')!=commit or record.get('generation')!=generation):
         raise ValueError('immutable generation identity differs; resync required')
+    if not isinstance(record.get('source'),dict) or not record['source']:
+        raise ValueError('empty or missing generation files map (source)')
     actual=_inventory(path)
     contents={}
     # Source hashes are recomputed, including original bytes for rewritten files.
@@ -222,16 +230,11 @@ def materialize(root,contents,commit,modes=None,types=None):
 
 def pinned(root):
     root=Path(root);pointer=root/'codex-tasks/.ap3-current.json'
+    if pointer.is_symlink():raise ValueError('symlink generation pointer')
     row=json.loads(pointer.read_text())
-    path=Path(row['path'])
-    if path.parent!=root/'codex-tasks/.ap3-generations' or path.name!=row['generation']:
-        raise ValueError('invalid generation pointer')
-    record=json.loads((path/'generation.json').read_text())
-    if 'version' in record:
-        if pointer.is_symlink():raise ValueError('symlink generation pointer')
-        if not re.fullmatch('[0-9a-f]{64}',str(row.get('manifest_sha256',''))):
-            raise ValueError('unbound generation pointer; resync required')
-    return verify_generation(root,Path(row['path']),row['generation'],row['commit'],row.get('manifest_sha256'))
+    if 'manifest_sha256' in row and row['manifest_sha256'] is None:
+        raise ValueError('invalid generation manifest binding')
+    return verify_generation(root,Path(row['path']),row['generation'],row['commit'],row.get('manifest_sha256'),require_v2_binding=True)
 
 def source_payload(root, *, commit=None, readonly=False, pilot=None, tasks=None, qualified=False):
     """Same source inventory as the wire packer; no state, locks or runtime files."""

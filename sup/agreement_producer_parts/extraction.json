@@ -1,0 +1,103 @@
+{
+  "parent_commit": "fadf4fa37fb3a9cbdacd2cb7fd0e81aad2e1964f",
+  "parent_sha256": "bbf03e6675fd6ebfaa3c2a288036e7b14293250d5aab96a3437573fb4ca272ac",
+  "entry_sha256": "69865913522adcda4dc2d90d6af3f26413eb2bcb9be430b0f7bbee6942f13246",
+  "functions": [
+    {
+      "name": "fixed_text",
+      "module": "sup/agreement_producer_parts/publication.py",
+      "original_sha256": "b1923c15002f5b27ca9000484832f6d3ef22ed2f90fcbf670f5d6fce4c0a3aba",
+      "header": "def fixed_text(path, text):\n",
+      "body_sha256": "a51d4461ec8c8e205e10a2864d912804a7bfcbe6be0537c46501e25bbb51b5f2",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='path'), arg(arg='text')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "write_doc",
+      "module": "sup/agreement_producer_parts/publication.py",
+      "original_sha256": "6eda26fee2c3116358018476375aea5f94ea005f2217511b05a5a8c8a74129cd",
+      "header": "def write_doc(path, metadata, body=''):\n",
+      "body_sha256": "a54da9a7080616ad5c8f1d591695a0ddebefd584084edab22c0f372b6228b6e2",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='path'), arg(arg='metadata'), arg(arg='body')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value='')])"
+    },
+    {
+      "name": "atomic_json",
+      "module": "sup/agreement_producer_parts/publication.py",
+      "original_sha256": "428fca38cf7bc1969c0b1a8066991f8de2f86eeb752a68c5e5c64c248b571962",
+      "header": "def atomic_json(path, data):\n",
+      "body_sha256": "6610358193a2f2d90a98937e4967af9688eaa6111aaaf431ee91632071e750ef",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='path'), arg(arg='data')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "publish_github",
+      "module": "sup/agreement_producer_parts/publication.py",
+      "original_sha256": "710e77aa5443d06be88c22cd11e849ac4440c6c73e08c1495d114348f7a9243e",
+      "header": "def publish_github(directory, metadata, request):\n",
+      "body_sha256": "cbf5312c010d72587b0fb1548c7ab9aa13d2e08b9e567128c1d1bf8a2050f76b",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='directory'), arg(arg='metadata'), arg(arg='request')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "build_inputs",
+      "module": "sup/agreement_producer_parts/evidence.py",
+      "original_sha256": "a5aa40dd8fb54a7ac6caec5ae33148028f9e4ebaa8c1327a7fc25e5749f78dd5",
+      "header": "def build_inputs(s, evidence, base, owner_source, primary_source):\n",
+      "body_sha256": "d3669d3cd37ba216ee5b0b7b4bab6f61cf76e0b27edfede0f1c099271d0dc406",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='s'), arg(arg='evidence'), arg(arg='base'), arg(arg='owner_source'), arg(arg='primary_source')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "approved_evidence",
+      "module": "sup/agreement_producer_parts/evidence.py",
+      "original_sha256": "164592b550cb27f81bc50ec7541d13cb2879ae0bf35d96c619eee4533a9661c7",
+      "header": "def approved_evidence(s, plan_path, owner, primary_source):\n",
+      "body_sha256": "217da76b583d85c7a33500c65025e011f985f07e69bbead774b3034856137958",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='s'), arg(arg='plan_path'), arg(arg='owner'), arg(arg='primary_source')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "chooser",
+      "module": "sup/agreement_producer_parts/validation.py",
+      "original_sha256": "9aacb930e183ea22b16aa9e26d0fcc84a1d7be1c9d4f8b5226020e56ff357855",
+      "header": "def chooser():\n",
+      "body_sha256": "62b0b1bbe3a562db21074575b42b13bd5c16aad83b64f76bac4fccbb1d26e234",
+      "signature": "arguments(posonlyargs=[], args=[], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "headers",
+      "module": "sup/agreement_producer_parts/validation.py",
+      "original_sha256": "8a5124aa180fc9c1b32e1a4da64e534a1cee83d1feef047e03fbe9ad64b9815b",
+      "header": "def headers(body):\n",
+      "body_sha256": "90bb51e57024980f3a44ff3d6313ec5bf1d34e9f0b6ced32bd4715abba7d5491",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='body')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "exact_files",
+      "module": "sup/agreement_producer_parts/validation.py",
+      "original_sha256": "602fa354865fceacd1ab3d2d4c4891e5a79ce6d0337e6d4ba908706d1586b4eb",
+      "header": "def exact_files(body):\n",
+      "body_sha256": "1ed86969a894f726eead51c6ae3aa0f9ea4520c62e8b289e1921d5a63b5ecedb",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='body')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "position_checks",
+      "module": "sup/agreement_producer_parts/validation.py",
+      "original_sha256": "1688abab7931fe20559c6c2361c407ee964fea0991278b597f45e585f435f006",
+      "header": "def position_checks(directory, base, number=1, reject=True):\n",
+      "body_sha256": "7606bd11a044df5da1312a1544c140f0bd9e68de42d7a14362c0314dcce80790",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='directory'), arg(arg='base'), arg(arg='number'), arg(arg='reject')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=1), Constant(value=True)])"
+    },
+    {
+      "name": "observe_wait",
+      "module": "sup/agreement_producer_parts/monitoring.py",
+      "original_sha256": "9509049381439045f1a2cde2c75594de1b46de2eedba5c878e926d62fa15e317",
+      "header": "def observe_wait(state, report, now=None):\n",
+      "body_sha256": "79bb6af07d9c5ec6f2bfdd1d5f2b8bc1e346c3050754a3ef66bc8f60ee6d333d",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='report'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])"
+    },
+    {
+      "name": "wait_alerts",
+      "module": "sup/agreement_producer_parts/monitoring.py",
+      "original_sha256": "1e512dea2b5db9a0647cff7e0b55ed7807ec133e3b55a84764ff6cd788ba29d3",
+      "header": "def wait_alerts(state, now=None):\n",
+      "body_sha256": "e46b7d258707e5c14d90f69e670d02a7b2d0ab1f977d19519bfb89e9e2988bc8",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])"
+    }
+  ]
+}

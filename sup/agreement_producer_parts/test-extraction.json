@@ -1,0 +1,281 @@
+{
+  "parent_commit": "fadf4fa37fb3a9cbdacd2cb7fd0e81aad2e1964f",
+  "units": [
+    {
+      "path": "sup/tests/test_agreement_producer.py",
+      "class_name": "ProducerTests",
+      "api_name": "_test_api",
+      "parent_sha256": "3e3bf44a4d4bd0bac38bbcb37260cbdb9041138e40531f85c1420872e8f40358",
+      "entry_sha256": "d753a926079b6476fa9ba691091cb22cfdfdf9244792ef00d31281204dc20b44",
+      "methods": [
+        {
+          "name": "test_debate_converges_after_revisions_and_preserves_first_round",
+          "module": "sup/tests/support/agreement_producer/rounds.py",
+          "sha256": "625bb67949e144975528eefddff98fc0cee9bc4f454ac1cc7aa1abe54465bd06",
+          "ast_sha256": "ce377aadc7d4ab13d49573fc896216f8ba712c87fe616fd8a907cc36bf0b7b68"
+        },
+        {
+          "name": "test_debate_round_two_agrees",
+          "module": "sup/tests/support/agreement_producer/rounds.py",
+          "sha256": "95cd15239550fce3f52aba3bf5113831f96149af9054b7467b6dc3ed4eaf96cc",
+          "ast_sha256": "8d9cb1c2c9ce69896ea64677d17b01cf526528780fb916c571617cddc7f6a26e"
+        },
+        {
+          "name": "test_nested_round_two_finalizes_through_live_review_reader",
+          "module": "sup/tests/support/agreement_producer/rounds.py",
+          "sha256": "adb9aab2f64002fa2cae0ac9a64ed065c6f58c2821823eadea2dcce6977136ce",
+          "ast_sha256": "aef448230da1aeba3179dc89c60cafc687884a3ecd4cce9ebc5f2c7530452e6e"
+        },
+        {
+          "name": "test_retry_resumes_retained_consensus_without_position_model_runs",
+          "module": "sup/tests/support/agreement_producer/rounds.py",
+          "sha256": "a02078f2909b3732a483dd377b59a84168e167c9603041610bce8cbb27bc6a6b",
+          "ast_sha256": "b9f3e83961f16b083981ddcc7ba758df1f7c96a8d956ef16e56efa49ec901f19"
+        },
+        {
+          "name": "test_consensus_resume_rechecks_nested_round_before_any_model_call",
+          "module": "sup/tests/support/agreement_producer/rounds.py",
+          "sha256": "043e5c974f270d76b37df413c80b16849e6441d630db64a102923da373e4f6f6",
+          "ast_sha256": "f5985ab0186b07303c37124ded68ee2bd7d977797d5c2bf77e5dd41ba15d12c7"
+        },
+        {
+          "name": "test_legacy_flat_revision_rounds_still_verify_and_review",
+          "module": "sup/tests/support/agreement_producer/rounds.py",
+          "sha256": "f9e48f1c82f2be087859e4bdf27cd3c9c351e29fb8527e53d2b443bfa5da686a",
+          "ast_sha256": "03e7c425c1f7d2d83437c781aaa23c117838022e9f1846579094fc00e85219f7"
+        },
+        {
+          "name": "test_explicit_reciprocal_adoption_converges_without_swapping",
+          "module": "sup/tests/support/agreement_producer/owner.py",
+          "sha256": "f11bf7b9756b1867ef1fc2be47cd5cd0d8cfdf6e4a17fe1b373fc5a4c0120069",
+          "ast_sha256": "f9df50496f34a003ad94fbefe2c2c61f192e896891d9d470d8db188e9749b39e"
+        },
+        {
+          "name": "test_prose_adoption_leaves_binding_disagreement_for_owner",
+          "module": "sup/tests/support/agreement_producer/owner.py",
+          "sha256": "1eea7b31d6039f30ddba0b1dcf5c9b05bee371a0be5e10d6b79dcdcdc04fbc83",
+          "ast_sha256": "b541b7346768bde2542289db8c8782fd772516709f93549d4f2cff22e1feba6f"
+        },
+        {
+          "name": "test_debate_five_rounds_queue_owner_question_once",
+          "module": "sup/tests/support/agreement_producer/owner.py",
+          "sha256": "ed5b8336fc77f1a0ddcdab3b60a26db1b1c94ee767cb018c337c0acfa281c936",
+          "ast_sha256": "db8e22861f8ee32bdcb40788890882364d164cfddd3897053d14c342e25c2eaa"
+        },
+        {
+          "name": "test_malformed_revision_and_changed_earlier_round_fail_closed",
+          "module": "sup/tests/support/agreement_producer/owner.py",
+          "sha256": "86ed6f569eca033ae76fc6d39e1a918f67ea5a267c9e1473e298c57410769d50",
+          "ast_sha256": "687ce43410986c64253ee4d287e86ae7c64985bc30cba95f6a5301688a366726"
+        },
+        {
+          "name": "test_owner_selected_packet_completes_publication",
+          "module": "sup/tests/support/agreement_producer/owner.py",
+          "sha256": "52610501e1790bb20816842aee685a8d3bb86399c06a9a3f901e829b6ac29cfb",
+          "ast_sha256": "c23904c8f70c7adf4a132cd39b3fa0f8c2e92449bc52c4dccf9b886ba382fc17"
+        },
+        {
+          "name": "test_owner_can_choose_codex_packet_too",
+          "module": "sup/tests/support/agreement_producer/owner.py",
+          "sha256": "8d04534281c6c7c3da028e7865169ef0a5c9faead902f72939893523340cbdbf",
+          "ast_sha256": "df75c854aaf55af669a1d7bc9ffbe63a401ee3a1d92984225718466674ecc696"
+        },
+        {
+          "name": "test_owner_selected_packet_requires_checkpoint_on_admission_replay",
+          "module": "sup/tests/support/agreement_producer/owner.py",
+          "sha256": "9690f8cfb814ed9f6a8a14d608bec113820ce588c155e8ded726519a2ae299e9",
+          "ast_sha256": "aed0f13f1d87c1080b62aa4f595a88b51e2f9b5751c00b09843843083e2a4be1"
+        },
+        {
+          "name": "test_owner_choice_cannot_bypass_either_agents_unresolved_question",
+          "module": "sup/tests/support/agreement_producer/owner.py",
+          "sha256": "2e42c25963774151e2b9362223675c7d825b8f3ce04ea2bd1b15eaf675d7bafd",
+          "ast_sha256": "221a80e683eee23125968d35a4af70e5e28094f7a78bc1d0076d8216495e2347"
+        },
+        {
+          "name": "test_tampered_candidate_is_a_failure",
+          "module": "sup/tests/support/agreement_producer/owner.py",
+          "sha256": "da4a290ba8d1a2ef345018a0e0fd8b3e3c33b2f375ac932e20ad2fd9e8fc4584",
+          "ast_sha256": "ff051562b23555d2a5f10e3713d6787b03a0f6fd0715750775c2d4a06de28e53"
+        },
+        {
+          "name": "test_wrong_manifest_hash_cannot_inherit_chained_selection",
+          "module": "sup/tests/support/agreement_producer/owner.py",
+          "sha256": "311c97228c304bba143a83400bf5bf2297d49a9e13b3a5004a0e8838dd5be860",
+          "ast_sha256": "ce027e40f541c9bc9dc9b450c149f728e9e9fca3cb92a4ae024216468654932f"
+        },
+        {
+          "name": "test_replay_refuses_tampered_round_without_rewriting_its_files",
+          "module": "sup/tests/support/agreement_producer/owner.py",
+          "sha256": "2a50cae63d7ef18755a652ba67545bc134218c9513eafe606906f7e6e8be1a1f",
+          "ast_sha256": "43970cfebdd03d4074b30c77ca0340eb6bdff472fadba7f6d88505b11159454f"
+        },
+        {
+          "name": "test_forged_or_unverified_owner_selection_refuses",
+          "module": "sup/tests/support/agreement_producer/owner.py",
+          "sha256": "4f5feaf3dcc15ec31c81da5c120ca40137b03e4ae8e7a579cb02e60194c4f4c5",
+          "ast_sha256": "98de830b558c457e392e3358d1796e6d1a566e33d2da1718b6f1baeef7192f6a"
+        },
+        {
+          "name": "test_output_validates_and_second_run_does_not_launch",
+          "module": "sup/tests/support/agreement_producer/inputs.py",
+          "sha256": "a3945c307d76feee6068de6e466ffc147da4bff51e594911856e7814370a38f7",
+          "ast_sha256": "ae559b7bfdaacdb302a4938eabd5d71efdb3c733b26fcb7ead9e899b2f51843a"
+        },
+        {
+          "name": "test_paraphrased_agent_objectives_are_ignored_in_favor_of_plan_bytes",
+          "module": "sup/tests/support/agreement_producer/inputs.py",
+          "sha256": "b13a8dd5762a4876f0de2def62fd88177fabf679cd3698196cf5c5db77c2aaf6",
+          "ast_sha256": "3a062c4864c14de05051db3026a6d2bf874f46fe667644827f721b28216c7e5f"
+        },
+        {
+          "name": "test_plan_identity_is_supplied_when_agents_omit_it",
+          "module": "sup/tests/support/agreement_producer/inputs.py",
+          "sha256": "e62c523227a8d3cb11a2a62166a44e73fe1c64af8fc5f0221a9f3ff098ca648a",
+          "ast_sha256": "edd4b5f86724d7788c7bbe489c3f4d18de71c71c70fe97c433d7f5a84595b472"
+        },
+        {
+          "name": "test_divergent_agent_branches_do_not_cause_disagreement",
+          "module": "sup/tests/support/agreement_producer/inputs.py",
+          "sha256": "7decaf04e518bc233155018c655ec9bdbf77f6752617257bc8bf508913ea252d",
+          "ast_sha256": "b409a8a5b947c883baeecebcfa270a919252f13c915eeae7d31a5b7c7d396d59"
+        },
+        {
+          "name": "test_live_review_excludes_pilot_fields_from_positions",
+          "module": "sup/tests/support/agreement_producer/inputs.py",
+          "sha256": "3ecc6c8c5e8fbbf92fba8ab7f00638cdbeb37c77f5d6e400d7237bb4f02e5368",
+          "ast_sha256": "1bd1e8ce2dee8219abbbf1d59a3eab65dd696474f0cbc78b54ee8b8d44ff1d8b"
+        },
+        {
+          "name": "test_final_packet_branches_are_supplied_when_agents_omit_them",
+          "module": "sup/tests/support/agreement_producer/inputs.py",
+          "sha256": "c5dc1b7fdbfc742967a5b4294f22e6ea27c7ee10ef14e76a294cacb49f706b34",
+          "ast_sha256": "d6a0ecc82481db6d907a1bc803be2e78a813eb6db052d15bdf26e9a67c493bde"
+        },
+        {
+          "name": "test_agent_task_code_title_and_issue_never_override_plan",
+          "module": "sup/tests/support/agreement_producer/inputs.py",
+          "sha256": "bb5943dd1a20638fe8bc097f853e9d1bce473e11cd8ccb3690236382839d3824",
+          "ast_sha256": "4df4b1f604e6353aa3e520f196445ebbcbd6d7f100245c6753c710023daa70d2"
+        },
+        {
+          "name": "test_effective_plan_expected_files_are_pilot_supplied",
+          "module": "sup/tests/support/agreement_producer/inputs.py",
+          "sha256": "aa8dcb5223f99142b72df1293420b8ace07104cbb16424e0db172153fd45d4df",
+          "ast_sha256": "dce317c4c110bd04e987de9f1ba7dfd867b7758c969d22949d0dd506689b526f"
+        },
+        {
+          "name": "test_prose_after_header_does_not_become_unresolved_questions_or_files",
+          "module": "sup/tests/support/agreement_producer/inputs.py",
+          "sha256": "f789f3eccd3987eb49899439a10534450c9bb899ac64d9c31b6bb417a87abe7f",
+          "ast_sha256": "a50c9ba33a982bd2991917bb93f3286cd32c3e9de1a2f8a9344d23f7e317e58c"
+        },
+        {
+          "name": "test_disagreement_escalates_both_positions_without_final",
+          "module": "sup/tests/support/agreement_producer/failures.py",
+          "sha256": "0fb2380fcdb1c49ac8e95bb6129c0cac670a2805fceb1a84f7b5502db3164fcd",
+          "ast_sha256": "849a18fd7e6ac6d2d59e46f4d4bd7373c5a79068accb3ff868c0175835233137"
+        },
+        {
+          "name": "test_existing_position_is_preserved_in_a_new_round",
+          "module": "sup/tests/support/agreement_producer/failures.py",
+          "sha256": "2e8d9a6fcf6b5e3417937b8b09f72b3f9ca7542b9ebd385ebca6a85161cde0d7",
+          "ast_sha256": "2449d18e8f214144ede6fbb1398e1a77a5c29bbd098b848ac7189688e1a97f39"
+        },
+        {
+          "name": "test_packet_leak_into_typed_inputs_or_body_is_refused",
+          "module": "sup/tests/support/agreement_producer/failures.py",
+          "sha256": "e198ddb18f02494d7ed84a1cbcc68903f44a644bda68bca845ba99b26d91689e",
+          "ast_sha256": "b7c504333e83822b6fed8e80c5c91a76109cd1b1e2ffa47bec2703119982e67f"
+        },
+        {
+          "name": "test_question_and_missing_intent_escalate_without_final",
+          "module": "sup/tests/support/agreement_producer/failures.py",
+          "sha256": "6a304f6bd5429e0ce4e4e4eb1d7b56e841f0c1b3e25257e5a132d233e53e54e0",
+          "ast_sha256": "700cf4a8540f4223088c2d49c79fe371c096dd318864bdf9778f3174754092ab"
+        },
+        {
+          "name": "test_unproved_position_cannot_reach_review",
+          "module": "sup/tests/support/agreement_producer/failures.py",
+          "sha256": "b92642428a845be8c850a0d61f0cc06b057735c341045e85f42d257a4f24b300",
+          "ast_sha256": "2a3de9de4fa1afcb34e2ca90bdbee902327c9a607df9e1a781b7c539caeaa813"
+        },
+        {
+          "name": "test_malformed_position_is_execution_failure_and_automatically_retried",
+          "module": "sup/tests/support/agreement_producer/failures.py",
+          "sha256": "db52fe5ada2499f432dedc127e79e940dfea71408f99546e7ba186ad290e9bcf",
+          "ast_sha256": "da1b61342659a3fc408f5e856a9670a73f3796850bb5016b46f935e6c3b5a62c"
+        },
+        {
+          "name": "test_launcher_rejection_is_hashed_but_never_used_as_position",
+          "module": "sup/tests/support/agreement_producer/failures.py",
+          "sha256": "561260fdf37a30ad0d61bee85400f89bd07c892e21394d5c1d06425c800d91e8",
+          "ast_sha256": "5102e315c568190f37eee6103b781f0df2a25780812d0b34298a25621515738f"
+        },
+        {
+          "name": "test_launcher_stderr_reaches_failed_round_and_escalation",
+          "module": "sup/tests/support/agreement_producer/failures.py",
+          "sha256": "b597ae14d71bb0985ee43816938f3e74f118a3f14dfaed6e6afed97397444518",
+          "ast_sha256": "c2d9552531078fb0fa2bf61dcdaf7217e853d33c26719f00cc94f105704c0f3c"
+        },
+        {
+          "name": "test_first_executable_wait_warns_after_thirty_minutes_and_resets",
+          "module": "sup/tests/support/agreement_producer/failures.py",
+          "sha256": "4b5480ce6fea00b90bc7caa79ec25befc9216531e41cceeedcef5d164e800f46",
+          "ast_sha256": "fab6c63633020d8e651c13779e6cab8fac84115b275ba33598f428231cd180f6"
+        },
+        {
+          "name": "test_tick_failure_does_not_fail_parent_or_wait_for_producer",
+          "module": "sup/tests/support/agreement_producer/cli.py",
+          "sha256": "71985b0547c3a345fa3248b8fd6eae754d99ace1ee16c6e6a36b919524d2a2cf",
+          "ast_sha256": "e22738e4bcbf132f74fd07bdb62fac407b4e1f0915e115f414b2ee0aa6762f62"
+        },
+        {
+          "name": "test_agent_scope_mismatch_cannot_be_hidden_by_pilot_scope",
+          "module": "sup/tests/support/agreement_producer/cli.py",
+          "sha256": "b642c814668cf4769e3c1ef80fb5125b4aac0c320b9eb8bbe1733793544008e2",
+          "ast_sha256": "daf006a5cbe53a6afd7e40978d44c8eae8f3d28a7ec564c3e4ec718a74cad871"
+        },
+        {
+          "name": "test_reviewer_cannot_assent_to_another_packet_hash",
+          "module": "sup/tests/support/agreement_producer/cli.py",
+          "sha256": "0e1a7bef49667167c12bf09150a31275415684d92383e5bfe6a5b2d8e041a97c",
+          "ast_sha256": "e8bd57e6146c89f6e78228b43db5e02866fdbc7dd876ff9313218104430f2878"
+        },
+        {
+          "name": "test_dryrun_failure_does_not_publish_or_install",
+          "module": "sup/tests/support/agreement_producer/cli.py",
+          "sha256": "164bab1fb9ecc9d595b05207933b50b9edccdafbf2397a79bd8bb004d1786259",
+          "ast_sha256": "db25b9fdc233d0d54eb00cd47597bf3b38160f0ff2fa56d725b925b764836f0d"
+        },
+        {
+          "name": "test_cli_with_stub_launchers_publishes_valid_bound_artifacts",
+          "module": "sup/tests/support/agreement_producer/cli.py",
+          "sha256": "f7b43e251e342fec22788e97bb39378d1b2ff202fd48a10743a3bde80039ff4e",
+          "ast_sha256": "9877262230d2554c94a35584d7f2ef94c28c834a2bf3ec01f54ad336b792b05c"
+        },
+        {
+          "name": "test_watchdog_dynamic_health_loader_reports_agreement_warn",
+          "module": "sup/tests/support/agreement_producer/evidence.py",
+          "sha256": "06d30b0cae2c70fe060b957644b15f5750b6050901e658b46bcf2e681d281dce",
+          "ast_sha256": "5e5b4036d6481f2cfd2ad309a38273b197035035629c8a90cb6d761d2c374b2b"
+        }
+      ],
+      "retained": [
+        "debate_launcher",
+        "failed_consensus",
+        "launch",
+        "produce",
+        "publish",
+        "review",
+        "selection_owner",
+        "setUp",
+        "test_automatic_inputs_require_hash_bound_owner_approval",
+        "test_nested_positions_verify_after_sealed_replay_and_detect_tampering",
+        "test_report_keeps_persisted_lock_checks_without_reserving",
+        "test_report_scans_past_ready_slices_without_acquiring_admission_locks",
+        "test_transcription_supplies_only_cited_chained_owner_primary_evidence"
+      ]
+    }
+  ]
+}

@@ -95,3 +95,7 @@ function. The legacy receipt covers the full extracted executable closure.
 
 Delivery 6 keeps `plan_evidence.Provider` public and splits transport, sources,
 history, authority and agreement methods into `sup/plan_evidence_parts/`.
+
+Delivery 7 retains the agreement production state machine in its public class
+and splits helpers into `sup/agreement_producer_parts/`. Producer test mixins
+retain every assertion and public discovery ID.

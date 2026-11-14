@@ -221,7 +221,7 @@ writer_verification_round() { # Run once outside the writer sandbox; no second w
   mark_prepared "$fixpr"
 }
 writer_verification_release() { # Release only this incident's decision-needed escalation, never a policy/owner hold.
-  if [ "$(cat "$S/ESCALATE-$fixpr" 2>/dev/null)" = "$fixpr decision-needed $S/evidence-$fixpr.md" ]; then
+  if [ "$(cat "$S/ESCALATE-$fixpr" 2>/dev/null)" = "$fixpr decision-needed $S/evidence-$fixpr.md" ] || [ "$(cat "$S/ESCALATE-$fixpr" 2>/dev/null)" = "$fixpr decision-needed $S/repair-notes-$fixpr.md" ]; then
     lease_publish gh pr edit "$fixpr" -R "$R" --remove-label autopilot:escalated --add-label autopilot:needs-fix > /dev/null || return 1
     rm -f "$S/ESCALATE-$fixpr"
   fi

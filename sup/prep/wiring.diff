@@ -24,7 +24,7 @@
 +try:
 +    entry = Path(sys.argv[1])
 +    manifest_raw = (entry.parent / 'sup/prep/closure.json').read_bytes()
-+    if hashlib.sha256(manifest_raw).hexdigest() != 'c099fb82af3d98a2495d3c9a14d6f38f5d3fb6d90165f9149ea9ba8696b55455':
++    if hashlib.sha256(manifest_raw).hexdigest() != '040efc2db03331f1ca05711ec110e5fcdb1cb01269754be3f48d07bdd1e13ab2':
 +        raise ValueError('closure manifest digest mismatch')
 +    name = 'sup/prep/snapshot.py'
 +    path = entry.parent / name
@@ -210,11 +210,48 @@
 @@ -56 +56 @@
 -    . "$D/sup/primary-evidence.sh"
 +    . "${PREP_SOURCE_ROOT:-$D}/sup/primary-evidence.sh"
+--- parent range -> sup/prep/repair-rounds.sh
++++ sup/prep/repair-rounds.sh
+@@ -105,2 +105,2 @@
+-    { echo "# PR #$pr (checks-infra main-defect)"; cat .autopilot/fix-evidence.md; } > "$S/evidence-$pr.md"
+-    cp "$S/evidence-$pr.md" .autopilot/fix-evidence.md
++    { echo "# PR #$pr (checks-infra main-defect)"; cat .autopilot/fix-evidence.md; } > "$S/repair-notes-$pr.md"
++    cp "$S/repair-notes-$pr.md" .autopilot/fix-evidence.md
+@@ -108 +108 @@
+-    echo "$pr main-defect $S/evidence-$pr.md" > "$S/ESCALATE-$pr"; mirror_esc "$pr"
++    echo "$pr main-defect $S/repair-notes-$pr.md" > "$S/ESCALATE-$pr"; mirror_esc "$pr"
+@@ -138 +138 @@
+-    { echo "# SCOPE_UPDATE_REQUIRED PR #$pr"; printf '%s\n' "$paths"; cat .autopilot/fix-evidence.md; } > "$S/evidence-$pr.md"
++    { echo "# SCOPE_UPDATE_REQUIRED PR #$pr"; printf '%s\n' "$paths"; cat .autopilot/fix-evidence.md; } > "$S/repair-notes-$pr.md"
 --- parent range -> sup/prep/premerge-runtime.sh
 +++ sup/prep/premerge-runtime.sh
 @@ -2 +2 @@
 -. /home/khalid/work/baloot-autopilot3/premerge.sh
 +. "$PREP_SOURCE_ROOT/premerge.sh"
+--- parent range -> sup/prep/packet-admission.sh
++++ sup/prep/packet-admission.sh
+@@ -27 +27 @@
+-      $KW_SSH "python3 '$D/sup/packet_retry.py' stream '$KW_S'" | python3 "$D/sup/packet_retry.py" receive "$S"
++      $KW_SSH "python3 '${KW_S%/baloot-state}/sup/packet_retry.py' stream '$KW_S'" | python3 "$D/sup/packet_retry.py" receive "$S"
+--- parent range -> sup/prep/packet-reservation.sh
++++ sup/prep/packet-reservation.sh
+@@ -5 +5 @@
+-    $KW_SSH "python3 '$D/sup/task_custody.py' '$op' '$KW_S' $quoted"
++    $KW_SSH "python3 '${KW_S%/baloot-state}/sup/task_custody.py' '$op' '$KW_S' $quoted"
+--- parent range -> sup/prep/mirror-escalation.sh
++++ sup/prep/mirror-escalation.sh
+@@ -4,3 +4,8 @@
+-  { $KW_SSH "cat > /home/khalid/work/baloot-autopilot3/baloot-state/evidence-$p.md" < "$S/evidence-$p.md" \
+-    && $KW_SSH "cat > /home/khalid/work/baloot-autopilot3/baloot-state/ESCALATE-$p" < "$S/ESCALATE-$p"; } > /dev/null 2>&1 \
+-    || log "PR #$p: could not mirror the escalation to khalidWorks"
++  [[ "$p" =~ ^[1-9][0-9]*$ ]] || return 1
++  # Primary evidence travels with its producer identity through the evidence
++  # publisher/state sync. Escalation prose must never overwrite that pair.
++  if [ -s "$S/repair-notes-$p.md" ]; then
++    $KW_SSH "t=\$(mktemp '$KW_S/.repair-notes-$p.XXXXXX') && cat > \"\$t\" && mv -fT \"\$t\" '$KW_S/repair-notes-$p.md'" < "$S/repair-notes-$p.md" || return 1
++  fi
++  $KW_SSH "t=\$(mktemp '$KW_S/.ESCALATE-$p.XXXXXX') && cat > \"\$t\" && mv -fT \"\$t\" '$KW_S/ESCALATE-$p'" < "$S/ESCALATE-$p" \
++    || { log "PR #$p: could not mirror the escalation to khalidWorks"; return 1; }
 --- parent range -> sup/prep/startup.sh
 +++ sup/prep/startup.sh
 @@ -1 +1 @@
@@ -226,11 +263,214 @@
 @@ -11 +11 @@
 -. /home/khalid/work/baloot-autopilot3/sup/shadow.sh
 +. "$PREP_SOURCE_ROOT/sup/shadow.sh"
+--- parent range -> sup/prep/writer-verification.sh
++++ sup/prep/writer-verification.sh
+@@ -224 +224 @@
+-  if [ "$(cat "$S/ESCALATE-$fixpr" 2>/dev/null)" = "$fixpr decision-needed $S/evidence-$fixpr.md" ]; then
++  if [ "$(cat "$S/ESCALATE-$fixpr" 2>/dev/null)" = "$fixpr decision-needed $S/evidence-$fixpr.md" ] || [ "$(cat "$S/ESCALATE-$fixpr" 2>/dev/null)" = "$fixpr decision-needed $S/repair-notes-$fixpr.md" ]; then
+--- parent range -> sup/prep/repair-exit.sh
++++ sup/prep/repair-exit.sh
+@@ -18,2 +18,2 @@
+-  { echo "# Why PR #$fixpr needs the supervisor ($kind, $(date -u +%FT%TZ))"; printf '%s\n' "$detail"; cat "$S/evidence-$fixpr.md" 2>/dev/null; } > "$S/evidence-$fixpr.md.tmp"
+-  mv "$S/evidence-$fixpr.md.tmp" "$S/evidence-$fixpr.md"
++  { echo "# Why PR #$fixpr needs the supervisor ($kind, $(date -u +%FT%TZ))"; printf '%s\n' "$detail"; cat "$S/evidence-$fixpr.md" 2>/dev/null; } > "$S/repair-notes-$fixpr.md.tmp"
++  mv "$S/repair-notes-$fixpr.md.tmp" "$S/repair-notes-$fixpr.md"
+@@ -22 +22 @@
+-    echo "$fixpr decision-needed $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"
++    echo "$fixpr decision-needed $S/repair-notes-$fixpr.md" > "$S/ESCALATE-$fixpr"
+@@ -24 +24 @@
+-  wake_sup "esc-$fixpr" "PR #$fixpr: $kind. Evidence: baloot-state/evidence-$fixpr.md"
++  wake_sup "esc-$fixpr" "PR #$fixpr: $kind. Notes: baloot-state/repair-notes-$fixpr.md"
+--- parent range -> sup/prep/claims.sh
++++ sup/prep/claims.sh
+@@ -6 +6 @@
+-      $KW_SSH "python3 '$D/sup/owner_continuation.py' '$KW_S' '$pr'"
++      $KW_SSH "python3 '${KW_S%/baloot-state}/sup/owner_continuation.py' '$KW_S' '$pr'"
+@@ -11 +11 @@
+-    $KW_SSH "python3 '$D/sup/pr_lifecycle.py' '$KW_S' '$pr' '$op' '$sig' sknana '$$' '${CLAIM_GENERATION:-}'"
++    $KW_SSH "python3 '${KW_S%/baloot-state}/sup/pr_lifecycle.py' '$KW_S' '$pr' '$op' '$sig' sknana '$$' '${CLAIM_GENERATION:-}'"
+@@ -32 +32 @@
+-    $KW_SSH "bash '$D/sup/claim.sh' check '$pr' sknana '$$' '$CLAIM_GENERATION'"
++    $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' check '$pr' sknana '$$' '$CLAIM_GENERATION'"
+@@ -40 +40 @@
+-    CLAIM_GENERATION=$($KW_SSH "bash '$D/sup/claim.sh' claim '$1' sknana '$$' '$boot' '$created'") || return 1
++    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim '$1' sknana '$$' '$boot' '$created'") || return 1
+@@ -44 +44 @@
+-release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash /home/khalid/work/baloot-autopilot3/sup/claim.sh release $1 sknana $$ ${CLAIM_GENERATION:-}" 2>/dev/null; else bash "$D/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi; true; }
++release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$ ${CLAIM_GENERATION:-}" 2>/dev/null; else bash "$D/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi; true; }
+@@ -50 +50 @@
+-import base64, hashlib, json, sys
++import base64, fcntl, hashlib, json, sys
+@@ -77,3 +77,5 @@
+-    records = scan()
+-    if records != scan():
+-        raise ValueError("state revision changed during snapshot")
++    with (root/".claimlock.mutex").open("a") as lock:
++        fcntl.flock(lock,fcntl.LOCK_EX)
++        records = scan()
++        if records != scan():
++            raise ValueError("state revision changed during snapshot")
+@@ -87,45 +89 @@
+-  python3 - "$snapshot" "$S" "$1" <<'PYINSTALL'
+-import base64, hashlib, json, os, sys, tempfile
+-from pathlib import Path
+-snapshot, state, pr = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+-staged = []
+-try:
+-    obj = json.loads(snapshot.read_bytes())
+-    records = obj["records"]
+-    if obj["pr"] != pr or hashlib.sha256(json.dumps(records, sort_keys=True).encode()).hexdigest() != obj["sha256"]:
+-        raise ValueError("snapshot revision mismatch")
+-    for name, record in records.items():
+-        if Path(name).name != name or name in (".", ".."):
+-            raise ValueError("invalid state path")
+-        path = state / name
+-        if path.is_symlink():
+-            raise ValueError("symlink destination")
+-        if record is None:
+-            # Never erase a pending local owner stop before its mirror arrives.
+-            if name == f"ESCALATE-{pr}":
+-                continue
+-            staged.append((None, path, None))
+-            continue
+-        data = base64.b64decode(record["data"], validate=True)
+-        if hashlib.sha256(data).hexdigest() != record["sha256"]:
+-            raise ValueError("state checksum mismatch")
+-        if name == f"evidence-{pr}.md" and path.exists() and path.stat().st_mtime_ns > record["mtime_ns"] and path.read_bytes() != data:
+-            raise ValueError("newer local evidence not yet synchronized; reconcile first")
+-        fd, temporary = tempfile.mkstemp(prefix=".claim-install-", dir=state)
+-        with os.fdopen(fd, "wb") as stream:
+-            stream.write(data)
+-        staged.append((Path(temporary), path, record["mtime_ns"]))
+-    for temporary, path, stamp in staged:
+-        if temporary is None:
+-            path.unlink(missing_ok=True)
+-        else:
+-            os.utime(temporary, ns=(stamp, stamp))
+-            os.replace(temporary, path)
+-except (OSError, ValueError, KeyError, TypeError) as error:
+-    print(f"authoritative snapshot not installed: {error}", file=sys.stderr)
+-    sys.exit(1)
+-finally:
+-    for temporary, _, _ in staged:
+-        if temporary is not None:
+-            temporary.unlink(missing_ok=True)
+-PYINSTALL
++  python3 "$D/sup/claim_snapshot.py" "$snapshot" "$S" "$1"
+--- parent range -> sup/prep/owner-grants.sh
++++ sup/prep/owner-grants.sh
+@@ -19 +19 @@
+-    $KW_SSH "python3 '$D/sup/pending_squash.py' '$op' '$KW_S' '$fixpr' $quoted"
++    $KW_SSH "python3 '${KW_S%/baloot-state}/sup/pending_squash.py' '$op' '$KW_S' '$fixpr' $quoted"
 --- parent range -> sup/prep/clone.sh
 +++ sup/prep/clone.sh
 @@ -2 +2 @@
 -. "$D/sup/resource-lifetime.sh"
 +. "${PREP_SOURCE_ROOT:-$D}/sup/resource-lifetime.sh"
+--- parent range -> sup/prep/repair-existing.sh
++++ sup/prep/repair-existing.sh
+@@ -24,3 +24,3 @@
+-    { echo "# Why PR #$fixpr needs the supervisor (published commits fail commit-trailers; history rewrite not authorized, $(date -u +%FT%TZ))"; printf '%s\n' "$_trl" | tail -40; } > "$S/evidence-$fixpr.md"
+-    echo "$fixpr published-trailers: REPLACE with a clean-history PR (lesson 169) $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
+-    wake_sup "esc-$fixpr" "PR #$fixpr: published commits fail commit-trailers; queue a clean-history replacement (lesson 169). Evidence: baloot-state/evidence-$fixpr.md"
++    { echo "# Why PR #$fixpr needs the supervisor (published commits fail commit-trailers; history rewrite not authorized, $(date -u +%FT%TZ))"; printf '%s\n' "$_trl" | tail -40; } > "$S/repair-notes-$fixpr.md"
++    echo "$fixpr published-trailers: REPLACE with a clean-history PR (lesson 169) $S/repair-notes-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
++    wake_sup "esc-$fixpr" "PR #$fixpr: published commits fail commit-trailers; queue a clean-history replacement (lesson 169). Evidence: baloot-state/repair-notes-$fixpr.md"
+@@ -29 +29 @@
+-  cp "$S/evidence-$fixpr.md" .autopilot/fix-evidence.md 2>/dev/null
++  { cat "$S/evidence-$fixpr.md"; [ ! -s "$S/repair-notes-$fixpr.md" ] || { echo; echo "## Unsealed repair notes (not primary evidence)"; cat "$S/repair-notes-$fixpr.md"; }; } > .autopilot/fix-evidence.md
+@@ -121 +121 @@
+-        echo "$PREMERGE_CONFLICTS"; echo "Regeneration error (if any): ${REGEN_ERR:-none}"; echo "Conflicted files: $PARK_FILES"; echo; tail -60 "$W/conflict.out" 2>/dev/null; } > "$S/evidence-$fixpr.md"
++        echo "$PREMERGE_CONFLICTS"; echo "Regeneration error (if any): ${REGEN_ERR:-none}"; echo "Conflicted files: $PARK_FILES"; echo; tail -60 "$W/conflict.out" 2>/dev/null; } > "$S/repair-notes-$fixpr.md"
+@@ -123,2 +123,2 @@
+-      echo "$fixpr conflicts $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
+-      wake_sup "esc-$fixpr" "PR #$fixpr ESCALATED (conflicts) on ${BALOOT_HOST:-khalidWorks}. Evidence: baloot-state/evidence-$fixpr.md; handle ESCALATE-$fixpr."
++      echo "$fixpr conflicts $S/repair-notes-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
++      wake_sup "esc-$fixpr" "PR #$fixpr ESCALATED (conflicts) on ${BALOOT_HOST:-khalidWorks}. Evidence: baloot-state/repair-notes-$fixpr.md; handle ESCALATE-$fixpr."
+@@ -146 +146 @@
+-        printf '%s\n' "$pe" | sed 's/\x1b\[[0-9;]*m//g' | tail -80; } > "$S/evidence-$fixpr.md"
++        printf '%s\n' "$pe" | sed 's/\x1b\[[0-9;]*m//g' | tail -80; } > "$S/repair-notes-$fixpr.md"
+@@ -153,2 +153,2 @@
+-  if ! cmp -s "$S/evidence-$fixpr.md" .autopilot/fix-evidence.md; then
+-    cp "$S/evidence-$fixpr.md" .autopilot/fix-evidence.md
++  if [ -n "${pe:-}" ] && printf '%s' "$pe" | grep -q lefthook; then
++    cat "$S/repair-notes-$fixpr.md" >> .autopilot/fix-evidence.md
+@@ -233 +233 @@
+-        { cat "$S/evidence-$fixpr.md" 2>/dev/null; echo; echo "## Fix-round phase A (LIBRARY_ADMISSION) stopped, $(date -u +%FT%TZ) (lesson 209)"; echo "$la_bad"; git status --porcelain --untracked-files=all | head -40; } > "$S/evidence-$fixpr.md.tmp" && mv "$S/evidence-$fixpr.md.tmp" "$S/evidence-$fixpr.md"
++        { cat "$S/evidence-$fixpr.md" 2>/dev/null; echo; echo "## Fix-round phase A (LIBRARY_ADMISSION) stopped, $(date -u +%FT%TZ) (lesson 209)"; echo "$la_bad"; git status --porcelain --untracked-files=all | head -40; } > "$S/repair-notes-$fixpr.md.tmp" && mv "$S/repair-notes-$fixpr.md.tmp" "$S/repair-notes-$fixpr.md"
+@@ -235 +235 @@
+-        echo "$fixpr libadmit-phaseA $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
++        echo "$fixpr libadmit-phaseA $S/repair-notes-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
+@@ -276,2 +276,2 @@
+-        { echo "# PR #$fixpr (checks-infra: $_verdict; re-gate required, $(date -u +%FT%TZ))"; printf '%s\n' "$_detail"; cat "$S/evidence-$fixpr.md" 2>/dev/null; } > "$S/evidence-$fixpr.md.tmp"
+-        mv "$S/evidence-$fixpr.md.tmp" "$S/evidence-$fixpr.md"
++        { echo "# PR #$fixpr (checks-infra: $_verdict; re-gate required, $(date -u +%FT%TZ))"; printf '%s\n' "$_detail"; cat "$S/evidence-$fixpr.md" 2>/dev/null; } > "$S/repair-notes-$fixpr.md.tmp"
++        mv "$S/repair-notes-$fixpr.md.tmp" "$S/repair-notes-$fixpr.md"
+@@ -295,2 +295,2 @@
+-      { echo; echo "## PHASE A MUST ADMIT (same-round request)"; printf '%s\n' "$_missing"; } >> "$S/evidence-$fixpr.md"
+-      cp "$S/evidence-$fixpr.md" .autopilot/fix-evidence.md
++      { echo; echo "## PHASE A MUST ADMIT (same-round request)"; printf '%s\n' "$_missing"; } >> "$S/repair-notes-$fixpr.md"
++      cat "$S/repair-notes-$fixpr.md" >> .autopilot/fix-evidence.md
+@@ -318,2 +318,2 @@
+-          { echo "# PR #$fixpr: supervisor requirements still unmet after a dedicated run (lesson 128)"; printf '%s\n' "$_um"; } > "$S/evidence-$fixpr.md"
+-          echo "$fixpr required-unmet $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
++          { echo "# PR #$fixpr: supervisor requirements still unmet after a dedicated run (lesson 128)"; printf '%s\n' "$_um"; } > "$S/repair-notes-$fixpr.md"
++          echo "$fixpr required-unmet $S/repair-notes-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
+@@ -325 +325 @@
+-      { cat "$S/evidence-$fixpr.md"; echo; echo "## Self-triage (round $((cnt + 1)))"; cat .autopilot/self-triage.md; } > "$S/evidence-$fixpr.md.tmp" && mv "$S/evidence-$fixpr.md.tmp" "$S/evidence-$fixpr.md"
++      { cat "$S/evidence-$fixpr.md"; echo; echo "## Self-triage (round $((cnt + 1)))"; cat .autopilot/self-triage.md; } > "$S/repair-notes-$fixpr.md.tmp" && mv "$S/repair-notes-$fixpr.md.tmp" "$S/repair-notes-$fixpr.md"
+@@ -327 +327 @@
+-      echo "$fixpr selftriage $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
++      echo "$fixpr selftriage $S/repair-notes-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
+@@ -329 +329 @@
+-      wake_sup "esc-$fixpr" "PR #$fixpr self-triage NEEDS SUPERVISOR: $(grep -m1 '^NEEDS SUPERVISOR:' .autopilot/self-triage.md | cut -c1-200). Evidence: baloot-state/evidence-$fixpr.md"
++      wake_sup "esc-$fixpr" "PR #$fixpr self-triage NEEDS SUPERVISOR: $(grep -m1 '^NEEDS SUPERVISOR:' .autopilot/self-triage.md | cut -c1-200). Evidence: baloot-state/repair-notes-$fixpr.md"
+@@ -363 +363 @@
+-        printf '%s\n' "$_lam"; } >> "$S/evidence-$fixpr.md"
++        printf '%s\n' "$_lam"; } >> "$S/repair-notes-$fixpr.md"
+@@ -373 +373 @@
+-        { echo; echo "## AUTOPILOT NOTE (lesson 92, $(date -u +%FT%TZ)): the previous round changed NOTHING, but the evidence above shows real test/assertion failures on this head. They are caused by this PR until proven otherwise: find which file asserts what, fix the root cause (update the contract/test that encodes the old behaviour ONLY when the PR intentionally changed that behaviour, and say so in the PR body), and re-run that exact test locally."; } >> "$S/evidence-$fixpr.md"
++        { echo; echo "## AUTOPILOT NOTE (lesson 92, $(date -u +%FT%TZ)): the previous round changed NOTHING, but the evidence above shows real test/assertion failures on this head. They are caused by this PR until proven otherwise: find which file asserts what, fix the root cause (update the contract/test that encodes the old behaviour ONLY when the PR intentionally changed that behaviour, and say so in the PR body), and re-run that exact test locally."; } >> "$S/repair-notes-$fixpr.md"
+@@ -376 +376 @@
+-          echo "$fixpr nochange-real $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"; rm -f "$S/nochange-real-$fixpr"
++          echo "$fixpr nochange-real $S/repair-notes-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"; rm -f "$S/nochange-real-$fixpr"
+@@ -378 +378 @@
+-          wake_sup "esc-$fixpr" "PR #$fixpr: two fix rounds made no change although CI shows real assertion failures (lesson 92). Evidence: baloot-state/evidence-$fixpr.md"
++          wake_sup "esc-$fixpr" "PR #$fixpr: two fix rounds made no change although CI shows real assertion failures (lesson 92). Evidence: baloot-state/repair-notes-$fixpr.md"
+@@ -450 +450 @@
+-        printf '%s\n' "$pe" | sed 's/\x1b\[[0-9;]*m//g' | tail -80; } > "$S/evidence-$fixpr.md"
++        printf '%s\n' "$pe" | sed 's/\x1b\[[0-9;]*m//g' | tail -80; } > "$S/repair-notes-$fixpr.md"
+--- parent range -> sup/prep/select-task.sh
++++ sup/prep/select-task.sh
+@@ -77,6 +77,3 @@
+-  # Consume this chooser call's durable request list, including earlier requests
+-  # when a later slice was admitted. Failures remain advisory to prep.
+-  nice -n 15 python3 "$D/sup/plan_remedy.py" --report "$S/plan-next-action.json" \
+-    --selection "$PLAN_NEXT" --chooser-rc "$_plan_next_rc" \
+-    --plan /home/khalid/work/codex-tasks/master-plan.json --state "$S" \
+-    --repo "$W/repo" || log "plan-next remedy deferred or failed; see slice result in baloot-log.txt"
++  # Freeze this chooser's report while it owns the roadmap lock. A later
++  # chooser may replace the shared report as soon as we release descriptor 7.
++  cp "$S/plan-next-action.json" "$W/plan-next-action.json" || exit 1
+@@ -94,0 +92,7 @@
++    flock -u 7; exec 7>&-
++  # Consume this chooser call's durable request list, including earlier requests
++  # when a later slice was admitted. Failures remain advisory to prep.
++  nice -n 15 python3 "$D/sup/plan_remedy.py" --report "$W/plan-next-action.json" \
++    --selection "$PLAN_NEXT" --chooser-rc "$_plan_next_rc" \
++    --plan /home/khalid/work/codex-tasks/master-plan.json --state "$S" \
++    --repo "$W/repo" || log "plan-next remedy deferred or failed; see slice result in baloot-log.txt"
+@@ -120 +124,9 @@
+-flock -u 7
++flock -u 7; exec 7>&-
++if [ -n "${_plan_next_rc:-}" ]; then
++  # Consume this chooser call's durable request list, including earlier requests
++  # when a later slice was admitted. Failures remain advisory to prep.
++  nice -n 15 python3 "$D/sup/plan_remedy.py" --report "$W/plan-next-action.json" \
++    --selection "$PLAN_NEXT" --chooser-rc "$_plan_next_rc" \
++    --plan /home/khalid/work/codex-tasks/master-plan.json --state "$S" \
++    --repo "$W/repo" || log "plan-next remedy deferred or failed; see slice result in baloot-log.txt"
++fi
 --- gate.sh
 +++ private snapshot only: gate.sh
 @@ -469 +469 @@

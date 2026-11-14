@@ -62,7 +62,7 @@ codex_run() {
             env = dict(os.environ, TMPCASE=tmp, ROOT=str(ROOT), ADMISSION=str(int(admission)), DIRTY=str(int(dirty)), BANNERS=','.join(map(str, banners if banners is not None else range(1, len(outputs)+1))))
             proc = subprocess.run(['bash', '-c', script], env=env, text=True, capture_output=True)
             self.assertEqual(proc.returncode, 0, proc.stderr)
-            return {f: (p / f).read_text() if (p / f).exists() else '' for f in ['events', 'state/evidence-42.md', 'state/ESCALATE-42', 'state/fixcount-42']}
+            return {f: (p / f).read_text() if (p / f).exists() else '' for f in ['events', 'state/evidence-42.md', 'state/repair-notes-42.md', 'state/ESCALATE-42', 'state/fixcount-42']}
 
     def test_changed_continues_and_invalid_verdicts_stop(self):
         # F057 (b2-ledger): a mandatory valid verdict cannot be optional.
@@ -72,13 +72,13 @@ codex_run() {
             with self.subTest(record=record):
                 r=self.run_flow(['done'],[record])
                 self.assertNotIn('continued',r['events'])
-                self.assertIn('INVALID_VERDICT',r['state/evidence-42.md'])
+                self.assertIn('INVALID_VERDICT',r['state/repair-notes-42.md'])
 
     def test_supervisor_verdicts_escalate_with_details(self):
         for name in ['SCOPE_UPDATE_REQUIRED', 'NEEDS_SUPERVISOR', 'AUTHORITY']:
             with self.subTest(name=name):
                 r = self.run_flow(['done'], [verdict(name)])
-                self.assertIn(name, r['state/evidence-42.md']); self.assertIn('src/file', r['state/evidence-42.md'])
+                self.assertIn(name, r['state/repair-notes-42.md']); self.assertIn('src/file', r['state/repair-notes-42.md'])
                 self.assertIn('decision-needed', r['state/ESCALATE-42']); self.assertEqual(r['state/fixcount-42'], '2\n')
 
     def test_legacy_escalations(self):
@@ -92,7 +92,7 @@ codex_run() {
             with self.subTest(name=name):
                 r = self.run_flow(['done'], [verdict(name)])
                 # F058: writer MAIN_DEFECT/STALE claims need pilot proof.
-                self.assertIn('unverified '+name,r['state/evidence-42.md'])
+                self.assertIn('unverified '+name,r['state/repair-notes-42.md'])
                 self.assertIn('# original evidence',r['state/evidence-42.md'])
                 self.assertIn('decision-needed',r['state/ESCALATE-42'])
                 self.assertEqual(r['state/fixcount-42'], '2\n')
@@ -102,18 +102,19 @@ codex_run() {
             with self.subTest(record=record):
                 r = self.run_flow([out, 'done'], [record, verdict('CHANGED')])
                 self.assertEqual(r['events'].count('phaseA'), 2); self.assertIn('continued', r['events'])
-                self.assertIn('PHASE A MUST ADMIT', r['state/evidence-42.md'])
+                self.assertIn('PHASE A MUST ADMIT', r['state/repair-notes-42.md'])
                 self.assertEqual(r['state/fixcount-42'], '2\n')
+                self.assertEqual(r['state/evidence-42.md'], '# original evidence\n')
 
     def test_missing_admission_twice_or_no_archive_escalates(self):
         for admission in [True, False]:
             r = self.run_flow(['LIBRARY_ADMISSION_MISSING: api', 'LIBRARY_ADMISSION_MISSING: api'], [verdict('LIBRARY_ADMISSION_MISSING')]*2, admission=admission)
-            self.assertIn('DEPENDENCY_REQUEST', r['state/evidence-42.md']); self.assertIn('decision-needed', r['state/ESCALATE-42'])
+            self.assertIn('DEPENDENCY_REQUEST', r['state/repair-notes-42.md']); self.assertIn('decision-needed', r['state/ESCALATE-42'])
             self.assertEqual(r['state/fixcount-42'], '2\n')
 
     def test_G017_missing_admission_after_source_edit_preserves_repair(self):
         r=self.run_flow(['need'],[verdict('LIBRARY_ADMISSION_MISSING')],dirty=True)
-        self.assertIn('ADMISSION_RETRY_DIRTY',r['state/evidence-42.md'])
+        self.assertIn('ADMISSION_RETRY_DIRTY',r['state/repair-notes-42.md'])
         self.assertEqual(r['events'].count('phaseA'),1)
         self.assertNotIn('continued',r['events'])
         self.assertEqual(r['state/fixcount-42'],'2\n')

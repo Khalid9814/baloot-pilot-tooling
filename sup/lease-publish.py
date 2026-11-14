@@ -67,7 +67,7 @@ def locked(a):
 def remote(a):
     child=publisher(a.command);server=None
     try:
-        argv=[sys.executable,str(Path(__file__).resolve()),'--hold','--state',a.state,'--pr',str(a.pr),'--host',a.host,'--pid',str(a.pid),'--generation',a.generation,'--publisher',json.dumps(identity(child.pid),separators=(',',':'))]
+        argv=['python3',str(Path(a.state).parent/'sup/lease-publish.py'),'--hold','--state',a.state,'--pr',str(a.pr),'--host',a.host,'--pid',str(a.pid),'--generation',a.generation,'--publisher',json.dumps(identity(child.pid),separators=(',',':'))]
         if a.expected_head:argv+=['--expected-head',a.expected_head]
         if a.result_head:argv+=['--result-head',a.result_head]
         server=subprocess.Popen([*shlex.split(a.ssh),shlex.join(argv)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)

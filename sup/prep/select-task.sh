@@ -74,12 +74,9 @@ else
       --plan /home/khalid/work/codex-tasks/master-plan.json --state "$S" \
       --repo "$W/repo" --handoff-dir "$W/repo/.autopilot" 2> "$W/plan-next.err")
   _plan_next_rc=$?
-  # Consume this chooser call's durable request list, including earlier requests
-  # when a later slice was admitted. Failures remain advisory to prep.
-  nice -n 15 python3 "$D/sup/plan_remedy.py" --report "$S/plan-next-action.json" \
-    --selection "$PLAN_NEXT" --chooser-rc "$_plan_next_rc" \
-    --plan /home/khalid/work/codex-tasks/master-plan.json --state "$S" \
-    --repo "$W/repo" || log "plan-next remedy deferred or failed; see slice result in baloot-log.txt"
+  # Freeze this chooser's report while it owns the roadmap lock. A later
+  # chooser may replace the shared report as soon as we release descriptor 7.
+  cp "$S/plan-next-action.json" "$W/plan-next-action.json" || exit 1
   if [ "$_plan_next_rc" = 0 ] &&
       [[ "$PLAN_NEXT" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && [ "$PLAN_NEXT" != NO_TASK ] &&
       [ -s .autopilot/chosen-item.txt ] && [ -s .autopilot/task-packet.md ] &&
@@ -92,6 +89,13 @@ else
     touch "$S/choose-notask.key"  # QIDLE: keep the queue slot available for fixes.
     log "no autonomous roadmap task: plan-next returned NO_TASK or failed closed"
     touch "$S/NO_TASK-$SLOT"
+    flock -u 7; exec 7>&-
+  # Consume this chooser call's durable request list, including earlier requests
+  # when a later slice was admitted. Failures remain advisory to prep.
+  nice -n 15 python3 "$D/sup/plan_remedy.py" --report "$W/plan-next-action.json" \
+    --selection "$PLAN_NEXT" --chooser-rc "$_plan_next_rc" \
+    --plan /home/khalid/work/codex-tasks/master-plan.json --state "$S" \
+    --repo "$W/repo" || log "plan-next remedy deferred or failed; see slice result in baloot-log.txt"
     exit 0
   fi
 fi
@@ -117,4 +121,12 @@ if [ -n "$a1_id" ]; then
   fi
 fi
 { echo "slot $SLOT $(date -u +%FT%TZ): $(head -2 .autopilot/chosen-item.txt | tr '\n' ' ')"; } > "$S/claims/slot$SLOT"
-flock -u 7
+flock -u 7; exec 7>&-
+if [ -n "${_plan_next_rc:-}" ]; then
+  # Consume this chooser call's durable request list, including earlier requests
+  # when a later slice was admitted. Failures remain advisory to prep.
+  nice -n 15 python3 "$D/sup/plan_remedy.py" --report "$W/plan-next-action.json" \
+    --selection "$PLAN_NEXT" --chooser-rc "$_plan_next_rc" \
+    --plan /home/khalid/work/codex-tasks/master-plan.json --state "$S" \
+    --repo "$W/repo" || log "plan-next remedy deferred or failed; see slice result in baloot-log.txt"
+fi

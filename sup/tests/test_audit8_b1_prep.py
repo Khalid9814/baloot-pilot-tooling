@@ -74,7 +74,8 @@ nochange_verdict_round() { echo '42 nochange-owner evidence' > "$S/ESCALATE-42";
 ''')
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn('nochange-owner', (self.root / 'state/ESCALATE-42').read_text())
-        self.assertIn('detail', (self.root / 'state/evidence-42.md').read_text())
+        self.assertIn('detail', (self.root / 'state/repair-notes-42.md').read_text())
+        self.assertEqual((self.root / 'state/evidence-42.md').read_text(), 'original assertion\n')
 
     def test_F063_empty_commit_is_no_real_change(self):
         self.git('commit', '--allow-empty', '-qm', 'empty')

@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import shutil
+import shlex
 import tempfile
 import unittest
 
@@ -25,7 +27,7 @@ class Routes(unittest.TestCase):
         (self.w / 'tools/nm-cache.sh').write_text('echo setup-$1 >> "$CASE/setups"\n')
         # Node 24's isolated child runner loses TAP in this container. Run the real tests in process.
         shim = self.w / 'bin/node'
-        shim.write_text('#!/bin/bash\nif [ "${1:-}" = --test ]; then exec /usr/bin/node --test-isolation=none "$@"; else exec /usr/bin/node "$@"; fi\n')
+        shim.write_text(('#!/bin/bash\nif [ "${1:-}" = --test ]; then exec /usr/bin/node --test-isolation=none "$@"; else exec /usr/bin/node "$@"; fi\n').replace('/usr/bin/node',shlex.quote(shutil.which('node'))))
         shim.chmod(0o755)
         self.auto = self.repo / '.autopilot'
         self.auto.mkdir()
@@ -95,7 +97,7 @@ gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/p
 
     def pinned(self):
         # F084: full original diagnostics, not just an assertion-name fragment.
-        tap=subprocess.run(['/usr/bin/node','--test-isolation=none','--test','--test-reporter=tap','scripts/check.test.mjs'],cwd=self.repo,capture_output=True,text=True).stdout
+        tap=subprocess.run([shutil.which('node'),'--test-isolation=none','--test','--test-reporter=tap','scripts/check.test.mjs'],cwd=self.repo,capture_output=True,text=True).stdout
         self.evidence('# checks: local\n### node --test scripts/check.test.mjs\n'+tap+'### FAILED: node --test scripts/check.test.mjs\n')
         (self.auto / 'task-packet.md').write_text('EXPECTED_FILES:\n- scripts/tool.mjs\n- scripts/check.test.mjs\nSAFETY_CHECK: safe\n')
 
@@ -104,7 +106,8 @@ gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/p
         events = self.prelaunch()
         self.assertNotIn('launch\n', events)
         self.assertIn('NOCHANGE-PREVENTED reason=main-defect pr=42', events)
-        self.assertIn('checks-infra main-defect', self.ev.read_text())
+        self.assertIn('checks-infra main-defect', (self.w/'state/repair-notes-42.md').read_text())
+        self.assertNotIn('checks-infra main-defect', self.ev.read_text())
         self.assertIn('42 main-defect', (self.w / 'state/ESCALATE-42').read_text())
         self.assertFalse(list(self.w.glob('baseline-*/checkout')))
         # G027: real comparison reached two independently owned setup roots.

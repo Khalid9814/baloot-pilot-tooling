@@ -1,6 +1,11 @@
 """Commit/content-bound immutable worker code generations, with retained old roots."""
 # Direct landed CLI invocations re-attest before executing a writer.
+import os,sys
 if __name__ == '__main__':
+    # Suppress cache reads before importing even the launcher's local helpers.
+    sys.dont_write_bytecode=True
+    sys.pycache_prefix=os.environ['PYTHONPYCACHEPREFIX']='/dev/null'
+    os.environ['PYTHONDONTWRITEBYTECODE']='1'
     from pathlib import Path as _AP3Path
     if any(p.name == 'generations' for p in _AP3Path(__file__).resolve().parents):
         import sys as _ap3_sys
@@ -201,12 +206,33 @@ def _verify_historical_v1(root,path,generation,commit,record):
         raise ValueError('historical generation differs from sealed source inventory')
     expected,_=_layout(root,path,contents,{},{})
     links={n:r['target'] for n,r in expected.items() if r['type']=='symlink'}
+    # Only untracked, direct __pycache__/*.pyc in authenticated Python source
+    # directories may be derived artifacts. No links, executable files, nested
+    # directories or other extras are hidden. Tracked members always compare.
+    source_dirs={Path(n).parent for n in contents if n.endswith('.py')}
+    ignored=set()
+    for directory in source_dirs:
+        cache=directory/'__pycache__';name=cache.as_posix()
+        if name in expected or actual.get(name,{}).get('type')!='directory':continue
+        children={n:r for n,r in actual.items() if n.startswith(name+'/')}
+        if children and all(Path(n).parent==cache and n.endswith('.pyc') and
+               r['type']=='file' and not r['mode'] & 0o111 and n not in expected
+               for n,r in children.items()):
+            ignored.update(children);ignored.add(name)
+    actual={n:r for n,r in actual.items() if n not in ignored}
     if (record['commit']!=commit or record['generation']!=generation or record['links']!=links or
             {n for n,r in actual.items() if r['type']=='file'}!=set(contents) or
             any(actual.get(n,{}).get('sha256')!=expected[n]['sha256'] for n in contents) or
             {n:r['target'] for n,r in actual.items() if r['type']=='symlink'}!=links or
             set(actual)!=set(expected)):
         raise ValueError('immutable historical generation inventory differs')
+    # -B alone still READS .pyc. A non-directory prefix makes normal import cache
+    # paths unreadable. __pycache__ is not a sourceless module search directory.
+    # Apply to this interpreter and descendants before admitting a legacy root.
+    # Source bytes remain pinned; caches are never an alternative code authority.
+    sys.dont_write_bytecode=True
+    sys.pycache_prefix=os.environ['PYTHONPYCACHEPREFIX']='/dev/null'
+    os.environ['PYTHONDONTWRITEBYTECODE']='1'
     return path
 
 
@@ -397,7 +423,15 @@ if __name__=='__main__':
     if sys.argv[1]=='--source':
         print(json.dumps(source_generation(sys.argv[2])));sys.exit(0)
     root=Path(sys.argv[1]);entry=sys.argv[2]
-    candidate=pinned(root)/'baloot-autopilot3'/entry
-    if entry.startswith('/') or '..' in Path(entry).parts or not candidate.is_file():raise ValueError('invalid worker generation entry')
+    generation=pinned(root)
+    candidate=generation/'baloot-autopilot3'/entry
+    record=json.loads((generation/'generation.json').read_bytes())
+    sources=record.get('source',record.get('files',{}))
+    # Derived artifacts and runtime links are never launchable source entries.
+    if (entry.startswith('/') or '..' in Path(entry).parts or not candidate.is_file() or
+            'baloot-autopilot3/'+entry not in sources):raise ValueError('invalid worker generation entry')
     interpreter=sys.executable if entry.endswith('.py') else '/bin/bash'
-    os.execv(interpreter,[interpreter,str(candidate),*sys.argv[3:]])
+    os.environ['PYTHONDONTWRITEBYTECODE']='1'
+    os.environ['PYTHONPYCACHEPREFIX']='/dev/null'
+    options=['-B','-X','pycache_prefix=/dev/null'] if entry.endswith('.py') else []
+    os.execv(interpreter,[interpreter,*options,str(candidate),*sys.argv[3:]])

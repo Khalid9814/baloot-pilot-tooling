@@ -4,6 +4,9 @@
 # khalidWorks drops ~/work/codex-tasks/sknana-cmd/<id>.cmd (one line); this loop takes it, runs ONLY an allowlisted
 # handler, and copies <id>.out back. Every 20 s.
 export BALOOT_HOST=sknana
+# No worker entry or child interpreter writes derived bytecode. Historical
+# generation admission separately disables its cache reads before execution.
+export PYTHONDONTWRITEBYTECODE=1
 d=/home/khalid/work/codex-tasks
 R=khalid@192.168.100.100
 K=/home/khalid/.ssh/id_ed25519_khalidworks
@@ -27,7 +30,10 @@ valid_task() { [[ "$1" =~ ^[a-z0-9][a-z0-9.-]{0,120}$ ]]; }
 # One inventory drives both the transferred archive and content/type verification.
 # Runtime state is deliberately outside this code inventory.
 AP3_SYNC_PY=$(cat <<'PY'
-import fcntl, hashlib, io, json, os, stat, sys, tarfile, tempfile, subprocess, importlib.util
+import os, sys
+sys.dont_write_bytecode = True
+os.environ['PYTHONDONTWRITEBYTECODE'] = '1'
+import fcntl, hashlib, io, json, stat, tarfile, tempfile, subprocess, importlib.util, pwd
 from pathlib import Path
 
 REQUIRED = ('baloot-autopilot3/prep.sh', 'codex-tasks/devtools/gate.py',
@@ -71,6 +77,23 @@ def valid_name(name):
     p = Path(name)
     return bool(p.parts) and not p.is_absolute() and '..' not in p.parts and p.parts[0] in ('baloot-autopilot3','codex-tasks') and not host_local(p)
 
+# Normal sync has no CI provisioning environment. Bind the real
+# invoking account, never a caller-selected decoy home/config. In a
+# nested wrapper retain its bindings; the wrapper authenticates them
+# against its read-only /run context before running any bundle code.
+context=Path('/run/pilot-test-isolation.json')
+if context.exists():
+    home=Path(json.loads(context.read_text())['host']['path'])
+else:
+    home=Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(strict=True)
+    if home == Path('/') or Path.home().resolve(strict=True) != home:
+        raise ValueError('production sync HOME must be the invoking account home')
+config=home/'.config'
+if config.is_symlink() or not config.is_dir():
+    raise ValueError('production sync requires physical invoking home .config')
+cli=Path.home()/'.npm-global/lib/node_modules/@openai/codex'
+os.environ.update(PILOT_CODEX_INSTALL=str(cli.resolve(strict=True)),
+                  PILOT_TEST_HOST_HOME=str(home),PILOT_TEST_HOST_CONFIG=str(config))
 mode, root = sys.argv[1], Path(sys.argv[2])
 if mode == 'pack':
     entries, contents = {}, {}
@@ -169,7 +192,7 @@ elif mode == 'install':
                 path=check/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(data)
             # Run the shared landing check inside the existing kernel boundary,
             # including the checker imports. Bootstrap needs no installed helper.
-            command=['bash',str(check/'baloot-autopilot3/sup/test-isolated.sh'),'python3',
+            command=['bash',str(check/'baloot-autopilot3/sup/test-isolated.sh'),'python3','-B',
                      str(check/'baloot-autopilot3/sup/test-network-filter.py'),'python3','-B','-c',
                      'import sys;from pathlib import Path;sys.path.insert(0,sys.argv[1]+"/baloot-autopilot3/sup");from code_generation import check_bundle;check_bundle(Path(sys.argv[1]))',str(check)]
             env=dict(os.environ,PILOT_TREE=str(check/'baloot-autopilot3'),PILOT_TEST_TOOLS_ROOT=str(check/'codex-tasks'))
@@ -266,10 +289,10 @@ PY
 )
 
 # Every SSH state operation has the same attested namespace as a service.
-ap3_command() { python3 -c 'import shlex,sys;print(shlex.join(sys.argv[1:]))' "$@"; }
+ap3_command() { python3 -B -c 'import shlex,sys;print(shlex.join(sys.argv[1:]))' "$@"; }
 ap3_remote() {
   local command=$1 wrapped
-  wrapped=$(ap3_command python3 "${d%/codex-tasks}/baloot-autopilot3/sup/sync_dispatch.py" "$command")
+  wrapped=$(ap3_command python3 -B "${d%/codex-tasks}/baloot-autopilot3/sup/sync_dispatch.py" "$command")
   $SSH "$R" "$wrapped"
 }
 
@@ -280,7 +303,7 @@ ap3_sync_code() (
   trap 'rm -rf "$stage"' EXIT
   remote_cmd=$(ap3_command python3 -c "$AP3_SYNC_PY" pack "${d%/codex-tasks}")
   ap3_remote "$remote_cmd" > "$stage/code.tar" || { rc=$?; echo "remote code pack/transport failed rc=$rc" >&2; exit "$rc"; }
-  python3 -c "$AP3_SYNC_PY" install "${d%/codex-tasks}" "$stage/code.tar"
+  python3 -B -c "$AP3_SYNC_PY" install "${d%/codex-tasks}" "$stage/code.tar"
 )
 
 # Capacity is observation, never shared governor authority or a sync gate.
@@ -321,9 +344,9 @@ ap3_sync_capacity() (
   set -euo pipefail
   local state=${d%/codex-tasks}/baloot-autopilot3/baloot-state remote_cmd
   remote_cmd=$(ap3_command python3 -c "$AP3_CAPACITY_PY" read "$state" khalidWorks)
-  ap3_remote "$remote_cmd" | python3 -c "$AP3_CAPACITY_PY" write "$state" khalidWorks
+  ap3_remote "$remote_cmd" | python3 -B -c "$AP3_CAPACITY_PY" write "$state" khalidWorks
   remote_cmd=$(ap3_command python3 -c "$AP3_CAPACITY_PY" write "$state" sknana)
-  python3 -c "$AP3_CAPACITY_PY" read "$state" sknana | ap3_remote "$remote_cmd"
+  python3 -B -c "$AP3_CAPACITY_PY" read "$state" sknana | ap3_remote "$remote_cmd"
 )
 
 ap3_state_sync() (
@@ -332,17 +355,17 @@ ap3_state_sync() (
   local stage remote_cmd
   stage=$(mktemp -d "$d/.state-sync.XXXXXX") || exit 1
   trap 'rm -rf "$stage"' EXIT
-  python3 "$helper" baseline "$state" "$stage/baseline.json" sknana || { echo "state baseline failed rc=$?" >&2; exit 1; }
+  python3 -B "$helper" baseline "$state" "$stage/baseline.json" sknana || { echo "state baseline failed rc=$?" >&2; exit 1; }
   remote_cmd=$(ap3_command python3 "$helper" snapshot "$state" khalidWorks)
   ap3_remote "$remote_cmd" > "$stage/incoming.json" || { echo "remote state snapshot failed rc=$?" >&2; exit 1; }
-  python3 "$helper" exchange "$state" sknana < "$stage/incoming.json" > "$stage/exchange.json" || { echo "state reconciliation failed rc=$?" >&2; exit 1; }
-  python3 -c 'import json,sys;print(json.dumps(json.load(open(sys.argv[1]))["pull"]))' "$stage/exchange.json" | python3 "$helper" install "$state" "$stage/baseline.json" > "$stage/installed.json" || { echo "local state install failed rc=$?" >&2; exit 1; }
+  python3 -B "$helper" exchange "$state" sknana < "$stage/incoming.json" > "$stage/exchange.json" || { echo "state reconciliation failed rc=$?" >&2; exit 1; }
+  python3 -B -c 'import json,sys;print(json.dumps(json.load(open(sys.argv[1]))["pull"]))' "$stage/exchange.json" | python3 -B "$helper" install "$state" "$stage/baseline.json" > "$stage/installed.json" || { echo "local state install failed rc=$?" >&2; exit 1; }
   remote_cmd=$(ap3_command python3 "$helper" receive "$state")
-  python3 - "$stage/exchange.json" "$stage/incoming.json" <<'STATE_PUSH' | ap3_remote "$remote_cmd" > "$stage/remote-installed.json" || { echo "remote state receive failed rc=$?" >&2; exit 1; }
+  python3 -B - "$stage/exchange.json" "$stage/incoming.json" <<'STATE_PUSH' | ap3_remote "$remote_cmd" > "$stage/remote-installed.json" || { echo "remote state receive failed rc=$?" >&2; exit 1; }
 import json,sys
 print(json.dumps(dict(incoming=json.load(open(sys.argv[1]))['push'],baseline=json.load(open(sys.argv[2])))))
 STATE_PUSH
-  python3 "${helper%/*}/sync_result.py" record-peer "$state" "$stage/remote-installed.json" || { echo 'remote state acknowledgement failed' >&2; exit 1; }
+  python3 -B "${helper%/*}/sync_result.py" record-peer "$state" "$stage/remote-installed.json" || { echo 'remote state acknowledgement failed' >&2; exit 1; }
 )
 
 # Capture phase stderr across subshells so every failed attempt has a durable
@@ -366,20 +389,20 @@ ap3_sync_result() {
   local requested_status=$1 status=$1 requested_pr=${2:-} state=${d%/codex-tasks}/baloot-autopilot3/baloot-state generation helper result rc reason=${AP3_SYNC_REASON:-}
   helper=${d%/codex-tasks}/baloot-autopilot3/sup/sync_result.py
   [ -f "$helper" ] || { echo "sync receipt helper missing: $helper" >&2; return 1; }
-  generation=$(python3 -c 'import sys;from pathlib import Path;root=Path(sys.argv[1]);sys.path.insert(0,str(root/"baloot-autopilot3/sup"));from code_generation import pinned;print(pinned(root).name)' "${d%/codex-tasks}" 2>/dev/null) || {
+  generation=$(python3 -B -c 'import sys;from pathlib import Path;root=Path(sys.argv[1]);sys.path.insert(0,str(root/"baloot-autopilot3/sup"));from code_generation import pinned;print(pinned(root).name)' "${d%/codex-tasks}" 2>/dev/null) || {
     generation=unknown
     if [ "$status" = ok ]; then status=failed; reason='code generation integrity verification failed'; fi
   }
-  if [ -n "${3:-}" ]; then result=$(python3 "$helper" publish "$state" "$status" "$generation" "$reason" "$requested_pr" "$3" "$4" "$5") || return 1
-  elif [ -n "$requested_pr" ]; then result=$(python3 "$helper" publish "$state" "$status" "$generation" "$reason" "$requested_pr") || return 1
-  else result=$(python3 "$helper" publish "$state" "$status" "$generation" "$reason") || return 1; fi
+  if [ -n "${3:-}" ]; then result=$(python3 -B "$helper" publish "$state" "$status" "$generation" "$reason" "$requested_pr" "$3" "$4" "$5") || return 1
+  elif [ -n "$requested_pr" ]; then result=$(python3 -B "$helper" publish "$state" "$status" "$generation" "$reason" "$requested_pr") || return 1
+  else result=$(python3 -B "$helper" publish "$state" "$status" "$generation" "$reason") || return 1; fi
   rc=0
   printf '%s\n' "$result" | ap3_remote "python3 -c 'import json,sys;from pathlib import Path;sys.path.insert(0,\"${d%/codex-tasks}/baloot-autopilot3/sup\");from pr_lifecycle import save;save(Path(\"$state/sync-result.json\"),json.load(sys.stdin))'" || rc=$?
   # A failed transport still leaves the local failure receipt visible to the
   # supervisor in command output. Never print an undelivered success receipt.
   if [ "$rc" = 0 ] || [ "$status" != ok ]; then printf 'SYNC-RESULT: %s\n' "$result"; fi
   if [ "$rc" = 0 ] && [ "$status" = ok ]; then
-    if python3 -c 'import json,sys;sys.exit(0 if json.load(sys.stdin)["status"]=="ok" else 1)' <<< "$result"; then
+    if python3 -B -c 'import json,sys;sys.exit(0 if json.load(sys.stdin)["status"]=="ok" else 1)' <<< "$result"; then
       echo 'SYNC-VERIFY OK'
     else echo 'SYNC-DEFERRED: transport complete; authority remains unresolved'; fi
   fi
@@ -394,7 +417,7 @@ ap3_exact_state() {
   local state=${d%/codex-tasks}/baloot-autopilot3/baloot-state helper=${d%/codex-tasks}/baloot-autopilot3/sup/sync_result.py
   remote_cmd=$(ap3_command python3 "$helper" export-exact "$state" "$pr" "$revision" "$generation")
   ap3_remote "$remote_cmd" > "$manifest" || return 1
-  BALOOT_HOST=sknana python3 "$helper" install-exact "$state" "$manifest" "$pr" "$revision" "$generation"
+  BALOOT_HOST=sknana python3 -B "$helper" install-exact "$state" "$manifest" "$pr" "$revision" "$generation"
 }
 
 ap3_release_sync() (
@@ -444,7 +467,7 @@ worker_runtime() { # Exact environment prep.sh will construct from BALOOT_BIN_DI
   WORKER_BIN=$worker_bin
   export BALOOT_BIN_DIR="$WORKER_BIN"
   # The same resolver drives prep PG18 paths and continuing host observations.
-  [ ! -f "${d%/codex-tasks}/baloot-autopilot3/sup/host_prerequisites.py" ] || python3 "${d%/codex-tasks}/baloot-autopilot3/sup/host_prerequisites.py" --json > "$d/worker-prerequisites.json"
+  [ ! -f "${d%/codex-tasks}/baloot-autopilot3/sup/host_prerequisites.py" ] || python3 -B "${d%/codex-tasks}/baloot-autopilot3/sup/host_prerequisites.py" --json > "$d/worker-prerequisites.json"
   env PATH="$WORKER_BIN:/usr/local/bin:/usr/bin:/bin" timeout 30 bash -c 'set -e; node --version; npm --version; codex --version; gh --version' >/dev/null
 }
 
@@ -660,7 +683,7 @@ while :; do
   # deep review 2026-11-08: the live-claim list is shipped EVERY iteration and replaced atomically (a lagging or half-written list let
   # khalidWorks treat a live sknana claim as stale and hand the PR to a second slot)
   if [ -d /home/khalid/work/baloot-autopilot3/baloot-state ]; then
-    if python3 /home/khalid/work/baloot-autopilot3/sup/worker-heartbeat.py > /tmp/sknana-working.json; then
+    if python3 -B /home/khalid/work/baloot-autopilot3/sup/worker-heartbeat.py > /tmp/sknana-working.json; then
       ap3_remote "runtime-put sknana-working.json" < /tmp/sknana-working.json 2>>$log
     fi
   fi

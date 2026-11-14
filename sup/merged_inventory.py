@@ -80,7 +80,24 @@ def prune(root,current):
     def modified(path):
         try:return path.stat().st_mtime_ns
         except OSError:return -1
-    completed=sorted(root.glob('*.json.gz'),key=lambda p:(p==current,modified(p)),reverse=True)
+    completed=list(root.glob('*.json.gz'))
+    # Preserve publication order under the shared writer lock, even when two
+    # atomic replacements have equal mtimes or the wall clock moves backwards.
+    previous=max((modified(p) for p in completed if p!=current),default=-1)
+    info=current.stat()
+    if info.st_mtime_ns<=previous:
+        try:
+            os.utime(current,ns=(info.st_atime_ns,previous+1))
+            if modified(current)<=previous:
+                # Coarse filesystems can round away the nanosecond increment.
+                os.utime(current,ns=(info.st_atime_ns,(previous//1_000_000_000+1)*1_000_000_000))
+        except OSError:
+            current.unlink(missing_ok=True);return
+        if modified(current)<=previous:
+            # An optional cache whose order cannot be persisted must not evict
+            # earlier usable evidence. The caller still has its live response.
+            current.unlink(missing_ok=True);return
+    completed.sort(key=lambda p:(p==current,modified(p)),reverse=True)
     total=0
     for i,candidate in enumerate(completed):
         size=candidate.stat().st_size

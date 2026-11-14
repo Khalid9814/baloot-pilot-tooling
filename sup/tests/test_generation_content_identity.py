@@ -83,5 +83,31 @@ class GenerationContentIdentity(unittest.TestCase):
         gen=code.materialize(self.root/'destination',payload,commit,modes,types)
         self.assertTrue((gen/'baloot-autopilot3/sup/.ci-feedback-seen').is_symlink())
 
+    def test_legacy_managed_runtime_entries_migrate_without_deleting_host_files(self):
+        from sup.tests.test_audit8_b4_sync import SyncTests
+        result=SyncTests().run_sync("""
+python3 - "$d" <<'MIGRATE'
+import json,sys
+from pathlib import Path
+root=Path(sys.argv[1]).parent
+names=['baloot-autopilot3/'+n for n in ('sup/.ci-feedback-seen','tracker.log','sup/p2defer.log','autoreview/autoreview.log')]
+for name in names:
+ p=root/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text('HOST OWNED')
+(root/'codex-tasks/.ap3-managed.json').write_text(json.dumps({n:{} for n in names}))
+MIGRATE
+python3 -c "$AP3_SYNC_PY" pack "$REMOTE_WORK" > "$d/valid.tar" || exit
+python3 -c "$AP3_SYNC_PY" install "${d%/codex-tasks}" "$d/valid.tar" || exit
+python3 - "$d" <<'VERIFY'
+import json,sys
+from pathlib import Path
+root=Path(sys.argv[1]).parent
+managed=json.loads((root/'codex-tasks/.ap3-managed.json').read_text())
+for name in ('sup/.ci-feedback-seen','tracker.log','sup/p2defer.log','autoreview/autoreview.log'):
+ assert (root/'baloot-autopilot3'/name).read_text()=='HOST OWNED'
+ assert 'baloot-autopilot3/'+name not in managed
+VERIFY
+""")
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
 
 if __name__=='__main__':unittest.main()

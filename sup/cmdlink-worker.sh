@@ -36,10 +36,10 @@ REQUIRED = ('baloot-autopilot3/prep.sh', 'codex-tasks/devtools/gate.py',
             'baloot-autopilot3/rules/lessons-core.json',
             'baloot-autopilot3/rules/lessons-routing.json')
 
+RETIRED_RUNTIME = {"baloot-autopilot3/"+n for n in ("sup/.ci-feedback-seen","tracker.log","sup/p2defer.log","autoreview/autoreview.log")}
 def host_local(path):
-    # Synchronization inodes belong to this host for their entire lifetime.
     # Reviewer job state is runtime too, even when it lives outside baloot-state.
-    return (path.as_posix() in {"baloot-autopilot3/"+n for n in ("sup/.ci-feedback-seen","tracker.log","sup/p2defer.log","autoreview/autoreview.log")} or any(p.endswith((".lock", ".rlock", ".mutex", ".tmp")) or ".lock." in p or p.startswith(('.gate.lock','.lesson-','.standing-lessons.')) or ".tmp." in p for p in path.parts)
+    return (path.as_posix() in RETIRED_RUNTIME or any(p.endswith((".lock", ".rlock", ".mutex", ".tmp")) or ".lock." in p or p.startswith(('.gate.lock','.lesson-','.standing-lessons.')) or ".tmp." in p for p in path.parts)
             or (len(path.parts) > 2 and path.parts[:2] == ("baloot-autopilot3", "autoreview")
                 and (path.parts[2] in {"done", "logs", "fullcheck", "attempts", "failed"}
                      or (len(path.parts) > 3 and path.parts[2] == "cloud"
@@ -123,9 +123,9 @@ elif mode == 'install':
     lock = open(root/'codex-tasks/.ap3-install.lock', 'a')
     fcntl.flock(lock, fcntl.LOCK_EX)
     previous = json.loads(managed.read_text()) if managed.exists() else {}
-    if not isinstance(previous, dict) or not all(valid_name(p) for p in previous):
+    if not isinstance(previous, dict) or not all(valid_name(p) or p in RETIRED_RUNTIME for p in previous):
         raise ValueError('invalid previous managed inventory')
-
+    previous = {p:r for p,r in previous.items() if p not in RETIRED_RUNTIME}
     def save_managed(value, destination=managed):
         fd, temp = tempfile.mkstemp(prefix='.lesson-' if destination != managed else '.ap3-managed-', dir=destination.parent)
         try:

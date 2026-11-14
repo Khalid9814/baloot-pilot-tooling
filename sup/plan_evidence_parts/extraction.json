@@ -6,284 +6,514 @@
       "class_name": "Provider",
       "api_name": "_evidence_api",
       "parent_sha256": "31a8346a3372f4ec60a212cd5c820c5deb098ce9a125937daf742e146bdb4b33",
-      "entry_sha256": "14e23337719028022f2ea8f09a9e47412c0edf80ee3c57a3a270756bf4b3e400",
+      "entry_sha256": "b8824d17e55d556f51f49889a6795fbd2af05c5ef9dc0e37f01a63c39a346ee3",
       "methods": [
         {
           "name": "review_file",
           "module": "sup/plan_evidence_parts/transport.py",
           "sha256": "397688c908cf8556669a35b17186703bdd37193fafd7a67aa03787b50c4a7b26",
-          "ast_sha256": "f1253f830c10daeb6fc4d6510e01baf6a6e1bd6f18662cd8483322acf0182059"
+          "ast_sha256": "f1253f830c10daeb6fc4d6510e01baf6a6e1bd6f18662cd8483322acf0182059",
+          "inline": false,
+          "header": "    def review_file(self,path):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='path')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "TransportMethods",
+          "forward_call": "TransportMethods.review_file(self, path, _module_context=globals())"
         },
         {
           "name": "exclusion_policy",
           "module": "sup/plan_evidence_parts/transport.py",
           "sha256": "cbdf65c027350a97960edde476e9daa61f77c1df54ad6aa7fdb0acbd7aa5df5b",
-          "ast_sha256": "ca2111083502a74893c39ff1d8fde64d2ff5d3a7e7780e27c9a81a2b3dc3e0bc"
+          "ast_sha256": "ca2111083502a74893c39ff1d8fde64d2ff5d3a7e7780e27c9a81a2b3dc3e0bc",
+          "inline": false,
+          "header": "    def exclusion_policy(self):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "TransportMethods",
+          "forward_call": "TransportMethods.exclusion_policy(self, _module_context=globals())"
         },
         {
           "name": "file",
           "module": "sup/plan_evidence_parts/transport.py",
           "sha256": "6087c33d486487ca4b6a3ac2168520d5c539171875c942d47be8d4b4a151e7b5",
-          "ast_sha256": "5212c93f11996f1d2b1fc230c281208684dbd982c579e28ae448d0b335b84344"
+          "ast_sha256": "5212c93f11996f1d2b1fc230c281208684dbd982c579e28ae448d0b335b84344",
+          "inline": false,
+          "header": "    def file(self,path,missing=None):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='path'), arg(arg='missing')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])",
+          "domain_class": "TransportMethods",
+          "forward_call": "TransportMethods.file(self, path, missing, _module_context=globals())"
         },
         {
           "name": "api",
           "module": "sup/plan_evidence_parts/transport.py",
           "sha256": "9636a88182a63e341122ca9b5f4f927b27aa91d9061e5ef69f9fd29370100539",
-          "ast_sha256": "7293ec2c4a59ef25d6fcefa7b594abb0be6897fa28a4ad21a3a84dc3ef8e2fb7"
+          "ast_sha256": "7293ec2c4a59ef25d6fcefa7b594abb0be6897fa28a4ad21a3a84dc3ef8e2fb7",
+          "inline": false,
+          "header": "    def api(self,path,pages=False,fresh=False):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='path'), arg(arg='pages'), arg(arg='fresh')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=False), Constant(value=False)])",
+          "domain_class": "TransportMethods",
+          "forward_call": "TransportMethods.api(self, path, pages, fresh, _module_context=globals())"
         },
         {
           "name": "api_page",
           "module": "sup/plan_evidence_parts/transport.py",
           "sha256": "633fe642df450d34b75eea4a5d702ade9a544bf4fffc36e6952310dbeabf99eb",
-          "ast_sha256": "09c58596491ce255ce1e263e3a8e5b8d4c1e40506a0f0f1d5460f9389be00c42"
+          "ast_sha256": "09c58596491ce255ce1e263e3a8e5b8d4c1e40506a0f0f1d5460f9389be00c42",
+          "inline": false,
+          "header": "    def api_page(self,target):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='target')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "TransportMethods",
+          "forward_call": "TransportMethods.api_page(self, target, _module_context=globals())"
         },
         {
           "name": "merged_memo",
           "module": "sup/plan_evidence_parts/transport.py",
           "sha256": "3c6231b7f4e487dcd9c5b8aa8a8e9e2de80997e0e66050c16d4c35c88f6cc627",
-          "ast_sha256": "3c29a9b31f846510a513559eddc59aa80b0b8a49adaa6a55163806a41817c8e0"
+          "ast_sha256": "3c29a9b31f846510a513559eddc59aa80b0b8a49adaa6a55163806a41817c8e0",
+          "inline": false,
+          "header": "    def merged_memo(self,path,pages,key,write=False):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='path'), arg(arg='pages'), arg(arg='key'), arg(arg='write')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=False)])",
+          "domain_class": "TransportMethods",
+          "forward_call": "TransportMethods.merged_memo(self, path, pages, key, write, _module_context=globals())"
         },
         {
           "name": "git",
           "module": "sup/plan_evidence_parts/sources.py",
           "sha256": "228452599c04b46eb947df823f14582a4daf61bba48e1e6b538eccf810f8efe3",
-          "ast_sha256": "a0f8f2f5b6fdcc0eda4a695db006f768397d8ddd23209cc099c5933c182a0274"
+          "ast_sha256": "a0f8f2f5b6fdcc0eda4a695db006f768397d8ddd23209cc099c5933c182a0274",
+          "inline": false,
+          "header": "    def git(self,*args):\n        # Use the chooser/regate boundary, including its environment, replacement\n        # and graft protection and local configuration inspection.\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self')], vararg=arg(arg='args'), kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "SourcesMethods",
+          "forward_call": "SourcesMethods.git(self, *args, _module_context=globals())"
         },
         {
           "name": "read",
           "module": "sup/plan_evidence_parts/sources.py",
           "sha256": "cce9a94fd83c30e876c6ec2b7b7d4852f9eb26d16af6b6c19936c467fd69dbb0",
-          "ast_sha256": "2fb3e0f2984fc95037ecb8d2f29d5100383bc8ef0e55f6bd58a009932db8e50f"
+          "ast_sha256": "2fb3e0f2984fc95037ecb8d2f29d5100383bc8ef0e55f6bd58a009932db8e50f",
+          "inline": false,
+          "header": "    def read(self,url):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='url')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "SourcesMethods",
+          "forward_call": "SourcesMethods.read(self, url, _module_context=globals())"
         },
         {
           "name": "source_comment",
           "module": "sup/plan_evidence_parts/sources.py",
           "sha256": "c5976014865f45c7f7538ac34f5954b10fedc9f9d1adc6dc52f1ee0683f25f40",
-          "ast_sha256": "10bb97fdb7e970ff70aaa7519028ce7c1a22a21789af21992c0ecf70add687aa"
+          "ast_sha256": "10bb97fdb7e970ff70aaa7519028ce7c1a22a21789af21992c0ecf70add687aa",
+          "inline": false,
+          "header": "    def source_comment(self,ref):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='ref')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "SourcesMethods",
+          "forward_call": "SourcesMethods.source_comment(self, ref, _module_context=globals())"
         },
         {
           "name": "published",
           "module": "sup/plan_evidence_parts/sources.py",
           "sha256": "8acda6fe9503ca5793905e05571a8605bec065105928c8a2d334c0e769450373",
-          "ast_sha256": "255014b7466d8394069eeed5a1d41f4a75e21e9ae254628645b3b8629cdfeb10"
+          "ast_sha256": "255014b7466d8394069eeed5a1d41f4a75e21e9ae254628645b3b8629cdfeb10",
+          "inline": false,
+          "header": "    def published(self,ref):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='ref')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "SourcesMethods",
+          "forward_call": "SourcesMethods.published(self, ref, _module_context=globals())"
         },
         {
           "name": "archive",
           "module": "sup/plan_evidence_parts/sources.py",
           "sha256": "8e5f9f10713b2a34db8ff517818a1278423159f0caf9302b034783d434c8186f",
-          "ast_sha256": "c8313a41af5fe065a746c808c89a95914e90381396b95ae61cd7786c9bc00c3c"
+          "ast_sha256": "c8313a41af5fe065a746c808c89a95914e90381396b95ae61cd7786c9bc00c3c",
+          "inline": false,
+          "header": "    def archive(self,path):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='path')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "SourcesMethods",
+          "forward_call": "SourcesMethods.archive(self, path, _module_context=globals())"
         },
         {
           "name": "all_merged",
           "module": "sup/plan_evidence_parts/sources.py",
           "sha256": "59c9d327729418ee221edf671fb57161ea454f9359c3044e3bbc71f8908debfd",
-          "ast_sha256": "f1e024f6c2078cf1a30f55412af76b018f459eed7a2f40939883aec22a100bf3"
+          "ast_sha256": "f1e024f6c2078cf1a30f55412af76b018f459eed7a2f40939883aec22a100bf3",
+          "inline": false,
+          "header": "    def all_merged(self):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "SourcesMethods",
+          "forward_call": "SourcesMethods.all_merged(self, _module_context=globals())"
         },
         {
           "name": "pr",
           "module": "sup/plan_evidence_parts/history.py",
           "sha256": "fda22ed28adebd8ec373661249b442eb2112b9d0bdaa1a5f6bc120d67caec980",
-          "ast_sha256": "aca0170cda3c1ae586239e123d3fca23961d8890e2f527dd2bacf7d2812caf7d"
+          "ast_sha256": "aca0170cda3c1ae586239e123d3fca23961d8890e2f527dd2bacf7d2812caf7d",
+          "inline": false,
+          "header": "    def pr(self,n):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='n')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "HistoryMethods",
+          "forward_call": "HistoryMethods.pr(self, n, _module_context=globals())"
         },
         {
           "name": "changed_files",
           "module": "sup/plan_evidence_parts/history.py",
           "sha256": "6ba57295cd0d422167cbe91bf8203edb51a0f07135b6124fc9e3a4253c172779",
-          "ast_sha256": "480773bf25d7c9703b7628ebfb8def2c00043f78bc6d316ab6faea9a0170f374"
+          "ast_sha256": "480773bf25d7c9703b7628ebfb8def2c00043f78bc6d316ab6faea9a0170f374",
+          "inline": true,
+          "header": "    def changed_files(self,n):",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='n')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "HistoryMethods",
+          "forward_call": "HistoryMethods.changed_files(self, n, _module_context=globals())"
         },
         {
           "name": "on_main",
           "module": "sup/plan_evidence_parts/history.py",
           "sha256": "62d9d15ddbff970a2f505fcd2a99af57c1e92ebdbc44c507f65cbce2ebac6ee9",
-          "ast_sha256": "34ae2ffb3895c7bc05ccb0adb1e89560532e4b63958a0275634dd2913e23f706"
+          "ast_sha256": "34ae2ffb3895c7bc05ccb0adb1e89560532e4b63958a0275634dd2913e23f706",
+          "inline": true,
+          "header": "    def on_main(self,head):",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='head')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "HistoryMethods",
+          "forward_call": "HistoryMethods.on_main(self, head, _module_context=globals())"
         },
         {
           "name": "up_to_date",
           "module": "sup/plan_evidence_parts/history.py",
           "sha256": "d289499bcdefb82c10434fe4fb0d3376689574d2542414c057b2032af976af59",
-          "ast_sha256": "6d2f5f58de58d6654f5a6b9c2e0098822cb4095c4198b38da9cce1bb13a0d9c4"
+          "ast_sha256": "6d2f5f58de58d6654f5a6b9c2e0098822cb4095c4198b38da9cce1bb13a0d9c4",
+          "inline": true,
+          "header": "    def up_to_date(self,head):",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='head')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "HistoryMethods",
+          "forward_call": "HistoryMethods.up_to_date(self, head, _module_context=globals())"
         },
         {
           "name": "before_base",
           "module": "sup/plan_evidence_parts/history.py",
           "sha256": "a506340a2f91bd0833d4cfca8041bf6ca968d32ec5c0becb697fcd6c21fbd03d",
-          "ast_sha256": "65d0f5e27a076f91de8ce26ecc0081b8d2a26557f33878bce7a3d7e98f2c9351"
+          "ast_sha256": "65d0f5e27a076f91de8ce26ecc0081b8d2a26557f33878bce7a3d7e98f2c9351",
+          "inline": true,
+          "header": "    def before_base(self,head):",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='head')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "HistoryMethods",
+          "forward_call": "HistoryMethods.before_base(self, head, _module_context=globals())"
         },
         {
           "name": "first_parent",
           "module": "sup/plan_evidence_parts/history.py",
           "sha256": "f6c91fbfa97e85168fcb050a8689e55177b9225e7ed6f7faff833c389cfb15c7",
-          "ast_sha256": "a383be37ba37999e2d46264034b3004551e6ceb47774fdf7ad9d36108d4d0150"
+          "ast_sha256": "a383be37ba37999e2d46264034b3004551e6ceb47774fdf7ad9d36108d4d0150",
+          "inline": true,
+          "header": "    def first_parent(self,head):",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='head')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "HistoryMethods",
+          "forward_call": "HistoryMethods.first_parent(self, head, _module_context=globals())"
         },
         {
           "name": "reverted",
           "module": "sup/plan_evidence_parts/history.py",
           "sha256": "1e8c211d9f754a657be4f8c0840feba45fcee74f909dade55dfcbc8b00d835b7",
-          "ast_sha256": "4b47ce39c6b54e9cdb65beac363bdcfe8e183eaa9acdf3b3e90c8b3418c8dd5f"
+          "ast_sha256": "4b47ce39c6b54e9cdb65beac363bdcfe8e183eaa9acdf3b3e90c8b3418c8dd5f",
+          "inline": false,
+          "header": "    def reverted(self,n):\n        # Merged revert records are explicit; ambiguous/unparseable revert evidence keeps work open.\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='n')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "HistoryMethods",
+          "forward_call": "HistoryMethods.reverted(self, n, _module_context=globals())"
         },
         {
           "name": "ci_green",
           "module": "sup/plan_evidence_parts/history.py",
           "sha256": "d612366335a4a86ca0d0b5ff64486ca96781dcb695d4b3e0f733161eb38f3334",
-          "ast_sha256": "8b1a86b267ea0eb834957ae3f398f2f74f34b6766b8944a8e162cdd3d22a022e"
+          "ast_sha256": "8b1a86b267ea0eb834957ae3f398f2f74f34b6766b8944a8e162cdd3d22a022e",
+          "inline": false,
+          "header": "    def ci_green(self,head):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='head')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "HistoryMethods",
+          "forward_call": "HistoryMethods.ci_green(self, head, _module_context=globals())"
         },
         {
           "name": "current_check_contract",
           "module": "sup/plan_evidence_parts/history.py",
           "sha256": "a21a8b9c0cd1ff955e2fa9a6e54abad664f4809f882e8e325ad638517875ba63",
-          "ast_sha256": "89c7671ee2ec4089862c520aa3be8289dd31d83c1c0685a95e4b71da40234460"
+          "ast_sha256": "89c7671ee2ec4089862c520aa3be8289dd31d83c1c0685a95e4b71da40234460",
+          "inline": false,
+          "header": "    def current_check_contract(self,pr,record,code):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='pr'), arg(arg='record'), arg(arg='code')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "HistoryMethods",
+          "forward_call": "HistoryMethods.current_check_contract(self, pr, record, code, _module_context=globals())"
         },
         {
           "name": "historical_ci_green",
           "module": "sup/plan_evidence_parts/history.py",
           "sha256": "c540cc2d6b43864af1a472295bfce2a4d2e98019720b7cdc4a89c0f5dac4e15d",
-          "ast_sha256": "45b40dd5188cf348c59bceb3721ee2398fff05171466aff5e4cb375a35cd3acd"
+          "ast_sha256": "45b40dd5188cf348c59bceb3721ee2398fff05171466aff5e4cb375a35cd3acd",
+          "inline": false,
+          "header": "    def historical_ci_green(self,pr,record,code):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='pr'), arg(arg='record'), arg(arg='code')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "HistoryMethods",
+          "forward_call": "HistoryMethods.historical_ci_green(self, pr, record, code, _module_context=globals())"
         },
         {
           "name": "independent_head",
           "module": "sup/plan_evidence_parts/history.py",
           "sha256": "0a95d7379395458e5d15952e10c52aa5942cda0bab9ac1400b4035e4fb872372",
-          "ast_sha256": "4d8809149cccfd508d20b6ed924147d81a2a4325e594c73b4e9b75d16ed4edd3"
+          "ast_sha256": "4d8809149cccfd508d20b6ed924147d81a2a4325e594c73b4e9b75d16ed4edd3",
+          "inline": false,
+          "header": "    def independent_head(self,pr):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='pr')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "HistoryMethods",
+          "forward_call": "HistoryMethods.independent_head(self, pr, _module_context=globals())"
         },
         {
           "name": "github_diff",
           "module": "sup/plan_evidence_parts/history.py",
           "sha256": "3e6cc90e5b9046aecb6cb9acf179459ca6bb207c88e55e541fd5f9676ccec452",
-          "ast_sha256": "8686ae319384bb7a2d12536eb4ecee15c8c090bafa15ee4314d10cfa19b0b0df"
+          "ast_sha256": "8686ae319384bb7a2d12536eb4ecee15c8c090bafa15ee4314d10cfa19b0b0df",
+          "inline": false,
+          "header": "    def github_diff(self,pr):\n        # For merged PRs use its actual base parent, never today's main three-dot head.\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='pr')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "HistoryMethods",
+          "forward_call": "HistoryMethods.github_diff(self, pr, _module_context=globals())"
         },
         {
           "name": "queue_tasks",
           "module": "sup/plan_evidence_parts/authority.py",
           "sha256": "106f1353d0a1834805ab64ca331d84feeae2ae78eb339b0aae394871ab14f867",
-          "ast_sha256": "6c24ce1cd3c1349566f61180feff15866a84b825c2b629b8c34eb2db8e15939b"
+          "ast_sha256": "6c24ce1cd3c1349566f61180feff15866a84b825c2b629b8c34eb2db8e15939b",
+          "inline": false,
+          "header": "    def queue_tasks(self):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "AuthorityMethods",
+          "forward_call": "AuthorityMethods.queue_tasks(self, _module_context=globals())"
         },
         {
           "name": "packet_scopes",
           "module": "sup/plan_evidence_parts/authority.py",
           "sha256": "eebb13e67ae1f893b190591d1f3adc4bdc9591f29091a308f6ab318f85846828",
-          "ast_sha256": "f9615c2f838e9dd814886ef32445d9d7cc097f34d72d7c348c6c98efee372dba"
+          "ast_sha256": "f9615c2f838e9dd814886ef32445d9d7cc097f34d72d7c348c6c98efee372dba",
+          "inline": false,
+          "header": "    def packet_scopes(self,code,expected_digest=None,packet_raw=None):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='code'), arg(arg='expected_digest'), arg(arg='packet_raw')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None), Constant(value=None)])",
+          "domain_class": "AuthorityMethods",
+          "forward_call": "AuthorityMethods.packet_scopes(self, code, expected_digest, packet_raw, _module_context=globals())"
         },
         {
           "name": "packet_paths",
           "module": "sup/plan_evidence_parts/authority.py",
           "sha256": "73463b7ec1b14c769fdb6baa6fbf82342405489f7e675826d1c2e38ca53db515",
-          "ast_sha256": "13e297696fe405e4e20ed339807a2de9e9a725ca8ca32b46aeed0268af673c70"
+          "ast_sha256": "13e297696fe405e4e20ed339807a2de9e9a725ca8ca32b46aeed0268af673c70",
+          "inline": false,
+          "header": "    def packet_paths(self,code,packet_raw=None):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='code'), arg(arg='packet_raw')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])",
+          "domain_class": "AuthorityMethods",
+          "forward_call": "AuthorityMethods.packet_paths(self, code, packet_raw, _module_context=globals())"
         },
         {
           "name": "allowed_answers",
           "module": "sup/plan_evidence_parts/authority.py",
           "sha256": "a520a2f838eea2b99b2b31c8b8ac801bfc40edd2ef6983a345f662646da99018",
-          "ast_sha256": "b44a9196bc0f7e04e27b8ac35b8c5de3d2c176527d9988fac19bf86b7ec62538"
+          "ast_sha256": "b44a9196bc0f7e04e27b8ac35b8c5de3d2c176527d9988fac19bf86b7ec62538",
+          "inline": false,
+          "header": "    def allowed_answers(self,sid):\n        # Branch-specific owners remain closed to other arbitrary words.\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='sid')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "AuthorityMethods",
+          "forward_call": "AuthorityMethods.allowed_answers(self, sid, _module_context=globals())"
         },
         {
           "name": "owner_gate",
           "module": "sup/plan_evidence_parts/authority.py",
           "sha256": "ed0b440dc2e99ee3a6d3d1cf9bbf9be2ac76aa66812821f607f55a6ac12106d6",
-          "ast_sha256": "f7ce46457eb7e6d6f2f2b61397c4d6506dc1e3d23dea6e98fe9164c23db99807"
+          "ast_sha256": "f7ce46457eb7e6d6f2f2b61397c4d6506dc1e3d23dea6e98fe9164c23db99807",
+          "inline": false,
+          "header": "    def owner_gate(self,sid,row,intended_pr=None):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='sid'), arg(arg='row'), arg(arg='intended_pr')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])",
+          "domain_class": "AuthorityMethods",
+          "forward_call": "AuthorityMethods.owner_gate(self, sid, row, intended_pr, _module_context=globals())"
         },
         {
           "name": "owner_merge_gate",
           "module": "sup/plan_evidence_parts/authority.py",
           "sha256": "9122a52f55349288051d4e98402397f8a0dcc02ec01bc4414229f64278075966",
-          "ast_sha256": "c96dffd83aa7ae54eee8ac298ef3c47960ca10930b95bf6fec2d2f78cbc48500"
+          "ast_sha256": "c96dffd83aa7ae54eee8ac298ef3c47960ca10930b95bf6fec2d2f78cbc48500",
+          "inline": false,
+          "header": "    def owner_merge_gate(self,sid,row):\n        # Completion only: no --merge parser is invoked before the owner's merge.\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='sid'), arg(arg='row')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "AuthorityMethods",
+          "forward_call": "AuthorityMethods.owner_merge_gate(self, sid, row, _module_context=globals())"
         },
         {
           "name": "pure_split",
           "module": "sup/plan_evidence_parts/agreements.py",
           "sha256": "5c227b300f5836f9334e4ea920517e7b1829d2b3029cd1493579df168d7f9220",
-          "ast_sha256": "d22e184c99bc9a0376e1211047c9b273d8ebc17ed596189e6da89134bd9b5729"
+          "ast_sha256": "d22e184c99bc9a0376e1211047c9b273d8ebc17ed596189e6da89134bd9b5729",
+          "inline": false,
+          "header": "    def pure_split(self,s):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='s')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "AgreementsMethods",
+          "forward_call": "AgreementsMethods.pure_split(self, s, _module_context=globals())"
         },
         {
           "name": "postmerge_attempted",
           "module": "sup/plan_evidence_parts/agreements.py",
           "sha256": "5cec8a17843bdc27a42d1b00233894395ea8a57dc3da7ad54a95ad8bf83ed71a",
-          "ast_sha256": "7533f52bf0a78de0458db6d4a155bbce0b86b93f00639eac7186b8e15e9902a6"
+          "ast_sha256": "7533f52bf0a78de0458db6d4a155bbce0b86b93f00639eac7186b8e15e9902a6",
+          "inline": false,
+          "header": "    def postmerge_attempted(self,n):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='n')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "AgreementsMethods",
+          "forward_call": "AgreementsMethods.postmerge_attempted(self, n, _module_context=globals())"
         },
         {
           "name": "ruleset_proof",
           "module": "sup/plan_evidence_parts/agreements.py",
           "sha256": "a52896a34f27705f7048a650b5fae0eb1b740f9fbfc53abcca6c8b60b3d8e40d",
-          "ast_sha256": "6b3174582a970e3fa3ebf896600b1a30f6e1254491f8080214d1d688a0b2630e"
+          "ast_sha256": "6b3174582a970e3fa3ebf896600b1a30f6e1254491f8080214d1d688a0b2630e",
+          "inline": false,
+          "header": "    def ruleset_proof(self,a):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='a')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "AgreementsMethods",
+          "forward_call": "AgreementsMethods.ruleset_proof(self, a, _module_context=globals())"
         },
         {
           "name": "resolve_citation",
           "module": "sup/plan_evidence_parts/agreements.py",
           "sha256": "c3fed3d1663dde94a413578135027d9dc28848e59daf8159b408269c6629d3e7",
-          "ast_sha256": "f7765680c085f455c08fd4ee571230e101566ffd066fc457b95cc05402596f9c"
+          "ast_sha256": "f7765680c085f455c08fd4ee571230e101566ffd066fc457b95cc05402596f9c",
+          "inline": false,
+          "header": "    def resolve_citation(self,c,audited):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='c'), arg(arg='audited')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "AgreementsMethods",
+          "forward_call": "AgreementsMethods.resolve_citation(self, c, audited, _module_context=globals())"
         },
         {
           "name": "audit_binding",
           "module": "sup/plan_evidence_parts/agreements.py",
           "sha256": "356e257a20dd28df3d455347aac4bc6d5f5e0c09bc78beca67e800258ba3b988",
-          "ast_sha256": "fbbb114b8af20bbea0b7c87f01c76635ea156fe66f946e8a9dfeae022c208f5b"
+          "ast_sha256": "fbbb114b8af20bbea0b7c87f01c76635ea156fe66f946e8a9dfeae022c208f5b",
+          "inline": false,
+          "header": "    def audit_binding(self,release):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='release')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "AgreementsMethods",
+          "forward_call": "AgreementsMethods.audit_binding(self, release, _module_context=globals())"
         },
         {
           "name": "verify_agreement",
           "module": "sup/plan_evidence_parts/agreements.py",
           "sha256": "65ad843ee38c22215f0d7ad1bc2d783832f3e4f0e80749f120750b7654f6e021",
-          "ast_sha256": "c4c9bb176aeb568ea19cca1ba39c330a9cd915e4bfdd1518e1c5f3ad513f492f"
+          "ast_sha256": "c4c9bb176aeb568ea19cca1ba39c330a9cd915e4bfdd1518e1c5f3ad513f492f",
+          "inline": false,
+          "header": "    def verify_agreement(self,reference,code,pr):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='reference'), arg(arg='code'), arg(arg='pr')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "AgreementsMethods",
+          "forward_call": "AgreementsMethods.verify_agreement(self, reference, code, pr, _module_context=globals())"
         },
         {
           "name": "lock_decision",
           "module": "sup/plan_evidence_parts/agreements.py",
           "sha256": "70ee4760c4daaf45e3b16b1619f8b49e1d612b0a38d683d49bdc288f16f40d85",
-          "ast_sha256": "f36b35c5e9b1b4acd42dd5e7c48e1b27996fe3453ce0cc9fce90b1c7ec14ab6c"
+          "ast_sha256": "f36b35c5e9b1b4acd42dd5e7c48e1b27996fe3453ce0cc9fce90b1c7ec14ab6c",
+          "inline": false,
+          "header": "    def lock_decision(self,row):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='row')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "AgreementsMethods",
+          "forward_call": "AgreementsMethods.lock_decision(self, row, _module_context=globals())"
         },
         {
           "name": "agreement_directory",
           "module": "sup/plan_evidence_parts/agreements.py",
           "sha256": "62c828e07c95879308260745fe0d0034b3aa935ea92ae796c0a961cadb68af6d",
-          "ast_sha256": "3f80378a1847899a82cefd818b2fd6127b34a38e6d70ff0332232fb8af672588"
+          "ast_sha256": "3f80378a1847899a82cefd818b2fd6127b34a38e6d70ff0332232fb8af672588",
+          "inline": false,
+          "header": "    def agreement_directory(self):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "AgreementsMethods",
+          "forward_call": "AgreementsMethods.agreement_directory(self, _module_context=globals())"
         },
         {
           "name": "task_document",
           "module": "sup/plan_evidence_parts/agreements.py",
           "sha256": "f9884b5db4bb4396e2da165b9ea3eaf69b249c4c6255a43b489ec12f5f3f55f0",
-          "ast_sha256": "fb85e81262b09e7177ff275db97a7e83dea242edc3bcd4b6cc141ccc50b4958d"
+          "ast_sha256": "fb85e81262b09e7177ff275db97a7e83dea242edc3bcd4b6cc141ccc50b4958d",
+          "inline": false,
+          "header": "    def task_document(self,source,digest):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='source'), arg(arg='digest')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "AgreementsMethods",
+          "forward_call": "AgreementsMethods.task_document(self, source, digest, _module_context=globals())"
         },
         {
           "name": "check_agreement",
           "module": "sup/plan_evidence_parts/agreements.py",
           "sha256": "6e95c9b4ef0033e468e84fd06a8c5a149cbc0fd1eb6074bf1b78b2d4f2718d9f",
-          "ast_sha256": "023a6c6a4ccea45990cb88ec1425a7fd4659bea27052e00a219bf21730768ecb"
+          "ast_sha256": "023a6c6a4ccea45990cb88ec1425a7fd4659bea27052e00a219bf21730768ecb",
+          "inline": false,
+          "header": "    def check_agreement(self,s,path,base):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self'), arg(arg='s'), arg(arg='path'), arg(arg='base')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "AgreementsMethods",
+          "forward_call": "AgreementsMethods.check_agreement(self, s, path, base, _module_context=globals())"
         },
         {
           "name": "amendment_proposals",
           "module": "sup/plan_evidence_parts/agreements.py",
           "sha256": "4c7bee49263091022e4fc184d5709062a5c948994c7736dcdc2cb5677efabd57",
-          "ast_sha256": "e7a53821ef7d6df4c35407ef45f4685b0d67686721702f61226f43d5cff4bdd5"
+          "ast_sha256": "e7a53821ef7d6df4c35407ef45f4685b0d67686721702f61226f43d5cff4bdd5",
+          "inline": false,
+          "header": "    def amendment_proposals(self):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "AgreementsMethods",
+          "forward_call": "AgreementsMethods.amendment_proposals(self, _module_context=globals())"
         },
         {
           "name": "queue_inventory",
           "module": "sup/plan_evidence_parts/agreements.py",
           "sha256": "4f411ac62455cb02732fe6402e184f39f63f7eb4e854bec9d3c07d7ca77c7046",
-          "ast_sha256": "a32d09069e8460dada8b996d18c437c1cc5645e40c668eb0653b8036431250fa"
+          "ast_sha256": "a32d09069e8460dada8b996d18c437c1cc5645e40c668eb0653b8036431250fa",
+          "inline": false,
+          "header": "    def queue_inventory(self):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "AgreementsMethods",
+          "forward_call": "AgreementsMethods.queue_inventory(self, _module_context=globals())"
         },
         {
           "name": "split_proposals",
           "module": "sup/plan_evidence_parts/agreements.py",
           "sha256": "478226d1bdb59136792225e77478032adfaaf660dc38c84097c05418881c4a8f",
-          "ast_sha256": "29adbb7ea2606a44c43c277ac1cbf69532a15cfed834c393a0db46d1f1849b1f"
+          "ast_sha256": "29adbb7ea2606a44c43c277ac1cbf69532a15cfed834c393a0db46d1f1849b1f",
+          "inline": false,
+          "header": "    def split_proposals(self):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "AgreementsMethods",
+          "forward_call": "AgreementsMethods.split_proposals(self, _module_context=globals())"
         },
         {
           "name": "scope_proposals",
           "module": "sup/plan_evidence_parts/agreements.py",
           "sha256": "99117e74ecf4b6ddb5ef104033b305ef89b875e772e3e4282b02468f3548abad",
-          "ast_sha256": "a1b2af6a57fd9cb9e1e207eaa8ef803a91f22692532ff6a5940bcde09e4ea59a"
+          "ast_sha256": "a1b2af6a57fd9cb9e1e207eaa8ef803a91f22692532ff6a5940bcde09e4ea59a",
+          "inline": false,
+          "header": "    def scope_proposals(self):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "AgreementsMethods",
+          "forward_call": "AgreementsMethods.scope_proposals(self, _module_context=globals())"
         },
         {
           "name": "review_packet_inventory",
           "module": "sup/plan_evidence_parts/agreements.py",
           "sha256": "eec2dba769272c6a9034f70ccbb91b13a0a77df3562a90945d1f9cc66e721f78",
-          "ast_sha256": "0a2c5f92d55657d032fa301a43cad9aa87b2ce7d7d801e37e6acd192fddef2f4"
+          "ast_sha256": "0a2c5f92d55657d032fa301a43cad9aa87b2ce7d7d801e37e6acd192fddef2f4",
+          "inline": false,
+          "header": "    def review_packet_inventory(self):\n",
+          "signature": "arguments(posonlyargs=[], args=[arg(arg='self')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+          "domain_class": "AgreementsMethods",
+          "forward_call": "AgreementsMethods.review_packet_inventory(self, _module_context=globals())"
         }
       ],
       "retained": [
         "__init__",
         "merged_binding"
       ],
-      "class_fields": []
+      "dispatch": "public-context",
+      "class_fields": [],
+      "retained_hashes": {
+        "__init__": "4bdcc6ef207abdebadb5395cccc7f1097e1d5ffdf49db2514adde716f4df1e2f",
+        "merged_binding": "fe75fdd533bde8d9afccb7d22df9a082da9818082aa7758208aa64993b0eb3d6"
+      }
     }
   ]
 }

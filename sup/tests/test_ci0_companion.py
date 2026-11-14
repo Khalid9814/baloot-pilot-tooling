@@ -1,5 +1,6 @@
 """Candidate-owned companions: import, evidence-only transition and no fallback."""
 import collections
+from sup.cmdlink.source import read_cmdlink
 import json
 import os
 from pathlib import Path
@@ -121,6 +122,7 @@ class Companion(unittest.TestCase):
         # copier and the candidate-only validated entrypoint. Archived bytes are
         # never materialized: their sealed metadata above proves the exact diff.
         shutil.copytree(ROOT/'companion',self.tree/'companion')
+        shutil.copytree(ROOT/'sup/cmdlink',self.tree/'sup/cmdlink')
         for source,target in land.COMPANION_OVERRIDES.items():
             out=self.tree/source;out.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(ROOT/source,out)
             # Candidate overrides may evolve independently of the vendored copy.
@@ -143,7 +145,9 @@ class Companion(unittest.TestCase):
                          {n:r for n,r in live.items() if n not in overrides})
         for source,target in land.COMPANION_OVERRIDES.items():
             candidate=self.tree/source;assembled=self.root/'new/codex-tasks'/target
-            self.assertEqual(candidate.read_bytes(),assembled.read_bytes())
+            expected_bytes=read_cmdlink(candidate).encode() if candidate.name=='cmdlink-worker.sh' else candidate.read_bytes()
+            self.assertEqual(expected_bytes,assembled.read_bytes())
+            self.assertTrue(assembled.read_bytes().endswith(b'# candidate override fixture\n'))
             self.assertEqual(stat.S_IMODE(candidate.stat().st_mode),stat.S_IMODE(assembled.stat().st_mode))
 
     def test_missing_modified_extra_mode_and_symlink_fail_closed(self):

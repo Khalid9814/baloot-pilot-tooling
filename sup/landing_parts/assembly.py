@@ -1,0 +1,127 @@
+"""Landing assembly; explicit call-time context preserves public dependency seams."""
+
+
+def assemble_candidate(_module_context, /, tree, dest):
+    """Landing assembly has exactly one source, with no tools-root fallback."""
+    manifest=_module_context['checked_companion'](tree)
+    expected=dict(manifest['files'])
+    for source,target in _module_context['COMPANION_OVERRIDES'].items():
+        path=tree/source
+        if path.is_file():expected[target]=dict(sha256=_module_context['digest'](path.read_bytes()),executable=bool(path.stat().st_mode & 0o111))
+    pilot=_module_context['_copy_candidate'](tree,tree/'companion',dest)
+    if _module_context['companion_inventory'](dest/'codex-tasks')!=expected or _module_context['checked_companion'](tree)!=manifest:
+        raise ValueError('companion changed during assembly')
+    return pilot
+
+
+def copy_candidate(_module_context, /, tree, tools, dest):
+    """Keep the explicit copier seam used by packaging and landing fixtures.
+
+    Landing always passes tree/companion, selecting the validated assembler.
+    Other explicit sources remain available for legacy packaging parity tests.
+    Neither path discovers or falls back to an installed tools root.
+    """
+    if _module_context['Path'](tools)==_module_context['Path'](tree)/'companion':return _module_context['assemble_candidate'](tree,dest)
+    return _module_context['_copy_candidate'](tree,tools,dest)
+
+
+def _copy_candidate(_module_context, /, tree, tools, dest):
+    pilot = dest/'baloot-autopilot3'
+    pilot.mkdir(parents=True)
+    names = _module_context['run'](['git','-C',tree,'ls-files','--cached','--others','--exclude-standard','-z']).decode().split('\0')
+    for name in filter(None,names):
+        if _module_context['pilot_runtime_member'](name):continue
+        src = tree/name
+        if src.is_symlink() or not src.is_file():
+            raise ValueError('candidate member is not a regular file: '+name)
+        out = pilot/name
+        out.parent.mkdir(parents=True,exist_ok=True)
+        _module_context['shutil'].copy2(src,out)
+    for name in (*_module_context['RUNTIME_DIRS'],'autoreview'):
+        (pilot/name).mkdir(exist_ok=True)
+    for name in _module_context['RUNTIME_FILES']:
+        (pilot/name).parent.mkdir(parents=True,exist_ok=True)
+        (pilot/name).touch(exist_ok=True)
+    for directory in _module_context['COMPANION_DIRS']:(dest/'codex-tasks'/directory).mkdir(parents=True)
+    for name,path in _module_context['companion_members'](tools).items():
+        out=dest/'codex-tasks'/name;out.parent.mkdir(parents=True,exist_ok=True);_module_context['shutil'].copy2(path,out)
+    for name,kind in _module_context['COMPANION_RUNTIME'].items():
+        out=dest/'codex-tasks'/name
+        out.parent.mkdir(parents=True,exist_ok=True)
+        if kind=='directory':out.mkdir(exist_ok=True)
+        else:out.touch(exist_ok=True)
+    for name in _module_context['COMPANION_OUTPUT_DIRS']:(dest/'codex-tasks'/name).mkdir(exist_ok=True)
+    # Reviewed companion overrides live in the candidate repository; no live
+    # source edits are needed to qualify or deploy them.
+    for source,target in _module_context['COMPANION_OVERRIDES'].items():
+        source=tree/source
+        if source.is_file():
+            target=dest/'codex-tasks'/target
+            target.unlink(missing_ok=True);_module_context['shutil'].copy2(source,target)
+    _module_context['seal_candidate_identity'](dest,_module_context['git'](tree,'rev-parse','HEAD'))
+    return pilot
+
+
+def seal_candidate_identity(_module_context, /, root, commit):
+    from code_generation import source_generation
+    _module_context['save'](root/'generation.json',dict(schema=1,**source_generation(root,commit=commit,readonly=True,qualified=True)))
+
+
+def check_runtime_entries(_module_context, /, pilot):
+    rows=_module_context['json'].loads((pilot/'sup/tests/runtime-entry-inventory.json').read_text())
+    declared={row['path'] for row in rows}
+    if len(declared)!=len(rows):raise ValueError('duplicate runtime entry inventory')
+    for directory in (pilot,pilot/'sup'):
+        for path in directory.iterdir():
+            if not path.is_file() or path.suffix not in ('.sh','.py') or path.name.startswith(('test-','test_')):continue
+            name=path.relative_to(pilot).as_posix()
+            if name in _module_context['ENTRY_FENCE_EXCEPTIONS']:continue
+            text=path.read_text()
+            if name not in declared or ('_ap3_fence(__file__)' if path.suffix=='.py' else '/landed_entry.py') not in text:
+                raise ValueError('unfenced runtime CLI entry: '+name)
+
+
+def check_companions(_module_context, /, root, evidence):
+    tools = root/'codex-tasks/devtools'
+    for name in _module_context['REQUIRED']:
+        if not (tools/name).is_file():
+            raise ValueError('missing devtools companion: '+name)
+    # Resolve imports to local modules first, then installed external packages.
+    # The independent mandatory list prevents a missing imported file silently
+    # falling back to an unrelated installed module with the same name.
+    local = {p.stem for d in _module_context['COMPANION_DIRS'] for p in (root/'codex-tasks'/d).rglob('*.py')}
+    for path in tools.rglob('*.py'):
+        try:tree = _module_context['ast'].parse(path.read_bytes(), filename=str(path))
+        except SyntaxError as error:raise ValueError(f'candidate companion syntax error: {path.name}:{error.lineno}: {error.msg}') from error
+        for node in _module_context['ast'].walk(tree):
+            modules = [n.name for n in node.names] if isinstance(node,_module_context['ast'].Import) else [node.module] if isinstance(node,_module_context['ast'].ImportFrom) and not node.level else []
+            for module in filter(None,modules):
+                name=module.split('.')[0]
+                if name in local or name=='__future__':continue
+                try:found=_module_context['importlib'].util.find_spec(name)
+                except (ImportError,ValueError):found=None
+                if found is None:raise ValueError(f'missing import {module} from {path.name}')
+    # Import the actual assembled gate, checking its late-imported companions and
+    # the API that previously remained stale. This never runs a gate/model.
+    script='''import inspect,sys
+sys.path.insert(0,sys.argv[1])
+import gate,gate_slot_run,gate_flutter_outputs,gate_speed,gate_failures,gate_run_manifest
+assert callable(gate_speed.client_or_docs_only)
+inspect.signature(gate_speed.area_skip).bind([], [], None)
+inspect.signature(gate_speed.preexisting_on_main).bind({}, None, 0, None, None)
+for name in ('gate','gate_slot_run','gate_flutter_outputs','gate_speed','gate_failures','gate_run_manifest'):
+ m=sys.modules[name]
+ assert str(m.__file__).startswith(sys.argv[1]+'/'),(name,m.__file__)
+'''
+    # Importing a candidate is execution. Its top-level code must have the same
+    # kernel write boundary and private HOME as the full gate, before promotion.
+    env=dict(_module_context['os'].environ,PILOT_TREE=str(root/'baloot-autopilot3'),
+             PILOT_TEST_TOOLS_ROOT=str(root/'codex-tasks'))
+    for key in ('GIT_DIR','GIT_WORK_TREE','PYTHONPATH','PYTHONHOME','PILOT_TEST_ROOT','PILOT_TEST_LOG_DIR'):
+        env.pop(key,None)
+    command=['bash',str(root/'baloot-autopilot3/sup/test-isolated.sh'),'python3',
+             str(root/'baloot-autopilot3/sup/test-network-filter.py'),'python3','-B','-c',script,str(tools)]
+    result=_module_context['subprocess'].run(command,env=env,capture_output=True,text=True,timeout=120)
+    if evidence is not None:
+        (evidence/'companions.log').write_text(result.stdout+result.stderr)
+    if result.returncode:raise ValueError('isolated companion import/API smoke failed: '+result.stderr[-2000:])

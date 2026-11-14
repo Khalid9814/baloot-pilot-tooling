@@ -1,0 +1,319 @@
+{
+  "parent_commit": "bfb8c085629a008e0e0a37270e8cb162bba9d345",
+  "units": [
+    {
+      "path": "sup/tests/test_landing.py",
+      "class_name": "Landing",
+      "api_name": "_test_api",
+      "parent_sha256": "a46e6c40f2c887384d0129bd6f5d5326a8267106da2876d6a0470ace31b97e02",
+      "entry_sha256": "862fe59e76e67c9746f7eaad47d327df9c321fbabc9528f61ed0f229e9345bae",
+      "methods": [
+        {
+          "name": "test_complete_generation_pointer_retains_old_code_and_queues_real_command",
+          "module": "sup/tests/support/landing/services.py",
+          "sha256": "ed6506086a4fd4ac686a7885ef102c3186c34d0bb925f13367360705bd4cfa09",
+          "ast_sha256": "c5d84529bf8f8ef88ea8b9cb1b7cb4a9cfe9354d58f6f170892403cedf61c22f"
+        },
+        {
+          "name": "test_tampered_live_bytes_and_moved_tooling_are_refused",
+          "module": "sup/tests/support/landing/services.py",
+          "sha256": "4eaf647bc4d36fa2d875a137955959d8dadcbe37d6429b101cae71e761d520cb",
+          "ast_sha256": "3364b20c0e029ec3a323fdada1528c469641ee49cf54cc78f11285f57f051e03"
+        },
+        {
+          "name": "test_failed_selftest_cannot_change_ref_or_active_generation",
+          "module": "sup/tests/support/landing/services.py",
+          "sha256": "d018bdf30be42589b19ccb1445219864791c554f3f6ad347e8319276bb58e7eb",
+          "ast_sha256": "3e9f3745e406e7ddf0e6d569c048f3e5eb68869421bd0c1a460239869654dc6c",
+          "adapted_sha256": "831e627eeeb66f24284b1c42d300e10e9e96a06a72919fa472595eaddd901fac",
+          "adaptation": " Supply explicit fixture source_root and trusted_base to qualification; assertions unchanged."
+        },
+        {
+          "name": "test_source_edit_during_gate_invalidates_pass_receipts",
+          "module": "sup/tests/support/landing/services.py",
+          "sha256": "7faa0d649f7fc78f48fb8c0f19cab3cd7a059ed0eb5742204a9edd95eb7868fe",
+          "ast_sha256": "90e282cafee695ea4b3e2d4d1936a0774d93fabcfe126dbafb1027510f634b4d",
+          "adapted_sha256": "4dcec71475814fd04cbb778c5ca6f53ab9bf335abbbf05dd4b6b5e13d0c5f65f",
+          "adaptation": " Supply explicit fixture source_root and trusted_base to qualification; assertions unchanged."
+        },
+        {
+          "name": "test_packaging_script_never_creates_candidate_bytecode",
+          "module": "sup/tests/support/landing/services.py",
+          "sha256": "450b96f70833317c5c2dc191716769ab3ea9f9034e97c0900afe6a7938e100e3",
+          "ast_sha256": "7fb5084eef4d5a30cdeaeb2fdc6d0eb863791cd83564f1786d3e218aee98f404",
+          "adapted_sha256": "9ff588e5a62b1769870e25baf09d3d3dd4eb0e2e73dcb7fb114faf3f5886e3ea",
+          "adaptation": "Copy the newly extracted landing_parts closure alongside the public landing.py fixture; assertions unchanged."
+        },
+        {
+          "name": "test_bootstrap_accepts_only_complete_fenced_inventory",
+          "module": "sup/tests/support/landing/services.py",
+          "sha256": "175d17e118ccd9d6e63c41b19afbd3ebbe69facedf86b5c2e146d7d796c79b28",
+          "ast_sha256": "03d8538cbdfd057028f01b4e9edd08b34da916f8a916689443c481c183ac62e7"
+        },
+        {
+          "name": "test_bootstrap_refuses_cron_and_unreadable_user_inventory",
+          "module": "sup/tests/support/landing/services.py",
+          "sha256": "7c96a470b0672773d08f4b8e5163831162cd8c9ddcca6f4a3acac40fe8fbb699",
+          "ast_sha256": "f986ab82d7906104cad3e96db3397bb5ff33d8f3fb1f632524fae5de95ba1ba9"
+        },
+        {
+          "name": "test_mutable_companion_refuses_before_bootstrap_changes_anything",
+          "module": "sup/tests/support/landing/services.py",
+          "sha256": "bafc314a8a609a1c76b95a362f7105366c9a1e90c9a615d4acbee67a5e8bcac3",
+          "ast_sha256": "1ea78c9a0ab99dc7b09f80d198117f1ab0039311979cb876e26edeadf05cc3ee"
+        },
+        {
+          "name": "test_preflight_reports_all_independent_blockers_without_changes",
+          "module": "sup/tests/support/landing/services.py",
+          "sha256": "828bb353c38e34b7af51fd3a211a3cc951b70d8333f6429196d2d85f8d8d44b2",
+          "ast_sha256": "8cc1e2c3e9c1d1b7437522b5cc092145d25efd643acb9e6d2f0ab95d83f2745f"
+        },
+        {
+          "name": "test_reference_boundaries_and_unrelated_infrastructure",
+          "module": "sup/tests/support/landing/services.py",
+          "sha256": "28fcc5074235bfe7f2dbb220e13675ce36a85ae7fd65e1eddd53af0fc159eb04",
+          "ast_sha256": "098e6b4556cb0faad8632029366da8304b2fdd0615868590ec2fe90da383d12f"
+        },
+        {
+          "name": "test_archive_inventory_streams_file_hash",
+          "module": "sup/tests/support/landing/archives.py",
+          "sha256": "7527a835a2372fc8e201d8545ce21a38337a7ecf2b9dfe7caba22b36b0d352a1",
+          "ast_sha256": "5c1569387319689bb24a7d104a8bce4d635c54f00d531fe57e439bdbcc71b307"
+        },
+        {
+          "name": "test_archive_dry_run_apply_idempotence_hashes_and_runtime_inodes",
+          "module": "sup/tests/support/landing/archives.py",
+          "sha256": "049b069f9ce56b1d49a5807a2ae02b2454e8640b331283127eedd9d3043a1ecc",
+          "ast_sha256": "d89521cd8d19c2ebc8ce602222055dfdf3a0de3efab95a4568d4d5348feb6e8c"
+        },
+        {
+          "name": "test_archive_resume_after_interruption_and_refuse_changed_or_symlink",
+          "module": "sup/tests/support/landing/archives.py",
+          "sha256": "ea5ac3d21b171f388b1b662ae03c84b9b6e7680eb2925520af625e219e51d787",
+          "ast_sha256": "1bfcb35a4a86174dbcf6d002cd4a52991ed64e6085ca6675089a4644d1069298"
+        },
+        {
+          "name": "test_hidden_code_dependencies_are_qualified_and_archives_are_explicit",
+          "module": "sup/tests/support/landing/archives.py",
+          "sha256": "344aa8bacf4748ca2a619ffd8149db6030acc17291f1b2de5a71ede812d3e2ae",
+          "ast_sha256": "381044c6f076ae1bea1b843570b9d9152cb9fe99a81dd4ecef5ef87b44635d83"
+        },
+        {
+          "name": "test_bootstrap_checks_runtime_types_and_companion_mounts",
+          "module": "sup/tests/support/landing/archives.py",
+          "sha256": "afd4341638fb542394e5bf1c6433f17c3a7c97bdd880431e25c10b51dc1f2dc0",
+          "ast_sha256": "8a2f0fad8c40f1da9137629490443af160e43818c2e9467d41f1a2deeef4d636"
+        },
+        {
+          "name": "test_bootstrap_preflights_runtime_device_mount_and_symlink",
+          "module": "sup/tests/support/landing/archives.py",
+          "sha256": "83e0f259ef28fefc48042088da989bb0da1310ad69fadfb567cbb73786769523",
+          "ast_sha256": "04040f6ef8758fe6c26155f270c40523ece4b63b02fbdaf38f714bc91ee18a0b"
+        },
+        {
+          "name": "test_reused_evidence_cannot_authorize_missing_fresh_e2e_report",
+          "module": "sup/tests/support/landing/reports.py",
+          "sha256": "abdd335b055018f9cae26e244d56b3fa6bff380a2e8fedb6cbab4f794ae34f66",
+          "ast_sha256": "c0b9485f609a127df4c4dd26f08151ef43b31348f11ef5e7b26fafdfaad4b43e",
+          "adapted_sha256": "f8fc722a0bb851b07a0d02fa42dab9925f1b32e92bbb7099c7f6d60313345160",
+          "adaptation": " Supply explicit fixture source_root and trusted_base to qualification; assertions unchanged."
+        },
+        {
+          "name": "test_fresh_report_hash_is_bound_into_check_row",
+          "module": "sup/tests/support/landing/reports.py",
+          "sha256": "4d59c299f51b072b17f1da27b6d41f9feb4afb846e4617ec15aeb6e68bfe7a2a",
+          "ast_sha256": "3f30a42e8df8c4d46fb2f67adcc8bd2f44dacf1b85dbf99e031a5f8c271a45d4",
+          "adapted_sha256": "781425231aa4d534ccf038c6d4e97e622a79d972f7f4f77aec5ff02964aa706a",
+          "adaptation": " Supply explicit fixture source_root and trusted_base to qualification; assertions unchanged."
+        },
+        {
+          "name": "test_launcher_resolves_before_import_during_pointer_race",
+          "module": "sup/tests/support/landing/reports.py",
+          "sha256": "1c37e5c78c3eb2190ee40a063036b8f350f758849759a645ec913dfb6c004615",
+          "ast_sha256": "b986b07159bb4357476c5247dc287ecc46eb15777c02757de5638e4c525b10fd"
+        },
+        {
+          "name": "test_companion_snapshot_keeps_yaml_powershell_text_and_extensionless_inputs",
+          "module": "sup/tests/support/landing/reports.py",
+          "sha256": "5513091d3460c4c66fde38bf9080d76b9ea36f0eb5a9ed10be592ab2e2a73d08",
+          "ast_sha256": "f0bb3a565d735c3de59825c6b40bd98ccb494e5aec672870a44e5dd29692b184"
+        },
+        {
+          "name": "test_installed_launcher_refuses_pointer_change_after_stable_import",
+          "module": "sup/tests/support/landing/reports.py",
+          "sha256": "0d16765c5dd84e1ecbd460fe64fa3eaf121dfa4127ce859e4b54305163d8c611",
+          "ast_sha256": "89e2954fb43cf94d9b4ea6448d21511de7e256e0bebcbe23aa8853774434a088",
+          "adapted_sha256": "355cd560d95cb1347ae56455ef3b535ea2b97429b3b3f8303f98732365fe51b0",
+          "adaptation": "Copy the newly extracted landing_parts closure alongside the public landing.py fixture; assertions unchanged."
+        },
+        {
+          "name": "test_active_receipt_cannot_substitute_e2e_report_after_check",
+          "module": "sup/tests/support/landing/reports.py",
+          "sha256": "44e45f93c5c0c0eb59189cac4749dff48b37734dd736adf32f99832925c8ddb8",
+          "ast_sha256": "3163deb47e4d5ded12223c4db50de04f56d65c3cbeb332c7e99fb642ad6f29fd"
+        },
+        {
+          "name": "test_no_missing_duplicated_or_unexpected_seam_can_pass",
+          "module": "sup/tests/support/landing/reports.py",
+          "sha256": "39c71030d08201f2869974154285a0cbb61456b74bfd455bd45507f757bcd43f",
+          "ast_sha256": "c677b691b13dd0f48fa90ddf8b2c2548c0225289337b84ae1d8dfc67e28b6fb5"
+        },
+        {
+          "name": "test_expected_fail_ceiling_cannot_grow",
+          "module": "sup/tests/support/landing/reports.py",
+          "sha256": "41d8c00300f93c2b14b12da7dd5326f27acab75f5ef13fc236ea1cb378854571",
+          "ast_sha256": "1ec39e8f711692455bf82df1736497a4e3faf9f98c7c5701a6fed8e35283f25a"
+        },
+        {
+          "name": "test_interruption_after_ref_cas_refuses_execution_and_reconciles_once",
+          "module": "sup/tests/support/landing/reports.py",
+          "sha256": "e6f0a5e979f60978521b35fb1450e8a70ac4a0b9c00a77c0c47f466dc544c602",
+          "ast_sha256": "0334e6cdbbdc52c70b20f0e274ffd53cb7e4055f6469d461f8f9a36a2bde1f06"
+        },
+        {
+          "name": "test_bootstrap_exchange_is_atomic_and_preserves_runtime",
+          "module": "sup/tests/support/landing/reports.py",
+          "sha256": "472fe493319329b319b101d4c76ab5bada8e7266d995dfca8a506abdeff2b4a9",
+          "ast_sha256": "b914dab713c5b38cd20cdbfd9948deb45baf7f27900a9789469ec7f7c2dcfa9a"
+        },
+        {
+          "name": "test_every_declared_companion_missing_is_refused_before_imports",
+          "module": "sup/tests/support/landing/reports.py",
+          "sha256": "531b25442d5eb4210adaa838a210cf7f0efa10fea568479c2c4bddf437b319a8",
+          "ast_sha256": "7096065ecb6ca11afc49c36411850fb28d2f6992d04acbd2523193d982955898"
+        },
+        {
+          "name": "test_candidate_import_cannot_write_outside_private_test_state",
+          "module": "sup/tests/support/landing/reports.py",
+          "sha256": "faf48acc8167f8f834e9286d94811013922f66c0ec7ef5aead0033e65ff0b4e4",
+          "ast_sha256": "47b6c88adb93646c3e0e1ebd60fa41a68679e99754fa4bf1b488850230fb5305"
+        },
+        {
+          "name": "test_health_reports_generation_mismatch",
+          "module": "sup/tests/support/landing/reports.py",
+          "sha256": "9d52631fc432c11c4a57ece10ea3d60097eecf109e0e5bc6d558a6626b503b03",
+          "ast_sha256": "3c67317a8a47e116d259ee9e1bee9b6fb3b1f4cc43d4f47d9191d4799a4d0f77"
+        },
+        {
+          "name": "test_frozen_evidence_identity_needs_no_git_checkout_and_matches_installed_modes",
+          "module": "sup/tests/support/landing/reports.py",
+          "sha256": "f9a527498244f3b9626495ee810962d1be620bcd3eac7502371ea1e53c38513e",
+          "ast_sha256": "5efd9e2064d2a4347daedbbb9ed340e9a697e5e135ce980db574261c31213523"
+        },
+        {
+          "name": "test_explicit_candidate_roots_keep_the_wire_identity_after_relocation",
+          "module": "sup/tests/support/landing/reports.py",
+          "sha256": "d13c87d4800895fd355fa3ed12de6f4958ca132df7bbfaa0ad5629acacb39093",
+          "ast_sha256": "6fcd6c08de7ac329fc6dbcfc014121d7bc634610a25d354bb91adfc7bce0360e"
+        },
+        {
+          "name": "test_production_root_lock_declarations_have_runtime_mounts",
+          "module": "sup/tests/support/landing/reports.py",
+          "sha256": "9ce4a6694ef0ad5dc40bcf01fdb0074bf680499d62473fed53694271c22265d8",
+          "ast_sha256": "6d22d531583ec8038236f509796a4e05327e416ba710f7018cd042188d7a5628"
+        },
+        {
+          "name": "test_smoke_translates_nested_evidence_prefix_once_and_paths_exist",
+          "module": "sup/tests/support/landing/runtime.py",
+          "sha256": "dff58ab2fe4cd497e5b9185e4cc55254e5187cd6fc9774ba1b985fe74529a42e",
+          "ast_sha256": "601311ba31970de54f325e7f32f9ec62b7952868c5d511bf1e57d8cc20f69c3e"
+        },
+        {
+          "name": "test_unit_capability_conflicts_refuse_before_any_gate_execution",
+          "module": "sup/tests/support/landing/runtime.py",
+          "sha256": "4835ed0e7e8df2e33a3f60b04d18b88891df37602b7e4ff626fd66dfd653d3dc",
+          "ast_sha256": "86dbfc8f57e77cf92dd58f178c419aee73a0c7f433bef39ab794fbe62d86a8e4",
+          "adapted_sha256": "7b9a810db3948c531740094ea2be9352a4509644c5e3c3ea1b9764be37aca48c",
+          "adaptation": " Supply explicit fixture source_root and trusted_base to qualification; assertions unchanged."
+        },
+        {
+          "name": "test_smoke_preserves_all_reviewed_properties_and_entry_arguments",
+          "module": "sup/tests/support/landing/runtime.py",
+          "sha256": "d826acd44c66a8c6e82d972d6e1c5108451ad4df437b12f506651e4167979b6a",
+          "ast_sha256": "e61a950a6ed1f82e677ac21cf66d79713d1e65b4cfefab8295a038239f37968f"
+        },
+        {
+          "name": "test_owner_protects_host_home_system_receipts_and_private_temps",
+          "module": "sup/tests/support/landing/runtime.py",
+          "sha256": "8584ed038facf8591b0f1e01d5b9a4f9b77578b6310349f2c58fe4d4761977ad",
+          "ast_sha256": "c02842ce9875a273d87f6ce989a806ee180cd430e1f6aef1695524285c8a52f7"
+        },
+        {
+          "name": "test_all_launchers_use_bootstrap_runtime_and_systemd_write_grants",
+          "module": "sup/tests/support/landing/runtime.py",
+          "sha256": "eeb5197d0ca2458810382430830e73fd9a9da6d0082ba9e427ebd08c9e1d4c6a",
+          "ast_sha256": "0af975fd26505506ed192b35ccae0da372ac6a360743508b98753fee6ad95034"
+        },
+        {
+          "name": "test_fresh_review_runtime_does_not_inherit_sealed_modes_or_pin_job_state",
+          "module": "sup/tests/support/landing/runtime.py",
+          "sha256": "a82b1558f15ba280687e1352ff300de7f36607dcbaf4c5fa3fda80989e2c3525",
+          "ast_sha256": "b2f92f4fa7dd95763469051f71176e2069a06f85d6899cda96867ae4b63b0710"
+        },
+        {
+          "name": "test_copy_candidate_excludes_host_local_jobs_but_keeps_review_policy",
+          "module": "sup/tests/support/landing/runtime.py",
+          "sha256": "aabaf5fbea87ee3db4a0e065cb680447c3cf508837c027557586db0f5b6a2c1a",
+          "ast_sha256": "d7e2e9e02332e947c4267c80c2bfcddbad2bb4c84f2c862f28a54edf6641e3f7"
+        },
+        {
+          "name": "test_landed_stack_writer_proposes_policy_update_in_runtime",
+          "module": "sup/tests/support/landing/runtime.py",
+          "sha256": "0f2c041f171adde82c36c2d6166519891a920ab4e60f4712d459b80d847459c7",
+          "ast_sha256": "a5be0c632bf25f24e7afa0dd5ac0ca5ffce44dbe62f67fa6f3edcf859f6fe4a4"
+        },
+        {
+          "name": "test_watchdog_manager_jobs_reenter_launcher_and_keep_budgets",
+          "module": "sup/tests/support/landing/runtime.py",
+          "sha256": "7b13809b5d5126da010a0b9c53790671107fe28b3fee26088b69527eab63d864",
+          "ast_sha256": "0eff9402cca2075dad9742919093aa7872aa21c5f299030cbaeff6955eecbb3c"
+        },
+        {
+          "name": "test_retained_notification_outbox_upgrades_raw_manager_command",
+          "module": "sup/tests/support/landing/activation.py",
+          "sha256": "797ee58580ce9e3a11859b0b80662dfebc2b15b06120215030d7b1cba1a0d1ab",
+          "ast_sha256": "73a5aa2d7ab4027f8203f33a071050e67545483bb5993c983e56d30356d9f0b1"
+        },
+        {
+          "name": "test_launcher_opens_production_locks_and_logs_but_refuses_source_write",
+          "module": "sup/tests/support/landing/activation.py",
+          "sha256": "68f82e57123ff46e766e42ef990a159769635e8a84dcbc63cd536c9bc292eb3f",
+          "ast_sha256": "71d260f5ac1612e664e51c244c2d9e73c6ab47afe0d742bc5656af803fe501fd"
+        },
+        {
+          "name": "test_companion_runtime_bind_uses_original_held_lock_inode",
+          "module": "sup/tests/support/landing/activation.py",
+          "sha256": "22d4bfee739b10023c146605789f0ee5899b15399aa05956641127f8ca8f40d9",
+          "ast_sha256": "3af2e84fbfa75520934f07628299f8330d714f3ad82997129cd226a9c338f796"
+        },
+        {
+          "name": "test_archive_refuses_a_held_lock_even_in_historical_evidence",
+          "module": "sup/tests/support/landing/activation.py",
+          "sha256": "5819cfe946b8f1d061d701ffec400812266c0250b457af55cefde2013d5b1c70",
+          "ast_sha256": "a3963a96db6765f8c6ff31c32ef15c90cf9f075813bb43296a63d8d3b524f895"
+        },
+        {
+          "name": "test_relocation_never_overwrites_an_existing_archive_member",
+          "module": "sup/tests/support/landing/activation.py",
+          "sha256": "9c8d0cfc950faab719277858a33ac5fa38811253beba7954d62c11a4521f6546",
+          "ast_sha256": "11175322e439e75e06d3d75fdb08d851b956b1d0498d66c2e003675b187b6cc4"
+        },
+        {
+          "name": "test_running_service_keeps_old_pilot_and_companion_after_pointer_switch",
+          "module": "sup/tests/support/landing/activation.py",
+          "sha256": "db00e210f023174c62c6aeb413d8662ee4ca21b038f0990db62c4c64b1f678aa",
+          "ast_sha256": "68705801af8fde25967fbcde6f59c8a74cfb999c58be8da45b536f0e2da9b19b"
+        }
+      ],
+      "retained": [
+        "bootstrap_check",
+        "bootstrap_fixture",
+        "cleanup",
+        "commit",
+        "git",
+        "install",
+        "setUp"
+      ]
+    }
+  ]
+}

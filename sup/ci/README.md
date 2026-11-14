@@ -141,6 +141,31 @@ mandatory; there is no skip or unsandboxed fallback. E2E still runs after a
 selftest failure if provisioning succeeded, while the job remains failed.
 Logs are retained on success and failure. No model request or deployment runs.
 
+Qualification checks out the event's exact PR head (or pushed commit for main),
+not the default pull-request merge ref. Before provisioning it verifies the
+checkout against that event-provided SHA and retains
+`pilot-logs/qualification-identity.json` with the candidate, actual checkout,
+trusted base, event SHA, run ID and attempt. The event SHA can still identify a
+synthetic merge commit; it must not be confused with the tested checkout.
+This qualifies the candidate itself, not its integration with a newer main.
+
+For merge review, inspect the existing run and its identity artifact, require
+successful provisioning, complete selftest and connected E2E, then compare the
+candidate SHA with the PR's current head again. A changed head needs new evidence.
+A missing artifact, skipped/failed step or inaccessible run does not establish
+qualification. Require a Codex review for that same head with no unresolved
+error findings before merging, as directed by the owner. A review of an older
+head is not sufficient. Run `43621355633` on
+`aa86b9b5103c2ba0639a5163bfc2c83435c87b5b` is historical evidence only.
+
+The Codex cloud development environment is deliberately limited to editing,
+review and static checks. Local bubblewrap failure does not block that work or
+trusted static tool installation, but prohibits application execution and
+sandbox-dependent tests. Do not run `provision.sh` there or weaken isolation;
+use this hosted workflow for runtime qualification. Do not import production
+state/secrets, start the live pilot, invoke paid model calls or deploy as part of
+this development workflow.
+
 After a successful real run, repository administration must require the check
 `Pilot selftest and E2E` for main, require reviewed changes, and disallow direct
 unreviewed updates. Workflow installation alone does not establish branch

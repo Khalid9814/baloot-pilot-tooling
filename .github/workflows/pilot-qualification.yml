@@ -20,12 +20,38 @@ jobs:
     env:
       PYTHONDONTWRITEBYTECODE: '1'
       TRUSTED_PR_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - name: Check out candidate and policy history
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Verify and record qualification identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pilot-logs"
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$TRUSTED_PR_BASE" =~ ^[0-9a-f]{40}$ ]]
+          actual_sha=$(git rev-parse --verify HEAD^{commit})
+          test "$actual_sha" = "$CANDIDATE_SHA"
+          git cat-file -e "$TRUSTED_PR_BASE^{commit}"
+          jq -n \
+            --arg candidate_sha "$CANDIDATE_SHA" \
+            --arg checkout_sha "$actual_sha" \
+            --arg trusted_base "$TRUSTED_PR_BASE" \
+            --arg event "$GITHUB_EVENT_NAME" \
+            --arg event_sha "$GITHUB_SHA" \
+            --arg run_id "$GITHUB_RUN_ID" \
+            --arg run_attempt "$GITHUB_RUN_ATTEMPT" \
+            '{candidate_sha: $candidate_sha, checkout_sha: $checkout_sha,
+              trusted_base: $trusted_base, event: $event, event_sha: $event_sha,
+              run_id: $run_id, run_attempt: $run_attempt}' \
+            > "$RUNNER_TEMP/pilot-logs/qualification-identity.json"
+          cat "$RUNNER_TEMP/pilot-logs/qualification-identity.json"
 
       - name: Prepare Python cache within the production system bind
         run: sudo install -d -o "$(id -u)" -g "$(id -g)" /usr/local/lib/pilot-python

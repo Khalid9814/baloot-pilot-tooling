@@ -38,7 +38,7 @@ def evaluate(packet,state,facts):
     elif any(sid.startswith(prefix) for prefix in facts.get('dedicated',[])):reasons.append('reserved dedicated family')
     if facts.get('paused') and not family and not re.match(r'0[01]-',facts.get('source_name',packet.name)):reasons.append('new work paused')
     for n in ' '.join(values('GATE-MERGED')).split():
-        if not n.isdecimal() or facts.get('pr_states',{}).get(n) not in ('MERGED','CLOSED'):reasons.append('waiting PR '+n)
+        if not n.isdecimal() or facts.get('pr_states',{}).get(n) != 'MERGED':reasons.append('waiting PR '+n)
     for dep in ' '.join(values('GATE-TASK-MERGED')).split():
         if not any('('+dep+')' in p.get('title','') for p in facts.get('merged_prs',[])):reasons.append('waiting task '+dep)
     for a1 in ' '.join(values('GATE-A1-DONE')).split():

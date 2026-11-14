@@ -111,3 +111,7 @@ original ordered detector entry and divides health invariants into
 Delivery 10 splits the command worker payload into `sup/cmdlink/`. Landing
 emits the same standalone worker bytes, and source consumers validate/expand
 the declared current closure. Vendor sources remain sealed and unchanged.
+
+Delivery 11 moves large sync, plan admission/dependency and remedy test methods
+into `sup/tests/support/remaining/`, preserving public classes, inheritance,
+fixture helpers, fields and every original assertion.

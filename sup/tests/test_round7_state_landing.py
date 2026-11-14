@@ -125,6 +125,11 @@ class SupersedeSync(unittest.TestCase):
         (self.tree/'source.py').write_text('reviewed newer fix\n');self.commit()
         return identity,live,self.git('rev-parse','HEAD')
 
+    def qualified_receipt(self,root,evidence,policy,active,*,source_root,trusted_base):
+        self.assertEqual(source_root,self.tree.resolve())
+        self.assertEqual(trusted_base,self.base)
+        return fixture.receipt(root)
+
     def test_supersede_cli_refuses_implicit_wrong_same_commit_and_missing_requirement(self):
         identity,live,head=self.newer()
         for extra in ([],['--supersede-sync','f'*64],['--supersede-sync',identity,'--retry-sync']):
@@ -142,7 +147,7 @@ class SupersedeSync(unittest.TestCase):
         with patch.object(land,'copy_candidate',side_effect=copy),patch.object(land,'expected_policy',return_value={}):
             with patch.object(land,'qualify',side_effect=ValueError('injected gate regression')):
                 self.assertEqual(land.main(args),1)
-            with patch.object(land,'qualify',side_effect=lambda root,*_:fixture.receipt(root)):
+            with patch.object(land,'qualify',side_effect=self.qualified_receipt):
                 self.assertEqual(land.main([*args,'--dry-run']),0)
         self.assertEqual((self.deployment/'current').readlink(),before)
         self.assertEqual(self.git('rev-parse','tooling'),self.base)
@@ -168,7 +173,7 @@ class SupersedeSync(unittest.TestCase):
             land.save(self.state,self.row)
         def copy(tree,tools,dest):shutil.copytree(self.stage,dest,dirs_exist_ok=True)
         with patch.object(land,'copy_candidate',side_effect=copy),patch.object(land,'expected_policy',return_value={}),\
-             patch.object(land,'qualify',side_effect=lambda root,*_:fixture.receipt(root)),patch.object(land,'queue_sync',side_effect=consume):
+             patch.object(land,'qualify',side_effect=self.qualified_receipt),patch.object(land,'queue_sync',side_effect=consume):
             self.assertEqual(land.main(self.arguments(live,'--supersede-sync',identity)),0)
         self.assertEqual(len(seen),1);self.assertFalse((self.deployment/'sync-required.json').exists())
         self.assertEqual(old_output.read_text(),'old failed output')

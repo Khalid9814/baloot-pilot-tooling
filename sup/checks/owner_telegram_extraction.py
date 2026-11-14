@@ -12,6 +12,10 @@ def verify(root, certificate_path="sup/owner_telegram_parts/extraction.json"):
     certificate=json.loads((root/certificate_path).read_bytes())
     counts={}
     for unit in certificate['units']:
+        if unit.get('dispatch')=='public-context':
+            from .provider_extraction import verify_unit
+            counts[unit['class_name']]=verify_unit(root,unit)
+            continue
         entry=(root/unit['path']).read_bytes()
         if hashlib.sha256(entry).hexdigest()!=unit['entry_sha256']:
             raise ValueError('changed public entry: '+unit['path'])

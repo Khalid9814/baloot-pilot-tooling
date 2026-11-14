@@ -239,12 +239,91 @@ class NodeInstallation(unittest.TestCase):
 
 
 class ProductionNodeResolution(unittest.TestCase):
+    # npm enables Node's compile cache in private /tmp. Contents alone say
+    # nothing about isolation: require tmpfs and hide a fresh outside marker.
+    probe = '''
+const fs = require('fs');
+const resolved = fs.realpathSync('/usr/bin/node');
+if (!fs.statSync(resolved).isFile()) throw Error('Node target missing');
+const npm = fs.realpathSync('/usr/bin/npm');
+if (!fs.statSync(npm).isFile()) throw Error('npm target missing');
+if (fs.existsSync(process.argv[1])) throw Error('outside /tmp marker is visible');
+if (fs.statfsSync('/tmp').type !== 0x01021994) throw Error('/tmp is not tmpfs');
+console.log('NODE_SANDBOX_OK ' + resolved + ' ' + process.version);
+'''
+
+    def probe_command(self, marker):
+        # Shell launches npm before the assertions, including on hosts that
+        # return EPERM for Node's child_process.spawnSync.
+        return ['/bin/sh', '-c', '/usr/bin/npm --version >/dev/null && '
+                'exec /usr/bin/node -e "$1" "$2"', '_', self.probe, str(marker)]
+
+    def check_namespace_denial(self, run):
+        if run.returncode and run.stderr.startswith('bwrap:') and (
+                'Operation not permitted' in run.stderr or
+                'No permissions to create new namespace' in run.stderr):
+            reason = 'host denies production namespaces: ' + run.stderr.strip()
+            if os.environ.get('PILOT_TEST_ROOT'):
+                self.fail(reason + ' (isolated qualification must fail closed)')
+            self.skipTest(reason)
+
+    def assert_probe_success(self, run):
+        self.check_namespace_denial(run)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(run.stdout.strip(), 'NODE_SANDBOX_OK ' +
+            str(installer.check_system_executable()) + ' v' + installer.read_pin()['version'])
+
+    def test_namespace_denial_fails_under_wrapper_and_skips_only_outside(self):
+        denied = subprocess.CompletedProcess([], 1, '',
+            'bwrap: No permissions to create new namespace: Operation not permitted')
+        with mock.patch.dict(os.environ, PILOT_TEST_ROOT='/private/qualification'):
+            with self.assertRaisesRegex(AssertionError, 'must fail closed'):
+                self.assert_probe_success(denied)
+        outside = dict(os.environ)
+        outside.pop('PILOT_TEST_ROOT', None)
+        with mock.patch.dict(os.environ, outside, clear=True):
+            with self.assertRaisesRegex(unittest.SkipTest, 'host denies production namespaces'):
+                self.assert_probe_success(denied)
+
+    def test_tmp_probe_accepts_private_tmpfs_and_rejects_host_tmp(self):
+        # Run the very same post-npm probe with actual mounts even on hosts
+        # that deny the production network namespace. This filesystem-only
+        # sensitivity check does not replace the full production test below.
+        with tempfile.NamedTemporaryFile(prefix='ci0b-host-tmp-', dir='/tmp') as marker:
+            command = ['bwrap', '--unshare-user', '--unshare-pid', '--ro-bind', '/', '/',
+                       '--dev', '/dev', '--proc', '/proc', '--clearenv',
+                       '--setenv', 'HOME', '/home/agent', '--setenv', 'TMPDIR', '/tmp',
+                       '--setenv', 'PATH', '/usr/bin:/bin',
+                       '--setenv', 'NPM_CONFIG_CACHE', '/tmp/npm', '--chdir', '/']
+            private = subprocess.run([*command, '--tmpfs', '/tmp', '--',
+                *self.probe_command(marker.name)], capture_output=True, text=True, timeout=30)
+            self.assert_probe_success(private)
+            # Read-only avoids writing npm's cache into the outside /tmp.
+            # Disable its cache only for this deliberately broken mount.
+            exposed = subprocess.run([*command, '--ro-bind', '/tmp', '/tmp',
+                '--setenv', 'NODE_DISABLE_COMPILE_CACHE', '1', '--',
+                *self.probe_command(marker.name)], capture_output=True, text=True, timeout=30)
+            self.check_namespace_denial(exposed)
+            self.assertNotEqual(exposed.returncode, 0)
+            self.assertIn('outside /tmp marker is visible', exposed.stderr)
+            self.assertNotIn('NODE_SANDBOX_OK', exposed.stdout)
+            # An empty-of-marker directory on the system filesystem also
+            # fails: hiding the marker alone is insufficient.
+            non_tmpfs = subprocess.run([*command, '--ro-bind', '/usr', '/tmp',
+                '--setenv', 'NODE_DISABLE_COMPILE_CACHE', '1', '--',
+                *self.probe_command(marker.name)], capture_output=True, text=True, timeout=30)
+            self.check_namespace_denial(non_tmpfs)
+            self.assertNotEqual(non_tmpfs.returncode, 0)
+            self.assertIn('/tmp is not tmpfs', non_tmpfs.stderr)
+            self.assertNotIn('NODE_SANDBOX_OK', non_tmpfs.stdout)
+
     def test_node_resolves_inside_production_sandbox(self):
         # Reuse the production sandbox and existing fixture helper. Synthetic
         # login files and socket placeholders only; no model or network calls.
         from sup.tests.test_isolation import fixture_config
         from isolation_policy import sandbox, surface, SYSTEM_TREES, SYSTEM_FILES
-        with tempfile.TemporaryDirectory(prefix='ci0b-node-sandbox-') as temp:
+        with tempfile.TemporaryDirectory(prefix='ci0b-node-sandbox-') as temp, \
+                tempfile.NamedTemporaryFile(prefix='ci0b-host-tmp-', dir='/tmp') as marker:
             root = Path(temp)
             (root/'task').mkdir()
             result = root/'result'
@@ -261,25 +340,9 @@ class ProductionNodeResolution(unittest.TestCase):
             config['ro'] = [path for path in (*SYSTEM_TREES, *SYSTEM_FILES) if Path(path).exists()]
             config.update(surface(config))
             command = sandbox(config, str(socket_path), str(result), [])
-            # Same filesystem-only probe pattern as FilesystemIntegrationTests.
-            probe = '''
-const fs = require('fs');
-const resolved = fs.realpathSync('/usr/bin/node');
-if (!fs.statSync(resolved).isFile()) throw Error('Node target missing');
-const npm = fs.realpathSync('/usr/bin/npm');
-if (!fs.statSync(npm).isFile()) throw Error('npm target missing');
-require('child_process').execFileSync('/usr/bin/npm', ['--version']);
-if (fs.readdirSync('/tmp').length) throw Error('/tmp is not private');
-console.log('NODE_SANDBOX_OK ' + resolved + ' ' + process.version);
-'''
-            command = command[:command.index('/bin/sh')] + ['/usr/bin/node', '-e', probe]
+            command = command[:command.index('/bin/sh')] + self.probe_command(marker.name)
             run = subprocess.run(command, capture_output=True, text=True, timeout=30)
-            if run.returncode and ('Operation not permitted' in run.stderr or
-                                   'No permissions to create new namespace' in run.stderr):
-                self.skipTest('host denies production namespaces: ' + run.stderr.strip())
-            self.assertEqual(run.returncode, 0, run.stderr)
-            self.assertEqual(run.stdout.strip(), 'NODE_SANDBOX_OK ' +
-                str(installer.check_system_executable()) + ' v' + installer.read_pin()['version'])
+            self.assert_probe_success(run)
 
 
 if __name__ == '__main__':

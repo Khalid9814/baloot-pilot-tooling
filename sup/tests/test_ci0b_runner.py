@@ -22,7 +22,7 @@ class RunnerIsolation(unittest.TestCase):
         (cli/'bin').mkdir(parents=True)
         (cli/'package.json').write_text(json.dumps(dict(name='@openai/codex', version='0.162.1')))
         (cli/'bin/codex.js').write_text('// wrapper metadata fixture; never executed\n')
-        self.env = dict(os.environ, PILOT_TREE=str(ROOT),
+        self.env = dict(os.environ, HOME=str(self.home), PILOT_TREE=str(ROOT),
             PILOT_TEST_TOOLS_ROOT=str(tools), PILOT_CODEX_INSTALL=str(cli),
             PILOT_TEST_HOST_HOME=str(self.home), PILOT_TEST_HOST_CONFIG=str(self.home/'.config'))
         self.env.pop('PILOT_TEST_ROOT', None)
@@ -52,6 +52,33 @@ class RunnerIsolation(unittest.TestCase):
                 result = self.run_wrapper('/bin/echo', 'PAYLOAD_EXECUTED')
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotIn('PAYLOAD_EXECUTED', result.stdout)
+
+    def test_decoy_home_and_config_refused_before_payload(self):
+        decoy = self.root/'decoy'
+        (decoy/'.config').mkdir(parents=True)
+        self.env.update(PILOT_TEST_HOST_HOME=str(decoy),
+                        PILOT_TEST_HOST_CONFIG=str(decoy/'.config'))
+        result = self.run_wrapper('/bin/echo', 'PAYLOAD_EXECUTED')
+        self.assertEqual(result.returncode, 125, result.stderr)
+        self.assertIn('PILOT_TEST_HOST_HOME must resolve to the invoking HOME', result.stderr)
+        self.assertNotIn('PAYLOAD_EXECUTED', result.stdout)
+
+    def test_normal_invoking_home_accepted(self):
+        result = self.run_wrapper('/bin/echo', 'NORMAL_HOME_OK')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'NORMAL_HOME_OK')
+
+    def test_symlinked_invoking_home_and_inputs_resolve_to_physical_mask(self):
+        alias = self.root/'home-link'
+        alias.symlink_to(self.home, target_is_directory=True)
+        (self.home/'.config/sentinel').write_text('private fixture')
+        self.env.update(HOME=str(alias), PILOT_TEST_HOST_HOME=str(alias),
+                        PILOT_TEST_HOST_CONFIG=str(alias/'.config'))
+        probe = 'test ! -e "$1/.config/sentinel" && echo SYMLINK_HOME_OK'
+        result = self.run_wrapper('/bin/sh', '-c', probe, '_', str(self.home))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'SYMLINK_HOME_OK')
+        self.assertEqual((self.home/'.config/sentinel').read_text(), 'private fixture')
 
     def test_invalid_cli_metadata_refused_even_with_python_optimization(self):
         cli = self.root/'invalid-cli'

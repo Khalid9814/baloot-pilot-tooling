@@ -12,6 +12,9 @@ TOOLS=$(directory PILOT_TEST_TOOLS_ROOT "${PILOT_TEST_TOOLS_ROOT:?set PILOT_TEST
 CLI=$(directory PILOT_CODEX_INSTALL "${PILOT_CODEX_INSTALL:?set PILOT_CODEX_INSTALL to the pinned Codex package directory}")
 HOST_HOME=$(directory PILOT_TEST_HOST_HOME "${PILOT_TEST_HOST_HOME:?set PILOT_TEST_HOST_HOME to the host home to mask}")
 HOST_CONFIG=$(directory PILOT_TEST_HOST_CONFIG "${PILOT_TEST_HOST_CONFIG:?set PILOT_TEST_HOST_CONFIG to the host .config directory to mask}")
+INVOKING_HOME=$(directory HOME "${HOME:?set HOME to the invoking home}")
+[ "$HOST_HOME" = "$INVOKING_HOME" ] \
+  || die "PILOT_TEST_HOST_HOME must resolve to the invoking HOME"
 [ "$HOST_HOME" != / ] && [ ! -L "$HOST_HOME/.config" ] && [ "$HOST_CONFIG" = "$HOST_HOME/.config" ] \
   || die "PILOT_TEST_HOST_CONFIG must be the physical PILOT_TEST_HOST_HOME/.config directory"
 for path in "$A" "$TOOLS" "$CLI"; do

@@ -16,7 +16,11 @@ class Census(unittest.TestCase):
             (pilot/'rules/library-docs.md').write_text('fixture')
             (pilot/'sup/packet-hash.sh').write_bytes((SUP/'packet-hash.sh').read_bytes())
             # Real helper imports are read-only, fixture symlinks never reach live pilot.
-            for path in SUP.glob('*.py'):(pilot/'sup'/path.name).symlink_to(path)
+            for path in SUP.rglob('*.py'):
+                relative=path.relative_to(SUP)
+                if 'tests' in relative.parts or '__pycache__' in relative.parts:continue
+                target=pilot/'sup'/relative;target.parent.mkdir(parents=True,exist_ok=True)
+                target.symlink_to(path)
             (pilot/'sup/isolate.py').unlink()
             (pilot/'sup/isolate.py').write_text('''import os,sys
 from pathlib import Path

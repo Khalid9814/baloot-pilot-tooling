@@ -1,7 +1,9 @@
 # Full qualification on an Ubuntu runner
 
-Target Ubuntu 24.04 (the locally qualified package baseline: Python 3.12 and
-pyparsing 3.1.1). Run on a fresh VM with sudo, apt access, npm registry access, and working
+The hosted workflow selects Ubuntu 22.04 to use its existing unprivileged
+user-namespace support. Ubuntu 24.04 was the original local package baseline
+(Python 3.12 and pyparsing 3.1.1), but the hosted 24.04 image denied the mandatory
+bubblewrap UID mapping. Run on a fresh VM with sudo, apt access, npm registry access, and working
 unprivileged user namespaces. No authentication or operator state is needed.
 The install script installs bubblewrap and the suite's system/Python dependencies,
 including `python3-markdown-it` for the companion overlap parser. Shell utilities
@@ -131,7 +133,7 @@ checks. This unit creates no workflow.
 
 `.github/workflows/pilot-qualification.yml` runs the existing complete selftest
 and connected E2E on pull requests and pushes to main. It uses a fresh Ubuntu
-24.04 runner, immutable action commits, read-only repository permission and no
+22.04 runner, immutable action commits, read-only repository permission and no
 persisted checkout credential. The policy anchor comes from GitHub's PR base
 (or the previous main commit on push), never from candidate code. Full history
 is fetched and `PILOT_SIZE_GIT_ROOT` names that checkout for the Git-free
@@ -145,3 +147,9 @@ After a successful real run, repository administration must require the check
 unreviewed updates. Workflow installation alone does not establish branch
 protection. A failed provisioning or qualification run must block the merge;
 do not rename, bypass or downgrade the check to make a candidate pass.
+
+The runner change does not alter the namespace probe or sandbox policy. A denied
+probe still fails provisioning and blocks the merge. Ubuntu 22.04 is a temporary
+compatibility target: GitHub announces retirement on 2027-04-17. Requalify a
+successor before then; do not switch to ubuntu-latest implicitly.
+https://github.com/actions/runner-images/issues/14254

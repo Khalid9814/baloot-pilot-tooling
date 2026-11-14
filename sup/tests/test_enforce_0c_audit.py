@@ -28,6 +28,7 @@ class CaseI(unittest.TestCase):
                     entries=[dict(scope=s,outcome='PASS',method='read and reran',citations=[dict(kind='file',path='a',sha256='b'*64)]) for s in self.scope[:-1]])
         (self.root/'transcript.log').write_bytes(b'transcript');(self.root/'code').mkdir()
         for name in CODE:
+            (self.root/'code'/name).parent.mkdir(parents=True,exist_ok=True)
             shutil.copyfile(SUP/name,self.root/'code'/name)
             self.a['code'].append(dict(file=name,sha256=sha((SUP/name).read_bytes())))
         self.make_snapshots()
@@ -67,7 +68,9 @@ class CaseI(unittest.TestCase):
         self.receipt();self.write_artifact();ar=(self.root/'artifact.json').read_bytes();rr=json.dumps(self.r).encode()
         report=dict(audited_sha=base,outcome='CLEAN',artifact={'url':'artifact','sha256':sha(ar)},receipt={'url':'receipt','sha256':sha(rr)})
         directory=repo/'docs/release-evidence/run1/tools';directory.mkdir(parents=True)
-        for code in self.a['code']:shutil.copyfile(self.root/'code'/code['file'],directory/code['file'])
+        for code in self.a['code']:
+            (directory/code['file']).parent.mkdir(parents=True,exist_ok=True)
+            shutil.copyfile(self.root/'code'/code['file'],directory/code['file'])
         (repo/'docs/release').mkdir();(repo/'docs/release/FINAL_AUDIT_LR130.md').write_text('AUDIT_BINDING: '+json.dumps(report)+'\n')
         sh(repo,'git','add','docs');sh(repo,'git','commit','-qm','audit evidence');release=sh(repo,'git','rev-parse','HEAD')
         class P:

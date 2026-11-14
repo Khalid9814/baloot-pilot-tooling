@@ -158,8 +158,10 @@ bail(){ echo "$*" >&2; exit 1; }
         self.evidence([self.question()]);self.record()
         (self.root/'work/repo').symlink_to(self.repo,target_is_directory=True)
         tools=self.root/'tools/sup'
-        for source in (ROOT/'sup').glob('*.py'):
-            target=tools/source.name
+        for source in (ROOT/'sup').rglob('*.py'):
+            relative=source.relative_to(ROOT/'sup')
+            if 'tests' in relative.parts or '__pycache__' in relative.parts:continue
+            target=tools/relative;target.parent.mkdir(parents=True,exist_ok=True)
             if not target.exists():target.symlink_to(source)
         retained=self.root/'state/plan-packets/FIXTURE.md';retained.parent.mkdir()
         raw=b'TASK_CODE: FIXTURE\nEXPECTED_FILES: ["source"]\n';retained.write_bytes(raw)

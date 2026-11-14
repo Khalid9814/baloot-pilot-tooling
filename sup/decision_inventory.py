@@ -11,6 +11,12 @@ import base64,fcntl,hashlib,json,os,re,sys,tempfile
 from pathlib import Path
 PATTERN=re.compile(r'(?:github-ci-only-(?:task-)?[A-Za-z0-9._-]+|squash-[0-9]+|owner-continue-[0-9]+|owner-approved-github-[0-9]+|packet-amendment-[0-9]+\.json|no-light-gate-codes|fix-round-limit|focus-only.txt|prep-first.txt)')
 def snapshot(state):
+    state=Path(state)
+    with (state/'.claimlock.mutex').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        return snapshot_locked(state)
+def snapshot_locked(state):
+    """Caller holds the stable decision-writer mutex for the entire inventory."""
     state=Path(state);files={}
     for path in sorted(state.iterdir()):
         if not PATTERN.fullmatch(path.name):continue

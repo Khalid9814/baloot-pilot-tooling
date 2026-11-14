@@ -5,10 +5,16 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 from sup.tests.test_split_prep_proof import ROOT, SNAP, writable_remove
 
 
 class LegacyPaths(unittest.TestCase):
+    def setUp(self):
+        retirement = patch.object(SNAP, 'retire_snapshots')
+        retirement.start()
+        self.addCleanup(retirement.stop)
+
     def test_resource_and_premerge_python_apis_after_shell_snapshot(self):
         manifest = (ROOT/'sup/prep/closure.json').read_bytes()
         snapshot = Path(SNAP.pin(ROOT/'prep.sh', manifest))

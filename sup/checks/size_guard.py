@@ -2,8 +2,9 @@
 """600 physical lines; trusted Git-base debt can only shrink. Offline.
 
 Canonical command: python3 -B sup/checks/size_guard.py --base <trusted-parent>
-The initial migration anchor is fixed. Later callers supply the trusted PR base,
-never the candidate head. Other text >600 is reported, not enforced until S12.
+The initial anchor is accepted only with --migration. Callers must supply the
+trusted PR parent, never the candidate head. Other text (including scripts with
+other suffixes or no suffix) >600 is reported, not enforced until S12.
 """
 import argparse
 import hashlib
@@ -54,19 +55,24 @@ def validate_debt(debt, anchor, trusted=None):
             raise ValueError('candidate cannot add/alter debt: ' + row['path'])
 
 
-def check(root, base):
-    anchor = base_inventory(root, ANCHOR)
-    prior = anchor if base == ANCHOR else base_inventory(root, base)
+def check(root, base, migration=False, git_root=None):
+    if not base or (base == ANCHOR and not migration):
+        raise ValueError('explicit trusted parent required; anchor requires --migration')
+    repository = git_root or root
+    anchor = base_inventory(repository, ANCHOR)
+    prior = anchor if base == ANCHOR else base_inventory(repository, base)
     debt = json.loads((root / DEBT).read_bytes())
     old_debt = None
     if DEBT in prior:
-        old_debt = json.loads(git(root, 'show', base + ':' + DEBT))
+        old_debt = json.loads(git(repository, 'show', base + ':' + DEBT))
     elif base != ANCHOR:
         raise ValueError('trusted base lacks size debt policy')
     validate_debt(debt, anchor, old_debt)
     allowed = {r['path']: r for r in debt}
     errors, report = [], []
-    tracked = git(root, 'ls-files', '-z').split(b'\0')
+    # A frozen qualification artifact has no .git. The supervisor can supply
+    # its source checkout explicitly; candidate bytes are always read at root.
+    tracked = git(repository, 'ls-files', '-z').split(b'\0')
     for raw_name in tracked:
         if not raw_name:
             continue
@@ -110,11 +116,14 @@ def check(root, base):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=Path(__file__).resolve().parents[2])
-    parser.add_argument('--base', default=ANCHOR)
+    parser.add_argument('--base', help='trusted parent commit supplied by the supervisor')
+    parser.add_argument('--migration', action='store_true', help='explicit initial anchor migration only')
+    parser.add_argument('--git-root', type=Path, help='source Git checkout for a frozen candidate')
     parser.add_argument('--report', type=Path)
     args = parser.parse_args()
     try:
-        errors, report = check(args.root, args.base)
+        errors, report = check(args.root, args.base or (ANCHOR if args.migration else None),
+                               args.migration, args.git_root)
         if args.report:
             args.report.write_text(json.dumps(report, indent=2) + '\n')
         print(f'size guard: {len(errors)} errors; other oversized text: {len(report)}')

@@ -46,6 +46,22 @@ origin is a literal in the captured entry, never an environment override.
 Re-entry verifies the closure again; a caller's
 `BALOOT_SNAPSHOT` cannot skip validation. Snapshot files/directories use 0400/0500.
 The source tree can move to another generation without changing child sources.
+The entry holds a read-only shared flock on its directory inode before bootstrap
+reads; children inherit it. `snapshot.py` retires directories older than 1440
+minutes directly under the snapshot root, only for the current uid, excluding
+symlinks and trees containing symlinks or foreign entries. An exclusive
+nonblocking flock on that directory excludes leased workers. The lock inode
+survives partial removal failures so subsequent sweeps can retry. Same-uid `/proc` scans
+of cmdline, exported environment (including `BALOOT_SNAPSHOT` and
+`PREP_SOURCE_ROOT`), cwd and open descriptors also protect pre-lease workers
+and children that close inherited fds. Unknown liveness skips cleanup.
+Eligible directory permissions are restored with no-follow opens/fchmod before
+stdlib `shutil.rmtree`; cleanup failures never abort preparation.
+
+`resource_lifetime.sweep` handles gate/npm/Postgres resources, not snapshots.
+The legacy `baloot.sh` and `snapguard.py` top-level `find -delete` sweeps cannot
+remove these nonempty read-only directories; this bootstrap owns directory
+retirement. Legacy single-file snapshot lifecycle consolidation belongs to S2.
 No mutable live shell-code source remains in the production module closure.
 The existing optional notification configuration is data supplied by the caller,
 not a code module; its existing opt-in behavior is unchanged.
@@ -67,10 +83,17 @@ the moved definitions after those same audited path relocations are reversed.
 This certificate is mechanical evidence, not absolute semantic equivalence.
 
 Tests: `test_split_prep_proof.py`, `test_split_prep_size.py`, plus all existing
-preparation regression IDs. `support/prep_source.py` expands only explicit entry
-module references at their actual call sites and checks their sealed hashes;
+preparation regression IDs. `support/prep_source.py` reexports
+`checks/prep_source.py`, also used by selftest and the extraction verifier. It
+checks every closure hash and expands every explicit prep shell module at its
+actual call site, rejecting unreferenced modules;
 source-text tests keep their original assertions. It never reads the parent
 blob or supplies dummy function bodies.
+
+Repair round 1 explicitly supersedes the bootstrap wiring audit to restore
+snapshot retirement and add inherited leases. The parent blob, extracted
+function bytes and parent byte ranges remain unchanged; only the entry's
+retained-function destination offsets move with the added bootstrap lines.
 
 For a future behavior edit, update the affected module, closure digest and entry
 manifest pin. Re-extract against the immediately preceding base for another

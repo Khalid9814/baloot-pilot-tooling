@@ -1,10 +1,5 @@
 [
   {
-    "path": "baloot-autoreview-cloud.sh",
-    "base_blob": "10aa9d1e908f2630a4839a81e3302dc7ef8d72da",
-    "count": 610
-  },
-  {
     "path": "baloot.sh",
     "base_blob": "4c26dc2ac1ff40b947b01b6483eaf10dbbbc21dd",
     "count": 753

@@ -91,6 +91,12 @@ def wiring_diff(root=ROOT):
 
 
 def verify(root=ROOT):
+    # Share the exact sealed-closure read path with selftest and source tests.
+    if __package__:
+        from .prep_source import read_prep
+    else:
+        from prep_source import read_prep
+    read_prep(root / 'prep.sh')
     manifest = json.loads((root / 'sup/prep/extraction.json').read_bytes())
     parent = reconstruct(root)
     blob_id = hashlib.sha1(b'blob ' + str(len(parent)).encode() + b'\0' + parent).hexdigest()

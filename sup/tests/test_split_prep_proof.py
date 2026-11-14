@@ -20,6 +20,8 @@ SPEC.loader.exec_module(SNAP)
 
 
 def writable_remove(root):
+    if not root.exists():
+        return  # A snapshot inside a private TemporaryDirectory is already gone.
     for path in root.rglob('*'):
         if path.is_dir():
             path.chmod(0o700)
@@ -28,6 +30,12 @@ def writable_remove(root):
 
 
 class Proof(unittest.TestCase):
+    def setUp(self):
+        # Pinning fixtures must never sweep the invoking host's snapshot root.
+        self.retirement = patch.object(SNAP, 'retire_snapshots')
+        self.retirement.start()
+        self.addCleanup(self.retirement.stop)
+
     def test_certificate_and_all_86_function_definitions(self):
         result = verify()
         self.assertEqual(result['functions'], 86)
@@ -73,7 +81,7 @@ class Proof(unittest.TestCase):
                         SNAP.pin(root/'prep.sh', json.dumps(data).encode())
                 # Actual entry must refuse too; the manifest is still sealed.
                 result = subprocess.run(['bash', root/'prep.sh', '2'],
-                                        env=dict(os.environ, BALOOT2_SHADOW='0'),
+                                        env=dict(os.environ, BALOOT2_SHADOW='0', TMPDIR=str(root)),
                                         capture_output=True, text=True)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn('prep snapshot refused', result.stderr)
@@ -145,7 +153,7 @@ class Proof(unittest.TestCase):
             probe = origin/'probe.sh'
             probe.write_text(prefix + 'printf "%s\\n" "$_prep_root"\n')
             result = subprocess.run(['bash', probe, '2'],
-                env=dict(os.environ, BALOOT2_SHADOW='0'), capture_output=True, text=True)
+                env=dict(os.environ, BALOOT2_SHADOW='0', TMPDIR=str(root)), capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             executed = Path(result.stdout.strip())
             self.addCleanup(writable_remove, executed)

@@ -15,10 +15,12 @@ T8=$(mktemp -d); echo $(( $(date +%s) - 100 )) > "$T8/lastclaim-1647"; date +%s 
 o=$(printf '1659 0\n1685 0\n1647 0\n1675 1\n' | S="$T8" bash "$(dirname "$0")/fair-order.sh"); rm -rf "$T8"
 [ "$o" = "1675 1685 1647 1659 " ] && ok "fair order (starved PR not overtaken by cycling PRs)" || bad "fair order ($o)"
 # 9. lesson 34 (#1659): fix rounds hand the PR body over and apply pr-body-update.md
-grep -q 'pr-body-update.md' "$(dirname "$0")/../prep.sh" && grep -q -- '--body-file .autopilot/pr-body-update.md' "$(dirname "$0")/../prep.sh" \
+_prep_text="$PILOT_TEST_ROOT/prep-expanded.sh"
+python3 -B "$A/sup/checks/prep_source.py" "$A/prep.sh" > "$_prep_text" || exit 1
+grep -q 'pr-body-update.md' "$_prep_text" && grep -q -- '--body-file .autopilot/pr-body-update.md' "$_prep_text" \
   && ok "fix rounds can update the PR body" || bad "fix rounds cannot update the PR body"
 # 10. lesson 35: clean-runs runs on non-khalidWorks hosts too
-grep -q 'BALOOT_HOST:-khalidWorks}" != khalidWorks ] && \[ -z "$(find "$S/.last-clean"' "$(dirname "$0")/../prep.sh" \
+grep -q 'BALOOT_HOST:-khalidWorks}" != khalidWorks ] && \[ -z "$(find "$S/.last-clean"' "$_prep_text" \
   && ok "clean-runs scheduled on sknana" || bad "clean-runs not scheduled on sknana"
 '''
 s = s.replace(end, case + end)

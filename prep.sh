@@ -7,6 +7,9 @@ if [ "${BALOOT2_SHADOW:-1}" != 0 ]; then
 fi
 # Pin and syntax-check the complete explicit closure before loading any helper.
 _prep_entry=$(readlink -f "${BASH_SOURCE[0]}") || exit 1
+# Hold the source directory before bootstrap reads; children inherit the lease.
+exec {PREP_SNAPSHOT_FD}< "$(dirname "$_prep_entry")" || exit 1
+flock -s "$PREP_SNAPSHOT_FD" || exit 1
 _prep_code_origin=/home/khalid/work/baloot-autopilot3
 _prep_root=$(python3 -B - "$_prep_entry" "$_prep_code_origin" <<'PREP_SNAPSHOT'
 import hashlib, json, sys
@@ -14,7 +17,7 @@ from pathlib import Path
 try:
     entry = Path(sys.argv[1])
     manifest_raw = (entry.parent / 'sup/prep/closure.json').read_bytes()
-    if hashlib.sha256(manifest_raw).hexdigest() != '2091916717c332e2e15d9dc6bdc2390ab616f3441499024bce96c2b6a0b9fddf':
+    if hashlib.sha256(manifest_raw).hexdigest() != '2d7accce001dcac3529d949466e9aebd920c9f5569cf4c4cbdd4e11c9ec51419':
         raise ValueError('closure manifest digest mismatch')
     name = 'sup/prep/snapshot.py'
     path = entry.parent / name

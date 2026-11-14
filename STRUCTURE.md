@@ -18,13 +18,20 @@ Maintained verification:
   reconstruction, recursive shell syntax, 86 function declarations, wiring diff.
 - `python3 -B sup/checks/size_guard.py --base <trusted-PR-parent>`: tracked
   first-party Python/Shell cap, with frozen migration debt. The initial base is
-  `0c06debbdf31e8d3bd2101eaeb433303917978d8`. CI must supply its trusted parent;
-  never use a candidate-selected head as the trust anchor.
+  `0c06debbdf31e8d3bd2101eaeb433303917978d8` (accepted only with explicit
+  `--migration`). Selftest requires `TRUSTED_PR_BASE` from the supervisor and
+  enforces the guard as part of its script check. Never use a candidate-selected
+  head as the trust anchor. For a frozen artifact without `.git`, also supply
+  `PILOT_SIZE_GIT_ROOT` pointing at its source checkout; the guard reads candidate
+  bytes from `PILOT_TREE` and Git history/tracked names from that checkout.
 - `sup/checks/size-debt.json`: exact path/base-blob/count, frozen against that
   initial base. A trusted parent may only retire entries. Existing debt cannot
   grow beyond either its original or immediately preceding base size.
 - `sup/checks/other-text-debt.json`: initial report of other first-party text
   over 600 lines, scheduled for S12. Use `--report <path>` for a current report.
+  Extensionless/shebang scripts and script suffixes other than `.py`/`.sh`
+  remain report-only under the agreed S1 cap; their enforcement is an explicit
+  S12 follow-up. This round does not claim universal script-cap enforcement.
 
 `companion/` is an explicit vendor exception: byte-identical imported code sealed
 by `companion/manifest.json`, whose provenance is verified by `sup/landing.py`.

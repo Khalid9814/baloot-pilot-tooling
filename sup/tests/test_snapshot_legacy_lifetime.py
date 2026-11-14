@@ -39,12 +39,15 @@ class LegacyLifetime(unittest.TestCase):
 
     def test_incomplete_inventory_keeps_legacy_files(self):
         path=self.file()
+        directory=self.root/'baloot-snap-directory';directory.mkdir()
+        (directory/'entry.sh').write_text('immutable fixture\n');os.utime(directory,(1,1))
         def inventory(*args,**kwargs):
             if kwargs.get('require_complete'):raise OSError('procfs unreadable')
             return []
         with patch.object(SNAP,'process_references',side_effect=inventory):
             SNAP.retire_snapshots(self.root)
         self.assertTrue(path.exists())
+        self.assertFalse(directory.exists())
 
     def test_failed_open_keeps_candidate_without_blocking_another(self):
         held=self.file('baloot-snap-unknown');old=self.file()

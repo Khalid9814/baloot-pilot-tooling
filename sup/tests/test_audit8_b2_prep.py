@@ -109,7 +109,7 @@ author_selfcheck_once packet body admission
         (tool / 'author_selfcheck.py').write_text('# identity one')
         r = self.shell(self.selfcheck_functions()+'''
 D="$CASE/tools"
-python3(){ echo check >> "$W/checks"; return 0; }
+python3(){ [ "${2:-}" = --assemble ] || echo check >> "$W/checks"; return 0; }
 timeout(){ shift; "$@"; }
 publication_gate(){ return 0; }
 author_selfcheck_once packet body admission || exit 1

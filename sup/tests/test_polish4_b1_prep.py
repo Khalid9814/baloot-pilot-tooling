@@ -212,6 +212,8 @@ author_selfcheck 7
         code=function('author_selfcheck')+'''
 author_selfcheck_once(){ if [ -f "$W/first" ]; then return 0; fi; touch "$W/first"; return 1; }
 codex_run(){ echo WRITER >> "$W/writers"; }
+claim_fence(){ :; }
+lease_publish(){ "$@"; }
 author_selfcheck 7
 '''
         p=self.sh(code)
@@ -223,6 +225,7 @@ author_selfcheck 7
         code=function('author_selfcheck_once')+'''
 publication_gate(){ return 0; }
 author_selfcheck_key(){ echo fixed-key; }
+python3(){ :; } # Assembly succeeds; this probe exercises the author-check timeout.
 timeout(){ return 124; }
 author_selfcheck_once packet body admission
 '''

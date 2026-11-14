@@ -245,12 +245,33 @@ gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/p
         self.write('package.json', '{"scripts":{}}')
         self.assertIn('result=fail', self.selfcheck('codex_run() { :; }'))
 
-    def test_selfcheck_missing_or_unrepeated_admission_stops(self):
+    def test_selfcheck_assembles_frozen_admission_after_spent_repair(self):
         for body in ['no admission', '## LIBRARY_ADMISSION\nNONE: something else\n']:
             with self.subTest(body=body):
                 (self.auto / 'pr-body-current.md').write_text(body)
-                self.assertIn('result=fail', self.selfcheck('codex_run() { :; }'))
-                self.assertIn('LIBRARY_ADMISSION', self.ev.read_text())
+                (self.auto / 'pr-body-update.md').unlink(missing_ok=True)
+                # The default author checker remains a read-only verifier.
+                events = self.run_shell('''if python3 "$D/sup/author_selfcheck.py" "$PWD" .autopilot/task-packet.md .autopilot/pr-body-current.md "$W/libadmit-A.md" .autopilot/supervisor-guidance.md; then echo unexpected-pass >> "$W/events"; else echo refused >> "$W/events"; fi''')
+                self.assertIn('refused', events)
+                self.assertNotIn('unexpected-pass', events)
+                self.assertEqual((self.auto/'pr-body-current.md').read_text(), body)
+                (self.w/'selfcheck-repair-used').touch()
+                events = self.selfcheck('codex_run() { echo repair >> "$W/events"; }')
+                self.assertIn('result=pass', events)
+                self.assertIn('handover', events)
+                self.assertNotIn('repair\n', events)
+                assembled = (self.auto/'pr-body-update.md').read_text()
+                self.assertTrue(assembled.startswith(body))
+                self.assertIn((self.w/'libadmit-A.md').read_text(), assembled)
+                self.assertIn('--body-file .autopilot/pr-body-update.md', events)
+
+    def test_selfcheck_missing_authoritative_admission_stops(self):
+        (self.w/'libadmit-A.md').unlink()
+        (self.auto/'pr-body-current.md').write_text('No admission record')
+        events = self.selfcheck('codex_run() { :; }')
+        self.assertIn('result=fail', events)
+        self.assertNotIn('handover', events)
+        self.assertIn('no authoritative admission entries', self.ev.read_text())
 
     def test_selfcheck_outside_expected_paths_stops(self):
         self.write('other.js', 'const other = 2;\n')
@@ -295,7 +316,7 @@ gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/p
         self.assertNotIn('dispatched', events)
 
     def test_second_handover_does_not_get_another_repair(self):
-        (self.auto / 'pr-body-current.md').write_text('missing admission')
+        self.write('package.json', json.dumps({'scripts': {'verify:source-file-size': 'node -e "process.exit(1)"'}}))
         events = self.run_shell('author_selfcheck 42 || :; author_selfcheck 42 || :', 'codex_run() { echo repair >> "$W/events"; }')
         self.assertEqual(events.count('repair\n'), 1)
         self.assertEqual(events.count('result=fail'), 2)

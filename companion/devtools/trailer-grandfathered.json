@@ -1,0 +1,54 @@
+{
+  "ef629cd05119971e14bd7fff9c25afb1f1f11ce8": {
+    "pr": 1558,
+    "reason": "Published on PR #1558 (2026-11-01/02) before the C18 trailer rule existed; history may not be rewritten (governance: no force-push). Grandfathered by exact SHA only.",
+    "adjudicated_by": "Claude supervisor",
+    "adjudicated_at": "2026-11-04T13:00:41Z"
+  },
+  "7619c45ef58bf5db39301399154fa052623c620b": {
+    "pr": 1558,
+    "reason": "Published on PR #1558 (2026-11-01/02) before the C18 trailer rule existed; history may not be rewritten (governance: no force-push). Grandfathered by exact SHA only.",
+    "adjudicated_by": "Claude supervisor",
+    "adjudicated_at": "2026-11-04T13:00:41Z"
+  },
+  "3794e0f3badeb0abd27f45d2de4b2f4520f09edb": {
+    "pr": 1558,
+    "reason": "Published on PR #1558 (2026-11-01/02) before the C18 trailer rule existed; history may not be rewritten (governance: no force-push). Grandfathered by exact SHA only.",
+    "adjudicated_by": "Claude supervisor",
+    "adjudicated_at": "2026-11-04T13:00:41Z"
+  },
+  "b75663516e0e77cc080affe93cbd683980489ac3": {
+    "pr": 1558,
+    "reason": "Published on PR #1558 (2026-11-01/02) before the C18 trailer rule existed; history may not be rewritten (governance: no force-push). Grandfathered by exact SHA only.",
+    "adjudicated_by": "Claude supervisor",
+    "adjudicated_at": "2026-11-04T13:00:41Z"
+  },
+  "d3089735a0e4e2a56ea3978a3bf4b7d8a6629a46": {
+    "pr": 1558,
+    "reason": "Published on PR #1558 (2026-11-01/02) before the C18 trailer rule existed; history may not be rewritten (governance: no force-push). Grandfathered by exact SHA only.",
+    "adjudicated_by": "Claude supervisor",
+    "adjudicated_at": "2026-11-04T13:00:41Z"
+  },
+  "ad40825568d84fbbfb8a40ecfdd874939bf26ad6": {
+    "reason": "#1656 fixture root-fix commit already published to the PR branch (pushed by the sknana repair task fix-pr1656-auto) before C18 trailer validation caught its missing final-paragraph trailers; history rewrite/force-push is forbidden, so it is grandfathered by exact SHA. Later commits carry C18 trailers.",
+    "adjudicated_by": "Claude supervisor",
+    "adjudicated_at": "2026-11-04T22:45:46Z"
+  },
+  "f2e3a73bed2695c0f6fbce98fb69faa787f9f923": {
+    "reason": "Published on PR #1657 before C18 trailer validation caught a blank line between the required Codex trailer lines; published history must not be rewritten, so this exact commit is grandfathered. New commits must carry adjacent required trailers.",
+    "adjudicated_by": "Claude supervisor",
+    "adjudicated_at": "2026-11-05T07:43:55Z"
+  },
+  "80398b8ec761edf95419ebfa596f0b463a747d95": {
+    "reason": "#1649 commit pushed early by the Claude supervisor on owner order 2026-11-05 (\u00ab\u0644\u064a\u0634 \u0645\u0627 \u064a\u062f\u0641\u0639\u0647 \u0644\u0644PR\u00bb); its message has a blank line between the Co-Authored-By and Authored-by-agent trailers. Published on a PR branch; no history rewrite allowed, so exact-SHA grandfather. New commits must carry correct trailers.",
+    "adjudicated_by": "Claude supervisor",
+    "adjudicated_at": "2026-11-05T11:10:00Z",
+    "pr": 1649
+  },
+  "07a62aca9269df1ec35eb2e12fa6582b60cbb0d8": {
+    "pr": 1630,
+    "reason": "Published on PR #1630 (2026-11-04) without the final Codex trailer lines; history may not be rewritten (governance: no force-push). Grandfathered by exact SHA only; later commits carry the trailers.",
+    "adjudicated_by": "Claude supervisor",
+    "adjudicated_at": "2026-11-05T22:18:00Z"
+  }
+}

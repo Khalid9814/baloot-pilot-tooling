@@ -1,0 +1,18 @@
+{
+  "6544494616": {
+    "kind": "released_paths",
+    "id": "6544494616",
+    "paths": [
+      "scripts/mobile-reconnect-resync-privacy-scope.mjs",
+      "scripts/verify-mobile-reconnect-resync-privacy-runtime.test.mjs",
+      "scripts/verify-mobile-reconnect-resync-privacy-runtime.mjs"
+    ],
+    "reason": "Claude superseded only these three paths of comment 6544494616's separate four-file verifier assignment with the agreed RECONNECT-PRIVACY-SCOPE scope (impl-reconnect-privacy-scope2); every other path of that comment remains an active claim.",
+    "evidence": [
+      "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6564313349",
+      "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6563165367"
+    ],
+    "retired_by": "claude-supervisor",
+    "retired_at": "2026-11-01T21:56:13Z"
+  }
+}

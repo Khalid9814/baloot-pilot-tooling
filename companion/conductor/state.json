@@ -1,0 +1,3651 @@
+{
+  "tasks": {
+    "LR-026": {
+      "task": "conductor-lr-026",
+      "machine": "khalidWorks",
+      "paths": [
+        "apps/api/src/platform/launch/admin-policy/README.md",
+        "apps/api/src/platform/launch/admin-policy/admin-capability-policy.spec.ts",
+        "apps/api/src/platform/launch/admin-policy/admin-capability-policy.ts"
+      ],
+      "at": "2026-10-31T01:27:48Z",
+      "outcome": "queued"
+    },
+    "LR-185": {
+      "task": "conductor-lr-185",
+      "machine": "khalidWorks",
+      "paths": [
+        "apps/api/src/platform/launch/chat/README.md",
+        "apps/api/src/platform/launch/chat/chat-admission.spec.ts",
+        "apps/api/src/platform/launch/chat/chat-admission.ts"
+      ],
+      "at": "2026-10-31T01:27:48Z",
+      "outcome": "queued"
+    },
+    "LR-165": {
+      "task": "conductor-lr-165",
+      "machine": "sknana",
+      "paths": [
+        "apps/mobile/lib/auth/AGENTS.md",
+        "apps/mobile/lib/auth/module.json",
+        "apps/mobile/lib/auth/social_auth_api_client.dart",
+        "apps/mobile/test/auth/social_auth_api_client_test.dart"
+      ],
+      "at": "2026-10-31T01:54:52Z",
+      "outcome": "queued"
+    }
+  },
+  "last_cycle": "2026-11-10T13:59:44Z",
+  "last_mode": "LIVE",
+  "action_history": {
+    "idle-khalidWorks": {
+      "at": "2026-11-10T14:00:56Z",
+      "signature": [
+        "IDLE slots khalidWorks: 1",
+        "free capacity observed; see selected/held backlog rows",
+        "Claude: inspect /home/khalid/work/codex-tasks/conductor/backlog.json admission reasons; approve only exact eligible scope",
+        "claude",
+        2
+      ]
+    },
+    "pr-1709": {
+      "at": "2026-11-10T14:00:40Z",
+      "signature": [
+        "#1709 DRAFT_NEEDS_REVIEW",
+        "head 3145d0128dcd; bot=missing; open non-deferred threads=0; required checks missing=11",
+        "Claude: independently review full current head 3145d0128dcdfb7c99b2daad983914502083d04a of PR #1709 and publish its exact-head verdict",
+        "claude",
+        1
+      ]
+    },
+    "decision-port-aqar-autopilot-r4": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "قرار مطلوب: port-aqar-autopilot-r4",
+        "/home/khalid/work/codex-tasks/port-aqar-autopilot-r4-result.md",
+        "Claude review, then shadow-only install/comparison on khalidWorks; owner approval remains required before cutover",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-upoll": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-upoll",
+        "/home/khalid/work/codex-tasks/plan-packet-upoll-result.md",
+        "Reconcile independent U-POLL positions and exact proposed deadlines/cost/scope under owner c6580826163; then START U-POLL-1 if agreed.",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr133": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr133",
+        "/home/khalid/work/codex-tasks/plan-packet-lr133-result.md",
+        "Admit START impl-lr133-prep-doc1; defer owner execution inputs to later activation",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr119-phase-writer": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr119-phase-writer",
+        "/home/khalid/work/codex-tasks/plan-packet-lr119-phase-writer-result.md",
+        "Agree shared LR119 ownership/F0 first; reconcile structural-cap, shared-owner and required-CI prerequisites before runtime admission.",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr065": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr065",
+        "/home/khalid/work/codex-tasks/plan-packet-lr065-result.md",
+        "Admit and select impl-lr065-prep1; owner execution remains later and is not requested.",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-design-sawa-durability-r2": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "قرار مطلوب: plan-design-sawa-durability-r2",
+        "/home/khalid/work/codex-tasks/plan-design-sawa-durability-r2-result.md",
+        "Re-review revised design/stage order, replace C-PLAY0, resolve serialization, route five rule questions to owner.",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-ciwire-exact-diff": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "قرار مطلوب: plan-ciwire-exact-diff",
+        "/home/khalid/work/codex-tasks/plan-ciwire-exact-diff-result.md",
+        "owner decision on exact governance workflow edit after blockers are resolved",
+        "decision",
+        0
+      ]
+    },
+    "decision-impl-gate-composites-fixture": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "قرار مطلوب: impl-gate-composites-fixture",
+        "/home/khalid/work/codex-tasks/impl-gate-composites-fixture-result.md",
+        "Claude to provide production resolver source and approve PyYAML test-runtime dependency",
+        "decision",
+        0
+      ]
+    },
+    "sknana-heartbeat": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "SKNANA heartbeat stale/invalid",
+        "capacity unknown; remote autofeed disabled",
+        "Claude: inspect /home/khalid/work/codex-tasks/sknana.heartbeat and restart the existing link on sknana",
+        "claude",
+        1
+      ]
+    },
+    "result-plan-packet-e064a": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "NEEDS-CLAUDE plan-packet-e064a",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6546513403",
+        "Claude: read /home/khalid/work/codex-tasks/plan-packet-e064a-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "result-impl-lr130-prep-r3": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "NEEDS-CLAUDE impl-lr130-prep-r3",
+        "none; read-only preflight complete, final LR-130 admission remains pending",
+        "Claude: read /home/khalid/work/codex-tasks/impl-lr130-prep-r3-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "result-fix-pr1653": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "NEEDS-CLAUDE fix-pr1653",
+        "NO",
+        "Claude: read /home/khalid/work/codex-tasks/fix-pr1653-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "decision-v14-api-09b-core": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: v14-api-09b-core",
+        "/home/khalid/work/codex-tasks/v14-api-09b-core-result.md",
+        "Can Claude approve refreshing this packet to main 69b987ef7f6cbc8293e2e9ede8cfc0c5e75ef5f5 and authorize one additional final full API execution, retaining exactly the same four EXPECTED_FILES, before draft publication?",
+        "claude",
+        1
+      ]
+    },
+    "decision-s-prisma-spec-r5": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: s-prisma-spec-r5",
+        "/home/khalid/work/codex-tasks/s-prisma-spec-r5-result.md",
+        "Claude must approve the exact extraction boundary and helper relocation for the flat live-recovery suite, or provide a mechanically verifiable pure-move method that preserves callback scope.",
+        "claude",
+        1
+      ]
+    },
+    "decision-port-aqar-autopilot-r14": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: port-aqar-autopilot-r14",
+        "/home/khalid/work/codex-tasks/port-aqar-autopilot-r14-result.md",
+        "Claude review before installation on khalidWorks; this result does not authorize live cutover.",
+        "claude",
+        1
+      ]
+    },
+    "decision-port-aqar-autopilot-r12": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: port-aqar-autopilot-r12",
+        "/home/khalid/work/codex-tasks/port-aqar-autopilot-r12-result.md",
+        "Claude review before any installation on khalidWorks; this result does not authorize live cutover.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-threeopen": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: plan-packet-threeopen",
+        "/home/khalid/work/codex-tasks/plan-packet-threeopen-result.md",
+        "WAIT for RECONNECT-PRIVACY-SCOPE merge, then admit C-THREE2-MODEL-SPLIT; resolve presentation copy separately",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-rec-sec-phase-timing": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: plan-packet-rec-sec-phase-timing",
+        "/home/khalid/work/codex-tasks/plan-packet-rec-sec-phase-timing-result.md",
+        "schedule implementation and separately admit one diagnostic run",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr163": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: plan-packet-lr163",
+        "/home/khalid/work/codex-tasks/plan-packet-lr163-result.md",
+        "Agree UI1 after overlap-ledger repair; live integration waits for LR-090B response contract",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr139": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: plan-packet-lr139",
+        "/home/khalid/work/codex-tasks/plan-packet-lr139-result.md",
+        "Record engineering packet admission and serialize the Prisma facade lane",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr077": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: plan-packet-lr077",
+        "/home/khalid/work/codex-tasks/plan-packet-lr077-result.md",
+        "Agree documentation slice; recover prior accounting answers before uncovered settlement-policy questions.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr020": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: plan-packet-lr020",
+        "/home/khalid/work/codex-tasks/plan-packet-lr020-result.md",
+        "Admit S31-CLOSE only after LR-019 final-mode readiness and accepted exact-source recovery evidence.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-display-name-warmup-margin": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: plan-packet-display-name-warmup-margin",
+        "/home/khalid/work/codex-tasks/plan-packet-display-name-warmup-margin-result.md",
+        "Agree root attribution and proof conditions; select phase/fixture prototype before admitting a repair.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-arch-protocol-cycle-r2": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: plan-packet-arch-protocol-cycle-r2",
+        "/home/khalid/work/codex-tasks/plan-packet-arch-protocol-cycle-r2-result.md",
+        "Agree bounded helper-proof C1/C2 packet; serialize identity A/B and manifest evaluator prerequisite; resolve overlap metadata conflict before implementation",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-api16-r2": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: plan-packet-api16-r2",
+        "/home/khalid/work/codex-tasks/plan-packet-api16-r2-result.md",
+        "R46 scheduling for open CI-READY-1 PR #1634, then API16-A admission",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-impl-wd2-s6": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: plan-impl-wd2-s6",
+        "/home/khalid/work/codex-tasks/plan-impl-wd2-s6-result.md",
+        "Add apps/mobile/lib/settings/account_settings_rows.dart, limited to shared _SettingsHeader presentation, to WD2-S6?",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-impl-wd2-s5": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: plan-impl-wd2-s5",
+        "/home/khalid/work/codex-tasks/plan-impl-wd2-s5-result.md",
+        "Authorize ephemeral generated app_localizations.dart churn during verification with external patch capture and exact HEAD restoration, or provide an approved generator-free verification route.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-impl-wd2-s1c": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: plan-impl-wd2-s1c",
+        "/home/khalid/work/codex-tasks/plan-impl-wd2-s1c-result.md",
+        "Select route/controller-lifetime prerequisite and CI-parity triage/disposition before S1 publication.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-impl-lr-123-01": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: plan-impl-lr-123-01",
+        "/home/khalid/work/codex-tasks/plan-impl-lr-123-01-result.md",
+        "Approve the single test-only allowlist path requested on #1527",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-wd2-h0": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: impl-wd2-h0",
+        "/home/khalid/work/codex-tasks/impl-wd2-h0-result.md",
+        "Approve adding scripts/file-size-budget.baseline.json solely to remove the now-within-budget home entry?",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-stab-timing-isolation-r4": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: impl-stab-timing-isolation-r4",
+        "/home/khalid/work/codex-tasks/impl-stab-timing-isolation-r4-result.md",
+        "Separately land a verified split before repair, or provide a concrete alternative split preserving sufficient branch-wide L<=400 budget; no waiver.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-scale-007g-reconcile": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: impl-scale-007g-reconcile",
+        "/home/khalid/work/codex-tasks/impl-scale-007g-reconcile-result.md",
+        "Complete the separate main-wide frozen-corpus Git timeout fix, then rerun Packet 0 verification on current main.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr220c-reveal-scene-partial": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: impl-lr220c-reveal-scene-partial",
+        "/home/khalid/work/codex-tasks/impl-lr220c-reveal-scene-partial-result.md",
+        "Authorize a tooling prerequisite for reentrant heavy-slot ownership; then relaunch one complete gate.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr164-mail1": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: impl-lr164-mail1",
+        "/home/khalid/work/codex-tasks/impl-lr164-mail1-result.md",
+        "Replace packet step 5 legal-consent CLI with the repository governance verifier test invocation, or admit a separate prerequisite; no verifier edits authorized here.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr139-p62-reads-r2": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: impl-lr139-p62-reads-r2",
+        "/home/khalid/work/codex-tasks/impl-lr139-p62-reads-r2-result.md",
+        "Separate admitted async-forwarder verifier prerequisite, or explicit revised proof requirement for P62-READS",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-b028-1-r3": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: impl-b028-1-r3",
+        "/home/khalid/work/codex-tasks/impl-b028-1-r3-result.md",
+        "Allow module.json <=97 final lines, retaining <=3 changed lines and all other packet limits?",
+        "claude",
+        1
+      ]
+    },
+    "decision-fix-localci-sknana-runner-r4": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: fix-localci-sknana-runner-r4",
+        "/home/khalid/work/codex-tasks/fix-localci-sknana-runner-r4-result.md",
+        "Amend the 13-lane plan acceptance to expect the mandatory mixed-install rejection, or approve a separate workflow-split prerequisite and new pinned acceptance HEAD.",
+        "claude",
+        1
+      ]
+    },
+    "decision-fix-localci-sknana-runner": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: fix-localci-sknana-runner",
+        "/home/khalid/work/codex-tasks/fix-localci-sknana-runner-result.md",
+        "May the manifest verify liburing2 against its actual distribution's signed index with an independently pinned key, while retaining PGDG verification for all three PG packages?",
+        "claude",
+        1
+      ]
+    },
+    "decision-audit-mg03-root-20261101": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Claude decision: audit-mg03-root-20261101",
+        "/home/khalid/work/codex-tasks/audit-mg03-root-20261101-result.md",
+        "Agree original cause remains unresolved; select a scanner-preserving split-first diagnostic-retention packet before a semantic repair.",
+        "claude",
+        1
+      ]
+    },
+    "merge-rate": {
+      "at": "2026-11-10T13:45:53Z",
+      "signature": [
+        "Merges this hour 1/5",
+        "below owner target 5/hour",
+        "Claude: handle MERGE_ELIGIBLE items, then exact-head review/Ready/CI bottlenecks listed above",
+        "claude",
+        2
+      ]
+    },
+    "decision-port-aqar-autopilot-r10": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "قرار مطلوب: port-aqar-autopilot-r10",
+        "/home/khalid/work/codex-tasks/port-aqar-autopilot-r10-result.md",
+        "Claude review before installation on khalidWorks; owner approval remains required before cutover",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr182-r2": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr182-r2",
+        "/home/khalid/work/codex-tasks/plan-packet-lr182-r2-result.md",
+        "supervisor disposition of impl-lr182-prep-doc1; owner policy choices only before later execution",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr171": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr171",
+        "/home/khalid/work/codex-tasks/plan-packet-lr171-result.md",
+        "clear named overlap metadata and admit the bounded two-document slice; later owner operator/identity/retention authority remains reserved",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr080": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr080",
+        "/home/khalid/work/codex-tasks/plan-packet-lr080-result.md",
+        "Agree START LR080-CONTRACT1; full sync waits for LR-078 and owner Zoho mapping/access plus durable delivery packet",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr063": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr063",
+        "/home/khalid/work/codex-tasks/plan-packet-lr063-result.md",
+        "supervisor admission/assignment of one-file LR063-PREP1; no owner execution requested",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr047": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr047",
+        "/home/khalid/work/codex-tasks/plan-packet-lr047-result.md",
+        "Supervisor packet admission for provider-free P0; no owner decision blocks it",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr026": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr026",
+        "/home/khalid/work/codex-tasks/plan-packet-lr026-result.md",
+        "engineering agreement/assignment for P1; no fresh owner choice needed for this dormant slice",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-api11": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-api11",
+        "/home/khalid/work/codex-tasks/plan-packet-api11-result.md",
+        "Admit proposed API11-PREP1 only after C-PUR0 merges and current-base checks; no new owner rule answer needed for slice.",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-design-sawa-durability": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "قرار مطلوب: plan-design-sawa-durability",
+        "/home/khalid/work/codex-tasks/plan-design-sawa-durability-result.md",
+        "Review durable snapshot/checkpoint/publication-barrier design and PR sequence; route three cited rule questions to owner.",
+        "decision",
+        0
+      ]
+    },
+    "decision-impl-lr090-pub1-r2": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "قرار مطلوب: impl-lr090-pub1-r2",
+        "/home/khalid/work/codex-tasks/impl-lr090-pub1-r2-result.md",
+        "Complete separately routed exact-head qualification, then relaunch publication; no owner-reserved decision",
+        "decision",
+        0
+      ]
+    },
+    "decision-diag-arch-red-n1": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "قرار مطلوب: diag-arch-red-n1",
+        "/home/khalid/work/codex-tasks/diag-arch-red-n1-result.md",
+        "Agree root groups, assign one owner and reconcile bounded split/green-gate sequencing plus exact renewed helper proofs before implementation.",
+        "decision",
+        0
+      ]
+    },
+    "decision-diag-a181-causal-capture": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "قرار مطلوب: diag-a181-causal-capture",
+        "/home/khalid/work/codex-tasks/diag-a181-causal-capture-result.md",
+        "Have service owner free sknana 5432, or authorize a separate port and workflow URL remap.",
+        "decision",
+        0
+      ]
+    },
+    "result-plan-packet-lr110-r2": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "NEEDS-CLAUDE plan-packet-lr110-r2",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6621939366",
+        "Claude: read /home/khalid/work/codex-tasks/plan-packet-lr110-r2-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "result-plan-autoreview-gate-evidence-r2": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "NEEDS-CLAUDE plan-autoreview-gate-evidence-r2",
+        "YES (proposal ready)",
+        "Claude: read /home/khalid/work/codex-tasks/plan-autoreview-gate-evidence-r2-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "result-fix-devtools-gate-affected-base": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "NEEDS-CLAUDE fix-devtools-gate-affected-base",
+        "no",
+        "Claude: read /home/khalid/work/codex-tasks/fix-devtools-gate-affected-base-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "decision-verify-impl-wf-resolver-yaml-gate-sknana-r3": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: verify-impl-wf-resolver-yaml-gate-sknana-r3",
+        "/home/khalid/work/codex-tasks/verify-impl-wf-resolver-yaml-gate-sknana-r3-result.md",
+        "Restore policy identity through supervisor sync, run both R28 checks successfully, then relaunch verification.",
+        "claude",
+        1
+      ]
+    },
+    "decision-verify-fix-ci-parity-fixture-deadline-r3-gate-sknana": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: verify-fix-ci-parity-fixture-deadline-r3-gate-sknana",
+        "/home/khalid/work/codex-tasks/verify-fix-ci-parity-fixture-deadline-r3-gate-sknana-result.md",
+        "Supervisor: arrange a fresh qualification with stable, verified tooling and retain this invalid attempt.",
+        "claude",
+        1
+      ]
+    },
+    "decision-triage-base-auth-retention": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: triage-base-auth-retention",
+        "/home/khalid/work/codex-tasks/triage-base-auth-retention-result.md",
+        "authorize or assign instrumented diagnosis; causal pending reason and root fix remain unproven",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-proto03c": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: plan-packet-proto03c",
+        "/home/khalid/work/codex-tasks/plan-packet-proto03c-result.md",
+        "Agree START impl-proto03-contract-split; refreshed PROTO03 waits for its merge.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr221c": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: plan-packet-lr221c",
+        "/home/khalid/work/codex-tasks/plan-packet-lr221c-result.md",
+        "Admit four-path C-QREVEAL0 starter; retain integrated scene WAIT for API08B runtime/delivery and ROUTES/host prerequisites.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr187": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: plan-packet-lr187",
+        "/home/khalid/work/codex-tasks/plan-packet-lr187-result.md",
+        "Technical OUTBOUND-CONTRACT-AGREEMENT before runtime enforcement; none for offline evidence proposal",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr174": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: plan-packet-lr174",
+        "/home/khalid/work/codex-tasks/plan-packet-lr174-result.md",
+        "Agree WAIT for retained PURCHASE-HANDLER-SPLIT then API11; admit the proposed API12-A only after current-base repacket/agreement.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr041": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: plan-packet-lr041",
+        "/home/khalid/work/codex-tasks/plan-packet-lr041-result.md",
+        "Record START admission for the independent three-file slice",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-library-gaps": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: plan-packet-library-gaps",
+        "/home/khalid/work/codex-tasks/plan-packet-library-gaps-result.md",
+        "Select YAML adoption first; SQL pilot remains conditional on grammar/licence/cost evidence",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-impl-wd2-v0": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: plan-impl-wd2-v0",
+        "/home/khalid/work/codex-tasks/plan-impl-wd2-v0-result.md",
+        "Approve a complete WD2-V0-SPLIT prerequisite packet and reconcile prior impl-wd2-v0 admission claim?",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-impl-wd2-s2e": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: plan-impl-wd2-s2e",
+        "/home/khalid/work/codex-tasks/plan-impl-wd2-s2e-result.md",
+        "May WD2-S2 record the identical clean-main mobile-env-config exit1 as PRE-EXISTING and publish its unchanged four-file draft, leaving root repair separate?",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-impl-e064a": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: plan-impl-e064a",
+        "/home/khalid/work/codex-tasks/plan-impl-e064a-result.md",
+        "Provide a runner with PostgreSQL 18.6 available on loopback port 5432 and an approved docs-only gate path, or explicitly direct this slice to stop without a PR.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-zoho-vat-contract1-r4": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: impl-zoho-vat-contract1-r4",
+        "/home/khalid/work/codex-tasks/impl-zoho-vat-contract1-r4-result.md",
+        "repair or authorize the out-of-scope base verifier-target failures, then relaunch from fresh main",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-zoho-vat-contract1": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: impl-zoho-vat-contract1",
+        "/home/khalid/work/codex-tasks/impl-zoho-vat-contract1-result.md",
+        "clear the fresh-main spec-typecheck prerequisite without changing this slice or its out-of-scope diagnostic",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-stab-split": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: impl-stab-split",
+        "/home/khalid/work/codex-tasks/impl-stab-split-result.md",
+        "Admit strict support-census update outside seven paths; route fresh VALID A18.1 stall to plan-packet-a181-historical before publishing.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-sec04-t02-lifecycle-cleanup-r7": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: impl-sec04-t02-lifecycle-cleanup-r7",
+        "/home/khalid/work/codex-tasks/impl-sec04-t02-lifecycle-cleanup-r7-result.md",
+        "admit the sensitive-log verifier path or choose an in-scope resolution; rerun verifier-targets after shared runner load clears",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr088-b1-r2": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: impl-lr088-b1-r2",
+        "/home/khalid/work/codex-tasks/impl-lr088-b1-r2-result.md",
+        "Route remaining qualification on this exact local head, including first full API run, then permit push/draft PR only after all required exits are 0.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr088-b1": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: impl-lr088-b1",
+        "/home/khalid/work/codex-tasks/impl-lr088-b1-result.md",
+        "Admit platform/module.json final cap 95 instead of 94 on refreshed main, retaining six paths and all B1 restrictions.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr049-menu-shell": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: impl-lr049-menu-shell",
+        "/home/khalid/work/codex-tasks/impl-lr049-menu-shell-result.md",
+        "classify or retire packet comment 6630548590 so overlapcheck can return CLEAR",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lib-pgsql-parser": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: impl-lib-pgsql-parser",
+        "/home/khalid/work/codex-tasks/impl-lib-pgsql-parser-result.md",
+        "Resolve release-specific provenance/notice disposition and approve a procedural-analysis approach within scope/caps.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-autoreview-gate-evidence-r3": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: impl-autoreview-gate-evidence-r3",
+        "/home/khalid/work/codex-tasks/impl-autoreview-gate-evidence-r3-result.md",
+        "Define host isolation or trusted receipt signing before this gate can authorize reviews.",
+        "claude",
+        1
+      ]
+    },
+    "decision-fix-localci-sknana-runner-r7": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: fix-localci-sknana-runner-r7",
+        "/home/khalid/work/codex-tasks/fix-localci-sknana-runner-r7-result.md",
+        "Claude sync/R28/hold-release handoff; diagnose the clean-main API timeout separately if required.",
+        "claude",
+        1
+      ]
+    },
+    "decision-fix-localci-sknana-runner-r6": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: fix-localci-sknana-runner-r6",
+        "/home/khalid/work/codex-tasks/fix-localci-sknana-runner-r6-result.md",
+        "Authorize follow-up fix-localci-sknana-runner-r7 in the same seven paths, a new atomic install and a new acceptance budget; keep verifies held.",
+        "claude",
+        1
+      ]
+    },
+    "decision-fix-localci-sknana-runner-r5": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: fix-localci-sknana-runner-r5",
+        "/home/khalid/work/codex-tasks/fix-localci-sknana-runner-r5-result.md",
+        "Add localci/lane_runtime.py for chain-local execution state and original-step condition/env/output semantics; retain acceptance unchanged.",
+        "claude",
+        1
+      ]
+    },
+    "decision-fix-localci-sknana-runner-r3": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: fix-localci-sknana-runner-r3",
+        "/home/khalid/work/codex-tasks/fix-localci-sknana-runner-r3-result.md",
+        "Admit a localci-only namespace/admission follow-up and a new acceptance attempt; r3 consumed its single authorized run.",
+        "claude",
+        1
+      ]
+    },
+    "decision-diag-live-source-red-n1": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: diag-live-source-red-n1",
+        "/home/khalid/work/codex-tasks/diag-live-source-red-n1-result.md",
+        "Agree exact repair inventories; reconcile split/publication sequence without red-gate exemption and serialize existing WD2/M35/CR ownership.",
+        "claude",
+        1
+      ]
+    },
+    "decision-diag-l10n-drift": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: diag-l10n-drift",
+        "/home/khalid/work/codex-tasks/diag-l10n-drift-result.md",
+        "Review prerequisite regeneration packet and authorize implementation.",
+        "claude",
+        1
+      ]
+    },
+    "decision-diag-census-r2-failures-sknana": {
+      "at": "2026-11-10T13:45:52Z",
+      "signature": [
+        "Claude decision: diag-census-r2-failures-sknana",
+        "/home/khalid/work/codex-tasks/diag-census-r2-failures-sknana-result.md",
+        "Accept the bounded classification and route root-performance work to the owners below; historical red remains unwaived.",
+        "claude",
+        1
+      ]
+    },
+    "decision-port-aqar-autopilot-r5": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "قرار مطلوب: port-aqar-autopilot-r5",
+        "/home/khalid/work/codex-tasks/port-aqar-autopilot-r5-result.md",
+        "Claude review, then owner-directed shadow install/comparison; owner approval remains required before cutover",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr164-email-adapter": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr164-email-adapter",
+        "/home/khalid/work/codex-tasks/plan-packet-lr164-email-adapter-result.md",
+        "Admit this exact HIGH-risk 10-file packet for future implementation; privacy wording and real rollout remain owner-gated.",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr131": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr131",
+        "/home/khalid/work/codex-tasks/plan-packet-lr131-result.md",
+        "supervisor disposition of beta packet after LR-130; operational owner authorization at readiness",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr087": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr087",
+        "/home/khalid/work/codex-tasks/plan-packet-lr087-result.md",
+        "Admit document slice; later owner consent scope/purpose/cost/provisioning questions",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr076": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr076",
+        "/home/khalid/work/codex-tasks/plan-packet-lr076-result.md",
+        "Agree S08-BAL1; recover precise owner accounting/reversal answers before live mapping",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-api09b": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-api09b",
+        "/home/khalid/work/codex-tasks/plan-packet-api09b-result.md",
+        "Supervisor admission of the one-file durable-ownership design PR, not an owner timing decision",
+        "decision",
+        0
+      ]
+    },
+    "decision-impl-serena-rollout-sknana": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "قرار مطلوب: impl-serena-rollout-sknana",
+        "/home/khalid/work/codex-tasks/impl-serena-rollout-sknana-result.md",
+        "Owner must explicitly allow enqueueing the one canary in feeder.queue, or supply a feeder route that does not edit existing files.",
+        "decision",
+        0
+      ]
+    },
+    "result-review-pr1649-sol": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "NEEDS-CLAUDE review-pr1649-sol",
+        "NO",
+        "Claude: read /home/khalid/work/codex-tasks/review-pr1649-sol-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "result-planws-fgh": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "NEEDS-CLAUDE planws-fgh",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6545200944",
+        "Claude: read /home/khalid/work/codex-tasks/planws-fgh-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "result-plan-packet-lr215": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "NEEDS-CLAUDE plan-packet-lr215",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6579190518",
+        "Claude: read /home/khalid/work/codex-tasks/plan-packet-lr215-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "result-plan-packet-lr141": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "NEEDS-CLAUDE plan-packet-lr141",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6575929541",
+        "Claude: read /home/khalid/work/codex-tasks/plan-packet-lr141-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "result-packet-lib-nestjs-testing": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "NEEDS-CLAUDE packet-lib-nestjs-testing",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6555688416",
+        "Claude: read /home/khalid/work/codex-tasks/packet-lib-nestjs-testing-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "result-diag-ci-parity-remaining-sknana": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "NEEDS-CLAUDE diag-ci-parity-remaining-sknana",
+        "none; qualified sknana control complete",
+        "Claude: read /home/khalid/work/codex-tasks/diag-ci-parity-remaining-sknana-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "decision-verify-impl-wf-resolver-yaml-gate-sknana-r4": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: verify-impl-wf-resolver-yaml-gate-sknana-r4",
+        "/home/khalid/work/codex-tasks/verify-impl-wf-resolver-yaml-gate-sknana-r4-result.md",
+        "Admit a root-cause repair for localci heavy admission and arrange qualified verification and diagnosis, respecting the exhausted full-API budget and the real candidate ref.",
+        "claude",
+        1
+      ]
+    },
+    "decision-v14-api-13b-streak-core": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: v14-api-13b-streak-core",
+        "/home/khalid/work/codex-tasks/v14-api-13b-streak-core-result.md",
+        "Must #1502 sync first, or may clean registry-hunk proof substitute while recording unrelated pre-existing conflicts?",
+        "claude",
+        1
+      ]
+    },
+    "decision-s-gw-spec-r6": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: s-gw-spec-r6",
+        "/home/khalid/work/codex-tasks/s-gw-spec-r6-result.md",
+        "restore post_packet.py and supply/retrieve full supervisor decision record",
+        "claude",
+        1
+      ]
+    },
+    "decision-port-aqar-autopilot-r3": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: port-aqar-autopilot-r3",
+        "/home/khalid/work/codex-tasks/port-aqar-autopilot-r3-result.md",
+        "admit graphql-core@3.3.1 through its own packet before parser-backed GraphQL support",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-terms-v2-codex": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: plan-terms-v2-codex",
+        "/home/khalid/work/codex-tasks/plan-terms-v2-codex-result.md",
+        "Reconcile independent drafts; settle marked operator/age/gift/Plus/event/privacy/closure details",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-stabp1": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: plan-packet-stabp1",
+        "/home/khalid/work/codex-tasks/plan-packet-stabp1-result.md",
+        "supervisor agreement on the independent two-file STAB-P1-T0 split",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-sawa-rules-wording-r3": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: plan-packet-sawa-rules-wording-r3",
+        "/home/khalid/work/codex-tasks/plan-packet-sawa-rules-wording-r3-result.md",
+        "كم تبقى مدة إتاحة زر «تأكيد» بعد ضغط «تقييد»؟ وإذا انتهت نافذة فرصة الاعتراض والطلب ما زال بانتظار التأكيد، فهل يبقى التأكيد متاحًا أم يُلغى الطلب عندها؟",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr220c": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: plan-packet-lr220c",
+        "/home/khalid/work/codex-tasks/plan-packet-lr220c-result.md",
+        "Supervisor reconcile existing admission/candidate with four-path registry-complete packet and current mobile verification scaling.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr157": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: plan-packet-lr157",
+        "/home/khalid/work/codex-tasks/plan-packet-lr157-result.md",
+        "Admit PREP1 after overlap correction; preserve LR153/chain order for code moves",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr078": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: plan-packet-lr078",
+        "/home/khalid/work/codex-tasks/plan-packet-lr078-result.md",
+        "Admit S10-REPORT1 documentation slice; live S10 waits for S08/S09 outputs and recovered accounting/Zoho contract",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr018": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: plan-packet-lr018",
+        "/home/khalid/work/codex-tasks/plan-packet-lr018-result.md",
+        "supervisor agreement and overlap metadata repair; no unanswered dispatch choice",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-b028-1": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: plan-packet-b028-1",
+        "/home/khalid/work/codex-tasks/plan-packet-b028-1-result.md",
+        "Re-admit B028-1 after #1535 merges with the CI inventory update retained in scope?",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-api16": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: plan-packet-api16",
+        "/home/khalid/work/codex-tasks/plan-packet-api16-result.md",
+        "Agree API16 dependency/scope packet and bounded dormant adapter proposal; serialize prerequisite repairs before runtime admission.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-a-qa": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: plan-packet-a-qa",
+        "/home/khalid/work/codex-tasks/plan-packet-a-qa-result.md",
+        "Agree identity-supported destination/context design, source-reader/doc scope, and serialization with STAB timing-isolation before READY-NOW.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-impl-wd2-r1": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: plan-impl-wd2-r1",
+        "/home/khalid/work/codex-tasks/plan-impl-wd2-r1-result.md",
+        "Select DIAG-WD2-R1-API-GATE to establish the unchanged API timeout's root cause before WD2-R1 resumes?",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-impl-wd2-h2": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: plan-impl-wd2-h2",
+        "/home/khalid/work/codex-tasks/plan-impl-wd2-h2-result.md",
+        "Amend WD2-H2 acceptance to preserve existing settings/home/store navigation and defer absent Friends to a separate localized presentation task?",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-impl-wd2-h0d": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: plan-impl-wd2-h0d",
+        "/home/khalid/work/codex-tasks/plan-impl-wd2-h0d-result.md",
+        "Scope a root-cause investigation of repeated API timeouts; do not authorize blind reruns.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-impl-wd2-a2": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: plan-impl-wd2-a2",
+        "/home/khalid/work/codex-tasks/plan-impl-wd2-a2-result.md",
+        "Permit transient pinned-Flutter regeneration of apps/mobile/lib/l10n/app_localizations.dart and exact-base restoration before commit, or wait for a separately scoped generator-format repair?",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-impl-c-pgen": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: plan-impl-c-pgen",
+        "/home/khalid/work/codex-tasks/plan-impl-c-pgen-result.md",
+        "Authorize separate OTP-LANE-HOOK root-cause admission/repair, then disposition unfinished C-PGEN validation and the consumed full-API budget before resuming?",
+        "claude",
+        1
+      ]
+    },
+    "decision-lr021-s32-test-split-01": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: lr021-s32-test-split-01",
+        "/home/khalid/work/codex-tasks/lr021-s32-test-split-01-result.md",
+        "Diagnose why the four-file helper split is not recognized as a move by the verifier on main, or provide a revised agreed grouping within EXPECTED_FILES.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-v14api13bstreak": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: impl-v14api13bstreak",
+        "/home/khalid/work/codex-tasks/impl-v14api13bstreak-result.md",
+        "Must #1502 sync first, or may clean registry-hunk proof substitute while recording unrelated pre-existing conflicts?",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-telemetry-child-attribution-r2": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: impl-telemetry-child-attribution-r2",
+        "/home/khalid/work/codex-tasks/impl-telemetry-child-attribution-r2-result.md",
+        "Can the omitted suite support files be supplied for a rerun, and can Claude review the C22 API-admission chronology?",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-telemetry-child-attribution": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: impl-telemetry-child-attribution",
+        "/home/khalid/work/codex-tasks/impl-telemetry-child-attribution-result.md",
+        "Sync conductor/telemetry.py, its conductor tests, and khalidWorks python3 psutil availability/version evidence.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-rec-sec-phase-timing": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: impl-rec-sec-phase-timing",
+        "/home/khalid/work/codex-tasks/impl-rec-sec-phase-timing-result.md",
+        "Admit a sound recursive-callback move-verifier prerequisite or agree a concrete alternate proof route for the two unchanged codec functions.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr220c-reveal-scene-partial-r8": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: impl-lr220c-reveal-scene-partial-r8",
+        "/home/khalid/work/codex-tasks/impl-lr220c-reveal-scene-partial-r8-result.md",
+        "Authorize a tooling prerequisite for reentrant heavy-slot ownership; then relaunch one complete gate.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr210-p0-results-split-r2": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: impl-lr210-p0-results-split-r2",
+        "/home/khalid/work/codex-tasks/impl-lr210-p0-results-split-r2-result.md",
+        "Dispatch qualification on this exact local candidate; resume push/single draft PR only after all required commands exit 0.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr210-p0-results-split": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: impl-lr210-p0-results-split",
+        "/home/khalid/work/codex-tasks/impl-lr210-p0-results-split-result.md",
+        "Admit only deletion of the service entry from scripts/file-size-budget.baseline.json?",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr123-b1-r2": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: impl-lr123-b1-r2",
+        "/home/khalid/work/codex-tasks/impl-lr123-b1-r2-result.md",
+        "admit a separate diagnosis of server-game-registry trace performance on sknana before resuming B1 verification",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr099-storage": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: impl-lr099-storage",
+        "/home/khalid/work/codex-tasks/impl-lr099-storage-result.md",
+        "Amend EXPECTED_FILES to include apps/api/src/platform/persistence/moderation-report-snapshot.spec.ts and a revised cap",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr090-pub1-r3": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: impl-lr090-pub1-r3",
+        "/home/khalid/work/codex-tasks/impl-lr090-pub1-r3-result.md",
+        "Disposition for unresolved verifier-targets gate and missing R31 relaunch guard before publication",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr088-b1-r3": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: impl-lr088-b1-r3",
+        "/home/khalid/work/codex-tasks/impl-lr088-b1-r3-result.md",
+        "Admit timeout diagnosis/prerequisites and next qualification budget; no publication until every required command exits 0.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr073-s05-audit1": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: impl-lr073-s05-audit1",
+        "/home/khalid/work/codex-tasks/impl-lr073-s05-audit1-result.md",
+        "Disposition malformed c6594717984 and coordinate LR044-MAP1 shared-path admission before relaunch.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-gate-composites-fixture-r2": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: impl-gate-composites-fixture-r2",
+        "/home/khalid/work/codex-tasks/impl-gate-composites-fixture-r2-result.md",
+        "Claude review/install; follow-up resolver ownership is impl-wf-split-p0-r2 on codex/impl-wf-split-p0-r2",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-c-sub1-dormant-codec": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: impl-c-sub1-dormant-codec",
+        "/home/khalid/work/codex-tasks/impl-c-sub1-dormant-codec-result.md",
+        "Route the exact bundle to actual sknana and complete the PG18/5432 chaos lane without changing the shared PG16 service.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-autoreview-gate-evidence-r2": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: impl-autoreview-gate-evidence-r2",
+        "/home/khalid/work/codex-tasks/impl-autoreview-gate-evidence-r2-result.md",
+        "choose a cross-host receipt ordering protocol that permits a later green run without admitting stale green evidence",
+        "claude",
+        1
+      ]
+    },
+    "decision-diag-sec04-t02-race4-causal-r3": {
+      "at": "2026-11-10T13:45:51Z",
+      "signature": [
+        "Claude decision: diag-sec04-t02-race4-causal-r3",
+        "/home/khalid/work/codex-tasks/diag-sec04-t02-race4-causal-r3-result.md",
+        "Admit the proposed red-first lifecycle cleanup separately while continuing the unresolved historical failure diagnosis?",
+        "claude",
+        1
+      ]
+    },
+    "decision-port-aqar-autopilot-r8": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "قرار مطلوب: port-aqar-autopilot-r8",
+        "/home/khalid/work/codex-tasks/port-aqar-autopilot-r8-result.md",
+        "Claude review before installation on khalidWorks; owner approval remains required before cutover",
+        "decision",
+        0
+      ]
+    },
+    "decision-port-aqar-autopilot-r7": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "قرار مطلوب: port-aqar-autopilot-r7",
+        "/home/khalid/work/codex-tasks/port-aqar-autopilot-r7-result.md",
+        "Claude review before installation on khalidWorks; owner approval remains required before cutover",
+        "decision",
+        0
+      ]
+    },
+    "decision-port-aqar-autopilot-r2": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "قرار مطلوب: port-aqar-autopilot-r2",
+        "/home/khalid/work/codex-tasks/port-aqar-autopilot-r2-result.md",
+        "Claude review before shadow install; owner approval before cutover",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-scale-readiness": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "قرار مطلوب: plan-scale-readiness",
+        "/home/khalid/work/codex-tasks/plan-scale-readiness-result.md",
+        "owner-reserved spend ceiling and any Railway or production scale execution",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-otp-lane-orchestration": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-otp-lane-orchestration",
+        "/home/khalid/work/codex-tasks/plan-packet-otp-lane-orchestration-result.md",
+        "Owner approval of the exact workflow changes; wait for #1558 and #1574 overlap clearance.",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-mobile-nav-smooth": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-mobile-nav-smooth",
+        "/home/khalid/work/codex-tasks/plan-packet-mobile-nav-smooth-result.md",
+        "agree bounded HIGH packet; owner chooses motion; require resolved-dependency baseline before implementation",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr214": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr214",
+        "/home/khalid/work/codex-tasks/plan-packet-lr214-result.md",
+        "Admit LR214-SCRUB1; owner approval remains required for later production/DB execution",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr172": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr172",
+        "/home/khalid/work/codex-tasks/plan-packet-lr172-result.md",
+        "Supervisor admission of P0; owner device/account scope and purpose classification before integration",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr170": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr170",
+        "/home/khalid/work/codex-tasks/plan-packet-lr170-result.md",
+        "Engineering admission/reconciliation of reset-only S02/P8; separate future CI-integration owner packet.",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr106": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr106",
+        "/home/khalid/work/codex-tasks/plan-packet-lr106-result.md",
+        "Admit later slice after clean LR-130, successful LR-131, tuple-bound operational evidence and overlap clearance; owner alone gives GO.",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr099": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr099",
+        "/home/khalid/work/codex-tasks/plan-packet-lr099-result.md",
+        "Admit/assign proposed dormant LR099-STORAGE; owner evidence lifecycle and production execution remain separate.",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr081": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr081",
+        "/home/khalid/work/codex-tasks/plan-packet-lr081-result.md",
+        "Admit impl-lr081-readiness1; recover exact owner cost definition/mapping before live S13.",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr075": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr075",
+        "/home/khalid/work/codex-tasks/plan-packet-lr075-result.md",
+        "Reconcile shared purchase specs behind S05-AUDIT1/S06-RENEW1; recover exact owner coin-clawback policy before any coin mutation.",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr037": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr037",
+        "/home/khalid/work/codex-tasks/plan-packet-lr037-result.md",
+        "Owner: define attribution, qualification, rewards, limits and reversals before referral behavior",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr036": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr036",
+        "/home/khalid/work/codex-tasks/plan-packet-lr036-result.md",
+        "Reconcile existing B036-1 request with the six-file bounded-transition first slice; owner-only live tournament choices remain questions",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr033": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr033",
+        "/home/khalid/work/codex-tasks/plan-packet-lr033-result.md",
+        "supervisor admission after #1568 and clear overlap; owner questions affect later live integration",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr022": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr022",
+        "/home/khalid/work/codex-tasks/plan-packet-lr022-result.md",
+        "Supervisor reconcile historical S33 packets with this bounded first slice; owner questions apply only to later reserved scope.",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-impl-wd2-s2d": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "قرار مطلوب: plan-impl-wd2-s2d",
+        "/home/khalid/work/codex-tasks/plan-impl-wd2-s2d-result.md",
+        "Agree to raise tests/registries allowance from 200 to 300 changed lines, preserving exact four paths and total <=400, to complete mandatory guard evidence?",
+        "decision",
+        0
+      ]
+    },
+    "decision-impl-lr049-menu-shell-r2": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "قرار مطلوب: impl-lr049-menu-shell-r2",
+        "/home/khalid/work/codex-tasks/impl-lr049-menu-shell-r2-result.md",
+        "independent Claude exact-head review",
+        "decision",
+        0
+      ]
+    },
+    "result-verify-pr1664-regate": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "NEEDS-CLAUDE verify-pr1664-regate",
+        "NO",
+        "Claude: read /home/khalid/work/codex-tasks/verify-pr1664-regate-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "result-verify-c-pur0-pg18-sknana-r4": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "NEEDS-CLAUDE verify-c-pur0-pg18-sknana-r4",
+        "lane PASS/0 on exact bundle head; parent may consume receipt (no review requested)",
+        "Claude: read /home/khalid/work/codex-tasks/verify-c-pur0-pg18-sknana-r4-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "result-plan-packet-lr190a": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "NEEDS-CLAUDE plan-packet-lr190a",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6581661269",
+        "Claude: read /home/khalid/work/codex-tasks/plan-packet-lr190a-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "result-plan-packet-lr049-r2": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "NEEDS-CLAUDE plan-packet-lr049-r2",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6630548590",
+        "Claude: read /home/khalid/work/codex-tasks/plan-packet-lr049-r2-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "result-plan-packet-lr-123-01": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "NEEDS-CLAUDE plan-packet-lr-123-01",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6546578891",
+        "Claude: read /home/khalid/work/codex-tasks/plan-packet-lr-123-01-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "result-plan-impl-wd2-r3": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "NEEDS-CLAUDE plan-impl-wd2-r3",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6547229197",
+        "Claude: read /home/khalid/work/codex-tasks/plan-impl-wd2-r3-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "result-conductor-lr-185c": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "NEEDS-CLAUDE conductor-lr-185c",
+        "Restore original LR-185 task packet and preserved worktree/commit on this machine",
+        "Claude: read /home/khalid/work/codex-tasks/conductor-lr-185c-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "decision-verify-impl-wf-resolver-yaml-gate-sknana-r5": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: verify-impl-wf-resolver-yaml-gate-sknana-r5",
+        "/home/khalid/work/codex-tasks/verify-impl-wf-resolver-yaml-gate-sknana-r5-result.md",
+        "Supply an admitted localci execution path that waits synchronously without heavy.sh submit, then relaunch the single controlled qualification.",
+        "claude",
+        1
+      ]
+    },
+    "decision-verify-c-pur0-netns-sknana-r3": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: verify-c-pur0-netns-sknana-r3",
+        "/home/khalid/work/codex-tasks/verify-c-pur0-netns-sknana-r3-result.md",
+        "parent reports remaining verification infrastructure prerequisite to Claude",
+        "claude",
+        1
+      ]
+    },
+    "decision-v14-api-08b-projection": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: v14-api-08b-projection",
+        "/home/khalid/work/codex-tasks/v14-api-08b-projection-result.md",
+        "Accept documented pre-existing #1502/main conflicts with clean task-registry merges, or sync #1502 before resuming?",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-s32": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: plan-packet-s32",
+        "/home/khalid/work/codex-tasks/plan-packet-s32-result.md",
+        "Admit current-main S32-TEST-SPLIT continuation; S32-RATCHET-01 waits for its merged strict LOGIC=0 proof.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr094": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: plan-packet-lr094",
+        "/home/khalid/work/codex-tasks/plan-packet-lr094-result.md",
+        "Reconcile READY_AFTER dependency/split envelope; no implementation or red-gate waiver admitted.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr086": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: plan-packet-lr086",
+        "/home/khalid/work/codex-tasks/plan-packet-lr086-result.md",
+        "supervisor admission of five-path B086-P1; live controls wait for named prerequisites",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-b036-1": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: plan-packet-b036-1",
+        "/home/khalid/work/codex-tasks/plan-packet-b036-1-result.md",
+        "Approve bounded per-request receipt loading via a shared pure transition API while preserving full-history compatibility and indefinite durable replay?",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-arabic-rtl-verifier": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: plan-packet-arabic-rtl-verifier",
+        "/home/khalid/work/codex-tasks/plan-packet-arabic-rtl-verifier-result.md",
+        "Supply supported strict split proof and authoritative backlog row; merge split, then admit exact two-path repair after fresh counts.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-api12": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: plan-packet-api12",
+        "/home/khalid/work/codex-tasks/plan-packet-api12-result.md",
+        "WAIT for retained C-PUR0 and API11; supervisor to confirm consolidated first-slice admission on their merged handoff.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-api08b": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: plan-packet-api08b",
+        "/home/khalid/work/codex-tasks/plan-packet-api08b-result.md",
+        "Admit QAYD-DURABLE-DELIVERY-DESIGN; coordinate shared play/recovery design and separate exact-text adoption.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-impl-wd2-a0": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: plan-impl-wd2-a0",
+        "/home/khalid/work/codex-tasks/plan-impl-wd2-a0-result.md",
+        "Approve the three exact legal-consent verifier/test additions in the linked comment, or admit a separate reader prerequisite.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-design-c-sub1": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: plan-design-c-sub1",
+        "/home/khalid/work/codex-tasks/plan-design-c-sub1-result.md",
+        "Agree dormant codec first; retain API13/C-SUB1-LIVE delivery/recovery with LR-119 phase-wide durability prerequisite, separate measured admission.",
+        "claude",
+        1
+      ]
+    },
+    "decision-packet-wd2-s1pre-ui": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: packet-wd2-s1pre-ui",
+        "/home/khalid/work/codex-tasks/packet-wd2-s1pre-ui-result.md",
+        "Agree the two prerequisite packets; UI implementation waits for #1528 merge and clear overlap.",
+        "claude",
+        1
+      ]
+    },
+    "decision-packet-lib-pgsql-parser": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: packet-lib-pgsql-parser",
+        "/home/khalid/work/codex-tasks/packet-lib-pgsql-parser-result.md",
+        "implementation waits for #1514 and supply-chain/adapter admission conditions in packet",
+        "claude",
+        1
+      ]
+    },
+    "decision-m0038": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: m0038",
+        "/home/khalid/work/codex-tasks/m0038-result.md",
+        "authorize/track a behavior-identical split PR for the oversized integration test before the harness repair",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-zoho-vat-contract1-r5": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: impl-zoho-vat-contract1-r5",
+        "/home/khalid/work/codex-tasks/impl-zoho-vat-contract1-r5-result.md",
+        "Disposition/prerequisite for the verifier-target Git subprocess timeout; no further local retry is authorized by r5",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-rec-sec-phase-timing-r1": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: impl-rec-sec-phase-timing-r1",
+        "/home/khalid/work/codex-tasks/impl-rec-sec-phase-timing-r1-result.md",
+        "Confirm all 11 enumerated paths are admitted, or identify the excluded path and how ten paths satisfy the packet.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-nav-smooth-01-r3": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: impl-nav-smooth-01-r3",
+        "/home/khalid/work/codex-tasks/impl-nav-smooth-01-r3-result.md",
+        "Agree helper/test scope and resolve generated-file drift under C06 before continuing",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-nav-smooth-01": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: impl-nav-smooth-01",
+        "/home/khalid/work/codex-tasks/impl-nav-smooth-01-result.md",
+        "repair/adjudicate malformed-claim handling for c6594717984, then authorize continuation with raw overlap exit 0",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr220c-reveal-scene-partial-r6": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: impl-lr220c-reveal-scene-partial-r6",
+        "/home/khalid/work/codex-tasks/impl-lr220c-reveal-scene-partial-r6-result.md",
+        "Correct/adjudicate c6577183845 in approved overlap metadata; no bypass or scope expansion requested.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr220c-reveal-scene-partial-r5": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: impl-lr220c-reveal-scene-partial-r5",
+        "/home/khalid/work/codex-tasks/impl-lr220c-reveal-scene-partial-r5-result.md",
+        "Complete the governor sync verification, then relaunch retained candidate verification.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr210-p0-results-split-r3": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: impl-lr210-p0-results-split-r3",
+        "/home/khalid/work/codex-tasks/impl-lr210-p0-results-split-r3-result.md",
+        "Sequence verifier, tool-provenance and timeout prerequisites; determine valid R/H/S qualification, then dispatch a fresh-main continuation.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr196-terms-reaccept-storage": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: impl-lr196-terms-reaccept-storage",
+        "/home/khalid/work/codex-tasks/impl-lr196-terms-reaccept-storage-result.md",
+        "clear or retire conflicting claim comment 6603778325 for apps/api/src/db/AGENTS.md and apps/api/src/db/module.json",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr089-own1": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: impl-lr089-own1",
+        "/home/khalid/work/codex-tasks/impl-lr089-own1-result.md",
+        "Route the candidate qualification; after all-zero, resume the same branch to push ONE draft PR",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-c-sub1-dormant-codec-r2": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: impl-c-sub1-dormant-codec-r2",
+        "/home/khalid/work/codex-tasks/impl-c-sub1-dormant-codec-r2-result.md",
+        "Diagnose display-name-warmup.spec.ts 5000ms timeout in approved namespace lane before publication.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-autoreview-gate-evidence": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: impl-autoreview-gate-evidence",
+        "/home/khalid/work/codex-tasks/impl-autoreview-gate-evidence-result.md",
+        "Claude review and install",
+        "claude",
+        1
+      ]
+    },
+    "decision-fix-mobile0039-combined-r4": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: fix-mobile0039-combined-r4",
+        "/home/khalid/work/codex-tasks/fix-mobile0039-combined-r4-result.md",
+        "Restore candidate a715356d or provide its exact reachable ref so the retained branch can be resumed.",
+        "claude",
+        1
+      ]
+    },
+    "decision-fix-localci-sknana-runner-r2": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: fix-localci-sknana-runner-r2",
+        "/home/khalid/work/codex-tasks/fix-localci-sknana-runner-r2-result.md",
+        "Authorize a separate user-local PG18 extraction repair using signed noble liburing2 2.5-1build1, or explicitly authorize a different signed Ubuntu suite for 2.9-1.",
+        "claude",
+        1
+      ]
+    },
+    "decision-fix-localci-plan-installs-workers": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: fix-localci-plan-installs-workers",
+        "/home/khalid/work/codex-tasks/fix-localci-plan-installs-workers-result.md",
+        "Authorize lane_netns.py integration for pre-namespace creation/installation of the actual lane worktree and propagation of its install receipt, coordinated with the r3 admission follow-up.",
+        "claude",
+        1
+      ]
+    },
+    "decision-diag-sec04-t02-race4-causal": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: diag-sec04-t02-race4-causal",
+        "/home/khalid/work/codex-tasks/diag-sec04-t02-race4-causal-result.md",
+        "Continue controlled causal diagnosis; keep #1599 held until red-first repair and qualification.",
+        "claude",
+        1
+      ]
+    },
+    "decision-diag-registry-trace-timeout-sknana": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: diag-registry-trace-timeout-sknana",
+        "/home/khalid/work/codex-tasks/diag-registry-trace-timeout-sknana-result.md",
+        "authorize the <=400-line validation-scope prerequisite, then resume B1's required qualified verification?",
+        "claude",
+        1
+      ]
+    },
+    "decision-diag-move-identity-git-timeouts": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: diag-move-identity-git-timeouts",
+        "/home/khalid/work/codex-tasks/diag-move-identity-git-timeouts-result.md",
+        "provide reachable sknana access and an idle window to complete the requested A/B timing and identify any host-specific IO cause",
+        "claude",
+        1
+      ]
+    },
+    "decision-diag-ci-parity-main-sknana": {
+      "at": "2026-11-10T13:45:50Z",
+      "signature": [
+        "Claude decision: diag-ci-parity-main-sknana",
+        "/home/khalid/work/codex-tasks/diag-ci-parity-main-sknana-result.md",
+        "Admit the fixture cancellation-deadline and descendant-ownership root-fix packet below.",
+        "claude",
+        1
+      ]
+    },
+    "decision-port-aqar-autopilot-r9": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "قرار مطلوب: port-aqar-autopilot-r9",
+        "/home/khalid/work/codex-tasks/port-aqar-autopilot-r9-result.md",
+        "Claude review before installation on khalidWorks; owner approval remains required before cutover",
+        "decision",
+        0
+      ]
+    },
+    "decision-port-aqar-autopilot": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "قرار مطلوب: port-aqar-autopilot",
+        "/home/khalid/work/codex-tasks/port-aqar-autopilot-result.md",
+        "Claude review and owner decision before any host install or cutover",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr107": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr107",
+        "/home/khalid/work/codex-tasks/plan-packet-lr107-result.md",
+        "Supervisor packet admission; later owner clarification of seat invitation reservation and mixed-bot start timing if not covered by the approved design.",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr101": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr101",
+        "/home/khalid/work/codex-tasks/plan-packet-lr101-result.md",
+        "Agree LR101-PREP-DOC1; live work waits for LR-100 PASS/completion and owner-approved candidate/session.",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr093": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr093",
+        "/home/khalid/work/codex-tasks/plan-packet-lr093-result.md",
+        "agree LR093-CONTRACT1; reserve anonymous/reveal scope for owner before affected runtime",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr079": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr079",
+        "/home/khalid/work/codex-tasks/plan-packet-lr079-result.md",
+        "owner/accountant input contract before live integration; none for dormant band arithmetic",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr060": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr060",
+        "/home/khalid/work/codex-tasks/plan-packet-lr060-result.md",
+        "Supervisor admit impl-lr060-doc1; final submission awaits owner evidence and console choices",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr030": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr030",
+        "/home/khalid/work/codex-tasks/plan-packet-lr030-result.md",
+        "Agree CFG1 scope; reserve live scale/calendar/revision/activation choices for owner",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-arch-gate-typeerror": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-arch-gate-typeerror",
+        "/home/khalid/work/codex-tasks/plan-packet-arch-gate-typeerror-result.md",
+        "Reconcile bounded split/root repair with existing architecture prerequisites and assign one owner; route separate CI workflow packet.",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-impl-wd2-s3e": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "قرار مطلوب: plan-impl-wd2-s3e",
+        "/home/khalid/work/codex-tasks/plan-impl-wd2-s3e-result.md",
+        "May WD2-S3 proceed on its four-file scope with verify-mobile-env-config.mjs recorded PRE-EXISTING, leaving its fixture/verifier root repair to a separate task?",
+        "decision",
+        0
+      ]
+    },
+    "decision-impl-lr137-profile-read-move": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "قرار مطلوب: impl-lr137-profile-read-move",
+        "/home/khalid/work/codex-tasks/impl-lr137-profile-read-move-result.md",
+        "Owner prerequisite: merge the admitted architecture-gate A/B repair in #1527 c6579854235",
+        "decision",
+        0
+      ]
+    },
+    "decision-impl-lr130-prep-r2": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "قرار مطلوب: impl-lr130-prep-r2",
+        "/home/khalid/work/codex-tasks/impl-lr130-prep-r2-result.md",
+        "provide a clean isolated sknana checkout for the zero-write preflight; preserve existing owner changes",
+        "decision",
+        0
+      ]
+    },
+    "decision-codex-position-lr212": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "قرار مطلوب: codex-position-lr212",
+        "/home/khalid/work/codex-tasks/codex-position-lr212-result.md",
+        "Owner approval of 0/200/300, shared cap and precise streak/calendar/eligibility policy",
+        "decision",
+        0
+      ]
+    },
+    "decision-codex-position-lr164-lr200": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "قرار مطلوب: codex-position-lr164-lr200",
+        "/home/khalid/work/codex-tasks/codex-position-lr164-lr200-result.md",
+        "Reconcile independently; owner retains production/secrets, publication text changes, and rules-v1.4 activation",
+        "decision",
+        0
+      ]
+    },
+    "result-planws-e": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "NEEDS-CLAUDE planws-e",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6545204688",
+        "Claude: read /home/khalid/work/codex-tasks/planws-e-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "result-plan-packet-lr158": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "NEEDS-CLAUDE plan-packet-lr158",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6577758629",
+        "Claude: read /home/khalid/work/codex-tasks/plan-packet-lr158-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "result-plan-packet-c-bot0": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "NEEDS-CLAUDE plan-packet-c-bot0",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6546161725",
+        "Claude: read /home/khalid/work/codex-tasks/plan-packet-c-bot0-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "result-plan-packet-b029-1": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "NEEDS-CLAUDE plan-packet-b029-1",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6546425336",
+        "Claude: read /home/khalid/work/codex-tasks/plan-packet-b029-1-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "result-impl-lr026-s02-p1-r3": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "NEEDS-CLAUDE impl-lr026-s02-p1-r3",
+        "no",
+        "Claude: read /home/khalid/work/codex-tasks/impl-lr026-s02-p1-r3-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "decision-verify-c-pur0-pg18-sknana-r3": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: verify-c-pur0-pg18-sknana-r3",
+        "/home/khalid/work/codex-tasks/verify-c-pur0-pg18-sknana-r3-result.md",
+        "provide free 5432 on authorized verification host; existing service left untouched",
+        "claude",
+        1
+      ]
+    },
+    "decision-verify-c-pur0-netcaps-sknana-r3": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: verify-c-pur0-netcaps-sknana-r3",
+        "/home/khalid/work/codex-tasks/verify-c-pur0-netcaps-sknana-r3-result.md",
+        "parent reconciles concurrent attempt; no retry authorized here",
+        "claude",
+        1
+      ]
+    },
+    "decision-s-gw-spec-r3": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: s-gw-spec-r3",
+        "/home/khalid/work/codex-tasks/s-gw-spec-r3-result.md",
+        "repair or adjudicate the overlap observation ClaimParseError, then rerun admission checks",
+        "claude",
+        1
+      ]
+    },
+    "decision-review-pr1668-luna": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: review-pr1668-luna",
+        "/home/khalid/work/codex-tasks/review-pr1668-luna-result.md",
+        "Amend the admission artifact/timing and documentation-policy reference",
+        "claude",
+        1
+      ]
+    },
+    "decision-refresh-pr1558-r3": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: refresh-pr1558-r3",
+        "/home/khalid/work/codex-tasks/refresh-pr1558-r3-result.md",
+        "Resolve local Bash startup/process-test environment or rerun on a suitable host; then rerun light gate before pushing",
+        "claude",
+        1
+      ]
+    },
+    "decision-publish-impl-wf-resolver-yaml-r2": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: publish-impl-wf-resolver-yaml-r2",
+        "/home/khalid/work/codex-tasks/publish-impl-wf-resolver-yaml-r2-result.md",
+        "Diagnose the auth-session-retention lane failure and direct the next bounded exact-head verification/publication step.",
+        "claude",
+        1
+      ]
+    },
+    "decision-publish-impl-wf-resolver-yaml": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: publish-impl-wf-resolver-yaml",
+        "/home/khalid/work/codex-tasks/publish-impl-wf-resolver-yaml-result.md",
+        "Diagnose OTP and SEC-04 candidate/main outcome differences and decide the exact-head verification/publication route given the moving main.",
+        "claude",
+        1
+      ]
+    },
+    "decision-port-aqar-autopilot-r11": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: port-aqar-autopilot-r11",
+        "/home/khalid/work/codex-tasks/port-aqar-autopilot-r11-result.md",
+        "Claude review before any installation on khalidWorks; this result does not authorize live cutover.",
+        "claude",
+        1
+      ]
+    },
+    "decision-planws-ac": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: planws-ac",
+        "/home/khalid/work/codex-tasks/planws-ac-result.md",
+        "Q-PAR/Q-CIWIRE/Q-UP/Q-GEN/Q-TOUR/Q-REWARD/Q-GIFT/Q-MI; exact one-sentence questions in table",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-release-diff-roots": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: plan-release-diff-roots",
+        "/home/khalid/work/codex-tasks/plan-release-diff-roots-result.md",
+        "Agree classification/invocation contracts and select one existing feature prerequisite or real move/mobile task context.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-stab-s8b": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: plan-packet-stab-s8b",
+        "/home/khalid/work/codex-tasks/plan-packet-stab-s8b-result.md",
+        "Claude to sequence existing prerequisites and refresh exact S8B paths after their merged interfaces; no new blanket workflow approval needed.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-routes": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: plan-packet-routes",
+        "/home/khalid/work/codex-tasks/plan-packet-routes-result.md",
+        "Record dormant-preparation versus live-promotion sequencing and supply runtime interface receipts before a complete routes scope can be admitted.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr193": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: plan-packet-lr193",
+        "/home/khalid/work/codex-tasks/plan-packet-lr193-result.md",
+        "Approve the exact final Sawa/Qayd rules wording; agree the bounded extraction packet and shared durable runtime design.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr129": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: plan-packet-lr129",
+        "/home/khalid/work/codex-tasks/plan-packet-lr129-result.md",
+        "Should an invite initiated from an empty seat reserve/target that seat, or must the invitee always choose any seat still free at join time?",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr128": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: plan-packet-lr128",
+        "/home/khalid/work/codex-tasks/plan-packet-lr128-result.md",
+        "Reconcile the preserved auth-recovery deletion-spec hunks, then agree the refreshed BP-2 packet.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr090": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: plan-packet-lr090",
+        "/home/khalid/work/codex-tasks/plan-packet-lr090-result.md",
+        "Agree dormant LR090-PUB1 after overlap exits 0; live controls wait on named prerequisites",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr089": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: plan-packet-lr089",
+        "/home/khalid/work/codex-tasks/plan-packet-lr089-result.md",
+        "Admit START LR089-OWN1; retain named live-integration prerequisites",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr074": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: plan-packet-lr074",
+        "/home/khalid/work/codex-tasks/plan-packet-lr074-result.md",
+        "Agree S06-RENEW1 after S05-AUDIT1 merges; recover specific missing subscription-policy answers before live lifecycle work.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr045": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: plan-packet-lr045",
+        "/home/khalid/work/codex-tasks/plan-packet-lr045-result.md",
+        "admit dormant COMPOSE1; live chat waits on named integration prerequisites",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-c-three2": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: plan-packet-c-three2",
+        "/home/khalid/work/codex-tasks/plan-packet-c-three2-result.md",
+        "Record copy answer; admit model split before feature implementation.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-c-116-ui": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: plan-packet-c-116-ui",
+        "/home/khalid/work/codex-tasks/plan-packet-c-116-ui-result.md",
+        "Disposition fix1528f claim after #1528 merged; confirm speed/spectator-only scope or identify authoritative table-type prerequisite.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-api12-r2": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: plan-packet-api12-r2",
+        "/home/khalid/work/codex-tasks/plan-packet-api12-r2-result.md",
+        "Post the prepared single #1527 comment after the GitHub API remaining count is at least 1,000.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-api11-r2": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: plan-packet-api11-r2",
+        "/home/khalid/work/codex-tasks/plan-packet-api11-r2-result.md",
+        "WAIT for retained C-PUR0 prerequisites and path serialization; no game-rule decision needed for dormant preparation slice.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-api10": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: plan-packet-api10",
+        "/home/khalid/work/codex-tasks/plan-packet-api10-result.md",
+        "link API10 to shared starter and reconcile API06 durable writer/restore scope",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-impl-wd2-s0d": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: plan-impl-wd2-s0d",
+        "/home/khalid/work/codex-tasks/plan-impl-wd2-s0d-result.md",
+        "Authorize one controlled full-API rerun after prebuild and supply compliant localci receipt reuse/worker caps before delivery.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-impl-wd2-l1": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: plan-impl-wd2-l1",
+        "/home/khalid/work/codex-tasks/plan-impl-wd2-l1-result.md",
+        "Authorize restoring formatting-only generated localization drift after required Flutter invocations, or require a separate prerequisite first?",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-impl-wd2-h0b": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: plan-impl-wd2-h0b",
+        "/home/khalid/work/codex-tasks/plan-impl-wd2-h0b-result.md",
+        "Complete diag-l10n-drift prerequisite, then authorize resume/main integration of preserved WD2-H0 worktree.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-wd2-v0split": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: impl-wd2-v0split",
+        "/home/khalid/work/codex-tasks/impl-wd2-v0split-result.md",
+        "authorize sole stale baseline-entry deletion and strict source identity accounting separately from JSON",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-wd2-s1pre-ui": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: impl-wd2-s1pre-ui",
+        "/home/khalid/work/codex-tasks/impl-wd2-s1pre-ui-result.md",
+        "Serialize C-116-UI behind PR U and release/disposition its live mobile_create_table_view.dart claim so overlapcheck returns CLEAR.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-wd2-a0": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: impl-wd2-a0",
+        "/home/khalid/work/codex-tasks/impl-wd2-a0-result.md",
+        "Approve three legal-consent verifier/test paths for exact registration chrome extraction?",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-v14-api09c-01-r2": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: impl-v14-api09c-01-r2",
+        "/home/khalid/work/codex-tasks/impl-v14-api09c-01-r2-result.md",
+        "Resolve the different clone timeout and the missing merge-commit trailers under the no-history-rewrite rule.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-stab-split-r3": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: impl-stab-split-r3",
+        "/home/khalid/work/codex-tasks/impl-stab-split-r3-result.md",
+        "Compare passing main control with prior split ROOM_STOPPED receipt before authorizing continuation.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-nav-smooth-01-r2": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: impl-nav-smooth-01-r2",
+        "/home/khalid/work/codex-tasks/impl-nav-smooth-01-r2-result.md",
+        "admit separate prerequisite repairs for the RTL main-call matcher and historical match-history scope policy, then resume NAV-SMOOTH on green main",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr221bsawa": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: impl-lr221bsawa",
+        "/home/khalid/work/codex-tasks/impl-lr221bsawa-result.md",
+        "Approve discarding exact automatic localization formatting churn after wt.py mobile calls, or correct launcher.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr220bflow-prior": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: impl-lr220bflow-prior",
+        "/home/khalid/work/codex-tasks/impl-lr220bflow-prior-result.md",
+        "Approve refreshed LR220B base/verification budget and disposition four unrelated suite failures.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr090-pub1": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: impl-lr090-pub1",
+        "/home/khalid/work/codex-tasks/impl-lr090-pub1-result.md",
+        "Re-anchor module.json cap from stale 90->92 to current 94->96, retaining <=2 new entries and all other constraints",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr060-doc1": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: impl-lr060-doc1",
+        "/home/khalid/work/codex-tasks/impl-lr060-doc1-result.md",
+        "Correct/dispose malformed packet c6594717984, then resume this worktree with an all-zero overlap recheck before commit/push",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-b028-1-r4": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: impl-b028-1-r4",
+        "/home/khalid/work/codex-tasks/impl-b028-1-r4-result.md",
+        "Admit a prerequisite diagnosis + exact-head serialized qualification; diagnose the original three API timeouts / TypeScript child failure before any push?",
+        "claude",
+        1
+      ]
+    },
+    "decision-fix-verifier-baseline": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: fix-verifier-baseline",
+        "/home/khalid/work/codex-tasks/fix-verifier-baseline-result.md",
+        "approve the exact three-path extraction plan and split/repair sequencing in the linked comment",
+        "claude",
+        1
+      ]
+    },
+    "decision-diag-sec04-t02-race4-qualification-failure": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: diag-sec04-t02-race4-qualification-failure",
+        "/home/khalid/work/codex-tasks/diag-sec04-t02-race4-qualification-failure-result.md",
+        "Route bounded instrumented causal diagnosis; keep #1599 held until red-first repair and qualification.",
+        "claude",
+        1
+      ]
+    },
+    "decision-diag-heavy-lane-timeouts": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: diag-heavy-lane-timeouts",
+        "/home/khalid/work/codex-tasks/diag-heavy-lane-timeouts-result.md",
+        "Sequence the OTP repair and evidence-gathering follow-ups; no timeout widening.",
+        "claude",
+        1
+      ]
+    },
+    "decision-diag-a181-causal-capture-r2": {
+      "at": "2026-11-10T13:45:49Z",
+      "signature": [
+        "Claude decision: diag-a181-causal-capture-r2",
+        "/home/khalid/work/codex-tasks/diag-a181-causal-capture-r2-result.md",
+        "Provide STAB-compatible pinned-package provenance and private 5432 without violating unchanged-runner/userland constraints.",
+        "claude",
+        1
+      ]
+    },
+    "decision-port-aqar-autopilot-r6": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "قرار مطلوب: port-aqar-autopilot-r6",
+        "/home/khalid/work/codex-tasks/port-aqar-autopilot-r6-result.md",
+        "Claude review before installation on khalidWorks; owner approval remains required before cutover",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr196": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr196",
+        "/home/khalid/work/codex-tasks/plan-packet-lr196-result.md",
+        "admit dormant five-file storage slice; owner activation questions are listed in packet",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr195": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr195",
+        "/home/khalid/work/codex-tasks/plan-packet-lr195-result.md",
+        "Agree LR195-S1 packet; reserve project-specific proof semantics for owner if not already decided.",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr127c2": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr127c2",
+        "/home/khalid/work/codex-tasks/plan-packet-lr127c2-result.md",
+        "supervisor packet agreement for four-file runtime slice; no new owner decision for it",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr088": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr088",
+        "/home/khalid/work/codex-tasks/plan-packet-lr088-result.md",
+        "Agree or reject dormant LR088-B1; owner analytics privacy/retention input is needed before later collection, not B1.",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr084": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr084",
+        "/home/khalid/work/codex-tasks/plan-packet-lr084-result.md",
+        "Agree contract-only first slice; owner retains compensation instruments/limits/accounting",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr073": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr073",
+        "/home/khalid/work/codex-tasks/plan-packet-lr073-result.md",
+        "Agree the bounded S05-AUDIT1 packet and coordinate admission with LR044-MAP1; recover exact owner financial-policy records before monetary calculations.",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr062": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr062",
+        "/home/khalid/work/codex-tasks/plan-packet-lr062-result.md",
+        "Select LR062-PREP-01; later owner approval must identify candidate, staging execution and acceptance inputs.",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr061": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr061",
+        "/home/khalid/work/codex-tasks/plan-packet-lr061-result.md",
+        "supervisor admit impl-lr061-prep1; no owner execution requested",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr059": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr059",
+        "/home/khalid/work/codex-tasks/plan-packet-lr059-result.md",
+        "Admit START impl-lr059-prep-doc1; reserve live owner execution for the three named gates.",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr049": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr049",
+        "/home/khalid/work/codex-tasks/plan-packet-lr049-result.md",
+        "Owner selects first menu destinations and their navigation/back contract.",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr046": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr046",
+        "/home/khalid/work/codex-tasks/plan-packet-lr046-result.md",
+        "Admit START LR046-READMODEL1 four-file dormant mobile consumer; later live tournament rule contract remains owner-held",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr043": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr043",
+        "/home/khalid/work/codex-tasks/plan-packet-lr043-result.md",
+        "Admit START LR043-APP1; owner calendar/ladder/scale/revision decisions before activation",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr032": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr032",
+        "/home/khalid/work/codex-tasks/plan-packet-lr032-result.md",
+        "Supervisor admission of bounded reader; owner questions apply only to later live slices.",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr027": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr027",
+        "/home/khalid/work/codex-tasks/plan-packet-lr027-result.md",
+        "Admit S03-NAV1 after trusted session/grant prerequisites; owner chooses later hosting/transport/deployment",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-lr025": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr025",
+        "/home/khalid/work/codex-tasks/plan-packet-lr025-result.md",
+        "Admit the dormant first slice; resolve listed owner questions before dependent live authentication work",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-dart-analyzer-adoption": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-dart-analyzer-adoption",
+        "/home/khalid/work/codex-tasks/plan-packet-dart-analyzer-adoption-result.md",
+        "Agree analyzer 10.1.0 standalone tool/caps and proof contract; route separate CI workflow request to owner; retain integration serialization after #1500.",
+        "decision",
+        0
+      ]
+    },
+    "decision-plan-packet-admin-s02": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-admin-s02",
+        "/home/khalid/work/codex-tasks/plan-packet-admin-s02-result.md",
+        "Review staged proposal; owner supplies non-owner roles, action approval policy, audit retention and first-grant initialization; DB operations remain OWNER-HELD.",
+        "decision",
+        0
+      ]
+    },
+    "decision-impl-lr073-s05-audit1-r2": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "قرار مطلوب: impl-lr073-s05-audit1-r2",
+        "/home/khalid/work/codex-tasks/impl-lr073-s05-audit1-r2-result.md",
+        "Refresh AGENTS.md final cap 60→63 and module.json 95→97 for current-main registry growth?",
+        "decision",
+        0
+      ]
+    },
+    "decision-conductor-lr-165": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "قرار مطلوب: conductor-lr-165",
+        "/home/khalid/work/codex-tasks/conductor-lr-165-result.md",
+        "Confirm omission of auth/AGENTS.md from EXPECTED_FILES while retaining the AGENTS.md edit prohibition.",
+        "decision",
+        0
+      ]
+    },
+    "result-wavev14": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "NEEDS-CLAUDE wavev14",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544199547",
+        "Claude: read /home/khalid/work/codex-tasks/wavev14-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "result-verify-authrecov-first-sknana": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "NEEDS-CLAUDE verify-authrecov-first-sknana",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6600024366",
+        "Claude: read /home/khalid/work/codex-tasks/verify-authrecov-first-sknana-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "result-plan-packet-results-projection-coverage": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "NEEDS-CLAUDE plan-packet-results-projection-coverage",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6612217313",
+        "Claude: read /home/khalid/work/codex-tasks/plan-packet-results-projection-coverage-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "result-plan-packet-c-start0": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "NEEDS-CLAUDE plan-packet-c-start0",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6556994780",
+        "Claude: read /home/khalid/work/codex-tasks/plan-packet-c-start0-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "result-plan-packet-c-042-queue": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "NEEDS-CLAUDE plan-packet-c-042-queue",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6546609190",
+        "Claude: read /home/khalid/work/codex-tasks/plan-packet-c-042-queue-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "result-plan-packet-b034-1": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "NEEDS-CLAUDE plan-packet-b034-1",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6546386550",
+        "Claude: read /home/khalid/work/codex-tasks/plan-packet-b034-1-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "decision-verify-impl-wf-resolver-yaml-gate-sknana-r6": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: verify-impl-wf-resolver-yaml-gate-sknana-r6",
+        "/home/khalid/work/codex-tasks/verify-impl-wf-resolver-yaml-gate-sknana-r6-result.md",
+        "Diagnose the three lane failures and determine how the three non-main guard lanes can obtain required exact-head evidence before publication or review.",
+        "claude",
+        1
+      ]
+    },
+    "decision-verify-impl-wf-resolver-yaml-gate-sknana-r2": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: verify-impl-wf-resolver-yaml-gate-sknana-r2",
+        "/home/khalid/work/codex-tasks/verify-impl-wf-resolver-yaml-gate-sknana-r2-result.md",
+        "Accept coordinated r4, record khalidWorks sync and both R28 passes, then authorize a fresh verification attempt.",
+        "claude",
+        1
+      ]
+    },
+    "decision-verify-impl-wf-resolver-yaml-gate-sknana": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: verify-impl-wf-resolver-yaml-gate-sknana",
+        "/home/khalid/work/codex-tasks/verify-impl-wf-resolver-yaml-gate-sknana-result.md",
+        "Provide an admitted, independently verified installed localci path using wt.py install_worktree and --maxWorkers=2, preserving the one-full-API budget; then schedule the 13 selected lanes.",
+        "claude",
+        1
+      ]
+    },
+    "decision-s-prisma-spec-r6": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: s-prisma-spec-r6",
+        "/home/khalid/work/codex-tasks/s-prisma-spec-r6-result.md",
+        "Approve a supported move-aware spec diagnostic baseline method or checker extension for moving existing diagnostics between .spec.ts files.",
+        "claude",
+        1
+      ]
+    },
+    "decision-s-gw-spec-r8": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: s-gw-spec-r8",
+        "/home/khalid/work/codex-tasks/s-gw-spec-r8-result.md",
+        "Decide how shared fixture declarations can receive an accepted move-identity proof without weakening or bypassing the verifier.",
+        "claude",
+        1
+      ]
+    },
+    "decision-s-gw-spec-r7": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: s-gw-spec-r7",
+        "/home/khalid/work/codex-tasks/s-gw-spec-r7-result.md",
+        "reconcile the required overlap self-task code (r5 vs r7) with C25 publisher task-code validation, then republish/admit a packet whose overlap check is clear",
+        "claude",
+        1
+      ]
+    },
+    "decision-s-gw-spec-r5": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: s-gw-spec-r5",
+        "/home/khalid/work/codex-tasks/s-gw-spec-r5-result.md",
+        "reconcile support-file convention and exact baseline relocation with `typecheck:specs`'s `.spec.ts`-only path validation, without weakening checker logic",
+        "claude",
+        1
+      ]
+    },
+    "decision-s-gw-spec-r2": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: s-gw-spec-r2",
+        "/home/khalid/work/codex-tasks/s-gw-spec-r2-result.md",
+        "resolve or explicitly disposition the unparseable conflict packet before retrying overlapcheck",
+        "claude",
+        1
+      ]
+    },
+    "decision-publish-impl-007g-instr-sknana": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: publish-impl-007g-instr-sknana",
+        "/home/khalid/work/codex-tasks/publish-impl-007g-instr-sknana-result.md",
+        "how to obtain a valid passing npm run test:verifier-targets result on this exact candidate without repeating the completed 007G run",
+        "claude",
+        1
+      ]
+    },
+    "decision-port-aqar-autopilot-r13": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: port-aqar-autopilot-r13",
+        "/home/khalid/work/codex-tasks/port-aqar-autopilot-r13-result.md",
+        "Claude review before installation on khalidWorks; this result does not authorize live cutover.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-verifier-match-history-allowlist": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: plan-packet-verifier-match-history-allowlist",
+        "/home/khalid/work/codex-tasks/plan-packet-verifier-match-history-allowlist-result.md",
+        "admit explicit LR-137 slice policy prerequisite; no broad helper exemption",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-purchase-handler-split": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: plan-packet-purchase-handler-split",
+        "/home/khalid/work/codex-tasks/plan-packet-purchase-handler-split-result.md",
+        "Resume C-PUR0 on khalidWorks or transfer its exact candidate/receipts before implementation on sknana.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr166-r2": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: plan-packet-lr166-r2",
+        "/home/khalid/work/codex-tasks/plan-packet-lr166-r2-result.md",
+        "Supervisor admission of START LR166-PREP1, one new document capped at 180 physical lines",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr132": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: plan-packet-lr132",
+        "/home/khalid/work/codex-tasks/plan-packet-lr132-result.md",
+        "Supervisor admission and correction/retirement of c6576813132/c6577183845 before implementation",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr092": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: plan-packet-lr092",
+        "/home/khalid/work/codex-tasks/plan-packet-lr092-result.md",
+        "Admit independent LR092-DOC1; retain WAIT for full S34 prerequisites",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr085": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: plan-packet-lr085",
+        "/home/khalid/work/codex-tasks/plan-packet-lr085-result.md",
+        "Supervisor agreement/dispatch of S18-PREVIEW1; live controls retain LR-029 and separate activation prerequisites",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr050": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: plan-packet-lr050",
+        "/home/khalid/work/codex-tasks/plan-packet-lr050-result.md",
+        "Supervisor admission of one-file LR050-PREP-01 preparation packet",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr044": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: plan-packet-lr044",
+        "/home/khalid/work/codex-tasks/plan-packet-lr044-result.md",
+        "Admit LR044-MAP1; require current-base ledger control, separate root-fix if red; recover existing approved console mapping record for later activation",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr029": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: plan-packet-lr029",
+        "/home/khalid/work/codex-tasks/plan-packet-lr029-result.md",
+        "reconcile rollback-as-new-version versus existing previous-version reactivation before live rollback",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr028": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: plan-packet-lr028",
+        "/home/khalid/work/codex-tasks/plan-packet-lr028-result.md",
+        "Re-admit existing B028-1 scope and reconcile its recorded ledger baseline failure before implementation.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr019": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: plan-packet-lr019",
+        "/home/khalid/work/codex-tasks/plan-packet-lr019-result.md",
+        "Agree A-QA supported extraction layout and serialization with timing isolation.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-c-play0": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: plan-packet-c-play0",
+        "/home/khalid/work/codex-tasks/plan-packet-c-play0-result.md",
+        "Identify the exact existing PlayHandler methods to extract, or correct C-PLAY0 source/dependency; no Sawa/Akka transition exists there.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-api06": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: plan-packet-api06",
+        "/home/khalid/work/codex-tasks/plan-packet-api06-result.md",
+        "Claude must name the real extraction seam and exact Sawa durable writer/restore paths before implementation admission.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-impl-wd2-s4": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: plan-impl-wd2-s4",
+        "/home/khalid/work/codex-tasks/plan-impl-wd2-s4-result.md",
+        "Authorize restoring exact formatting-only generated localization drift after required wt.py Flutter runs within the original four-file scope, or require a separate generator-consistency prerequisite?",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-impl-wd2-s2": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: plan-impl-wd2-s2",
+        "/home/khalid/work/codex-tasks/plan-impl-wd2-s2-result.md",
+        "Approve discarding exact formatting-only generated l10n output after required Flutter commands while retaining four-file scope?",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-impl-wd2-s0": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: plan-impl-wd2-s0",
+        "/home/khalid/work/codex-tasks/plan-impl-wd2-s0-result.md",
+        "Approve scripts/file-size-budget.baseline.json solely to remove account_settings_page.dart's stale entry?",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-impl-wd2-g1": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: plan-impl-wd2-g1",
+        "/home/khalid/work/codex-tasks/plan-impl-wd2-g1-result.md",
+        "Authorize separate WD2-G1-V1 verifier prerequisite at the three proposed paths, preserving runtime wiring and negative controls?",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-impl-wd2-a1": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: plan-impl-wd2-a1",
+        "/home/khalid/work/codex-tasks/plan-impl-wd2-a1-result.md",
+        "May WD2-A1 restore automatic app_localizations.dart formatting drift to HEAD after each authorized Flutter run, exclude it from commits, and continue the original scope?",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-wf-split-p0-r5": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: impl-wf-split-p0-r5",
+        "/home/khalid/work/codex-tasks/impl-wf-split-p0-r5-result.md",
+        "Admit diagnosis of the all-lanes fixture/startup failure outside the eleven-path scope, then resume the preserved worktree.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-wd2-v0": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: impl-wd2-v0",
+        "/home/khalid/work/codex-tasks/impl-wd2-v0-result.md",
+        "Approve a behavior-identical split prerequisite with exact extracted paths before WD2-V0.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-wd2-s0": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: impl-wd2-s0",
+        "/home/khalid/work/codex-tasks/impl-wd2-s0-result.md",
+        "Authorize scripts/file-size-budget.baseline.json solely to remove the now-bounded account_settings_page.dart entry, overriding packet's no-baseline-edits constraint.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-v14api09bcore": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: impl-v14api09bcore",
+        "/home/khalid/work/codex-tasks/impl-v14api09bcore-result.md",
+        "Can Claude approve refreshing this packet to main 69b987ef7f6cbc8293e2e9ede8cfc0c5e75ef5f5 and authorize one additional final full API execution, retaining exactly the same four EXPECTED_FILES, before draft publication?",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-stab-timing-isolation-r3": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: impl-stab-timing-isolation-r3",
+        "/home/khalid/work/codex-tasks/impl-stab-timing-isolation-r3-result.md",
+        "Admit the packet's behavior-identical split prerequisite before the root repair, or separately provide a supported complete proof route for the required CJS input; no verifier or cap waiver.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-stab-timing-isolation-r2": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: impl-stab-timing-isolation-r2",
+        "/home/khalid/work/codex-tasks/impl-stab-timing-isolation-r2-result.md",
+        "Admit bounded lossless collector repair, then a fresh finite three-run sknana batch; no truncation, bound increase or gate waiver.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-sec04-t02-lifecycle-cleanup": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: impl-sec04-t02-lifecycle-cleanup",
+        "/home/khalid/work/codex-tasks/impl-sec04-t02-lifecycle-cleanup-result.md",
+        "Assign or approve a prerequisite route to root-cause the verifier-target test bundle hang before publication.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-sec04-t02-harness-race4": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: impl-sec04-t02-harness-race4",
+        "/home/khalid/work/codex-tasks/impl-sec04-t02-harness-race4-result.md",
+        "Admit diag-sec04-t02-race4-qualification-failure to capture the failing full-lane assertion and determine the root repair.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr220c-reveal-scene-partial-r8-prior-canonical": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: impl-lr220c-reveal-scene-partial-r8-prior-canonical",
+        "/home/khalid/work/codex-tasks/impl-lr220c-reveal-scene-partial-r8-prior-canonical-result.md",
+        "Correct/adjudicate c6577183845 in approved overlap metadata; no bypass or scope expansion requested.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr220a": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: impl-lr220a",
+        "/home/khalid/work/codex-tasks/impl-lr220a-result.md",
+        "Agree to add the four delivery render images to EXPECTED_FILES so the explicit BEFORE/AFTER requirement can be met.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr164-mail1-r2": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: impl-lr164-mail1-r2",
+        "/home/khalid/work/codex-tasks/impl-lr164-mail1-r2-result.md",
+        "Correct the match-history regression verification for this unrelated ten-path slice, or admit a prerequisite; current CLI rejects nine required paths.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr085-s18-preview1": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: impl-lr085-s18-preview1",
+        "/home/khalid/work/codex-tasks/impl-lr085-s18-preview1-result.md",
+        "wait for impl-room-create-serialization-retry to release/merge its claims on apps/api/src/game/AGENTS.md and module.json, then rerun overlapcheck",
+        "claude",
+        1
+      ]
+    },
+    "decision-fix-pr1661-auto-c0711e00": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: fix-pr1661-auto-c0711e00",
+        "/home/khalid/work/codex-tasks/fix-pr1661-auto-c0711e00-result.md",
+        "Claude confirmation of the two P2 evidence repairs before merge",
+        "claude",
+        1
+      ]
+    },
+    "decision-fix-pr1631-sql-quoting": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: fix-pr1631-sql-quoting",
+        "/home/khalid/work/codex-tasks/fix-pr1631-sql-quoting-result.md",
+        "fresh independent review of exact PR head; keep draft",
+        "claude",
+        1
+      ]
+    },
+    "decision-doc-brief-core-compress": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: doc-brief-core-compress",
+        "/home/khalid/work/codex-tasks/doc-brief-core-compress-result.md",
+        "Claude review and install candidate",
+        "claude",
+        1
+      ]
+    },
+    "decision-diag-otp-hook-timeout-sknana": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: diag-otp-hook-timeout-sknana",
+        "/home/khalid/work/codex-tasks/diag-otp-hook-timeout-sknana-result.md",
+        "Admit repository test fix with EXPECTED_FILES below; no runner fix indicated.",
+        "claude",
+        1
+      ]
+    },
+    "decision-diag-display-name-warmup-timeout": {
+      "at": "2026-11-10T13:45:48Z",
+      "signature": [
+        "Claude decision: diag-display-name-warmup-timeout",
+        "/home/khalid/work/codex-tasks/diag-display-name-warmup-timeout-result.md",
+        "Disposition of historical red; authorize bounded phase/scheduler capture if exact overrun attribution is required.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr064": {
+      "at": "2026-11-10T13:45:47Z",
+      "signature": [
+        "قرار مطلوب: plan-packet-lr064",
+        "/home/khalid/work/codex-tasks/plan-packet-lr064-result.md",
+        "supervisor admit LR064-PREP1; later operational inputs remain owner-held",
+        "decision",
+        0
+      ]
+    },
+    "decision-cleanup-hosts-sknana": {
+      "at": "2026-11-10T13:45:47Z",
+      "signature": [
+        "قرار مطلوب: cleanup-hosts-sknana",
+        "/home/khalid/work/codex-tasks/cleanup-hosts-sknana-result.md",
+        "Claude should decide whether to continue the six clean detached worktree checks after completing lsof/open-PR-head validation.",
+        "decision",
+        0
+      ]
+    },
+    "result-wavedesign2": {
+      "at": "2026-11-10T13:45:47Z",
+      "signature": [
+        "NEEDS-CLAUDE wavedesign2",
+        "https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-6544542005",
+        "Claude: read /home/khalid/work/codex-tasks/wavedesign2-result.md and record the disposition; relaunch only after agreement",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-stabp0b": {
+      "at": "2026-11-10T13:45:47Z",
+      "signature": [
+        "Claude decision: plan-packet-stabp0b",
+        "/home/khalid/work/codex-tasks/plan-packet-stabp0b-result.md",
+        "Agree bounded human-client slice; WAIT for STAB-P0A after timing-isolation/#1576 disposition.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-reconnect-privacy-scope": {
+      "at": "2026-11-10T13:45:47Z",
+      "signature": [
+        "Claude decision: plan-packet-reconnect-privacy-scope",
+        "/home/khalid/work/codex-tasks/plan-packet-reconnect-privacy-scope-result.md",
+        "Agree two-path repair; reconcile C-DEALR overlap and audit-owned CLI prerequisite without red-gate waiver.",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr199": {
+      "at": "2026-11-10T13:45:47Z",
+      "signature": [
+        "Claude decision: plan-packet-lr199",
+        "/home/khalid/work/codex-tasks/plan-packet-lr199-result.md",
+        "Should LR-199 close at the merged classifier and move provenance integration to a follow-up?",
+        "claude",
+        1
+      ]
+    },
+    "decision-plan-packet-lr083": {
+      "at": "2026-11-10T13:45:47Z",
+      "signature": [
+        "Claude decision: plan-packet-lr083",
+        "/home/khalid/work/codex-tasks/plan-packet-lr083-result.md",
+        "Agree S15-CONTRACT1; recover prior catalogue answers and residual promo policy before live redemption",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr164-mail1-r3": {
+      "at": "2026-11-10T13:45:47Z",
+      "signature": [
+        "Claude decision: impl-lr164-mail1-r3",
+        "/home/khalid/work/codex-tasks/impl-lr164-mail1-r3-result.md",
+        "Admit a correction to the backend match-history regression command or a separate prerequisite; #1598 repaired only the mobile verifier.",
+        "claude",
+        1
+      ]
+    },
+    "decision-impl-lr118-c0": {
+      "at": "2026-11-10T13:45:47Z",
+      "signature": [
+        "Claude decision: impl-lr118-c0",
+        "/home/khalid/work/codex-tasks/impl-lr118-c0-result.md",
+        "Claude: may the ranking-launch CLI verifier be marked not applicable to this three-path extraction while retaining its companion regression test?",
+        "claude",
+        1
+      ]
+    },
+    "decision-devlib-pos": {
+      "at": "2026-11-10T13:45:47Z",
+      "signature": [
+        "Claude decision: devlib-pos",
+        "/home/khalid/work/codex-tasks/devlib-pos-result.md",
+        "select bounded pilots after independent positions are fixed; no implementation authorized here",
+        "claude",
+        1
+      ]
+    },
+    "owner-CIWIRE": {
+      "at": "2026-11-10T13:45:37Z",
+      "signature": [
+        "قرار مطلوب: CIWIRE",
+        "الخطة تسجل قرارًا أو صلاحية محجوزة؛ لا إطلاق تلقائي.",
+        "المالك: هل تعتمد تعديل workflow الحوكمة لإضافة الفحوص الثلاثة المحددة في صف CIWIRE؟",
+        "decision",
+        0
+      ]
+    },
+    "pr-1708": {
+      "at": "2026-11-10T13:45:37Z",
+      "signature": [
+        "#1708 DRAFT_NEEDS_REVIEW",
+        "head 34cc07463776; bot=findings; open non-deferred threads=2; required checks missing=11",
+        "Claude: independently review full current head 34cc0746377635d7ad4956406b71ce93ace9a7ac of PR #1708 and publish its exact-head verdict",
+        "claude",
+        1
+      ]
+    },
+    "pr-1706": {
+      "at": "2026-11-10T13:45:37Z",
+      "signature": [
+        "#1706 DRAFT_NEEDS_REVIEW",
+        "head c62ff6bfd3df; bot=missing; open non-deferred threads=0; required checks missing=11",
+        "Claude: independently review full current head c62ff6bfd3dffe79516455b0729e60bc2e7dafdf of PR #1706 and publish its exact-head verdict",
+        "claude",
+        1
+      ]
+    },
+    "owner-LR-200": {
+      "at": "2026-11-10T13:45:37Z",
+      "signature": [
+        "بند محجوز للمالك: LR-200",
+        "الخطة تسجل قرارًا أو صلاحية محجوزة؛ لا إطلاق تلقائي.",
+        "المالك: عمليات ترحيل BP-2 واختبار الحذف على PostgreSQL المؤقت محجوزة للمالك؛ الملف السلوكي والنشر الإنتاجي لم يكتملَا.",
+        "reserved",
+        3
+      ]
+    },
+    "owner-LR-184": {
+      "at": "2026-11-10T13:45:37Z",
+      "signature": [
+        "بند محجوز للمالك: LR-184",
+        "الخطة تسجل قرارًا أو صلاحية محجوزة؛ لا إطلاق تلقائي.",
+        "المالك: حدد سقف اتصالات PostgreSQL وهامش النسخ بحسب مزود الخدمة وبيئة Railway؛ لا يُفحص اتصال إنتاجي.",
+        "reserved",
+        3
+      ]
+    },
+    "owner-LR-183": {
+      "at": "2026-11-10T13:45:37Z",
+      "signature": [
+        "بند محجوز للمالك: LR-183",
+        "الخطة تسجل قرارًا أو صلاحية محجوزة؛ لا إطلاق تلقائي.",
+        "المالك: ضبط الإيقاف المتدرج على Railway وجمع إثبات staging محجوزان للمالك بعد LR-063.",
+        "reserved",
+        3
+      ]
+    },
+    "owner-LR-182": {
+      "at": "2026-11-10T13:45:37Z",
+      "signature": [
+        "بند محجوز للمالك: LR-182",
+        "الخطة تسجل قرارًا أو صلاحية محجوزة؛ لا إطلاق تلقائي.",
+        "المالك: تدوير مفاتيح JWT والاستجابة للاختراق والأسرار الإنتاجية محجوزة للمالك ضمن خطة LR-063.",
+        "reserved",
+        3
+      ]
+    },
+    "owner-LR-166": {
+      "at": "2026-11-10T13:45:37Z",
+      "signature": [
+        "بند محجوز للمالك: LR-166",
+        "الخطة تسجل قرارًا أو صلاحية محجوزة؛ لا إطلاق تلقائي.",
+        "المالك: تنفيذ ترحيلات قاعدة الإنتاج واستخدام بياناتها محجوز للمالك بعد إثبات فحص ما قبل النشر.",
+        "reserved",
+        3
+      ]
+    },
+    "owner-LR-164": {
+      "at": "2026-11-10T13:45:37Z",
+      "signature": [
+        "بند محجوز للمالك: LR-164",
+        "الخطة تسجل قرارًا أو صلاحية محجوزة؛ لا إطلاق تلقائي.",
+        "المالك: إعداد حساب مزود البريد وبيانات الإرسال الحقيقية محجوز للمالك؛ أساس الاسترداد البرمجي مدمج.",
+        "reserved",
+        3
+      ]
+    },
+    "owner-LR-133": {
+      "at": "2026-11-10T13:45:37Z",
+      "signature": [
+        "بند محجوز للمالك: LR-133",
+        "الخطة تسجل قرارًا أو صلاحية محجوزة؛ لا إطلاق تلقائي.",
+        "المالك: إعداد Firebase الأصلي وأسراره وإثبات وصول تقارير الأعطال محجوز للمالك؛ اختيار Crashlytics محسوم.",
+        "reserved",
+        3
+      ]
+    },
+    "owner-LR-102": {
+      "at": "2026-11-10T13:45:37Z",
+      "signature": [
+        "بند محجوز للمالك: LR-102",
+        "الخطة تسجل قرارًا أو صلاحية محجوزة؛ لا إطلاق تلقائي.",
+        "المالك: عهدة مفاتيح التوقيع وحسابات Apple/TestFlight وAndroid محجوزة للمالك؛ وجود workflow لا يمنح وصولًا.",
+        "reserved",
+        3
+      ]
+    },
+    "owner-LR-065": {
+      "at": "2026-11-10T13:45:37Z",
+      "signature": [
+        "بند محجوز للمالك: LR-065",
+        "الخطة تسجل قرارًا أو صلاحية محجوزة؛ لا إطلاق تلقائي.",
+        "المالك: التوقيع وحسابات المتاجر وTestFlight وقبول اللعب الإنتاجي محجوزة للمالك مع إثبات الإصدار المحدد.",
+        "reserved",
+        3
+      ]
+    },
+    "owner-LR-064": {
+      "at": "2026-11-10T13:45:37Z",
+      "signature": [
+        "بند محجوز للمالك: LR-064",
+        "الخطة تسجل قرارًا أو صلاحية محجوزة؛ لا إطلاق تلقائي.",
+        "المالك: إعداد النسخ الاحتياطي ومفاتيح B2/Railway والنسخة المنفصلة وتجربة الاستعادة محجوز لتنفيذ المالك.",
+        "reserved",
+        3
+      ]
+    },
+    "owner-LR-063": {
+      "at": "2026-11-10T13:45:37Z",
+      "signature": [
+        "بند محجوز للمالك: LR-063",
+        "الخطة تسجل قرارًا أو صلاحية محجوزة؛ لا إطلاق تلقائي.",
+        "المالك: إنشاء بيئة الإنتاج وRailway وبياناتها والنشر محجوز للمالك بعد اعتماد حزمة GO الخاصة بـLR-106.",
+        "reserved",
+        3
+      ]
+    },
+    "owner-LR-061": {
+      "at": "2026-11-10T13:45:37Z",
+      "signature": [
+        "بند محجوز للمالك: LR-061",
+        "الخطة تسجل قرارًا أو صلاحية محجوزة؛ لا إطلاق تلقائي.",
+        "المالك: نشر الخصوصية باللغتين على الموقع الإنتاجي والتحقق من طرحها محجوز للمالك؛ دمج الكود لا يثبت النشر.",
+        "reserved",
+        3
+      ]
+    },
+    "owner-LR-059": {
+      "at": "2026-11-10T13:45:37Z",
+      "signature": [
+        "بند محجوز للمالك: LR-059",
+        "الخطة تسجل قرارًا أو صلاحية محجوزة؛ لا إطلاق تلقائي.",
+        "المالك: حسابات المطورين ومعرّفات المنتجات وبيانات الدخول واختبارات الشراء والاسترداد في sandbox محجوزة لتنفيذ المالك.",
+        "reserved",
+        3
+      ]
+    }
+  },
+  "supervise_heads": {
+    "1709": {
+      "head": "3145d012",
+      "draft": true
+    },
+    "1708": {
+      "head": "34cc0746",
+      "draft": true
+    },
+    "1706": {
+      "head": "c62ff6bf",
+      "draft": true
+    }
+  },
+  "metrics": {
+    "today": 11,
+    "hour": 1,
+    "rolling_hour": 1,
+    "target": 5,
+    "at": "2026-11-10T13:59:44Z",
+    "local_date": "2026-11-10"
+  },
+  "bot_requests": {
+    "1506:225a4a9cdee44e4347fa5a25afa526b388519506": {
+      "count": 1,
+      "at": "2026-10-31T01:32:48Z",
+      "outcome": "posted"
+    },
+    "1565:44af8f06ac808e4416f47d304cfa2fe45996a191": {
+      "count": 1,
+      "at": "2026-11-02T13:28:33Z",
+      "outcome": "posted"
+    },
+    "1582:78beda343045bca82a6760cd5034059170fb93eb": {
+      "count": 1,
+      "at": "2026-11-03T02:33:55Z",
+      "outcome": "posted"
+    },
+    "1594:f660f61a8dbeb5bab47d7d6e1e43f4a939e7b1e3": {
+      "count": 1,
+      "at": "2026-11-03T03:58:55Z",
+      "outcome": "posted"
+    },
+    "1592:c43d2c61cbaec1a478cf2b964a3c178d955ccecb": {
+      "count": 1,
+      "at": "2026-11-03T03:58:55Z",
+      "outcome": "posted"
+    },
+    "1612:4d4f4f98d8f369df2599fd4ad5491687acbd27e5": {
+      "count": 1,
+      "at": "2026-11-03T16:01:55Z",
+      "outcome": "posted"
+    },
+    "1611:e377ea8ddb9b2c4f2936766271082182b2cc0380": {
+      "count": 1,
+      "at": "2026-11-03T16:01:55Z",
+      "outcome": "posted"
+    },
+    "1613:51cd5c5ae074c19a2eced3fa078dce3531ad48fc": {
+      "count": 1,
+      "at": "2026-11-03T16:26:55Z",
+      "outcome": "posted"
+    },
+    "1617:2aed8ecfd25c33cd3854cc5ead1048bd1109d7c4": {
+      "count": 1,
+      "at": "2026-11-03T16:56:55Z",
+      "outcome": "posted"
+    },
+    "1616:4a1efce47c039f970c66da3e11fdd235c189e97e": {
+      "count": 1,
+      "at": "2026-11-03T16:56:55Z",
+      "outcome": "posted"
+    },
+    "1620:f5ff813cbe8d3af3efff572665014ce0414993f5": {
+      "count": 1,
+      "at": "2026-11-03T18:16:55Z",
+      "outcome": "posted"
+    },
+    "1622:a7cefc80446d8f29305eeec64efebd5c93800818": {
+      "count": 1,
+      "at": "2026-11-03T18:36:55Z",
+      "outcome": "posted"
+    },
+    "1621:7ed53c4c7cbbe412e28300fa8692e383371abdac": {
+      "count": 1,
+      "at": "2026-11-03T18:36:55Z",
+      "outcome": "posted"
+    },
+    "1623:56bfc22158d3710fe11e94e7c61fcb707876602b": {
+      "count": 1,
+      "at": "2026-11-03T19:06:55Z",
+      "outcome": "posted"
+    },
+    "1624:39dee190b3762308c6c4053c97ace0751cde8923": {
+      "count": 1,
+      "at": "2026-11-03T19:11:55Z",
+      "outcome": "posted"
+    }
+  }
+}

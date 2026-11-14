@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "versions": [
+    {
+      "label": "async-lost-fix 2026-11-02 verified by Claude c6586843683",
+      "tool_versions": {
+        "heavy.sh": "95fe6240329035840a6d225f22635d8c104e308380fbcf6733f3ea350dc7bcd1",
+        "heavy_run.py": "cd57cea0090cb175cc869be5a9990c17ff002dd8fd1618a329ee85a75ad0b858",
+        "heavy_slots.py": "08cfc894e05ee7581af759841d14209d50c0cf4a3d4991c1f99b350e515cf12d",
+        "heavy_receipts.py": "61a775e2a1249c713adf7d4855117ec264aaa496d79dbc3d4469728a78b735ef"
+      }
+    },
+    {
+      "label": "receipt-toolhash-fix 2026-11-02T20:45Z verified by Claude (80 heavy tests OK, prove_r6 claude-verify3 OK, bash -n OK)",
+      "tool_versions": {
+        "heavy.sh": "95fe6240329035840a6d225f22635d8c104e308380fbcf6733f3ea350dc7bcd1",
+        "heavy_run.py": "91f675f52e86eca42195b466022790c1c797779b5a9e837a9c5025f0f453e578",
+        "heavy_slots.py": "08cfc894e05ee7581af759841d14209d50c0cf4a3d4991c1f99b350e515cf12d",
+        "heavy_receipts.py": "fd122604e371ce4213395e26d81aa4c84f59e999a216d303d7af70a61177a8af"
+      }
+    },
+    {
+      "label": "loadgov-stop-provenance 2026-11-03 independent Claude review PASS c6604839771 (8/8 mutations, devtools 369/369, localci 88/88)",
+      "tool_versions": {
+        "heavy.sh": "95fe6240329035840a6d225f22635d8c104e308380fbcf6733f3ea350dc7bcd1",
+        "heavy_run.py": "91f675f52e86eca42195b466022790c1c797779b5a9e837a9c5025f0f453e578",
+        "heavy_slots.py": "08cfc894e05ee7581af759841d14209d50c0cf4a3d4991c1f99b350e515cf12d",
+        "heavy_receipts.py": "168f2d3c7ef3cd83c76c6ba54527ce0c1fbe0a4a09f4199caf4ce11661d76e62"
+      }
+    }
+  ]
+}

@@ -1,0 +1,776 @@
+{
+  "version": 1,
+  "slices": {
+    "C-PUR0": {
+      "packet": {
+        "task": "plan-packet-c-pur0",
+        "machine": "khalidWorks",
+        "paths": [
+          "apps/api/src/game/phases/purchase.handler.ts"
+        ],
+        "at": "2026-10-31T16:28:45Z",
+        "outcome": "queued",
+        "sha256": "14e8c54db3678fb5d2c16e6e4f8c185a4024796a83c91c9ee10626044e27d979"
+      },
+      "implementation": {
+        "task": "plan-impl-c-pur0",
+        "machine": "khalidWorks",
+        "paths": [
+          "apps/api/src/game/AGENTS.md",
+          "apps/api/src/game/phases/purchase-runtime-v14.ts",
+          "apps/api/src/game/phases/purchase.handler.ts",
+          "docs/architecture/C_PUR0_MOVE_MAP.json",
+          "scripts/verifiers/purchase-runtime-boundary-policy.mjs",
+          "scripts/verify-authoritative-room-action-boundary.mjs",
+          "scripts/verify-authoritative-room-action-boundary.purchase-runtime.test.mjs",
+          "scripts/verify-authoritative-room-action-boundary.test.mjs"
+        ],
+        "at": "2026-10-31T21:03:13Z",
+        "outcome": "queued",
+        "sha256": "2ee8337b3ef8ab0abb91358163c7b6474fa1d684c27b968f1bccd2c1b2d533e2"
+      }
+    },
+    "C-PLAY0": {
+      "packet": {
+        "task": "plan-packet-c-play0",
+        "machine": "sknana",
+        "paths": [
+          "apps/api/src/game/phases/play.handler.ts"
+        ],
+        "at": "2026-10-31T16:28:45Z",
+        "outcome": "queued",
+        "sha256": "7609b26641fcfcef422d7638ba36e91d5706026227a351928e816b883946d09b"
+      }
+    },
+    "C-MATCH0": {
+      "packet": {
+        "task": "plan-packet-c-match0",
+        "machine": "khalidWorks",
+        "paths": [
+          "apps/api/src/game/phases/match-progression.handler.ts"
+        ],
+        "at": "2026-10-31T16:30:38Z",
+        "outcome": "queued",
+        "sha256": "2f5d3a05085e54e33c396542a78efcbb0067525035082c3aae2bcf5bdca05907"
+      }
+    },
+    "C-BOT0": {
+      "packet": {
+        "task": "plan-packet-c-bot0",
+        "machine": "sknana",
+        "paths": [
+          "apps/api/src/game/bot-opponent.service.ts"
+        ],
+        "at": "2026-10-31T16:30:38Z",
+        "outcome": "queued",
+        "sha256": "c34757e015aa79692487006adaa9953ea2eab2388d5882d6511cbc3fedb44b63"
+      },
+      "implementation": {
+        "task": "plan-impl-c-bot0",
+        "machine": "khalidWorks",
+        "paths": [
+          "apps/api/src/game/AGENTS.md",
+          "apps/api/src/game/bot-opponent.service.ts",
+          "apps/api/src/game/bot-public-policy-v14.ts"
+        ],
+        "at": "2026-10-31T22:26:50Z",
+        "outcome": "queued",
+        "sha256": "cddc162e2fadd0c0be6cb18a9ed9a2a9b2d6f440715cee16f8ebf2a1f06ba898"
+      }
+    },
+    "C-PGEN": {
+      "packet": {
+        "task": "plan-packet-c-pgen",
+        "machine": "khalidWorks",
+        "paths": [
+          "packages/game-protocol/generated",
+          "scripts/game-protocol"
+        ],
+        "at": "2026-10-31T16:34:21Z",
+        "outcome": "queued",
+        "sha256": "a1efaf4faf6d5da3c66c6d6c68ec48b66c56fa87d769e9768fe6870d9bda049e"
+      },
+      "implementation": {
+        "task": "plan-impl-c-pgen",
+        "machine": "sknana",
+        "paths": [
+          "packages/game-protocol/AGENTS.md",
+          "scripts/game-protocol-contract-dart.mjs",
+          "scripts/game-protocol-contract-families.test.mjs",
+          "scripts/generate-game-protocol-contract-index.mjs",
+          "scripts/generate-game-protocol-contract.mjs"
+        ],
+        "at": "2026-10-31T16:55:42Z",
+        "outcome": "queued",
+        "sha256": "bd29e5a4b037b797459fc020bc26069a317da9d456044e90b27d17876b149fa6"
+      }
+    },
+    "WD2-V0": {
+      "implementation": {
+        "task": "plan-impl-wd2-v0",
+        "machine": "sknana",
+        "paths": [
+          "scripts/verify-mobile-arabic-rtl-product.mjs",
+          "scripts/verify-mobile-arabic-rtl-product.test.mjs"
+        ],
+        "at": "2026-10-31T16:34:21Z",
+        "outcome": "queued",
+        "sha256": "d84ffef0713619eddd69af3b5a999439a9c52e2a4cb6cef1c41af01fd8baa431"
+      }
+    },
+    "A-SS": {
+      "implementation": {
+        "task": "plan-impl-a-ss",
+        "machine": "khalidWorks",
+        "paths": [
+          "scripts/verify-sec04-private-delivery-boundary.classification.test.mjs",
+          "scripts/verify-sec04-private-delivery-boundary.mjs",
+          "scripts/verify-sec04-private-delivery-boundary.test.mjs"
+        ],
+        "at": "2026-10-31T16:39:50Z",
+        "outcome": "queued",
+        "sha256": "45e2b12d33277b64562ce14d3547c7b5b90fea0496ffb18b6fe4b0daeac331b7"
+      }
+    },
+    "WD2-H0": {
+      "implementation": {
+        "task": "plan-impl-wd2-h0",
+        "machine": "sknana",
+        "paths": [
+          "apps/mobile/lib/home/AGENTS.md",
+          "apps/mobile/lib/home/mobile_home_cards.dart",
+          "apps/mobile/lib/home/mobile_home_navigation.dart",
+          "apps/mobile/lib/home/mobile_home_page.dart",
+          "apps/mobile/lib/home/module.json",
+          "apps/mobile/test/home/mobile_home_page_test.dart",
+          "scripts/launch-placeholders.allowlist.json",
+          "scripts/verify-no-launch-placeholders.test.mjs"
+        ],
+        "at": "2026-10-31T16:39:50Z",
+        "outcome": "queued",
+        "sha256": "4a84623540af63f6e26563c8600444acc75a27c7219d848550d48d388ff191c6"
+      }
+    },
+    "WD2-A0": {
+      "implementation": {
+        "task": "plan-impl-wd2-a0",
+        "machine": "sknana",
+        "paths": [
+          "apps/mobile/lib/auth/AGENTS.md",
+          "apps/mobile/lib/auth/module.json",
+          "apps/mobile/lib/auth/ui/email_password_registration_chrome.dart",
+          "apps/mobile/lib/auth/ui/email_password_registration_page.dart",
+          "apps/mobile/test/auth/ui/email_password_registration_page_test.dart"
+        ],
+        "at": "2026-10-31T16:43:54Z",
+        "outcome": "queued",
+        "sha256": "75d1443296a18bbed6fcf9232a4eaa666c6a4e25944aa67e5ab7460998aba6f8"
+      }
+    },
+    "B025-1": {
+      "packet": {
+        "task": "plan-packet-b025-1",
+        "machine": "khalidWorks",
+        "paths": [
+          "apps/api/prisma/admin-session.prisma",
+          "apps/api/src/platform/admin/admin-session.ts"
+        ],
+        "at": "2026-10-31T16:48:00Z",
+        "outcome": "queued",
+        "sha256": "1130366f02313239f003f50c9a116464dfc0703efea24edbdcb7355dc4ac9cb9"
+      }
+    },
+    "B028-1": {
+      "packet": {
+        "task": "plan-packet-b028-1",
+        "machine": "sknana",
+        "paths": [
+          "apps/api/prisma/store-notification.prisma",
+          "apps/api/src/platform/launch/purchases/store-notification-inbox.ts"
+        ],
+        "at": "2026-10-31T16:48:00Z",
+        "outcome": "queued",
+        "sha256": "f1696005d00f5dd8ec64ee5db167eccfa4dbfa0647012fdc160ae5e4c3708717"
+      }
+    },
+    "B034-1": {
+      "packet": {
+        "task": "plan-packet-b034-1",
+        "machine": "sknana",
+        "paths": [
+          "apps/api/src/platform/launch/rooms/admin-room-projection.ts"
+        ],
+        "at": "2026-10-31T16:50:07Z",
+        "outcome": "queued",
+        "sha256": "0f24f12640485238cb4e819af32cfc2d4b3453662f6febf883e07ef31fed8c28"
+      },
+      "implementation": {
+        "task": "plan-impl-b034-1",
+        "machine": "sknana",
+        "paths": [
+          "apps/api/src/platform/AGENTS.md",
+          "apps/api/src/platform/launch/rooms/README.md",
+          "apps/api/src/platform/launch/rooms/admin-room-projection.spec.ts",
+          "apps/api/src/platform/launch/rooms/admin-room-projection.ts",
+          "apps/api/src/platform/module.json"
+        ],
+        "at": "2026-11-04T16:34:40Z",
+        "outcome": "queued",
+        "sha256": "4e645774563f6affbaecdbbdccc16bfef9e3a9a7711f3ddeecc576fd1d342517"
+      }
+    },
+    "B029-1": {
+      "packet": {
+        "task": "plan-packet-b029-1",
+        "machine": "sknana",
+        "paths": [
+          "apps/api/prisma/rules-publication.prisma",
+          "apps/api/src/game/rules-publication/rules-publication-prisma.ts"
+        ],
+        "at": "2026-10-31T16:53:56Z",
+        "outcome": "queued",
+        "sha256": "2cd7bd085a28378938e8e07071e41aaff539923045f46548e4685da3c7b670cd"
+      },
+      "implementation": {
+        "task": "plan-impl-b029-1",
+        "machine": "sknana",
+        "paths": [
+          "apps/api/prisma/migrations/20261031170000_rules_publication/migration.sql",
+          "apps/api/prisma/rules-publication.prisma",
+          "apps/api/src/game/AGENTS.md",
+          "apps/api/src/game/module.json",
+          "apps/api/src/game/rules-publication/rules-publication-prisma.real-postgres.spec.ts",
+          "apps/api/src/game/rules-publication/rules-publication-prisma.ts"
+        ],
+        "at": "2026-11-01T14:16:37Z",
+        "outcome": "queued",
+        "sha256": "870da5408a6eb42f2bc635033ddba98b93d99d91c4e5acb115bbbbf2b810aa14"
+      }
+    },
+    "B036-1": {
+      "packet": {
+        "task": "plan-packet-b036-1",
+        "machine": "sknana",
+        "paths": [
+          "apps/api/prisma/tournament-admin.prisma",
+          "apps/api/src/platform/launch/tournaments/tournament-admin-prisma.ts"
+        ],
+        "at": "2026-10-31T16:59:40Z",
+        "outcome": "queued",
+        "sha256": "431bc83956f1b72af04afb3d9e5c73901484a7e1e74d98de9029835946247a82"
+      }
+    },
+    "E064a": {
+      "packet": {
+        "task": "plan-packet-e064a",
+        "machine": "sknana",
+        "paths": [
+          "docs/operations/BACKUP_RESTORE_DRILL_PLAN.md"
+        ],
+        "at": "2026-10-31T17:03:47Z",
+        "outcome": "queued",
+        "sha256": "b454472c65cb6f16ebb4cf151672254e87dcb3d2a081f28bed118afa85c0b61a"
+      },
+      "implementation": {
+        "task": "plan-impl-e064a",
+        "machine": "sknana",
+        "paths": [
+          "docs/operations/BACKUP_RESTORE_DRILL_PLAN.md",
+          "docs/operations/MONITORING_ALERTING_READINESS.md",
+          "docs/operations/RESTORE_MONITOR_001_PREP.md"
+        ],
+        "at": "2026-10-31T17:09:42Z",
+        "outcome": "queued",
+        "sha256": "f60edc53f1db48d4076da43c74b07b0b33304dee4f046367eff99c8ab2c85e53"
+      }
+    },
+    "LR-123-01": {
+      "packet": {
+        "task": "plan-packet-lr-123-01",
+        "machine": "sknana",
+        "paths": [
+          "apps/api/src/platform/persistence/game-identity.ts"
+        ],
+        "at": "2026-10-31T17:05:48Z",
+        "outcome": "queued",
+        "sha256": "56f9dc39b350ef0046d6156a201bb0ae067e84ef21c033edfab26afe93bec274"
+      },
+      "implementation": {
+        "task": "plan-impl-lr-123-01",
+        "machine": "sknana",
+        "paths": [
+          "apps/api/src/platform/AGENTS.md",
+          "apps/api/src/platform/module.json",
+          "apps/api/src/platform/persistence/game-identity.spec.ts",
+          "apps/api/src/platform/persistence/game-identity.ts"
+        ],
+        "at": "2026-11-04T16:36:53Z",
+        "outcome": "queued",
+        "sha256": "d27a47994f16d39b204269ae65a121f7873bd106692ae09c89f78d65bdbe2954"
+      }
+    },
+    "C-042-Queue": {
+      "packet": {
+        "task": "plan-packet-c-042-queue",
+        "machine": "sknana",
+        "paths": [
+          "apps/api/src/platform/launch/quick-play"
+        ],
+        "at": "2026-10-31T17:07:45Z",
+        "outcome": "queued",
+        "sha256": "592e05889a87cb3785dc402b8bfabf80538355be2e3ca80ef6328ac4a4c63070"
+      },
+      "implementation": {
+        "task": "plan-impl-c-042-queue",
+        "machine": "sknana",
+        "paths": [
+          "apps/api/prisma/migrations/20261031180000_quick_play_queue/migration.sql",
+          "apps/api/prisma/quick-play-queue.prisma",
+          "apps/api/prisma/social-auth.prisma",
+          "apps/api/src/platform/AGENTS.md",
+          "apps/api/src/platform/launch/quick-play/README.md",
+          "apps/api/src/platform/launch/quick-play/quick-play-queue.prisma-repository.ts",
+          "apps/api/src/platform/launch/quick-play/quick-play-queue.real-postgres.spec.ts",
+          "apps/api/src/platform/launch/quick-play/quick-play-queue.repository.ts",
+          "apps/api/src/platform/launch/quick-play/quick-play-queue.spec.ts",
+          "apps/api/src/platform/module.json"
+        ],
+        "at": "2026-11-04T16:39:01Z",
+        "outcome": "queued",
+        "sha256": "5623cc6249e07a95684b5ef965b4c3975f970d059477bf16f13a609852939b4b"
+      }
+    },
+    "WD2-S0": {
+      "implementation": {
+        "task": "plan-impl-wd2-s0",
+        "machine": "sknana",
+        "paths": [
+          "apps/mobile/lib/settings/AGENTS.md",
+          "apps/mobile/lib/settings/account_settings_navigation.dart",
+          "apps/mobile/lib/settings/account_settings_page.dart",
+          "apps/mobile/lib/settings/account_settings_rows.dart",
+          "apps/mobile/lib/settings/account_settings_subpages.dart",
+          "apps/mobile/lib/settings/module.json",
+          "apps/mobile/test/settings/account_settings_page_test.dart",
+          "scripts/launch-placeholders.allowlist.json",
+          "scripts/verify-mobile-arabic-rtl-product.mjs",
+          "scripts/verify-mobile-arabic-rtl-product.test.mjs",
+          "scripts/verify-mobile-legal-consent-ci.test.mjs",
+          "scripts/verify-mobile-legal-consent.mjs",
+          "scripts/verify-mobile-legal-consent.test.mjs",
+          "scripts/verify-mobile-match-history.mjs",
+          "scripts/verify-mobile-match-history.test.mjs",
+          "scripts/verify-mobile-support-surface.mjs",
+          "scripts/verify-mobile-support-surface.test.mjs",
+          "scripts/verify-no-launch-placeholders.test.mjs"
+        ],
+        "at": "2026-10-31T17:37:28Z",
+        "outcome": "queued",
+        "sha256": "141314f302636a0396cc30a65d6c4ae47119a1adefd7371f2dded55049434aae"
+      }
+    },
+    "WD2-L1": {
+      "implementation": {
+        "task": "plan-impl-wd2-l1",
+        "machine": "sknana",
+        "paths": [
+          "apps/mobile/lib/lobby/AGENTS.md",
+          "apps/mobile/lib/lobby/module.json",
+          "apps/mobile/lib/lobby/ui/elabha_room_entry_sheet.dart",
+          "apps/mobile/test/lobby/wd2_room_entry_test.dart"
+        ],
+        "at": "2026-10-31T17:40:48Z",
+        "outcome": "queued",
+        "sha256": "cdcfabfcfb43af9b227fe2e81e5d8a09dbca2299f8e224c7ba4c6eb50e43ca71"
+      }
+    },
+    "WD2-S2": {
+      "implementation": {
+        "task": "plan-impl-wd2-s2",
+        "machine": "sknana",
+        "paths": [
+          "apps/mobile/lib/cosmetics/AGENTS.md",
+          "apps/mobile/lib/cosmetics/module.json",
+          "apps/mobile/lib/cosmetics/ui/appearance_settings_page.dart",
+          "apps/mobile/test/cosmetics/wd2_appearance_states_test.dart"
+        ],
+        "at": "2026-10-31T17:42:34Z",
+        "outcome": "queued",
+        "sha256": "d0ccf40d2b257f862ce10ba1b9cad6df1296ef2e33d5094a5b08a3d334bc4aae"
+      }
+    },
+    "WD2-S3": {
+      "implementation": {
+        "task": "plan-impl-wd2-s3",
+        "machine": "sknana",
+        "paths": [
+          "apps/mobile/lib/settings/AGENTS.md",
+          "apps/mobile/lib/settings/module.json",
+          "apps/mobile/lib/settings/profile_section.dart",
+          "apps/mobile/test/settings/wd2_profile_states_test.dart"
+        ],
+        "at": "2026-10-31T17:46:01Z",
+        "outcome": "queued",
+        "sha256": "9c2dd867cd25affdcce39d1f09d360ecea1697bc22911c693752b16691030a66"
+      }
+    },
+    "WD2-A1": {
+      "implementation": {
+        "task": "plan-impl-wd2-a1",
+        "machine": "sknana",
+        "paths": [
+          "apps/mobile/lib/auth/AGENTS.md",
+          "apps/mobile/lib/auth/module.json",
+          "apps/mobile/lib/auth/ui/email_password_account_recovery_page.dart",
+          "apps/mobile/lib/auth/ui/email_password_auth_error_message.dart",
+          "apps/mobile/test/auth/ui/wd2_auth_errors_test.dart"
+        ],
+        "at": "2026-10-31T17:51:16Z",
+        "outcome": "queued",
+        "sha256": "bdec3e33140506512f2df5708818b9e96b3b1b16bf901c0aeeab37b0c259bc71"
+      }
+    },
+    "WD2-S4": {
+      "implementation": {
+        "task": "plan-impl-wd2-s4",
+        "machine": "sknana",
+        "paths": [
+          "apps/mobile/lib/settings/AGENTS.md",
+          "apps/mobile/lib/settings/match_history_page.dart",
+          "apps/mobile/lib/settings/module.json",
+          "apps/mobile/test/settings/wd2_history_states_test.dart"
+        ],
+        "at": "2026-10-31T17:53:01Z",
+        "outcome": "queued",
+        "sha256": "a5e8692ce135edb033c6e4f1ba77201e8026efb2f2554155a6dd617f1c1e94be"
+      }
+    },
+    "WD2-R3": {
+      "implementation": {
+        "task": "plan-impl-wd2-r3",
+        "machine": "sknana",
+        "paths": [
+          "apps/mobile/lib/reconnect/AGENTS.md",
+          "apps/mobile/lib/reconnect/module.json",
+          "apps/mobile/lib/reconnect/ui/mobile_reconnect_state_view.dart",
+          "apps/mobile/test/reconnect/ui/wd2_reconnect_states_test.dart"
+        ],
+        "at": "2026-10-31T17:56:59Z",
+        "outcome": "queued",
+        "sha256": "86cf961642276902b1dca2e17b56b59e70d66369e81a57b86a3f3145efce45f9"
+      }
+    },
+    "WD2-S5": {
+      "implementation": {
+        "task": "plan-impl-wd2-s5",
+        "machine": "sknana",
+        "paths": [
+          "apps/mobile/lib/settings/AGENTS.md",
+          "apps/mobile/lib/settings/module.json",
+          "apps/mobile/lib/settings/support_page.dart",
+          "apps/mobile/test/settings/wd2_support_states_test.dart"
+        ],
+        "at": "2026-10-31T18:02:11Z",
+        "outcome": "queued",
+        "sha256": "6510c47091c541aedc370e4c6f103ee9840d098971881b5ee16e3d81b9776ec7"
+      }
+    },
+    "WD2-A2": {
+      "implementation": {
+        "task": "plan-impl-wd2-a2",
+        "machine": "sknana",
+        "paths": [
+          "apps/mobile/lib/auth/AGENTS.md",
+          "apps/mobile/lib/auth/module.json",
+          "apps/mobile/lib/auth/ui/email_password_auth_gate.dart",
+          "apps/mobile/lib/auth/ui/email_password_authenticated_shell.dart",
+          "apps/mobile/lib/auth/ui/privacy_reacknowledgement_gate.dart",
+          "apps/mobile/lib/auth/ui/update_required_gate.dart",
+          "apps/mobile/test/auth/ui/wd2_auth_gates_test.dart"
+        ],
+        "at": "2026-10-31T18:04:03Z",
+        "outcome": "queued",
+        "sha256": "194354615fd0dc6166d579d1f19df3fa4a5364c351b87d57e33fae4822ba9301"
+      }
+    },
+    "WD2-H1": {
+      "implementation": {
+        "task": "plan-impl-wd2-h1",
+        "machine": "sknana",
+        "paths": [
+          "apps/mobile/lib/home/AGENTS.md",
+          "apps/mobile/lib/home/mobile_home_cards.dart",
+          "apps/mobile/lib/home/mobile_home_page.dart",
+          "apps/mobile/lib/home/module.json",
+          "apps/mobile/test/home/wd2_home_cards_test.dart"
+        ],
+        "at": "2026-10-31T22:36:48Z",
+        "outcome": "queued",
+        "sha256": "9d3e3f58b2784dfda5e57136974b8e273f397bd8d06ecbbd80b9b0ffe5942455"
+      }
+    },
+    "WD2-G1": {
+      "implementation": {
+        "task": "plan-impl-wd2-g1",
+        "machine": "sknana",
+        "paths": [
+          "apps/mobile/lib/game/AGENTS.md",
+          "apps/mobile/lib/game/module.json",
+          "apps/mobile/lib/game/ui/live_match_leave_strings.dart",
+          "apps/mobile/lib/game/ui/mobile_gift_teaser_sheet.dart",
+          "apps/mobile/test/game/ui/wd2_game_dialogs_test.dart"
+        ],
+        "at": "2026-10-31T23:27:31Z",
+        "outcome": "queued",
+        "sha256": "940b7c0d4f4fa109c260b8c2bad9797a9e7549dae2c8cd0346753d8bbcba2af4"
+      }
+    },
+    "WD2-R1": {
+      "implementation": {
+        "task": "plan-impl-wd2-r1",
+        "machine": "sknana",
+        "paths": [
+          "apps/mobile/lib/game/AGENTS.md",
+          "apps/mobile/lib/game/module.json",
+          "apps/mobile/lib/game/ui/elabha_game_result_view.dart",
+          "apps/mobile/lib/game/ui/elabha_hand_result_popup.dart",
+          "apps/mobile/lib/game/ui/elabha_match_score_sheet.dart",
+          "apps/mobile/lib/game/ui/mobile_hand_result_presentation.dart",
+          "apps/mobile/test/game/ui/wd2_result_edges_test.dart"
+        ],
+        "at": "2026-10-31T23:53:05Z",
+        "outcome": "queued",
+        "sha256": "c1a3f54ae4c03185eded0d02f6fb7520766fea25a51c0aade7173670d9f331a2"
+      }
+    },
+    "WD2-R4": {
+      "implementation": {
+        "task": "plan-impl-wd2-r4",
+        "machine": "sknana",
+        "paths": [
+          "apps/mobile/lib/game/AGENTS.md",
+          "apps/mobile/lib/game/module.json",
+          "apps/mobile/lib/game/ui/mobile_baloot_table_page.dart",
+          "apps/mobile/test/auth/ui/table_ended_notice_test.dart",
+          "apps/mobile/test/game/ui/wd2_table_safe_states_test.dart"
+        ],
+        "at": "2026-11-01T00:16:27Z",
+        "outcome": "queued",
+        "sha256": "b079c4fe481ada1a7690023d621eda01692787067134e4cfedf80d955a4b9562"
+      }
+    },
+    "WD2-S1": {
+      "implementation": {
+        "task": "plan-impl-wd2-s1",
+        "machine": "sknana",
+        "paths": [
+          "apps/mobile/lib/settings/AGENTS.md",
+          "apps/mobile/lib/settings/account_settings_navigation.dart",
+          "apps/mobile/lib/settings/account_settings_page.dart",
+          "apps/mobile/lib/settings/account_settings_rows.dart",
+          "apps/mobile/lib/settings/module.json",
+          "apps/mobile/test/settings/wd2_settings_rows_test.dart"
+        ],
+        "at": "2026-11-01T03:27:25Z",
+        "outcome": "queued",
+        "sha256": "a4b86274c595f249bea5058b00412ba3217c670dc95d62bfaf8cf0eee06d1fa0"
+      }
+    },
+    "WD2-S6": {
+      "implementation": {
+        "task": "plan-impl-wd2-s6",
+        "machine": "sknana",
+        "paths": [
+          "apps/mobile/lib/settings/AGENTS.md",
+          "apps/mobile/lib/settings/account_deletion_confirmation_dialog.dart",
+          "apps/mobile/lib/settings/account_settings_page.dart",
+          "apps/mobile/lib/settings/account_settings_subpages.dart",
+          "apps/mobile/lib/settings/module.json",
+          "apps/mobile/test/settings/wd2_settings_dialogs_test.dart"
+        ],
+        "at": "2026-11-01T03:47:13Z",
+        "outcome": "queued",
+        "sha256": "225a7d35c8a788980e080fe7c7d95dee795dc1a02a67044005906bc7110d5196"
+      }
+    },
+    "WD2-H2": {
+      "implementation": {
+        "task": "plan-impl-wd2-h2",
+        "machine": "sknana",
+        "paths": [
+          "apps/mobile/lib/home/AGENTS.md",
+          "apps/mobile/lib/home/mobile_home_navigation.dart",
+          "apps/mobile/lib/home/mobile_home_page.dart",
+          "apps/mobile/lib/home/module.json",
+          "apps/mobile/test/home/wd2_home_feedback_test.dart"
+        ],
+        "at": "2026-11-01T03:52:34Z",
+        "outcome": "queued",
+        "sha256": "dc412000e86319ff2ff8767fe50a3871d1980ba4120bbe519a3ab005aa6ce9f9"
+      }
+    },
+    "C-116-UI": {
+      "packet": {
+        "task": "plan-packet-c-116-ui",
+        "machine": "sknana",
+        "paths": [
+          "apps/mobile/lib/lobby"
+        ],
+        "at": "2026-11-01T10:10:58Z",
+        "outcome": "queued",
+        "sha256": "2579daa20c1d058ddb48e3568563f5768c316c08a8beb0b8e588133845dcd17d"
+      }
+    },
+    "A-GW0": {
+      "packet": {
+        "task": "plan-packet-a-gw0",
+        "machine": "khalidWorks",
+        "paths": [
+          "apps/api/src/game/game.gateway.ts"
+        ],
+        "at": "2026-11-01T10:51:19Z",
+        "outcome": "queued",
+        "sha256": "ae591cf4d372d7735a0a3423c39558bdd86153a00a605fb800b5e36ac6985bdf"
+      }
+    },
+    "C-START0": {
+      "packet": {
+        "task": "plan-packet-c-start0",
+        "machine": "sknana",
+        "paths": [
+          "apps/api/src/game/start"
+        ],
+        "at": "2026-11-01T10:51:19Z",
+        "outcome": "queued",
+        "sha256": "7d24e181e975801605cb804799261b7a6fbe141efeef1d7cf745e4b9678dc3ab"
+      }
+    },
+    "V14-API-09B-CORE": {
+      "implementation": {
+        "task": "plan-impl-v14-api-09b-core",
+        "machine": "khalidWorks",
+        "paths": [
+          "apps/api/src/game/AGENTS.md",
+          "apps/api/src/game/module.json",
+          "apps/api/src/game/phases/project-lay-v14.spec.ts",
+          "apps/api/src/game/phases/project-lay-v14.ts"
+        ],
+        "at": "2026-11-01T10:56:01Z",
+        "outcome": "queued",
+        "sha256": "bffbd1395b56dd8929702a2c19cb356d6a35b92bba3c32bd5013ad2f805642ae"
+      }
+    },
+    "A-S30D": {
+      "implementation": {
+        "task": "plan-impl-a-s30d",
+        "machine": "khalidWorks",
+        "paths": [
+          ".github/workflows/sec04-private-delivery-h-lane-ci.yml",
+          ".github/workflows/sec04-private-delivery-r-lane-ci.yml",
+          ".github/workflows/sec04-private-delivery-s-lane-ci.yml",
+          ".github/workflows/sec04-private-delivery-u-aggregation-ci.yml"
+        ],
+        "at": "2026-11-01T11:06:33Z",
+        "outcome": "queued",
+        "sha256": "d67c1dd6c3d5e8d5e0dd570f3fc819dad9507e05f82dfb130cd975d6e7b225db"
+      }
+    },
+    "C-DEAL": {
+      "packet": {
+        "task": "plan-packet-c-deal",
+        "machine": "khalidWorks",
+        "paths": [
+          "apps/api/src/game/start/start-deal-v14.ts"
+        ],
+        "at": "2026-11-01T12:34:07Z",
+        "outcome": "queued",
+        "sha256": "d2a7e80ae60b1dae3bef20fbb2f918ea0593c7915c8a26a7b4cc6aa5e2ab4772"
+      }
+    },
+    "V14-API-13B-STREAK-CORE": {
+      "implementation": {
+        "task": "plan-impl-v14-api-13b-streak-core",
+        "machine": "khalidWorks",
+        "paths": [
+          "apps/api/src/game/AGENTS.md",
+          "apps/api/src/game/module.json",
+          "apps/api/src/game/phases/substitute-timeout-streak-v14.spec.ts",
+          "apps/api/src/game/phases/substitute-timeout-streak-v14.ts"
+        ],
+        "at": "2026-11-01T13:22:26Z",
+        "outcome": "queued",
+        "sha256": "dcebedbbfc7e05ac860c07c59de96e1784721dfe9a215f4d3a5e67d4e1379814"
+      }
+    },
+    "C-SUB1": {
+      "packet": {
+        "task": "plan-packet-c-sub1",
+        "machine": "khalidWorks",
+        "paths": [
+          "apps/api/src/game/new"
+        ],
+        "at": "2026-11-01T16:52:07Z",
+        "outcome": "queued",
+        "sha256": "a7b359463663a69f2478e5d83e1f16f145c58a93ce1bd7037e4fc67f4d18b25e"
+      }
+    },
+    "C-P1": {
+      "packet": {
+        "task": "plan-packet-c-p1",
+        "machine": "khalidWorks",
+        "paths": [
+          "apps/api/src/game/phases/purchase-runtime-v14.ts"
+        ],
+        "at": "2026-11-01T17:21:38Z",
+        "outcome": "queued",
+        "sha256": "f76f415093d7f391d3d21e66e8cca07507e22ec620c2e32af0eb72bb09fd0385"
+      }
+    },
+    "A-ST0": {
+      "packet": {
+        "task": "plan-packet-a-st0",
+        "machine": "khalidWorks",
+        "paths": [
+          "scripts/status-ledger-fixtures/runtime-behavioral-ledger-close.test.mjs"
+        ],
+        "at": "2026-11-02T01:35:59Z",
+        "outcome": "queued",
+        "sha256": "bc39ba3d33d8fb1c7ea33760cb81c59b9c23b40237e4cc0721247fde59821cd0"
+      }
+    },
+    "A-QA": {
+      "packet": {
+        "task": "plan-packet-a-qa",
+        "machine": "sknana",
+        "paths": [
+          "apps/api/qualification/stab-001a/stab-001a-qualification.qual-spec.ts"
+        ],
+        "at": "2026-11-02T01:35:59Z",
+        "outcome": "queued",
+        "sha256": "f774cb65c6e4683ae815c0ee0a43c9eaed9e1e9138c1ff95fdbf8c90e485a937"
+      }
+    },
+    "B085-1": {
+      "packet": {
+        "task": "plan-packet-b085-1",
+        "machine": "khalidWorks",
+        "paths": [
+          "apps/api/src/platform/launch/speed-policy/speed-admin-prisma.ts"
+        ],
+        "at": "2026-11-07T23:03:12Z",
+        "outcome": "queued",
+        "sha256": "ac569b9cbaefde73ce095413d25a33d4eb0d42951fb73d45abc1eae4819d280d"
+      },
+      "implementation": {
+        "task": "plan-impl-b085-1",
+        "machine": "khalidWorks",
+        "paths": [
+          "apps/api/prisma/speed-policy.prisma"
+        ],
+        "at": "2026-11-07T23:18:46Z",
+        "outcome": "queued",
+        "sha256": "120558fa4c4246ef238d5dfb41a640999178fc0bdd47075cf0e0da822ab40ad2"
+      }
+    }
+  }
+}

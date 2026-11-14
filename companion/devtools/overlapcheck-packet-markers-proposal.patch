@@ -1,0 +1,140 @@
+--- a/devtools/overlapcheck.py
++++ b/devtools/overlapcheck.py
+@@ -232,6 +232,51 @@
+     return value
+ 
+ 
++def marker_claim(body):
++    """PROPOSAL: only top-level HTML markers affect claims; JSON owns packet paths."""
++    try:
++        from markdown_it import MarkdownIt
++        from markdown_it.tree import SyntaxTreeNode
++    except ImportError as exc:
++        raise ClosedError(f'markdown-it-py is required to parse claim markers: {exc}') from exc
++    try:
++        root = SyntaxTreeNode(MarkdownIt('commonmark').parse(body))
++    except (TypeError, ValueError, RecursionError) as exc:
++        raise ClaimParseError(f'cannot parse marker context: {exc}') from exc
++    blocks = [node.content.strip() for node in root.children if node.type == 'html_block']
++    decision = '<!-- baloot-decision:v1 -->'
++    packet_blocks = [block for block in blocks if '<!-- baloot-packet:v1' in block]
++    if decision in blocks and packet_blocks:
++        raise ClaimParseError('comment cannot carry decision and packet markers together')
++    if decision in blocks:
++        outside_fences = re.sub(r'(?ms)^(```+|~~~+).*?^\1\s*$', '', body)
++        if re.search(r'(?im)^\s*EXPECTED_FILES\s*:', outside_fences):
++            raise ClaimParseError('decision marker cannot suppress an ownership declaration')
++        return 'decision', None
++    if not packet_blocks:
++        return None
++    if len(packet_blocks) != 1:
++        raise ClaimParseError('multiple packet markers')
++    match = re.fullmatch(r'<!-- baloot-packet:v1 (\{[^\n]*\}) -->', packet_blocks[0])
++    if match is None:
++        raise ClaimParseError('invalid packet marker envelope')
++    try:
++        payload = json.loads(match[1])
++    except (TypeError, ValueError, RecursionError) as exc:
++        raise ClaimParseError('invalid packet marker JSON') from exc
++    if (not isinstance(payload, dict) or set(payload) != {'task', 'expected_files'}
++            or not isinstance(payload['task'], str) or not re.fullmatch(TASK, payload['task'])
++            or not isinstance(payload['expected_files'], list)):
++        raise ClaimParseError('unsupported packet marker shape')
++    try:
++        paths = {exact_path(path) for path in payload['expected_files']}
++    except (ClaimParseError, TypeError) as exc:
++        raise ClaimParseError(f'invalid packet marker path: {exc}') from exc
++    if not paths:
++        raise ClaimParseError('packet marker has no exact paths')
++    return 'packet', {'task': payload['task'], 'expected_files': paths}
++
++
+ def declared_values(value):
+     """Read the declaration's value, excluding the following reason or commands."""
+     value = value.strip().replace('**', '')
+@@ -274,6 +319,11 @@
+ 
+ def expected_files(body):
+     """Return only structured ownership; unsupported declarations fail closed."""
++    marked = marker_claim(body)
++    if marked is not None:
++        if marked[0] == 'decision':
++            raise ClaimParseError('decision record is not a claim')
++        return marked[1]['expected_files']
+     paths, seen, pending, filled, excluded, scope_heading = set(), False, False, False, False, False
+     marker = EXPECTED_DECLARATION
+     for node in declaration_blocks(body):
+@@ -336,6 +386,12 @@
+ 
+ 
+ def task_ids(body):
++    try:
++        marked = marker_claim(body)
++    except ClaimParseError:
++        marked = None
++    if marked is not None:
++        return {marked[1]['task'].casefold()} if marked[0] == 'packet' else set()
+     text = policy_text(body)
+     ids = set(re.findall(r'(?im)^\s*TASK_CODE\s*:\s*(' + TASK + r')\b', text))
+     ids.update(re.findall(r'(?m)^\d+[.)]\s+(' + TASK_HEADING + r')\b', text))
+@@ -343,6 +399,12 @@
+ 
+ 
+ def self_named_tasks(body):
++    try:
++        marked = marker_claim(body)
++    except ClaimParseError:
++        marked = None
++    if marked is not None:
++        return {marked[1]['task'].casefold()} if marked[0] == 'packet' else set()
+     # Preserve structured task codes/headings and recognize analysis identity.
+     # References and quoted/fenced examples do not declare the analysis owner.
+     nodes = [n for n in declaration_blocks(body) if n.type != 'table']
+@@ -529,6 +591,12 @@
+     comments = tracker_comments(PacketReader(), since=since)
+     for c in comments:
+         body = c.get('body', '')
++        try:
++            marked = marker_claim(body)
++            marker_error = None
++        except ClaimParseError as exc:
++            marked = None
++            marker_error = str(exc)
+         entry = retired.get(str(c['id']))
+         scoped = claimed.get(str(c['id']))
+         release = released.get(str(c['id']))
+@@ -550,8 +618,11 @@
+             notice = retirement_notice(c, entry)
+             owners = task_ids(body) | {entry['task'].casefold()}
+             live = any(owners & pr_task_ids(pr) for pr in prs)
+-            for section in claim_sections(body):
+-                if claim_kind(section)[0] != 'IMPLEMENTATION':
++            retired_sections = ([body] if marked is not None and marked[0] == 'packet'
++                                else [] if marked is not None and marked[0] == 'decision'
++                                else claim_sections(body))
++            for section in retired_sections:
++                if claim_kind(section)[0] != 'IMPLEMENTATION' and not (marked and marked[0] == 'packet'):
+                     continue
+                 try:
+                     owned = expected_files(section)
+@@ -576,10 +647,16 @@
+                 claim_paths = paths - freed
+                 if not claim_paths:
+                     continue
+-        if claim_kind(body)[0] == 'UNCLASSIFIED' and not packet_evidence(body):
+-            continue
+-        for section in claim_sections(body):
+-            kind, reason = claim_kind(section)
++        if marked is not None and marked[0] == 'decision':
++            continue
++        if marker_error is not None:
++            conflicts.append(f"packet comment {c['id']} [UNPARSEABLE: {marker_error}]")
++            continue
++        if marked is None and claim_kind(body)[0] == 'UNCLASSIFIED' and not packet_evidence(body):
++            continue
++        sections = [body] if marked is not None and marked[0] == 'packet' else claim_sections(body)
++        for section in sections:
++            kind, reason = ('IMPLEMENTATION', 'packet marker') if marked is not None else claim_kind(section)
+             if kind == 'UNCLASSIFIED' and not packet_evidence(section):
+                 continue
+             if kind in ('ANALYSIS-ONLY', 'REFERENCE-ONLY'):

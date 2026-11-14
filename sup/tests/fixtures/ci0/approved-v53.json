@@ -1,0 +1,49 @@
+{
+  "version": "v53",
+  "execution_policy": {
+    "enforcement_acceptance": {
+      "rule": "fail closed: any missing, stale, ambiguous or unparseable input blocks admission/merge; each case needs a passing positive AND negative test on the pilot"
+    },
+    "audit_scope_slices": {
+      "rule": "scope(X) per execution_policy.audit_scope_rule (re-derived for each LR130-REAUDIT-<n> from the amended plan) (excluding DEFERRED_BY_OWNER items at audit time)"
+    },
+    "file_budgets": {
+      "apps/api/src/game/phases/taqyeed-challenge-v14.delegate.ts": {
+        "cap_at_creation": 300,
+        "hard_cap": 600,
+        "rule": "the creating slice creates the file at <=300 lines (splitting its content into sibling files at creation if needed); a later slice that would push it past 600 first runs a behaviour-identical split through the FILE SPLIT route (supervisor receipt + Claude-Codex agreement on #1527, no owner)"
+      }
+    },
+    "scheduled_jobs": {
+      "rule": "candidate = PR whose non-test files match (job|scheduler|worker|consumer|dispatch|sweep|expiry|cron|relay|outbox|poller|sync)[^/]*\\.ts$, whose text matches \\b(scheduled job|job[- ]lease|JOB-LEASE|cron|scheduler|periodic|sweeper|outbox (relay|cursor|consumer)|registered consumer|background job|worker)\\b, or that depends on JOB-LEASE; every candidate is either a job or a classified non-job (generation fails otherwise); slices whose own text says they ship a job unscheduled are jobs; v38: also 'deletion job', 'scheduled activation', 'email intake'; main's loops = files with setInterval/setTimeout that start themselves (onModuleInit/onApplicationBootstrap or *.scheduler.ts), plus JOB-LEASE-ADOPT's four"
+    },
+    "terminal_items": {
+      "REPLAN-50": "recurring"
+    },
+    "deferral_effects": {
+      "OWNER-ZOHO-1": {
+        "jobs": [
+          "LR080-SYNC1"
+        ],
+        "env_names": "Zoho Books credentials",
+        "rule": "when the owner defers OWNER-ZOHO-1, its job lines and env names are recorded DEFERRED_BY_OWNER (job disabled, name not required) in OWN-JOB-ACTIVATION, OWN-PROD-POSTDEPLOY, PROD-ENV-CHECKLIST, PROD-ENV-CHECKLIST-S and OWN-PROD-SECRETS; without a deferral they stay required"
+      }
+    },
+    "ext_merge_prerequisites": {
+      "CI-READY-2-P1B3B": "OWN-RULESET-PRE-EXECUTED for the same PR head, then OWN-GH-CI-READY-2-P1B3B (owner approval). Until the supervisor's mergegate hold lands (supervisor follow-up), the order is enforced by the approval prerequisite: OWN-GH-CI-READY-2-P1B3B depends on OWN-RULESET-PRE-EXECUTED, its approval is asked only after that step for the same head, and a re-ask after a head change waits for OWN-RULESET-PRE again; mergegate itself does not yet check it."
+    },
+    "ext_completion_extras": {
+      "MOBILE-IOS-MIN-15": "a green supervisor-dispatched Mobile Release Candidate iOS run on the merge head (the iOS job does not run on PRs; lesson 224); the condition is the job 'Mobile RC iOS No-Codesign Build' concluding success on the merge head (MOBILE-IOS-MIN-15-RC-MAIN); other jobs of that run are main health, not this condition."
+    }
+  },
+  "authority": {
+    "status": "PENDING: v53 may drive the chooser only after the owner explicitly OKs (owner_evidence (a)) v53 - the approval question names the sha256 of master-plan-v53.json (shown in master-plan-v53-OWNER-SUMMARY.md) and roadmap sha256 73ee6d7c2ed86bed7752fe9345f8ea46eb3478f2413b196da3978bc65e40562b - and PILOT-ENFORCE-0 is done. Review gate (owner stop rule, claude-ledger.md:2309): the complete Claude review of v52 found 0 P1, so v53, which fixes its 2 P2 and 8 P3 and the valid Codex shard defects, goes to the owner; any further review is delta-only (v52 -> v53) and blocks the approval only with a P1."
+  },
+  "slices": [
+    {
+      "slice_id": "OWNER-INDEX-DOC",
+      "order": 1,
+      "kind": "PR"
+    }
+  ]
+}

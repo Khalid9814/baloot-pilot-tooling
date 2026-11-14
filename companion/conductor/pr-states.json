@@ -1,0 +1,367 @@
+{
+  "1709": {
+    "state": "DRAFT_NEEDS_REVIEW",
+    "head": "3145d0128dcdfb7c99b2daad983914502083d04a",
+    "claude_pass": false,
+    "signed_receipt": false,
+    "bot": {
+      "state": "missing",
+      "since": null
+    },
+    "checks": {
+      "green": false,
+      "failed": [],
+      "missing": [
+        "governance-validators",
+        "api-privacy-runtime-tests",
+        "api-runtime-verification",
+        "rule-engine-bootstrap",
+        "runtime-recovery-007g-smoke",
+        "otp-attempt-budget-real-postgres",
+        "game-protocol-contract-index",
+        "rec-01a-real-postgres",
+        "stab-001a-qualification",
+        "stab-001a-storage",
+        "p0-real-postgres-e2e"
+      ],
+      "contexts": [
+        {
+          "context": "governance-validators",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129874185798,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "api-privacy-runtime-tests",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129874196893,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "api-runtime-verification",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129874120051,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "rule-engine-bootstrap",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129874120390,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "runtime-recovery-007g-smoke",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129874121829,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "otp-attempt-budget-real-postgres",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129874123739,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "game-protocol-contract-index",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129874120630,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "rec-01a-real-postgres",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129874124324,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "stab-001a-qualification",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129874122759,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "stab-001a-storage",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129874123737,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "p0-real-postgres-e2e",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129874124155,
+          "conclusion": "skipped"
+        }
+      ],
+      "ready_at": null
+    },
+    "open_threads": [],
+    "stuck": false
+  },
+  "1708": {
+    "state": "DRAFT_NEEDS_REVIEW",
+    "head": "34cc0746377635d7ad4956406b71ce93ace9a7ac",
+    "claude_pass": false,
+    "signed_receipt": false,
+    "bot": {
+      "state": "findings",
+      "since": "2026-11-10T13:45:00Z",
+      "at": "2026-11-10T13:45:00Z",
+      "id": 6768945875
+    },
+    "checks": {
+      "green": false,
+      "failed": [],
+      "missing": [
+        "governance-validators",
+        "api-privacy-runtime-tests",
+        "api-runtime-verification",
+        "rule-engine-bootstrap",
+        "runtime-recovery-007g-smoke",
+        "otp-attempt-budget-real-postgres",
+        "game-protocol-contract-index",
+        "rec-01a-real-postgres",
+        "stab-001a-qualification",
+        "stab-001a-storage",
+        "p0-real-postgres-e2e"
+      ],
+      "contexts": [
+        {
+          "context": "governance-validators",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129865645005,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "api-privacy-runtime-tests",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129865646361,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "api-runtime-verification",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129865718117,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "rule-engine-bootstrap",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129865720224,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "runtime-recovery-007g-smoke",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129865648869,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "otp-attempt-budget-real-postgres",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129865649314,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "game-protocol-contract-index",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129865645879,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "rec-01a-real-postgres",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129865648911,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "stab-001a-qualification",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129865649604,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "stab-001a-storage",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129865653132,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "p0-real-postgres-e2e",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129865720624,
+          "conclusion": "skipped"
+        }
+      ],
+      "ready_at": null
+    },
+    "open_threads": [
+      "PRRT_kwDOSYPzxs61uJEy",
+      "PRRT_kwDOSYPzxs61uJE4"
+    ],
+    "stuck": false
+  },
+  "1706": {
+    "state": "DRAFT_NEEDS_REVIEW",
+    "head": "c62ff6bfd3dffe79516455b0729e60bc2e7dafdf",
+    "claude_pass": false,
+    "signed_receipt": false,
+    "bot": {
+      "state": "missing",
+      "since": null
+    },
+    "checks": {
+      "green": false,
+      "failed": [],
+      "missing": [
+        "governance-validators",
+        "api-privacy-runtime-tests",
+        "api-runtime-verification",
+        "rule-engine-bootstrap",
+        "runtime-recovery-007g-smoke",
+        "otp-attempt-budget-real-postgres",
+        "game-protocol-contract-index",
+        "rec-01a-real-postgres",
+        "stab-001a-qualification",
+        "stab-001a-storage",
+        "p0-real-postgres-e2e"
+      ],
+      "contexts": [
+        {
+          "context": "governance-validators",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129859334678,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "api-privacy-runtime-tests",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129859285331,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "api-runtime-verification",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129859281743,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "rule-engine-bootstrap",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129859359268,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "runtime-recovery-007g-smoke",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129859287842,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "otp-attempt-budget-real-postgres",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129859286303,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "game-protocol-contract-index",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129859343307,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "rec-01a-real-postgres",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129859287042,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "stab-001a-qualification",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129859285116,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "stab-001a-storage",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129859284751,
+          "conclusion": "skipped"
+        },
+        {
+          "context": "p0-real-postgres-e2e",
+          "success": false,
+          "failed": false,
+          "authoritative": true,
+          "run_id": 129859286043,
+          "conclusion": "skipped"
+        }
+      ],
+      "ready_at": null
+    },
+    "open_threads": [],
+    "stuck": false
+  }
+}

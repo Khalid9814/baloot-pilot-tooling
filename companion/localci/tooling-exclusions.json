@@ -1,0 +1,1335 @@
+{
+  "version": 1,
+  "scope": [
+    "devtools",
+    "localci"
+  ],
+  "allow": [
+    "*.sh",
+    "*.py",
+    "*.cjs",
+    "*.mjs",
+    "*.dart",
+    "devtools/verified-tool-versions.json",
+    "devtools/HEAVY.md",
+    "*/tests/fixtures/**",
+    "devtools/library-docs-sources.json"
+  ],
+  "excluded_files": [
+    {
+      "path": "devtools/bak-overlap-stacks.json.1794149233",
+      "reason": "runtime/backup or sensitive file rule: */bak-*"
+    },
+    {
+      "path": "devtools/bak-overlap-stacks.json.1794159178",
+      "reason": "runtime/backup or sensitive file rule: */bak-*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/all-devtools-tests.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/baseline-regressions.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/check_tool_identity.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/comment-receipt.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/completion-comment.md",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/failing-test-20261102T100122106789Z.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/failing-test-20261102T100259875393Z.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/final-all-devtools-tests.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/finalize-result.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/finalize_result.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/finalize_result.py.bak-20261102T102946963878Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/finalize_result.py.bak-20261102T103359468764Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/fix-gate-dart-selector-result.md.bak-20261102T103745571930Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/fix-gate-dart-selector-result.md.bak-20261102T103912861363Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/fix-gate-dart-selector.patch",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/focused-after.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/borrow-unrelated-test/common.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/borrow-unrelated-test/flutter_machine.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/borrow-unrelated-test/gate.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/borrow-unrelated-test/gate_dart_inputs.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/borrow-unrelated-test/gate_dart_inputs.py.bak-20261102T100809422284Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/borrow-unrelated-test/gate_dart_refs.dart",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/borrow-unrelated-test/gate_test_inputs.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/borrow-unrelated-test/gate_workflow_inputs.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/borrow-unrelated-test/heavy_receipts.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/borrow-unrelated-test/heavy_run.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/borrow-unrelated-test/overlap_claim_paths.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/borrow-unrelated-test/overlap_retirements.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/borrow-unrelated-test/overlapcheck.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/borrow-unrelated-test/packet.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/borrow-unrelated-test/result.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/borrow-unrelated-test/test_wt.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/borrow-unrelated-test/tests/__init__.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/borrow-unrelated-test/tests/test_gate_dart.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/borrow-unrelated-test/wt.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/bypass-dart-in-full-mode/common.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/bypass-dart-in-full-mode/flutter_machine.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/bypass-dart-in-full-mode/gate.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/bypass-dart-in-full-mode/gate.py.bak-20261102T100850930576Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/bypass-dart-in-full-mode/gate_dart_inputs.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/bypass-dart-in-full-mode/gate_dart_refs.dart",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/bypass-dart-in-full-mode/gate_test_inputs.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/bypass-dart-in-full-mode/gate_workflow_inputs.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/bypass-dart-in-full-mode/heavy_receipts.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/bypass-dart-in-full-mode/heavy_run.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/bypass-dart-in-full-mode/overlap_claim_paths.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/bypass-dart-in-full-mode/overlap_retirements.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/bypass-dart-in-full-mode/overlapcheck.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/bypass-dart-in-full-mode/packet.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/bypass-dart-in-full-mode/result.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/bypass-dart-in-full-mode/test_wt.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/bypass-dart-in-full-mode/tests/__init__.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/bypass-dart-in-full-mode/tests/test_gate_dart.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/bypass-dart-in-full-mode/wt.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/drop-dart-union/common.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/drop-dart-union/flutter_machine.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/drop-dart-union/gate.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/drop-dart-union/gate.py.bak-20261102T100809264278Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/drop-dart-union/gate_dart_inputs.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/drop-dart-union/gate_dart_refs.dart",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/drop-dart-union/gate_test_inputs.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/drop-dart-union/gate_workflow_inputs.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/drop-dart-union/heavy_receipts.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/drop-dart-union/heavy_run.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/drop-dart-union/overlap_claim_paths.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/drop-dart-union/overlap_retirements.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/drop-dart-union/overlapcheck.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/drop-dart-union/packet.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/drop-dart-union/result.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/drop-dart-union/test_wt.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/drop-dart-union/tests/__init__.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/drop-dart-union/tests/test_gate_dart.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/drop-dart-union/wt.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-dart-constraint/common.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-dart-constraint/flutter_machine.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-dart-constraint/gate.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-dart-constraint/gate_dart_inputs.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-dart-constraint/gate_dart_refs.dart",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-dart-constraint/gate_dart_refs.dart.bak-20261102T100836725273Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-dart-constraint/gate_test_inputs.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-dart-constraint/gate_workflow_inputs.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-dart-constraint/heavy_receipts.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-dart-constraint/heavy_run.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-dart-constraint/overlap_claim_paths.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-dart-constraint/overlap_retirements.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-dart-constraint/overlapcheck.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-dart-constraint/packet.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-dart-constraint/result.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-dart-constraint/test_wt.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-dart-constraint/tests/__init__.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-dart-constraint/tests/test_gate_dart.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-dart-constraint/wt.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-importing-tests/common.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-importing-tests/flutter_machine.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-importing-tests/gate.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-importing-tests/gate_dart_inputs.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-importing-tests/gate_dart_inputs.py.bak-20261102T100822071151Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-importing-tests/gate_dart_refs.dart",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-importing-tests/gate_test_inputs.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-importing-tests/gate_workflow_inputs.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-importing-tests/heavy_receipts.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-importing-tests/heavy_run.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-importing-tests/overlap_claim_paths.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-importing-tests/overlap_retirements.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-importing-tests/overlapcheck.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-importing-tests/packet.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-importing-tests/result.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-importing-tests/test_wt.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-importing-tests/tests/__init__.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-importing-tests/tests/test_gate_dart.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/ignore-importing-tests/wt.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/turn-unavailable-into-success/common.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/turn-unavailable-into-success/flutter_machine.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/turn-unavailable-into-success/gate.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/turn-unavailable-into-success/gate.py.bak-20261102T100851085739Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/turn-unavailable-into-success/gate_dart_inputs.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/turn-unavailable-into-success/gate_dart_refs.dart",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/turn-unavailable-into-success/gate_test_inputs.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/turn-unavailable-into-success/gate_workflow_inputs.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/turn-unavailable-into-success/heavy_receipts.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/turn-unavailable-into-success/heavy_run.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/turn-unavailable-into-success/overlap_claim_paths.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/turn-unavailable-into-success/overlap_retirements.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/turn-unavailable-into-success/overlapcheck.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/turn-unavailable-into-success/packet.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/turn-unavailable-into-success/result.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/turn-unavailable-into-success/test_wt.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/turn-unavailable-into-success/tests/__init__.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/turn-unavailable-into-success/tests/test_gate_dart.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutants/turn-unavailable-into-success/wt.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutation_checks.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutations.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/mutations.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/no-test-20261102T100032407448Z.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/overlap-pre-edit.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/plan.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/posted-comment.md",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/qualified-default-gate-attempt1.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/qualified-failing-test-attempt1.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/qualified-failing-test-attempt2.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/qualified-no-test-attempt1.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/qualified-scene-attempt1.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/qualified_default_gate.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/qualify_dart_lane.py",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/qualify_dart_lane.py.bak-20261102T100202371234Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/real-scene-before.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/receipts/job-20261102T100022-2164405-22986.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/receipts/job-20261102T100048-2167101-14067.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/receipts/job-20261102T100202-2175254-22820.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/receipts/job-20261102T100426-2187860-1916.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/receipts/job-20261102T100551-2195219-11153.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-first-selection.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/.fvmrc",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/.dart_tool/flutter_build/dart_plugin_registrant.dart",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/.dart_tool/hooks_runner/objective_c/6b4ebf10e7/.lock",
+      "reason": "runtime/backup or sensitive file rule: *.lock"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/.dart_tool/hooks_runner/objective_c/6b4ebf10e7/dependencies.dependencies_hash_file.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/.dart_tool/hooks_runner/objective_c/6b4ebf10e7/hook.dependencies_hash_file.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/.dart_tool/hooks_runner/objective_c/6b4ebf10e7/hook.dill",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/.dart_tool/hooks_runner/objective_c/6b4ebf10e7/hook.dill.d",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/.dart_tool/hooks_runner/objective_c/6b4ebf10e7/input.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/.dart_tool/hooks_runner/objective_c/6b4ebf10e7/output.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/.dart_tool/hooks_runner/objective_c/6b4ebf10e7/stderr.txt",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/.dart_tool/hooks_runner/objective_c/6b4ebf10e7/stdout.txt",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/.dart_tool/hooks_runner/shared/objective_c/.lock",
+      "reason": "runtime/backup or sensitive file rule: *.lock"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/.dart_tool/package_config.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/.dart_tool/package_graph.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/build/native_assets/linux/native_assets.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/build/test_cache/build/4e3021ba2a29dd25c1f36f70e7e60c04.cache.dill.track.dill",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/build/unit_test_assets/AssetManifest.bin",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/build/unit_test_assets/FontManifest.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/build/unit_test_assets/NOTICES.Z",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/build/unit_test_assets/NativeAssetsManifest.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/build/unit_test_assets/packages/wakelock_plus/assets/no_sleep.js",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/build/unit_test_assets/shaders/ink_sparkle.frag",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/build/unit_test_assets/shaders/stretch_effect.frag",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/flutter_01.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/lib/uncovered.dart",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/pubspec.yaml",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/apps/mobile/test/failing_test.dart",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/red-fixture/package.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/repo-before.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/safety-after-scene.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/safety-final.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/scene-20261102T100458335568Z.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/tool-identity.json",
+      "reason": "runtime/backup or sensitive file rule: */fix-gate-*-evidence-*/*"
+    },
+    {
+      "path": "devtools/fix-gate-dart-selector-evidence-20261102T095421192160Z/tool-identity.log",
+      "reason": "runtime/backup or sensitive file rule: *.log"
+    },
+    {
+      "path": "devtools/gate.py.bak-0920",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate.py.bak-1015pre",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate.py.bak-152644",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate.py.bak-1640",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate.py.bak-20261101T211256183365Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate.py.bak-20261102T095421192160Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate.py.bak-20261102T100426502979Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate.py.bak-20261102T202221Z-pre-summary",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate.py.bak-20261104T195350Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate.py.bak-2035",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate.py.bak-75.1794214986",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate.py.bak-85.1794226025",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate.py.bak-86.1794226145",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate.py.bak-docsonly",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate_dart_refs.dart.bak-20261102T100134924191Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate_import_refs.cjs.bak-1015pre",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate_slot_run.py.bak-76.1794217378",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate_slot_run.py.bak-81.1794222449",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate_slots.py.bak-2145",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate_speed.py.bak-85.1794226025",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate_speed.py.bak-86.1794226145",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate_speed.py.bak-95.1794228762",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate_test_inputs.py.bak-1015pre",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate_test_inputs.py.bak-152644",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate_test_inputs.py.bak-20261102T095421192160Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate_test_inputs.py.bak-20261104T195250Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/gate_test_inputs.py.bak-docsonly",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/heavy_receipts.py.bak-20261102T134107Z-pre-memlow",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/heavy_receipts.py.rejected-20261102T134718Z-memlow-parser",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "devtools/heavy_run.py.bak-20261102T180233Z-pre-reentrant",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/heavy_run.py.bak-20261102T191659Z-pre-async-detach",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/heavy_slots.py.bak-20261102T180233Z-pre-reentrant",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/heavy_slots.py.bak-20261102T191659Z-pre-async-detach",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/heavy_slots.py.bak-213907-preslotcap",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/mainsync.py.bak-20261103T1825",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/mainsync.py.bak-20261103T2335",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/mainsync.py.bak-20261104T1305",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-claim-paths.json",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "devtools/overlap-claim-paths.json.bak-0505",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-claim-paths.json.bak-0740",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-claim-paths.json.bak-0800",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-claim-paths.json.bak-0952",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-claim-paths.json.bak-1017",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-claim-paths.json.bak-1056",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-claim-paths.json.bak-1101",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-claim-paths.json.bak-1228",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-claim-paths.json.bak-20261103T033940Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-claim-paths.json.bak-20261103T2016",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-claim-paths.json.bak-20261104T0010",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-claim-paths.json.bak-20261104T0250",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-claim-paths.json.bak-2252",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-released-paths.json",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "devtools/overlap-released-paths.json.bak-20261103T1135",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-retired-claims.json",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "devtools/overlap-retired-claims.json.bak-0505",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-retired-claims.json.bak-0942",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-retired-claims.json.bak-0955",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-retired-claims.json.bak-1230",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-retired-claims.json.bak-1410",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-retired-claims.json.bak-1956",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-retired-claims.json.bak-20261102T013713Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-retired-claims.json.bak-20261102T105451Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-retired-claims.json.bak-20261102T122554Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-retired-claims.json.bak-20261102T124120Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-retired-claims.json.bak-20261102T145009Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-retired-claims.json.bak-20261103T1250",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-retired-claims.json.bak-20261103T1325",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-retired-claims.json.bak-20261103T1340",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-retired-claims.json.bak-20261103T1608",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-retired-claims.json.bak-20261103T1650",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-retired-claims.json.bak-20261103T2006",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-retired-claims.json.bak-20261104T0010",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-retired-claims.json.bak-20261104T0250",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-retired-claims.json.bak-20261104T1300",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-retired-claims.json.bak-2109",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-retired-claims.proposed.json",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "devtools/overlap-stacks.json",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "devtools/overlap-stacks.json.bak-0124",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-stacks.json.bak-0216",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-stacks.json.bak-0302",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-stacks.json.bak-0335",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-stacks.json.bak-0346",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-stacks.json.bak-0520",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-stacks.json.bak-0538",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-stacks.json.bak-1052",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-stacks.json.bak-1055",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-stacks.json.bak-121439",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-stacks.json.bak-1230",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-stacks.json.bak-124433",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-stacks.json.bak-1418",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-stacks.json.bak-1532",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlap-stacks.json.bak-1556",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlapcheck-packet-markers-proposal.patch",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "devtools/overlapcheck.py.bak-0450",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlapcheck.py.bak-1325",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlapcheck.py.bak-1500",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlapcheck.py.bak-152644",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlapcheck.py.bak-20261101T141710Z-analysis-claims",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlapcheck.py.bak-20261101T203917Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlapcheck.py.bak-20261102T151143607647Z-pre-selfpacket",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlapcheck.py.bak-20261102T222125Z-pre-multiselfpr",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlapcheck.py.bak-20261106T085730Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/overlapcheck.py.bak-norm",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/post_packet.py.bak-0215",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/post_packet.py.bak-1405",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/post_packet.py.bak-1922",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/tests/test_gate_dart.py.bak-20261102T100426502979Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/tests/test_gate_imports_ast.py.bak-1015pre",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/tests/test_heavy.py.bak-20261101T215222746257Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/tests/test_heavy.py.bak-20261102T180233Z-pre-reentrant",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/tests/test_heavy_provenance.py.bak-20261102T191659Z-pre-async-detach",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/tests/test_heavy_receipts.py.bak-20261102T134107Z-pre-memlow",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/tests/test_heavy_receipts.py.rejected-20261102T134718Z-memlow-parser",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "devtools/tests/test_heavy_reentrant.py.bak-20261102T180233Z-pre-reentrant",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/tests/test_heavy_reentrant.py.bak-213907-preslotcap",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/tests/test_overlapcheck.py.bak-20261102T151143607647Z-pre-selfpacket",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/tests/test_overlapcheck.py.bak-20261102T222125Z-pre-multiselfpr",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/tests/test_overlapcheck_claim_paths.py.bak-20261102T151143607647Z-pre-selfpacket",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/tests/test_overlapcheck_declarations.py.bak-20261102T151143607647Z-pre-selfpacket",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/tests/test_overlapcheck_declarations.py.bak-20261106T085730Z",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/tests/test_overlapcheck_releases.py.bak-20261102T151143607647Z-pre-selfpacket",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/tests/test_overlapcheck_retirements.py.bak-20261102T151143607647Z-pre-selfpacket",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/tests/test_post_packet.py.bak-0215",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/tests/test_post_packet.py.bak-1922",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/trailer-grandfathered.json",
+      "reason": "outside declared source inventory"
+    },
+    {
+      "path": "devtools/trailer-grandfathered.json.bak-1110",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/trailer-grandfathered.json.bak-2218",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/trailer-grandfathered.json.bak-2245",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/verified-tool-versions.json.bak-20261103T1320",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/verified-tool-versions.json.bak-203501",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "devtools/wt.py.bak-20261103T1650",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "localci/lane_cli.py.bak-20261103T042538Z-pre-r7sync",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "localci/lane_execute.py.bak-20261103T042538Z-pre-r7sync",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "localci/lane_runtime.py.bak-20261103T042538Z-pre-r7sync",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "localci/pgcluster.py.bak-20261103T042538Z-pre-r7sync",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    },
+    {
+      "path": "localci/test_lanes.py.bak-20261103T042538Z-pre-r7sync",
+      "reason": "runtime/backup or sensitive file rule: *.bak*"
+    }
+  ],
+  "excluded_trees": [
+    {
+      "path": "devtools/__pycache__/",
+      "reason": "runtime/non-tooling tree"
+    },
+    {
+      "path": "devtools/tests/__pycache__/",
+      "reason": "runtime/non-tooling tree"
+    },
+    {
+      "path": "localci/.locks/",
+      "reason": "runtime/non-tooling tree"
+    },
+    {
+      "path": "localci/__pycache__/",
+      "reason": "runtime/non-tooling tree"
+    }
+  ],
+  "scanner": "credential formats; no installed secret-scanner library; never exclude on content"
+}

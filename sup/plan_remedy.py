@@ -165,13 +165,15 @@ def reservation(state, sid):
 
 def load_allowed(state, remedy, sid):
     from governor_snapshot import decision
-    level = decision(state/'load-level')['level']
-    if remedy == 'DRY_RUN':
+    observation = decision(state/'load-level')
+    level, fallback = observation['level'], observation.get('fallback', False)
+    if remedy == 'DRY_RUN' and not fallback:
         return level in ('green', 'yellow')
     if level == 'green':
         return True
     # Called under reservation: one durable clock per deferred slice/remedy.
-    # Use the governor's levels (including its fail-closed red fallback).
+    # Missing observations use the bounded fallback after the same starvation
+    # delay. The global remedy reservation still permits only one producer.
     path = state/'plan-remedy-deferred.json'
     deferred = json.loads(path.read_text()) if path.exists() else {}
     key, now = sid+':'+remedy, time.time()
@@ -179,7 +181,7 @@ def load_allowed(state, remedy, sid):
     if not isinstance(since, (int, float)) or not 0 < since <= now:
         deferred[key] = since = now
         atomic_json(path, deferred)
-    return level == 'yellow' and now-since >= STARVATION_SECONDS
+    return (level == 'yellow' or fallback) and now-since >= STARVATION_SECONDS
 
 
 def clear_deferral(state, sid, remedy):

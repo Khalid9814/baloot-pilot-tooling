@@ -27,6 +27,11 @@ Maintained verification:
   head as the trust anchor. For a frozen artifact without `.git`, also supply
   `PILOT_SIZE_GIT_ROOT` pointing at its source checkout; the guard reads candidate
   bytes from `PILOT_TREE` and Git history/tracked names from that checkout.
+  Tracked paths missing from the candidate (ENOENT during path lookup only) are
+  unshipped and have no bytes that could exceed the cap. Every present tracked
+  file is still checked; permission/read errors, malformed source, symlinks and
+  non-regular paths fail closed. A missing read after successful lookup is also
+  an error; a dangling symlink is never treated as an unshipped path.
   b4-u3 round 8 owns automatic landing/CI-prepare propagation; until it lands,
   the operator must export these inputs. Fixtures that replace environments
   supply their own parent through the same channel (see

@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -10,6 +11,88 @@ from sup.tests.support.size_policy import policy_parent
 
 
 class SizeGuard(unittest.TestCase):
+    def test_separate_git_root_with_unshipped_tracked_paths(self):
+        source = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as temp:
+            repository = Path(temp)/'git'
+            repository.mkdir()
+            inputs = policy_parent(repository, source)
+            for name in ('runtime.json', 'omitted.py', 'unshipped/old.sh', 'present.sh'):
+                path = repository/name
+                path.parent.mkdir(exist_ok=True)
+                path.write_bytes(b'x\n'*601)
+            subprocess.run(['git', '-C', str(repository), 'add', '.'], check=True)
+            candidate = Path(temp)/'generation'
+            shutil.copytree(repository, candidate, ignore=shutil.ignore_patterns('.git'))
+            for name in ('runtime.json', 'omitted.py', 'unshipped/old.sh'):
+                (candidate/name).unlink()
+            (candidate/'unshipped').rmdir()
+
+            def errors():
+                return check(candidate, inputs['TRUSTED_PR_BASE'], git_root=repository)[0]
+
+            # A missing tracked script or runtime artifact is not shipped; the
+            # oversized script still present in the candidate must be refused.
+            self.assertEqual(errors(), ['present.sh: 601 > 600'])
+            (candidate/'present.sh').write_bytes(b'x\n'*600)
+            self.assertEqual(errors(), [])
+            # Presence is decided from candidate bytes, never source Git bytes.
+            (candidate/'omitted.py').write_bytes(b'x\n'*601)
+            self.assertEqual(errors(), ['omitted.py: 601 > 600'])
+
+    def test_separate_candidate_read_failures_are_not_absence(self):
+        from unittest.mock import patch
+        source = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as temp:
+            repository = Path(temp)/'git'
+            repository.mkdir()
+            inputs = policy_parent(repository, source)
+            (repository/'file.py').write_text('pass\n')
+            (repository/'parent').mkdir()
+            (repository/'parent/file.py').write_text('pass\n')
+            (repository/'artifact.json').write_text('{}\n')
+            subprocess.run(['git', '-C', str(repository), 'add', '.'], check=True)
+            candidate = Path(temp)/'generation'
+            shutil.copytree(repository, candidate, ignore=shutil.ignore_patterns('.git'))
+            path = candidate/'file.py'
+
+            def refused(message):
+                errors, _ = check(candidate, inputs['TRUSTED_PR_BASE'], git_root=repository)
+                self.assertTrue(any(message in error for error in errors), errors)
+
+            path.chmod(0)
+            try:
+                refused('unreadable')
+            finally:
+                path.chmod(0o644)
+            path.write_bytes(b'\xff\n')
+            refused('decode')
+            path.unlink()
+            for target in ('parent/file.py', 'missing-target'):
+                path.symlink_to(target)
+                refused('non-regular')
+                path.unlink()
+            path.mkdir()
+            refused('non-regular')
+            path.rmdir()
+            path.write_text('pass\n')
+            # EACCES and a read-time ENOENT both remain errors, even after a
+            # successful lstat. Only lookup-time ENOENT means unshipped.
+            original = Path.read_bytes
+            for error in (PermissionError(13, 'denied'), FileNotFoundError(2, 'read race')):
+                def read_bytes(current, failure=error):
+                    if current == path:
+                        raise failure
+                    return original(current)
+                with patch.object(Path, 'read_bytes', read_bytes):
+                    refused(str(error))
+            shutil.rmtree(candidate/'parent')
+            (candidate/'parent').symlink_to('missing-directory')
+            refused('symlink parent')
+            (candidate/'artifact.json').unlink()
+            (candidate/'artifact.json').symlink_to('missing-runtime')
+            refused('artifact.json: non-regular')
+
     def test_guard_on_real_candidate_tree(self):
         root = Path(__file__).resolve().parents[2]
         with tempfile.TemporaryDirectory() as temp:

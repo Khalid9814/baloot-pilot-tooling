@@ -27,6 +27,32 @@ def count(raw):
     return raw.count(b'\n') + bool(raw and not raw.endswith(b'\n'))
 
 
+def candidate_bytes(root, name):
+    """Only ENOENT from lstat means a tracked path is not shipped.
+
+    Git may inventory runtime artifacts omitted from a frozen generation. An
+    absent candidate cannot ship oversized bytes. Inspect every present parent
+    so a dangling symlink cannot masquerade as absence; all other lookup/read
+    failures propagate, including ENOENT if a file disappears after inspection.
+    """
+    path = root
+    parts = Path(name).parts
+    for index, part in enumerate(parts):
+        path = path / part
+        try:
+            mode = path.lstat().st_mode
+        except FileNotFoundError:
+            return None
+        if index < len(parts) - 1:
+            if not stat.S_ISDIR(mode):
+                raise ValueError('non-directory or symlink parent')
+        elif not stat.S_ISREG(mode):
+            raise ValueError('non-regular source')
+    if not mode & 0o444:
+        raise ValueError('unreadable file')
+    return path.read_bytes()
+
+
 def base_inventory(root, base):
     records = {}
     for row in git(root, 'ls-tree', '-rz', base).split(b'\0'):
@@ -88,18 +114,15 @@ def check(root, base, migration=False, git_root=None):
         path = root / name
         enforced = path.suffix in ('.py', '.sh')
         try:
-            mode = path.lstat().st_mode
-            if not stat.S_ISREG(mode):
-                if enforced:
-                    errors.append(name + ': non-regular source')
+            raw = candidate_bytes(root, name)
+            if raw is None:
                 continue
-            if not mode & 0o444:
-                raise ValueError('unreadable file')
-            raw = path.read_bytes()
             if b'\0' in raw:
                 if enforced:
                     errors.append(name + ': binary source')
                 continue
+            if enforced:
+                raw.decode('utf-8')  # Malformed first-party source fails closed.
             n = count(raw)
             if not enforced:
                 if n > 600:

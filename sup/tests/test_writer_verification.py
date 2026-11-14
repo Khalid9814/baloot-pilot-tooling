@@ -320,6 +320,12 @@ gh(){ echo '["autopilot:needs-fix","autopilot:escalated"]'; }
         self.assertEqual(p.returncode, 0, p.stdout+p.stderr)
         self.assertIn('claimed 7', p.stdout)
         self.assertIn('selected=7 recovery='+str(recovery), p.stdout)
+        for filename in ('evidence-7.md','repair-notes-7.md'):
+            (self.root/'state/ESCALATE-7').write_text(f'7 decision-needed {self.root}/state/{filename}\n')
+            remote=script.replace('BALOOT_HOST=khalidWorks','BALOOT_HOST=sknana')
+            remote='refresh_claim_state(){ :; };\n'+remote
+            p=self.sh(remote)
+            self.assertIn('selected=7 recovery='+str(recovery),p.stdout,p.stderr)
         script = script.replace('autopilot:escalated', 'autopilot:hold')
         p = self.sh(script)
         self.assertNotIn('claimed', p.stdout)

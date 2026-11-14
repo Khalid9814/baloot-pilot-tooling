@@ -102,10 +102,10 @@ nochange_prelaunch() { # copied evidence + repair packet exist; 0 launch, 1 esca
   lifecycle_state=$(lifecycle state "$pr") || return 1
   head=$(git rev-parse "origin/$branch") || return 1
   if nochange_main_defect .autopilot/fix-evidence.md; then
-    { echo "# PR #$pr (checks-infra main-defect)"; cat .autopilot/fix-evidence.md; } > "$S/evidence-$pr.md"
-    cp "$S/evidence-$pr.md" .autopilot/fix-evidence.md
+    { echo "# PR #$pr (checks-infra main-defect)"; cat .autopilot/fix-evidence.md; } > "$S/repair-notes-$pr.md"
+    cp "$S/repair-notes-$pr.md" .autopilot/repair-notes.md
     log "NOCHANGE-PREVENTED reason=main-defect pr=$pr"
-    echo "$pr main-defect $S/evidence-$pr.md" > "$S/ESCALATE-$pr"; mirror_esc "$pr"
+    echo "$pr main-defect $S/repair-notes-$pr.md" > "$S/ESCALATE-$pr"; mirror_esc "$pr"
     gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
     return 1
   fi
@@ -135,7 +135,7 @@ nochange_prelaunch() { # copied evidence + repair packet exist; 0 launch, 1 esca
   fi
   paths=$(python3 "$D/sup/nochange_preflight.py" scope .autopilot/fix-evidence.md --packet .autopilot/task-packet.md --guidance .autopilot/supervisor-guidance.md) || return 1
   if [ -n "$paths" ]; then
-    { echo "# SCOPE_UPDATE_REQUIRED PR #$pr"; printf '%s\n' "$paths"; cat .autopilot/fix-evidence.md; } > "$S/evidence-$pr.md"
+    { echo "# SCOPE_UPDATE_REQUIRED PR #$pr"; printf '%s\n' "$paths"; cat .autopilot/fix-evidence.md; } > "$S/repair-notes-$pr.md"
     echo "$pr SCOPE_UPDATE_REQUIRED $paths" > "$S/ESCALATE-$pr"
     log "NOCHANGE-PREVENTED reason=scope pr=$pr SCOPE_UPDATE_REQUIRED $paths"; mirror_esc "$pr"
     gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null

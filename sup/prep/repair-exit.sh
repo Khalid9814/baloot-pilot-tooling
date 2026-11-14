@@ -15,13 +15,13 @@ fix_escalate() {
     log "INFRA: terminal repair capture incomplete; original work retained in $PWD"
   }
   if declare -F nochange_verdict_round > /dev/null; then nochange_verdict_round "$fixpr" "$br" scope; fi
-  { echo "# Why PR #$fixpr needs the supervisor ($kind, $(date -u +%FT%TZ))"; printf '%s\n' "$detail"; cat "$S/evidence-$fixpr.md" 2>/dev/null; } > "$S/evidence-$fixpr.md.tmp"
-  mv "$S/evidence-$fixpr.md.tmp" "$S/evidence-$fixpr.md"
+  { echo "# Why PR #$fixpr needs the supervisor ($kind, $(date -u +%FT%TZ))"; printf '%s\n' "$detail"; cat "$S/evidence-$fixpr.md" 2>/dev/null; } > "$S/repair-notes-$fixpr.md.tmp"
+  mv "$S/repair-notes-$fixpr.md.tmp" "$S/repair-notes-$fixpr.md"
   gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
   grep -qE "^$fixpr nochange-owner( |$)" "$S/ESCALATE-$fixpr" 2>/dev/null || \
-    echo "$fixpr decision-needed $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"
+    echo "$fixpr decision-needed $S/repair-notes-$fixpr.md" > "$S/ESCALATE-$fixpr"
   mirror_esc "$fixpr"
-  wake_sup "esc-$fixpr" "PR #$fixpr: $kind. Evidence: baloot-state/evidence-$fixpr.md"
+  wake_sup "esc-$fixpr" "PR #$fixpr: $kind. Notes: baloot-state/repair-notes-$fixpr.md"
   log "PR #$fixpr: $kind; escalated (lesson 185)"
 }
 

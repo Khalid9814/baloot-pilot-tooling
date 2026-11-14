@@ -16,7 +16,7 @@ squash_state() {
   local op=$1; shift
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
     local quoted; printf -v quoted '%q ' "$@"
-    $KW_SSH "python3 '$D/sup/pending_squash.py' '$op' '$KW_S' '$fixpr' $quoted"
+    $KW_SSH "python3 '${KW_S%/baloot-state}/sup/pending_squash.py' '$op' '$KW_S' '$fixpr' $quoted"
   else python3 "$D/sup/pending_squash.py" "$op" "$S" "$fixpr" "$@"; fi
 }
 resume_squash() {

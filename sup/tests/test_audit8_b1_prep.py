@@ -74,7 +74,8 @@ nochange_verdict_round() { echo '42 nochange-owner evidence' > "$S/ESCALATE-42";
 ''')
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn('nochange-owner', (self.root / 'state/ESCALATE-42').read_text())
-        self.assertIn('detail', (self.root / 'state/evidence-42.md').read_text())
+        self.assertIn('detail', (self.root / 'state/repair-notes-42.md').read_text())
+        self.assertEqual((self.root / 'state/evidence-42.md').read_text(), 'original assertion\n')
 
     def test_F063_empty_commit_is_no_real_change(self):
         self.git('commit', '--allow-empty', '-qm', 'empty')
@@ -190,6 +191,7 @@ class AuthoritativeRefresh(PrepFixture):
         remote = self.root / 'remote'
         remote.mkdir()
         (remote / 'evidence-42.md').write_text('authoritative\n')
+        (remote / 'repair-notes-42.md').write_text('unsealed diagnostic\n')
         (self.root / 'state/evidence-42.md').write_text('old local\n')
         os.utime(self.root / 'state/evidence-42.md', (1, 1))
         if newer:
@@ -209,6 +211,7 @@ transport() { TRANSPORT; }
         proc = self.refresh()
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual((self.root / 'state/evidence-42.md').read_text(), 'authoritative\n')
+        self.assertEqual((self.root / 'state/repair-notes-42.md').read_text(), 'unsealed diagnostic\n')
         self.assertFalse((self.root / 'state/owner-continue-42').exists())
 
     def test_F038_newer_unsynced_local_evidence_requires_reconciliation(self):

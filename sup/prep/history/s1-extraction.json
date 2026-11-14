@@ -1,0 +1,510 @@
+{
+  "base": "0c06debbdf31e8d3bd2101eaeb433303917978d8",
+  "parent_blob": "23761f2ee631743096933eb149e71c206d0dc243",
+  "parent_sha256": "37164eb71211ba28a3710993ae99bba0f239fe726e29b0106a7cf4bd4a82d0b5",
+  "ranges": [
+    {
+      "path": "sup/prep/runtime.sh",
+      "parent_start": 1710,
+      "parent_end": 4402,
+      "module_start": 0,
+      "module_end": 2697,
+      "lines": [
+        27,
+        63
+      ]
+    },
+    {
+      "path": "sup/prep/guidance.sh",
+      "parent_start": 4402,
+      "parent_end": 6593,
+      "module_start": 0,
+      "module_end": 2191,
+      "lines": [
+        64,
+        99
+      ]
+    },
+    {
+      "path": "sup/prep/primary-evidence.sh",
+      "parent_start": 6593,
+      "parent_end": 11172,
+      "module_start": 0,
+      "module_end": 4600,
+      "lines": [
+        100,
+        174
+      ]
+    },
+    {
+      "path": "sup/prep/repair-rounds.sh",
+      "parent_start": 11172,
+      "parent_end": 18549,
+      "module_start": 0,
+      "module_end": 7377,
+      "lines": [
+        175,
+        319
+      ]
+    },
+    {
+      "path": "sup/prep/author-selfcheck.sh",
+      "parent_start": 18549,
+      "parent_end": 24425,
+      "module_start": 0,
+      "module_end": 5876,
+      "lines": [
+        320,
+        421
+      ]
+    },
+    {
+      "path": "sup/prep/premerge-runtime.sh",
+      "parent_start": 24425,
+      "parent_end": 24980,
+      "module_start": 0,
+      "module_end": 539,
+      "lines": [
+        422,
+        427
+      ]
+    },
+    {
+      "path": "sup/prep/packet-admission.sh",
+      "parent_start": 24980,
+      "parent_end": 34607,
+      "module_start": 0,
+      "module_end": 9627,
+      "lines": [
+        428,
+        608
+      ]
+    },
+    {
+      "path": "sup/prep/packet-reservation.sh",
+      "parent_start": 34607,
+      "parent_end": 38600,
+      "module_start": 0,
+      "module_end": 3993,
+      "lines": [
+        609,
+        674
+      ]
+    },
+    {
+      "path": "sup/prep/mirror-escalation.sh",
+      "parent_start": 38600,
+      "parent_end": 38988,
+      "module_start": 0,
+      "module_end": 388,
+      "lines": [
+        675,
+        681
+      ]
+    },
+    {
+      "path": "sup/prep/startup.sh",
+      "parent_start": 38988,
+      "parent_end": 40559,
+      "module_start": 0,
+      "module_end": 1523,
+      "lines": [
+        682,
+        700
+      ]
+    },
+    {
+      "path": "sup/prep/postgres.sh",
+      "parent_start": 40559,
+      "parent_end": 44759,
+      "module_start": 0,
+      "module_end": 4200,
+      "lines": [
+        701,
+        766
+      ]
+    },
+    {
+      "path": "sup/prep/load-admission.sh",
+      "parent_start": 44759,
+      "parent_end": 46873,
+      "module_start": 0,
+      "module_end": 2114,
+      "lines": [
+        767,
+        790
+      ]
+    },
+    {
+      "path": "sup/prep/review.sh",
+      "parent_start": 46873,
+      "parent_end": 64778,
+      "module_start": 0,
+      "module_end": 17905,
+      "lines": [
+        791,
+        963
+      ]
+    },
+    {
+      "path": "sup/prep/docs.sh",
+      "parent_start": 64778,
+      "parent_end": 65723,
+      "module_start": 0,
+      "module_end": 945,
+      "lines": [
+        964,
+        973
+      ]
+    },
+    {
+      "path": "sup/prep/incidents.sh",
+      "parent_start": 65723,
+      "parent_end": 68516,
+      "module_start": 0,
+      "module_end": 2793,
+      "lines": [
+        974,
+        1018
+      ]
+    },
+    {
+      "path": "sup/prep/writer-admission.sh",
+      "parent_start": 68516,
+      "parent_end": 77001,
+      "module_start": 0,
+      "module_end": 8485,
+      "lines": [
+        1019,
+        1131
+      ]
+    },
+    {
+      "path": "sup/prep/writer-verification.sh",
+      "parent_start": 77001,
+      "parent_end": 95320,
+      "module_start": 0,
+      "module_end": 18319,
+      "lines": [
+        1132,
+        1451
+      ]
+    },
+    {
+      "path": "sup/prep/repair-exit.sh",
+      "parent_start": 95320,
+      "parent_end": 96827,
+      "module_start": 0,
+      "module_end": 1507,
+      "lines": [
+        1452,
+        1478
+      ]
+    },
+    {
+      "path": "sup/prep/workload-admission.sh",
+      "parent_start": 96827,
+      "parent_end": 99614,
+      "module_start": 0,
+      "module_end": 2787,
+      "lines": [
+        1479,
+        1509
+      ]
+    },
+    {
+      "path": "sup/prep/publication.sh",
+      "parent_start": 99614,
+      "parent_end": 106882,
+      "module_start": 0,
+      "module_end": 7268,
+      "lines": [
+        1510,
+        1637
+      ]
+    },
+    {
+      "path": "sup/prep/wake-supervisor.sh",
+      "parent_start": 106882,
+      "parent_end": 107785,
+      "module_start": 0,
+      "module_end": 903,
+      "lines": [
+        1638,
+        1649
+      ]
+    },
+    {
+      "path": "sup/prep/claims.sh",
+      "parent_start": 107785,
+      "parent_end": 114878,
+      "module_start": 0,
+      "module_end": 7093,
+      "lines": [
+        1650,
+        1783
+      ]
+    },
+    {
+      "path": "prep.sh",
+      "parent_start": 114878,
+      "parent_end": 123347,
+      "module_start": 3602,
+      "module_end": 12071,
+      "lines": [
+        1784,
+        1901
+      ]
+    },
+    {
+      "path": "sup/prep/owner-grants.sh",
+      "parent_start": 123347,
+      "parent_end": 125743,
+      "module_start": 0,
+      "module_end": 2396,
+      "lines": [
+        1902,
+        1942
+      ]
+    },
+    {
+      "path": "sup/prep/library-admission.sh",
+      "parent_start": 125743,
+      "parent_end": 139402,
+      "module_start": 0,
+      "module_end": 13659,
+      "lines": [
+        1943,
+        2163
+      ]
+    },
+    {
+      "path": "sup/prep/select-work.sh",
+      "parent_start": 139402,
+      "parent_end": 159344,
+      "module_start": 0,
+      "module_end": 19942,
+      "lines": [
+        2164,
+        2407
+      ]
+    },
+    {
+      "path": "sup/prep/clone.sh",
+      "parent_start": 159344,
+      "parent_end": 161863,
+      "module_start": 0,
+      "module_end": 2540,
+      "lines": [
+        2408,
+        2438
+      ]
+    },
+    {
+      "path": "sup/prep/setup.sh",
+      "parent_start": 161863,
+      "parent_end": 166244,
+      "module_start": 0,
+      "module_end": 4381,
+      "lines": [
+        2439,
+        2483
+      ]
+    },
+    {
+      "path": "sup/prep/initial-publication.sh",
+      "parent_start": 166244,
+      "parent_end": 179174,
+      "module_start": 0,
+      "module_end": 12930,
+      "lines": [
+        2484,
+        2648
+      ]
+    },
+    {
+      "path": "sup/prep/recover-publication.sh",
+      "parent_start": 179174,
+      "parent_end": 179798,
+      "module_start": 0,
+      "module_end": 624,
+      "lines": [
+        2649,
+        2662
+      ]
+    },
+    {
+      "path": "sup/prep/repair-existing.sh",
+      "parent_start": 179798,
+      "parent_end": 224635,
+      "module_start": 0,
+      "module_end": 44837,
+      "lines": [
+        2663,
+        3124
+      ]
+    },
+    {
+      "path": "sup/prep/adopt-existing.sh",
+      "parent_start": 224635,
+      "parent_end": 228709,
+      "module_start": 0,
+      "module_end": 4074,
+      "lines": [
+        3125,
+        3170
+      ]
+    },
+    {
+      "path": "sup/prep/select-task.sh",
+      "parent_start": 228709,
+      "parent_end": 237645,
+      "module_start": 0,
+      "module_end": 8936,
+      "lines": [
+        3171,
+        3290
+      ]
+    },
+    {
+      "path": "sup/prep/implement-task.sh",
+      "parent_start": 237645,
+      "parent_end": 254526,
+      "module_start": 0,
+      "module_end": 16881,
+      "lines": [
+        3291,
+        3455
+      ]
+    },
+    {
+      "path": "sup/prep/publish-task.sh",
+      "parent_start": 254526,
+      "parent_end": 254542,
+      "module_start": 0,
+      "module_end": 16,
+      "lines": [
+        3456,
+        3456
+      ]
+    }
+  ],
+  "wiring": [
+    {
+      "path": "sup/prep/runtime.sh",
+      "replacements": [
+        [
+          "/home/khalid/work/baloot-autopilot3/sup/ghwrap.sh",
+          "\"$PREP_SOURCE_ROOT/sup/ghwrap.sh\""
+        ],
+        [
+          "\"$D/sup/resource-lifetime.sh\"",
+          "\"${PREP_SOURCE_ROOT:-$D}/sup/resource-lifetime.sh\""
+        ]
+      ]
+    },
+    {
+      "path": "sup/prep/primary-evidence.sh",
+      "replacements": [
+        [
+          "\"$D/sup/primary-evidence.sh\"",
+          "\"${PREP_SOURCE_ROOT:-$D}/sup/primary-evidence.sh\""
+        ]
+      ]
+    },
+    {
+      "path": "sup/prep/premerge-runtime.sh",
+      "replacements": [
+        [
+          "/home/khalid/work/baloot-autopilot3/premerge.sh",
+          "\"$PREP_SOURCE_ROOT/premerge.sh\""
+        ]
+      ]
+    },
+    {
+      "path": "sup/prep/startup.sh",
+      "replacements": [
+        [
+          "/home/khalid/work/baloot-autopilot3/gate.sh",
+          "\"$PREP_SOURCE_ROOT/gate.sh\""
+        ],
+        [
+          "/home/khalid/work/baloot-autopilot3/sup/review-batch.sh",
+          "\"$PREP_SOURCE_ROOT/sup/review-batch.sh\""
+        ],
+        [
+          "/home/khalid/work/baloot-autopilot3/sup/shadow.sh",
+          "\"$PREP_SOURCE_ROOT/sup/shadow.sh\""
+        ]
+      ]
+    },
+    {
+      "path": "sup/prep/clone.sh",
+      "replacements": [
+        [
+          "\"$D/sup/resource-lifetime.sh\"",
+          "\"${PREP_SOURCE_ROOT:-$D}/sup/resource-lifetime.sh\""
+        ]
+      ]
+    }
+  ],
+  "entry_parent_ranges": [
+    {
+      "start": 0,
+      "end": 1710,
+      "hex": "23212f62696e2f626173680a2320446972656374206c616e64656420696e766f636174696f6e73206d7573742061637175697265207468652073616d652072756e74696d65206d6f756e74732061732073657276696365732e0a6361736520222428726561646c696e6b202d662022247b424153485f534f555243455b305d7d22292220696e0a20202a2f67656e65726174696f6e732f2a2f62616c6f6f742d6175746f70696c6f74332f2a290a202020205b2022247b424153485f534f555243455b305d7d2220213d2022243022205d207c7c206578656320707974686f6e33202d42202224286469726e616d6520222428726561646c696e6b202d6620222430222922292f7375702f6c616e6465645f656e7472792e70792220222430222022244022203b3b0a657361630a232043617074757265206f6e6520766572696669656420636f64652067656e65726174696f6e206265666f7265206c6f6164696e6720616e792068656c7065722e0a5f636f64655f726f6f743d24284344504154483d206364202d2d202224286469726e616d65202d2d2022247b424153485f534f555243455b305d7d22292f2e2e2220262620707764202d50290a6966205b202d7a2022247b4150335f4c414e4445445f47454e45524154494f4e3a2d7d22205d202626205b202d662022245f636f64655f726f6f742f636f6465782d7461736b732f2e6170332d63757272656e742e6a736f6e22205d202626205b5b202224302220213d202a2f2e6170332d67656e65726174696f6e732f2a205d5d3b207468656e0a20206578656320707974686f6e33202224286469726e616d65202d2d2022247b424153485f534f555243455b305d7d22292f7375702f636f64655f67656e65726174696f6e2e7079222022245f636f64655f726f6f742220707265702e736820222440220a66690a2320536861646f772069732061206e6f6e657865637574696e67207072657669657720756e74696c20657665727920737461746520616e642063726f73732d686f7374207772697465722063616e0a232073686172652061207072697661746520726f6f742e2052657475726e206265666f726520736e617073686f74732c20717565756520636c61696d73206f722061726368697665207772697465732e0a6966205b2022247b42414c4f4f54325f534841444f573a2d317d2220213d2030205d3b207468656e0a20207072696e7466202725735c6e2720277072657020707265766965773a206c69766520737461746520616e642063726f73732d686f737420616374696f6e732064697361626c6564270a20206578697420300a66690a736f75726365202f686f6d652f6b68616c69642f776f726b2f62616c6f6f742d6175746f70696c6f74332f7375702f70617463682d69642e73680a232053757065727669736f7220323032362d31312d30342028524f4f5420464958293a206261736820726561647320612072756e6e696e67207363726970742066726f6d206469736b2061732069742065786563757465732c20736f20414e5920696e2d706c6163652065646974206f6620746869730a232066696c65207768696c65206120736c6f742072756e73206974207368696674732074686520627974657320756e6465722069742028736c6f7420362064696564207769746820612073796e746178206572726f722061742030383a34335a207269676874206166746572206974732067617465207061737365642c0a2320616e64207468652066696e69736865642043492d4e494748544c592d5345435552495459207461736b20776173206c6f7374206265666f72652070757368292e2045766572792072756e206e6f77206578656375746573206120707269766174652c20696d6d757461626c6520736e617073686f742e0a6966205b202d7a2022247b42414c4f4f545f534e415053484f543a2d7d22205d3b207468656e0a202066696e64202f746d70202d6d617864657074682031202d6e616d65202762616c6f6f742d736e61702d2a27202d6d6d696e202b31343430202d64656c65746520323e2f6465762f6e756c6c0a20205f736e61703d24286d6b74656d70202f746d702f62616c6f6f742d736e61702d5858585858582e73682920262620637020222430222022245f736e6170222026262042414c4f4f545f534e415053484f543d22245f736e617022206578656320626173682022245f736e61702220222440220a20206563686f2022736e617073686f74206775617264206661696c65643b207265667573696e6720746f2072756e20746865206c6976652066696c6522203e26323b206578697420310a66690a"
+    }
+  ],
+  "entry_sha256": "fbf628f036abcb3b0a279d3a5d801a6f092f80617808bea17920afdf53ae8aea",
+  "closure_sha256": "c099fb82af3d98a2495d3c9a14d6f38f5d3fb6d90165f9149ea9ba8696b55455",
+  "source_wiring": {
+    "gate.sh": [
+      [
+        "/home/khalid/work/baloot-autopilot3/gate-summary.sh",
+        "\"$PREP_SOURCE_ROOT/gate-summary.sh\""
+      ],
+      [
+        "\"$D/sup/primary-evidence.sh\"",
+        "\"${PREP_SOURCE_ROOT:-$D}/sup/primary-evidence.sh\""
+      ]
+    ],
+    "gate-summary.sh": [
+      [
+        "\"$D/sup/primary-evidence.sh\"",
+        "\"${PREP_SOURCE_ROOT:-$D}/sup/primary-evidence.sh\""
+      ]
+    ],
+    "sup/review-batch.sh": [
+      [
+        "\"$D/sup/primary-evidence.sh\"",
+        "\"${PREP_SOURCE_ROOT:-$D}/sup/primary-evidence.sh\""
+      ]
+    ],
+    "sup/shadow.sh": [
+      [
+        "/home/khalid/work/baloot-autopilot3/sup/ghwrap.sh",
+        "\"$PREP_SOURCE_ROOT/sup/ghwrap.sh\""
+      ]
+    ],
+    "sup/resource-lifetime.sh": [
+      [
+        "\"${BASH_SOURCE[0]%/*}/resource_lifetime.py\"",
+        "\"$D/sup/resource_lifetime.py\""
+      ]
+    ],
+    "premerge.sh": [
+      [
+        "d=\"$(dirname \"${BASH_SOURCE[0]}\")\"",
+        "d=\"$D\""
+      ],
+      [
+        "\"$(dirname \"${BASH_SOURCE[0]}\")/resolve_counts.py\"",
+        "\"$D/resolve_counts.py\""
+      ],
+      [
+        "\"$(dirname \"${BASH_SOURCE[0]}\")/sup/integration_scope.py\"",
+        "\"$D/sup/integration_scope.py\""
+      ]
+    ]
+  }
+}

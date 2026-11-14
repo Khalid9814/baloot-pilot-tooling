@@ -221,7 +221,7 @@ writer_verification_round() { # Run once outside the writer sandbox; no second w
   mark_prepared "$fixpr"
 }
 writer_verification_release() { # Release only this incident's decision-needed escalation, never a policy/owner hold.
-  if [ "$(cat "$S/ESCALATE-$fixpr" 2>/dev/null)" = "$fixpr decision-needed $S/evidence-$fixpr.md" ]; then
+  if [ "$(cat "$S/ESCALATE-$fixpr" 2>/dev/null)" = "$fixpr decision-needed $S/evidence-$fixpr.md" ] || [ "$(cat "$S/ESCALATE-$fixpr" 2>/dev/null)" = "$fixpr decision-needed $S/repair-notes-$fixpr.md" ]; then
     lease_publish gh pr edit "$fixpr" -R "$R" --remove-label autopilot:escalated --add-label autopilot:needs-fix > /dev/null || return 1
     rm -f "$S/ESCALATE-$fixpr"
   fi
@@ -270,7 +270,7 @@ for marker in sorted(state.glob('ESCALATE-task-task-incident-*')):
                   and fields['head'] == '9dbc76e796cdc47e2e6ea292a9e3207199386ee6'
                   and hashlib.sha256(raw).hexdigest() == 'ad66aca7dac5d734cbd29081dafd84c34973b3095a7a938562dc0315e1296d29')
         esc = state / ('ESCALATE-'+pr)
-        if esc.exists() and esc.read_text() != f'{pr} decision-needed {state}/evidence-{pr}.md\n':
+        if esc.exists() and esc.read_text() not in (f'{pr} decision-needed {state}/evidence-{pr}.md\n', f'{pr} decision-needed {state}/repair-notes-{pr}.md\n'):
             continue
         if typed or legacy:
             print(pr, recovery)

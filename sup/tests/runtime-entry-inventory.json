@@ -220,6 +220,10 @@
     "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
   },
   {
+    "path": "sup/claim_snapshot.py",
+    "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
+  },
+  {
     "path": "sup/code_generation.py",
     "policy": "direct CLI -> attested run-landed; imports/sourcing inherit caller namespace"
   },

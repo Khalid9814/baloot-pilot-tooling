@@ -102,7 +102,7 @@ gpush() {
       git show "HEAD:$_rl" 2>/dev/null | grep -qF -- "$_rt" || _miss="$_miss | $_rl must contain: $_rt"; done < "$S/required-$_rp.txt"
     if [ -n "$_miss" ]; then
       echo "REQUIRED-UNMET (lesson 129):$_miss" >&2; log "PR #$_rp: push refused, supervisor/owner requirement unmet:$_miss"
-      { echo "# Why PR #$_rp left the queue (supervisor requirement unmet, $(date -u +%FT%TZ))"; echo "The push was refused: these owner/supervisor requirements are not in the committed head:$_miss"; echo "Apply them exactly, then commit."; } > "$S/evidence-$_rp.md"
+      { echo "# Why PR #$_rp left the queue (supervisor requirement unmet, $(date -u +%FT%TZ))"; echo "The push was refused: these owner/supervisor requirements are not in the committed head:$_miss"; echo "Apply them exactly, then commit."; } > "$S/repair-notes-$_rp.md"
       return 3
     fi
   fi

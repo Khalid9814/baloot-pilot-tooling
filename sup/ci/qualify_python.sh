@@ -13,5 +13,9 @@ expected=/usr/local/lib/pilot-python/Python/3.12.16/x64
 # apt has finished; publish the same interpreter at the production PATH.
 sudo chown -R root:root /usr/local/lib/pilot-python
 sudo chmod -R go-w /usr/local/lib/pilot-python
+# setup-python exports LD_LIBRARY_PATH, but production deliberately clears it.
+# Register the verified runtime library in the already-bound system loader cache.
+printf '%s\n' "$expected/lib" | sudo tee /etc/ld.so.conf.d/pilot-python.conf >/dev/null
+sudo ldconfig
 sudo ln -sfn "$expected/bin/python3.12" /usr/bin/python3
-/usr/bin/python3 -I -c 'import yaml, jsonschema, pyparsing, psutil, markdown_it'
+env -i PATH=/usr/bin:/bin /usr/bin/python3 -I -c 'import yaml, jsonschema, pyparsing, psutil, markdown_it'

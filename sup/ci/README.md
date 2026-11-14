@@ -175,3 +175,11 @@ preflights. `--local` remains offline. Hosted Actions requires PILOT_CI_PYTHON;
 only that explicit setup-python path (or GITHUB_ACTIONS=true) selects hosted
 runtime installation. A hosted run missing its pin fails closed. Standalone
 Ubuntu 24.04 must itself permit both namespace levels to qualify.
+
+The Python shared library is registered with ldconfig after ownership is locked.
+The existing production `/etc/ld.so.cache` bind resolves it without inheriting
+setup-python's LD_LIBRARY_PATH; a cleared-environment import probe is mandatory.
+Nested provisioning invokes the assembled wrapper, so a source checkout below
+`/tmp` remains valid after the private tmpfs hides the original source path.
+The pilot-flow fixture rewrites the actual heavy.sh root assignment and gives
+its private lock acquisition a two-second deadline; it never waits on host locks.

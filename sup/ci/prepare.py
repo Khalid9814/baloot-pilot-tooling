@@ -92,8 +92,8 @@ def prepare(tree, root, codex, local):
                        PILOT_TEST_HOST_CONFIG=str(config), PYTHONDONTWRITEBYTECODE='1',
                        **node_environment)
     # Mandatory nested wrappers in both modes, including their write-boundary probes.
-    subprocess.run(['bash', str(tree/'sup/test-isolated.sh'),
-                    'bash', str(tree/'sup/test-isolated.sh'), '/bin/true'],
+    subprocess.run(['bash', str(pilot/'sup/test-isolated.sh'),
+                    'bash', str(pilot/'sup/test-isolated.sh'), '/bin/true'],
                    env={**os.environ, **environment}, check=True)
     (root/'env.sh').write_text('unset GIT_DIR GIT_WORK_TREE PILOT_TEST_ROOT PILOT_NODE_INSTALL\n' +
         ''.join('export ' + key + '=' + shlex.quote(value) + '\n'

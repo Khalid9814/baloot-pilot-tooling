@@ -1,0 +1,69 @@
+# Full qualification on an Ubuntu runner
+
+Target Ubuntu 24.04 (the locally qualified package baseline: Python 3.12 and
+pyparsing 3.1.1). Run on a fresh VM with sudo, apt access, npm registry access, and working
+unprivileged user namespaces. No authentication or operator state is needed.
+The install script installs bubblewrap and the suite's system/Python dependencies,
+queries official npm metadata for the exact `@openai/codex@0.162.1` package,
+validates its identity/version/distribution metadata, then installs that exact
+version with npm (including platform dependencies, lifecycle scripts disabled).
+`codex-npm-metadata.json` retains the registry response in the disposable root.
+The version matches the existing host qualification installation. It is not a
+moving npm tag. npm verifies downloaded package integrity. Update this pin and
+prepare.py together, with a fresh full qualification.
+
+```sh
+export PYTHONDONTWRITEBYTECODE=1
+unset GIT_DIR GIT_WORK_TREE PILOT_TEST_ROOT
+bash sup/ci/provision.sh --install "$PWD" "$RUNNER_TEMP/pilot-qualification"
+source "$RUNNER_TEMP/pilot-qualification/env.sh"
+PILOT_TEST_LOG_DIR="$RUNNER_TEMP/selftest-logs" bash "$PILOT_TREE/sup/selftest.sh"
+PILOT_TEST_LOG_DIR="$RUNNER_TEMP/e2e-logs" bash "$PILOT_TREE/sup/tests/e2e/run.sh" "$PILOT_TREE"
+```
+
+ROOT must not exist and must be outside the repository. The environment file is
+created only after the real wrapper passes its namespace and read-only candidate
+probe. Failure to create user namespaces is a hard error (including AppArmor or
+kernel denial); there is no test skip, sysctl change, AppArmor relaxation or
+unsandboxed fallback. A runner with such a denial cannot qualify this suite.
+
+`prepare.py` reuses `landing.assemble_candidate`, which validates the complete
+repository companion manifest, copies its reviewed members and applies the same
+candidate overrides and runtime-directory assembly as landing. It exports
+`PILOT_TEST_TOOLS_ROOT` as the resulting `generation/codex-tasks` directory.
+`test-isolated.sh` binds the assembled tools read-only in the kernel for every
+qualification command. Source modes are preserved so bootstrap fixtures can copy
+the snapshot into their private writable hosts. The repository is not chmodded.
+No tools are discovered from an operator installation.
+
+The wrapper requires physical absolute directories for `PILOT_CODEX_INSTALL`,
+`PILOT_TEST_TOOLS_ROOT`, `PILOT_TEST_HOST_HOME`, and `PILOT_TEST_HOST_CONFIG`.
+The last must be the physical `.config` directory of the declared host home;
+provisioning creates it if absent. That directory is masked by a private tmpfs,
+just as the prior operator-specific config path was. Candidate, companion and
+CLI paths cannot be underneath that mask. `PILOT_TREE` defaults only to the
+wrapper's own repository. An optional `PILOT_TEST_LOG_DIR` must be absolute.
+Read-only root/candidate/tools/CLI mounts, private tmp/home/state, PID namespace,
+synthetic CLI login files, credential removal and the write-boundary probe are
+retained. An explicit user namespace and no-bytecode setting are added. This
+wrapper remains the existing filesystem boundary; E2E additionally uses its
+existing network-filter entrypoint.
+
+For an offline simulation only, copy a real installation (including its platform
+package) outside the repository, use a fresh clone with the proposed changes
+overlaid, and run under `env -i HOME=/tmp/... PATH=/usr/bin:/bin`:
+
+```sh
+bash sup/ci/provision.sh --local "$PWD" /tmp/qualification /tmp/codex-package
+source /tmp/qualification/env.sh
+```
+
+Local mode validates the same exact package version and runs the same kernel
+preflight. It deliberately does not claim to exercise apt or retrieve npm
+metadata; those remain installation checks. Neither mode runs the CLI against a
+model or reads operator login/config contents.
+
+`land.sh --dry-run` still requires a committed, clean candidate and a retained
+active-generation receipt. That deployment qualification is separate from a
+fresh runner's selftest/E2E commands; do not bypass its clean-tree or deployment
+checks. This unit creates no workflow.

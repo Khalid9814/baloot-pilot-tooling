@@ -605,7 +605,7 @@ LIFECYCLE
     # trust GitHub's merged flag; never close/delete by a commit-subject heuristic.
     if [ "$(gh api "repos/$R/pulls/$pr" --jq .merged 2>/dev/null)" = true ]; then
       slot_merge_reconcile "$pr"
-      log "PR #$pr is merged according to GitHub although the merge call errored; slot freed"; rm -f "$S/current" "$S/fix" "$S/reviewed"; exit 0
+      log "PR #$pr is merged according to GitHub although the merge call errored; retain current for normal completion accounting next tick"; exit 0
     fi
     _mf="$S/mergefail-$GATE_SHA"; echo x >> "$_mf"
     if [ "$(wc -l < "$_mf")" -ge 3 ] && ! grep -qi "out of date" "$W/merge.err"; then

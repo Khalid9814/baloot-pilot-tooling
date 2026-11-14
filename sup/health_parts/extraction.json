@@ -1,0 +1,216 @@
+{
+  "parent_commit": "dc2dc5c00ab89a430df25786a541e8e69327b10c",
+  "parent_sha256": "e336dd6c7beeb2c9668c70c9a44c2a6d24b0a84b35673bcca3f2e7bf10e8dc8c",
+  "entry_sha256": "268e6480215e84c400f66ad4df0de778e5d4eddb3e4d0b7e76c99d882dc13f38",
+  "functions": [
+    {
+      "name": "recovery_start_marker",
+      "module": "sup/health_parts/recovery.py",
+      "original_sha256": "fc4961b085e28683d6cdd520883bed68a8b7d2a35b3942fe86f6a0806f7fcdb3",
+      "header": "def recovery_start_marker(state):\n",
+      "body_sha256": "a43f794270ebc9ef9551cdb8b54710a608c853861ac523e1b8b018dd433decdb",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "recovery_submitted",
+      "module": "sup/health_parts/recovery.py",
+      "original_sha256": "5561665c727489426b810c9802960ad10f2c1c2ca00975f450bd013e88dfb4c4",
+      "header": "def recovery_submitted(state):\n    # watchdog.sh holds its exclusive lock and calls this BEFORE systemd-run.\n    # An installed receipt is already durable. Never renew grace on retries or\n    # replace corrupt evidence; the reader reports that observation as unknown.\n",
+      "body_sha256": "fd1864a9288d1b72a6ecc5186fd7e1323dd456fa4a33727b4727a266c6d16627",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "recovery_unobserved",
+      "module": "sup/health_parts/recovery.py",
+      "original_sha256": "da98edf9444c7273f78d741ca190018f4a71e2a0c5c74e45c14dbbef72afd309",
+      "header": "def recovery_unobserved(state, now):\n",
+      "body_sha256": "d9cbc5f4616b033c52f84742d0fe7f7d900ffbf63df6e7d33b595ef70cf5a18e",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "observation_deadline",
+      "module": "sup/health_parts/deadlines.py",
+      "original_sha256": "4e53a33cdf96af9b6fa4aedc40c64da64ff036c8986643f3ad6fb6be06b97be3",
+      "header": "def observation_deadline(seconds):\n",
+      "body_sha256": "c7184a9186ecdf9068ef8013e85bdce301a0c9a3351a3d48f1c110be5e3fb625",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='seconds')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "deadline_alert",
+      "module": "sup/health_parts/deadlines.py",
+      "original_sha256": "abd35c2d9ece3eddfba9b466ffde79f532106a26d5c0a6e54e93ff31899a20b6",
+      "header": "def deadline_alert(history, key, error, elapsed, guard):\n",
+      "body_sha256": "13c228528950a6288b64727d98ab807455a2c9651a80a53bda8330816144241e",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='history'), arg(arg='key'), arg(arg='error'), arg(arg='elapsed'), arg(arg='guard')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "selftest_record",
+      "module": "sup/health_parts/selftest.py",
+      "original_sha256": "148b56434827b68c17a5c6583ef2b32bc98904bf02135d7428dfef2a01c4945e",
+      "header": "def selftest_record(state):\n",
+      "body_sha256": "9b233c3d0480c06503c581d0803c2518083204b30f827d1081a558b6819fa4ce",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "selftest_due",
+      "module": "sup/health_parts/selftest.py",
+      "original_sha256": "30126fd8fddab4d4f3bfa3dffc13f72a3b674aa27673a4df5cecf01fe1deb08b",
+      "header": "def selftest_due(state, generation, now):\n",
+      "body_sha256": "033d38f6d60b88e7cbcd24262e32d65e48dd5988c3eee26d31d27156716a56f1",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='generation'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "selftest_transition",
+      "module": "sup/health_parts/selftest.py",
+      "original_sha256": "02d636d3d61187850032061e352fc543635eacf4550c7a827589245588985dcc",
+      "header": "def selftest_transition(state, action, rc=None, now=None):\n",
+      "body_sha256": "8a5b3a6c3ab73af39e730dd7b39f0fedfca5fe9c37b2cad7b8b00eb930a9cba4",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='action'), arg(arg='rc'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None), Constant(value=None)])"
+    },
+    {
+      "name": "selftest_alerts",
+      "module": "sup/health_parts/selftest.py",
+      "original_sha256": "92f0280e66e496c9000821f446cbc8d93791de3e2d721ed02f337e97647cdc1e",
+      "header": "def selftest_alerts(state, now, generation=None, *, scheduling=False):\n",
+      "body_sha256": "b5b894dfd28379b0999f205039e0cb074667de3b7035424090d9a3207d0f703e",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='now'), arg(arg='generation')], kwonlyargs=[arg(arg='scheduling')], kw_defaults=[Constant(value=False)], defaults=[Constant(value=None)])"
+    },
+    {
+      "name": "blocker_alerts",
+      "module": "sup/health_parts/observations.py",
+      "original_sha256": "97e842d1973728a09ae5013e3c47ef865659deb6f62c211ac32b784accf25a5e",
+      "header": "def blocker_alerts(state, now):\n",
+      "body_sha256": "be9c79a42133e0914956b78311e672eceec20ff322f8015c6dd8e9cdf72f49de",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "recovery_alerts",
+      "module": "sup/health_parts/observations.py",
+      "original_sha256": "51a8b768ba018334a9d9006d13bab1b245c49b3c5000fe6a4f0f42b85dcda9b8",
+      "header": "def recovery_alerts(state, now):\n",
+      "body_sha256": "e0082756ee593149207df6949638fbfabad24563a51aa03307f4de3fa34d9423",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "cached_observation",
+      "module": "sup/health_parts/observations.py",
+      "original_sha256": "87550dbfe5795a0a166096b0834e648fade380fbbc699454e8e294b6c8c3df07",
+      "header": "def cached_observation(state, source, reader, now):\n",
+      "body_sha256": "fdc58de5554081a95b3f797cacd453ed9dc297940a967e3ebf3cce68424e5f87",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='source'), arg(arg='reader'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "previous_observation",
+      "module": "sup/health_parts/observations.py",
+      "original_sha256": "44536711c5e882562c9fece76cae359f469086db45c1b9b1562dc4a6e9e44444",
+      "header": "def previous_observation(state, source):\n",
+      "body_sha256": "8548da4b86fd196a8c035ca4c9082fe6b160f8387c956d2e3e0b8ca2455c1bb8",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='source')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "expected_deps",
+      "module": "sup/health_parts/dependencies.py",
+      "original_sha256": "376368a1bcfa5cc7cf62f207c909c6979a964fd2ba90af7804efc32650578cd0",
+      "header": "def expected_deps():\n",
+      "body_sha256": "82edb9509cd1cfed7bd404ba3b33a107eaff6ce9130084b2176db36f11ed9f09",
+      "signature": "arguments(posonlyargs=[], args=[], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "parse_deps",
+      "module": "sup/health_parts/dependencies.py",
+      "original_sha256": "03fe94d66e072d0e0081ba7f31278889b1d94a83149c40b949ed12848ab92fce",
+      "header": "def parse_deps(text):\n",
+      "body_sha256": "d9184e113e6f10517ef747f56aa4c2390f48c0bcd76253b26bd2ce40a088d52e",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='text')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "deps_alerts",
+      "module": "sup/health_parts/dependencies.py",
+      "original_sha256": "d4b9a1fc4a10e1f9f75b1c431e5c39aa407cc338db741f0a912823a21c2535a2",
+      "header": "def deps_alerts(local_text, remote_text, remote_age_s):\n",
+      "body_sha256": "36861e5a6abc91ff801d4032a40da6e8b521c4b60386d6b8b38e8c68b42128e1",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='local_text'), arg(arg='remote_text'), arg(arg='remote_age_s')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "bad_lessons",
+      "module": "sup/health_parts/lessons.py",
+      "original_sha256": "cbaaa0a0a35ed5955711789c0913313c606a7ca9b9022ab14c5d7b2586aba202",
+      "header": "def bad_lessons(text):\n",
+      "body_sha256": "39a83ebab6d60b5afbb1576c21b713054ad874031374f37963d200e5bfda141c",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='text')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "lessons_alerts",
+      "module": "sup/health_parts/lessons.py",
+      "original_sha256": "6a61418aa45ab866f9602959b96f842b5f7143d042b98c20c1d91a192e152777",
+      "header": "def lessons_alerts(path):\n",
+      "body_sha256": "0458a0a9b21a7a5e4fd7744d5c72d95e6bc421b76650fbf7531854bd94bd4c7b",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='path')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "lesson_index_alerts",
+      "module": "sup/health_parts/lessons.py",
+      "original_sha256": "759f6f09f049e210a6f6326ec78db06bd47e89c17d0f1831777eaf88a5371fe9",
+      "header": "def lesson_index_alerts(rules):\n",
+      "body_sha256": "5e6d73b057234639b4771114e2520e6c706f5787793e39aa07714982b88d6060",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='rules')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "ledger_alerts",
+      "module": "sup/health_parts/alerts.py",
+      "original_sha256": "8374e0fd90900df4cb327d6cd506894c2100eec1b8c4bd66b9f474013b5dc2fa",
+      "header": "def ledger_alerts(run=subprocess.run):\n",
+      "body_sha256": "bc3b01bf965e4b8fb8e39545ceefb7ac8f6c259074c84c6549a0f832e2525202",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='run')], kwonlyargs=[], kw_defaults=[], defaults=[Attribute(value=Name(id='subprocess', ctx=Load()), attr='run', ctx=Load())])"
+    },
+    {
+      "name": "persisted_alert",
+      "module": "sup/health_parts/alerts.py",
+      "original_sha256": "67e223bab3de3166a8559fc4c9b7615da42a35202e1285b8e09d77ef7efcaf90",
+      "header": "def persisted_alert(path):\n",
+      "body_sha256": "3c0a869855f8624cb46b9d1f2f8c2bfb6252b865f44e4e888b28ed8e52458276",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='path')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "plan_alerts",
+      "module": "sup/health_parts/alerts.py",
+      "original_sha256": "22ecba5ef3592d63728d96f0d02e4635b528eea984c7eb14bd9862aa1463c40b",
+      "header": "def plan_alerts(state,plan=None):\n",
+      "body_sha256": "ecc610ba35f8c42c93a12e9996cac51fe16e27c71a4ed8f452a53b88cb44f62a",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='plan')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])"
+    },
+    {
+      "name": "results_alerts",
+      "module": "sup/health_parts/alerts.py",
+      "original_sha256": "763ee096c0d685b2381cad660723d0770835c666cfe73203fe508aa24d9e30da",
+      "header": "def results_alerts(tasks_dir, marker):\n",
+      "body_sha256": "627d44516a6bfd542a96024f6095ca73e7597201ff36f060d9ff33722f229c61",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='tasks_dir'), arg(arg='marker')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "nochange_alerts",
+      "module": "sup/health_parts/alerts.py",
+      "original_sha256": "781f879909e19a7ca3b9f67ace2f2e8c0926e29941d9605b846328d6eca6a140",
+      "header": "def nochange_alerts(paths, now, state=None):\n",
+      "body_sha256": "3e38444e4ac114479789c16668dcde8d08e058af48fb0a44325b045e445f07f0",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='paths'), arg(arg='now'), arg(arg='state')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])"
+    },
+    {
+      "name": "check",
+      "module": "sup/health_parts/coordination.py",
+      "original_sha256": "cae38504164faf748ff209f259b7ad91099b3096c259c725ba09538895baf362",
+      "header": "def check(now=None,publish=None,*,state=None):\n    # A fixture may inject its complete state, including deadline persistence.\n",
+      "body_sha256": "5b7bfb2c28fc648f47060d6eb7d6fc86f8ad7748b5072dec9ea80b22c3ec6567",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='now'), arg(arg='publish')], kwonlyargs=[arg(arg='state')], kw_defaults=[Constant(value=None)], defaults=[Constant(value=None), Constant(value=None)])"
+    },
+    {
+      "name": "landed_alerts",
+      "module": "sup/health_parts/coordination.py",
+      "original_sha256": "c5d28c829e596e8fecd823db7d99f9400fc6d441397d49affcff5622661b6c62",
+      "header": "def landed_alerts(deployment=None,tooling=None,live=None):\n",
+      "body_sha256": "25181772cb76e84e2c1b6b59e9b95c21eb2c512441b9f469d0facb18eae308dd",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='deployment'), arg(arg='tooling'), arg(arg='live')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None), Constant(value=None), Constant(value=None)])"
+    }
+  ],
+  "entry_adaptation": "Initialize sibling import path before domain imports, preserving standalone dynamic-loader support."
+}

@@ -32,148 +32,36 @@ from sup.health_invariants import DeadlineHistory, deadline_alert
 external_deadline = time.monotonic()
 detector_started = None
 history = DeadlineHistory(Path(W)/'deadlines.json')
+from sup.watchdog_parts import observations as _watchdog_observations
+from sup.watchdog_parts import publication as _watchdog_publication
+from sup.watchdog_parts import deadlines as _watchdog_deadlines
+from sup.watchdog_parts import cycling as _watchdog_cycling
+
+
 def sh(cmd):
-    remaining = external_deadline-time.monotonic()
-    if remaining <= 0:
-        raise TimeoutError('watchdog external observation budget exhausted; local detectors continue')
-    result = subprocess.run('set -o pipefail; '+cmd, shell=True, executable='/bin/bash',
-                            capture_output=True, text=True, timeout=min(10, remaining))
-    if result.returncode:
-        raise RuntimeError('external observation/action failed rc='+str(result.returncode)+': '+result.stderr.strip()[:160])
-    return result.stdout.strip()
+    return _watchdog_observations.sh(globals(), cmd)
 def gh_status():
-    remaining = external_deadline-time.monotonic()
-    if remaining <= 0:
-        raise TimeoutError('watchdog external observation budget exhausted; local detectors continue')
-    result = subprocess.run(['bash', A + '/sup/gh-status.sh'], capture_output=True, text=True, timeout=min(15, remaining))
-    if result.returncode not in (0, 1):
-        raise RuntimeError('gh-status failed rc='+str(result.returncode)+': '+result.stderr.strip()[:160])
-    return result.stdout.strip()
+    return _watchdog_observations.gh_status(globals())
 def gh_rows(cmd, limit):
-    rows = json.loads(sh(cmd))
-    if (not isinstance(rows, list) or len(rows) >= limit or
-            any(not isinstance(row, dict) or type(row.get('number')) is not int or
-                not isinstance(row.get('labels'), list) or
-                any(not isinstance(label, dict) or not isinstance(label.get('name'), str)
-                    for label in row['labels']) for row in rows)):
-        raise ValueError('GitHub PR observation malformed or truncated')
-    return rows
+    return _watchdog_observations.gh_rows(globals(), cmd, limit)
 def tail_lines(path, limit, max_bytes=8*1024*1024):
-    """Bound disk IO as well as retained memory; histories are observations only."""
-    with open(path, 'rb') as source:
-        size = source.seek(0, os.SEEK_END)
-        offset = max(0, size-max_bytes)
-        source.seek(offset)
-        data = source.read(max_bytes)
-    rows = data.decode('utf-8', errors='replace').splitlines(keepends=True)
-    if offset and rows:
-        rows.pop(0)  # the first line may have been cut mid-record
-    return rows[-limit:]
+    'Bound disk IO as well as retained memory; histories are observations only.'
+    return _watchdog_observations.tail_lines(globals(), path, limit, max_bytes)
 sources = {}; outcomes = {'watchdog-publication':'healthy'}; inhibited_keys = set(); current_source = None; source_start = {}
 alerts = {}; incidents = {}   # alert delivery binds ACKs to the observed incident
 allpr, events = [], []  # independent detectors keep running after an unavailable input
 if history.corrupt:
     alerts['watchdog-deadline-state'] = ('CRIT', 'watchdog deadline streak state unreadable or malformed; reset')
 def capture_source():
-    if current_source:
-        for key, value in alerts.items():
-            if key not in source_start or source_start[key] != value:
-                sources[key] = current_source
+    return _watchdog_publication.capture_source(globals())
 
 
 def publish(final=False):
-    capture_source()
-    observed=dict(alerts)
-    for key,value in list(observed.items()):
-        if not isinstance(value,(tuple,list)) or len(value)!=2 or value[0] not in ('WARN','CRIT') or not isinstance(value[1],str):
-            observed[key]=('CRIT','malformed detector alert: '+str(key))
-    sf = W + "/state.json"
-    try:  # deep review 2026-11-08: a truncated state file must not stop the watchdog forever
-        state = json.loads(Path(sf).read_text()) if os.path.exists(sf) else {}
-    except (OSError, ValueError):
-        state = None
-    if not isinstance(state, dict):
-        alerts['watchdog-state'] = observed['watchdog-state'] = ('CRIT', 'watchdog state.json is unreadable or not an object; dedup state reset')
-        state = {}
-    for key, row in list(state.items()):
-        try:
-            if not isinstance(row, dict) or row.get('sev') not in ('WARN', 'CRIT') or not isinstance(row.get('msg'), str):
-                raise ValueError('invalid alert record')
-            if row.get('ack_binding') is not None and not isinstance(row['ack_binding'],dict):raise ValueError('invalid ACK binding')
-            if 'incident' in row and not isinstance(row['incident'],dict):raise ValueError('invalid incident binding')
-            stamp = parse(row['sent'])
-            if stamp > now:
-                raise ValueError('future delivery timestamp')
-        except (ValueError, KeyError, TypeError):
-            alerts['watchdog-state'] = observed['watchdog-state'] = ('CRIT', 'watchdog saved alert record is malformed; invalid dedup record discarded')
-            del state[key]
-    carried = set()
-    for key, row in state.items():
-        source = row.get('source')
-        # Old untagged incidents are conservatively retained during any failed
-        # source observation. New records always carry their detector owner.
-        unknown = (outcomes.get(source) != 'healthy' if source else
-                   (not final or any(v != 'healthy' for v in outcomes.values())))
-        if key not in observed and (unknown or key in inhibited_keys):
-            observed[key] = (row['sev'], row['msg'])
-            carried.add(key)
-            if row.get('incident'):
-                incidents[key] = row['incident']
-    cool = {"WARN": 180, "CRIT": 60}
-    outbox, new_state = [], {} if final else dict(state)
-    acks = {}
-    try:
-        for ln in open(S + "/ALERTS.ack"):
-            parts = ln.split(None, 3)
-            if len(parts) >= 3 and len(parts[1])<12 and parts[1].isdigit() and int(parts[1]) > now.timestamp():
-                acks[parts[0]] = parts
-    except OSError:
-        pass
-    for key, (sev, msg) in observed.items():
-        prev = state.get(key)
-        if key in carried:
-            new_state[key] = dict(prev)
-            continue
-        last = parse(prev["sent"]) if prev else None
-        cycling=key.startswith('cycling-'); match=re.search(r': rounds (\d+)/(\d+)',msg)
-        incident=incidents.get(key,dict(round=int(match[1]),limit=int(match[2])) if match else {})
-        a=acks.get(key); binding=prev.get('ack_binding') if prev else None; suppressed=False
-        if a:
-            identity=' '.join(a)
-            if not binding or binding.get('identity')!=identity:
-                binding=dict(identity=identity,incident=prev.get('incident') if prev else None,sev=prev.get('sev') if prev else None)
-            round_ack=re.search(r'\brounds=(\d+)\b',' '.join(a[2:]))
-            suppressed=bool(prev and binding.get('sev')==sev and binding.get('incident')==incident and (not cycling or
-                (round_ack and len(round_ack[1])<12 and incident.get('round') is not None and incident['round']<=int(round_ack[1]))))
-            if suppressed:observed[key]=(sev,'[ACK '+' '.join(a[2:])+'] '+msg)
-        changed=bool(prev and prev.get('incident')!=incident)
-        if not suppressed and (prev is None or (mins(last)>=cool[sev] and not key.startswith('held-esc-')) or prev['sev']!=sev or changed):
-            outbox.append(f"{'CRITICAL' if sev == 'CRIT' else 'WARNING'}: {msg}")
-            new_state[key]=dict(sev=sev,sent=now.strftime('%Y-%m-%dT%H:%M:%SZ'),msg=msg,incident=incident)
-            with open(S + "/ALERTS.log", "a") as f:
-                f.write(f"{now.strftime('%Y-%m-%dT%H:%M:%SZ')} {sev} {key} {msg}\n")
-            with open(A + "/baloot-log.txt", "a") as f:
-                f.write(f"{now.strftime('%Y-%m-%dT%H:%M:%SZ')} [watchdog] {sev} {msg}\n")
-        else:new_state[key]=dict(prev) if prev else {}
-        new_state[key]['source'] = sources.get(key, prev.get('source') if prev else 'watchdog-publication')
-        if binding:new_state[key]['ack_binding']=binding
-    for key in state:
-        if final and key not in observed:
-            with open(S + "/ALERTS.log", "a") as f:
-                f.write(f"{now.strftime('%Y-%m-%dT%H:%M:%SZ')} RESOLVED {key}\n")
-    if outbox:
-        with open(W + "/outbox.txt", "a") as f:
-            f.write("\n".join(outbox) + "\n"); f.flush(); os.fsync(f.fileno())
-    with open(sf + ".tmp", "w") as _f:
-        json.dump(new_state, _f)
-    os.replace(sf + ".tmp", sf)
-    with open(S + "/ALERTS.open", "w") as f:
-        for key, (sev, msg) in sorted(observed.items()):
-            f.write(f"{sev} {key}: {msg}\n")
+    return _watchdog_publication.publish(globals(), final)
 class DetectorDeadline(BaseException):
     pass
 def deadline_signal(signum, frame):
-    raise DetectorDeadline('watchdog individual observation deadline exceeded')
+    return _watchdog_deadlines.deadline_signal(globals(), signum, frame)
 def checkpoint(detector):
     global external_deadline, detector_started, detector_guard, current_source, source_start
     signal.setitimer(signal.ITIMER_REAL, 0)
@@ -187,19 +75,14 @@ def checkpoint(detector):
     signal.setitimer(signal.ITIMER_REAL, detector_guard)
 
 def detector_failed(key, error):
-    outcomes[key] = 'unknown'
-    signal.setitimer(signal.ITIMER_REAL, 0)
-    if detector_started is not None and isinstance(error, (DetectorDeadline, subprocess.TimeoutExpired, TimeoutError)):
-        elapsed = time.monotonic()-detector_started
-        alerts[key] = deadline_alert(history, key, error, elapsed, detector_guard)
-    else:
-        history.finish(key, False)
-        alerts[key] = ('CRIT', 'watchdog detector unavailable: ' + type(error).__name__ + ': ' + str(error)[:160])
+    return _watchdog_deadlines.detector_failed(globals(), key, error)
 
 def detector_completed(key):
-    outcomes[key] = 'healthy'
-    signal.setitimer(signal.ITIMER_REAL, 0)
-    history.finish(key, False)
+    return _watchdog_deadlines.detector_completed(globals(), key)
+
+def cycling_detector():
+    return _watchdog_cycling.cycling_detector(globals())
+
 signal.signal(signal.SIGALRM, deadline_signal)
 try:
     progress_path = Path(W, 'progress.json')
@@ -494,47 +377,7 @@ try:
     # Detector 4: cycling and split checkpoints.
     try:
         checkpoint(4)
-        rounds = collections.defaultdict(list)
-        for t, msg in events:
-            m = re.match(r"\[(?:sk-)?prep\d+\] fixing PR #(\d+)", msg)
-            if m:
-                rounds[m.group(1)].append(t)
-        for name in os.listdir(S):
-            match = re.fullmatch(r'ESCALATE-(\d+)', name)
-            if match and 'split-checkpoint' in Path(S, name).read_text():
-                rounds.setdefault(match[1], [])
-        for pr, ts_ in rounds.items():
-            n24 = sum(1 for t in ts_ if mins(t) <= 24 * 60)
-            infra = sum(1 for t, msg in events if mins(t) <= 24 * 60 and re.search(rf"PR #{pr}: last result was infrastructure-only", msg))
-            try:
-                lim = int(open(os.path.join(S, 'fix-round-limit')).read().strip() or 5)
-            except Exception:
-                lim = 5
-            escalation = Path(S, f'ESCALATE-{pr}')
-            split_checkpoint = escalation.is_file() and 'split-checkpoint' in escalation.read_text()
-            if n24 < max(3, lim - 2) and not split_checkpoint:
-                continue
-            state = sh(f"cd /home/khalid/work/baloot-platform && gh pr view {pr} -R Khalid9814/baloot-platform --json state --jq .state 2>/dev/null")
-            if state != "OPEN":
-                continue
-            rev = sum(1 for t, msg in events if mins(t) <= 24 * 60 and (re.match(rf"AUTOREVIEW #{pr} \w+ CHANGES", msg) or re.search(rf"PR #{pr} sent back for fixing \(review\)", msg) or re.search(rf"PR #{pr} pre-review blocked", msg)))  # lesson 64: pre-review BLOCK is a review cycle
-            nochg = sum(1 for t, msg in events if mins(t) <= 24 * 60 and re.search(rf"PR #{pr} fix round \d+ produced no change", msg))
-            try:
-                fc = int(open(os.path.join(S, f"fixcount-{pr}")).read().strip() or 0)
-            except Exception:
-                fc = 0
-            try:
-                from continuation_record import checkpoint as continuation_checkpoint
-                oc = continuation_checkpoint(S,pr)
-            except FileNotFoundError: oc = 0
-            try:
-                _esc = open(os.path.join(S, f"ESCALATE-{pr}")).read()
-            except Exception:
-                _esc = ""
-            sev = "CRIT" if "split-checkpoint" in _esc else "WARN"
-            incidents[f'cycling-{pr}']=dict(round=fc,owner_continue=oc,limit=lim,checkpoint=_esc)
-            alerts[f"cycling-{pr}"] = (sev, f"PR #{pr}: rounds {fc - oc}/{lim} since last owner decision; {n24} fix rounds in 24h ({rev} after independent-review CHANGES, {nochg} with no change, rest gate/env; {infra} infra-only re-runs not counted); "
-                                       + (f"limit {lim} reached: SPLIT per owner rule (lesson 132)" if sev == "CRIT" else "mostly gate/env/no-change: find the shared root cause"))
+        cycling_detector()
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
         detector_failed('watchdog-detector-4', error)
     else:

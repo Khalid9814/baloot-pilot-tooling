@@ -150,7 +150,7 @@ systemd-run() { printf '%s\\n' "$*" >> "$A/calls"; case "$*" in *owner-ask.py*) 
 
 class CollectorMigration(unittest.TestCase):
     def test_actual_collector_remarks_legacy_including_slot_before_done_shortcuts(self):
-        text=(SUP.parent/'baloot-autoreview-cloud.sh').read_text()
+        text=(SUP/'cloud_review/dispatch.sh').read_text()
         # G111: migration also requires current bot/thread readiness.
         # F110/F116: current input/done guard and serialized application seams.
         start=text.index('  # Re-fetch and re-mark');end=text.index('  if [ -e "$AR/done/',start)

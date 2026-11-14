@@ -21,10 +21,11 @@ class Cloud(unittest.TestCase):
         for d in ('sup', 'autoreview/cloud/busy', 'autoreview/cloud/deferred', 'autoreview/done',
                   'baloot-state/priority-queue', 'rules', 'bin'):
             (self.root / d).mkdir(parents=True, exist_ok=True)
-        from shutil import copyfile
+        from shutil import copyfile, copytree
         (self.root/'sup').mkdir(exist_ok=True)
         for helper in ('pr_lifecycle.py','owner_continuation.py','resource-lifetime.sh','resource_lifetime.py','lease-publish.py','claim_identity.py','primary_evidence.py','publication_fence.py'):
             copyfile(ROOT/'sup'/helper,self.root/'sup'/helper)
+        copytree(SOURCE.parent/'sup/cloud_review', self.root/'sup/cloud_review')
         self.c = self.root / 'autoreview/cloud'
         self.s = self.root / 'baloot-state'
         (self.c / 'pool').write_text('session\n')

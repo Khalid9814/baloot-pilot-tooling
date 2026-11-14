@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class ReviewFlow(unittest.TestCase):
     def test_a4_3_deferred_threads_stay_visible_in_actual_job_message(self):
-        text = (ROOT / 'baloot-autoreview-cloud.sh').read_text()
+        text = (ROOT / 'sup/cloud_review/dispatch.sh').read_text()
         a = text.index('  jobmsg=$(printf'); b = text.index('\n  # Lesson 282', a)
         script = "n=7; h=" + 'a'*40 + "; rounds=4; _lhead=fixture; _lessons=fixture\n" + text[a:b] + '\nprintf "%s" "$jobmsg"\n'
         result = subprocess.run(['bash', '-c', script], capture_output=True, text=True)

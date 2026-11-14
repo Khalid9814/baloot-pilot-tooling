@@ -1,0 +1,41 @@
+--- extracted-parent
++++ entry-with-wiring
+@@ -10,7 +10,19 @@
+ # `Claude review PASS at head <sha>` or `Claude review CHANGES REQUESTED at head <sha>`; this script polls it and does the local side effects
+ # (review.sh --mark | evidence + guidance + needs-fix label | follow-up queue items | aqar-log line).
+ # Local fallback qualification is tracked by G035; prefer the current cloud policy.
+-# EXTRACTED sup/cloud_review/candidates.sh
++# Resolve from this entry, never from cwd or the mutable runtime state root.
++CLOUD_REVIEW_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/sup/cloud_review"
++# Check the complete closure before importing helpers or performing any work.
++for _cloud_module in candidates claims publication followups collect-results dispatch; do
++  if [ ! -f "$CLOUD_REVIEW_DIR/$_cloud_module.sh" ] ||
++      [ ! -r "$CLOUD_REVIEW_DIR/$_cloud_module.sh" ] ||
++      ! bash -n "$CLOUD_REVIEW_DIR/$_cloud_module.sh"; then
++    printf 'cloud review: missing or invalid module: %s\n' "$_cloud_module" >&2
++    return 1 2>/dev/null || exit 1
++  fi
++done
++unset _cloud_module
++. "$CLOUD_REVIEW_DIR/candidates.sh"
+ # Local mode imports only these helpers; sourcing has no writes or launches.
+ [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+ 
+@@ -73,12 +85,12 @@
+   exit 0
+ fi
+ 
+-# EXTRACTED sup/cloud_review/claims.sh
++. "$CLOUD_REVIEW_DIR/claims.sh"
+ 
+-# EXTRACTED sup/cloud_review/publication.sh
+-# EXTRACTED sup/cloud_review/followups.sh
++. "$CLOUD_REVIEW_DIR/publication.sh"
++. "$CLOUD_REVIEW_DIR/followups.sh"
+ 
+-# EXTRACTED sup/cloud_review/collect-results.sh
+-# EXTRACTED sup/cloud_review/dispatch.sh
++. "$CLOUD_REVIEW_DIR/collect-results.sh"
++. "$CLOUD_REVIEW_DIR/dispatch.sh"
+ 
+ exit 0

@@ -14,5 +14,7 @@ read the actual closure. The sealed `companion/` vendor source is untouched.
 The extraction certificate proves the full generated script is byte-identical to
 the pre-split worker. That generated transport artifact intentionally remains
 644 lines; it is built from separately bounded source files, not tracked as a
-second editable source. The shipped-file size policy must identify this generated
-artifact explicitly. Existing sync assertions are unchanged and run on hosted CI.
+second editable source. The implemented [S12 policy](../checks/S12.md) verifies this exact generated
+output against the trusted historical blob and current source reconstruction.
+It is a separate exact-output exception, not a blanket waiver for assembled
+tools. Existing sync assertions are retained and run on hosted CI.

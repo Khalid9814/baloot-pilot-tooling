@@ -1249,10 +1249,44 @@ else:
     row.update(status=status, artifacts={p.name:sha(p.read_bytes()) for p in archive.iterdir()})
     save(path, row, durable=True)
 PYVERIFYATTEMPT
+  local rc=$?
+  if [ "$1" = finish ] && [ "${2:-}" != published ]; then
+    # Even HEAD movement during the gate must enter custody before returning.
+    writer_verification_capture || return 1
+    writer_verification_alert "$2"
+  fi
+  return "$rc"
+}
+writer_verification_capture() { # Replace stale custody before any verification exit.
+  local previous=${WRITER_RECOVERY:-} head captured
+  head=$(git rev-parse HEAD) || return 1
+  if [ -n "$previous" ] && [ "$(sed -n 's/^head: //p' "$previous/incident")" = "$head" ]; then
+    TASK_INCIDENT=$previous
+    return 0
+  fi
+  TASK_INCIDENT=""
+  if ! task_incident "existing-pr-$fixpr-OUTSIDE_SANDBOX_VERIFICATION" "${WRITER_VERIFICATION_BASE:-$FIX_START_HEAD}"; then
+    TASK_INCIDENT=$previous
+    return 1
+  fi
+  captured=$TASK_INCIDENT
+  # This receipt admits CHANGED replacement writers to the same restore path;
+  # restore still verifies their history, scope, admission and remote ancestry.
+  printf '%s\n' "$head" > "$captured/verification-captured-head" &&
+    sync -f "$captured" || { TASK_INCIDENT=$previous; return 1; }
+  # syncfs covers the bundle, logs, receipt and escalation directory entry. Keep
+  # the previous incident unresolved until all replacement custody is durable.
+  [ -z "$previous" ] || writer_verification_resolved "custody retained in $captured" || return 1
+  WRITER_RECOVERY=$captured
+}
+writer_verification_alert() { # wake-supervisor deduplicates this exact attempt/reason.
+  wake_sup "writer-verification-$fixpr-${WRITER_ATTEMPT##*/}" \
+    "PR #$fixpr: outside-sandbox verification blocked ($1). Attempt: $WRITER_ATTEMPT; custody: ${WRITER_RECOVERY:-$TASK_INCIDENT}"
 }
 writer_verification_round() { # Run once outside the writer sandbox; no second writer/no-change accounting.
   local head body=.autopilot/pr-body-current.md rc recovery
   WRITER_ATTEMPT=""
+  writer_verification_capture || return 1
   if [ -n "${SELFTRIAGE:-}" ] && grep -q '^NEEDS SUPERVISOR:' .autopilot/self-triage.md 2>/dev/null; then
     fix_escalate NEEDS_SUPERVISOR 'Self-triage requires a supervisor decision.'; return 1
   fi
@@ -1270,13 +1304,10 @@ writer_verification_round() { # Run once outside the writer sandbox; no second w
     # writer, owner question or verification execution for identical inputs.
     TASK_INCIDENT=${WRITER_RECOVERY:-${TASK_INCIDENT:-}}
     log "PR #$fixpr: identical verification attempt blocked: $WRITER_ATTEMPT"
+    writer_verification_alert "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["status"])' "$WRITER_ATTEMPT")"
     return 1
   fi
   [ "$rc" = 0 ] || return 1
-  if [ -z "${WRITER_RECOVERY:-}" ]; then
-    task_incident "existing-pr-$fixpr-OUTSIDE_SANDBOX_VERIFICATION" "$FIX_START_HEAD" || return 1
-    WRITER_RECOVERY=$TASK_INCIDENT
-  else TASK_INCIDENT=$WRITER_RECOVERY; fi
   # Re-run the deterministic writer checks before spending a heavy lane. The
   # normal gpush path still checks requirements, authorship, draft and final HEAD.
   if ! git diff --check origin/main || ! timeout 900 python3 "$D/sup/author_selfcheck.py" \
@@ -1303,10 +1334,6 @@ writer_verification_round() { # Run once outside the writer sandbox; no second w
     # Preserve the unpublished commit AND exact-head evidence for the next tick.
     # Each new capture is immutable; an older recovery is retired only after
     # its replacement custody and sealed evidence have been saved successfully.
-    if [ -f "$WRITER_RECOVERY/verification-failed-head" ]; then
-      TASK_INCIDENT=""
-      task_incident "existing-pr-$fixpr-OUTSIDE_SANDBOX_VERIFICATION" "$FIX_START_HEAD" || return 1
-    fi
     recovery=$TASK_INCIDENT
     cp "$S/evidence-$fixpr.md" "$recovery/verification-evidence.md" &&
       cp "$S/evidence-$fixpr.md.identity.json" "$recovery/verification-evidence.md.identity.json" &&
@@ -1359,6 +1386,10 @@ for marker in sorted(state.glob('ESCALATE-task-task-incident-*')):
         raw = (recovery/'logs/round-verdict.json').read_bytes()
         verdict = json.loads(raw)
         typed = verdict.get('verdict') == 'NEEDS_SUPERVISOR' and verdict.get('blocker') == 'OUTSIDE_SANDBOX_VERIFICATION'
+        if (match[2] == 'OUTSIDE_SANDBOX_VERIFICATION' and verdict.get('verdict') in ('CHANGED', 'NEEDS_SUPERVISOR')
+                and (recovery/'verification-captured-head').is_file()
+                and (recovery/'verification-captured-head').read_text().strip() == fields['head']):
+            typed = True
         if (match[2] == 'OUTSIDE_SANDBOX_VERIFICATION' and verdict.get('verdict') in ('CHANGED', 'NEEDS_SUPERVISOR')
                 and (recovery/'verification-failed-head').is_file()
                 and (recovery/'verification-failed-head').read_text().strip() == fields['head']

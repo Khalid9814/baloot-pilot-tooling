@@ -53,12 +53,35 @@ class BodyAssembly(unittest.TestCase):
     def test_frozen_record_wins_over_old_body_and_missing_record_refuses(self):
         self.body.write_text('Narrative\n')
         self.admission.write_text('No admission entries\n')
+        self.fallback.write_text('No authoritative entries\n')
         self.assertNotEqual(self.assemble().returncode, 0)
         self.assertEqual(self.body.read_text(), 'Narrative\n')
         self.assertFalse(self.receipt.exists())
         self.admission.unlink()
+        self.fallback.write_text('Legacy narrative LIBRARY_ADMISSION\nNONE: existing helpers only\n')
         self.assertEqual(self.assemble().returncode, 0)
-        self.assertIn(self.fallback.read_bytes(), self.body.read_bytes())
+        self.assertIn(b'NONE: existing helpers only', self.body.read_bytes())
+        self.assertNotIn(b'Legacy narrative', self.body.read_bytes())
+
+    def test_empty_or_entryless_archive_uses_same_legacy_entries_as_checker(self):
+        for raw in (b'', b'Archive without entries\n'):
+            with self.subTest(raw=raw):
+                self.admission.write_bytes(raw)
+                self.body.write_text('Replacement narrative\n')
+                self.assertEqual(self.assemble().returncode, 0)
+                assembled = self.body.read_text()
+                self.assertIn('NONE: existing helpers only', assembled)
+                self.assertNotIn('Legacy', assembled)
+                self.assertEqual(self.admission.read_bytes(), raw)
+                before = self.body.read_bytes()
+                self.assertEqual(self.assemble().returncode, 0)
+                self.assertEqual(self.body.read_bytes(), before)
+
+    def test_current_legacy_body_is_not_appended_again(self):
+        self.body.write_bytes(self.fallback.read_bytes())
+        before = self.body.read_bytes()
+        self.assertEqual(self.assemble().returncode, 0)
+        self.assertEqual(self.body.read_bytes(), before)
 
 
 if __name__ == '__main__':

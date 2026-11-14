@@ -41,6 +41,7 @@ class WriterVerification(Prep):
         return '\n'.join(function(n) for n in (
             'fix_verdict', 'writer_verification_check', 'writer_verification_attempt', 'writer_verification_round',
             'writer_verification_release', 'writer_verification_resolved',
+            'writer_verification_capture', 'writer_verification_alert',
             'writer_verification_candidates', 'writer_verification_restore', 'task_incident'))
 
     def run_round(self, mode='pass', check_rc='0', before='', after='', route=False):
@@ -50,6 +51,7 @@ claim_fence(){ :; }
 setup_tree(){ :; }
 lease_publish(){ "$@"; }
 fix_escalate(){ echo "escalate $1" >> "$S/events"; }
+wake_sup(){ echo "wake $*" >> "$S/events"; }
 local_gate(){
   echo gate >> "$S/events"
   printf 'GATE IDENTITY head=%s\n### FAILED: actual test\nnot ok 1 - fixture assertion\n' "$(git rev-parse HEAD)" > "$W/gate.log"
@@ -227,6 +229,81 @@ _detail=$(cat .autopilot/round-verdict.json)
         new = Path(candidates[0].split(' ', 1)[1])
         self.assertNotEqual(new, recovery)
         self.assertEqual((new/'verification-failed-head').read_text().strip(), head)
+
+    def second_repair(self):
+        self.assertEqual(self.run_round('fail').returncode, 1)
+        recovery = next((self.root/'state').glob('task-incident-*'))
+        (self.repo/'source').write_text('second committed repair\n')
+        self.git('commit', '-qam', 'second repair')
+        self.verdict(verdict='CHANGED', blocker=None)
+        return recovery, self.git('rev-parse', 'HEAD')
+
+    def assert_second_repair_restored(self, check_rc='0', failure=''):
+        old, head = self.second_repair()
+        p = self.run_round(check_rc=check_rc, before=f'WRITER_RECOVERY={old}\n'+failure)
+        self.assertEqual(p.returncode, 1, p.stdout+p.stderr)
+        self.assertTrue((old/'resolution').is_file())
+        selected = self.sh(self.helpers()+'\nwriter_verification_candidates\n')
+        candidates = selected.stdout.strip().splitlines()
+        self.assertEqual(len(candidates), 1, selected.stdout+selected.stderr)
+        new = Path(candidates[0].split(' ', 1)[1])
+        self.assertNotEqual(old, new)
+        self.assertIn('head: '+head+'\n', (new/'incident').read_text())
+        self.git('reset', '--hard', self.base)
+        p = self.run_round(before=f'WRITER_RECOVERY={new}\nwriter_verification_restore\nexit $?\n')
+        self.assertEqual(p.returncode, 2, p.stdout+p.stderr)
+        self.assertEqual(self.git('rev-parse', 'HEAD'), head)
+        self.assertNotEqual(head, self.head)
+
+    def test_second_repair_author_failure_restores_new_head(self):
+        self.assert_second_repair_restored(check_rc='1')
+
+    def test_second_repair_collection_failure_restores_new_head(self):
+        self.assert_second_repair_restored(failure='local_gate(){ echo unavailable > "$W/gate.log"; return 1; }\n')
+
+    def test_second_repair_publication_failure_restores_new_head(self):
+        self.assert_second_repair_restored(failure='git_push(){ return 1; }\n')
+
+    def test_replacement_capture_failure_keeps_old_incident_active(self):
+        old, head = self.second_repair()
+        p = self.run_round(before=f'WRITER_RECOVERY={old}\nsync(){{ return 1; }}\n')
+        self.assertEqual(p.returncode, 1, p.stdout+p.stderr)
+        self.assertFalse((old/'resolution').exists())
+        self.assertTrue((self.root/'state'/('ESCALATE-task-'+old.name)).is_file())
+        self.assertNotIn('push\n', self.events())
+
+    def test_terminal_failures_notify_supervisor_with_stable_attempt_key_and_reason(self):
+        stages = {
+            'checks-failed': ('1', ''),
+            'head-moved': ('0', 'local_gate(){ git commit --allow-empty -qm moved; }\n'),
+            'collection-failed': ('0', 'local_gate(){ echo unavailable > "$W/gate.log"; return 1; }\n'),
+            'evidence-failed': ('0', 'local_gate(){ echo "### FAILED: test" > "$W/gate.log"; return 1; }; gate_failed(){ return 1; }\n'),
+            'receipt-failed': ('0', 'record_gate_pass(){ return 1; }\n'),
+            'publication-failed': ('0', 'git_push(){ return 1; }\n'),
+        }
+        for status, (check_rc, failure) in stages.items():
+            with self.subTest(status=status):
+                # Isolate each attempt while retaining the actual wake boundary.
+                self.git('reset', '--hard', self.head)
+                shutil.rmtree(self.root/'state/writer-verification', ignore_errors=True)
+                for path in (self.root/'state').glob('task-incident-*'):
+                    shutil.rmtree(path)
+                for path in (self.root/'state').glob('ESCALATE-task-*'):
+                    path.unlink()
+                (self.root/'state/events').write_text('')
+                p = self.run_round(check_rc=check_rc, before=failure)
+                self.assertEqual(p.returncode, 1, p.stdout+p.stderr)
+                wakes = [line for line in self.events().splitlines() if line.startswith('wake writer-verification-')]
+                self.assertEqual(len(wakes), 1, self.events())
+                self.assertIn('blocked ('+status+')', wakes[0])
+                attempt = next((self.root/'state/writer-verification/7').glob('*.json'))
+                self.assertIn('writer-verification-7-'+attempt.name, wakes[0])
+                if status != 'head-moved':
+                    recovery = next((self.root/'state').glob('task-incident-*'))
+                    p = self.run_round(check_rc=check_rc, before=f'WRITER_RECOVERY={recovery}\n'+failure)
+                    self.assertEqual(p.returncode, 1, p.stdout+p.stderr)
+                    repeated = [line for line in self.events().splitlines() if line.startswith('wake writer-verification-')]
+                    self.assertEqual(repeated, wakes*2) # same key/message: existing notifier deduplicates
 
     def test_selection_claims_typed_recovery_despite_its_old_escalated_label(self):
         self.run_round('fail')

@@ -28,7 +28,11 @@ def assemble_body(body, admission, receipt, fallback):
     the archive, and the ordinary read-only author check still checks the result.
     """
     body, admission, receipt, fallback = map(Path, (body, admission, receipt, fallback))
-    record = admission.read_bytes() if admission.is_file() else fallback.read_bytes()
+    record = admission.read_bytes() if admission.is_file() else b''
+    if not re.search(rb'^(?:LIBRARY_ADMISSION:|NONE:).+', record, re.M):
+        # The checker uses only admission entries from the legacy current body.
+        # Keep unrelated old narrative out of a complete replacement body.
+        record = b'\n'.join(re.findall(rb'^(?:LIBRARY_ADMISSION:|NONE:).+', fallback.read_bytes(), re.M))
     if not re.search(rb'^(?:LIBRARY_ADMISSION:|NONE:).+', record, re.M):
         raise ValueError('no authoritative admission entries for body assembly')
     narrative = body.read_bytes()
@@ -43,7 +47,7 @@ def assemble_body(body, admission, receipt, fallback):
     # digest. The output digest, not a writer assertion, binds the checked body.
     if receipt.is_file():
         old = json.loads(receipt.read_text())
-        if all(old.get(k) == v for k, v in row.items()):
+        if narrative == assembled and all(old.get(k) == v for k, v in row.items()):
             return
     row['proposed_body_sha256'] = hashlib.sha256(narrative).hexdigest()
     for path, raw in ((body, assembled), (receipt, (json.dumps(row, sort_keys=True)+'\n').encode())):

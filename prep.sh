@@ -332,6 +332,8 @@ author_selfcheck_key() { # Exact code bytes plus every deterministic check input
 author_selfcheck_once() {
   local packet=$1 body=$2 admission=$3 key final rc
   publication_gate; rc=$?; [ "$rc" = 0 ] || return "$rc"
+  python3 "$D/sup/author_selfcheck.py" --assemble "$body" "$admission" \
+    "$W/body-assembly.json" .autopilot/pr-body-current.md || return 1
   key=$(author_selfcheck_key "$packet" "$body" "$admission") || return 1
   [ "$(cat "$W/author-selfcheck-key" 2>/dev/null)" != "$key" ] || return 0
   timeout 900 python3 "$D/sup/author_selfcheck.py" "$PWD" "$packet" "$body" "$admission" .autopilot/supervisor-guidance.md; rc=$?
@@ -352,6 +354,12 @@ author_selfcheck() { # one repair opportunity per run, at every publication/revi
     [ -s .autopilot/pr-body-current.md ] || gh pr view "$pr" -R "$R" --json body --jq .body > .autopilot/pr-body-current.md
     body=.autopilot/pr-body-current.md
     [ ! -s .autopilot/pr-body-update.md ] || body=.autopilot/pr-body-update.md
+    # Canonical assembly may add frozen admission even without a writer-authored
+    # replacement. Publish those bytes through the same checked body channel.
+    if [ "$body" = .autopilot/pr-body-current.md ]; then
+      cp "$body" .autopilot/pr-body-update.md || return 1
+      body=.autopilot/pr-body-update.md
+    fi
     if [ ! -s "$packet" ]; then
       { echo 'EXPECTED_FILES:'; gh api "repos/$R/pulls/$pr/files?per_page=100" --paginate --jq '.[].filename' | sed 's/^/- /'; echo 'SAFETY_CHECK: same PR'; } > "$W/selfcheck-packet.md"
       packet="$W/selfcheck-packet.md"
@@ -1002,7 +1010,10 @@ TERMINAL_HOLD
   fi
   TASK_INCIDENT=$recovery
   log "task requires recovery: $reason; retained $recovery"
-  wake_sup "task-${recovery##*/}" "Incomplete task: $reason. Durable incident $path"
+  case "$reason" in
+    existing-pr-*-OUTSIDE_SANDBOX_VERIFICATION) ;; # Pilot-owned verification custody, not a supervisor request.
+    *) wake_sup "task-${recovery##*/}" "Incomplete task: $reason. Durable incident $path" ;;
+  esac
   return "$rc"
 }
 writer_admission_before() { # Every implementation/conflict/self-check/gate/hook writer enters here.
@@ -1134,10 +1145,308 @@ try:
     if (obj['verdict'] == 'CHANGED' and obj['paths']
             and all(posixpath.normpath(p) == '.autopilot/round-verdict.json' for p in obj['paths'])):
         raise ValueError('verdict metadata is not a source change')
-    print(obj['verdict'])
+    # Missing/unknown blocker classes retain the legacy escalation disposition.
+    if obj['verdict'] == 'NEEDS_SUPERVISOR' and obj.get('blocker') == 'OUTSIDE_SANDBOX_VERIFICATION':
+        print('OUTSIDE_SANDBOX_VERIFICATION')
+    else:
+        print(obj['verdict'])
 except (OSError, ValueError, UnicodeError, RecursionError):
     pass
 PYVERDICT
+}
+
+# Typed verification handoff: the writer requests a pilot gate, never publication authority.
+writer_verification_check() { # verdict, baseline; validate every committed path, including renames/deletions.
+  python3 - "$D/sup" "$1" "$2" .autopilot/task-packet.md <<'PYWRITERSCOPE'
+import json, subprocess, sys
+sys.path.insert(0, sys.argv[1])
+from nochange_preflight import outside, packet_paths
+from pathlib import Path
+try:
+    verdict = json.loads(Path(sys.argv[2]).read_text())
+    base = sys.argv[3]
+    def git(*args):
+        return subprocess.check_output(['git', *args])
+    git('merge-base', '--is-ancestor', base, 'HEAD')
+    if git('status', '--porcelain', '--untracked-files=all').strip():
+        raise ValueError('writer must leave a clean committed tree')
+    commits = git('rev-list', '--first-parent', base+'..HEAD').decode().splitlines()
+    paths = set()
+    for commit in commits:
+        parents = git('rev-list', '--parents', '-n', '1', commit).decode().split()[1:]
+        if len(parents) != 1:
+            # Custody may include the pilot's pre-writer merge of main. Prove
+            # that exact automatic tree; a merge cannot smuggle writer edits.
+            if len(parents) != 2:
+                raise ValueError('unsupported merge in writer history')
+            git('merge-base', '--is-ancestor', parents[1], 'origin/main')
+            tree = git('merge-tree', '--write-tree', *parents).decode().splitlines()[0]
+            if tree != git('rev-parse', commit+'^{tree}').decode().strip():
+                raise ValueError('main merge includes unverified resolution edits')
+            continue
+        paths.update(p.decode() for p in git('diff-tree', '--no-commit-id', '--name-only',
+                                            '--no-renames', '-r', '-m', '-z', commit).split(b'\0') if p)
+    expected = packet_paths(Path(sys.argv[4]).read_text())
+    declared = verdict['paths']
+    if not paths or not declared or not expected or outside(paths | set(declared), expected, ''):
+        raise ValueError('missing repair or committed/declared paths outside EXPECTED_FILES')
+    if not set(declared).issubset(paths):
+        raise ValueError('verdict paths do not identify the committed repair')
+    if not git('diff', '--name-only', base, 'HEAD', '--', *sorted(paths)).strip():
+        raise ValueError('writer commits contain no remaining repair')
+except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+    print(str(exc), file=sys.stderr)
+    sys.exit(1)
+PYWRITERSCOPE
+}
+writer_verification_attempt() { # Durable exact-input attempt, independent of writer/no-change counters.
+  python3 - "$D/sup" "$S" "$fixpr" "$W" "$1" "${2:-}" \
+    "${WRITER_ATTEMPT:-}" "${WRITER_VERIFICATION_BASE:-$FIX_START_HEAD}" <<'PYVERIFYATTEMPT'
+import hashlib, json, os, shutil, subprocess, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from pr_lifecycle import save
+sup, state, pr, work, op, status, attempt, base = sys.argv[1:]
+work, state, sup = Path(work), Path(state), Path(sup)
+def sha(raw): return hashlib.sha256(raw).hexdigest()
+if op == 'begin':
+    def git(ref): return subprocess.check_output(['git', 'rev-parse', ref], text=True).strip()
+    paths = {n:Path('.autopilot')/n for n in ('task-packet.md', 'pr-body-current.md',
+             'pr-body-update.md', 'round-verdict.json', 'supervisor-guidance.md')}
+    paths.update({n:work/n for n in ('libadmit-frozen.md', 'setup-tree')})
+    paths.update({n:sup/n for n in ('author_selfcheck.py', 'nochange_preflight.py', 'primary_evidence.py')})
+    paths.update({n:sup.parent/n for n in ('prep.sh', 'gate.sh', 'gate-summary.sh')})
+    paths['companion-gate.py'] = Path(os.environ.get('CODEX_TASKS_DEVTOOLS', '/home/khalid/work/codex-tasks/devtools'))/'gate.py'
+    paths['requirements'] = state/('required-'+pr+'.txt')
+    inputs = {name:sha(path.read_bytes()) if path.is_file() else None for name,path in paths.items()}
+    binding = dict(head=git('HEAD'), main=git('origin/main'), base=base,
+                   generation=str(sup.resolve().parent), inputs=inputs)
+    key = sha(json.dumps(binding, sort_keys=True).encode())
+    root = state/'writer-verification'/pr
+    root.mkdir(parents=True, exist_ok=True)
+    path = root/(key+'.json')
+    row = dict(version=1, key=key, binding=binding, status='running', run=str(work))
+    try:
+        with path.open('x') as stream:
+            json.dump(row, stream, sort_keys=True)
+            stream.flush(); os.fsync(stream.fileno())
+        directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        try: os.fsync(directory)
+        finally: os.close(directory)
+    except FileExistsError:
+        print(path)
+        sys.exit(3) # Failed or interrupted identical input needs changed inputs/reconciliation.
+    print(path)
+else:
+    path = Path(attempt)
+    row = json.loads(path.read_text())
+    if row['status'] != 'running': raise ValueError('attempt already terminal')
+    archive = path.with_suffix('')
+    archive.mkdir()
+    for source in [work/n for n in ('writer-verification-checks.log', 'gate.log', 'body-assembly.json')] + [
+            Path('.autopilot/pr-body-update.md'), Path('.autopilot/pr-body-current.md'), work/'libadmit-frozen.md']:
+        if source.is_file(): shutil.copy2(source, archive/source.name)
+    row.update(status=status, artifacts={p.name:sha(p.read_bytes()) for p in archive.iterdir()})
+    save(path, row, durable=True)
+PYVERIFYATTEMPT
+  local rc=$?
+  if [ "$1" = finish ] && [ "${2:-}" != published ]; then
+    # Even HEAD movement during the gate must enter custody before returning.
+    writer_verification_capture || return 1
+    writer_verification_alert "$2"
+  fi
+  return "$rc"
+}
+writer_verification_capture() { # Replace stale custody before any verification exit.
+  local previous=${WRITER_RECOVERY:-} head captured
+  head=$(git rev-parse HEAD) || return 1
+  if [ -n "$previous" ] && [ "$(sed -n 's/^head: //p' "$previous/incident")" = "$head" ]; then
+    TASK_INCIDENT=$previous
+    return 0
+  fi
+  TASK_INCIDENT=""
+  if ! task_incident "existing-pr-$fixpr-OUTSIDE_SANDBOX_VERIFICATION" "${WRITER_VERIFICATION_BASE:-$FIX_START_HEAD}"; then
+    TASK_INCIDENT=$previous
+    return 1
+  fi
+  captured=$TASK_INCIDENT
+  # This receipt admits CHANGED replacement writers to the same restore path;
+  # restore still verifies their history, scope, admission and remote ancestry.
+  printf '%s\n' "$head" > "$captured/verification-captured-head" &&
+    sync -f "$captured" || { TASK_INCIDENT=$previous; return 1; }
+  # syncfs covers the bundle, logs, receipt and escalation directory entry. Keep
+  # the previous incident unresolved until all replacement custody is durable.
+  [ -z "$previous" ] || writer_verification_resolved "custody retained in $captured" || return 1
+  WRITER_RECOVERY=$captured
+}
+writer_verification_alert() { # wake-supervisor deduplicates this exact attempt/reason.
+  wake_sup "writer-verification-$fixpr-${WRITER_ATTEMPT##*/}" \
+    "PR #$fixpr: outside-sandbox verification blocked ($1). Attempt: $WRITER_ATTEMPT; custody: ${WRITER_RECOVERY:-$TASK_INCIDENT}"
+}
+writer_verification_round() { # Run once outside the writer sandbox; no second writer/no-change accounting.
+  local head body=.autopilot/pr-body-current.md rc recovery
+  WRITER_ATTEMPT=""
+  writer_verification_capture || return 1
+  if [ -n "${SELFTRIAGE:-}" ] && grep -q '^NEEDS SUPERVISOR:' .autopilot/self-triage.md 2>/dev/null; then
+    fix_escalate NEEDS_SUPERVISOR 'Self-triage requires a supervisor decision.'; return 1
+  fi
+  claim_fence "$fixpr" || return 1
+  writer_verification_check .autopilot/round-verdict.json "${WRITER_START_HEAD:-${WRITER_VERIFICATION_BASE:-$FIX_START_HEAD}}" || {
+    fix_escalate SCOPE_UPDATE_REQUIRED 'Verification handoff refused: no clean, in-scope committed repair.'; return 1;
+  }
+  [ ! -s .autopilot/pr-body-update.md ] || body=.autopilot/pr-body-update.md
+  setup_tree || return 1
+  python3 "$D/sup/author_selfcheck.py" --assemble "$body" "$W/libadmit-frozen.md" \
+    "$W/body-assembly.json" .autopilot/pr-body-current.md || return 1
+  WRITER_ATTEMPT=$(writer_verification_attempt begin); rc=$?
+  if [ "$rc" = 3 ]; then
+    # The original incident/repair remains authoritative. No new incident,
+    # writer, owner question or verification execution for identical inputs.
+    TASK_INCIDENT=${WRITER_RECOVERY:-${TASK_INCIDENT:-}}
+    log "PR #$fixpr: identical verification attempt blocked: $WRITER_ATTEMPT"
+    writer_verification_alert "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["status"])' "$WRITER_ATTEMPT")"
+    return 1
+  fi
+  [ "$rc" = 0 ] || return 1
+  # Re-run the deterministic writer checks before spending a heavy lane. The
+  # normal gpush path still checks requirements, authorship, draft and final HEAD.
+  if ! git diff --check origin/main || ! timeout 900 python3 "$D/sup/author_selfcheck.py" \
+      "$PWD" .autopilot/task-packet.md "$body" "$W/libadmit-frozen.md" .autopilot/supervisor-guidance.md > "$W/writer-verification-checks.log" 2>&1; then
+    writer_verification_attempt finish checks-failed || return 1
+    log "PR #$fixpr: deterministic writer checks failed; retained attempt $WRITER_ATTEMPT"
+    return 1
+  fi
+  head=$(git rev-parse HEAD) || return 1
+  local_gate; rc=$?
+  [ "$(git rev-parse HEAD)" = "$head" ] || {
+    writer_verification_attempt finish head-moved; return 1;
+  }
+  if [ "$rc" != 0 ]; then
+    grep -q '^### FAILED:' "$W/gate.log" || {
+      writer_verification_attempt finish collection-failed; return 1;
+    }
+    gate_failed "$fixpr" || { writer_verification_attempt finish evidence-failed; return 1; }
+    if [ "$head" = "$(git rev-parse "origin/$br")" ]; then
+      writer_verification_attempt finish gate-failed || return 1
+      writer_verification_release && writer_verification_resolved 'published head has fresh gate failure evidence'
+      return 1
+    fi
+    # Preserve the unpublished commit AND exact-head evidence for the next tick.
+    # Each new capture is immutable; an older recovery is retired only after
+    # its replacement custody and sealed evidence have been saved successfully.
+    recovery=$TASK_INCIDENT
+    cp "$S/evidence-$fixpr.md" "$recovery/verification-evidence.md" &&
+      cp "$S/evidence-$fixpr.md.identity.json" "$recovery/verification-evidence.md.identity.json" &&
+      python3 "$D/sup/primary_evidence.py" verify "$recovery/verification-evidence.md" "$fixpr" "$head" || return 1
+    printf '%s\n' "$head" > "$recovery/verification-failed-head" || return 1
+    writer_verification_attempt finish gate-failed || return 1
+    [ "$WRITER_RECOVERY" = "$recovery" ] || writer_verification_resolved "evidence retained in $recovery" || return 1
+    writer_verification_release || return 1
+    log "PR #$fixpr: outside-sandbox gate failed; fresh primary evidence retained for the next writer; no no-change round"
+    return 1
+  fi
+  record_gate_pass || { writer_verification_attempt finish receipt-failed; return 1; }
+  gpush -q origin "HEAD:$br" || { writer_verification_attempt finish publication-failed; return 1; }
+  writer_verification_attempt finish published || return 1
+  [ -z "${WRITER_RECOVERY:-}" ] || writer_verification_resolved published || return 1
+  mark_prepared "$fixpr"
+}
+writer_verification_release() { # Release only this incident's decision-needed escalation, never a policy/owner hold.
+  if [ "$(cat "$S/ESCALATE-$fixpr" 2>/dev/null)" = "$fixpr decision-needed $S/evidence-$fixpr.md" ]; then
+    lease_publish gh pr edit "$fixpr" -R "$R" --remove-label autopilot:escalated --add-label autopilot:needs-fix > /dev/null || return 1
+    rm -f "$S/ESCALATE-$fixpr"
+  fi
+}
+writer_verification_resolved() {
+  [ -n "${WRITER_RECOVERY:-}" ] || return 0
+  [ -e "$S/ESCALATE-task-${WRITER_RECOVERY##*/}" ] || { WRITER_RECOVERY=""; return 0; }
+  printf 'Outside-sandbox verification: %s\nhead: %s\nrun: %s\n' "$1" "$(git rev-parse HEAD)" "$W" > "$WRITER_RECOVERY/resolution" || return 1
+  mv "$S/ESCALATE-task-${WRITER_RECOVERY##*/}" "$S/ESCALATE-task-${WRITER_RECOVERY##*/}.handled-verification" || return 1
+  WRITER_RECOVERY=""
+}
+writer_verification_candidates() { # Only complete typed incidents; one explicitly authorized legacy receipt.
+  python3 - "$S" "$D/sup" "${BALOOT_HOST:-khalidWorks}" <<'PYWRITERRECOVERY'
+import hashlib, json, re, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[2])
+from primary_evidence import verify
+state = Path(sys.argv[1])
+for marker in sorted(state.glob('ESCALATE-task-task-incident-*')):
+    if '.handled-' in marker.name:
+        continue
+    recovery = state / marker.name.removeprefix('ESCALATE-task-')
+    try:
+        fields = dict(line.split(': ', 1) for line in (recovery/'incident').read_text().splitlines())
+        match = re.fullmatch(r'existing-pr-(\d+)-(NEEDS_SUPERVISOR|OUTSIDE_SANDBOX_VERIFICATION)', fields['reason'])
+        if not match or fields.get('capture_rc') != '0' or not (recovery/'history.bundle').is_file():
+            continue
+        pr = match[1]
+        if marker.read_text() != f'TASK RECOVERY: {fields["reason"]}; recovery={recovery}; pr={pr}\n':
+            continue
+        raw = (recovery/'logs/round-verdict.json').read_bytes()
+        verdict = json.loads(raw)
+        typed = verdict.get('verdict') == 'NEEDS_SUPERVISOR' and verdict.get('blocker') == 'OUTSIDE_SANDBOX_VERIFICATION'
+        if (match[2] == 'OUTSIDE_SANDBOX_VERIFICATION' and verdict.get('verdict') in ('CHANGED', 'NEEDS_SUPERVISOR')
+                and (recovery/'verification-captured-head').is_file()
+                and (recovery/'verification-captured-head').read_text().strip() == fields['head']):
+            typed = True
+        if (match[2] == 'OUTSIDE_SANDBOX_VERIFICATION' and verdict.get('verdict') in ('CHANGED', 'NEEDS_SUPERVISOR')
+                and (recovery/'verification-failed-head').is_file()
+                and (recovery/'verification-failed-head').read_text().strip() == fields['head']
+                and verify(recovery/'verification-evidence.md', pr, fields['head'])):
+            typed = True # Pilot sealed a failed gate after the next repair writer.
+        # Owner's #1726 recovery request admits these exact retained bytes only.
+        # This is a migration receipt, not prose-based classification of legacy verdicts.
+        legacy = (sys.argv[3] == 'khalidWorks' and pr == '1726' and recovery.name == 'task-incident-slot6.rz41uq'
+                  and fields['head'] == '9dbc76e796cdc47e2e6ea292a9e3207199386ee6'
+                  and hashlib.sha256(raw).hexdigest() == 'ad66aca7dac5d734cbd29081dafd84c34973b3095a7a938562dc0315e1296d29')
+        esc = state / ('ESCALATE-'+pr)
+        if esc.exists() and esc.read_text() != f'{pr} decision-needed {state}/evidence-{pr}.md\n':
+            continue
+        if typed or legacy:
+            print(pr, recovery)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        continue
+PYWRITERRECOVERY
+}
+writer_verification_restore() { # Fresh claimed clone + freshly authorized repair packet.
+  local head base path
+  head=$(sed -n 's/^head: //p' "$WRITER_RECOVERY/incident")
+  base=$(sed -n 's/^base: //p' "$WRITER_RECOVERY/incident")
+  [[ "$head" =~ ^[0-9a-f]{40}$ ]] && [[ "$base" =~ ^[0-9a-f]{40}$ ]] || return 1
+  git bundle verify "$WRITER_RECOVERY/history.bundle" > "$W/recovery-bundle.log" 2>&1 &&
+    git fetch -q "$WRITER_RECOVERY/history.bundle" HEAD &&
+    [ "$(git rev-parse FETCH_HEAD)" = "$head" ] &&
+    git merge-base --is-ancestor "origin/$br" "$head" &&
+    git merge --ff-only "$head" > "$W/recovery-restore.log" 2>&1 || return 1
+  cp "$WRITER_RECOVERY/logs/round-verdict.json" .autopilot/round-verdict.json || return 1
+  writer_verification_check .autopilot/round-verdict.json "$base" || return 1
+  WRITER_VERIFICATION_BASE=$base
+  la_load_pr "$fixpr" && [ -n "$LA_TC" ] &&
+    cmp -s "$W/libadmit-retrieved.md" "$WRITER_RECOVERY/logs/libadmit-frozen.md" &&
+    cp "$W/libadmit-retrieved.md" "$W/libadmit-frozen.md" || return 1
+  for path in pr-body-current.md pr-body-update.md; do
+    [ ! -f "$WRITER_RECOVERY/logs/$path" ] || cp "$WRITER_RECOVERY/logs/$path" ".autopilot/$path" || return 1
+  done
+  if [ "$(cat "$WRITER_RECOVERY/verification-failed-head" 2>/dev/null)" = "$head" ]; then
+    python3 "$D/sup/primary_evidence.py" verify "$WRITER_RECOVERY/verification-evidence.md" "$fixpr" "$head" &&
+      cp "$WRITER_RECOVERY/verification-evidence.md" "$S/evidence-$fixpr.md" &&
+      cp "$WRITER_RECOVERY/verification-evidence.md.identity.json" "$S/evidence-$fixpr.md.identity.json" &&
+      cp "$S/evidence-$fixpr.md" .autopilot/fix-evidence.md || return 1
+    local limit ceiling
+    limit=$(cat "$S/fix-round-limit" 2>/dev/null || echo 5)
+    [[ "$limit" =~ ^[1-9][0-9]*$ ]] || return 1
+    ceiling=$limit
+    if [ "$cnt" -ge "$limit" ]; then
+      ceiling=$(owner_grant continue "$fixpr" "$cnt" "$limit") || return 1
+      [ "$cnt" -lt "$ceiling" ] || return 1
+    fi
+    WRITER_RECOVERY_FAILED=1
+    writer_verification_release || return 1
+  else
+    writer_verification_round
+    return 2 # Completed the verification attempt; no writer this tick.
+  fi
 }
 
 capture_existing_exit() { # Keep unpublished repair custody on every terminal exit.
@@ -1312,6 +1621,10 @@ gpush() {
     [ "$rc" = 0 ] && {
       [ -n "$out" ] && printf '%s\n' "$out"
       published_head_matches "${fixpr:-${adopt:-${newpr:-}}}" || return 1
+      if [ -n "${WRITER_RECOVERY:-}" ]; then
+        writer_verification_release || return 1
+        writer_verification_resolved published || return 1
+      fi
       return 0
     }
     printf '%s' "$out" | grep -qE 'Could not resolve host|Failed to connect to|Connection timed out|Operation timed out|Connection reset by peer|RPC failed|early EOF|remote end hung up unexpectedly|The requested URL returned error: 50[234]|gnutls_handshake|SSL_ERROR|SSL_connect|Recv failure|Send failure' || break
@@ -1850,7 +2163,7 @@ la_stop() { # <reason>: phase A broke its rule -> no code; a priority task goes 
 }
 trap 'capture_existing_exit; [ -z "${TASK_START_HEAD:-}" ] || [ -n "${newpr:-}${INITIAL_JOB:-}" ] || task_incident task-exited-without-pr "$TASK_START_HEAD"; task_release; pg_stop; rm -f "$S/claims/slot$SLOT" ${fixpr:+"$S/working-$fixpr"} ${adopt:+"$S/working-$adopt"} ${newpr:+"$S/working-$newpr"}; release_pr "${fixpr:-}"; release_pr "${adopt:-}"' EXIT
 # Highest priority: PRs sent back from the merge slot (failed checks/review/conflicts), unless escalated.
-fixpr=""; adopt=""
+fixpr=""; adopt=""; WRITER_RECOVERY=""; _infra_only=""; SELFTRIAGE=""
 # it only takes the supervisor priority queue (or chooses a roadmap item) and opens NEW PRs. Other slots fix.
 QUEUE_SLOT=${BALOOT_QUEUE_SLOT:-6}
 # The queue slot supplies fixing capacity whenever no admitted packet can run.
@@ -1932,13 +2245,26 @@ if [ "${BALOOT_HOST:-khalidWorks}" = khalidWorks ] && [ -n "$ORDERED" ]; then
     ORDERED=$_keep
   fi
 fi
+# Recovery candidates still take the normal cross-host claim and fresh label checks.
+_writer_recoveries=$(writer_verification_candidates)
+for _rp in $(printf '%s\n' "$_writer_recoveries" | awk '{print $1}'); do
+  case " $ORDERED " in *" $_rp "*) ;; *) ORDERED="$ORDERED $_rp" ;; esac
+done
 for cand in $ORDERED; do
+  _recovery=$(printf '%s\n' "$_writer_recoveries" | awk -v pr="$cand" '$1==pr {print $2; exit}')
   # gh pr list --label uses the search index, which lags; confirm the labels directly before claiming.
   # deep review 2026-11-08: claim inside the loop, so a PR held by another slot/host does not waste this round
-  GH_NOCACHE=1 gh pr view "$cand" -R "$R" --json labels --jq '[.labels[].name] | (index("autopilot:needs-fix") != null) and (index("autopilot:preparing") == null) and (index("autopilot:escalated") == null) and (index("autopilot:hold") == null)' | grep -q true || continue
+  _labels=$(GH_NOCACHE=1 gh pr view "$cand" -R "$R" --json labels --jq '[.labels[].name]') || continue
+  python3 - "$_labels" "$_recovery" <<'RECOVERY_LABELS' || continue
+import json,sys
+labels=json.loads(sys.argv[1])
+sys.exit(0 if ('autopilot:needs-fix' in labels and 'autopilot:preparing' not in labels
+               and 'autopilot:hold' not in labels
+               and ('autopilot:escalated' not in labels or sys.argv[2])) else 1)
+RECOVERY_LABELS
   # Lesson 204: a blocked pre-review waits for the rest of its review batch (cloud auto-review + Codex bot, same head, max 40 min).
   rb_waiting "$cand" && continue
-  if claim_pr "$cand"; then fixpr=$cand
+  if claim_pr "$cand"; then fixpr=$cand; WRITER_RECOVERY=$_recovery
     # Polish fix 4 (lesson 187; lessons 171/183 were partial): on sknana, the PR's state files are pulled from khalidWorks right after
     # the claim, so a round never starts from state older than the authoritative host's (evidence, guidance, counters).
     if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
@@ -1946,7 +2272,10 @@ for cand in $ORDERED; do
         log "PR #$cand: authoritative refresh failed; releasing without a writer"
         release_pr "$cand"; fixpr=""; continue
       fi
-      [ ! -s "$S/ESCALATE-$cand" ] || { release_pr "$cand"; fixpr=""; continue; }
+      if [ -s "$S/ESCALATE-$cand" ] && { [ -z "$_recovery" ] ||
+          [ "$(cat "$S/ESCALATE-$cand")" != "$cand decision-needed $S/evidence-$cand.md" ]; }; then
+        release_pr "$cand"; fixpr=""; WRITER_RECOVERY=""; continue
+      fi
       log "PR #$cand: state files refreshed from khalidWorks after the claim (lesson 187)"
     fi
     break; fi
@@ -1955,18 +2284,18 @@ done
 [ -n "$fixpr" ] && { echo $$ > "$S/working-$fixpr"; gh pr edit "$fixpr" -R "$R" --add-label autopilot:preparing > /dev/null; }
 # Lesson 204: a pending review batch becomes ONE evidence file (pre-review, Luna, cloud auto-review, Codex bot threads) for this round.
 [ -n "$fixpr" ] && rb_combine "$fixpr"
-if [ -n "$fixpr" ] && [ ! -s "$S/pending-squash-$fixpr.json" ] && ! resource_evidence_leases "$S/evidence-$fixpr.md" "$D/baloot-runs"; then
+if [ -n "$fixpr" ] && [ -z "${WRITER_RECOVERY:-}" ] && [ ! -s "$S/pending-squash-$fixpr.json" ] && ! resource_evidence_leases "$S/evidence-$fixpr.md" "$D/baloot-runs"; then
   log "PR #$fixpr evidence run retired; collecting fresh gate evidence before any repair writer"
   EVIDENCE_RETIRED=1
 fi
-if [ -n "$fixpr" ] && [ ! -s "$S/pending-squash-$fixpr.json" ]; then
+if [ -n "$fixpr" ] && [ -z "${WRITER_RECOVERY:-}" ] && [ ! -s "$S/pending-squash-$fixpr.json" ]; then
   _evidence_head=$(GH_NOCACHE=1 gh pr view "$fixpr" -R "$R" --json headRefOid --jq .headRefOid) || exit 0
   primary_evidence_preflight || exit 0
 fi
 # light-gate-sync remains the existing decision writer; publication revalidates current authority.
 bash "$D/sup/light-gate-sync.sh"
 # Supervisor 2026-11-08 (deep review): decide escalation right after the claim, BEFORE the expensive clone/npm/PostgreSQL setup.
-if [ -n "$fixpr" ] && [ "${EVIDENCE_RETIRED:-0}" != 1 ]; then
+if [ -n "$fixpr" ] && [ -z "${WRITER_RECOVERY:-}" ] && [ "${EVIDENCE_RETIRED:-0}" != 1 ]; then
   cnt=$(cat "$S/fixcount-$fixpr" 2>/dev/null || echo 0)
   _gfresh=$(find "$S" -maxdepth 1 \( -name "guidance-$fixpr.md" -o -name "guidance-used-$fixpr-*.md" \) -mmin -180 2>/dev/null | head -1)
   # Lesson 49 (ESCALATE-1647 at 17:15: evidence "3 passed, 0 failed, 1 infrastructure"): an infrastructure-only result is not a
@@ -2411,8 +2740,14 @@ SCOPE_ADDITIONS
   fi
   INTEGRATION_SCOPE=$(python3 -c 'import json,sys;sys.path.insert(0,sys.argv[1]);from nochange_preflight import packet_paths;print(json.dumps(packet_paths(open(sys.argv[2]).read())))' "$D/sup" .autopilot/task-packet.md) || exit 1
   cp .autopilot/task-packet.md "$W/author-packet.md"
-  nochange_prelaunch "$fixpr" "$br"; _prelaunch_rc=$?
-  case "$_prelaunch_rc" in 0) ;; 2) nochange_regate "$fixpr"; exit 0 ;; *) exit 0 ;; esac
+  if [ -n "${WRITER_RECOVERY:-}" ]; then
+    writer_verification_restore; _restore=$?
+    case "$_restore" in 0) ;; 2) exit 0 ;; *) fix_escalate RECOVERY_REFUSED 'Retained writer repair failed current scope, admission or ancestry checks.'; exit 0 ;; esac
+  fi
+  if [ "${WRITER_RECOVERY_FAILED:-0}" != 1 ]; then
+    nochange_prelaunch "$fixpr" "$br"; _prelaunch_rc=$?
+    case "$_prelaunch_rc" in 0) ;; 2) nochange_regate "$fixpr"; exit 0 ;; *) exit 0 ;; esac
+  fi
   if [ -n "${_infra_only:-}" ]; then log "re-gating PR #$fixpr (infrastructure-only evidence; not a fix round, still $cnt rounds) in $W"; else log "fixing PR #$fixpr (round $((cnt + 1)), effort ${EFFORT:-medium}) in $W"; fi  # lesson 165: the log must not count re-gates as rounds
   # AGENTS.md §0 stops Codex on a branch lacking main, so main is merged here first (generated-file conflicts regenerated).
   RESOLVED=0
@@ -2499,7 +2834,7 @@ SCOPE_ADDITIONS
     "Fix the ROOT cause properly (never skip/disable tests, never weaken checks or assertions). OWNER RULE 2026-10-29 (root causes): always fix the root cause, never patch the symptom - no workaround that hides a failure, no special-casing a test, no editing expected values to match wrong output, no retry/sleep to mask a race; if the root cause is outside this scope, say so in the evidence instead of patching around it. If the branch is behind or" \
     "conflicts with main, merge origin/main and resolve. Regenerate generated artifacts with the repo tools. Run the local" \
     "checks you can. $GATE_PROMPT Commit your work. Do not push." > "$W/fix.md"
-  printf '%s\n' 'MANDATORY: end this round by writing .autopilot/round-verdict.json as JSON: {"verdict":"CHANGED|SCOPE_UPDATE_REQUIRED|LIBRARY_ADMISSION_MISSING|MAIN_DEFECT|STALE|NEEDS_SUPERVISOR|AUTHORITY","paths":[...],"reason":"..."}. Choose exactly one verdict, provide an array of path strings and a reason string. This file is pilot metadata, not a commit.' >> "$W/fix.md"
+  printf '%s\n' 'MANDATORY: end this round by writing .autopilot/round-verdict.json as JSON: {"verdict":"CHANGED|SCOPE_UPDATE_REQUIRED|LIBRARY_ADMISSION_MISSING|MAIN_DEFECT|STALE|NEEDS_SUPERVISOR|AUTHORITY","paths":[...],"reason":"..."}. Choose exactly one verdict, provide an array of path strings and a reason string. This file is pilot metadata, not a commit. If and ONLY if you committed the complete in-scope repair, all checks that can run in the sandbox passed, and the sole remaining blocker is verification that cannot run inside the sandbox, use NEEDS_SUPERVISOR with "blocker":"OUTSIDE_SANDBOX_VERIFICATION". List the committed repair paths and report exact verification commands/results honestly in the reason and PR body. The pilot re-runs deterministic author checks and its outside-sandbox local gate, then publishes through its normal guarded path. For scope, policy, authority, rules, or any additional blocker, omit that blocker class and escalate normally.' >> "$W/fix.md"
   # Lesson 204: a combined review batch is fixed in ONE round.
   grep -q '^## COMBINED REVIEW BATCH' .autopilot/fix-evidence.md 2>/dev/null && printf '%s\n' "COMBINED REVIEW BATCH: .autopilot/fix-evidence.md holds the findings of EVERY reviewer of the same head (pre-review, Luna, cloud auto-review, Codex bot threads). Fix ALL findings below in this round, every section, not only the first one; answer a finding you show is wrong with the evidence instead." >> "$W/fix.md"
   if [ -n "${SELFTRIAGE:-}" ]; then
@@ -2566,6 +2901,7 @@ SCOPE_ADDITIONS
       printf '%s\n' "LIBRARY_ADMISSION (lesson 209): .autopilot/$LA_TC-libadmit.md was settled in phase A of this round and archived by the pilot before this fix phase; do NOT edit it now. If the fix needs a library or API that is not admitted there, do not hand-write a substitute: leave that part unchanged and start your final message with 'LIBRARY_ADMISSION_MISSING: <need> | <library>' so the next round admits it first." >> "$W/fix.md"
     fi
     rm -f .autopilot/round-verdict.json "$W/fix.out"
+    WRITER_START_HEAD=$(git rev-parse HEAD) || exit 1
     ISOLATION_FLOW=prep-fix codex_run "$W/repo" "$W/fix.md" "$W/fix.out"
     if [ ! -s "$W/fix.out" ] || ! python3 "$D/sup/launch_accounting.py" --session-ran "$W/fix.out.log" "$CODEX_LOG_OFFSET" "$CODEX_RUN_RC"; then
       log "PR #$fixpr: fix agent did not run (INFRA, not counted)"
@@ -2584,6 +2920,10 @@ SCOPE_ADDITIONS
     _detail=""; [ -n "$_verdict" ] && _detail=$(cat .autopilot/round-verdict.json)
     _legacy=$(grep -E '^\**STATE: *(SCOPE_UPDATE_REQUIRED|DEPENDENCY_REQUEST|BLOCKED|NEEDS_SUPERVISOR|AUTHORITY)|^\*\*SCOPE_UPDATE_REQUIRED:\*\*|^\**LIBRARY_ADMISSION_MISSING:' "$W/fix.out" || true)
     case "$_verdict" in
+      OUTSIDE_SANDBOX_VERIFICATION)
+        [ -z "$_legacy" ] || { fix_escalate CONTRADICTORY_FINAL_ANSWER "$_legacy"; exit 0; }
+        echo $((cnt + 1)) > "$S/fixcount-$fixpr"
+        writer_verification_round; exit 0 ;;
       SCOPE_UPDATE_REQUIRED|NEEDS_SUPERVISOR|AUTHORITY) fix_escalate "$_verdict" "$_detail"; exit 0 ;;
       MAIN_DEFECT|STALE)
         # Writer classifications request verification; they are not proof. STALE
@@ -2651,6 +2991,10 @@ SCOPE_ADDITIONS
       wake_sup "esc-$fixpr" "PR #$fixpr self-triage NEEDS SUPERVISOR: $(grep -m1 '^NEEDS SUPERVISOR:' .autopilot/self-triage.md | cut -c1-200). Evidence: baloot-state/evidence-$fixpr.md"
       exit 0
     fi
+  fi
+  if [ "${WRITER_RECOVERY_FAILED:-0}" = 1 ] && [ "${_verdict:-}" = CHANGED ]; then
+    echo $((cnt + 1)) > "$S/fixcount-$fixpr"
+    writer_verification_round; exit 0
   fi
   bodyupd=""
   if [ -s .autopilot/pr-body-update.md ] && [ -s .autopilot/pr-body-current.md ] && ! cmp -s .autopilot/pr-body-update.md .autopilot/pr-body-current.md; then

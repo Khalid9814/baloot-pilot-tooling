@@ -3,6 +3,15 @@
 # Offline REST replay + complete regression suite, with private state only.
 # Run after EVERY pilot change; exit 0 only if all cases pass.
 set -uo pipefail
+# The supervisor/CI supplies the reviewed parent; wrappers inherit these inputs.
+# A fixture subprocess must supply its own parent through this same channel.
+: "${TRUSTED_PR_BASE:?set the reviewed parent commit for the size ratchet}"
+_size_options=()
+case "${PILOT_SIZE_BOOTSTRAP_MIGRATION:-0}" in
+  0) ;;
+  1) _size_options=(--migration) ;;
+  *) echo 'selftest: PILOT_SIZE_BOOTSTRAP_MIGRATION must be 0 or 1' >&2; exit 1 ;;
+esac
 export PILOT_TREE=$(readlink -f "${PILOT_TREE:-$(dirname "$(dirname "$(readlink -f "$0")")")}")
 if [ -z "${PILOT_TEST_ROOT:-}" ]; then
   exec bash "$PILOT_TREE/sup/test-isolated.sh" bash "$PILOT_TREE/sup/selftest.sh" "$@"
@@ -22,7 +31,9 @@ for f in "$A"/watchdog.py "$A"/governor.py "$CODEX_TASKS_DEVTOOLS/gate.py" "$COD
   # Explicit compilation ignores PYTHONDONTWRITEBYTECODE. Its outputs belong in
   # the private run; other children can still read installed stdlib caches.
   PYTHONPYCACHEPREFIX="$PILOT_TEST_ROOT/cache" python3 -m py_compile "$f" 2>/dev/null || bad "py_compile $f"; done
-ok "syntax of every pilot script"
+python3 -B "$A/sup/checks/size_guard.py" --root "$A" \
+  --git-root "${PILOT_SIZE_GIT_ROOT:-$A}" --base "$TRUSTED_PR_BASE" "${_size_options[@]}" \
+  && ok "syntax of every pilot script; size ratchet" || bad "script size ratchet"
 
 # 1. #1684 merged with 2 failed chaos jobs: the checks judge MUST report them
 out=$(bash "$A/sup/checks-judge.sh" 6ee310220bd505a7aea46da0925605f532ec24d7); rc=$?
@@ -74,10 +85,12 @@ T8=$(mktemp -d); now8=$(date +%s); echo $(( now8 - 100 )) > "$T8/lastclaim-1647"
 o=$(printf '1659 0\n1685 0\n1647 0\n1675 1\n1700 0\n' | S="$T8" bash "$(dirname "$0")/fair-order.sh"); rm -rf "$T8"
 [ "$o" = "1700 1675 1647 1659 1685 " ] && ok "fair order with aging (starved PR promoted)" || bad "fair order ($o)"
 # 9. lesson 34 (#1659): fix rounds hand the PR body over and apply pr-body-update.md
-grep -q 'pr-body-update.md' "$(dirname "$0")/../prep.sh" && grep -q -- '--body-file .autopilot/pr-body-update.md' "$(dirname "$0")/../prep.sh" \
+_prep_text="$PILOT_TEST_ROOT/prep-expanded.sh"
+python3 -B "$A/sup/checks/prep_source.py" "$A/prep.sh" > "$_prep_text" || exit 1
+grep -q 'pr-body-update.md' "$_prep_text" && grep -q -- '--body-file .autopilot/pr-body-update.md' "$_prep_text" \
   && ok "fix rounds can update the PR body" || bad "fix rounds cannot update the PR body"
 # 10. lesson 35: clean-runs runs on non-khalidWorks hosts too
-grep -q 'BALOOT_HOST:-khalidWorks}" != khalidWorks ] && \[ -z "$(find "$S/.last-clean"' "$(dirname "$0")/../prep.sh" \
+grep -q 'BALOOT_HOST:-khalidWorks}" != khalidWorks ] && \[ -z "$(find "$S/.last-clean"' "$_prep_text" \
   && ok "clean-runs scheduled on sknana" || bad "clean-runs not scheduled on sknana"
 # 11. lesson 44: pushes retry network errors only
 bash "$(dirname "$0")/test-gpush.sh" >/dev/null 2>&1 && ok "gpush retries network errors only" || bad "gpush retry behaviour"

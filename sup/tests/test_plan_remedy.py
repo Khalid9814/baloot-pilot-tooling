@@ -11,7 +11,7 @@ import tempfile
 import time
 import unittest
 from unittest.mock import patch
-
+from sup.tests.support.prep_source import read_prep
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import plan_remedy as R
 import plan_overlays
@@ -725,7 +725,7 @@ class BoundaryTests(unittest.TestCase):
             self.assertIn('[plan-remedy] X: stub result', (root/'baloot-log.txt').read_text())
 
     def test_prep_hook_consumes_existing_plan_result_before_admission_branch(self):
-        prep = (Path(__file__).resolve().parents[2]/'prep.sh').read_text()
+        prep = read_prep((Path(__file__).resolve().parents[2]/'prep.sh'))
         branch = prep.split('  PLAN_NEXT=$(nice -n 15 python3', 1)[1].split('\nfi\n', 1)[0]
         self.assertIn('sup/plan_remedy.py', branch)
         self.assertIn('--report "$S/plan-next-action.json"', branch)

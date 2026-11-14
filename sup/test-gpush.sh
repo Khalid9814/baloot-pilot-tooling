@@ -1,7 +1,7 @@
 #!/bin/bash
 # lesson 44 self-check: gpush retries network errors only (counter in a file: git runs inside $(...) subshells)
 A=$(readlink -f "${PILOT_TREE:-$(dirname "$(dirname "$(readlink -f "$0")")")}")
-eval "$(sed -n '/^gpush() {/,/^}/p' "$A/prep.sh")"
+eval "$(sed -n '/^gpush() {/,/^}/p' "$A/sup/prep/publication.sh")"
 # Lesson 346: gpush now runs the author self-check before pushing (owner SELFCHECK-APPROVE; audit8 batch 1); this test
 # isolates the retry policy, so the self-check is a passing stub here (its own behaviour is tested in test_audit8_b1_prep.py).
 author_selfcheck() { return 0; }; publication_gate() { return 0; }; published_head_matches() { return 0; }

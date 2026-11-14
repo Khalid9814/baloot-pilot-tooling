@@ -1,4 +1,5 @@
 """Recovery regressions use production Producer, remedy tick and prep functions."""
+from sup.tests.support.prep_source import read_prep
 import json
 import os
 from pathlib import Path
@@ -429,7 +430,7 @@ gh(){
         self.assertIn('custody changed',json.loads(path.read_text())['last_error'])
         later=json.loads((self.state/'ESCALATE-initial-S1.json').read_text())
         self.assertIn('master-plan.json',later['reason']);self.assertEqual(self.row()['status'],'terminal-held')
-        source=(Path(__file__).resolve().parents[2]/'prep.sh').read_text()
+        source=read_prep((Path(__file__).resolve().parents[2]/'prep.sh'))
         start=source.index('# The slot lock serializes recovery;')
         end=source.index('\nif [ -n "$fixpr" ]; then',start)
         result=self.shell('SLOT=1; fixpr=""; adopt=""\n'+source[start:end]+'\necho normal-work\n')
@@ -459,7 +460,7 @@ gh(){
                            LA_ARCH=str(self.root/'archive'),LA_HEAD=self.base,LA_REL='S1/initial.md')
         projection='\n'.join(k+'='+shlex.quote(v) for k,v in self.values.items())
         # Actual producer block, so a missing export would fail this test too.
-        source=(Path(__file__).resolve().parents[2]/'prep.sh').read_text()
+        source=read_prep((Path(__file__).resolve().parents[2]/'prep.sh'))
         start=source.index('  export W SLOT PLAN_NEXT TASK_BASE_BRANCH TASK_WORK_BRANCH TASK_LEASE_RECORD TASK_START_HEAD')
         end=source.index('\nfi\ninitial_publish',start)
         result=self.shell(projection+'\n'+source[start:end]+'\n')

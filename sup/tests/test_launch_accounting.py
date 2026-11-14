@@ -1,3 +1,4 @@
+from sup.tests.support.prep_source import read_prep
 import importlib.util
 import json
 from pathlib import Path
@@ -33,6 +34,6 @@ class LaunchAccountingTests(unittest.TestCase):
   self.assertTrue(launch_failed('/missing-log',0,125))
   self.assertFalse(launch_failed('/missing-log',0,0))
  def test_prep_uses_shared_classifier_on_current_log_segment(self):
-  text=(SUP.parent/'prep.sh').read_text()
+  text=read_prep((SUP.parent/'prep.sh'))
   self.assertIn('"$D/sup/launch_accounting.py" "$3.log" "$_cl0" "$_crc"',text)
   self.assertNotIn('_cnew=',text)

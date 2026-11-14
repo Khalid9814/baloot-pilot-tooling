@@ -1,6 +1,7 @@
 """Focused offline probes; source fragments execute only in disposable fixtures.
 Consumer: sup/enforcement-selftest.sh -> unittest discover -s sup/tests.
 """
+from sup.tests.support.prep_source import read_prep
 import json
 import os
 from pathlib import Path
@@ -15,12 +16,12 @@ PREP = Path(os.environ.get('POLISH3_B1_PREP', ROOT / 'prep.sh'))
 
 
 def function(name):
-    match = re.search(r'^' + re.escape(name) + r'\(\) \{.*?^\}', PREP.read_text(), re.M | re.S)
-    return prefix(name,PREP.read_text())+match[0] if match else name + '() { return 99; }'
+    match = re.search(r'^' + re.escape(name) + r'\(\) \{.*?^\}', read_prep(PREP), re.M | re.S)
+    return prefix(name,read_prep(PREP))+match[0] if match else name + '() { return 99; }'
 
 
 def section(start, end):
-    source = PREP.read_text()
+    source = read_prep(PREP)
     return source[source.index(start):source.index(end, source.index(start))]
 
 
@@ -62,7 +63,7 @@ gh(){ case "$*" in *"--json title,body,headRefName"*) printf '[]';; esac; }; pg_
 
     def identity_guard(self, mutation):
         # On the old script execute the actual HEAD/status purity predicate.
-        if 'phase_a_identity() {' in PREP.read_text():
+        if 'phase_a_identity() {' in read_prep(PREP):
             code = function('phase_a_identity') + '''
 before=$(phase_a_identity .autopilot/TASK-libadmit.md .autopilot/NO_TASK.md) || exit 90
 MUTATION
@@ -109,7 +110,7 @@ codex_run(){ echo 'NONE: fixture' > .autopilot/TASK-libadmit.md; echo widened > 
 
     def test_G072_all_exit_traps_preserve_unpublished_recovery(self):
         # Compose every actual registration in execution order, not just the first.
-        traps = '\n'.join(line for line in PREP.read_text().splitlines() if line.startswith('trap ') and line.endswith(' EXIT'))
+        traps = '\n'.join(line for line in read_prep(PREP).splitlines() if line.startswith('trap ') and line.endswith(' EXIT'))
         for newpr in ('', '81'):
             with self.subTest(newpr=newpr):
                 p = self.sh('''

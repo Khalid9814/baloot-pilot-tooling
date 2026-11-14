@@ -1,3 +1,4 @@
+from sup.tests.support.prep_source import read_prep
 import json
 import os
 from pathlib import Path
@@ -106,5 +107,5 @@ class PilotGitTests(unittest.TestCase):
 
  def test_live_launch_sites_keep_shim_disabled_pending_qualification(self):
   for rel in ['prep.sh','baloot.sh','autopilot.sh','sup/packet-dryrun.sh']:
-   active=[line for line in (SUP.parent/rel).read_text().splitlines() if not line.lstrip().startswith('#')]
+   active=[line for line in (read_prep(SUP.parent/rel) if rel == 'prep.sh' else (SUP.parent/rel).read_text()).splitlines() if not line.lstrip().startswith('#')]
    self.assertFalse(any('source ' in line and '/sup/pilot-git.sh' in line for line in active),rel)

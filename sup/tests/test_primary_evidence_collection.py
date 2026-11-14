@@ -1,4 +1,5 @@
 """Offline prep evidence routing; execute the live shell seams and real seals."""
+from sup.tests.support.prep_source import read_prep
 import json
 import os
 from pathlib import Path
@@ -34,7 +35,7 @@ class EvidenceCollection(unittest.TestCase):
         (self.state / 'guidance-1726.md').write_text('standing guidance\n')
         (self.state / 'pr-lifecycle-1726.json').write_text(json.dumps(dict(
             epoch=1, count=0, signature='', regate='', stopped=False, grant='')))
-        self.prep = (ROOT / 'prep.sh').read_text()
+        self.prep = read_prep((ROOT / 'prep.sh'))
 
     def shell(self, body='', mode='fail', checkout=None, retired=False):
         # Only external gate execution and service/publication boundaries are

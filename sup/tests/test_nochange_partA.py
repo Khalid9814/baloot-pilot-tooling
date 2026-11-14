@@ -1,3 +1,4 @@
+from sup.tests.support.prep_source import read_prep
 import json
 import os
 from pathlib import Path
@@ -6,7 +7,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-PREP = (ROOT / 'prep.sh').read_text()
+PREP = read_prep((ROOT / 'prep.sh'))
 def section(start, end):
     if start not in PREP or end not in PREP:
         return ''

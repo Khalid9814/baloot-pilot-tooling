@@ -1,4 +1,5 @@
 """Offline canonical continuation requests; subprocess delivery is always injected."""
+from sup.tests.support.prep_source import read_prep
 import json
 import os
 from pathlib import Path
@@ -67,7 +68,7 @@ class Requests(unittest.TestCase):
         run.assert_not_called()
 
     def test_prep_stop_hooks_ask_after_incident_write(self):
-        text = (SUP.parent/'prep.sh').read_text()
+        text = read_prep((SUP.parent/'prep.sh'))
         for function in ['nochange_record_round', 'nochange_prelaunch']:
             from sup.tests.test_polish3_b1_prep import function as shell_function
             body = shell_function(function)

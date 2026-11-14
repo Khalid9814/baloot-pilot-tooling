@@ -1,4 +1,5 @@
 """Round 6 root-cause regressions. Fixture repositories only; no GitHub writes."""
+from sup.tests.support.prep_source import read_prep
 import contextlib
 import io
 import json
@@ -83,7 +84,7 @@ class Round6(unittest.TestCase):
  def test_source_scope_and_actual_launch_lines(self):
   # Execute the real source statement; commented source lines do not qualify.
   for rel in ('prep.sh','baloot.sh','autopilot.sh','sup/packet-dryrun.sh'):
-   active=[l for l in (SUP.parent/rel).read_text().splitlines() if l.strip() and not l.lstrip().startswith('#')]
+   active=[l for l in (read_prep(SUP.parent/rel) if rel == 'prep.sh' else (SUP.parent/rel).read_text()).splitlines() if l.strip() and not l.lstrip().startswith('#')]
    self.assertFalse(any('source ' in l and '/sup/pilot-git.sh' in l for l in active),rel)
   script='source '+str(SUP/'pilot-git.sh')+'; git --version; bash -c \'declare -F git gh; exit 0\'; python3 -c \'import os; assert not any(k.startswith("BASH_FUNC_git") or k.startswith("BASH_FUNC_gh") for k in os.environ); assert "/sup/git-bin" not in os.environ["PATH"]\''
   p=subprocess.run(['bash','-c',script],cwd=self.repo,capture_output=True,text=True)
@@ -130,7 +131,7 @@ class Round6(unittest.TestCase):
    self.assertEqual(p.returncode,1,p.stderr)
  def test_all_approval_sites_use_checked_patch_id(self):
   for rel in ('prep.sh','baloot.sh','sup/review.sh'):
-   text=(SUP.parent/rel).read_text();self.assertIn('pilot_patch_id ',text,rel)
+   text=(read_prep(SUP.parent/rel) if rel == 'prep.sh' else (SUP.parent/rel).read_text());self.assertIn('pilot_patch_id ',text,rel)
    self.assertNotIn('| git patch-id --stable',text,rel)
   # F121: digest has no approval authority; it consumes exact-head evidence.
   digest=(SUP/'digest.sh').read_text()

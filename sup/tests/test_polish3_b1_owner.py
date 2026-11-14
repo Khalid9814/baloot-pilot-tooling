@@ -1,4 +1,5 @@
 """Owner grants reuse the real chained-owner verifier in private state."""
+from sup.tests.support.prep_source import read_prep
 import json
 import os
 from pathlib import Path
@@ -146,7 +147,7 @@ git(){ case "$1" in reset|commit) echo DESTRUCTIVE >> "$S/actions" ;; *) command
     def test_G019_actual_checkpoint_does_not_trust_numeric_markers(self):
         (self.root/'state/owner-continue-7').write_text('1000000000\n')
         (self.root/'state/fix-round-limit').write_text('5\n')
-        body = section('  _oc=$(cat "$S/owner-continue-$fixpr"', '  # Lesson 91') if '  _oc=$(cat "$S/owner-continue-$fixpr"' in PREP.read_text() else section('  _lim=$(cat "$S/fix-round-limit"', '  # Lesson 91')
+        body = section('  _oc=$(cat "$S/owner-continue-$fixpr"', '  # Lesson 91') if '  _oc=$(cat "$S/owner-continue-$fixpr"' in read_prep(PREP) else section('  _lim=$(cat "$S/fix-round-limit"', '  # Lesson 91')
         p = self.sh(function('owner_grant')+'''
 cnt=5; _infra_only=""
 '''+body+'\necho WRITER', BALOOT_OWNER_LEDGER=str(self.root/'state/ledger'), OWNER_CHAIN=str(self.root/'state/chain'))

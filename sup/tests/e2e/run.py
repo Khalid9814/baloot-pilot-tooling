@@ -21,9 +21,9 @@ import time
 import traceback
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
-
 TREE=Path(sys.argv[1]).resolve()
 sys.path[:0]=[str(TREE),str(TREE/'sup')]
+from sup.tests.support.prep_source import read_prep
 from sup.tests.test_agreement_producer import ProducerTests
 from sup.tests.test_agreement_inputs import AgreementInputs
 from sup.tests.test_plan_enforcement import PN
@@ -570,7 +570,7 @@ gpush -q -u origin HEAD
                 except ValueError as error:require('owner_gate_item' in str(error),'wrong recovery refusal')
                 else:raise AssertionError('recovery skipped pending owner authority')
         self.artifact(receipt,q.tasks/'owner-answers.chain.tsv',q.checkpoint)
-        source=(TREE/'prep.sh').read_text()
+        source=read_prep((TREE/'prep.sh'))
         start=source.index('url=""\nfor try in 1 2 3; do')
         end=source.index('\nnewpr=${url##*/};',start)
         # Execute the entire production creation/reconciliation loop.

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Chooser CLI and the actual prep queue/roadmap dispatch, entirely offline."""
+from sup.tests.support.prep_source import read_prep
 from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
@@ -180,7 +181,7 @@ class PrepDispatch(Base):
         (work / 'repo/.autopilot').mkdir(parents=True)
         for name in ('chosen-item.txt', 'task-packet.md', 'NO_TASK.md'):
             (work / 'repo/.autopilot' / name).write_text('STALE\n')
-        source = (SUP.parent / 'prep.sh').read_text()
+        source = read_prep((SUP.parent / 'prep.sh'))
         start = source.index('PRIO_FILE=""\n# Supervisor 2026-11-07')
         end = source.index('\nif [ -e .autopilot/NO_TASK.md ]', start)
         # F041/F043: execute the real reservation/admission helper too.

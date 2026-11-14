@@ -1,4 +1,5 @@
 """Offline behavioral probes; never execute the live pilot entry point."""
+from sup.tests.support.prep_source import read_prep
 import hashlib
 import json
 import os
@@ -14,11 +15,11 @@ PREP = Path(os.environ.get('POLISH2_B1_PREP', ROOT / 'prep.sh'))
 
 
 def function(name):
-    match = re.search(r'^' + re.escape(name) + r'\(\) \{.*?^\}', PREP.read_text(), re.M | re.S)
+    match = re.search(r'^' + re.escape(name) + r'\(\) \{.*?^\}', read_prep(PREP), re.M | re.S)
     if match:
-        return prefix(name,PREP.read_text())+match.group(0)
+        return prefix(name,read_prep(PREP))+match.group(0)
     # Relocated old entry blocks allow a true behavioral red run against 539e9b1.
-    source = PREP.read_text()
+    source = read_prep(PREP)
     if name == 'c21_review':
         start = source.index('    local lfile="/home/khalid/work/codex-tasks/pr$pr-luna-prereview.md"')
         end = source.index('\n  fi\n  log "PR #$pr pre-review model=', start)
@@ -30,7 +31,7 @@ def function(name):
 
 
 def section(start, end):
-    source = PREP.read_text()
+    source = read_prep(PREP)
     return source[source.index(start):source.index(end, source.index(start))]
 
 
@@ -283,7 +284,7 @@ task_incident second-call "$TASK_START_HEAD" || exit 2
         self.assertIn('wake', self.events())
 
     def test_G077_every_unpublished_task_exit_has_a_durable_incident(self):
-        trap = next(line for line in PREP.read_text().splitlines() if line.startswith("trap '") and 'release_pr' in line)
+        trap = next(line for line in read_prep(PREP).splitlines() if line.startswith("trap '") and 'release_pr' in line)
         p = self.sh(self.funcs('task_incident') + '''
 pg_stop(){ :; }; release_pr(){ :; }
 TASK_START_HEAD=$(git rev-parse HEAD); echo repair > source
@@ -292,7 +293,7 @@ TASK_START_HEAD=$(git rev-parse HEAD); echo repair > source
         self.assertTrue(list((self.root / 'state').glob('ESCALATE-task-*')))
 
     def test_G077_published_task_does_not_create_an_incident(self):
-        trap = next(line for line in PREP.read_text().splitlines() if line.startswith("trap '") and 'release_pr' in line)
+        trap = next(line for line in read_prep(PREP).splitlines() if line.startswith("trap '") and 'release_pr' in line)
         p = self.sh(self.funcs('task_incident') + '''
 pg_stop(){ :; }; release_pr(){ :; }
 TASK_START_HEAD=$(git rev-parse HEAD); newpr=7
@@ -363,7 +364,7 @@ cat "$W/one.rc" "$W/two.rc"
 
     def test_G087_blocked_exception_cannot_open_autonomous_work(self):
         (self.root / 'state/pause-new-prs').touch()
-        flow = section('\nelse\n  # Roadmap admission' if '\nelse\n  # Roadmap admission' in PREP.read_text() else '\nelse\n  [ -z "$(find "$S/pause-new-prs"', '\nif [ -e .autopilot/NO_TASK.md ] || [ ! -s .autopilot/chosen-item.txt ]; then')
+        flow = section('\nelse\n  # Roadmap admission' if '\nelse\n  # Roadmap admission' in read_prep(PREP) else '\nelse\n  [ -z "$(find "$S/pause-new-prs"', '\nif [ -e .autopilot/NO_TASK.md ] || [ ! -s .autopilot/chosen-item.txt ]; then')
         p = self.sh('nice(){ echo CHOOSE >> "$S/choose"; return 1; };\nif false; then :\n' + flow)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertFalse((self.root / 'state/choose').exists())
@@ -372,7 +373,7 @@ cat "$W/one.rc" "$W/two.rc"
         directive = 'EARLY BINDING DIRECTIVE\n'
         (self.root / 'state/guidance-used-7-1.md').write_text(directive + ('x' * 20000))
         (self.root / 'state/guidance-7.md').write_text('Later unrelated directive\n')
-        flow = next(line for line in PREP.read_text().splitlines() if line.strip().startswith('standing_guidance "$pr"'))
+        flow = next(line for line in read_prep(PREP).splitlines() if line.strip().startswith('standing_guidance "$pr"'))
         p = self.sh(self.funcs('standing_guidance') + '''
 pr=7; standing_guidance 7 "$W/writer.md" || exit 1
 ''' + flow + '\n')
@@ -406,7 +407,7 @@ flock(){ case "$*" in *lock.2*) return SECOND;; *) return 75;; esac; }
         for path in (sdk / 'bin/flutter', sdk / 'bin/cache/dart-sdk/bin/dart'):
             path.write_text('#!/bin/sh\nexit 0\n')
             path.chmod(0o755)
-        source = PREP.read_text()
+        source = read_prep(PREP)
         flow = source[min(source.index('export PATH=${BALOOT_BIN_DIR'), source.index('# Supervisor 2026-11-08 (root fix, #1659)')):source.index('# Lesson 301')]
         p = self.sh('HOME="$CASE/home"\n' + flow + '\ncommand -v flutter; command -v dart\n')
         self.assertEqual(p.returncode, 0, p.stderr)

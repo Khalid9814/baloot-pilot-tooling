@@ -86,6 +86,20 @@ provisioning creates it if absent. That directory is masked by a private tmpfs,
 just as the prior operator-specific config path was. Candidate, companion and
 CLI paths cannot be underneath that mask. `PILOT_TREE` defaults only to the
 wrapper's own repository. An optional `PILOT_TEST_LOG_DIR` must be absolute.
+For an outer invocation the resolved host home must equal the invoking `HOME`.
+For nested qualification (including `landing.check_companions`), the wrapper
+sets `PILOT_TEST_CONTEXT` to a fresh random token. A matching record is mounted
+read-only at `/run/pilot-test-isolation.json`; its backing directory is outside
+the writable test tree and hidden by the private `/tmp`. `/run` is replaced by
+this context directory. Inputs below `/run`, or covering the context backing
+directory, are refused. The original host home is bound read-only before its
+config mask, so its identity survives even for a test home under `/tmp`.
+Nested calls require that token, the recorded physical host-home and private-HOME
+device/inode identities, and an exact tmpfs mount on the original host config
+(`findmnt`, supplied by util-linux). Each nested wrapper repeats the mask and
+issues its own context. Clearing `PILOT_TEST_ROOT` does not affect this check.
+An environment token without the read-only record is refused, including an empty
+token; changing either home to a decoy or changing/removing the token also fails.
 Read-only root/candidate/tools/CLI mounts, private tmp/home/state, PID namespace,
 synthetic CLI login files, credential removal and the write-boundary probe are
 retained. An explicit user namespace and no-bytecode setting are added. This

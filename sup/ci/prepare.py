@@ -18,7 +18,7 @@ CODEX_VERSION = '0.162.1'
 def check_dependencies():
     for name in ('bash', 'bwrap', 'git', 'jq', 'curl', 'strace', 'socat', 'ip', 'ss',
                  'python3', 'awk', 'grep', 'sed', 'find', 'xargs', 'diff', 'cmp',
-                 'flock', 'setsid', 'ps', 'pgrep', 'timeout', 'readlink', 'realpath',
+                 'flock', 'findmnt', 'setsid', 'ps', 'pgrep', 'timeout', 'readlink', 'realpath',
                  'sha256sum', 'sha512sum', 'mktemp', 'cp', 'mv', 'rm', 'mkdir',
                  'chmod', 'ln', 'cat', 'touch', 'head', 'tail', 'cut', 'sort', 'uniq',
                  'wc', 'tr', 'tee', 'stat', 'date', 'sleep', 'env', 'dirname', 'basename'):

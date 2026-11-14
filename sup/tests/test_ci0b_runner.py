@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -27,11 +28,19 @@ class RunnerIsolation(unittest.TestCase):
             PILOT_TEST_HOST_HOME=str(self.home), PILOT_TEST_HOST_CONFIG=str(self.home/'.config'))
         self.env.pop('PILOT_TEST_ROOT', None)
         self.env.pop('PILOT_TEST_LOG_DIR', None)
+        self.env.pop('PILOT_TEST_CONTEXT', None)
         self.env.pop('GIT_DIR', None)
         self.env.pop('GIT_WORK_TREE', None)
 
     def run_wrapper(self, *command):
-        return subprocess.run(['bash', str(ROOT/'sup/test-isolated.sh'), *command],
+        invocation = ['bash', str(ROOT/'sup/test-isolated.sh'), *command]
+        if Path('/run/pilot-test-isolation.json').exists():
+            # These are outer-input fixtures. When the suite itself is isolated,
+            # give them a fresh /run; the genuine outer host mask stays mounted.
+            invocation = [shutil.which('bwrap'), '--ro-bind', '/', '/', '--dev', '/dev',
+                          '--proc', '/proc', '--bind', '/tmp', '/tmp', '--tmpfs', '/run',
+                          '--', *invocation]
+        return subprocess.run(invocation,
             env=self.env, text=True, capture_output=True, timeout=30)
 
     def test_missing_explicit_inputs_never_execute_payload(self):
@@ -67,6 +76,87 @@ class RunnerIsolation(unittest.TestCase):
         result = self.run_wrapper('/bin/echo', 'NORMAL_HOME_OK')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), 'NORMAL_HOME_OK')
+
+    def test_forged_nested_environment_refused_before_payload(self):
+        for token in ('', 'forged-token', str(self.root/'forged.json')):
+            with self.subTest(token=token):
+                (self.root/'forged.json').write_text(json.dumps(dict(token=token)))
+                self.env['PILOT_TEST_CONTEXT'] = token
+                result = self.run_wrapper('/bin/echo', 'PAYLOAD_EXECUTED')
+                self.assertEqual(result.returncode, 125, result.stderr)
+                self.assertIn('token without wrapper context', result.stderr)
+                self.assertNotIn('PAYLOAD_EXECUTED', result.stdout)
+
+    def test_nested_wrapper_retains_genuine_home_mask_and_readonly_context(self):
+        (self.home/'.config/sentinel').write_text('private fixture')
+        probe = r'''
+import errno, json, os
+from pathlib import Path
+record = Path('/run/pilot-test-isolation.json')
+saved = json.loads(record.read_text())
+assert saved['host']['path'] == os.environ['PILOT_TEST_HOST_HOME']
+assert saved['home']['path'] == os.environ['HOME']
+host = Path(os.environ['PILOT_TEST_HOST_HOME'])
+assert host.stat().st_ino == saved['host']['inode']
+assert not (host/'.config/sentinel').exists()
+try:
+    record.write_text('{}')
+    raise AssertionError('context was writable')
+except OSError as error:
+    assert error.errno == errno.EROFS, error
+assert not list(Path('/tmp').glob('pilot-context.*'))
+print('NESTED_MASK_OK')
+'''
+        # check_companions() removes PILOT_TEST_ROOT, so nesting must not rely on it.
+        nested = ['env', '-u', 'PILOT_TEST_ROOT', 'bash', str(ROOT/'sup/test-isolated.sh')]
+        result = self.run_wrapper(*nested, *nested, 'python3', '-B', '-c', probe)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'NESTED_MASK_OK')
+        self.assertEqual((self.home/'.config/sentinel').read_text(), 'private fixture')
+
+    def test_nested_decoy_home_private_home_and_token_tampering_refused(self):
+        probe = r'''
+import os, subprocess
+from pathlib import Path
+home = Path(os.environ['HOME'])
+decoy = home/'decoy'
+(decoy/'.config').mkdir(parents=True)
+for changes in (
+    dict(PILOT_TEST_HOST_HOME=str(decoy), PILOT_TEST_HOST_CONFIG=str(decoy/'.config')),
+    dict(HOME=str(decoy)),
+    dict(HOME=str(decoy), PILOT_TEST_HOST_HOME=str(decoy),
+         PILOT_TEST_HOST_CONFIG=str(decoy/'.config')),
+    dict(PILOT_TEST_CONTEXT='forged-token'),
+    dict(PILOT_TEST_CONTEXT=''),
+):
+    result = subprocess.run(['bash', os.environ['PILOT_TREE']+'/sup/test-isolated.sh',
+                             '/bin/echo', 'PAYLOAD_EXECUTED'],
+                            env=dict(os.environ, **changes), text=True, capture_output=True)
+    assert result.returncode == 125, (changes, result.stderr)
+    assert 'PAYLOAD_EXECUTED' not in result.stdout
+    assert 'nested' in result.stderr, result.stderr
+env = dict(os.environ)
+env.pop('PILOT_TEST_CONTEXT')
+result = subprocess.run(['bash', os.environ['PILOT_TREE']+'/sup/test-isolated.sh',
+                         '/bin/echo', 'PAYLOAD_EXECUTED'],
+                        env=env, text=True, capture_output=True)
+assert result.returncode == 125, result.stderr
+assert 'invalid nested context token' in result.stderr
+assert 'PAYLOAD_EXECUTED' not in result.stdout
+# An arbitrary directory mounted over the host mask must not pass as that mask.
+result = subprocess.run(['bwrap', '--ro-bind', '/', '/', '--ro-bind', str(decoy),
+                         os.environ['PILOT_TEST_HOST_CONFIG'], '--', 'bash',
+                         os.environ['PILOT_TREE']+'/sup/test-isolated.sh',
+                         '/bin/echo', 'PAYLOAD_EXECUTED'],
+                        text=True, capture_output=True)
+assert result.returncode == 125, result.stderr
+assert 'nested host config mask is missing' in result.stderr, result.stderr
+assert 'PAYLOAD_EXECUTED' not in result.stdout
+print('NESTED_TAMPERING_REFUSED')
+'''
+        result = self.run_wrapper('python3', '-B', '-c', probe)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'NESTED_TAMPERING_REFUSED')
 
     def test_symlinked_invoking_home_and_inputs_resolve_to_physical_mask(self):
         alias = self.root/'home-link'

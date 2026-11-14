@@ -115,3 +115,7 @@ the declared current closure. Vendor sources remain sealed and unchanged.
 Delivery 11 moves large sync, plan admission/dependency and remedy test methods
 into `sup/tests/support/remaining/`, preserving public classes, inheritance,
 fixture helpers, fields and every original assertion.
+
+Delivery 12 keeps one connected E2E scenario, original seam order and isolated
+entry. Stage methods reside in `sup/tests/e2e/parts/`; `run.py` retains the common
+fixture lifecycle and final report. All original Python/shell size debt retires.

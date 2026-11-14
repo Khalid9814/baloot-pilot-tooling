@@ -53,7 +53,13 @@ class Requests(unittest.TestCase):
         self.assertTrue(run.call_args.args[0][3].endswith(' incident sha256='+'a'*64+'?'))
 
     def test_delivery_failure_marker_refuses_automatic_replay(self):
-        with patch('subprocess.run', return_value=subprocess.CompletedProcess([], 1)) as run:
+        def failed(command, **kwargs):
+            import hashlib
+            key,text=command[2:]
+            row=dict(key=key,question=text,status='uncertain')
+            (self.state/'owner-telegram-state.json').write_text(json.dumps(dict(questions={hashlib.sha256(key.encode()).hexdigest():row})))
+            return subprocess.CompletedProcess([],1)
+        with patch('subprocess.run', side_effect=failed) as run:
             with self.assertRaisesRegex(ValueError, 'uncertain'):
                 continuation.ask_stopped(self.state, 1726)
             continuation.ask_stopped(self.state, 1726)

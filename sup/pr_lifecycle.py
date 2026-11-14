@@ -60,8 +60,12 @@ def verified_continuation_locked(state,pr,row):
         if checkpoint!=current:return None
         return apply_locked(state,pr,'continue',grant=identity)
     except (OSError,ValueError,KeyError,TypeError):return None
+def new_stop_incident(row):
+    incident=row.pop('incident_sha256',None)
+    if incident:
+        row.setdefault('incident_history',[]).append(dict(epoch=max(0,row['epoch']-1),incident_sha256=incident))
 def apply_locked(state,pr,op,**args):
-    state=Path(state);row=load(state,pr)
+    state=Path(state);row=load(state,pr);was_stopped=row['stopped']
     intent=state/f'.owner-consume-{pr}.json'
     durable=intent.exists()
     if intent.exists() or intent.is_symlink():
@@ -80,7 +84,9 @@ def apply_locked(state,pr,op,**args):
             resumed=verified_continuation_locked(state,pr,row)
             if resumed is not None:row=resumed
             elif row['grant']:
-                row['stopped']=True;save(state/f'pr-lifecycle-{pr}.json',row)
+                row['stopped']=True
+                if not was_stopped:new_stop_incident(row)
+                save(state/f'pr-lifecycle-{pr}.json',row)
         if row['stopped']:raise ValueError('owner disposition required for this no-change repair epoch')
     elif op=='signature':row['signature']=args.get('signature','')
     elif op=='nochange':
@@ -98,6 +104,9 @@ def apply_locked(state,pr,op,**args):
             row.update(epoch=row['epoch']+1,count=0,signature='',regate='',stopped=False,grant=grant)
     elif op!='state':raise ValueError('invalid lifecycle operation')
     if op not in ('check','state'):
+        if row['stopped'] and not was_stopped:
+            # Keep the consumed incident through release; a new stop gets a new identity.
+            new_stop_incident(row)
         save(state/f'pr-lifecycle-{pr}.json',row,durable=durable)
         # Derived compatibility view, written only by the authoritative transaction.
         if op in ('nochange','continue'):

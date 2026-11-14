@@ -298,7 +298,9 @@ class Transactions(unittest.TestCase):
         settled=f.stored_question(first)
         lifecycle.transact(f.state,1726,'stop')
         incident=f.state/'ESCALATE-1726';incident.write_text('1726 nochange-owner incident\n');os.utime(incident,(1,1))
-        second=f.bridge.ask('SECOND-EPOCH-SAME-CANONICAL-QUESTION',f.question)
+        from owner_continuation import question
+        f.question=question(tg.REPO,1726,10,3,lifecycle.load(f.state,1726)['incident_sha256'])
+        second=f.bridge.ask('SECOND-EPOCH-CURRENT-INCIDENT',f.question)
         original=lifecycle.save
         def crash(path,value,**kwargs):
             original(path,value,**kwargs)

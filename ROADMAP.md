@@ -1,4 +1,4 @@
-# Remaining development plan
+# Development plan and qualification record
 
 The owner approved this 14-PR execution sequence on 2026-11-14. Delivery numbers
 below are not a replacement numbering for the original repair12 S stages. Check
@@ -23,57 +23,51 @@ At `f66a87d84af3647db6af5683e4d9d035f5659d3c`:
 
 ## Current delivery evidence
 
-- PR [#47](https://github.com/Khalid9814/baloot-pilot-tooling/pull/47), delivery 1,
-  merged as `c58b7d293fce28d7163c4c2f362e7e7e931d7a00`, after qualifying
-  `8415781332f7d1468cf2b6b39e265b2e66b9654d`. Hosted run
-  [43636366688](https://github.com/Khalid9814/baloot-pilot-tooling/actions/runs/43636366688)
-  passed retained identity, provisioning, 2,654 enforcement tests, 20 selftest
-  checks and 26 E2E seams. GitHub Codex review completed on that same SHA with
-  `has_any_findings=false` and `has_unresolved_findings=false` (receipt
-  [6883749377](https://github.com/Khalid9814/baloot-pilot-tooling/pull/47#issuecomment-6883749377)).
-- On 2026-11-14 the connector's branch read returned `protected: false`, required
-  checks empty, and the repository ruleset collection was empty. The detailed
-  protection endpoint returned `403 Resource not accessible by integration`.
-  Main protection is not established. Under the owner's subsequent supervisor
-  mandate to complete the plan, GitHub Codex review and successful exact-head
-  qualification are checked manually before each merge. Missing repository
-  enforcement remains an explicit administration gap.
-- Delivery 2 merged as #48 after exact-head qualification of
-  `d2c6ebc2e5eabe471431bd89bbc0983c7e9d660c` and GitHub Codex review without
-  findings. Run [43639834668](https://github.com/Khalid9814/baloot-pilot-tooling/actions/runs/43639834668)
-  passed 2,667 tests, 20 selftest checks and 26 E2E seams; merge
-  `a894fe0a1f94e0b6f7e110fabf1aefa4bf44f5de`.
-- Delivery 3 merged as #49 after exact-head qualification of
-  `9a802e792dbb1d2dd49c9978b22425dd575791bb` and GitHub Codex review without
-  findings. Run [43641297760](https://github.com/Khalid9814/baloot-pilot-tooling/actions/runs/43641297760)
-  passed 2,670 tests, 20 selftest checks and 26 E2E seams; merge
-  `15b10124d094ea23f540276c34cdc9a44a080eac`.
-- Deliveries 4–12 are implemented in #50–#58 and remain subject to final-head
-  hosted qualification and GitHub Codex review. The source exception list is
-  empty after those splits; this is a static result, not a runtime qualification.
-- Delivery 13 extends size enforcement to all shipped text and introduces a new
-  256-KiB implementation ceiling. Eleven exact-byte evidence/archive/certificate
-  exceptions remain; sealed vendor and generated cmdlink output are separately
-  bound to reviewed bytes. No missing repair12 agreement terms are inferred.
+Deliveries 1–13 are merged as #47–#59. Each final candidate received completed
+GitHub Codex review with no open findings and successful exact-head hosted
+qualification. The compact [delivery evidence ledger](sup/ci/plan-delivery-evidence.json)
+records every head, CI trusted base, run/attempt/job, artifact digest, review
+receipt, test counts and merge. Its construction independently rechecked the
+retained ZIP identities and all 81 E2E handoff hashes for each delivery.
+
+The ledger also records integration trees. Where an unchanged candidate was
+qualified against a stacked parent, that parent's tree matched current main and
+a clean merge produced the qualified candidate tree. Actual merge parents and
+trees were checked afterward. This does not label the new merge SHA as reviewed
+or claim that a separate postmerge run passed.
+
+All 18 original Python/shell size exceptions are retired. S12 retains 11 exact
+byte-bound evidence/archive/certificate exceptions plus separately verified
+sealed-vendor and generated-worker exemptions; see [STRUCTURE.md](STRUCTURE.md)
+and [S12 policy](sup/checks/S12.md). The 256-KiB ceiling is a new explicit
+implementation policy, not an inferred term of the unavailable repair12 text.
+
+On 2026-11-14 the latest connector read still reported main `protected: false`,
+required checks disabled/empty, and no repository rulesets. The detailed
+protection endpoint is unavailable to the integration. The owner authorized
+completion with the supervisor manually enforcing same-head GitHub Codex review
+and hosted qualification before every merge. This is not GitHub enforcement;
+the administration gap remains explicit. No deployment or live operation follows
+from source-plan completion.
 
 ## Delivery sequence
 
 | PR | Scope | Completion evidence | Status |
 | --- | --- | --- | --- |
-| 1 | Roadmap, current status, exact candidate checkout and retained CI identity | Static validation, hosted qualification and Codex review of the final head | Merged #47; qualified/reviewed 8415781 |
-| 2 | Split `baloot.sh`; consolidate legacy snapshot cleanup (S2 follow-up) | Snapshot lifecycle tests retain in-use and undecidable files | Merged #48; qualified/reviewed d2c6ebc |
-| 3 | Split `sup/owner_telegram.py` and its large tests | Authority, decision application and recovery contracts preserved | Merged #49; qualified/reviewed 9a802e7 |
-| 4 | Split `sup/landing.py` and tests; audit trusted-base/source-root propagation | Isolated assembly and refusal/recovery tests; no candidate-selected anchor | PR #50; final hosted qualification/review pending |
-| 5 | Split `sup/plan-next.py` | Selection, eligibility and priority behavior preserved | PR #51; final hosted qualification/review pending |
-| 6 | Split `sup/plan_evidence.py` | Evidence identity, transient retry and cache behavior preserved | PR #52; final hosted qualification/review pending |
-| 7 | Split `sup/agreement_producer.py` and tests | Agreement identity and incomplete/conflicting input refusals preserved | PR #53; final hosted qualification/review pending |
-| 8 | Split `sup/isolate.py` and isolation tests | Full hosted isolation regressions; no boundary relaxation | PR #54; final hosted qualification/review pending |
-| 9 | Split `watchdog.py` and `sup/health_invariants.py` | Critical health signals and incident identity preserved | PR #55; final hosted qualification/review pending |
-| 10 | Split `sup/cmdlink-worker.sh` | Worker execution and generation-identity contracts preserved | PR #56; final hosted qualification/review pending |
-| 11 | Split remaining large sync, plan-enforcement and remedy test files | Complete discovery, original assertions and coverage retained | PR #57; final hosted qualification/review pending |
-| 12 | Split internals of `sup/tests/e2e/run.py` | One connected scenario and entrypoint; complete current-candidate report | PR #58; final hosted qualification/review pending |
-| 13 | Complete S12 size coverage and remaining text debt | New explicit byte policy, other suffixes/extensionless files, physical shipped inventory and exact exceptions | Implemented; new policy and exact exceptions; hosted gates pending |
-| 14 | Reconcile debt, update operating documentation and close roadmap | Final-head qualification and review; every remaining exception explicit | Planned |
+| 1 | Roadmap, current status, exact candidate checkout and retained CI identity | Static validation, hosted qualification and Codex review of the final head | Merged [#47](https://github.com/Khalid9814/baloot-pilot-tooling/pull/47); qualified/reviewed `8415781` |
+| 2 | Split `baloot.sh`; consolidate legacy snapshot cleanup (S2 follow-up) | Snapshot lifecycle tests retain in-use and undecidable files | Merged [#48](https://github.com/Khalid9814/baloot-pilot-tooling/pull/48); qualified/reviewed `d2c6ebc` |
+| 3 | Split `sup/owner_telegram.py` and its large tests | Authority, decision application and recovery contracts preserved | Merged [#49](https://github.com/Khalid9814/baloot-pilot-tooling/pull/49); qualified/reviewed `9a802e7` |
+| 4 | Split `sup/landing.py` and tests; audit trusted-base/source-root propagation | Isolated assembly and refusal/recovery tests; no candidate-selected anchor | Merged [#50](https://github.com/Khalid9814/baloot-pilot-tooling/pull/50); qualified/reviewed `4d74985` |
+| 5 | Split `sup/plan-next.py` | Selection, eligibility and priority behavior preserved | Merged [#51](https://github.com/Khalid9814/baloot-pilot-tooling/pull/51); qualified/reviewed `d6d978e` |
+| 6 | Split `sup/plan_evidence.py` | Evidence identity, transient retry and cache behavior preserved | Merged [#52](https://github.com/Khalid9814/baloot-pilot-tooling/pull/52); qualified/reviewed `1fede0a` |
+| 7 | Split `sup/agreement_producer.py` and tests | Agreement identity and incomplete/conflicting input refusals preserved | Merged [#53](https://github.com/Khalid9814/baloot-pilot-tooling/pull/53); qualified/reviewed `172fb14` |
+| 8 | Split `sup/isolate.py` and isolation tests | Full hosted isolation regressions; no boundary relaxation | Merged [#54](https://github.com/Khalid9814/baloot-pilot-tooling/pull/54); qualified/reviewed `ae1955a` |
+| 9 | Split `watchdog.py` and `sup/health_invariants.py` | Critical health signals and incident identity preserved | Merged [#55](https://github.com/Khalid9814/baloot-pilot-tooling/pull/55); qualified/reviewed `e2231c3` |
+| 10 | Split `sup/cmdlink-worker.sh` | Worker execution and generation-identity contracts preserved | Merged [#56](https://github.com/Khalid9814/baloot-pilot-tooling/pull/56); qualified/reviewed `205afa8` |
+| 11 | Split remaining large sync, plan-enforcement and remedy test files | Complete discovery, original assertions and coverage retained | Merged [#57](https://github.com/Khalid9814/baloot-pilot-tooling/pull/57); qualified/reviewed `ca8c837` |
+| 12 | Split internals of `sup/tests/e2e/run.py` | One connected scenario and entrypoint; complete current-candidate report | Merged [#58](https://github.com/Khalid9814/baloot-pilot-tooling/pull/58); qualified/reviewed `be9b43f` |
+| 13 | Complete S12 size coverage and remaining text debt | New explicit byte policy, other suffixes/extensionless files, physical shipped inventory and exact exceptions | Merged [#59](https://github.com/Khalid9814/baloot-pilot-tooling/pull/59); qualified/reviewed `d85e059` |
+| 14 | Reconcile debt, update operating documentation and close roadmap | Final-head qualification and review; every remaining exception explicit | Closure commit; requires the final PR receipt below |
 
 PR 1 establishes the baseline. PRs 2–4 handle control paths; PRs 5–10 handle the
 remaining modules. PRs 11–13 follow the relevant module splits. PR 14 closes
@@ -110,3 +104,19 @@ updates. A workflow change cannot establish those settings. Record missing
 enforcement or access blockers explicitly; never claim they were enabled.
 Per the subsequent owner mandate, the supervisor manually verifies GitHub
 Codex review and exact-head qualification before each authorized merge.
+
+## Final closure receipt
+
+Delivery 14 carries the verified delivery-1–13 ledger and reconciles operating
+and qualification documentation. It completes only when its own final head has
+completed GitHub Codex review without open findings, successful hosted
+provisioning/selftest/E2E with matching retained identity, and an authorized
+merge whose actual tree matches the qualified candidate.
+
+The final closure PR records its head, review receipt, CI run/attempt/job,
+artifact digest, test counts, integration proof and merge SHA in its final
+conversation receipt. Those future values cannot be embedded into their own
+premerge commit. Read that receipt alongside the committed ledger; no extra
+unreviewed commit is needed to announce completion. The GitHub artifact retention
+is 14 days, so the ledger and final receipt preserve verified identities and
+results separately from the expiring log downloads.

@@ -64,8 +64,10 @@ def prepare_cloud(fixture,env):
     import subprocess
     root=fixture.root;source=Path(__file__).resolve().parents[1]
     if env.get('BALOOT2_SHADOW',fixture.env.get('BALOOT2_SHADOW'))!='0' or env.get('DRYRUN'):return
-    for file in source.glob('*.py'):
-        target=root/'sup'/file.name
+    for file in source.rglob('*.py'):
+        relative=file.relative_to(source)
+        if 'tests' in relative.parts or '__pycache__' in relative.parts:continue
+        target=root/'sup'/relative;target.parent.mkdir(parents=True,exist_ok=True)
         if not target.exists():shutil.copyfile(file,target)
     statefile=root/'state.json'
     data=fixture.state

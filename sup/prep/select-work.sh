@@ -110,7 +110,7 @@ RECOVERY_LABELS
         release_pr "$cand"; fixpr=""; continue
       fi
       if [ -s "$S/ESCALATE-$cand" ] && { [ -z "$_recovery" ] ||
-          [ "$(cat "$S/ESCALATE-$cand")" != "$cand decision-needed $S/evidence-$cand.md" ]; }; then
+          { [ "$(cat "$S/ESCALATE-$cand")" != "$cand decision-needed $S/evidence-$cand.md" ] && [ "$(cat "$S/ESCALATE-$cand")" != "$cand decision-needed $S/repair-notes-$cand.md" ]; }; }; then
         release_pr "$cand"; fixpr=""; WRITER_RECOVERY=""; continue
       fi
       log "PR #$cand: state files refreshed from khalidWorks after the claim (lesson 187)"

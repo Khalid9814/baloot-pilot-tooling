@@ -59,20 +59,22 @@ gh(){ :; }; wake_sup(){ :; }; log(){ :; }; ssh_fixture(){ bash -c "$1"; }
             self.assertIn('repair-notes-7.md',(central/'ESCALATE-7').read_text())
 
     def test_remedy_releases_roadmap_lock_and_uses_private_chooser_report(self):
-        for selected in ('TASK-1','NO_TASK'):
+        for selected in ('TASK-1','NO_TASK','CLEAN-TASK'):
             with self.subTest(selected=selected),tempfile.TemporaryDirectory() as td:
                 root=Path(td);(root/'state').mkdir();(root/'repo/.autopilot').mkdir(parents=True)
+                (root/'plan-next-action.json').write_text('stale private report')
                 script='''D="$ROOT"; S="$ROOT/state"; W="$ROOT"; R=fixture; SLOT=1; QUEUE_SLOT=1; DED=""; DED_PRIO=""; cap=0; A1_CAP=4
 cd "$W/repo"; log(){ :; }; gh(){ :; }; nice(){ shift 2; "$@"; }
 python3(){
  case "$1" in
  */plan-next.py)
-   printf '%s' chooser-original > "$S/plan-next-action.json"
+   if [ "$SELECTED" != CLEAN-TASK ]; then printf '%s' chooser-original > "$S/plan-next-action.json"; fi
    if [ "$SELECTED" = NO_TASK ]; then echo NO_TASK; return 1; fi
    echo "$SELECTED" > .autopilot/chosen-item.txt; echo packet > .autopilot/task-packet.md; echo "$SELECTED";;
  */plan_remedy.py)
    (exec 8> "$D/.prep-roadmap.lock"; flock -n 8) || { echo lock-held > "$W/failure"; return 1; }
    echo later-chooser > "$S/plan-next-action.json"
+   if [ "$SELECTED" = CLEAN-TASK ]; then [ ! -e "$3" ] || { echo stale-report > "$W/failure"; return 1; }; echo done > "$W/remedy"; return 0; fi
    [ "$(cat "$3")" = chooser-original ] || { echo mixed-report > "$W/failure"; return 1; }
    [ "$SELECTED" = NO_TASK ] || test -s "$S/claims/slot1" || { echo missing-claim > "$W/failure"; return 1; }
    echo done > "$W/remedy";;
@@ -83,6 +85,24 @@ python3(){
                 self.assertEqual(result.returncode,0,result.stderr)
                 self.assertFalse((root/'failure').exists(),(root/'failure').read_text() if (root/'failure').exists() else '')
                 self.assertEqual((root/'remedy').read_text().strip(),'done')
+
+    def test_old_notes_cannot_contaminate_fresh_primary_head(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);(root/'.autopilot').mkdir();(root/'state').mkdir()
+            primary='GATE IDENTITY head='+'a'*40+'\nfailed current assertion\n'
+            (root/'state/evidence-7.md').write_text(primary)
+            (root/'state/repair-notes-7.md').write_text('GATE IDENTITY head='+'b'*40+'\nold diagnostic')
+            source=(ROOT/'sup/prep/repair-existing.sh').read_text()
+            start=source.index('  cp "$S/evidence-$fixpr.md" .autopilot/fix-evidence.md')
+            end=source.index('  if [ -s "$S/guidance-',start)
+            result=subprocess.run(['bash','-c','S="$PWD/state"; fixpr=7\n'+source[start:end]],cwd=root,capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertEqual((root/'.autopilot/fix-evidence.md').read_text(),primary)
+            self.assertIn('b'*40,(root/'.autopilot/repair-notes.md').read_text())
+            import nochange_preflight
+            # The exact freshness consumer receives the untouched primary file.
+            output=subprocess.run([sys.executable,str(ROOT/'sup/nochange_preflight.py'),'stale',str(root/'.autopilot/fix-evidence.md'),'--head','a'*40],capture_output=True,text=True)
+            self.assertNotEqual(output.returncode,0)
 
     def test_behavior_certificate_keeps_original_reconstruction_honest(self):
         result=verify(ROOT);self.assertEqual(result['declare_f'],'HISTORICAL_PASS')

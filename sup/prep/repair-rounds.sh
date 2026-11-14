@@ -103,7 +103,7 @@ nochange_prelaunch() { # copied evidence + repair packet exist; 0 launch, 1 esca
   head=$(git rev-parse "origin/$branch") || return 1
   if nochange_main_defect .autopilot/fix-evidence.md; then
     { echo "# PR #$pr (checks-infra main-defect)"; cat .autopilot/fix-evidence.md; } > "$S/repair-notes-$pr.md"
-    cp "$S/repair-notes-$pr.md" .autopilot/fix-evidence.md
+    cp "$S/repair-notes-$pr.md" .autopilot/repair-notes.md
     log "NOCHANGE-PREVENTED reason=main-defect pr=$pr"
     echo "$pr main-defect $S/repair-notes-$pr.md" > "$S/ESCALATE-$pr"; mirror_esc "$pr"
     gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null

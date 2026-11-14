@@ -270,7 +270,7 @@ for marker in sorted(state.glob('ESCALATE-task-task-incident-*')):
                   and fields['head'] == '9dbc76e796cdc47e2e6ea292a9e3207199386ee6'
                   and hashlib.sha256(raw).hexdigest() == 'ad66aca7dac5d734cbd29081dafd84c34973b3095a7a938562dc0315e1296d29')
         esc = state / ('ESCALATE-'+pr)
-        if esc.exists() and esc.read_text() != f'{pr} decision-needed {state}/evidence-{pr}.md\n':
+        if esc.exists() and esc.read_text() not in (f'{pr} decision-needed {state}/evidence-{pr}.md\n', f'{pr} decision-needed {state}/repair-notes-{pr}.md\n'):
             continue
         if typed or legacy:
             print(pr, recovery)

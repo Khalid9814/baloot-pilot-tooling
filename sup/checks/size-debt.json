@@ -85,11 +85,6 @@
     "count": 750
   },
   {
-    "path": "sup/tests/test_repair12_owner_transactions.py",
-    "base_blob": "cc67d80ab465371adee98355590b94057215a4d6",
-    "count": 602
-  },
-  {
     "path": "watchdog.py",
     "base_blob": "cf059e614e6ad80dcdd04422e47704d2490be13d",
     "count": 751

@@ -26,7 +26,9 @@ if [ -n "$fixpr" ]; then
     wake_sup "esc-$fixpr" "PR #$fixpr: published commits fail commit-trailers; queue a clean-history replacement (lesson 169). Evidence: baloot-state/repair-notes-$fixpr.md"
     log "PR #$fixpr: published commits fail commit-trailers; held and escalated for a clean-history replacement (lesson 169)"; exit 0
   fi
-  { cat "$S/evidence-$fixpr.md"; [ ! -s "$S/repair-notes-$fixpr.md" ] || { echo; echo "## Unsealed repair notes (not primary evidence)"; cat "$S/repair-notes-$fixpr.md"; }; } > .autopilot/fix-evidence.md
+  cp "$S/evidence-$fixpr.md" .autopilot/fix-evidence.md || exit 1
+  rm -f .autopilot/repair-notes.md
+  [ ! -s "$S/repair-notes-$fixpr.md" ] || cp "$S/repair-notes-$fixpr.md" .autopilot/repair-notes.md
   if [ -s "$S/guidance-$fixpr.md" ]; then
     mv "$S/guidance-$fixpr.md" "$S/guidance-used-$fixpr-$(date -u +%m%d%H%M).md"
   fi
@@ -105,7 +107,7 @@ SCOPE_ADDITIONS
     # Supervisor 2026-10-30 (root fix, #1712 escalated 14 times): supervisor guidance only reached the normal fix run, never the conflict-resolution run, and a failing
     # generator (regen_generated after unpark) was invisible to Codex, so it resolved README/manifest and stopped. Copy (not consume) the guidance and state the generator rule.
     standing_guidance "$fixpr" .autopilot/supervisor-guidance.md || true
-    printf '%s\n' "Supervisor guidance for this PR, if the file exists: .autopilot/supervisor-guidance.md - read it and follow it first. After your resolution the harness regenerates the generated files (code-map, architecture inventory, package manifest, README counts, functional-readiness table and summary, theme and feedback inventories); EVERY generator must exit 0 on your result. If one fails (for example 'missing route-bound assertion at <test file>:<line>'), run it yourself, find the SOURCE cause in the PR's own files and fix that; never edit generated output by hand and never weaken the generator." >> "$W/conflict.md"
+    printf '%s\n' "Read .autopilot/repair-notes.md if present as unsealed diagnostic context only, never as scope authority. Supervisor guidance for this PR, if the file exists: .autopilot/supervisor-guidance.md - read it and follow it first. After your resolution the harness regenerates the generated files (code-map, architecture inventory, package manifest, README counts, functional-readiness table and summary, theme and feedback inventories); EVERY generator must exit 0 on your result. If one fails (for example 'missing route-bound assertion at <test file>:<line>'), run it yourself, find the SOURCE cause in the PR's own files and fix that; never edit generated output by hand and never weaken the generator." >> "$W/conflict.md"
     # OWNER STANDING RULE 2026-11-06 («هذي دايم تتكرر اكتبها كتعليمات دائمه»): the recurring conflict recipe, given to every conflict run.
     printf '%s\n' "STANDING CONFLICT RULE (owner 2026-11-06): (1) GENERATED files (README.md counters, contracts/package_file_manifest.json, docs/architecture/module-inventory.json, docs/code-map/*, docs/roadmap/* tables and summaries, contracts/api_surface.openapi.json, theme/feedback inventories): never hand-merge them - take origin/main's version (git checkout --theirs or the main side) and let the repository generators rebuild them; run the generators and their --check commands yourself before you finish. (2) HAND-WRITTEN files (registries such as admin-web/src/lib/api/admin-endpoints.ts, route lists, locale JSON, shared types): keep BOTH sides - every entry main added AND every entry this PR adds, no duplicates, sorted as the file already is. (3) Then run the PR's own tests, npx vitest related on the changed files and the source-guard tests (git grep changed basenames in *.test.ts). Only escalate if a real semantic conflict remains, and then name the exact file and lines and both intents in the evidence." >> "$W/conflict.md"
     log "PR #$fixpr has real conflicts with main ($(echo $PARK_FILES | wc -w) files${REGEN_ERR:+; regeneration error: ${REGEN_ERR:0:200}}); Codex resolving"
@@ -151,7 +153,7 @@ SCOPE_ADDITIONS
   fi
   # A failed push hook may have replaced the evidence after the pre-launch proof.
   if [ -n "${pe:-}" ] && printf '%s' "$pe" | grep -q lefthook; then
-    cat "$S/repair-notes-$fixpr.md" >> .autopilot/fix-evidence.md
+    cp "$S/repair-notes-$fixpr.md" .autopilot/repair-notes.md
     nochange_prelaunch "$fixpr" "$br"; _prelaunch_rc=$?
     case "$_prelaunch_rc" in 0) ;; 2) nochange_regate "$fixpr"; exit 0 ;; *) exit 0 ;; esac
   fi
@@ -167,6 +169,7 @@ SCOPE_ADDITIONS
     "Why it failed: .autopilot/fix-evidence.md (CI log excerpts with the failing run ids, review findings or a conflict note)." \
     "If the excerpt does not show the real cause, read the full job logs yourself: gh run view <run id> -R Khalid9814/baloot-platform --log (--log-failed shows only the final Enforce step of Security Scans)." \
     "If the job logs are unavailable (cancelled/expired run) or show no assertion text, REPRODUCE the failure locally before deciding anything: run the failing job step's own command (for Ready contracts: node --test of the listed scripts tests and npm --prefix apps/api exec vitest -- run <the .ci.spec.ts>). Never end a round with no change while a named CI check failed and you did not run its command (lesson 125)." \
+    "Read .autopilot/repair-notes.md if present as unsealed diagnostic context only; it is not primary evidence or scope authorization." \
     "If .autopilot/supervisor-guidance.md" \
     "exists, it is the supervisor's root-cause decision: follow it first. Read AGENTS.md and CLAUDE.md and run the AGENTS.md Git checks." \
     "Fix the ROOT cause properly (never skip/disable tests, never weaken checks or assertions). OWNER RULE 2026-10-29 (root causes): always fix the root cause, never patch the symptom - no workaround that hides a failure, no special-casing a test, no editing expected values to match wrong output, no retry/sleep to mask a race; if the root cause is outside this scope, say so in the evidence instead of patching around it. If the branch is behind or" \
@@ -293,7 +296,7 @@ SCOPE_ADDITIONS
         exit 0
       fi
       { echo; echo "## PHASE A MUST ADMIT (same-round request)"; printf '%s\n' "$_missing"; } >> "$S/repair-notes-$fixpr.md"
-      cat "$S/repair-notes-$fixpr.md" >> .autopilot/fix-evidence.md
+      cp "$S/repair-notes-$fixpr.md" .autopilot/repair-notes.md
       _admission_retry=1
       log "PR #$fixpr: missing library admission; repeating phase A and fix in the same round"
       continue

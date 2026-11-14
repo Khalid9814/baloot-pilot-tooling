@@ -76,7 +76,8 @@ else
   _plan_next_rc=$?
   # Freeze this chooser's report while it owns the roadmap lock. A later
   # chooser may replace the shared report as soon as we release descriptor 7.
-  cp "$S/plan-next-action.json" "$W/plan-next-action.json" || exit 1
+  rm -f "$W/plan-next-action.json" || exit 1
+  if [ -e "$S/plan-next-action.json" ]; then cp "$S/plan-next-action.json" "$W/plan-next-action.json" || exit 1; fi
   if [ "$_plan_next_rc" = 0 ] &&
       [[ "$PLAN_NEXT" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && [ "$PLAN_NEXT" != NO_TASK ] &&
       [ -s .autopilot/chosen-item.txt ] && [ -s .autopilot/task-packet.md ] &&

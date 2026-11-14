@@ -38,32 +38,41 @@ At `f66a87d84af3647db6af5683e4d9d035f5659d3c`:
   mandate to complete the plan, GitHub Codex review and successful exact-head
   qualification are checked manually before each merge. Missing repository
   enforcement remains an explicit administration gap.
-- Delivery 2 removes the `baloot.sh` size exception (58-line entry, 12 modules,
-  largest 332 lines). Seventeen original exceptions remain. Its source-text
-  consumers retain test IDs and assertions. Snapshot cleanup and closure wiring
-  changes are explicit in `sup/baloot/README.md`; runtime evidence is pending.
-- Delivery 3 splits the owner Telegram bridge and tests while retaining public
-  classes and call-time dependency injection. Their two size exceptions retire;
-  fifteen original exceptions remain. Static method-byte reconstruction passes;
-  GitHub review and hosted qualification are still required.
+- Delivery 2 merged as #48 after exact-head qualification of
+  `d2c6ebc2e5eabe471431bd89bbc0983c7e9d660c` and GitHub Codex review without
+  findings. Run [43639834668](https://github.com/Khalid9814/baloot-pilot-tooling/actions/runs/43639834668)
+  passed 2,667 tests, 20 selftest checks and 26 E2E seams; merge
+  `a894fe0a1f94e0b6f7e110fabf1aefa4bf44f5de`.
+- Delivery 3 merged as #49 after exact-head qualification of
+  `9a802e792dbb1d2dd49c9978b22425dd575791bb` and GitHub Codex review without
+  findings. Run [43641297760](https://github.com/Khalid9814/baloot-pilot-tooling/actions/runs/43641297760)
+  passed 2,670 tests, 20 selftest checks and 26 E2E seams; merge
+  `15b10124d094ea23f540276c34cdc9a44a080eac`.
+- Deliveries 4–12 are implemented in #50–#58 and remain subject to final-head
+  hosted qualification and GitHub Codex review. The source exception list is
+  empty after those splits; this is a static result, not a runtime qualification.
+- Delivery 13 extends size enforcement to all shipped text and introduces a new
+  256-KiB implementation ceiling. Eleven exact-byte evidence/archive/certificate
+  exceptions remain; sealed vendor and generated cmdlink output are separately
+  bound to reviewed bytes. No missing repair12 agreement terms are inferred.
 
 ## Delivery sequence
 
 | PR | Scope | Completion evidence | Status |
 | --- | --- | --- | --- |
 | 1 | Roadmap, current status, exact candidate checkout and retained CI identity | Static validation, hosted qualification and Codex review of the final head | Merged #47; qualified/reviewed 8415781 |
-| 2 | Split `baloot.sh`; consolidate legacy snapshot cleanup (S2 follow-up) | Snapshot lifecycle tests retain in-use and undecidable files | PR #48; requalify after main integration |
-| 3 | Split `sup/owner_telegram.py` and its large tests | Authority, decision application and recovery contracts preserved | Implemented; hosted qualification/review pending |
-| 4 | Split `sup/landing.py` and tests; audit trusted-base/source-root propagation | Isolated assembly and refusal/recovery tests; no candidate-selected anchor | Implemented; explicit supervisor qualification context; hosted gates pending |
-| 5 | Split `sup/plan-next.py` | Selection, eligibility and priority behavior preserved | Implemented; hosted gates pending |
-| 6 | Split `sup/plan_evidence.py` | Evidence identity, transient retry and cache behavior preserved | Implemented; hosted gates pending |
-| 7 | Split `sup/agreement_producer.py` and tests | Agreement identity and incomplete/conflicting input refusals preserved | Implemented; hosted gates pending |
-| 8 | Split `sup/isolate.py` and isolation tests | Full hosted isolation regressions; no boundary relaxation | Implemented; hosted gates pending |
-| 9 | Split `watchdog.py` and `sup/health_invariants.py` | Critical health signals and incident identity preserved | Implemented; hosted gates pending |
-| 10 | Split `sup/cmdlink-worker.sh` | Worker execution and generation-identity contracts preserved | Implemented; standalone bundle byte-equivalent; hosted gates pending |
-| 11 | Split remaining large sync, plan-enforcement and remedy test files | Complete discovery, original assertions and coverage retained | Implemented; hosted gates pending |
-| 12 | Split internals of `sup/tests/e2e/run.py` | One connected scenario and entrypoint; complete current-candidate report | Implemented; hosted gates pending |
-| 13 | Complete S12 size coverage and remaining text debt | Agreed byte ceilings, other suffixes/extensionless files and shipped-file inventory enforced with regression coverage | Planned |
+| 2 | Split `baloot.sh`; consolidate legacy snapshot cleanup (S2 follow-up) | Snapshot lifecycle tests retain in-use and undecidable files | Merged #48; qualified/reviewed d2c6ebc |
+| 3 | Split `sup/owner_telegram.py` and its large tests | Authority, decision application and recovery contracts preserved | Merged #49; qualified/reviewed 9a802e7 |
+| 4 | Split `sup/landing.py` and tests; audit trusted-base/source-root propagation | Isolated assembly and refusal/recovery tests; no candidate-selected anchor | PR #50; final hosted qualification/review pending |
+| 5 | Split `sup/plan-next.py` | Selection, eligibility and priority behavior preserved | PR #51; final hosted qualification/review pending |
+| 6 | Split `sup/plan_evidence.py` | Evidence identity, transient retry and cache behavior preserved | PR #52; final hosted qualification/review pending |
+| 7 | Split `sup/agreement_producer.py` and tests | Agreement identity and incomplete/conflicting input refusals preserved | PR #53; final hosted qualification/review pending |
+| 8 | Split `sup/isolate.py` and isolation tests | Full hosted isolation regressions; no boundary relaxation | PR #54; final hosted qualification/review pending |
+| 9 | Split `watchdog.py` and `sup/health_invariants.py` | Critical health signals and incident identity preserved | PR #55; final hosted qualification/review pending |
+| 10 | Split `sup/cmdlink-worker.sh` | Worker execution and generation-identity contracts preserved | PR #56; final hosted qualification/review pending |
+| 11 | Split remaining large sync, plan-enforcement and remedy test files | Complete discovery, original assertions and coverage retained | PR #57; final hosted qualification/review pending |
+| 12 | Split internals of `sup/tests/e2e/run.py` | One connected scenario and entrypoint; complete current-candidate report | PR #58; final hosted qualification/review pending |
+| 13 | Complete S12 size coverage and remaining text debt | New explicit byte policy, other suffixes/extensionless files, physical shipped inventory and exact exceptions | Implemented; new policy and exact exceptions; hosted gates pending |
 | 14 | Reconcile debt, update operating documentation and close roadmap | Final-head qualification and review; every remaining exception explicit | Planned |
 
 PR 1 establishes the baseline. PRs 2–4 handle control paths; PRs 5–10 handle the

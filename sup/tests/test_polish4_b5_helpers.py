@@ -143,6 +143,12 @@ class Helpers(unittest.TestCase):
                        CODEX_TASKS_DEVTOOLS=str(tools/'devtools'), PILOT_TEST_ROOT=str(root/'isolated'),
                        PATH=str(root/'bin')+':'+os.environ['PATH'])
             from sup.tests.support.size_policy import policy_parent
+            # Seal this fixture's actual tools before its trusted parent commit.
+            import hashlib,json,shutil
+            sealed=pilot/'companion';shutil.copytree(tools,sealed)
+            members={p.relative_to(tools).as_posix():dict(sha256=hashlib.sha256(p.read_bytes()).hexdigest(),
+                     executable=bool(p.stat().st_mode&0o111)) for p in tools.rglob('*') if p.is_file()}
+            (sealed/'manifest.json').write_text(json.dumps(dict(schema=1,files=members)))
             env.update(policy_parent(pilot, ROOT))
             # An isolated caller has no implicit parent, even if the outer
             # suite supplied one. Missing input must refuse before any marker.

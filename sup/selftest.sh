@@ -32,7 +32,7 @@ for f in "$A"/watchdog.py "$A"/governor.py "$CODEX_TASKS_DEVTOOLS/gate.py" "$COD
   # the private run; other children can still read installed stdlib caches.
   PYTHONPYCACHEPREFIX="$PILOT_TEST_ROOT/cache" python3 -m py_compile "$f" 2>/dev/null || bad "py_compile $f"; done
 python3 -B "$A/sup/checks/size_guard.py" --root "$A" \
-  --git-root "${PILOT_SIZE_GIT_ROOT:-$A}" --base "$TRUSTED_PR_BASE" "${_size_options[@]}" \
+  --tools-root "$PILOT_TEST_TOOLS_ROOT" --git-root "${PILOT_SIZE_GIT_ROOT:-$A}" --base "$TRUSTED_PR_BASE" "${_size_options[@]}" \
   && ok "syntax of every pilot script; size ratchet" || bad "script size ratchet"
 
 # 1. #1684 merged with 2 failed chaos jobs: the checks judge MUST report them

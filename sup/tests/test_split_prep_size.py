@@ -109,7 +109,10 @@ class SizeGuard(unittest.TestCase):
         repository = Path(os.environ.get('PILOT_SIZE_GIT_ROOT', root))
         for base in (ANCHOR, BOOTSTRAP_BASE):
             with self.subTest(base=base):
-                self.assertEqual(check(root, base, migration=True, git_root=repository)[0], [])
+                # Historical Python/shell migration cannot authorize the new
+                # S12 evidence exceptions from a different trusted base.
+                with self.assertRaisesRegex(ValueError,'text debt not frozen'):
+                    check(root, base, migration=True, git_root=repository)
                 with self.assertRaisesRegex(ValueError, 'requires --migration'):
                     check(root, base, git_root=repository)
         with tempfile.TemporaryDirectory() as temp:
@@ -156,6 +159,7 @@ class SizeGuard(unittest.TestCase):
             git('init','-q')
             (root/'sup/checks').mkdir(parents=True)
             (root/'sup/checks/size-debt.json').write_text('[]\n')
+            (root/'sup/checks/other-text-debt.json').write_text('{"version":2,"byte_limit":262144,"exceptions":[]}\n')
             (root/'a space\nand newline.sh').write_bytes(b'x\n'*601)
             (root/'companion').mkdir()
             (root/'companion/vendor.sh').write_bytes(b'x\n'*900)
@@ -167,9 +171,12 @@ class SizeGuard(unittest.TestCase):
             from unittest.mock import patch
             with patch('sup.checks.size_guard.base_inventory',return_value={}):
                 errors,report=check(root,ANCHOR,migration=True)
-            self.assertEqual(len(errors),2)
+            self.assertEqual(len(errors),5)
             self.assertTrue(any('601 > 600' in error for error in errors))
             self.assertTrue(any('non-regular' in error for error in errors))
+            self.assertTrue(any('missing sealed vendor manifest' in error for error in errors))
+            for name in ('extensionless','script.pl'):
+                self.assertIn(name+': 601 > 600',errors)
             self.assertEqual({r['path'] for r in report}, {'extensionless', 'script.pl'})
 
     def test_debt_only_shrinks_and_retires_at_600(self):
@@ -179,6 +186,7 @@ class SizeGuard(unittest.TestCase):
             (root/'sup/checks').mkdir(parents=True)
             row=dict(path='old.sh',base_blob='a'*40,count=700)
             (root/'sup/checks/size-debt.json').write_text(json.dumps([row]))
+            (root/'sup/checks/other-text-debt.json').write_text('{"version":2,"byte_limit":262144,"exceptions":[]}\n')
             anchor={'old.sh':dict(blob='a'*40,count=700)}
             prior={'old.sh':dict(blob='b'*40,count=650), 'sup/checks/size-debt.json':dict(blob='c'*40,count=1)}
             def fake_git(root,*args):

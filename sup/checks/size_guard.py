@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""600 physical lines; trusted Git-base debt can only shrink. Offline.
+"""600 physical lines for all shipped text, with a new 256-KiB byte cap.
 
-Canonical command: python3 -B sup/checks/size_guard.py --base <trusted-parent>
-The recorded pre-policy bases are accepted only with --migration. Callers supply the
-trusted PR parent, never the candidate head. Other text (including scripts with
-other suffixes or no suffix) >600 is reported, not enforced until S12.
+Exact immutable evidence exceptions derive from the explicit trusted PR base;
+legacy Python/shell debt can only shrink. Candidate bytes include untracked
+physical members. Sealed vendor and generated worker exemptions require proof.
 """
 import argparse
 import hashlib
@@ -13,6 +12,14 @@ from pathlib import Path
 import stat
 import subprocess
 
+if __package__:
+    from .size_inventory import shipped_names,vendor_seal,check_tools,pilot_runtime_member
+    from .text_size_policy import TEXT_DEBT,BYTE_LIMIT,policy,validate_text_debt,text_bounds
+else:
+    from size_inventory import shipped_names,vendor_seal,check_tools,pilot_runtime_member
+    from text_size_policy import TEXT_DEBT,BYTE_LIMIT,policy,validate_text_debt,text_bounds
+
+TEXT_MIGRATION_ANCHOR = 'be9b43f0422a91312f352fe3c6d7ec36f4bd74c7'
 ANCHOR = '0c06debbdf31e8d3bd2101eaeb433303917978d8'
 BOOTSTRAP_BASE = '45b782d09210287ecf4bf3f89557f3ad2ece682e'
 MIGRATION_BASES = (ANCHOR, BOOTSTRAP_BASE)
@@ -61,11 +68,11 @@ def base_inventory(root, base):
         meta, name = row.split(b'\t', 1)
         mode, kind, sha = meta.decode().split()
         name = name.decode('utf-8', 'surrogateescape')
-        if name.startswith('companion/') or kind != 'blob':
+        if name.startswith('companion/') or pilot_runtime_member(name) or kind != 'blob':
             continue
         raw = git(root, 'cat-file', 'blob', sha)
-        records[name] = dict(blob=sha, count=count(raw), mode=mode,
-                             text=b'\0' not in raw)
+        records[name] = dict(blob=sha, count=count(raw), mode=mode, bytes=len(raw),
+                             sha256=hashlib.sha256(raw).hexdigest(),text=b'\0' not in raw)
     return records
 
 
@@ -83,7 +90,8 @@ def validate_debt(debt, anchor, trusted=None):
             raise ValueError('candidate cannot add/alter debt: ' + row['path'])
 
 
-def check(root, base, migration=False, git_root=None):
+def check(root, base, migration=False, git_root=None, *, tools_root=None):
+    root=Path(root)
     if not base or (base in MIGRATION_BASES and not migration):
         raise ValueError('explicit trusted parent required; pre-policy base requires --migration')
     if migration and base not in MIGRATION_BASES:
@@ -101,44 +109,50 @@ def check(root, base, migration=False, git_root=None):
         raise ValueError('trusted base lacks size debt policy')
     validate_debt(debt, anchor, old_debt)
     allowed = {r['path']: r for r in debt}
+    text_policy=policy(candidate_bytes(root,TEXT_DEBT))
+    old_text=git(repository,'show',base+':'+TEXT_DEBT) if TEXT_DEBT in prior else None
+    initial=text_policy['exceptions'] and (old_text is None or isinstance(json.loads(old_text),list))
+    migration_inventory=base_inventory(repository,TEXT_MIGRATION_ANCHOR) if initial else None
+    text_exceptions=validate_text_debt(text_policy,prior,old_text,migration_inventory=migration_inventory)
     errors, report = [], []
-    # A frozen qualification artifact has no .git. The supervisor can supply
-    # its source checkout explicitly; candidate bytes are always read at root.
-    tracked = git(repository, 'ls-files', '-z').split(b'\0')
-    for raw_name in tracked:
-        if not raw_name:
-            continue
-        name = raw_name.decode('utf-8', 'surrogateescape')
+    tracked=[n.decode('utf-8','surrogateescape') for n in git(repository,'ls-files','-z').split(b'\0') if n]
+    try:names=shipped_names(root,tracked)
+    except (OSError,ValueError) as error:
+        return ['candidate inventory: '+str(error)],report
+    sealed=None;vendor_failed=False
+    try:sealed=vendor_seal(root,repository,base,git,candidate_bytes)
+    except (OSError,ValueError,subprocess.CalledProcessError) as error:
+        errors.append('companion: '+str(error));vendor_failed=True
+    for name in names:
         if name.startswith('companion/'):
+            if not vendor_failed and (sealed is None or name!='companion/manifest.json' and name[10:] not in sealed):
+                errors.append(name+': unsealed vendor member')
             continue
-        path = root / name
-        enforced = path.suffix in ('.py', '.sh')
+        enforced=Path(name).suffix in ('.py','.sh')
         try:
-            raw = candidate_bytes(root, name)
-            if raw is None:
-                continue
+            raw=candidate_bytes(root,name)
+            if raw is None:continue
             if b'\0' in raw:
-                if enforced:
-                    errors.append(name + ': binary source')
-                continue
-            if enforced:
-                raw.decode('utf-8')  # Malformed first-party source fails closed.
-            n = count(raw)
+                if enforced:errors.append(name+': binary source')
+            else:raw.decode('utf-8')
+            n=count(raw)
+            errors.extend(text_bounds(name,raw,prior,text_exceptions,count))
             if not enforced:
-                if n > 600:
-                    report.append(dict(path=name, count=n,
-                                       sha256=hashlib.sha256(raw).hexdigest()))
+                if (b'\0' not in raw and n>600) or len(raw)>BYTE_LIMIT:
+                    report.append(dict(path=name,count=n,bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest()))
                 continue
-            if n <= 600:
-                if name in allowed:
-                    errors.append(name + ': remove retired debt')
+            if n<=600:
+                if name in allowed:errors.append(name+': remove retired debt')
                 continue
-            ceiling = min(allowed.get(name, {}).get('count', 600),
-                          prior.get(name, {}).get('count', 600))
-            if n > ceiling:
-                errors.append(f'{name}: {n} > {ceiling}')
-        except (OSError, ValueError) as error:
-            errors.append(name + ': ' + str(error))
+            ceiling=min(allowed.get(name,{}).get('count',600),prior.get(name,{}).get('count',600))
+            if n>ceiling:errors.append(f'{name}: {n} > {ceiling}')
+        except (OSError,ValueError) as error:errors.append(name+': '+str(error))
+    if tools_root is not None:
+        try:
+            generated=check_tools(root,Path(tools_root),repository,base,git,candidate_bytes,sealed,count,BYTE_LIMIT)
+            if generated:report.append(dict(generated,path='@tools/'+generated['path'],generated=True))
+        except (OSError,ValueError,subprocess.CalledProcessError) as error:
+            errors.append('shipped tools: '+str(error))
     return errors, report
 
 
@@ -149,13 +163,14 @@ if __name__ == '__main__':
     parser.add_argument('--migration', action='store_true', help='explicit recorded pre-policy migration only')
     parser.add_argument('--git-root', type=Path, help='source Git checkout for a frozen candidate')
     parser.add_argument('--report', type=Path)
+    parser.add_argument('--tools-root', type=Path, help='assembled companion output to verify')
     args = parser.parse_args()
     try:
         errors, report = check(args.root, args.base,
-                               args.migration, args.git_root)
+                               args.migration, args.git_root, tools_root=args.tools_root)
         if args.report:
             args.report.write_text(json.dumps(report, indent=2) + '\n')
-        print(f'size guard: {len(errors)} errors; other oversized text: {len(report)}')
+        print(f'size guard: {len(errors)} errors; retained oversized artifacts: {len(report)}')
         for error in errors:
             print(error)
         raise SystemExit(bool(errors))

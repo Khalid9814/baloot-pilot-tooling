@@ -134,13 +134,92 @@ def _inventory(path):
     return result
 
 
-def verify_generation(root,path,generation,commit,manifest_sha256=None,*,require_v2_binding=False):
+# Historical worker v1 identities derived from sealed landed receipts. Runtime
+# pointers/manifests cannot add entries. Values pin commit and the canonical
+# source-file hash inventory (before generation-local path substitution).
+# Receipt IDs identify the independent landing provenance, not worker pointers.
+HISTORICAL_V1 = {
+    # landed 1e33ba84896f85310773dd321487b2419e5dfa27bbcf23e67f46701c1f2325ce
+    'a1f7d00cd97cc55477707e24a9877a0552b808dfb19ac7910ffdcdd3b222c02c': ('189ce43b00b453454eb54e42a540b228391e4c90',
+        'c06e1edb87c6cf81947fa62e38c1e27841bb2c9139a58ce1f71c11c2d4195501'),
+    # landed 2f6253774fd75263b90e420d55cc5c17272816b8a154476ea9b7bef876dd3d11
+    'f505ac1dc42601604fed8d856182dfc6e9aa0784b525bd9b5dd6e495ea81369d': ('573ef81946e3c3f23af0a01ea8f4889a499a8cf5',
+        '77bb39f4a5a44748b7b28e7c5b2d48e8155d8a6bc2d6ce00ba30552f33a8cd19'),
+    # landed 4ed4872683a9021eb5c11a234bdbd3dd92bff5261660e84f7990997d524e73cc
+    '95f76a385708458cfd0dad72835424f10d2b8c753c0f338f69a8ce4ef9ce55cb': ('736eb44c74b00fa81176d76aa203b3777dee69a8',
+        '81615d7ee7f12766b5f909ca09ad9e0a268d03857ea79bbef38abbd52adbcf87'),
+    # landed 5098c03ae0993a18cc430f38629e86eeef4c3d8d7bc09f8a9e856a52e0028b6e
+    '89ec9854eb3656bdac8ca88ca1ca963b4554bf2df183242ee33dc9885e84c947': ('aa43e71325792b3ed3b02afbfa3b1ef373449102',
+        '0cb056a7c21aa80a6c152ce3dc30ca6320f81ec66ea65c0d39c214b37421ff55'),
+    # landed 57cbd72fe1c5c44d1045be0ab73c25a6bb6aa1eb6a005bdfc414444b9267851b
+    'db666a8d63fe5e3328d8ac706c0b336ff59c85267e5d047b18e00dcc74ab63df': ('eb71a294c9bc062fa576b524991178a81e9f84fa',
+        '321079345caba78c4133dcd46db7d13e2d7811f65ca4d5976512ed611d7d55b4'),
+    # landed 63d0c16daca37d673163e073ef5f89a35193e8cf7b9a776b46132c4114506a53
+    'e601c301cbdd2d8c0c77e863a83e073c2667f3d06352801e9d1e278f4a3de208': ('64171c76247ce843d3b965a1c27e16f9958b8fae',
+        'baf67264c63592f69bf42e04c981bbdc18ab78990ce46c64e67126f664a6111f'),
+    # landed 9e8c1a4d3d71a3dabb3071277ab8c8b8b99ec30d8ce081e72fc10fd1852e0b16
+    '2bdaea0d13388945cae60abbaf4164ef1dae8d5f0c2de746eafd770514278817': ('42563356326b50907dee6d05d4112430666d5923',
+        '25e8070001518ec0de2b004fc0cd26c8aecf1a501124815d78842d7aa353dcff'),
+    # landed a00ede590f58e7096cdfda715be8e7eac3ec1ad825a170d9201e4a8d328cf740
+    '9ba56163475ca05955370d449c7c11b999c6b1fc6c1a851b868e0efd9a726b45': ('87de81643ce05e896dfd4410b98bfdb9549a6d45',
+        '1acccdb8a9de12238d4ef882b25e643f4a448003a3b343f8c5c8b9f04eb4a7cc'),
+    # landed abc983ab187f87bdf92cff5cbdc83744724507948e0ca83a435070c5df9f7f35
+    '3eb48753313c1c06f795b42fbb0da4630d493b435377b7bd541f027a99974bc5': ('3fa2f03f38b2c9df1fc3c8493d0ae3a81ee23e6c',
+        'a67a3b6802e43156c92cbbd629054471668804898e4408d4bb2dbc62d2ca8651'),
+    # landed b433b9c19cd273dcbf6462bb574db44921690c0341bebbcbf9ba253334db8dbd
+    'b34b21bd5ec231292144ea789619b7f02a04e224f570ae7c20411d61d4d6022e': ('10555f33a6cac84e764bf614d76d00a7e12b6dca',
+        'ad7431bdbba45706c8fa6ab1f5ea4ef594c34e359d10c76e768a52e85b6c1da5'),
+    # landed dc6d55c22d12dd14560b55589cc41bc96558f2a7361b594d39f892822733fafd
+    'b9ca540bd330a126ebc5b37024ca7a6a79f834fcc71ca4e65d1e3d82245d2dab': ('03af87b553b6edf0f679b6d58e171079d22580cf',
+        '2a25ef40661718c334ccd4ce35d930e21a4c7bc227553d1b01e1891495c64921'),
+    # landed f97ac46071c7594ae6dff3fd798f28160a16c77e9787fbe2501f875f475841a2
+    '96bb402d7cb6dc2e27b3319efadb03842320608cae990c123878f7ad6bb8667f': ('184e59af479f06f15f1e0e5ca2bc7916c2d9da71',
+        'c1514b8b1afcf2084b85e22a1a451b0bd8d424b927d78377302b97b26e7174f1'),
+}
+
+
+def _verify_historical_v1(root,path,generation,commit,record):
+    pin=HISTORICAL_V1.get(generation)
+    if pin is None or pin[0]!=commit:
+        raise ValueError('legacy generation is not a pinned historical v1 identity')
+    if set(record)!={'commit','generation','files','links'}:
+        raise ValueError('invalid historical generation manifest')
+    if not isinstance(record['files'],dict) or not record['files']:
+        raise ValueError('empty or missing generation files map')
+    actual=_inventory(path);contents={};hashes={}
+    for name,value in record['files'].items():
+        if actual.get(name,{}).get('type')!='file' or actual[name]['sha256']!=value:
+            raise ValueError('immutable historical generation corrupted')
+        raw=(path/name).read_bytes()
+        if name.endswith(('.py','.sh')) or name.endswith('/git'):
+            # Reverse only the old installer's exact code-root substitution.
+            # The pinned digest then authenticates the recovered source bytes.
+            for relative in ('baloot-autopilot3','codex-tasks/devtools','codex-tasks/conductor','codex-tasks/localci'):
+                raw=raw.replace(os.fsencode(path/relative),('/home/khalid/work'+'/'+relative).encode())
+        contents[name]=raw;hashes[name]=hashlib.sha256(raw).hexdigest()
+    if hashlib.sha256(json.dumps(hashes,sort_keys=True).encode()).hexdigest()!=pin[1]:
+        raise ValueError('historical generation differs from sealed source inventory')
+    expected,_=_layout(root,path,contents,{},{})
+    links={n:r['target'] for n,r in expected.items() if r['type']=='symlink'}
+    if (record['commit']!=commit or record['generation']!=generation or record['links']!=links or
+            {n for n,r in actual.items() if r['type']=='file'}!=set(contents) or
+            any(actual.get(n,{}).get('sha256')!=expected[n]['sha256'] for n in contents) or
+            {n:r['target'] for n,r in actual.items() if r['type']=='symlink'}!=links or
+            set(actual)!=set(expected)):
+        raise ValueError('immutable historical generation inventory differs')
+    return path
+
+
+def verify_generation(root,path,generation,commit,manifest_sha256=None,*,require_v2_binding=False,require_v2_only=False):
     """Re-derive installed bytes from the independently content-bound source."""
     import base64,stat
     root=Path(root);path=Path(path)
     if path.parent!=root/'codex-tasks/.ap3-generations' or path.name!=generation:
         raise ValueError('invalid generation pointer')
+    if path.is_symlink() or path.parent.is_symlink() or not path.is_dir():
+        raise ValueError('invalid generation pointer')
     metadata=path/'generation.json'
+    if metadata.is_symlink():raise ValueError('symlink generation manifest')
     raw=metadata.read_bytes()
     # The pointer's independent binding takes precedence over untrusted schema
     # selection. A substituted legacy record cannot downgrade a bound pointer.
@@ -151,11 +230,9 @@ def verify_generation(root,path,generation,commit,manifest_sha256=None,*,require
     record=json.loads(raw)
     if not isinstance(record,dict):raise ValueError('invalid generation manifest')
     if 'version' not in record:
+        if require_v2_only:raise ValueError('materialize requires a v2 generation')
         if manifest_sha256 is not None:raise ValueError('bound generation cannot use legacy manifest')
-        if not isinstance(record.get('files'),dict) or not record['files']:
-            raise ValueError('empty or missing generation files map')
-        if record['commit']!=commit or record['generation']!=generation or any((path/name).is_symlink() or hashlib.sha256((path/name).read_bytes()).hexdigest()!=value for name,value in record['files'].items()) or any(not (path/name).is_symlink() or os.readlink(path/name)!=target for name,target in record.get('links',{}).items()):raise ValueError('immutable generation corrupted')
-        return path
+        return _verify_historical_v1(root,path,generation,commit,record)
     if require_v2_binding and manifest_sha256 is None:
         raise ValueError('unbound generation pointer; resync required')
     if (not re.fullmatch('[0-9a-f]{64}',generation) or not re.fullmatch('[0-9a-f]{40}',commit) or
@@ -222,9 +299,10 @@ def materialize(root,contents,commit,modes=None,types=None):
             if stage.exists():
                 for parent,_,_ in os.walk(stage,followlinks=False):Path(parent).chmod(0o755)
                 shutil.rmtree(stage)
-    verify_generation(root,dest,identity,commit)
-    save(root/'codex-tasks/.ap3-current.json',dict(generation=identity,path=str(dest),commit=commit,
-        manifest_sha256=hashlib.sha256((dest/'generation.json').read_bytes()).hexdigest()))
+    pointer=dict(generation=identity,path=str(dest),commit=commit,
+        manifest_sha256=hashlib.sha256((dest/'generation.json').read_bytes()).hexdigest())
+    _pinned_row(root,pointer,require_v2_only=True)
+    save(root/'codex-tasks/.ap3-current.json',pointer)
     return dest
 
 
@@ -232,9 +310,13 @@ def pinned(root):
     root=Path(root);pointer=root/'codex-tasks/.ap3-current.json'
     if pointer.is_symlink():raise ValueError('symlink generation pointer')
     row=json.loads(pointer.read_text())
+    return _pinned_row(root,row)
+
+
+def _pinned_row(root,row,*,require_v2_only=False):
     if 'manifest_sha256' in row and row['manifest_sha256'] is None:
         raise ValueError('invalid generation manifest binding')
-    return verify_generation(root,Path(row['path']),row['generation'],row['commit'],row.get('manifest_sha256'),require_v2_binding=True)
+    return verify_generation(root,Path(row['path']),row['generation'],row['commit'],row.get('manifest_sha256'),require_v2_binding=True,require_v2_only=require_v2_only)
 
 def source_payload(root, *, commit=None, readonly=False, pilot=None, tasks=None, qualified=False):
     """Same source inventory as the wire packer; no state, locks or runtime files."""

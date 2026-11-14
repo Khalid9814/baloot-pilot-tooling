@@ -192,7 +192,7 @@ def checked_companion(tree):
 
 
 def check_companion_transition(tree, active):
-    """First landing accepts only the exact, reviewed evidence-only removal."""
+    """First landing preserves vendored inputs and verifies candidate overrides."""
     manifest=checked_companion(tree)
     observed=dict(observed_live_generation=active.name,source_generation=manifest['source_generation'])
     if (active/'baloot-autopilot3/companion/manifest.json').is_file():
@@ -204,15 +204,26 @@ def check_companion_transition(tree, active):
     baseline={n.removeprefix('codex-tasks/'):r for n,r in receipt['manifest'].items()
               if n.startswith('codex-tasks/') and companion_class(Path(n.removeprefix('codex-tasks/')))!='runtime'}
     transition=manifest['transition'];removed=transition['removed']
+    overrides=set(COMPANION_OVERRIDES.values())
+    expected={**manifest['files'],**removed}
+    live=companion_inventory(active/'codex-tasks')
     if (not removed or any(not n.startswith('conductor/evidence/') for n in removed) or
-        transition['added'] or transition['changed'] or baseline!={**manifest['files'],**removed} or
-        companion_inventory(active/'codex-tasks')!=manifest['files']):
+        transition['added'] or transition['changed'] or baseline.keys()!=expected.keys() or
+        live.keys()!=manifest['files'].keys() or
+        any(row!=expected[name] for name,row in baseline.items() if name not in overrides) or
+        any(row!=manifest['files'][name] for name,row in live.items() if name not in overrides)):
         raise ValueError('first companion landing differs beyond reviewed archive removal')
-    # Preserve the reviewed override effect too; no hidden first-import changes.
+    # Overrides are candidate pilot code, not vendored import bytes. Their live
+    # versions may differ, but the assembled targets must match this candidate.
     for source,target in COMPANION_OVERRIDES.items():
         path=tree/source
-        if path.is_file() and dict(sha256=digest(path.read_bytes()),executable=bool(path.stat().st_mode & 0o111))!=manifest['files'][target]:
-            raise ValueError('first companion landing changes reviewed override: '+target)
+        if target not in manifest['files'] and not path.exists():continue
+        assembled=tree.parent/'codex-tasks'/target
+        if (target not in manifest['files'] or path.is_symlink() or not path.is_file() or
+            assembled.is_symlink() or not assembled.is_file() or
+            assembled.read_bytes()!=path.read_bytes() or
+            stat.S_IMODE(assembled.stat().st_mode)!=stat.S_IMODE(path.stat().st_mode)):
+            raise ValueError('first companion landing override differs from candidate source: '+target)
     return dict(observed,mode='reviewed-archive-removal',
                 companion_inventory_sha256=digest(encoded(manifest['files'])),removed_members=len(removed))
 

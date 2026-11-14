@@ -34,6 +34,14 @@ class HistoricalV1(unittest.TestCase):
         (root/'codex-tasks/.ap3-current.json').write_text(json.dumps(pointer))
         pilot=root/'baloot-autopilot3';(pilot/'baloot-state').mkdir(parents=True,exist_ok=True)
         shutil.copytree(SUP,pilot/'sup',dirs_exist_ok=True,ignore=shutil.ignore_patterns('__pycache__','tests'))
+        # This two-file fixture predates receipt pins and is deliberately NOT a
+        # production historical identity. Admit it only in this disposable test
+        # verifier and its copied CLI module; the real allowlist stays sealed.
+        pin=(pointer['commit'],hashlib.sha256(json.dumps(fixture['metadata']['files'],sort_keys=True).encode()).hexdigest())
+        admission=patch.dict(code.HISTORICAL_V1,{dest.name:pin});admission.start();self.addCleanup(admission.stop)
+        helper=pilot/'sup/code_generation.py'
+        with helper.open('a') as output:
+            output.write('\nHISTORICAL_V1['+repr(dest.name)+']='+repr(pin)+'\n')
         return dest,pointer
 
     def test_landed_v1_through_every_consumer_and_resync(self):
@@ -50,7 +58,7 @@ class HistoricalV1(unittest.TestCase):
             self.assertEqual(isolate.returncode,0,isolate.stderr)
             self.assertEqual(isolate.stdout.strip(),'historical-v1-isolate')
             (state/'sync-result.json').write_text(json.dumps(dict(version=1,status='ok',observed=time.time(),code_generation=dest.name,state_revision='b'*64,pr_revisions={'7':'c'*64})))
-            result=subprocess.run([sys.executable,'-B',str(SUP/'sync_result.py'),'verify',str(state),'7','c'*64],capture_output=True,text=True)
+            result=subprocess.run([sys.executable,'-B',str(root/'baloot-autopilot3/sup/sync_result.py'),'verify',str(state),'7','c'*64],capture_output=True,text=True)
             self.assertEqual(result.returncode,0,result.stderr);self.assertIn('SYNC-EXACT OK',result.stdout)
             # Execute the production receipt function; only delivery is a local
             # transport stub. It must not turn an unchanged v1 into failed.

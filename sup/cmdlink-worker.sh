@@ -3,6 +3,7 @@
 # «نربط سكنانا بخالد بحيث لو قطع ... يعالجه»). No new ports/sudo/keys: reuses link.sh's existing ssh key to kW.
 # khalidWorks drops ~/work/codex-tasks/sknana-cmd/<id>.cmd (one line); this loop takes it, runs ONLY an allowlisted
 # handler, and copies <id>.out back. Every 20 s.
+export BALOOT_HOST=sknana
 d=/home/khalid/work/codex-tasks
 R=khalid@192.168.100.100
 K=/home/khalid/.ssh/id_ed25519_khalidworks

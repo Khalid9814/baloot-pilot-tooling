@@ -18,7 +18,9 @@ from sync_result import authority_code,check_exact_code
 
 class ManifestBinding(unittest.TestCase):
     def fixture(self,root,v2=True):
-        dest,pointer=previous.HistoricalV1().fixture(root)
+        historical=previous.HistoricalV1()
+        self.addCleanup(historical.doCleanups)
+        dest,pointer=historical.fixture(root)
         if v2:
             raw,modes,types=generation_fixture(root,{
                 'baloot-autopilot3/prep.sh':b'echo genuine-v2\n',
@@ -50,7 +52,7 @@ class ManifestBinding(unittest.TestCase):
             code_generation=dest.name,state_revision='b'*64,pr_revisions={'7':'c'*64})))
         commands={
             'isolate':[sys.executable,'-B',str(root/'baloot-autopilot3/sup/isolate.py'),'--help'],
-            'sync_verify':[sys.executable,'-B',str(SUP/'sync_result.py'),'verify',str(state),'7','c'*64]}
+            'sync_verify':[sys.executable,'-B',str(root/'baloot-autopilot3/sup/sync_result.py'),'verify',str(state),'7','c'*64]}
         script=(SUP/'cmdlink-worker.sh').read_text().split('while :; do\n  self_update')[0].replace('/home/khalid/work',str(root))
         script+='\nap3_remote(){ cat > "$d/delivered.json"; }\nap3_sync_result ok\n'
         commands['ap3_sync_result']=['bash','-c',script]

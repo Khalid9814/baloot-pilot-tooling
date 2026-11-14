@@ -83,8 +83,7 @@ class Owner:
         else:self.expected_head=expected_head
 
     def checkpoint(self):
-        import socket
-        if os.environ.get('BALOOT_HOST',socket.gethostname())=='sknana':
+        if os.environ.get('BALOOT_HOST')!='khalidWorks':
             # decision-sync currently transports markers only. Even a complete
             # local chain/checkpoint pair can be rolled back together. Until the
             # central publication/transport is implemented, no worker-local

@@ -7,7 +7,7 @@ def assemble_candidate(_module_context, /, tree, dest):
     expected=dict(manifest['files'])
     for source,target in _module_context['COMPANION_OVERRIDES'].items():
         path=tree/source
-        if path.is_file():expected[target]=dict(sha256=_module_context['digest'](path.read_bytes()),executable=bool(path.stat().st_mode & 0o111))
+        if path.is_file():expected[target]=dict(sha256=_module_context['digest'](_module_context['companion_override_bytes'](path)),executable=bool(path.stat().st_mode & 0o111))
     pilot=_module_context['_copy_candidate'](tree,tree/'companion',dest)
     if _module_context['companion_inventory'](dest/'codex-tasks')!=expected or _module_context['checked_companion'](tree)!=manifest:
         raise ValueError('companion changed during assembly')
@@ -57,7 +57,9 @@ def _copy_candidate(_module_context, /, tree, tools, dest):
         source=tree/source
         if source.is_file():
             target=dest/'codex-tasks'/target
-            target.unlink(missing_ok=True);_module_context['shutil'].copy2(source,target)
+            target.unlink(missing_ok=True)
+            target.write_bytes(_module_context['companion_override_bytes'](source))
+            _module_context['shutil'].copystat(source,target)
     _module_context['seal_candidate_identity'](dest,_module_context['git'](tree,'rev-parse','HEAD'))
     return pilot
 

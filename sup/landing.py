@@ -127,6 +127,13 @@ COMPANION_OVERRIDES = {'sup/cmdlink-worker.sh':'sknana-tools/cmdlink.sh',
                        'sup/tests/companion_gate_speed.py':'devtools/gate_speed.py'}
 
 
+def companion_override_bytes(path):
+    if path.name=='cmdlink-worker.sh':
+        from cmdlink.source import read_cmdlink
+        return read_cmdlink(path).encode()
+    return path.read_bytes()
+
+
 def assemble_candidate(tree, dest):
     'Landing assembly has exactly one source, with no tools-root fallback.'
     return _landing_assembly.assemble_candidate(globals(), tree, dest)

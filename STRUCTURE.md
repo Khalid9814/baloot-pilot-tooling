@@ -107,3 +107,7 @@ non-TestCase method domains with unchanged assertions and boundary checks.
 Delivery 9 separates `sup/watchdog_parts/` observations/publication from the
 original ordered detector entry and divides health invariants into
 `sup/health_parts/`, retaining public state, classes and CLI.
+
+Delivery 10 splits the command worker payload into `sup/cmdlink/`. Landing
+emits the same standalone worker bytes, and source consumers validate/expand
+the declared current closure. Vendor sources remain sealed and unchanged.

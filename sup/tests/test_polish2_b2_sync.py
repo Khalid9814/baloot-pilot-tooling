@@ -1,4 +1,5 @@
 """Managed-code regressions; two disposable host roots, no live sync."""
+from sup.cmdlink.source import read_cmdlink
 import fcntl
 import json
 import os
@@ -36,7 +37,7 @@ class ManagedSync(unittest.TestCase):
         subprocess.run(['git','init','-q',str(source_root)],check=True)
         subprocess.run(['git','-C',str(source_root),'add','.'],check=True)
         subprocess.run(['git','-C',str(source_root),'-c','user.name=fixture','-c','user.email=fixture@local','commit','-qm','source fixture'],check=True)
-        self.code = SOURCE.read_text().split("AP3_SYNC_PY=$(cat <<'PY'\n", 1)[1].split('\nPY\n)', 1)[0]
+        self.code = read_cmdlink(SOURCE).split("AP3_SYNC_PY=$(cat <<'PY'\n", 1)[1].split('\nPY\n)', 1)[0]
         self.archive = self.root/'code.tar'
 
     def pack(self):

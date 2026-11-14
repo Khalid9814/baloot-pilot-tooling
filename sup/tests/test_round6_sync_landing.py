@@ -1,4 +1,5 @@
 """Bootstrap sync and non-unit runtime entry contract; no live effects."""
+from sup.cmdlink.source import read_cmdlink
 import json
 import os
 from pathlib import Path
@@ -40,7 +41,7 @@ class RuntimeEntries(unittest.TestCase):
             self.assertEqual(eval(compile(ast.Expression(node.value),'<runtime path>','eval'),dict(Path=Path,os=os)),Path('/tmp/private-runtime'))
 
     def test_cmdlink_has_no_scp_or_direct_ssh_state_writer(self):
-        text=(SUP/'cmdlink-worker.sh').read_text()
+        text=read_cmdlink(SUP/'cmdlink-worker.sh')
         for line in text.splitlines():
             if '$SCP' in line or '$SSH ' in line:
                 self.assertNotIn('/baloot-state/',line)
@@ -70,7 +71,7 @@ class WorkerMaterialize(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'corrupted'):code.pinned(root)
 
     def test_worker_enable_pins_both_prep_and_governor(self):
-        source=(SUP/'cmdlink-worker.sh').read_text()
+        source=read_cmdlink(SUP/'cmdlink-worker.sh')
         self.assertIn('code_generation.py /home/khalid/work prep.sh %%i',source)
         self.assertIn('code_generation.py /home/khalid/work governor.py',source)
         self.assertNotIn('ExecStart=/bin/bash -lc "exec /home/khalid/work/baloot-autopilot3/prep.sh',source)

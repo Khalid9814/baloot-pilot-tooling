@@ -1,5 +1,7 @@
 """Offline cmdlink transfer tests with two disposable host trees and fake SSH."""
+from sup.cmdlink.source import read_cmdlink
 import os
+import shutil
 import json
 from pathlib import Path
 import subprocess
@@ -19,6 +21,7 @@ class SyncTests(unittest.TestCase):
         for host in ('remote','local'):
             for helper in ('decision-sync.sh','decision_inventory.py','pr_lifecycle.py','state_generation.py','sync_result.py','code_generation.py','lesson_index.py','lesson_inventory.py','sync_dispatch.py','landed_entry.py'):
                 (p/host/'baloot-autopilot3/sup'/helper).write_text((Path(__file__).resolve().parents[1]/helper).read_text().replace('/home/khalid/work',str(p/host)) if helper=='sync_dispatch.py' else (Path(__file__).resolve().parents[1]/helper).read_text())
+            shutil.copytree(Path(__file__).resolve().parents[1]/'cmdlink',p/host/'baloot-autopilot3/sup/cmdlink')
             rules=p/host/'baloot-autopilot3/rules';rules.mkdir()
             text='1. Keep the complete archive and index in one validated lesson generation.\n'
             (rules/'standing-lessons.md').write_text(text)
@@ -26,7 +29,7 @@ class SyncTests(unittest.TestCase):
             for name,value in zip(li.FILES,(li.bootstrap(text),li.empty_core(),li.empty_routing())):
                 (rules/name).write_text(json.dumps(value))
             vendor=p/host/'baloot-autopilot3/sup/cmdlink-worker.sh'
-            vendor.parent.mkdir(parents=True,exist_ok=True);vendor.write_text(SOURCE.read_text().replace('/home/khalid/work',str(p/host)))
+            vendor.parent.mkdir(parents=True,exist_ok=True);vendor.write_text(read_cmdlink(SOURCE).replace('/home/khalid/work',str(p/host)))
         root=p/'remote'
         for rel in ('baloot-autopilot3/prep.sh','baloot-autopilot3/hooks/prepare-commit-msg','baloot-autopilot3/units/worker.service','baloot-autopilot3/sup/git-bin/git','codex-tasks/devtools/gate.py','codex-tasks/devtools/gate_dart_refs.dart','codex-tasks/devtools/gate_import_refs.cjs','codex-tasks/devtools/lib-docs.mjs','codex-tasks/heavy.sh'):
             f=root/rel;f.parent.mkdir(parents=True,exist_ok=True);f.write_text('fixture '+rel)
@@ -41,7 +44,7 @@ bash -c "$cmd"
         subprocess.run(['git','init','-q',str(source_root)],check=True)
         subprocess.run(['git','-C',str(source_root),'add','.'],check=True)
         subprocess.run(['git','-C',str(source_root),'-c','user.name=fixture','-c','user.email=fixture@local','commit','-qm','source fixture'],check=True)
-        text=SOURCE.read_text().split('while :; do\n  self_update')[0]
+        text=read_cmdlink(SOURCE).split('while :; do\n  self_update')[0]
         # The two fixture hosts select their own installed state directories;
         # selftest.sh's inherited state override must not collapse them into one.
         return 'unset BALOOT_STATE\n'+text.replace('/home/khalid/work',str(p/'local'))
@@ -106,7 +109,7 @@ python3 -c "$AP3_SYNC_PY" install "${d%/codex-tasks}" "$d/corrupt.tar"
             self.assertNotEqual(r.returncode,0,r.stderr)
 
     def test_f204_enable_checks_the_actual_worker_path_before_enabling(self):
-        text=SOURCE.read_text()
+        text=read_cmdlink(SOURCE)
         enable=text.split('    ap3-enable)',1)[1].split('    ap3-disable)',1)[0]
         self.assertIn('worker_runtime',enable)
         self.assertLess(enable.index('worker_runtime'),enable.index('enable --now'))

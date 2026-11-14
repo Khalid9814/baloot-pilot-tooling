@@ -1,4 +1,5 @@
 """L2 writer/metadata and real cmdlink packer regressions; no live sync."""
+from sup.cmdlink.source import read_cmdlink
 import copy
 import fcntl
 import hashlib
@@ -21,7 +22,7 @@ from sup.tests import test_audit8_b4_sync as sync_fixture
 TEXT = writer_fixture.TEXT
 SOURCE = sync_fixture.SOURCE
 
-PACKER = SOURCE.read_text().split("AP3_SYNC_PY=$(cat <<'PY'\n", 1)[1].split('\nPY\n)', 1)[0]
+PACKER = read_cmdlink(SOURCE).split("AP3_SYNC_PY=$(cat <<'PY'\n", 1)[1].split('\nPY\n)', 1)[0]
 
 
 class Publication(unittest.TestCase):

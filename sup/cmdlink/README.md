@@ -1,0 +1,18 @@
+# Command worker source and standalone distribution
+
+The 217-line embedded sync payload is now `sync-payload.sh`; the development
+entry checks its digest before sourcing it. `source.read_cmdlink` expands only
+that explicit, digest-bound include. A missing/corrupt declared member fails
+closed. There is no lookup of historical Git bytes or live host fallback.
+
+Landing assembles the override into the same standalone script as before. Both
+expected companion identity and first-transition comparison use those emitted
+bytes. Thus self-update, SSH payload matching and copied worker distribution do
+not gain an external package dependency. `sync_dispatch` and source consumers
+read the actual closure. The sealed `companion/` vendor source is untouched.
+
+The extraction certificate proves the full generated script is byte-identical to
+the pre-split worker. That generated transport artifact intentionally remains
+644 lines; it is built from separately bounded source files, not tracked as a
+second editable source. The shipped-file size policy must identify this generated
+artifact explicitly. Existing sync assertions are unchanged and run on hosted CI.

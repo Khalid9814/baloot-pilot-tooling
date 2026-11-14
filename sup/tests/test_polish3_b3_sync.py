@@ -1,4 +1,5 @@
 """Opposite-pressure hosts retain independent scheduling state (G144)."""
+from sup.cmdlink.source import read_cmdlink
 import os
 from pathlib import Path
 import subprocess
@@ -39,7 +40,7 @@ class HostState(unittest.TestCase):
     def test_G144_periodic_fast_transfer_preserves_host_state(self):
         # Execute the actual two periodic transfer blocks once, without the service loop.
         from sup.tests.test_polish2_b2_sync import SOURCE
-        source=SOURCE.read_text(); start=source.index('  # Claude 2026-11-07 (root fix): state written')
+        source=read_cmdlink(SOURCE); start=source.index('  # Claude 2026-11-07 (root fix): state written')
         end=source.index('  if [ $((n_ap3 % 3)) = 0 ]',start)
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp); script=fixture.SyncTests().fixture(root)

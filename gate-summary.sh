@@ -111,6 +111,43 @@ gate_save_commit() { # phase, message, stage-all (0/1); preserve all failed writ
   fi
 }
 
+gate_repair_writer() { # A secondary writer has the same typed stop boundary as a repair round.
+  local output="$W/gate-writer.log" rc
+  : > "$output" || gate_save_abort writer-log 1 /dev/null
+  if [ -e .autopilot/round-verdict.json ]; then
+    cp .autopilot/round-verdict.json "$W/gate-prior-verdict.json" >> "$output" 2>&1 || gate_save_abort writer-archive 1 "$output"
+  fi
+  rm -f .autopilot/round-verdict.json "$W/gate-fix.out" >> "$output" 2>&1 || gate_save_abort writer-reset 1 "$output"
+  printf '%s\n' 'MANDATORY: write a fresh .autopilot/round-verdict.json: {"verdict":"CHANGED|SCOPE_UPDATE_REQUIRED|LIBRARY_ADMISSION_MISSING|MAIN_DEFECT|STALE|NEEDS_SUPERVISOR|AUTHORITY","paths":["repaired file"],"reason":"exact result and blockers"}. CHANGED requires a completed in-scope repair. All other verdicts stop this secondary gate repair for supervisor handling. Never report CHANGED while blocked. The verdict is ignored pilot metadata, not a commit.' >> "$W/gate-fix.md" || gate_save_abort writer-prompt 1 "$output"
+  if codex_run "$W/repo" "$W/gate-fix.md" "$W/gate-fix.out" workspace-write; then :
+  else rc=$?; printf 'Worker failed: rc=%s\n' "$rc" >> "$output"; gate_save_abort writer-exit "$rc" "$output"; fi
+  cat "$W/gate-fix.out" .autopilot/round-verdict.json >> "$output" 2>/dev/null || true
+  [ -s "$W/gate-fix.out" ] || gate_save_abort writer-output 1 "$output"
+  if python3 - .autopilot/round-verdict.json >> "$output" 2>&1 <<'PY_GATE_VERDICT'
+import json, posixpath, sys
+from pathlib import Path
+def unique(pairs):
+    row = {}
+    for key, value in pairs:
+        if key in row: raise ValueError('duplicate verdict key')
+        row[key] = value
+    return row
+try:
+    path = Path(sys.argv[1])
+    if path.is_symlink(): raise ValueError('symlink verdict')
+    row = json.loads(path.read_text(), object_pairs_hook=unique)
+    if (not isinstance(row, dict) or set(row) != {'verdict', 'paths', 'reason'} or
+        row['verdict'] != 'CHANGED' or not isinstance(row['reason'], str) or not row['reason'].strip() or
+        not isinstance(row['paths'], list) or not row['paths'] or
+        any(not isinstance(p, str) or not p.strip() for p in row['paths']) or
+        all(posixpath.normpath(p).startswith('.autopilot/') for p in row['paths'])):
+        raise ValueError('secondary repair incomplete, invalid or requires supervisor')
+except (OSError, ValueError, TypeError) as error:
+    print(error, file=sys.stderr); sys.exit(1)
+PY_GATE_VERDICT
+  then :; else rc=$?; gate_save_abort writer-verdict "$rc" "$output"; fi
+}
+
 gate_and_fix() { # after the commit, before the push: 0 = gate passes, possibly after one Codex fix round
   if declare -F regen_generated > /dev/null && regen_generated; then
     gate_save_commit generated "chore: regenerate generated artifacts (autopilot)" 0
@@ -140,7 +177,7 @@ gate_and_fix() { # after the commit, before the push: 0 = gate passes, possibly 
     "Use the frozen .autopilot admission file supplied by the pilot. The pilot runs append-only phase A and archives it before this repair; repeat LIBRARY_ADMISSION and the repair note in the PR body." \
     "$GATE_RERUN_LINE" \
     "Do not push." > "$W/gate-fix.md"
-  codex_run "$W/repo" "$W/gate-fix.md" "$W/gate-fix.out"
+  gate_repair_writer
   rm -f .autopilot/local-gate-full.log
   gate_save_commit repair "fix: local CI gate findings (autopilot)" 1
   local_gate && { log "local CI gate passed after fix"; return 0; }

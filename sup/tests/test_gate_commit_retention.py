@@ -64,6 +64,8 @@ codex_run(){
   printf 'repaired\n' > source.txt
   printf 'new\\0binary' > binary.dat
   printf 'new file\n' > 'added file.txt'
+  echo 'Repair completed' > "$3"
+  echo '{"verdict":"CHANGED","paths":["source.txt","binary.dat","added file.txt"],"reason":"repair completed"}' > .autopilot/round-verdict.json
 }
 git(){
   case "$FAULT:$1" in

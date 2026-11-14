@@ -10,5 +10,15 @@ or new I/O is introduced. Retry budgets, cache identities, custody rules and
 redaction remain byte-equivalent after reversing global qualification.
 
 The method certificate verifies all 47 original methods (45 moved, two retained)
-and pins the public entry. Existing retry, transient failure, merged memo and
-agreement suites remain unchanged and run in hosted qualification.
+and pins the public entry. Retry, transient-failure, merged-memo and agreement
+assertions are retained; hosted regression additions cover discovered boundary
+and compatibility defects separately from method extraction.
+
+The replay correction in `../plan_audit.py` derives its package closure from
+the artifact's historical tooling commit, includes required package initializers
+and nested imports, rejects unmanifested files/directories and symlink traversal,
+and rechecks exact bytes before copying into a private replay tree. Historical
+flat artifacts remain governed by their own commit. The shared memo repair in
+`../merged_inventory.py` preserves publication order across tied/coarse mtimes;
+these corrections are explicit behavior fixes, not claims of byte-identical
+method relocation.

@@ -77,9 +77,14 @@ At `f66a87d84af3647db6af5683e4d9d035f5659d3c`:
 
 PR 1 establishes the baseline. PRs 2–4 handle control paths; PRs 5–10 handle the
 remaining modules. PRs 11–13 follow the relevant module splits. PR 14 closes
-the plan only after the required evidence exists. Rebase or merge current main
-through ordinary reviewed development and requalify each changed head. Do not
-infer completion from file movement or a passing syntax check.
+the plan only after the required evidence exists. Changed candidate heads require new exact-head qualification and GitHub Codex
+review. An unchanged qualified candidate may retain its evidence when the
+CI-recorded trusted base is its ancestor, that base and current main have
+identical trees, and a clean merge produces exactly the qualified candidate
+tree. Record that integration proof and verify the actual merged tree; otherwise
+integrate current main normally and renew evidence. Repository ancestry and
+merge-queue requirements still apply if enabled. File movement or passing syntax
+checks never establish completion.
 
 ## Required gates for every PR
 

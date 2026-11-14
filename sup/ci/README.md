@@ -126,7 +126,7 @@ model or reads operator login/config contents.
 `land.sh --dry-run` still requires a committed, clean candidate and a retained
 active-generation receipt. That deployment qualification is separate from a
 fresh runner's selftest/E2E commands; do not bypass its clean-tree or deployment
-checks. This unit creates no workflow.
+checks. The hosted workflow below provides fresh-runner qualification.
 
 ## GitHub pull-request gate (G01)
 
@@ -149,6 +149,16 @@ trusted base, event SHA, run ID and attempt. The event SHA can still identify a
 synthetic merge commit; it must not be confused with the tested checkout.
 This qualifies the candidate itself, not its integration with a newer main.
 
+An unchanged qualified head may retain its evidence when the CI-recorded trusted
+base is its ancestor, that base's tree equals current main's tree, and a clean
+three-way merge with current main produces exactly the qualified candidate tree.
+Record the commit/tree identities and merge calculation; recheck head and main
+immediately before merging and verify the actual merged tree afterward. This
+supplies integration evidence without claiming another SHA was reviewed or
+qualified. Repository ancestry or merge-queue requirements still apply if enabled.
+Otherwise integrate changed source normally and obtain review and qualification
+for the new candidate head.
+
 For merge review, inspect the existing run and its identity artifact, require
 successful provisioning, complete selftest and connected E2E, then compare the
 candidate SHA with the PR's current head again. A changed head needs new evidence.
@@ -164,13 +174,21 @@ trusted static tool installation, but prohibits application execution and
 sandbox-dependent tests. Do not run `provision.sh` there or weaken isolation;
 use this hosted workflow for runtime qualification. Do not import production
 state/secrets, start the live pilot, invoke paid model calls or deploy as part of
-this development workflow.
+this development workflow. The static-only scope remains in force even if a
+later prerequisite probe succeeds; that alone does not qualify runtime use.
 
 After a successful real run, repository administration must require the check
 `Pilot selftest and E2E` for main, require reviewed changes, and disallow direct
 unreviewed updates. Workflow installation alone does not establish branch
 protection. A failed provisioning or qualification run must block the merge;
 do not rename, bypass or downgrade the check to make a candidate pass.
+
+The last observed enforcement state is recorded in [ROADMAP.md](../../ROADMAP.md).
+Main was observed as unprotected with no repository rulesets. The owner authorized
+the supervisor to complete the plan while manually enforcing exact-head GitHub
+Codex review and qualification before every merge. This process does not enable
+GitHub branch protection; preserve the administration gap until new API evidence
+establishes a change.
 
 The hosted 24.04 image denied the mandatory bubblewrap UID mapping. Hosted
 26.04 passed an outer namespace but denied nested namespaces in the actual suite.

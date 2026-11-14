@@ -43,7 +43,7 @@
     "gate-summary.sh": "c9d99cc8b228a0dde5e329f80570c31f797e4b0c5c9a2d97f9b67ab9b321959f",
     "sup/review-batch.sh": "15268bddcf97980247353c33e50b0982b7d36b280e2bbd5cefb34387ccd3de7f",
     "sup/shadow.sh": "bf064d9c5b2c9f71364fa051faddfe93400005f5eade99cf51f9cf32eeea8fd9",
-    "sup/prep/snapshot.py": "b1c1c17ceafd889059d8f250a677f0b907e419209280cc042442c0940d5bce72",
+    "sup/prep/snapshot.py": "2f7a8aac8284b439b9afe60cffaaaa93a15d3b5897db22514d6b3634835cbc12",
     "sup/prep/snapshot.sh": "03b93085c3359f68113487ceb791cfeaf161336514ed6b9cc26abb4e15b81053"
   },
   "source_wiring": {

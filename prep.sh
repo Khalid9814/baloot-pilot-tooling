@@ -1,4 +1,14 @@
 #!/bin/bash
+# Direct landed invocations must acquire the same runtime mounts as services.
+case "$(readlink -f "${BASH_SOURCE[0]}")" in
+  */generations/*/baloot-autopilot3/*)
+    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/sup/landed_entry.py" "$0" "$@" ;;
+esac
+# Capture one verified code generation before loading any helper.
+_code_root=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+if [ -z "${AP3_LANDED_GENERATION:-}" ] && [ -f "$_code_root/codex-tasks/.ap3-current.json" ] && [[ "$0" != */.ap3-generations/* ]]; then
+  exec python3 "$(dirname -- "${BASH_SOURCE[0]}")/sup/code_generation.py" "$_code_root" prep.sh "$@"
+fi
 # Shadow is a nonexecuting preview until every state and cross-host writer can
 # share a private root. Return before snapshots, queue claims or archive writes.
 if [ "${BALOOT2_SHADOW:-1}" != 0 ]; then
@@ -17,7 +27,7 @@ from pathlib import Path
 try:
     entry = Path(sys.argv[1])
     manifest_raw = (entry.parent / 'sup/prep/closure.json').read_bytes()
-    if hashlib.sha256(manifest_raw).hexdigest() != '2d7accce001dcac3529d949466e9aebd920c9f5569cf4c4cbdd4e11c9ec51419':
+    if hashlib.sha256(manifest_raw).hexdigest() != 'ae9724b078553e15b8f882b1bd78f2883daa23679ec9cb7c2d72a68237dd1ac0':
         raise ValueError('closure manifest digest mismatch')
     name = 'sup/prep/snapshot.py'
     path = entry.parent / name
@@ -32,16 +42,6 @@ except Exception as error:
     sys.exit(1)
 PREP_SNAPSHOT
 ) || exit 1
-# Direct landed invocations must acquire the same runtime mounts as services.
-case "$(readlink -f "${BASH_SOURCE[0]}")" in
-  */generations/*/baloot-autopilot3/*)
-    [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/sup/landed_entry.py" "$0" "$@" ;;
-esac
-# Capture one verified code generation before loading any helper.
-_code_root=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-if [ -z "${AP3_LANDED_GENERATION:-}" ] && [ -f "$_code_root/codex-tasks/.ap3-current.json" ] && [[ "$0" != */.ap3-generations/* ]]; then
-  exec python3 "$(dirname -- "${BASH_SOURCE[0]}")/sup/code_generation.py" "$_code_root" prep.sh "$@"
-fi
 if [ "$_prep_entry" != "$_prep_root/prep.sh" ]; then
   BALOOT_SNAPSHOT="$_prep_root/prep.sh" exec bash "$_prep_root/prep.sh" "$@"
   echo 'snapshot exec failed; refusing live execution' >&2; exit 1

@@ -193,3 +193,31 @@ class Proof(unittest.TestCase):
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('prep preview', result.stdout)
+
+    def test_entry_fences_precede_preview_with_original_bytes(self):
+        source = (ROOT/'prep.sh').read_text()
+        parent = reconstruct().decode()
+        preview = '# Shadow is a nonexecuting preview'
+        # Both original fence blocks remain byte-identical and in original order.
+        self.assertEqual(source[:source.index(preview)], parent[:parent.index(preview)])
+        for fence, code in [('landed_entry.py', 41), ('code_generation.py', 42)]:
+            with self.subTest(fence=fence), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                path = (root/'generations/g/baloot-autopilot3/prep.sh' if code == 41
+                        else root/'baloot-autopilot3/prep.sh')
+                path.parent.mkdir(parents=True)
+                shutil.copy2(ROOT/'prep.sh', path)
+                (path.parent/'sup').mkdir()
+                (path.parent/'sup'/fence).write_text(
+                    'import sys\nprint("FENCE", *sys.argv[1:])\nsys.exit('+str(code)+')\n')
+                if code == 42:
+                    (root/'codex-tasks').mkdir()
+                    (root/'codex-tasks/.ap3-current.json').write_text('{}')
+                env = dict(os.environ, BALOOT2_SHADOW='1')
+                env.pop('AP3_LANDED_GENERATION', None)
+                result = subprocess.run(['bash', path, '2', 'argument'], env=env,
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertIn('FENCE', result.stdout)
+                self.assertIn('2 argument', result.stdout)
+                self.assertNotIn('prep preview', result.stdout)

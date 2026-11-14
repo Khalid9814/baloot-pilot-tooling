@@ -47,6 +47,24 @@ Maintained verification:
   Extensionless/shebang scripts and script suffixes other than `.py`/`.sh`
   remain report-only under the agreed S1 cap; their enforcement is an explicit
   S12 follow-up. This round does not claim universal script-cap enforcement.
+  Specifically `.js`, `.PY` and extensionless text remain report-only; the guard
+  counts physical lines, so even a very large one-line `.py` passes the line cap.
+  Byte-size ceilings are also deferred to S12. Names come from the Git index:
+  untracked oversized candidate files are unchecked. S12 must inventory shipped
+  candidate paths as well as indexed paths before universal enforcement is claimed.
+
+Snapshot retirement in `sup/prep/snapshot.py` skips individual unreadable procfs
+fields and relies primarily on the inherited shared directory flock. It retains
+each referenced, leased, young or undecidable candidate and continues sweeping
+other eligible directories. The holder contract and visibility limit are in
+`sup/prep/README.md`; an invisible holder must retain a lease. The original
+landed-path/generation fences precede preview, before the snapshot bootstrap.
+
+Legacy `/tmp/baloot-snap-*.sh` regular files still have an age-based sweep:
+`baloot.sh` and the guard template in `sup/snapguard.py` contain
+`find /tmp -maxdepth 1 -name 'baloot-snap-*' -mmin +1440 -delete`.
+S1's directory sweeper does not replace those sweeps. Their consolidation remains
+an S2 follow-up; neither file is changed here.
 
 `companion/` is an explicit vendor exception: byte-identical imported code sealed
 by `companion/manifest.json`, whose provenance is verified by `sup/landing.py`.

@@ -1,13 +1,17 @@
 --- parent bootstrap (lines 1-26)
 +++ candidate entry + explicit stage sequence
-@@ -1,4 +1,37 @@
- #!/bin/bash
-+# Shadow is a nonexecuting preview until every state and cross-host writer can
-+# share a private root. Return before snapshots, queue claims or archive writes.
-+if [ "${BALOOT2_SHADOW:-1}" != 0 ]; then
-+  printf '%s\n' 'prep preview: live state and cross-host actions disabled'
-+  exit 0
-+fi
+@@ -15,12 +15,188 @@
+   printf '%s\n' 'prep preview: live state and cross-host actions disabled'
+   exit 0
+ fi
+-source /home/khalid/work/baloot-autopilot3/sup/patch-id.sh
+-# Supervisor 2026-11-04 (ROOT FIX): bash reads a running script from disk as it executes, so ANY in-place edit of this
+-# file while a slot runs it shifts the bytes under it (slot 6 died with a syntax error at 08:43Z right after its gate passed,
+-# and the finished CI-NIGHTLY-SECURITY task was lost before push). Every run now executes a private, immutable snapshot.
+-if [ -z "${BALOOT_SNAPSHOT:-}" ]; then
+-  find /tmp -maxdepth 1 -name 'baloot-snap-*' -mmin +1440 -delete 2>/dev/null
+-  _snap=$(mktemp /tmp/baloot-snap-XXXXXX.sh) && cp "$0" "$_snap" && BALOOT_SNAPSHOT="$_snap" exec bash "$_snap" "$@"
+-  echo "snapshot guard failed; refusing to run the live file" >&2; exit 1
 +# Pin and syntax-check the complete explicit closure before loading any helper.
 +_prep_entry=$(readlink -f "${BASH_SOURCE[0]}") || exit 1
 +# Hold the source directory before bootstrap reads; children inherit the lease.
@@ -20,7 +24,7 @@
 +try:
 +    entry = Path(sys.argv[1])
 +    manifest_raw = (entry.parent / 'sup/prep/closure.json').read_bytes()
-+    if hashlib.sha256(manifest_raw).hexdigest() != '2d7accce001dcac3529d949466e9aebd920c9f5569cf4c4cbdd4e11c9ec51419':
++    if hashlib.sha256(manifest_raw).hexdigest() != 'ae9724b078553e15b8f882b1bd78f2883daa23679ec9cb7c2d72a68237dd1ac0':
 +        raise ValueError('closure manifest digest mismatch')
 +    name = 'sup/prep/snapshot.py'
 +    path = entry.parent / name
@@ -35,31 +39,10 @@
 +    sys.exit(1)
 +PREP_SNAPSHOT
 +) || exit 1
- # Direct landed invocations must acquire the same runtime mounts as services.
- case "$(readlink -f "${BASH_SOURCE[0]}")" in
-   */generations/*/baloot-autopilot3/*)
-@@ -9,18 +42,161 @@
- if [ -z "${AP3_LANDED_GENERATION:-}" ] && [ -f "$_code_root/codex-tasks/.ap3-current.json" ] && [[ "$0" != */.ap3-generations/* ]]; then
-   exec python3 "$(dirname -- "${BASH_SOURCE[0]}")/sup/code_generation.py" "$_code_root" prep.sh "$@"
- fi
--# Shadow is a nonexecuting preview until every state and cross-host writer can
--# share a private root. Return before snapshots, queue claims or archive writes.
--if [ "${BALOOT2_SHADOW:-1}" != 0 ]; then
--  printf '%s\n' 'prep preview: live state and cross-host actions disabled'
--  exit 0
 +if [ "$_prep_entry" != "$_prep_root/prep.sh" ]; then
 +  BALOOT_SNAPSHOT="$_prep_root/prep.sh" exec bash "$_prep_root/prep.sh" "$@"
 +  echo 'snapshot exec failed; refusing live execution' >&2; exit 1
  fi
--source /home/khalid/work/baloot-autopilot3/sup/patch-id.sh
--# Supervisor 2026-11-04 (ROOT FIX): bash reads a running script from disk as it executes, so ANY in-place edit of this
--# file while a slot runs it shifts the bytes under it (slot 6 died with a syntax error at 08:43Z right after its gate passed,
--# and the finished CI-NIGHTLY-SECURITY task was lost before push). Every run now executes a private, immutable snapshot.
--if [ -z "${BALOOT_SNAPSHOT:-}" ]; then
--  find /tmp -maxdepth 1 -name 'baloot-snap-*' -mmin +1440 -delete 2>/dev/null
--  _snap=$(mktemp /tmp/baloot-snap-XXXXXX.sh) && cp "$0" "$_snap" && BALOOT_SNAPSHOT="$_snap" exec bash "$_snap" "$@"
--  echo "snapshot guard failed; refusing to run the live file" >&2; exit 1
--fi
 +. "$_prep_root/sup/prep/snapshot.sh"
 +source "$PREP_SOURCE_ROOT/sup/patch-id.sh"
 +. "$PREP_SOURCE_ROOT/sup/prep/runtime.sh"
@@ -294,7 +277,7 @@
 +    INTEGRATION_SCOPE=$(python3 "$D/sup/integration_scope.py" load "$S" "$PWD" "${INTEGRATION_PR:-${fixpr:-${adopt:-}}}") || { PREMERGE_CONFLICTS="(authenticated integration scope unavailable)"; return 1; }
 --- /dev/null
 +++ sup/prep/snapshot.py (new bootstrap)
-@@ -0,0 +1,217 @@
+@@ -0,0 +1,227 @@
 +"""Pin the explicit prep shell closure before any source/state/network action.
 +
 +Loaded from digest-checked bytes by prep.sh. No directory glob or live fallback.
@@ -318,7 +301,8 @@
 +    """Same-UID cmdline, exported environment, cwd and open fds protect children.
 +
 +    In particular BALOOT_SNAPSHOT/PREP_SOURCE_ROOT survive a worker's exit in
-+    its children. An unreadable live same-UID process makes the sweep abstain.
++    its children. Read each field independently: an unrelated nondumpable
++    process must not suppress retirement (its leases still exclude deletion).
 +    No process payloads are logged. Other users cannot enter our 0500 closures.
 +    """
 +    references = []
@@ -334,13 +318,21 @@
 +            if str(os.getuid()) not in credentials:
 +                continue
 +            for name in ('cmdline', 'environ'):
-+                references.append((process / name).read_bytes())
-+            for link in [process / 'cwd', *(process / 'fd').iterdir()]:
++                try:
++                    references.append((process / name).read_bytes())
++                except OSError:
++                    continue  # exited or unreadable; retain other evidence
++            links = [process / 'cwd']
++            try:
++                links.extend((process / 'fd').iterdir())
++            except OSError:
++                pass
++            for link in links:
 +                try:
 +                    references.append(os.fsencode(os.readlink(link)))
-+                except FileNotFoundError:
-+                    pass  # fd closed or process exited
-+        except (FileNotFoundError, ProcessLookupError):
++                except OSError:
++                    pass  # closed, exited or unreadable; lease is independent
++        except (OSError, StopIteration):
 +            continue
 +    return references
 +
@@ -349,8 +341,9 @@
 +    """Best-effort retirement of old direct-child, same-owner closures only.
 +
 +    Workers hold an inherited shared flock on the directory; deletion takes exclusive
-+    nonblocking flock, then checks /proc for pre-lease/legacy workers and children
-+    that closed the descriptor. Unknown liveness preserves every snapshot.
++    nonblocking flock. Readable /proc references additionally protect pre-lease
++    workers and children that closed the descriptor. An undecidable candidate
++    (failed open/lock/validation/removal) is kept without blocking other candidates.
 +    Legacy baloot/snapguard find -delete sweeps cannot remove our nonempty 0500
 +    directories. resource_lifetime.sweep covers different resource prefixes.
 +    """

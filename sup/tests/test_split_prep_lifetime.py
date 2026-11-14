@@ -67,13 +67,21 @@ class SnapshotLifetime(unittest.TestCase):
 
     def test_exported_snapshot_reference_protects_child_without_lease(self):
         path = self.snapshot()
+        old = self.snapshot('baloot-snap-unreferenced')
         child = subprocess.Popen(['sleep', '60'],
             env=dict(os.environ, BALOOT_SNAPSHOT=str(path/'prep.sh'), PREP_SOURCE_ROOT=str(path)))
         try:
-            references = SNAP.process_references()
+            original = Path.read_bytes
+            def read_bytes(p):
+                if p == Path('/proc')/str(os.getpid())/'environ':
+                    raise PermissionError('one unreadable same-UID process')
+                return original(p)
+            with patch.object(Path, 'read_bytes', read_bytes):
+                references = SNAP.process_references()
             self.assertTrue(any(os.fsencode(path) in r for r in references))
             self.sweep(references)
             self.assertTrue(path.exists())
+            self.assertFalse(old.exists())
         finally:
             child.terminate(); child.wait(timeout=5)
         self.sweep()
@@ -117,15 +125,24 @@ class SnapshotLifetime(unittest.TestCase):
 
     def test_unreadable_liveness_or_removal_failure_never_raises(self):
         path = self.snapshot()
-        with patch.object(SNAP, 'process_references', side_effect=PermissionError):
+        proc, process = self.process_fixture()
+        scanner = SNAP.process_references
+        original = Path.read_bytes
+        def read_bytes(p):
+            if p == process/'environ':
+                raise PermissionError('unrelated same-UID process')
+            return original(p)
+        with patch.object(Path, 'read_bytes', read_bytes), \
+             patch.object(SNAP, 'process_references', side_effect=lambda: scanner(proc)):
             SNAP.retire_snapshots(self.root)
-        self.assertTrue(path.exists())
+        self.assertFalse(path.exists())  # no longer merely a no-raise check
+        path = self.snapshot()
         with patch.object(SNAP, 'process_references', return_value=[]), \
              patch.object(SNAP.shutil, 'rmtree', side_effect=OSError('denied')):
             SNAP.retire_snapshots(self.root)
         self.assertTrue(path.exists())
 
-    def test_process_credentials_use_status_and_unknown_liveness_preserves(self):
+    def process_fixture(self):
         proc = self.root/'proc'; process = proc/'123'; process.mkdir(parents=True)
         uid = os.getuid()
         (process/'status').write_text(f'Uid:\t{uid}\t{uid}\t{uid}\t{uid}\n')
@@ -133,6 +150,10 @@ class SnapshotLifetime(unittest.TestCase):
         (process/'environ').write_bytes(b'BALOOT_SNAPSHOT=/tmp/baloot-snap-held/prep.sh\x00')
         (process/'fd').mkdir()
         (process/'cwd').symlink_to('/')
+        return proc, process
+
+    def test_process_credentials_use_status_and_unreadable_environ_keeps_other_refs(self):
+        proc, process = self.process_fixture()
         original = Path.stat
         def stat(path, *args, **kwargs):
             if path == process:
@@ -141,9 +162,10 @@ class SnapshotLifetime(unittest.TestCase):
         with patch.object(Path, 'stat', stat):
             references = SNAP.process_references(proc)
         self.assertTrue(any(b'baloot-snap-held' in ref for ref in references))
-        path = self.snapshot()
-        # Permission denial for any same-user process is propagated to the
-        # sweep's abstention boundary, rather than silently dropping its refs.
+        old = self.snapshot()
+        held = self.snapshot('baloot-snap-held')
+        # An unreadable environment must not discard cmdline/cwd/fd evidence.
+        (process/'cmdline').write_bytes(os.fsencode(held/'prep.sh'))
         original_read = Path.read_bytes
         def read_bytes(p):
             if p == process/'environ':
@@ -153,7 +175,38 @@ class SnapshotLifetime(unittest.TestCase):
         with patch.object(Path, 'read_bytes', read_bytes), \
              patch.object(SNAP, 'process_references', side_effect=lambda: scanner(proc)):
             SNAP.retire_snapshots(self.root)
-        self.assertTrue(path.exists())
+        self.assertTrue(held.exists())
+        self.assertFalse(old.exists())
+
+    def test_unreadable_fd_inventory_keeps_environment_reference_and_sweeps_others(self):
+        proc, process = self.process_fixture()
+        held = self.snapshot('baloot-snap-held')
+        old = self.snapshot()
+        (process/'environ').write_bytes(b'PREP_SOURCE_ROOT='+os.fsencode(held)+b'\0')
+        scanner = SNAP.process_references
+        original = Path.iterdir
+        def iterdir(p):
+            if p == process/'fd':
+                raise PermissionError('fd inventory denied')
+            return original(p)
+        with patch.object(Path, 'iterdir', iterdir), \
+             patch.object(SNAP, 'process_references', side_effect=lambda: scanner(proc)):
+            SNAP.retire_snapshots(self.root)
+        self.assertTrue(held.exists())
+        self.assertFalse(old.exists())
+
+    def test_undecidable_candidate_kept_while_other_old_candidate_removed(self):
+        unknown = self.snapshot('baloot-snap-unknown')
+        old = self.snapshot()
+        original = SNAP.os.open
+        def open_path(path, *args, **kwargs):
+            if Path(path) == unknown:
+                raise PermissionError('cannot establish candidate lease')
+            return original(path, *args, **kwargs)
+        with patch.object(SNAP.os, 'open', open_path):
+            self.sweep()
+        self.assertTrue(unknown.exists())
+        self.assertFalse(old.exists())
 
     def test_real_entry_acquires_lease_before_snapshot_bootstrap(self):
         source = (ROOT/'prep.sh').read_text()

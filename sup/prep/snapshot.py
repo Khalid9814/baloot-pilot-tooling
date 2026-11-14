@@ -21,7 +21,8 @@ def process_references(proc=Path('/proc')):
     """Same-UID cmdline, exported environment, cwd and open fds protect children.
 
     In particular BALOOT_SNAPSHOT/PREP_SOURCE_ROOT survive a worker's exit in
-    its children. An unreadable live same-UID process makes the sweep abstain.
+    its children. Read each field independently: an unrelated nondumpable
+    process must not suppress retirement (its leases still exclude deletion).
     No process payloads are logged. Other users cannot enter our 0500 closures.
     """
     references = []
@@ -37,13 +38,21 @@ def process_references(proc=Path('/proc')):
             if str(os.getuid()) not in credentials:
                 continue
             for name in ('cmdline', 'environ'):
-                references.append((process / name).read_bytes())
-            for link in [process / 'cwd', *(process / 'fd').iterdir()]:
+                try:
+                    references.append((process / name).read_bytes())
+                except OSError:
+                    continue  # exited or unreadable; retain other evidence
+            links = [process / 'cwd']
+            try:
+                links.extend((process / 'fd').iterdir())
+            except OSError:
+                pass
+            for link in links:
                 try:
                     references.append(os.fsencode(os.readlink(link)))
-                except FileNotFoundError:
-                    pass  # fd closed or process exited
-        except (FileNotFoundError, ProcessLookupError):
+                except OSError:
+                    pass  # closed, exited or unreadable; lease is independent
+        except (OSError, StopIteration):
             continue
     return references
 
@@ -52,8 +61,9 @@ def retire_snapshots(root=None, age=1440 * 60, now=None):
     """Best-effort retirement of old direct-child, same-owner closures only.
 
     Workers hold an inherited shared flock on the directory; deletion takes exclusive
-    nonblocking flock, then checks /proc for pre-lease/legacy workers and children
-    that closed the descriptor. Unknown liveness preserves every snapshot.
+    nonblocking flock. Readable /proc references additionally protect pre-lease
+    workers and children that closed the descriptor. An undecidable candidate
+    (failed open/lock/validation/removal) is kept without blocking other candidates.
     Legacy baloot/snapguard find -delete sweeps cannot remove our nonempty 0500
     directories. resource_lifetime.sweep covers different resource prefixes.
     """

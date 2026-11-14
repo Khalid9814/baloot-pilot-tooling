@@ -54,7 +54,19 @@ nonblocking flock on that directory excludes leased workers. The lock inode
 survives partial removal failures so subsequent sweeps can retry. Same-uid `/proc` scans
 of cmdline, exported environment (including `BALOOT_SNAPSHOT` and
 `PREP_SOURCE_ROOT`), cwd and open descriptors also protect pre-lease workers
-and children that close inherited fds. Unknown liveness skips cleanup.
+and children that close inherited fds while retaining a readable reference.
+Each process field is independent: unreadable status skips that process;
+unreadable cmdline, environment, cwd or fd inventory skips only that field.
+Readable references still retain their specific snapshot. An unrelated unreadable
+same-uid process cannot defeat the kernel lease: a shared lock still makes the
+exclusive attempt fail even when all of that holder's procfs fields are hidden.
+Failed candidate opens, locks, tree validation or removal keep that candidate and
+the sweep continues with others. The process inventory is supplemental; it does
+not prove the absence of an unleased, completely invisible holder. A child that
+closes the descriptor must leave a readable exported reference. If it also hides
+all references, its snapshot must keep a lease; deleting it cannot be justified
+by this inventory. Do not use absence of a procfs reference as evidence that such
+a child is dead.
 Eligible directory permissions are restored with no-follow opens/fchmod before
 stdlib `shutil.rmtree`; cleanup failures never abort preparation.
 
@@ -72,8 +84,9 @@ are untouched. BASH_SOURCE-relative Python helper lookups in the private
 resource/premerge copies retain the original D code root, whose landed/worker
 generation is already pinned; moving the shell copy must not move its Python API. `closure.json` fixes those original hashes and substitutions.
 `wiring.diff` audits new bootstrap code, entry wiring and every relocated line.
-The original preview now precedes closure access as well as all effects.
-Landed/generation fences retain their original invocation paths and behavior.
+The landed-path and generation fences run first, in their original order and
+with their original bytes, followed by preview and then closure access.
+Entry tests execute each fence with preview enabled and assert its exit/arguments.
 
 `extraction.json` maps exact parent byte ranges to modules. Reverse only the
 listed source-path relocations to reconstruct the parent in memory. The proof
@@ -94,6 +107,9 @@ Repair round 1 explicitly supersedes the bootstrap wiring audit to restore
 snapshot retirement and add inherited leases. The parent blob, extracted
 function bytes and parent byte ranges remain unchanged; only the entry's
 retained-function destination offsets move with the added bootstrap lines.
+Repair round 4 supersedes that bootstrap audit for independent procfs reads and
+restores the original fence-before-preview ordering. Original mapped function
+bytes, parent identity and parent byte ranges remain unchanged.
 
 For a future behavior edit, update the affected module, closure digest and entry
 manifest pin. Re-extract against the immediately preceding base for another

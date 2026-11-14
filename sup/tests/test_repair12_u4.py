@@ -196,7 +196,13 @@ class InitialPublication(unittest.TestCase):
         self.git('update-ref','refs/remotes/origin/main','HEAD');self.git('branch','main')
         subprocess.run(['git','clone','-q','--bare',str(self.repo),str(self.root/'origin.git')],check=True)
         self.git('remote','add','origin',str(self.root/'origin.git'))
-        packet='TASK_CODE: S1\n';(self.repo/'.autopilot/task-packet.md').write_text(packet)
+        packet='TASK_CODE: S1\nMEASURED_BASE: '+self.base+'\n';(self.repo/'.autopilot/task-packet.md').write_text(packet)
+        from plan_next_parts import pr_binding
+        digest=pr_binding.digest(packet.encode())
+        agreement=dict(packet_sha256=digest,agreement_sha256='b'*64,inputs_sha256='c'*64,
+                       agreement_url='https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-123')
+        self.admitted=pr_binding.admission(dict(slice_id='S1',packet_hash=digest,agreement=agreement),packet.encode())
+        pr_binding.atomic(pr_binding.receipt_path(self.state,'S1'),pr_binding.encode(self.admitted))
         (self.repo/'.autopilot/pr-title.txt').write_text('fix: (S1) work')
         (self.repo/'.autopilot/pr-body.md').write_text('(S1) body')
         self.lease=custody.reserve(self.state,packet,'khalidWorks',os.getpid())
@@ -218,7 +224,12 @@ task_lease(){
  [ "$1:$FAULT" != initial-done:after-comment ] || return 1
  command python3 -c 'import os,runpy,sys,time; time.time=lambda:float(os.environ["FIXTURE_NOW"]); sys.argv=sys.argv[1:]; sys.path.insert(0,os.path.dirname(sys.argv[0])); runpy.run_path(sys.argv[0],run_name="__main__")' "$D/sup/task_custody.py" "$1" "$S" "${@:2}"
 }
-python3(){ if [[ "$1" = */plan-bind-locks.py ]]; then echo bound > "$W/locks-bound"; elif [[ "$1" = */ensure-plan-token.py ]]; then command python3 "$@" --plan "$S/fixture-plan.json" --state "$S" --repo "$W/repo" --completions "$S/no-completions"; else command python3 "$@"; fi; }
+python3(){
+ if [[ "$1" = */plan-bind-locks.py ]]; then echo bound > "$W/locks-bound"
+ elif [[ "$1" = */ensure-plan-token.py && "${2:-}" != --agreement-dispatch ]]; then
+   command python3 "$@" --plan "$S/fixture-plan.json" --state "$S" --repo "$W/repo" --completions "$S/no-completions"
+ else command python3 "$@"; fi
+}
 git(){ if [ "$1" = fetch ]; then return 0; fi; command git "$@"; }
 gh(){
  if [ "$1" = api ]; then
@@ -226,10 +237,19 @@ gh(){
  elif [ "$2" = list ]; then [ ! -e "$W/created" ] || echo https://github.com/fixture/pull/7
  elif [ "$2" = create ]; then
    [ "$FAULT" != create ] || return 1
+   local body=""; while [ "$#" -gt 0 ]; do
+     if [ "$1" = --body ]; then shift; body=$1; break; fi; shift
+   done
+   printf '%s' "$body" > "$W/remote-body"
    touch "$W/created"; return 1 # successful create with lost response
  elif [ "$2" = view ]; then
    local state=OPEN; [ "$FAULT" != closed ] || state=CLOSED
-   printf '{"headRefOid":"%s","headRefName":"codex/s1","baseRefName":"main","state":"%s"}' "$(git rev-parse HEAD)" "$state"
+   command python3 -c 'import json,sys;from pathlib import Path;p=Path(sys.argv[3]);print(json.dumps(dict(number=7,headRefOid=sys.argv[1],headRefName="codex/s1",baseRefName="main",state=sys.argv[2],body=p.read_text() if p.exists() else "(S1) existing remote prose")))' "$(git rev-parse HEAD)" "$state" "$W/remote-body"
+ elif [ "$2" = edit ]; then
+   while [ "$#" -gt 0 ]; do
+     if [ "$1" = --body-file ]; then shift; cp "$1" "$W/remote-body"; echo edited >> "$W/body-edits"; return 0; fi; shift
+   done
+   return 1
  elif [ "$2" = comment ]; then
    cp "${@: -1}" "$W/comment"; echo post >> "$W/comment-posts"
    [ "$FAULT" != comment ] # lost response, durable comment already exists
@@ -264,11 +284,56 @@ gh(){
                 self.assertTrue(custody.protects(self.state,self.run))
                 result=self.publish(1061);self.assertEqual(result.returncode,0,result.stdout+result.stderr)
                 self.assertEqual(self.row()['status'],'bound');self.assertTrue((self.run/'locks-bound').exists())
+                from plan_next_parts import pr_binding
+                binding=json.loads((self.state/'plan-pr-agreements/7.json').read_text())
+                self.assertEqual(binding['admission'],self.admitted)
+                pr_binding.verify_body((self.run/'remote-body').read_text(),self.admitted)
                 self.assertFalse((self.state/'ESCALATE-initial-S1.json').exists())
                 self.assertFalse(custody.protects(self.state,self.run))
                 self.assertEqual(self.git('rev-list','--count','HEAD'),'2')
                 # A separate job generation/fixture for the next fault.
                 if fault!='create':self.setUp()
+
+    def test_existing_remote_missing_provenance_is_repaired_without_local_prose(self):
+        from plan_next_parts import pr_binding
+        (self.run/'created').touch()
+        remote='(S1) remote author changed this prose.\n'
+        (self.run/'remote-body').write_text(remote)
+        (self.repo/'.autopilot/pr-body.md').write_text('(S1) independently regenerated local draft')
+        result=self.publish();self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        actual=(self.run/'remote-body').read_text()
+        self.assertTrue(actual.startswith(remote));self.assertNotIn('regenerated local draft',actual)
+        pr_binding.verify_body(actual,self.admitted)
+        self.assertEqual((self.run/'body-edits').read_text().splitlines(),['edited'])
+        self.assertEqual(json.loads((self.state/'plan-pr-agreements/7.json').read_text())['admission'],self.admitted)
+        self.assertEqual(self.row()['status'],'bound')
+
+    def test_existing_remote_wrong_task_block_is_not_overwritten_or_bound(self):
+        from plan_next_parts import pr_binding
+        (self.run/'created').touch()
+        remote='(S1) original remote prose\n'+pr_binding.provenance({**self.admitted,'slice_id':'S2'})
+        (self.run/'remote-body').write_text(remote)
+        result=self.publish();self.assertNotEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertEqual((self.run/'remote-body').read_text(),remote)
+        self.assertFalse((self.run/'body-edits').exists())
+        self.assertFalse((self.state/'plan-pr-agreements/7.json').exists())
+        self.assertFalse((self.run/'locks-bound').exists())
+        self.assertEqual(self.row()['status'],'pending')
+
+    def test_recovery_after_binding_retains_initial_head_and_records_author_repair(self):
+        first=self.publish(1000,'after-comment')
+        self.assertNotEqual(first.returncode,0,first.stdout+first.stderr)
+        self.assertEqual(self.row()['status'],'pending')
+        target=self.state/'plan-pr-agreements/7.json'
+        retained=target.read_bytes();initial=json.loads(retained)
+        (self.repo/'x').write_text('further author repair')
+        second=self.publish(1061)
+        self.assertEqual(second.returncode,0,second.stdout+second.stderr)
+        head=self.git('rev-parse','HEAD');self.assertNotEqual(head,initial['head'])
+        self.assertEqual(target.read_bytes(),retained)
+        observed=self.state/'plan-pr-agreement-observations/7'/(head+'.json')
+        self.assertEqual(json.loads(observed.read_bytes())['admission'],self.admitted)
+        self.assertEqual(self.row()['status'],'bound')
 
     def test_retry_cap_backoff_and_nonzero_gate_through_production(self):
         for fault in ('gate','push','commit','create'):

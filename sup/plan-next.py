@@ -52,7 +52,8 @@ RECEIPT_FILES = [PILOT / 'sup' / 'plan-next.py', PILOT / 'sup' / 'plan-regate-ch
                    ('__init__.py','commands.py','shadow.py','preflight.py','positions.py','retention.py')],
                  PILOT / 'sup/tests/test_packet_agreement.py',
                  *[PILOT/'sup/plan_next_parts'/name for name in
-                   ('__init__.py','inputs.py','selection.py','authority.py','github.py','live.py','publication.py')]]
+                   ('__init__.py','inputs.py','selection.py','authority.py','github.py','live.py','publication.py',
+                    'binding_cli.py','pr_binding.py')]]
 CASES = 'ABCDEFGH'
 MAX_PACKET_MERGES = 20
 STALE_CLAIM_S = 6 * 3600

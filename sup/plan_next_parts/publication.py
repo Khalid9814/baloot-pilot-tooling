@@ -28,7 +28,9 @@ def write_handoff(_module_context, /, directory, admitted, env):
     title = admitted['title'].replace('\n', ' ').replace('\r', ' ')
     from agreement_sources import handoff_evidence
     evidence_bodies = handoff_evidence(data.decode('utf-8'))
-    bodies = [*evidence_bodies, ('task-packet.md', data), ('chosen-item.txt', f'{sid}\n{title}\n'.encode('utf-8'))]
+    from plan_next_parts.pr_binding import admission, encode
+    receipt = encode(admission(admitted, data))
+    bodies = [('plan-admission.json', receipt), *evidence_bodies, ('task-packet.md', data), ('chosen-item.txt', f'{sid}\n{title}\n'.encode('utf-8'))]
     with env.publication():
         originals = {name: (directory/name).read_bytes() if (directory/name).exists() else None for name, _ in bodies}
         changed = []
@@ -68,9 +70,12 @@ def release_attempt(_module_context, /, env):
 def publish_admission(_module_context, /, directory, admitted, env):
     directory = _module_context['Path'](directory) if directory else None
     from agreement_sources import packet_evidence
-    names = ('task-packet.md', 'chosen-item.txt',
+    names = ('task-packet.md', 'chosen-item.txt', 'plan-admission.json',
              *(_module_context['Path'](row['path']).name for row in packet_evidence(_module_context['Path'](admitted['packet']).read_text())))
     originals = {name: (directory/name).read_bytes() if (directory/name).exists() else None for name in names} if directory else {}
+    from plan_next_parts.pr_binding import admission, encode, receipt_path, atomic
+    receipt = encode(admission(admitted, _module_context['Path'](admitted['packet']).read_bytes()))
+    target = receipt_path(env.state, admitted['slice_id'])
     try:
         if directory:
             _module_context['write_handoff'](directory, admitted, env)
@@ -79,15 +84,24 @@ def publish_admission(_module_context, /, directory, admitted, env):
         # A failed durable history append must restore a published handoff as
         # well as releasing the exact attempt locks in main's finally block.
         with env.publication():
-            with (env.state/'plan-admissions.jsonl').open('a') as log:
-                _module_context['fcntl'].flock(log, _module_context['fcntl'].LOCK_EX)
-                offset = log.tell()
-                try:
-                    log.write(_module_context['json'].dumps(dict(slice_id=admitted['slice_id'], utc=_module_context['time'].time()))+'\n')
-                    log.flush(); _module_context['os'].fsync(log.fileno())
-                except BaseException:
-                    log.seek(offset); log.truncate(); log.flush()
-                    raise
+            if target.is_symlink(): raise ValueError('symlink admission record')
+            previous_receipt = target.read_bytes() if target.exists() else None
+            atomic(target, receipt)
+            try:
+                with (env.state/'plan-admissions.jsonl').open('a') as log:
+                    _module_context['fcntl'].flock(log, _module_context['fcntl'].LOCK_EX)
+                    offset = log.tell()
+                    try:
+                        log.write(_module_context['json'].dumps(dict(slice_id=admitted['slice_id'], utc=_module_context['time'].time()))+'\n')
+                        log.flush(); _module_context['os'].fsync(log.fileno())
+                    except BaseException:
+                        log.seek(offset); log.truncate(); log.flush()
+                        raise
+            except BaseException:
+                # Restore authority before the publication mutex is released.
+                if previous_receipt is None: target.unlink(missing_ok=True)
+                else: atomic(target, previous_receipt)
+                raise
     except BaseException:
         if directory:
             for name, body in originals.items():

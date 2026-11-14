@@ -26,7 +26,12 @@ def verify(root, entry_path, certificate_path):
                 raise ValueError('changed public signature: '+fn.name)
             body=b''.join(lines[fn.body[0].lineno-1:fn.end_lineno])
             original=re.sub(rb"_module_context\['([A-Za-z_][A-Za-z_0-9]*)'\]",rb'\1',body)
-            if hashlib.sha256(original).hexdigest()!=row['body_sha256']:
+            expected=row['body_sha256']
+            if 'behavior_body_sha256' in row:
+                if not row.get('behavior_reason'):
+                    raise ValueError('function behavior revision needs a reason: '+fn.name)
+                expected=row['behavior_body_sha256']
+            if hashlib.sha256(original).hexdigest()!=expected:
                 raise ValueError('changed function body: '+fn.name)
         def check(table):
             for symbol in table.get_symbols():

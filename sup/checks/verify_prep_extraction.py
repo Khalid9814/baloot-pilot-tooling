@@ -8,11 +8,16 @@ import re
 import subprocess
 import sys
 
+if __package__:
+    from .prep_certificate import certificate, verify_wiring
+else:
+    from prep_certificate import certificate, verify_wiring
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def original_modules(root=ROOT):
-    manifest = json.loads((root / 'sup/prep/extraction.json').read_bytes())
+    manifest = certificate(root)
     wiring = {r['path']: r['replacements'] for r in manifest['wiring']}
     for row in manifest['ranges']:
         data = (root / row['path']).read_bytes()
@@ -35,7 +40,7 @@ def original_modules(root=ROOT):
 
 
 def reconstruct(root=ROOT):
-    manifest = json.loads((root / 'sup/prep/extraction.json').read_bytes())
+    manifest = certificate(root)
     chunks = [(r['start'], r['end'], bytes.fromhex(r['hex']))
               for r in manifest['entry_parent_ranges']]
     for row, raw in original_modules(root):
@@ -70,7 +75,7 @@ def declarations(raw):
 
 
 def wiring_diff(root=ROOT):
-    manifest = json.loads((root / "sup/prep/extraction.json").read_bytes())
+    manifest = certificate(root)
     parent = reconstruct(root)
     entry = (root / 'prep.sh').read_text()
     before = parent[:manifest['entry_parent_ranges'][0]['end']].decode()
@@ -106,7 +111,7 @@ def verify(root=ROOT):
     else:
         from prep_source import read_prep
     read_prep(root / 'prep.sh')
-    manifest = json.loads((root / 'sup/prep/extraction.json').read_bytes())
+    manifest = certificate(root)
     if manifest.get('behavior_revisions'):
         historical = root / 'sup/prep/history/s1-extraction.json'
         if hashlib.sha256(historical.read_bytes()).hexdigest() != manifest['historical_certificate_sha256']:
@@ -145,9 +150,7 @@ def verify(root=ROOT):
     # Certificate carries the entire exact delta; changing any non-moved line
     # requires re-auditing its sealed entry/closure hashes and this diff artifact.
     delta = wiring_diff(root)
-    audited = (root / 'sup/prep/wiring.diff').read_text()
-    if delta != audited:
-        raise ValueError('audited wiring diff mismatch')
+    verify_wiring(root, delta)
     return dict(parent_bytes=len(parent), mapped_modules=len(shell_files)-1,
                 functions=len(old_names), recursive_bash_n='PASS',
                 reconstruction='PASS', declare_f='HISTORICAL_PASS' if manifest.get('behavior_revisions') else 'PASS',

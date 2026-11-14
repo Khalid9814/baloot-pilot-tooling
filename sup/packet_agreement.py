@@ -229,4 +229,4 @@ def check(directory, sid, packet, base, comment, owner_source, require_candidate
     require(posted.get('issue_url') == 'https://api.github.com/repos/Khalid9814/baloot-platform/issues/1527',
             'agreement comment is on another issue')
     require((directory/'agreement.md').read_text().strip() in posted.get('body',''), 'posted agreement differs')
-    return dict(packet_sha256=ph, agreement_sha256=sha(directory/'agreement.md'), inputs_sha256=ih)
+    return dict(packet_sha256=ph, agreement_sha256=sha(directory/'agreement.md'), inputs_sha256=ih, agreement_url=url)

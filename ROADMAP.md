@@ -61,7 +61,7 @@ At `f66a87d84af3647db6af5683e4d9d035f5659d3c`:
 | 8 | Split `sup/isolate.py` and isolation tests | Full hosted isolation regressions; no boundary relaxation | Implemented; hosted gates pending |
 | 9 | Split `watchdog.py` and `sup/health_invariants.py` | Critical health signals and incident identity preserved | Implemented; hosted gates pending |
 | 10 | Split `sup/cmdlink-worker.sh` | Worker execution and generation-identity contracts preserved | Implemented; standalone bundle byte-equivalent; hosted gates pending |
-| 11 | Split remaining large sync, plan-enforcement and remedy test files | Complete discovery, original assertions and coverage retained | Planned |
+| 11 | Split remaining large sync, plan-enforcement and remedy test files | Complete discovery, original assertions and coverage retained | Implemented; hosted gates pending |
 | 12 | Split internals of `sup/tests/e2e/run.py` | One connected scenario and entrypoint; complete current-candidate report | Planned |
 | 13 | Complete S12 size coverage and remaining text debt | Agreed byte ceilings, other suffixes/extensionless files and shipped-file inventory enforced with regression coverage | Planned |
 | 14 | Reconcile debt, update operating documentation and close roadmap | Final-head qualification and review; every remaining exception explicit | Planned |

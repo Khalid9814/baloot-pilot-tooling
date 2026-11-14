@@ -45,5 +45,37 @@ class TerminalRevision(unittest.TestCase):
         (self.state/'task-leases/A.json').write_text('{bad')
         with self.assertRaises(ValueError):self.revision()
 
+    def test_exact_manifest_carries_only_bound_terminal_and_lease(self):
+        from unittest.mock import patch
+        import sync_result
+        generation='a'*64;before=self.revision()
+        with patch('code_generation.source_generation',return_value=dict(generation=generation)):
+            manifest=sync_result.export_exact(self.state,7,before,generation)
+        self.assertEqual(set(manifest['files']),{'task-terminal/A.json','task-leases/A.json'})
+        self.assertEqual(pr_revision(manifest,7),before)
+        with tempfile.TemporaryDirectory() as d:
+            dest=Path(d)
+            with patch.object(sync_result,'check_exact_code'):
+                sync_result.install_exact(dest,manifest,7,before,generation)
+            self.assertEqual(pr_revision(snapshot(dest),7),before)
+            with patch.object(sync_result,'check_exact_code'):
+                sync_result.install_exact(dest,manifest,7,before,generation)
+            self.assertFalse((dest/'task-terminal/B.json').exists())
+
+    def test_exact_drift_ignores_other_pr_but_detects_own_terminal(self):
+        import sync_result
+        record=snapshot(self.state)
+        receipt=dict(expected_hashes={n:r['sha256'] for n,r in record['files'].items()})
+        (self.state/'task-terminal/B.json').write_text('changed other PR')
+        self.assertEqual(sync_result.authority_drift(snapshot(self.state),receipt,7,record),set())
+        (self.state/'task-terminal/A.json').unlink()
+        self.assertIn('task-terminal/A.json',sync_result.authority_drift(snapshot(self.state),receipt,7,record))
+
+    def test_exact_transfer_rejects_unrelated_terminal_injection(self):
+        from state_generation import install
+        record=snapshot(self.state)
+        with self.assertRaisesRegex(ValueError,'unsafe state member'):
+            install(self.state,dict(version=1,files=record['files']),record,exact_pr=7)
+
 
 if __name__=='__main__':unittest.main()

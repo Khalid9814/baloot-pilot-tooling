@@ -193,8 +193,8 @@ def snapshot(state,host=None):
             authority[path.name]=dict(sha256=sha(raw))
     host=host or os.environ.get('BALOOT_HOST','unknown')
     return dict(version=1,files=files,authority=authority,revision=revision(files),host=host,custody=custody(state,files,host))
-def pr_revision(record,pr):
-    # Presence/content/deletion of source authority counts, never cache churn.
+def terminal_authority(record,pr=None):
+    """Terminal records plus the leases that bind them to a published PR."""
     files=dict(record['files'],**record.get('authority',{}))
     terminal=set()
     for name in files:
@@ -206,8 +206,15 @@ def pr_revision(record,pr):
         if (not isinstance(row,dict) or row.get('task_code')!=match[1] or
             (row.get('pr') is not None and (type(row['pr']) is not int or row['pr']<=0))):
             raise ValueError('invalid terminal task PR binding')
-        if row.get('pr') is not None and str(row['pr'])==str(pr):terminal.add(name)
-    return revision({n:r for n,r in files.items() if authoritative(n,pr) or n in terminal})
+        if row.get('pr') is not None and (pr is None or str(row['pr'])==str(pr)):
+            terminal.update((name,'task-leases/'+match[1]+'.json'))
+    return terminal
+def pr_revision(record,pr):
+    # Lease heartbeat/phase churn is transport bookkeeping; its PR binding
+    # selects the terminal authority and is included in exact transport.
+    files=dict(record['files'],**record.get('authority',{}))
+    terminal=terminal_authority(record,pr)
+    return revision({n:r for n,r in files.items() if authoritative(n,pr) or (n in terminal and n.startswith('task-terminal/'))})
 def escalation_revision(state,pr):
     # Escalations are central, host-local authority, never synchronized from a
     # worker's old incident copies. Guard them separately across the same sync.
@@ -293,8 +300,11 @@ def preserve_versions(state,folder,versions,allowed,packed=False):
 def install(state,incoming,baseline,exact_pr=None):
     state=state_root(state);staged=[]
     if not isinstance(incoming,dict) or incoming.get('version')!=1 or not isinstance(incoming.get('files'),dict):raise ValueError('invalid state manifest')
-    def allowed(name):
+    scoped=terminal_authority(incoming,exact_pr) if exact_pr is not None else set()
+    previous_scoped=terminal_authority(baseline,exact_pr) if exact_pr is not None else set()
+    def allowed(name,deleting=False):
         if exact_pr is None:return selected(name)
+        if name in (previous_scoped if deleting else scoped):return True
         # Same authority as pr_revision(snapshot), including excluded source
         # controls, but never host-local escalations or arbitrary excluded paths.
         return (authoritative(name,exact_pr) and (selected(name) or name in ('focus-only.txt','no-light-gate-codes') or
@@ -390,9 +400,9 @@ def install(state,incoming,baseline,exact_pr=None):
                 if owned(name):deferred.add(name);continue
                 if current['files'].get(name)!=baseline['files'].get(name):raise ValueError('destination revision changed during transfer: '+name)
             for name in incoming.get('deleted',[]):
-                if not isinstance(name,str) or not allowed(name):raise ValueError('invalid state deletion: '+str(name))
+                if not isinstance(name,str) or not allowed(name,True):raise ValueError('invalid state deletion: '+str(name))
                 if isinstance(name,str) and owned(name):deferred.add(name);continue
-                if not isinstance(name,str) or not allowed(name) or current['files'].get(name)!=baseline['files'].get(name):raise ValueError('invalid/conflicting state deletion: '+str(name))
+                if not isinstance(name,str) or not allowed(name,True) or current['files'].get(name)!=baseline['files'].get(name):raise ValueError('invalid/conflicting state deletion: '+str(name))
                 checked_member(state,state/name,'state deletion')
                 # Central absence still wins, but never discard a locally changed
                 # two-way record without a durable content-addressed copy.

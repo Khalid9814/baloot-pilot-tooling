@@ -73,11 +73,13 @@ def collection_locked(path,pr,head,op,reason=''):
     """One evidence-only attempt per head/repair epoch; never touch round counts."""
     state=Path(path).parent
     if not re.fullmatch('[0-9a-f]{40}',head):raise ValueError('invalid collection head')
-    epoch=load(state,int(pr))['epoch']
+    lifecycle=load(state,int(pr));epoch=lifecycle['epoch']
+    from repair_lifecycle.regate import pending
+    credits=sorted(item['credit'] for item in pending(lifecycle))
     dest=state/f'primary-evidence-collection-{int(pr)}.json'
     if dest.is_symlink():raise ValueError('symlink collection record')
     row=json.loads(dest.read_text()) if dest.exists() else {}
-    same=row.get('head')==head and row.get('epoch')==epoch
+    same=row.get('head')==head and row.get('epoch')==epoch and row.get('credit_regate',[])==credits
     retries=row.get('retry_generations',[]) if row.get('head')==head else []
     if op=='begin':
         if same:
@@ -103,6 +105,7 @@ def collection_locked(path,pr,head,op,reason=''):
         if not same:raise ValueError('collection identity changed')
         row.update(status='complete',reason='collection already completed for this head/epoch; evidence invalidated again')
     else:raise ValueError('unknown collection operation')
+    row['credit_regate']=credits
     save(dest,row)
     return True
 

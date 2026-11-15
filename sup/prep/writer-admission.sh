@@ -85,19 +85,33 @@ writer_admission_after() {
   cmp -s "$W/libadmit-frozen.md" ".autopilot/$LA_TC-libadmit.md"
 }
 codex_run() { # dir, prompt-file, out-file
-  local _cl0 _crc _start; _start=$(git -C "$1" rev-parse HEAD) || return 1
+  local _cl0 _crc _start _input _input_fd _repair_effect=0; _start=$(git -C "$1" rev-parse HEAD) || return 1
   writer_admission_before "$1" "$2" || { task_incident admission-before-writer "$_start"; exit 0; }
+  _input=$(mktemp "$W/.writer-input.XXXXXX") || return 1
+  cat "$2" "$D/rules/reuse-before-invent.md" "$D/rules/library-docs.md" "$D/rules/before-push.md" "$D/rules/heavy-check-lock.md" "$D/rules/standing-lessons.md" $( [ -s "$S/ci-feedback-learned.md" ] && echo "$S/ci-feedback-learned.md" ) > "$_input" || { rm -f "$_input"; return 1; }
+  repair_guidance_append "$_input" || { rm -f "$_input"; return 1; }
+  # Unlink BEFORE hashing or RPC. Both reservation and child consume this inode,
+  # never a pathname that another process could replace during central custody.
+  exec {_input_fd}<"$_input" || return 1
+  rm -f "$_input" || { exec {_input_fd}<&-; return 1; }
+  repair_writer_reserve "$1" "/proc/$$/fd/$_input_fd" || { exec {_input_fd}<&-; task_incident repair-accounting-before-writer "$_start"; exit 0; }
+  case "${ISOLATION_FLOW:-prep-implementation}" in
+    prep-library|prep-review) ;; *) [ -z "${fixpr:-${adopt:-}}" ] || _repair_effect=1 ;;
+  esac
+  [ "$_repair_effect" = 0 ] || REPAIR_WRITER_UNCERTAIN=1
   _cl0=$(stat -c %s "$3.log" 2>/dev/null || echo 0)
   timeout 5400 nice -n 15 python3 /home/khalid/work/baloot-autopilot3/sup/isolate.py --flow "${ISOLATION_FLOW:-prep-implementation}" --workspace "$W" --docs -- codex exec --skip-git-repo-check -m "${CODEX_MODEL:-$MODEL}" -c model_reasoning_effort="${EFFORT:-medium}" \
     -c sandbox_workspace_write.network_access=true --add-dir "$W/gitdir" --add-dir "$W" --add-dir "$HOME/.cache/baloot-gate-slots" "${DOCS_FLAGS[@]}" \
-    -s workspace-write -C "$1" -o "$3" - < <(cat "$2" "$D/rules/reuse-before-invent.md" "$D/rules/library-docs.md" "$D/rules/before-push.md" "$D/rules/heavy-check-lock.md" "$D/rules/standing-lessons.md" $( [ -s "$S/ci-feedback-learned.md" ] && echo "$S/ci-feedback-learned.md" )) >> "$3.log" 2>&1
+    -s workspace-write -C "$1" -o "$3" - <&"$_input_fd" >> "$3.log" 2>&1
   _crc=$?
+  exec {_input_fd}<&-
   CODEX_LOG_OFFSET=$_cl0; CODEX_RUN_RC=$_crc
+  if [ "$_repair_effect" = 1 ] && repair_writer_finished "$3.log" "$_cl0" "$_crc"; then REPAIR_WRITER_UNCERTAIN=0; fi
   writer_admission_after || { task_incident frozen-admission-changed "$_start"; exit 0; }
   # A session banner proves launch only. Partial/timed-out tasks cannot authorize
   # any consumer of phase-A artifacts, commits, reviews or publication.
   if [ "$_crc" != 0 ] || [ ! -s "$3" ] || ! python3 "$D/sup/launch_accounting.py" --session-ran "$3.log" "$_cl0" "$_crc"; then
-    if python3 "$D/sup/launch_accounting.py" "$3.log" "$_cl0" "$_crc"; then log "INFRA: model launcher failed before a session; no round consumed"; fi
+    if python3 "$D/sup/launch_accounting.py" "$3.log" "$_cl0" "$_crc"; then log "INFRA: model completion is unproved; any reserved repair round remains charged"; fi
     cd "$1" || exit 1
     task_incident "model-incomplete-rc-$_crc" "$_start" || log "INFRA: incomplete capture; original work retained in $1"
     for _ip in ${fixpr:-} ${adopt:-}; do
@@ -107,6 +121,7 @@ codex_run() { # dir, prompt-file, out-file
     done
     exit 0
   fi
+  [ "$_repair_effect" = 0 ] || REPAIR_WRITER_UNCERTAIN=0 # Existing completion predicate passed.
   return 0
 }
 

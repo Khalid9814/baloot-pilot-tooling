@@ -2,22 +2,101 @@
   "version": 1,
   "base_certificate_sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3",
   "base_wiring_sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8",
-  "entry_sha256": "f5a626eb52147f7fd9931770fd57dcfb3ede0c3aaf7f8b0f391fddc080a83bc3",
-  "closure_sha256": "63b3628aab7895252a8887cfd09c501d8aac962f222f55f7db30839e47782432",
+  "entry_sha256": "7bb8bf2615f7bce7a162b10df70569d9da2f8e41f1d8e088b5e7b24cf07bb269",
+  "closure_sha256": "9f09f7c6514183437b52d31273b1ae8b72efc98823c30c036bc6292d0e88e002",
   "behavior_revisions": [
     {
-      "path": "sup/prep/initial-publication.sh",
-      "historical_path": "sup/prep/history/initial-publication.sh.before",
-      "historical_sha256": "ef5130e017ac6faab47a98f4904ca11ce11789f5155edde75c5c42027b342a9d",
-      "current_sha256": "e433601d7419c25fb3f1626d6ce02c4d1f44e239ebc9e8fb140053cd3df89d92",
-      "reason": "A1-14: exact agreement provenance before create/recovery and binding before custody release."
+      "path": "sup/prep/author-selfcheck.sh",
+      "historical_path": "sup/prep/history/author-selfcheck.sh.before",
+      "historical_sha256": "a8df93244d22f5f8cae88980e4c929bd0f9ab194f43ec5f86ccb9cdd9e4a5097",
+      "current_sha256": "6f657e27ce7367f38b7a2f2d09fa4347d85d50b3e265e890ecc119a2467738fb",
+      "reason": "Explicit F15/F16/F18/F19 behavior repair; not structural equivalence"
     },
     {
-      "path": "sup/prep/clone.sh",
-      "historical_path": "sup/prep/history/clone.sh.before",
-      "historical_sha256": "b8840b7a2146cc70595abe77151f0a873d91167d48a55e67083cb9ae49cd9a96",
-      "current_sha256": "2d4eaf20a034ed6e4108baf16834ef2fc86b86321bb36c16f07057af1f41dced",
-      "reason": "A2-21: identified bounded JOURNAL snapshot with explicit absence and checked immutable full artifact; retain earlier F15/F16/F18/F19 guards and original reconstruction."
+      "path": "sup/prep/claims.sh",
+      "historical_path": "sup/prep/history/claims.sh.before",
+      "historical_sha256": "1ce873e88eae5ff4f6ee0570458813b13801ed8eb8068777435e47836a19a743",
+      "current_sha256": "c91619d393ee9fd40c2b77f5d1d703163b0228355f8c877b87ae1a39405adedd",
+      "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence",
+      "prior_current_sha256": [
+        "87d1440335a52cfb85dbb9d1c0fca0a23ae60002db15767e2e16299c72b1e4fa"
+      ]
+    },
+    {
+      "path": "sup/prep/library-admission.sh",
+      "historical_path": "sup/prep/history/library-admission.sh.before",
+      "historical_sha256": "739a578144e4ad99f0cf1ff95ad49cd0ed31cea51fe7980a0b4332b847618a63",
+      "current_sha256": "fbe783c2427524a91257ea356c21c093cb8aac4470e31919a83336047c9642f7",
+      "reason": "Explicit F15/F16/F18/F19 behavior repair; not structural equivalence"
+    },
+    {
+      "path": "sup/prep/mirror-escalation.sh",
+      "historical_path": "sup/prep/history/mirror-escalation.sh.before",
+      "historical_sha256": "43b42c015f7f6823e7ac4d2d88f00bcf5ac93df2696bb6fcec11cab43b7529e6",
+      "current_sha256": "1d4fa442b302e44b5a1b4a0056041151cb8790349edd485c1707a4d139069759",
+      "reason": "Explicit F15/F16/F18/F19 behavior repair; not structural equivalence"
+    },
+    {
+      "path": "sup/prep/owner-grants.sh",
+      "historical_path": "sup/prep/history/owner-grants.sh.before",
+      "historical_sha256": "69be030d5ce4d182fe25ac5bedb68503efadb6bcd63dd4e774bf8b95502144fb",
+      "current_sha256": "7e2019f929e21cd202c6fba881e5a0d464692a0a5c27c432178006fe6ab243b0",
+      "reason": "Explicit F15/F16/F18/F19 behavior repair; not structural equivalence"
+    },
+    {
+      "path": "sup/prep/packet-admission.sh",
+      "historical_path": "sup/prep/history/packet-admission.sh.before",
+      "historical_sha256": "465fd8af90054f25c4ef726f555ca314a7a2566059ddbcbdf9da5b29df4a5a47",
+      "current_sha256": "45b456adc420edda04b70dd3887b95d15720b1a15b50d4ce1d2de4a29570d5b6",
+      "reason": "Explicit F15/F16/F18/F19 behavior repair; not structural equivalence"
+    },
+    {
+      "path": "sup/prep/packet-reservation.sh",
+      "historical_path": "sup/prep/history/packet-reservation.sh.before",
+      "historical_sha256": "1ff3e651c0afd449cf465e6c0067e9d8fea80a7f9dfb5aec2b588f893e8bf8e7",
+      "current_sha256": "b7d8da9370c220680b510bed14624292db8b2a03faa23ecdde9e1b6e9d65bdd2",
+      "reason": "Explicit F15/F16/F18/F19 behavior repair; not structural equivalence"
+    },
+    {
+      "path": "sup/prep/publication.sh",
+      "historical_path": "sup/prep/history/publication.sh.before",
+      "historical_sha256": "11cd4d3d782b87621eb9ba92839c7d0a55989941bd9dd5f0761045e092597c12",
+      "current_sha256": "65a30991dc38678d3251c247ad085eacd59b4e2a3090e21150c43a5fcfa50250",
+      "reason": "Explicit F15/F16/F18/F19 behavior repair; not structural equivalence"
+    },
+    {
+      "path": "sup/prep/repair-existing.sh",
+      "historical_path": "sup/prep/history/repair-existing.sh.before",
+      "historical_sha256": "d213af12906f4fe5ad9715522934dbd5f3bd51c9a6db01e75e20fe93bd36ba9b",
+      "current_sha256": "57565c46fd59f13dd5fcc2f9e67a47f3e32b8c9fe50d76154acccc6575d3aff8",
+      "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. A2-21: identified bounded JOURNAL snapshot with explicit absence and checked immutable full artifact; retain earlier F15/F16/F18/F19 guards and original reconstruction.",
+      "prior_current_sha256": [
+        "9b3fd58958b685c9fe022858f143656c59c4fd3d0f0c742f150336b0eb9597b6"
+      ]
+    },
+    {
+      "path": "sup/prep/repair-exit.sh",
+      "historical_path": "sup/prep/history/repair-exit.sh.before",
+      "historical_sha256": "99f39d520e559d27b1e8604b9e2c1a5ba2d14327231374c263beec3b03e17823",
+      "current_sha256": "7241834ed505ba8f74101d3cd644ffbe9f5047aa914ef4ebf6609ae87467254f",
+      "reason": "Explicit F15/F16/F18/F19 behavior repair; not structural equivalence"
+    },
+    {
+      "path": "sup/prep/repair-rounds.sh",
+      "historical_path": "sup/prep/history/repair-rounds.sh.before",
+      "historical_sha256": "24f58e2cc63b32e1c6f999e9d71720633b73240d8f7b33af47a99b536d2ec296",
+      "current_sha256": "cc3deb221385fcef90126e050a43a84f9e6ccb72eafaa2d3b193376ffd89e97b",
+      "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence",
+      "prior_current_sha256": [
+        "e0ac2ddf825aeb98b433ab3298fe45d34d270dd6949da824e46800c147b52c67"
+      ]
+    },
+    {
+      "path": "sup/prep/review.sh",
+      "historical_path": "sup/prep/history/review.sh.before",
+      "historical_sha256": "bdf5c5f8e0b5766d99738aa4a1e71ce239a19a9f172fa5d6ce054de2ba2b542b",
+      "current_sha256": "0d089cd8d4b1283ea6e2a80ca714766f2731fa05e4d6da085289f40d8b9b4ef8",
+      "reason": "Explicit F15/F16/F18/F19 behavior repair; not structural equivalence"
     },
     {
       "path": "sup/prep/select-task.sh",
@@ -27,13 +106,76 @@
       "reason": "A2-21: identified bounded JOURNAL snapshot with explicit absence and checked immutable full artifact; retain earlier F15/F16/F18/F19 guards and original reconstruction."
     },
     {
-      "path": "sup/prep/repair-existing.sh",
-      "historical_path": "sup/prep/history/repair-existing.sh.before",
-      "historical_sha256": "d213af12906f4fe5ad9715522934dbd5f3bd51c9a6db01e75e20fe93bd36ba9b",
-      "current_sha256": "9b3fd58958b685c9fe022858f143656c59c4fd3d0f0c742f150336b0eb9597b6",
+      "path": "sup/prep/select-work.sh",
+      "historical_path": "sup/prep/history/select-work.sh.before",
+      "historical_sha256": "25a8775a141cc511aa0db4985d43c75e50691aa811be9b8d3eb8421513b04d47",
+      "current_sha256": "57f01898216aba37dceea9579493a2b6010aa7c64b3989fe7f4ed7643aeaa079",
+      "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence",
+      "prior_current_sha256": [
+        "df094c39e5919bb7d7e2da240df6ae9ba2085f8f91353f7eef7a0c9f1cb826ad"
+      ]
+    },
+    {
+      "path": "sup/prep/writer-verification.sh",
+      "historical_path": "sup/prep/history/writer-verification.sh.before",
+      "historical_sha256": "d61c9f72d8c05d13f3747a048e69c088bf861389bb8d2972aa2a4bcc4262ec7e",
+      "current_sha256": "4c4b8d093503a30bb06ad9965995bec182cb3ef852bb182cb00c1082a92e4fce",
+      "reason": "Explicit F15/F16/F18/F19 behavior repair; not structural equivalence"
+    },
+    {
+      "path": "sup/prep/initial-publication.sh",
+      "historical_path": "sup/prep/history/initial-publication.sh.before",
+      "historical_sha256": "ef5130e017ac6faab47a98f4904ca11ce11789f5155edde75c5c42027b342a9d",
+      "current_sha256": "499a3a5554f18efd034982a01b22ef0de1966e47f7ba40a2b3343710fd7dafec",
+      "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. A1-14: exact agreement provenance before create/recovery and binding before custody release.",
+      "prior_current_sha256": [
+        "e433601d7419c25fb3f1626d6ce02c4d1f44e239ebc9e8fb140053cd3df89d92"
+      ]
+    },
+    {
+      "path": "sup/prep/clone.sh",
+      "historical_path": "sup/prep/history/clone.sh.before",
+      "historical_sha256": "b8840b7a2146cc70595abe77151f0a873d91167d48a55e67083cb9ae49cd9a96",
+      "current_sha256": "2d4eaf20a034ed6e4108baf16834ef2fc86b86321bb36c16f07057af1f41dced",
       "reason": "A2-21: identified bounded JOURNAL snapshot with explicit absence and checked immutable full artifact; retain earlier F15/F16/F18/F19 guards and original reconstruction."
+    },
+    {
+      "path": "sup/prep/guidance.sh",
+      "historical_path": "sup/prep/history/issue07-guidance.sh.before",
+      "historical_sha256": "f9ef14b025975bb8f05ef72ca5071da4b3e050019163c8876b2d942d6e3dbf16",
+      "current_sha256": "bbfaf7c10be7ceb4801c9d99e98987d991954f21072f5cd8013745a707be381c",
+      "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Original extracted baseline before Issue7 behavior revision.",
+      "prior_current_sha256": [
+        "f9ef14b025975bb8f05ef72ca5071da4b3e050019163c8876b2d942d6e3dbf16"
+      ]
+    },
+    {
+      "path": "sup/prep/primary-evidence.sh",
+      "historical_path": "sup/prep/history/issue07-primary-evidence.sh.before",
+      "historical_sha256": "92cd1437ed48f7424a612a72a4a0eb5818e3b56b886c01ac1241fab9a41a3d85",
+      "current_sha256": "b4744ee64d651f9b7608be37856660ce7cfdbc94d6476074519b0b90304a1d0a",
+      "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Original extracted baseline before Issue7 behavior revision.",
+      "prior_current_sha256": [
+        "92cd1437ed48f7424a612a72a4a0eb5818e3b56b886c01ac1241fab9a41a3d85"
+      ]
+    },
+    {
+      "path": "sup/prep/writer-admission.sh",
+      "historical_path": "sup/prep/history/issue07-writer-admission.sh.before",
+      "historical_sha256": "189cddaf18935fb3c5554f21746bab168a00c1066ccbc3abb986dee37277d4ca",
+      "current_sha256": "8286754e9617bd4f6910245e0971f0889d77c67045dcafecf7aed275fdf675a6",
+      "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Original extracted baseline before Issue7 behavior revision.",
+      "prior_current_sha256": [
+        "189cddaf18935fb3c5554f21746bab168a00c1066ccbc3abb986dee37277d4ca"
+      ]
     }
   ],
-  "current_wiring_sha256": "1bd8c6e50410862b9afaaa8b07197e3e662d03e32acc925d45468779a2a85642",
-  "wiring_delta_sha256": "66ca55d1e8c30f1edf0e777ddabe8866d8fdcf049fb431d8cabdb268dc5a3ed4"
+  "current_wiring_sha256": "eba1f759e9fd0357ec5f267a101e84c12f326ac450a807b6c7eb31fbc31da1d8",
+  "wiring_delta_sha256": "02376d7477db1b23a04b257ee352fc9221866973a7389cf2bd91d3f03cd8992a",
+  "prior_entry_sha256": [
+    "f5a626eb52147f7fd9931770fd57dcfb3ede0c3aaf7f8b0f391fddc080a83bc3"
+  ],
+  "prior_closure_sha256": [
+    "63b3628aab7895252a8887cfd09c501d8aac962f222f55f7db30839e47782432"
+  ]
 }

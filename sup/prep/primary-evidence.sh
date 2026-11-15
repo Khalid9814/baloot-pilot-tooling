@@ -16,6 +16,13 @@ primary_evidence_collection_failed() {
   return 1
 }
 primary_evidence_preflight() {
+  local accounting
+  accounting=$(repair_rpc round-view "$fixpr") || return 1
+  if [ "$(python3 -c 'import json,sys;print(int(json.load(sys.stdin)["round_receipt"]["regate_required"]))' <<< "$accounting")" = 1 ]; then
+    EVIDENCE_RETIRED=1
+    python3 "$D/sup/primary_evidence.py" begin "$S/evidence-$fixpr.md" "$fixpr" "$_evidence_head" || return 1
+    return 0
+  fi
   local reason run snapshot
   if [ "${EVIDENCE_RETIRED:-0}" != 1 ] &&
      python3 "$D/sup/primary_evidence.py" verify "$S/evidence-$fixpr.md" "$fixpr" "$_evidence_head"; then
@@ -69,6 +76,7 @@ primary_evidence_regate() {
   python3 "$D/sup/primary_evidence.py" done "$S/evidence-$1.md" "$1" "$head" || {
     primary_evidence_collection_failed 'cannot record collection completion'; return 1;
   }
+  repair_credit_regated "$1" "$head" || return 1
   [ "$rc" != 0 ] || mark_prepared "$1"
   return 0
 }

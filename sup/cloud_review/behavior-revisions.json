@@ -1,0 +1,7 @@
+{
+  "path": "sup/cloud_review/claims.sh",
+  "historical_path": "sup/cloud_review/history/issue07-claims.sh.before",
+  "historical_sha256": "4ad61a378a36c35a25d1436a83890492e792ae4ac59f9caf6d4aa72e97b745f9",
+  "current_sha256": "439bd6cf79fa2b7f8ae9374ecc772ac597c21ca6b8631b69d82e425053d19170",
+  "reason": "Issue7 metadata review claim negotiates central repair accounting version without reserving a writer attempt; original extraction bytes retained."
+}

@@ -1,4 +1,4 @@
-trap 'capture_existing_exit; [ -z "${TASK_START_HEAD:-}" ] || [ -n "${newpr:-}${INITIAL_JOB:-}" ] || task_incident task-exited-without-pr "$TASK_START_HEAD"; task_release; pg_stop; rm -f "$S/claims/slot$SLOT" ${fixpr:+"$S/working-$fixpr"} ${adopt:+"$S/working-$adopt"} ${newpr:+"$S/working-$newpr"}; release_pr "${fixpr:-}"; release_pr "${adopt:-}"' EXIT
+trap '_repair_exit=$?; capture_existing_exit; repair_round_complete "$_repair_exit"; [ -z "${TASK_START_HEAD:-}" ] || [ -n "${newpr:-}${INITIAL_JOB:-}" ] || task_incident task-exited-without-pr "$TASK_START_HEAD"; task_release; pg_stop; rm -f "$S/claims/slot$SLOT" ${fixpr:+"$S/working-$fixpr"} ${adopt:+"$S/working-$adopt"} ${newpr:+"$S/working-$newpr"}; release_pr "${fixpr:-}"; release_pr "${adopt:-}"' EXIT
 # Highest priority: PRs sent back from the merge slot (failed checks/review/conflicts), unless escalated.
 fixpr=""; adopt=""; WRITER_RECOVERY=""; _infra_only=""; SELFTRIAGE=""
 # it only takes the supervisor priority queue (or chooses a roadmap item) and opens NEW PRs. Other slots fix.
@@ -133,7 +133,7 @@ fi
 bash "$D/sup/light-gate-sync.sh"
 # Supervisor 2026-11-08 (deep review): decide escalation right after the claim, BEFORE the expensive clone/npm/PostgreSQL setup.
 if [ -n "$fixpr" ] && [ -z "${WRITER_RECOVERY:-}" ] && [ "${EVIDENCE_RETIRED:-0}" != 1 ]; then
-  cnt=$(cat "$S/fixcount-$fixpr" 2>/dev/null || echo 0)
+  cnt=$(repair_count_current "$fixpr") || { log "PR #$fixpr: central accounting unavailable or adoption required"; exit 0; }
   _gfresh=$(find "$S" -maxdepth 1 \( -name "guidance-$fixpr.md" -o -name "guidance-used-$fixpr-*.md" \) -mmin -180 2>/dev/null | head -1)
   # Lesson 49 (ESCALATE-1647 at 17:15: evidence "3 passed, 0 failed, 1 infrastructure"): an infrastructure-only result is not a
   # PR defect and never escalates, whatever header wrote it (old rounds wrote "(checks:" for a timeout).
@@ -152,10 +152,13 @@ if [ -n "$fixpr" ] && [ -z "${WRITER_RECOVERY:-}" ] && [ "${EVIDENCE_RETIRED:-0}
   fi
   # Lesson 55 (#1681 at 19:01Z: infra-only evidence skipped the agent although an owner-approved scope guidance was waiting):
   # supervisor guidance not yet consumed by a round is work to do, so the agent runs.
-  # Lesson 143 (#1695: guidance consumed by a round on sknana stayed "unconsumed" on khalidWorks and re-armed the agent): guidance
-  # older than the latest fix round (fixcount-<pr> is rewritten every round, on the host that ran it, and synced) was already used.
-  if [ -n "$_infra_only" ] && [ -s "$S/guidance-$fixpr.md" ] && { [ ! -e "$S/fixcount-$fixpr" ] || [ "$S/guidance-$fixpr.md" -nt "$S/fixcount-$fixpr" ]; }; then  # unconsumed guidance
-    _infra_only=""; log "PR #$fixpr: infrastructure-only evidence, but newer supervisor guidance is waiting; the agent runs"
+  # Guidance consumption follows the centrally reserved content digest, never
+  # the local projection's write/replication time. It cannot extend the ceiling.
+  if [ -n "$_infra_only" ]; then
+    _guidance_pending=$(repair_guidance_pending "$fixpr") || exit 0
+    if [ "$_guidance_pending" = 1 ]; then
+      _infra_only=""; log "PR #$fixpr: infrastructure-only evidence, but new central guidance content is waiting; the agent runs"
+    fi
   fi
   # Lesson 115 (owner closed #1681 after 32 rounds / 2 days): fresh supervisor guidance kept resetting the round-3 escalation, so a PR
   # could cycle without limit. HARD OWNER CHECKPOINT: every 10 fix rounds the PR stops and asks the owner (continue / split / stop),
@@ -173,7 +176,7 @@ if [ -n "$fixpr" ] && [ -z "${WRITER_RECOVERY:-}" ] && [ "${EVIDENCE_RETIRED:-0}
   fi
   if [ -z "$_infra_only" ] && [ "$cnt" -ge "$_ceiling" ]; then  # infrastructure-only execution consumes no writer allowance
     gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
-    echo "$fixpr split-checkpoint rounds=$cnt limit=$_lim: SPLIT (owner rule lesson 132) $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
+    repair_checkpoint "$fixpr" round-limit "$S/evidence-$fixpr.md" || exit 1
     log "PR #$fixpr: $cnt fix rounds (limit $_lim); SPLIT CHECKPOINT (lessons 115/132), paused until the supervisor splits it"
     wake_sup "ckpt-$fixpr" "PR #$fixpr reached $cnt fix rounds (limit $_lim): SPLIT it now (owner rule, lesson 132; no question needed): split-$fixpr.md + slice packets, close as superseded. Evidence: baloot-state/evidence-$fixpr.md"
     exit 0

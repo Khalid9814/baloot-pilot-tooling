@@ -14,8 +14,9 @@ nochange_record_round() {
   n=$(python3 -c 'import json,sys;print(json.load(sys.stdin)["count"])' <<< "$row") || return 1
 
   if [ "$n" -ge 2 ]; then
-    echo "$pr nochange-owner $S/evidence-$pr.md" > "$S/ESCALATE-$pr"
-    log "ESCALATE $pr nochange-owner"; mirror_esc "$pr"
+    # lifecycle nochange committed this exact signature checkpoint atomically.
+    repair_checkpoint_project "$pr" "$row" || return 1
+    log "ESCALATE $pr nochange-owner"
     lifecycle ask-continue "$pr" > /dev/null || log "PR #$pr: canonical owner continue request deferred"
     gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
   fi
@@ -119,19 +120,23 @@ nochange_prelaunch() { # copied evidence + repair packet exist; 0 launch, 1 esca
     # One evidence-only re-gate is enough to determine whether the failure persists.
     # This is separate from model-round accounting: never invent a second writer run.
     if [ "$(python3 -c 'import json,sys;print(json.load(sys.stdin)["regate"])' <<< "$lifecycle_state")" = "$sig" ]; then
-      lifecycle stop "$pr" > /dev/null || return 1
-      echo "$pr nochange-owner repeated-regate $S/evidence-$pr.md" > "$S/ESCALATE-$pr"
-      mirror_esc "$pr"
-      lifecycle ask-continue "$pr" > /dev/null || log "PR #$pr: canonical owner continue request deferred"
-      gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
-      log "PR #$pr: repeated same-evidence re-gate stopped; owner disposition required"
-      return 1
+      repair_checkpoint "$pr" regate .autopilot/fix-evidence.md || return 1
+      if [ "$REPAIR_CHECKPOINT_OUTCOME" != same-authorized-checkpoint ]; then
+        lifecycle ask-continue "$pr" > /dev/null || log "PR #$pr: canonical owner continue request deferred"
+        gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+        log "PR #$pr: repeated same-evidence re-gate stopped; owner disposition required"
+        return 1
+      fi
+      # Continue through the scope checks below under the existing exact grant.
+      # This retry neither repeats the Owner question nor resets repair budgets.
+      _infra_only=""
+    else
+      lifecycle regate "$pr" "$sig" > /dev/null || return 1
+      _infra_only=1
+      log "NOCHANGE-PREVENTED reason=$reason pr=$pr"
+      log "PR #$pr: regate without agent"
+      return 2
     fi
-    lifecycle regate "$pr" "$sig" > /dev/null || return 1
-    _infra_only=1
-    log "NOCHANGE-PREVENTED reason=$reason pr=$pr"
-    log "PR #$pr: regate without agent"
-    return 2
   fi
   paths=$(python3 "$D/sup/nochange_preflight.py" scope .autopilot/fix-evidence.md --packet .autopilot/task-packet.md --guidance .autopilot/supervisor-guidance.md) || return 1
   if [ -n "$paths" ]; then

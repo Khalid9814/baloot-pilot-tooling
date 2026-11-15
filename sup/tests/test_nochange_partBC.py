@@ -69,6 +69,8 @@ class Routes(unittest.TestCase):
         marker = '# BEGIN nochange_partBC'
         self.assertTrue(marker in prep, 'missing real prep.sh BC seams')
         block = prep.split(marker, 1)[1].split('# END nochange_partBC', 1)[0]
+        block = block.replace('nochange_record_round() {', 'fixture_record_nochange() {', 1)
+        from sup.tests.repair_round_fixture import shell_initialize
         shell = '''set -uo pipefail
 W=$CASE; S=$W/state; D=$ROOT; R=owner/repo; fixpr=42; br=fix; cnt=0
 cd "$W/repo"
@@ -77,13 +79,42 @@ log() { echo "$*" >> "$W/events"; }
 mirror_esc() { :; }
 claim_fence() { return 0; }
 lease_publish() { "$@"; }
-lifecycle() { python3 "$D/sup/pr_lifecycle.py" "$S" "$2" "$1" "${3:-}"; }
 publication_gate() { return 0; } # F070/F073: shared gate dependency of self-check
 codex_run() { :; }
 # G027: only the external dependency installer is adapted, never policy helpers.
 bash() { if [ "$1" = "$D/nm-cache.sh" ]; then command bash "$CASE/tools/nm-cache.sh" "${@:2}"; else command bash "$@"; fi; }
 gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/pr-body-current.md;; *'/files?'*) echo scripts/tool.mjs;; esac; }
-''' + '\n. "$ROOT/gate.sh"\n' + block + '\n' + extra + '\n' + body
+''' + (ROOT/'sup/prep/claims.sh').read_text().replace('lifecycle() {','fixture_central_lifecycle() {',1) + '\n' + shell_initialize(42) + r'''
+lifecycle() {
+  if [ "$1" = ask-continue ]; then echo owner-request-deferred >> "$W/events"; return 0; fi
+  fixture_central_lifecycle "$@"
+}
+fixture_writer() {
+  [ -n "${REPAIR_ATTEMPT:-}" ] && return 0
+  printf 'private synthetic writer effect\n' > "$W/fixture-writer.md"
+  REPAIR_GUIDANCE_SHA=-
+  repair_writer_reserve "$PWD" "$W/fixture-writer.md"
+}
+nochange_record_round() {
+  fixture_writer || return
+  fixture_record_nochange "$@" || return
+  REPAIR_WRITER_UNCERTAIN=0 repair_round_complete 0 || return
+  unset REPAIR_ATTEMPT REPAIR_ATTEMPT_PR REPAIR_STEP
+  # A second no-change call represents a second real claimed writer, rather
+  # than replaying the first attempt's accounting receipt.
+''' + shell_initialize(42) + r'''
+}
+''' + '\n. "$ROOT/gate.sh"\n' + block + '\n' + extra + r'''
+# Adapt the external model effect only. Every copied mock still enters the
+# actual round reservation/substep boundary before that effect can occur.
+_fixture_definition=$(declare -f codex_run)
+eval "${_fixture_definition/#codex_run /fixture_model_effect }"
+codex_run() {
+  REPAIR_GUIDANCE_SHA=-
+  repair_writer_reserve "$1" "$2" || return
+  fixture_model_effect "$@"
+}
+''' + '\n' + body
         p = subprocess.run(['bash', '-c', shell], env=dict(os.environ, CASE=str(self.w), ROOT=str(ROOT)), capture_output=True, text=True, timeout=60)
         self.assertEqual(p.returncode, 0, p.stderr)
         return (self.w / 'events').read_text() if (self.w / 'events').exists() else ''

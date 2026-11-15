@@ -56,8 +56,10 @@ mirror_esc() { :; }; wake_sup() { :; }
 claim_fence() { :; }
 lease_publish() { "$@"; }
 writer_admission_before() { :; }; writer_admission_after() { :; }
-lifecycle() { python3 "$D/sup/pr_lifecycle.py" "$S" "$2" "$1" "${3:-}"; }
 '''
+        from sup.tests.repair_round_fixture import shell_initialize
+        setup += shell_initialize(42)
+        setup += (ROOT/'sup/prep/claims.sh').read_text()
         return subprocess.run(['bash', '-c', setup + extra + '\n' + code],
                               env=env, capture_output=True, text=True, timeout=25)
 

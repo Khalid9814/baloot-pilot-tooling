@@ -133,23 +133,48 @@ git(){ case "$1" in reset|commit) echo DESTRUCTIVE >> "$S/actions" ;; *) command
         self.assertFalse((self.repo/'sentinel').exists())
 
     def test_G019_live_checkpoint_allows_granted_rounds_then_stops(self):
-        self.evidence(['Continue repairs for owner/repo #7 after checkpoint=5 for 3 additional rounds?'])
+        repo='Khalid9814/baloot-platform'
+        self.evidence([f'Continue repairs for {repo} #7 after checkpoint=5 for 3 additional rounds?'])
         self.grant('continue', checkpoint=5, allowance=3)
-        self.assertEqual(self.run_grant('continue', '5').returncode, 0)
+        marker=self.root/'state/owner-continue-7'
+        record=json.loads(marker.read_text());record['repo']=repo;marker.write_text(json.dumps(record))
+        env=dict(BALOOT_OWNER_LEDGER=str(self.root/'state/ledger'),OWNER_CHAIN=str(self.root/'state/chain'))
+        self.assertEqual(self.sh(function('owner_grant')+f'\nR={repo}; owner_grant continue 7 5 5',**env).returncode,0)
         (self.root/'state/fix-round-limit').write_text('5\n')
+        (self.root/'state/fixcount-7').write_text('7\n')
+        (self.root/'state/evidence-7.md').write_text('unchanged checkpoint evidence\n')
+        (self.root/'work/checkpoint-writer.md').write_text('third authorized writer\n')
         body = section('  _lim=$(cat "$S/fix-round-limit"', '  # Lesson 91')
+        from sup.tests.repair_round_fixture import shell_initialize
+        initialize=shell_initialize(7).replace('sys.path.insert(0,sys.argv[1])',
+                                               f'sys.path.insert(0,{str(ROOT)!r})')
         for count in (7, 8):
-            (self.root/'state/fixcount-7').write_text(str(count))
-            p = self.sh(function('owner_grant')+f'\ncnt={count}; _infra_only=""\n'+body+'\necho WRITER',
-                        BALOOT_OWNER_LEDGER=str(self.root/'state/ledger'), OWNER_CHAIN=str(self.root/'state/chain'))
+            # Adopt the exact existing grant anchor at seven. The first
+            # admitted writer below creates the real eighth charged attempt.
+            code=(ROOT/'sup/prep/claims.sh').read_text()+'\n'+initialize+'\n'+function('owner_grant')
+            code+=f'\nR={repo}; cnt={count}; _infra_only=""; _evidence_head={self.head}\n'+body+'\necho WRITER\n'
+            if count==7:
+                code+='FIX_REPO="$PWD"; REPAIR_GUIDANCE_SHA=-; ISOLATION_FLOW=prep-fix\nrepair_writer_reserve "$PWD" "$W/checkpoint-writer.md" || exit 91\nREPAIR_WRITER_UNCERTAIN=0 repair_round_complete 0 || exit 92\n'
+            p=self.sh(code,**env)
+            if count==7:
+                self.assertEqual(p.returncode,0,p.stdout+p.stderr)
+                row=json.loads((self.root/'state/pr-lifecycle-7.json').read_text())
+                self.assertEqual(len(row['rounds']['attempts']),1)
+                attempt=row['rounds']['attempts'][0]
+                self.assertEqual(attempt['completion'],dict(attempt=attempt['id'],status='completed',head=self.head))
             self.assertEqual('WRITER' in p.stdout, count == 7, p.stdout+p.stderr)
+            self.assertEqual((self.root/'state/fixcount-7').read_text(),'8\n')
 
     def test_G019_actual_checkpoint_does_not_trust_numeric_markers(self):
         (self.root/'state/owner-continue-7').write_text('1000000000\n')
         (self.root/'state/fix-round-limit').write_text('5\n')
         body = section('  _oc=$(cat "$S/owner-continue-$fixpr"', '  # Lesson 91') if '  _oc=$(cat "$S/owner-continue-$fixpr"' in read_prep(PREP) else section('  _lim=$(cat "$S/fix-round-limit"', '  # Lesson 91')
-        p = self.sh(function('owner_grant')+'''
-cnt=5; _infra_only=""
+        from sup.tests.repair_round_fixture import shell_initialize
+        initialize=shell_initialize(7).replace('sys.path.insert(0,sys.argv[1])',
+                                               f'sys.path.insert(0,{str(ROOT)!r})')
+        (self.root/'state/evidence-7.md').write_text('numeric marker cannot authorize writer\n')
+        p = self.sh((ROOT/'sup/prep/claims.sh').read_text()+'\n'+initialize+'\n'+function('owner_grant')+f'''
+cnt=5; _infra_only=""; _evidence_head={self.head}
 '''+body+'\necho WRITER', BALOOT_OWNER_LEDGER=str(self.root/'state/ledger'), OWNER_CHAIN=str(self.root/'state/chain'))
         self.assertNotIn('WRITER', p.stdout)
         self.assertIn('split-checkpoint', (self.root/'state/ESCALATE-7').read_text())

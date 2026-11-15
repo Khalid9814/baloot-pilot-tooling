@@ -1,15 +1,34 @@
-# Standing guidance remains binding across rounds; deliver the complete oldest-first set to both writer and reviewer.
+# Capture exactly the guidance delivered to the writer, then bind that capture at the central RPC.
 standing_guidance() {
-  local pr="$1" dest="$2" f tmp
-  tmp=$(mktemp) || return 1
-  for f in $(ls -tr "$S"/guidance-used-"$pr"-*.md "$S/guidance-$pr.md" 2>/dev/null); do
-    [ -s "$f" ] || continue
-    printf '\n===== SUPERVISOR GUIDANCE (%s) =====\n' "$(basename "$f")" >> "$tmp"
-    cat "$f" >> "$tmp"
-  done
-  if [ ! -s "$tmp" ]; then rm -f "$tmp"; return 1; fi
-  { echo "STANDING SUPERVISOR GUIDANCE FOR THIS PR (every round, oldest first; a LATER entry overrides an EARLIER one; these rulings stay in force on every fix round until the PR merges, even when the review findings seem to ask for something else - if a finding conflicts with a ruling, follow the ruling and answer the finding with the ruling's reason)."; cat "$tmp"; } > "$dest"
-  rm -f "$tmp"
+  local pr="$1" dest="$2" identity
+  REPAIR_GUIDANCE_CAPTURE=$(mktemp "$W/.repair-guidance.XXXXXX") || return 1
+  REPAIR_GUIDANCE_SHA=invalid; REPAIR_GUIDANCE_FILE_SHA=invalid
+  REPAIR_GUIDANCE_PATH=$dest
+  identity=$(python3 - "$D/sup" "$S" "$pr" "$dest" "$REPAIR_GUIDANCE_CAPTURE" <<'PYGUIDANCE'
+import hashlib,sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+from repair_lifecycle.records import read
+state=Path(sys.argv[2]);pr=int(sys.argv[3]);dest=Path(sys.argv[4])
+active=state/f'guidance-{pr}.md';raw=read(active,1024*1024)
+parts=[]
+# Clocks order historical prose only; they neither consume guidance nor grant authority.
+for path in sorted(state.glob(f'guidance-used-{pr}-*.md'),key=lambda p:(p.stat().st_mtime_ns,p.name)):
+    value=read(path,1024*1024)
+    if value:parts.append((path.name,value))
+if raw:parts.append((active.name,raw))
+body=b''
+if parts:
+    body=b"STANDING SUPERVISOR GUIDANCE FOR THIS PR (every round, oldest first; a LATER entry overrides an EARLIER one; these rulings stay in force on every fix round until the PR merges, even when the review findings seem to ask for something else - if a finding conflicts with a ruling, follow the ruling and answer the finding with the ruling's reason).\n"
+    for name,value in parts:body+=f'\n===== SUPERVISOR GUIDANCE ({name}) =====\n'.encode()+value
+    dest.write_bytes(body)
+elif dest.exists():dest.unlink()
+Path(sys.argv[5]).write_bytes(body)
+print(hashlib.sha256(raw).hexdigest() if raw else '-',hashlib.sha256(body).hexdigest() if body else '-')
+PYGUIDANCE
+) || return 1
+  read -r REPAIR_GUIDANCE_SHA REPAIR_GUIDANCE_FILE_SHA <<< "$identity"
+  [ "$REPAIR_GUIDANCE_FILE_SHA" != - ]
 }
 nochange_job_evidence() { # Enrich merge-slot checks before classifying evidence.
   local pr=$1 ev=${2:-"$S/evidence-$1.md"} id tmp raw raw2

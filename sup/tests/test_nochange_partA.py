@@ -30,7 +30,7 @@ class FixRound(unittest.TestCase):
             (p / 'state').mkdir()
             (p / 'fix.md').write_text('prompt')
             (p / 'state/evidence-42.md').write_text('# original evidence\n')
-            (p / 'state/fixcount-42').write_text('2\n')
+            (p / 'state/fixcount-42').write_text('1\n')  # one adopted prior round plus this actual reserved writer
             for i, (out, record) in enumerate(zip(outputs, records), 1):
                 if out is not None:
                     (p / f'out{i}').write_text(out)
@@ -49,7 +49,7 @@ la_archive() { :; }
 # G017: missing admission leaves source unchanged; CHANGED models a real repair.
 nochange_has_repair() { [ "$DIRTY" = 1 ] || [ "${_verdict:-}" = CHANGED ]; }
 nochange_main_defect() { return 1; }
-git() { case "$1" in rev-parse) echo head;; status) :;; esac; }
+git() { [ "$1" != -C ] || shift 2; case "$1" in rev-parse) printf '%040d\n' 1;; status) :;; esac; }
 codex_run() {
   if [ "$ISOLATION_FLOW" = prep-library ]; then
     echo phaseA >> "$W/events"
@@ -61,13 +61,17 @@ codex_run() {
     fi
     echo unchanged > "$W/libadmit-fix.out"; return
   fi
+  REPAIR_GUIDANCE_SHA=-
+  repair_writer_reserve "$W/repo" "$2" || return
   n=$(cat "$W/n" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > "$W/n"
   CODEX_LOG_OFFSET=$(stat -c %s "$W/fix.out.log" 2>/dev/null || echo 0); CODEX_RUN_RC=0
   [ ! -f "$W/out$n" ] || cp "$W/out$n" "$W/fix.out"
   [ ! -f "$W/verdict$n" ] || cp "$W/verdict$n" .autopilot/round-verdict.json
   case ",$BANNERS," in *",$n,"*) echo 'session id: test' >> "$W/fix.out.log";; *) echo 'no session' >> "$W/fix.out.log";; esac
 }
-''' + FUNCTIONS + '\n' + FLOW + '\necho continued verdict=${_verdict:-} >> "$W/events"\n'
+''' + (ROOT/'sup/prep/claims.sh').read_text() + '\n' + FUNCTIONS + '\n' + FLOW + '\necho continued verdict=${_verdict:-} >> "$W/events"\n'
+            from sup.tests.repair_round_fixture import shell_initialize
+            script = script.replace(FLOW, shell_initialize(42) + '\n' + FLOW, 1)
             env = dict(os.environ, TMPCASE=tmp, ROOT=str(ROOT), ADMISSION=str(int(admission)), DIRTY=str(int(dirty)), BANNERS=','.join(map(str, banners if banners is not None else range(1, len(outputs)+1))))
             proc = subprocess.run(['bash', '-c', script], env=env, text=True, capture_output=True)
             self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -147,7 +151,7 @@ codex_run() {
 
     def test_unclassified_logging_uses_actual_shell(self):
         script = '''fixpr=42; cnt=2; br=branch; bodyupd=""; _verdict=""; _infra_only=""
-log() { echo "$*"; }; git() { echo head; }
+log() { echo "$*"; }; git() { printf '%040d\n' 1; }
 ''' + UNCLASSIFIED
         p = subprocess.run(['bash', '-c', script], text=True, capture_output=True)
         self.assertEqual(p.returncode, 0); self.assertIn('NOCHANGE class=UNCLASSIFIED pr=42 round=3', p.stdout)

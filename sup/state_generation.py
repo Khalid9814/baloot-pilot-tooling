@@ -22,15 +22,15 @@ from pathlib import Path
 EXCLUDED={'load-level','watchdog','.last-clean','.last-deep-clean','host-capacity','claims','priority-queue','dedicated-queue','merged','current','main-baseline.json','sknana-log.txt','gh-status.txt','sync-result.json','state-generation.json'}
 # These are observations/artifacts of this host, not shared PR records. In
 # particular isolation contains large, actively written proxy/command traces.
-EXCLUDED.update({'isolation','gh','gate-logs','git-config-guards','owner-telegram',
+EXCLUDED.update({'pr-creations','isolation','gh','gate-logs','git-config-guards','owner-telegram',
     'sknana-working.txt','sknana-working.json','host-deps-sknana.txt'})
 def two_way(name):
-    return bool(re.match(r'(evidence|last-block|fixcount)-',name) or
+    return bool(re.match(r'(evidence|last-block)-',name) or
                 re.fullmatch(r'repair-notes-[0-9]+\.md',name))
 def central_epoch(name):
     # prep.lifecycle() routes even worker operations to the central transaction.
     # Its epoch and compatibility count are replicas here, never slot output.
-    return bool(re.fullmatch(r'(?:pr-lifecycle-[0-9]+\.json|nochange-count-[0-9]+)',name))
+    return bool(re.fullmatch(r'(?:pr-lifecycle-[0-9]+\.json|nochange-count-[0-9]+|fixcount-[0-9]+)',name))
 def central_replica(name):
     # Guidance (including consumption archives) is supervisor policy. Claim's
     # fairness stamp is written by claim.sh on khalidWorks, even for worker

@@ -211,7 +211,10 @@ class InitialPublication(unittest.TestCase):
         self.values.update(W=str(self.run),SLOT='1',PLAN_NEXT='S1',TASK_BASE_BRANCH='main',TASK_WORK_BRANCH='codex/s1',TASK_LEASE_RECORD=json.dumps(self.lease))
         self.job=custody.initial_save(self.state,self.values)
         (self.repo/'x').write_text('implemented')
-        self.env=dict(os.environ,S=str(self.state),D=str(Path(__file__).resolve().parents[2]),R='fixture')
+        from sup.tests import repair_creation_fixture
+        provider_env=repair_creation_fixture.install(self.root,self.state,repo=self.repo,run=self.run)
+        self.env=dict(os.environ,S=str(self.state),D=str(Path(__file__).resolve().parents[2]),
+                      R='Khalid9814/baloot-platform',BALOOT_HOST='khalidWorks',BALOOT2_SHADOW='0',**provider_env)
         self.prelude='''
 PRIO_FILE="";PRIO_LABEL="";TASK_START_HEAD="";url="";newpr=""
 log(){ echo "$*" >&2; }; sleep(){ :; }; author_selfcheck(){ :; }; setup_tree(){ :; }
@@ -228,20 +231,20 @@ python3(){
  if [[ "$1" = */plan-bind-locks.py ]]; then echo bound > "$W/locks-bound"
  elif [[ "$1" = */ensure-plan-token.py && "${2:-}" != --agreement-dispatch ]]; then
    command python3 "$@" --plan "$S/fixture-plan.json" --state "$S" --repo "$W/repo" --completions "$S/no-completions"
+ elif [[ "$1" = */pr_lifecycle.py && "${2:-}" = --create && "$FAULT" = create ]]; then
+   command python3 "$@" > "$W/actual-create-response" || return
+   return 1 # caller loses a successful central reply; its durable receipt stays
  else command python3 "$@"; fi
 }
 git(){ if [ "$1" = fetch ]; then return 0; fi; command git "$@"; }
 gh(){
  if [ "$1" = api ]; then
    if [ -e "$W/comment" ]; then command python3 -c 'import json,sys;print(json.dumps([[dict(body=open(sys.argv[1]).read())]]))' "$W/comment"; else echo '[[]]'; fi
- elif [ "$2" = list ]; then [ ! -e "$W/created" ] || echo https://github.com/fixture/pull/7
+ elif [ "$2" = list ]; then
+   [ "$FAULT" != create ] || return 0 # force known-receipt wrapper retry; never another POST
+   [ ! -e "$W/created" ] || echo https://github.com/Khalid9814/baloot-platform/pull/7
  elif [ "$2" = create ]; then
-   [ "$FAULT" != create ] || return 1
-   local body=""; while [ "$#" -gt 0 ]; do
-     if [ "$1" = --body ]; then shift; body=$1; break; fi; shift
-   done
-   printf '%s' "$body" > "$W/remote-body"
-   touch "$W/created"; return 1 # successful create with lost response
+   command gh "$@" # production wrapper alone owns actual create
  elif [ "$2" = view ]; then
    local state=OPEN; [ "$FAULT" != closed ] || state=CLOSED
    command python3 -c 'import json,sys;from pathlib import Path;p=Path(sys.argv[3]);print(json.dumps(dict(number=7,headRefOid=sys.argv[1],headRefName="codex/s1",baseRefName="main",state=sys.argv[2],body=p.read_text() if p.exists() else "(S1) existing remote prose")))' "$(git rev-parse HEAD)" "$state" "$W/remote-body"
@@ -256,7 +259,11 @@ gh(){
  fi
 }
 '''
-        self.functions='\n'.join(function(n) for n in ('initial_pr_matches','la_publish','initial_publish'))
+        self.functions='\n'.join(function(n) for n in ('repair_create_pr','repair_creation_ready','initial_pr_matches','la_publish','initial_publish'))
+        # Keep the real release body; its task_lease transport above retains the
+        # deterministic clock and fault adapter while still invoking the CLI.
+        release=(Path(__file__).resolve().parents[2]/'sup/prep/packet-reservation.sh').read_text()
+        self.functions+='\ntask_release() {'+release.split('task_release() {',1)[1].split('\n}',1)[0]+'\n}'
 
     def git(self,*args):
         return subprocess.check_output(['git','-C',str(self.repo),*args],text=True).strip()
@@ -273,6 +280,17 @@ gh(){
         row=self.row();projection='\n'.join(k+'='+shlex.quote(v) for k,v in row['values'].items())
         return self.shell(projection+'\nINITIAL_JOB='+shlex.quote(str(self.job))+'\ninitial_publish\n',now,fault)
 
+    def adopt_existing(self):
+        from sup.tests import repair_credit_fixture
+        repair_credit_fixture.install(self.root)
+        repair_credit_fixture.adopt(self.root,0)
+        from repair_lifecycle.creation import ready
+        self.assertTrue(ready(self.state,7))
+
+    def test_actual_parent_creation_then_first_repair_uses_fresh_accounting(self):
+        from sup.tests.repair_creation_fixture import parent_first_repair
+        parent_first_repair(self)
+
     def test_prep_publication_failure_restart_and_lost_response(self):
         # Every external failure uses the full production publisher and CLI.
         for fault in ('gate','push','create'):
@@ -282,6 +300,10 @@ gh(){
                 self.assertIn(fault.split('-')[0],row['last_error'].lower())
                 custody.update(self.state,'S1',self.lease['generation'],phase='bound',pr=7)
                 self.assertTrue(custody.protects(self.state,self.run))
+                if fault!='create':
+                    # The earlier failed gate/push created no PR; resume the
+                    # retained task's real unbound custody before actual create.
+                    custody.update(self.state,'S1',self.lease['generation'],phase='branching',pr=None)
                 result=self.publish(1061);self.assertEqual(result.returncode,0,result.stdout+result.stderr)
                 self.assertEqual(self.row()['status'],'bound');self.assertTrue((self.run/'locks-bound').exists())
                 from plan_next_parts import pr_binding
@@ -296,6 +318,7 @@ gh(){
 
     def test_existing_remote_missing_provenance_is_repaired_without_local_prose(self):
         from plan_next_parts import pr_binding
+        self.adopt_existing()
         (self.run/'created').touch()
         remote='(S1) remote author changed this prose.\n'
         (self.run/'remote-body').write_text(remote)
@@ -310,6 +333,7 @@ gh(){
 
     def test_existing_remote_wrong_task_block_is_not_overwritten_or_bound(self):
         from plan_next_parts import pr_binding
+        self.adopt_existing()
         (self.run/'created').touch()
         remote='(S1) original remote prose\n'+pr_binding.provenance({**self.admitted,'slice_id':'S2'})
         (self.run/'remote-body').write_text(remote)

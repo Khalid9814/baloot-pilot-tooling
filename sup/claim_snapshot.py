@@ -25,7 +25,7 @@ def digest(raw):return hashlib.sha256(raw).hexdigest()
 def member(state,name,pr):
     allowed={f'evidence-{pr}.md',f'evidence-{pr}.md.identity.json',f'pending-squash-{pr}.json',
              f'pending-squash-{pr}.bundle',f'guidance-{pr}.md',f'repair-notes-{pr}.md',f'owner-continue-{pr}',
-             f'fixcount-{pr}',f'github-ci-only-{pr}','fix-round-limit',f'ESCALATE-{pr}'}
+             f'fixcount-{pr}',f'pr-lifecycle-{pr}.json',f'github-ci-only-{pr}','fix-round-limit',f'ESCALATE-{pr}'}
     if name not in allowed and not re.fullmatch(r'guidance-used-'+re.escape(pr)+r'-[^/]+\.md',name):
         raise ValueError('invalid snapshot state path')
     path=state/name

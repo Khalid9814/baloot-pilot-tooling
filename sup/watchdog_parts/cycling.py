@@ -8,6 +8,8 @@ def cycling_detector(_module_context, /):
         if m:
             rounds[m.group(1)].append(t)
     for name in _module_context['os'].listdir(_module_context['S']):
+        lifecycle_match=_module_context['re'].fullmatch(r'pr-lifecycle-(\d+)\.json',name)
+        if lifecycle_match:rounds.setdefault(lifecycle_match[1],[])
         match = _module_context['re'].fullmatch(r'ESCALATE-(\d+)', name)
         if match and 'split-checkpoint' in _module_context['Path'](_module_context['S'], name).read_text():
             rounds.setdefault(match[1], [])
@@ -19,7 +21,13 @@ def cycling_detector(_module_context, /):
         except Exception:
             lim = 5
         escalation = _module_context['Path'](_module_context['S'], f'ESCALATE-{pr}')
-        split_checkpoint = escalation.is_file() and 'split-checkpoint' in escalation.read_text()
+        try:
+            from repair_lifecycle.view import describe
+            accounting=describe(_module_context['S'],pr)
+        except (OSError,ValueError,TypeError):
+            _module_context['alerts'][f"cycling-{pr}"]=("CRIT",f"PR #{pr}: authoritative repair accounting unavailable")
+            continue
+        split_checkpoint = accounting['split'] or (escalation.is_file() and 'split-checkpoint' in escalation.read_text())
         if n24 < max(3, lim - 2) and not split_checkpoint:
             continue
         state = _module_context['sh'](f"cd /home/khalid/work/baloot-platform && gh pr view {pr} -R Khalid9814/baloot-platform --json state --jq .state 2>/dev/null")
@@ -28,9 +36,11 @@ def cycling_detector(_module_context, /):
         rev = sum(1 for t, msg in _module_context['events'] if _module_context['mins'](t) <= 24 * 60 and (_module_context['re'].match(rf"AUTOREVIEW #{pr} \w+ CHANGES", msg) or _module_context['re'].search(rf"PR #{pr} sent back for fixing \(review\)", msg) or _module_context['re'].search(rf"PR #{pr} pre-review blocked", msg)))  # lesson 64: pre-review BLOCK is a review cycle
         nochg = sum(1 for t, msg in _module_context['events'] if _module_context['mins'](t) <= 24 * 60 and _module_context['re'].search(rf"PR #{pr} fix round \d+ produced no change", msg))
         try:
-            fc = int(open(_module_context['os'].path.join(_module_context['S'], f"fixcount-{pr}")).read().strip() or 0)
-        except Exception:
-            fc = 0
+            from repair_lifecycle.rounds import current as repair_count
+            fc = repair_count(_module_context['S'],pr)
+        except (OSError,ValueError,TypeError):
+            _module_context['alerts'][f"cycling-{pr}"] = ("CRIT", f"PR #{pr}: authoritative repair accounting unavailable")
+            continue
         try:
             from continuation_record import checkpoint as continuation_checkpoint
             oc = continuation_checkpoint(_module_context['S'],pr)
@@ -39,7 +49,9 @@ def cycling_detector(_module_context, /):
             _esc = open(_module_context['os'].path.join(_module_context['S'], f"ESCALATE-{pr}")).read()
         except Exception:
             _esc = ""
-        sev = "CRIT" if "split-checkpoint" in _esc else "WARN"
+        sev = "CRIT" if split_checkpoint else "WARN"
+        spent=accounting["spent_since_grant"]
+        if spent is None:spent=max(0,fc-oc)
         _module_context['incidents'][f'cycling-{pr}']=dict(round=fc,owner_continue=oc,limit=lim,checkpoint=_esc)
-        _module_context['alerts'][f"cycling-{pr}"] = (sev, f"PR #{pr}: rounds {fc - oc}/{lim} since last owner decision; {n24} fix rounds in 24h ({rev} after independent-review CHANGES, {nochg} with no change, rest gate/env; {infra} infra-only re-runs not counted); "
+        _module_context['alerts'][f"cycling-{pr}"] = (sev, f"PR #{pr}: rounds {spent}/{lim} since last owner decision; {n24} fix rounds in 24h ({rev} after independent-review CHANGES, {nochg} with no change, rest gate/env; {infra} infra-only re-runs not counted); "
                                    + (f"limit {lim} reached: SPLIT per owner rule (lesson 132)" if sev == "CRIT" else "mostly gate/env/no-change: find the shared root cause"))

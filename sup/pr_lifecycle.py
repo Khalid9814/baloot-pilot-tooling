@@ -11,6 +11,8 @@ import fcntl,json,math,os,re,sys,tempfile,time,uuid
 from pathlib import Path
 
 def save(path,value,*,text=False,durable=False):
+    if path.name.startswith('pr-lifecycle-') and len(json.dumps(value).encode())>4*1024*1024:
+        raise ValueError('repair lifecycle retention limit reached; preserve history')
     fd,tmp=tempfile.mkstemp(dir=path.parent,prefix='.'+path.name)
     try:
         with os.fdopen(fd,'w') as stream:
@@ -29,7 +31,9 @@ def save(path,value,*,text=False,durable=False):
 def load(state,pr):
     path=Path(state)/f'pr-lifecycle-{pr}.json'
     if path.is_symlink():raise ValueError('symlink lifecycle')
-    row=json.loads(path.read_text()) if path.exists() else dict(epoch=0,count=0,signature='',regate='',stopped=False,grant='')
+    from repair_lifecycle.records import read
+    raw=read(path)
+    row=json.loads(raw) if raw is not None else dict(epoch=0,count=0,signature='',regate='',stopped=False,grant='')
     if not path.exists():
         legacy=Path(state)/f'nochange-count-{pr}'
         if legacy.is_file() and not legacy.is_symlink():row['count']=int(legacy.read_text())
@@ -52,18 +56,24 @@ def verified_continuation_locked(state,pr,row):
     if not path.is_file() or path.is_symlink():return None
     try:
         from owner_continuation import verify_grant
-        current=int((Path(state)/f'fixcount-{pr}').read_text())
+        from repair_lifecycle.rounds import current as repair_count
+        from repair_lifecycle.checkpoints import question_checkpoint
+        current=repair_count(state,pr,row)
         limit_path=Path(state)/'fix-round-limit';limit=int(limit_path.read_text()) if limit_path.exists() else 5
         identity,ceiling=verify_grant(state,pr,current,limit,row.get('incident_sha256',''))
         grant=json.loads(path.read_text());checkpoint=grant['checkpoint']
         if identity==row['grant']:return row
-        if checkpoint!=current:return None
+        if checkpoint!=question_checkpoint(state,pr,row):return None
         return apply_locked(state,pr,'continue',grant=identity)
     except (OSError,ValueError,KeyError,TypeError):return None
 def new_stop_incident(row):
     incident=row.pop('incident_sha256',None)
     if incident:
         row.setdefault('incident_history',[]).append(dict(epoch=max(0,row['epoch']-1),incident_sha256=incident))
+def continuation_target(row,grant):
+    target=dict(row,epoch=row['epoch']+1,count=0,signature='',regate='',stopped=False,grant=grant)
+    if row.get('checkpoint'):target['grant_checkpoint']=row['checkpoint']
+    return target
 def apply_locked(state,pr,op,**args):
     state=Path(state);row=load(state,pr);was_stopped=row['stopped']
     intent=state/f'.owner-consume-{pr}.json'
@@ -79,18 +89,53 @@ def apply_locked(state,pr,op,**args):
         directory=state/f'claimlock-{pr}'
         if ((directory/'holder').read_text().strip()!=f"{lease['host']} {lease['pid']}" or
             (directory/'generation').read_text().strip()!=lease['generation']):raise ValueError('stale central repair lease')
+    from repair_lifecycle.api import OPS, dispatch, request
+    if op in OPS:
+        row,result=dispatch(state,pr,row,op,request(args.get('signature','')),lease,
+                            head_observation=args.get('_head_observation'))
+        if op!='round-view':
+            save(state/f'pr-lifecycle-{pr}.json',row,durable=True)
+        if 'checkpoint' in result:
+            from repair_lifecycle.checkpoints import materialize
+            materialize(state,pr,row)
+        if 'rounds' in row and op!='round-view':
+            from repair_lifecycle.rounds import count as repair_count
+            save(state/f'fixcount-{pr}',str(repair_count(row))+'\n',text=True,durable=True)
+        if result.get('blocked'):raise ValueError(result['blocked'])
+        return dict(row,round_receipt=result)
     if op=='check':
+        if lease is not None and 'rounds' in row:
+            from repair_lifecycle.records import repair_protocol
+            repair_protocol(state,pr,lease)
+        if lease is not None:
+            from repair_lifecycle.records import read
+            if read(state/f'claimlock-{pr}'/'purpose',128,missing=b'repair\n')!=b'repair\n':
+                raise ValueError('maintenance claim cannot publish or run a repair')
+        from repair_lifecycle.checkpoints import supersede_open_policy
+        if supersede_open_policy(state,pr,row):
+            save(state/f'pr-lifecycle-{pr}.json',row,durable=True)
         if row['stopped'] or row['grant']:
             resumed=verified_continuation_locked(state,pr,row)
             if resumed is not None:row=resumed
             elif row['grant']:
                 row['stopped']=True
-                if not was_stopped:new_stop_incident(row)
+                if not was_stopped and not row.get('checkpoint'):new_stop_incident(row)
                 save(state/f'pr-lifecycle-{pr}.json',row)
         if row['stopped']:raise ValueError('owner disposition required for this no-change repair epoch')
     elif op=='signature':row['signature']=args.get('signature','')
     elif op=='nochange':
+        if 'rounds' in row:
+            from repair_lifecycle.rounds import active
+            from repair_lifecycle.records import lease_identity
+            attempt=active(row,lease_identity(state,pr,lease))
+            if attempt is None or not attempt['steps']:raise ValueError('no substantive writer attempt to record')
+            observed=row.setdefault('nochange_attempts',[])
+            if attempt['id'] in observed:return row
+            observed.append(attempt['id'])
         row['count']+=1;row['signature']=args.get('signature','');row['stopped']|=row['count']>=2
+        if row['stopped'] and 'rounds' in row:
+            from repair_lifecycle.checkpoints import stop
+            stop(state,pr,row,'nochange',row['signature'])
     elif op=='regate':
         sig=args.get('signature','')
         if not sig:raise ValueError('regate signature required')
@@ -101,13 +146,19 @@ def apply_locked(state,pr,op,**args):
         grant=args.get('grant','')
         if len(grant)!=64 or any(c not in '0123456789abcdef' for c in grant):raise ValueError('verified owner grant digest required')
         if grant!=row['grant']:
-            row.update(epoch=row['epoch']+1,count=0,signature='',regate='',stopped=False,grant=grant)
+            if durable:
+                if row not in (pending['old'],pending['target']):raise ValueError('owner consumption row changed')
+                row=dict(pending['target'])
+            else:row=continuation_target(row,grant)
     elif op!='state':raise ValueError('invalid lifecycle operation')
     if op not in ('check','state'):
-        if row['stopped'] and not was_stopped:
+        if row['stopped'] and not was_stopped and not row.get('checkpoint'):
             # Keep the consumed incident through release; a new stop gets a new identity.
             new_stop_incident(row)
-        save(state/f'pr-lifecycle-{pr}.json',row,durable=durable)
+        save(state/f'pr-lifecycle-{pr}.json',row,durable=durable or bool(row.get('checkpoint')))
+        if row.get('checkpoint'):
+            from repair_lifecycle.checkpoints import materialize
+            materialize(state,pr,row)
         # Derived compatibility view, written only by the authoritative transaction.
         if op in ('nochange','continue'):
             save(state/f'nochange-count-{pr}',str(row['count'])+'\n',text=True,durable=durable)
@@ -168,6 +219,10 @@ def finish_release_locked(state,pr,record):
 
 def transact(state,pr,op,**args):
     state=Path(state)
+    args.pop('_head_observation',None)  # No caller-provided observation crosses the RPC boundary.
+    if op=='round-regated':
+        from repair_lifecycle.regate import observe
+        args['_head_observation']=observe(pr)  # Network is outside the shared claim mutex.
     with (state/'.claimlock.mutex').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX);return apply_locked(state,pr,op,**args)
 def remote_dead(snapshot,saved,now=None):
@@ -207,6 +262,19 @@ def publication_retired(state,pr):
     except (OSError,ValueError,KeyError,TypeError):return False
 if __name__=='__main__':
     try:
+        if sys.argv[1:2]==['--create']:
+            from repair_lifecycle.creation import create
+            raw=sys.stdin.buffer.read(256*1024+1)
+            if len(raw)>256*1024:raise ValueError('bounded creation request required')
+            print(create(sys.argv[2],json.loads(raw))['url']);sys.exit(0)
+        if sys.argv[1:2]==['--repair-ready']:
+            from repair_lifecycle.creation import ready
+            if not ready(sys.argv[2],int(sys.argv[3])):raise ValueError('repair accounting requires exact creation receipt or reviewed legacy adoption')
+            sys.exit(0)
+        if sys.argv[1:2]==['--maintenance']:
+            from repair_lifecycle.maintenance import perform
+            _,state,pr,kind,proof,digest=sys.argv[1:]
+            print(json.dumps(perform(state,int(pr),kind,proof,digest)));sys.exit(0)
         state,pr,op,*rest=sys.argv[1:];kwargs={}
         if rest:kwargs['signature']=rest[0]
         if len(rest)>=4:kwargs['lease']=dict(host=rest[1],pid=int(rest[2]),generation=rest[3])

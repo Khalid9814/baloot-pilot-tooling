@@ -129,11 +129,19 @@ class SyncStateMethods:
     def test_two_way_evidence_conflicts_preserve_both(self):
         # Every ambiguous two-way record fails closed per PR, while unrelated
         # state continues through the same exchange.
-        for name in ('last-block-7', 'fixcount-7'):
+        for name in ('last-block-7',):
             local, central = self._test_api.record({name: b'worker'}), self._test_api.record({name: b'central'})
             self.assertIn(name, self._test_api.exchange(local, central)['pull']['record_conflicts'])
             previous = {name: central['files'][name]['sha256']}
             self.assertEqual(self._test_api.exchange(local, central, previous)['push']['files'], local['files'])
+        # Repair charges are central authority, including on first exchange and
+        # when the worker claims a formerly matching baseline; never two-way.
+        local, central = self._test_api.record({'fixcount-7': b'0'}), self._test_api.record({'fixcount-7': b'5'})
+        for previous in (None, {'fixcount-7': central['files']['fixcount-7']['sha256']}):
+            repair = self._test_api.exchange(local, central, previous)
+            self.assertEqual(repair['pull']['files'], central['files'])
+            self.assertNotIn('fixcount-7', repair['push']['files'])
+            self.assertNotIn('fixcount-7', repair['pull']['record_conflicts'])
         local, central = self._test_api.record({'evidence-7.md': b'worker'}), self._test_api.record({'evidence-7.md': b'central'})
         result = self._test_api.exchange(local, central)
         self.assertIsNone(result['pull']['evidence_conflicts']['7']['winner'])

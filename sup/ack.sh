@@ -20,7 +20,13 @@ case "$key" in cycling-*)
   _pr=${key#cycling-}
   if grep -E "CRIT cycling-$_pr .*SPLIT" "$S/ALERTS.log" 2>/dev/null | tail -1 | grep -q .; then
     checkpoint="$S/ESCALATE-$_pr"
-    count=$(cat "$S/fixcount-$_pr" 2>/dev/null || true)
+    count=$(python3 - "$S" "$_pr" "${S%/baloot-state}/sup" <<'REPAIR_ACK_COUNT'
+import sys
+sys.path.insert(0,sys.argv[3])
+from repair_lifecycle.rounds import current
+print(current(sys.argv[1],int(sys.argv[2])))
+REPAIR_ACK_COUNT
+) || exit 3
     resolved=0
     if python3 - "$S" "$_pr" "${S%/baloot-state}/sup" <<'VERIFY_GRANT'
 import sys
@@ -29,7 +35,8 @@ from owner_continuation import verify_grant
 from pr_lifecycle import load
 from pathlib import Path
 state=Path(sys.argv[1]);pr=int(sys.argv[2]);row=load(state,pr)
-verify_grant(state,pr,int((state/f'fixcount-{pr}').read_text()),int((state/'fix-round-limit').read_text()) if (state/'fix-round-limit').exists() else 5,row.get('incident_sha256',''))
+from repair_lifecycle.rounds import current
+verify_grant(state,pr,current(state,pr,row),int((state/'fix-round-limit').read_text()) if (state/'fix-round-limit').exists() else 5,row.get('incident_sha256',''))
 VERIFY_GRANT
     then resolved=1; fi
     # Split plans are incident records too. A leftover plan from a previous

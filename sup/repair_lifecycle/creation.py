@@ -1,0 +1,155 @@
+"""Fresh creation owns POST provenance; missing responses never authorize zero."""
+import fcntl
+import os
+from pathlib import Path
+import re
+import subprocess
+import stat
+from time import monotonic as _monotonic
+from contextlib import contextmanager
+from . import creation_records as records
+from . import creation_transport as transport
+from .creation_ready import fresh, ready, receipt
+from .records import digest
+from .rounds import count
+
+__all__ = ('create', 'ready')
+
+
+@contextmanager
+def locked(state):
+    path = Path(state) / '.claimlock.mutex'
+    if path.is_symlink(): raise ValueError('symlink creation claim mutex')
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd);raise ValueError('regular creation claim mutex required')
+    with os.fdopen(fd, 'a') as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX)
+        yield
+
+
+def same(path, row):
+    current = records.load(path)
+    if current != row: raise ValueError('creation intent changed; existing custody retained')
+    return current
+
+
+def answer(row):
+    return dict(number=row['command_receipt']['number'], url=row['command_receipt']['url'],
+                creation_receipt=row['creation_receipt'])
+
+
+def recover(state, path, row):
+    """Recover only our committed lifecycle; never reset later attempts."""
+    from .records import read
+    pr = transport.verify(row)
+    raw = read(Path(state) / f'pr-lifecycle-{pr}.json')
+    if raw is None: return None
+    import json
+    value = json.loads(raw)
+    if not fresh(state, pr, value): raise ValueError('existing repair lifecycle requires reviewed adoption')
+    adoption = value['rounds']['adoption']
+    if adoption['creation_receipt'] != row['creation_receipt']:
+        raise ValueError('another creation receipt owns this lifecycle')
+    from pr_lifecycle import save
+    save(Path(state) / f'fixcount-{pr}', str(count(value)) + '\n', text=True, durable=True)
+    row = dict(row, phase='completed'); records.save(path, row)
+    return answer(row)
+
+
+def acquired(state, req, pr):
+    sup = Path(__file__).resolve().parents[1]
+    argv = ['bash', str(sup / 'claim.sh'), 'claim-repair-v1', str(pr), req['host'], str(req['pid'])]
+    if req['host'] == 'sknana': argv += [req['boot'], str(req['created'])]
+    result = subprocess.run(argv, env=dict(os.environ, BALOOT_STATE=str(state)),
+                            capture_output=True, text=True, timeout=40)
+    if result.returncode or not re.fullmatch('[0-9a-f]{32}', result.stdout.strip()):
+        raise ValueError('actual fresh PR claim unavailable; creation receipt retained')
+    return dict(host=req['host'], pid=req['pid'], generation=result.stdout.strip())
+
+
+def released(state, pr, claim):
+    sup = Path(__file__).resolve().parents[1]
+    result = subprocess.run(['bash', str(sup / 'claim.sh'), 'release', str(pr), claim['host'],
+                             str(claim['pid']), claim['generation']],
+                            env=dict(os.environ, BALOOT_STATE=str(state)), capture_output=True,
+                            text=True, timeout=40)
+    if result.returncode: raise ValueError('fresh PR claim release unresolved; retain custody')
+
+
+def create(state, value):
+    """Trusted central host wrapper; no network while the claim mutex is held."""
+    if os.environ.get('BALOOT2_SHADOW','1')!='0':
+        raise ValueError('fresh creation disabled in preview; explicit live-write opt-in required')
+    if os.environ.get('BALOOT_HOST', 'khalidWorks') != 'khalidWorks':
+        raise ValueError('fresh creation requires the trusted central host CLI')
+    req = records.request(value); state = Path(state)
+    with locked(state):
+        path = records.path(state, req, create=True); row = records.load(path)
+        if row is None:
+            identity = records.lease(state, req)
+            row = dict(schema='repair-creation/v1', request=req, request_sha256=digest(req),
+                       lease=identity, phase='sending')
+            records.save(path, row); send = True
+        else:
+            records.validate(row, req)
+            pr = transport.created(row) if row['phase']!='sending' else None
+            if records.lease(state, req, pr=pr) != row.get('lease'):
+                raise ValueError('current task generation differs from creation custody')
+            if row['phase'] == 'sending':
+                raise ValueError('creation outcome unproved; explicit reviewed adoption required')
+            if row['phase'] in ('verified', 'completed'):
+                if row.get('creation_receipt') != receipt(row): raise ValueError('creation receipt changed')
+                result = recover(state, path, row)
+                if result is not None: return result
+                if row['phase'] == 'completed':
+                    raise ValueError('completed creation lost its lifecycle; reviewed adoption required')
+            send = False
+    if send:
+        command = transport.create(state, req)
+        with locked(state):
+            same(path, row)
+            row = dict(row, command_receipt=command, phase='created'); records.save(path, row)
+    if row['phase'] == 'created':
+        # Retry only this read after a known successful create; never POST again.
+        observation = transport.observe(req, transport.created(row),state)
+        with locked(state):
+            same(path, row)
+            row = dict(row, provider_receipt=observation, phase='verified')
+            row['creation_receipt'] = receipt(row); records.save(path, row)
+    pr = transport.verify(row)
+    with locked(state):
+        same(path, row)
+        if records.lease(state, req, pr=pr) != row['lease']:
+            raise ValueError('task changed after actual creation; reviewed adoption required')
+        result = recover(state, path, row)
+        if result is not None: return result
+        records.history(state, pr)
+    claim = acquired(state, req, pr)
+    try:
+        # The claim fences local writers. Re-observe remote identity after
+        # acquiring it, outside the mutex, before granting a fresh zero.
+        final_observation=transport.observe(req,pr,state)
+        final_observed_at=_monotonic() # Local code-owned clock, never provider/caller JSON.
+        def require_fresh_observation():
+            if not 0<=_monotonic()-final_observed_at<=2:
+                raise ValueError('final PR identity observation expired; creation receipt retained')
+        with locked(state):
+            require_fresh_observation()
+            same(path, row)
+            if records.lease(state, req, pr=pr) != row['lease']:
+                raise ValueError('task changed before fresh accounting initialization')
+            row=dict(row,provider_receipt=final_observation)
+            row['creation_receipt']=receipt(row)
+            require_fresh_observation()
+            records.save(path,row)
+            require_fresh_observation()
+            records.initialize(state, pr, row, claim)
+            from pr_lifecycle import save
+            require_fresh_observation()
+            save(state / f'fixcount-{pr}', '0\n', text=True, durable=True)
+            require_fresh_observation()
+            row = dict(row, phase='completed'); records.save(path, row)
+        return answer(row)
+    finally:
+        released(state, pr, claim)

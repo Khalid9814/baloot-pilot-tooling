@@ -91,5 +91,32 @@
     "original_sha256": "478226d1bdb59136792225e77478032adfaaf660dc38c84097c05418881c4a8f",
     "adapted_sha256": "1f04e6bd808c5136b7f9e75bbe6469f9fd77b7a28c19472d535ef30d6d8e97fe",
     "reason": "Select exact-digest supervisor-reconciled partitions from one active measurement wrapper; preserve original current-parent, union, all-field and dual-assent receipt checks. Pending records grant no authority; actual canonical/full-proof reconstruction remains required."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/continuation.py",
+    "name": "continue_release_binding",
+    "original_sha256": "64d80ea5d37fc353fa6b8f9c51efbf2a76f806e748dbdd7ab38ef248c8274d7f",
+    "adapted_sha256": "68e1e009ce27e1ede31b831dda09160b7bae5b0fcf528ec3a6aa843e1fdf161d",
+    "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/continuation.py",
+    "name": "consume_continue",
+    "original_sha256": "3a890457ed469d745fca7e5b9c9c90aa299c83734a8c3c21d0600df128eee8eb",
+    "adapted_sha256": "e05b51da93cd7c7b38eda150283619271b61388793c8c5d359dce6436a80bd76",
+    "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only."
+  },
+  {
+    "entry": "sup/tests/test_fix4_a_sync.py",
+    "class_name": "StateSync",
+    "module": "sup/tests/support/remaining/sync_state.py",
+    "name": "test_two_way_evidence_conflicts_preserve_both",
+    "original_sha256": "3f4d8a3b1a1e39be66af32a1915ff88e433bb25437c1235d7d8121e246ca4db3",
+    "adapted_sha256": "ba46f105d2583bc7c11dc1e9835cb30c609439723475cf48200132f5a98705e6",
+    "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only."
   }
 ]

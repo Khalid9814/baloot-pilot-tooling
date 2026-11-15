@@ -15,6 +15,18 @@ ENTRY = ROOT/'baloot-autoreview-cloud.sh'
 MODULES = ('candidates', 'claims', 'publication', 'followups', 'collect-results', 'dispatch')
 
 
+def historical_member(path):
+    revision=json.loads((DOMAIN/'behavior-revisions.json').read_bytes())
+    if path==revision['path']:
+        old=(ROOT/revision['historical_path']).read_bytes()
+        if hashlib.sha256(old).hexdigest()!=revision['historical_sha256']:
+            raise ValueError('historical cloud claim bytes differ')
+        if hashlib.sha256((ROOT/path).read_bytes()).hexdigest()!=revision['current_sha256']:
+            raise ValueError('current cloud claim behavior bytes differ')
+        return old
+    return (ROOT/path).read_bytes()
+
+
 def assertion_inventory(data):
     tree = ast.parse(data)
     tests = sorted(node.name for node in ast.walk(tree)
@@ -38,7 +50,7 @@ class Extraction(unittest.TestCase):
             a, b = row['destination']
             self.assertEqual(start, offset)
             self.assertGreater(end, start)
-            member = (ROOT/row['path']).read_bytes()
+            member = historical_member(row['path'])
             if row['path'] != 'baloot-autoreview-cloud.sh':
                 self.assertEqual([a, b], [0, len(member)], 'unaccounted module bytes')
             data = member[a:b]
@@ -106,7 +118,7 @@ class Extraction(unittest.TestCase):
         data = ENTRY.read_bytes()[slice(*retained['destination'])]
         begin = data.index(b'log(){'); end = data.index(b'SHADOW_LOG=')
         after = b'\n'.join([(DOMAIN/'candidates.sh').read_bytes(), data[begin:end],
-                             *( (DOMAIN/(name+'.sh')).read_bytes()
+                             *( historical_member('sup/cloud_review/'+name+'.sh')
                                 for name in ('claims', 'publication', 'followups'))])
         with tempfile.TemporaryDirectory() as tmp:
             outputs = []
@@ -119,6 +131,12 @@ class Extraction(unittest.TestCase):
                 outputs.append(result.stdout)
             self.assertEqual(outputs[0], outputs[1])
             self.assertIn(b'publish_followups ()', outputs[0])
+
+    def test_current_claim_protocol_revision_preserves_original_extraction(self):
+        original=historical_member('sup/cloud_review/claims.sh')
+        current=(DOMAIN/'claims.sh').read_bytes()
+        self.assertEqual(original.replace(b'claim.sh" claim ',b'claim.sh" claim-repair-v1 '),current)
+        self.assertNotEqual(original,current)
 
     def test_existing_test_ids_and_assertions_preserved(self):
         expected = json.loads((DOMAIN/'follow-tests.json').read_text())

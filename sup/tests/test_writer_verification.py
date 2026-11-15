@@ -46,7 +46,24 @@ class WriterVerification(Prep):
             'writer_verification_candidates', 'writer_verification_restore', 'task_incident'))
 
     def run_round(self, mode='pass', check_rc='0', before='', after='', route=False):
-        body = self.helpers()+r'''
+        # The retained source repair was produced by a real leased writer.
+        # Direct verifier fixtures already include that writer in their total
+        # of two; the dispatch fixture starts with two prior rounds and reaches
+        # three. Deterministic restore never reserves another writer.
+        from sup.tests.repair_round_fixture import shell_initialize
+        if not hasattr(self, '_fixture_writer_heads'):
+            self._fixture_writer_heads=set()
+            (self.root/'state/fixcount-7').write_text('2\n' if route else '1\n')
+        initialize=shell_initialize(7).replace('sys.path.insert(0,sys.argv[1])',
+                                               f'sys.path.insert(0,{str(ROOT)!r})')
+        setup=(ROOT/'sup/prep/claims.sh').read_text()+'\n'+initialize
+        head=self.git('rev-parse','HEAD')
+        if 'writer_verification_restore' not in before and head not in self._fixture_writer_heads:
+            (self.root/'work/fixture-writer.md').write_text('actual private writer reservation\n')
+            setup+='\nREPAIR_GUIDANCE_SHA=-; ISOLATION_FLOW=prep-fix\nrepair_writer_reserve "$PWD" "$W/fixture-writer.md" || exit 91\nREPAIR_WRITER_UNCERTAIN=0 repair_round_complete 0 || exit 92\n'
+            self._fixture_writer_heads.add(head)
+        body = setup+'\n'+self.helpers()+r'''
+
 FIX_START_HEAD=BASE; BALOOT_HOST=khalidWorks; cnt=$(cat "$S/fixcount-$fixpr")
 claim_fence(){ :; }
 setup_tree(){ :; }

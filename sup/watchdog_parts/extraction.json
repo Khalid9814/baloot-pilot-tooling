@@ -83,7 +83,9 @@
       "original_sha256": "5601b6180ff9ec423fc517a8f4959cdf526fcd04e174b9189853a7be90cbb30b",
       "header": "def cycling_detector():\n",
       "body_sha256": "008d359e6fd8547b96cdc744f09f5ceaa2209baffa7e01e1ef980196a0c3decd",
-      "signature": "arguments(posonlyargs=[], args=[], kwonlyargs=[], kw_defaults=[], defaults=[])"
+      "signature": "arguments(posonlyargs=[], args=[], kwonlyargs=[], kw_defaults=[], defaults=[])",
+      "behavior_body_sha256": "6791dece9eba84882b20664b666df1d4ee81eeee060fb9abd703ac9114849d56",
+      "behavior_reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only."
     }
   ],
   "entry_revision_from_sha256": "76bbd754de248f0e7c67b21fb7b1e9d59678fd1c815646529be5e4d64f579cfa",

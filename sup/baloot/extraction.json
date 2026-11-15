@@ -164,12 +164,17 @@
       "hex": "0a"
     }
   ],
-  "entry_sha256": "860b1b5c270117048c4fd802f2967b8eb5b4b4abd313de447c99ae323cb6db2c",
-  "closure_sha256": "7cd832323649850c835adaa7b58aa8c958f05215f985bfcffb77b888bd5b7506",
+  "entry_sha256": "f59684a07437fbaf4e6370e586af3fcac12f5cb89d3f5496e801a4d875defa00",
+  "closure_sha256": "e7434ec23680ecfaf8c2ce0cd41ef7679e6fe88043cd092e45d401853a1e3f27",
   "behavior_revision": {
     "path": "sup/baloot/mutation-revision.json",
     "sha256": "bbd23d31fa5bedffecf8168cc1be5c7338389fe20dedce780a20ea33ad7a1dd2",
     "previous_entry_sha256": "e032e7f5c4e64a3ef7d1dc98b52f610293ec400dc5c8e83505ae110bd003934d",
     "previous_closure_sha256": "de185e23c2a3c43d4a64d4c0ab906a41c35dd244f6b49eb2b717f9ddabcba81f"
+  },
+  "repair_dependency_revision": {
+    "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only.",
+    "previous_entry_sha256": "860b1b5c270117048c4fd802f2967b8eb5b4b4abd313de447c99ae323cb6db2c",
+    "previous_closure_sha256": "7cd832323649850c835adaa7b58aa8c958f05215f985bfcffb77b888bd5b7506"
   }
 }

@@ -40,6 +40,9 @@ def install(plan, slice_, record, provider, replace_digest=None):
             old = path.read_bytes()
             if old == raw: return
             if sha(old) != replace_digest: raise ValueError('replacement requires exact prior scope record digest')
+        from .partitions import stage
+        pending=stage(current,slice_,record,replace_digest)
+        if pending:return pending
         atomic(path, raw)
 
 
@@ -136,10 +139,11 @@ def produce(plan, slice_, provider, base, invoke, *, retry=False):
             if negative_review(review):
                 raise SemanticRefusal('scope semantic review refusal retained: '+reviews[-1]['evidence_url'],reviews[-1])
         record = dict(proposal=proposal, reviews=reviews)
-        install(plan, slice_, record, provider, previous)
+        pending=install(plan, slice_, record, provider, previous)
         with unchanged(provider):
             payload, metadata = validate_record(plan, slice_, record, provider)
             current,expected=current_source(plan,slice_,provider,base)
-            if expected!=sha(encoded(record)):raise ValueError('scope record changed during final verification')
+            if expected!=(previous if pending else sha(encoded(record))):raise ValueError('scope record changed during final verification')
             verify_payload(plan,slice_,payload,current)
+            if pending:return dict(status='pending-partition',slice_id=sid,pending=pending,reason='New supervisor partition receipts required before atomic activation')
             return dict(status='installed', slice_id=sid, **metadata)

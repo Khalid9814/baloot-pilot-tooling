@@ -7,6 +7,7 @@ from sup.tests.scope_transaction_fixture import FixtureEffects
 from agreement_producer_parts.task_context import measurement_source,verified_row
 from scope_production import contract
 from scope_production.producer import produce
+from scope_production.partitions import reconcile
 
 
 class SplitRenewal(AuthorityFixture):
@@ -32,21 +33,31 @@ class SplitRenewal(AuthorityFixture):
         self.assertEqual(replacement,contract.sha(old))
         self.assertEqual(next(row for row in effective['slices'] if row['slice_id']=='CHILD')['split_children'],['PART'])
         self.assertEqual(view._scope_construction.source_rows['CHILD'],self.e.child)
-        result=produce(plan,source,provider,newbase,FixtureEffects(provider,self.model))
-        self.assertEqual(result['status'],'installed')
-        self.assertNotEqual(wrapper.read_bytes(),old)
+        pending=produce(plan,source,provider,newbase,FixtureEffects(provider,self.model))
+        self.assertEqual(pending['status'],'pending-partition')
+        self.assertEqual(wrapper.read_bytes(),old)
         self.assertEqual(self.calls,['discover','measure','review-codex','review-claude']*2)
-        with self.assertRaisesRegex(ValueError,'pure split'):
+        with self.assertRaisesRegex(ValueError,'scope base differs'):
             verified_row(provider,'PART',newbase)
-        # A new supervisor receipt is required, with the full new proof retained;
-        # changing a caller child or silently projecting the old receipt is forbidden.
-        record=json.loads(wrapper.read_bytes())
+        # Pending proof cannot authorize a child. Only a real supervisor receipt
+        # over its metadata can activate parent plus partition in one wrapper.
+        staged=contract.record_artifact(provider,pending['pending'])
+        record=contract.record_artifact(provider,staged['record'])
         payload,metadata=contract.validate_record(plan,source,record,provider)
         renewed=dict(source,expected_files=payload['expected_files'],scope_measurement=metadata)
         self.assertEqual(metadata['base'],newbase)
         self.assertNotEqual(metadata['evidence_sha256'],parent['scope_measurement']['evidence_sha256'])
-        nextchild=self.subdivision(renewed,'PART',1.0011,82)
+        nextchild=dict(renewed,slice_id='PART',order=1.0011,title='Pure scope partition')
+        oldpartition=contract.record_artifact(provider,staged['partitions'][0])
+        receipt=dict(kind='PURE_SPLIT',author=dict(role='supervisor'),parent='CHILD',objective=source['objective'],
+            children=[nextchild],replaces_partition_sha256=contract.sha(contract.encoded(oldpartition)),
+            assents=[dict(agent=agent,assent='AGREE') for agent in ('Claude','Codex')])
+        reference=self.e.save(82,receipt)
+        result=reconcile(plan,source,provider,pending['pending'],[reference])
+        self.assertEqual(result['status'],'installed')
+        self.assertNotEqual(wrapper.read_bytes(),old)
         self.f.base=newbase
+        self.assertFalse(self.provider(self.plan()).pure_split(child))
         actual=verified_row(provider,'PART',newbase)
         self.assertEqual(actual,nextchild)
         self.assertEqual(actual['scope_measurement'],metadata)

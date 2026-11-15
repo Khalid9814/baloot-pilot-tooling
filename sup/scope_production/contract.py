@@ -165,7 +165,7 @@ def verify_payload(plan, slice_, payload, provider):
                 original_expected_files=original)
 
 
-def validate_record(plan, slice_, record, provider):
+def validate_record(plan, slice_, record, provider, *, _history=0):
     payload = record_artifact(provider, record['proposal'])
     metadata = verify_payload(plan, slice_, payload, provider)
     from . import proof_policy
@@ -184,4 +184,6 @@ def validate_record(plan, slice_, record, provider):
     proof_policy.reviews(payload, reviews, record['proposal']['evidence_sha256'], provider, measured)
     metadata['evidence_sha256'] = record['proposal']['evidence_sha256']
     metadata['isolation_proofs'] = [payload['discovery_proof'], payload['measurement_proof'], *[r['proof'] for r in reviews]]
+    from .partitions import validate_history
+    validate_history(plan,slice_,record,provider,payload,metadata,_history)
     return payload, metadata

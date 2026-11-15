@@ -3,10 +3,10 @@
 
 class AgreementsMethods:
     def pure_split(self, s, *, _module_context):
-        path=self.state/'plan-splits'/f'{s["slice_id"]}.json'
-        raw=self.file(path,missing=b'')
-        if not raw:return False
-        r=_module_context['json'].loads(raw);parent=next((x for x in self.plan['slices'] if x['slice_id']==r['parent']),None)
+        from scope_production.partitions import proposal
+        try:r=proposal(self,s)
+        except ValueError:return False
+        parent=next((x for x in self.plan['slices'] if x['slice_id']==r['parent']),None)
         if not parent or r.get('objective')!=parent['objective'] or not r.get('supervisor_receipt'):return False
         from agreement_producer_parts.generated_lineage import parent_scope
         parent_scope(self,parent)
@@ -150,7 +150,8 @@ class AgreementsMethods:
     def split_proposals(self, *, _module_context):
         paths=sorted((self.state/'plan-splits').glob('*.json'))
         self.inputs['split-inventory']=_module_context['json'].dumps([str(p) for p in paths]).encode()
-        return [_module_context['json'].loads(self.file(p)) for p in paths]
+        from scope_production.partitions import selected
+        return selected(self,[_module_context['json'].loads(self.file(p)) for p in paths])
 
     def scope_proposals(self, *, _module_context):
         paths=sorted((self.state/'plan-scopes').glob('*.json'))

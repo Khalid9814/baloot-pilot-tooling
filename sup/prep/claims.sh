@@ -83,7 +83,7 @@ def scan():
         result[name] = dict(data=base64.b64encode(data).decode(), sha256=hashlib.sha256(data).hexdigest(), mtime_ns=after.st_mtime_ns)
     if not result[f"evidence-{pr}.md"] or not result[f"evidence-{pr}.md"]["data"]:
         raise ValueError("required authoritative evidence missing")
-    from repair_counter_projection import claim_source
+    from repair_projection import claim_source
     return claim_source(root,pr,result)
 try:
     with (root/".claimlock.mutex").open("a") as lock:

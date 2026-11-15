@@ -194,7 +194,7 @@ def snapshot(state,host=None):
             if (before.st_ino,before.st_size,before.st_mtime_ns,before.st_ctime_ns)!=(after.st_ino,after.st_size,after.st_mtime_ns,after.st_ctime_ns):raise ValueError('source authority changed during snapshot: '+path.name)
             authority[path.name]=dict(sha256=sha(raw))
     host=host or os.environ.get('BALOOT_HOST','unknown')
-    from repair_counter_projection import snapshot as counter_snapshot
+    from repair_projection import snapshot as counter_snapshot
     counters=counter_snapshot(state,host,files)
     return dict(version=1,files=files,authority=authority,revision=revision(files),host=host,custody=custody(state,files,host),**counters)
 def terminal_authority(record,pr=None):
@@ -342,7 +342,7 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
         with checked_member(state,state/'.claimlock.mutex','state mutex').open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
             current=snapshot(state,baseline.get('host'));deferred=set();resolved=set();conflict_expected={}
-            from repair_counter_projection import preflight,installed,quarantinable,authority as counter_authority
+            from repair_projection import preflight,installed,quarantinable,authority as counter_authority
             preflight(state,incoming,current,worker_output=worker_output)
             previous=transfer_receipt(state)
             for name in incoming.get('equal_hashes',{}):
@@ -534,7 +534,7 @@ def exchange(local,remote,previous=None,heads=None):
         if winner:
             chosen=ours if winner=='local' else theirs
             pull.update(chosen);push.update(chosen)
-    from repair_counter_projection import exchange as counter_exchange
+    from repair_projection import exchange as counter_exchange
     counter_names,projections=counter_exchange(local,remote,previous,pull,push,deleted,records)
     handled.update(counter_names)
     for name,row in remote['files'].items():

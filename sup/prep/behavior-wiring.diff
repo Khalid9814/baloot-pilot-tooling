@@ -2,7 +2,7 @@
 +++ current prep behavior wiring
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
-++    if hashlib.sha256(manifest_raw).hexdigest() != '63b5ebef8d95eb75dff81a81f341e1cda255113a9f54ed7a19ef0c7d007f778d':
+++    if hashlib.sha256(manifest_raw).hexdigest() != '78e89419ea26c4629d98889cc1304f44df778d348ba9eeed04b2f446ed6bbe55':
 @@ -207,0 +208,45 @@
 +--- parent range -> sup/prep/guidance.sh
 ++++ sup/prep/guidance.sh
@@ -217,7 +217,7 @@
 ++             f"fixcount-{pr}", f"pr-lifecycle-{pr}.json", f"github-ci-only-{pr}", "fix-round-limit",
 +@@ -75 +86,2 @@
 +-    return result
-++    from repair_counter_projection import claim_source
+++    from repair_projection import claim_source
 ++    return claim_source(root,pr,result)
 +@@ -77,3 +89,5 @@
 @@ -337 +512 @@
@@ -325,42 +325,4 @@
 ++  run=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["run"])' "$S/evidence-$pr.md.identity.json") || return 1
 ++  sha=$(sha256sum "$S/evidence-$pr.md" | cut -d' ' -f1) || return 1
 ++  repair_rpc round-regated "$pr" "head=$head" "run=$run" "sha256=$sha" > /dev/null
-++}
-++
-++repair_guidance_pending() {
-++  local row
-++  row=$(repair_rpc round-view "$1") || return 1
-++  python3 -c 'import json,sys;print(int(json.load(sys.stdin)["round_receipt"]["guidance_pending"]))' <<< "$row"
-++}
-++
-++repair_guidance_append() { # Use the immutable captured bytes, never re-read mutable guidance for a prompt.
-++  case "${ISOLATION_FLOW:-prep-implementation}" in prep-library|prep-review) return 0 ;; esac
-++  local pr=${fixpr:-${adopt:-${_initial_disposition_pr:-}}}
-++  [ -n "$pr" ] || return 0
-++  if [ -z "${REPAIR_GUIDANCE_CAPTURE:-}" ]; then
-++    standing_guidance "$pr" "$W/standing-guidance.md" || [ "${REPAIR_GUIDANCE_FILE_SHA:-invalid}" = - ] || return 1
-++  fi
-++  python3 - "$D/sup" "${REPAIR_GUIDANCE_CAPTURE:-}" "${REPAIR_GUIDANCE_FILE_SHA:-invalid}" "$1" <<'PYGUIDANCEINPUT'
-++import hashlib,sys
-++from pathlib import Path
-++sys.path.insert(0,sys.argv[1])
-++from repair_lifecycle.records import read
-++raw=read(Path(sys.argv[2]),16*1024*1024,missing=None) if sys.argv[2] else None
-++if raw is None:raise ValueError('captured delivered guidance missing')
-++identity=hashlib.sha256(raw).hexdigest() if raw else '-'
-++if identity!=sys.argv[3]:raise ValueError('captured delivered guidance changed')
-++with open(sys.argv[4],'ab') as stream:
-++    if raw:stream.write(b'\n'+raw)
-++PYGUIDANCEINPUT
-++}
-++
-++repair_writer_finished() {
-++  python3 - "$D/sup" "$1" "$2" "$3" <<'PYWRITERFINISHED'
-++import sys
-++sys.path.insert(0,sys.argv[1])
-++from repair_lifecycle.results import finished
-++try:valid=finished(sys.argv[2],int(sys.argv[3]),int(sys.argv[4]))
-++except (OSError,ValueError,TypeError,KeyError):valid=False
-++sys.exit(0 if valid else 1)
-++PYWRITERFINISHED
 ++}

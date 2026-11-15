@@ -112,3 +112,15 @@ exit "$rc"
 def calls(fixture):
     path=fixture.root/'disposition-calls.jsonl'
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+def adds_label(arguments, label):
+    """Inspect an actual add operation; removing a stale label is not adding it."""
+    added=[]
+    for index, argument in enumerate(arguments):
+        if argument=='--add-label':
+            if index+1==len(arguments):raise ValueError('missing add-label argument')
+            added.extend(arguments[index+1].split(','))
+        elif argument.startswith('--add-label='):
+            added.extend(argument.split('=',1)[1].split(','))
+    return label in added

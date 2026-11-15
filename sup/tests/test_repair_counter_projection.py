@@ -221,6 +221,10 @@ class CounterProjection(unittest.TestCase):
         for field in ('count', 'lifecycle_sha256', 'ledger_sha256', 'source_sha256'):
             bad = copy.deepcopy(source)
             bad['counter_projections']['7'][field] = 99 if field == 'count' else 'f' * 64
+            # Keep both transport representations consistent so the actual
+            # field validator, not the redundancy check, rejects the forgery.
+            bad['files']['counter-projections/7.json']=old_record(json.dumps(
+                bad['counter_projections']['7'],sort_keys=True,separators=(',',':')).encode())
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'projection proof differs'):
                 self.exchange(bad)
         self.assertFalse((self.worker / 'fixcount-7').exists())
@@ -236,6 +240,16 @@ class CounterProjection(unittest.TestCase):
             with self.subTest(incoming=incoming), self.assertRaisesRegex(ValueError, 'worker cannot publish counter authority'):
                 sg.install(self.central, incoming, current, worker_output=True)
         self.assertEqual((self.central / 'fixcount-7').read_bytes(), b'1\n')
+
+    def test_central_dispatcher_refuses_worker_exact_install_before_any_child(self):
+        import sync_dispatch
+        command=shlex.join(['python3','/home/khalid/work/baloot-autopilot3/sup/sync_result.py',
+                            'install-exact','/tmp/private-state','/tmp/private-manifest',
+                            '7','a'*64,'b'*64])
+        with patch('sync_dispatch.subprocess.call') as launch:
+            with self.assertRaisesRegex(ValueError,'unreviewed remote sync operation'):
+                sync_dispatch.dispatch(command)
+            launch.assert_not_called()
 
     def test_hidden_receipts_never_become_transfer_or_revision_authority(self):
         self.install(self.source(1))
@@ -330,7 +344,7 @@ class CounterProjection(unittest.TestCase):
 
     def test_claim_refresh_cannot_erase_foreign_numeric_counter_or_accept_foreign_metadata(self):
         import claim_snapshot
-        from repair_counter_projection import claim_source
+        from repair_projection import claim_source
         self.source(1)
         (self.worker / 'fixcount-7').write_bytes(b'99')
         values = {'evidence-7.md':dict(old_record(b'private evidence'),mtime_ns=1),
@@ -361,7 +375,7 @@ class CounterProjection(unittest.TestCase):
 
     def test_claim_refresh_reviewed_migration_retains_exact_losing_counter_bytes(self):
         import claim_snapshot
-        from repair_counter_projection import claim_source
+        from repair_projection import claim_source
         (self.central/'fixcount-7').write_bytes(b'1');(self.worker/'fixcount-7').write_bytes(b'99')
         adopted(self.central,worker=self.worker)
         values={'evidence-7.md':dict(old_record(b'private evidence'),mtime_ns=1),'evidence-7.md.identity.json':None}
@@ -408,8 +422,9 @@ class CounterProjection(unittest.TestCase):
     def test_standalone_legacy_copy_needs_no_accounting_package_and_keeps_unrelated_records(self):
         tools=self.root/'tools';tools.mkdir()
         source=Path(sg.__file__).parent
-        for name in ('state_generation.py','repair_counter_projection.py','pr_lifecycle.py'):
+        for name in ('state_generation.py','pr_lifecycle.py'):
             shutil.copyfile(source/name,tools/name)
+        shutil.copytree(source/'repair_projection',tools/'repair_projection')
         self.assertFalse((tools/'repair_lifecycle').exists())
         (self.worker/'fixcount-7').write_bytes(b'99')
         (self.central/'fixcount-7').write_bytes(b'1');(self.central/'guidance-8.md').write_bytes(b'unrelated policy')

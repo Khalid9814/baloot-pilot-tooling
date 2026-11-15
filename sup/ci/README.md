@@ -273,8 +273,11 @@ No sysctl, AppArmor, setuid or sandbox flag changes are made. Provisioning now
 requires two nested real wrappers to pass before publishing its environment.
 
 Selftest streams the enforcement suite into both its retained file and the CI
-log. The workflow bounds selftest to 30 minutes (timeout is failure), leaving
+log. The workflow bounds selftest to 35 minutes (timeout is failure), leaving
 time for the mandatory E2E and evidence upload within the 45-minute job limit.
+The prior 30-minute cap interrupted the expanded suite while tests were still
+progressing. The whole-job cap and all per-test, writer and isolation limits
+remain unchanged; every required test and assertion must still pass.
 
 Python is pinned to 3.12.16 with setup-python under
 `/usr/local/lib/pilot-python`, an existing production read-only system bind.

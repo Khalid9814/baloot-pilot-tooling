@@ -116,8 +116,11 @@
     "module": "sup/tests/support/remaining/sync_state.py",
     "name": "test_two_way_evidence_conflicts_preserve_both",
     "original_sha256": "3f4d8a3b1a1e39be66af32a1915ff88e433bb25437c1235d7d8121e246ca4db3",
-    "adapted_sha256": "ba46f105d2583bc7c11dc1e9835cb30c609439723475cf48200132f5a98705e6",
-    "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only."
+    "adapted_sha256": "560593a20d83a8772803b0a44cdbfd303c4f69410f7f683d2b80853852e3a770",
+    "reason": "PR83 hosted failure correction: preserve the original assertions while using the actual private worker receive role, wire manifests without host-local receipts, and a real reviewed central counter adoption covering the exact worker bytes. Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only.",
+    "prior_adapted_sha256": [
+      "ba46f105d2583bc7c11dc1e9835cb30c609439723475cf48200132f5a98705e6"
+    ]
   },
   {
     "entry": "sup/tests/e2e/run.py",
@@ -127,5 +130,32 @@
     "original_sha256": "908338dd36059c0e2547af99d4c9541740c0b092f3fea7eed95997232a454502",
     "adapted_sha256": "63707ce932d01627c74d2d9aadd3ae45f0a33b40b2d30777bf438cae210b90f0",
     "reason": "Issue7 CI failure repair: connected E2E loads the actual retained-creation helper closure inside a real shell function, supplies the living canonical Task/private state, validates actual creation/accounting readiness, and retains every original scenario assertion and handoff call. GitHub provider fixture supports actual body-file publication; no synthetic head/title/DONE or runtime pass is asserted."
+  },
+  {
+    "entry": "sup/tests/test_fix4_a_sync.py",
+    "class_name": "StateSync",
+    "module": "sup/tests/support/remaining/sync_state.py",
+    "name": "test_central_epoch_transaction_is_replicated_during_worker_custody",
+    "original_sha256": "687d08ec1baccbbef3252c1bd6bd607e1d23d5bd27876b8bc590d6ae58d996d8",
+    "adapted_sha256": "3ee7435b769c58ecd88bfdce0f629f47437d25b5ef7851c1dd0a7791c2f0a6ae",
+    "reason": "PR83 hosted failure correction: preserve the original assertions while using the actual private worker receive role, wire manifests without host-local receipts, and a real reviewed central counter adoption covering the exact worker bytes."
+  },
+  {
+    "entry": "sup/tests/test_fix4_a_sync.py",
+    "class_name": "StateSync",
+    "module": "sup/tests/support/remaining/sync_state.py",
+    "name": "test_central_epoch_deletion_and_destination_race_keep_existing_guards",
+    "original_sha256": "645962b3b53bf4b0788b0e37093f553964b0387a7ac4ffdb9279c2672414e30f",
+    "adapted_sha256": "52651a8e98dd3ba23941a3cb049a7c8c5c1ab0cc9dee5c4aa25a8ebb3d47142a",
+    "reason": "PR83 hosted failure correction: preserve the original assertions while using the actual private worker receive role, wire manifests without host-local receipts, and a real reviewed central counter adoption covering the exact worker bytes."
+  },
+  {
+    "entry": "sup/tests/test_fix4_a_sync.py",
+    "class_name": "StateSync",
+    "module": "sup/tests/support/remaining/sync_state.py",
+    "name": "test_unchanged_files_are_not_replaced_or_fsynced_and_deletions_still_work",
+    "original_sha256": "61d5ee345bfee15692d6cbb71f409f7ee835dd3e42ffba315a512603f43aa373",
+    "adapted_sha256": "42462db12e280735f046346dab43fb442630dc67b2113ca66f8614af1cea973c",
+    "reason": "PR83 hosted failure correction: preserve the original assertions while using the actual private worker receive role, wire manifests without host-local receipts, and a real reviewed central counter adoption covering the exact worker bytes."
   }
 ]

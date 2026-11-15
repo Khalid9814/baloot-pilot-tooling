@@ -25,6 +25,7 @@ def function(name):
 class PrepFixture(unittest.TestCase):
     actual_claim = False
     external_publication = False
+    initial_accounting = True
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -63,11 +64,14 @@ claim_fence() { :; }
 lease_publish() { "$@"; }
 writer_admission_before() { :; }; writer_admission_after() { :; }
 '''
-        if self.actual_claim:
-            from sup.tests.gate_checkpoint_fixture import shell_initialize
+        if self.initial_accounting:
+            if self.actual_claim:
+                from sup.tests.gate_checkpoint_fixture import shell_initialize
+            else:
+                from sup.tests.repair_round_fixture import shell_initialize
+            setup += shell_initialize(42)
         else:
-            from sup.tests.repair_round_fixture import shell_initialize
-        setup += shell_initialize(42)
+            setup += 'CLAIM_GENERATION=""\n'
         setup += (ROOT/'sup/prep/claims.sh').read_text()
         return subprocess.run(['bash', '-c', setup + extra + '\n' + code],
                               env=env, capture_output=True, text=True, timeout=25)
@@ -204,12 +208,21 @@ codex_run() {
 
 
 class AuthoritativeRefresh(PrepFixture):
+    # These metadata-only snapshots predate repair-account adoption. Do not
+    # manufacture a local account that the actual central source lacks.
+    initial_accounting = False
+
     def refresh(self, *, fail=False, newer=False):
         source = read_prep(PREP)
         if 'refresh_claim_state() {' not in source:
             self.fail('missing checked consistent authoritative refresh')
         remote = self.root / 'remote'
         remote.mkdir()
+        # The central snapshot executes its real imported projection contract.
+        import shutil
+        remote_sup=self.root/'sup';remote_sup.mkdir(exist_ok=True)
+        shutil.copy2(ROOT/'sup/state_generation.py',remote_sup/'state_generation.py')
+        shutil.copytree(ROOT/'sup/repair_projection',remote_sup/'repair_projection',dirs_exist_ok=True)
         (remote / 'evidence-42.md').write_text('authoritative\n')
         (remote / 'repair-notes-42.md').write_text('unsealed diagnostic\n')
         (self.root / 'state/evidence-42.md').write_text('old local\n')
@@ -233,6 +246,7 @@ transport() { TRANSPORT; }
         self.assertEqual((self.root / 'state/evidence-42.md').read_text(), 'authoritative\n')
         self.assertEqual((self.root / 'state/repair-notes-42.md').read_text(), 'unsealed diagnostic\n')
         self.assertFalse((self.root / 'state/owner-continue-42').exists())
+        self.assertFalse((self.root / 'state/pr-lifecycle-42.json').exists())
 
     def test_F038_newer_unsynced_local_evidence_requires_reconciliation(self):
         proc = self.refresh(newer=True)

@@ -42,25 +42,41 @@ repair_creation_ready() { # A successful branch lookup cannot manufacture a fres
 }
 
 initial_pr_disposition() { # Own post-create disposition and any actual repair writers under one lease.
-  local pr=$1 gate=$2 rc=0 CLAIM_GENERATION="" _initial_disposition_pr=$1
-  local REPAIR_ATTEMPT="" REPAIR_ATTEMPT_PR="" REPAIR_STEP=0 REPAIR_WRITER_UNCERTAIN=1
-  local REPAIR_GUIDANCE_CAPTURE="" REPAIR_GUIDANCE_SHA="" REPAIR_GUIDANCE_FILE_SHA="" REPAIR_GUIDANCE_PATH=""
-  local FIX_REPO="$W/repo"
+  local pr=$1 gate=$2 rc=0 name i
   [[ "$pr" =~ ^[1-9][0-9]*$ ]] || return 1
+  # EXIT executes after function-local variables are unwound. Keep the actual
+  # lease/accounting context visible to the existing EXIT cleanup; restore the
+  # caller's exact values (including unset variables) only on a normal return.
+  local -a context_names=(CLAIM_GENERATION _initial_disposition_pr REPAIR_ATTEMPT
+    REPAIR_ATTEMPT_PR REPAIR_STEP REPAIR_WRITER_UNCERTAIN REPAIR_GUIDANCE_CAPTURE
+    REPAIR_GUIDANCE_SHA REPAIR_GUIDANCE_FILE_SHA REPAIR_GUIDANCE_PATH FIX_REPO)
+  local -a context_values=() context_set=()
+  for name in "${context_names[@]}"; do
+    if [[ -v $name ]]; then context_values+=("${!name}"); context_set+=(1)
+    else context_values+=(""); context_set+=(0); fi
+  done
+  CLAIM_GENERATION=""; _initial_disposition_pr=$pr
+  REPAIR_ATTEMPT=""; REPAIR_ATTEMPT_PR=""; REPAIR_STEP=0; REPAIR_WRITER_UNCERTAIN=1
+  REPAIR_GUIDANCE_CAPTURE=""; REPAIR_GUIDANCE_SHA=""; REPAIR_GUIDANCE_FILE_SHA=""; REPAIR_GUIDANCE_PATH=""
+  FIX_REPO="$W/repo"
   # Creation releases its bootstrap lease. Reacquire the actual negotiated
   # process/generation here; a busy, stopped or foreign claim is not reusable.
-  claim_pr "$pr" || return 1
-  if ! claim_fence "$pr"; then rc=1
-  elif [ "$gate" != 0 ]; then gate_failed "$pr" || rc=$?
-  else mark_prepared "$pr" || rc=$?; fi
-  # Metadata/review alone has no attempt. A writer completion must use this
-  # exact lease before release; unresolved effects remain centrally charged.
-  repair_round_complete || rc=1
-  # release_pr intentionally masks errors for EXIT cleanup. This bounded
-  # handoff must retain an uncertain release as failure, using only our token.
-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-    $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release '$pr' sknana '$$' '$CLAIM_GENERATION'" || rc=1
-  else bash "$D/sup/claim.sh" release "$pr" khalidWorks $$ "$CLAIM_GENERATION" || rc=1; fi
+  if claim_pr "$pr"; then
+    if ! claim_fence "$pr"; then rc=1
+    elif [ "$gate" != 0 ]; then gate_failed "$pr" || rc=$?
+    else mark_prepared "$pr" || rc=$?; fi
+    # Metadata/review alone has no attempt. Complete under this exact lease.
+    repair_round_complete || rc=1
+    # This bounded handoff propagates uncertain release instead of masking it.
+    if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+      $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release '$pr' sknana '$$' '$CLAIM_GENERATION'" || rc=1
+    else bash "$D/sup/claim.sh" release "$pr" khalidWorks $$ "$CLAIM_GENERATION" || rc=1; fi
+  else rc=$?; fi
+  for ((i=0; i<${#context_names[@]}; i++)); do
+    name=${context_names[i]}
+    if [ "${context_set[i]}" = 1 ]; then printf -v "$name" '%s' "${context_values[i]}"
+    else unset "$name"; fi
+  done
   return "$rc"
 }
 

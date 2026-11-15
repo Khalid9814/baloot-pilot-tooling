@@ -121,7 +121,7 @@ def install(snapshot,state,pr):
                     raise ValueError('newer local evidence not yet synchronized; reconcile first')
             if name==f'repair-notes-{pr}.md':row=reconcile_notes(old,row)
             before[name]=old;updates[name]=row
-        from repair_counter_projection import claim_preflight,claim_preserve,installed
+        from repair_projection import claim_preflight,claim_preserve,installed
         projection=claim_preflight(state,updates,before)
         claim_preserve(state,projection,before)
         save(journal,dict(version=1,pr=pr,before=before),durable=True)

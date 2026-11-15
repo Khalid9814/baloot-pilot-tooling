@@ -57,7 +57,7 @@ class InitialWriterAccounting(unittest.TestCase):
         self.assertEqual(provider['head']['sha'],c.git('rev-parse','origin/codex/s1'))
         self.assertEqual(provider['body'],(c.run/'remote-body').read_text())
         mutations=[r['args'] for r in disposition.calls(c) if r['args'][:2]==['pr','edit']]
-        self.assertFalse(any('--body-file' in args or 'autopilot:prepared' in args for args in mutations))
+        self.assertFalse(any('--body-file' in args or disposition.adds_label(args,'autopilot:prepared') for args in mutations))
         self.assertTrue(any('autopilot:needs-fix' in args for args in mutations))
         self.assertEqual((c.run/'private-writer-calls').read_text(),'prep-fix\n')
         self.assertEqual((c.run/'outer-accounting-context').read_text(),
@@ -79,7 +79,7 @@ class InitialWriterAccounting(unittest.TestCase):
         self.assertFalse((c.run/'private-writer-calls').exists())
         rows=disposition.calls(c)
         self.assertTrue(any('autopilot:needs-fix' in row['args'] for row in rows))
-        self.assertFalse(any('autopilot:prepared' in row['args'] for row in rows))
+        self.assertFalse(any(disposition.adds_label(row['args'],'autopilot:prepared') for row in rows))
         self.assertEqual(json.loads((c.root/'provider-pr.json').read_text())['head']['sha'],c.git('rev-parse','HEAD'))
         self.assertFalse((c.state/'claimlock-7').exists())
 
@@ -114,7 +114,7 @@ ISOLATION_FLOW=prep-implementation codex_run "$W/repo" "$W/prompt" "$W/output"
         self.completion_before_release('completed')
         self.assertFalse((c.run/'outer-accounting-context').exists())
         self.assertNotEqual(c.row()['status'],'bound')
-        self.assertFalse(any('autopilot:prepared' in r['args'] for r in disposition.calls(c)))
+        self.assertFalse(any(disposition.adds_label(r['args'],'autopilot:prepared') for r in disposition.calls(c)))
 
     def test_codex_timeout_exit_retains_charged_interrupted_effect(self):
         c=self.case;result=f.publish(c,'unknown',exit_trap=True)

@@ -65,7 +65,7 @@ class InitialDisposition(unittest.TestCase):
         self.assertEqual(checkpoint['source']['kind'],'size')
         self.assertEqual((c.state/'ESCALATE-7').read_text(),checkpoint['marker'])
         self.assertTrue(any('autopilot:escalated' in x['args'] for x in f.calls(c)))
-        self.assertFalse(any('autopilot:prepared' in x['args'] for x in f.calls(c)))
+        self.assertFalse(any(f.adds_label(x['args'],'autopilot:prepared') for x in f.calls(c)))
         self.assertFalse((c.run/'review-adapter').exists())
         self.assertFalse((c.state/'claimlock-7').exists())
         self.unchanged_accounting()

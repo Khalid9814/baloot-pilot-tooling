@@ -7,7 +7,7 @@ import re
 import symtable
 
 
-def verify_unit(root, unit):
+def verify_unit(root, unit, revisions=()):
     entry=(root/unit['path']).read_bytes();lines=entry.splitlines(keepends=True)
     if hashlib.sha256(entry).hexdigest()!=unit['entry_sha256']:
         raise ValueError('changed Provider entry')
@@ -58,7 +58,16 @@ def verify_unit(root, unit):
                 body=module_lines[start][fn.body[0].col_offset:]+b''.join(module_lines[start+1:fn.end_lineno])
             else:body=b''.join(module_lines[start:fn.end_lineno])
             body=re.sub(rb"_module_context\['([A-Za-z_][A-Za-z_0-9]*)'\]",rb'\1',body)
-            if hashlib.sha256(row['header'].encode()+body).hexdigest()!=row['sha256']:
+            expected_digest=row['sha256']
+            key=(unit['path'],unit['class_name'],path,fn.name)
+            matching=[r for r in revisions if (r['entry'],r['class_name'],r['module'],r['name'])==key]
+            if len(matching)>1:raise ValueError('duplicate Provider behavior revision')
+            if matching:
+                revision=matching[0]
+                if revision['original_sha256']!=expected_digest or not revision.get('reason'):
+                    raise ValueError('Provider behavior revision does not bind original proof')
+                expected_digest=revision['adapted_sha256']
+            if hashlib.sha256(row['header'].encode()+body).hexdigest()!=expected_digest:
                 raise ValueError('changed original method bytes: '+fn.name)
         def globals_bound(table):
             for symbol in table.get_symbols():

@@ -22,7 +22,7 @@ def verify(root, certificate_path="sup/owner_telegram_parts/extraction.json"):
     for unit in certificate['units']:
         if unit.get('dispatch')=='public-context':
             from .provider_extraction import verify_unit
-            counts[unit['class_name']]=verify_unit(root,unit)
+            counts[unit['class_name']]=verify_unit(root,unit,revisions)
             continue
         entry=(root/unit['path']).read_bytes()
         expected_entry=unit['entry_sha256']

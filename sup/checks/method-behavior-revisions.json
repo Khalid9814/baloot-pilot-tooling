@@ -58,5 +58,14 @@
     "prior_adapted_sha256": [
       "a22315f1b46756a7890668930a3d1c174708cdc4bc168d152f1f4e8e2bd82511"
     ]
+  },
+  {
+    "entry": "sup/plan_evidence.py",
+    "class_name": "Provider",
+    "module": "sup/plan_evidence_parts/transport.py",
+    "name": "file",
+    "original_sha256": "6087c33d486487ca4b6a3ac2168520d5c539171875c942d47be8d4b4a151e7b5",
+    "adapted_sha256": "ab8574bdd967a14f620f9159697a5d5dacc07d03c352b44f86b75a71b6917cd7",
+    "reason": "A1-04 Stage2: scope content-addressed reads pin ancestor directories and regular nonblocking leaves, enforce existing byte budgets before allocation, and record exactly returned bytes. Replay retains its existing no-live file override; all unrelated Provider paths remain unchanged."
   }
 ]

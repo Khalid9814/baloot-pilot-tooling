@@ -132,6 +132,26 @@ def script_spec(repo,manifest,name):
         completed=self.check('--diagnostics-only');self.assertEqual(completed.returncode,2)
         self.assertIn('unrecognized arguments',completed.stderr)
 
+    def test_unobserved_supplied_guidance_remains_protected_on_failed_scope_collection(self):
+        self.guidance=self.root/'external-guidance.md';original=b'Original supervisor guidance stays verbatim\n'
+        self.guidance.write_bytes(original);self.output=self.guidance
+        for mode in ('missing-expected-files','git-collection-failed'):
+            with self.subTest(mode=mode):
+                self.packet.write_text('No EXPECTED_FILES\n' if mode=='missing-expected-files' else 'EXPECTED_FILES: ["source.txt"]\n')
+                if mode=='git-collection-failed':self.git('update-ref','-d','refs/remotes/origin/main')
+                completed=self.check();self.assertEqual(completed.returncode,1,completed.stderr+completed.stdout)
+                self.assertIn('diagnostics cannot replace a check input',completed.stderr)
+                self.assertEqual(self.guidance.read_bytes(),original)
+                self.assertEqual(list(self.root.glob('.author-check-*')),[])
+
+    def test_unused_implicit_legacy_body_cannot_be_replaced_through_an_external_target(self):
+        legacy=self.root/'external-current-body.md';original=b'Original legacy body remains untouched\n'
+        legacy.write_bytes(original);current=self.auto/'pr-body-current.md';current.unlink();current.symlink_to(legacy)
+        self.output=legacy
+        completed=self.check();self.assertEqual(completed.returncode,1,completed.stderr+completed.stdout)
+        self.assertIn('diagnostics cannot replace a check input',completed.stderr)
+        self.assertEqual(legacy.read_bytes(),original);self.assertTrue(current.is_symlink())
+
     def test_assembly_control_path_still_repeats_frozen_bytes_and_does_not_run_diagnostics(self):
         self.body.write_text('Preserve narrative\n');before=self.admission.read_bytes();receipt=self.root/'assembly.json'
         completed=subprocess.run([sys.executable,'-B',str(ROOT/'sup/author_selfcheck.py'),'--assemble',str(self.body),

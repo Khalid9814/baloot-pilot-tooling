@@ -138,7 +138,8 @@ def main():
     try:
         result = report.result()
         if args.diagnostics_file:
-            write_diagnostics(args.diagnostics_file, result, [row['path'] for row in report.inputs.values()],
+            protected = [*args.inputs, repo / '.autopilot/pr-body-current.md', *[row['path'] for row in report.inputs.values()]]
+            write_diagnostics(args.diagnostics_file, result, protected,
                               roots=(repo, Path(__file__).resolve().parent, devtools))
     except (OSError, ValueError) as error:
         print('author diagnostics refused: ' + str(error), file=sys.stderr)

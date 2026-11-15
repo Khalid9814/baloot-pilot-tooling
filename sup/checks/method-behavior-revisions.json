@@ -34,5 +34,14 @@
     "original_sha256": "7fef874c9f0ce5377cbb27d499c639c2bf81da7003ce74bcfa8a837b690ff8c1",
     "adapted_sha256": "b35ee62b498f5088d9ca7b3e46182eb1e2b1e2272ba6464228dd9630b4a040c6",
     "reason": "A1-18: preserve the existing full synthetic CLI/scheduler integration assertions while returning complete canonical GitHub comment metadata required by verified primary artifact transport."
+  },
+  {
+    "entry": "sup/tests/test_plan_remedy.py",
+    "class_name": "RemedyTests",
+    "module": "sup/tests/support/remaining/remedy_agreement.py",
+    "name": "test_generation_and_dispatch_with_real_children_in_temporary_root",
+    "original_sha256": "55e96f8114daaf964e6a9762cf615cc17c0dc024f224bce16b89c3736ffb6c03",
+    "adapted_sha256": "3ce3cb1e2098a6aa55cd08586ae479bc790f44e760b4305dc48f69286737ee10",
+    "reason": "A1-18: existing real-child remedy fixture accepts and verifies all explicitly forwarded source paths, retaining generation, debate, owner-question and exact-byte assertions."
   }
 ]

@@ -1,26 +1,38 @@
-# Source contract only — not an enabled scope stage
+# Source and proof verification — not an enabled scope stage
 
 This package currently provides source-shape validation, explicit reference
 capture, selected-source/Owner context, and content-addressed storage primitives.
-It does not install an effective scope, invoke a model, dispatch a remedy, or
-validate an isolation proof. `verify_payload` validates source predicates only;
-its return value is not an approved measurement or permission to run a packet.
-Consumer rejection of `scope_measurement` remains unchanged.
+It now also consumes complete scope proofs through the full isolation verifier.
+It does not install an effective scope, invoke a model, or dispatch a remedy.
+`verify_payload` validates source predicates only; only `validate_record` checks
+all four exact proofs and independent reviews. Neither API activates a packet
+or installs a scope. Consumer rejection of `scope_measurement` is unchanged.
 
 Task documents use the recorded `input-source-context` tasks path, exact pins,
-and Provider.file/task_document. Git citations bind regular blob bytes at the
+and a descriptor-checked live reader or saved-only Replay reader before
+task_document verification. Git citations bind regular blob bytes at the
 measured commit. Required plan comment/blob references cannot be omitted; their
 bodies are context, while proposal descriptors retain source/hash only. Current
 PLAN-SCOPE authority is verified separately through the existing chained Owner
 reader; measurements cannot remove original exact paths or replace that authority.
 
-`storage.py` contains the four existing storage functions extracted verbatim
-from the future transaction producer. They are internal primitives: callers must
-use the checked state directory and validated paths. This stage adds no live
+`storage.py` contains shared internal storage primitives. Content-addressed
+scope reads pin directory/file handles, reject nonregular files and enforce
+their existing byte limits before allocation. Callers must use checked state
+directories and validated paths. This stage adds no live
 writer entry point, installer, background process, or command-line activation.
 
-The later proof stage must add the full validate_record → proof_policy →
-proofs.consume → isolation verify_reply chain before accepting measurements.
+The proof stage supplies validate_record → proof_policy → proofs.consume →
+isolation verify_reply. It requires the separately qualified scoped-analysis
+boundary. Missing boundary support is a dependency error, never a fallback.
+The consumer/lineage integration must be reviewed separately before admitting
+measurements. Discovery, measurement and both reviews require four distinct
+launcher-proven session instances and run IDs; content-addressed metadata alone
+does not establish isolation or current authority.
+The negative-review predicate verifies an actual negative verdict and its exact
+discovery/measurement/review proofs. It grants no scope approval or transport
+status; later orchestration must also establish current authority and its
+confirmed phase ledger before treating a refusal as permanent.
 When the Owner-only function is separated from measurement readiness in
 plan_scope.py, context.owner_constraint must switch explicitly from the present
 Owner-only effective_expected_files to owner_expected_files in the same change.

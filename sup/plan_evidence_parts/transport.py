@@ -21,6 +21,13 @@ class TransportMethods:
 
     def file(self, path, missing=None, *, _module_context):
         path=_module_context['Path'](path)
+        state=_module_context['Path'](getattr(self,'state',''))
+        if path.parent in (state/'plan-scope-proof-files',state/'plan-scope-artifacts'):
+            from scope_production.storage import read_regular
+            from scope_production.proofs import MEMBER_LIMIT
+            from scope_production.contract import MAX_TOTAL_BYTES
+            limit=MEMBER_LIMIT if path.parent.name=='plan-scope-proof-files' else MAX_TOTAL_BYTES
+            raw=read_regular(path,limit);self.inputs[str(path)]=raw;return raw
         if path.is_symlink():raise ValueError('symlinked evidence file')
         if path.exists() and not _module_context['stat'].S_ISREG(path.stat().st_mode):raise ValueError('evidence file is not regular')
         if not path.exists() and missing is not None:raw=missing

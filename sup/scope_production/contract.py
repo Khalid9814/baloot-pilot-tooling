@@ -4,7 +4,7 @@ import fnmatch
 import json
 import re
 from pathlib import Path
-from plan_records import artifact, HEX40, HEX64
+from plan_records import artifact, independent, HEX40, HEX64
 
 PREFIX = 'scope-artifact:'
 MAX_FILES = 50000
@@ -159,3 +159,25 @@ def verify_payload(plan, slice_, payload, provider):
         raise ValueError('measurement must identify its separate model session')
     return dict(base=base, source_sha256=payload['source_sha256'], open_sha256=sha(encoded(entries)),
                 original_expected_files=original)
+
+
+def validate_record(plan, slice_, record, provider):
+    payload = record_artifact(provider, record['proposal'])
+    metadata = verify_payload(plan, slice_, payload, provider)
+    from . import proof_policy
+    measured = proof_policy.measurement(plan, slice_, payload, provider)
+    reviews = [record_artifact(provider, r) for r in record.get('reviews', [])]
+    if (len(reviews) != 2 or not all(isinstance(r.get('reviewer'), dict) for r in reviews) or
+            {r['reviewer'].get('agent') for r in reviews} != {'Codex', 'Claude'} or
+            len({r['reviewer'].get('instance') for r in reviews}) != 2 or
+            any(r['reviewer'].get('instance') == payload['measurement_agent']['instance'] or
+                r.get('kind') != 'SCOPE_MEASUREMENT_REVIEW' or r.get('findings') != [] or
+                not isinstance(r.get('reason'), str) or not r['reason'].strip() or
+                r.get('open_entries_sha256') != metadata['open_sha256'] or
+                not independent(r, payload['author'], slice_['slice_id'], record['proposal']['evidence_sha256'],
+                                payload['base'], slice_['objective']) for r in reviews)):
+        raise ValueError('scope measurement needs two independent exact-payload reviews covering all open entries')
+    proof_policy.reviews(payload, reviews, record['proposal']['evidence_sha256'], provider, measured)
+    metadata['evidence_sha256'] = record['proposal']['evidence_sha256']
+    metadata['isolation_proofs'] = [payload['discovery_proof'], payload['measurement_proof'], *[r['proof'] for r in reviews]]
+    return payload, metadata

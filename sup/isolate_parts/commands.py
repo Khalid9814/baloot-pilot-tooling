@@ -60,11 +60,15 @@ def descendant_environment(_module_context, /):
 
 def guarded_popen(_module_context, /, command, shadow, **kwargs):
     kwargs.setdefault('env', _module_context['descendant_environment']())
+    inherited = tuple(kwargs.pop('pass_fds', ()))
+    if any(type(fd) is not int or fd < 3 for fd in inherited):
+        raise ValueError('invalid inherited guardian lease descriptor')
+    for fd in inherited:_module_context['os'].fstat(fd)
     read_fd, write_fd = _module_context['os'].pipe()
     try:
         process = _module_context['subprocess'].Popen([_module_context['sys'].executable, str(_module_context['ROOT'] / 'sup/isolation_guard.py'),
                                     *(['--shadow'] if shadow else []), str(read_fd), *command],
-                                   pass_fds=(read_fd,), start_new_session=True, **kwargs)
+                                   pass_fds=tuple(dict.fromkeys((read_fd, *inherited))), start_new_session=True, **kwargs)
         process.control_fd = write_fd
         return process
     except BaseException:

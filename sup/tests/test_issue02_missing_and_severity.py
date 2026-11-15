@@ -13,6 +13,20 @@ from sup.plan_next_parts import action_report
 
 
 class RealMissingAgreement(fixture.Base):
+    def test_unavailable_verifier_is_critical_while_no_admission_occurs(self):
+        row=fixture.sl('S',1);self.packet(row)
+        plan=dict(slices=[row],execution_policy=dict(packet_agreement=True))
+        for failure in (PermissionError('agreement evidence unreadable'),fixture.PN.Fatal('agreement observation unavailable')):
+            with self.subTest(failure=type(failure).__name__):
+                env=self.env()
+                def unavailable(*args):raise failure
+                env.agreement=unavailable
+                report=fixture.PN.evaluate(plan,[],env)
+                self.assertEqual(report['result'],'PACKET_REQUEST')
+                self.assertEqual(report['packet_requests'][0]['reason_code'],'AGREEMENT_UNAVAILABLE')
+                self.assertEqual(action_report.severity(report),'CRIT')
+                self.assertNotIn('slice',report)
+
     def missing_report(self, directory, row, packet):
         provider=SimpleNamespace(inputs={},owner=SimpleNamespace(blocks=lambda: []),
             agreement_directory=lambda: directory.parent,file=lambda path: Path(path).read_bytes())

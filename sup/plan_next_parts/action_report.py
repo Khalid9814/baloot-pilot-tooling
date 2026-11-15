@@ -43,6 +43,6 @@ def severity(report):
     hard=(report.get('result') in ('ERROR','NOT_EXECUTABLE') or report.get('completion_problems')
           or report.get('lock_violations') or report.get('ambiguous_completions')
           or any(r.startswith('lock maintenance unavailable:') for r in report.get('lock_recovery',[]))
-          or any(r.get('severity')=='CRIT' for r in report.get('ready_blockers',[])) or any(r.get('reason_code')=='AGREEMENT_INVALID'
+          or any(r.get('severity')=='CRIT' for r in report.get('ready_blockers',[])) or any(r.get('reason_code') in ('AGREEMENT_INVALID','AGREEMENT_UNAVAILABLE')
                                                  for r in report.get('packet_requests',[])))
     return 'CRIT' if hard else 'WARN'

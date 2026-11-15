@@ -204,8 +204,11 @@ def verify_reply(answer, evidence, expected, *, base, agent, model):
 
 
 @contextmanager
-def proof_snapshot(directory):
-    """Pin regular flat proof files; full verification reads only this private copy."""
+def proof_snapshot(directory, *, member_limit=None, total_limit=None, count_limit=None):
+    """Pin and budget regular flat proof files before reading their private copy."""
+    if any(limit is not None and (type(limit) is not int or limit < 0)
+           for limit in (member_limit,total_limit,count_limit)):
+        raise ValueError('invalid scoped-analysis capture budget')
     directory=directory_path(directory)
     fingerprint=lambda s:(s.st_dev,s.st_ino,s.st_mode,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
     flags=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW
@@ -213,28 +216,57 @@ def proof_snapshot(directory):
         fd=os.open(directory.anchor,flags);stack.callback(os.close,fd)
         for part in directory.parts[1:]:
             fd=os.open(part,flags,dir_fd=fd);stack.callback(os.close,fd)
-        members={name:os.stat(name,dir_fd=fd,follow_symlinks=False) for name in os.listdir(fd)}
-        if any(not stat.S_ISREG(info.st_mode) for info in members.values()):
-            raise ValueError('scoped-analysis proof member is not regular')
+        members={};total=0
         limits={'analysis-request.json':REQUEST_LIMIT,'analysis-response.json':ANSWER_LIMIT,'answer.sha256':128}
-        if any(info.st_size>limits[name] for name,info in members.items() if name in limits):
-            raise ValueError('scoped-analysis member exceeds byte budget')
-        temporary=stack.enter_context(tempfile.TemporaryDirectory(prefix='scope-proof-'))
-        saved=Path(temporary)/directory.name;saved.mkdir(mode=0o700)
+        with os.scandir(fd) as entries:
+            for entry in entries:
+                if count_limit is not None and len(members)>=count_limit:
+                    raise ValueError('scoped-analysis proof exceeds member count budget')
+                info=os.stat(entry.name,dir_fd=fd,follow_symlinks=False)
+                if not stat.S_ISREG(info.st_mode):raise ValueError('scoped-analysis proof member is not regular')
+                if ((entry.name in limits and info.st_size>limits[entry.name]) or
+                        (member_limit is not None and info.st_size>member_limit)):
+                    raise ValueError('scoped-analysis member exceeds byte budget')
+                total+=info.st_size
+                if total_limit is not None and total>total_limit:
+                    raise ValueError('scoped-analysis proof exceeds total byte budget')
+                members[entry.name]=info
+        # Validate the complete inventory before opening any member. Then pin
+        # every regular descriptor and recheck budgets before any content read.
+        pinned={};total=0
         for name,info in members.items():
             member=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=fd)
-            with os.fdopen(member,'rb') as source,(saved/name).open('xb') as target:
+            stack.callback(os.close,member);opened=os.fstat(member)
+            if not stat.S_ISREG(opened.st_mode) or fingerprint(opened)!=fingerprint(info):
+                raise ValueError('scoped-analysis proof member changed before capture')
+            if ((name in limits and opened.st_size>limits[name]) or
+                    (member_limit is not None and opened.st_size>member_limit)):
+                raise ValueError('scoped-analysis member exceeds byte budget')
+            total+=opened.st_size
+            if total_limit is not None and total>total_limit:
+                raise ValueError('scoped-analysis proof exceeds total byte budget')
+            pinned[name]=(member,opened)
+        temporary=stack.enter_context(tempfile.TemporaryDirectory(prefix='scope-proof-'))
+        saved=Path(temporary)/directory.name;saved.mkdir(mode=0o700)
+        for name,(member,info) in pinned.items():
+            with os.fdopen(member,'rb',closefd=False) as source:
                 opened=os.fstat(source.fileno())
                 if not stat.S_ISREG(opened.st_mode) or fingerprint(opened)!=fingerprint(info):
                     raise ValueError('scoped-analysis proof member changed before capture')
-                remaining=opened.st_size
-                while remaining:
-                    chunk=source.read(min(remaining,1024*1024))
-                    if not chunk:raise ValueError('scoped-analysis proof member truncated during capture')
-                    target.write(chunk);remaining-=len(chunk)
-                if source.read(1) or fingerprint(os.fstat(source.fileno()))!=fingerprint(opened):
-                    raise ValueError('scoped-analysis proof member changed during capture')
-        if set(os.listdir(fd))!=set(members):raise ValueError('scoped-analysis proof inventory changed during capture')
+                with (saved/name).open('xb') as target:
+                    remaining=opened.st_size
+                    while remaining:
+                        chunk=source.read(min(remaining,1024*1024))
+                        if not chunk:raise ValueError('scoped-analysis proof member truncated during capture')
+                        target.write(chunk);remaining-=len(chunk)
+                    if source.read(1) or fingerprint(os.fstat(source.fileno()))!=fingerprint(opened):
+                        raise ValueError('scoped-analysis proof member changed during capture')
+        current=set()
+        with os.scandir(fd) as entries:
+            for entry in entries:
+                if entry.name not in members:raise ValueError('scoped-analysis proof inventory changed during capture')
+                current.add(entry.name)
+        if current!=set(members):raise ValueError('scoped-analysis proof inventory changed during capture')
         yield saved
 
 

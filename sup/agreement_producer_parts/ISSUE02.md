@@ -88,3 +88,11 @@ and 85 verified handoff hashes. The proof-member finding was corrected before
 merge; actual parents/tree were verified at
 3c3fa268717d3521fe24819a691c4a07d13800ca. See sup/ci/repair12/pr-67.json.
 It does not activate scope production or close A1-04/A1-18.
+
+The inactive scope-source contract/storage unit merged in PR68, head
+fc3ed4cb664c656cf9d4ee104abc0d02c49916d6, after clean GitHub Codex review
+and qualification run 43681613010: 2970 tests, selftest 20/0, E2E 26 PASS
+and 85 verified handoff hashes. Quoted URL, task identity/pin and unsafe initial
+capture findings were corrected before merge. Actual parents/tree were verified
+at 4bee78ceb77c0e1feb9c448c709f01421c3df034. See sup/ci/repair12/pr-68.json.
+It does not activate scope production or close A1-04/A1-18.

@@ -8,6 +8,7 @@ if __name__ == '__main__':
         _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
+import argparse
 import importlib.util
 import hashlib
 import json
@@ -18,7 +19,8 @@ import subprocess
 import sys
 import tempfile
 
-from nochange_preflight import outside, packet_paths, read
+from nochange_preflight import outside, packet_paths
+from author_check_result import Report, admission_result, write as write_diagnostics
 
 
 def assemble_body(body, admission, receipt, fallback):
@@ -63,22 +65,35 @@ def assemble_body(body, admission, receipt, fallback):
                 os.unlink(temporary)
 
 
-def run(argv, cwd):
+def run(argv, cwd, report, name):
     print('+ ' + ' '.join(map(str, argv)), flush=True)
     try:
-        return subprocess.run(argv, cwd=cwd, timeout=600).returncode == 0
+        code = subprocess.run(argv, cwd=cwd, timeout=600).returncode
+        return report.add(name, 'pass' if code == 0 else 'fail', 'FILE_SIZE_OK' if code == 0 else 'FILE_SIZE_FAILED',
+                          argv=list(map(str, argv)), cwd=str(cwd), returncode=code, timeout_seconds=600)
     except (OSError, subprocess.TimeoutExpired) as e:
         print(str(e), flush=True)
-        return False
+        return report.add(name, 'infrastructure', 'FILE_SIZE_EXECUTION_ERROR', argv=list(map(str, argv)),
+                          cwd=str(cwd), returncode=None, timeout_seconds=600, error=str(e))
 
 
 def main():
-    repo, packet, body, admission, guidance = map(Path, sys.argv[1:])
-    ok = True
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--diagnostics-file', type=Path)
+    parser.add_argument('inputs', nargs=5, type=Path, metavar='INPUT')
+    args = parser.parse_args()
+    repo, packet, body, admission, guidance = args.inputs
+    report = Report()
+    report.context.update(repository=os.path.abspath(repo),invocation_cwd=str(Path.cwd()))
+    for name, path in (('checker', Path(__file__)), ('result-schema', Path(__file__).with_name('author_check_result') / '__init__.py'),
+                       ('scope-parser', Path(__file__).with_name('nochange_preflight.py'))):
+        report.observe(name, path)
     # Import the gate's own package-manifest and script discovery, not another implementation.
     devtools = Path(os.environ.get('CODEX_TASKS_DEVTOOLS', '/home/khalid/work/codex-tasks/devtools'))
     sys.path.insert(0, str(devtools))
+    discovery = dict(status='pass', code='FILE_SIZE_DISCOVERED', scripts=[])
     try:
+        report.observe('gate-discovery', devtools / 'gate.py')
         spec = importlib.util.spec_from_file_location('author_gate_discovery', devtools / 'gate.py')
         gate = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = gate
@@ -86,32 +101,49 @@ def main():
         scripts = gate.scripts_named(gate.package_manifests(repo), lambda name: name.startswith('verify:') and 'file-size' in name)
         if not scripts:
             print('file-size: no verify:*file-size* script found')
-            ok = False
-        for manifest, name in scripts:
+            discovery.update(status='fail', code='FILE_SIZE_SCRIPT_MISSING')
+        for number, (manifest, name) in enumerate(scripts):
+            report.observe('budget-manifest.' + str(number), manifest.path)
+            discovery['scripts'].append(dict(manifest=str(manifest.path), script=name))
             command = gate.script_spec(repo, manifest, name)
-            ok = run(command.argv, repo) and ok
+            run(command.argv, repo, report, 'file-size.command.' + str(number))
     except Exception as e:
         print(f'file-size discovery failed: {e}')
-        ok = False
-    body_text = read(body)
-    record = read(admission)
-    entries = re.findall(r'^(?:LIBRARY_ADMISSION:|NONE:).+', record, re.M)
-    # Older PRs have no archived phase A: their original PR-body admission is the record.
-    if not entries:
-        entries = re.findall(r'^(?:LIBRARY_ADMISSION:|NONE:).+', read(repo / '.autopilot/pr-body-current.md'), re.M)
-    if not entries or 'LIBRARY_ADMISSION' not in body_text or any(e not in body_text for e in entries):
+        discovery.update(status='infrastructure', code='FILE_SIZE_DISCOVERY_ERROR', error=str(e))
+    report.add('file-size.discovery', discovery.pop('status'), discovery.pop('code'), **discovery)
+    observed = {name: report.observe(name, path) for name, path in (('body', body), ('admission', admission))}
+    observed['legacy-current-body'] = ''
+    if not re.findall(r'^(?:LIBRARY_ADMISSION:|NONE:).+', observed['admission'], re.M):
+        observed['legacy-current-body'] = report.observe('legacy-current-body', repo / '.autopilot/pr-body-current.md')
+    admission_check = admission_result(observed['body'], observed['admission'], observed['legacy-current-body'])
+    if admission_check['status'] != 'pass':
         print('LIBRARY_ADMISSION missing or not repeated in PR body')
-        ok = False
-    expected = packet_paths(read(packet))
-    base = subprocess.check_output(['git', 'merge-base', 'origin/main', 'HEAD'], cwd=repo, text=True).strip()
-    changed = subprocess.check_output(['git', 'diff', '--name-only', base], cwd=repo, text=True).splitlines()
-    changed += subprocess.check_output(['git', 'ls-files', '--others', '--exclude-standard'], cwd=repo, text=True).splitlines()
-    changed = [p for p in changed if not p.startswith('.autopilot/')]
-    bad = outside(changed, expected, read(guidance)) if expected else ['EXPECTED_FILES unavailable']
-    if bad:
-        print('outside EXPECTED_FILES: ' + ', '.join(bad))
-        ok = False
-    return 0 if ok else 1
+        for entry in admission_check['details']['missing_entries']:print('missing LIBRARY_ADMISSION entry: ' + entry)
+    report.add('library-admission', admission_check['status'], admission_check['code'], **admission_check['details'])
+    expected = packet_paths(report.observe('packet', packet))
+    try:
+        base = subprocess.check_output(['git', 'merge-base', 'origin/main', 'HEAD'], cwd=repo, text=True).strip()
+        report.context['merge_base'] = base
+        report.context['head'] = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+        changed = subprocess.check_output(['git', 'diff', '--name-only', base], cwd=repo, text=True).splitlines()
+        changed += subprocess.check_output(['git', 'ls-files', '--others', '--exclude-standard'], cwd=repo, text=True).splitlines()
+        changed = [p for p in changed if not p.startswith('.autopilot/')]
+        bad = outside(changed, expected, report.observe('guidance', guidance)) if expected else ['EXPECTED_FILES unavailable']
+        if bad:print('outside EXPECTED_FILES: ' + ', '.join(bad))
+        report.add('expected-files', 'fail' if bad else 'pass', 'EXPECTED_FILES_FAILED' if bad else 'EXPECTED_FILES_OK',
+                   expected=expected, changed=changed, outside=bad)
+    except (OSError, subprocess.SubprocessError) as error:
+        print('EXPECTED_FILES collection failed: ' + str(error))
+        report.add('expected-files', 'infrastructure', 'EXPECTED_FILES_COLLECTION_ERROR', error=str(error))
+    try:
+        result = report.result()
+        if args.diagnostics_file:
+            write_diagnostics(args.diagnostics_file, result, [row['path'] for row in report.inputs.values()],
+                              roots=(repo, Path(__file__).resolve().parent, devtools))
+    except (OSError, ValueError) as error:
+        print('author diagnostics refused: ' + str(error), file=sys.stderr)
+        return 1
+    return 0 if result['ok'] else 1
 
 
 if __name__ == '__main__':

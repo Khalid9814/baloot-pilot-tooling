@@ -237,7 +237,7 @@ def manifest(sid, raw, owner, repo, base, tasks, plan, row, authority, overlays)
                 if plan.get('owner_decisions_index') == 'codex-tasks/'+path:
                     sources.verified(data, plan.get('owner_decisions_index_sha256'))
                 if not any(r['slice_id'] == sid for r in plan['slices']):
-                    sources.declared(source, row['objective'], data if path == sources.V53_FILE else None,
+                    sources.declared(source, row['objective'], data,
                                      plan_source=lambda: raw, allow_live=False)
                 item = dict(source=source, sha256=pin)
             else:

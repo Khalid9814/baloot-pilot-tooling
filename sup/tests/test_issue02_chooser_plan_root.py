@@ -78,6 +78,17 @@ class SelectedPlanRoot(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'owner authority changed after preflight'):
             self.provider()
 
+    def test_absent_owner_mode_keeps_its_default_and_detects_materialization(self):
+        mode = self.state/'owner-approval-mode'
+        self.assertFalse(mode.exists())
+        self.assertEqual(self.preflight(), [])
+        self.assertEqual(self.args.authority_inputs[str(mode)], b'both\n')
+        self.assertEqual(self.args.authority_file_defaults[str(mode)], b'both\n')
+        self.assertEqual(self.provider().inputs[str(mode)], b'both\n')
+        mode.write_text('telegram-only\n')
+        with self.assertRaisesRegex(ValueError, 'owner authority changed after preflight'):
+            self.provider()
+
     def test_selected_owner_revocation_is_not_replaced_by_valid_default_owner(self):
         (self.wrong/'claude-ledger.md').write_text(self.f.ledger)
         (self.wrong/'owner-answers.chain.tsv').write_bytes(self.f.chain.read_bytes())

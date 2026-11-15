@@ -1,7 +1,7 @@
 {
   "parent_commit": "8fe3111f84fd33cb4ac505011be4474c0f60bbfa",
   "parent_sha256": "f0044a9d2467e5552888de3239d6a4116069ee4bcb3bbfa0af07f644703fa23e",
-  "entry_sha256": "14912b3af1f5ccaa10471e17d02a370d76a5b872efaf29fa085daaa0858d9f21",
+  "entry_sha256": "6c7e9c5dd8991f2e5a8839cabace5a7961e80abed2ab24f6c8049ab1c809da21",
   "functions": [
     {
       "name": "token_re",
@@ -250,5 +250,10 @@
   "source_routing_closure_revision": {
     "previous_entry_sha256": "86513e095ee6d278cc12edd59972b55cf9583b3c086e9be4c1401b40031b9246",
     "reason": "A1-18: explicitly pin the routed input/consumer entries and complete agreement helper package in legacy receipts; recursive strict inventory remains mandatory."
+  },
+  "completion_source_closure_revision": {
+    "before_entry_sha256": "14912b3af1f5ccaa10471e17d02a370d76a5b872efaf29fa085daaa0858d9f21",
+    "after_entry_sha256": "6c7e9c5dd8991f2e5a8839cabace5a7961e80abed2ab24f6c8049ab1c809da21",
+    "reason": "A1-18: legacy receipts pin the exact-source completion parser, overlay resolver and completion verifier; preserve malformed TSV source during expanded identity revalidation."
   }
 }

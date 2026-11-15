@@ -16,6 +16,8 @@ only --plan and --completions are supplied. Explicit ledger, chain, checkpoint a
 comment transports remain attached to every hop. Bound source bytes are compared
 between preflight and provider construction; selected paths enter admission
 freshness. No module-global source mutation is needed.
+The comparison retains each file reader's missing-file default, including the
+Owner mode default, instead of treating logical snapshot keys as filesystem paths.
 
 Routes contain paths and data only. Comment capture checks exact reference, id,
 repository, issue, user and timestamp metadata. Replay restores captured routes
@@ -36,6 +38,9 @@ bundle digest, current Owner approval and both independent reviews. Derived scop
 or aggregate metadata cannot be asserted inside that bundle. Aggregate markers
 are reconstructed only after their exact partition and supervisor receipt verify,
 with the provider parent matching the row whose authority was established.
+Identity expansion reparses the exact original completion TSV. Malformed columns,
+CSV and contagious per-slice errors survive every overlay pass; serializing only
+the ten accepted fields cannot turn malformed input into approved authority.
 
 Existing SCOPE_RESOLUTION metadata is reconstructed through its full hash and
 independent-review verifier and compared with the complete current row. New

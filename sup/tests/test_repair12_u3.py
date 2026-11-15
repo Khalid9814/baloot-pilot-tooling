@@ -76,7 +76,22 @@ class CrossStageTests(unittest.TestCase):
         f.slice['packet_state']='EXISTING_NEEDS_AMEND';f.debate_launcher(converge=2)
         packet=f.p.packet_path(f.slice);packet.parent.mkdir();packet.write_bytes(f.fixture.installed.read_bytes())
         write_receipt(f.state,packet)
-        plan=dict(slices=[f.slice]);owner=SimpleNamespace(block=f.p.owner_source,plan=plan,blocks=lambda:[])
+        from sup.tests import test_owner_ledger_chain as owner_fixture
+        from plan_owner import Owner
+        seed=owner_fixture.OwnerChain();seed.setUp()
+        plan=dict(seed.plan,slices=[f.slice])
+        ledger=f.root/'ledger';ledger.write_text(seed.ledger)
+        chain=f.root/'chain';chain.write_text(seed.text)
+        checkpoint=f.root/'chain.checkpoint.json'
+        owner_fixture.CHAIN.record_checkpoint(checkpoint,seed.rows[-1][3],'chat:cross-stage-fixture')
+        owner=Owner(plan,ledger.read_text,chain.read_text,
+                    expected_head=lambda:owner_fixture.CHAIN.checkpoint_head(checkpoint),state=f.state)
+        original_block=owner.block
+        # The existing producer proof uses owner:1; only that historical fixture
+        # reference is adapted. Chained routing/current Owner stay real.
+        reference=patch.object(owner,'block',side_effect=lambda source,*args:
+            f.p.owner_source(source) if source=='owner:1' else original_block(source,*args))
+        reference.start();self.addCleanup(reference.stop)
         p=self.provider(f,f.agreements,packet,owner)
         env=legacy.PN.Env(f.state,[],[],lambda n:False,lambda b:0,
             legacy.Base.phash,lambda sid,paths:(0,'RESULT: CLEAR (fixture)'))
@@ -85,9 +100,9 @@ class CrossStageTests(unittest.TestCase):
         self.assertEqual(first['packet_requests'][0]['request'],'AMEND',first)
         self.assertTrue(eligible(first['packet_requests'][0],f.slice,f.state))
         evidence=f.root/'evidence';evidence.mkdir();(evidence/'S1.json').write_text(json.dumps(f.evidence))
-        ledger=f.root/'ledger';ledger.write_text('synthetic');chain=f.root/'chain';chain.write_text('synthetic')
         args=argparse.Namespace(root=producer.SUP.parent,state=f.state,repo=f.root,plan=f.root/'plan.json',
             completions=f.root/'completions',evidence_dir=evidence,agreements=f.agreements,ledger=ledger,chain=chain)
+        args.plan.write_text(json.dumps(plan))
         def dryrun(path):write_receipt(f.state,path)
         f.p.dry_run=dryrun
         spec=importlib.util.spec_from_file_location('unit3_cli',producer.SUP/'agreement-producer.py')
@@ -101,8 +116,9 @@ class CrossStageTests(unittest.TestCase):
             argv=command[1:]+['--config',str(f.root/'none'),'--plan-next-command-json','["unit3-chooser"]']
             with patch.object(cli,'Producer',return_value=f.p), patch.object(cli,'Owner',return_value=owner), patch.object(cli.subprocess,'run',side_effect=choose), patch.object(cli.sys,'argv',argv),redirect_stdout(io.StringIO()):
                 return cli.main()
-        with patch.dict(os.environ,{'BALOOT_LOG':str(f.root/'remedy.log')}),patch('plan_overlays.load_effective',return_value=plan), patch('plan_owner.Owner',return_value=owner), patch('agreement_inputs.generate',return_value={}), patch.object(remedy.R,'load_allowed',return_value=True), patch('agreement_producer_parts.remedy_pressure.recovery_capacity',return_value=True), patch.object(remedy.R.subprocess,'check_output',return_value=f.p.base+'\n'), patch.object(remedy.R,'run_child',side_effect=child):
+        with patch.dict(os.environ,{'BALOOT_LOG':str(f.root/'remedy.log'),'OWNER_CHAIN_CHECKPOINT':str(checkpoint)}),patch('plan_overlays.load_effective',return_value=plan), patch('agreement_inputs.generate',return_value={}), patch.object(remedy.R,'load_allowed',return_value=True), patch('agreement_producer_parts.remedy_pressure.recovery_capacity',return_value=True), patch.object(remedy.R.subprocess,'check_output',return_value=f.p.base+'\n'), patch.object(remedy.R,'run_child',side_effect=child):
             self.assertEqual(remedy.R.tick(first,args),0)
+        self.assertEqual(owner.blocks(),[(r[1],json.loads(r[4])) for r in seed.rows])
         self.assertNotIn('AMENDED_FOR_PLAN:',packet.read_text())
         self.assertEqual(legacy.PN.evaluate(plan,[],env)['result'],'ADMIT')
         self.assertTrue((f.agreements/'S1/candidate-packet.md').is_file())
@@ -122,16 +138,30 @@ class FollowupTests(unittest.TestCase):
         worker=Mock();worker.produce.return_value=dict(status='agreed')
         output=io.StringIO()
         children=[]
+        verified_sources=[]
+        def verified_source(primary,sid,base,selected,state,repo,tasks,owner,context):
+            # This scheduler unit already replaces Producer and the input
+            # generator. Record its source-verification boundary explicitly;
+            # the actual verifier is covered by the connected source tests.
+            self.assertEqual(sid,'X2');self.assertEqual(base,f.base)
+            self.assertEqual(selected,plan);self.assertEqual(state,f.a.state)
+            self.assertIs(owner,f.owner)
+            self.assertEqual(context['ledger'],f.a.ledger)
+            self.assertEqual(context['chain'],f.a.chain)
+            self.assertTrue(callable(primary))
+            verified_sources.append(sid)
+            return primary
         def child(argv,*unused):
             children.append(argv)
             # Exercise the real per-slice CLI, but never execute a process or
             # model: every effect is intercepted by this existing fixture.
             with patch.object(cli.sys,'argv',argv[1:]):
                 return cli.main()
-        with patch.object(cli,'ROOT',f.a.root),patch.object(cli,'Producer',return_value=worker),patch.object(cli,'Owner',return_value=f.owner),patch.object(cli.sys,'argv',command),patch.object(cli.subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout=json.dumps(report))),patch('agreement_inputs.generate',side_effect=[ValueError('symlinked manifest'),{},{}]),patch.object(remedy.R,'run_child',side_effect=child),redirect_stdout(output):
+        with patch.object(cli,'ROOT',f.a.root),patch.object(cli,'Producer',return_value=worker),patch.object(cli,'Owner',return_value=f.owner),patch.object(cli.sys,'argv',command),patch.object(cli.subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout=json.dumps(report))),patch('agreement_inputs.generate',side_effect=[ValueError('symlinked manifest'),{},{}]),patch.object(remedy.R,'run_child',side_effect=child),patch('agreement_producer_parts.task_context.live',side_effect=verified_source),redirect_stdout(output):
             # A refused earlier input is recorded; one later runnable request
             # succeeds through the shared scheduler in this tick.
             self.assertEqual(cli.main(),0)
+        self.assertEqual(verified_sources,['X2'])
         self.assertIn('X1: AGREEMENT INPUTS ERROR symlinked manifest',f.logs())
         self.assertEqual(len(children),1);self.assertEqual(children[0][children[0].index('--slice-id')+1],'X2')
         rows=json.loads(output.getvalue());self.assertEqual([r['status'] for r in rows],['agreed'])

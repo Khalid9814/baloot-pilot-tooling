@@ -1,6 +1,7 @@
 """Real publication guard ignores unrelated history but refuses selected tampering."""
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 from unittest.mock import Mock, patch
@@ -48,7 +49,14 @@ class StrictSelectedPublication(fixtures.Base):
     def strict_environment(self, backend):
         PN=fixtures.PN;base=fixtures.BASE
         row=fixtures.sl('S',1)
-        plan=dict(slices=[row],execution_policy=dict(completion_records=True,packet_agreement=True))
+        from sup.tests import test_owner_ledger_chain as owner_fixture
+        from plan_evidence import Provider
+        seed=owner_fixture.OwnerChain();seed.setUp()
+        plan=dict(slices=[row],execution_policy=dict(seed.plan['execution_policy'],completion_records=True,packet_agreement=True))
+        ledger=self.root/'claude-ledger.md';ledger.write_text(seed.ledger)
+        chain=self.root/'owner-answers.chain.tsv';chain.write_text(seed.text)
+        checkpoint=self.root/'owner-answers.chain.tsv.checkpoint.json'
+        owner_fixture.CHAIN.record_checkpoint(checkpoint,seed.rows[-1][3],'chat:strict-publication-fixture')
         path=self.root/'strict-plan.json';path.write_text(json.dumps(plan))
         selected=self.root/'agreements/S';selected.mkdir(parents=True)
         (selected/'agreement.md').write_text('selected verifier evidence')
@@ -56,13 +64,15 @@ class StrictSelectedPublication(fixtures.Base):
             completions=str(self.root/'completions'),receipt=str(self.root/'receipt'),
             agreements=str(self.root/'agreements'),prs_json=None,merged_json=None,
             merged_since=None,plan_obj=plan)
-        provider=SimpleNamespace(inputs={},check_agreement=backend,lock_decision=Mock())
+        provider=Provider(plan,self.state,self.root,merged=[],open_prs=[])
+        provider.check_agreement=backend;provider.lock_decision=Mock()
         completion=SimpleNamespace(point_answer=Mock(),ready_for_owner=Mock(),freeze_exception=Mock(),
                                    deciding=Mock(return_value=None))
         def process(argv,**kwargs):
             out=base+'\n' if 'rev-parse' in argv else base+' refs/heads/main\n' if 'ls-remote' in argv else ''
             return subprocess.CompletedProcess(argv,0,out,'')
         stack=ExitStack();self.addCleanup(stack.close)
+        stack.enter_context(patch.dict(os.environ,OWNER_CHAIN_CHECKPOINT=str(checkpoint)))
         for target,kwargs in (
             ('plan_evidence.Provider',dict(return_value=provider)),
             ('plan_completion.identity_ids',dict(return_value={'S'})),
@@ -76,6 +86,12 @@ class StrictSelectedPublication(fixtures.Base):
         stack.enter_context(patch.object(PN.subprocess,'run',side_effect=process))
         env=PN.real_env(args)
         self.assertIs(env.completion,completion)
+        self.assertIs(provider.plan,plan)
+        self.assertEqual(provider.owner.blocks(),[(r[1],json.loads(r[4])) for r in seed.rows])
+        self.assertEqual(provider.inputs[str(ledger)],seed.ledger.encode())
+        self.assertEqual(provider.inputs[str(chain)],seed.text.encode())
+        from agreement_producer_parts.source_routes import KEY
+        self.assertEqual(json.loads(provider.inputs[KEY])['plan'],str(path))
         return env,row,selected
 
     def test_strict_full_backend_is_pinned_and_publication_ignores_only_unrelated_history(self):

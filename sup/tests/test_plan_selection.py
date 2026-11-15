@@ -44,7 +44,9 @@ class SliceOutput(Base):
         # F190: durable chooser actions must be published into fixture state.
         with patch.object(PN, 'real_env', return_value=env or self.env()) as live, redirect_stdout(stdout), redirect_stderr(stderr):
             rc = PN.main(['choose', '--slice-id', '--plan', str(self.plan_path), '--receipt', str(self.receipt),
-                          '--state', str(self.state), '--completions', str(self.root / 'completions.tsv'), '--handoff-dir', str(self.handoff)])
+                          '--state', str(self.state), '--completions', str(self.root / 'completions.tsv'), '--handoff-dir', str(self.handoff),
+                          '--ledger', str(self.qualification.tasks/'claude-ledger.md'),
+                          '--chain', str(self.qualification.tasks/'owner-answers.chain.tsv')])
         return rc, stdout.getvalue(), stderr.getvalue(), live
 
     def test_fractional_orders_sort_numerically(self):

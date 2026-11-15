@@ -46,13 +46,11 @@ def apply(plan,records,provider):
             # must not disable independent queues or unrelated plan work.
             result.setdefault('amendment_problems',[]).append(str(exc))
     while True:
-        # Re-validate file order/attempts once newly approved ids become known.
-        import csv,io
-        from plan_records import COLUMNS,read_records
-        text=io.StringIO();writer=csv.writer(text,delimiter='\t',lineterminator='\n')
-        writer.writerows([[row.get(k,'') for k in COLUMNS] for row in records])
+        # Reparse exact source as identities become known; never normalize away
+        # malformed columns/CSV or their contagious per-slice invalidity.
+        from plan_records import revalidate_records
         provider.plan=result
-        records=read_records(text.getvalue(),identity_ids(result,provider))
+        records=revalidate_records(records,identity_ids(result,provider))
         engine=Completion(result,records,provider);changed=False
         latest={}
         for row in records:

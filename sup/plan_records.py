@@ -31,17 +31,50 @@ def utc(text):
     return value.timestamp()
 
 
+class ParsedRecords(list):
+    """Keep exact TSV source for identity revalidation, including rejected columns."""
+    def __init__(self, rows, source):
+        super().__init__(rows)
+        self.source=source
+        self.source_digest=sha(source.encode())
+        self.parsed_digest=sha(json.dumps(rows,sort_keys=True).encode())
+
+
+def revalidate_records(rows, ids):
+    """Only reparse original source; an invalid source never becomes repaired TSV."""
+    if isinstance(rows,ParsedRecords):
+        if (not isinstance(rows.source,str) or sha(rows.source.encode())!=rows.source_digest or
+                sha(json.dumps(rows,sort_keys=True).encode())!=rows.parsed_digest):
+            raise ValueError('parsed completion records changed before identity revalidation')
+        return read_records(rows.source,ids)
+    # Explicit in-memory fixture records have no original TSV. Keep every known
+    # invalidity conservatively; a caller must supply parsed source to discharge
+    # an unknown identity after an overlay materializes it.
+    text=io.StringIO();writer=csv.writer(text,delimiter='\t',lineterminator='\n')
+    writer.writerows([[row.get(key,'') for key in COLUMNS] for row in rows])
+    parsed=list(read_records(text.getvalue(),ids))
+    if len(parsed)!=len(rows):raise ValueError('completion fixture rows cannot be revalidated losslessly')
+    for old,new in zip(rows,parsed):
+        if old.get('invalid'):
+            new['invalid']=old['invalid'];new['sid']=old.get('sid',old.get('slice_id','?'))
+    bad={row['sid'] for row in parsed if row['invalid']}
+    for row in parsed:
+        if row['sid'] in bad:row['invalid']=row['invalid'] or 'another malformed attempt for this slice'
+    return parsed
+
+
 def read_records(text,ids):
     rows=[];seen=set();latest={}
     parsed=csv.reader(io.StringIO(text,newline=''),delimiter='\t',strict=True)
     def records():
         while True:
+            start=parsed.line_num
             try:yield next(parsed)
             except StopIteration:return
             except csv.Error as error:
                 # strict csv may consume a quoted malformed tail. Recover only
                 # its identifier, never treat any of its fields as authority.
-                tail=text.splitlines()[max(0,parsed.line_num-1):]
+                tail=text.splitlines()[start:]
                 candidate=tail[0].split('\t') if tail else []
                 sid=candidate[1] if len(candidate)>1 and candidate[1] in ids else '?'
                 rows.append(dict(sid=sid,line=parsed.line_num,invalid='malformed TSV: '+str(error)))
@@ -74,7 +107,7 @@ def read_records(text,ids):
     bad={r['sid'] for r in rows if r['invalid']}
     for r in rows:
         if r['sid'] in bad:r['invalid']=r['invalid'] or 'another malformed attempt for this slice'
-    return rows
+    return ParsedRecords(rows,text)
 
 
 def artifact(row,read):

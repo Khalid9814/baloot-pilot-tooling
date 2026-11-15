@@ -141,7 +141,7 @@ class ChildDeclarationReplay(unittest.TestCase):
         with patch.object(sources,'read_regular',side_effect=AssertionError('legacy live fallback')), \
              patch.object(Path,'read_text',side_effect=AssertionError('legacy live text')), \
              patch.object(Path,'read_bytes',side_effect=AssertionError('legacy live bytes')):
-            self.assertEqual(sources.validate_row('primary_evidence',f.reference,'Read tasks:child/context.md.',document),f.body)
+            self.assertEqual(sources.validate_row('primary_evidence',f.reference,'Read tasks:child/context.md',document),f.body)
             self.assertEqual(sources.validate_row('primary_evidence',root_ref,f.f.row['objective'],root),f.f.raw)
             with self.assertRaises(ValueError):
                 sources.validate_row('primary_evidence',f.reference,'Unrecorded dynamic objective.',document)

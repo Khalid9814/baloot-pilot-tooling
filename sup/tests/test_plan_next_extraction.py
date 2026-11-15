@@ -25,5 +25,6 @@ class ChooserExtraction(unittest.TestCase):
                 for package in ('plan_next_parts','agreement_producer_parts')
                 for p in (SUP/package).glob('*.py')}
         actual.update('sup/'+name for name in ('agreement_producer.py','agreement-producer.py',
-                      'agreement_inputs.py','agreement_sources.py','plan_agreement.py','plan_remedy.py'))
+                      'agreement_inputs.py','agreement_sources.py','plan_agreement.py','plan_remedy.py',
+                      'plan_records.py','plan_overlays.py','plan_completion.py'))
         self.assertTrue(actual<=declared)

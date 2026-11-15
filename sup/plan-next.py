@@ -56,7 +56,7 @@ RECEIPT_FILES = [PILOT / 'sup' / 'plan-next.py', PILOT / 'sup' / 'plan-regate-ch
                     'binding_cli.py','pr_binding.py','action_report.py','admission_snapshot.py','source_context.py')],
                  *[PILOT/'sup'/name for name in
                    ('agreement_producer.py','agreement-producer.py','agreement_inputs.py','agreement_sources.py',
-                    'plan_agreement.py','plan_remedy.py')],
+                    'plan_agreement.py','plan_remedy.py','plan_records.py','plan_overlays.py','plan_completion.py')],
                  *[PILOT/'sup/agreement_producer_parts'/name for name in
                    ('__init__.py','evidence.py','input_context.py','monitoring.py','publication.py',
                     'remedy_pressure.py','reporting.py','scheduling.py','source_routes.py','validation.py',

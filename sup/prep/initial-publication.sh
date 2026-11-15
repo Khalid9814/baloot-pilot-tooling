@@ -1,6 +1,11 @@
 repair_create_pr() { # The central supervisor owns create and fresh accounting as one recoverable intent.
   [ "${BALOOT2_SHADOW:-1}" = 0 ] || return 1
-  local request
+  local request existing_pr=${1:-} operation=--create
+  local -a existing_args=()
+  if [ -n "$existing_pr" ]; then
+    [[ "$existing_pr" =~ ^[1-9][0-9]*$ ]] || return 1
+    operation=--resume-create; existing_args=("$existing_pr")
+  fi
   request=$(mktemp "$W/.pr-creation-request.XXXXXX") || return 1
   printf '%s' "${TASK_LEASE_RECORD:-}" > "$request.lease" || return 1
   python3 - "$request.lease" .autopilot/task-packet.md .autopilot/pr-title.txt .autopilot/pr-body.md \
@@ -22,8 +27,10 @@ PYCREATEINPUT
   if [ "$?" != 0 ]; then rm -f "$request" "$request.lease"; return 1; fi
   local rc
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-    $KW_SSH "BALOOT2_SHADOW=0 python3 '${KW_S%/baloot-state}/sup/pr_lifecycle.py' --create '$KW_S'" < "$request"; rc=$?
-  else python3 "$D/sup/pr_lifecycle.py" --create "$S" < "$request"; rc=$?; fi
+    local remote="BALOOT2_SHADOW=0 python3 '${KW_S%/baloot-state}/sup/pr_lifecycle.py' '$operation' '$KW_S'"
+    [ -z "$existing_pr" ] || remote+=" '$existing_pr'"
+    $KW_SSH "$remote" < "$request"; rc=$?
+  else python3 "$D/sup/pr_lifecycle.py" "$operation" "$S" "${existing_args[@]}" < "$request"; rc=$?; fi
   rm -f "$request" "$request.lease"
   return "$rc"
 }
@@ -178,7 +185,17 @@ if [ "$_match" != 0 ]; then
   log "initial PR binding differs; retained for recovery"; return 1
 fi
 _initial_stage=custody-and-lock-binding
-repair_creation_ready "${url##*/}" || { log "PR has no qualified creation/accounting receipt; no initial handoff"; return 1; }
+if ! repair_creation_ready "${url##*/}"; then
+  # Branch lookup is not creation proof. Recover ONLY the exact successful
+  # create receipt; missing/unknown/different intents cannot send another POST.
+  local recovered_url
+  recovered_url=$(repair_create_pr "${url##*/}" 2> "$W/pr-create.err") || {
+    log "PR creation receipt recovery unresolved; no initial handoff"; return 1;
+  }
+  [ "$recovered_url" = "$url" ] && repair_creation_ready "${url##*/}" || {
+    log "PR has no qualified matching creation/accounting receipt; no initial handoff"; return 1;
+  }
+fi
 if [ -n "${PLAN_NEXT:-}" ]; then
   # Re-read the remote identity at the binding boundary. The durable receipt
   # comes from supervisor state, never from worker-editable handoff JSON.

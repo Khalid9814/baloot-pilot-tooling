@@ -2,8 +2,8 @@
   "version": 1,
   "base_certificate_sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3",
   "base_wiring_sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8",
-  "entry_sha256": "7bb8bf2615f7bce7a162b10df70569d9da2f8e41f1d8e088b5e7b24cf07bb269",
-  "closure_sha256": "9f09f7c6514183437b52d31273b1ae8b72efc98823c30c036bc6292d0e88e002",
+  "entry_sha256": "83fbcc63420e3e8e7b5848d39bc86a0ae4de461f001d1c04efc126bf2e2106dc",
+  "closure_sha256": "cddf997f141647e96e4a94a086ef1ffdf9b22a95cfb5119c963df3a39fcfac00",
   "behavior_revisions": [
     {
       "path": "sup/prep/author-selfcheck.sh",
@@ -54,8 +54,11 @@
       "path": "sup/prep/packet-reservation.sh",
       "historical_path": "sup/prep/history/packet-reservation.sh.before",
       "historical_sha256": "1ff3e651c0afd449cf465e6c0067e9d8fea80a7f9dfb5aec2b588f893e8bf8e7",
-      "current_sha256": "b7d8da9370c220680b510bed14624292db8b2a03faa23ecdde9e1b6e9d65bdd2",
-      "reason": "Explicit F15/F16/F18/F19 behavior repair; not structural equivalence"
+      "current_sha256": "0641b937aad19e1ad0a9133bfb4e2bbe0b4d1d4413f6cfc254bc6fae5825a9b1",
+      "reason": "PR83 P2 recovery restart: positive-death and run-drain Task holder handoff, exact old-to-target job CAS, and current-process mutation fencing preserve original creation provenance and budgets. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence",
+      "prior_current_sha256": [
+        "b7d8da9370c220680b510bed14624292db8b2a03faa23ecdde9e1b6e9d65bdd2"
+      ]
     },
     {
       "path": "sup/prep/publication.sh",
@@ -126,10 +129,11 @@
       "path": "sup/prep/initial-publication.sh",
       "historical_path": "sup/prep/history/initial-publication.sh.before",
       "historical_sha256": "ef5130e017ac6faab47a98f4904ca11ce11789f5155edde75c5c42027b342a9d",
-      "current_sha256": "499a3a5554f18efd034982a01b22ef0de1966e47f7ba40a2b3343710fd7dafec",
-      "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. A1-14: exact agreement provenance before create/recovery and binding before custody release.",
+      "current_sha256": "48463f1ceeed48257d7b8e311c479b52d77e2f77006d105a241cd704b97d3d70",
+      "reason": "PR83 P2 4579169250: ordinary branch recovery resumes only its retained successful create receipt before accounting readiness, with no additional POST or budget reset. Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. A1-14: exact agreement provenance before create/recovery and binding before custody release.",
       "prior_current_sha256": [
-        "e433601d7419c25fb3f1626d6ce02c4d1f44e239ebc9e8fb140053cd3df89d92"
+        "e433601d7419c25fb3f1626d6ce02c4d1f44e239ebc9e8fb140053cd3df89d92",
+        "499a3a5554f18efd034982a01b22ef0de1966e47f7ba40a2b3343710fd7dafec"
       ]
     },
     {
@@ -170,12 +174,16 @@
       ]
     }
   ],
-  "current_wiring_sha256": "eba1f759e9fd0357ec5f267a101e84c12f326ac450a807b6c7eb31fbc31da1d8",
-  "wiring_delta_sha256": "02376d7477db1b23a04b257ee352fc9221866973a7389cf2bd91d3f03cd8992a",
+  "current_wiring_sha256": "e09635d566bb74bbe9fa0447c36d21805ad9b87edd7c60058dd7fd9daed02c9c",
+  "wiring_delta_sha256": "a98aa56b149cd0676b746d33ae0896292c3666c3a2420eb5d6776bd78f870353",
   "prior_entry_sha256": [
-    "f5a626eb52147f7fd9931770fd57dcfb3ede0c3aaf7f8b0f391fddc080a83bc3"
+    "f5a626eb52147f7fd9931770fd57dcfb3ede0c3aaf7f8b0f391fddc080a83bc3",
+    "7bb8bf2615f7bce7a162b10df70569d9da2f8e41f1d8e088b5e7b24cf07bb269",
+    "0be0b8e5e7e29341780150a763a4892213debfbf003a91209444ff64e72d778e"
   ],
   "prior_closure_sha256": [
-    "63b3628aab7895252a8887cfd09c501d8aac962f222f55f7db30839e47782432"
+    "63b3628aab7895252a8887cfd09c501d8aac962f222f55f7db30839e47782432",
+    "9f09f7c6514183437b52d31273b1ae8b72efc98823c30c036bc6292d0e88e002",
+    "b5f9e15e77f2ce00de83e5a5ec196c3320daa3b26dc3d9df928212f016b54952"
   ]
 }

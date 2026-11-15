@@ -262,11 +262,11 @@ def publication_retired(state,pr):
     except (OSError,ValueError,KeyError,TypeError):return False
 if __name__=='__main__':
     try:
-        if sys.argv[1:2]==['--create']:
+        if sys.argv[1:2] in (['--create'],['--resume-create']):
             from repair_lifecycle.creation import create
             raw=sys.stdin.buffer.read(256*1024+1)
             if len(raw)>256*1024:raise ValueError('bounded creation request required')
-            print(create(sys.argv[2],json.loads(raw))['url']);sys.exit(0)
+            print(create(sys.argv[2],json.loads(raw),existing_pr=int(sys.argv[3]) if sys.argv[1]=='--resume-create' else None)['url']);sys.exit(0)
         if sys.argv[1:2]==['--repair-ready']:
             from repair_lifecycle.creation import ready
             if not ready(sys.argv[2],int(sys.argv[3])):raise ValueError('repair accounting requires exact creation receipt or reviewed legacy adoption')

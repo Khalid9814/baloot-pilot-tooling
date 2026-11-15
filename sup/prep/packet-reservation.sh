@@ -1,9 +1,13 @@
 task_lease() {
-  local op=$1; shift
+  local op=$1 context=""; shift
+  if [ -n "${TASK_LEASE_RECORD:-}" ]; then
+    context=$(printf '%s' "$TASK_LEASE_RECORD" | python3 -c 'import json,sys;r=json.load(sys.stdin);print(json.dumps(dict(task_code=r["task_code"],generation=r["generation"],host=r["host"],identity={k:r["identity"][k] for k in ("pid","boot","created")})))') || return 1
+  fi
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
     local quoted; printf -v quoted '%q ' "$@"
-    $KW_SSH "python3 '${KW_S%/baloot-state}/sup/task_custody.py' '$op' '$KW_S' $quoted"
-  else python3 "$D/sup/task_custody.py" "$op" "$S" "$@"; fi
+    local context_arg; printf -v context_arg '%q' "$context"
+    $KW_SSH "TASK_CUSTODY_CONTEXT=$context_arg python3 '${KW_S%/baloot-state}/sup/task_custody.py' '$op' '$KW_S' $quoted"
+  else TASK_CUSTODY_CONTEXT="$context" TASK_RECOVERY_PID="$$" python3 "$D/sup/task_custody.py" "$op" "$S" "$@"; fi
 }
 task_release() {
   local packet=${PRIO_TAKEN:-${PRIO_FILE:-}} record sid generation

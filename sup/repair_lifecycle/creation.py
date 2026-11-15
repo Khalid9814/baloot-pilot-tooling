@@ -12,6 +12,7 @@ from . import creation_transport as transport
 from .creation_ready import fresh, ready, receipt
 from .records import digest
 from .rounds import count
+from .creation_recovery import current
 
 __all__ = ('create', 'ready')
 
@@ -77,25 +78,29 @@ def released(state, pr, claim):
     if result.returncode: raise ValueError('fresh PR claim release unresolved; retain custody')
 
 
-def create(state, value):
+def create(state, value, *, existing_pr=None):
     """Trusted central host wrapper; no network while the claim mutex is held."""
     if os.environ.get('BALOOT2_SHADOW','1')!='0':
         raise ValueError('fresh creation disabled in preview; explicit live-write opt-in required')
     if os.environ.get('BALOOT_HOST', 'khalidWorks') != 'khalidWorks':
         raise ValueError('fresh creation requires the trusted central host CLI')
+    if existing_pr is not None and (type(existing_pr) is not int or existing_pr<=0):
+        raise ValueError('exact existing PR number required for creation recovery')
     req = records.request(value); state = Path(state)
     with locked(state):
-        path = records.path(state, req, create=True); row = records.load(path)
+        path = records.path(state, req, create=existing_pr is None); row = records.load(path)
         if row is None:
+            if existing_pr is not None:
+                raise ValueError('existing PR requires retained successful creation receipt or reviewed adoption')
             identity = records.lease(state, req)
             row = dict(schema='repair-creation/v1', request=req, request_sha256=digest(req),
                        lease=identity, phase='sending')
             records.save(path, row); send = True
         else:
-            records.validate(row, req)
             pr = transport.created(row) if row['phase']!='sending' else None
-            if records.lease(state, req, pr=pr) != row.get('lease'):
-                raise ValueError('current task generation differs from creation custody')
+            if existing_pr is not None and pr != existing_pr:
+                raise ValueError('existing PR has no matching retained successful creation receipt')
+            current(state,row,req,pr)
             if row['phase'] == 'sending':
                 raise ValueError('creation outcome unproved; explicit reviewed adoption required')
             if row['phase'] in ('verified', 'completed'):
@@ -120,8 +125,7 @@ def create(state, value):
     pr = transport.verify(row)
     with locked(state):
         same(path, row)
-        if records.lease(state, req, pr=pr) != row['lease']:
-            raise ValueError('task changed after actual creation; reviewed adoption required')
+        current(state,row,req,pr)
         result = recover(state, path, row)
         if result is not None: return result
         records.history(state, pr)
@@ -137,8 +141,7 @@ def create(state, value):
         with locked(state):
             require_fresh_observation()
             same(path, row)
-            if records.lease(state, req, pr=pr) != row['lease']:
-                raise ValueError('task changed before fresh accounting initialization')
+            current(state,row,req,pr)
             row=dict(row,provider_receipt=final_observation)
             row['creation_receipt']=receipt(row)
             require_fresh_observation()

@@ -225,7 +225,7 @@ mark_prepared(){ :; }; tg(){ :; }; gate_failed(){ :; }; la_put(){ :; }; lease_pu
 task_release(){ :; }
 task_lease(){
  [ "$1:$FAULT" != initial-done:after-comment ] || return 1
- command python3 -c 'import os,runpy,sys,time; time.time=lambda:float(os.environ["FIXTURE_NOW"]); sys.argv=sys.argv[1:]; sys.path.insert(0,os.path.dirname(sys.argv[0])); runpy.run_path(sys.argv[0],run_name="__main__")' "$D/sup/task_custody.py" "$1" "$S" "${@:2}"
+ TASK_RECOVERY_PID="$$" command python3 -c 'import os,runpy,sys,time; time.time=lambda:float(os.environ["FIXTURE_NOW"]); sys.argv=sys.argv[1:]; sys.path.insert(0,os.path.dirname(sys.argv[0])); runpy.run_path(sys.argv[0],run_name="__main__")' "$D/sup/task_custody.py" "$1" "$S" "${@:2}"
 }
 python3(){
  if [[ "$1" = */plan-bind-locks.py ]]; then echo bound > "$W/locks-bound"

@@ -10,22 +10,22 @@ if __name__ == '__main__':
 import json,os,subprocess,sys
 from pathlib import Path
 
-def git(repo,*args):return subprocess.run(['git','-C',str(repo),*args],capture_output=True,check=True).stdout
+def git(repo,*args,resource_fds=()):return subprocess.run(['git','-C',str(repo),*args],capture_output=True,check=True,pass_fds=resource_fds).stdout
 
-def stage(repo,paths):
+def stage(repo,paths,*,resource_fds=()):
     paths=set(paths)
     from plan_scope_resolution import concrete
     if not concrete(sorted(paths)):raise ValueError('exact authenticated scope required')
-    changed=set(filter(None,git(repo,'diff','--name-only','-z').decode().split('\0')))|set(filter(None,git(repo,'ls-files','--others','--exclude-standard','-z').decode().split('\0')))
-    indexed=set(filter(None,git(repo,'diff','--cached','--name-only','-z').decode().split('\0')))
+    changed=set(filter(None,git(repo,'diff','--name-only','-z',resource_fds=resource_fds).decode().split('\0')))|set(filter(None,git(repo,'ls-files','--others','--exclude-standard','-z',resource_fds=resource_fds).decode().split('\0')))
+    indexed=set(filter(None,git(repo,'diff','--cached','--name-only','-z',resource_fds=resource_fds).decode().split('\0')))
     for path in indexed-paths:
         # Main's existing content may enter the merge outside this PR's scope;
         # any generated/indexed deviation from that exact content needs scope.
-        check=subprocess.run(['git','-C',str(repo),'diff','--cached','--quiet','origin/main','--',path],capture_output=True)
+        check=subprocess.run(['git','-C',str(repo),'diff','--cached','--quiet','origin/main','--',path],capture_output=True,pass_fds=resource_fds)
         if check.returncode:raise ValueError('indexed generated output outside agreed scope: '+path)
     unexpected=changed-paths
     if unexpected:raise ValueError('generated paths outside agreed scope: '+', '.join(sorted(unexpected)))
-    if changed:git(repo,'add','-A','--',*sorted(changed))
+    if changed:git(repo,'add','-A','--',*sorted(changed),resource_fds=resource_fds)
 
 def scope(state,repo,pr):
     from plan_evidence import Provider

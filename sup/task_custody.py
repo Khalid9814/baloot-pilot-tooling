@@ -33,10 +33,12 @@ def reserve(state,text,host,pid,identity=None):
         row=dict(task_code=sid,packet=text,host=host,identity=identity,generation=uuid.uuid4().hex,phase='reserved',branch='codex/'+sid.lower(),pr=None)
         save(path,row);(root/(sid+'.md')).write_text(text);return row
 
-def update(state,sid,generation,**fields):
+def update(state,sid,generation,holder=None,**fields):
     state=Path(state)
     with (state/'.claimlock.mutex').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX);path=state/'task-leases'/(sid+'.json');row=json.loads(path.read_text())
+        from repair_lifecycle.creation_recovery import require_holder
+        row=require_holder(state,sid,holder)
         if row['generation']!=generation:raise ValueError('stale task lease')
         if fields.get('phase')=='terminal-held':
             from task_terminal import hold
@@ -132,11 +134,13 @@ def initial_hold(state, path, row, reason):
     row.update(status='terminal-held',last_error=reason)
     save(path,row);initial_alert(state,path,row,reason)
 
-def initial_jobs(state, slot, sid=None):
+def initial_jobs(state, slot, sid=None, *, locked=False):
     """Quarantine invalid records in place, retaining the original bytes/run."""
     for path in sorted((Path(state)/'initial-publications').glob('*.json')):
         if sid is not None and path.stem!=sid:continue
         raw=None
+        from repair_lifecycle.records import read
+        task_raw=read(Path(state)/'task-leases'/(path.stem+'.json'))
         try:
             if path.is_symlink() or not path.is_file():raise ValueError('job must be a regular non-symlink file')
             raw=path.read_bytes();row=json.loads(raw)
@@ -161,7 +165,7 @@ def initial_jobs(state, slot, sid=None):
                     raise ValueError('invalid initial retry clock')
             if slot is not None and values['SLOT']!=str(slot):continue
             if row.get('attempt',0)>=3:
-                initial_hold(state,path,row,'initial publication retry budget exhausted');continue
+                scan_hold(state,path,row,'initial publication retry budget exhausted',raw,task_raw,locked=locked);continue
             if time.time()<row.get('next_attempt_at',row.get('last_attempt',0)+60*row.get('attempt',0)):
                 continue
             yield path,row
@@ -171,19 +175,43 @@ def initial_jobs(state, slot, sid=None):
             held=dict(status='terminal-held',quarantined=base64.b64encode(raw).decode() if raw is not None else None,encoding='base64')
             reason='invalid initial publication record: '+str(error)+'; run cleanup is disabled by this corrupt job until owner repair/removal'
             if raw is None:initial_alert(state,path,held,reason)
-            else:initial_hold(state,path,held,reason)
+            else:scan_hold(state,path,held,reason,raw,task_raw,locked=locked)
+
+def scan_hold(state,path,row,reason,raw,task_raw,*,locked=False):
+    return scan_mutate(state,path,raw,task_raw,lambda:initial_hold(state,path,row,reason),locked=locked)
+
+def scan_mutate(state,path,raw,task_raw,action,*,locked=False):
+    """Scans cannot overwrite a job or Task that changed since observation."""
+    from contextlib import nullcontext
+    from repair_lifecycle.creation import locked as claim_lock
+    from repair_lifecycle.records import read
+    with nullcontext() if locked else claim_lock(state):
+        if read(path)!=raw or read(Path(state)/'task-leases'/(path.stem+'.json'))!=task_raw:return False
+        action();return True
+
 
 def initial_attempt(path, row):
     row.update(attempt=row.get('attempt',0)+1,last_attempt=time.time())
     row['next_attempt_at']=row['last_attempt']+60*row['attempt']
     save(path,row)
 
-def initial_start(state, sid):
-    for path,row in initial_jobs(state,None,sid):
-        initial_attempt(path,row);return
-    raise ValueError('initial publication held or in retry backoff')
+def initial_start(state, sid, holder=None):
+    from repair_lifecycle.creation import locked
+    from repair_lifecycle.creation_recovery import require_holder
+    with locked(state):
+        require_holder(state,sid,holder)
+        for path,row in initial_jobs(state,None,sid,locked=True):
+            initial_attempt(path,row);return
+        raise ValueError('initial publication held or in retry backoff')
 
-def initial_result(state, sid, rc, stage):
+def initial_result(state, sid, rc, stage, holder=None):
+    from repair_lifecycle.creation import locked
+    from repair_lifecycle.creation_recovery import require_holder
+    with locked(state):
+        require_holder(state,sid,holder)
+        return _initial_result(state,sid,rc,stage)
+
+def _initial_result(state,sid,rc,stage):
     path=Path(state)/'initial-publications'/(sid+'.json');row=json.loads(path.read_text())
     if row['status']=='bound':return int(rc)
     if row['status']=='terminal-held':return int(rc) or 1
@@ -219,6 +247,7 @@ def initial_authority(state, repo, row):
     from plan_agreement import check
     from agreement_producer import headers
     from integration_scope import stage
+    from repair_lifecycle.creation_recovery import inherited_run_fds
     import agreement_producer as ap
     tasks=Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))
     plan=load_effective(tasks/'master-plan.json',state,repo,tasks/'plan-completions.tsv')
@@ -239,9 +268,9 @@ def initial_authority(state, repo, row):
     from nochange_preflight import packet_paths
     paths=packet_paths(packet.read_text())
     from integration_scope import git
-    changed=set(filter(None,git(repo,'diff','--name-only','-z','origin/main...HEAD').decode().split('\0')))
+    changed=set(filter(None,git(repo,'diff','--name-only','-z','origin/main...HEAD',resource_fds=inherited_run_fds()).decode().split('\0')))
     if changed-set(paths):raise ValueError('retained initial commits exceed agreed scope')
-    stage(repo,paths)
+    stage(repo,paths,resource_fds=inherited_run_fds())
     # Retained reservations cannot be replaced by another slice during recovery.
     from plan_locks import Locks
     open_prs=[dict(number=p['number'],files=[f['filename'] for f in provider.api('pulls/'+str(p['number'])+'/files',pages=True)])
@@ -254,12 +283,22 @@ def initial_authority(state, repo, row):
         missing=[p for p in s.get('lock_files',[]) if p not in held]
         if missing:locks.acquire(sid,missing)
 
-def initial_next(state, slot, authority=initial_authority):
+def initial_next(state, slot, authority=initial_authority, *, recovery_pid=None):
     import hashlib, shlex, subprocess
     from plan_errors import Fatal
+    from repair_lifecycle.creation_recovery import admission, Busy, inherited_run_fds
+    from contextlib import nullcontext
     state=Path(state)
     for path,row in initial_jobs(state,slot):
+        from repair_lifecycle.records import read
+        raw=read(path);task_raw=read(state/'task-leases'/(row['task_code']+'.json'))
         try:
+            from repair_lifecycle.creation import locked
+            from repair_lifecycle.creation_recovery import settle
+            with locked(state):
+                settle(state,row['task_code'])
+                raw=path.read_bytes();row=json.loads(raw)
+                task_raw=(state/'task-leases'/(row['task_code']+'.json')).read_bytes()
             values=row['values'];run=Path(values['W']);repo=run/'repo'
             if run.is_symlink() or repo.is_symlink() or run.parent.resolve()!=(state.parent/'baloot-runs').resolve():
                 raise ValueError('unsafe initial publication run')
@@ -271,10 +310,19 @@ def initial_next(state, slot, authority=initial_authority):
                 raise ValueError('initial publication packet changed')
             branch=subprocess.check_output(['git','-C',str(repo),'branch','--show-current'],text=True).strip()
             if branch!=values['TASK_WORK_BRANCH']:raise ValueError('initial publication branch changed')
-            subprocess.run(['git','-C',str(repo),'fetch','-q','origin',values['TASK_BASE_BRANCH']],check=True)
-            authority(state,repo,row)
+            # Direct Python fixture callers retain their explicit authority seam.
+            # The published CLI below never admits a missing process context.
+            guard=admission(state,row,lease,recovery_pid) if recovery_pid is not None else nullcontext(None)
+            with guard as commit:
+                subprocess.run(['git','-C',str(repo),'fetch','-q','origin',values['TASK_BASE_BRANCH']],check=True,pass_fds=inherited_run_fds())
+                authority(state,repo,row)
+                if commit is not None:
+                    lease=commit()
+                    values=dict(values,TASK_LEASE_RECORD=json.dumps(lease))
             values=dict(values,INITIAL_JOB=str(path),INITIAL_RESUME='1')
             return '\n'.join(key+'='+shlex.quote(value) for key,value in values.items() if key in (*INITIAL_FIELDS,'INITIAL_JOB','INITIAL_RESUME'))
+        except Busy:
+            continue # A live/unknown holder does not consume the publication budget.
         except (OSError,ValueError,KeyError,TypeError,StopIteration,Fatal,subprocess.SubprocessError) as error:
             # Provider uses ValueError for unavailable REST evidence as well as
             # semantic refusals. Only its transport/budget markers are retryable.
@@ -283,25 +331,35 @@ def initial_next(state, slot, authority=initial_authority):
                     'REST evidence budget exhausted','GitHub evidence unreadable:',
                     'exact-head checks unreadable')))
             if transient:
-                initial_attempt(path,row)
-                initial_result(state,row['task_code'],1,'recovery scan: '+str(error))
-            else:initial_hold(state,path,row,'initial recovery refused: '+str(error))
+                def failed_scan(reason=str(error)):
+                    initial_attempt(path,row)
+                    _initial_result(state,row['task_code'],1,'recovery scan: '+reason)
+                scan_mutate(state,path,raw,task_raw,failed_scan)
+            else:scan_hold(state,path,row,'initial recovery refused: '+str(error),raw,task_raw)
     return ''
 
 if __name__=='__main__':
     op,state,*args=sys.argv[1:]
+    holder=json.loads(os.environ['TASK_CUSTODY_CONTEXT']) if os.environ.get('TASK_CUSTODY_CONTEXT') else None
     if op=='initial-pending':
         print('1' if list(initial_jobs(state,args[0])) else '')
     elif op=='initial-save':print(initial_save(state,{k:os.environ.get(k,'') for k in INITIAL_FIELDS}))
-    elif op=='initial-next':print(initial_next(state,args[0]))
-    elif op=='initial-start':initial_start(state,args[0])
-    elif op=='initial-result':sys.exit(initial_result(state,args[0],int(args[1]),args[2]))
-    elif op=='initial-hold':
-        path=Path(state)/'initial-publications'/(args[0]+'.json')
-        initial_hold(state,path,json.loads(path.read_text()),args[1])
-    elif op=='initial-done':
-        path=Path(state)/'initial-publications'/(args[0]+'.json');row=json.loads(path.read_text());row['status']='bound';save(path,row)
-        (Path(state)/('ESCALATE-initial-'+args[0]+'.json')).unlink(missing_ok=True)
+    elif op=='initial-next':
+        recovery_pid=os.environ.get('TASK_RECOVERY_PID') or (args[1] if len(args)>1 else None)
+        if recovery_pid is None:raise ValueError('initial recovery requires current process context before effects')
+        print(initial_next(state,args[0],recovery_pid=int(recovery_pid)))
+    elif op=='initial-start':initial_start(state,args[0],holder)
+    elif op=='initial-result':sys.exit(initial_result(state,args[0],int(args[1]),args[2],holder))
+    elif op in ('initial-hold','initial-done'):
+        from repair_lifecycle.creation import locked
+        from repair_lifecycle.creation_recovery import require_holder
+        with locked(state):
+            require_holder(state,args[0],holder)
+            path=Path(state)/'initial-publications'/(args[0]+'.json');row=json.loads(path.read_text())
+            if op=='initial-hold':initial_hold(state,path,row,args[1])
+            else:
+                row['status']='bound';save(path,row)
+                (Path(state)/('ESCALATE-initial-'+args[0]+'.json')).unlink(missing_ok=True)
     elif op=='reserve':
         host,pid,*identity=args;print(json.dumps(reserve(state,sys.stdin.read(),host,int(pid),json.loads(identity[0]) if identity else None)))
     elif op=='reconcile':
@@ -309,4 +367,4 @@ if __name__=='__main__':
             sid=code(sys.stdin.read())
             if (Path(state)/'task-leases'/(sid+'.json')).exists():reconcile(state,sid,observed_effects)
         else:reconcile_all(state)
-    elif op=='update':print(json.dumps(update(state,args[0],args[1],**json.loads(args[2]))))
+    elif op=='update':print(json.dumps(update(state,args[0],args[1],holder=holder,**json.loads(args[2]))))

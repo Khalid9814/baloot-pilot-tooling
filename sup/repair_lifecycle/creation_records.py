@@ -132,9 +132,9 @@ def initialize(state, pr, row, claim):
     actual = repair_protocol(state, pr, claim)
     if read(Path(state) / f'claimlock-{pr}' / 'purpose', 128) != b'repair\n':
         raise ValueError('fresh creation requires the actual repair claim')
-    req=row['request']
-    if actual['host']!=req['host'] or actual['identity']!=dict(pid=req['pid'],boot=req['boot'],created=req['created']):
-        raise ValueError('actual PR claim process differs from original task custody')
+    from .creation_recovery import current
+    req=dict(row['request'],host=actual['host'],**actual['identity'])
+    current(state,row,req,pr) # Original receipt plus central handoff, never caller identity alone.
     history(state, pr)
     receipt = row['creation_receipt']
     request = dict(inventory={f'fixcount-{pr}': None, f'pr-lifecycle-{pr}.json': None},

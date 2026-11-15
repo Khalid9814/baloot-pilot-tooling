@@ -207,6 +207,19 @@ def resolve(api, sid, raw, owner, repo, base, tasks, state, context=None):
         answer = owner.approved(name, reference)
         item = dict(source=answer['source'], verbatim=answer['block'])
         if item not in authority: authority.append(item)
+    def approved_projection(item):
+        marker=item.get('split_children')
+        if marker:
+            for proposal in provider.split_proposals():
+                children=proposal.get('children',[])
+                if (proposal.get('parent')!=item['slice_id'] or not children or
+                        sorted(child['slice_id'] for child in children)!=marker):continue
+                if not all(provider.pure_split(child) for child in children):
+                    raise ValueError('split ancestor has no verified subdivision')
+                ref=proposal['supervisor_receipt']
+                keep(dict(evidence_url=ref['url'],evidence_sha256=ref['sha256']))
+                return {key:value for key,value in item.items() if key!='split_children'}
+        return item
     # Carry the exact owner approval of every mini-replan in a split's lineage.
     # Pure subdivisions retain their parent's objective and scope authority.
     while current['slice_id'] not in {s['slice_id'] for s in plan['slices']}:
@@ -217,6 +230,7 @@ def resolve(api, sid, raw, owner, repo, base, tasks, state, context=None):
             raise ValueError(current['scope_resolution_problem'])
         if current.get('scope_resolution', {}).get('base', base) != base:
             raise ValueError('effective-plan scope resolution measured base differs')
+        current=approved_projection(current)
         gen = current.get('mini_replan') or current.get('generated_by')
         decision = engine.deciding(gen, 'MINI-REPLAN-APPROVED') if gen else None
         if decision and current in artifact(decision, provider.read).get('slices', []):

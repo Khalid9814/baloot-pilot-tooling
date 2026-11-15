@@ -270,6 +270,46 @@ class EffectiveInputs(unittest.TestCase):
         (self.state/'plan-packets/CHILD.md').write_text(json.dumps(self.child))
         with self.assertRaisesRegex(ValueError, 'unknown/ambiguous'): self.generate(owner=self.f.owner)
 
+    def subdivide(self, parent, child, number=9):
+        receipt=dict(kind='PURE_SPLIT',author={'role':'supervisor'},parent=parent['slice_id'],
+                     objective=parent['objective'],children=[child],
+                     assents=[dict(agent=agent,assent='AGREE') for agent in ('Claude','Codex')])
+        ref=self.save(number,receipt)
+        proposal=dict(parent=parent['slice_id'],objective=parent['objective'],children=[child],
+                      supervisor_receipt=dict(url=ref['evidence_url'],sha256=ref['evidence_sha256']))
+        directory=self.state/'plan-splits';directory.mkdir(exist_ok=True)
+        path=directory/(child['slice_id']+'.json');path.write_text(json.dumps(proposal))
+        return path,proposal,ref
+
+    def test_mini_replan_then_pure_split_retains_verified_ancestor_projection(self):
+        parent=copy.deepcopy(self.child)
+        leaf=dict(copy.deepcopy(parent),slice_id='LEAF',order=1.0011)
+        path,proposal,ref=self.subdivide(parent,leaf)
+        self.assertEqual(self.generate(sid='LEAF')['open_questions'],[])
+        target=self.f.root/'agreement-inputs/LEAF.json';value=json.loads(target.read_text())
+        self.assertIn(ref['evidence_url'],{r['source'] for r in value['primary_evidence']})
+        self.assertIn(self.save(3,self.payload)['evidence_url'],{r['source'] for r in value['primary_evidence']})
+        self.child=leaf
+        self.consume(value)
+        self.generate(sid='LEAF',refresh=True)
+        target.unlink()
+        proposal['supervisor_receipt']['sha256']='0'*64;path.write_text(json.dumps(proposal))
+        with self.assertRaisesRegex(ValueError,'unapproved or scope-changing'):self.generate(sid='LEAF')
+
+    def test_inherited_task_metadata_uses_selected_root_during_bootstrap_and_refresh(self):
+        body=b'Pinned inherited context\n';name='selected-context.md'
+        (self.f.root/name).write_bytes(body)
+        reference=dict(source='tasks:'+name,sha256=sha(body))
+        self.assertNotIn(name,self.f.row['objective'])
+        self.f.row.update(kind='PR',source_refs=[reference]);self.f.save_plan();self.ledger([])
+        (self.f.root/'plan-completions.tsv').write_text('')
+        self.child=dict(copy.deepcopy(self.f.row),slice_id='CHILD',order=1.001)
+        self.subdivide(self.f.row,self.child)
+        with patch.object(sources,'TASKS',self.f.root/'unrelated-default'):
+            self.assertEqual(self.generate()['open_questions'],[])
+            self.assertEqual(self.generate(refresh=True)['open_questions'],[])
+        self.assertIn(reference,self.saved()['primary_evidence'])
+
     def test_pure_split_retains_parent_objective_and_existing_primary_contract(self):
         self.f.row['kind'] = 'PR'; self.f.save_plan(); self.ledger([])
         (self.f.root/'plan-completions.tsv').write_text('')

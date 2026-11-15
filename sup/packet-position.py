@@ -87,7 +87,7 @@ def verify_position_answer(answer, evidence, directory, agent):
                   author=meta.get('author') == agent == cfg.get('position_agent'),
                   instance_id=bool(meta.get('instance_id')) and meta['instance_id'] == cfg.get('instance_id'),
                   inputs_sha256=meta.get('inputs_sha256') == binding['inputs_sha256'],
-                  position=cfg.get('profile') == 'position' and cfg.get('position') == binding,
+                  position=cfg.get('profile') == 'position' and cfg.get('purpose','packet-position') == 'packet-position' and cfg.get('position') == binding,
                   time=bool(meta.get('time')) and meta['time'] == cfg.get('position_time'),
                   answer_sha256=(evidence/'answer.sha256').read_text().strip() == sha(answer))
     for field, valid in checks.items():

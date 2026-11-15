@@ -115,6 +115,8 @@ def configuration(cwd, profile='task'):
             dirs.remove('node_modules')
     sources = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                for p in Path(__file__).parent.glob('isola*.py')}
+    sources.update({str(p.relative_to(Path(__file__).parent)): hashlib.sha256(p.read_bytes()).hexdigest()
+                    for p in (Path(__file__).parent/'isolate_parts').glob('*.py')})
     controls = git_config_snapshot(cwd)
     for name in ('config', 'hooks', 'info', 'config.worktree'):
         path = metadata / name
@@ -256,6 +258,7 @@ def sandbox(config, socket_path, answer_dir, args):
               'exec "$@"')
     if config.get('position_agent') == 'Claude':
         command = ['/usr/bin/python3', str(Path(__file__).with_name('isolation_claude.py')), config['position_model']]
+        if config.get('purpose') == 'scoped-analysis': command.append('scoped-analysis')
     else:
         command = ['/usr/bin/node', config['cli'], *CLI_FLAGS, *config.get('flow_flags', []), *outer_arguments(args)[0]]
     cmd += ['/bin/sh', '-eu', '-c', script, 'isolation', *command]

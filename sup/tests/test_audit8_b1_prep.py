@@ -23,6 +23,9 @@ def function(name):
 
 
 class PrepFixture(unittest.TestCase):
+    actual_claim = False
+    external_publication = False
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -45,10 +48,13 @@ class PrepFixture(unittest.TestCase):
 
     def shell(self, code, *, extra=''):
         env = dict(os.environ, CASE=str(self.root), PILOT=str(ROOT))
+        if self.external_publication:
+            env['PATH']=str(self.root/'bin')+os.pathsep+os.environ['PATH']
         setup = '''
 set -uo pipefail
 cd "$CASE"
-W=$CASE; S=$CASE/state; D=$PILOT; SLOT=1; R=owner/repo
+W=$CASE; S=$CASE/state; D=$PILOT; SLOT=1; R=Khalid9814/baloot-platform
+export BALOOT_STATE="$S" BALOOT_HOST=khalidWorks BALOOT2_SHADOW=0
 fixpr=42; adopt=""; newpr=""; pr=42; br=work; cnt=1
 log() { echo "$*" >> "$S/events"; }
 gh() { echo "gh $*" >> "$S/events"; case "$*" in *"--json title,body,headRefName"*) printf '[]';; esac; }
@@ -57,7 +63,10 @@ claim_fence() { :; }
 lease_publish() { "$@"; }
 writer_admission_before() { :; }; writer_admission_after() { :; }
 '''
-        from sup.tests.repair_round_fixture import shell_initialize
+        if self.actual_claim:
+            from sup.tests.gate_checkpoint_fixture import shell_initialize
+        else:
+            from sup.tests.repair_round_fixture import shell_initialize
         setup += shell_initialize(42)
         setup += (ROOT/'sup/prep/claims.sh').read_text()
         return subprocess.run(['bash', '-c', setup + extra + '\n' + code],
@@ -69,6 +78,8 @@ writer_admission_before() { :; }; writer_admission_after() { :; }
 
 
 class RepairAccounting(PrepFixture):
+    actual_claim = True
+
     def test_F064_owner_stop_survives_terminal_verdict(self):
         (self.root / 'state/evidence-42.md').write_text('original assertion\n')
         proc = self.shell(function('fix_escalate') + '\nfix_escalate AUTHORITY detail', extra='''
@@ -130,12 +141,19 @@ fix_escalate() { echo "escalate $*" >> "$S/events"; }
         (self.root / '.autopilot/fix-evidence.md').write_text('persistent failure')
         (self.root / 'state/nochange-sig-42').write_text('sig\n')
         body = section('  if [ -n "$reason" ]; then', '  paths=$(python3')
-        code = 'bounded() {\nlocal reason=same-evidence pr=42 sig=sig branch=work lifecycle_state\nlifecycle_state=$(lifecycle state 42)\n' + body + '\n}\n'
-        proc = self.shell(code + 'bounded; bounded; bounded', extra='''
+        code = 'bounded() {\nlocal reason=same-evidence pr=42 sig branch=work lifecycle_state\n_evidence_head=$(git rev-parse HEAD) || exit 92\nsig=$(python3 \"$D/sup/nochange_preflight.py\" signature .autopilot/fix-evidence.md --head \"$_evidence_head\") || exit 93\nlifecycle_state=$(lifecycle state 42)\n' + body + '\n}\n'
+        proc = self.shell(code + 'bounded; echo regate-rc:$? >> \"$S/events\"; bounded; echo regate-rc:$? >> \"$S/events\"; bounded', extra='''
 nochange_record_round() { :; }
 ''')
         self.assertIn('ESCALATE-42', '\n'.join(str(p) for p in (self.root / 'state').iterdir()))
         self.assertNotEqual(proc.returncode, 2, proc.stderr)
+        from sup.tests.gate_checkpoint_fixture import checkpoint_receipt
+        row,checkpoint=checkpoint_receipt(self.root,42)
+        self.assertEqual(checkpoint['source']['kind'],'regate')
+        self.assertTrue(row['stopped'])
+        self.assertEqual(row['rounds']['attempts'],[])
+        self.assertIn('regate-rc:2',self.events())
+        self.assertIn('regate-rc:1',self.events())
 
 
 class WriterCompletion(PrepFixture):
@@ -223,8 +241,21 @@ transport() { TRANSPORT; }
 
 
 class Publication(PrepFixture):
+    actual_claim = True
+    external_publication = True
+
+    def setUp(self):
+        super().setUp()
+        from sup.tests.gate_checkpoint_fixture import publication_transport
+        publication_transport(self.root)
+
     def push_setup(self, *, gate_rc=0, repair=False, mismatch=False):
         local = self.git('rev-parse', 'HEAD')
+        remote=self.root/'publication.git'
+        subprocess.run(['git','init','--bare','-q',str(remote)],check=True,capture_output=True)
+        self.git('remote','add','origin',str(remote))
+        self.git('branch','-m','work')
+        self.git('push','-q','origin','HEAD:work')
         return '''
 gate=0; LOG=$S/events
 setup_tree() { :; }
@@ -232,17 +263,17 @@ author_selfcheck() {
 REPAIR
 return 0
 }
-local_gate() { echo "gate $(git rev-parse HEAD)" >> "$S/events"; return GATERC; }
-record_gate_pass() { echo archived >> "$S/events"; }
-git() {
-  case "$1" in
-    push) echo "push $(command git rev-parse HEAD)" >> "$S/events"; return 0 ;;
-    ls-remote) echo "REMOTE refs/heads/work"; return 0 ;;
-    *) command git "$@" ;;
-  esac
+local_gate() {
+  echo "gate $(git rev-parse HEAD)" >> "$S/events"
+  printf '### fixture gate\\n' > "$W/gate.log"
+  [ GATERC = 0 ] || printf '### FAILED: fixture gate\\n' >> "$W/gate.log"
+  printf '### took 0s\\n' >> "$W/gate.log"
+  return GATERC
 }
-gh() { if [[ "$*" == *isDraft* ]]; then echo true; else echo "REMOTE"; fi; }
-'''.replace('GATERC', str(gate_rc)).replace('REMOTE', 'f' * 40 if mismatch else local).replace('REPAIR', '''
+record_gate_pass() { echo archived >> "$S/events"; }
+
+gh() { if [[ "$*" == *isDraft* ]]; then echo true; elif [ MISMATCH = 1 ]; then echo "REMOTE"; else command git rev-parse HEAD; fi; }
+'''.replace('MISMATCH','1' if mismatch else '0').replace('GATERC', str(gate_rc)).replace('REMOTE', 'f' * 40 if mismatch else local).replace('REPAIR', '''
   if [ ! -e "$S/repaired" ]; then
     echo fix > source; command git add source; command git commit -qm repair; touch "$S/repaired"
   fi
@@ -250,19 +281,27 @@ gh() { if [[ "$*" == *isDraft* ]]; then echo true; else echo "REMOTE"; fi; }
 
     def publication_functions(self):
         source = read_prep(PREP)
-        return '\n'.join(function(name) for name in ('publication_gate', 'published_head_matches', 'ensure_draft', 'gpush')
-                         if name + '() {' in source)
+        summary=(ROOT/'gate-summary.sh').read_text()
+        support=[]
+        for name in ('gate_summary','gate_only_infra'):
+            start=summary.index(name+'() {');end=summary.index('\n}',start)+2
+            support.append(summary[start:end])
+        return '\n'.join([*support,*(function(name) for name in ('publication_gate', 'published_head_matches', 'ensure_draft', 'gpush')
+                         if name + '() {' in source)])
 
     def test_F069_red_gate_cannot_push(self):
         proc = self.shell(self.publication_functions() + '\ngpush origin HEAD:work', extra=self.push_setup(gate_rc=1))
         self.assertNotEqual(proc.returncode, 0, proc.stderr)
         self.assertNotIn('push ', self.events())
+        self.assertIn('gate ',self.events())
+        self.assertIn('final local gate failed',self.events())
 
     def test_F070_selfcheck_repair_is_gated_before_push(self):
         proc = self.shell(self.publication_functions() + '\ngpush origin HEAD:work', extra=self.push_setup(repair=True))
         events = self.events().splitlines()
         gate_lines = [line for line in events if line.startswith('gate ')]
         push_lines = [line for line in events if line.startswith('push ')]
+        self.assertEqual(proc.returncode,0,proc.stderr)
         self.assertTrue(gate_lines, (proc.stderr, events))
         self.assertTrue(push_lines, events)
         self.assertEqual(gate_lines[-1][5:], push_lines[-1][5:])
@@ -271,12 +310,17 @@ gh() { if [[ "$*" == *isDraft* ]]; then echo true; else echo "REMOTE"; fi; }
     def test_F071_remote_head_mismatch_rejects_handoff(self):
         proc = self.shell(self.publication_functions() + '\ngpush origin HEAD:work', extra=self.push_setup(mismatch=True))
         self.assertNotEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn('gate ',self.events())
+        self.assertIn('push ',self.events())
+        self.assertIn('PR #42 head differs',self.events())
+        self.assertTrue((self.root/'state/gh-executable.jsonl').is_file())
 
     def test_F070_F071_successful_final_head_reaches_real_bare_remote(self):
         remote = self.root / 'remote.git'
         subprocess.run(['git', 'init', '--bare', '-q', str(remote)], check=True)
         self.git('remote', 'add', 'origin', str(remote))
         self.git('branch', '-m', 'work')
+        self.git('push','-q','origin','HEAD:work')
         proc = self.shell(self.publication_functions() + '\ngpush -q origin HEAD:work', extra='''
 setup_tree() { :; }; ensure_draft() { return 0; }
 local_gate() { echo "gate $(git rev-parse HEAD)" >> "$S/events"; }

@@ -5,6 +5,16 @@ replica, `fixcount`, an epoch, a file timestamp, and a model verdict grant no
 allowance. `fixcount` remains a central-derived diagnostic projection. Sync can
 pull it, never use a worker copy to change the central charge history.
 
+An unadopted numeric counter disagreement remains a conflict on both replicas;
+neither the larger value nor an exact-PR refresh silently resolves it. A central
+projection requires the actual ready accounting record and its derived ledger
+count. Replacing different worker bytes also requires either a retained matching
+ledger prefix or reviewed adoption covering those exact bytes. Credit-backed
+decreases require the retained exact credit proof. Losing bytes remain retained.
+The public PR-scoped projection travels only from central to worker; local prior
+receipts never travel as authority. Worker upload and dispatcher entry points
+cannot select the central-pull role or publish counter/ledger/proof grants.
+
 A repair claim reserves one immutable attempt before the first writer effect.
 Subsequent implementation/conflict/selfcheck/gate writers are bounded numbered
 steps of that attempt. Replaying a step returns observation, not launch
@@ -85,6 +95,9 @@ new typed checkpoint with original bytes, predecessor and prior grant retained.
 It does not rewrite that policy, grant scope, or erase spent attempts. An exact
 new chained Owner decision is necessary; a metadata retry, handled rename, or
 same authorized checkpoint does not recreate a marker or repeat the question.
+New incident inventories exclude handled archives. Compatibility with an older
+legacy grant accepts only its exact retained full-inventory digest; it does not
+rewrite the grant, accept a clock change, or relax typed checkpoint identity.
 
 Continuation allowance is measured after its immutable attempt boundary.
 Crediting earlier attempts cannot mint new continued allowance. Owner consumption

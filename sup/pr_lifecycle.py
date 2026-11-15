@@ -40,11 +40,11 @@ def load(state,pr):
         real=Path(state)/f'nochange-real-{pr}'
         if real.is_file() and not real.is_symlink():row['count']=max(row['count'],int(real.read_text()))
         stops=Path(state).glob(f'ESCALATE-{pr}*')
-        row['stopped']=row['count']>=2 or any(p.is_file() and not p.is_symlink() and re.search(r'\bnochange-owner\b',p.read_text()) for p in stops if re.fullmatch(r'ESCALATE-'+str(pr)+r'(?:[.-].*)?',p.name))
+        row['stopped']=row['count']>=2 or any(p.is_file() and not p.is_symlink() and re.search(r'\bnochange-owner\b',p.read_text()) for p in stops if '.handled-' not in p.name and re.fullmatch(r'ESCALATE-'+str(pr)+r'(?:[.-].*)?',p.name))
     if not isinstance(row,dict) or type(row.get('count')) is not int or type(row.get('epoch')) is not int or type(row.get('stopped')) is not bool:raise ValueError('invalid lifecycle')
     if row['stopped'] and 'incident_sha256' not in row:
         import hashlib
-        incidents=sorted(hashlib.sha256(p.read_bytes()).hexdigest() for p in Path(state).glob(f'ESCALATE-{pr}*') if p.is_file() and not p.is_symlink() and re.fullmatch(r'ESCALATE-'+str(pr)+r'(?:[.-].*)?',p.name) and re.search(r'\bnochange-owner\b',p.read_text()))
+        incidents=sorted(hashlib.sha256(p.read_bytes()).hexdigest() for p in Path(state).glob(f'ESCALATE-{pr}*') if p.is_file() and not p.is_symlink() and '.handled-' not in p.name and re.fullmatch(r'ESCALATE-'+str(pr)+r'(?:[.-].*)?',p.name) and re.search(r'\bnochange-owner\b',p.read_text()))
         if incidents:row['incident_sha256']=hashlib.sha256('\n'.join(incidents).encode()).hexdigest()
     return row
 def verified_continuation_locked(state,pr,row):

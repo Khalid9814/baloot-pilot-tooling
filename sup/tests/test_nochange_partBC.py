@@ -8,6 +8,7 @@ import subprocess
 import shutil
 import shlex
 import tempfile
+import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,6 +24,27 @@ class Routes(unittest.TestCase):
         (self.w / 'state').mkdir()
         (self.w / 'bin').mkdir()
         (self.w / 'tools').mkdir()
+        # Service-only transport: real claim/protocol and lease-publish run
+        # against private state; no live gh executable or provider is reachable.
+        gh = self.w / 'bin/gh'
+        gh.write_text('#!' + sys.executable + '\n' + r'''import json,os,subprocess,sys
+from pathlib import Path
+root=Path(os.environ['CASE']);args=sys.argv[1:]
+with (root/'events').open('a') as log:log.write('gh '+' '.join(args)+'\n')
+if args==['api','repos/Khalid9814/baloot-platform/pulls/42']:
+    head=subprocess.check_output(['git','-C',str(root/'repo'),'rev-parse','HEAD'],text=True).strip()
+    print(json.dumps(dict(state='open',head=dict(sha=head))))
+elif args[:2]==['pr','edit'] and args[2:3]==['42']:
+    if '--body-file' in args:
+        body=Path(args[args.index('--body-file')+1])
+        if not body.is_file():raise SystemExit('missing fixture publication body')
+elif args[:2]==['pr','view'] and args[2:3]==['42'] and '--json' in args and args[args.index('--json')+1]=='body':
+    print((root/'repo/.autopilot/pr-body-current.md').read_text(),end='')
+elif args[:1]==['api'] and len(args)>1 and args[1]=='repos/owner/repo/pulls/42/files?per_page=100':
+    print('scripts/tool.mjs')
+else:raise SystemExit('unexpected fixture gh call: '+repr(args))
+''')
+        gh.chmod(0o755)
         # G027: no external deps in this fixture; observe both owned installs.
         (self.w / 'tools/nm-cache.sh').write_text('echo setup-$1 >> "$CASE/setups"\n')
         # Node 24's isolated child runner loses TAP in this container. Run the real tests in process.
@@ -74,16 +96,14 @@ class Routes(unittest.TestCase):
         shell = '''set -uo pipefail
 W=$CASE; S=$W/state; D=$ROOT; R=owner/repo; fixpr=42; br=fix; cnt=0
 cd "$W/repo"
-export PATH="$W/bin:$PATH"
+export PATH="$W/bin:$PATH" BALOOT_STATE="$S"
 log() { echo "$*" >> "$W/events"; }
 mirror_esc() { :; }
-claim_fence() { return 0; }
-lease_publish() { "$@"; }
 publication_gate() { return 0; } # F070/F073: shared gate dependency of self-check
 codex_run() { :; }
 # G027: only the external dependency installer is adapted, never policy helpers.
 bash() { if [ "$1" = "$D/nm-cache.sh" ]; then command bash "$CASE/tools/nm-cache.sh" "${@:2}"; else command bash "$@"; fi; }
-gh() { echo "gh $*" >> "$W/events"; case "$*" in *--json*body*) cat .autopilot/pr-body-current.md;; *'/files?'*) echo scripts/tool.mjs;; esac; }
+gh() { command gh "$@"; }
 ''' + (ROOT/'sup/prep/claims.sh').read_text().replace('lifecycle() {','fixture_central_lifecycle() {',1) + '\n' + shell_initialize(42) + r'''
 lifecycle() {
   if [ "$1" = ask-continue ]; then echo owner-request-deferred >> "$W/events"; return 0; fi
@@ -118,6 +138,20 @@ codex_run() {
         p = subprocess.run(['bash', '-c', shell], env=dict(os.environ, CASE=str(self.w), ROOT=str(ROOT)), capture_output=True, text=True, timeout=60)
         self.assertEqual(p.returncode, 0, p.stderr)
         return (self.w / 'events').read_text() if (self.w / 'events').exists() else ''
+
+    def test_private_claim_and_publication_reject_stale_generation_before_service_effect(self):
+        events = self.run_shell('''claim_fence 42 || exit 91
+CLAIM_GENERATION=00000000000000000000000000000000
+if claim_fence 42; then echo forbidden-claim >> "$W/events"; fi
+if lease_publish gh pr edit 42 -R "$R" --add-label forbidden; then echo forbidden-publish >> "$W/events"; fi
+log stale-claim-refused
+''')
+        self.assertIn('stale-claim-refused', events)
+        self.assertNotIn('forbidden-claim', events)
+        self.assertNotIn('forbidden-publish', events)
+        self.assertNotIn('--add-label forbidden', events)
+        row=json.loads((self.w/'state/pr-lifecycle-42.json').read_text())
+        self.assertEqual(row['rounds']['attempts'], [])
 
     def evidence(self, value):
         self.ev.write_text(value)

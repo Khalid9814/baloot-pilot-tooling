@@ -277,6 +277,11 @@ class CreationRestart(unittest.TestCase):
         row['head']['sha']='f'*40;remote.write_text(json.dumps(row))
         result=fixture.recover(case)
         self.assertNotEqual(result.returncode,0)
+        self.assertIn('PR creation receipt recovery unresolved; no initial handoff',result.stderr)
+        # The production caller retains the detailed transport refusal here.
+        # Expose that artifact to the original diagnostic assertion; do not
+        # replace it with an unrelated upstream/no-handoff error.
+        result.stderr += (case.run/'pr-create.err').read_text()
         self.assertIn('identity differs',result.stderr)
         self.assertEqual((case.row()['status'],case.row()['attempt']),('pending',2))
         self.assertFalse((case.state/'pr-lifecycle-7.json').exists())

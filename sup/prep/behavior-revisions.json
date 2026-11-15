@@ -2,8 +2,8 @@
   "version": 1,
   "base_certificate_sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3",
   "base_wiring_sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8",
-  "entry_sha256": "83fbcc63420e3e8e7b5848d39bc86a0ae4de461f001d1c04efc126bf2e2106dc",
-  "closure_sha256": "cddf997f141647e96e4a94a086ef1ffdf9b22a95cfb5119c963df3a39fcfac00",
+  "entry_sha256": "de8221bc8d47ece3fee6c454e84cc73ec85e6d22f97a85330316ee84180ce729",
+  "closure_sha256": "2faef4fe441ec04baf24278751f3efe93c4628b27603b32b27ba38c8daeb9151",
   "behavior_revisions": [
     {
       "path": "sup/prep/author-selfcheck.sh",
@@ -16,10 +16,11 @@
       "path": "sup/prep/claims.sh",
       "historical_path": "sup/prep/history/claims.sh.before",
       "historical_sha256": "1ce873e88eae5ff4f6ee0570458813b13801ed8eb8068777435e47836a19a743",
-      "current_sha256": "c91619d393ee9fd40c2b77f5d1d703163b0228355f8c877b87ae1a39405adedd",
-      "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence",
+      "current_sha256": "02ed9746d1ec64ded89208d6c8f96771d6c517eaf5c1fcc7a37a8f2688a8bf43",
+      "reason": "Issue7 CI repair: claim refresh derives counter snapshots only from validated central accounting proofs, preserves unreviewed legacy counter history and immutable prior projections, and never promotes worker scalar/JSON authority. Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence",
       "prior_current_sha256": [
-        "87d1440335a52cfb85dbb9d1c0fca0a23ae60002db15767e2e16299c72b1e4fa"
+        "87d1440335a52cfb85dbb9d1c0fca0a23ae60002db15767e2e16299c72b1e4fa",
+        "c91619d393ee9fd40c2b77f5d1d703163b0228355f8c877b87ae1a39405adedd"
       ]
     },
     {
@@ -174,16 +175,18 @@
       ]
     }
   ],
-  "current_wiring_sha256": "e09635d566bb74bbe9fa0447c36d21805ad9b87edd7c60058dd7fd9daed02c9c",
-  "wiring_delta_sha256": "a98aa56b149cd0676b746d33ae0896292c3666c3a2420eb5d6776bd78f870353",
+  "current_wiring_sha256": "7b3f9829451d86b064933e501991bb9007890bee0f4bbe10e937230f63da7f00",
+  "wiring_delta_sha256": "961b0a41a66cdd1c40644cf3ba866abef816e5d93f547e7544b6d1b4ab707175",
   "prior_entry_sha256": [
     "f5a626eb52147f7fd9931770fd57dcfb3ede0c3aaf7f8b0f391fddc080a83bc3",
     "7bb8bf2615f7bce7a162b10df70569d9da2f8e41f1d8e088b5e7b24cf07bb269",
-    "0be0b8e5e7e29341780150a763a4892213debfbf003a91209444ff64e72d778e"
+    "0be0b8e5e7e29341780150a763a4892213debfbf003a91209444ff64e72d778e",
+    "83fbcc63420e3e8e7b5848d39bc86a0ae4de461f001d1c04efc126bf2e2106dc"
   ],
   "prior_closure_sha256": [
     "63b3628aab7895252a8887cfd09c501d8aac962f222f55f7db30839e47782432",
     "9f09f7c6514183437b52d31273b1ae8b72efc98823c30c036bc6292d0e88e002",
-    "b5f9e15e77f2ce00de83e5a5ec196c3320daa3b26dc3d9df928212f016b54952"
+    "b5f9e15e77f2ce00de83e5a5ec196c3320daa3b26dc3d9df928212f016b54952",
+    "cddf997f141647e96e4a94a086ef1ffdf9b22a95cfb5119c963df3a39fcfac00"
   ]
 }

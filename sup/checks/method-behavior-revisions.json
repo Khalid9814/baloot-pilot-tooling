@@ -118,5 +118,14 @@
     "original_sha256": "3f4d8a3b1a1e39be66af32a1915ff88e433bb25437c1235d7d8121e246ca4db3",
     "adapted_sha256": "ba46f105d2583bc7c11dc1e9835cb30c609439723475cf48200132f5a98705e6",
     "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only."
+  },
+  {
+    "entry": "sup/tests/e2e/run.py",
+    "class_name": "Scenario",
+    "module": "sup/tests/e2e/parts/execution.py",
+    "name": "pr_create",
+    "original_sha256": "908338dd36059c0e2547af99d4c9541740c0b092f3fea7eed95997232a454502",
+    "adapted_sha256": "63707ce932d01627c74d2d9aadd3ae45f0a33b40b2d30777bf438cae210b90f0",
+    "reason": "Issue7 CI failure repair: connected E2E loads the actual retained-creation helper closure inside a real shell function, supplies the living canonical Task/private state, validates actual creation/accounting readiness, and retains every original scenario assertion and handoff call. GitHub provider fixture supports actual body-file publication; no synthetic head/title/DONE or runtime pass is asserted."
   }
 ]

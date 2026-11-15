@@ -13,7 +13,7 @@ class WriterVerification(Prep):
         super().setUp()
         self.base = self.git('rev-parse', 'HEAD')
         (self.root/'work/repo').symlink_to(self.repo, target_is_directory=True)
-        for name in ('nochange_preflight.py', 'primary_evidence.py', 'state_generation.py'):
+        for name in ('nochange_preflight.py', 'primary_evidence.py', 'state_generation.py','repair_counter_projection.py'):
             shutil.copyfile(ROOT/'sup'/name, self.root/'tools/sup'/name)
         shutil.copytree(ROOT/'sup/author_check_result', self.root/'tools/sup/author_check_result')
         (self.root/'tools/sup/author_selfcheck.py').write_text(

@@ -16,7 +16,7 @@ def question(repo,pr,checkpoint,allowance,incident=''):
 def incident_digest(state,pr,incident=''):
     import hashlib
     if incident:return incident
-    checkpoints=[p for p in Path(state).glob(f'ESCALATE-{pr}*') if p.is_file() and not p.is_symlink() and re.fullmatch(r'ESCALATE-'+str(pr)+r'(?:[.-].*)?',p.name)]
+    checkpoints=[p for p in Path(state).glob(f'ESCALATE-{pr}*') if p.is_file() and not p.is_symlink() and '.handled-' not in p.name and re.fullmatch(r'ESCALATE-'+str(pr)+r'(?:[.-].*)?',p.name)]
     return hashlib.sha256('\n'.join(sorted(hashlib.sha256(p.read_bytes()).hexdigest() for p in checkpoints)).encode()).hexdigest() if checkpoints else ''
 
 def ask_stopped(state,pr):

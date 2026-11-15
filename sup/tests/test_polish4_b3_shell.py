@@ -1,5 +1,6 @@
 """Execute the production shell functions and effective summary consumers."""
 import json
+import hashlib
 import os
 from pathlib import Path
 import subprocess
@@ -84,17 +85,30 @@ exit "$rc"
             source=(ROOT/'gate.sh').read_text()
             start=source.index('  gate_run() {');end=source.index('\n  # Baloot port:',start)
             size=next(l for l in source.splitlines() if 'gate_run ' in l and '/pr-size.py ' in l)
-            code=source_gate()+f'''\nW={root}; S={root}/state; D={ROOT}; R=fixture; base=base; rc=0
+            from sup.tests.gate_checkpoint_fixture import checkpoint_setup,checkpoint_receipt
+            setup=checkpoint_setup(root)
+            code=source_gate()+setup+f'''
+gate_tools={ROOT}/companion/devtools; base=base; rc=0
 '''+source[start:end]+'''
-timeout(){ return 1; }; gh(){ return 0; }; log(){ :; }; mirror_esc(){ :; }
+timeout(){ return 1; }
 '''+size+f'''
 gate_failed 7
 [ -s {root}/state/ESCALATE-7 ]
 '''
-            r=self.run_shell(code,root)
+            r=self.run_shell(code,root,CASE=str(root),PILOT=str(ROOT))
             self.assertEqual(r.returncode,0,r.stdout+r.stderr)
             self.assertIn('### FAILED: pr-size',(root/'gate.log').read_text())
             self.assertIn('split-checkpoint',(root/'state/ESCALATE-7').read_text())
+            row,checkpoint=checkpoint_receipt(root)
+            self.assertEqual(checkpoint['source']['kind'],'size')
+            self.assertTrue(row['stopped'])
+            self.assertEqual(row['rounds']['attempts'],[])
+            commands=[json.loads(line) for line in (root/'gate-commands.jsonl').read_text().splitlines()]
+            self.assertEqual([(item['command'],item['exit_code']) for item in commands],[('pr-size',1)])
+            census=root/'gate.log.commands.jsonl';seal=json.loads((root/'gate.log.commands.seal.json').read_bytes())
+            self.assertEqual(seal['log_sha256'],hashlib.sha256((root/'gate.log').read_bytes()).hexdigest())
+            self.assertEqual(seal['census_sha256'],hashlib.sha256(census.read_bytes()).hexdigest())
+            self.assertEqual(json.loads(census.read_text())['exit_code'],1)
 
     def test_G112_shared_sender_requires_http_and_api_acknowledgement(self):
         with tempfile.TemporaryDirectory() as td:

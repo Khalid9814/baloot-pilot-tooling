@@ -193,6 +193,11 @@ class Reconciliation(unittest.TestCase):
                         self.assertFalse(sr.success(row,'a'*64))
                     self.assertEqual((worker/'guidance-8.md').read_bytes(),b'central policy')
                     self.assertEqual((central/'last-block-8').read_bytes(),b'new worker output')
+                # The final exact pull now carries actual reviewed migration
+                # covering both retained legacy counter byte hashes. All earlier
+                # undecidable scalar conflicts remain unchanged and quarantined.
+                from sup.tests.test_repair_counter_projection import reviewed_counter_manifest
+                record = lambda values: reviewed_counter_manifest(central,worker,values)
                 # An exact, explicit central repair acknowledges this epoch.
                 sg.install(worker,record({'fixcount-7':b'1','last-block-7':b'new epoch'}),sg.snapshot(worker),exact_pr=7)
                 local=sg.snapshot(worker);remote=sg.snapshot(central)

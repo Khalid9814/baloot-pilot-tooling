@@ -94,7 +94,7 @@ python3(){
             (root/'state/repair-notes-7.md').write_text('GATE IDENTITY head='+'b'*40+'\nold diagnostic')
             source=(ROOT/'sup/prep/repair-existing.sh').read_text()
             start=source.index('  cp "$S/evidence-$fixpr.md" .autopilot/fix-evidence.md')
-            end=source.index('  if [ -s "$S/guidance-',start)
+            end=source.index('  # Central attempt receipts consume exact delivered content;',start)
             result=subprocess.run(['bash','-c','S="$PWD/state"; fixpr=7\n'+source[start:end]],cwd=root,capture_output=True,text=True)
             self.assertEqual(result.returncode,0,result.stderr)
             self.assertEqual((root/'.autopilot/fix-evidence.md').read_text(),primary)

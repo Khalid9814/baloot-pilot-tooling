@@ -52,6 +52,7 @@ class Prep(unittest.TestCase):
     def sh(self, script, **env):
         pre = '''set -uo pipefail
 S="$CASE/state"; W="$CASE/work"; D="$CASE/tools"; SLOT=2; R=owner/repo
+export BALOOT_STATE="$S" BALOOT_HOST="${BALOOT_HOST:-khalidWorks}"
 fixpr=7; adopt=""; newpr=""; br=work; cnt=0; PGD=""
 log(){ echo "$*" >> "$S/events"; }
 mirror_esc(){ :; }; wake_sup(){ :; }; release_pr(){ :; }

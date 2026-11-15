@@ -50,6 +50,7 @@ refresh_claim_state() { # Never start a remote writer from partial/failed state 
 import base64, fcntl, hashlib, json, sys
 from pathlib import Path
 root, pr = Path(sys.argv[1]), sys.argv[2]
+sys.path.insert(0,str(root.parent/'sup'))
 def scan():
     names = [f"evidence-{pr}.md", f"evidence-{pr}.md.identity.json", f"pending-squash-{pr}.json", f"pending-squash-{pr}.bundle", f"guidance-{pr}.md", f"repair-notes-{pr}.md", f"owner-continue-{pr}",
              f"fixcount-{pr}", f"pr-lifecycle-{pr}.json", f"github-ci-only-{pr}", "fix-round-limit",
@@ -72,7 +73,8 @@ def scan():
         result[name] = dict(data=base64.b64encode(data).decode(), sha256=hashlib.sha256(data).hexdigest(), mtime_ns=after.st_mtime_ns)
     if not result[f"evidence-{pr}.md"] or not result[f"evidence-{pr}.md"]["data"]:
         raise ValueError("required authoritative evidence missing")
-    return result
+    from repair_counter_projection import claim_source
+    return claim_source(root,pr,result)
 try:
     with (root/".claimlock.mutex").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)

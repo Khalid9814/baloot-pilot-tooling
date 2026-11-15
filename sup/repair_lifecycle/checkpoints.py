@@ -8,14 +8,28 @@ from .rounds import current, ledger
 KINDS = {'round-limit', 'size', 'nochange', 'policy', 'regate'}
 
 
-def observations(state, pr):
+def observations(state, pr, *, include_handled=False):
     result = {}
     for path in sorted(Path(state).glob(f'ESCALATE-{pr}*')):
         if not re.fullmatch(r'ESCALATE-' + str(pr) + r'(?:[.-].*)?', path.name): continue
-        if '.handled-' in path.name: continue
+        if '.handled-' in path.name and not include_handled: continue
         raw = read(path, 256 * 1024)
         if raw is not None: result[path.name] = hashlib.sha256(raw).hexdigest()
     return result
+
+
+def legacy_incident_matches(state, pr, incident, observed=None):
+    """Read-only compatibility for the exact old open+handled inventory hash.
+
+    New stops use open observations only. Never rewrite a persisted grant or
+    infer historical identity from epoch/file clocks. Any new or changed open
+    bytes alter both admissible hashes and require their own disposition.
+    """
+    observed = observations(state, pr) if observed is None else observed
+    digest_values = lambda values: hashlib.sha256('\n'.join(sorted(values.values())).encode()).hexdigest()
+    if digest_values(observed) == incident: return True
+    historical = observations(state, pr, include_handled=True)
+    return bool(set(historical)-set(observed) and digest_values(historical) == incident)
 
 
 def source_identity(pr,row,kind,inputs):
@@ -76,8 +90,7 @@ def check_current(state, pr, row):
     # Preserve its immutable archive after a handled rename; any new open
     # observation must match its original digest, independent of file clocks.
     if observed and row.get('incident_sha256'):
-        identity = hashlib.sha256('\n'.join(sorted(observed.values())).encode()).hexdigest()
-        if identity != row['incident_sha256']:
+        if not legacy_incident_matches(state, pr, row['incident_sha256'], observed):
             raise ValueError('new incident content after legacy continuation')
     return None
 
@@ -142,8 +155,7 @@ def supersede_open_policy(state, pr, row):
     if previous is None:
         original=row.get('incident_sha256')
         if not original or not observed:return False
-        legacy=hashlib.sha256('\n'.join(sorted(observed.values())).encode()).hexdigest()
-        if legacy==original:return False
+        if legacy_incident_matches(state, pr, original, observed):return False
         predecessor=original
     else:
         if not any(previous['observations'].get(name)!=sha for name,sha in observed.items()):return False

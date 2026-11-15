@@ -25,18 +25,18 @@ EXCLUDED={'load-level','watchdog','.last-clean','.last-deep-clean','host-capacit
 EXCLUDED.update({'pr-creations','isolation','gh','gate-logs','git-config-guards','owner-telegram',
     'sknana-working.txt','sknana-working.json','host-deps-sknana.txt'})
 def two_way(name):
-    return bool(re.match(r'(evidence|last-block)-',name) or
+    return bool(re.match(r'(evidence|last-block|fixcount)-',name) or
                 re.fullmatch(r'repair-notes-[0-9]+\.md',name))
 def central_epoch(name):
     # prep.lifecycle() routes even worker operations to the central transaction.
     # Its epoch and compatibility count are replicas here, never slot output.
-    return bool(re.fullmatch(r'(?:pr-lifecycle-[0-9]+\.json|nochange-count-[0-9]+|fixcount-[0-9]+)',name))
+    return bool(re.fullmatch(r'(?:pr-lifecycle-[0-9]+\.json|nochange-count-[0-9]+)',name))
 def central_replica(name):
     # Guidance (including consumption archives) is supervisor policy. Claim's
     # fairness stamp is written by claim.sh on khalidWorks, even for worker
     # slots. Neither is output owned by a local claim/working marker. Central
     # absence revokes the replica too; evidence has separate paired arbitration.
-    return central_epoch(name) or bool(re.fullmatch(
+    return bool(re.fullmatch(r'counter-projections/[1-9][0-9]*\.json',name)) or central_epoch(name) or bool(re.fullmatch(
         r'(?:guidance-[0-9]+\.md|guidance-used-[0-9]+-[A-Za-z0-9-]+\.md|lastclaim-[0-9]+)',name))
 def selected(name):
     p=Path(name)
@@ -158,11 +158,11 @@ def bound_evidence(record,pr,claim,head,central_leases=()):
     except (ValueError,KeyError,TypeError,AttributeError):return False
 def sync_stage(path):
     with path.open('rb') as stream:os.fsync(stream.fileno())
-def revision(files):return sha(json.dumps({n:r['sha256'] for n,r in files.items()},sort_keys=True,separators=(',',':')).encode())
+def revision(files):return sha(json.dumps({n:r['sha256'] for n,r in files.items() if not re.fullmatch(r'counter-projections/[1-9][0-9]*\.json',n)},sort_keys=True,separators=(',',':')).encode())
 def authoritative(name,pr):
     # Source authority only. Inventories, delivery state, claim/fairness stamps
     # and attempts are derived bookkeeping, even if their names contain the PR.
-    return (name in {'fix-round-limit','no-light-gate-codes','focus-only.txt','prep-first.txt',
+    return (bool(re.fullmatch(r'counter-projections/'+re.escape(str(pr))+r'\.json',name)) or name in {'fix-round-limit','no-light-gate-codes','focus-only.txt','prep-first.txt',
                      'owner-approval-mode','owner-approval-cutover.json','owner-preapproved-github.tsv'} or
         bool(re.fullmatch(r'(?:evidence|guidance|fixcount|last-block|nochange-real|nochange-count|nochange-sig|pr-lifecycle|owner-scope|owner-continue|owner-approved-github|github-ci-only|squash|packet-amendment|pending-squash|ESCALATE)-'+re.escape(str(pr))+r'(?:\.md(?:\.identity\.json)?|\.json|\.bundle)?',name)) or
         bool(re.fullmatch(r'owner-grants/(?:continue|scope)-'+re.escape(str(pr))+r'-[0-9a-f]{64}\.json',name)))
@@ -194,7 +194,9 @@ def snapshot(state,host=None):
             if (before.st_ino,before.st_size,before.st_mtime_ns,before.st_ctime_ns)!=(after.st_ino,after.st_size,after.st_mtime_ns,after.st_ctime_ns):raise ValueError('source authority changed during snapshot: '+path.name)
             authority[path.name]=dict(sha256=sha(raw))
     host=host or os.environ.get('BALOOT_HOST','unknown')
-    return dict(version=1,files=files,authority=authority,revision=revision(files),host=host,custody=custody(state,files,host))
+    from repair_counter_projection import snapshot as counter_snapshot
+    counters=counter_snapshot(state,host,files)
+    return dict(version=1,files=files,authority=authority,revision=revision(files),host=host,custody=custody(state,files,host),**counters)
 def terminal_authority(record,pr=None):
     """Terminal records plus the leases that bind them to a published PR."""
     files=dict(record['files'],**record.get('authority',{}))
@@ -299,8 +301,9 @@ def preserve_versions(state,folder,versions,allowed,packed=False):
                 with os.fdopen(os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'wb') as stream:
                     stream.write(raw);stream.flush();os.fsync(stream.fileno())
 
-def install(state,incoming,baseline,exact_pr=None):
+def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
     state=state_root(state);staged=[]
+    if worker_output is None:worker_output=baseline.get('host')=='khalidWorks'
     if not isinstance(incoming,dict) or incoming.get('version')!=1 or not isinstance(incoming.get('files'),dict):raise ValueError('invalid state manifest')
     scoped=terminal_authority(incoming,exact_pr) if exact_pr is not None else set()
     previous_scoped=terminal_authority(baseline,exact_pr) if exact_pr is not None else set()
@@ -339,6 +342,8 @@ def install(state,incoming,baseline,exact_pr=None):
         with checked_member(state,state/'.claimlock.mutex','state mutex').open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
             current=snapshot(state,baseline.get('host'));deferred=set();resolved=set();conflict_expected={}
+            from repair_counter_projection import preflight,installed,quarantinable,authority as counter_authority
+            preflight(state,incoming,current,worker_output=worker_output)
             previous=transfer_receipt(state)
             for name in incoming.get('equal_hashes',{}):
                 checked_member(state,state/name,'state equality')
@@ -378,7 +383,7 @@ def install(state,incoming,baseline,exact_pr=None):
                 save(checked_member(state,state/('ALERTS-state-evidence-'+pr+'.json'),'evidence alert'),alert)
                 print('STATE-EVIDENCE '+status+': PR #'+pr+' '+reason+'; preserved '+alert['backup'],file=sys.stderr)
             for name,conflict in incoming.get('record_conflicts',{}).items():
-                if not selected(name) or not two_way(name):raise ValueError('invalid two-way conflict member')
+                if not selected(name) or not (two_way(name) or quarantinable(name)):raise ValueError('invalid two-way conflict member')
                 if name in incoming['files'] or name in incoming.get('deleted',[]):raise ValueError('quarantined record in install set')
                 preserve_versions(state,'record-'+sha(name.encode()),conflict['versions'],(name,))
                 conflict_expected[name]=conflict['versions']['remote'].get(name,{}).get('sha256')
@@ -391,7 +396,7 @@ def install(state,incoming,baseline,exact_pr=None):
                 # A local (including legacy) custody marker cannot veto a
                 # central epoch update. Keep conflict checks and revision hashes
                 # for these records, and custody protection for worker output.
-                if central_replica(name):return False
+                if central_replica(name) or counter_authority(incoming,name):return False
                 if exact_pr is not None:return (state/('claimlock-'+str(exact_pr))).exists() or (state/('working-'+str(exact_pr))).exists()
                 match=re.search(r'(?:evidence|repair-notes|guidance|fixcount|owner-continue|lastclaim|last-block|pr-lifecycle|publication)-([0-9]+)',name)
                 return bool(match and ((state/('claimlock-'+match[1])).exists() or (state/('working-'+match[1])).exists()))
@@ -413,8 +418,8 @@ def install(state,incoming,baseline,exact_pr=None):
                     preserve_versions(state,'deleted-'+sha(name.encode()),dict(local={name:row},remote={}),[name])
             # Retain every losing central replica before any replacement/unlink.
             # Backup/alert failures and destination races still fail closed.
-            replicas=[(name,incoming['files'][name]) for name,_,_ in staged if name not in deferred and central_replica(name)]
-            replicas.extend((name,None) for name in incoming.get('deleted',[]) if name not in deferred and central_replica(name))
+            replicas=[(name,incoming['files'][name]) for name,_,_ in staged if name not in deferred and (central_replica(name) or counter_authority(incoming,name))]
+            replicas.extend((name,None) for name in incoming.get('deleted',[]) if name not in deferred and (central_replica(name) or counter_authority(incoming,name)))
             replicas={n:r for n,r in replicas if current['files'].get(n) and current['files'][n]!=r}
             if replicas:
                 names=sorted(replicas);key=sha('\0'.join(names).encode());folder='authority-'+key
@@ -431,6 +436,7 @@ def install(state,incoming,baseline,exact_pr=None):
                 if name not in deferred and tmp is not None:os.replace(tmp,path)
             for name in incoming.get('deleted',[]):
                 if name not in deferred:(state/name).unlink(missing_ok=True)
+            installed(state,incoming,deferred)
             changed=any(tmp is not None and name not in deferred for name,tmp,_ in staged) or any(name not in deferred for name in incoming.get('deleted',[]))
             result=snapshot(state) if changed else current
             observed=dict(result['files'],**result.get('authority',{}))
@@ -493,7 +499,7 @@ def main():
             local=snapshot(state,rest[0] if rest else None)
         print(json.dumps(exchange(local,remote,previous,current_heads(local,remote))))
     elif op=='receive':
-        value=json.load(sys.stdin);print(json.dumps(install(state,value['incoming'],value['baseline'])))
+        value=json.load(sys.stdin);print(json.dumps(install(state,value['incoming'],value['baseline'],worker_output=True)))
     elif op=='revision':print(pr_revision(snapshot(state),rest[0]))
     elif op=='escalation-revision':print(escalation_revision(state,rest[0]))
 
@@ -528,6 +534,9 @@ def exchange(local,remote,previous=None,heads=None):
         if winner:
             chosen=ours if winner=='local' else theirs
             pull.update(chosen);push.update(chosen)
+    from repair_counter_projection import exchange as counter_exchange
+    counter_names,projections=counter_exchange(local,remote,previous,pull,push,deleted,records)
+    handled.update(counter_names)
     for name,row in remote['files'].items():
         if name in handled:continue
         ours=local['files'].get(name);prior=previous.get(name)
@@ -542,6 +551,6 @@ def exchange(local,remote,previous=None,heads=None):
         if name not in remote['files'] and (not two_way(name) or name in previous):
             deleted.append(name);continue
         if name not in remote['files'] and two_way(name):push[name]=row
-    return dict(pull=dict(version=1,files=pull,deleted=deleted,revision=revision(pull),evidence_conflicts=conflicts,record_conflicts=records,equal_hashes=equal),push=dict(version=1,files=push,revision=revision(push),evidence_conflicts=conflicts,record_conflicts=records,equal_hashes=equal))
+    return dict(pull=dict(version=1,files=pull,deleted=deleted,revision=revision(pull),evidence_conflicts=conflicts,record_conflicts=records,equal_hashes=equal,counter_projections=projections),push=dict(version=1,files=push,revision=revision(push),evidence_conflicts=conflicts,record_conflicts=records,equal_hashes=equal))
 
 if __name__=='__main__':main()

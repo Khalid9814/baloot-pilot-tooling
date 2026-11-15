@@ -187,6 +187,8 @@ class FinalRefresh(unittest.TestCase):
 
 class Rerun(unittest.TestCase):
     def setUp(self):
+        from unittest.mock import patch
+        live=patch.dict(os.environ,BALOOT2_SHADOW='0');live.start();self.addCleanup(live.stop)
         import sys
         sys.path.insert(0,str(REAL_ROOT/'sup'))
         sys.path.insert(0,str(ROOT/'sup'))

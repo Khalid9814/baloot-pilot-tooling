@@ -23,9 +23,17 @@ import subprocess
 import sys
 import time
 import required_checks
-from merge_enforcement import candidate, github_approval, git, owner_merge, run, SUP, BLOCKING_LABELS
+from merge_enforcement import candidate, github_approval, git, owner_merge, run as _read_run, SUP, BLOCKING_LABELS
 
 REPO='Khalid9814/baloot-platform'
+
+
+def run(argv):
+    from plan_evidence_parts.github_mutations import transport
+    if (argv[:3] == ['gh', 'pr', 'ready'] or
+            (argv[:4] == ['gh', 'api', '-X', 'POST'] and argv[-1].endswith('/rerun-failed-jobs'))):
+        return transport(argv, _read_run)
+    return _read_run(argv)
 
 
 def write_blockers(state, stage, rows, now=None):
@@ -236,78 +244,12 @@ def validate_target(row,pr,head=None,branch=None,base=None):
 
 
 def controlled_rerun(state, pr, head, run_ids, diagnosis_file=None):
-    """One requested rerun per workflow, consumed only by an observed new attempt.
-
-    A lost POST response is uncertain. Reconciliation reads it again, never
-    blindly re-sends it; the supervisor can reconcile failed initiation.
-    """
-    from agreement_producer import atomic_json
-    root=Path(state);intent=root/f'timeout-rerun-intent-{head}.json';receipt=root/f'timeout-rerun-{head}'
-    if receipt.exists():return
-    if (not re.fullmatch('[0-9a-f]{40}',head) or not run_ids or
-        any(type(n)!=int or n<=0 for n in run_ids)):
-        raise ValueError('controlled rerun requires exact head and workflow run ids')
-    def save(data, path=intent):
-        atomic_json(path,data)
-        with path.open('rb') as f:os.fsync(f.fileno())
-        fd=os.open(root,os.O_DIRECTORY)
-        try:os.fsync(fd)
-        finally:os.close(fd)
-    def workflow(n):
-        r=json.loads(run(['gh','api',f'repos/{REPO}/actions/runs/{n}']))
-        if (r.get('id')!=n or r.get('head_sha')!=head or r.get('event')!='pull_request' or
-            type(r.get('run_attempt'))!=int or r['run_attempt']<1):
-            raise ValueError('rerun workflow identity differs')
-        return r
-    if intent.exists():
-        data=json.loads(intent.read_text())
-        if data.get('pr')!=pr or data.get('head')!=head or [r['id'] for r in data['runs']]!=sorted(set(run_ids)):
-            raise ValueError('controlled rerun intent differs; reconciliation required')
-    else:
-        inventory=json.loads(run(['gh','api',f'repos/{REPO}/actions/runs?head_sha={head}&per_page=100','--paginate','--slurp']))
-        if (not isinstance(inventory,list) or not inventory or
-            any(not isinstance(page,dict) or not isinstance(page.get('workflow_runs'),list) for page in inventory)):
-            raise ValueError('active-run inventory unreadable')
-        if any(r.get('status')!='completed' for page in inventory for r in page['workflow_runs']):
-            raise ValueError('active replacement run; controlled rerun waits')
-        if diagnosis_file is None:raise ValueError('controlled rerun requires retained failure diagnosis')
-        import hashlib
-        diagnosis=Path(diagnosis_file).read_text()
-        if not diagnosis.strip() or len(diagnosis.encode())>1048576:raise ValueError('failure diagnosis missing or oversized')
-        data=dict(pr=pr,head=head,runs=[],diagnosis=diagnosis,diagnosis_sha256=hashlib.sha256(diagnosis.encode()).hexdigest())
-        for n in sorted(set(run_ids)):
-            r=workflow(n)
-            if r.get('status')!='completed':raise ValueError('rerun workflow is busy')
-            attempt=r['run_attempt']
-            job_pages=json.loads(run(['gh','api',f'repos/{REPO}/actions/runs/{n}/attempts/{attempt}/jobs?per_page=100','--paginate','--slurp']))
-            if not isinstance(job_pages,list) or any(not isinstance(p,dict) or not isinstance(p.get('jobs'),list) for p in job_pages):
-                raise ValueError('rerun failing attempt jobs unreadable')
-            failures=[]
-            for p in job_pages:
-                for j in p['jobs']:
-                    if j.get('run_id')!=n or j.get('run_attempt',attempt)!=attempt or type(j.get('id'))!=int or not j.get('name'):
-                        raise ValueError('rerun failing job identity differs')
-                    if j.get('status')=='completed' and j.get('conclusion') not in ('success','neutral','skipped'):
-                        failures.append(dict(run_id=n,workflow_id=r['workflow_id'],job_id=j['id'],attempt=attempt,context=j['name'],conclusion=j['conclusion']))
-            if not failures:raise ValueError('controlled rerun has no retained failing attempt')
-            data['runs'].append(dict(id=n,attempt=attempt,requested=False,failures=failures))
-        save(data)
-    for r in data['runs']:
-        current=workflow(r['id'])
-        if current['run_attempt']>r['attempt']:
-            if current['run_attempt']!=r['attempt']+1:raise ValueError('rerun exceeded one authorized attempt')
-            if not r['requested']:raise ValueError('unowned rerun attempt; reconciliation required')
-            r['confirmed_attempt']=current['run_attempt'];save(data);continue
-        if not r['requested']:
-            if current.get('status')!='completed':raise ValueError('rerun workflow is busy')
-            r['requested']=True;save(data)  # durable before the potentially ambiguous POST
-            run(['gh','api','-X','POST',f"repos/{REPO}/actions/runs/{r['id']}/rerun-failed-jobs"])
-        current=workflow(r['id'])
-        if current['run_attempt']<=r['attempt']:
-            raise ValueError('rerun initiation unconfirmed; intent retained, no code repair')
-        if current['run_attempt']!=r['attempt']+1:raise ValueError('rerun exceeded one authorized attempt')
-        r['confirmed_attempt']=current['run_attempt'];save(data)
-    save(data,receipt)
+    import fcntl
+    from plan_evidence_parts.github_mutations import rerun,require_live_mutation
+    require_live_mutation()
+    with (Path(state)/'.rerun-mutation.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return rerun(state, pr, head, run_ids, diagnosis_file, run, REPO)
 
 
 def checkout_candidate(repo, pr):

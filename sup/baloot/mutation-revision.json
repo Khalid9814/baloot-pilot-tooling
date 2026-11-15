@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "reason": "A5-12 typed Ready transport, durable reconciliation and one server-event receipt",
+  "files": {
+    "sup/baloot/active-slot.sh": {
+      "original_sha256": "528c7a0addff81b8d5e60b371ea417388b140cfd5a9421ad7ba5225dca742045",
+      "sha256": "ee356811d206a35966d692aac5f9fd953626d6486d88b1ad4952a135b9a0360d",
+      "replacements": [
+        {
+          "before": "          ra=$(date -u +%FT%TZ); gh pr ready \"$pr\" -R \"$R\" > /dev/null && python3 \"$D/sup/ci_contract.py\" ready --state \"$S\" --pr \"$pr\" --head \"$dsha\" --stamp \"$ra\" && log \"PR #$pr marked ready (bot silent on draft ${dsha:0:8}; threads answered+resolved first; gate re-checks)\"\n",
+          "after": "          python3 \"$D/sup/ci_contract.py\" request-ready --state \"$S\" --pr \"$pr\" --head \"$dsha\" --repo \"$W/repo\" && log \"PR #$pr marked ready (bot silent on draft ${dsha:0:8}; threads answered+resolved first; gate re-checks)\"\n"
+        },
+        {
+          "before": "          ra=$(date -u +%FT%TZ); gh pr ready \"$pr\" -R \"$R\" > /dev/null && python3 \"$D/sup/ci_contract.py\" ready --state \"$S\" --pr \"$pr\" --head \"$dsha\" --stamp \"$ra\" && log \"PR #$pr marked ready (P2-only bot findings on ${dsha:0:8} deferred to follow-up, owner rule)\"; exit 0\n",
+          "after": "          python3 \"$D/sup/ci_contract.py\" request-ready --state \"$S\" --pr \"$pr\" --head \"$dsha\" --repo \"$W/repo\" && log \"PR #$pr marked ready (P2-only bot findings on ${dsha:0:8} deferred to follow-up, owner rule)\"; exit 0\n"
+        },
+        {
+          "before": "    ra=$(date -u +%FT%TZ); gh pr ready \"$pr\" -R \"$R\" > /dev/null && python3 \"$D/sup/ci_contract.py\" ready --state \"$S\" --pr \"$pr\" --head \"$dsha\" --stamp \"$ra\" && log \"PR #$pr marked ready (its turn; bot clean on ${dsha:0:8}; threads answered+resolved first)\"; exit 0\n",
+          "after": "    python3 \"$D/sup/ci_contract.py\" request-ready --state \"$S\" --pr \"$pr\" --head \"$dsha\" --repo \"$W/repo\" && log \"PR #$pr marked ready (its turn; bot clean on ${dsha:0:8}; threads answered+resolved first)\"; exit 0\n"
+        },
+        {
+          "before": "    if [ ! -e \"$S/rekick-$esha\" ] && [ $(( $(date +%s) - $(stat -c %Y \"$S/waitsince-$esha\") )) -ge 720 ]; then\n      prruns=$(gh api \"repos/$R/actions/runs?head_sha=$esha&event=pull_request&per_page=10\" --jq '.total_count' 2>/dev/null || echo 1)\n      if [ \"${prruns:-1}\" = 0 ]; then\n        touch \"$S/rekick-$esha\"\n        gh pr ready \"$pr\" -R \"$R\" --undo > /dev/null 2>&1; sleep 5; gh pr ready \"$pr\" -R \"$R\" > /dev/null 2>&1\n        log \"PR #$pr: no pull_request CI run ever started on ${esha:0:8} (dropped GitHub event); re-sent ready_for_review once\"\n      fi\n",
+          "after": "    if [ $(( $(date +%s) - $(stat -c %Y \"$S/waitsince-$esha\") )) -ge 720 ]; then\n      python3 \"$D/sup/ci_contract.py\" rekick-ready --state \"$S\" --pr \"$pr\" --head \"$esha\" --repo \"$W/repo\" > \"$W/ready-rekick.log\" 2>&1\n      log \"PR #$pr Ready webhook reconciliation: $(head -c 300 \"$W/ready-rekick.log\")\"\n"
+        }
+      ]
+    }
+  }
+}

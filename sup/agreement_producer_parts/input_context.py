@@ -186,6 +186,7 @@ def resolve(api, sid, raw, owner, repo, base, tasks, state, context=None):
     approval = owner.block(APPROVAL)
     if 'OWNER chat PLAN-APPROVAL v53 ' not in approval or plan['_source_sha256'] not in approval:
         raise ValueError('L2328 does not bind the exact v53 plan bytes')
+    owner.current('PLAN-APPROVAL', {}, approval, {})
     records = read_records(text, {s['slice_id'] for s in plan['slices']} | set(plan.get('ext_sources', {})))
     effective = apply(plan, records, provider)
     matches = [r for r in effective['slices'] if r['slice_id'] == sid]

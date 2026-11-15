@@ -23,6 +23,13 @@ class CurrentInputContext(unittest.TestCase):
         self.e = effective_fixture.EffectiveInputs(); self.e.setUp(); self.addCleanup(self.e.doCleanups)
         self.f = self.e.f
 
+    def test_later_root_adoption_revocation_cannot_authorize_effective_child_inputs(self):
+        revoked='- 2026-11-12T00:00:05Z OWNER chat PLAN-APPROVAL v53 Question: «Retire PLAN-APPROVAL v53?» Answer verbatim: «no»'
+        self.e.ledger(self.e.extra+[revoked])
+        with self.assertRaisesRegex(ValueError,'superseded'):
+            self.e.generate()
+        self.assertFalse((self.f.root/'agreement-inputs/CHILD.json').exists())
+
     def explicit(self):
         e, f = self.e, self.f; directory = f.root/'explicit'; directory.mkdir()
         paths = dict(plan=f.root/sources.V53_FILE, completions=directory/'records.tsv',

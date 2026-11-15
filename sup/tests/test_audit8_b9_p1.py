@@ -126,7 +126,9 @@ class Watchdog(unittest.TestCase):
             runner=d/'bin/systemd-run';runner.write_text('#!/bin/bash\necho "unit $*" >> "'+str(log)+'"\n');runner.chmod(0o755)
             # Production source copied with only the root redirected to the fixture.
             script=d/'watchdog.sh';script.write_text((ROOT/'watchdog.sh').read_text().replace('/home/khalid/work/baloot-autopilot3',str(d)))
-            env=dict(os.environ,PATH=str(d/'bin')+':'+os.environ['PATH'])
+            from sup.tests.notification_fixture import configure_channels
+            configure_channels(d,log)
+            env=dict(os.environ,BALOOT_NOTIFY='1',PATH=str(d/'bin')+':'+os.environ['PATH'])
             result=subprocess.run(['bash',str(script)],env=env,capture_output=True,text=True,timeout=10)
             self.assertEqual(result.returncode,0,result.stderr)
             events=log.read_text().splitlines();self.assertEqual(set(events[:2]),{'notify','wake'})
@@ -144,15 +146,20 @@ class Watchdog(unittest.TestCase):
             (d/'sup/wake-supervisor.sh').write_text('echo wake >> "'+str(log)+'"\n')
             runner=d/'bin/systemd-run';runner.write_text('#!/bin/bash\nexit 0\n');runner.chmod(0o755)
             script=d/'watchdog.sh';script.write_text((ROOT/'watchdog.sh').read_text().replace('/home/khalid/work/baloot-autopilot3',str(d)))
-            env=dict(os.environ,PATH=str(d/'bin')+':'+os.environ['PATH'])
+            from sup.tests.notification_fixture import configure_channels,make_retry_due
+            configure_channels(d,log,fail)
+            env=dict(os.environ,BALOOT_NOTIFY='1',PATH=str(d/'bin')+':'+os.environ['PATH'])
             def tick():
                 r=subprocess.run(['bash',str(script)],env=env,capture_output=True,text=True,timeout=10)
                 self.assertEqual(r.returncode,0,r.stderr)
             tick();pending=d/'baloot-state/watchdog/pending.txt'
             self.assertTrue(pending.is_file());self.assertIn('fixture',pending.read_text())
-            fail.unlink();log.write_text('');tick()
+            fail.unlink();make_retry_due(d);log.write_text('');tick()
             self.assertFalse(pending.exists())
-            self.assertEqual(set(log.read_text().splitlines()[:2]),{'notify','wake'})
+            observed=log.read_text().splitlines()
+            self.assertEqual(observed[0],'notify')
+            self.assertNotIn('wake',observed,'a confirmed channel must not replay')
+            self.assertLess(observed.index('notify'),observed.index('detect'))
 
 
 if __name__=='__main__':unittest.main()

@@ -1,0 +1,107 @@
+{
+  "schema": "pilot-repair12-delivery-v1",
+  "repository": "Khalid9814/baloot-pilot-tooling",
+  "issue": 21,
+  "pr": 78,
+  "source_coverage": [
+    "A5-19"
+  ],
+  "coverage_status": "A5-19 source acceptance complete; Issue21 remains open for A6-21 terminal close, no live deployment",
+  "head": "d511f591ba69b2634c15b82741d42ecf61bd24f4",
+  "merge": "5c125653c8a09165d0f07abb2f1dda9d8770846d",
+  "ci": {
+    "run": 43710504036,
+    "attempt": 1,
+    "job": 132800798053,
+    "status": "completed",
+    "conclusion": "success",
+    "all_steps_succeeded": true
+  },
+  "artifact": {
+    "id": 14161461216,
+    "digest": "sha256:15fe277edf9581aa9b0f4dfc1c2d1682cee3d5706ca69ab54947f7568656882c",
+    "downloaded_zip_digest_verified": true
+  },
+  "identity": {
+    "candidate_sha": "d511f591ba69b2634c15b82741d42ecf61bd24f4",
+    "checkout_sha": "d511f591ba69b2634c15b82741d42ecf61bd24f4",
+    "trusted_base": "10b44c384eb2ae0a179ce727109b1c22ceaa3ad0",
+    "event": "pull_request",
+    "event_sha": "c11cf90a1862619f0d8f0a185aee31856a9ca430",
+    "run_id": "43710504036",
+    "run_attempt": "1"
+  },
+  "results": {
+    "tests": {
+      "count": 3362,
+      "seconds": 1369.361,
+      "new_notification_methods": 60,
+      "all62_added_method_identities_verified": true,
+      "credentials_methods": 7,
+      "batch_methods": 4
+    },
+    "selftest": {
+      "passed": 20,
+      "failed": 0
+    },
+    "e2e": {
+      "candidate": "/home/runner/work/_temp/pilot-qualification/generation/baloot-autopilot3",
+      "seams": 26,
+      "handoff_hashes_verified": 85,
+      "statuses": [
+        "PASS"
+      ]
+    },
+    "provisioning_completed": true
+  },
+  "codex": {
+    "commit_sha": "d511f591ba69b2634c15b82741d42ecf61bd24f4",
+    "has_any_findings": false,
+    "has_unresolved_findings": false,
+    "status": "completed",
+    "summary_id": 6892062673,
+    "bot_user_id": 199175422
+  },
+  "resolved_thread_ids": [
+    "PRRT_kwDOVtjklM63oAqM",
+    "PRRT_kwDOVtjklM63oIeq",
+    "PRRT_kwDOVtjklM63oT5s",
+    "PRRT_kwDOVtjklM63oV-q",
+    "PRRT_kwDOVtjklM63oyEZ",
+    "PRRT_kwDOVtjklM63o9OA"
+  ],
+  "unresolved_thread_ids": [],
+  "integration": {
+    "candidate_sha": "d511f591ba69b2634c15b82741d42ecf61bd24f4",
+    "ci_trusted_base": "10b44c384eb2ae0a179ce727109b1c22ceaa3ad0",
+    "premerge_main": "10b44c384eb2ae0a179ce727109b1c22ceaa3ad0",
+    "trees": {
+      "trusted_base": "413f328064a8d0fe0138f2e13955d701b85d8764",
+      "main": "413f328064a8d0fe0138f2e13955d701b85d8764",
+      "candidate": "32ef0ddff7bf52dda992407e2482a3d484e6b5d8"
+    },
+    "merge_result_tree": "32ef0ddff7bf52dda992407e2482a3d484e6b5d8",
+    "base_is_ancestor": true,
+    "merge_conflicts": false,
+    "merge_sha": "5c125653c8a09165d0f07abb2f1dda9d8770846d",
+    "actual_merge_tree_verified": true
+  },
+  "sources": {
+    "workflow_run": "https://github.com/Khalid9814/baloot-pilot-tooling/actions/runs/43710504036",
+    "codex_summary": "https://github.com/Khalid9814/baloot-pilot-tooling/pull/78#issuecomment-6892062673",
+    "artifact": "https://api.github.com/repos/Khalid9814/baloot-pilot-tooling/actions/artifacts/14161461216",
+    "independent_frozen_receipt": "/workspace/work/pr78-ci-d511f59/receipt.json",
+    "independent_receipt_sha256": "671fbfd77a978fe434b0e9820d9348c8132578503fd7d2b7399c9b07d12565c2",
+    "gate_comment": "https://github.com/Khalid9814/baloot-pilot-tooling/pull/78#issuecomment-6894174118"
+  },
+  "receipt_sha256": {
+    "qualification": "6e710af7560e546d28f1af1cb4ea48ea77377859f5d674de5375e72dce332454",
+    "integration": "2663c5e1666f40017b3feadcf3d0586796d048aeb2c6c6691a504f6ff14be7cc",
+    "premerge_gate": "a9aa30aed2d9be829654fe5117c2496e966b18d165c524914929164acb96dd25"
+  },
+  "limits": [
+    "GitHub-hosted source qualification; no live deployment/sync/model/probe/activation/audit13 acceptance claim.",
+    "Owner manual gates; main observed unprotected/no rulesets; no atomic main lock.",
+    "Superseded or failed heads are historical only; qualification never transfers to another head."
+  ]
+}

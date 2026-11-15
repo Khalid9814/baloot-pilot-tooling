@@ -22,6 +22,8 @@ mkdir -p "$S/claims"
 exec 7> "$D/.prep-roadmap.lock"
 flock -w 600 7 || { log "roadmap choose lock busy"; exit 0; }
 find "$S/claims" -type f -mmin +240 -delete
+# Validate the captured full artifact/view before the context pipeline can hide an error.
+_journal_context=$(python3 "${PREP_SOURCE_ROOT:-$D}/sup/prep/journal.py" render "$W" "$JOURNAL_CAPTURE") || bail "supervisor journal context failed verification"
 # Codex cannot always read GitHub comments from its sandbox (HTTP 404), so hand it the owner-approved matrix as a file.
 {
   echo "# GitHub state $(date -u +%FT%TZ)"
@@ -31,8 +33,8 @@ find "$S/claims" -type f -mmin +240 -delete
   cat "$S"/claims/* 2>/dev/null
   echo "## Items recently rejected at implementation time (already done, blocked, or not allowed; do not choose again)"
   find "$S" -maxdepth 1 -name skip-items.md -mmin -720 -exec tail -n 40 {} \; 2>/dev/null
-  echo "## Supervisor journal (latest actions and main-wide incidents; never redo what it records)"
-  tail -n 30 "$S/JOURNAL.md" 2>/dev/null
+  echo "## Captured supervisor journal (diagnostic context; read its availability and limits)"
+  printf '%s\n' "$_journal_context"
   echo "## Merged PRs (last 120)"
   gh pr list -R "$R" --state merged --limit 120 --json number,title,headRefName --jq '.[] | "#\(.number) [\(.headRefName)] \(.title)"'
 } | iconv -c -f UTF-8 -t UTF-8 > .autopilot/github-state.md  # supervisor 2026-10-25: drop bytes from head -c cuts inside Arabic (broke validators)

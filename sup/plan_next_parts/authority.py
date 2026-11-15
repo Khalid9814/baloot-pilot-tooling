@@ -24,9 +24,11 @@ def owner_start_override(_module_context, /, plan):
     if plan.get('_source_sha256') != APPROVED:
         return False
     try:
-        stamp = (_module_context['PILOT'] / 'baloot-state' / 'plan-start-override').read_text().split()[0]
-        owner = Owner(plan, (_module_context['TASKS'] / 'claude-ledger.md').read_text,
-                      (_module_context['TASKS'] / 'owner-answers.chain.tsv').read_text)
+        marker = _module_context.get('_source_state', _module_context['PILOT'] / 'baloot-state') / 'plan-start-override'
+        stamp = (_module_context['_source_file'](marker).decode() if '_source_file' in _module_context else marker.read_text()).split()[0]
+        owner = (_module_context['_source_owner'](plan) if '_source_owner' in _module_context else
+                 Owner(plan, (_module_context['TASKS'] / 'claude-ledger.md').read_text,
+                       (_module_context['TASKS'] / 'owner-answers.chain.tsv').read_text))
         # Two actual OWNER records share this timestamp. Select the exact
         # approval header from the verified blocks rather than an ambiguous ts.
         approvals = [b for _, b in owner.blocks() if b.startswith(
@@ -75,7 +77,7 @@ def executable_problems(_module_context, /, plan, receipt, files):
     if _module_context['owner_start_override'](plan):
         _module_context['report_owner_start_override'](plan)
         return []
-    (_module_context['PILOT']/'baloot-state/plan-start-override-status.json').unlink(missing_ok=True)
+    (_module_context.get('_source_state', _module_context['PILOT']/'baloot-state')/'plan-start-override-status.json').unlink(missing_ok=True)
     # An installed plan cannot select its own trust policy by changing version,
     # receipt_range or receipt syntax. Legacy receipts are inspection fixtures;
     # only the pinned owner-approved contract can authorize actual execution.
@@ -92,15 +94,16 @@ def executable_problems(_module_context, /, plan, receipt, files):
     except OSError as error:return ['receipt unreadable: '+str(error)]
     from plan_owner import Owner
     from plan_evidence import Provider
-    owner=Owner(plan,(_module_context['TASKS']/'claude-ledger.md').read_text,(_module_context['TASKS']/'owner-answers.chain.tsv').read_text)
+    owner=(_module_context['_source_owner'](plan) if '_source_owner' in _module_context else
+           Owner(plan,(_module_context['TASKS']/'claude-ledger.md').read_text,(_module_context['TASKS']/'owner-answers.chain.tsv').read_text))
     provider=object.__new__(Provider);provider.inputs={};provider.memo={};provider.repo=_module_context['DEF']['repo']
-    return executable(plan,receipt,files or inventory(_module_context['PILOT'],_module_context['RECEIPT_FILES']),owner,provider.read,
+    return executable(plan,receipt,files or inventory(_module_context['PILOT'],_module_context['RECEIPT_FILES']),owner,_module_context.get('_source_read',provider.read),
         lambda commit:_module_context['subprocess'].run(['git','--git-dir=/home/khalid/work/ap3-tooling.git','cat-file','-e',commit+'^{commit}'],capture_output=True).returncode==0)
 
 
 def report_owner_start_override(_module_context, /, plan):
     """Lesson 328 is a durable owner decision, reported once per identity."""
-    state = _module_context['PILOT']/'baloot-state'
+    state = _module_context.get('_source_state', _module_context['PILOT']/'baloot-state')
     stamp = (state/'plan-start-override').read_text().split()[0]
     identity = dict(owner_decision=stamp, plan_sha256=plan['_source_sha256'])
     key = _module_context['hashlib'].sha256(_module_context['json'].dumps(identity, sort_keys=True).encode()).hexdigest()

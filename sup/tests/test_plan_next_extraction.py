@@ -21,5 +21,9 @@ class ChooserExtraction(unittest.TestCase):
     def test_legacy_receipt_covers_every_extracted_executable_module(self):
         declared={p.relative_to(PN.PILOT).as_posix() if p.is_relative_to(PN.PILOT)
                   else p.relative_to(SUP.parent).as_posix() for p in PN.RECEIPT_FILES}
-        actual={p.relative_to(SUP.parent).as_posix() for p in (SUP/'plan_next_parts').glob('*.py')}
+        actual={p.relative_to(SUP.parent).as_posix()
+                for package in ('plan_next_parts','agreement_producer_parts')
+                for p in (SUP/package).glob('*.py')}
+        actual.update('sup/'+name for name in ('agreement_producer.py','agreement-producer.py',
+                      'agreement_inputs.py','agreement_sources.py','plan_agreement.py','plan_remedy.py'))
         self.assertTrue(actual<=declared)

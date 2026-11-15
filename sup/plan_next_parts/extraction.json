@@ -1,7 +1,7 @@
 {
   "parent_commit": "8fe3111f84fd33cb4ac505011be4474c0f60bbfa",
   "parent_sha256": "f0044a9d2467e5552888de3239d6a4116069ee4bcb3bbfa0af07f644703fa23e",
-  "entry_sha256": "c6cc2d0db0b001596b9bc8a62f0e8c57f17b0d4a03caf5a8aa57fab7fb63e2fa",
+  "entry_sha256": "14912b3af1f5ccaa10471e17d02a370d76a5b872efaf29fa085daaa0858d9f21",
   "functions": [
     {
       "name": "token_re",
@@ -83,7 +83,9 @@
       "original_sha256": "df286e96262ca00ebd683fdc2f7f75661595a33dfd0db98f673fa8cd82f5c865",
       "header": "def owner_start_override(plan):\n",
       "body_sha256": "d7cb916956fe84886a94b21b4b2fd8de716ef99042ddadd534f26082270b0cfd",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='plan')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='plan')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+      "behavior_body_sha256": "b057b0cfcc817ed55b8b51a5401944580228919610de7121ea78aad02acb360f",
+      "behavior_reason": "A1-18: preserve explicit current owner sources, state and captured replay context without global mutation."
     },
     {
       "name": "packet_owner_source",
@@ -107,7 +109,10 @@
       "original_sha256": "f9f422e5bfaabacd555d799ddf443a4f3254af5442d58aa59cd23e4317493e50",
       "header": "def executable_problems(plan, receipt, files=None):\n",
       "body_sha256": "5044ddcc9b639b25c9c2268854d98f93da896d249fb74ecf20a2adecd4a60ab5",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='plan'), arg(arg='receipt'), arg(arg='files')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='plan'), arg(arg='receipt'), arg(arg='files')], kwonlyargs=[arg(arg='context')], kw_defaults=[Constant(value=None)], defaults=[Constant(value=None)])",
+      "behavior_body_sha256": "aa76f5dc6cefaaaf635f48bc93cf00d3aed19ee1c79f59cc263a9446da0bf7f8",
+      "behavior_reason": "A1-18: preserve explicit current owner sources, state and captured replay context without global mutation.",
+      "original_signature": "arguments(posonlyargs=[], args=[arg(arg='plan'), arg(arg='receipt'), arg(arg='files')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])"
     },
     {
       "name": "report_owner_start_override",
@@ -115,7 +120,9 @@
       "original_sha256": "199c33bc6512d83f13988e7ec65f297b04e2153e16918da52e150eb2b3b3aa38",
       "header": "def report_owner_start_override(plan):\n",
       "body_sha256": "9e30f59dea96d533fc2fddf89661f37aac2aeb3d1f9c5573e6c60d1ebb37aa84",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='plan')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='plan')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+      "behavior_body_sha256": "5868e8c1d25fe87f0c74b608ac7986d85014d9cc16ff2a8d98bb812a6fc0da4c",
+      "behavior_reason": "A1-18: preserve explicit current owner sources, state and captured replay context without global mutation."
     },
     {
       "name": "norm_open",
@@ -172,8 +179,9 @@
       "header": "def admission_inputs(a):\n",
       "body_sha256": "32d9e8d713514a02ad9a46f4c1d7af424bf2c33cbdc5d2dc7a79dc29e1fffc2e",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='a')], kwonlyargs=[], kw_defaults=[], defaults=[])",
-      "behavior_body_sha256": "cc778fb308f420b0b1a8e1c89cbc872913d581dc4f505d9f01a5cee8f097fa24",
-      "behavior_reason": "A1-16/17: stable diagnostics and selected-generation admission freshness; original extraction digest retained."
+      "behavior_body_sha256": "6f1c82838e755bd7fd9d722c5ec823a1b5d60b1817fb2bc5250e82a8cd9f2c52",
+      "behavior_reason": "A1-18: preserve explicit current owner sources, state and captured replay context without global mutation.",
+      "prior_behavior_body_sha256": "cc778fb308f420b0b1a8e1c89cbc872913d581dc4f505d9f01a5cee8f097fa24"
     },
     {
       "name": "pr_snapshot",
@@ -190,8 +198,10 @@
       "header": "def real_env(a):\n",
       "body_sha256": "27de1fc092c8ebca7aa3f2b4fb436ce927cd0d5a341d861df2e4c433da0e6179",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='a')], kwonlyargs=[], kw_defaults=[], defaults=[])",
-      "behavior_body_sha256": "8624d9e5872ee42381918b97a5732ce28c47b369e9195309773382273bd587d9",
-      "behavior_reason": "A1-16/17: stable diagnostics and selected-generation admission freshness; original extraction digest retained."
+      "behavior_body_sha256": "7e3d739046c254aa92c7d38bd2d71735da6af8a76319e1ff6ca504b9f489e243",
+      "behavior_reason": "A1-18: typed task context revalidates exact reviewed child provenance while retaining explicit source and snapshot replay routing.",
+      "prior_behavior_body_sha256": "8624d9e5872ee42381918b97a5732ce28c47b369e9195309773382273bd587d9",
+      "source_context_behavior_body_sha256": "87daeb4025ed1e06f1d1e8513a417e87045f7ae187d2ea5b9a5390d590f8b60a"
     },
     {
       "name": "write_handoff",
@@ -232,5 +242,13 @@
       "behavior_reason": "A1-16/17: stable diagnostics and selected-generation admission freshness; original extraction digest retained."
     }
   ],
-  "entry_adaptation": "Extend legacy receipt file inventory to cover the extracted chooser closure. Delivery 8 extends the legacy receipt to the extracted isolation closure."
+  "entry_adaptation": "Extend legacy receipt file inventory to cover the extracted chooser closure. Delivery 8 extends the legacy receipt to the extracted isolation closure.",
+  "source_context_revision": {
+    "before_entry_sha256": "c6cc2d0db0b001596b9bc8a62f0e8c57f17b0d4a03caf5a8aa57fab7fb63e2fa",
+    "reason": "A1-18: explicit owner source adapters through preflight, live chooser and snapshot replay; original extraction hashes retained."
+  },
+  "source_routing_closure_revision": {
+    "previous_entry_sha256": "86513e095ee6d278cc12edd59972b55cf9583b3c086e9be4c1401b40031b9246",
+    "reason": "A1-18: explicitly pin the routed input/consumer entries and complete agreement helper package in legacy receipts; recursive strict inventory remains mandatory."
+  }
 }

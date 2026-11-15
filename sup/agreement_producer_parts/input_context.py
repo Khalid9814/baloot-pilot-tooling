@@ -275,4 +275,6 @@ def resolve(api, sid, raw, owner, repo, base, tasks, state, context=None):
         if scope.get('evidence_url'):
             item = dict(source=scope['evidence_url'], verbatim=owner.block(scope['evidence_url']))
             if item not in authority: authority.append(item)
-    return plan, row, owner, authority, evidence, provider.read
+    def artifact_read(source): return provider.read(source)
+    artifact_read.provider = provider
+    return plan, row, owner, authority, evidence, artifact_read

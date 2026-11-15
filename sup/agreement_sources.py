@@ -179,8 +179,12 @@ def validate_row(key, row, objective, primary_source):
         if key != 'primary_evidence' or set(row) != {'source', 'sha256'}:
             raise ValueError('tasks documents must be pinned primary_evidence references, never inline extracts')
         raw = verified(primary_source(source, row['sha256']), row['sha256'])
-        declared(source, objective, raw, allow_live=False,
-                 plan_source=lambda: verified(primary_source('tasks:'+V53_FILE, V53_SHA256), V53_SHA256))
+        from agreement_producer_parts.task_context import VerifiedPrimary
+        if isinstance(primary_source, VerifiedPrimary):
+            primary_source.declared_task(source, objective, row['sha256'], raw)
+        else:
+            declared(source, objective, raw, allow_live=False,
+                     plan_source=lambda: verified(primary_source('tasks:'+V53_FILE, V53_SHA256), V53_SHA256))
         return raw
     if set(row) != {'source', 'verbatim'} or not isinstance(row['verbatim'], str) or not row['verbatim'].strip():
         raise ValueError('malformed source-backed '+key)

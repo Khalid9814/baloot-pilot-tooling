@@ -171,11 +171,11 @@ def main():
         except BlockingIOError: return 0
         try:
             from plan_overlays import load_effective
-            from agreement_producer_parts.input_context import options
+            from agreement_producer_parts.input_context import options, chooser_arguments
             plan = load_effective(a.plan,a.state,a.repo,a.completions,context=options(a)); by_id = {s['slice_id']:s for s in plan['slices']}
             choose = argv(a.plan_next_command_json, [sys.executable, str(ROOT/'sup/plan-next.py'), 'choose', '--agreement-report',
                           '--plan', str(a.plan), '--state', str(a.state), '--repo', str(a.repo), '--agreements', str(a.agreements),
-                          '--completions', str(a.completions)])
+                          '--completions', str(a.completions), *chooser_arguments(a)])
             result = subprocess.run(choose, capture_output=True, text=True, timeout=180)
             if result.returncode not in (0, 1): raise ValueError('plan-next failed: '+result.stdout+result.stderr)
             report = json.loads(result.stdout)
@@ -283,7 +283,9 @@ def main():
                         row = comment(n)
                         if row.get('issue_url') != ISSUE_URL: raise ValueError('candidate is on another issue')
                         return row['body']
-                producer = Producer(a.state, a.agreements, base, owner_source, primary_source, launch, review,
+                from agreement_producer_parts.task_context import live as verified_primary
+                verified_source = verified_primary(primary_source,s['slice_id'],base,plan,a.state,a.repo,a.plan.parent,owner,options(a))
+                producer = Producer(a.state, a.agreements, base, owner_source, verified_source, launch, review,
                                     publish, comment, dry_run, candidate_source, owner=owner, ask_owner=ask_owner)
                 candidate = producer.packet_path(s) if s.get('packet_state') != 'TO_WRITE' or s.get('packet_source') else None
                 # Candidate bytes remain outside the isolated launch directories.

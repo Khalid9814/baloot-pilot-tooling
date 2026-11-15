@@ -53,7 +53,14 @@ RECEIPT_FILES = [PILOT / 'sup' / 'plan-next.py', PILOT / 'sup' / 'plan-regate-ch
                  PILOT / 'sup/tests/test_packet_agreement.py',
                  *[PILOT/'sup/plan_next_parts'/name for name in
                    ('__init__.py','inputs.py','selection.py','authority.py','github.py','live.py','publication.py',
-                    'binding_cli.py','pr_binding.py','action_report.py','admission_snapshot.py')]]
+                    'binding_cli.py','pr_binding.py','action_report.py','admission_snapshot.py','source_context.py')],
+                 *[PILOT/'sup'/name for name in
+                   ('agreement_producer.py','agreement-producer.py','agreement_inputs.py','agreement_sources.py',
+                    'plan_agreement.py','plan_remedy.py')],
+                 *[PILOT/'sup/agreement_producer_parts'/name for name in
+                   ('__init__.py','evidence.py','input_context.py','monitoring.py','publication.py',
+                    'remedy_pressure.py','reporting.py','scheduling.py','source_routes.py','validation.py',
+                    'task_context.py','generated_lineage.py')]]
 CASES = 'ABCDEFGH'
 MAX_PACKET_MERGES = 20
 STALE_CLAIM_S = 6 * 3600
@@ -150,7 +157,10 @@ def packet_owner_source(plan, source):
 def adoption_problems(plan):
     return _plan_next_authority.adoption_problems(globals(), plan)
 
-def executable_problems(plan, receipt, files=None):
+def executable_problems(plan, receipt, files=None, *, context=None):
+    if context is not None:
+        from plan_next_parts.source_context import executable
+        return executable(globals(), context, plan, files)
     return _plan_next_authority.executable_problems(globals(), plan, receipt, files)
 
 
@@ -223,6 +233,8 @@ def main(argv=None):
     ap.add_argument('cmd', nargs='?', default='choose', choices=['choose', 'verify-receipt'])
     for k in ('plan', 'state', 'completions', 'receipt', 'repo'):
         ap.add_argument(f'--{k}', default=str(DEF[k]))
+    for name in ('ledger', 'chain', 'comment-command-json'):
+        ap.add_argument('--'+name)
     ap.add_argument('--agreement-report', action='store_true', help='advisory packet requests across executable slices; never acquire locks or admit')
     ap.add_argument('--slice-id', action='store_true', help='stdout is exactly one admitted slice id or NO_TASK')
     ap.add_argument('--agreements', default=str(TASKS / 'packet-agreements'))
@@ -245,7 +257,7 @@ def main(argv=None):
             return 0 if not probs else 1
         # The global precondition is checked BEFORE live inputs or any evaluation.
         # There is no fallback to a lifecycle/roadmap choice when it refuses.
-        probs = executable_problems(plan, a.receipt)
+        probs = executable_problems(plan, a.receipt, context=a)
         if probs:
             if a.slice_id:
                 publish_action(a.state, plan, dict(result='NOT_EXECUTABLE', reasons=probs))
@@ -274,7 +286,7 @@ def main(argv=None):
             if not re.fullmatch(ID, sid) or sid == 'NO_TASK':
                 raise Fatal('invalid admitted slice id')
             # Refuse a receipt that changed during live-input collection.
-            probs = executable_problems(plan, a.receipt)
+            probs = executable_problems(plan, a.receipt, context=a)
             if probs:
                 raise Fatal('; '.join(probs))
             publish_admission(a.handoff_dir, out['slice'], env)

@@ -1,0 +1,92 @@
+"""Task citations admitted by canonical reviewed plan provenance, never packet JSON."""
+import copy
+import hashlib
+import json
+from pathlib import Path
+
+
+def verified_row(provider, sid, base):
+    from agreement_sources import V53_FILE, V53_SHA256, verified
+    from agreement_inputs import APPROVAL
+    from agreement_producer_parts.source_routes import KEY
+    from plan_owner import Owner
+    from plan_overlays import apply
+    from plan_completion import Completion
+    from plan_records import read_records
+    from plan_scope import effective_expected_files
+    routes=json.loads(provider.inputs[KEY])
+    raw=verified(provider.file(Path(routes['tasks'])/V53_FILE),V53_SHA256)
+    if provider.file(Path(routes['plan'])) != raw:
+        raise ValueError('task context source plan differs from approved original bytes')
+    original=json.loads(raw);original['_source_sha256']=hashlib.sha256(raw).hexdigest()
+    # Copy the transport instance, including Replay's snapshot reader. Domain
+    # methods bind to this fresh canonical plan; the candidate plan is ignored.
+    view=copy.copy(provider);view.plan=original;view.memo={}
+    current=provider.owner
+    view.owner=Owner(original,current.ledger,current.chain,expected_head=current.expected_head,
+                     state=provider.state,read_file=provider.file)
+    view.queue_tasks=lambda:{}  # candidate packets provide no child/source authority
+    approval=view.owner.block(APPROVAL)
+    if 'OWNER chat PLAN-APPROVAL v53 ' not in approval or original['_source_sha256'] not in approval:
+        raise ValueError('task context lacks exact original plan approval')
+    view.owner.current('PLAN-APPROVAL',{},approval,{})
+    text=provider.file(Path(routes['completions']),missing=b'').decode()
+    known={s['slice_id'] for s in original['slices']}|set(original.get('ext_sources',{}))
+    effective=apply(original,read_records(text,known),view)
+    rows=[s for s in effective['slices'] if s['slice_id']==sid]
+    if len(rows)!=1:raise ValueError('task context has no unique approved effective slice')
+    row=rows[0];view.owner.plan=effective
+    if row.get('scope_resolution_problem'):
+        raise ValueError(row['scope_resolution_problem'])
+    for key in ('scope_resolution','scope_measurement'):
+        if row.get(key,{}).get('base',base)!=base:raise ValueError('task context scope base differs')
+    scope=effective_expected_files(row,view.owner)
+    if scope['error']:raise ValueError(scope['error'])
+    # apply already verifies complete mini-replan bundles and pure subdivisions.
+    # Completion retains the same current approval semantics for generated ids.
+    if row.get('generated_by') or row.get('mini_replan'):
+        records=read_records(text,{s['slice_id'] for s in effective['slices']}|set(effective.get('ext_sources',{})))
+        if not Completion(effective,records,view).generated(row):
+            raise ValueError('task context child approval is no longer current')
+    return row
+
+
+class VerifiedPrimary:
+    """A code-owned verifier capability, never serialized in an input manifest."""
+    def __init__(self, read, provider, sid, base):
+        self.read,self.provider,self.sid,self.base=read,provider,sid,base
+
+    def __call__(self, source, digest=None):
+        return self.read(source,digest) if digest is not None else self.read(source)
+
+    def declared_task(self, source, objective, digest, raw=None):
+        from agreement_sources import tasks_path, declared, verified, V53_FILE, V53_SHA256
+        from agreement_inputs import citations, cited_pin
+        from agreement_producer_parts.source_routes import KEY
+        if KEY not in self.provider.inputs:
+            # Historical providers can retain pure declarations, but may never
+            # consult an unrecorded live plan to establish new child authority.
+            declared(source,objective,raw,allow_live=False,
+                     plan_source=lambda: verified(self.read('tasks:'+V53_FILE,V53_SHA256),V53_SHA256))
+            return
+        row=verified_row(self.provider,self.sid,self.base)
+        path=tasks_path(source)
+        if row.get('objective')!=objective:
+            raise ValueError('task source not declared by the verified effective slice')
+        if path==V53_FILE:
+            # Root context is evidence for every canonically derived child;
+            # citations(child) need not redundantly name the adopted root.
+            if digest!=V53_SHA256:raise ValueError('task root context differs from the adopted plan')
+            return
+        if ('tasks',path) not in citations(row):
+            raise ValueError('task source not declared by the verified effective slice')
+        pin=cited_pin(row,path)
+        if pin is not None and pin!=digest:
+            raise ValueError('task source differs from the approved child citation pin')
+
+
+def live(read, sid, base, plan, state, repo, tasks, owner, context):
+    from plan_evidence import Provider
+    from agreement_producer_parts.input_context import bind
+    provider=bind(Provider(plan,state,repo,merged=[],open_prs=[]),tasks,owner,context)
+    return VerifiedPrimary(read,provider,sid,base)

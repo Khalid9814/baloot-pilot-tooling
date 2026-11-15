@@ -511,15 +511,8 @@ class Completion:
     def _generated(self,s):
         gen=s.get('mini_replan') or s.get('generated_by')
         if not gen:return True
-        row=self.deciding(gen,'MINI-REPLAN-APPROVED')
-        if not row:return self.provider.pure_split(s)
-        a=artifact(row,self.provider.read);bundle=a.get('slices',[])
-        digest=sha(json.dumps(bundle,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode())
-        if s not in bundle or a.get('digest')!=digest:return False
-        owner=self.provider.owner.approved(gen,a['owner'])
-        if digest not in owner['question']:return False
-        reviews=[artifact(r,self.provider.read) for r in a.get('reviews',[])]
-        return {r.get('reviewer',{}).get('agent') for r in reviews}=={'Claude','Codex'} and all(independent(r,a.get('author'),gen,digest) for r in reviews)
+        from agreement_producer_parts.generated_lineage import validate
+        return validate(self,s)
 
     def freeze_exception(self,pr_or_sid):
         try:

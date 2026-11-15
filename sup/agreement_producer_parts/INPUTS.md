@@ -1,36 +1,57 @@
-# Effective-plan input and source foundation (A1-18)
+# Effective-plan input context and verified consumers (A1-18)
 
 Input generation resolves the selected slice from pinned v53 bytes plus current
-reviewed overlays and chained Owner approval. A supplied effective JSON or a
-candidate packet never supplies new authority. Ancestry retains exact mini-replan,
-pure-split, amendment and scope receipts, including parent authority. Reviewed
-artifact bodies remain primary context; Owner instructions remain ledger-only.
-Combined mini-replan/pure-split ancestry removes only the derived aggregate marker
-after revalidating its subdivision receipt; other approved fields remain exact.
+reviewed overlays and chained Owner approval. Supplied effective JSON and candidate
+packets do not create authority. Ancestry retains exact mini-replan, pure-split,
+amendment and scope receipts, including current parent authority. Original plan
+bytes remain unchanged. Reviewed artifact bodies remain primary context; Owner
+instructions remain ledger-only.
 
-Absent producer inputs use the same verified generator/refresh path as retained
-inputs. A generated projection is persisted before first manifest publication,
-under its refresh reservation, so later manual additions survive retirement of
-revoked generated context. The original plan bytes remain unchanged.
+Bootstrap and retained refresh use the same generator. The generated projection
+precedes first manifest publication under its refresh reservation, preserving
+later human additions when revoked generated context is retired.
 
-Explicit plan/ledger/chain/completions/comment transports remain attached to
-their callers. Source routes record the actual bound ledger, chain and echoed
-checkpoint, including external Path readers. A supplied callback cannot be
-replaced silently; recording requires replayable matching paths. Routes contain
-data only. Comment transport validates canonical reference/id/issue/user/time
-metadata before accepting a body or recording its response.
+Chooser preflight and live collection use the selected plan's directory even when
+only --plan and --completions are supplied. Explicit ledger, chain, checkpoint and
+comment transports remain attached to every hop. Bound source bytes are compared
+between preflight and provider construction; selected paths enter admission
+freshness. No module-global source mutation is needed.
 
-Replay restores those routes from captured bytes, without executing an adapter.
-Task declarations resolve the pinned root through their selected primary-source
-transport. Recorded consumers cannot silently consult the live default plan.
-Inherited declarations during generation use that same selected verified root.
-Explicit objective references retain the existing pure declaration behavior.
-Consumers also enforce any document digest pinned by the approved row; editing
-both a document and its manifest hash cannot replace that pin. The input builder
-checks the current approved slice pin even for an explicit objective reference.
+Routes contain paths and data only. Comment capture checks exact reference, id,
+repository, issue, user and timestamp metadata. Replay restores captured routes
+and bytes without running an adapter or consulting a default live tasks directory.
 
-This delivery establishes the input/transport layer. Default chooser/preflight
-wiring, independently verified child-only task citations, scope-measurement proof
-consumption and generated-child scope integration follow separately. It does not
-close A1-18 or Issue 2. Complete final-head GitHub Codex review and hosted Pilot
-qualification remain required; local verification is static only.
+Child-only task citations require the code-owned VerifiedPrimary verifier at the
+producer, agreement consumer, chooser and refresh boundaries. It reconstructs the
+canonical current child from immutable v53, current root adoption, Owner chain,
+reviewed bundles and subdivision receipts before accepting its declared citation.
+Objective literals cannot shortcut that proof. Existing original-root declarations
+can use their selected pinned root reader without gaining new child authority.
+Both document bytes and any approved citation pin must match; changing a document
+and its manifest hash cannot replace the approved pin.
+
+Completion verifies a pure descendant's current parent instead of pretending it
+was a member of its ancestor's MINI bundle. MINI decisions require PASS, a matching
+bundle digest, current Owner approval and both independent reviews. Derived scope
+or aggregate metadata cannot be asserted inside that bundle. Aggregate markers
+are reconstructed only after their exact partition and supervisor receipt verify,
+with the provider parent matching the row whose authority was established.
+
+Existing SCOPE_RESOLUTION metadata is reconstructed through its full hash and
+independent-review verifier and compared with the complete current row. New
+SCOPE_MEASUREMENT metadata remains refused until its separate full isolation-proof
+verifier is integrated. Generated-child scope materialization and measured-scope
+production are subsequent A1-04/A1-18 work; this consumer delivery does not close
+Issue 2.
+
+Legacy receipt lists explicitly include both producer CLI/library entries, routed
+input/consumer/remedy entries, and the complete agreement helper package alongside
+the chooser package. Strict qualification still pins the recursive production tree.
+Original extraction digests remain preserved with explicit behavior revisions.
+
+Hosted regressions cover current and revoked Owner authority, mismatched provider
+parents, pinned root/document tamper, nested subdivisions, default and explicit
+source routing, and canonical consumer replay after live files are removed.
+Local verification remains static only. GitHub Codex review and complete hosted
+qualification must match each applied final head before merge. Live operation
+and audit13 remain separate gates; the pilot stays paused.

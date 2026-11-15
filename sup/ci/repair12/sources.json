@@ -15,7 +15,7 @@
       "captured_text_sha256": "acf8b90da1a80cfd0fa6ef38fb508f537bc089680c74f8c4e96f686c383fb634",
       "captured_bytes": 2249,
       "capture_date": "2026-11-15",
-      "limit": "Captured source contains truncated clauses; do not invent missing requirements."
+      "limit": "The complete source file itself contains truncated clauses. The separately indexed complete u1r2/u1r3 reviews supply those specific follow-ups; do not invent any other missing requirements."
     },
     {
       "source_path": "/home/khalid/work/codex-tasks/repair12/batch5-extra.md",
@@ -58,6 +58,22 @@
       "captured_text_sha256": "13c8bc2ac9b9fbd33b446f17b5b31a3f05be315f3ebbbb2662eaaecd0daf6fd6",
       "captured_bytes": 83929,
       "capture_date": "2026-11-15"
+    },
+    {
+      "source_path": "/home/khalid/work/codex-tasks/repair12/b4/sonnet-review-u1r2.md",
+      "captured_text_sha256": "b5be84f05a051f6c38b691ab94f5705792b14f815f1f750833905b31bc33ef89",
+      "captured_bytes": 3356,
+      "capture_date": "2026-11-15",
+      "completeness": "[Reading 24 lines from start (total: 24 lines, 0 remaining)]",
+      "limit": "Historical review requirement evidence only; not current-head runtime qualification or raw remote byte attestation."
+    },
+    {
+      "source_path": "/home/khalid/work/codex-tasks/repair12/b4/sonnet-review-u1r3.md",
+      "captured_text_sha256": "918b23fe2947062c18806719e658190e5cc07eff3d85a54855e4b6a6b501a5d2",
+      "captured_bytes": 3854,
+      "capture_date": "2026-11-15",
+      "completeness": "[Reading 26 lines from start (total: 26 lines, 0 remaining)]",
+      "limit": "Historical review requirement evidence only; not current-head runtime qualification or raw remote byte attestation."
     }
   ],
   "scope_examples_limit": "Current master-plan excerpts support real-case shapes only; they do not attest complete equality with pinned v53."

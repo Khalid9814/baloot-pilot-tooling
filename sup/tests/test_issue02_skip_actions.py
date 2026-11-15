@@ -45,6 +45,56 @@ class CompletionSkipActions(fixture.Base):
         self.assertNotEqual(first['identity'],self.observation(cause='receipt digest invalid')['identity'])
         self.assertNotEqual(first['identity'],self.observation(sid='OTHER')['identity'])
 
+    def test_mixed_completion_problems_and_skips_keep_stable_published_reason(self):
+        records=[]
+        for location in ('first','second'+'x'*400):
+            reason='evidence unresolved: /tmp/agreement-replay-'+location+'/receipt.json unreadable'
+            report=dict(result='NONE',completion_problems={'S':reason},
+                        skipped=[dict(slice_id='S',reason=reason)])
+            fixture.PN.publish_action(self.state,{},report)
+            saved=json.loads((self.state/'plan-next-action.json').read_text())
+            self.assertIn('agreement-replay-'+location,saved['details']['completion_problems']['S'])
+            self.assertNotIn('agreement-replay-'+location,saved['reason'])
+            records.append(saved)
+        self.assertEqual(records[0]['identity'],records[1]['identity'])
+        self.assertEqual(records[0]['reason'],records[1]['reason'])
+
+    def test_lock_and_ambiguity_reasons_exclude_unrelated_verbose_progress(self):
+        for cause,level in ((dict(lock_recovery=['blocked lock: S held by owner']),'WARN'),
+                            (dict(lock_recovery=['lock maintenance unavailable: unreadable']),'CRIT'),
+                            (dict(ambiguous_completions=['S: #1 and #2']),'CRIT')):
+            records=[]
+            for progress in ('DONE','status MERGED'):
+                report=dict(result='NONE',skipped=[dict(slice_id='OTHER',reason=progress)]*500,**cause)
+                fixture.PN.publish_action(self.state,{},report)
+                saved=json.loads((self.state/'plan-next-action.json').read_text())
+                self.assertEqual(saved['severity'],level)
+                for values in cause.values():self.assertIn(values[0],saved['reason'])
+                self.assertNotIn(progress,saved['reason'])
+                self.assertEqual(len(saved['details']['skipped']),500)
+                records.append(saved)
+            self.assertEqual(records[0]['identity'],records[1]['identity'])
+            self.assertEqual(records[0]['reason'],records[1]['reason'])
+
+    def test_critical_ready_blocker_precedes_three_expected_waits(self):
+        rows=[dict(slice_id='WAIT'+str(i),reason_code='READINESS_BLOCKED',severity='WARN',
+                   details=['ordinary wait '+'x'*2000]) for i in range(3)]
+        rows.append(dict(slice_id='HARD',reason_code='LOCK_OBSERVATION_FAILED',severity='CRIT',
+                         details=['lock directory unreadable']))
+        report=dict(result='NONE',ready_blockers=rows)
+        fixture.PN.publish_action(self.state,{},report)
+        saved=json.loads((self.state/'plan-next-action.json').read_text())
+        self.assertEqual(saved['severity'],'CRIT')
+        self.assertTrue(saved['reason'].startswith('plan-next action required: HARD: LOCK_OBSERVATION_FAILED'))
+        self.assertEqual(saved['details']['ready_blockers'],rows)
+        # A critical legacy observation must also precede ordinary readiness
+        # waits from other slices, rather than being hidden by their length.
+        report['ready_blockers']=rows[:3]
+        report['skipped']=[dict(slice_id='OBS',reason='evidence unresolved: unreadable receipt')]
+        fixture.PN.publish_action(self.state,{},report)
+        saved=json.loads((self.state/'plan-next-action.json').read_text())
+        self.assertTrue(saved['reason'].startswith('plan-next action required: OBS: evidence unresolved:'))
+
     def test_legacy_skip_classification_keeps_expected_contention_warn(self):
         cases=[('lock held: src/x <- PR #7','WARN'),
                ('overlap: lock acquisition refused/escalate: open PR holds a requested lock (identity is irrelevant)','WARN'),

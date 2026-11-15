@@ -61,12 +61,30 @@ def semantic_identity(plan, report):
 
 
 def diagnostic_lines(report):
-    ready=[f"{r['slice_id']}: {r['reason_code']}: "+'; '.join(r['details'])
-           for r in report.get('ready_blockers',[])[:3]]
-    requests=[f"{r['slice_id']}: {r['request']}: "+(r['reason_code']+' '+r.get('source_artifact','') if r.get('reason_code') else r['why'])
-              for r in report.get('packet_requests',[])[:3]]
-    skips=sorted(diagnostic_skips(report),key=lambda row:row['severity']!='CRIT')
-    return stable(ready+[f"{r['slice_id']}: {r['reason']}" for r in skips[:3]]+requests)
+    lines=[]
+    def add(message, hard=False, category=0):
+        # Normalize before bounding, so scratch path length cannot change text.
+        lines.append((not hard,category,len(lines),stable(message)[:300]))
+    for r in report.get('ready_blockers',[]):
+        add(f"{r['slice_id']}: {r['reason_code']}: "+'; '.join(r['details']),r.get('severity')=='CRIT',0)
+    for r in diagnostic_skips(report):
+        add(f"{r['slice_id']}: {r['reason']}",r['severity']=='CRIT',1)
+    for r in report.get('packet_requests',[]):
+        reason=(r['reason_code']+' '+r.get('source_artifact','') if r.get('reason_code') else r['why'])
+        add(f"{r['slice_id']}: {r['request']}: "+reason,
+            r.get('reason_code') in ('AGREEMENT_INVALID','AGREEMENT_UNAVAILABLE'),2)
+    for reason in report.get('lock_recovery',[]):
+        if reason.startswith(('blocked lock:','lock maintenance unavailable:')):
+            add(reason,reason.startswith('lock maintenance unavailable:'),3)
+    if report.get('ambiguous_completions'):
+        add('ambiguous completions: '+', '.join(sorted(report['ambiguous_completions'])),True,4)
+    for key in ('checks_ready','waiting_for_owner','completion_problems','lock_violations',
+                'lock_waits','lock_wait_total','reason','reasons'):
+        if report.get(key):
+            hard=key in ('completion_problems','lock_violations') or (
+                key in ('reason','reasons') and report.get('result') in ('ERROR','NOT_EXECUTABLE'))
+            add(key+': '+json.dumps(stable(report[key]),ensure_ascii=False,sort_keys=True),hard,5)
+    return [row[3] for row in sorted(lines)]
 
 
 def severity(report):

@@ -9,7 +9,9 @@ Their slice and normalized cause remain distinct; completion-observation errors
 are critical even when the completion engine has no separate problem entry.
 Actionable skips are retained independently of the ordinary reason display cap.
 
-Ready-item blockers precede missing-packet requests in the human reason. Expected
+Hard causes lead the human reason; within the same severity, ready-item blockers
+precede missing-packet requests. Each summary line is bounded after path
+normalization, while all original details remain in the action record. Expected
 preparation/lock waits are WARN; invalid agreements, observation failures,
 ambiguous completions and hard execution errors remain CRIT. Watchdog consumes
 that severity; malformed telemetry is an unknown observation, not a success.

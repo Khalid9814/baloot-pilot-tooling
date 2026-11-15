@@ -119,9 +119,7 @@ def publish_action(_module_context, /, state, plan, out, input_identity):
         return
     identity = semantic_identity(plan, out)
     remedies = diagnostic_lines(out)
-    remedies += [key+': '+_module_context['json'].dumps(out[key], ensure_ascii=False, sort_keys=True)[:300] for key in
-                 ('checks_ready', 'waiting_for_owner', 'completion_problems', 'lock_violations', 'reason', 'reasons') if out.get(key)]
-    reason = '; '.join(remedies) or _module_context['json'].dumps(out, ensure_ascii=False, sort_keys=True)
+    reason = '; '.join(remedies) or 'result='+str(out.get('result','UNKNOWN'))
     payload = dict(identity=identity, input_sha256=input_identity, plan_sha256=plan.get('_source_sha256'), severity=severity(out), reason='plan-next action required: '+reason[:1400], details=out)
     raw = _module_context['json'].dumps(payload, ensure_ascii=False, sort_keys=True)+'\n'
     if path.is_file() and path.read_text() == raw:

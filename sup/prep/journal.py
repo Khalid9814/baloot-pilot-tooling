@@ -229,7 +229,9 @@ def capture(state, work, pr=None):
             try:
                 if record['artifact']:durable_at(stage_fd, record['artifact'], raw)
                 durable_at(stage_fd, 'context.md', context);durable_at(stage_fd, 'capture.json', manifest)
-                os.fchmod(stage_fd, 0o500);unchanged()
+                # The supervisor must retire its private run without a chmod repair.
+                # Task access stays readonly through the existing run-parent mount.
+                os.fchmod(stage_fd, 0o700);unchanged()
                 os.rename('.'+identity, identity, src_dir_fd=base, dst_dir_fd=base);os.fsync(base)
             finally:os.close(stage_fd)
             # No stale view may be silently replaced, even from another run.

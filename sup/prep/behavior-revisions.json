@@ -2,8 +2,8 @@
   "version": 1,
   "base_certificate_sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3",
   "base_wiring_sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8",
-  "entry_sha256": "326c7b3e4b0b400c71eb77ac2b4ae0568ce2652cd872115f1c7534f11214739f",
-  "closure_sha256": "601ec24e0fcb7259afcf3a81af8198d58a76080f68321513b89de5db8cbf4311",
+  "entry_sha256": "f5a626eb52147f7fd9931770fd57dcfb3ede0c3aaf7f8b0f391fddc080a83bc3",
+  "closure_sha256": "63b3628aab7895252a8887cfd09c501d8aac962f222f55f7db30839e47782432",
   "behavior_revisions": [
     {
       "path": "sup/prep/initial-publication.sh",
@@ -34,6 +34,6 @@
       "reason": "A2-21: identified bounded JOURNAL snapshot with explicit absence and checked immutable full artifact; retain earlier F15/F16/F18/F19 guards and original reconstruction."
     }
   ],
-  "current_wiring_sha256": "d6678190c0302421c05511d4f4a262e3410b899845a9bb846857d9b0b1f2673a",
-  "wiring_delta_sha256": "91ccb0835ea73dd04111445a0bec0c7dd2366eee0a0d527be343a41177db357d"
+  "current_wiring_sha256": "1bd8c6e50410862b9afaaa8b07197e3e662d03e32acc925d45468779a2a85642",
+  "wiring_delta_sha256": "66ca55d1e8c30f1edf0e777ddabe8866d8fdcf049fb431d8cabdb268dc5a3ed4"
 }

@@ -19,7 +19,7 @@ class ScopeDefaultConsumers(AuthorityFixture):
     def agreement_fixture(self):
         self.setup_measured();row,_,_,built=self.build(self.selected)
         self.packet=self.state/'plan-packets/CHILD.md';self.packet.parent.mkdir(exist_ok=True)
-        self.packet.write_text('MEASURED_BASE: '+self.f.base+'\nExact retained packet bytes\n')
+        self.packet.write_text('MEASURED_BASE: '+self.f.base+'\n\nOBJECTIVE: Exact retained packet bytes\n')
         self.agreements=self.state/'agreements';directory=self.agreements/'CHILD';directory.mkdir(parents=True)
         scope=effective_expected_files(row,self.e.owner)
         # Full typed primary/Owner inputs are genuine. Deliberately stop the real
@@ -29,7 +29,21 @@ class ScopeDefaultConsumers(AuthorityFixture):
                 'agreement.md':dict(slice_id='CHILD',inputs_sha256='0'*64,
                     packet_sha256=hashlib.sha256(self.packet.read_bytes()).hexdigest(),plan_scope=scope)}
         for name,value in values.items():(directory/name).write_text('```json\n'+json.dumps(value)+'\n```\n')
+        def api(provider,path,*args,**kwargs):return self.fixture_api(provider,path,*args,**kwargs)
+        transport=patch.object(Provider,'api',api)
+        transport.start();self.addCleanup(transport.stop)
         return row
+
+    def fixture_api(self,provider,path,*args,**kwargs):
+        if path=='pulls?state=open&per_page=100':return []
+        if path.startswith('issues/comments/'):
+            number=path.removeprefix('issues/comments/')
+            url='https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-'+number
+            if number.isdigit() and url in self.e.artifacts:
+                # Reuse the fixture's actual retained bytes and exact envelope.
+                provider.read(url)
+                return json.loads(provider.inputs['github:'+path])
+        raise AssertionError('unexpected external transport '+path)
 
     def consumed_scope(self,p):
         routes=json.loads(p.inputs[KEY]);self.assertEqual(routes['plan'],str(self.plan_path))
@@ -61,8 +75,7 @@ class ScopeDefaultConsumers(AuthorityFixture):
         chooser=agreement_producer.chooser();captured=[];original=plan_agreement.check
         def check(p,*args):captured.append(p);return original(p,*args)
         def api(p,path,*args,**kwargs):
-            if path=='pulls?state=open&per_page=100':return []
-            raise AssertionError('unexpected external transport '+path)
+            return self.fixture_api(p,path,*args,**kwargs)
         # The enforcement receipt is outside this source-routing unit; only its
         # readiness result is supplied. Owner/Completion and scope checks run.
         with patch.object(agreement_producer,'chooser',return_value=chooser),patch.object(chooser,'executable_problems',return_value=[]),\

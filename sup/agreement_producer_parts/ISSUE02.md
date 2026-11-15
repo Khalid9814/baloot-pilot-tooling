@@ -38,9 +38,18 @@ with GitHub Codex review and successful qualification run 43653885155 (2771 test
 fixed before merge without deleting the failing assertion. The merge tree was
 verified at 08f68c281ddf5ae0839249c6b75f404421454e8f.
 
-The next delivery addresses A1-16/17; see plan_next_parts/DIAGNOSTICS.md for its
-behavior and required qualification. A1-04, A1-18 and remaining A1-13 observation/
-recovery acceptance still require separate implementation, review and evidence.
+A1-16/17 followed in merged PR63, head 28819f154260aa850dde6a912c8adf251c7ff72a,
+with clean GitHub Codex review and successful qualification run 43660679501:
+2805 tests, selftest 20/0, E2E 26 PASS and 82 verified handoff hashes. The initial
+E2E stdout consumer was corrected to assert the same two-round/ADOPT contract
+against retained status; its failed predecessor is historical only. The actual
+merge tree was verified at a57fa81403c8dec40655f6c57af64bc1c6b208da. See
+plan_next_parts/DIAGNOSTICS.md and the records under sup/ci/repair12/.
+
+The pressure follow-up completes the proposed A1-13 observation/capacity path;
+see PRESSURE.md for behavior, fixtures and explicit historical-proof adaptations.
+It requires its own exact-head GitHub Codex review and hosted qualification.
+A1-04 and A1-18 still require separate implementation, review and evidence.
 A1-19 was already covered by PR45 and remains a required regression. Issue 2 is
 not closed by these partial deliveries. Real landing/sync acceptance and audit13
 remain separate from source qualification; the pilot stays paused.

@@ -16,5 +16,14 @@
     "original_sha256": "ef17cafd5cc6e5563ed2c492c8137fd7da02c149d8ffd19cfbc5dab9ba0709af",
     "adapted_sha256": "ecde17682f1cb98958fd1146c061a047a9356854f4cc5b018e9bfd6a453b1329",
     "reason": "A1-17: connected E2E consumes and retains full debate status from the CLI-referenced artifact while preserving the two-round/ADOPT assertions and enforcing bounded stdout."
+  },
+  {
+    "entry": "sup/tests/e2e/run.py",
+    "class_name": "Scenario",
+    "module": "sup/tests/e2e/parts/planning.py",
+    "name": "remedy",
+    "original_sha256": "870105a31f22daf866b3470e47864e14d95ae2b178372a2c24d11ed1c153be14",
+    "adapted_sha256": "11f1c32e6eeffff1bee422e65d0babc5dfce8e26e292f4f481ddca516496529d",
+    "reason": "A1-13/A5-16: existing E2E planner fixture explicitly mocks both load admission and fresh-capacity gate; all assertions remain, while dedicated pressure tests exercise the actual gates."
   }
 ]

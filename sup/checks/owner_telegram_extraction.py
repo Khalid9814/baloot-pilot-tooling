@@ -1,4 +1,4 @@
-"""Static S3 certificate: moved methods reverse to exact original source bytes."""
+"""Verify original extraction proofs plus explicit reviewed behavior revisions."""
 import ast
 import builtins
 import hashlib
@@ -14,6 +14,10 @@ def verify(root, certificate_path="sup/owner_telegram_parts/extraction.json"):
     revisions=json.loads(revisions_path.read_bytes()) if revisions_path.exists() else []
     keys=[(r['entry'],r['class_name'],r['module'],r['name']) for r in revisions]
     if len(set(keys))!=len(keys):raise ValueError('duplicate method behavior revision')
+    entry_revisions_path=root/'sup/checks/entry-behavior-revisions.json'
+    entry_revisions=json.loads(entry_revisions_path.read_bytes()) if entry_revisions_path.exists() else []
+    entry_keys=[(r['entry'],r['class_name']) for r in entry_revisions]
+    if len(set(entry_keys))!=len(entry_keys):raise ValueError('duplicate entry behavior revision')
     counts={}
     for unit in certificate['units']:
         if unit.get('dispatch')=='public-context':
@@ -21,7 +25,14 @@ def verify(root, certificate_path="sup/owner_telegram_parts/extraction.json"):
             counts[unit['class_name']]=verify_unit(root,unit)
             continue
         entry=(root/unit['path']).read_bytes()
-        if hashlib.sha256(entry).hexdigest()!=unit['entry_sha256']:
+        expected_entry=unit['entry_sha256']
+        entry_revision=next((r for r in entry_revisions if (r['entry'],r['class_name'])==
+                             (unit['path'],unit['class_name'])),None)
+        if entry_revision is not None:
+            if entry_revision['original_sha256']!=expected_entry or not entry_revision.get('reason'):
+                raise ValueError('entry behavior revision does not bind original proof')
+            expected_entry=entry_revision['adapted_sha256']
+        if hashlib.sha256(entry).hexdigest()!=expected_entry:
             raise ValueError('changed public entry: '+unit['path'])
         tree=ast.parse(entry)
         cls=next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name==unit['class_name'])

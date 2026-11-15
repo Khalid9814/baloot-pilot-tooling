@@ -83,11 +83,17 @@ def decision(m,st,cores,now):
 
 def main(argv=None):
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--root',type=Path)
+    ap.add_argument('--state',type=Path,help='explicit state directory within --root')
     args=ap.parse_args(argv);root=(args.root or PRODUCTION).resolve()
+    if args.state is not None and args.root is None:ap.error('--state requires explicit --root')
     synthetic=os.environ.get('BALOOT_GOV_TEST')
     if synthetic and (args.root is None or root.is_relative_to(PRODUCTION.resolve())):
         ap.error('BALOOT_GOV_TEST requires an explicit isolated --root')
-    state=root/'baloot-state';watch=state/'watchdog'
+    selected=args.state if args.state is not None else Path('baloot-state')
+    state=(selected if selected.is_absolute() else root/selected).absolute()
+    if state.resolve()!=state or not state.is_relative_to(root):
+        ap.error('governor state must be a non-symlink directory within explicit root')
+    watch=state/'watchdog'
     outputs=[watch/'gov.json',state/'load-level',state/'.governor.lock',root/'baloot-log.txt']
     if any(not p.resolve().is_relative_to(root) or p.is_symlink() for p in outputs):
         ap.error('governor output escapes its isolated root or is symlinked')

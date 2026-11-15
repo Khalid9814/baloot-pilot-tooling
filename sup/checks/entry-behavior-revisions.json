@@ -1,0 +1,9 @@
+[
+  {
+    "entry": "sup/tests/test_plan_remedy.py",
+    "class_name": "RemedyTests",
+    "original_sha256": "585f1ffd581a91e22688c1cd5fce71866aa0d78c2b454ba6ac26afd93951ff00",
+    "adapted_sha256": "1ad11d66e1056e429e88e0afe2f97a558a10e1e674d983ba7183e89c00418ebd",
+    "reason": "A1-13/A5-16: retain all planner assertions while explicitly mocking both load admission and fresh-capacity gate in isolated non-pressure fixtures; dedicated hosted pressure tests exercise actual gates."
+  }
+]

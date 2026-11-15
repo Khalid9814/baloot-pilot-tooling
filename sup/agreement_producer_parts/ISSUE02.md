@@ -96,3 +96,13 @@ and 85 verified handoff hashes. Quoted URL, task identity/pin and unsafe initial
 capture findings were corrected before merge. Actual parents/tree were verified
 at 4bee78ceb77c0e1feb9c448c709f01421c3df034. See sup/ci/repair12/pr-68.json.
 It does not activate scope production or close A1-04/A1-18.
+
+The inactive full proof-consumer delivery merged in PR69, head
+c7667324e47af031d4ce890346821e26ba541801, after clean GitHub Codex review
+and qualification run 43685984762: 3014 tests, selftest 20/0, E2E 26 PASS
+and 85 verified handoff hashes. Initial capture budgets, citation/context binding,
+immutable publication and hosted regression failures were corrected before merge.
+Actual parents/tree were verified at b4f93fc845174d310ddee78c8fb733256def5016.
+See sup/ci/repair12/pr-69.json; its frozen qualification receipt predates resolution
+of the two historical threads, whose closure is proven by the fresh merge gate.
+No producer/phase/remedy activation or A1-04/A1-18 closure is claimed.

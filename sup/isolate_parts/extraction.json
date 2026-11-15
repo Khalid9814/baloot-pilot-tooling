@@ -41,7 +41,9 @@
       "original_sha256": "04897eba005fb744ff337d36922c6ebb4520e363e78d66a0be43db38f4db6a86",
       "header": "def guarded_popen(command, shadow=False, **kwargs):\n",
       "body_sha256": "11f48b29e6214cccc500d953c64105bee146cdacf1738c03d8c398122615f973",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='command'), arg(arg='shadow')], kwonlyargs=[], kw_defaults=[], kwarg=arg(arg='kwargs'), defaults=[Constant(value=False)])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='command'), arg(arg='shadow')], kwonlyargs=[], kw_defaults=[], kwarg=arg(arg='kwargs'), defaults=[Constant(value=False)])",
+      "behavior_body_sha256": "2b6c95bb6c24643754a178e26a9424e74412d2e25a48159db1584b434a3410c9",
+      "behavior_reason": "A1-04: validate and retain explicit phase/remedy lease descriptors only in the owned guardian until reaping; original public signature and extraction hashes retained."
     },
     {
       "name": "close_control",

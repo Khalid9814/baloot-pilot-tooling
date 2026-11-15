@@ -109,3 +109,13 @@ Actual parents/tree were verified at b4f93fc845174d310ddee78c8fb733256def5016.
 See sup/ci/repair12/pr-69.json; its frozen qualification receipt predates resolution
 of the two historical threads, whose closure is proven by the fresh merge gate.
 No producer/phase/remedy activation or A1-04/A1-18 closure is claimed.
+
+The inactive durable phase/admission delivery merged in PR71, head
+77daf8bcdc870521d3bdba1d4df3348bf8fab7ab, after clean GitHub Codex review
+and qualification run 43689017129: 3059 tests, selftest 20/0, E2E 26 PASS
+and 85 verified handoff hashes. The A-to-B-to-A generation budget finding was
+corrected before merge; all historical generation rows now determine its own
+attempt/backoff budget, with complete-proof recovery first. Actual parents/tree
+were verified at c7ac17afd8988d2a9cb990f771d7fd7d27ec7575.
+See sup/ci/repair12/pr-71.json; current-source authority and final typed
+request/remedy/CLI/consumer wiring still require separate qualification.

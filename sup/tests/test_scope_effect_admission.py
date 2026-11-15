@@ -91,10 +91,15 @@ class ScopeEffectAdmission(unittest.TestCase):
 
     def test_live_prepare_rechecks_fresh_capacity_with_owned_lease_before_each_phase(self):
         from scope_production.adapters import Models
-        subject=dict(slice_id=self.sid,base='a'*40,original_expected_files=['docs/source.md'],owner_scope=None)
+        from sup.tests.scope_transaction_fixture import TransactionFixture
+        from scope_production.contract import open_entries
+        f=TransactionFixture();f.setUp();self.addCleanup(f.doCleanups)
+        self.state=f.root;self.sid=f.row['slice_id']
+        subject=dict(slice_id=self.sid,base='a'*40,objective=f.row['objective'],source_sha256=f.plan['_source_sha256'],
+            original_expected_files=f.row['expected_files'],open_entries=open_entries(f.row),owner_scope=None,primary_sources={})
         with admission.lease(self.state,self.sid) as descriptor,patch('time.time',return_value=1000), \
              patch('isolate_parts.scope_runner.invoke') as boundary:
-            models=Models(state=self.state,provider=SimpleNamespace(owner=None),reservation_fd=descriptor,admission_root=self.state)
+            models=Models(state=self.state,provider=f.p,reservation_fd=descriptor,admission_root=self.state)
             self.observation('green')
             raw=models.prepare('Codex','discover',subject)
             self.assertEqual(json.loads(raw)['stage'],'discover')
@@ -104,8 +109,14 @@ class ScopeEffectAdmission(unittest.TestCase):
 
     def test_live_prepare_cannot_replace_current_owner_constraint_with_claimed_metadata(self):
         from scope_production.adapters import Models
-        subject=dict(slice_id=self.sid,base='a'*40,original_expected_files=['docs/source.md'],owner_scope={'claimed':'yes'})
+        from sup.tests.scope_transaction_fixture import TransactionFixture
+        from scope_production.contract import open_entries
+        f=TransactionFixture();f.setUp();self.addCleanup(f.doCleanups)
+        self.state=f.root;self.sid=f.row['slice_id']
+        subject=dict(slice_id=self.sid,base='a'*40,objective=f.row['objective'],source_sha256=f.plan['_source_sha256'],
+            original_expected_files=f.row['expected_files'],open_entries=open_entries(f.row),owner_scope=None,primary_sources={})
+        subject['owner_scope']={'claimed':'yes'}
         with admission.lease(self.state,self.sid) as descriptor,patch('isolate_parts.scope_runner.invoke') as boundary:
-            models=Models(state=self.state,provider=SimpleNamespace(owner=None),reservation_fd=descriptor,admission_root=self.state)
+            models=Models(state=self.state,provider=f.p,reservation_fd=descriptor,admission_root=self.state)
             with self.assertRaisesRegex(ValueError,'PLAN-SCOPE changed'):models.prepare('Codex','discover',subject)
             boundary.assert_not_called()

@@ -1,0 +1,18 @@
+"""Full-proof scope transport; these helpers never establish slice membership."""
+import copy
+from .contract import record_artifact
+
+
+def record_id(record,provider):
+    if not isinstance(record,dict):return None
+    if record.get('_scope_id') is not None:return record['_scope_id']
+    try:return record_artifact(provider,record['proposal']).get('slice_id')
+    except (ValueError,KeyError,TypeError,OSError):return None
+
+
+def scoped(plan,provider,records):
+    from plan_scope_resolution import apply_scopes
+    view=copy.copy(provider);view.plan=plan;view.scope_proposals=lambda:records
+    if getattr(provider,'owner',None) is not None:
+        view.owner=copy.copy(provider.owner);view.owner.plan=plan
+    return apply_scopes(plan,view)

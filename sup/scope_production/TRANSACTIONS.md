@@ -1,7 +1,8 @@
 # Internal transactions, not an enabled execution stage
 
 No root CLI, scheduler or remedy hook calls this package yet. The consumer still
-rejects scope_measurement. Internal producer installation requires the full
+accepts scope_measurement only through canonical ancestry and the full verifier.
+Internal producer installation requires the full
 source/PLAN-SCOPE/isolation/dual-review verifier from stages 1–2.
 
 Each phase stores its exact envelope before invoking an effect. Unknown/crashed
@@ -33,11 +34,13 @@ inject Python effects with synthetic sealed evidence and the real verifier;
 they are not physical sandbox or paid-model qualification. Separate guardian
 fixtures run only a local inert payload under the existing process owner.
 
-Activation blocker: before any CLI/remedy connection, current canonical root and
-generated MINI authority must be revalidated before every paid phase and install.
-This internal stage rechecks PLAN-SCOPE only; a current Owner root/MINI refusal
-can therefore require the pending task-context guard even when scope is unchanged.
-No callback/flag bypass or caller effective-row authority is permitted.
+Current canonical root/MINI adoption and all reviewed source transforms are
+revalidated before phase preparation and under the install lock. PLAN-SCOPE is
+checked independently. Renewal first verifies the old complete proof, obtains
+original paths from that verified record, and binds the exact prior wrapper hash.
+A changed/missing/malformed wrapper refuses without removal or a model effect.
+No caller flag, callback, metadata-only approval or CLI bypass is introduced.
+The remaining activation dependency is explicit request-v2/CLI/remedy wiring.
 
 Retry generation hashes production Python/Shell source in the actual code root,
 sup and its Python packages, excluding tests/cache/state. It includes plan_scope,

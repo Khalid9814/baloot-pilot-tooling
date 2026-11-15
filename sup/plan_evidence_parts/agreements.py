@@ -8,6 +8,8 @@ class AgreementsMethods:
         if not raw:return False
         r=_module_context['json'].loads(raw);parent=next((x for x in self.plan['slices'] if x['slice_id']==r['parent']),None)
         if not parent or r.get('objective')!=parent['objective'] or not r.get('supervisor_receipt'):return False
+        from agreement_producer_parts.generated_lineage import parent_scope
+        parent_scope(self,parent)
         children=r['children']
         if s not in children or any(x.get('objective')!=parent['objective'] for x in children):return False
         # Pure subdivision changes identity, order and file allocation only.

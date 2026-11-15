@@ -7,15 +7,19 @@ from pathlib import Path
 import tempfile
 import uuid
 from .contract import (PREFIX, MAX_TOTAL_BYTES, encoded, sha, open_entries, inventory,
-                       source, verify_payload, validate_record, required)
+                       source, verify_payload, validate_record, required, record_artifact)
 
 from .storage import regular_directory, atomic, immutable, retain
-from .phases import phase
+from .phases import phase, SemanticRefusal
+from .proof_policy import negative_review
 
 
 def install(plan, slice_, record, provider, replace_digest=None):
     """Validate both reviews before replacing the sole effective per-slice record."""
-    validate_record(plan, slice_, record, provider)
+    from .authority import source
+    current,expected=source(plan,slice_,provider,record_artifact(provider,record['proposal'])['base'])
+    if expected!=replace_digest:raise ValueError('scope replacement identity changed before install')
+    validate_record(plan, slice_, record, current)
     directory = regular_directory(Path(provider.state)/'plan-scopes')
     path = directory/(slice_['slice_id']+'.json')
     raw = encoded(record)
@@ -23,6 +27,14 @@ def install(plan, slice_, record, provider, replace_digest=None):
     if lockpath.is_symlink(): raise ValueError('symlinked scope install mutex')
     with lockpath.open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        current,expected=source(plan,slice_,provider,record_artifact(provider,record['proposal'])['base'])
+        if expected!=replace_digest:raise ValueError('scope replacement identity changed inside install lock')
+        payload,_=validate_record(plan,slice_,record,current)
+        # Full proof verification may be lengthy. Recheck authority and current
+        # source bytes after it, before either installing or accepting a no-op.
+        current,expected=source(plan,slice_,provider,payload['base'])
+        if expected!=replace_digest:raise ValueError('scope replacement identity changed after proof verification')
+        verify_payload(plan,slice_,payload,current)
         if path.is_symlink(): raise ValueError('symlinked scope record')
         if path.exists():
             old = path.read_bytes()
@@ -40,8 +52,10 @@ def produce(plan, slice_, provider, base, invoke, *, retry=False):
     sid = slice_['slice_id']
     if not required(slice_): return dict(status='not-required', slice_id=sid)
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', sid): raise ValueError('invalid scope slice id')
+    from .authority import source as current_source, unchanged
+    verified_provider,replacement=current_source(plan,slice_,provider,base)
     from .context import owner_constraint
-    constraint=owner_constraint(slice_,provider)
+    constraint=owner_constraint(slice_,verified_provider)
     from .provenance import snapshot, descriptors
     primary = snapshot(slice_, provider, base)
     tree = inventory(provider, base)
@@ -60,12 +74,19 @@ def produce(plan, slice_, provider, base, invoke, *, retry=False):
             raise Deferred('scope phase still owns its process-tree reservation') from None
         existing = Path(provider.state)/'plan-scopes'/(sid+'.json')
         previous = None
+        if replacement is not None and not existing.exists():
+            raise ValueError('verified previous scope record disappeared before renewal')
         if existing.is_symlink(): raise ValueError('symlinked previous scope record')
         if existing.exists():
             old = existing.read_bytes(); previous = sha(old)
+            if previous!=replacement:raise ValueError('verified previous scope record changed before renewal')
             try:
-                payload, metadata = validate_record(plan, slice_, json.loads(old), provider)
-                if payload['base'] == base: return dict(status='installed', slice_id=sid, **metadata)
+                with unchanged(provider):
+                    payload, metadata = validate_record(plan, slice_, json.loads(old), provider)
+                    current,expected=current_source(plan,slice_,provider,base)
+                    if expected!=previous:raise ValueError('scope replacement identity changed during resume verification')
+                    verify_payload(plan,slice_,payload,current)
+                    if payload['base'] == base: return dict(status='installed', slice_id=sid, **metadata)
             except (ValueError, KeyError, TypeError, OSError):
                 # Never overwrite an unverified or packet-bound resolution.
                 # A valid measurement for an older base may be renewed below.
@@ -110,9 +131,13 @@ def produce(plan, slice_, provider, base, invoke, *, retry=False):
                           outcome=verdict.get('outcome'), findings=verdict.get('findings'), reason=verdict.get('reason'))
             if not isinstance(review['reason'], str) or not review['reason'].strip(): raise ValueError('scope review needs substantive rationale')
             reviews.append(retain(provider.state, review))
-            if review['outcome'] != 'PASS' or review['findings'] != []:
-                raise ValueError('scope semantic review refusal retained: '+reviews[-1]['evidence_url'])
+            if negative_review(review):
+                raise SemanticRefusal('scope semantic review refusal retained: '+reviews[-1]['evidence_url'],reviews[-1])
         record = dict(proposal=proposal, reviews=reviews)
         install(plan, slice_, record, provider, previous)
-        _, metadata = validate_record(plan, slice_, record, provider)
-        return dict(status='installed', slice_id=sid, **metadata)
+        with unchanged(provider):
+            payload, metadata = validate_record(plan, slice_, record, provider)
+            current,expected=current_source(plan,slice_,provider,base)
+            if expected!=sha(encoded(record)):raise ValueError('scope record changed during final verification')
+            verify_payload(plan,slice_,payload,current)
+            return dict(status='installed', slice_id=sid, **metadata)

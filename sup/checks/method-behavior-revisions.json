@@ -67,5 +67,14 @@
     "original_sha256": "6087c33d486487ca4b6a3ac2168520d5c539171875c942d47be8d4b4a151e7b5",
     "adapted_sha256": "ab8574bdd967a14f620f9159697a5d5dacc07d03c352b44f86b75a71b6917cd7",
     "reason": "A1-04 Stage2: scope content-addressed reads pin ancestor directories and regular nonblocking leaves, enforce existing byte budgets before allocation, and record exactly returned bytes. Replay retains its existing no-live file override; all unrelated Provider paths remain unchanged."
+  },
+  {
+    "entry": "sup/plan_evidence.py",
+    "class_name": "Provider",
+    "module": "sup/plan_evidence_parts/agreements.py",
+    "name": "pure_split",
+    "original_sha256": "5c227b300f5836f9334e4ea920517e7b1829d2b3029cd1493579df168d7f9220",
+    "adapted_sha256": "de12fdac9f807cdf9145f273f63e86a81dfb24d1c1a0d91bdc73cf057d40c1ba",
+    "reason": "A1-04/18: measured pure parent must match the current canonical root/MINI/scope/amendment derivation; original partition, union, field and receipt checks retained."
   }
 ]

@@ -1,7 +1,7 @@
 {
   "parent_commit": "8fe3111f84fd33cb4ac505011be4474c0f60bbfa",
   "parent_sha256": "f0044a9d2467e5552888de3239d6a4116069ee4bcb3bbfa0af07f644703fa23e",
-  "entry_sha256": "be29af44e6b08936dd40925c9ca671fa1f56c951681b74b07b8ba052726e2f92",
+  "entry_sha256": "ce61324d9a25bf3c1b0720deefbf1b9a73758cc257a37cbec198c81de233c0fa",
   "functions": [
     {
       "name": "token_re",
@@ -275,5 +275,10 @@
     "before_entry_sha256": "e854883e140f2913676f9766ac9ee807beca7594e283134f910198e3343b4742",
     "after_entry_sha256": "be29af44e6b08936dd40925c9ca671fa1f56c951681b74b07b8ba052726e2f92",
     "reason": "A1-04 inactive Stage3: guardian lease and source transactions; explicit scope helper closure, preserving original extraction and all prior entry revisions."
+  },
+  "scope_stage4_revision": {
+    "before_entry_sha256": "be29af44e6b08936dd40925c9ca671fa1f56c951681b74b07b8ba052726e2f92",
+    "after_entry_sha256": "ce61324d9a25bf3c1b0720deefbf1b9a73758cc257a37cbec198c81de233c0fa",
+    "reason": "A1-04 inactive Stage4: canonical scope proof adapters, current authority and full-verification freshness; explicit scope helper closure, preserving prior entry/method history."
   }
 }

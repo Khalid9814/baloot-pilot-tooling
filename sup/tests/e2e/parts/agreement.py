@@ -12,13 +12,18 @@ class AgreementMethods:
         self.artifact(manifest,self.directory/'inputs.md',*self.directory.glob('evidence-*.md'))
 
     def debate(self):
-        self._scenario_api.require([r['status'] for r in self.out['rounds']]==['disagreed','agreed'],'not a two-round debate')
+        status_path=self.directory/'status.json'
+        status=self._scenario_api.json.loads(status_path.read_text())
+        self._scenario_api.require(status['slice_id']==self.slice['slice_id'] and status['status']==self.out['status']=='agreed',
+                                   'retained debate status differs from CLI summary')
+        self._scenario_api.require('rounds' not in self.out,'CLI summary republishes complete round inventories')
+        self._scenario_api.require([r['status'] for r in status['rounds']]==['disagreed','agreed'],'not a two-round debate')
         positions=[]
         for agent in ('codex','claude'):
             path=self.directory/f'round-2/{agent}/{agent}-position.md';meta,body=self._scenario_api.pa.document(path)
             self._scenario_api.require(meta['field_decisions']['APPROACH']['action']=='ADOPT','missing ADOPT convergence')
             positions.append(path)
-        self.artifact(self.directory/'round-1/codex-position.md',self.directory/'round-1/claude-position.md',*positions)
+        self.artifact(status_path,self.directory/'round-1/codex-position.md',self.directory/'round-1/claude-position.md',*positions)
 
     def assent(self):
         self.packet=self.producer.p.packet_path(self.slice)

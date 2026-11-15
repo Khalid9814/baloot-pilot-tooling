@@ -17,9 +17,7 @@ def admission_inputs(_module_context, /, a):
     from plan_owner import CHAIN
     paths.add(CHAIN.checkpoint_path(_module_context['TASKS']/'owner-answers.chain.tsv'))
     paths.update(state.glob('owner-*'))
-    agreements = _module_context['Path'](getattr(a, 'agreements', _module_context['TASKS']/'packet-agreements'))
-    if agreements.is_dir():
-        paths.update(path for path in agreements.rglob('*') if path.is_file())
+    # Agreement bytes are pinned per selected slice by agreement()/local_check.
     return {str(path): _module_context['sha256_file'](path) if path.is_file() else None for path in sorted(paths)}
 
 
@@ -97,6 +95,7 @@ def real_env(_module_context, /, a):
         return r.returncode, r.stdout + r.stderr
 
     env = _module_context['Env'](state, _module_context['norm_open'](prs), merged, merged_number, merges_since, packet_hash, overlap)
+    env.agreement_snapshots = {}
     env.input_identity = _module_context['hashlib'].sha256(_module_context['json'].dumps(dict(main=local, open=_module_context['pr_snapshot'](prs), files=initial_inputs), sort_keys=True).encode()).hexdigest()
     from packet_agreement import check as check_agreement
     def comment(n):
@@ -134,7 +133,7 @@ def real_env(_module_context, /, a):
                 if row.get('issue_url') != f'https://api.github.com/repos/{_module_context['REPO']}/issues/1527':
                     raise _module_context['Fatal']('candidate source is not on #1527')
                 return row['body']
-        return check_agreement(_module_context['Path'](a.agreements) / s['slice_id'], s['slice_id'], path, base,
+        return check_agreement(_module_context['Path'](a.agreements)/s['slice_id'], s['slice_id'], path, base,
                                comment, owner_source, require_candidate=s.get('packet_state') != 'TO_WRITE' or bool(s.get('packet_source')),
                                primary_source=primary_source, slice_intent=s, candidate_source=candidate_source,
                                owner=__import__('plan_owner').Owner(a.plan_obj,
@@ -173,7 +172,21 @@ def real_env(_module_context, /, a):
         env.point_answer=env.completion.point_answer;env.ready_for_owner=env.completion.ready_for_owner;env.freeze_exception=env.completion.freeze_exception
         last=env.completion.deciding('LR130-REAUDIT-3');env.round3_failed=bool(last and last['outcome']=='FAIL')
         env.started|={s['slice_id'] for s in a.plan_obj['slices'] if any('('+s['slice_id']+')' in p['title'] for p in prs)}
+    # Select the full verifier first, including the strict Provider backend.
+    backend=env.agreement
+    def checked_agreement(slice_,path,base):
+        from plan_next_parts.admission_snapshot import pin, unchanged
+        directory=_module_context['Path'](a.agreements)/slice_['slice_id']
+        pin(env.agreement_snapshots,slice_['slice_id'],directory)
+        result=backend(slice_,path,base)
+        unchanged(env.agreement_snapshots,slice_['slice_id'],directory)
+        return result
+    env.agreement=checked_agreement
     def local_check():
+        if getattr(env,'selected_slice',None) and env.agreement_context.get(env.selected_slice):
+            from plan_next_parts.admission_snapshot import unchanged
+            try:unchanged(env.agreement_snapshots,env.selected_slice,_module_context['Path'](a.agreements)/env.selected_slice)
+            except (OSError,ValueError) as error:raise _module_context['Fatal'](str(error))
         if git('rev-parse', 'origin/main').stdout.strip() != local or _module_context['admission_inputs'](a) != initial_inputs:
             raise _module_context['Fatal']('admission inputs changed during collection; retry selection')
     def revalidate():

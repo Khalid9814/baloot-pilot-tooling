@@ -32,8 +32,15 @@ test_owner_selection_context.py. Existing assertions are retained. Runtime
 qualification belongs to GitHub CI; local verification is limited to AST,
 source certificates, shell syntax, shipped size policy and patch checks.
 
-A1-04, A1-14, A1-16, A1-17 and A1-18 remain in Issue 2 until their separate
-implementation, review and qualification evidence exists. A1-19 was already
-covered by PR45 and remains a required regression. Issue 2 is not closed by
-this first partial delivery. Real landing/sync acceptance and audit13 remain
-separate from source qualification; the pilot stays paused.
+A1-14 followed in merged PR62, head c14c5bac7c009b0b54bf7e5b103ad19c5665973c,
+with GitHub Codex review and successful qualification run 43653885155 (2771 tests,
+20 selftest checks and 26 E2E seams). Its initial receipt-closure omission was
+fixed before merge without deleting the failing assertion. The merge tree was
+verified at 08f68c281ddf5ae0839249c6b75f404421454e8f.
+
+The next delivery addresses A1-16/17; see plan_next_parts/DIAGNOSTICS.md for its
+behavior and required qualification. A1-04, A1-18 and remaining A1-13 observation/
+recovery acceptance still require separate implementation, review and evidence.
+A1-19 was already covered by PR45 and remains a required regression. Issue 2 is
+not closed by these partial deliveries. Real landing/sync acceptance and audit13
+remain separate from source qualification; the pilot stays paused.

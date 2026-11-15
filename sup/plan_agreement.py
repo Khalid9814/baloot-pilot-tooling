@@ -61,7 +61,12 @@ def check(provider,s,packet,base):
         ref=re.fullmatch(r'#1527 c([0-9]+)',s.get('packet_ref') or '')
         if not ref:raise ValueError('exact candidate reference required')
         candidate=lambda:primary(f'https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-{ref[1]}')
-    with sealed_directory(provider,directory) as saved:
-        authority.validate_scope(saved)
-        raw=provider.file(packet);installed=saved/'installed-packet.md';installed.write_bytes(raw)
-        return verify(saved,s['slice_id'],installed,base,comment,owner,require_candidate=s.get('packet_state')!='TO_WRITE' or bool(s.get('packet_source')),primary_source=primary,slice_intent=None if s.get("legacy_agreement") else s,candidate_source=candidate,surface_check=lambda cfg:verified_surface(provider,cfg),owner=provider.owner)
+    from packet_agreement import MissingAgreementArtifact
+    try:
+        with sealed_directory(provider,directory) as saved:
+            authority.validate_scope(saved)
+            raw=provider.file(packet);installed=saved/'installed-packet.md';installed.write_bytes(raw)
+            return verify(saved,s['slice_id'],installed,base,comment,owner,require_candidate=s.get('packet_state')!='TO_WRITE' or bool(s.get('packet_source')),primary_source=primary,slice_intent=None if s.get("legacy_agreement") else s,candidate_source=candidate,surface_check=lambda cfg:verified_surface(provider,cfg),owner=provider.owner)
+    except MissingAgreementArtifact as error:
+        error.source_artifact=s['slice_id']+'/'+error.artifact.relative_to(saved).as_posix()
+        raise

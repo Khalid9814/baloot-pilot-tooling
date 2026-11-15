@@ -228,33 +228,43 @@
           "name": "test_tick_failure_does_not_fail_parent_or_wait_for_producer",
           "module": "sup/tests/support/agreement_producer/cli.py",
           "sha256": "71985b0547c3a345fa3248b8fd6eae754d99ace1ee16c6e6a36b919524d2a2cf",
-          "ast_sha256": "e22738e4bcbf132f74fd07bdb62fac407b4e1f0915e115f414b2ee0aa6762f62"
+          "ast_sha256": "e22738e4bcbf132f74fd07bdb62fac407b4e1f0915e115f414b2ee0aa6762f62",
+          "adapted_sha256": "71985b0547c3a345fa3248b8fd6eae754d99ace1ee16c6e6a36b919524d2a2cf",
+          "adaptation": "A1-17: assert the same complete retained round evidence and bounded operational summary."
         },
         {
           "name": "test_agent_scope_mismatch_cannot_be_hidden_by_pilot_scope",
           "module": "sup/tests/support/agreement_producer/cli.py",
           "sha256": "b642c814668cf4769e3c1ef80fb5125b4aac0c320b9eb8bbe1733793544008e2",
-          "ast_sha256": "daf006a5cbe53a6afd7e40978d44c8eae8f3d28a7ec564c3e4ec718a74cad871"
+          "ast_sha256": "daf006a5cbe53a6afd7e40978d44c8eae8f3d28a7ec564c3e4ec718a74cad871",
+          "adapted_sha256": "b642c814668cf4769e3c1ef80fb5125b4aac0c320b9eb8bbe1733793544008e2",
+          "adaptation": "A1-17: assert the same complete retained round evidence and bounded operational summary."
         },
         {
           "name": "test_reviewer_cannot_assent_to_another_packet_hash",
           "module": "sup/tests/support/agreement_producer/cli.py",
           "sha256": "0e1a7bef49667167c12bf09150a31275415684d92383e5bfe6a5b2d8e041a97c",
-          "ast_sha256": "e8bd57e6146c89f6e78228b43db5e02866fdbc7dd876ff9313218104430f2878"
+          "ast_sha256": "e8bd57e6146c89f6e78228b43db5e02866fdbc7dd876ff9313218104430f2878",
+          "adapted_sha256": "0e1a7bef49667167c12bf09150a31275415684d92383e5bfe6a5b2d8e041a97c",
+          "adaptation": "A1-17: assert the same complete retained round evidence and bounded operational summary."
         },
         {
           "name": "test_dryrun_failure_does_not_publish_or_install",
           "module": "sup/tests/support/agreement_producer/cli.py",
           "sha256": "164bab1fb9ecc9d595b05207933b50b9edccdafbf2397a79bd8bb004d1786259",
-          "ast_sha256": "db25b9fdc233d0d54eb00cd47597bf3b38160f0ff2fa56d725b925b764836f0d"
+          "ast_sha256": "db25b9fdc233d0d54eb00cd47597bf3b38160f0ff2fa56d725b925b764836f0d",
+          "adapted_sha256": "164bab1fb9ecc9d595b05207933b50b9edccdafbf2397a79bd8bb004d1786259",
+          "adaptation": "A1-17: assert the same complete retained round evidence and bounded operational summary."
         },
         {
           "name": "test_cli_with_stub_launchers_publishes_valid_bound_artifacts",
           "module": "sup/tests/support/agreement_producer/cli.py",
           "sha256": "f7b43e251e342fec22788e97bb39378d1b2ff202fd48a10743a3bde80039ff4e",
           "ast_sha256": "9877262230d2554c94a35584d7f2ef94c28c834a2bf3ec01f54ad336b792b05c",
-          "adapted_sha256": "e231a83f5a59f4dd9ac1f4546cd9ba64be5b14ac8657f32c227c7faed77fd198",
-          "revision_reason": "Issue #2 A1-13: exercise the shared real governor and child CLI boundary with explicitly isolated fake adapters"
+          "adapted_sha256": "7fef874c9f0ce5377cbb27d499c639c2bf81da7003ce74bcfa8a837b690ff8c1",
+          "revision_reason": "Issue #2 A1-13: exercise the shared real governor and child CLI boundary with explicitly isolated fake adapters",
+          "previous_adapted_sha256": "e231a83f5a59f4dd9ac1f4546cd9ba64be5b14ac8657f32c227c7faed77fd198",
+          "adaptation": "A1-17: assert the same complete retained round evidence and bounded operational summary."
         },
         {
           "name": "test_watchdog_dynamic_health_loader_reports_agreement_warn",

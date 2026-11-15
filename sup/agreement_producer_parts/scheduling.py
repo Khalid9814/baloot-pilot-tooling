@@ -25,10 +25,12 @@ def scheduled(args, root):
     plan=load_effective(args.plan,args.state,args.repo,args.completions)
     by_id={s['slice_id']:s for s in plan['slices']}
     result=subprocess.run(command(args,root),capture_output=True,text=True,timeout=180)
-    if result.returncode not in (0,1):raise ValueError('scheduled chooser failed')
+    if result.returncode not in (0,1):
+        raise ValueError('scheduled chooser failed rc='+str(result.returncode)+': '+result.stdout+result.stderr)
     report=json.loads(result.stdout)
+    if not isinstance(report,dict):raise ValueError('scheduled chooser report must be one object: '+result.stdout+result.stderr)
     if report.get('result') not in ('ADMIT','PACKET_REQUEST','NONE','AGREEMENT_REPORT'):
-        raise ValueError('scheduled chooser is not executable')
+        raise ValueError('scheduled chooser is not executable: '+json.dumps(report,sort_keys=True))
     observe_wait(args.state,report)
     # Scan all eligible requests, including past blocked early rows. tick runs
     # at most one remedy and owns the host/load/reservation/input/retry policy.

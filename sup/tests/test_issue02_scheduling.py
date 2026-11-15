@@ -54,8 +54,9 @@ class SchedulerPolicy(unittest.TestCase):
 
     def test_invalid_chooser_cannot_authorize_a_worker(self):
         f=self.fixture()
-        with patch.object(scheduling.subprocess,'run',return_value=SimpleNamespace(returncode=2,stdout='{}')):
-            with self.assertRaisesRegex(ValueError,'chooser failed'):scheduling.scheduled(f.a,f.a.root)
+        with patch.object(scheduling.subprocess,'run',return_value=SimpleNamespace(returncode=2,stdout='{}',stderr='fixture chooser refusal')):
+            with self.assertRaisesRegex(ValueError,'chooser failed.*fixture chooser refusal'):
+                scheduling.scheduled(f.a,f.a.root)
         f.child.assert_not_called()
 
     def test_busy_prep_reservation_also_blocks_advisory(self):

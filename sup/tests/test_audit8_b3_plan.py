@@ -178,6 +178,10 @@ class LiveFreshness(Base):
             if args[0] == 'pr': return '[]'
             return json.dumps(dict(user=dict(login='Khalid9814'),
                 issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/1527', body='agent-proposed owner instructions'))
+        # The adapter now pins the selected artifact before invoking the
+        # authority callback; this test still isolates callback authority only.
+        (self.root/'agreements/S').mkdir(parents=True)
+        (self.root/'agreements/S/inputs.md').write_text('retained fixture input')
         ref = ['https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-123']
         def check(*args, **kw): return args[5](ref[0])
         with patch.object(PN, 'TASKS', self.root), patch.object(PN, 'gh', side_effect=gh), \

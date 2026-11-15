@@ -56,8 +56,16 @@ def retain_rejected(answer, destination):
     return destination
 
 
+class MissingAgreementArtifact(ValueError):
+    reason_code='AGREEMENT_MISSING'
+    def __init__(self,path):
+        self.artifact=Path(path)
+        super().__init__('missing agreement artifact: '+str(path))
+
+
 def document(path):
     path = Path(path)
+    if not path.is_symlink() and not path.exists():raise MissingAgreementArtifact(path)
     if path.is_symlink() or not path.is_file():
         raise ValueError('missing/non-regular agreement artifact: ' + str(path))
     text = path.read_text()

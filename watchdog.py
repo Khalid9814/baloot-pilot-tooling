@@ -583,7 +583,9 @@ try:
         action = Path(S, 'plan-next-action.json')
         if action.is_file():
             record = json.loads(action.read_text())
-            alerts['plan-next-action-'+record['identity'][:12]] = ('CRIT', record['reason'])
+            level=record.get('severity','CRIT')
+            if level not in ('WARN','CRIT'):raise ValueError('invalid chooser action severity')
+            alerts['plan-next-action-'+record['identity'][:12]] = (level, record['reason'])
     except (OSError, ValueError, KeyError, TypeError) as error:
         outcomes[current_source] = 'unknown'
         alerts['plan-next-action'] = ('WARN', 'chooser action record unreadable: '+str(error)[:160])

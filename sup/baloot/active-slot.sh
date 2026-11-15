@@ -72,7 +72,7 @@ if [ -s "$S/current" ]; then
           # Supervisor 2026-11-02 (owner gate, #1856/#1859/#1867 went ready with unanswered threads): every review thread is answered
           # with evidence and resolved BEFORE the PR becomes ready; an unaddressed thread sends it back instead.
           { cd "$W/repo" && git fetch -q origin && git reset -q --hard "origin/$hbr" && handle_threads "$pr"; } || exit 0
-          ra=$(date -u +%FT%TZ); gh pr ready "$pr" -R "$R" > /dev/null && python3 "$D/sup/ci_contract.py" ready --state "$S" --pr "$pr" --head "$dsha" --stamp "$ra" && log "PR #$pr marked ready (bot silent on draft ${dsha:0:8}; threads answered+resolved first; gate re-checks)"
+          python3 "$D/sup/ci_contract.py" request-ready --state "$S" --pr "$pr" --head "$dsha" --repo "$W/repo" && log "PR #$pr marked ready (bot silent on draft ${dsha:0:8}; threads answered+resolved first; gate re-checks)"
         else log "PR #$pr draft: waiting for the Codex bot on ${dsha:0:8}"; fi
         exit 0 ;;
       findings)
@@ -90,7 +90,7 @@ if [ -s "$S/current" ]; then
         # Owner rule 2026-11-05 (P2 after 3+ rounds): P2-only bot findings are deferred to a follow-up and resolved (sup/p2defer.sh).
         if bash "$D/sup/p2defer.sh" "$pr" "$dsha" >> "$D/sup/p2defer.log" 2>&1; then
           { cd "$W/repo" && git fetch -q origin && git reset -q --hard "origin/$hbr" && handle_threads "$pr"; } || exit 0
-          ra=$(date -u +%FT%TZ); gh pr ready "$pr" -R "$R" > /dev/null && python3 "$D/sup/ci_contract.py" ready --state "$S" --pr "$pr" --head "$dsha" --stamp "$ra" && log "PR #$pr marked ready (P2-only bot findings on ${dsha:0:8} deferred to follow-up, owner rule)"; exit 0
+          python3 "$D/sup/ci_contract.py" request-ready --state "$S" --pr "$pr" --head "$dsha" --repo "$W/repo" && log "PR #$pr marked ready (P2-only bot findings on ${dsha:0:8} deferred to follow-up, owner rule)"; exit 0
         fi
         { echo "The Codex bot reported findings on draft head $dsha before CI ran (SUPERVISOR_RULES section 4 item 2). Fix them; the review threads hold the details."
           # Include the findings verbatim (lesson 125).
@@ -101,7 +101,7 @@ if [ -s "$S/current" ]; then
     esac
     # Supervisor 2026-11-02 (owner gate): answer with evidence and resolve every review thread BEFORE marking ready.
     { cd "$W/repo" && git fetch -q origin && git reset -q --hard "origin/$hbr" && handle_threads "$pr"; } || exit 0
-    ra=$(date -u +%FT%TZ); gh pr ready "$pr" -R "$R" > /dev/null && python3 "$D/sup/ci_contract.py" ready --state "$S" --pr "$pr" --head "$dsha" --stamp "$ra" && log "PR #$pr marked ready (its turn; bot clean on ${dsha:0:8}; threads answered+resolved first)"; exit 0
+    python3 "$D/sup/ci_contract.py" request-ready --state "$S" --pr "$pr" --head "$dsha" --repo "$W/repo" && log "PR #$pr marked ready (its turn; bot clean on ${dsha:0:8}; threads answered+resolved first)"; exit 0
   fi
   if false; then
     gh pr update-branch "$pr" -R "$R" > /dev/null 2>&1 && { log "PR #$pr updated with main"; rm -f "$S/reviewed"; exit 0; }
@@ -185,13 +185,9 @@ if [ -s "$S/current" ]; then
   # Re-send a missing Ready webhook once after twelve minutes on this head.
   if [ "$green" != true ]; then
     [ -e "$S/waitsince-$esha" ] || touch "$S/waitsince-$esha"
-    if [ ! -e "$S/rekick-$esha" ] && [ $(( $(date +%s) - $(stat -c %Y "$S/waitsince-$esha") )) -ge 720 ]; then
-      prruns=$(gh api "repos/$R/actions/runs?head_sha=$esha&event=pull_request&per_page=10" --jq '.total_count' 2>/dev/null || echo 1)
-      if [ "${prruns:-1}" = 0 ]; then
-        touch "$S/rekick-$esha"
-        gh pr ready "$pr" -R "$R" --undo > /dev/null 2>&1; sleep 5; gh pr ready "$pr" -R "$R" > /dev/null 2>&1
-        log "PR #$pr: no pull_request CI run ever started on ${esha:0:8} (dropped GitHub event); re-sent ready_for_review once"
-      fi
+    if [ $(( $(date +%s) - $(stat -c %Y "$S/waitsince-$esha") )) -ge 720 ]; then
+      python3 "$D/sup/ci_contract.py" rekick-ready --state "$S" --pr "$pr" --head "$esha" --repo "$W/repo" > "$W/ready-rekick.log" 2>&1
+      log "PR #$pr Ready webhook reconciliation: $(head -c 300 "$W/ready-rekick.log")"
     fi
     log "PR #$pr waiting for checks"; exit 0
   fi

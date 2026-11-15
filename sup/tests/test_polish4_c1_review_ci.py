@@ -173,7 +173,7 @@ class CIContracts(unittest.TestCase):
             if '/actions/runs?' in str(argv):return json.dumps(dict(total_count=20,workflow_runs=[]))
             return json.dumps(target)
         self.meta['started_at']=STAMP;self.meta['steps'][0]['started_at']=STAMP
-        with patch.object(slot,'run',side_effect=run),patch.object(slot,'candidate',return_value=target),\
+        with patch.dict('os.environ',BALOOT2_SHADOW='0'),patch.object(slot,'run',side_effect=run),patch.object(slot,'candidate',return_value=target),\
              patch.object(slot,'pages',return_value=[]),patch.object(slot,'review_pass',return_value=True),\
              patch.object(slot,'threads_resolved',return_value=True),patch.object(slot,'git',return_value=''),\
              patch.object(contract,'timestamp',return_value=STAMP):

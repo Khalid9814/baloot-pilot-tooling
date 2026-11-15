@@ -97,6 +97,8 @@ class Shell(unittest.TestCase):
         self.script.write_text((ROOT/'watchdog.sh').read_text().replace('/home/khalid/work/baloot-autopilot3', str(self.root)))
         from sup.tests.health_fixture import install_health
         install_health(self.root)
+        from sup.tests.notification_fixture import install_helpers
+        install_helpers(self.root)
         (self.root/'baloot.sh').write_text('tg(){\n return 1\n}\n')
         (self.root/'sup/wake-supervisor.sh').write_text('exit 1\n')
         stub = self.root/'bin/systemd-run'; stub.write_text('#!/bin/bash\nexit 0\n'); stub.chmod(0o755)

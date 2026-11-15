@@ -7,27 +7,17 @@ esac
 # Durable alert delivery has its own service budget. Question collectors and
 # self-tests run in independent transient units, never ahead of pending alerts.
 A=/home/khalid/work/baloot-autopilot3
+delivery="$A/sup/watchdog_parts/notification_delivery.py"
 if [ "${1:-}" = --deliver ]; then
-  # Independent channels: a stalled optional Telegram request cannot delay wake.
+  python3 -B "$delivery" import "$A" "$2" || exit 1
   timeout -k 5 25 bash "$0" --telegram "$2" & telegram=$!
   timeout -k 5 25 bash "$0" --wake "$2" & wake=$!
   rc=0; wait "$telegram" || rc=1; wait "$wake" || rc=1
+  python3 -B "$delivery" project "$A" || rc=1
   exit "$rc"
 fi
-if [ "${1:-}" = --telegram ]; then
-  eval "$(sed -n '/^tg()/,/^}/p' "$A/baloot.sh")"
-  rc=0
-  while IFS= read -r line; do tg "$line" || rc=1; done < "$2"
-  exit "$rc"
-fi
-if [ "${1:-}" = --wake ]; then
-  rc=0
-  while IFS= read -r line; do
-    case "$line" in CRITICAL*)
-      bash "$A/sup/wake-supervisor.sh" "crit-$(printf '%s' "$line" | md5sum | cut -c1-12)" "$line" || rc=1 ;;
-    esac
-  done < "$2"
-  exit "$rc"
+if [ "${1:-}" = --telegram ] || [ "${1:-}" = --wake ]; then
+  exec python3 -B "$delivery" "${1#--}" "$A" "$2"
 fi
 # Selftest and detector failures use the same durable spool as all alerts.
 spool="$A/baloot-state/watchdog/spool"; mkdir -p "$spool"
@@ -67,23 +57,13 @@ pending="$A/baloot-state/watchdog/pending.txt"
 out="$A/baloot-state/watchdog/outbox.txt"
 deliver_pending() {
   [ -s "$pending" ] || return 0
-  if timeout -k 5 60 bash "$0" --deliver "$pending"; then
-    rm -f "$pending"
-  else
+  if ! timeout -k 5 60 bash "$0" --deliver "$pending"; then
     echo "$(date -u +%FT%TZ) [watchdog] delivery pending; retained for retry" >> "$A/baloot-log.txt"
   fi
 }
 handoff() {
-  local item
-  # Import the prior producer output BEFORE invoking another producer. Only
-  # remove a source after the combined pending record has been installed.
-  for item in "$out" "$spool"/*.txt; do
-    [ -s "$item" ] || continue
-    if { [ ! -f "$pending" ] || cat "$pending"; cat "$item"; } | sort -u > "$pending.tmp" &&
-       mv "$pending.tmp" "$pending"; then
-      rm -f "$item"
-    fi
-  done
+  # The journal owns atomic source import before any subsequent producer.
+  python3 -B "$delivery" import "$A" || echo "$(date -u +%FT%TZ) [watchdog] notification import retained" >> "$A/baloot-log.txt"
 }
 handoff
 deliver_pending

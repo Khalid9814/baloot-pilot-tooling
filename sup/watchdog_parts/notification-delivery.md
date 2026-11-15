@@ -1,0 +1,59 @@
+# Notification occurrence/channel delivery
+
+The watchdog imports its legacy pending file, outbox and completed spool files
+before the next detector invocation. The actual publisher's append and importer
+share a source mutex with projection updates. The shell never deletes the
+projection independently. Incomplete source lines remain intact; append refuses to
+concatenate another alert onto an unfinished line. Inputs are moved to owned
+UUID queue files, then stable occurrence IDs and import receipts are committed
+before any destination is invoked. A crash at import boundaries can repeat the
+import operation without repeating the occurrence. Completed source receipts
+and event history remain retained; the hot path scans pending events only.
+
+The actual detector publisher persists a bounded outbox/state transaction before
+changing either file. Both publisher restart and source handoff recover it before
+reading dedup state or delivering: target outbox bytes become durable, then target
+state, then transaction removal. A crash before/after the state commit therefore
+cannot republish an already-delivered transition after its journal is archived.
+This recovery uses exact previous/target bytes; conflicts remain for reconciliation.
+A later real cooldown occurrence remains independent even with identical text.
+
+Each occurrence has independent Telegram and, for CRITICAL messages, supervisor
+wake state. A reservation precedes the actual channel effect. Confirmed and
+explicitly disabled destinations are terminal and never resend after restart.
+Unconfirmed requests remain durable and create stable local reconciliation
+tickets under watchdog/delivery/escalations. They never become permission to
+blindly resend. A later exact provider response, actual wake terminal receipt or
+matching successful notifier stamp can reconcile the same attempt without a new
+effect. A client timeout or nonzero status alone cannot prove nondelivery.
+
+Complete Telegram API rejection permits at most three attempts, with a minimum
+60-second receipt-based backoff. A larger positive Telegram JSON retry_after
+is preserved in full; no local cap shortens the provider minimum. Re-observing a
+response does not renew that clock. A missing local wake prerequisite is not
+reserved; after 900 seconds it also receives a local reconciliation ticket. These bounds are implementation
+policy, not requirements attributed to the historical audit. A message with an
+unobservable postcommit result cannot be called exactly-once; no provider
+idempotency or sent-history oracle is invented here.
+
+Telegram uses the existing `tg()` source, optional BALOOT_NOTIFY default0 and
+the same credential reference/readability policy. It preserves inherited curl
+guards and captures only bounded response bytes plus the selected chat target;
+no token URL/argv/stderr is retained. Success requires the HTTP/API response,
+message ID, exact text and destination, not wrapper exit0. Disabling the optional
+channel is distinct from claiming a remote send. Wake uses the actual existing
+helper with its attempt receipt and original SID, timeout, PATH and CRITICAL-only
+policy. The old BALOOT2_SHADOW policy guarded GitHub/git writes, not these observer
+notifications; no new alert suppression or live-write opt-in is inferred.
+
+`pending.txt` is now a derived compatibility view. Receipts/journals are the
+delivery authority. An identical later occurrence can notify again after its
+previous event completes; an identical still-pending occurrence is coalesced.
+No task completion, Owner approval, merge, scope or custody authority is granted.
+
+Hosted regressions use real tg/wake source with private fake provider binaries.
+Old fixtures which treated timeout/client-error as permission to resend now
+assert retention, no duplicate and late positive reconciliation. Other fixture
+updates install the new dependencies or use complete typed API responses.
+The exact changed assertion expectations are documented in the delivery manifest.
+No live notification/model or local application tests were used for this work.

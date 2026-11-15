@@ -99,7 +99,7 @@ gate_failed 7
     def test_G112_shared_sender_requires_http_and_api_acknowledgement(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td);config=root/'telegram.env'
-            config.write_text('TELEGRAM_BOT_TOKEN=fixture\nTELEGRAM_CHAT_ID=fixture\n')
+            config.write_text('TELEGRAM_BOT_TOKEN=fixture\nTELEGRAM_CHAT_ID=-100\n')
             sender=function('baloot.sh','tg').replace('/home/khalid/.config/baloot-autopilot/telegram.env',str(config))
             for payload,rc,http,ok in (('{"ok":true}',0,200,True),('{"ok":false,"error_code":401}',0,200,False),
                                   ('{"ok":true}',22,500,False),('{"ok":true}',0,302,False),
@@ -112,12 +112,21 @@ tg hello
                 self.assertEqual(r.returncode==0,ok,payload+r.stderr)
             # Execute the actual watchdog channel, which imports this sender.
             pilot=root/'pilot';pilot.mkdir();(pilot/'baloot.sh').write_text(sender+'\n')
+            from sup.tests.notification_fixture import install_helpers
+            install_helpers(pilot)
             wrapper=root/'watchdog.sh'
             wrapper.write_text((ROOT/'watchdog.sh').read_text().replace('/home/khalid/work/baloot-autopilot3',str(pilot)))
             binary=root/'bin';binary.mkdir();curl=binary/'curl'
             curl.write_text("#!/bin/bash\nprintf '%s\\n200' \"$PAYLOAD\"\n");curl.chmod(0o755)
             pending=root/'pending';pending.write_text('CRITICAL fixture alert\n')
-            for payload,expected in (('{"ok":false}',1),('{"ok":true}',0)):
+            full=json.dumps(dict(ok=True,result=dict(message_id=1,text='Baloot: CRITICAL fixture alert',chat=dict(id=-100))))
+            for payload,expected in (('{"ok":false}',1),(full,0)):
+                # Independent API scenarios have independent journals: an
+                # unresolved first scenario must never become resend authority.
+                casepilot=pilot/str(expected);casepilot.mkdir()
+                (casepilot/'baloot.sh').write_text(sender+'\n');install_helpers(casepilot)
+                wrapper.write_text((ROOT/'watchdog.sh').read_text().replace('/home/khalid/work/baloot-autopilot3',str(casepilot)))
+                pending.write_text('CRITICAL fixture alert\n')
                 r=self.run_shell(f'bash {wrapper} --telegram {pending}',root,BALOOT_NOTIFY='1',
                                  PAYLOAD=payload,PATH=str(binary)+':'+os.environ['PATH'])
                 self.assertEqual(r.returncode,expected,r.stderr)

@@ -9,6 +9,8 @@ def capture_source(_module_context, /):
 
 
 def publish(_module_context, /, final):
+    from .notification_publication import commit_publication,recover_publication
+    recover_publication(_module_context['W'])
     _module_context['capture_source']()
     observed=dict(_module_context['alerts'])
     for key,value in list(observed.items()):
@@ -88,12 +90,7 @@ def publish(_module_context, /, final):
         if final and key not in observed:
             with open(_module_context['S'] + "/ALERTS.log", "a") as f:
                 f.write(f"{_module_context['now'].strftime('%Y-%m-%dT%H:%M:%SZ')} RESOLVED {key}\n")
-    if outbox:
-        with open(_module_context['W'] + "/outbox.txt", "a") as f:
-            f.write("\n".join(outbox) + "\n"); f.flush(); _module_context['os'].fsync(f.fileno())
-    with open(sf + ".tmp", "w") as _f:
-        _module_context['json'].dump(new_state, _f)
-    _module_context['os'].replace(sf + ".tmp", sf)
+    commit_publication(_module_context['W'],outbox,new_state)
     with open(_module_context['S'] + "/ALERTS.open", "w") as f:
         for key, (sev, msg) in sorted(observed.items()):
             f.write(f"{sev} {key}: {msg}\n")

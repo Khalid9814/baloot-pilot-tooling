@@ -166,7 +166,8 @@ class CaseH(unittest.TestCase):
         self.assertTrue(e.generated(child));edited=dict(child,expected_files=['extra']);self.assertFalse(e.generated(edited))
         a['reviews'].pop();r=rec('CENSUS',kind='MINI-REPLAN-APPROVED',**p.save('mini',a));self.assertFalse(Completion({'slices':[gen,child]},[r],p).generated(child))
         self.assertFalse(Completion({'slices':[gen,child]},[],p).generated(child))
-        p.pure_split=lambda s:True;self.assertTrue(Completion({'slices':[gen,child]},[],p).generated(child))
+        # A bare callback cannot establish a current parent/receipt lineage.
+        p.pure_split=lambda s:True;self.assertFalse(Completion({'slices':[gen,child]},[],p).generated(child))
         p.owner.answers['CENSUS']['question']='no digest';self.assertFalse(e.generated(child))
 
 

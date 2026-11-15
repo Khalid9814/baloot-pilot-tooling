@@ -259,9 +259,20 @@ class EffectiveInputs(unittest.TestCase):
     def test_negative_scope_and_wrong_measured_base_do_not_create_manifest(self):
         self.seal(scope=['docs/approved.md'], scope_answer='no')
         with self.assertRaisesRegex(ValueError, 'scope refused'): self.generate()
-        self.child['scope_resolution'] = dict(base='c'*40, packet_sha256='d'*64, evidence_sha256='e'*64)
         self.seal()
-        with self.assertRaisesRegex(ValueError, 'measured base differs'): self.generate()
+        payload=dict(kind='SCOPE_RESOLUTION',slice_id='S1',objective=self.f.row['objective'],
+                     source_sha256=self.f.digest,base='c'*40,packet_sha256='d'*64,
+                     expected_files=['docs/resolved.md'],author=dict(agent='supervisor',instance='scope author'))
+        self.reviewed(payload,'plan-scopes','S1','c'*40)
+        with self.assertRaisesRegex(ValueError, 'measured base differs'): self.generate(sid='S1')
+        self.assertFalse((self.f.root/'agreement-inputs/CHILD.json').exists())
+        self.assertFalse((self.f.root/'agreement-inputs/S1.json').exists())
+
+    def test_mini_bundle_cannot_claim_derived_scope_resolution_authority(self):
+        self.child['scope_resolution']=dict(base=self.f.base,packet_sha256='d'*64,evidence_sha256='e'*64)
+        self.seal()
+        with self.assertRaisesRegex(ValueError,'unapproved/edited/duplicate mini-replan child'):
+            self.generate()
         self.assertFalse((self.f.root/'agreement-inputs/CHILD.json').exists())
 
     def test_candidate_only_child_and_missing_completion_fail_closed(self):

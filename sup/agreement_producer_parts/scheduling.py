@@ -12,9 +12,10 @@ def command(args, root):
         if not isinstance(value,list) or not value or any(not isinstance(v,str) for v in value):
             raise ValueError('plan-next command must be a nonempty argv')
         return value
+    from agreement_producer_parts.input_context import chooser_arguments
     return [sys.executable,str(Path(root)/'sup/plan-next.py'),'choose','--agreement-report',
             '--plan',str(args.plan),'--state',str(args.state),'--repo',str(args.repo),
-            '--completions',str(args.completions),'--agreements',str(args.agreements)]
+            '--completions',str(args.completions),'--agreements',str(args.agreements),*chooser_arguments(args)]
 
 
 def scheduled(args, root):

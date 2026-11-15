@@ -236,9 +236,8 @@ def manifest(sid, raw, owner, repo, base, tasks, plan, row, authority, overlays)
                 # Retain any prior plan pin; a changed source is a missing fact.
                 if plan.get('owner_decisions_index') == 'codex-tasks/'+path:
                     sources.verified(data, plan.get('owner_decisions_index_sha256'))
-                if not any(r['slice_id'] == sid for r in plan['slices']):
-                    sources.declared(source, row['objective'], data,
-                                     plan_source=lambda: raw, allow_live=False)
+                # resolve supplied the canonical reviewed row. Consumers independently
+                # verify child declarations before accepting their captured bytes.
                 item = dict(source=source, sha256=pin)
             else:
                 sources.tasks_path('tasks:'+path)  # same exact-path contract
@@ -370,6 +369,9 @@ def refresh_inputs(sid, tasks, repo, base, directory, state, owner, context=None
             if artifact_read is not None and source.startswith('https://github.com/'):
                 return artifact_read(source).decode()
             return sources.primary_special(source, digest)
+        if artifact_read is not None:
+            from agreement_producer_parts.task_context import VerifiedPrimary
+            read = VerifiedPrimary(read, artifact_read.provider, sid, base)
         generated = dict(fresh, open_questions=list(fresh['open_questions']))
         for key in keys[:-1]:
             for item in merged[key]:

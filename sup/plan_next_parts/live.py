@@ -4,9 +4,13 @@
 def admission_inputs(_module_context, /, a):
     state = _module_context['Path'](a.state)
     paths = {_module_context['Path'](getattr(a, name)) for name in ('plan', 'completions', 'receipt') if getattr(a, name, None)}
+    from agreement_producer_parts.source_routes import route
+    from agreement_producer_parts.input_context import options
+    from plan_next_parts.source_context import tasks_root
+    tasks=tasks_root(a,_module_context['TASKS'])
+    paths.update(_module_context['Path'](p) for k,p in route(tasks, options(a)).items() if k not in ('version','tasks','artifact_context_reader'))
     paths.update({
-             _module_context['TASKS']/'roadmap-current.json', _module_context['TASKS']/'ADOPTION-IN-PROGRESS',
-             _module_context['TASKS']/'claude-ledger.md', _module_context['TASKS']/'owner-answers.chain.tsv',
+             tasks/'roadmap-current.json', tasks/'ADOPTION-IN-PROGRESS',
              state/'plan-admissions.jsonl', state/'heavy-gate-pass.tsv',
              state/'no-light-gate-codes', state/'sup-reviewed', state/'owner-request.json',
              state/'audit-binding-invalid', state/'slot-merged-heads', state/'merge-observed-main',
@@ -14,8 +18,6 @@ def admission_inputs(_module_context, /, a):
     paths.update(_module_context['claim_files'](state)); paths.update(_module_context['queue_files'](state));paths.update((state/'task-terminal').glob('*.json'))
     paths.update((state/'plan-packets').glob('*.md'))
     paths.update((state/'plan-scopes').glob('*.json'))
-    from plan_owner import CHAIN
-    paths.add(CHAIN.checkpoint_path(_module_context['TASKS']/'owner-answers.chain.tsv'))
     paths.update(state.glob('owner-*'))
     # Agreement bytes are pinned per selected slice by agreement()/local_check.
     return {str(path): _module_context['sha256_file'](path) if path.is_file() else None for path in sorted(paths)}
@@ -97,16 +99,20 @@ def real_env(_module_context, /, a):
     env = _module_context['Env'](state, _module_context['norm_open'](prs), merged, merged_number, merges_since, packet_hash, overlap)
     env.agreement_snapshots = {}
     env.input_identity = _module_context['hashlib'].sha256(_module_context['json'].dumps(dict(main=local, open=_module_context['pr_snapshot'](prs), files=initial_inputs), sort_keys=True).encode()).hexdigest()
+    from plan_next_parts.source_context import provider as source_provider
+    provider=source_provider(a,a.plan_obj,state,repo,merged_rows,prs,_module_context['TASKS'])
     from packet_agreement import check as check_agreement
     def comment(n):
-        return _module_context['json'].loads(_module_context['gh'](state, ['api', f'repos/{_module_context['REPO']}/issues/comments/{n}']))
+        return provider.api('issues/comments/'+str(n))
     def owner_source(source):
-        return _module_context['packet_owner_source'](a.plan_obj, source)
+        if not isinstance(source,str) or not source.startswith('ledger:'):
+            raise _module_context['Fatal']('owner instruction must cite chained owner chat')
+        return provider.owner.block(source)
     def agreement(s, path, base):
         def primary_source(source, sha256=None):
             from agreement_sources import primary_special
-            if source.startswith('tasks:') or source == 'pilot:plan-administration':
-                return primary_special(source, sha256)
+            if source.startswith('tasks:'): return provider.task_document(source,sha256)
+            if source == 'pilot:plan-administration': return primary_special(source,sha256)
             if source.startswith('repo:'):
                 path = source[5:]
                 if not _module_context['EXACT_PATH'].fullmatch(path) or '..' in path.split('/'):
@@ -123,6 +129,8 @@ def real_env(_module_context, /, a):
                     raise _module_context['Fatal']('primary comment belongs to another issue')
                 return row['body']
             return owner_source(source)
+        from agreement_producer_parts.task_context import VerifiedPrimary
+        primary_source=VerifiedPrimary(primary_source,provider,s['slice_id'],base)
         candidate_source = None
         if s.get('packet_state') == 'EXISTING':
             ref = _module_context['re'].fullmatch(r'#1527 c([0-9]+)', s.get('packet_ref') or '')
@@ -136,9 +144,7 @@ def real_env(_module_context, /, a):
         return check_agreement(_module_context['Path'](a.agreements)/s['slice_id'], s['slice_id'], path, base,
                                comment, owner_source, require_candidate=s.get('packet_state') != 'TO_WRITE' or bool(s.get('packet_source')),
                                primary_source=primary_source, slice_intent=s, candidate_source=candidate_source,
-                               owner=__import__('plan_owner').Owner(a.plan_obj,
-                                   lambda: (_module_context['TASKS']/'claude-ledger.md').read_text(),
-                                   lambda: (_module_context['TASKS']/'owner-answers.chain.tsv').read_text(), state=state))
+                               owner=provider.owner)
     env.agreement = agreement
     from plan_locks import Locks
     def pr_state(n):
@@ -160,9 +166,9 @@ def real_env(_module_context, /, a):
         from plan_evidence import Provider
         from plan_completion import Completion,identity_ids
         from plan_records import read_records
-        provider=Provider(a.plan_obj,state,repo,merged_rows,prs);provider.agreements=_module_context['Path'](a.agreements);env.agreement=provider.check_agreement;env.locks.decision=provider.lock_decision
-        text=_module_context['Path'](a.completions).read_text() if _module_context['Path'](a.completions).exists() else ''
-        provider.inputs['plan']=_module_context['Path'](a.plan).read_bytes()
+        provider.agreements=_module_context['Path'](a.agreements);env.agreement=provider.check_agreement;env.locks.decision=provider.lock_decision
+        text=provider.file(_module_context['Path'](a.completions),missing=b'').decode()
+        provider.inputs['plan']=provider.file(_module_context['Path'](a.plan))
         provider.inputs['completions']=text.encode()
         provider.inputs['merged']=_module_context['json'].dumps(merged_rows).encode();provider.inputs['open']=_module_context['json'].dumps(prs).encode()
         initial=read_records(text,identity_ids(a.plan_obj,provider))

@@ -58,6 +58,8 @@ def check(provider,s,packet,base):
                 return result.stdout
             return artifact_source(source,blob,comment)
         return owner(source)
+    from agreement_producer_parts.task_context import VerifiedPrimary
+    primary=VerifiedPrimary(primary,provider,s['slice_id'],base)
     candidate=None
     if s.get('packet_state')=='EXISTING':
         ref=re.fullmatch(r'#1527 c([0-9]+)',s.get('packet_ref') or '')

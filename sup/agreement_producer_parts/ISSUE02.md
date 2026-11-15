@@ -53,10 +53,21 @@ consumer finding was fixed before merge, without weakening thresholds or
 assertions. The actual merge tree was verified at
 25bd84df67a7c3099267c5debd07220a5edd06e3. See PRESSURE.md and sup/ci/repair12/.
 
-The A1-18 input/source foundation is described in INPUTS.md. It requires its
-own final-head review/CI and does not complete the default chooser wiring,
-child-only citations or measured child-scope integration. A1-04 and the rest of
-A1-18 remain open until those sequential consumers and their evidence complete.
+The A1-18 input/transport foundation followed in merged PR65, head
+18a30e99bb63e562cbd1464636d7ac0d61069992, with clean GitHub Codex review and
+qualification run 43671790931: 2862 tests, selftest 20/0, E2E 26 PASS and 85
+verified handoff hashes. Both failed E2E predecessors are historical only; their
+fixture source/Owner binding defects were corrected without weakening validators
+or removing assertions. The actual merge parents/tree were verified at
+6a9a14aec7b85b75c7ea399b9fadb9f7a963fcf9. See sup/ci/repair12/pr-65.json.
+
+The A1-18 input/source and consumer boundaries are described in INPUTS.md.
+Chooser source routing, child-only citations and generic generated/pure lineage
+form one consumer delivery, with complete current-authority and captured replay
+checks. It requires its own final-head review/CI. Generated-child scope
+materialization and measured child-scope production still require the separate
+full isolation-proof pipeline; A1-04 and A1-18 remain open until those consumers
+and their evidence complete. Drafts do not qualify or close either finding.
 A1-19 was already covered by PR45 and remains a required regression. Issue 2 is
 not closed by these partial deliveries. Real landing/sync acceptance and audit13
 remain separate from source qualification; the pilot stays paused.

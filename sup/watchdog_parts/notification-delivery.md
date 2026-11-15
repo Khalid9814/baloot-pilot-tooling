@@ -57,3 +57,13 @@ assert retention, no duplicate and late positive reconciliation. Other fixture
 updates install the new dependencies or use complete typed API responses.
 The exact changed assertion expectations are documented in the delivery manifest.
 No live notification/model or local application tests were used for this work.
+
+Qualified live code aliases are normalized only when their target is this helper's
+own qualified code root. Landed runtime uses the existing launcher-pinned state
+bind. A worker state symlink is accepted only through the existing independently
+bound code-generation pointer/inventory and its exact canonical runtime target.
+This does not follow arbitrary state aliases or alert descendants: watchdog,
+spool, pending, queue and journal symlinks still refuse, including before source
+mutex creation. The caller's known code/state prefix may be translated for source
+identity; alert leaves are never blindly resolved. Real bootstrap/launcher and
+worker materialization regressions run only in hosted qualification.

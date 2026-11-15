@@ -50,7 +50,8 @@ def locked(path):
 
 
 def append_outbox(directory,lines):
-    directory=Path(directory)
+    from watchdog_parts.notification_paths import watchdog_directory
+    directory=watchdog_directory(directory)
     with locked(directory/'.notification-source.lock'):
         from watchdog_parts.notification_publication import recover_locked
         recover_locked(directory)
@@ -68,7 +69,9 @@ def append_outbox(directory,lines):
 
 class Delivery:
     def __init__(self,pilot):
-        self.pilot=Path(pilot);self.w=self.pilot/'baloot-state/watchdog';self.root=self.w/'delivery'
+        from watchdog_parts.notification_paths import absolute,pilot_root,state_root
+        self.alias=absolute(pilot);self.pilot=pilot_root(pilot)
+        self.w=state_root(self.pilot)/'watchdog';self.root=self.w/'delivery'
         for path in (self.root/'events',self.root/'history',self.root/'queue',self.root/'imports',self.root/'staging',self.root/'escalations'):
             for part in (path,*path.parents):
                 if part.is_symlink():raise ValueError('symlink notification directory')
@@ -149,6 +152,8 @@ class Delivery:
         return ids
 
     def ingest(self,extra=None):
+        from watchdog_parts.notification_paths import source_path
+        if extra is not None:extra=source_path(extra,self.alias,self.pilot)
         with locked(self.w/'.notification-source.lock'):
             from watchdog_parts.notification_publication import recover_locked
             recover_locked(self.w)

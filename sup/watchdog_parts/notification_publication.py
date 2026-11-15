@@ -1,8 +1,8 @@
 """Recover publisher state and outbox together before importing any effects."""
 import json
 import os
-from pathlib import Path
 from .notification_delivery import MAX_BYTES,locked,read,save,sha
+from .notification_paths import watchdog_directory
 
 
 def current(path):
@@ -13,7 +13,7 @@ def digest(raw):return None if raw is None else sha(raw)
 
 
 def recover_locked(directory):
-    directory=Path(directory);path=directory/'.notification-publication.json'
+    directory=watchdog_directory(directory);path=directory/'.notification-publication.json'
     if not path.exists() and not path.is_symlink():return
     row=json.loads(read(path));out=directory/'outbox.txt';state=directory/'state.json'
     if (not isinstance(row,dict) or row.get('version')!=1 or not isinstance(row.get('state'),dict) or
@@ -35,12 +35,12 @@ def recover_locked(directory):
 
 
 def recover_publication(directory):
-    directory=Path(directory)
+    directory=watchdog_directory(directory)
     with locked(directory/'.notification-source.lock'):recover_locked(directory)
 
 
 def commit_publication(directory,lines,state):
-    directory=Path(directory)
+    directory=watchdog_directory(directory)
     with locked(directory/'.notification-source.lock'):
         recover_locked(directory);raw=current(directory/'outbox.txt')
         if raw and not raw.endswith(b'\n'):raise ValueError('partial notification outbox retained')

@@ -1,15 +1,15 @@
 """Actual notification adapters; receipt bytes, never wrapper exit0, confirm."""
 import json
 import os
-from pathlib import Path
 import re
 import shlex
 import subprocess
 from .notification_delivery import read,save,sha
+from .notification_paths import pilot_root,state_root
 
 
 class Adapter:
-    def __init__(self,pilot,channel):self.pilot=Path(pilot);self.channel=channel
+    def __init__(self,pilot,channel):self.pilot=pilot_root(pilot);self.state=state_root(self.pilot);self.channel=channel
 
     def prepare(self,event):
         if self.channel=='telegram':
@@ -23,7 +23,7 @@ class Adapter:
             if not os.access(fields[0],os.R_OK):return dict(status='disabled',reason='optional Telegram configuration unreadable')
             if len(('Baloot: '+event['message']).encode('utf-16-le'))//2>4096:return dict(status='waiting',reason='Telegram message exceeds existing channel bound')
         else:
-            state=self.pilot/'baloot-state'
+            state=self.state
             try:session=read(state/'supervisor-session').decode().strip()
             except OSError:session=''
             if not session:return dict(status='waiting',reason='supervisor session missing')
@@ -71,7 +71,7 @@ curl() {
             if (value.get('attempt')==record['attempt'] and value.get('key')==key and
                     value.get('message_sha256')==message_hash and value.get('status')=='success'):
                 return dict(status='confirmed',receipt='actual-wake-terminal',completed_at=value.get('completed_at'))
-            stamp=self.pilot/'baloot-state/wake'/key
+            stamp=self.state/'wake'/key
             try:
                 if read(stamp).decode().strip()==message_hash and stamp.stat().st_mtime>=record['started']:
                     return dict(status='confirmed',receipt='actual-wake-success-stamp')

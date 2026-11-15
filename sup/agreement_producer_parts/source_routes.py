@@ -27,10 +27,14 @@ def record(provider, tasks, context):
     from agreement_sources import read_regular, tasks_path, verified
     paths = route(tasks, context, provider.owner)
     provider.inputs[KEY] = json.dumps(paths, sort_keys=True).encode()
-    def task_document(source, digest):
+    def read_task(source):
         path = tasks_path(source); raw = read_regular(Path(paths['tasks']), path)
-        if provider.file(Path(paths['tasks'])/path) != raw:
-            raise ValueError('task source changed during capture')
+        # Record the descriptor-validated bytes; never reopen through file().
+        provider.inputs[str(Path(paths['tasks'])/path)] = raw
+        return raw
+    provider._task_source_reader = read_task
+    def task_document(source, digest):
+        raw = read_task(source)
         provider.inputs['task-source:'+source] = raw
         return verified(raw, digest)
     provider.task_document = task_document
@@ -46,6 +50,8 @@ def restore(provider, raw):
             or any(not isinstance(v, str) or not v for k,v in paths.items() if k not in ('version','artifact_context_reader'))):
         raise ValueError('invalid input source routing snapshot')
     provider.inputs[KEY] = raw
+    from agreement_sources import tasks_path
+    provider._task_source_reader = lambda source: provider.file(Path(paths['tasks'])/tasks_path(source))
     provider.owner = Owner(provider.plan, lambda: provider.file(Path(paths['ledger'])).decode(),
                            lambda: provider.file(Path(paths['chain'])).decode(),
                            expected_head=lambda: CHAIN.checkpoint_head(Path(paths['checkpoint']), provider.file),
@@ -58,3 +64,11 @@ def restore(provider, raw):
             return result.stdout
         provider.read=lambda url: artifact_source(url,blob,lambda n:provider.api('issues/comments/'+str(n))).encode()
     return paths
+
+
+def capture_task(provider, source):
+    """Use a code-bound live/replay reader, never a serialized dispatch flag."""
+    provider.inputs[KEY]  # Require explicit routing, including in fixture adapters.
+    reader = getattr(provider, '_task_source_reader', None)
+    if not callable(reader):raise ValueError('task source requires a bound capture reader')
+    return reader(source)

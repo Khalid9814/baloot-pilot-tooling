@@ -22,7 +22,7 @@ class ChooserExtraction(unittest.TestCase):
         declared={p.relative_to(PN.PILOT).as_posix() if p.is_relative_to(PN.PILOT)
                   else p.relative_to(SUP.parent).as_posix() for p in PN.RECEIPT_FILES}
         actual={p.relative_to(SUP.parent).as_posix()
-                for package in ('plan_next_parts','agreement_producer_parts')
+                for package in ('plan_next_parts','agreement_producer_parts','scope_production')
                 for p in (SUP/package).glob('*.py')}
         actual.update('sup/'+name for name in ('agreement_producer.py','agreement-producer.py',
                       'agreement_inputs.py','agreement_sources.py','plan_agreement.py','plan_remedy.py',

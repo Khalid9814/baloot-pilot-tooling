@@ -174,18 +174,19 @@ class PrepJournal(unittest.TestCase):
         (pilot/'sup/preparation_stage.py').write_text('import subprocess,sys\nraise SystemExit(subprocess.call(sys.argv[4:]) if sys.argv[2]=="clone" else 0)\n')
         script = '''set -eu
 D=$PILOT; S=$D/baloot-state; SLOT=1; fixpr=7; adopt=''; R=private/fixture
-log() { :; }; ensure_draft() { return 0; }
+log() { :; }; ensure_draft() { return 0; }; gh() { return 0; }
 _gh_call() { mkdir -p "$4" "$(dirname "$4")/gitdir"; }; export -f _gh_call
 . "$ACTUAL_SUP/prep/clone.sh"
 printf '%s\\n' "$W" "$JOURNAL_CAPTURE"
 '''
-        env = dict(os.environ, PILOT=str(pilot), PREP_SOURCE_ROOT=str(code), ACTUAL_SUP=str(SUP), BALOOT_HOST='khalidWorks')
+        env = dict(os.environ, PILOT=str(pilot), PREP_SOURCE_ROOT=str(code), ACTUAL_SUP=str(SUP), BALOOT_HOST='khalidWorks',
+                   PRIO_ORIGIN='', EVIDENCE_RETIRED='0')
         result = subprocess.run(['bash', '-c', script], env=env, capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
         work, token = result.stdout.strip().splitlines()[-2:];work = Path(work)
         context = journal.render(work, token);self.assertIn(b'Status: missing', context)
         select = '''set -u
-D=$PILOT; S=$D/baloot-state; SLOT=1; QUEUE_SLOT=1; DED=''; DED_PRIO=''; cap=0
+D=$PILOT; S=$D/baloot-state; SLOT=1; QUEUE_SLOT=1; DED=''; DED_PRIO=''; cap=0; R=private/fixture
 log() { :; }; bail() { echo "$*" >&2; exit 1; }; gh() { echo 'private PR state'; }; nice() { echo NO_TASK; }
 . "$ACTUAL_SUP/prep/select-task.sh"
 '''
@@ -198,7 +199,7 @@ log() { :; }; bail() { echo "$*" >&2; exit 1; }; gh() { echo 'private PR state';
         end = source.index("  printf '%s\\n' 'MANDATORY: end this round", start)
         fragment = self.root/'actual-repair-prompt.sh';fragment.write_text(source[start:end])
         prompt = '''set -eu
-D=$PILOT; fixpr=7; br=private; GATE_PROMPT=''
+D=$PILOT; fixpr=7; br=private; GATE_PROMPT=''; R=private/fixture
 gh() { echo 'private PR body'; }; bail() { echo "$*" >&2; exit 1; }
 . "$PROMPT_FRAGMENT"
 '''

@@ -4,7 +4,7 @@ import json
 import unittest
 from unittest.mock import patch
 from sup.tests.repair_round_fixture import RoundFixture, load, rounds, save, transact
-from repair_lifecycle.records import legacy_inventory
+from repair_lifecycle.records import legacy_inventory, lease_identity, REPAIR_PROTOCOL
 
 
 class Transactions(RoundFixture, unittest.TestCase):
@@ -88,9 +88,21 @@ class Transactions(RoundFixture, unittest.TestCase):
 
     def test_process_identity_change_with_same_pid_and_generation_refuses(self):
         self.adopt(); attempt=self.reserve()
+        before=(self.state/'pr-lifecycle-7.json').read_bytes()
+        receipt=copy.deepcopy(load(self.state,7)['rounds']['attempts'][0])
         path=self.state/'claimlock-7/identity.json'; row=json.loads(path.read_text());row['created']+=1;path.write_text(json.dumps(row))
+        with self.assertRaisesRegex(ValueError,'protocol upgrade required'): self.complete(attempt)
+        self.assertEqual((self.state/'pr-lifecycle-7.json').read_bytes(),before)
+        self.assertEqual(self.charged(),1)
+        self.assertEqual(load(self.state,7)['rounds']['attempts'][0],receipt)
+        # Explicit fixture renegotiation reaches the distinct stored-attempt
+        # ownership guard; it does not rewrite the attempt's original lease.
+        (self.state/'claimlock-7/repair-protocol.json').write_text(json.dumps(
+            dict(protocol=REPAIR_PROTOCOL,lease=lease_identity(self.state,7,self.lease))))
         with self.assertRaisesRegex(ValueError,'another process'): self.complete(attempt)
         self.assertEqual(self.charged(),1)
+        self.assertEqual((self.state/'pr-lifecycle-7.json').read_bytes(),before)
+        self.assertEqual(load(self.state,7)['rounds']['attempts'][0],receipt)
 
     def test_completed_attempt_cannot_be_reopened_by_reserve(self):
         self.adopt(); attempt=self.reserve(); self.complete(attempt)

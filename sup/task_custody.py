@@ -214,7 +214,7 @@ def initial_save(state, values):
 def initial_authority(state, repo, row):
     """Replay current authority before any recovery writer or publication."""
     from plan_evidence import Provider, TASKS
-    from plan_overlays import load_effective
+    from plan_overlays import load_effective, bind_sources
     from plan_completion import Completion
     from plan_agreement import check
     from agreement_producer import headers
@@ -225,6 +225,7 @@ def initial_authority(state, repo, row):
     if ap.chooser().executable_problems(plan, str(tasks/'plan-enforcement-receipt.md')):
         raise ValueError('plan no longer executable')
     provider=Provider(plan,state,repo)
+    bind_sources(provider,tasks/'master-plan.json',tasks/'plan-completions.tsv')
     sid=row['task_code'];s=next(s for s in plan['slices'] if s['slice_id']==sid)
     if s.get('kind')!='PR' or s.get('status') not in ('TODO','QUEUED'):
         raise ValueError('initial publication slice no longer executable')

@@ -17,14 +17,18 @@ SUP=Path(__file__).resolve().parents[1]
 
 class TransactionFixture(unittest.TestCase):
     def setUp(self):
-        temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup)
-        self.p=Provider(Path(temp.name));self.root=self.p.state
-        self.plan,self.row,self.payload=example(self.p);self.calls=[]
+        from sup.tests.scope_authority_fixture import AuthorityFixture
+        self.authority=AuthorityFixture();self.authority.setUp();self.addCleanup(self.authority.doCleanups)
+        f=self.authority.f;e=self.authority.e
+        f.row.update(kind='PR',expected_files=['docs/original.md'],expected_files_open=['the detector test'])
+        f.save_plan();e.ledger([]);(f.root/'plan-completions.tsv').unlink()
+        self.plan=self.authority.plan();self.row=next(s for s in self.plan['slices'] if s['slice_id']=='S1')
+        self.p=self.authority.provider(self.plan);self.root=self.p.state;self.calls=[]
 
     def model(self,agent,stage,request):
         self.calls.append((agent,stage,copy.deepcopy(request)))
         if stage=='discover':answer=dict(inspect=['docs/source.md'])
-        elif stage=='measure':answer={key:self.payload[key] for key in ('expected_files','coverage','new_paths')}
+        elif stage=='measure':answer=self.authority.model(agent,stage,request)['answer']
         else:answer=dict(outcome='PASS',findings=[],reason='Compared every open entry, original path and source citation')
         return dict(identity=dict(agent=agent,model='fake-'+agent,instance=stage+'-'+str(len(self.calls))),answer=answer)
 

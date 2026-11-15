@@ -213,7 +213,8 @@ class Replay(Provider):
         data=json.loads(self.snapshots.read('git:'+json.dumps(args)))
         return subprocess.CompletedProcess(args,data['returncode'],data['stdout'],data['stderr'])
     def split_proposals(self):
-        return [json.loads(self.file(p)) for p in json.loads(self.snapshots.read('split-inventory'))]
+        from scope_production.partitions import selected
+        return selected(self,[json.loads(self.file(p)) for p in json.loads(self.snapshots.read('split-inventory'))])
     def scope_proposals(self):
         from plan_scope_resolution import scope_records
         return scope_records([Path(p) for p in json.loads(self.snapshots.read('scope-inventory'))],self.file)

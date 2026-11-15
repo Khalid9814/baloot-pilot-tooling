@@ -199,7 +199,8 @@ def resolve(api, sid, raw, owner, repo, base, tasks, state, context=None):
     engine = Completion(effective, records, provider)
     authority, evidence, seen, current = [], [dict(source=APPROVAL, verbatim=approval)], set(), row
     def keep(reference):
-        data = sources.verified(provider.read(reference['evidence_url']), reference['evidence_sha256'])
+        from scope_production.contract import read_artifact
+        data = sources.verified(read_artifact(provider,reference['evidence_url']), reference['evidence_sha256'])
         item = dict(source=reference['evidence_url'], verbatim=data.decode())
         if item not in evidence: evidence.append(item)
         return json.loads(data)
@@ -207,19 +208,6 @@ def resolve(api, sid, raw, owner, repo, base, tasks, state, context=None):
         answer = owner.approved(name, reference)
         item = dict(source=answer['source'], verbatim=answer['block'])
         if item not in authority: authority.append(item)
-    def approved_projection(item):
-        marker=item.get('split_children')
-        if marker:
-            for proposal in provider.split_proposals():
-                children=proposal.get('children',[])
-                if (proposal.get('parent')!=item['slice_id'] or not children or
-                        sorted(child['slice_id'] for child in children)!=marker):continue
-                if not all(provider.pure_split(child) for child in children):
-                    raise ValueError('split ancestor has no verified subdivision')
-                ref=proposal['supervisor_receipt']
-                keep(dict(evidence_url=ref['url'],evidence_sha256=ref['sha256']))
-                return {key:value for key,value in item.items() if key!='split_children'}
-        return item
     # Carry the exact owner approval of every mini-replan in a split's lineage.
     # Pure subdivisions retain their parent's objective and scope authority.
     while current['slice_id'] not in {s['slice_id'] for s in plan['slices']}:
@@ -228,28 +216,26 @@ def resolve(api, sid, raw, owner, repo, base, tasks, state, context=None):
         seen.add(name)
         if current.get('scope_resolution_problem'):
             raise ValueError(current['scope_resolution_problem'])
-        if current.get('scope_resolution', {}).get('base', base) != base:
+        if any(current.get(field,{}).get('base',base)!=base for field in ('scope_resolution','scope_measurement')):
             raise ValueError('effective-plan scope resolution measured base differs')
-        current=approved_projection(current)
-        gen = current.get('mini_replan') or current.get('generated_by')
-        decision = engine.deciding(gen, 'MINI-REPLAN-APPROVED') if gen else None
-        if decision and current in artifact(decision, provider.read).get('slices', []):
-            payload = keep(decision)
-            for ref in payload['reviews']: keep(ref)
-            approved(gen, payload['owner'])
-            current = engine.slices[gen]
-        else:
-            parents = {p['parent'] for p in provider.split_proposals() if current in p.get('children', [])}
-            if len(parents) != 1 or not provider.pure_split(current):
-                raise ValueError('effective-plan child has no verified ancestry')
-            parent = parents.pop()
-            proposal = next(p for p in provider.split_proposals() if p['parent'] == parent and current in p.get('children', []))
-            ref = proposal['supervisor_receipt']
-            keep(dict(evidence_url=ref['url'], evidence_sha256=ref['sha256']))
-            current = engine.slices[parent]
+        from agreement_producer_parts.generated_lineage import resolve as lineage
+        origin=lineage(engine,current)
+        if origin['aggregate']:
+            ref=origin['aggregate']['supervisor_receipt']
+            keep(dict(evidence_url=ref['url'],evidence_sha256=ref['sha256']))
+        if origin['kind']=='mini':
+            payload=keep(origin['decision'])
+            for ref in payload['reviews']:keep(ref)
+            gen=origin['original'].get('mini_replan') or origin['original'].get('generated_by')
+            approved(gen,payload['owner']);current=engine.slices[gen]
+        elif origin['kind']=='pure':
+            ref=origin['proposal']['supervisor_receipt']
+            keep(dict(evidence_url=ref['url'],evidence_sha256=ref['sha256']))
+            current=engine.slices[origin['parent']]
+        else:raise ValueError('effective-plan child has no verified ancestry')
     if current.get('scope_resolution_problem'):
         raise ValueError(current['scope_resolution_problem'])
-    if current.get('scope_resolution', {}).get('base', base) != base:
+    if any(current.get(field,{}).get('base',base)!=base for field in ('scope_resolution','scope_measurement')):
         raise ValueError('effective-plan scope resolution measured base differs')
     seen.add(current['slice_id'])
     owner.plan = effective
@@ -264,17 +250,20 @@ def resolve(api, sid, raw, owner, repo, base, tasks, state, context=None):
             approved(payload['owner'], record['owner'])
     for name in sorted(seen):
         ancestor = engine.slices[name]
-        if ancestor.get('scope_resolution'):
-            for record in provider.scope_proposals():
-                if record.get('proposal', {}).get('evidence_sha256') == ancestor['scope_resolution']['evidence_sha256']:
-                    keep(record['proposal'])
-                    for ref in record['reviews']: keep(ref)
-        scope = effective_expected_files(ancestor, owner)
+        for field in ('scope_resolution','scope_measurement'):
+            if ancestor.get(field):
+                for record in provider.scope_proposals():
+                    if record.get('proposal',{}).get('evidence_sha256')==ancestor[field]['evidence_sha256']:
+                        keep(record['proposal'])
+                        for ref in record['reviews']:keep(ref)
+        scope = effective_expected_files(ancestor, owner, base=base)
         if scope['error'] or (name == sid and row.get('kind') == 'PR' and not concrete(scope['expected_files'])):
             raise ValueError(scope['error'] or 'effective-plan child requires concrete approved scope')
         if scope.get('evidence_url'):
             item = dict(source=scope['evidence_url'], verbatim=owner.block(scope['evidence_url']))
             if item not in authority: authority.append(item)
-    def artifact_read(source): return provider.read(source)
+    def artifact_read(source):
+        from scope_production.contract import read_artifact
+        return read_artifact(provider,source)
     artifact_read.provider = provider
     return plan, row, owner, authority, evidence, artifact_read

@@ -550,16 +550,25 @@ def identity_ids(plan,provider):
             set(getattr(provider,'queue_tasks',lambda:{})()))
 
 
-def live_completion(plan,state,repo):
-    from plan_evidence import Provider
+def live_completion(plan,state,repo,*,completions=None,context=None):
+    import os
+    from plan_evidence import Provider, TASKS
     from plan_records import read_records
-    if isinstance(plan,(str,Path)):
-        raw=Path(plan).read_bytes();obj=json.loads(raw);obj['_source_sha256']=sha(raw)
+    from plan_overlays import apply, bind_sources, measured
+    source=Path(plan) if isinstance(plan,(str,Path)) else None
+    if source is not None:
+        raw=source.read_bytes();obj=json.loads(raw);obj['_source_sha256']=sha(raw)
     else:obj=plan
     p=Provider(obj,state,repo)
-    path=Path('/home/khalid/work/codex-tasks/plan-completions.tsv')
-    text=path.read_text() if path.exists() else ''
-    from plan_overlays import apply
+    path=Path(completions) if completions is not None else Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))/'plan-completions.tsv'
+    if source is None:
+        if context is not None or measured(p.scope_proposals(),p):
+            raise ValueError('measured live completion requires an explicit source plan path')
+        bound=False
+    else:
+        bound=bind_sources(p,source,path,context=context)
+        if bound and p.file(source)!=raw:raise ValueError('live completion source changed while binding')
+    text=p.file(path,missing=b'').decode() if bound else (path.read_text() if path.exists() else '')
     rows=read_records(text,identity_ids(obj,p))
     obj=apply(obj,rows,p);p.plan=obj
     return Completion(obj,read_records(text,identity_ids(obj,p)),p)

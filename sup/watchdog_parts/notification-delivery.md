@@ -125,3 +125,29 @@ limit, source512-KiB bound, and channel receipt/retry rules remain. Oversized or
 malformed legacy sources stay retained with explicit reconciliation diagnostics;
 they are never silently partitioned, truncated or skipped. Publisher transaction
 byte overflow still refuses before committing its dedup state.
+
+Readable Telegram configuration with a missing token/chat is a local prerequisite
+wait, not a disabled channel or reserved transport attempt. The adapter evaluates
+the actual tg function/subshell prefix through the existing credential guard,
+including its local f/response and sole message argument, with output suppressed; no credential
+value is returned, journaled or placed in argv. Repairing that configuration can
+therefore admit the pending event's first attempt.
+
+If credentials disappear after preparation, the actual tg credential guard may
+write an identity-bound `pre-send.json` before the curl boundary. That positive
+local no-send receipt is distinct from a provider rejection and permits the
+existing bounded retry policy without a provider backoff. It never confirms a
+notification. Actual curl entry is recorded and fsynced before invoking the
+preloaded curl shadow. Configured changes to that shadow refuse instead of
+bypassing it; boundary functions and event/attempt metadata are readonly. This
+protects these sender hooks, not arbitrary Bash configuration as an OS sandbox.
+
+Boundary writers retain an incomplete marker through every write/fsync/rename.
+Only after successful file and directory fsync do they remove that marker as
+their last operation. A crash resurrecting that removal only causes conservative
+refusal. Missing or malformed no-send proof, any incomplete marker, any curl
+entry, timeout/crash or changed hook remains unknown and cannot authorize resend.
+A durable no-send receipt comes from the actual credential guard, never from a
+wrapper exit code or absence of a response/entry marker. Existing unknown attempts
+from before this protocol are not guessed into local no-send outcomes. Provider
+positive receipt checks and server retry minimums remain unchanged.

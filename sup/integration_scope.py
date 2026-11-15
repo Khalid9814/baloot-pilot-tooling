@@ -49,15 +49,16 @@ def scope(state,repo,pr):
     if packet is None:raise ValueError('authenticated retained packet unavailable')
     comparison,_=document(directory/'comparison.md')
     if comparison.get('debate_sha256') is not None or (directory/'debate.json').exists():
-        from plan_overlays import load_effective
+        from plan_overlays import load_effective, bind_sources
         from plan_evidence import TASKS
         tasks=Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))
-        plan=load_effective(Path(os.environ.get('PILOT_PLAN',str(tasks/'master-plan.json'))),
-                            provider.state,provider.repo,tasks/'plan-completions.tsv')
+        plan_path=Path(os.environ.get('PILOT_PLAN',str(tasks/'master-plan.json')))
+        plan=load_effective(plan_path,provider.state,provider.repo,tasks/'plan-completions.tsv')
         matches=[s for s in plan['slices'] if s['slice_id']==sid]
         if len(matches)!=1:raise ValueError('one effective plan slice required for debate integration')
         provider.plan=plan
         provider.owner.plan=plan
+        bind_sources(provider,plan_path,tasks/'plan-completions.tsv')
         intent=matches[0]
     else:
         intent=dict(slice_id=sid,packet_state='TO_WRITE',legacy_agreement=True)

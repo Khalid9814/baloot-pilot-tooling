@@ -30,7 +30,7 @@ def load(path,read=None):
     return json.loads(raw)
 
 
-def ready_transition(state,pr,head,stamp):
+def ready_transition(state,pr,head,stamp,previous_event=None):
     from merge_slot import run,REPO
     utc(stamp)
     p=json.loads(run(['gh','api',f'repos/{REPO}/pulls/{pr}']))
@@ -45,7 +45,7 @@ def ready_transition(state,pr,head,stamp):
     if current.get('headRefOid')!=head or current.get('isDraft') is not False or len(events)!=1:
         raise ValueError('Ready event head/state not confirmed')
     event=events[0]
-    if not isinstance(event.get('id'),str) or not event['id'] or utc(event['createdAt'])<utc(stamp):
+    if not isinstance(event.get('id'),str) or not event['id'] or event['id']==previous_event or utc(event['createdAt'])<utc(stamp):
         raise ValueError('Ready event predates this exact-head transition request')
     # Finish with another exact head/state read: timeline collection cannot
     # authorize a successor pushed while the transition was being observed.
@@ -63,62 +63,139 @@ def timestamp():return datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
 
 def recover_ready(state,pr,head,repo):
-    """One merge-turn Ready transition for pre-deployment Ready heads.
+    return request_ready(state,pr,head,repo,mode='recover')
 
-    No mutation happens outside the admitted current slot. A durable intent
-    bounds each mutation; unknown responses reconcile state without resending.
-    """
+
+def request_ready(state,pr,head,repo,mode='normal'):
+    if type(pr) is not int or pr<=0 or not re.fullmatch('[0-9a-f]{40}',head):raise ValueError('Ready requires exact PR/head')
+    import fcntl
+    from pr_lifecycle import save
+    from plan_evidence_parts import github_mutations as mutations
+    with (Path(state)/'.ready-mutation.lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        pending=[]
+        for purpose in ('normal','recovery','rekick'):
+            path=Path(state)/f'ready-{purpose}-{pr}-{head}.json'
+            if not path.exists():continue
+            data=load(path)
+            if data.get('pr')!=pr or data.get('head')!=head:raise ValueError('Ready intent identity differs')
+            if (not data.get('complete') or not (Path(state)/f'ready-head-{pr}-{head}.json').exists()) and any(data.get(a+'_requested') for a in ('undo','ready')):pending.append(purpose)
+            for action in ('undo','ready'):
+                record=data.get(action+'_mutation')
+                mutations.deadline(record,lambda:save(path,data,durable=True))
+                mutations.escalation(state,record)
+        if len(pending)>1 or (pending and mode!='recover' and pending[0]!=mode):
+            raise ValueError('pending Ready action belongs to another purpose; reconcile existing journal without resending')
+        active=pending[0] if pending else None
+        if mode=='recover' and active=='rekick':mode='rekick'
+        return _request_ready(state,pr,head,repo,mode,active)
+
+
+def _request_ready(state,pr,head,repo,mode,active):
+    """Shared Ready receipt/budget; normal retains its existing shell review gate."""
+    import time
+    from pr_lifecycle import save
+    from plan_evidence_parts import github_mutations as mutations
     from merge_slot import candidate,git,run,REPO,pages,review_pass,threads_resolved,no_red,SUP
+    if mode not in ('normal','recover','rekick'):raise ValueError('unknown Ready purpose')
     root=Path(state);proof=root/f'ready-head-{pr}-{head}.json'
-    if proof.exists():
-        row=load(proof)
-        if row.get('pr')!=pr or row.get('head')!=head or not row.get('event_id'):raise ValueError('Ready proof identity unreadable')
-        return 'present'
     current=(root/'current').read_text().split()
     if not current or current[0]!=str(pr):raise ValueError('Ready recovery requires this PR current merge turn')
-    journal=root/f'ready-recovery-{pr}-{head}.json'
-    p=json.loads(run(['gh','api',f'repos/{REPO}/pulls/{pr}']))
-    if p.get('state')!='open' or p['head']['sha']!=head or type(p.get('draft'))!=bool:
-        raise ValueError('Ready recovery target changed')
-    if p['draft'] and not journal.exists():return 'normal-draft'
-    # Re-run the actual admission boundary, including owner exact-diff approval,
-    # then establish the current independent review before changing draft state.
+    def observe():
+        row=json.loads(run(['gh','api',f'repos/{REPO}/pulls/{pr}']))
+        if row.get('state')!='open' or row['head']['sha']!=head or type(row.get('draft'))!=bool:
+            raise ValueError('Ready target moved during transition')
+        return row
+    p=observe()
+    if proof.exists() and mode!='rekick' and not active:
+        row=load(proof)
+        if row.get('pr')!=pr or row.get('head')!=head or not row.get('event_id'):raise ValueError('Ready proof identity unreadable')
+        if p['draft']:raise ValueError('Ready receipt exists but target is draft; reconcile without resending')
+        return 'present'
+    if mode=='recover' and active=='normal':
+        if p['draft']:return 'normal-draft'  # re-enter the existing shell review gate before retry
+        mode='normal'  # reconcile the same normal request, never synthesize an undo
+    prefix={'normal':'normal','recover':'recovery','rekick':'rekick'}[mode]
+    journal=root/f'ready-{prefix}-{pr}-{head}.json'
+    if mode=='recover' and p['draft'] and not journal.exists():return 'normal-draft'
     admitted=candidate(repo,state,pr)
-    if admitted['head']['sha']!=head:raise ValueError('Ready recovery admission head changed')
+    if admitted['head']['sha']!=head:raise ValueError('Ready admission head changed')
     git(repo,'merge-base','--is-ancestor','origin/main',head)
-    comments=pages(f'issues/{pr}/comments?per_page=100')
-    if not review_pass(state,pr,head,comments) or not threads_resolved(pr):
-        raise ValueError('Ready recovery requires fresh review and resolved threads')
+    if not threads_resolved(pr):raise ValueError('Ready requires resolved threads')
+    if mode!='normal' and not review_pass(state,pr,head,pages(f'issues/{pr}/comments?per_page=100')):
+        raise ValueError('Ready recovery requires fresh review')
     if journal.exists():
         data=load(journal)
         if data.get('pr')!=pr or data.get('head')!=head or data.get('version')!=1:
             raise ValueError('Ready recovery intent differs')
+        if data.get('complete') and proof.exists():
+            receipt=load(proof)
+            if receipt.get('pr')!=pr or receipt.get('head')!=head or receipt.get('event_id')!=data.get('ready_mutation',{}).get('confirmed',{}).get('event_id'):
+                raise ValueError('completed Ready receipt differs')
+            return 'present'
     else:
-        # Do not cancel active legacy attempts or hide their failures by issuing
-        # a replacement workflow. Their normal failure path remains authoritative.
-        checks=run(['bash',str(SUP/'checks-judge.sh'),head])
-        rows=list(csv.reader(io.StringIO(checks),delimiter='\t'))
-        if rows and not no_red(checks):return 'legacy-failure'
-        if any(row[1]!='completed' for row in rows):return 'waiting'
+        if mode=='recover':
+            checks=run(['bash',str(SUP/'checks-judge.sh'),head])
+            rows=list(csv.reader(io.StringIO(checks),delimiter='\t'))
+            if rows and not no_red(checks):return 'legacy-failure'
+            if any(row[1]!='completed' for row in rows):return 'waiting'
+        if mode=='rekick' and not (root/f'rekick-{head}').exists():
+            inventory=json.loads(run(['gh','api',f'repos/{REPO}/actions/runs?head_sha={head}&event=pull_request&per_page=1']))
+            if type(inventory.get('total_count')) is not int or inventory['total_count']!=0:
+                raise ValueError('Ready rekick requires confirmed empty PR workflow inventory')
         data=dict(version=1,pr=pr,head=head,undo_requested=False,ready_requested=False)
-        atomic_json(journal,data)
-    def observe():
-        row=json.loads(run(['gh','api',f'repos/{REPO}/pulls/{pr}']))
-        if row.get('state')!='open' or row['head']['sha']!=head or type(row.get('draft'))!=bool:
-            raise ValueError('Ready recovery target moved during transition')
-        return row
-    if not data['undo_requested']:
-        data['undo_requested']=True;atomic_json(journal,data)
-        run(['gh','pr','ready',str(pr),'-R',REPO,'--undo'])
-    p=observe()
-    if not data['ready_requested']:
-        if not p['draft']:raise ValueError('Ready recovery draft transition unconfirmed; intent retained')
-        data.update(ready_requested=True,requested_at=timestamp());atomic_json(journal,data)
-        run(['gh','pr','ready',str(pr),'-R',REPO])
-    elif p['draft']:
-        raise ValueError('Ready recovery request unconfirmed; intent retained without resending')
-    ready_transition(state,pr,head,data['requested_at'])
-    data['complete']=True;atomic_json(journal,data)
+        if proof.exists():data['previous_event']=load(proof).get('event_id')
+        if mode=='rekick' and (root/f'rekick-{head}').exists():
+            data.update(undo_requested=True,ready_requested=True,intent_at=(root/f'rekick-{head}').stat().st_mtime,
+                        requested_at=datetime.fromtimestamp((root/f'rekick-{head}').stat().st_mtime,timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
+        save(journal,data,durable=True)
+    data.setdefault('intent_at',journal.stat().st_mtime)
+    def persist():
+        save(journal,data,durable=True)
+        for action in ('undo','ready'):mutations.escalation(state,data.get(action+'_mutation'))
+    def record(action):
+        identity=dict(repo=REPO,pr=pr,head=head,purpose=mode,action=action)
+        key=action+'_mutation'
+        if key not in data:
+            data[key]=mutations.legacy(identity,data['intent_at']) if data[action+'_requested'] else {}
+            persist()
+        row=data[key]
+        if row and row.get('identity')!=identity:raise ValueError('Ready mutation identity differs')
+        return row,identity
+    if mode!='normal' and not data['ready_requested']:
+        row,identity=record('undo')
+        if not row.get('confirmed'):
+            if not (mutations.requested(row) and observe()['draft']):
+                if not mutations.requested(row) and observe()['draft']:raise ValueError('unowned draft transition')
+                if row.get('attempts') and row['attempts'][-1]['kind']==mutations.REJECTED:
+                    if mode=='recover':
+                        checks=run(['bash',str(SUP/'checks-judge.sh'),head])
+                        rows=list(csv.reader(io.StringIO(checks),delimiter='\t'))
+                        if (rows and not no_red(checks)) or any(r[1]!='completed' for r in rows):return 'waiting'
+                    else:
+                        runs=json.loads(run(['gh','api',f'repos/{REPO}/actions/runs?head_sha={head}&event=pull_request&per_page=1']))
+                        if type(runs.get('total_count')) is not int or runs['total_count']!=0:raise ValueError('Ready rekick inventory changed')
+                def send_undo():return run(['gh','pr','ready',str(pr),'-R',REPO,'--undo'])
+                def reserve_undo():data['undo_requested']=mutations.requested(row);persist()
+                mutations.dispatch(row,identity,send_undo,reserve_undo)
+            if not observe()['draft']:mutations.waiting(row,persist,time.time())
+            mutations.confirm(row,dict(draft=True),persist)
+    row,identity=record('ready')
+    if not (mutations.requested(row) and observe()['draft'] is False):
+        if not observe()['draft']:raise ValueError('unowned Ready transition; reconcile before mutation')
+        if 'requested_at' not in data:data['requested_at']=timestamp();persist()
+        def reserve_ready():data['ready_requested']=mutations.requested(row);persist()
+        mutations.dispatch(row,identity,lambda:run(['gh','pr','ready',str(pr),'-R',REPO]),reserve_ready)
+    if not mutations.requested(row) or row['attempts'][-1]['kind']==mutations.REJECTED:
+        raise ValueError('unowned Ready event after definite refusal')
+    try:
+        # Every path finishes through the same exact-head, server-event verifier.
+        receipt=ready_transition(state,pr,head,data['requested_at'],previous_event=data.get('previous_event'))
+    except (OSError,ValueError,KeyError,TypeError):
+        mutations.waiting(row,persist,time.time())
+    mutations.confirm(row,dict(event_id=receipt['event_id'],ready_at=receipt['ready_at']),persist)
+    data['complete']=True;persist()
+    if mode=='rekick':save(root/f'rekick-{head}',receipt,durable=True)
     return 'recovered'
 
 
@@ -243,7 +320,7 @@ def json_pages(text):
     return result
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('command',choices=['project','check','ready','recover-ready']);p.add_argument('--state');p.add_argument('--pr',type=int);p.add_argument('--head',required=True)
+    p=argparse.ArgumentParser();p.add_argument('command',choices=['project','check','ready','recover-ready','request-ready','rekick-ready']);p.add_argument('--state');p.add_argument('--pr',type=int);p.add_argument('--head',required=True)
     p.add_argument('--repo');p.add_argument('--required');p.add_argument('--stamp');p.add_argument('--run',type=int);p.add_argument('--workflow',type=int);p.add_argument('--attempt',type=int);p.add_argument('--created');p.add_argument('--history',default='[]')
     checks=p.add_mutually_exclusive_group();checks.add_argument('--check-runs',default='[]');checks.add_argument('--check-runs-file');a=p.parse_args()
     try:
@@ -251,10 +328,10 @@ def main():
             check_runs=Path(a.check_runs_file).read_text() if a.check_runs_file else a.check_runs
             project(a.head,a.run,a.workflow,a.attempt,a.created,json.loads(a.history),sys.stdin.read(),json_pages(check_runs))
         elif a.command=='ready':ready_transition(a.state,a.pr,a.head,a.stamp)
-        elif a.command=='recover-ready':
-            outcome=recover_ready(a.state,a.pr,a.head,a.repo)
+        elif a.command in ('recover-ready','request-ready','rekick-ready'):
+            outcome=request_ready(a.state,a.pr,a.head,a.repo,mode={'recover-ready':'recover','request-ready':'normal','rekick-ready':'rekick'}[a.command])
             print(outcome)
-            return 11 if outcome in ('recovered','waiting') else 0
+            return 11 if outcome=='waiting' or (outcome=='recovered' and a.command!='request-ready') else 0
         elif not adjudicate(sys.stdin.read(),json.loads(a.required),a.state,a.head,a.pr):return 1
         return 0
     except (OSError,ValueError,TypeError,KeyError) as error:print('CI contract refused: '+str(error),file=sys.stderr);return 2

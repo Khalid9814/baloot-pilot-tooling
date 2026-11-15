@@ -96,9 +96,15 @@ def apply(plan,records,provider):
                 from plan_audit_orders import after_loop
                 # Items were added above; after_loop supplies the documented GO/post-GO reorder.
                 result=after_loop(dict(result,slices=[s for s in result['slices'] if s['slice_id'] not in ids]),children)
+        pending=[]
         for proposal in getattr(provider,'split_proposals',lambda:[])():
+            # Mini-replans and earlier subdivisions may have added this parent.
+            provider.plan=result
+            engine=Completion(result,records,provider)
             children=proposal.get('children',[]);parent=proposal.get('parent')
-            if not children or parent not in engine.slices:raise ValueError('split proposal has no parent/children')
+            if not children:raise ValueError('split proposal has no parent/children')
+            if parent not in engine.slices:
+                pending.append(parent);continue
             ids={c['slice_id'] for c in children};existing={s['slice_id'] for s in result['slices']}
             if ids<=existing:continue
             if ids&existing or not all(provider.pure_split(c) for c in children):raise ValueError('unapproved or scope-changing pure split')
@@ -108,4 +114,6 @@ def apply(plan,records,provider):
             result['slices']+=copy.deepcopy(children)
             next(s for s in result['slices'] if s['slice_id']==parent)['split_children']=sorted(ids)
             changed=True
-        if not changed:return result
+        if not changed:
+            if pending:raise ValueError('split proposal has no parent/children')
+            return result

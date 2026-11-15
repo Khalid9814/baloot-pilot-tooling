@@ -268,7 +268,7 @@ class EffectiveInputs(unittest.TestCase):
         (self.f.root/'plan-completions.tsv').unlink()
         (self.state/'plan-packets').mkdir()
         (self.state/'plan-packets/CHILD.md').write_text(json.dumps(self.child))
-        with self.assertRaisesRegex(ValueError, 'unknown/ambiguous'): self.generate(owner=self.f.owner)
+        with self.assertRaisesRegex(ValueError, 'unknown/ambiguous'): self.generate(owner=self.owner)
 
     def subdivide(self, parent, child, number=9):
         receipt=dict(kind='PURE_SPLIT',author={'role':'supervisor'},parent=parent['slice_id'],
@@ -295,6 +295,24 @@ class EffectiveInputs(unittest.TestCase):
         target.unlink()
         proposal['supervisor_receipt']['sha256']='0'*64;path.write_text(json.dumps(proposal))
         with self.assertRaisesRegex(ValueError,'unapproved or scope-changing'):self.generate(sid='LEAF')
+
+    def test_nested_splits_resolve_parents_independently_of_filename_order(self):
+        self.f.row['kind']='PR';self.f.save_plan();self.ledger([])
+        (self.f.root/'plan-completions.tsv').write_text('')
+        parent=dict(copy.deepcopy(self.f.row),slice_id='Z-PARENT',order=1.001)
+        leaf=dict(copy.deepcopy(parent),slice_id='A-LEAF',order=1.0011)
+        self.subdivide(self.f.row,parent,number=90)
+        self.subdivide(parent,leaf,number=91)
+        self.assertEqual(self.generate(sid='A-LEAF')['open_questions'],[])
+        self.assertEqual(self.generate(sid='S1')['open_questions'],[])
+        self.assertEqual(self.generate(sid='A-LEAF',refresh=True)['open_questions'],[])
+
+    def test_orphan_split_still_refuses_after_overlay_fixed_point(self):
+        absent=dict(copy.deepcopy(self.child),slice_id='ABSENT')
+        leaf=dict(copy.deepcopy(absent),slice_id='ORPHAN',order=1.002)
+        self.subdivide(absent,leaf)
+        with self.assertRaisesRegex(ValueError,'split proposal has no parent/children'):
+            self.generate(sid='S1')
 
     def test_inherited_task_metadata_uses_selected_root_during_bootstrap_and_refresh(self):
         body=b'Pinned inherited context\n';name='selected-context.md'

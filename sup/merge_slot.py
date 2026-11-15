@@ -245,7 +245,8 @@ def validate_target(row,pr,head=None,branch=None,base=None):
 
 def controlled_rerun(state, pr, head, run_ids, diagnosis_file=None):
     import fcntl
-    from plan_evidence_parts.github_mutations import rerun
+    from plan_evidence_parts.github_mutations import rerun,require_live_mutation
+    require_live_mutation()
     with (Path(state)/'.rerun-mutation.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         return rerun(state, pr, head, run_ids, diagnosis_file, run, REPO)

@@ -1,8 +1,4 @@
-"""Typed, durable mutation outcomes. Observed server state remains authoritative.
-
-Only complete explicit refusal responses permit bounded retry. Reservation,
-transport loss, 5xx and process death are observe-only, even before actual send.
-"""
+"""Typed durable outcomes; only observed owned server state authorizes receipts."""
 from dataclasses import asdict, dataclass
 import json
 import os
@@ -23,6 +19,10 @@ class Outcome:
     reason: str
     transient: bool = False
     retry_after: int = BACKOFF
+
+
+def require_live_mutation():
+    if os.environ.get('BALOOT2_SHADOW','1')!='0':raise ValueError('shadow mode suppresses GitHub mutation; explicit live opt-in required')
 
 
 def response(text, *, graphql=False, expected=None):
@@ -72,6 +72,7 @@ def response(text, *, graphql=False, expected=None):
 
 def transport(argv, read):
     """Preserve the public run(argv) seam while collecting API response bytes."""
+    require_live_mutation()
     graphql = argv[:3] == ['gh', 'pr', 'ready']
     if graphql:
         pr = int(argv[3]); repo = argv[argv.index('-R') + 1]
@@ -99,7 +100,9 @@ def requested(record):
 
 def dispatch(record, identity, send, persist, *, now=None):
     """One effect at most per call. Caller persists this same record in its journal."""
-    now = time.time() if now is None else now
+    # Explicit now is a frozen fixture instant; production samples its clock twice.
+    clock = time.time if now is None else lambda: now
+    now = clock()
     if not record:
         record.update(identity=identity, attempts=[], deadline=now + DEADLINE)
     if record.get('identity') != identity or not isinstance(record.get('attempts'), list):
@@ -125,7 +128,8 @@ def dispatch(record, identity, send, persist, *, now=None):
         outcome = Outcome(UNCERTAIN, 'transport-exception')
     if not isinstance(outcome, Outcome):
         outcome = Outcome(UNCERTAIN, 'transport-result-without-receipt')
-    attempts[-1].update(asdict(outcome), retry_at=now + outcome.retry_after)
+    received_at=max(now,clock())
+    attempts[-1].update(asdict(outcome), response_received_at=received_at, retry_at=received_at + outcome.retry_after)
     persist()
     return outcome
 

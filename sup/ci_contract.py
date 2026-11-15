@@ -71,6 +71,7 @@ def request_ready(state,pr,head,repo,mode='normal'):
     import fcntl
     from pr_lifecycle import save
     from plan_evidence_parts import github_mutations as mutations
+    mutations.require_live_mutation()
     with (Path(state)/'.ready-mutation.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         pending=[]

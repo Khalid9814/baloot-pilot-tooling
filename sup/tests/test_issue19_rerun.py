@@ -67,3 +67,17 @@ class RerunOutcomes(unittest.TestCase):
         receipt=json.loads(path.read_text());receipt['pr']=8;path.write_text(json.dumps(receipt))
         with self.assertRaisesRegex(ValueError,'receipt identity'):self.invoke()
         self.assertEqual(self.posts,1)
+
+    def test_shadow_rerun_never_reserves_and_explicit_mock_optin_is_usable(self):
+        import os
+        self.result=m.Outcome(m.CONFIRMED,'accepted');self.accepted=True
+        for value in (None,'1'):
+            with self.subTest(value=value),patch.dict(os.environ):
+                if value is None:os.environ.pop('BALOOT2_SHADOW',None)
+                else:os.environ['BALOOT2_SHADOW']=value
+                with patch.object(m.subprocess,'run') as execute,self.assertRaisesRegex(ValueError,'shadow mode'):self.invoke()
+                execute.assert_not_called();self.assertEqual(self.posts,0)
+                self.assertFalse((self.root/f'timeout-rerun-intent-{original.HEAD}.json').exists())
+                self.assertFalse((self.root/'.rerun-mutation.lock').exists())
+        self.invoke();self.assertEqual(self.posts,1)
+        self.assertTrue((self.root/f'timeout-rerun-{original.HEAD}').exists())

@@ -24,6 +24,7 @@ class ReadyMutations(unittest.TestCase):
         self.event=dict(id='old',createdAt='2026-11-11T00:00:00Z')
         self.actions=[];self.outcomes={};self.apply={};self.visible=True
         stack=ExitStack();self.addCleanup(stack.close)
+        stack.enter_context(patch.dict('os.environ',BALOOT2_SHADOW='0'))
         stack.enter_context(patch.object(slot,'run',side_effect=self.transport))
         self.candidate=stack.enter_context(patch.object(slot,'candidate',side_effect=lambda *a:dict(self.target)))
         self.review=stack.enter_context(patch.object(slot,'review_pass',return_value=True))
@@ -264,3 +265,45 @@ class ReadyMutations(unittest.TestCase):
         self.assertEqual(self.invoke('recover'),'recovered')
         journal=json.loads((self.root/f'ready-normal-7-{HEAD}.json').read_text())
         self.assertTrue(journal['complete']);self.assertEqual(self.actions,['ready'])
+
+    def test_shadow_all_ready_modes_leave_no_reservation_and_explicit_mock_optin_works(self):
+        import os
+        self.target['draft']=True
+        for value in (None,'1'):
+            with self.subTest(value=value),patch.dict(os.environ):
+                if value is None:os.environ.pop('BALOOT2_SHADOW',None)
+                else:os.environ['BALOOT2_SHADOW']=value
+                for mode in ('normal','recover','rekick'):
+                    with patch.object(m.subprocess,'run') as execute,self.assertRaisesRegex(ValueError,'shadow mode'):
+                        self.invoke(mode)
+                    execute.assert_not_called()
+                self.assertEqual(self.actions,[]);self.assertFalse(self.proof.exists())
+                self.assertEqual(sorted(p.name for p in self.root.iterdir()),['current'])
+        self.assertEqual(self.invoke('normal'),'recovered')
+        self.assertEqual(self.actions,['ready']);self.assertEqual(json.loads(self.proof.read_text())['event_id'],'new')
+
+    def test_shadow_mode_change_cannot_mutate_an_existing_pending_journal(self):
+        import os
+        self.target['draft']=True;self.apply['ready']=False
+        self.outcomes['ready']=m.Outcome(m.UNCERTAIN,'response lost')
+        with self.assertRaises(ValueError):self.invoke('normal')
+        before={p.name:p.read_bytes() for p in self.root.iterdir() if p.is_file()}
+        self.clock.return_value=1001  # shadow must not even rewrite deadline/escalation state
+        for value in (None,'1'):
+            with self.subTest(value=value),patch.dict(os.environ):
+                if value is None:os.environ.pop('BALOOT2_SHADOW',None)
+                else:os.environ['BALOOT2_SHADOW']=value
+                for mode in ('normal','recover','rekick'):
+                    with self.assertRaisesRegex(ValueError,'shadow mode'):self.invoke(mode)
+                self.assertEqual({p.name:p.read_bytes() for p in self.root.iterdir() if p.is_file()},before)
+                self.assertEqual(self.actions,['ready'])
+
+    def test_shadow_cli_suppression_is_not_success(self):
+        import io
+        import sys
+        self.target['draft']=True
+        argv=['ci_contract.py','request-ready','--state',str(self.root),'--pr','7','--head',HEAD,'--repo','/fixture/repo']
+        with patch.dict('os.environ',BALOOT2_SHADOW='1'),patch.object(sys,'argv',argv),patch('sys.stderr',new=io.StringIO()):
+            self.assertEqual(contract.main(),2)
+        self.assertEqual(self.actions,[]);self.assertFalse(self.proof.exists())
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()),['current'])

@@ -10,6 +10,12 @@ verifiable through a separate, reversible behavior revision.
 runner. Only its rerun/Ready mutation forms use the typed API transport; Ready
 uses the corresponding GraphQL operation with the current server node ID.
 
+Both public mutation entries fence before opening a journal/lock when
+BALOOT2_SHADOW is absent or not exactly0. The transport repeats the fence before
+any subprocess or node-ID lookup. Suppression is a refusal, never a successful
+Ready acknowledgement. The fake transport fixtures opt in explicitly only while
+all remote effects remain mocked; production defaults remain shadowed.
+
 The persisted action identity includes repository, PR, head, action/purpose and,
 for reruns, workflow ID plus original attempt. Before transport an uncertain
 reservation is fsynced. Crashes both before and after sending are consequently
@@ -19,7 +25,13 @@ process exit is never proof that GitHub accepted or rejected an operation.
 A complete GitHub HTTP 429 refusal envelope without GraphQL execution errors
 proves transient refusal. At most three dispatches are
 allowed, with a minimum 60-second backoff and a fixed 900-second deadline.
-Retry-After is honored within that deadline. Other explicit 401/403/404/422
+Retry-After starts at response_received_at, sampled after transport, without
+changing the action's original deadline. The default clock is sampled at both
+reservation and receipt; a backward wall-clock sample is clamped to reservation
+time. Explicit now= is a frozen fixture instant for the whole dispatch, not a
+production clock override. Slow-transport fixtures patch the default clock with
+separate reservation/receipt observations. Retry-After is honored within the fixed
+deadline. Other explicit 401/403/404/422
 responses are nonretryable refusals. All 5xx, malformed/partial responses,
 timeouts and lost responses are uncertain, including a 5xx that mentions rate
 limiting. Every GraphQL execution error is uncertain, including RATE_LIMITED

@@ -15,6 +15,9 @@ def http(code, body=None, **headers):
 
 
 class Outcomes(unittest.TestCase):
+    def setUp(self):
+        live=patch.dict('os.environ',BALOOT2_SHADOW='0');live.start();self.addCleanup(live.stop)
+
     def test_complete_429_is_retryable_but_all_5xx_are_uncertain(self):
         refusal=m.response(http(429,{'message':'rate limited'},**{'Retry-After':'120'}))
         self.assertEqual((refusal.kind,refusal.transient,refusal.retry_after),(m.REJECTED,True,120))
@@ -123,3 +126,51 @@ class Journal(unittest.TestCase):
         self.record=m.legacy(self.identity,10);effect=Mock()
         with self.assertRaisesRegex(ValueError,'supervisor'):self.send(effect,now=1000)
         effect.assert_not_called();self.assertEqual(self.record['deadline'],910)
+
+    def test_slow_refusal_backoff_starts_on_receipt_without_extending_deadline(self):
+        effect=Mock(return_value=m.Outcome(m.REJECTED,'http-rate-limit',True,60))
+        with patch.object(m.time,'time',side_effect=[100,150]):
+            m.dispatch(self.record,self.identity,effect,self.persist)
+        first=self.record['attempts'][0]
+        self.assertEqual(first['at'],100);self.assertEqual(first['response_received_at'],150)
+        self.assertEqual(first['retry_at'],210);self.assertEqual(self.record['deadline'],1000)
+        for instant in (160,209):
+            with patch.object(m.time,'time',return_value=instant),self.assertRaisesRegex(ValueError,'backoff'):
+                m.dispatch(self.record,self.identity,effect,self.persist)
+        self.assertEqual(effect.call_count,1)
+        with patch.object(m.time,'time',side_effect=[210,260]):
+            m.dispatch(self.record,self.identity,effect,self.persist)
+        self.assertEqual(self.record['attempts'][-1]['retry_at'],320)
+        self.assertEqual(self.record['deadline'],1000);self.assertEqual(effect.call_count,2)
+        with patch.object(m.time,'time',return_value=1000),self.assertRaisesRegex(ValueError,'deadline'):
+            m.dispatch(self.record,self.identity,effect,self.persist)
+        self.assertEqual(effect.call_count,2)
+
+    def test_frozen_now_fixture_clock_and_backward_default_clock_are_explicit(self):
+        effect=Mock(return_value=m.Outcome(m.REJECTED,'http-rate-limit',True,60))
+        with patch.object(m.time,'time',side_effect=AssertionError('explicit now must be frozen')):
+            self.send(effect,now=100)
+        self.assertEqual(self.record['attempts'][0]['response_received_at'],100)
+        self.assertEqual(self.record['attempts'][0]['retry_at'],160)
+        self.record={}
+        with patch.object(m.time,'time',side_effect=[100,90]):
+            m.dispatch(self.record,self.identity,effect,self.persist)
+        self.assertEqual(self.record['attempts'][0]['response_received_at'],100)
+        self.assertEqual(self.record['attempts'][0]['retry_at'],160)
+        self.assertEqual(self.record['deadline'],1000)
+
+    def test_transport_shadow_default_and_explicit_shadow_never_execute_or_read(self):
+        import os
+        for value in (None,'1'):
+            with self.subTest(value=value),patch.dict(os.environ):
+                if value is None:os.environ.pop('BALOOT2_SHADOW',None)
+                else:os.environ['BALOOT2_SHADOW']=value
+                for argv in (['gh','pr','ready','7','-R','r/p'],
+                             ['gh','api','-X','POST','repos/r/p/actions/runs/1/rerun-failed-jobs']):
+                    read=Mock()
+                    with patch.object(m.subprocess,'run') as execute,self.assertRaisesRegex(ValueError,'shadow mode'):
+                        m.transport(argv,read)
+                    execute.assert_not_called();read.assert_not_called()
+        with patch.dict(os.environ,BALOOT2_SHADOW='0'),patch.object(m.subprocess,'run',return_value=subprocess.CompletedProcess([],0,http(201),'')) as execute:
+            self.assertEqual(m.transport(['gh','api','-X','POST','endpoint'],Mock()).kind,m.CONFIRMED)
+        execute.assert_called_once()

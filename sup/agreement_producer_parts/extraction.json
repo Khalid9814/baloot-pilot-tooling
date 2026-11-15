@@ -89,7 +89,9 @@
       "original_sha256": "9509049381439045f1a2cde2c75594de1b46de2eedba5c878e926d62fa15e317",
       "header": "def observe_wait(state, report, now=None):\n",
       "body_sha256": "79bb6af07d9c5ec6f2bfdd1d5f2b8bc1e346c3050754a3ef66bc8f60ee6d333d",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='report'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='report'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])",
+      "behavior_body_sha256": "80a5cdc0fa7bc70c0f42472f2d742c943381e38b13efc1cfe9da19611b1f2894",
+      "behavior_reason": "A1-16/17: stable diagnostics and selected-generation admission freshness; original extraction digest retained."
     },
     {
       "name": "wait_alerts",
@@ -97,7 +99,9 @@
       "original_sha256": "1e512dea2b5db9a0647cff7e0b55ed7807ec133e3b55a84764ff6cd788ba29d3",
       "header": "def wait_alerts(state, now=None):\n",
       "body_sha256": "e46b7d258707e5c14d90f69e670d02a7b2d0ab1f977d19519bfb89e9e2988bc8",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])",
+      "behavior_body_sha256": "d78482e4fcfcf02682a69f1a1ca30fb46201862e174e55d2c1bb4277df1187d0",
+      "behavior_reason": "A1-16/17: stable diagnostics and selected-generation admission freshness; original extraction digest retained."
     }
   ],
   "entry_revision_from_sha256": "69865913522adcda4dc2d90d6af3f26413eb2bcb9be430b0f7bbee6942f13246",

@@ -135,22 +135,36 @@ def main():
     for key in ('position', 'review', 'publish', 'comment', 'dry-run', 'plan-next'):
         p.add_argument('--'+key+'-command-json')
     a = p.parse_args()
-    if a.config.exists():
-        config = json.loads(a.config.read_text())
-        for key, value in config.items():
-            key = key.replace('-', '_')
-            if key not in vars(a) or key in ('slice_id', 'count', 'retry', 'config'):
-                raise ValueError('unsupported config key: '+key)
-            flag = '--'+key.replace('_', '-')
-            if not any(v == flag or v.startswith(flag+'=') for v in sys.argv[1:]):
-                if key.endswith('_command_json') and isinstance(value, list): value = json.dumps(value)
-                setattr(a, key, Path(value) if isinstance(getattr(a, key), Path) else value)
-    if a.count is not None and not 1 <= a.count <= 3:
-        raise ValueError('--next must be 1..3 (concurrency is always 1)')
+    try:
+        if a.config.exists():
+            config = json.loads(a.config.read_text())
+            if not isinstance(config,dict):raise ValueError('producer config must be one object')
+            for key, value in config.items():
+                key = key.replace('-', '_')
+                if key not in vars(a) or key in ('slice_id', 'count', 'retry', 'config'):
+                    raise ValueError('unsupported config key: '+key)
+                flag = '--'+key.replace('_', '-')
+                if not any(v == flag or v.startswith(flag+'=') for v in sys.argv[1:]):
+                    if key.endswith('_command_json') and isinstance(value, list): value = json.dumps(value)
+                    setattr(a, key, Path(value) if isinstance(getattr(a, key), Path) else value)
+        if a.count is not None and not 1 <= a.count <= 3:
+            raise ValueError('--next must be 1..3 (concurrency is always 1)')
+    except (OSError,ValueError,KeyError,TypeError) as error:
+        from agreement_producer_parts.reporting import report_failure
+        a.state.mkdir(parents=True,exist_ok=True)
+        print(report_failure(a.state,a.slice_id or 'scheduler',error,atomic_json),file=sys.stderr)
+        return 1
     a.state.mkdir(parents=True, exist_ok=True)
     if a.count is not None:
         from agreement_producer_parts.scheduling import scheduled
-        return scheduled(a, ROOT)
+        from agreement_producer_parts.reporting import publish_results
+        try:
+            result=scheduled(a, ROOT)
+            if result==0:publish_results(a.state,[dict(slice_id='scheduler',status='agreed')],atomic_json)
+            return result
+        except (OSError, ValueError, KeyError, TypeError, Fatal, subprocess.SubprocessError) as error:
+            from agreement_producer_parts.reporting import report_failure
+            print(report_failure(a.state,'scheduler',error,atomic_json),file=sys.stderr);return 1
     # Lock persists across the whole worker, including position/model subprocesses.
     with (a.state/'agreement-producer.lock').open('a') as lock:
         try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -163,6 +177,7 @@ def main():
             result = subprocess.run(choose, capture_output=True, text=True, timeout=180)
             if result.returncode not in (0, 1): raise ValueError('plan-next failed: '+result.stdout+result.stderr)
             report = json.loads(result.stdout)
+            if not isinstance(report,dict):raise ValueError('plan-next report must be one object: '+result.stdout+result.stderr)
             if report.get('result') not in ('ADMIT', 'PACKET_REQUEST', 'NONE', 'AGREEMENT_REPORT'):
                 raise ValueError('plan-next is not executable: '+json.dumps(report))
             observe_wait(a.state, report)
@@ -258,7 +273,8 @@ def main():
                         evidence = approved_evidence(s, a.plan, owner, primary_source)
                     except (OSError, ValueError, KeyError, TypeError, Fatal) as error:
                         evidence = {}  # produce() writes the missing-intent escalation
-                        print('AGREEMENT missing source-backed intent: '+str(error), file=sys.stderr)
+                        from agreement_producer_parts.reporting import diagnostic
+                        print(diagnostic(a.state,s['slice_id'],error,atomic_json,prefix='AGREEMENT missing source-backed intent'),file=sys.stderr)
                 candidate_source = None
                 if s.get('packet_state') == 'EXISTING':
                     ref = re.fullmatch(r'#1527 c([0-9]+)', s.get('packet_ref', ''))
@@ -275,23 +291,22 @@ def main():
                 if candidate_source:
                     original = candidate_source()
                 result = producer.produce(s, evidence, retry=a.retry, candidate=candidate, original=original)
-                results.append(result)
-            print(json.dumps(results, indent=2))
-            problems = [r for r in results if r['status'] != 'agreed']
-            if problems:
-                atomic_json(a.state/'agreement-producer-alert.json', dict(reason=json.dumps(problems))); return 1
-            (a.state/'agreement-producer-alert.json').unlink(missing_ok=True)
+                results.append(dict(result,slice_id=s['slice_id']))
+            from agreement_producer_parts.reporting import summaries, publish_results
+            print(json.dumps(summaries(results), indent=2))
+            publish_results(a.state,results,atomic_json)
+            if any(r['status']!='agreed' for r in results):return 1
             # Observe fresh selection after publication, so stale waiting markers clear.
             result = subprocess.run(choose, capture_output=True, text=True, timeout=180)
             if result.returncode not in (0, 1): raise ValueError('post-production chooser failed')
             observe_wait(a.state, json.loads(result.stdout))
             return 0
         except (OSError, ValueError, KeyError, TypeError, Fatal, subprocess.SubprocessError) as error:
-            atomic_json(a.state/'agreement-producer-alert.json', dict(reason=str(error)))
-            print('AGREEMENT WARN: '+str(error), file=sys.stderr); return 1
+            from agreement_producer_parts.reporting import report_failure
+            print(report_failure(a.state,a.slice_id or 'scheduler',error,atomic_json),file=sys.stderr);return 1
 
 
 if __name__ == '__main__':
     try: sys.exit(main())
     except (OSError, ValueError, KeyError, TypeError) as error:
-        print('AGREEMENT WARN: '+str(error), file=sys.stderr); sys.exit(1)
+        print('AGREEMENT WARN: '+str(error)[:500], file=sys.stderr); sys.exit(1)

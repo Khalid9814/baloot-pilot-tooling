@@ -198,7 +198,10 @@ def evaluate(_module_context, /, plan, records, env, max_reasons, agreement_repo
                 agreement = env.agreement(s, path, bases[0])
                 env.agreement_context[sid] = (dict(s), bases[0])
             except (OSError, ValueError, KeyError, TypeError, _module_context['Fatal']) as error:
-                return None, _module_context['packet_request'](request='AMEND' if ps == 'EXISTING_NEEDS_AMEND' else 'AGREEMENT', packet=str(path), why=str(error))
+                code = (getattr(error,'reason_code',None) or ('AGREEMENT_MISSING' if isinstance(error,FileNotFoundError) else
+                        'AGREEMENT_UNAVAILABLE' if isinstance(error,(OSError,_module_context['Fatal'])) else 'AGREEMENT_INVALID'))
+                return None, _module_context['packet_request'](request='AMEND' if ps == 'EXISTING_NEEDS_AMEND' else 'AGREEMENT',
+                    packet=str(path), why=str(error), stage='agreement',reason_code=code,source_artifact=getattr(error,'source_artifact',sid+'/'+getattr(getattr(error,'artifact',None),'name','agreement.md')))
         return dict(path=path, paths=sorted(set(ef)), hash=h, agreement=agreement, plan_scope=scope), None
 
     def overlap_holders(s, packet):
@@ -221,7 +224,7 @@ def evaluate(_module_context, /, plan, records, env, max_reasons, agreement_repo
             return [l[len('CONFLICT'):].strip() for l in out.splitlines() if l.startswith('CONFLICT')] or ['overlapcheck CONFLICT']
         raise _module_context['Fatal'](f'overlapcheck --self-task {sid} failed (rc={rc}): {out.strip()[-300:]}')
 
-    skipped, packet_requests, waiting_owner, checks_ready, lock_waits = [], [], [], [], []
+    skipped, packet_requests, waiting_owner, checks_ready, lock_waits, ready_blockers = [], [], [], [], [], []
     admit = None
     agreement_ready = []
 
@@ -293,6 +296,7 @@ def evaluate(_module_context, /, plan, records, env, max_reasons, agreement_repo
             continue
         held = [f'{x} <- {h}' for x in lf for h in sorted(lock_holders.get(x, ()))]
         if held:
+            ready_blockers.append(dict(slice_id=sid,request='BLOCKED',reason_code='LOCK_HELD',details=held))
             lock_waits.append(dict(slice_id=sid,holders=held))
             skip(sid, 'lock held: ' + '; '.join(held))
             continue
@@ -306,6 +310,7 @@ def evaluate(_module_context, /, plan, records, env, max_reasons, agreement_repo
         frozen = _module_context['freeze_problem'](plan, sid, env.started | claimed, lambda x: x in by_id and is_done(by_id[x]),
                                 env.freeze_exception(sid), env.round3_failed)
         holders = problems + ([frozen] if frozen else []) + overlap_holders(s, packet)
+        blocker_code,blocker_severity='READINESS_BLOCKED','WARN'
         if not holders and env.locks is not None:
             try:
                 if env.reserve and not agreement_report:
@@ -313,14 +318,19 @@ def evaluate(_module_context, /, plan, records, env, max_reasons, agreement_repo
                     env.acquired = [(path, sid, env.locks.now) for path in paths]
                 elif any(row['path'] in lf for _, row in env.locks.records()):
                     holders.append('lock held; actual admission must recover/release it before reservation')
-            except (_module_context['LockRefused'], OSError, ValueError) as error:
+            except _module_context['LockRefused'] as error:
                 holders.append('lock acquisition refused/escalate: ' + str(error))
+            except (OSError,ValueError) as error:
+                blocker_code,blocker_severity='LOCK_OBSERVATION_FAILED','CRIT'
+                holders.append('lock observation failed: '+str(error))
         if holders:
+            ready_blockers.append(dict(slice_id=sid,request='BLOCKED',reason_code=blocker_code,severity=blocker_severity,details=holders))
             skip(sid, 'overlap: ' + '; '.join(holders))
             continue
         if agreement_report:
             agreement_ready.append(dict(slice_id=sid, request='READY'))
             continue  # advisory only: retain read-only lock checks, never reserve or admit
+        env.selected_slice = sid
         admit = dict(slice_id=sid, order=s['order'], title=s.get('title', ''), packet=str(packet['path']),
                      packet_hash=packet['hash'], agreement=packet.get('agreement'), expected_files=packet['paths'], lock_files=lf,
                      plan_scope=packet['plan_scope'],
@@ -330,14 +340,14 @@ def evaluate(_module_context, /, plan, records, env, max_reasons, agreement_repo
                      claim_line=f'{sid}: {s.get("title", "")}'[:300])
         break
 
-    out = dict(quarantined_queue=quarantined_queue, lock_waits=lock_waits[:max(1,max_reasons)],lock_wait_total=len(lock_waits),skipped=skipped[:max_reasons], skipped_total=len(skipped), packet_requests=packet_requests,
+    out = dict(ready_blockers=ready_blockers, quarantined_queue=quarantined_queue, lock_waits=lock_waits[:max(1,max_reasons)],lock_wait_total=len(lock_waits),skipped=skipped[:max_reasons], skipped_total=len(skipped), packet_requests=packet_requests,
                waiting_for_owner=waiting_owner, checks_ready=checks_ready, lock_violations=lock_violations,
                lock_recovery=lock_recovery, ambiguous_completions=sorted(set(ambiguous)), ignored_records=ignored, completion_problems=completion.problems if strict else {},
                completion_scope_receipts=completion.scope_receipts if strict else {},
                deferral_effects=completion.deferral_effects() if strict else {})
     if agreement_report:
         order = {s['slice_id']: s['order'] for s in slices}
-        pending = sorted(packet_requests + agreement_ready, key=lambda r: order[r['slice_id']])
+        pending = sorted(packet_requests + agreement_ready + ready_blockers, key=lambda r: order[r['slice_id']])
         out.update(result='AGREEMENT_REPORT', ready=agreement_ready, first_executable=pending[0] if pending else None)
     elif admit:
         out.update(result='ADMIT', slice=admit)

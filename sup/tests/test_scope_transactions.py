@@ -95,8 +95,9 @@ class ScopeTransactions(unittest.TestCase):
         with patch('isolate_parts.scope_runner.invoke',side_effect=AssertionError('replay cannot call a model')) as invoke:
             raw=model.prepare('Codex','discover',request);reply=model.execute(raw,None)
             self.assertEqual(reply['proof'],refs[0])
+            model.models['Codex']='different-configured-model'
             with self.assertRaisesRegex(ValueError,'no unique exact phase proof'):
-                model.prepare('Codex','discover',dict(request,objective='changed'))
+                model.prepare('Codex','discover',request)
             invoke.assert_not_called()
         catalog.write_text(json.dumps(dict(version=1,kind='SCOPE_PROOF_CATALOG',proofs=[dict(evidence_url='scope-artifact:'+'0'*64,evidence_sha256='0'*64)]*4)))
         with self.assertRaises((OSError,ValueError)):Models(state=self.f.root,provider=self.f.p,proof_catalog=catalog)

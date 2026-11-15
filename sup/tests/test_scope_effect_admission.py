@@ -1,10 +1,10 @@
 """Hosted real reservation and governor gates; no scope CLI or model effect."""
+from scope_production.source_context import canonical,digest
 import fcntl
 import json
 import os
 from pathlib import Path
 import tempfile
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from scope_production import admission
@@ -83,9 +83,16 @@ class ScopeEffectAdmission(unittest.TestCase):
 
     def test_live_model_adapter_without_owned_lease_refuses_before_boundary(self):
         from scope_production.adapters import Models
-        models=Models(state=self.state,provider=SimpleNamespace())
+        from sup.tests.scope_transaction_fixture import TransactionFixture
+        from scope_production.contract import open_entries
+        f=TransactionFixture();f.setUp();self.addCleanup(f.doCleanups)
+        models=Models(state=f.root,provider=f.p)
+        subject=dict(slice_id=f.row['slice_id'],base='a'*40,objective=f.row['objective'],
+            source_sha256=f.plan['_source_sha256'],source_context=canonical(f.plan,f.row),
+            source_context_sha256=digest(f.plan,f.row),original_expected_files=f.row['expected_files'],
+            open_entries=open_entries(f.row),owner_scope=None,primary_sources={})
         with patch('isolate_parts.scope_runner.invoke') as invoke,self.assertRaisesRegex(ValueError,'owned remedy reservation'):
-            models.prepare('Codex','discover',dict(slice_id=self.sid,base='a'*40))
+            models.prepare('Codex','discover',subject)
         invoke.assert_not_called()
 
 
@@ -96,6 +103,7 @@ class ScopeEffectAdmission(unittest.TestCase):
         f=TransactionFixture();f.setUp();self.addCleanup(f.doCleanups)
         self.state=f.root;self.sid=f.row['slice_id']
         subject=dict(slice_id=self.sid,base='a'*40,objective=f.row['objective'],source_sha256=f.plan['_source_sha256'],
+            source_context=canonical(f.plan,f.row),source_context_sha256=digest(f.plan,f.row),
             original_expected_files=f.row['expected_files'],open_entries=open_entries(f.row),owner_scope=None,primary_sources={})
         with admission.lease(self.state,self.sid) as descriptor,patch('time.time',return_value=1000), \
              patch('isolate_parts.scope_runner.invoke') as boundary:
@@ -114,6 +122,7 @@ class ScopeEffectAdmission(unittest.TestCase):
         f=TransactionFixture();f.setUp();self.addCleanup(f.doCleanups)
         self.state=f.root;self.sid=f.row['slice_id']
         subject=dict(slice_id=self.sid,base='a'*40,objective=f.row['objective'],source_sha256=f.plan['_source_sha256'],
+            source_context=canonical(f.plan,f.row),source_context_sha256=digest(f.plan,f.row),
             original_expected_files=f.row['expected_files'],open_entries=open_entries(f.row),owner_scope=None,primary_sources={})
         subject['owner_scope']={'claimed':'yes'}
         with admission.lease(self.state,self.sid) as descriptor,patch('isolate_parts.scope_runner.invoke') as boundary:

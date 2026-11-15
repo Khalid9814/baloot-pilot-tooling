@@ -35,6 +35,10 @@ def phase(provider,stage,request):
         raise ValueError('scope phase primary sources differ from current approved context')
     if review and request.get('primary_sources')!=primary:
         raise ValueError('scope review primary source bytes differ from current approved context')
+    from .source_context import canonical as context, digest
+    if (value.get('source_context_sha256')!=digest(plan,canonical) or
+            request.get('source_context')!=context(plan,canonical)):
+        raise ValueError('scope phase canonical source context differs from current approval')
     return view,replacement
 
 

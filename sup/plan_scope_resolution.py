@@ -49,8 +49,10 @@ def validate_scope(plan,record,provider,by_id,seen):
 def apply_scopes(plan,provider):
     result=copy.deepcopy(plan);seen=set();by_id={s['slice_id']:s for s in result['slices']}
     for record in getattr(provider,'scope_proposals',lambda:[])():
-        sid=record.get('_scope_id') if isinstance(record,dict) else None
+        from scope_production.overlays import record_id
+        sid=record_id(record,provider)
         try:
+            if not isinstance(record,dict):raise ValueError('scope wrapper must be an object')
             if record.get('_scope_error'):raise ValueError(record['_scope_error'])
             # Decode only for attributing an invalid record to its own slice.
             # The authoritative use below still requires the artifact hash/reviews.

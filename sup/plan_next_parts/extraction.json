@@ -1,7 +1,7 @@
 {
   "parent_commit": "8fe3111f84fd33cb4ac505011be4474c0f60bbfa",
   "parent_sha256": "f0044a9d2467e5552888de3239d6a4116069ee4bcb3bbfa0af07f644703fa23e",
-  "entry_sha256": "ce61324d9a25bf3c1b0720deefbf1b9a73758cc257a37cbec198c81de233c0fa",
+  "entry_sha256": "d47c9d2ed166602113c5647d7aef518f180385f87f039ee347056df385914c9b",
   "functions": [
     {
       "name": "token_re",
@@ -280,5 +280,10 @@
     "before_entry_sha256": "be29af44e6b08936dd40925c9ca671fa1f56c951681b74b07b8ba052726e2f92",
     "after_entry_sha256": "ce61324d9a25bf3c1b0720deefbf1b9a73758cc257a37cbec198c81de233c0fa",
     "reason": "A1-04 inactive Stage4: canonical scope proof adapters, current authority and full-verification freshness; explicit scope helper closure, preserving prior entry/method history."
+  },
+  "scope_complete_context_revision": {
+    "before_entry_sha256": "ce61324d9a25bf3c1b0720deefbf1b9a73758cc257a37cbec198c81de233c0fa",
+    "after_entry_sha256": "d47c9d2ed166602113c5647d7aef518f180385f87f039ee347056df385914c9b",
+    "reason": "A1-04/18: bind full canonical pre-scope context and explicitly retain the added source_context helper in legacy receipt closure; preserve all prior entry/function/method evidence."
   }
 }

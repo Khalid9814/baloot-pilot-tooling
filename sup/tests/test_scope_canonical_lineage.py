@@ -87,7 +87,6 @@ class CanonicalScope(fixture.AuthorityFixture):
                              dict(slice_id='OWN',order=3,kind='OWNER',objective='Owner deferral')]
         f.plan['deferral_sets']={'OWN':dict(deferred=['DEFERRED'],boundary_edges=[['S1','DEFERRED']])}
         f.save_plan();self.e.ledger([]);(f.root/'plan-completions.tsv').unlink()
-        self.measure('S1')
         payload=dict(kind='DEFERRAL_AMENDMENT',owner='OWN',source_sha256=f.digest,edges=[['S1','DEFERRED']],
             acceptance={'S1':dict(before=f.row['acceptance'],after='Reviewed replacement acceptance')},
             author=dict(agent='supervisor',instance='amendment author'))
@@ -95,6 +94,7 @@ class CanonicalScope(fixture.AuthorityFixture):
         block='- 2026-11-12T00:00:03Z OWNER chat OWN Question: «Approve deferral amendment OWN sha256='+ref['evidence_sha256']+'?» Answer verbatim: «yes»'
         self.e.ledger([block]);self.e.wrapper['owner']=dict(evidence_url='ledger:2026-11-12T00:00:03Z',evidence_sha256=sha(block.encode()))
         self.e.wrapper_path.write_text(json.dumps(self.e.wrapper))
+        self.measure('S1')
         plan=self.plan();parent=next(s for s in plan['slices'] if s['slice_id']=='S1')
         self.assertEqual(parent['acceptance'],'Reviewed replacement acceptance');self.assertEqual(parent['depends_on'],[])
         child=self.subdivision(parent,'PART',1.001,69)

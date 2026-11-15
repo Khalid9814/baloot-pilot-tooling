@@ -1,4 +1,5 @@
 """Hosted exact current source checks around effects, proof reuse and recovery."""
+from scope_production.source_context import canonical,digest
 import copy
 import json
 import os
@@ -13,7 +14,8 @@ from agreement_producer_parts.task_context import measurement_source
 class ScopePhaseAuthority(fixture.AuthorityFixture):
     def current_request(self,provider):
         row,plan,view,_=measurement_source(provider,'CHILD',self.f.base)
-        return dict(slice_id='CHILD',objective=row['objective'],source_sha256=plan['_source_sha256'],base=self.f.base,
+        return dict(slice_id='CHILD',objective=row['objective'],source_sha256=plan['_source_sha256'],
+            source_context=canonical(plan,row),source_context_sha256=digest(plan,row),base=self.f.base,
             original_expected_files=row['expected_files'],open_entries=contract.open_entries(row),owner_scope=None,
             primary_sources=provenance.snapshot(row,view,self.f.base))
 
@@ -61,7 +63,7 @@ class ScopePhaseAuthority(fixture.AuthorityFixture):
         self.e.child['notes']='Read repo:docs/source.md before measuring.';self.e.seal()
         provider=self.provider(self.plan());request=self.current_request(provider)
         proposal=dict(request,primary_sources=provenance.descriptors(request['primary_sources']))
-        review=dict(proposal=proposal,primary_sources=request['primary_sources'])
+        review=dict(proposal=proposal,primary_sources=request['primary_sources'],source_context=request['source_context'])
         authority.phase(provider,'review-codex',review)
         changed=copy.deepcopy(review)
         next(iter(changed['primary_sources'].values()))['text']='forged review context'

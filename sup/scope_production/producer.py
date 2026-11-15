@@ -63,6 +63,8 @@ def produce(plan, slice_, provider, base, invoke, *, retry=False):
                    primary_sources=primary, owner_scope=constraint,
                    original_expected_files=slice_.get('expected_files') or [], open_entries=open_entries(slice_),
                    inventory={p:r for p,r in tree.items() if r['kind'] == 'blob' and r['mode'] in ('100644', '100755')})
+    from .source_context import canonical, digest
+    request.update(source_context=canonical(plan,slice_),source_context_sha256=digest(plan,slice_))
     identity = sha(encoded(request))
     directory = regular_directory(Path(provider.state)/'plan-scope-measurements'/sid/identity)
     lockpath = directory/'.lock'
@@ -105,7 +107,7 @@ def produce(plan, slice_, provider, base, invoke, *, retry=False):
             payload = json.loads(assembly.read_bytes())
         else:
             payload = dict(kind='SCOPE_MEASUREMENT', version=1, **{k:request[k] for k in
-                ('slice_id', 'objective', 'source_sha256', 'base', 'original_expected_files', 'open_entries', 'owner_scope')},
+                ('slice_id', 'objective', 'source_sha256', 'source_context_sha256', 'base', 'original_expected_files', 'open_entries', 'owner_scope')},
                 expected_files=answer.get('expected_files'), coverage=answer.get('coverage'), new_paths=answer.get('new_paths'),
                 primary_sources=descriptors(primary), measurement_agent=measured['identity'],
                 discovery_proof=discovered['proof'], measurement_proof=measured['proof'], author=dict(agent='supervisor', instance=identity))
@@ -121,7 +123,7 @@ def produce(plan, slice_, provider, base, invoke, *, retry=False):
         reviews = []
         for agent in ('Codex', 'Claude'):
             response = phase(directory, 'review-'+agent.lower(), agent,
-                             dict(proposal=payload, proposal_sha256=proposal['evidence_sha256'], sources=documents, primary_sources=primary), invoke, lock.fileno())
+                             dict(proposal=payload, proposal_sha256=proposal['evidence_sha256'], sources=documents, primary_sources=primary, source_context=request['source_context']), invoke, lock.fileno())
             verdict = response['answer']
             # The adapter/orchestrator supplies identity; models cannot grant
             # themselves authority or rewrite the reviewed subject/hash.

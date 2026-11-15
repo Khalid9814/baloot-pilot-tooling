@@ -34,7 +34,8 @@ def open_entries(slice_):
 
 
 def required(slice_):
-    return bool(slice_.get('expected_files_open')) or (slice_.get('kind', 'PR') == 'PR' and not slice_.get('expected_files'))
+    return bool(slice_.get('expected_files_open')) or (slice_.get('kind', 'PR') == 'PR' and
+        ('kind' in slice_ or 'expected_files' in slice_) and not slice_.get('expected_files'))
 
 
 def read_artifact(provider, url):
@@ -107,6 +108,9 @@ def verify_payload(plan, slice_, payload, provider):
         raise ValueError('measured paths differ from exact current PLAN-SCOPE authority')
     from .provenance import verify as verify_primary_sources
     verify_primary_sources(slice_, payload, provider)
+    from .source_context import digest
+    if payload.get('source_context_sha256')!=digest(plan,slice_):
+        raise ValueError('scope measurement canonical source context differs')
     base = payload.get('base')
     tree = inventory(provider, base)
     coverage = payload.get('coverage')

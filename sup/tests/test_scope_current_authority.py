@@ -1,4 +1,5 @@
 """Hosted current Owner guards and verified old-base replacement; no live effects."""
+from scope_production.source_context import canonical,digest
 import json
 import os
 from unittest.mock import patch
@@ -64,6 +65,7 @@ class ScopeCurrentAuthority(fixture.AuthorityFixture):
         plan=self.plan();provider=self.provider(plan)
         row,_,_,_=measurement_source(provider,'CHILD',self.f.base)
         subject=dict(slice_id='CHILD',base=self.f.base,objective=row['objective'],source_sha256=plan['_source_sha256'],
+            source_context=canonical(plan,row),source_context_sha256=digest(plan,row),
             original_expected_files=row['expected_files'],open_entries=contract.open_entries(row),owner_scope=None,primary_sources={})
         authority.subject(provider,subject)
         self.e.seal(later='no')

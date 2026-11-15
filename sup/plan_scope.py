@@ -68,12 +68,12 @@ def effective_expected_files(slice_, owner, *, base=None):
         if required(slice_) or slice_.get('scope_measurement'):
             measurement=slice_.get('scope_measurement')
             if not isinstance(measurement,dict):
-                raise ValueError('SCOPE_MEASUREMENT_REQUIRED: every open entry needs reviewed measurement')
+                raise ValueError('SCOPE_MEASUREMENT_REQUIRED: EXPECTED_FILES requires reviewed measurement for every open entry')
             original=dict(slice_,expected_files=measurement.get('original_expected_files',slice_.get('expected_files')))
             if measurement.get('open_sha256')!=sha(encoded(open_entries(original))) or not measurement.get('evidence_sha256'):
-                raise ValueError('SCOPE_MEASUREMENT_REQUIRED: open entries need exact-source proof and independent reviews')
+                raise ValueError('SCOPE_MEASUREMENT_REQUIRED: EXPECTED_FILES open entries need exact-source proof and independent reviews')
             if base is not None and measurement.get('base')!=base:
-                raise ValueError('SCOPE_MEASUREMENT_REQUIRED: verified scope needs renewal at current base')
+                raise ValueError('SCOPE_MEASUREMENT_REQUIRED: EXPECTED_FILES verified scope needs renewal at current base')
     except (ValueError,KeyError,TypeError,OSError) as error:
         result['error']='plan scope refused: '+str(error)
     return result

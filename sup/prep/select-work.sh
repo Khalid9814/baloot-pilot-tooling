@@ -1,4 +1,4 @@
-trap '_repair_exit=$?; capture_existing_exit; repair_round_complete "$_repair_exit"; [ -z "${TASK_START_HEAD:-}" ] || [ -n "${newpr:-}${INITIAL_JOB:-}" ] || task_incident task-exited-without-pr "$TASK_START_HEAD"; task_release; pg_stop; rm -f "$S/claims/slot$SLOT" ${fixpr:+"$S/working-$fixpr"} ${adopt:+"$S/working-$adopt"} ${newpr:+"$S/working-$newpr"}; release_pr "${fixpr:-}"; release_pr "${adopt:-}"' EXIT
+trap '_repair_exit=$?; capture_existing_exit; repair_round_complete "$_repair_exit"; [ -z "${TASK_START_HEAD:-}" ] || [ -n "${newpr:-}${INITIAL_JOB:-}" ] || task_incident task-exited-without-pr "$TASK_START_HEAD"; task_release; pg_stop; rm -f "$S/claims/slot$SLOT" ${fixpr:+"$S/working-$fixpr"} ${adopt:+"$S/working-$adopt"} ${newpr:+"$S/working-$newpr"}; release_pr "${fixpr:-}"; release_pr "${adopt:-}"; release_pr "${_initial_disposition_pr:-}"' EXIT
 # Highest priority: PRs sent back from the merge slot (failed checks/review/conflicts), unless escalated.
 fixpr=""; adopt=""; WRITER_RECOVERY=""; _infra_only=""; SELFTRIAGE=""
 # it only takes the supervisor priority queue (or chooses a roadmap item) and opens NEW PRs. Other slots fix.

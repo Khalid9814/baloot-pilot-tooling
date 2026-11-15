@@ -41,8 +41,11 @@ repair_creation_ready() { # A successful branch lookup cannot manufacture a fres
   else python3 "$D/sup/pr_lifecycle.py" --repair-ready "$S" "$pr"; fi
 }
 
-initial_pr_disposition() { # Own only this post-create PR handoff, never a repair writer round.
+initial_pr_disposition() { # Own post-create disposition and any actual repair writers under one lease.
   local pr=$1 gate=$2 rc=0 CLAIM_GENERATION="" _initial_disposition_pr=$1
+  local REPAIR_ATTEMPT="" REPAIR_ATTEMPT_PR="" REPAIR_STEP=0 REPAIR_WRITER_UNCERTAIN=1
+  local REPAIR_GUIDANCE_CAPTURE="" REPAIR_GUIDANCE_SHA="" REPAIR_GUIDANCE_FILE_SHA="" REPAIR_GUIDANCE_PATH=""
+  local FIX_REPO="$W/repo"
   [[ "$pr" =~ ^[1-9][0-9]*$ ]] || return 1
   # Creation releases its bootstrap lease. Reacquire the actual negotiated
   # process/generation here; a busy, stopped or foreign claim is not reusable.
@@ -50,6 +53,9 @@ initial_pr_disposition() { # Own only this post-create PR handoff, never a repai
   if ! claim_fence "$pr"; then rc=1
   elif [ "$gate" != 0 ]; then gate_failed "$pr" || rc=$?
   else mark_prepared "$pr" || rc=$?; fi
+  # Metadata/review alone has no attempt. A writer completion must use this
+  # exact lease before release; unresolved effects remain centrally charged.
+  repair_round_complete || rc=1
   # release_pr intentionally masks errors for EXIT cleanup. This bounded
   # handoff must retain an uncertain release as failure, using only our token.
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then

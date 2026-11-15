@@ -17,15 +17,25 @@ lease_publish() { # Execute the mutation while the central claim mutex stays hel
   if [ "$1" = gh ]; then shift; set -- bash -c 'gh "$@"' _ "$@"; fi
   local -a args=(--state "$S" --pr "$pr" --host "${BALOOT_HOST:-khalidWorks}" --pid $$ --generation "${CLAIM_GENERATION:-}")
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then args=(--state "$KW_S" --pr "$pr" --host sknana --pid $$ --generation "${CLAIM_GENERATION:-}" --ssh "$KW_SSH"); fi
-  local expected_head=""
-  if [ "$1" = git ] && [ "${2:-}" = push ] && [ -n "${br:-}" ]; then expected_head=$(git rev-parse "origin/$br") || return 1
+  local expected_head="" push_branch upstream result_head
+  if [ "$1" = git ] && [ "${2:-}" = push ]; then
+    push_branch=${br:-}
+    if [ -z "$push_branch" ]; then
+      push_branch=$(git symbolic-ref --quiet --short HEAD) || return 1
+      upstream=$(git rev-parse --symbolic-full-name '@{upstream}') || return 1
+      [ "$upstream" = "refs/remotes/origin/$push_branch" ] || return 1
+    fi
+    expected_head=$(git rev-parse --verify "refs/remotes/origin/$push_branch^{commit}") || return 1
   elif [ -d "${W:-/nonexistent}/repo" ]; then expected_head=$(git -C "$W/repo" rev-parse HEAD) || return 1; fi
   [ -z "$expected_head" ] || args+=(--expected-head "$expected_head")
-  if [ "$1" = git ] && [ "${2:-}" = push ]; then args+=(--result-head "$(git rev-parse HEAD)"); fi
+  if [ "$1" = git ] && [ "${2:-}" = push ]; then
+    result_head=$(git rev-parse --verify 'HEAD^{commit}') || return 1
+    args+=(--result-head "$result_head")
+  fi
   python3 "$D/sup/lease-publish.py" "${args[@]}" -- "$@"
 }
 claim_fence() {
-  local pr=${1:-${fixpr:-${adopt:-}}}
+  local pr=${1:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}
   [ -n "$pr" ] || return 0
   [ -n "${CLAIM_GENERATION:-}" ] || return 1
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
@@ -146,7 +156,7 @@ PYREPAIRCHECKPOINT
 
 repair_writer_reserve() { # First real writer reserves one round; later writers are bounded substeps.
   case "${ISOLATION_FLOW:-prep-implementation}" in prep-library|prep-review) return 0 ;; esac
-  local pr=${fixpr:-${adopt:-}} head prompt row launch
+  local pr=${fixpr:-${adopt:-${_initial_disposition_pr:-}}} head prompt row launch
   [ -n "$pr" ] || return 0 # Initial task implementation has no existing PR repair budget.
   head=$(git -C "$1" rev-parse HEAD) || return 1
   prompt=$(sha256sum "$2" | cut -d' ' -f1) || return 1
@@ -193,9 +203,10 @@ repair_guidance_pending() {
 
 repair_guidance_append() { # Use the immutable captured bytes, never re-read mutable guidance for a prompt.
   case "${ISOLATION_FLOW:-prep-implementation}" in prep-library|prep-review) return 0 ;; esac
-  [ -n "${fixpr:-${adopt:-}}" ] || return 0
+  local pr=${fixpr:-${adopt:-${_initial_disposition_pr:-}}}
+  [ -n "$pr" ] || return 0
   if [ -z "${REPAIR_GUIDANCE_CAPTURE:-}" ]; then
-    standing_guidance "${fixpr:-$adopt}" "$W/standing-guidance.md" || [ "${REPAIR_GUIDANCE_FILE_SHA:-invalid}" = - ] || return 1
+    standing_guidance "$pr" "$W/standing-guidance.md" || [ "${REPAIR_GUIDANCE_FILE_SHA:-invalid}" = - ] || return 1
   fi
   python3 - "$D/sup" "${REPAIR_GUIDANCE_CAPTURE:-}" "${REPAIR_GUIDANCE_FILE_SHA:-invalid}" "$1" <<'PYGUIDANCEINPUT'
 import hashlib,sys

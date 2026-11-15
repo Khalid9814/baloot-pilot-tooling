@@ -11,7 +11,7 @@ def verify(root):
     root = Path(root)
     read_baloot(root/'baloot.sh')
     certificate = json.loads((root/'sup/baloot/extraction.json').read_bytes())
-    verify_current_wiring(root, certificate)
+    projection = verify_current_wiring(root, certificate) or {}
     revisions = {}
     if 'behavior_revision' in certificate:
         revision = certificate['behavior_revision']
@@ -22,7 +22,8 @@ def verify(root):
     used = set()
     chunks = [(r['start'],r['end'],bytes.fromhex(r['hex'])) for r in certificate['retained']]
     for row in certificate['ranges']:
-        raw = (root/row['path']).read_bytes()
+        raw = projection.get(row['path'])
+        if raw is None:raw = (root/row['path']).read_bytes()
         if row['path'] in revisions:
             change = revisions[row['path']]; used.add(row['path'])
             if (change['original_sha256'] != row['sha256'] or

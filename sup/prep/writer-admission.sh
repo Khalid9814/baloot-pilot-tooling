@@ -1,6 +1,6 @@
 writer_admission_before() { # Every implementation/conflict/self-check/gate/hook writer enters here.
   case "${ISOLATION_FLOW:-prep-implementation}" in prep-library|prep-review) return 0 ;; esac
-  local pr=${fixpr:-${adopt:-}} identity old="$W/writer-admission-before.md"
+  local pr=${fixpr:-${adopt:-${_initial_disposition_pr:-}}} identity old="$W/writer-admission-before.md"
   claim_fence "$pr" || return 1
   if [ -n "$pr" ] && [ -z "${LA_TC:-}" ]; then
     la_load_pr "$pr" || return 1
@@ -96,7 +96,7 @@ codex_run() { # dir, prompt-file, out-file
   rm -f "$_input" || { exec {_input_fd}<&-; return 1; }
   repair_writer_reserve "$1" "/proc/$$/fd/$_input_fd" || { exec {_input_fd}<&-; task_incident repair-accounting-before-writer "$_start"; exit 0; }
   case "${ISOLATION_FLOW:-prep-implementation}" in
-    prep-library|prep-review) ;; *) [ -z "${fixpr:-${adopt:-}}" ] || _repair_effect=1 ;;
+    prep-library|prep-review) ;; *) [ -z "${fixpr:-${adopt:-${_initial_disposition_pr:-}}}" ] || _repair_effect=1 ;;
   esac
   [ "$_repair_effect" = 0 ] || REPAIR_WRITER_UNCERTAIN=1
   _cl0=$(stat -c %s "$3.log" 2>/dev/null || echo 0)

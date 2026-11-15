@@ -1,0 +1,14 @@
+{
+  "schema": "baloot-current-wiring/v1",
+  "reason": "PR83 P2 4579833189: preserve original S2 evidence while gate-summary propagates the required split-disposition label failure.",
+  "base_certificate_sha256": "067f20304ec435535bbfe6fd92271ea9479babf484a2663571e80b7f3ee05e98",
+  "historical_entry_sha256": "f59684a07437fbaf4e6370e586af3fcac12f5cb89d3f5496e801a4d875defa00",
+  "historical_closure_sha256": "e7434ec23680ecfaf8c2ce0cd41ef7679e6fe88043cd092e45d401853a1e3f27",
+  "current_entry_sha256": "a853e3bfb9354fcecf7312a9da3a0cc015b89526b549253452c6c01b4d29ea6c",
+  "current_closure_sha256": "aef946ee8f2a509f0572fdc68d1e54c5d807c2cda083d0734a97881514f06362",
+  "external_revision": {
+    "path": "gate-summary.sh",
+    "before_sha256": "e6c5dfaec81164ee854278b964636e1904393f153972df9dfe19059d9a93db34",
+    "after_sha256": "dd6e3d4cb58d64979fd265b0fda51d3875d253b27c0c75e447eaa193082415e4"
+  }
+}

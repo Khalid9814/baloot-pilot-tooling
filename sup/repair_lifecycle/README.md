@@ -53,8 +53,19 @@ After creation releases its bootstrap claim, the size-checkpoint or prepared
 disposition acquires its own exact negotiated repair lease. Its scoped PR context
 reaches prepared-path publication without changing existing repair selection or
 the earlier admission path. The disposition releases only its own generation,
-propagates checkpoint, required-label and release failures, and reserves no writer
-round. The ordinary initial failed gate still stops before creating a PR.
+propagates checkpoint, required-label and release failures. Metadata and review
+alone reserve no writer round. Actual post-create repair writers capture guidance
+and reserve/step centrally, then complete under the same lease before its release;
+unknown effects remain charged. The ordinary initial failed gate still stops
+before creating a PR.
+
+Initial pushes bind the previously tracked published branch head and declare the
+new local head as their result. Missing, detached or foreign upstreams refuse.
+Metadata retains its local-head fence: the separate A2-02 ordering gap can still
+hold an author body update for unpublished H2 while the PR has H1. This correction
+does not claim that a successful push primitive completes that entire journey.
+A review BLOCK on the exact published head can hand off to needs-fix; unpublished
+writer work retains initial custody.
 
 Creation intents live in the central-only `pr-creations/<task>-<generation>.json`
 family. State exchange excludes this family in both directions, including forged
@@ -131,3 +142,16 @@ custody must drain before explicit adoption; a code upgrade never resets it.
 Fresh creation uses the negotiated claim before initialization. Cloud review's
 original extraction certificate and bytes remain retained separately from its
 one-line protocol caller revision.
+
+Merge-slot model work is independent review, not a second repair-budget owner.
+Both assessment and thread review now request `prep-review` with the read-only
+sandbox. The baloot launcher rejects omitted/writable/unsupported modes before
+launch; it never grants a free substantive writer. The retained `review_fix`
+function refuses with `central-prep-required` before reading Git, routing evidence,
+or touching any local counter, model, commit, or push. It has no proven immutable
+judged-head receipt; a later HEAD cannot authenticate an earlier review file.
+No current automatic caller of that legacy helper was found. This is an explicit
+fail-closed compatibility boundary, not evidence of an observed live repair. A failed
+thread review produces no disposition, and thread evidence is bound to the head
+actually reviewed. Deterministic merge integration remains recovery, not an
+extra model repair attempt. This change adds no Task journal or Owner authority.

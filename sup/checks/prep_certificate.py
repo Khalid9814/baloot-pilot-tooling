@@ -3,6 +3,10 @@ import copy
 import difflib
 import hashlib
 import json
+import os
+import re
+import stat
+from contextlib import ExitStack
 from pathlib import Path
 
 
@@ -44,6 +48,46 @@ def certificate(root):
     return record
 
 
+
+def wiring_part(root, name):
+    # No candidate path controls traversal: callers supply a canonical basename.
+    # Open every source directory without following links, then bound allocation.
+    with ExitStack() as cleanup:
+        directory=os.open(root,os.O_RDONLY|os.O_DIRECTORY)
+        cleanup.callback(os.close,directory)
+        for component in ('sup','prep'):
+            directory=os.open(component,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=directory)
+            cleanup.callback(os.close,directory)
+        descriptor=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=directory)
+        with os.fdopen(descriptor,'rb') as stream:
+            metadata=os.fstat(stream.fileno())
+            if not stat.S_ISREG(metadata.st_mode) or metadata.st_size>256*1024:
+                raise ValueError('invalid bounded prep wiring part')
+            raw=stream.read(256*1024+1)
+        if len(raw)>256*1024 or raw.count(b'\n')+bool(raw and not raw.endswith(b'\n'))>600:
+            raise ValueError('oversized prep wiring part')
+        return raw
+
+
+def wiring_delta(root, revision):
+    if 'wiring_delta_parts' not in revision:
+        return (root/'sup/prep/behavior-wiring.diff').read_text()
+    parts=revision['wiring_delta_parts']
+    if not isinstance(parts,list) or not 2<=len(parts)<=8:
+        raise ValueError('invalid prep wiring parts inventory')
+    chunks=[]
+    for index,part in enumerate(parts,1):
+        name='behavior-wiring.diff' if index==1 else f'behavior-wiring-{index:02}.diff'
+        if (not isinstance(part,dict) or set(part)!={'path','sha256'} or
+                part['path']!='sup/prep/'+name or not isinstance(part['sha256'],str) or
+                not re.fullmatch('[0-9a-f]{64}',part['sha256'])):
+            raise ValueError('invalid canonical prep wiring part')
+        raw=wiring_part(root,name)
+        if digest(raw)!=part['sha256']:raise ValueError('prep wiring part hash mismatch')
+        chunks.append(raw)
+    return b''.join(chunks).decode('utf-8')
+
+
 def verify_wiring(root,current):
     root=Path(root)
     frozen=(root/'sup/prep/wiring.diff').read_text()
@@ -53,7 +97,7 @@ def verify_wiring(root,current):
         return
     delta=''.join(difflib.unified_diff(frozen.splitlines(True),current.splitlines(True),
                   fromfile='frozen prep wiring proof',tofile='current prep behavior wiring',n=0))
-    expected=(root/'sup/prep/behavior-wiring.diff').read_text()
+    expected=wiring_delta(root,revision)
     if (delta!=expected or digest(expected.encode())!=revision['wiring_delta_sha256'] or
             digest(current.encode())!=revision['current_wiring_sha256']):
         raise ValueError('audited prep behavior wiring mismatch')

@@ -81,22 +81,32 @@ class Ledger(unittest.TestCase):
 
 
 class Results(unittest.TestCase):
-    def test_newer_than_marker_warns_older_does_not(self):
+    def test_individual_ack_warns_only_for_current_unread_reports(self):
         with tempfile.TemporaryDirectory() as d:
             old, marker, new = (os.path.join(d, n) for n in ("a-result.md", "seen", "b-result.md"))
             for p, t in ((old, 1000), (marker, 2000), (new, 3000)):
                 open(p, "w").close(); os.utime(p, (t, t))
             open(os.path.join(d, "c-last.md"), "w").close()   # not a result file
+            from health_parts import submitted_reports as reports
+            reports.initialize(d,d)
+            old_report=reports.submit(d,d,"old","a-result.md","run-1")
+            new_report=reports.submit(d,d,"new","b-result.md","run-1")
+            ticket=reports.read_report(d,d,old_report["id"],lambda raw:None)
+            reports.acknowledge(d,d,old_report["id"],ticket["read_token"])
             r = h.results_alerts(d, marker)
             self.assertEqual(r["unread-results"][0], "WARN")
             self.assertIn("1 agent result", r["unread-results"][1])
             self.assertIn("b-result.md", r["unread-results"][1])
+            ticket=reports.read_report(d,d,new_report["id"],lambda raw:None)
+            reports.acknowledge(d,d,new_report["id"],ticket["read_token"])
             os.utime(marker, (time.time() + 10, time.time() + 10))
             self.assertEqual(h.results_alerts(d, marker), {})
 
-    def test_missing_marker_counts_everything(self):
+    def test_explicit_submission_warns_without_a_legacy_marker(self):
         with tempfile.TemporaryDirectory() as d:
             open(os.path.join(d, "x-result.md"), "w").close()
+            from health_parts import submitted_reports as reports
+            reports.initialize(d,d);reports.submit(d,d,"x","x-result.md","run-1")
             self.assertIn("unread-results", h.results_alerts(d, os.path.join(d, "nope")))
 
 

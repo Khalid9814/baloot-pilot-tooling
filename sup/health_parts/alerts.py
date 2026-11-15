@@ -81,17 +81,8 @@ def plan_alerts(_module_context, /, state, plan):
 
 
 def results_alerts(_module_context, /, tasks_dir, marker):
-    files = _module_context['glob'].glob(_module_context['os'].path.join(tasks_dir, "*-result.md"))
-    try:
-        seen = _module_context['os'].path.getmtime(marker)
-    except OSError:
-        seen = 0
-    new = sorted((f for f in files if _module_context['os'].path.getmtime(f) > seen), key=_module_context['os'].path.getmtime, reverse=True)
-    if not new:
-        return {}
-    names = ", ".join(_module_context['os'].path.basename(f) for f in new[:5])
-    return {"unread-results": ("WARN", f"{len(new)} agent result file(s) newer than the supervisor's last read: {names}{' ...' if len(new) > 5 else ''}"
-                               f" (read them, then touch {marker})")}
+    from health_parts.submitted_reports import alerts
+    return alerts(_module_context['Path'](marker).parent,tasks_dir)
 
 
 def nochange_alerts(_module_context, /, paths, now, state):

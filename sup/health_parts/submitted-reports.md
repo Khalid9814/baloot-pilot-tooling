@@ -50,7 +50,10 @@ enforce a 1 MiB per-report limit before allocation and verify stable metadata.
 Capture/hash occurs after acquiring the registry mutex, so a delayed submitter
 cannot overwrite a newer acknowledged revision with bytes captured before its
 turn. Registry writes use private temporary files, atomic replace and file/
-directory fsync. History is capped at 4096 descriptors/4 MiB and active current
+directory fsync. Initialization also fsyncs each ancestor's parent before
+descending, including existing entries when retrying a failed creation, so a
+successful new state root is durable along with its registry and marker.
+History is capped at 4096 descriptors/4 MiB and active current
 content at 16 MiB; exceeding a budget requires explicit reviewed archival rather
 than silent deletion. Health itself performs no writes.
 

@@ -50,6 +50,9 @@ def directory(path,create=False):
             if create:
                 try:os.mkdir(part,0o700,dir_fd=fd)
                 except FileExistsError:pass
+                # Retry durability even for EEXIST: an earlier mkdir may have
+                # succeeded before its parent fsync failed or was interrupted.
+                os.fsync(fd)
             child=os.open(part,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=fd)
             os.close(fd);fd=child
         yield fd

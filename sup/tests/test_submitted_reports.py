@@ -153,6 +153,55 @@ class SubmittedReports(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'no empty reset'):reports.initialize(self.state,self.tasks)
         self.assertFalse((self.state/reports.NAME).exists())
 
+    def test_missing_state_ancestors_are_parent_synced_before_descent_and_initialization(self):
+        import stat
+        state=self.root/'new-parent'/'nested'/'state';events=[]
+        mkdir,fsync=reports.os.mkdir,reports.os.fsync
+        def creating(name,mode=0o777,*,dir_fd=None):
+            parent=Path(os.readlink(f'/proc/self/fd/{dir_fd}'))
+            events.append(('mkdir',parent/name));return mkdir(name,mode,dir_fd=dir_fd)
+        def syncing(fd):
+            if stat.S_ISDIR(os.fstat(fd).st_mode):events.append(('fsync',Path(os.readlink(f'/proc/self/fd/{fd}'))))
+            return fsync(fd)
+        with patch.object(reports.os,'mkdir',side_effect=creating),patch.object(reports.os,'fsync',side_effect=syncing):
+            reports.initialize(state,self.tasks)
+        steps=[]
+        for child in reversed([state,*list(state.parents)[:-1]]):steps.extend([('mkdir',child),('fsync',child.parent)])
+        self.assertEqual(events[:len(steps)],steps)
+        self.source('gaps/M/result.md');row=reports.submit(state,self.tasks,'M','gaps/M/result.md','attempt-1')
+        received=[];ticket=reports.read_report(state,self.tasks,row['id'],received.append)
+        self.assertEqual(b''.join(received),b'complete report\n')
+        reports.acknowledge(state,self.tasks,row['id'],ticket['read_token'])
+        self.assertEqual(reports.alerts(state,self.tasks),{})
+        (state/reports.NAME).unlink()
+        with self.assertRaisesRegex(ValueError,'no empty reset'):reports.initialize(state,self.tasks)
+
+    def test_failed_ancestor_parent_fsync_retries_existing_entries_before_success(self):
+        state=self.root/'retry-parent'/'nested'/'state';failed_parent=state.parent.parent
+        fsync=reports.os.fsync
+        def failing(fd):
+            if Path(os.readlink(f'/proc/self/fd/{fd}'))==failed_parent:raise OSError('injected ancestor parent fsync failure')
+            return fsync(fd)
+        with patch.object(reports.os,'fsync',side_effect=failing),self.assertRaisesRegex(OSError,'ancestor parent fsync'):
+            reports.initialize(state,self.tasks)
+        self.assertTrue(state.parent.is_dir());self.assertFalse(state.exists())
+        self.assertFalse((state/reports.NAME).exists());self.assertFalse((state/reports.MARKER).exists())
+        # Both entries now exist, but a retry must still refuse the same failed
+        # parent barrier rather than treating EEXIST as durable initialization.
+        with patch.object(reports.os,'fsync',side_effect=failing),self.assertRaisesRegex(OSError,'ancestor parent fsync'):
+            reports.initialize(state,self.tasks)
+        self.assertFalse(state.exists())
+        synced=[]
+        def retry(fd):synced.append(Path(os.readlink(f'/proc/self/fd/{fd}')));return fsync(fd)
+        with patch.object(reports.os,'fsync',side_effect=retry):reports.initialize(state,self.tasks)
+        expected=list(reversed(list(state.parents)))
+        self.assertEqual(synced[:len(expected)],expected)
+        self.assertEqual(reports.inventory(state,self.tasks),[])
+        self.assertEqual(reports.alerts(state,self.tasks),{})
+        alias=self.root/'state-alias';alias.symlink_to(state.parent,target_is_directory=True)
+        with self.assertRaises(OSError):reports.initialize(alias/'other-state',self.tasks)
+        self.assertFalse((state.parent/'other-state').exists())
+
     def test_parent_fsync_failure_retries_durability_without_duplicate_submission(self):
         import stat
         self.source('gaps/M/result.md');fsync=reports.os.fsync

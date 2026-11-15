@@ -140,10 +140,15 @@ class _Construction:
     def __init__(self,plan,provider):
         if root_plan(provider)!=plan:raise ValueError('scope construction must start from the pinned original plan')
         self.rows=copy.deepcopy({row['slice_id']:row for row in plan['slices']})
+        self.source_rows=copy.deepcopy(self.rows)
 
     def parent(self,row):
         if row.get('scope_resolution_problem') or self.rows.get(row['slice_id'])!=row:
             raise ValueError('pure parent differs from canonical scope/amendment construction')
+
+    def source(self,row):
+        self.parent(row)
+        return copy.deepcopy(self.source_rows[row['slice_id']])
 
     def scopes(self,plan,provider,records):
         from scope_production.overlays import scoped
@@ -157,16 +162,20 @@ class _Construction:
         from plan_amendment import apply_amendment
         result=apply_amendment(plan,record,provider)
         # Register only after full current Owner/dual-review amendment validation.
+        self.source_rows=copy.deepcopy({row['slice_id']:row for row in result['slices']})
         self.rows=copy.deepcopy({row['slice_id']:row for row in result['slices']})
         return result
 
     def mini(self,engine,children):
         for child in children:
             if not engine.generated(child):raise ValueError('mini construction source refused')
+        self.source_rows.update(copy.deepcopy({row['slice_id']:row for row in children}))
         self.rows.update(copy.deepcopy({row['slice_id']:row for row in children}))
 
     def audit_loop(self,plan,children):
         from plan_audit_orders import after_loop
+        source=after_loop(dict(plan,slices=[self.source_rows[row['slice_id']] for row in plan['slices']]),children)
+        self.source_rows=copy.deepcopy({row['slice_id']:row for row in source['slices']})
         result=after_loop(plan,children)
         self.rows=copy.deepcopy({row['slice_id']:row for row in result['slices']})
         return result
@@ -174,6 +183,7 @@ class _Construction:
     def split(self,provider,parent,children):
         self.parent(parent)
         if not all(provider.pure_split(child) for child in children):raise ValueError('pure construction source refused')
+        self.source_rows.update(copy.deepcopy({row['slice_id']:row for row in children}))
         self.rows.update(copy.deepcopy({row['slice_id']:row for row in children}))
         self.rows[parent['slice_id']]=dict(copy.deepcopy(parent),split_children=sorted(row['slice_id'] for row in children))
 

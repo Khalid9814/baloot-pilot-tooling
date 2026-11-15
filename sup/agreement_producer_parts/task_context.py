@@ -72,7 +72,7 @@ def measurement_source(provider,sid,base):
     problem=engine.admission_problem(row,new_admission=True,started=set())
     if problem:raise ValueError('scope measurement admission refused: '+problem)
     if engine.done(sid):raise ValueError('scope measurement slice is already complete; rerun chooser')
-    row=copy.deepcopy(row);replacement=None
+    replacement=None
     if 'scope_measurement' in row:
         path=Path(view.state)/'plan-scopes'/(sid+'.json')
         wrapper=view.inputs.get(str(path))
@@ -81,12 +81,9 @@ def measurement_source(provider,sid,base):
         if record.get('proposal',{}).get('evidence_sha256')!=row['scope_measurement']['evidence_sha256']:
             raise ValueError('verified scope wrapper differs from canonical measurement')
         if view.file(path)!=wrapper:raise ValueError('verified scope wrapper changed before renewal')
-        # _verified reconstructed this exact row through full current record/proof
-        # validation; metadata is no longer an untrusted caller assertion here.
-        metadata=row.pop('scope_measurement')
-        row['expected_files']=metadata['original_expected_files']
         replacement=hashlib.sha256(wrapper).hexdigest()
-    return row,plan,view,replacement
+    # Only call-local verified construction supplies the pre-scope/pre-split source.
+    return view._scope_construction.source(row),plan,view,replacement
 
 
 class VerifiedPrimary:

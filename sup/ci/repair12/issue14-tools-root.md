@@ -6,6 +6,9 @@ selected entry. It sets both `PILOT_TEST_TOOLS_ROOT` and
 `CODEX_TASKS_DEVTOOLS`, replacing inherited live or external overrides. Gate,
 manifest and Flutter helper expressions therefore select the same immutable
 tools as direct references already rewritten into the generation.
+The verified selected generation is resolved to an absolute path before export,
+so a relative launch root cannot rebind a constructed helper after the entry
+changes its working directory. Verification still precedes path resolution.
 
 These are code roots, not a new location for runtime state. Existing state,
 run, lock and companion-output aliases are unchanged. No mount, sandbox or

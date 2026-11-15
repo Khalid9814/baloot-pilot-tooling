@@ -213,7 +213,7 @@ def _pinned_row(root,row,*,require_v2_only=False):
 
 def worker_launch_environment(root):
     """Select code dependencies only after rederiving the complete generation."""
-    generation=pinned(root)
+    generation=pinned(root).resolve(strict=True)
     tools=generation/'codex-tasks';devtools=tools/'devtools'
     for path in (tools,devtools):
         if not path.is_dir():raise ValueError('selected worker generation lacks tools directory: '+str(path))

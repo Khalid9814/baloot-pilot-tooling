@@ -1,4 +1,5 @@
 """Hosted worker launch regressions; no live tools, model or host operations."""
+from contextlib import chdir
 import json
 import os
 from pathlib import Path
@@ -29,16 +30,17 @@ python3 -c 'import json,os;print(json.dumps({k:os.environ.get(k) for k in ("PILO
         self.contents={'baloot-autopilot3/capture.sh':script.encode(),
                        'codex-tasks/devtools/selected.py':b'print("PINNED")\n'}
 
-    def launch(self,generation,*,devtools=None,tasks=None,extra_env=None):
+    def launch(self,generation,*,devtools=None,tasks=None,extra_env=None,root_arg=None,cwd=None):
         env=dict(os.environ,BALOOT_STATE=str(self.root/'runtime/state'),BALOOT_LOCK_ROOT=str(self.root/'runtime'))
         env.pop('CODEX_TASKS_DEVTOOLS',None);env.pop('PILOT_TEST_TOOLS_ROOT',None)
         if devtools is not None:env['CODEX_TASKS_DEVTOOLS']=str(devtools)
         if tasks is not None:env['PILOT_TEST_TOOLS_ROOT']=str(tasks)
         env.update(extra_env or {})
-        return subprocess.run([sys.executable,'-B',str(SUP/'code_generation.py'),str(self.root),'capture.sh'],
-                              env=env,capture_output=True,text=True,timeout=30)
+        return subprocess.run([sys.executable,'-B',str(SUP/'code_generation.py'),str(self.root if root_arg is None else root_arg),'capture.sh'],
+                              env=env,cwd=cwd,capture_output=True,text=True,timeout=30)
 
     def check_launch(self,result,generation):
+        generation=generation.resolve(strict=True)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
         lines=result.stdout.splitlines();self.assertEqual(lines[0],'PINNED')
         env=json.loads(lines[1])
@@ -81,6 +83,21 @@ python3 -c 'from pathlib import Path;import os;Path(os.environ["FIXTURE_POINTER"
                            extra_env=dict(FIXTURE_POINTER=str(pointer),FIXTURE_NEXT_POINTER=str(next_pointer)))
         self.check_launch(result,generation)
         self.assertEqual(code.pinned(self.root),next_generation)
+
+    def test_relative_generation_root_stays_absolute_after_entry_changes_working_directory(self):
+        contents=dict(self.contents)
+        contents['baloot-autopilot3/capture.sh']=b'#!/bin/bash\nset -eu\ncd "$FIXTURE_CWD"\n'+self.contents['baloot-autopilot3/capture.sh']
+        with chdir(self.root.parent):
+            relative_generation=code.materialize(Path(self.root.name),contents,'3'*40)
+            self.assertFalse(relative_generation.is_absolute())
+            generation=relative_generation.resolve(strict=True)
+        app=self.root/'application';app.mkdir()
+        spoof=app/relative_generation/'codex-tasks/devtools';spoof.mkdir(parents=True)
+        (spoof/'selected.py').write_text('print("WORKDIR SPOOF")\n')
+        result=self.launch(generation,root_arg=self.root.name,cwd=self.root.parent,
+                           devtools=self.external,tasks=self.external.parent,extra_env=dict(FIXTURE_CWD=str(app)))
+        self.check_launch(result,generation)
+        self.assertNotIn('WORKDIR SPOOF',result.stdout)
 
     def test_managed_internal_tools_directory_symlink_remains_in_selected_generation(self):
         contents=dict(self.contents)

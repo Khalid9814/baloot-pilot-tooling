@@ -177,7 +177,9 @@
       "original_sha256": "22ecba5ef3592d63728d96f0d02e4635b528eea984c7eb14bd9862aa1463c40b",
       "header": "def plan_alerts(state,plan=None):\n",
       "body_sha256": "ecc610ba35f8c42c93a12e9996cac51fe16e27c71a4ed8f452a53b88cb44f62a",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='plan')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='plan')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])",
+      "behavior_body_sha256": "acdfe73b3e7ccec410bc77e76d8f668e3275213a762b58c40c4f57ad6a6b17ff",
+      "behavior_reason": "A5-15: report the shared effective completion policy, preserving installed-plan enforcement and legacy staged fallback; original extraction digest retained."
     },
     {
       "name": "results_alerts",

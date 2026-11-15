@@ -266,6 +266,9 @@ def main(argv=None):
         # completion must use that same effective plan, even across replacement.
         plan=effective_policy_plan(env)
         if a.command=='merge':
+            from health_parts.merge_mode import effective_enforcement_mode
+            mode=effective_enforcement_mode(a.state,plan='installed',require_completion=a.require_completion)
+            if mode['refused'] or not mode['required']:raise ValueError('installed completion policy unavailable')
             candidate(a.repo,a.state,a.pr)
             sid=env.completion.identity_for(a.pr)
             policy_gate(plan,a.state,a.pr,sid,env.started,env.completion.done,

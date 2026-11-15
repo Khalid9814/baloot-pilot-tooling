@@ -50,16 +50,10 @@ def plan_alerts(_module_context, /, state, plan):
     override=root/'plan-start-override-status.json'
     if override.exists() or override.is_symlink():
         alerts['plan-start-override']=_module_context['persisted_alert'](override)
-    marker=root/'enforce-merge-record'
-    try:
-        if not marker.exists() and not marker.is_symlink():
-            alerts['enforcement-merge-record']=('CRIT','UNENFORCED_MERGE_RECORD: staged default pending supervisor live probe')
-        elif marker.exists() or marker.is_symlink():
-            if marker.is_symlink() or marker.read_text().strip() not in ('enforce','staged'):
-                alerts['enforcement-merge-record']=('CRIT','invalid enforce-merge-record marker; merges refused')
-            elif marker.read_text().strip()=='staged':
-                alerts['enforcement-merge-record']=('CRIT','UNENFORCED_MERGE_RECORD: emergency staged kill switch is set')
-    except OSError:alerts['enforcement-merge-record']=('CRIT','unreadable merge-record enforcement marker')
+    from health_parts.merge_mode import effective_enforcement_mode, plan_state, health_alert
+    policy=effective_enforcement_mode(root,plan_state(plan,root))
+    alert=health_alert(policy)
+    if alert:alerts['enforcement-merge-record']=alert
     observe=root/'enforcement-observe-failed'
     if observe.exists() or observe.is_symlink():
         alerts['enforcement-observe-failed']=('CRIT','merge enforcement observation failed; see baloot-log.txt (detection only; candidate gates still enforce)')

@@ -227,7 +227,8 @@ class Delivery:
                     self.source_problem(path,error);errors.append(error)
             for path in sorted((self.root/'queue').glob('*.txt')):
                 try:
-                    raw=read(path);self.import_raw(path.stem,raw)
+                    from watchdog_parts.notification_batches import import_owned
+                    raw=read(path);import_owned(self,path.stem,raw)
                     if read(path)!=raw:raise ValueError('notification source changed after import; retained')
                     path.unlink();self.clear_source(path)
                     fd=os.open(path.parent,os.O_RDONLY|os.O_DIRECTORY)

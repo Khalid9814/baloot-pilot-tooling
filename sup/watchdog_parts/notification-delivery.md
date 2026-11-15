@@ -105,3 +105,23 @@ view snapshot cannot mint another occurrence, and moving a view frame into an
 outbox cannot turn it into producer authority. Ambiguous old unbound legacy view
 rows are retained for reconciliation; new legacy appends within a bound view
 and legitimate later producer occurrences remain distinct supported inputs.
+
+
+Owned producer checkpoints may accumulate more than256 framed records within
+the existing512-KiB source/publication budget before handoff. The importer
+validates that whole framed source, then uses stable child sources of at most256
+records and512KiB each. Child identity binds the retained parent UUID, complete
+source SHA256 and batch index. The small parent `.batches` manifest contains
+counts/digest/status, never a growing event-ID list; each child retains its own
+bounded positive import receipt. Raw parent input is removed only after every
+child receipt is durable. Restart reuses those identities even if earlier child
+channels are already confirmed and archived. Same-message coalescence within
+one immutable parent source matches the original single-batch import rule; a
+later independent same-message publication remains a new occurrence.
+
+Partitioning applies only to fully validated owned source frames. The default
+256-record decoder, external input, legacy-row validation, individual message
+limit, source512-KiB bound, and channel receipt/retry rules remain. Oversized or
+malformed legacy sources stay retained with explicit reconciliation diagnostics;
+they are never silently partitioned, truncated or skipped. Publisher transaction
+byte overflow still refuses before committing its dedup state.

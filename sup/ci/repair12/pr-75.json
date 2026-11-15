@@ -1,0 +1,95 @@
+{
+  "schema": "pilot-repair12-delivery-v1",
+  "repository": "Khalid9814/baloot-pilot-tooling",
+  "issue": 14,
+  "pr": 75,
+  "source_coverage": [
+    "A4-07"
+  ],
+  "coverage_status": "A4-07 selected-worker helper roots source coverage qualified; complete live two-host sync remains under Issue1/14",
+  "head": "bf845e67b265f28fd41c29c9d731d0a3578084e2",
+  "merge": "f5e82597d55595468430ea08a0712522a7e7b611",
+  "ci": {
+    "run": 43696589579,
+    "attempt": 1,
+    "job": 132758453697,
+    "status": "completed",
+    "conclusion": "success",
+    "all_steps_succeeded": true
+  },
+  "artifact": {
+    "id": 14154499553,
+    "digest": "sha256:db921f9e8947579ffd9881afbe3806cdb201672262bd9b41b0b513450ca40620",
+    "downloaded_zip_digest_verified": true
+  },
+  "identity": {
+    "candidate_sha": "bf845e67b265f28fd41c29c9d731d0a3578084e2",
+    "checkout_sha": "bf845e67b265f28fd41c29c9d731d0a3578084e2",
+    "trusted_base": "916aa475e203d58d1d88168f1cb2044318930efa",
+    "event": "pull_request",
+    "event_sha": "a5fa82852257c605016fd40fde0fc42630bb6e4d",
+    "run_id": "43696589579",
+    "run_attempt": "1"
+  },
+  "results": {
+    "tests": {
+      "count": 3124,
+      "seconds": 795.4
+    },
+    "selftest": {
+      "passed": 20,
+      "failed": 0
+    },
+    "e2e": {
+      "candidate": "/home/runner/work/_temp/pilot-qualification/generation/baloot-autopilot3",
+      "seconds": 51.351254310999934,
+      "seams": 26,
+      "statuses": [
+        "PASS"
+      ],
+      "handoff_hashes_verified": 85
+    },
+    "provisioning_completed": true
+  },
+  "codex": {
+    "commit_sha": "bf845e67b265f28fd41c29c9d731d0a3578084e2",
+    "has_any_findings": false,
+    "has_unresolved_findings": false,
+    "status": "completed",
+    "summary_id": 6891809164,
+    "bot_user_id": 199175422
+  },
+  "resolved_thread_ids": [],
+  "unresolved_thread_ids": [],
+  "integration": {
+    "candidate_sha": "bf845e67b265f28fd41c29c9d731d0a3578084e2",
+    "ci_trusted_base": "916aa475e203d58d1d88168f1cb2044318930efa",
+    "premerge_main": "916aa475e203d58d1d88168f1cb2044318930efa",
+    "trees": {
+      "trusted_base": "a0d5eaa6200c42dd3f1b5ee07e224697231a7657",
+      "main": "a0d5eaa6200c42dd3f1b5ee07e224697231a7657",
+      "candidate": "fbd55f7834160b78c46f66696c784c5d77cce2db"
+    },
+    "merge_result_tree": "fbd55f7834160b78c46f66696c784c5d77cce2db",
+    "base_is_ancestor": true,
+    "merge_conflicts": false,
+    "merge_sha": "f5e82597d55595468430ea08a0712522a7e7b611",
+    "actual_merge_tree_verified": true
+  },
+  "sources": {
+    "pr": "https://github.com/Khalid9814/baloot-pilot-tooling/pull/75",
+    "run": "https://github.com/Khalid9814/baloot-pilot-tooling/actions/runs/43696589579",
+    "review_summary": "https://github.com/Khalid9814/baloot-pilot-tooling/pull/75#issuecomment-6891809164",
+    "gate_comment": "https://github.com/Khalid9814/baloot-pilot-tooling/pull/75#issuecomment-6892161499"
+  },
+  "receipt_sha256": {
+    "qualification": "fd7c09ad42d81e631d704261f7fd3248db77e50a10fb907465d79f0e662dcdb9",
+    "integration": "815f28aa40ff78f23a3172b0b67b095669b3e042c60e7d2f9371d0afb0dd4bda",
+    "premerge_gate": "3f3c3455d96db312536c964bba9edf95a64689dec3fd46696574217fd0d10e42"
+  },
+  "limits": [
+    "GitHub-hosted source qualification; no live deployment/sync/model/probe/activation/audit13 acceptance claim.",
+    "Owner manual gates; main observed unprotected/no rulesets; no atomic main lock.",
+    "Superseded or failed heads are historical only; qualification never transfers to another head."
+  ]
+}

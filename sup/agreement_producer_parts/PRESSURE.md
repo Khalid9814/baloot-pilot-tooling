@@ -19,6 +19,8 @@ tick. The oldest pending pressure wait and a stable reason class remain visible;
 exact ages and raw observation reasons stay in the state record. Malformed rows,
 nonfinite timestamps and future defer times refuse effects and produce an unknown
 observation warning without rewriting the invalid evidence.
+Valid sustained-red load alerts remain independent: remedy starvation or corrupt
+pressure telemetry cannot suppress the existing WARN/CRIT host-load detector.
 
 Hosted regressions exercise both prep and advisory entrances, observation changes
 between gates, DRY_RUN cost, stale/future/missing recovery, cooldowns, bind aliases,

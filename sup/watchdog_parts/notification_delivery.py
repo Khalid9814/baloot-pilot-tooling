@@ -199,7 +199,14 @@ class Delivery:
             if not raw.startswith(HEADER.encode()):raise ValueError('legacy notification input awaits import')
             known={self.event(e)['message'] for e in self.ids()}
             if any(line not in known for line in raw.decode().splitlines()[1:]):raise ValueError('new notification append awaits import')
-        if lines:save(pending,HEADER+'\n'.join(lines)+'\n',text=True)
+        if lines:
+            rows=[];size=len(HEADER.encode())
+            for line in lines:
+                width=len(line.encode())+1
+                if len(rows)>=256 or size+width>MAX_BYTES:break
+                rows.append(line);size+=width
+            if not rows:raise ValueError('notification projection cannot fit one whole event')
+            save(pending,HEADER+'\n'.join(rows)+'\n',text=True)
         else:
             pending.unlink(missing_ok=True)
             fd=os.open(pending.parent,os.O_RDONLY|os.O_DIRECTORY)

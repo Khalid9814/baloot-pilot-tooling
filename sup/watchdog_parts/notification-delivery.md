@@ -67,3 +67,11 @@ spool, pending, queue and journal symlinks still refuse, including before source
 mutex creation. The caller's known code/state prefix may be translated for source
 identity; alert leaves are never blindly resolved. Real bootstrap/launcher and
 worker materialization regressions run only in hosted qualification.
+
+The compatibility pending projection contains at most256 complete message lines
+and at most512 KiB including its header. A larger unresolved backlog remains
+fully authoritative in the journal; delivery enumerates every event, including
+events outside that view. Any unresolved journal keeps a nonempty projection so
+the shell still schedules delivery. No synthetic overflow alert is imported.
+Oversized legacy source files remain untouched with a retained-input diagnostic;
+this bounded writer never treats unreadable external bytes as disposable state.

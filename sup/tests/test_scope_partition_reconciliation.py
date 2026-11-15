@@ -167,6 +167,25 @@ class PartitionReconciliation(AuthorityFixture):
         self.assertEqual(len(calls),3);self.assertEqual(changed,[True]);self.intact(f)
         self.assertEqual(contract.record_artifact(f['p'],f['outcome']['pending']),pending)
 
+    def test_primary_change_after_final_payload_check_preserves_wrapper_and_pending(self):
+        self.e.child['notes']='Read tasks:source-context.md before measuring.'
+        primary=self.f.root/'source-context.md';primary.write_text('Approved current primary context.\n');self.e.seal()
+        f=self.pending();original_validate=partitions.validate_record;original_payload=partitions.verify_payload
+        calls=[];changed=[];pending=contract.record_artifact(f['p'],f['outcome']['pending'])
+        def validate(*args,**kwargs):
+            result=original_validate(*args,**kwargs)
+            if 'partition_reconciliation' in args[2] and not kwargs.get('_history'):calls.append(True)
+            return result
+        def verify(*args,**kwargs):
+            result=original_payload(*args,**kwargs)
+            if len(calls)==3 and not changed:
+                primary.write_text('Changed after the final real payload verification.\n');changed.append(True)
+            return result
+        with patch.object(partitions,'validate_record',side_effect=validate),patch.object(partitions,'verify_payload',side_effect=verify),self.assertRaises(ValueError):
+            self.activate(f)
+        self.assertEqual(len(calls),3);self.assertEqual(changed,[True]);self.intact(f)
+        self.assertEqual(contract.record_artifact(f['p'],f['outcome']['pending']),pending)
+
     def test_pending_cached_reentry_keeps_old_effective_wrapper_and_never_resamples(self):
         f=self.pending()
         current=verified_row(f['p'],'PART',self.f.base)

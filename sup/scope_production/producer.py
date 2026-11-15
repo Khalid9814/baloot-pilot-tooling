@@ -16,7 +16,7 @@ from .proof_policy import negative_review
 
 def install(plan, slice_, record, provider, replace_digest=None):
     """Validate both reviews before replacing the sole effective per-slice record."""
-    from .authority import source
+    from .authority import source,unchanged
     current,expected=source(plan,slice_,provider,record_artifact(provider,record['proposal'])['base'])
     if expected!=replace_digest:raise ValueError('scope replacement identity changed before install')
     validate_record(plan, slice_, record, current)
@@ -27,19 +27,27 @@ def install(plan, slice_, record, provider, replace_digest=None):
     if lockpath.is_symlink(): raise ValueError('symlinked scope install mutex')
     with lockpath.open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        current,expected=source(plan,slice_,provider,record_artifact(provider,record['proposal'])['base'])
-        if expected!=replace_digest:raise ValueError('scope replacement identity changed inside install lock')
-        payload,_=validate_record(plan,slice_,record,current)
-        # Full proof verification may be lengthy. Recheck authority and current
-        # source bytes after it, before either installing or accepting a no-op.
-        current,expected=source(plan,slice_,provider,payload['base'])
-        if expected!=replace_digest:raise ValueError('scope replacement identity changed after proof verification')
-        verify_payload(plan,slice_,payload,current)
-        if path.is_symlink(): raise ValueError('symlinked scope record')
-        if path.exists():
-            old = path.read_bytes()
-            if old == raw: return
-            if sha(old) != replace_digest: raise ValueError('replacement requires exact prior scope record digest')
+        with unchanged(provider):
+            current,expected=source(plan,slice_,provider,record_artifact(provider,record['proposal'])['base'])
+            if expected!=replace_digest:raise ValueError('scope replacement identity changed inside install lock')
+            payload,_=validate_record(plan,slice_,record,current)
+            # Full proof verification may be lengthy. Recheck authority and current
+            # source bytes after it, before either installing or accepting a no-op.
+            current,expected=source(plan,slice_,provider,payload['base'])
+            if expected!=replace_digest:raise ValueError('scope replacement identity changed after proof verification')
+            verify_payload(plan,slice_,payload,current)
+            # Recheck cited bytes even if they changed at the end of payload validation.
+            from .provenance import verify as verify_primary
+            verify_primary(slice_,payload,current)
+            if path.is_symlink(): raise ValueError('symlinked scope record')
+            if path.exists():
+                old = path.read_bytes()
+                if old == raw: return
+                if sha(old) != replace_digest: raise ValueError('replacement requires exact prior scope record digest')
+        # A late Owner/root/completion change must fail before active publication.
+        if path.is_symlink():raise ValueError('symlinked scope record')
+        if (sha(path.read_bytes()) if path.exists() else None)!=replace_digest:
+            raise ValueError('scope wrapper changed before atomic install')
         from .partitions import stage
         pending=stage(current,slice_,record,replace_digest)
         if pending:return pending

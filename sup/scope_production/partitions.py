@@ -158,6 +158,8 @@ def reconcile(plan,source,provider,pending_ref,supervisor_receipts):
         view,digest=current_source(plan,source,provider,base)
         if digest!=previous:raise ValueError('parent wrapper changed during reconciliation proof')
         verify_payload(plan,source,payload,view)
+        from .provenance import verify as verify_primary
+        verify_primary(source,payload,view)
         return view
     def installed():
         if provider.file(path)!=raw:return None

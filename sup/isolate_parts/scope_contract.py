@@ -3,6 +3,8 @@
 This is never packet-position evidence. No new mounts, network destinations,
 shadow fallback, caller prompt or arbitrary executable are granted here.
 """
+from contextlib import contextmanager, ExitStack
+import tempfile
 import hashlib
 import json
 import os
@@ -197,6 +199,46 @@ def verify_files(directory, config):
 
 
 def verify_reply(answer, evidence, expected, *, base, agent, model):
+    with proof_snapshot(evidence) as saved:
+        return _verify_reply(answer,saved,expected,base=base,agent=agent,model=model)
+
+
+@contextmanager
+def proof_snapshot(directory):
+    """Pin regular flat proof files; full verification reads only this private copy."""
+    directory=directory_path(directory)
+    fingerprint=lambda s:(s.st_dev,s.st_ino,s.st_mode,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
+    flags=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW
+    with ExitStack() as stack:
+        fd=os.open(directory.anchor,flags);stack.callback(os.close,fd)
+        for part in directory.parts[1:]:
+            fd=os.open(part,flags,dir_fd=fd);stack.callback(os.close,fd)
+        members={name:os.stat(name,dir_fd=fd,follow_symlinks=False) for name in os.listdir(fd)}
+        if any(not stat.S_ISREG(info.st_mode) for info in members.values()):
+            raise ValueError('scoped-analysis proof member is not regular')
+        limits={'analysis-request.json':REQUEST_LIMIT,'analysis-response.json':ANSWER_LIMIT,'answer.sha256':128}
+        if any(info.st_size>limits[name] for name,info in members.items() if name in limits):
+            raise ValueError('scoped-analysis member exceeds byte budget')
+        temporary=stack.enter_context(tempfile.TemporaryDirectory(prefix='scope-proof-'))
+        saved=Path(temporary)/directory.name;saved.mkdir(mode=0o700)
+        for name,info in members.items():
+            member=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=fd)
+            with os.fdopen(member,'rb') as source,(saved/name).open('xb') as target:
+                opened=os.fstat(source.fileno())
+                if not stat.S_ISREG(opened.st_mode) or fingerprint(opened)!=fingerprint(info):
+                    raise ValueError('scoped-analysis proof member changed before capture')
+                remaining=opened.st_size
+                while remaining:
+                    chunk=source.read(min(remaining,1024*1024))
+                    if not chunk:raise ValueError('scoped-analysis proof member truncated during capture')
+                    target.write(chunk);remaining-=len(chunk)
+                if source.read(1) or fingerprint(os.fstat(source.fileno()))!=fingerprint(opened):
+                    raise ValueError('scoped-analysis proof member changed during capture')
+        if set(os.listdir(fd))!=set(members):raise ValueError('scoped-analysis proof inventory changed during capture')
+        yield saved
+
+
+def _verify_reply(answer, evidence, expected, *, base, agent, model):
     from isolation_audit import verify
     evidence=directory_path(evidence)
     answer_raw=bounded_bytes(answer,ANSWER_LIMIT)

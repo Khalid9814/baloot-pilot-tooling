@@ -20,6 +20,10 @@ packet position cannot satisfy the scoped-analysis proof contract. Historical
 packet configs without the new purpose retain their original packet semantics.
 
 The helper `scope_runner.invoke` is an available low-level interface only.
+Before full proof verification, every proof member is checked as a regular,
+non-symlink file and copied through pinned directory/file handles into a private
+snapshot. The complete verifier consumes that stable copy; FIFO, socket,
+directory, symlink and capture-time replacement are refused before proof reads.
 It checks state/input/archive paths, rejects symlinks and nonregular members,
 bounds request/response/diagnostic reads, and retains failure artifacts. An
 oversized response retains only a labelled diagnostic prefix; it cannot become

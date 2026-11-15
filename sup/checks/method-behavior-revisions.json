@@ -23,8 +23,11 @@
     "module": "sup/tests/e2e/parts/planning.py",
     "name": "remedy",
     "original_sha256": "870105a31f22daf866b3470e47864e14d95ae2b178372a2c24d11ed1c153be14",
-    "adapted_sha256": "11f1c32e6eeffff1bee422e65d0babc5dfce8e26e292f4f481ddca516496529d",
-    "reason": "A1-13/A5-16: existing E2E planner fixture explicitly mocks both load admission and fresh-capacity gate; all assertions remain, while dedicated pressure tests exercise the actual gates."
+    "adapted_sha256": "8fed5432fe9325727df03b9008f02cea27e903f53f73a9089ee89fd48149622e",
+    "reason": "A1-13/A1-18: retain explicit load/fresh-capacity fixture gates; A1-18: connected E2E uses one exact pinned source plan for chooser/generator and a seeded, chained, checkpointed Path-backed Owner; retains all scenario assertions and actual authority validators.",
+    "prior_adapted_sha256": [
+      "11f1c32e6eeffff1bee422e65d0babc5dfce8e26e292f4f481ddca516496529d"
+    ]
   },
   {
     "entry": "sup/tests/test_agreement_producer.py",
@@ -43,5 +46,14 @@
     "original_sha256": "55e96f8114daaf964e6a9762cf615cc17c0dc024f224bce16b89c3736ffb6c03",
     "adapted_sha256": "3ce3cb1e2098a6aa55cd08586ae479bc790f44e760b4305dc48f69286737ee10",
     "reason": "A1-18: existing real-child remedy fixture accepts and verifies all explicitly forwarded source paths, retaining generation, debate, owner-question and exact-byte assertions."
+  },
+  {
+    "entry": "sup/tests/e2e/run.py",
+    "class_name": "Scenario",
+    "module": "sup/tests/e2e/parts/foundation.py",
+    "name": "foundation",
+    "original_sha256": "b75371a4ae1ec29d2af994b3984b81351f7ddece9739c1b3e0f020521760b948",
+    "adapted_sha256": "a22315f1b46756a7890668930a3d1c174708cdc4bc168d152f1f4e8e2bd82511",
+    "reason": "A1-18: connected E2E uses one exact pinned source plan for chooser/generator and a seeded, chained, checkpointed Path-backed Owner; retains all scenario assertions and actual authority validators."
   }
 ]

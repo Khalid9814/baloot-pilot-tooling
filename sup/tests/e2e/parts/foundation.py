@@ -28,11 +28,25 @@ class FoundationMethods:
         self.slice=p.slice
         self.next=dict(self.slice,slice_id='NEXT',order=2,title='Dependent task',objective='objective of NEXT',expected_files=['docs/next.md'],depends_on=['S1'],depends_on_resolved=['S1'])
         self.plan=dict(version='v53',generated='2026-11-13',execution_policy={'packet_agreement':True},slices=[self.slice,self.next])
-        self.inputs.row.update(self.slice);self.inputs.plan['slices']=[self.inputs.row];self.inputs.base=self.base;self.inputs.save_plan()
+        from sup.tests import test_owner_ledger_chain as owner_fixture
+        from plan_owner import Owner,CHAIN
+        seed=owner_fixture.OwnerChain();seed.setUp()
+        self.plan['execution_policy'].update(seed.plan['execution_policy'])
+        self.inputs.row=self.slice;self.inputs.plan=self.plan;self.inputs.base=self.base;self.inputs.save_plan()
         self.inputs.files={name:(self.repo/name).read_text() for name in self.inputs.files}
-        self.args=self._scenario_api.SimpleNamespace(root=self._scenario_api.TREE,state=self.state,repo=self.repo,plan=self.inputs.root/'master-plan.json',
-            completions=self.tasks/'completions.tsv',evidence_dir=self.inputs.root/'agreement-inputs',agreements=p.agreements,ledger=self.tasks/'ledger',chain=self.tasks/'chain')
-        self.args.plan.write_text(self._scenario_api.json.dumps(self.plan));self.args.ledger.write_text('synthetic authority\n');self.args.chain.write_text('synthetic transport fixture\n')
+        self.args=self._scenario_api.SimpleNamespace(root=self._scenario_api.TREE,state=self.state,repo=self.repo,plan=self.inputs.root/self._scenario_api.sources.V53_FILE,
+            completions=self.inputs.root/'plan-completions.tsv',evidence_dir=self.inputs.root/'agreement-inputs',agreements=p.agreements,
+            ledger=self.inputs.root/'claude-ledger.md',chain=self.inputs.root/'owner-answers.chain.tsv')
+        self.args.ledger.write_text(seed.ledger+'\n'*16+self.inputs.approval+'\n')
+        rows=CHAIN.inventory(self.args.ledger.read_text(),self.plan);self.args.chain.write_text(CHAIN.encode(rows))
+        checkpoint=self.inputs.root/'owner-answers.chain.tsv.checkpoint.json'
+        CHAIN.record_checkpoint(checkpoint,rows[-1][3],'fixture:connected-current-owner')
+        self.args.completions.write_text('')
+        self.stack.enter_context(self._scenario_api.patch.dict(self._scenario_api.os.environ,{'OWNER_CHAIN_CHECKPOINT':str(checkpoint)}))
+        self.env['OWNER_CHAIN_CHECKPOINT']=str(checkpoint)
+        self.inputs.owner=Owner(self.plan,self.args.ledger.read_text,self.args.chain.read_text,state=self.state)
+        self._scenario_api.require(self.args.plan.read_bytes()==self.inputs.raw,'chooser and input root bytes differ')
+        self._scenario_api.require(self.inputs.digest in self.inputs.owner.block(self._scenario_api.ai.APPROVAL),'current owner does not bind shared root')
         self.penv=self._scenario_api.PN.Env(self.state,[],[],lambda n:False,lambda base:0 if base==self.base else None,
              lambda path:self.command(['bash',self._scenario_api.TREE/'sup/packet-hash.sh',path]).stdout.strip(),lambda sid,paths:(0,'RESULT: CLEAR (complete fixture census)'))
         self.penv.agreement=lambda s,packet,base:p.p.validate(p.agreements/s['slice_id'],s,packet)
@@ -47,4 +61,4 @@ if [ "$*" = "remote get-url origin" ]; then echo https://github.com/Khalid9814/b
 elif [ "${1:-}" = fetch ]; then exec /usr/bin/git -c "url.$FIXTURE_ORIGIN.insteadOf=https://github.com/Khalid9814/baloot-platform.git" "${original[@]}"
 else exec /usr/bin/git "${original[@]}"; fi
 ''');shim.chmod(0o755)
-        self.artifact(self.args.plan,self.repo/'AGENTS.md',self.root/'github.json')
+        self.artifact(self.args.plan,self.args.ledger,self.args.chain,checkpoint,self.repo/'AGENTS.md',self.root/'github.json')

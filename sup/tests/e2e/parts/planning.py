@@ -76,7 +76,7 @@ class PlanningMethods:
             for flag in ('plan-next','position','review','publish','comment','dry-run'):
                 arguments+=['--'+flag+'-command-json',self._scenario_api.json.dumps(['e2e-chooser' if flag=='plan-next' else 'e2e-'+flag])]
             output=self._scenario_api.io.StringIO()
-            with self._scenario_api.patch.object(self._scenario_api.sys,'argv',arguments),self._scenario_api.patch.object(cli,'Owner',return_value=self.inputs.owner),self._scenario_api.patch.object(cli,'run',external),self._scenario_api.patch.object(self._scenario_api.subprocess,'run',transport),self._scenario_api.redirect_stdout(output):
+            with self._scenario_api.patch.object(self._scenario_api.sys,'argv',arguments),self._scenario_api.patch.object(cli,'run',external),self._scenario_api.patch.object(self._scenario_api.subprocess,'run',transport),self._scenario_api.redirect_stdout(output):
                 self._scenario_api.require(cli.main()==1,'missing injected review failure')
                 output.seek(0);output.truncate()
                 self._scenario_api.require(cli.main()==0,output.getvalue())
@@ -89,7 +89,7 @@ class PlanningMethods:
             self.save_db(data)
             return 0
         self.stack.enter_context(self._scenario_api.patch.object(self._scenario_api.sources,'TASKS',self.inputs.root))
-        with self._scenario_api.patch('plan_overlays.load_effective',return_value=self.plan),self._scenario_api.patch('plan_owner.Owner',return_value=self.inputs.owner),self._scenario_api.patch.object(self._scenario_api.plan_remedy,'load_allowed',return_value=True),self._scenario_api.patch('agreement_producer_parts.remedy_pressure.recovery_capacity',return_value=True),self._scenario_api.patch.object(self._scenario_api.plan_remedy,'run_child',child):
+        with self._scenario_api.patch('plan_overlays.load_effective',return_value=self.plan),self._scenario_api.patch.object(self._scenario_api.plan_remedy,'load_allowed',return_value=True),self._scenario_api.patch('agreement_producer_parts.remedy_pressure.recovery_capacity',return_value=True),self._scenario_api.patch.object(self._scenario_api.plan_remedy,'run_child',child):
             self._scenario_api.require(self._scenario_api.plan_remedy.tick(self.chooser,self.args)==0,'remedy failed')
         self._scenario_api.require(self.out is not None,'remedy never reached debate')
         self._scenario_api.require(self._scenario_api.sources.acceptance_constraint() in self._scenario_api.json.loads(manifest.read_text())['scope_constraints'],'legacy policy not refreshed')

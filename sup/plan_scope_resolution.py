@@ -19,12 +19,18 @@ def concrete(paths):
 
 
 def validate_scope(plan,record,provider,by_id,seen):
-    proposal=record.get('proposal',{});payload=artifact(proposal,provider.read)
+    from scope_production.contract import record_artifact,validate_record
+    proposal=record.get('proposal',{});payload=record_artifact(provider,proposal)
     sid=payload.get('slice_id')
     if not isinstance(sid,str):raise ValueError('scope resolution needs a slice identity')
     s=by_id.get(sid)
     if not s or sid in seen:raise ValueError('scope resolution missing/duplicate slice')
     seen.add(sid)
+    if payload.get('kind')=='SCOPE_MEASUREMENT':
+        payload,metadata=validate_record(plan,s,record,provider)
+        if record.get('_scope_id',sid)!=sid:raise ValueError('scope measurement filename differs')
+        s['expected_files']=payload['expected_files'];s['scope_measurement']=metadata
+        return
     if (payload.get('kind')!='SCOPE_RESOLUTION' or payload.get('objective')!=s.get('objective') or
             not HEX64.fullmatch(plan.get('_source_sha256','')) or payload.get('source_sha256')!=plan['_source_sha256'] or
             not HEX40.fullmatch(payload.get('base','')) or not HEX64.fullmatch(payload.get('packet_sha256','')) or
@@ -43,14 +49,17 @@ def validate_scope(plan,record,provider,by_id,seen):
 def apply_scopes(plan,provider):
     result=copy.deepcopy(plan);seen=set();by_id={s['slice_id']:s for s in result['slices']}
     for record in getattr(provider,'scope_proposals',lambda:[])():
-        sid=record.get('_scope_id') if isinstance(record,dict) else None
+        from scope_production.overlays import record_id
+        sid=record_id(record,provider)
         try:
+            if not isinstance(record,dict):raise ValueError('scope wrapper must be an object')
             if record.get('_scope_error'):raise ValueError(record['_scope_error'])
             # Decode only for attributing an invalid record to its own slice.
             # The authoritative use below still requires the artifact hash/reviews.
             if sid is None:
                 import json
-                sid=json.loads(provider.read(record['proposal']['evidence_url'])).get('slice_id')
+                from scope_production.contract import record_artifact
+                sid=record_artifact(provider,record['proposal']).get('slice_id')
             validate_scope(plan,record,provider,by_id,seen)
         except (ValueError,KeyError,TypeError,OSError) as exc:
             problem='scope resolution unresolved: '+str(exc)

@@ -75,7 +75,8 @@ def example(provider,shape=0):
                    citations=[dict(path='docs/source.md',sha256=c.sha(provider.files['docs/source.md']),quote='detector-bound tests')])
               for i,entry in enumerate(c.open_entries(row))]
     exact=sorted(set(row['expected_files'])|{path for group in paths for path in group})
-    payload=dict(kind='SCOPE_MEASUREMENT',version=1,slice_id=row['slice_id'],objective=row['objective'],
+    from scope_production.source_context import digest
+    payload=dict(source_context_sha256=digest(plan,row),kind='SCOPE_MEASUREMENT',version=1,slice_id=row['slice_id'],objective=row['objective'],
                  source_sha256=plan['_source_sha256'],base=BASE,open_entries=c.open_entries(row),
                  original_expected_files=row['expected_files'],expected_files=exact,coverage=coverage,
                  new_paths=sorted(path for path in exact if path not in provider.files),owner_scope=None,

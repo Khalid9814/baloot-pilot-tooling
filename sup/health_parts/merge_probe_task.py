@@ -15,7 +15,7 @@ import time
 from types import SimpleNamespace
 import psutil
 from health_parts.merge_rollout_contract import digest,encoded,hex_value
-from health_parts.merge_probe_context import observe_source,regular
+from health_parts.merge_probe_context import observe_source,regular,verified_landing
 
 LIFETIME=300
 SEALS=fcntl.F_SEAL_SEAL|fcntl.F_SEAL_SHRINK|fcntl.F_SEAL_GROW|fcntl.F_SEAL_WRITE
@@ -23,7 +23,6 @@ SEALS=fcntl.F_SEAL_SEAL|fcntl.F_SEAL_SHRINK|fcntl.F_SEAL_GROW|fcntl.F_SEAL_WRITE
 
 def entry_context():
     """Trusted taskenv is read afresh; never obtain base from HEAD/previous/CLI."""
-    from landing import verify_active
     base=os.environ['TRUSTED_PR_BASE'];commit=os.environ['CANDIDATE_SHA']
     if not hex_value(base,40) or not hex_value(commit,40) or base==commit:
         raise ValueError('explicit task-specific trusted base and tooling candidate required')
@@ -35,7 +34,7 @@ def entry_context():
     if generation.parent.name=='generations':deployment=generation.parents[1]
     elif generation.name=='current':deployment=Path(os.environ['AP3_DEPLOYMENT'])
     else:raise ValueError('probe task entry is outside immutable generation custody')
-    current=verify_active(deployment,commit)
+    current=verified_landing(deployment,commit)
     if not os.path.samefile(module,current/'baloot-autopilot3/sup/health_parts/merge_probe_task.py'):
         raise ValueError('task producer differs from the current attested source')
     receipt=json.loads(regular(deployment/'receipts'/(current.name+'.json')))

@@ -16,6 +16,13 @@ samefile identity against the fully verified generation, not string identity or
 an asserted `reviewed` flag. There is no constructor that turns arbitrary JSON
 or a boolean into authority.
 
+The new verifier calls retain every full landing check and validate each recorded
+companion alias as a symlink to the exact mounted generation directory by samefile.
+The retained deployment and the launcher's pinned current mount have different
+path strings for the same objects. Alias checks are not skipped: missing,
+non-symlink or wrong-object aliases refuse, and receipt/current are checked again.
+The shared landing verifier and the launcher/mount policy remain unchanged.
+
 Required supervisor/CI task environment:
 
 - `CANDIDATE_SHA`: exact **tooling source commit**, never the product PR head.

@@ -63,8 +63,31 @@ def revalidate_records(rows, ids):
     return parsed
 
 
+def malformed_sid(tail,ids):
+    """Recover only two terminated CSV fields; never repair the rejected row."""
+    state='start';fields=0
+    for index,char in enumerate(tail):
+        if state=='quoted':
+            if char=='"':state='closed'
+            continue
+        if state=='closed' and char=='"':state='quoted';continue
+        if char=='\t':
+            fields+=1
+            if fields==2:
+                prefix=next(csv.reader(io.StringIO(tail[:index],newline=''),delimiter='\t',strict=True))
+                return prefix[1] if prefix[1] in ids else '?'
+            state='start';continue
+        if char in '\r\n' or state=='closed':break
+        state='quoted' if state=='start' and char=='"' else 'plain'
+    # Preserve the existing conservative association for an incomplete prefix.
+    # A proven CSV prefix above always wins over tabs inside a quoted row_id.
+    candidate=tail.splitlines()[0].split('\t') if tail else []
+    return candidate[1] if len(candidate)>1 and candidate[1] in ids else '?'
+
+
 def read_records(text,ids):
     rows=[];seen=set();latest={}
+    source_lines=io.StringIO(text,newline='').readlines()
     parsed=csv.reader(io.StringIO(text,newline=''),delimiter='\t',strict=True)
     def records():
         while True:
@@ -74,9 +97,8 @@ def read_records(text,ids):
             except csv.Error as error:
                 # strict csv may consume a quoted malformed tail. Recover only
                 # its identifier, never treat any of its fields as authority.
-                tail=text.splitlines()[start:]
-                candidate=tail[0].split('\t') if tail else []
-                sid=candidate[1] if len(candidate)>1 and candidate[1] in ids else '?'
+                tail=''.join(source_lines[start:])
+                sid=malformed_sid(tail,ids)
                 rows.append(dict(sid=sid,line=parsed.line_num,invalid='malformed TSV: '+str(error)))
                 return
     for line,cols in enumerate(records(),1):

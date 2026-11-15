@@ -80,6 +80,39 @@ class OverlayRecordRevalidation(unittest.TestCase):
             self.assertIn('malformed TSV',parsed[-1]['invalid']);self.assertEqual(parsed[-1]['sid'],'S1')
         self.assertNotIn('CHILD',{s['slice_id'] for s in self.effective(f)['slices']})
 
+    def test_malformed_tail_with_quoted_sid_invalidates_prior_pass(self):
+        f=self.fixture()
+        self.path(f).write_text(self.path(f).read_text()+'bad\t"S1"\t"unclosed')
+        parsed=read_records(self.path(f).read_text(),{'S1'})
+        self.assertEqual(parsed[-1]['sid'],'S1')
+        self.assertIn('malformed TSV',parsed[-1]['invalid'])
+        self.assertTrue(parsed[0]['invalid'])
+        self.assertNotIn('CHILD',{s['slice_id'] for s in self.effective(f)['slices']})
+
+    def test_malformed_tail_parses_quoted_multiline_row_id_before_sid(self):
+        f=self.fixture()
+        for row_id in ('"row\tOTHER"','"row\nOTHER"','"row\r\nOTHER"','"row""quoted\tOTHER"'):
+            with self.subTest(row_id=row_id):
+                text=self.path(f).read_text()+row_id+'\t"S1"\t"unclosed'
+                parsed=read_records(text,{'S1','OTHER'})
+                self.assertEqual(parsed[-1]['sid'],'S1')
+                self.assertIn('malformed TSV',parsed[-1]['invalid'])
+                self.assertTrue(parsed[0]['invalid'])
+                self.assertTrue(revalidate_records(parsed,{'S1','OTHER','CHILD'})[0]['invalid'])
+
+    def test_valid_prefix_never_takes_sid_from_inside_quoted_row_id(self):
+        f=self.fixture()
+        for target,known in (('S2',{'S1','S2'}),('UNKNOWN',{'S1'})):
+            with self.subTest(target=target):
+                text=self.path(f).read_text()+'"row\tS1\tinside\nrow"\t"'+target+'"\t"unclosed'
+                parsed=read_records(text,known)
+                self.assertEqual(parsed[-1]['sid'],target if target in known else '?')
+                self.assertIn('malformed TSV',parsed[-1]['invalid'])
+                self.assertIsNone(parsed[0]['invalid'])
+                reparsed=revalidate_records(parsed,known|{'UNKNOWN'})
+                self.assertEqual(reparsed[-1]['sid'],target)
+                self.assertIsNone(reparsed[0]['invalid'])
+
     def test_only_unknown_identity_clears_when_real_parent_materializes(self):
         f=self.fixture();self.nested(f)
         parsed=read_records(self.path(f).read_text(),{'S1'})

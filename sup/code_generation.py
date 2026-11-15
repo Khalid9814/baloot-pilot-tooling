@@ -211,6 +211,17 @@ def _pinned_row(root,row,*,require_v2_only=False):
     return verify_generation(root,Path(row['path']),row['generation'],row['commit'],row.get('manifest_sha256'),require_v2_binding=True,require_v2_only=require_v2_only)
 
 
+def worker_launch_environment(root):
+    """Select code dependencies only after rederiving the complete generation."""
+    generation=pinned(root).resolve(strict=True)
+    tools=generation/'codex-tasks';devtools=tools/'devtools'
+    for path in (tools,devtools):
+        if not path.is_dir():raise ValueError('selected worker generation lacks tools directory: '+str(path))
+        try:path.resolve(strict=True).relative_to(generation.resolve(strict=True))
+        except ValueError:raise ValueError('selected worker tools escape the verified generation') from None
+    return generation,dict(PILOT_TEST_TOOLS_ROOT=str(tools),CODEX_TASKS_DEVTOOLS=str(devtools))
+
+
 def source_payload(root, *, commit=None, readonly=False, pilot=None, tasks=None, qualified=False):
     """Same source inventory as the wire packer; no state, locks or runtime files."""
     import stat,subprocess
@@ -290,7 +301,7 @@ if __name__=='__main__':
     if sys.argv[1]=='--source':
         print(json.dumps(source_generation(sys.argv[2])));sys.exit(0)
     root=Path(sys.argv[1]);entry=sys.argv[2]
-    generation=pinned(root)
+    generation,code_environment=worker_launch_environment(root)
     candidate=generation/'baloot-autopilot3'/entry
     record=json.loads((generation/'generation.json').read_bytes())
     sources=record.get('source',record.get('files',{}))
@@ -298,6 +309,7 @@ if __name__=='__main__':
     if (entry.startswith('/') or '..' in Path(entry).parts or not candidate.is_file() or
             'baloot-autopilot3/'+entry not in sources):raise ValueError('invalid worker generation entry')
     interpreter=sys.executable if entry.endswith('.py') else '/bin/bash'
+    os.environ.update(code_environment)
     os.environ['PYTHONDONTWRITEBYTECODE']='1'
     os.environ['PYTHONPYCACHEPREFIX']='/dev/null'
     options=['-B','-X','pycache_prefix=/dev/null'] if entry.endswith('.py') else []

@@ -21,6 +21,8 @@ def measurement(plan,slice_,payload,provider):
     for path,document in documents.items():
         raw=source(provider,base,path,tree)
         if document!=dict(sha256=sha(raw),text=raw.decode()):raise ValueError('scope proof source bytes differ')
+    if any(citation['path'] not in documents for row in payload['coverage'] for citation in row['citations']):
+        raise ValueError('scope coverage citation absent from proven measurement sources')
     from .provenance import snapshot
     if request.get('primary_sources')!=snapshot(slice_,provider,base):raise ValueError('scope proof primary sources differ')
     if payload['measurement_agent']!=measured['identity'] or any(payload.get(k)!=measured['answer'].get(k)

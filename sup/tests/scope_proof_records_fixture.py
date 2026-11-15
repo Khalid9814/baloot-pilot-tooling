@@ -59,13 +59,14 @@ def proven(provider,stage,subject,answer,**kwargs):
     return reference,reply
 
 
-def record(provider,*,shape=0,measurement_identity=None,review_identity=None):
+def record(provider,*,shape=0,measurement_identity=None,review_identity=None,documents=None):
     plan,row,payload=example(provider,shape)
     primary=provenance.snapshot(row,provider,BASE)
     request=dict(**{key:payload[key] for key in ('slice_id','objective','source_sha256','base',
                  'original_expected_files','open_entries','owner_scope')},primary_sources=primary,
                  inventory={p:r for p,r in c.inventory(provider,BASE).items() if r['kind']=='blob' and r['mode'] in ('100644','100755')})
-    documents={'docs/source.md':dict(sha256=c.sha(provider.files['docs/source.md']),text=provider.files['docs/source.md'].decode())}
+    if documents is None:
+        documents={'docs/source.md':dict(sha256=c.sha(provider.files['docs/source.md']),text=provider.files['docs/source.md'].decode())}
     discovery,d=proven(provider,'discover',request,dict(inspect=list(documents)))
     measured,m=proven(provider,'measure',dict(request,sources=documents),
                      {key:payload[key] for key in ('expected_files','coverage','new_paths')},

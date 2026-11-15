@@ -1,7 +1,7 @@
 {
   "parent_commit": "dc2dc5c00ab89a430df25786a541e8e69327b10c",
   "parent_sha256": "e336dd6c7beeb2c9668c70c9a44c2a6d24b0a84b35673bcca3f2e7bf10e8dc8c",
-  "entry_sha256": "268e6480215e84c400f66ad4df0de778e5d4eddb3e4d0b7e76c99d882dc13f38",
+  "entry_sha256": "09f351145f8757a1634be636cb1ceda94770e722793bd5ec684faf539b5ef820",
   "functions": [
     {
       "name": "recovery_start_marker",
@@ -187,7 +187,9 @@
       "original_sha256": "763ee096c0d685b2381cad660723d0770835c666cfe73203fe508aa24d9e30da",
       "header": "def results_alerts(tasks_dir, marker):\n",
       "body_sha256": "627d44516a6bfd542a96024f6095ca73e7597201ff36f060d9ff33722f229c61",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='tasks_dir'), arg(arg='marker')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='tasks_dir'), arg(arg='marker')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+      "behavior_body_sha256": "27cfb9e72c06cbb7bb0bab50a04f33d71acddedcd70d52405c4760315d254d92",
+      "behavior_reason": "A5-18: consume explicit registered current report revisions with individual read/ack receipts; absent/lost/invalid registry is visible, legacy global marker grants no acknowledgement; original body hash retained."
     },
     {
       "name": "nochange_alerts",
@@ -214,5 +216,10 @@
       "signature": "arguments(posonlyargs=[], args=[arg(arg='deployment'), arg(arg='tooling'), arg(arg='live')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None), Constant(value=None), Constant(value=None)])"
     }
   ],
-  "entry_adaptation": "Initialize sibling import path before domain imports, preserving standalone dynamic-loader support."
+  "entry_adaptation": "Initialize sibling import path before domain imports, preserving standalone dynamic-loader support.",
+  "submitted_reports_revision": {
+    "before_entry_sha256": "268e6480215e84c400f66ad4df0de778e5d4eddb3e4d0b7e76c99d882dc13f38",
+    "after_entry_sha256": "09f351145f8757a1634be636cb1ceda94770e722793bd5ec684faf539b5ef820",
+    "reason": "A5-18: explicit submit/read/individual-ack operations on the existing health entry; no recursive report discovery or global timestamp acknowledgement. Original extraction proof retained."
+  }
 }

@@ -94,7 +94,9 @@ def snapshot(slice_, provider, base):
     fields=source_fields(slice_)
     documents, total = {}, 0
     for url in references(slice_):
-        raw = provider.read(url)
+        from .git_reads import github_blob
+        raw = github_blob(provider,url,min(MAX_SOURCE_BYTES,MAX_TOTAL_BYTES-total))
+        if raw is None:raw = provider.read(url)
         if not isinstance(raw, bytes) or not raw or len(raw) > MAX_SOURCE_BYTES:
             raise ValueError('required scope source is absent or exceeds bounded source budget: '+url)
         pin=declared_pin(fields,{url})
@@ -130,7 +132,7 @@ def snapshot(slice_, provider, base):
             reference = f'https://github.com/{REPO}/blob/{base}/{path}'
             pin=declared_pin(fields,{reference,'repo:'+path,path})
             if tree is None: tree = inventory(provider, base)
-            raw = source(provider, base, path, tree)
+            raw = source(provider, base, path, tree,remaining=MAX_TOTAL_BYTES-total)
             if pin is not None:verified(raw,pin)
         if not raw or len(raw) > MAX_SOURCE_BYTES:
             raise ValueError('required scope file citation is empty or exceeds bounded source budget')

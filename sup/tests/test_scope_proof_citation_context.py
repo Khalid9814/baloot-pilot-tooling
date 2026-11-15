@@ -13,6 +13,8 @@ from sup.tests.scope_proof_records_fixture import record,proven
 
 class ScopeProofCitationContext(unittest.TestCase):
     def setUp(self):
+        from sup.tests.scope_git_test_support import install
+        install(self)
         temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup)
         self.p=Provider(Path(temporary.name))
 

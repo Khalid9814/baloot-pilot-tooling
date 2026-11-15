@@ -55,7 +55,8 @@ def record_artifact(provider, ref):
 
 def inventory(provider, base):
     if not isinstance(base, str) or not HEX40.fullmatch(base): raise ValueError('scope base must be exact commit')
-    result = provider.git('ls-tree', '-rz', '--full-tree', base)
+    from .git_reads import query,TREE_BYTES
+    result = query(provider,('ls-tree', '-rz', '--full-tree', base),TREE_BYTES)
     if result.returncode or len(result.stdout.encode()) > 8 * 1024 * 1024:
         raise ValueError('scope tree unavailable or exceeds bounded inventory')
     paths = {}
@@ -69,21 +70,14 @@ def inventory(provider, base):
     return paths
 
 
-def source(provider, base, path, tree):
+def source(provider, base, path, tree, *, remaining=None):
     from plan_scope_resolution import concrete
     item = tree.get(path)
     if not concrete([path]) or not item or item['kind'] != 'blob' or item['mode'] not in ('100644', '100755'):
         raise ValueError('scope citation must name a regular blob at the measured base')
-    result = provider.git('show', base+':'+path)
-    if result.returncode: raise ValueError('scope citation missing at measured base')
-    raw = result.stdout.encode('utf-8')
-    if not raw or len(raw) > MAX_SOURCE_BYTES or b'\0' in raw:
-        raise ValueError('scope citation must be bounded nonempty UTF-8 text')
-    # Provider.git returns text. Refuse any newline/encoding normalization rather
-    # than claiming normalized text is the exact bytes of a cited Git blob.
-    blob = hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()
-    if blob != item['blob']: raise ValueError('scope citation text differs from exact Git blob bytes')
-    return raw
+    from .git_reads import blob
+    limit=MAX_SOURCE_BYTES if remaining is None else min(MAX_SOURCE_BYTES,remaining)
+    return blob(provider,base,path,limit,oid=item['blob'])
 
 
 def verify_payload(plan, slice_, payload, provider):
@@ -135,7 +129,9 @@ def verify_payload(plan, slice_, payload, provider):
             if not isinstance(citation, dict) or set(citation) != {'path', 'sha256', 'quote'}:
                 raise ValueError('scope citation requires path/hash/exact quote')
             path = citation['path']
-            if path not in cache: cache[path] = source(provider, base, path, tree)
+            if path not in cache:
+                if len(cache)>=60:raise ValueError('scope sources exceed bounded budget')
+                cache[path] = source(provider, base, path, tree,remaining=MAX_TOTAL_BYTES-sum(map(len,cache.values())))
             if len(cache) > 60 or sum(map(len, cache.values())) > MAX_TOTAL_BYTES: raise ValueError('scope sources exceed bounded budget')
             quote = citation['quote']
             if (citation['sha256'] != sha(cache[path]) or not isinstance(quote, str) or not quote.strip() or

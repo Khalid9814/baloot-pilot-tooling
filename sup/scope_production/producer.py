@@ -16,8 +16,10 @@ from .proof_policy import negative_review
 
 def install(plan, slice_, record, provider, replace_digest=None):
     """Validate both reviews before replacing the sole effective per-slice record."""
-    from .authority import source,unchanged
-    current,expected=source(plan,slice_,provider,record_artifact(provider,record['proposal'])['base'])
+    from .authority import source,unchanged,current_base
+    base=record_artifact(provider,record['proposal'])['base']
+    current_base(provider,base)
+    current,expected=source(plan,slice_,provider,base)
     if expected!=replace_digest:raise ValueError('scope replacement identity changed before install')
     validate_record(plan, slice_, record, current)
     directory = regular_directory(Path(provider.state)/'plan-scopes')
@@ -27,7 +29,7 @@ def install(plan, slice_, record, provider, replace_digest=None):
     if lockpath.is_symlink(): raise ValueError('symlinked scope install mutex')
     with lockpath.open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        with unchanged(provider):
+        with unchanged(provider,base=base):
             current,expected=source(plan,slice_,provider,record_artifact(provider,record['proposal'])['base'])
             if expected!=replace_digest:raise ValueError('scope replacement identity changed inside install lock')
             payload,_=validate_record(plan,slice_,record,current)
@@ -94,7 +96,7 @@ def produce(plan, slice_, provider, base, invoke, *, retry=False):
             old = existing.read_bytes(); previous = sha(old)
             if previous!=replacement:raise ValueError('verified previous scope record changed before renewal')
             try:
-                with unchanged(provider):
+                with unchanged(provider,base=base):
                     payload, metadata = validate_record(plan, slice_, json.loads(old), provider)
                     current,expected=current_source(plan,slice_,provider,base)
                     if expected!=previous:raise ValueError('scope replacement identity changed during resume verification')
@@ -107,7 +109,10 @@ def produce(plan, slice_, provider, base, invoke, *, retry=False):
         discovered = phase(directory, 'discover', 'Codex', request, invoke, lock.fileno())
         inspect = discovered['answer'].get('inspect')
         if not concrete(inspect) or len(inspect) > 60: raise ValueError('scope discovery requires 1..60 exact repository sources')
-        sources = {p:source(provider, base, p, tree) for p in inspect}
+        sources = {}
+        for path in inspect:
+            remaining=MAX_TOTAL_BYTES-sum(map(len,sources.values()))
+            sources[path]=source(provider,base,path,tree,remaining=remaining)
         if sum(map(len, sources.values())) > MAX_TOTAL_BYTES: raise ValueError('scope inspection exceeds source byte budget')
         documents = {p:dict(sha256=sha(raw), text=raw.decode()) for p,raw in sources.items()}
         measured = phase(directory, 'measure', 'Codex', dict(request, sources=documents), invoke, lock.fileno())
@@ -148,7 +153,7 @@ def produce(plan, slice_, provider, base, invoke, *, retry=False):
                 raise SemanticRefusal('scope semantic review refusal retained: '+reviews[-1]['evidence_url'],reviews[-1])
         record = dict(proposal=proposal, reviews=reviews)
         pending=install(plan, slice_, record, provider, previous)
-        with unchanged(provider):
+        with unchanged(provider,base=base):
             payload, metadata = validate_record(plan, slice_, record, provider)
             current,expected=current_source(plan,slice_,provider,base)
             if expected!=(previous if pending else sha(encoded(record))):raise ValueError('scope record changed during final verification')

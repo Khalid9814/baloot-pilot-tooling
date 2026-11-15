@@ -19,7 +19,7 @@ class PartitionReconciliation(AuthorityFixture):
         if nested:self.subdivision(child,'LEAF',1.0012,84);plan=self.plan();p=self.provider(plan)
         oldfiles={str(x):x.read_bytes() for x in (self.state/'plan-splits').glob('*.json')}
         path=self.state/'plan-scopes/CHILD.json';old=path.read_bytes()
-        base='c'*40;self.bases.add(base)
+        base='c'*40;self.bases.add(base);self.f.base=base
         source,_,_,_=measurement_source(p,'CHILD',base)
         outcome=produce(plan,source,p,base,FixtureEffects(p,self.model))
         self.assertEqual(outcome['status'],'pending-partition');self.assertEqual(path.read_bytes(),old)

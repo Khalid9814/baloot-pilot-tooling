@@ -8,6 +8,10 @@ from sup.tests.scope_proof_records_fixture import record
 
 
 class ScopeProofIndependence(unittest.TestCase):
+    def setUp(self):
+        from sup.tests.scope_git_test_support import install
+        install(self)
+
     def fixture(self):
         temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup)
         return Provider(Path(temp.name))

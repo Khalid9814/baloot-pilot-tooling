@@ -94,6 +94,16 @@ class Protocol(unittest.TestCase):
                 else:
                     self.assertIn(f.child.call_args.args[0][1],
                                   [str(f.a.root/'sup/packet-dryrun.sh'), str(f.a.root/'sup/agreement-producer.py')])
+        # Exercise the newly declared source request through the actual chooser
+        # and reserved remedy while retaining all prior protocol assertions.
+        from sup.tests.test_scope_request_pipeline import ScopeRequestPipeline
+        scoped=ScopeRequestPipeline();scoped.setUp();self.addCleanup(scoped.doCleanups)
+        scoped.packet.write_bytes(b'partial original retained')
+        report=scoped.choose();request=report['packet_requests'][0]['request']
+        self.assertEqual(request,'SCOPE_MEASUREMENT');emitted.add(request)
+        rc,child=scoped.tick(report);self.assertEqual(rc,1);child.assert_called_once()
+        self.assertEqual(child.call_args.args[0][1],str(scoped.a.root/'sup/plan-scope.py'))
+        self.assertEqual(scoped.packet.read_bytes(),b'partial original retained')
         self.assertEqual(emitted, set(R.REQUEST_STATES))
         # The chooser cannot create an undeclared state or bypass the algebra.
         self.assertIs(PN.packet_request, R.packet_request)

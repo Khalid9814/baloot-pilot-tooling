@@ -119,3 +119,31 @@ attempt/backoff budget, with complete-proof recovery first. Actual parents/tree
 were verified at c7ac17afd8988d2a9cb990f771d7fd7d27ec7575.
 See sup/ci/repair12/pr-71.json; current-source authority and final typed
 request/remedy/CLI/consumer wiring still require separate qualification.
+
+The connected closure implementation now joins the current canonical authority
+and partition reconciliation with typed Scope chooser/remedy/CLI dispatch and the
+existing agreement flow. Empty and partial/open scope enter discovery, complete
+source-backed measurement and dual independent review before packet preparation.
+Approved root/MINI/amendment/pure-child inputs still reconstruct from the original
+adopted source; effective JSON and packet contents grant no new authority.
+
+A pending partition replacement retains its complete new proof while keeping the
+old active wrapper. It returns a separately verified supervisor wait, with no new
+model attempts while waiting. The explicit reconciliation CLI consumes real
+supervisor replacement references through the existing nested full verifier;
+after activation the new child proceeds through bootstrap/refresh, debate,
+packet checks, actual Completion.generated and sealed Replay. The hosted tests
+connect those stages and retain the three original LR125-C2/V14 source shapes.
+
+Final effect admission rechecks the lease, governor and current product base.
+A proven pre-invoke pressure wait retains an immutable observation and releases
+only its own unused phase reservation. Prior unknown calls and all generation
+budgets remain intact; a backend/timeout failure cannot claim that free wait.
+Current product base is also checked before active atomic publication. It is
+separate from the trusted task/CI base used to qualify this tooling.
+
+These are implementation and hosted-test assertions, not a completed merge or
+qualification claim. A1-04/A1-18 and Issue2 closure require the final connected
+head's clean official Codex review and successful full hosted evidence. Historical
+runs above do not qualify new source. Real landing/sync acceptance remains a
+separate operational action; this change does not run or deploy the pilot.

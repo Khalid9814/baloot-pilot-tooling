@@ -49,22 +49,23 @@ def contained(path, root):
 
 
 def git_config_snapshot(cwd):
+    from git_worktree_guard import read_metadata, REF_BYTES
     dotgit = Path(cwd) / '.git'
     if dotgit.is_file() and not dotgit.is_symlink():
-        value = dotgit.read_text().strip()
+        value = read_metadata(dotgit, REF_BYTES).decode().strip()
         if not value.startswith('gitdir: '):
             raise ValueError('invalid gitdir pointer')
         dotgit = (dotgit.parent / value[8:]).resolve()
     roots = [dotgit]
     common = dotgit / 'commondir'
     if common.is_file():
-        roots.append((dotgit / common.read_text().strip()).resolve())
+        roots.append((dotgit / read_metadata(common, REF_BYTES).decode().strip()).resolve())
     result = {}
     for root in roots:
         for name in ('config', 'config.worktree'):
             path = root / name
             if path.is_symlink(): raise ValueError('Git config may not be a symlink')
-            result[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
+            result[str(path)] = hashlib.sha256(read_metadata(path)).hexdigest() if path.exists() else None
     return result
 
 

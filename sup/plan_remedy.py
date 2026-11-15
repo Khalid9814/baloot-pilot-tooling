@@ -55,6 +55,7 @@ class RequestState:
 # The chooser constructs requests through packet_request; the remedy dispatches
 # this same algebra. Every transition has an explicit supervisor recovery exit.
 REQUEST_STATES = {
+    'SCOPE_MEASUREMENT': RequestState('SCOPE_MEASUREMENT', 'Measure only the current verified source-plan open scope with current Owner constraints and independent proofs; retain packet bytes and rerun chooser.'),
     'MATERIALIZE': RequestState(None, 'Retain the exact plan-referenced original candidate and source proof at the bound packet path; rerun chooser, then obtain agreement.'),
     'REMEASURE': RequestState(None, 'Measure scope at current origin/main; obtain reviewed scope resolution and any required owner authority, then renew agreement and dry-run.'),
     'PLAN_FIX': RequestState(None, 'Install an authorized reviewed effective-plan correction for the bound slice; keep adopted plan bytes immutable, then rerun chooser.'),
@@ -350,6 +351,9 @@ def tick(report, a):
                 supervisor_wait(a.state, s, request)
                 log(a.root, sid, remedy+' WAITING_SUPERVISOR plan-remedy-waits/'+sid+'.json')
                 continue
+            if spec.transition == 'SCOPE_MEASUREMENT':
+                from scope_production.requests import dispatch
+                return dispatch(request, s, a, fd, run_child, log, load_allowed, plan=plan)
             writing = remedy == 'WRITE'
             if remedy == 'AMEND':
                 if not eligible(request, s, a.state):
@@ -560,17 +564,8 @@ def tick(report, a):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--report', type=Path, required=True)
-    p.add_argument('--selection')
-    p.add_argument('--chooser-rc', type=int)
-    defaults = dict(root=ROOT, state=ROOT/'baloot-state', plan=TASKS/'master-plan.json',
-                    repo=Path('/home/khalid/work/baloot-platform'), completions=TASKS/'plan-completions.tsv',
-                    agreements=TASKS/'packet-agreements', evidence_dir=TASKS/'agreement-inputs',
-                    ledger=TASKS/'claude-ledger.md', chain=TASKS/'owner-answers.chain.tsv')
-    for key, default in defaults.items():
-        p.add_argument('--'+key.replace('_', '-'), type=Path, default=default)
-    a = p.parse_args(argv)
+    from scope_production.configuration import remedy_arguments
+    a = remedy_arguments(argv, ROOT, TASKS, __doc__)
     report = {}
     def interrupted(signum, frame):
         raise InterruptedError('signal '+str(signum))

@@ -132,6 +132,8 @@ def main():
     p.add_argument('--claude-model', default='sonnet')
     p.add_argument('--retry', action='store_true', help='retry failed/escalated attempt; retained consensus resumes without new positions')
     p.add_argument('--config', type=Path, default=TASKS/'agree/producer-config.json')
+    p.add_argument('--scope-config', type=Path)
+    p.add_argument('--scope-proof-catalog', type=Path)
     for key in ('position', 'review', 'publish', 'comment', 'dry-run', 'plan-next'):
         p.add_argument('--'+key+'-command-json')
     a = p.parse_args()

@@ -132,6 +132,14 @@ def evaluate(_module_context, /, plan, records, env, max_reasons, agreement_repo
             path = env.state / src[len('baloot-state/'):]
         else:
             path = env.state / 'plan-packets' / f'{sid}.md'
+        from scope_production.contract import required as scope_required
+        if scope_required(s) or s.get('scope_measurement'):
+            from scope_production.requests import pending
+            try:
+                measurement=pending(s,completion.provider if completion else None,env.state)
+            except (OSError,ValueError,KeyError,TypeError) as error:
+                return None,_module_context['packet_request'](request='PLAN_FIX',packet=str(path),why=str(error))
+            if measurement:return None,_module_context['packet_request'](**measurement)
         if not path.is_file():
             return None, _module_context['packet_request'](request='WRITE' if ps == 'TO_WRITE' else 'MATERIALIZE', packet=str(path),
                               why=('no packet file; run AGREEMENT (refresh agreement_inputs, then Claude–Codex debate; '

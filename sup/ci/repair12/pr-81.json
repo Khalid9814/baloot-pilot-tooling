@@ -1,0 +1,106 @@
+{
+  "schema": "pilot-repair12-delivery-v1",
+  "repository": "Khalid9814/baloot-pilot-tooling",
+  "issue": 10,
+  "pr": 81,
+  "source_coverage": [
+    "A2-21"
+  ],
+  "coverage_status": "A2-21 source-complete after exact-head Codex and full hosted qualification; Issue10 remains open for its other requirements; no live-state import/deployment",
+  "head": "63b9abe5b4f13290222ddba90a4595c4e31a3b27",
+  "merge": "269a8db3e954f8659f10302c8b3c17c00c16e774",
+  "ci": {
+    "run": 43714492442,
+    "attempt": 1,
+    "job": 132813044551,
+    "status": "completed",
+    "conclusion": "success",
+    "all_steps_succeeded": true
+  },
+  "artifact": {
+    "id": 14162037800,
+    "digest": "sha256:86f209e2789cb09867aaa4a9cae702c100b0853cf1fea64d88327cf256ddf860",
+    "downloaded_zip_digest_verified": true
+  },
+  "identity": {
+    "candidate_sha": "63b9abe5b4f13290222ddba90a4595c4e31a3b27",
+    "checkout_sha": "63b9abe5b4f13290222ddba90a4595c4e31a3b27",
+    "trusted_base": "5c125653c8a09165d0f07abb2f1dda9d8770846d",
+    "event": "pull_request",
+    "event_sha": "b0a28d49c9307af4c2b51953cd46e7287b3d61e6",
+    "run_id": "43714492442",
+    "run_attempt": "1"
+  },
+  "results": {
+    "tests": {
+      "count": 3386,
+      "seconds": 665.018,
+      "pr81_methods_verified": 24,
+      "original_journal_methods": 11,
+      "new_run_alias_methods": 10,
+      "new_retirement_methods": 3,
+      "retirement_nonroot_via_required_setup_assertion": true,
+      "integrated_pr78_credentials_methods_verified": 7
+    },
+    "selftest": {
+      "passed": 20,
+      "failed": 0
+    },
+    "e2e": {
+      "candidate": "/home/runner/work/_temp/pilot-qualification/generation/baloot-autopilot3",
+      "seconds": 33.5822338989999,
+      "seams": 26,
+      "statuses": [
+        "PASS"
+      ],
+      "handoff_hashes_verified": 85
+    },
+    "provisioning_completed": true
+  },
+  "codex": {
+    "commit_sha": "63b9abe5b4f13290222ddba90a4595c4e31a3b27",
+    "has_any_findings": false,
+    "has_unresolved_findings": false,
+    "status": "completed",
+    "summary_id": 6893428203,
+    "bot_user_id": 199175422
+  },
+  "resolved_thread_ids": [
+    "PRRT_kwDOVtjklM63o3no",
+    "PRRT_kwDOVtjklM63o_mH",
+    "PRRT_kwDOVtjklM63pai7"
+  ],
+  "unresolved_thread_ids": [],
+  "integration": {
+    "candidate_sha": "63b9abe5b4f13290222ddba90a4595c4e31a3b27",
+    "ci_trusted_base": "5c125653c8a09165d0f07abb2f1dda9d8770846d",
+    "premerge_main": "5c125653c8a09165d0f07abb2f1dda9d8770846d",
+    "trees": {
+      "trusted_base": "32ef0ddff7bf52dda992407e2482a3d484e6b5d8",
+      "main": "32ef0ddff7bf52dda992407e2482a3d484e6b5d8",
+      "candidate": "8f12cf608b8a8811dbf46aeee1252222edd13d83"
+    },
+    "merge_result_tree": "8f12cf608b8a8811dbf46aeee1252222edd13d83",
+    "base_is_ancestor": true,
+    "merge_conflicts": false,
+    "merge_sha": "269a8db3e954f8659f10302c8b3c17c00c16e774",
+    "actual_merge_tree_verified": true
+  },
+  "sources": {
+    "pr": "https://github.com/Khalid9814/baloot-pilot-tooling/pull/81",
+    "run": "https://github.com/Khalid9814/baloot-pilot-tooling/actions/runs/43714492442",
+    "review_summary": "https://github.com/Khalid9814/baloot-pilot-tooling/pull/81#issuecomment-6893428203",
+    "gate_comment": "https://github.com/Khalid9814/baloot-pilot-tooling/pull/81#issuecomment-6894575728"
+  },
+  "receipt_sha256": {
+    "qualification": "63dad8a6e4c4d83ab4ec1d87e7362d8a211a1198660b347eece3f56a09c202fe",
+    "integration": "dc41171a7814a24edb0dd98de2cee53ebb3321aa454392b8869dd4f90dc8b3e6",
+    "premerge_gate": "51d2a93fdeedd1e96d5a3742ba3638c8b1a92dc3ecf644d7dbf6effe5fbadd9d"
+  },
+  "limits": [
+    "GitHub-hosted source qualification; no live deployment/sync/model/probe/activation/audit13 acceptance claim.",
+    "Owner manual gates; main observed unprotected/no rulesets; no atomic main lock.",
+    "Superseded or failed heads are historical only; qualification never transfers to another head.",
+    "Frozen qualification receipt predates historical thread resolution; the fresh merge gate proves closure."
+  ]
+}

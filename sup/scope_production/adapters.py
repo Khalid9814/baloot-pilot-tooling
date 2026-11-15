@@ -11,6 +11,12 @@ class NotStarted(ValueError):
     """Raised only by supervisor checks before invoking any launch effect."""
 
 
+class AdmissionWait(ValueError):
+    """Code-owned pre-invoke guard result; never constructed from model JSON."""
+    def __init__(self,error):
+        super().__init__(str(error));self.cause=error.cause;self.next_due=error.next_due
+
+
 class Models:
     def __init__(self, *, state, provider, codex_model='gpt-6-luna', claude_model='sonnet', proof_catalog=None, reservation_fd=None, admission_root=None, allow_new=True):
         self.state=Path(state);self.provider=provider;self.reservation_fd=reservation_fd;self.allow_new=allow_new
@@ -26,8 +32,10 @@ class Models:
             self.catalog=[consume(provider,ref) for ref in value['proofs']]
 
     def prepare(self,agent,stage,subject):
-        from .authority import phase
+        from .authority import phase,current_base
         phase(self.provider,stage,subject)
+        source=subject['proposal'] if stage.startswith('review-') else subject
+        current_base(self.provider,source['base'])
         if self.catalog is not None:
             matches=[r for r in self.catalog if r['envelope']['request']==subject and r['envelope']['agent']==agent and
                      r['envelope']['model']==self.models[agent] and r['envelope']['stage']==stage]
@@ -62,22 +70,39 @@ class Models:
         return result
 
     def execute(self,raw,lock_fd):
-        from .authority import phase
+        from .authority import phase,current_base
         value=json.loads(raw);phase(self.provider,value['stage'],value['request'])
+        current_base(self.provider,value['base'])
         if self.catalog is not None:
             matches=[r for r in self.catalog if encoded(r['envelope'])==raw]
             if len(matches)!=1:raise ValueError('scope replay proof absent; no model fallback')
             return self.consume(matches[0]['proof'],raw)
+        # Authority/proof reads above can outlive the governor observation from
+        # prepare. Re-admit immediately before the sole external launch seam.
+        from .admission import capacity,lease
+        if self.reservation_fd is None:raise NotStarted('owned remedy reservation unavailable before launch')
+        source=value['request']['proposal'] if value['stage'].startswith('review-') else value['request']
+        from .phases import Deferred
+        try:
+            with lease(self.state,source['slice_id'],self.reservation_fd):
+                capacity(self.admission_root,self.state,source['slice_id'])
+                current_base(self.provider,value['base'])
+        except Deferred as error:
+            # This branch is lexically before invoke. An exception from invoke
+            # or proof capture/consumption cannot manufacture a free wait.
+            raise AdmissionWait(error) from error
+        # lease leaves an inherited parent's open description locked on exit.
         reply=scope_runner.invoke(raw,state=self.state,base=value['base'],agent=value['agent'],
-                                  model=value['model'],lock_fds=(lock_fd,)+(() if self.reservation_fd is None else (self.reservation_fd,)))
+                                  model=value['model'],lock_fds=(lock_fd,self.reservation_fd))
         evidence=self.state/'isolation'/reply['isolation']['run_id']
         ref=capture(self.state,evidence,raw)
         return dict(self.consume(ref,raw),diagnostic_archive=reply.get('attempt'))
 
     def recover(self,raw):
         """No filesystem proof substitutes for full verification of the exact nonce."""
-        from .authority import phase
+        from .authority import phase,current_base
         value=json.loads(raw);phase(self.provider,value['stage'],value['request'])
+        current_base(self.provider,value['base'])
         matches=[]; directory=self.state/'isolation'
         if directory.is_symlink():raise ValueError('symlinked isolation evidence root')
         for evidence in sorted(directory.glob('*')):

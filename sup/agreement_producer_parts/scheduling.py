@@ -38,7 +38,7 @@ def scheduled(args, root):
     # at most one remedy and owns the host/load/reservation/input/retry policy.
     window=sorted(report.get('ready',[])+report.get('packet_requests',[]),
                   key=lambda row:by_id[row['slice_id']]['order'])
-    requests=[r for r in window if eligible(r,by_id[r['slice_id']],args.state)]
+    requests=[r for r in window if r.get('request')=='SCOPE_MEASUREMENT' or eligible(r,by_id[r['slice_id']],args.state)]
     args.root=Path(root)
     return tick(dict(report,result='PACKET_REQUEST',packet_requests=requests),args)
 
@@ -60,7 +60,7 @@ def owner_selection(previous, signature, agreements, sid, owner):
 def producer_options(args):
     """Retain explicit CLI adapters when the scheduler enters the child process."""
     result=[]
-    for name in ('config','codex_model','claude_model','position_command_json',
+    for name in ('config','scope_config','scope_proof_catalog','codex_model','claude_model','position_command_json',
                  'review_command_json','publish_command_json','comment_command_json',
                  'dry_run_command_json','plan_next_command_json'):
         value=getattr(args,name,None)

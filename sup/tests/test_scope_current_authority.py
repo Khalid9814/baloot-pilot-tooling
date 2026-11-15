@@ -74,7 +74,7 @@ class ScopeCurrentAuthority(fixture.AuthorityFixture):
     def test_valid_old_base_is_fully_verified_then_renewed_with_exact_replacement_digest(self):
         first=self.measure();provider=self.provider(first)
         wrapper=self.state/'plan-scopes/CHILD.json';old=wrapper.read_bytes()
-        newbase='c'*40;self.bases.add(newbase)
+        newbase='c'*40;self.bases.add(newbase);self.f.base=newbase
         with self.assertRaisesRegex(ValueError,'scope base differs'):verified_row(provider,'CHILD',newbase)
         row,_,_,replacement=measurement_source(provider,'CHILD',newbase)
         self.assertEqual(replacement,contract.sha(old))

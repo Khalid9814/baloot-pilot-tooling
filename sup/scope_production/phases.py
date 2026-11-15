@@ -3,7 +3,7 @@ import json
 import re
 import time
 from .contract import encoded,sha
-from .adapters import NotStarted
+from .adapters import NotStarted,AdmissionWait
 
 
 class Deferred(ValueError):
@@ -73,6 +73,19 @@ def phase(directory,name,agent,subject,effects,lock_fd,*,clock=None):
     try:
         return confirm(row,effects.execute(raw,lock_fd))
     except BaseException as error:
+        if type(error) is AdmissionWait:
+            # Only undo the reservation created by THIS call, and retain its
+            # no-invocation observation before saving the smaller attempt list.
+            # A crash before that save remains conservatively reserved/unknown.
+            if attempts[-1] is not row or row['status']!='reserved':raise
+            from .storage import regular_directory,immutable
+            observed=dict(version=1,kind='SCOPE_PHASE_ADMISSION_WAIT',binding=binding,
+                envelope_sha256=sha(raw),attempt=number,generation=effects.generation,
+                started=row['started'],finished=clock(),cause=error.cause,next_due=error.next_due)
+            wait=regular_directory(directory/'admission-waits')/(sha(encoded(observed))+'.json')
+            immutable(wait,encoded(observed))
+            attempts.pop();ledger['last_admission_wait']=wait.name;save()
+            raise Deferred(str(error),cause=error.cause,next_due=error.next_due) from error
         # Includes process interruption between successful model output and write.
         # A later tick can consume its complete receipt without a second call.
         row.update(status='unknown',finished=clock(),reason=type(error).__name__+': '+str(error));save()

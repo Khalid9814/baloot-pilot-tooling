@@ -13,6 +13,8 @@ from sup.tests.scope_proof_records_fixture import record,proven,sealed
 
 class FullScopeRecords(unittest.TestCase):
     def setUp(self):
+        from sup.tests.scope_git_test_support import install
+        install(self)
         temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup)
         self.p=Provider(Path(temp.name))
 

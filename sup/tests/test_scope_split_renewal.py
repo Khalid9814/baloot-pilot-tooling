@@ -24,7 +24,7 @@ class SplitRenewal(AuthorityFixture):
         self.assertTrue(self.engine(plan,provider).generated(child))
         self.assertFalse(self.engine(plan,provider).done('PART'))
         wrapper=self.state/'plan-scopes/CHILD.json';old=wrapper.read_bytes()
-        newbase='c'*40;self.bases.add(newbase)
+        newbase='c'*40;self.bases.add(newbase);self.f.base=newbase
         with self.assertRaisesRegex(ValueError,'parent first'):
             measurement_source(provider,'PART',newbase)
         source,effective,view,replacement=measurement_source(provider,'CHILD',newbase)

@@ -19,6 +19,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from git_worktree_guard import run_metadata, read_metadata, REF_BYTES
 
 GUARDS = Path(__file__).resolve().parent.parent / 'baloot-state/git-config-guards'
 
@@ -64,13 +65,13 @@ def register_guard(config, directory):
 
 
 def check_guard(prefix):
-    probe = subprocess.run(['/usr/bin/git', *SAFE, *prefix, 'rev-parse', '--absolute-git-dir'],
+    probe = run_metadata(['/usr/bin/git', *SAFE, *prefix, 'rev-parse', '--absolute-git-dir'], output_limit=REF_BYTES,
                            env=environment(), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if probe.returncode: return # init/clone and non-repository stdin utilities
     gitdir = Path(probe.stdout.decode().strip())
     target = GUARDS / hashlib.sha256(str(gitdir).encode()).hexdigest()
     if not target.exists(): return
-    data = json.loads(target.read_text());identity = gitdir.stat()
+    data = json.loads(read_metadata(target));identity = gitdir.stat()
     if (identity.st_dev,identity.st_ino) != (data['device'],data['inode']):
         return # a new clone at a reused pilot path, before its first launch
     from isolation_policy import git_config_snapshot
@@ -83,7 +84,7 @@ def operator_options():
     env = {k:v for k,v in os.environ.items() if not k.startswith('GIT_')}
     if 'GIT_CONFIG_GLOBAL' in os.environ:
         env['GIT_CONFIG_GLOBAL'] = os.environ['GIT_CONFIG_GLOBAL']
-    p = subprocess.run(['/usr/bin/git', 'config', '--global', '--no-includes', '--null',
+    p = run_metadata(['/usr/bin/git', 'config', '--global', '--no-includes', '--null',
                         '--get-regexp', r'^(user\.(name|email)|init\.defaultbranch)$'],
                        env=env, capture_output=True)
     if p.returncode not in (0, 1): raise ValueError('cannot read operator Git identity')
@@ -133,7 +134,7 @@ def command(args):
     if gitdir:
         # Discover the repository selected by argv, not the ambient cwd. This
         # inert query cannot invoke hooks/filters; inspect config before work.
-        probe=subprocess.run(['/usr/bin/git',*SAFE,*prefix,'rev-parse','--show-toplevel'],
+        probe=run_metadata(['/usr/bin/git',*SAFE,*prefix,'rev-parse','--show-toplevel'], output_limit=REF_BYTES,
                              env=environment(),capture_output=True)
         if probe.returncode:
             raise ValueError('unsupported explicit Git directory without a worktree')
@@ -147,21 +148,21 @@ def command(args):
     if args[i] not in objects:refuse_nested(root)
     identity=operator_options()
     if root is not None:
-        inspection=subprocess.run(['/usr/bin/git',*prefix,'config','--local','--no-includes','--null','--list'],
+        inspection=run_metadata(['/usr/bin/git',*prefix,'config','--local','--no-includes','--null','--list'],
                                   env=environment(),stdout=subprocess.PIPE,stderr=subprocess.PIPE)
         if inspection.returncode: raise ValueError('cannot inspect Git configuration')
         # --worktree resolves config.worktree only when the extension is enabled.
-        wt=subprocess.run(['/usr/bin/git',*prefix,'config','--worktree','--no-includes','--null','--list'],
+        wt=run_metadata(['/usr/bin/git',*prefix,'config','--worktree','--no-includes','--null','--list'],
                           env=environment(),stdout=subprocess.PIPE,stderr=subprocess.PIPE)
         # Lesson 329: with several worktrees and extensions.worktreeConfig unset, git refuses --worktree (rc 128) and
         # never reads config.worktree, so there is no worktree-scoped config to inspect: treat it as empty, fail closed otherwise.
         if wt.returncode:
-            ext=subprocess.run(['/usr/bin/git',*prefix,'config','--local','--no-includes','--get','extensions.worktreeConfig'],
+            ext=run_metadata(['/usr/bin/git',*prefix,'config','--local','--no-includes','--get','extensions.worktreeConfig'], output_limit=REF_BYTES,
                                env=environment(),stdout=subprocess.PIPE,stderr=subprocess.PIPE)
             if ext.returncode==1 and b'worktreeConfig is enabled' in wt.stderr.replace(b'\n',b' '):
                 wt=subprocess.CompletedProcess(wt.args,0,b'',b'')
             elif ext.returncode == 0 and ext.stdout.strip().lower() == b'true' and b'No such file or directory' in wt.stderr:
-                config_path = subprocess.run(['/usr/bin/git', *prefix, 'rev-parse', '--git-path', 'config.worktree'],
+                config_path = run_metadata(['/usr/bin/git', *prefix, 'rev-parse', '--git-path', 'config.worktree'], output_limit=REF_BYTES,
                                              env=environment(), capture_output=True, text=True)
                 location = Path(config_path.stdout.strip())
                 if not location.is_absolute(): location = cwd / location
@@ -184,7 +185,7 @@ def command(args):
         # Shallow boundaries and grafts rewrite ancestry independently of refs.
         # Complete-history policy cannot give authoritative answers with either.
         for metadata in ('shallow', 'info/grafts'):
-            probe = subprocess.run(['/usr/bin/git', *prefix, 'rev-parse', '--git-path', metadata],
+            probe = run_metadata(['/usr/bin/git', *prefix, 'rev-parse', '--git-path', metadata], output_limit=REF_BYTES,
                                    env=environment(), capture_output=True, text=True)
             if probe.returncode:
                 raise ValueError('cannot inspect Git history metadata')

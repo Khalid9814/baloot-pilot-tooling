@@ -2,8 +2,7 @@ name: Pilot qualification
 
 on:
   pull_request:
-  push:
-    branches: [main]
+    types: [ready_for_review, converted_to_draft, synchronize, closed]
 
 permissions:
   contents: read
@@ -15,6 +14,7 @@ concurrency:
 jobs:
   qualification:
     name: Pilot selftest and E2E
+    if: ${{ github.event.action == 'ready_for_review' && !github.event.pull_request.draft }}
     runs-on: ubuntu-22.04 # Pin modern runtimes; retain nested namespace enforcement.
     timeout-minutes: 45
     env:

@@ -13,6 +13,8 @@ import agreement_sources
 
 class SourceProvenance(unittest.TestCase):
     def setUp(self):
+        from sup.tests.scope_git_test_support import install
+        install(self)
         temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup)
         self.p=Provider(Path(temp.name))
 

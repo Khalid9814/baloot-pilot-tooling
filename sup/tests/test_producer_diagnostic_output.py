@@ -15,7 +15,7 @@ class DiagnosticOutput(unittest.TestCase):
     def test_large_configuration_error_retains_full_detail_before_worker_setup(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);state=root/'state';config=root/'config.json'
-            key='unsupported-'+'x'*10000;config.write_text(json.dumps({key:'invalid'}))
+            key='unsupported_'+'x'*10000;config.write_text(json.dumps({key:'invalid'}))
             result=subprocess.run([sys.executable,str(SUP/'agreement-producer.py'),'--slice-id','S1',
                 '--state',str(state),'--config',str(config)],capture_output=True,text=True,timeout=20)
             self.assertEqual(result.returncode,1)

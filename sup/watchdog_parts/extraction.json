@@ -49,7 +49,9 @@
       "original_sha256": "f70a0c64cc9fcba9c3849469101a6dab6d653e68206e7ae4db62c21e55046cc6",
       "header": "def publish(final=False):\n",
       "body_sha256": "4616c8ffc3eba2a08190b9425eb8c8b7fc56db5a70bc3464cfb375dad885e2e0",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='final')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=False)])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='final')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=False)])",
+      "behavior_body_sha256": "d3fc30592eec11936078a9f6d2952072f91d9ca1612bbec1aa41f8adf6ed5367",
+      "behavior_reason": "A5-19: recover durable publisher outbox/state transaction before source import or detector dedup reads; append/import/projection share a source mutex. Original extraction evidence retained."
     },
     {
       "name": "deadline_signal",

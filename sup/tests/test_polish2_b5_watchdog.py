@@ -80,9 +80,11 @@ class Detector(Fixture):
 
     def test_g059_spool_commits_before_cooldown_replacement(self):
         from unittest.mock import patch
-        original=os.replace
+        original=os.replace;out=self.state/'watchdog/outbox.txt'
+        incident=self.state/'ESCALATE-9';incident.touch();os.utime(incident,(time.time()-1200,)*2)
         def replace(source,dest):
-            if str(dest).endswith('/watchdog/state.json'):raise OSError('simulated crash saving cooldown')
+            if str(dest).endswith('/watchdog/state.json') and out.exists() and 'CRITICAL:' in out.read_text():
+                raise OSError('simulated crash after real alert publication, before cooldown')
             return original(source,dest)
         with patch('os.replace',side_effect=replace),self.assertRaises(OSError):self.run_watchdog()
         self.assertIn('CRITICAL:',(self.state/'watchdog/outbox.txt').read_text())
@@ -97,10 +99,13 @@ class Shell(unittest.TestCase):
         self.script.write_text((ROOT/'watchdog.sh').read_text().replace('/home/khalid/work/baloot-autopilot3', str(self.root)))
         from sup.tests.health_fixture import install_health
         install_health(self.root)
-        (self.root/'baloot.sh').write_text('tg(){\n return 1\n}\n')
-        (self.root/'sup/wake-supervisor.sh').write_text('exit 1\n')
+        from sup.tests.notification_fixture import install_helpers
+        install_helpers(self.root)
+        from sup.tests.notification_fixture import configure_channels
+        refusal=self.root/'notify-refusal';refusal.touch()
+        configure_channels(self.root,self.root/'notification-calls',refusal)
         stub = self.root/'bin/systemd-run'; stub.write_text('#!/bin/bash\nexit 0\n'); stub.chmod(0o755)
-        self.env = dict(os.environ, PATH=str(self.root/'bin')+':'+os.environ['PATH'])
+        self.env = dict(os.environ, BALOOT_NOTIFY='1', PATH=str(self.root/'bin')+':'+os.environ['PATH'])
 
     def tick(self, *args):
         return subprocess.run(['bash', str(self.script), *args], env=self.env, capture_output=True, text=True, timeout=10)

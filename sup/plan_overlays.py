@@ -14,7 +14,7 @@ import re
 from plan_records import artifact
 
 
-def load_effective(path,state,repo,completions):
+def load_effective(path,state,repo,completions,*,context=None):
     """Resolve downstream identities through the chooser's reviewed overlays."""
     import importlib.util
     from pathlib import Path
@@ -25,9 +25,12 @@ def load_effective(path,state,repo,completions):
     loader=importlib.util.module_from_spec(spec);spec.loader.exec_module(loader)
     plan=loader.load_plan(path)
     provider=Provider(plan,state,repo,merged=[],open_prs=[])
+    if context is not None:
+        from agreement_producer_parts.input_context import bind
+        bind(provider,Path(path).parent,context=context)
     source=Path(completions)
-    records=read_records(source.read_text() if source.exists() else '',
-        identity_ids(plan,provider))
+    text=provider.file(source,missing=b'').decode() if context is not None else (source.read_text() if source.exists() else '')
+    records=read_records(text,identity_ids(plan,provider))
     return apply(plan,records,provider)
 
 
@@ -93,9 +96,15 @@ def apply(plan,records,provider):
                 from plan_audit_orders import after_loop
                 # Items were added above; after_loop supplies the documented GO/post-GO reorder.
                 result=after_loop(dict(result,slices=[s for s in result['slices'] if s['slice_id'] not in ids]),children)
+        pending=[]
         for proposal in getattr(provider,'split_proposals',lambda:[])():
+            # Mini-replans and earlier subdivisions may have added this parent.
+            provider.plan=result
+            engine=Completion(result,records,provider)
             children=proposal.get('children',[]);parent=proposal.get('parent')
-            if not children or parent not in engine.slices:raise ValueError('split proposal has no parent/children')
+            if not children:raise ValueError('split proposal has no parent/children')
+            if parent not in engine.slices:
+                pending.append(parent);continue
             ids={c['slice_id'] for c in children};existing={s['slice_id'] for s in result['slices']}
             if ids<=existing:continue
             if ids&existing or not all(provider.pure_split(c) for c in children):raise ValueError('unapproved or scope-changing pure split')
@@ -105,4 +114,6 @@ def apply(plan,records,provider):
             result['slices']+=copy.deepcopy(children)
             next(s for s in result['slices'] if s['slice_id']==parent)['split_children']=sorted(ids)
             changed=True
-        if not changed:return result
+        if not changed:
+            if pending:raise ValueError('split proposal has no parent/children')
+            return result

@@ -190,12 +190,17 @@ def constraints(repo, base, sid, questions):
     return rows
 
 
-def build(sid, raw, owner, repo, base, tasks):
-    plan = json.loads(sources.verified(raw, sources.V53_SHA256))
-    matches = [r for r in plan['slices'] if r['slice_id'] == sid]
-    if plan.get('version') != 'v53' or len(matches) != 1:
-        raise ValueError('unknown/ambiguous v53 slice: '+sid)
-    row = matches[0]
+def source_context(sid, raw, owner, repo, base, tasks, state, context=None):
+    from agreement_producer_parts.input_context import resolve
+    return resolve(globals(), sid, raw, owner, repo, base, tasks, state, context)
+
+
+def build(sid, raw, owner, repo, base, tasks, *, state=ROOT/'baloot-state', context=None):
+    plan, row, owner, authority, evidence, _ = source_context(sid, raw, owner, repo, base, tasks, state, context)
+    return manifest(sid, raw, owner, repo, base, tasks, plan, row, authority, evidence)
+
+
+def manifest(sid, raw, owner, repo, base, tasks, plan, row, authority, overlays):
     plan_questions = list(row.get('open_questions') or [])
     questions = list(plan_questions)
     if not all(isinstance(q, str) for q in questions):
@@ -206,7 +211,18 @@ def build(sid, raw, owner, repo, base, tasks):
             questions.append(f'{sid}: [{reason}] resolve plan {key}: '+json.dumps(row[key], ensure_ascii=False))
     if not row.get('objective'):
         questions.append(f'{sid}: [owner-reserved:missing-owner-authority] what is the owner-approved objective?')
-    evidence = [dict(source='tasks:'+sources.V53_FILE, sha256=hashlib.sha256(raw).hexdigest())]
+    # New mini-replan objectives are not falsely presented as rows in v53.
+    # Their exact chained bundle approval is primary evidence instead.
+    if any(r['slice_id'] == sid for r in plan['slices']):
+        evidence = [dict(source='tasks:'+sources.V53_FILE, sha256=hashlib.sha256(raw).hexdigest())]
+    else:
+        try:
+            sources.plan_row(row['objective'], raw)
+            evidence = [dict(source='tasks:'+sources.V53_FILE, sha256=hashlib.sha256(raw).hexdigest())]
+        except ValueError:
+            if not authority: raise ValueError('effective objective has no approved primary source')
+            evidence = list(authority)
+    evidence += [item for item in overlays if item not in evidence]
     for kind, path in citations(row):
         source = kind+':'+path
         try:
@@ -220,6 +236,9 @@ def build(sid, raw, owner, repo, base, tasks):
                 # Retain any prior plan pin; a changed source is a missing fact.
                 if plan.get('owner_decisions_index') == 'codex-tasks/'+path:
                     sources.verified(data, plan.get('owner_decisions_index_sha256'))
+                if not any(r['slice_id'] == sid for r in plan['slices']):
+                    sources.declared(source, row['objective'], data,
+                                     plan_source=lambda: raw, allow_live=False)
                 item = dict(source=source, sha256=pin)
             else:
                 sources.tasks_path('tasks:'+path)  # same exact-path contract
@@ -238,6 +257,7 @@ def build(sid, raw, owner, repo, base, tasks):
         except (OSError, ValueError, KeyError, TypeError) as error:
             questions.append(f'{sid}: [owner-reserved:missing-owner-authority] supply verified cited owner source {ref} ({error}).')
     owners = instructions(owner, sid, hashlib.sha256(raw).hexdigest(), questions)
+    owners += [item for item in authority if item not in owners]
     scope = constraints(repo, base, sid, questions) + [sources.acceptance_constraint()]
     manifest = answered_inputs(sid, dict(owner_instructions=owners, primary_evidence=evidence,
                                         scope_constraints=scope, open_questions=list(dict.fromkeys(questions))), owner)
@@ -249,14 +269,15 @@ def build(sid, raw, owner, repo, base, tasks):
 
 
 def generate(sid, *, tasks=TASKS, repo=Path('/home/khalid/work/baloot-platform'),
-             base=None, output_dir=None, state=ROOT/'baloot-state', owner=None, refresh=False):
+             base=None, output_dir=None, state=ROOT/'baloot-state', owner=None, refresh=False,
+             context=None, _refresh_lock_held=False):
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', sid):
         raise ValueError('slice id must be a single safe filename')
     tasks = Path(tasks)
     output_dir = Path(output_dir) if output_dir is not None else tasks/'agreement-inputs'
     target = output_dir/(sid+'.json')
     if refresh:
-        return refresh_inputs(sid, tasks, repo, base, output_dir, state, owner)
+        return refresh_inputs(sid, tasks, repo, base, output_dir, state, owner, context)
     # lexists preserves even a dangling link; no existing input is ever replaced.
     if os.path.lexists(target):
         return dict(status='existing', path=str(target))
@@ -265,28 +286,17 @@ def generate(sid, *, tasks=TASKS, repo=Path('/home/khalid/work/baloot-platform')
     base = git(repo, 'rev-parse', (base or 'origin/main')+'^{commit}').decode().strip()
     if not re.fullmatch('[0-9a-f]{40}', base):
         raise ValueError('base must resolve to a full commit')
-    if owner is None:
-        owner = Owner(plan, (tasks/'claude-ledger.md').read_text,
-                      (tasks/'owner-answers.chain.tsv').read_text, state=state)
-    manifest = build(sid, raw, owner, repo, base, tasks)
+    if owner is None or any((context or {}).get(k) is not None for k in ('ledger', 'chain')):
+        from agreement_producer_parts.input_context import current_owner
+        owner = current_owner(plan, state, tasks, owner, context)
+    manifest = build(sid, raw, owner, repo, base, tasks, state=state, context=context)
     data = (json.dumps(manifest, ensure_ascii=False, indent=2)+'\n').encode('utf-8')
-    output_dir.mkdir(parents=True, exist_ok=True)
-    # Publish complete bytes atomically with no replacement, including races.
-    with tempfile.NamedTemporaryFile(dir=output_dir, prefix='.'+sid+'-', delete=False) as stream:
-        temp = Path(stream.name)
-        stream.write(data)
-    try:
-        try:
-            os.link(temp, target)
-        except FileExistsError:
-            return dict(status='existing', path=str(target))
-    finally:
-        temp.unlink()
-    return dict(status='created', path=str(target), base=base,
-                open_questions=manifest['open_questions'])
+    from agreement_producer_parts.input_context import publish
+    status = publish(output_dir, sid, data, manifest, base, _refresh_lock_held)
+    return dict(status=status, path=str(target), base=base, open_questions=manifest['open_questions'])
 
 
-def refresh_inputs(sid, tasks, repo, base, directory, state, owner):
+def refresh_inputs(sid, tasks, repo, base, directory, state, owner, context=None):
     """Version 2 refresh: generated projection changes; additions stay in custody.
 
     Content-addressed provenance is published before the atomic manifest switch.
@@ -302,7 +312,8 @@ def refresh_inputs(sid, tasks, repo, base, directory, state, owner):
         fcntl.flock(lock, fcntl.LOCK_EX)
         created = not os.path.lexists(target)
         if created:
-            generate(sid, tasks=tasks, repo=repo, base=base, output_dir=directory, state=state, owner=owner)
+            generate(sid, tasks=tasks, repo=repo, base=base, output_dir=directory, state=state, owner=owner,
+                     context=context, _refresh_lock_held=True)
         raw = sources.read_regular(directory, target.name)
         try:
             old = json.loads(raw)
@@ -311,13 +322,11 @@ def refresh_inputs(sid, tasks, repo, base, directory, state, owner):
         keys = ('owner_instructions', 'primary_evidence', 'scope_constraints', 'open_questions')
         if (not isinstance(old, dict) or set(old) != set(keys) or
                 not all(isinstance(old[k], list) for k in keys) or
-                dict(source='tasks:'+sources.V53_FILE, sha256=sources.V53_SHA256) not in old['primary_evidence']):
+                (dict(source='tasks:'+sources.V53_FILE, sha256=sources.V53_SHA256) not in old['primary_evidence'] and
+                 not any(isinstance(r, dict) and r.get('source') == APPROVAL for r in old['owner_instructions']))):
             return dict(status='existing', path=str(target))
         plan_raw = sources.verified(sources.read_regular(tasks, sources.V53_FILE), sources.V53_SHA256)
         plan = json.loads(plan_raw)
-        row, = [r for r in plan['slices'] if r['slice_id'] == sid]
-        obsolete = (sid+': what measurable acceptance or cited primary source establishes completion of objective '+
-                    json.dumps(row['objective'], ensure_ascii=False)+'?')
         history = directory/'.history'/sid
         if history.is_symlink() or history.parent.is_symlink(): raise ValueError('symlinked input history')
         prior_name = hashlib.sha256(raw).hexdigest()+'.generated.json'
@@ -336,10 +345,13 @@ def refresh_inputs(sid, tasks, repo, base, directory, state, owner):
                 pass
         base = git(repo, 'rev-parse', (base or 'origin/main')+'^{commit}').decode().strip()
         if not re.fullmatch('[0-9a-f]{40}', base): raise ValueError('base must resolve to a full commit')
-        if owner is None:
-            owner = Owner(plan, (tasks/'claude-ledger.md').read_text,
-                          (tasks/'owner-answers.chain.tsv').read_text, state=state)
-        fresh = build(sid, plan_raw, owner, repo, base, tasks)
+        if owner is None or any((context or {}).get(k) is not None for k in ('ledger', 'chain')):
+            from agreement_producer_parts.input_context import current_owner
+            owner = current_owner(plan, state, tasks, owner, context)
+        plan, row, owner, authority, overlays, artifact_read = source_context(sid, plan_raw, owner, repo, base, tasks, state, context)
+        obsolete = (sid+': what measurable acceptance or cited primary source establishes completion of objective '+
+                    json.dumps(row['objective'], ensure_ascii=False)+'?')
+        fresh = manifest(sid, plan_raw, owner, repo, base, tasks, plan, row, authority, overlays)
         # Resolve the old exact question before retiring it, retaining its verified
         # answer even when the new policy no longer asks that question.
         answered = answered_inputs(sid, old, owner)
@@ -355,6 +367,8 @@ def refresh_inputs(sid, tasks, repo, base, directory, state, owner):
             if source.startswith('tasks:'):
                 return sources.verified(sources.read_regular(tasks, sources.tasks_path(source)), digest)
             if source.startswith('repo:'): return git(repo, 'show', base+':'+source[5:]).decode()
+            if artifact_read is not None and source.startswith('https://github.com/'):
+                return artifact_read(source).decode()
             return sources.primary_special(source, digest)
         generated = dict(fresh, open_questions=list(fresh['open_questions']))
         for key in keys[:-1]:
@@ -402,10 +416,14 @@ def main(argv=None):
     parser.add_argument('--output-dir', type=Path)
     parser.add_argument('--state', type=Path, default=ROOT/'baloot-state')
     parser.add_argument('--refresh', action='store_true', help='refresh generated inputs, retaining additions and old bytes')
+    for name in ('plan', 'ledger', 'chain', 'completions'):
+        parser.add_argument('--'+name, type=Path)
+    parser.add_argument('--comment-command-json')
     args = parser.parse_args(argv)
     try:
+        from agreement_producer_parts.input_context import options
         result = sources.generate_inputs(args.slice_id, tasks=args.tasks, repo=args.repo,
-                                        base=args.base, output_dir=args.output_dir, state=args.state, refresh=args.refresh)
+                                        base=args.base, output_dir=args.output_dir, state=args.state, refresh=args.refresh, context=options(args))
         print(json.dumps(result, ensure_ascii=False, sort_keys=True))
         return 0
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:

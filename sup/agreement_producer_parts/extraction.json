@@ -41,7 +41,9 @@
       "original_sha256": "a5aa40dd8fb54a7ac6caec5ae33148028f9e4ebaa8c1327a7fc25e5749f78dd5",
       "header": "def build_inputs(s, evidence, base, owner_source, primary_source):\n",
       "body_sha256": "d3669d3cd37ba216ee5b0b7b4bab6f61cf76e0b27edfede0f1c099271d0dc406",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='s'), arg(arg='evidence'), arg(arg='base'), arg(arg='owner_source'), arg(arg='primary_source')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='s'), arg(arg='evidence'), arg(arg='base'), arg(arg='owner_source'), arg(arg='primary_source')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+      "behavior_body_sha256": "888cad649e300bbe4a9e1a0dd2f73032146d30919d689a032f8a4a8b558fecac",
+      "behavior_reason": "A1-18: consumers honor current approved task-source pins even when the objective explicitly names the document; original extraction digest retained."
     },
     {
       "name": "approved_evidence",

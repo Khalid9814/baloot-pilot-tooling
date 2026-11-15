@@ -100,6 +100,38 @@ def read_tasks(source, sha256=None):
     return verified(read_regular(TASKS, tasks_path(source)), sha256)
 
 
+def verified_comment(row, number, issue=None):
+    """Apply the Provider's exact comment envelope contract to adapter data."""
+    from merge_slot import review_reference
+    if not isinstance(row,dict) or not isinstance(row.get('body'),str):
+        raise ValueError('primary comment requires a complete metadata envelope')
+    if issue is None:
+        match=re.fullmatch(r'https://api.github.com/repos/Khalid9814/baloot-platform/issues/([1-9][0-9]*)',
+                           row.get('issue_url','') if isinstance(row.get('issue_url'),str) else '')
+        if not match:raise ValueError('primary comment belongs to another repository')
+        issue=int(match[1])
+    try:reference=review_reference(row,issue)
+    except (AttributeError,TypeError,KeyError) as error:
+        raise ValueError('primary comment metadata missing or mismatched') from error
+    if reference[1]!=number:raise ValueError('primary comment id differs from cited reference')
+    return row
+
+
+def artifact_source(source, read_blob, read_comment):
+    """Read an exact overlay receipt; this supplies context, never owner authority."""
+    prefix = re.escape('https://github.com/Khalid9814/baloot-platform/')
+    blob = re.fullmatch(prefix+r'blob/([0-9a-f]{40})/(.+)', source)
+    if blob:
+        path = blob[2]
+        tasks_path('tasks:'+path)  # same canonical exact-path boundary
+        return read_blob(blob[1], path)
+    comment = re.fullmatch(prefix+r'(?:issues|pull)/([1-9][0-9]*)#issuecomment-([1-9][0-9]*)', source)
+    if comment:
+        row = verified_comment(read_comment(int(comment[2])),int(comment[2]),int(comment[1]))
+        return row['body']
+    raise ValueError('primary artifact requires an exact repository comment or commit-pinned blob')
+
+
 def primary_special(source, sha256=None):
     """Shared resolver entry for both the producer and chooser primary_source."""
     if source.startswith('tasks:'):
@@ -111,15 +143,22 @@ def primary_special(source, sha256=None):
     raise ValueError('unknown special primary source')
 
 
-def declared(source, objective, raw=None):
+def declared(source, objective, raw=None, *, plan_source=None, allow_live=True):
+    """Recorded consumers resolve the pinned root through their own transport."""
     path = tasks_path(source)
     pattern = r'(?<![A-Za-z0-9_./-])(?:codex-tasks/|tasks:)'+re.escape(path)+r'(?![A-Za-z0-9_./-])'
     if re.search(pattern, objective):
         return
     try:
-        row = plan_row(objective, raw if path == V53_FILE else None)
-        from agreement_inputs import citations
-        if path == V53_FILE or ('tasks', path) in citations(row):
+        plan_raw = raw if path == V53_FILE else plan_source() if plan_source is not None else None
+        if plan_raw is None and not allow_live:
+            raise ValueError('declaration requires captured plan provenance')
+        row = plan_row(objective, plan_raw)
+        from agreement_inputs import citations, cited_pin
+        if path == V53_FILE:return
+        if ('tasks', path) in citations(row):
+            pin=cited_pin(row,path)
+            if pin is not None:verified(raw,pin)
             return
     except (OSError, ValueError, KeyError, TypeError):
         pass
@@ -140,7 +179,8 @@ def validate_row(key, row, objective, primary_source):
         if key != 'primary_evidence' or set(row) != {'source', 'sha256'}:
             raise ValueError('tasks documents must be pinned primary_evidence references, never inline extracts')
         raw = verified(primary_source(source, row['sha256']), row['sha256'])
-        declared(source, objective, raw)
+        declared(source, objective, raw, allow_live=False,
+                 plan_source=lambda: verified(primary_source('tasks:'+V53_FILE, V53_SHA256), V53_SHA256))
         return raw
     if set(row) != {'source', 'verbatim'} or not isinstance(row['verbatim'], str) or not row['verbatim'].strip():
         raise ValueError('malformed source-backed '+key)

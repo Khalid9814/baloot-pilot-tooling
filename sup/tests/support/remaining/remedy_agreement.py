@@ -195,9 +195,12 @@ class RemedyAgreementMethods:
             'import argparse, json, os\nfrom pathlib import Path\n'
             'p = argparse.ArgumentParser()\n'
             'p.add_argument("--refresh", action="store_true")\n'
-            'for flag in ("slice-id", "base", "repo", "tasks", "state", "output-dir"):\n'
+            'for flag in ("slice-id", "base", "repo", "tasks", "state", "output-dir", "plan", "ledger", "chain", "completions"):\n'
             '    p.add_argument("--"+flag, required=True)\n'
+            'p.add_argument("--comment-command-json")\n'
             'a = p.parse_args()\n'
+            'sources = {key: getattr(a, key) for key in ("plan", "ledger", "chain", "completions", "comment_command_json")}\n'
+            '(Path(a.state)/"generator-sources.json").write_text(json.dumps(sources))\n'
             'data = {"owner_instructions": [], "open_questions": json.loads(os.environ["REMEDY_TEST_QUESTIONS"])}\n'
             '(Path(a.output_dir)/(a.slice_id+".json")).write_text(json.dumps(data))\n'
             'print("generated for base="+a.base)\n')
@@ -214,6 +217,10 @@ class RemedyAgreementMethods:
                 (self.a.evidence_dir/'X1.json').unlink(missing_ok=True)
                 (self.a.state/'producer-ran').unlink(missing_ok=True)
                 self.assertEqual(self.run_tick(), 0)
+                routed=self._test_api.json.loads((self.a.state/'generator-sources.json').read_text())
+                for key in ('plan','ledger','chain','completions'):
+                    self.assertEqual(routed[key],str(getattr(self.a,key)))
+                self.assertEqual(routed['comment_command_json'],getattr(self.a,'comment_command_json',None))
                 self.assertEqual((self.a.state/'producer-ran').exists(), not bool(questions))
                 if questions:
                     self.assertEqual((self.a.state/'owner-question').read_text(), questions[0])

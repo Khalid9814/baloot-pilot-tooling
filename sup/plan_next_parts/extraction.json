@@ -58,7 +58,7 @@
       "header": "def evaluate(plan, records, env, max_reasons=80, agreement_report=False):\n",
       "body_sha256": "a2ea001468e40ed206acd83f617b2d92a4ca401b9a036cdc2a34d5c2d6f7b9c7",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='plan'), arg(arg='records'), arg(arg='env'), arg(arg='max_reasons'), arg(arg='agreement_report')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=80), Constant(value=False)])",
-      "behavior_body_sha256": "0081323b1a68ded25e99be7798f2de0f8652054a6c7f11909d48663c078a052d",
+      "behavior_body_sha256": "96e6a14a886b643b0beafc6cff3ea51ae0ed9a7242279f2a2ce9cdad06ceb5d6",
       "behavior_reason": "A1-16/17: stable diagnostics and selected-generation admission freshness; original extraction digest retained."
     },
     {

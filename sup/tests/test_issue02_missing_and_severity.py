@@ -13,6 +13,14 @@ from sup.plan_next_parts import action_report
 
 
 class RealMissingAgreement(fixture.Base):
+    def test_absent_verifier_is_an_unavailable_critical_cause(self):
+        row=fixture.sl('S',1);self.packet(row)
+        env=self.env();env.agreement=None
+        report=fixture.PN.evaluate(dict(slices=[row],execution_policy=dict(packet_agreement=True)),[],env)
+        self.assertEqual(report['packet_requests'][0]['reason_code'],'AGREEMENT_UNAVAILABLE')
+        self.assertEqual(action_report.severity(report),'CRIT')
+        self.assertNotIn('slice',report)
+
     def test_unavailable_verifier_is_critical_while_no_admission_occurs(self):
         row=fixture.sl('S',1);self.packet(row)
         plan=dict(slices=[row],execution_policy=dict(packet_agreement=True))

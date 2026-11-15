@@ -193,7 +193,9 @@ def evaluate(_module_context, /, plan, records, env, max_reasons, agreement_repo
         agreement = None
         if plan.get('execution_policy', {}).get('packet_agreement') or ps == 'EXISTING_NEEDS_AMEND':
             if env.agreement is None:
-                return None, _module_context['packet_request'](request='AMEND' if ps == 'EXISTING_NEEDS_AMEND' else 'AGREEMENT', packet=str(path), why='packet agreement verifier unavailable')
+                return None, _module_context['packet_request'](request='AMEND' if ps == 'EXISTING_NEEDS_AMEND' else 'AGREEMENT',
+                    packet=str(path),why='packet agreement verifier unavailable',stage='agreement',
+                    reason_code='AGREEMENT_UNAVAILABLE',source_artifact=sid+'/agreement.md')
             try:
                 agreement = env.agreement(s, path, bases[0])
                 env.agreement_context[sid] = (dict(s), bases[0])

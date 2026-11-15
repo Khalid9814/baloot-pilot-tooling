@@ -177,21 +177,26 @@ assert task.check()['binding']['head']==pr['head']['sha']
             sentinels.append(sentinel)
         allowed=self.repo/'agent-visible-sentinel';allowed.write_text('declared task bind')
         host_tmp=os.stat('/tmp')
-        probe='''import json,os,sys
-custody,sentinels,allowed,host_tmp=json.loads(sys.argv[1])
-assert open(allowed).read()=='declared task bind'
-assert not any(os.path.lexists(path) for path in custody)
-assert not any(os.path.lexists(path) for path in sentinels)
-inside=os.stat('/tmp')
-assert [inside.st_dev,inside.st_ino]!=host_tmp
-assert open('/run/iso-agent-start','rb').read()==b''
-print('CUSTODY_PRIVATE_OK')
+        probe='''[ "$(/bin/cat -- "$2")" = 'declared task bind' ]
+[ "$(/usr/bin/stat -c %s -- "$2")" = 18 ]
+inside_tmp=$(/usr/bin/stat -c '%d:%i' /tmp)
+[ "$inside_tmp" != "$1" ]
+shift 2
+for path in "$@"; do
+    [ ! -e "$path" ]
+    [ ! -L "$path" ]
+done
+[ -f /run/iso-agent-start ]
+[ ! -L /run/iso-agent-start ]
+[ ! -s /run/iso-agent-start ]
+printf '%s\n' CUSTODY_PRIVATE_OK
 '''
         # Same production mount/namespace harness as FilesystemIntegrationTests;
-        # replace only its model command with an inert filesystem probe. No skip.
+        # replace only its model command with declared-system shell utilities.
+        # Python's host shared-library setup is not part of the cleared sandbox.
         cmd=policy.sandbox(config,str(socket),str(answer),[])
-        cmd=cmd[:cmd.index('/bin/sh')]+['/usr/bin/python3','-c',probe,json.dumps([
-            list(map(str,custody)),list(map(str,sentinels)),str(allowed),[host_tmp.st_dev,host_tmp.st_ino]])]
+        cmd=cmd[:cmd.index('/bin/sh')]+['/bin/sh','-eu','-c',probe,'custody-probe',
+            f'{host_tmp.st_dev}:{host_tmp.st_ino}',str(allowed),*map(str,custody),*map(str,sentinels)]
         result=subprocess.run(cmd,capture_output=True,text=True,timeout=30)
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(result.stdout.strip(),'CUSTODY_PRIVATE_OK')

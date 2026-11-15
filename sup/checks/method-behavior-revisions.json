@@ -25,5 +25,14 @@
     "original_sha256": "870105a31f22daf866b3470e47864e14d95ae2b178372a2c24d11ed1c153be14",
     "adapted_sha256": "11f1c32e6eeffff1bee422e65d0babc5dfce8e26e292f4f481ddca516496529d",
     "reason": "A1-13/A5-16: existing E2E planner fixture explicitly mocks both load admission and fresh-capacity gate; all assertions remain, while dedicated pressure tests exercise the actual gates."
+  },
+  {
+    "entry": "sup/tests/test_agreement_producer.py",
+    "class_name": "ProducerTests",
+    "module": "sup/tests/support/agreement_producer/cli.py",
+    "name": "test_cli_with_stub_launchers_publishes_valid_bound_artifacts",
+    "original_sha256": "7fef874c9f0ce5377cbb27d499c639c2bf81da7003ce74bcfa8a837b690ff8c1",
+    "adapted_sha256": "b35ee62b498f5088d9ca7b3e46182eb1e2b1e2272ba6464228dd9630b4a040c6",
+    "reason": "A1-18: preserve the existing full synthetic CLI/scheduler integration assertions while returning complete canonical GitHub comment metadata required by verified primary artifact transport."
   }
 ]

@@ -384,8 +384,19 @@ class AgreementInputs(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout)['status'], 'existing')
         with self.assertRaisesRegex(ValueError, 'safe filename'):
             ai.generate('../escape', tasks=self.root)
-        with self.assertRaisesRegex(ValueError, 'unknown/ambiguous'):
-            ai.generate('UNKNOWN', tasks=self.root, owner=self.owner)
+        from sup.tests import test_owner_ledger_chain as chain_fixture
+        seed=chain_fixture.OwnerChain();seed.setUp()
+        self.plan.update(seed.plan);self.save_plan()
+        ledger=self.root/'claude-ledger.md';chain=self.root/'owner-answers.chain.tsv'
+        ledger.write_text(seed.ledger+'\n'*16+self.approval+'\n')
+        rows=ai.CHAIN.inventory(ledger.read_text(),self.plan)
+        chain.write_text(ai.CHAIN.encode(rows))
+        checkpoint=self.root/'owner-answers.chain.tsv.checkpoint.json'
+        ai.CHAIN.record_checkpoint(checkpoint,rows[-1][3],'fixture:unknown-slice')
+        with patch.dict(os.environ,{'OWNER_CHAIN_CHECKPOINT':str(checkpoint)}):
+            owner=Owner(self.plan,ledger.read_text,chain.read_text,state=self.root/'state')
+            with self.assertRaisesRegex(ValueError, 'unknown/ambiguous'):
+                ai.generate('UNKNOWN', tasks=self.root, owner=owner, state=self.root/'state')
 
 
 if __name__ == '__main__':

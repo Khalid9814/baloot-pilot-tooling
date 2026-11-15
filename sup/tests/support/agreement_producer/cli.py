@@ -83,10 +83,10 @@ elif mode=='review':
 elif mode=='publish':
     r=json.load(sys.stdin);d=Path(r['directory']);m=r['metadata'];m['posted_comment_url']='https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-2'
     text='```json\n'+json.dumps(m)+'\n```\n';(d/'agreement.md').write_text(text)
-    (root/'posts.json').write_text(json.dumps(dict(issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/1527',body=text)))
+    (root/'posts.json').write_text(json.dumps(dict(id=2,html_url=m['posted_comment_url'],updated_at='2026-11-12T00:00:00Z',user=dict(login='fixture'),issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/1527',body=text)))
 elif mode=='comment':
     r=json.load(sys.stdin)
-    if r['comment_id']==1:print(json.dumps(dict(user=dict(login='Khalid9814'),issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/1527',body='S1: do this exact task')))
+    if r['comment_id']==1:print(json.dumps(dict(id=1,html_url='https://github.com/Khalid9814/baloot-platform/issues/1527#issuecomment-1',updated_at='2026-11-12T00:00:00Z',user=dict(login='Khalid9814'),issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/1527',body='S1: do this exact task')))
     else:print((root/'posts.json').read_text())
 elif mode=='dryrun':pass
 else:sys.exit(9)

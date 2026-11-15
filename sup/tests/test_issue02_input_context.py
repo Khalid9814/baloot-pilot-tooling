@@ -107,8 +107,10 @@ class CurrentInputContext(unittest.TestCase):
                 '--plan-next-command-json', '["fixture-choose"]']
         with patch.object(cli.sys, 'argv', argv), patch.object(cli.subprocess, 'run', side_effect=run), \
                 patch.object(cli.subprocess, 'check_output', side_effect=git_output), \
+                patch.object(cli, 'git_command', side_effect=lambda args: ['git', *args]) as git_boundary, \
                 patch.object(cli, 'Producer', side_effect=make_producer), patch.object(Provider, 'queue_tasks', return_value={}):
             self.assertEqual(cli.main(), 0)
+        git_boundary.assert_any_call(['-C', str(self.f.root), 'show', self.f.base+':AGENTS.md'])
         self.assertEqual(len(captured), 1)
         self.assertEqual(captured[0]['objective_intent'], self.e.child['objective'])
         self.assertTrue((self.f.root/'agreement-inputs/CHILD.json').is_file())

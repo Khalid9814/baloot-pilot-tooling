@@ -59,9 +59,10 @@ def append_outbox(directory,lines):
         if path.exists() and (raw:=read(path)) and not raw.endswith(b'\n'):
             raise ValueError('partial notification outbox retained; no concatenating append')
         fd=os.open(directory/'outbox.txt',os.O_WRONLY|os.O_CREAT|os.O_APPEND|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
-        with os.fdopen(fd,'w') as out:
+        from watchdog_parts.notification_source import encode_source
+        with os.fdopen(fd,'wb') as out:
             if not stat.S_ISREG(os.fstat(out.fileno()).st_mode):raise ValueError('nonregular notification outbox')
-            out.write('\n'.join(lines)+'\n');out.flush();os.fsync(out.fileno())
+            out.write(encode_source(lines));out.flush();os.fsync(out.fileno())
         fd=os.open(directory,os.O_RDONLY|os.O_DIRECTORY)
         try:os.fsync(fd)
         finally:os.close(fd)
@@ -127,9 +128,8 @@ class Delivery:
             old=json.loads(read(receipt))
             if old['sha256']!=sha(raw):raise ValueError('notification import bytes changed')
             return old['events']
-        if raw and not raw.endswith(b'\n') or b'\0' in raw or b'\r' in raw:raise ValueError('partial/noncanonical notification line retained')
-        lines=raw.decode('utf-8').splitlines()
-        if len(lines)>256 or any(not line or len(line.encode())>16384 for line in lines):raise ValueError('notification batch bounds differ')
+        from watchdog_parts.notification_source import decode_source
+        lines=decode_source(raw)
         active={self.event(e)['message']:e for e in self.ids() if not self.complete(e)};ids=[]
         for index,line in enumerate(lines):
             eid=sha((source+'\0'+str(index)+'\0'+line).encode())
@@ -151,13 +151,54 @@ class Delivery:
         save(receipt,dict(source=source,sha256=sha(raw),events=ids))
         return ids
 
+    def source_problem(self,path,error):
+        ticket=self.root/'escalations'/('source-'+sha(os.fsencode(path))+'.json')
+        if ticket.is_symlink():raise ValueError('symlink notification source diagnostic')
+        if not ticket.exists():
+            save(ticket,dict(source=str(path),status='retained-source-reconciliation-required',
+                error=type(error).__name__,reason=str(error)[:200],first_observed=time.time()))
+
+    def clear_source(self,path):
+        (self.root/'escalations'/('source-'+sha(os.fsencode(path))+'.json')).unlink(missing_ok=True)
+
+    def owned_source(self,value):
+        from watchdog_parts.notification_paths import source_path
+        path=source_path(value,self.alias,self.pilot)
+        return path in (self.w/'pending.txt',self.w/'outbox.txt') or path.parent==self.w/'spool' and path.suffix=='.txt'
+
+    def projection_extras(self,raw):
+        from watchdog_parts.notification_source import decode_projection
+        rows=decode_projection(raw[len(HEADER.encode()):]);anchored=any(r['events'] is not None for r in rows)
+        known={self.event(e)['message'] for e in self.ids()};extra=[];receipts={}
+        for row in rows:
+            if row['events'] is not None:
+                for eid in row['events']:
+                    event=self.event(eid);source=event['source']
+                    if source not in receipts:receipts[source]=json.loads(read(self.root/'imports'/(source+'.done')))
+                    receipt=receipts[source]
+                    if (event['message']!=row['message'] or not isinstance(receipt,dict) or
+                            receipt.get('source')!=event['source'] or not isinstance(receipt.get('events'),list) or eid not in receipt['events']):
+                        raise ValueError('notification view is not bound to an imported event')
+                    if self.directory(eid).parent==self.root/'history' and not self.complete(eid):
+                        raise ValueError('notification view references nonterminal history')
+            elif row['message'] not in known:
+                if not anchored:raise ValueError('unbound legacy projection retained for reconciliation')
+                extra.append(row['message'])
+        return extra
+
     def ingest(self,extra=None):
         from watchdog_parts.notification_paths import source_path
+        from watchdog_parts.notification_source import encode_source
         if extra is not None:extra=source_path(extra,self.alias,self.pilot)
+        errors=[]
         with locked(self.w/'.notification-source.lock'):
             from watchdog_parts.notification_publication import recover_locked
             recover_locked(self.w)
-            sources=[self.w/'pending.txt',self.w/'outbox.txt',*sorted((self.w/'spool').glob('*.txt'))]
+            spool=self.w/'spool';sources=[self.w/'pending.txt',self.w/'outbox.txt']
+            if spool.is_symlink() or spool.exists() and not spool.is_dir():
+                error=ValueError('unsafe notification spool inventory retained')
+                self.source_problem(spool,error);errors.append(error)
+            else:sources+=sorted(spool.glob('*.txt'))
             selected=None
             if extra and Path(extra) not in sources:
                 raw=read(Path(extra));info=Path(extra).stat()
@@ -165,57 +206,79 @@ class Delivery:
                 selected=self.import_raw(identity,raw)
             for path in sources:
                 if not path.exists() and not path.is_symlink():continue
-                raw=read(path)
-                if path==self.w/'pending.txt' and raw.startswith(HEADER.encode()):
-                    known={self.event(e)['message'] for e in self.ids()}
-                    extra_lines=[line for line in raw.decode().splitlines()[1:] if line not in known]
-                    if extra_lines and raw.endswith(b'\n'):self.import_raw(sha(raw),('\n'.join(extra_lines)+'\n').encode())
-                    continue
-                if raw and not raw.endswith(b'\n'):continue
-                destination=self.root/'queue'/(uuid.uuid4().hex+'.txt')
-                os.rename(path,destination)
-                for directory in (destination.parent,path.parent):
-                    fd=os.open(directory,os.O_RDONLY|os.O_DIRECTORY)
+                try:
+                    raw=read(path)
+                    if path==self.w/'pending.txt' and raw.startswith(HEADER.encode()):
+                        if not raw.endswith(b'\n'):
+                            self.source_problem(path,ValueError('incomplete notification append retained'));continue
+                        extra_lines=self.projection_extras(raw)
+                        if extra_lines:self.import_raw(sha(raw),encode_source(extra_lines))
+                        self.clear_source(path);continue
+                    if raw and not raw.endswith(b'\n'):
+                        self.source_problem(path,ValueError('incomplete notification source retained'));continue
+                    destination=self.root/'queue'/(uuid.uuid4().hex+'.txt')
+                    os.rename(path,destination)
+                    for directory in (destination.parent,path.parent):
+                        fd=os.open(directory,os.O_RDONLY|os.O_DIRECTORY)
+                        try:os.fsync(fd)
+                        finally:os.close(fd)
+                    self.clear_source(path)
+                except (OSError,ValueError) as error:
+                    self.source_problem(path,error);errors.append(error)
+            for path in sorted((self.root/'queue').glob('*.txt')):
+                try:
+                    raw=read(path);self.import_raw(path.stem,raw)
+                    if read(path)!=raw:raise ValueError('notification source changed after import; retained')
+                    path.unlink();self.clear_source(path)
+                    fd=os.open(path.parent,os.O_RDONLY|os.O_DIRECTORY)
                     try:os.fsync(fd)
                     finally:os.close(fd)
-            for path in sorted((self.root/'queue').glob('*.txt')):
-                raw=read(path);self.import_raw(path.stem,raw)
-                if read(path)!=raw:raise ValueError('notification source changed after import; retained')
-                path.unlink()
-                fd=os.open(path.parent,os.O_RDONLY|os.O_DIRECTORY)
-                try:os.fsync(fd)
-                finally:os.close(fd)
-            self._project()
+                except (OSError,ValueError) as error:
+                    self.source_problem(path,error);errors.append(error)
+            try:self._project()
+            except (OSError,ValueError) as error:
+                self.source_problem(self.w/'pending.txt',error);errors.append(error)
+            if errors:raise errors[0]  # preserve original failure type; no skip
             return selected
 
     def project(self):
-        with locked(self.w/'.notification-source.lock'):self._project()
+        with locked(self.w/'.notification-source.lock'):
+            try:self._project()
+            except (OSError,ValueError) as error:
+                self.source_problem(self.w/'pending.txt',error);raise
 
     def _project(self):
-        pending=self.w/'pending.txt';lines=sorted({self.event(e)['message'] for e in self.ids() if not self.complete(e)})
-        if pending.exists():
+        pending=self.w/'pending.txt';snapshot={}
+        for eid in self.ids():
+            if not self.complete(eid):snapshot.setdefault(self.event(eid)['message'],[]).append(eid)
+        lines=sorted(snapshot)
+        if pending.exists() or pending.is_symlink():
             raw=read(pending)
-            if not raw.endswith(b'\n'):return  # never erase an incomplete legacy append
+            if not raw.endswith(b'\n'):
+                self.source_problem(pending,ValueError('incomplete notification append retained'));return
             if not raw.startswith(HEADER.encode()):raise ValueError('legacy notification input awaits import')
-            known={self.event(e)['message'] for e in self.ids()}
-            if any(line not in known for line in raw.decode().splitlines()[1:]):raise ValueError('new notification append awaits import')
+            if self.projection_extras(raw):raise ValueError('new notification append awaits import')
         if lines:
-            rows=[];size=len(HEADER.encode())
+            from watchdog_parts.notification_source import encode_projection
+            rows=[];projected=set();size=len(HEADER.encode())
             for line in lines:
-                width=len(line.encode())+1
+                encoded=encode_projection(line,snapshot[line]);width=len(encoded)
                 if len(rows)>=256 or size+width>MAX_BYTES:break
-                rows.append(line);size+=width
+                rows.append(encoded);projected.add(line);size+=width
             if not rows:raise ValueError('notification projection cannot fit one whole event')
-            save(pending,HEADER+'\n'.join(rows)+'\n',text=True)
+            save(pending,HEADER+b''.join(rows).decode(),text=True)
         else:
+            projected=set()
             pending.unlink(missing_ok=True)
             fd=os.open(pending.parent,os.O_RDONLY|os.O_DIRECTORY)
             try:os.fsync(fd)
             finally:os.close(fd)
+        self.clear_source(pending)
         # Archive only after the projection is durable; queued import receipts
         # still resolve the original terminal identity without scanning history.
         for eid in self.ids():
-            if self.complete(eid):os.rename(self.root/'events'/eid,self.root/'history'/eid)
+            if self.event(eid)['message'] not in projected and self.complete(eid):
+                os.rename(self.root/'events'/eid,self.root/'history'/eid)
         for directory in (self.root/'history',self.root/'events'):
             fd=os.open(directory,os.O_RDONLY|os.O_DIRECTORY)
             try:os.fsync(fd)
@@ -268,14 +331,24 @@ class Delivery:
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('command',choices=['import','telegram','wake','project']);p.add_argument('pilot');p.add_argument('source',nargs='?');args=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('command',choices=['import','telegram','wake','project','frame']);p.add_argument('pilot');p.add_argument('source',nargs='?');args=p.parse_args()
     if Path(args.pilot).resolve()!=Path(__file__).resolve().parents[2]:raise ValueError('notification code root differs from qualified entry')
+    if args.command=='frame':
+        from watchdog_parts.notification_source import encode_source
+        if args.source is None:raise ValueError('notification frame message required')
+        sys.stdout.buffer.write(encode_source([args.source]));return 0
     delivery=Delivery(args.pilot)
     if args.command=='import':delivery.ingest(args.source);return 0
     if args.command=='project':delivery.project();return 0
     from watchdog_parts.notification_transport import Adapter
-    selected=delivery.ingest(args.source) if args.source else None
-    return 0 if delivery.deliver(args.command,Adapter(delivery.pilot,args.command),selected) else 1
+    selected=None;retained=False
+    try:
+        if args.source:selected=delivery.ingest(args.source)
+    except (OSError,ValueError) as error:
+        if not delivery.owned_source(args.source):raise
+        retained=True;print('notification source retained: '+type(error).__name__,file=sys.stderr)
+    delivered=delivery.deliver(args.command,Adapter(delivery.pilot,args.command),selected)
+    return 0 if delivered and not retained else 1
 
 
 if __name__=='__main__':

@@ -14,6 +14,7 @@ SUP=Path(__file__).resolve().parents[1];sys.path.insert(0,str(SUP))
 from watchdog_parts import notification_delivery as n,notification_publication as transaction
 from watchdog_parts.publication import publish
 from sup.tests.test_notification_journal import Provider
+from watchdog_parts.notification_source import decode_source,decode_projection
 
 
 def context(pilot):
@@ -40,7 +41,7 @@ class Publication(unittest.TestCase):
                             raise OSError('publisher crash '+boundary)
                         return save(path,value,**kwargs)
                     with patch.object(transaction,'save',side_effect=crashing),self.assertRaises(OSError):publish(scope,True)
-                    self.assertEqual((store.w/'outbox.txt').read_text(),'CRITICAL: same transition\n')
+                    self.assertEqual(decode_source((store.w/'outbox.txt').read_bytes()),['CRITICAL: same transition'])
                     self.assertTrue((store.w/'.notification-publication.json').exists())
                     # The next real handoff recovers publisher state before it
                     # can import, send and archive the transition.
@@ -72,7 +73,9 @@ class Publication(unittest.TestCase):
                 cwd=temporary,env=dict(os.environ,PYTHONPATH=''),capture_output=True,text=True,timeout=10)
             self.assertEqual(result.returncode,0,result.stderr)
             store=n.Delivery(pilot);self.assertEqual(len(store.ids()),1)
-            self.assertEqual((store.w/'pending.txt').read_text(),n.HEADER+'CRITICAL: same transition\n')
+            self.assertTrue((store.w/'pending.txt').read_bytes().startswith(n.HEADER.encode()))
+            self.assertEqual([r['message'] for r in decode_projection((store.w/'pending.txt').read_bytes()[len(n.HEADER.encode()):])],['CRITICAL: same transition'])
+            self.assertEqual(decode_projection((store.w/'pending.txt').read_bytes()[len(n.HEADER.encode()):])[0]['events'],store.ids())
             self.assertFalse((store.w/'.notification-publication.json').exists())
             row=json.loads((store.w/'state.json').read_text())
             self.assertEqual(row['incident']['msg'],'same transition')
@@ -84,7 +87,7 @@ class Publication(unittest.TestCase):
                 return save(path,value,**kwargs)
             with patch.object(transaction,'save',side_effect=crashing),self.assertRaises(OSError):publish(scope,True)
             scope['now']+=dt.timedelta(minutes=5);publish(scope,True)
-            self.assertEqual((pilot/'baloot-state/watchdog/outbox.txt').read_text(),'CRITICAL: same transition\n')
+            self.assertEqual(decode_source((pilot/'baloot-state/watchdog/outbox.txt').read_bytes()),['CRITICAL: same transition'])
             store=n.Delivery(pilot);store.ingest();self.assertEqual(len(store.ids()),1)
 
 

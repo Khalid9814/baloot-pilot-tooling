@@ -125,6 +125,50 @@ class Journal(unittest.TestCase):
             result=original(source,raw);(self.store.root/'queue'/(source+'.txt')).write_bytes(raw+b'WARNING: unexpected\n');return result
         with patch.object(self.store,'import_raw',side_effect=changed),self.assertRaisesRegex(ValueError,'changed after import'):self.store.ingest()
         self.assertTrue(any(b'unexpected' in p.read_bytes() for p in (self.store.root/'queue').glob('*.txt')))
+    def test_concurrent_completion_during_projection_save_cannot_mint_a_legacy_occurrence(self):
+        eid=self.submit('CRITICAL: concurrently completed')[0]
+        self.assertTrue(self.store.deliver('wake',self.wake));save=n.save;results=[]
+        def concurrent(path,value,**kwargs):
+            if path==self.store.w/'pending.txt':
+                worker=threading.Thread(target=lambda:results.append(self.store.deliver('telegram',self.tg)))
+                worker.start();worker.join(2);self.assertFalse(worker.is_alive())
+            return save(path,value,**kwargs)
+        with patch.object(n,'save',side_effect=concurrent):self.store.project()
+        self.assertEqual(results,[True]);self.assertEqual(self.store.ids(),[eid])
+        self.assertIn('concurrently completed',(self.store.w/'pending.txt').read_text())
+        self.store.ingest();self.assertTrue(self.store.deliver('telegram',self.tg));self.store.project()
+        self.assertEqual(self.store.ids(),[]);self.assertTrue((self.store.root/'history'/eid).exists())
+        self.assertEqual((len(self.tg.calls),len(self.wake.calls)),(1,1))
+    def test_restored_terminal_projection_snapshot_never_mints_another_occurrence(self):
+        eid=self.submit('WARNING: historical projection')[0];pending=self.store.w/'pending.txt';stale=pending.read_bytes()
+        self.assertTrue(self.store.deliver('telegram',self.tg));self.store.project()
+        receipts={p.name:p.read_bytes() for p in (self.store.root/'imports').iterdir()}
+        pending.write_bytes(stale);self.store.ingest()
+        self.assertEqual(self.store.ids(),[]);self.assertFalse(pending.exists())
+        self.assertTrue(self.store.deliver('telegram',self.tg));self.assertEqual(len(self.tg.calls),1)
+        self.assertTrue((self.store.root/'history'/eid).exists())
+        self.assertEqual({p.name:p.read_bytes() for p in (self.store.root/'imports').iterdir()},receipts)
+    def test_old_unbound_legacy_projection_snapshot_is_retained_without_minting(self):
+        message='WARNING: legacy view snapshot';eid=self.submit(message)[0]
+        self.assertTrue(self.store.deliver('telegram',self.tg));self.store.project()
+        pending=self.store.w/'pending.txt';raw=(n.HEADER+message+'\n').encode();pending.write_bytes(raw)
+        with self.assertRaisesRegex(ValueError,'unbound legacy projection'):self.store.ingest()
+        self.assertEqual(pending.read_bytes(),raw);self.assertEqual(self.store.ids(),[])
+        self.assertTrue((self.store.root/'history'/eid).exists());self.assertEqual(len(self.tg.calls),1)
+        self.assertTrue(list((self.store.root/'escalations').glob('source-*.json')))
+    def test_derived_view_is_not_producer_authority_but_later_real_identical_message_is_independent(self):
+        message='WARNING: same text remains a new real occurrence';first=self.submit(message)[0]
+        raw=(self.store.w/'pending.txt').read_bytes()[len(n.HEADER.encode()):]
+        self.assertTrue(self.store.deliver('telegram',self.tg));self.store.project()
+        (self.store.w/'outbox.txt').write_bytes(raw)
+        with self.assertRaisesRegex(ValueError,'not producer authority'):self.store.ingest()
+        self.assertEqual(self.store.ids(),[]);self.assertEqual(len(list((self.store.root/'history').iterdir())),1)
+        self.assertTrue(any(p.read_bytes()==raw for p in (self.store.root/'queue').iterdir()))
+        n.append_outbox(self.store.w,[message])
+        with self.assertRaisesRegex(ValueError,'not producer authority'):self.store.ingest()
+        self.assertEqual(len(self.store.ids()),1);self.assertNotEqual(self.store.ids()[0],first)
+        self.assertTrue(self.store.deliver('telegram',self.tg));self.store.project()
+        self.assertEqual(len(self.tg.calls),2);self.assertEqual(len(list((self.store.root/'history').iterdir())),2)
     def test_later_identical_occurrence_after_terminal_archive_is_a_new_notification(self):
         first=self.submit('WARNING: repeat')[0];self.assertTrue(self.store.deliver('telegram',self.tg));self.store.project()
         self.assertTrue((self.store.root/'history'/first).exists());self.assertFalse(self.store.ids())

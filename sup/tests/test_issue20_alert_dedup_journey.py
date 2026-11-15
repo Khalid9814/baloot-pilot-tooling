@@ -27,7 +27,7 @@ class AlertJourney(unittest.TestCase):
 
     def setUp(self):
         temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup)
-        self.root=Path(temporary.name);self.state=self.root/'state';self.state.mkdir()
+        self.root=Path(temporary.name);self.state=self.root/'baloot-state';self.state.mkdir()
         self.watch=self.state/'watchdog';self.watch.mkdir()
         self.now=dt.datetime(2026,11,15,12,tzinfo=dt.timezone.utc)
         self.plan={'_source_sha256':'a'*64}

@@ -75,3 +75,33 @@ events outside that view. Any unresolved journal keeps a nonempty projection so
 the shell still schedules delivery. No synthetic overflow alert is imported.
 Oversized legacy source files remain untouched with a retained-input diagnostic;
 this bounded writer never treats unreadable external bytes as disposable state.
+
+Owned producer messages now use a typed UTF-8 frame per physical source line,
+with a message SHA256. JSON escaping preserves diagnostic blank lines/newlines
+as one exact message; no diagnostic stripping or silent row deletion occurs.
+The actual detector transaction, append helper and shell spool publish frames.
+Legacy complete physical rows remain accepted unchanged; malformed/oversized
+sources remain retained with stable source-reconciliation tickets. Incomplete
+legacy appends keep their existing waiting behavior and receive a local ticket.
+
+The pending compatibility view uses the same frames and counts their actual
+encoded byte widths in its512-KiB cap. Terminal archival excludes every message
+present in the exact durable view snapshot, even if a channel completes while
+that snapshot is being saved. The next import can therefore never reinterpret
+an archived terminal notification as a new legacy append from that view.
+
+A bad legacy input cannot disable unrelated authoritative journal delivery.
+Import still reports its original failure type; the wrapper retains a failing
+exit status/diagnostic while its independent channels validate and process all
+existing journal events. No failed input is declared delivered or deleted, no
+unknown attempt is resent, and an external manually selected bad source does
+not acquire authority to deliver unrelated events. Empty symlinked spool
+inventories are refused explicitly rather than treated as complete absence.
+
+Derived view frames additionally bind the exact event IDs. Ingest verifies each
+reference against its immutable event and durable import receipt, including
+terminal history, before treating it as a known view. Restoring a completed
+view snapshot cannot mint another occurrence, and moving a view frame into an
+outbox cannot turn it into producer authority. Ambiguous old unbound legacy view
+rows are retained for reconciliation; new legacy appends within a bound view
+and legitimate later producer occurrences remain distinct supported inputs.

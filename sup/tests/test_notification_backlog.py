@@ -11,6 +11,7 @@ SUP=Path(__file__).resolve().parents[1];sys.path.insert(0,str(SUP))
 from watchdog_parts import notification_delivery as n
 from sup.tests.notification_fixture import configure_channels
 from sup.tests.test_notification_journal import Provider
+from watchdog_parts.notification_source import decode_source,decode_projection
 
 
 class Backlog(unittest.TestCase):
@@ -76,7 +77,7 @@ os.execv(sys.executable,[sys.executable,*sys.argv[1:]])
         self.assertEqual(len(list((self.store.root/'history').iterdir())),400)
         self.assertFalse(self.log.exists(),'neither confirmed wake nor late-positive Telegram may resend')
         self.assertEqual((len(tg.calls),len(wake.calls)),(400,400))
-        self.assertEqual((self.store.w/'outbox.txt').read_text(),late+'\n')
+        self.assertEqual(decode_source((self.store.w/'outbox.txt').read_bytes()),[late])
         result=self.cli('import',self.pilot);self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual([self.store.event(e)['message'] for e in self.store.ids()],[late])
         self.assertEqual(len(list((self.store.root/'history').iterdir())),400)
@@ -86,7 +87,7 @@ os.execv(sys.executable,[sys.executable,*sys.argv[1:]])
         self.import_lines(messages[:20]);self.import_lines(messages[20:])
         raw=(self.store.w/'pending.txt').read_bytes()
         self.assertLessEqual(len(raw),n.MAX_BYTES);self.assertTrue(raw.endswith(b'\n'))
-        projected=raw.decode().splitlines()[1:]
+        projected=[r['message'] for r in decode_projection(raw[len(n.HEADER.encode()):])]
         self.assertGreater(len(projected),0);self.assertLess(len(projected),len(messages))
         self.assertTrue(all(line in messages for line in projected))
         restarted=self.cli('import',self.pilot);self.assertEqual(restarted.returncode,0,restarted.stderr)

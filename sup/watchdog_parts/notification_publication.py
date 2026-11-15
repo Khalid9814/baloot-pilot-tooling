@@ -3,6 +3,7 @@ import json
 import os
 from .notification_delivery import MAX_BYTES,locked,read,save,sha
 from .notification_paths import watchdog_directory
+from .notification_source import encode_source
 
 
 def current(path):
@@ -44,7 +45,7 @@ def commit_publication(directory,lines,state):
     with locked(directory/'.notification-source.lock'):
         recover_locked(directory);raw=current(directory/'outbox.txt')
         if raw and not raw.endswith(b'\n'):raise ValueError('partial notification outbox retained')
-        target=(raw or b'')+('\n'.join(lines)+'\n').encode() if lines else raw
+        target=(raw or b'')+encode_source(lines) if lines else raw
         row=dict(version=1,before_outbox=digest(raw),before_state=digest(current(directory/'state.json')),
             outbox=None if target is None else target.decode(),state=state)
         if len(json.dumps(row,sort_keys=True).encode())>MAX_BYTES:raise ValueError('notification publication transaction oversized')

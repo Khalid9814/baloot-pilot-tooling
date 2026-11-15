@@ -9,10 +9,10 @@ esac
 A=/home/khalid/work/baloot-autopilot3
 delivery="$A/sup/watchdog_parts/notification_delivery.py"
 if [ "${1:-}" = --deliver ]; then
-  python3 -B "$delivery" import "$A" "$2" || exit 1
+  rc=0; python3 -B "$delivery" import "$A" "$2" || rc=1
   timeout -k 5 25 bash "$0" --telegram "$2" & telegram=$!
   timeout -k 5 25 bash "$0" --wake "$2" & wake=$!
-  rc=0; wait "$telegram" || rc=1; wait "$wake" || rc=1
+  wait "$telegram" || rc=1; wait "$wake" || rc=1
   python3 -B "$delivery" project "$A" || rc=1
   exit "$rc"
 fi
@@ -24,7 +24,7 @@ spool="$A/baloot-state/watchdog/spool"; mkdir -p "$spool"
 spool_alert() {
   local tmp
   tmp=$(mktemp "$spool/new.XXXXXX") || return 1
-  printf '%s\n' "$*" > "$tmp" && mv "$tmp" "$tmp.txt"
+  python3 -B "$delivery" frame "$A" "$*" > "$tmp" && mv "$tmp" "$tmp.txt"
 }
 if [ "${1:-}" = --selftest ]; then
   exec 8> "$A/.watchdog-selftest.lock"; flock -n 8 || exit 0
@@ -56,7 +56,14 @@ exec 9> "$A/.watchdog.lock"; flock -n 9 || exit 0
 pending="$A/baloot-state/watchdog/pending.txt"
 out="$A/baloot-state/watchdog/outbox.txt"
 deliver_pending() {
-  [ -s "$pending" ] || return 0
+  local event work=0
+  if [ -L "$pending" ] || [ -e "$pending" ]; then work=1
+  else
+    for event in "$A/baloot-state/watchdog/delivery/events"/*; do
+      if [ -L "$event" ] || [ -e "$event" ]; then work=1; break; fi
+    done
+  fi
+  [ "$work" = 1 ] || return 0
   if ! timeout -k 5 60 bash "$0" --deliver "$pending"; then
     echo "$(date -u +%FT%TZ) [watchdog] delivery pending; retained for retry" >> "$A/baloot-log.txt"
   fi

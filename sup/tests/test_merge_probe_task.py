@@ -151,11 +151,51 @@ assert task.check()['binding']['head']==pr['head']['sha']
     def test_existing_agent_surface_does_not_mount_supervisor_custody(self):
         import isolation_policy as policy
         config=dict(cwd=str(self.repo),home=str(self.root/'home'),codex_home='/run/fixture-codex',
-                    profile='task',ro=list(policy.SYSTEM_TREES),login=[],dependency_trees=[])
+                    profile='task',ro=[p for p in policy.SYSTEM_TREES if Path(p).exists()],
+                    login=[],dependency_trees=[],cli='/unused-no-model')
         config.update(policy.surface(config))
-        for path in (self.state,self.tasks_root,self.deployment/'receipts'):
-            self.assertFalse(policy.visible(str(path),config))
+        custody=(self.state,self.tasks_root,self.deployment/'receipts')
+        transport=self.root/'custody-probe';transport.mkdir()
+        answer=transport/'result';answer.mkdir()
+        socket=transport/'socket';socket.touch()
+        marker=transport/'empty-start-marker';marker.touch(mode=0o400)
+        dynamic={'{socket}':socket,'{answer}':answer,'{marker}':marker}
+        # visible() includes namespace-private /tmp, not the host object at
+        # that spelling. Inspect the actual host bind sources in both directions.
+        for mount in config['mounts']:
+            if 'source' not in mount:continue
+            source=Path(dynamic.get(mount['source'],mount['source'])).resolve(strict=True)
+            for path in custody:
+                path=path.resolve(strict=True)
+                with self.subTest(source=str(source),custody=str(path)):
+                    self.assertFalse(source==path or source in path.parents or path in source.parents)
         self.assertIn('--unshare-all',policy.BWRAP_FLAGS)
+        self.assertIn(dict(kind='tmpfs',target='/tmp'),config['mounts'])
+        sentinels=[]
+        for index,path in enumerate(custody):
+            sentinel=path/'private-custody-sentinel';sentinel.write_text('custody-'+str(index))
+            sentinels.append(sentinel)
+        allowed=self.repo/'agent-visible-sentinel';allowed.write_text('declared task bind')
+        host_tmp=os.stat('/tmp')
+        probe='''import json,os,sys
+custody,sentinels,allowed,host_tmp=json.loads(sys.argv[1])
+assert open(allowed).read()=='declared task bind'
+assert not any(os.path.lexists(path) for path in custody)
+assert not any(os.path.lexists(path) for path in sentinels)
+inside=os.stat('/tmp')
+assert [inside.st_dev,inside.st_ino]!=host_tmp
+assert open('/run/iso-agent-start','rb').read()==b''
+print('CUSTODY_PRIVATE_OK')
+'''
+        # Same production mount/namespace harness as FilesystemIntegrationTests;
+        # replace only its model command with an inert filesystem probe. No skip.
+        cmd=policy.sandbox(config,str(socket),str(answer),[])
+        cmd=cmd[:cmd.index('/bin/sh')]+['/usr/bin/python3','-c',probe,json.dumps([
+            list(map(str,custody)),list(map(str,sentinels)),str(allowed),[host_tmp.st_dev,host_tmp.st_ino]])]
+        result=subprocess.run(cmd,capture_output=True,text=True,timeout=30)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(result.stdout.strip(),'CUSTODY_PRIVATE_OK')
+        for index,sentinel in enumerate(sentinels):self.assertEqual(sentinel.read_text(),'custody-'+str(index))
 
     def test_purpose_cannot_be_promoted_to_staging_or_activation(self):
         with tasks.publish_task() as task:

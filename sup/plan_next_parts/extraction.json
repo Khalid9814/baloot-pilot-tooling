@@ -58,7 +58,7 @@
       "header": "def evaluate(plan, records, env, max_reasons=80, agreement_report=False):\n",
       "body_sha256": "a2ea001468e40ed206acd83f617b2d92a4ca401b9a036cdc2a34d5c2d6f7b9c7",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='plan'), arg(arg='records'), arg(arg='env'), arg(arg='max_reasons'), arg(arg='agreement_report')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=80), Constant(value=False)])",
-      "behavior_body_sha256": "96e6a14a886b643b0beafc6cff3ea51ae0ed9a7242279f2a2ce9cdad06ceb5d6",
+      "behavior_body_sha256": "a4a96b39a67ffdd6b58e182b7f20e18515f6df0da8bf66a56de55919091fdaa4",
       "behavior_reason": "A1-16/17: stable diagnostics and selected-generation admission freshness; original extraction digest retained."
     },
     {
@@ -228,7 +228,7 @@
       "header": "def publish_action(state, plan, out, input_identity=None):\n",
       "body_sha256": "6845d0627bc1bf2a3480ff6f19683e06f9683d18ddc57e238f53d2da667e4853",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='plan'), arg(arg='out'), arg(arg='input_identity')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])",
-      "behavior_body_sha256": "f473840b4b3bf2799c956f7bedefe0005c06404c70914ccad1769b558f42ab4a",
+      "behavior_body_sha256": "e4728b9c5369fc25fc7e764f5940d4190aa098b10cf1844133b6d30903f6b2f4",
       "behavior_reason": "A1-16/17: stable diagnostics and selected-generation admission freshness; original extraction digest retained."
     }
   ],

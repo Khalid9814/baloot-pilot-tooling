@@ -229,9 +229,13 @@ def evaluate(_module_context, /, plan, records, env, max_reasons, agreement_repo
     skipped, packet_requests, waiting_owner, checks_ready, lock_waits, ready_blockers = [], [], [], [], [], []
     admit = None
     agreement_ready = []
+    actionable_skips = []
+    from plan_next_parts.action_report import skip_action
 
     def skip(sid, why):
-        skipped.append(dict(slice_id=sid, reason=why))
+        item=dict(slice_id=sid, reason=why)
+        skipped.append(item)
+        if skip_action(item):actionable_skips.append(item)
 
     for s in slices:
         sid, kind = s['slice_id'], s['kind']
@@ -342,7 +346,7 @@ def evaluate(_module_context, /, plan, records, env, max_reasons, agreement_repo
                      claim_line=f'{sid}: {s.get("title", "")}'[:300])
         break
 
-    out = dict(ready_blockers=ready_blockers, quarantined_queue=quarantined_queue, lock_waits=lock_waits[:max(1,max_reasons)],lock_wait_total=len(lock_waits),skipped=skipped[:max_reasons], skipped_total=len(skipped), packet_requests=packet_requests,
+    out = dict(ready_blockers=ready_blockers, actionable_skips=actionable_skips, quarantined_queue=quarantined_queue, lock_waits=lock_waits[:max(1,max_reasons)],lock_wait_total=len(lock_waits),skipped=skipped[:max_reasons], skipped_total=len(skipped), packet_requests=packet_requests,
                waiting_for_owner=waiting_owner, checks_ready=checks_ready, lock_violations=lock_violations,
                lock_recovery=lock_recovery, ambiguous_completions=sorted(set(ambiguous)), ignored_records=ignored, completion_problems=completion.problems if strict else {},
                completion_scope_receipts=completion.scope_receipts if strict else {},

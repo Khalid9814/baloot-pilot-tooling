@@ -113,14 +113,10 @@ def publish_admission(_module_context, /, directory, admitted, env):
 def publish_action(_module_context, /, state, plan, out, input_identity):
     """Durable, deduplicated supervisor diagnostic; stdout stays NO_TASK."""
     path = _module_context['Path'](state)/'plan-next-action.json'
-    actionable = out.get('result') in ('ERROR', 'NOT_EXECUTABLE') or any(out.get(key) for key in
-        ('ready_blockers', 'packet_requests', 'checks_ready', 'waiting_for_owner', 'completion_problems', 'lock_violations', 'lock_wait_total', 'ambiguous_completions'))
-    actionable = actionable or any(any(word in item.get('reason', '') for word in ('lock acquisition refused', 'evidence unresolved', 'malformed', 'lock held:')) for item in out.get('skipped', []))
-    actionable = actionable or any(r.startswith(('blocked lock:', 'lock maintenance unavailable:')) for r in out.get('lock_recovery', []))
-    if not actionable:
+    from plan_next_parts.action_report import actionable, semantic_identity, diagnostic_lines, severity
+    if not actionable(out):
         path.unlink(missing_ok=True)
         return
-    from plan_next_parts.action_report import semantic_identity, diagnostic_lines, severity
     identity = semantic_identity(plan, out)
     remedies = diagnostic_lines(out)
     remedies += [key+': '+_module_context['json'].dumps(out[key], ensure_ascii=False, sort_keys=True)[:300] for key in

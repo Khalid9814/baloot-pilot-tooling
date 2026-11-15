@@ -4,6 +4,10 @@ Action identities retain meaningful error, completion and lock causes while
 normalizing disposable agreement replay paths. Missing artifacts have a typed
 reason and canonical relative source; malformed or redirected evidence remains
 invalid. The full original diagnostic stays in the action record.
+Legacy actionable skips use the same publication, severity and identity rules.
+Their slice and normalized cause remain distinct; completion-observation errors
+are critical even when the completion engine has no separate problem entry.
+Actionable skips are retained independently of the ordinary reason display cap.
 
 Ready-item blockers precede missing-packet requests in the human reason. Expected
 preparation/lock waits are WARN; invalid agreements, observation failures,

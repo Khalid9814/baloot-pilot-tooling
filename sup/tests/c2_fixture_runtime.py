@@ -2,7 +2,7 @@
 import re,shutil,sys
 from pathlib import Path
 SUP=Path(__file__).resolve().parents[1]
-DEPENDENCIES={'initial_publish':('repair_create_pr','repair_creation_ready'),'packet_reserve':('task_lease','retry_envelope'),'packet_admit':('packet_observation','packet_control'),'packet_observation':('retry_envelope',),'queue_publish':('retry_envelope','packet_control'),'task_release':('task_lease',),'capture_existing_exit':('packet_control',),'codex_run':('repair_writer_reserve','repair_guidance_append','repair_writer_finished'),'repair_guidance_append':('standing_guidance',),'repair_writer_reserve':('repair_rpc',),'repair_rpc':('lifecycle',),'repair_checkpoint':('repair_rpc','repair_checkpoint_project'),'nochange_record_round':('repair_checkpoint_project',),'nochange_prelaunch':('repair_checkpoint',)}
+DEPENDENCIES={'initial_publish':('repair_create_pr','repair_creation_ready','initial_pr_disposition'),'initial_pr_disposition':('claim_pr','claim_fence'),'packet_reserve':('task_lease','retry_envelope'),'packet_admit':('packet_observation','packet_control'),'packet_observation':('retry_envelope',),'queue_publish':('retry_envelope','packet_control'),'task_release':('task_lease',),'capture_existing_exit':('packet_control',),'codex_run':('repair_writer_reserve','repair_guidance_append','repair_writer_finished'),'repair_guidance_append':('standing_guidance',),'repair_writer_reserve':('repair_rpc',),'repair_rpc':('lifecycle',),'repair_checkpoint':('repair_rpc','repair_checkpoint_project'),'nochange_record_round':('repair_checkpoint_project',),'nochange_prelaunch':('repair_checkpoint',)}
 def prefix(name,source):
     result=[]
     for dep in DEPENDENCIES.get(name,()):

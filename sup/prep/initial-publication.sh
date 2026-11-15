@@ -41,6 +41,23 @@ repair_creation_ready() { # A successful branch lookup cannot manufacture a fres
   else python3 "$D/sup/pr_lifecycle.py" --repair-ready "$S" "$pr"; fi
 }
 
+initial_pr_disposition() { # Own only this post-create PR handoff, never a repair writer round.
+  local pr=$1 gate=$2 rc=0 CLAIM_GENERATION="" _initial_disposition_pr=$1
+  [[ "$pr" =~ ^[1-9][0-9]*$ ]] || return 1
+  # Creation releases its bootstrap lease. Reacquire the actual negotiated
+  # process/generation here; a busy, stopped or foreign claim is not reusable.
+  claim_pr "$pr" || return 1
+  if ! claim_fence "$pr"; then rc=1
+  elif [ "$gate" != 0 ]; then gate_failed "$pr" || rc=$?
+  else mark_prepared "$pr" || rc=$?; fi
+  # release_pr intentionally masks errors for EXIT cleanup. This bounded
+  # handoff must retain an uncertain release as failure, using only our token.
+  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+    $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release '$pr' sknana '$$' '$CLAIM_GENERATION'" || rc=1
+  else bash "$D/sup/claim.sh" release "$pr" khalidWorks $$ "$CLAIM_GENERATION" || rc=1; fi
+  return "$rc"
+}
+
 initial_pr_matches() {
   local row head branch
   head=$(git rev-parse HEAD) && branch=$(git branch --show-current) || return 1
@@ -226,9 +243,9 @@ if [ -n "${LA_SHA:-}" ]; then  # lesson 209: map the PR to its admission record 
   la_publish "$newpr" "$LA_HEAD" "initial implementation (phase A before the first commit of the branch)" "${LA_NOTE:-}" || return 1
 fi
 log "opened draft ${url##*/}; pre-reviewing"; tg "🛠️ جهّز PR ${url##*/}: $(head -1 .autopilot/pr-title.txt)"
-[ "$gate" = 0 ] || { gate_failed "${url##*/}"; return 0; }
 _initial_stage=preparation-handoff
-mark_prepared "${url##*/}" || return 1
+initial_pr_disposition "$newpr" "$gate" || return 1
+[ "$gate" = 0 ] || return 0
 [ -z "${INITIAL_JOB:-}" ] || task_lease initial-done "$PLAN_NEXT" || return 1
   }
 _initial_attempt; _initial_rc=$?

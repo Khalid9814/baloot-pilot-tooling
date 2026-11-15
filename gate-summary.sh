@@ -190,7 +190,7 @@ gate_failed() { # pr: pushed but the local gate still fails -> back to needs-fix
     { echo "# Why PR #$pr left the queue (split-checkpoint: pr-size)"; gate_summary "$W/gate.log"; } > "$S/evidence-$pr.md"
     declare -F repair_checkpoint > /dev/null && repair_checkpoint "$pr" size "$S/evidence-$pr.md" || return 1
     if [ "$REPAIR_CHECKPOINT_OUTCOME" != same-authorized-checkpoint ]; then
-      gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:escalated > /dev/null
+      gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:escalated > /dev/null || return 1
       log "PR #$pr exceeds the PR size limit; escalated for a split (lesson 196)"
       return 0
     fi

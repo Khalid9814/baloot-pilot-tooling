@@ -49,6 +49,13 @@ attempts. Unknown/lost creation responses without that receipt are held; branch
 lookup alone cannot initialize zero. This does not claim to close the separate
 legacy initial-publication/terminal-custody issue.
 
+After creation releases its bootstrap claim, the size-checkpoint or prepared
+disposition acquires its own exact negotiated repair lease. Its scoped PR context
+reaches prepared-path publication without changing existing repair selection or
+the earlier admission path. The disposition releases only its own generation,
+propagates checkpoint, required-label and release failures, and reserves no writer
+round. The ordinary initial failed gate still stops before creating a PR.
+
 Creation intents live in the central-only `pr-creations/<task>-<generation>.json`
 family. State exchange excludes this family in both directions, including forged
 incoming manifests; it changes neither global transfer revision nor unrelated PR

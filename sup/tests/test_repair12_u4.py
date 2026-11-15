@@ -214,7 +214,7 @@ class InitialPublication(unittest.TestCase):
         from sup.tests import repair_creation_fixture
         provider_env=repair_creation_fixture.install(self.root,self.state,repo=self.repo,run=self.run)
         self.env=dict(os.environ,S=str(self.state),D=str(Path(__file__).resolve().parents[2]),
-                      R='Khalid9814/baloot-platform',BALOOT_HOST='khalidWorks',BALOOT2_SHADOW='0',**provider_env)
+                      R='Khalid9814/baloot-platform',BALOOT_STATE=str(self.state),BALOOT_HOST='khalidWorks',BALOOT2_SHADOW='0',**provider_env)
         self.prelude='''
 PRIO_FILE="";PRIO_LABEL="";TASK_START_HEAD="";url="";newpr=""
 log(){ echo "$*" >&2; }; sleep(){ :; }; author_selfcheck(){ :; }; setup_tree(){ :; }

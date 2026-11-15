@@ -25,25 +25,44 @@ def load_effective(path,state,repo,completions,*,context=None):
     loader=importlib.util.module_from_spec(spec);spec.loader.exec_module(loader)
     plan=loader.load_plan(path)
     provider=Provider(plan,state,repo,merged=[],open_prs=[])
-    if context is not None:
-        from agreement_producer_parts.input_context import bind
-        bind(provider,Path(path).parent,context=context)
+    bound=bind_sources(provider,path,completions,context=context)
     source=Path(completions)
-    text=provider.file(source,missing=b'').decode() if context is not None else (source.read_text() if source.exists() else '')
+    text=provider.file(source,missing=b'').decode() if bound else (source.read_text() if source.exists() else '')
     records=read_records(text,identity_ids(plan,provider))
     return apply(plan,records,provider)
 
 
+
+def bind_sources(provider,path,completions,*,context=None):
+    """Capture the loader's actual inputs on every downstream consuming Provider."""
+    from pathlib import Path
+    from plan_evidence import TASKS
+    bound=context is not None or measured(getattr(provider,'scope_proposals',lambda:[])(),provider)
+    if bound:
+        import os
+        from agreement_producer_parts.input_context import bind
+        # Preserve the default Provider Owner/source channel for old call sites.
+        # Actual loader arguments, not optional/default route names, bind its IO.
+        tasks=Path(path).parent if context is not None else Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))
+        selected=dict(context or {},plan=Path(path),completions=Path(completions))
+        bind(provider,tasks,context=selected)
+    return bound
+
+
+def measured(scopes,provider):
+    from scope_production.contract import record_artifact
+    for record in scopes:
+        try:
+            if record_artifact(provider,record['proposal']).get('kind')=='SCOPE_MEASUREMENT':return True
+        except (ValueError,KeyError,TypeError,OSError):pass  # Full application retains unresolved diagnostics.
+    return False
+
+
 def apply(plan,records,provider):
     from agreement_producer_parts.generated_lineage import _Construction
-    from scope_production.contract import record_artifact
     scopes=list(getattr(provider,'scope_proposals',lambda:[])())
-    measured=False
-    for record in scopes:
-        try:measured=measured or record_artifact(provider,record['proposal']).get('kind')=='SCOPE_MEASUREMENT'
-        except (ValueError,KeyError,TypeError,OSError):pass  # retained for unresolved diagnostics below
     previous=getattr(provider,'_scope_construction',None)
-    session=previous if type(previous) is _Construction else _Construction(plan,provider) if measured else None
+    session=previous if type(previous) is _Construction else _Construction(plan,provider) if measured(scopes,provider) else None
     if session is not None:provider._scope_construction=session
     try:return _apply(plan,records,provider,scopes,session)
     finally:

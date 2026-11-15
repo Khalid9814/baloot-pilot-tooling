@@ -57,13 +57,14 @@ RECEIPT_FILES = [PILOT / 'sup' / 'plan-next.py', PILOT / 'sup' / 'plan-regate-ch
                     'binding_cli.py','pr_binding.py','action_report.py','admission_snapshot.py','source_context.py')],
                  *[PILOT/'sup'/name for name in
                    ('agreement_producer.py','agreement-producer.py','agreement_inputs.py','agreement_sources.py',
-                    'plan_agreement.py','plan_remedy.py','plan_records.py','plan_overlays.py','plan_completion.py')],
+                    'plan_agreement.py','plan_remedy.py','plan_records.py','plan_overlays.py','plan_completion.py',
+                    'plan-scope.py','plan_scope.py','plan_scope_resolution.py','pilot_git.py','git_worktree_guard.py')],
                  *[PILOT/'sup/agreement_producer_parts'/name for name in
                    ('__init__.py','evidence.py','input_context.py','monitoring.py','publication.py',
                     'remedy_pressure.py','reporting.py','scheduling.py','source_routes.py','validation.py',
                     'task_context.py','generated_lineage.py')],
                  *[PILOT/'sup/scope_production'/name for name in
-                   ('__init__.py', 'adapters.py', 'admission.py', 'authority.py', 'context.py', 'contract.py', 'generation.py', 'overlays.py', 'partitions.py', 'phases.py', 'producer.py', 'proof_policy.py', 'proofs.py', 'provenance.py', 'source_context.py', 'storage.py')]]
+                   ('__init__.py', 'adapters.py', 'admission.py', 'authority.py', 'cli.py', 'configuration.py', 'context.py', 'contract.py', 'generation.py', 'git_reads.py', 'overlays.py', 'partitions.py', 'phases.py', 'producer.py', 'proof_policy.py', 'proofs.py', 'provenance.py', 'refusal.py', 'remedy.py', 'requests.py', 'source_context.py', 'storage.py', 'waiting.py')]]
 CASES = 'ABCDEFGH'
 MAX_PACKET_MERGES = 20
 STALE_CLAIM_S = 6 * 3600

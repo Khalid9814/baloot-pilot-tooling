@@ -47,7 +47,7 @@ class Round6(unittest.TestCase):
    with self.subTest(args=args):
     p=self.host(*args);self.assertEqual(p.returncode,125,p.stderr);self.assertIn('nested .git',p.stderr);self.assertFalse(marker.exists())
   # No Git call, including config/discovery, is allowed before the filesystem check.
-  with patch.object(pilot_git.subprocess,'run',side_effect=AssertionError('Git ran before filesystem guard')):
+  with patch.object(pilot_git.subprocess,'Popen',side_effect=AssertionError('Git ran before filesystem guard')):
    with self.assertRaisesRegex(ValueError,'nested .git'):pilot_git.command(['-C',str(self.repo),'status'])
  def test_nested_git_file_and_hidden_directory_refused(self):
   p=self.repo/'.hidden/sub';p.mkdir(parents=True);(p/'.git').write_text('gitdir: /missing')

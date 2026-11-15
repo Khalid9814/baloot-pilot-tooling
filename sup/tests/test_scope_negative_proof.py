@@ -10,6 +10,8 @@ from sup.tests.scope_proof_records_fixture import record,proven
 
 class ScopeNegativeProof(unittest.TestCase):
     def setUp(self):
+        from sup.tests.scope_git_test_support import install
+        install(self)
         temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup)
         self.p=fixture.Provider(Path(temp.name))
         self.plan,self.row,_,self.details=record(self.p)

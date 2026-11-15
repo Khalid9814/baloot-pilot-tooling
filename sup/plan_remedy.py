@@ -55,6 +55,7 @@ class RequestState:
 # The chooser constructs requests through packet_request; the remedy dispatches
 # this same algebra. Every transition has an explicit supervisor recovery exit.
 REQUEST_STATES = {
+    'SCOPE_MEASUREMENT': RequestState('SCOPE_MEASUREMENT', 'Measure only the current verified source-plan open scope with current Owner constraints and independent proofs; retain packet bytes and rerun chooser.'),
     'MATERIALIZE': RequestState(None, 'Retain the exact plan-referenced original candidate and source proof at the bound packet path; rerun chooser, then obtain agreement.'),
     'REMEASURE': RequestState(None, 'Measure scope at current origin/main; obtain reviewed scope resolution and any required owner authority, then renew agreement and dry-run.'),
     'PLAN_FIX': RequestState(None, 'Install an authorized reviewed effective-plan correction for the bound slice; keep adopted plan bytes immutable, then rerun chooser.'),
@@ -328,19 +329,20 @@ def tick(report, a):
     if os.environ.get('BALOOT_HOST', 'khalidWorks') != 'khalidWorks':
         log(a.root, sid, 'SKIP authoritative-host remedies only')
         return 0
-    with reservation(a.state, sid) as fd:
-        if fd is None:
-            log(a.root, sid, 'SKIP claim/remedy lock busy')
-            return 0
-        from plan_overlays import load_effective
-        from plan_owner import Owner
-        from agreement_producer_parts.input_context import options, arguments
-        plan = load_effective(a.plan, a.state, a.repo, a.completions, context=options(a))
-        owner = Owner(plan, a.ledger.read_text, a.chain.read_text, state=a.state)
-        by_id = {s['slice_id']: s for s in plan['slices']}
-        attempts = a.state/'plan-remedy-attempts'
-        attempts.mkdir(exist_ok=True)
-        for request in requests:  # chooser already supplies plan order
+    for request in requests:  # chooser already supplies plan order
+        sid=request.get('slice_id','unknown')
+        with reservation(a.state, sid) as fd:
+            if fd is None:
+                log(a.root, sid, 'SKIP claim/remedy lock busy')
+                return 0
+            from plan_overlays import load_effective
+            from plan_owner import Owner
+            from agreement_producer_parts.input_context import options, arguments
+            plan = load_effective(a.plan, a.state, a.repo, a.completions, context=options(a))
+            owner = Owner(plan, a.ledger.read_text, a.chain.read_text, state=a.state)
+            by_id = {s['slice_id']: s for s in plan['slices']}
+            attempts = a.state/'plan-remedy-attempts'
+            attempts.mkdir(exist_ok=True)
             sid, remedy = request['slice_id'], request['request']
             if not ID.fullmatch(sid) or sid not in by_id:
                 raise ValueError('request slice is not in the effective plan')
@@ -349,6 +351,11 @@ def tick(report, a):
             if spec.transition is None:
                 supervisor_wait(a.state, s, request)
                 log(a.root, sid, remedy+' WAITING_SUPERVISOR plan-remedy-waits/'+sid+'.json')
+                continue
+            if spec.transition == 'SCOPE_MEASUREMENT':
+                from scope_production.requests import dispatch
+                result=dispatch(request, s, a, fd, run_child, log, load_allowed, plan=plan)
+                if result.acted:return result.rc
                 continue
             writing = remedy == 'WRITE'
             if remedy == 'AMEND':
@@ -560,17 +567,8 @@ def tick(report, a):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--report', type=Path, required=True)
-    p.add_argument('--selection')
-    p.add_argument('--chooser-rc', type=int)
-    defaults = dict(root=ROOT, state=ROOT/'baloot-state', plan=TASKS/'master-plan.json',
-                    repo=Path('/home/khalid/work/baloot-platform'), completions=TASKS/'plan-completions.tsv',
-                    agreements=TASKS/'packet-agreements', evidence_dir=TASKS/'agreement-inputs',
-                    ledger=TASKS/'claude-ledger.md', chain=TASKS/'owner-answers.chain.tsv')
-    for key, default in defaults.items():
-        p.add_argument('--'+key.replace('_', '-'), type=Path, default=default)
-    a = p.parse_args(argv)
+    from scope_production.configuration import remedy_arguments
+    a = remedy_arguments(argv, ROOT, TASKS, __doc__)
     report = {}
     def interrupted(signum, frame):
         raise InterruptedError('signal '+str(signum))

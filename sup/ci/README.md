@@ -131,17 +131,90 @@ checks. The hosted workflow below provides fresh-runner qualification.
 ## GitHub pull-request gate (G01)
 
 `.github/workflows/pilot-qualification.yml` runs the existing complete selftest
-and connected E2E on pull requests and pushes to main. It uses a fresh Ubuntu
-22.04 runner, immutable action commits, read-only repository permission and no
-persisted checkout credential. The policy anchor comes from GitHub's PR base
-(or the previous main commit on push), never from candidate code. Full history
+and connected E2E only when `pilot-qualification` is added to an open, non-draft pull
+request after its final Codex review is clean. It uses a fresh Ubuntu 22.04 runner,
+immutable action commits, read-only
+repository permission and no persisted checkout credential. The policy anchor
+comes from GitHub's PR base, never from candidate code. Full history
 is fetched and `PILOT_SIZE_GIT_ROOT` names that checkout for the Git-free
 assembly. Provisioning, namespace enforcement and pinned dependency checks are
 mandatory; there is no skip or unsandboxed fallback. E2E still runs after a
 selftest failure if provisioning succeeded, while the job remains failed.
 Logs are retained on success and failure. No model request or deployment runs.
 
-Qualification checks out the event's exact PR head (or pushed commit for main),
+### Reviewed label release gate
+
+Create each new PR as a draft. Complete static checks and explicitly request
+GitHub Codex review on the final head while it is still draft; request that review
+manually if automatic review does not run on drafts. Resolve all actionable
+findings and re-review any changed head. Then mark the PR ready for review and
+wait for the official automatic Codex review triggered by that transition.
+Only after that review is complete with no unresolved findings on the current
+head, add the `pilot-qualification` label to start one full hosted qualification.
+The workflow condition checks the event label, open state and draft state; it does not query
+or replace the supervisor's review/head verification.
+
+This sequencing addresses an observed cost failure on PR #82: a clean manually
+requested draft review was followed by another automatic Codex review at Ready,
+which found an additional P2 after qualification had already started. That CI run
+was cancelled. Ready now starts no qualification runner, allowing its automatic
+review to finish first. Adding the release label starts CI after that review;
+it does not itself request another Codex review. This changes scheduling only,
+not the complete suite, isolation, artifacts, required job name or merge gates.
+
+Before any further edit or push, remove `pilot-qualification` and convert the PR
+back to draft. Wait for GitHub to reflect draft state and cancellation of any old
+qualification, then push the changes and repeat static checks, draft review,
+Ready automatic review, and label release for the new head. A label already
+present on a draft does not launch CI when the PR becomes ready: remove and re-add
+it only after the Ready review is clean. A PR opened directly as ready must first
+return to draft and follow this same sequence. There is no duplicate qualification
+on a push to main after merge.
+
+The workflow listens to `ready_for_review`, `converted_to_draft`, `synchronize`,
+`closed` and `labeled`. Only a `labeled` event for `pilot-qualification` whose PR
+is open and not draft admits `Pilot selftest and E2E`. Ready and the other lifecycle events
+share the qualification concurrency group, cancelling obsolete work while their
+job is skipped before runner allocation. Unrelated label events use a separate
+`-metadata` group: adding an unrelated label must not cancel legitimate CI.
+Different PRs have different groups. Labeling a closed PR never admits the heavy
+job. Removing a label alone is not a cancellation
+event; the required draft transition provides cancellation before further edits.
+
+GitHub does not promise concurrency event ordering. Do not toggle draft/ready,
+push or add the release label rapidly: wait for the current head, Ready review
+and lifecycle events to settle. A late Ready/synchronize event can cancel a
+qualification run. Inspect the event/head and current PR state before a deliberate
+recovery; an unrelated label cannot be used to release or cancel qualification.
+
+A skipped or cancelled workflow/job is not qualification evidence, even if
+GitHub presents its check as non-blocking or successful. Require the actual
+successful provisioning, full selftest, connected E2E and identity/artifact
+checks for the current head. Draft/ready state, the label and a green summary
+alone are not the merge gate. Later skipped metadata bookkeeping does not replace
+or invalidate an independently verified full successful run on the unchanged
+head; it must never hide a failed or cancelled qualification. Recheck current
+head, final review and fresh
+base/tree integration proof immediately before merging.
+
+Rerun a failed or cancelled qualification only for a recorded, understood
+transient infrastructure/cancellation reason, with unchanged candidate head,
+PR still ready, release label present, and the final Ready-triggered review clean.
+A rerun uses the original labeled-event snapshot; do not rerun an old head or treat
+it as qualification of a new one. Test, source or review failures require the
+remove-label/draft/edit/review/Ready-review/release cycle, not automatic retries.
+Keep the reason and run-attempt identity with the final evidence. This policy
+is not active until its workflow change is published and does not retroactively
+remove already queued runs.
+
+The main-push trigger is absent. If an older workflow still queues a duplicate
+post-merge run, the supervisor may suppress only that duplicate using `[skip ci]`
+in the final merge commit message, after complete same-head qualification and
+clean review, under the fresh base/tree proof below. Verify the actual merged
+tree afterward. Never put a skip directive in a candidate commit, use it instead
+of required head qualification, or bypass an actual required merge/main check.
+
+Qualification checks out the release-label event's exact PR head,
 not the default pull-request merge ref. Before provisioning it verifies the
 checkout against that event-provided SHA and retains
 `pilot-logs/qualification-identity.json` with the candidate, actual checkout,

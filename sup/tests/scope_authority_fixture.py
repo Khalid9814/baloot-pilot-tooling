@@ -23,6 +23,8 @@ from scope_production.producer import produce
 
 class AuthorityFixture(unittest.TestCase):
     def setUp(self):
+        from sup.tests.scope_git_test_support import install
+        install(self)
         self.e=effective_fixture.EffectiveInputs();self.e.setUp();self.addCleanup(self.e.doCleanups)
         self.f=self.e.f;self.state=self.e.state;self.f.base='a'*40
         self.bases={self.f.base}

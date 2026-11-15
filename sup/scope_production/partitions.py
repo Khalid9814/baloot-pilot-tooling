@@ -163,7 +163,7 @@ def reconcile(plan,source,provider,pending_ref,supervisor_receipts):
         return view
     def installed():
         if provider.file(path)!=raw:return None
-        with unchanged(provider):
+        with unchanged(provider,base=base):
             checked,digest=current_source(plan,source,provider,base)
             if digest!=sha(raw):raise ValueError('reconciled wrapper changed during idempotent verification')
             _,metadata=validate_record(plan,source,candidate,checked)
@@ -178,7 +178,7 @@ def reconcile(plan,source,provider,pending_ref,supervisor_receipts):
         fcntl.flock(lock,fcntl.LOCK_EX)
         existing=installed()
         if existing:return existing
-        with unchanged(provider):
+        with unchanged(provider,base=base):
             view=current();preview=copy.copy(view);preview.inputs=dict(view.inputs)
             original_file=view.file
             def file(member,*args,**kwargs):
@@ -195,7 +195,7 @@ def reconcile(plan,source,provider,pending_ref,supervisor_receipts):
         # Exit the source/Owner guard before committing the sole active wrapper.
         if sha(provider.file(path))!=previous:raise ValueError('parent wrapper changed before atomic reconciliation')
         atomic(path,raw)
-        with unchanged(provider):
+        with unchanged(provider,base=base):
             checked,digest=current_source(plan,source,provider,base)
             if digest!=sha(raw):raise ValueError('reconciled scope changed during final verification')
             _,metadata=validate_record(plan,source,candidate,checked)

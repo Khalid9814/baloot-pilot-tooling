@@ -26,7 +26,20 @@ from plan_scope_resolution import apply_scopes
 
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--record',type=Path,required=True)
+    mode=ap.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--record',type=Path)
+    mode.add_argument('--measure-slice')
+    mode.add_argument('--reconcile-partitions',type=Path,help='activate an exact pending proof using new verified supervisor partition receipts')
+    ap.add_argument('--base')
+    ap.add_argument('--completions',type=Path)
+    ap.add_argument('--config',type=Path)
+    ap.add_argument('--reconcile-only',action='store_true',help='consume completed proof only; never start a model phase')
+    ap.add_argument('--reservation-fd',type=int)
+    ap.add_argument('--attempt-binding');ap.add_argument('--attempt-nonce')
+    ap.add_argument('--proof-catalog',type=Path,help='full verified proofs only; no live model fallback')
+    ap.add_argument('--codex-model');ap.add_argument('--claude-model')
+    for name in ('ledger','chain'):ap.add_argument('--'+name,type=Path)
+    ap.add_argument('--comment-command-json')
     ap.add_argument('--plan',type=Path,required=True)
     ap.add_argument('--state',type=Path,required=True)
     ap.add_argument('--repo',type=Path,required=True)
@@ -35,10 +48,36 @@ def main():
     spec=importlib.util.spec_from_file_location('scope_plan_loader',Path(__file__).with_name('plan-next.py'))
     pn=importlib.util.module_from_spec(spec);spec.loader.exec_module(pn)
     plan=pn.load_plan(a.plan)
-    problems=pn.executable_problems(plan,pn.DEF['receipt'])
+    a.receipt=pn.DEF['receipt']
+    problems=pn.executable_problems(plan,a.receipt,context=a)
     if problems:raise ValueError('; '.join(problems))
+    if a.measure_slice:
+        from scope_production.cli import measure
+        return measure(a,plan)
+    if a.reconcile_partitions:
+        from scope_production.cli import reconcile
+        return reconcile(a,plan)
     raw=a.record.read_bytes();record=json.loads(raw)
-    provider=Provider(plan,a.state,a.repo,merged=[],open_prs=[])
+    from scope_production.context import provider as source_provider
+    provider=source_provider(plan,a)
+    if record.get('proposal',{}).get('evidence_url','').startswith('scope-artifact:'):
+        from scope_production.contract import record_artifact
+        from scope_production.producer import install
+        from agreement_producer_parts.task_context import measurement_source
+        payload=record_artifact(provider,record['proposal'])
+        current=provider.git('rev-parse','origin/main^{commit}')
+        if current.returncode or payload.get('base')!=current.stdout.strip():
+            raise ValueError('scope record must use trusted current origin/main base')
+        row,effective,_,_=measurement_source(provider,payload['slice_id'],payload['base'])
+        pending=install(effective,row,record,provider,a.replace_digest)
+        current=provider.git('rev-parse','origin/main^{commit}')
+        if current.returncode or current.stdout.strip()!=payload['base']:
+            raise ValueError('trusted current base changed during scope record installation')
+        if pending:
+            print(json.dumps(dict(status='pending-partition',slice_id=payload['slice_id'],pending=pending,
+                reason='New verified supervisor partition receipts required before activation')))
+            return 76
+        return 0
     provider.scope_proposals=lambda:[record]
     effective=apply_scopes(plan,provider)
     if effective.get('scope_resolution_problems'):raise ValueError(str(effective['scope_resolution_problems']))

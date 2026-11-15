@@ -1,7 +1,7 @@
 {
   "parent_commit": "8fe3111f84fd33cb4ac505011be4474c0f60bbfa",
   "parent_sha256": "f0044a9d2467e5552888de3239d6a4116069ee4bcb3bbfa0af07f644703fa23e",
-  "entry_sha256": "b8e14467b2275cc7adc3f18ae68ee5d1f24167b5d6aafa91e72b6f239ca30585",
+  "entry_sha256": "91f6cbf5862962a53761d9b9a618176a4a8084e9791d8f13fde8e1891f657d9d",
   "functions": [
     {
       "name": "token_re",
@@ -58,8 +58,14 @@
       "header": "def evaluate(plan, records, env, max_reasons=80, agreement_report=False):\n",
       "body_sha256": "a2ea001468e40ed206acd83f617b2d92a4ca401b9a036cdc2a34d5c2d6f7b9c7",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='plan'), arg(arg='records'), arg(arg='env'), arg(arg='max_reasons'), arg(arg='agreement_report')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=80), Constant(value=False)])",
-      "behavior_body_sha256": "a4a96b39a67ffdd6b58e182b7f20e18515f6df0da8bf66a56de55919091fdaa4",
-      "behavior_reason": "A1-16/17: stable diagnostics and selected-generation admission freshness; original extraction digest retained."
+      "behavior_body_sha256": "daaee3b8caaee0c965cb69b91ee0a2a5986ee812c4b69d88a03b831b26ae6577",
+      "behavior_reason": "Typed current-canonical SCOPE_MEASUREMENT request precedes packet work while preserving existing readiness, refusal and current source identity behavior.",
+      "behavior_history": [
+        {
+          "body_sha256": "a4a96b39a67ffdd6b58e182b7f20e18515f6df0da8bf66a56de55919091fdaa4",
+          "reason": "A1-16/17: stable diagnostics and selected-generation admission freshness; original extraction digest retained."
+        }
+      ]
     },
     {
       "name": "sha256_file",
@@ -290,5 +296,35 @@
     "before_entry_sha256": "d47c9d2ed166602113c5647d7aef518f180385f87f039ee347056df385914c9b",
     "after_entry_sha256": "b8e14467b2275cc7adc3f18ae68ee5d1f24167b5d6aafa91e72b6f239ca30585",
     "reason": "Include current pending/single-wrapper partition reconciliation helper while retaining all prior source-context and original extraction history."
+  },
+  "scope_closing_revision": {
+    "before_entry_sha256": "b8e14467b2275cc7adc3f18ae68ee5d1f24167b5d6aafa91e72b6f239ca30585",
+    "after_entry_sha256": "91f6cbf5862962a53761d9b9a618176a4a8084e9791d8f13fde8e1891f657d9d",
+    "reason": "Connect verified scope discovery/measurement, typed bounded waits and supervisor partition reconciliation to chooser/remedy/CLI and existing agreement consumers; include every current Scope helper in legacy receipt closure without altering original extraction hashes.",
+    "scope_modules": [
+      "__init__.py",
+      "adapters.py",
+      "admission.py",
+      "authority.py",
+      "cli.py",
+      "configuration.py",
+      "context.py",
+      "contract.py",
+      "generation.py",
+      "git_reads.py",
+      "overlays.py",
+      "partitions.py",
+      "phases.py",
+      "producer.py",
+      "proof_policy.py",
+      "proofs.py",
+      "provenance.py",
+      "refusal.py",
+      "remedy.py",
+      "requests.py",
+      "source_context.py",
+      "storage.py",
+      "waiting.py"
+    ]
   }
 }

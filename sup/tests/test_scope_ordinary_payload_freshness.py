@@ -15,7 +15,7 @@ class OrdinaryPayloadFreshness(AuthorityFixture):
         plan=self.measure();provider=self.provider(plan);path=self.state/'plan-scopes/CHILD.json'
         old=path.read_bytes();record=json.loads(old);base=self.f.base;previous=None
         if replacement:
-            base='c'*40;self.bases.add(base);previous=contract.sha(old)
+            base='c'*40;self.bases.add(base);self.f.base=base;previous=contract.sha(old)
             source,_,_,_=measurement_source(provider,'CHILD',base);prepared=[]
             class BeforeInstall(RuntimeError):pass
             def retain_before_install(plan,row,value,view,digest):

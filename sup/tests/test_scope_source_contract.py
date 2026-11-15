@@ -13,6 +13,8 @@ from plan_owner import Owner
 
 class SourceContract(unittest.TestCase):
     def setUp(self):
+        from sup.tests.scope_git_test_support import install
+        install(self)
         temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup)
         self.root=Path(temp.name);self.p=Provider(self.root)
 

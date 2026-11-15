@@ -42,6 +42,15 @@ def phase(provider,stage,request):
     return view,replacement
 
 
+def current_base(provider,base):
+    """Product writer/effect guard only; historical proof/Replay stays sealed."""
+    import re
+    result=provider.git('rev-parse','origin/main^{commit}')
+    if (not isinstance(base,str) or not re.fullmatch('[0-9a-f]{40}',base) or
+            result.returncode or result.stdout.strip()!=base):
+        raise ValueError('trusted current base changed or is unavailable')
+
+
 def subject(provider,value):
     return phase(provider,'discover',value)
 
@@ -50,7 +59,7 @@ from contextlib import contextmanager
 
 
 @contextmanager
-def unchanged(provider):
+def unchanged(provider,*,base=None):
     """Refuse authority/source changes across lengthy full-proof verification."""
     import json
     from pathlib import Path
@@ -61,6 +70,8 @@ def unchanged(provider):
         return (raw,owner.ledger(),owner.chain(),owner.checkpoint(),
                 provider.file(Path(routes['plan'])),provider.file(Path(routes['tasks'])/V53_FILE),
                 provider.file(Path(routes['completions']),missing=b''))
+    if base is not None:current_base(provider,base)
     before=snapshot()
     yield
+    if base is not None:current_base(provider,base)
     if snapshot()!=before:raise ValueError('scope authority/source changed during full proof verification')

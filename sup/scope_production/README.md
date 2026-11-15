@@ -1,12 +1,15 @@
-# Source and proof verification — not an enabled scope stage
+# Source, proofs and transactions — not an enabled scope stage
 
 This package currently provides source-shape validation, explicit reference
 capture, selected-source/Owner context, and content-addressed storage primitives.
 It now also consumes complete scope proofs through the full isolation verifier.
-It does not install an effective scope, invoke a model, or dispatch a remedy.
+Internal transaction/admission helpers are now available, including a producer
+that installs only a fully verified record. No CLI, chooser request or remedy
+dispatch is connected to them. This stage does not start an effect by itself.
 `verify_payload` validates source predicates only; only `validate_record` checks
-all four exact proofs and independent reviews. Neither API activates a packet
-or installs a scope. Consumer rejection of `scope_measurement` is unchanged.
+all four exact proofs and independent reviews. Neither verification API activates
+a packet or installs a scope by itself. Consumer rejection of `scope_measurement`
+is unchanged.
 
 Task documents use the recorded `input-source-context` tasks path, exact pins,
 and a descriptor-checked live reader or saved-only Replay reader before
@@ -20,7 +23,7 @@ reader; measurements cannot remove original exact paths or replace that authorit
 scope reads pin directory/file handles, reject nonregular files and enforce
 their existing byte limits before allocation. Callers must use checked state
 directories and validated paths. This stage adds no live
-writer entry point, installer, background process, or command-line activation.
+writer entry point, background process, or command-line activation.
 
 The proof stage supplies validate_record → proof_policy → proofs.consume →
 isolation verify_reply. It requires the separately qualified scoped-analysis
@@ -38,7 +41,20 @@ plan_scope.py, context.owner_constraint must switch explicitly from the present
 Owner-only effective_expected_files to owner_expected_files in the same change.
 Do not add a permissive fallback or copy the Owner verification implementation.
 
-Future producer/proofs/phases/waiting/CLI modules must import storage primitives
-from storage.py; do not duplicate the function bodies or import producer merely
-for storage. Reconcile their imports before adding those modules. Scope activation,
-request dispatch, budgets and lease ownership are separate later changes.
+Producer/proofs/phases import shared storage primitives from storage.py. Future
+waiting/CLI modules must do the same. Models and phase attempts now carry the
+phase/remedy leases into the owned guardian, which retains them until reaping;
+the descriptors are not passed to the sandbox payload. Current host, reservation,
+PLAN-SCOPE and fresh-governor checks remain required before live phase preparation.
+Scope activation and typed request/remedy wiring remain separate later changes.
+See TRANSACTIONS.md for the bounded retry and reconciliation contract.
+
+Activation is blocked until current canonical root/MINI approval is rechecked
+before every phase and installation; PLAN-SCOPE alone does not establish that
+authority. The internal producer still receives its initial row from its caller.
+See TRANSACTIONS.md for the required final task-context guard.
+
+The phase module now defines SemanticRefusal and checks exact confirmed refusal
+ledger identity/budgets. These internal helpers grant no transport status; the
+later proof-backed producer classification and current-authority receipt consumer
+must be delivered before a child exit code can establish a permanent refusal.

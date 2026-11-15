@@ -1,7 +1,7 @@
 {
   "parent_commit": "8fe3111f84fd33cb4ac505011be4474c0f60bbfa",
   "parent_sha256": "f0044a9d2467e5552888de3239d6a4116069ee4bcb3bbfa0af07f644703fa23e",
-  "entry_sha256": "e854883e140f2913676f9766ac9ee807beca7594e283134f910198e3343b4742",
+  "entry_sha256": "be29af44e6b08936dd40925c9ca671fa1f56c951681b74b07b8ba052726e2f92",
   "functions": [
     {
       "name": "token_re",
@@ -270,5 +270,10 @@
     "before_entry_sha256": "34bf3dc5c81693a77bb24e2166f9a6b2a4690d2f1a89341b5d1db23b26cd418a",
     "after_entry_sha256": "e854883e140f2913676f9766ac9ee807beca7594e283134f910198e3343b4742",
     "reason": "A1-04 inactive Stage2: explicitly include each delivered scope_production module in the legacy receipt closure; preserve all previous entry revisions and extracted-function proof."
+  },
+  "scope_stage3_revision": {
+    "before_entry_sha256": "e854883e140f2913676f9766ac9ee807beca7594e283134f910198e3343b4742",
+    "after_entry_sha256": "be29af44e6b08936dd40925c9ca671fa1f56c951681b74b07b8ba052726e2f92",
+    "reason": "A1-04 inactive Stage3: guardian lease and source transactions; explicit scope helper closure, preserving original extraction and all prior entry revisions."
   }
 }

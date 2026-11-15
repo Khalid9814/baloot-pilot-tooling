@@ -13,13 +13,13 @@ from isolate_parts.scope_contract import request, digest, verify_reply, ANSWER_L
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def run_owned(command, env, timeout, *, diagnostic):
+def run_owned(command, env, timeout, *, diagnostic, lock_fds=()):
     from isolate import guarded_popen, close_control
     overflow = threading.Event(); failures = []
     limit = 8 * 1024 * 1024
     with Path(diagnostic).open('xb') as output:
         process = guarded_popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, env=env)
+                                stderr=subprocess.STDOUT, env=env, pass_fds=tuple(lock_fds))
         def drain():
             count = 0
             try:
@@ -52,7 +52,7 @@ def run_owned(command, env, timeout, *, diagnostic):
         if overflow.is_set() or failures:raise ValueError('scoped-analysis diagnostic proof incomplete')
 
 
-def invoke(raw, *, state, base, agent, model, timeout=900):
+def invoke(raw, *, state, base, agent, model, timeout=900, lock_fds=()):
     expected = digest(raw)
     request(raw, expected, base=base, agent=agent, model=model)
     if type(timeout) not in (int, float) or not 0 < timeout <= 1800:
@@ -73,7 +73,7 @@ def invoke(raw, *, state, base, agent, model, timeout=900):
                    '-m', model, '-s', 'read-only', '-C', str(work), '-o', str(answer), '-']
         try:
             run_owned(command, dict(os.environ, PILOT_ISOLATION_STATE=str(state)), timeout,
-                      diagnostic=attempt/'launcher.log')
+                      diagnostic=attempt/'launcher.log', **({'lock_fds': tuple(lock_fds)} if lock_fds else {}))
             # Old launchers reject the unknown purpose before launching a model.
             # Even a successful process must supply the full exact-invocation proof.
             if answer.is_symlink() or not answer.is_file():raise ValueError('scoped-analysis launcher returned no regular answer')

@@ -15,11 +15,15 @@ from scope_production import contract as c,provenance,proofs,storage
 from sup.tests.scope_contract_fixture import BASE,example
 
 
-def sealed(provider,stage,subject,answer,*,agent='Codex',instance=None,run=None,mode='prove',complete=True):
+def sealed(provider,stage,subject,answer,*,agent='Codex',instance=None,run=None,mode='prove',complete=True,raw=None):
     source=subject['proposal'] if stage.startswith('review-') else subject
-    model='synthetic-'+agent
-    raw=sc.encoded(dict(version=1,kind='SCOPED_ANALYSIS',nonce=uuid.uuid4().hex,
-        base=source['base'],agent=agent,model=model,stage=stage,request=subject))
+    model=json.loads(raw)['model'] if raw is not None else 'synthetic-'+agent
+    if raw is None:
+        raw=sc.encoded(dict(version=1,kind='SCOPED_ANALYSIS',nonce=uuid.uuid4().hex,
+            base=source['base'],agent=agent,model=model,stage=stage,request=subject))
+    envelope=json.loads(raw)
+    if envelope['stage']!=stage or envelope['request']!=subject:
+        raise ValueError('synthetic proof differs from exact supplied invocation')
     sc.request(raw,sc.digest(raw),base=source['base'],agent=agent,model=model)
     run=run or '20261114T000000Z-'+uuid.uuid4().hex[:12]
     instance=instance or 'synthetic-'+uuid.uuid4().hex

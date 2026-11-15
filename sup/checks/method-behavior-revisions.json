@@ -53,7 +53,10 @@
     "module": "sup/tests/e2e/parts/foundation.py",
     "name": "foundation",
     "original_sha256": "b75371a4ae1ec29d2af994b3984b81351f7ddece9739c1b3e0f020521760b948",
-    "adapted_sha256": "a22315f1b46756a7890668930a3d1c174708cdc4bc168d152f1f4e8e2bd82511",
-    "reason": "A1-18: connected E2E uses one exact pinned source plan for chooser/generator and a seeded, chained, checkpointed Path-backed Owner; retains all scenario assertions and actual authority validators."
+    "adapted_sha256": "bd6443b495182fa719a45c71ef05930a1e7d41b01b80da4b2a0005b4df82e1ed",
+    "reason": "A1-18: connected E2E shares one exact pinned chooser/generator plan and seeded Path-backed Owner; its checkpoint callback is explicitly bound and resists unrelated environment overrides without leaking a global echo into other fixtures. All original assertions remain.",
+    "prior_adapted_sha256": [
+      "a22315f1b46756a7890668930a3d1c174708cdc4bc168d152f1f4e8e2bd82511"
+    ]
   }
 ]

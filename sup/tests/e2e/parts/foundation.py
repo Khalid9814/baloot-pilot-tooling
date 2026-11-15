@@ -42,11 +42,15 @@ class FoundationMethods:
         checkpoint=self.inputs.root/'owner-answers.chain.tsv.checkpoint.json'
         CHAIN.record_checkpoint(checkpoint,rows[-1][3],'fixture:connected-current-owner')
         self.args.completions.write_text('')
-        self.stack.enter_context(self._scenario_api.patch.dict(self._scenario_api.os.environ,{'OWNER_CHAIN_CHECKPOINT':str(checkpoint)}))
-        self.env['OWNER_CHAIN_CHECKPOINT']=str(checkpoint)
-        self.inputs.owner=Owner(self.plan,self.args.ledger.read_text,self.args.chain.read_text,state=self.state)
+        def checkpoint_head():return CHAIN.checkpoint_head(checkpoint)
+        checkpoint_head._input_path=checkpoint
+        self.inputs.owner=Owner(self.plan,self.args.ledger.read_text,self.args.chain.read_text,
+                                expected_head=checkpoint_head,state=self.state)
         self._scenario_api.require(self.args.plan.read_bytes()==self.inputs.raw,'chooser and input root bytes differ')
         self._scenario_api.require(self.inputs.digest in self.inputs.owner.block(self._scenario_api.ai.APPROVAL),'current owner does not bind shared root')
+        with self._scenario_api.patch.dict(self._scenario_api.os.environ,{'OWNER_CHAIN_CHECKPOINT':str(self.root/'unrelated-checkpoint')}):
+            self._scenario_api.require(self.inputs.digest in self.inputs.owner.block(self._scenario_api.ai.APPROVAL),
+                                       'bound owner followed an unrelated checkpoint override')
         self.penv=self._scenario_api.PN.Env(self.state,[],[],lambda n:False,lambda base:0 if base==self.base else None,
              lambda path:self.command(['bash',self._scenario_api.TREE/'sup/packet-hash.sh',path]).stdout.strip(),lambda sid,paths:(0,'RESULT: CLEAR (complete fixture census)'))
         self.penv.agreement=lambda s,packet,base:p.p.validate(p.agreements/s['slice_id'],s,packet)

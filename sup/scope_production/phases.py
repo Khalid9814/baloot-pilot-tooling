@@ -54,13 +54,14 @@ def phase(directory,name,agent,subject,effects,lock_fd,*,clock=None):
         if prior['status'] not in ('not-started','unknown','reserved'):raise ValueError('scope attempt status invalid')
         if prior['status']=='reserved':
             prior.update(status='unknown',finished=clock(),reason='interrupted invocation; no complete exact proof recovered');save()
-        mapped=(dict(prior,status='failed' if prior['status']=='not-started' else 'running')
-                if prior['generation']==effects.generation else {})
+        generation_prior=next((row for row in reversed(attempts) if row['generation']==effects.generation),None)
+        mapped=(dict(generation_prior,status='failed' if generation_prior['status']=='not-started' else 'running')
+                if generation_prior is not None else {})
         number=retry_number(mapped,clock())
         if number is None:
-            if prior['attempt']>=3:raise Exhausted('scope infrastructure budget exhausted after reconciliation')
-            raise Deferred('scope retry backoff pending after '+prior['status'],
-                           next_due=prior.get('finished',prior['started'])+60*prior['attempt'])
+            if generation_prior['attempt']>=3:raise Exhausted('scope infrastructure budget exhausted after reconciliation')
+            raise Deferred('scope retry backoff pending after '+generation_prior['status'],
+                           next_due=generation_prior.get('finished',generation_prior['started'])+60*generation_prior['attempt'])
     else:number=1
     if not effects.allow_new:raise Deferred('reconciliation has no complete proof; no new model invocation permitted')
     raw=effects.prepare(agent,name,subject)

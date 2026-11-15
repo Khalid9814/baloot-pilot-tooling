@@ -2,19 +2,19 @@ name: Pilot qualification
 
 on:
   pull_request:
-    types: [ready_for_review, converted_to_draft, synchronize, closed]
+    types: [ready_for_review, converted_to_draft, synchronize, closed, labeled]
 
 permissions:
   contents: read
 
 concurrency:
-  group: pilot-qualification-${{ github.event.pull_request.number || github.ref }}
+  group: pilot-qualification-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'pilot-qualification' && '-metadata' || '' }}
   cancel-in-progress: true
 
 jobs:
   qualification:
     name: Pilot selftest and E2E
-    if: ${{ github.event.action == 'ready_for_review' && !github.event.pull_request.draft }}
+    if: ${{ github.event.action == 'labeled' && github.event.label.name == 'pilot-qualification' && github.event.pull_request.state == 'open' && !github.event.pull_request.draft }}
     runs-on: ubuntu-22.04 # Pin modern runtimes; retain nested namespace enforcement.
     timeout-minutes: 45
     env:

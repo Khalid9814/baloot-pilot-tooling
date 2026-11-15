@@ -36,19 +36,19 @@ def pending(slice_,provider,state):
 
 def dispatch(request,slice_,a,fd,run_child,log,load_allowed,*,plan):
     from .context import provider
-    from .remedy import before_packet
+    from .remedy import scan_packet,DispatchResult
     from plan_remedy import supervisor_wait
     try:
         current=pending(slice_,provider(plan,a),a.state)
     except (OSError,ValueError,KeyError,TypeError) as error:
         supervisor_wait(a.state,slice_,request,'Scope source request refused: '+str(error))
         log(a.root,slice_['slice_id'],'SCOPE_MEASUREMENT source refused '+str(error))
-        return 0
+        return DispatchResult(False,0)
     fields=('request','packet','base','source_sha256','effective_slice_sha256','owner_scope_sha256')
     if current is None or any(request.get(k)!=current[k] for k in fields):
         log(a.root,slice_['slice_id'],'SCOPE_MEASUREMENT no longer current; rerun chooser')
-        return 0
-    # before_packet retains real host/reservation/load/fresh-capacity admission
+        return DispatchResult(False,0)
+    # scan_packet retains real host/reservation/load/fresh-capacity admission
     # and its durable outer/phase budgets. This request does not authorize writes.
-    result=before_packet(slice_,a,fd,run_child,log,load_allowed,plan=plan)
-    return 0 if result is None else result  # handled; never fall through to packet work
+    result=scan_packet(slice_,a,fd,run_child,log,load_allowed,plan=plan)
+    return DispatchResult(False,0) if result is None else result  # Never fall through to packet work

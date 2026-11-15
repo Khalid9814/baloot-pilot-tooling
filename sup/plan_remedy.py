@@ -329,19 +329,20 @@ def tick(report, a):
     if os.environ.get('BALOOT_HOST', 'khalidWorks') != 'khalidWorks':
         log(a.root, sid, 'SKIP authoritative-host remedies only')
         return 0
-    with reservation(a.state, sid) as fd:
-        if fd is None:
-            log(a.root, sid, 'SKIP claim/remedy lock busy')
-            return 0
-        from plan_overlays import load_effective
-        from plan_owner import Owner
-        from agreement_producer_parts.input_context import options, arguments
-        plan = load_effective(a.plan, a.state, a.repo, a.completions, context=options(a))
-        owner = Owner(plan, a.ledger.read_text, a.chain.read_text, state=a.state)
-        by_id = {s['slice_id']: s for s in plan['slices']}
-        attempts = a.state/'plan-remedy-attempts'
-        attempts.mkdir(exist_ok=True)
-        for request in requests:  # chooser already supplies plan order
+    for request in requests:  # chooser already supplies plan order
+        sid=request.get('slice_id','unknown')
+        with reservation(a.state, sid) as fd:
+            if fd is None:
+                log(a.root, sid, 'SKIP claim/remedy lock busy')
+                return 0
+            from plan_overlays import load_effective
+            from plan_owner import Owner
+            from agreement_producer_parts.input_context import options, arguments
+            plan = load_effective(a.plan, a.state, a.repo, a.completions, context=options(a))
+            owner = Owner(plan, a.ledger.read_text, a.chain.read_text, state=a.state)
+            by_id = {s['slice_id']: s for s in plan['slices']}
+            attempts = a.state/'plan-remedy-attempts'
+            attempts.mkdir(exist_ok=True)
             sid, remedy = request['slice_id'], request['request']
             if not ID.fullmatch(sid) or sid not in by_id:
                 raise ValueError('request slice is not in the effective plan')
@@ -353,7 +354,9 @@ def tick(report, a):
                 continue
             if spec.transition == 'SCOPE_MEASUREMENT':
                 from scope_production.requests import dispatch
-                return dispatch(request, s, a, fd, run_child, log, load_allowed, plan=plan)
+                result=dispatch(request, s, a, fd, run_child, log, load_allowed, plan=plan)
+                if result.acted:return result.rc
+                continue
             writing = remedy == 'WRITE'
             if remedy == 'AMEND':
                 if not eligible(request, s, a.state):

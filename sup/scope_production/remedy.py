@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 import uuid
+from typing import NamedTuple
 from pathlib import Path
 from .contract import required,encoded,sha
 from .configuration import child_options
@@ -99,7 +100,18 @@ def child_command(a,sid,base,options,fd,*,reconcile=False):
     return command,env
 
 
+class DispatchResult(NamedTuple):
+    acted: bool
+    rc: int
+
+
 def before_packet(slice_,a,fd,run_child,log,load_allowed,*,plan):
+    """Retain the established direct caller's integer/None result contract."""
+    result=scan_packet(slice_,a,fd,run_child,log,load_allowed,plan=plan)
+    return None if result is None else result.rc
+
+
+def scan_packet(slice_,a,fd,run_child,log,load_allowed,*,plan):
     from .admission import lease
     from .phases import Deferred
     if not (required(slice_) or slice_.get('scope_measurement')) or slice_.get('kind')!='PR' or slice_.get('status') not in ('TODO','QUEUED'):
@@ -109,7 +121,7 @@ def before_packet(slice_,a,fd,run_child,log,load_allowed,*,plan):
             return reserved_packet(slice_,a,fd,run_child,log,load_allowed,plan=plan)
     except Deferred as error:
         log(a.root,slice_['slice_id'],'SCOPE_MEASUREMENT deferred '+str(error))
-        return 0
+        return DispatchResult(False,0)
 
 
 def reserved_packet(slice_,a,fd,run_child,log,load_allowed,*,plan):
@@ -157,28 +169,29 @@ def reserved_packet(slice_,a,fd,run_child,log,load_allowed,*,plan):
         if (type(due) not in (int,float) or type(checked) not in (int,float) or
                 not math.isfinite(due) or not math.isfinite(checked) or not checked<due<=checked+180):
             raise ValueError('invalid persisted partition wait deadline')
-        if now<due:return 0
+        if now<due:return DispatchResult(False,0)
         partition_wait(a,plan,slice_,base,identity['source'],prior,prior['finished'])
         prior.update(next_due=now+60,last_partition_check=now)
         for path in (guard,receipt):atomic_json(path,prior)
         log(a.root,sid,'SCOPE_MEASUREMENT awaiting verified supervisor partition reconciliation')
-        return 0  # Recheck authority only; no model/child or phase/transport attempt.
+        return DispatchResult(False,0)  # Recheck only; no model/child/attempt.
     if prior.get('status')=='waiting':
         due=prior.get('next_due')
         if not isinstance(due,(int,float)) or not prior.get('finished',now)<=due<=prior.get('finished',now)+180:
             raise ValueError('invalid persisted scope wait deadline')
-        if now<due:return 0
+        if now<due:return DispatchResult(False,0)
         attempt=prior['attempt']  # Continuing a proven wait spends no new transport attempt.
     else:attempt=retry_number(prior,now)
     if attempt is None:
         retry_alert(a.state,sid,'SCOPE_MEASUREMENT',prior)
+        acted=False
         # Even an exhausted unknown outcome may already have a complete proof.
         # Reconciliation child is incapable of starting a fresh phase/model.
         if prior.get('status') in ('failed','running') and error is None and now-prior.get('last_reconciliation',0)>=60:
             command,env=child_command(a,sid,base,options,fd,reconcile=True)
             reconciliation=dict(child_nonce=uuid.uuid4().hex,input_sha256=sha(encoded(identity)),started=time.time())
             command+=['--attempt-binding',reconciliation['input_sha256'],'--attempt-nonce',reconciliation['child_nonce']]
-            reconciled=1;refused=None;pending=None
+            reconciled=1;refused=None;pending=None;acted=True
             try:
                 reconciled=run_child(command,env,fd,a.root,sid,60)
                 if reconciled==0:
@@ -197,7 +210,7 @@ def reserved_packet(slice_,a,fd,run_child,log,load_allowed,*,plan):
             for path in (guard,receipt):atomic_json(path,prior)
             retry_alert(a.state,sid,'SCOPE_MEASUREMENT',prior)
         log(a.root,sid,'SCOPE_MEASUREMENT deferred '+str(prior.get('status')))
-        return 0
+        return DispatchResult(acted,0)
     nonce=uuid.uuid4().hex
     record=dict(child_nonce=nonce,slice_id=sid,request='SCOPE_MEASUREMENT',input_sha256=sha(encoded(identity)),
                 status='running',pid=os.getpid(),started=time.time(),attempt=attempt,tooling=tooling)
@@ -237,4 +250,4 @@ def reserved_packet(slice_,a,fd,run_child,log,load_allowed,*,plan):
         for path in (guard,receipt):atomic_json(path,record)
         retry_alert(a.state,sid,'SCOPE_MEASUREMENT',record)
         log(a.root,sid,'SCOPE_MEASUREMENT RESULT rc='+str(rc))
-    return rc
+    return DispatchResult(True,rc)

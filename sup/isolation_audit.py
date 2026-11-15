@@ -330,6 +330,9 @@ def verify(directory, require_enforce=True):
         raise ValueError('shadow evidence cannot prove isolation')
     if digest(config) != receipt['config_hash']:
         raise ValueError('sandbox configuration hash differs')
+    if config.get('purpose') == 'scoped-analysis':
+        from isolate_parts.scope_contract import verify_files
+        verify_files(directory, config)  # bound scoped members before generic file hashing
     actual = {p.name for p in directory.iterdir() if p.is_file() and p.name != 'receipt.json'}
     if actual != set(receipt['files']):
         raise ValueError('evidence inventory differs')

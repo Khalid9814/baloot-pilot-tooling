@@ -71,3 +71,12 @@ and their evidence complete. Drafts do not qualify or close either finding.
 A1-19 was already covered by PR45 and remains a required regression. Issue 2 is
 not closed by these partial deliveries. Real landing/sync acceptance and audit13
 remain separate from source qualification; the pilot stays paused.
+
+The canonical consumer delivery merged in PR66, head
+0459bcdf94b43639803bd18ba59524bde834bfab, after clean GitHub Codex review
+and qualification run 43676159176: 2903 tests, selftest 20/0, E2E 26 PASS
+and 85 verified handoff hashes. Actual merge parents/tree were verified at
+4ab9ab02632d4952a6a9bcc8ca6bf33668e16c4a. Malformed completion-source
+normalization and quoted CSV identity findings were corrected before merge.
+See sup/ci/repair12/pr-66.json; A1-04/A1-18 remain partial until full scoped
+production and measured child integration are qualified.

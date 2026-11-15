@@ -14,3 +14,10 @@ classes remain in the public test file. Certificates preserve all 64 original
 methods in the extracted classes and every assertion. Local verification is
 static only; actual prerequisites, nested isolation and full regressions must
 pass on GitHub-hosted qualification for the final head.
+
+The scoped-analysis precursor uses the existing position physical profile and
+full syscall/proxy proof verifier, with a separate typed request/response purpose.
+It cannot attest a packet position and grants no additional mounts or hosts.
+The caller retains bounded failure evidence and refuses missing/invalid proofs.
+See [SCOPED_ANALYSIS.md](SCOPED_ANALYSIS.md) for the boundary and pending activation.
+This does not activate a scope producer, qualify runtime, or close A1-04.

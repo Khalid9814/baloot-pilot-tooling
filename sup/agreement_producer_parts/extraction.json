@@ -83,7 +83,9 @@
       "original_sha256": "1688abab7931fe20559c6c2361c407ee964fea0991278b597f45e585f435f006",
       "header": "def position_checks(directory, base, number=1, reject=True):\n",
       "body_sha256": "7606bd11a044df5da1312a1544c140f0bd9e68de42d7a14362c0314dcce80790",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='directory'), arg(arg='base'), arg(arg='number'), arg(arg='reject')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=1), Constant(value=True)])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='directory'), arg(arg='base'), arg(arg='number'), arg(arg='reject')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=1), Constant(value=True)])",
+      "behavior_body_sha256": "cf82d9362b47c52cc414dfcb237e11f7cc12e97312f3d87da7b15a221ab2c2af",
+      "behavior_reason": "A1-04 precursor only: typed scoped-analysis under the unchanged position physical policy; mandatory full isolation proof and purpose-separated packet consumers; no scope producer activation."
     },
     {
       "name": "observe_wait",

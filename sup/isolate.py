@@ -117,6 +117,8 @@ def main():
     parser.add_argument('--prove', action='store_true')
     parser.add_argument('--verify')
     parser.add_argument('--profile', choices=['task', 'position'], default='task')
+    parser.add_argument('--purpose', choices=['packet-position', 'scoped-analysis'])
+    parser.add_argument('--analysis-request-sha256')
     parser.add_argument('--rejected-output', type=Path, help='read-only rejected position evidence destination')
     parser.add_argument('--position-agent', choices=['Codex', 'Claude'], default='Codex')
     parser.add_argument('--flow', choices=FLOWS)
@@ -126,6 +128,18 @@ def main():
     parser.add_argument('--inputs-sha256')
     parser.add_argument('command', nargs=argparse.REMAINDER)
     options = parser.parse_args()
+    if options.purpose and options.profile != 'position':
+        parser.error('purpose requires the position physical profile')
+    if options.analysis_request_sha256 and options.purpose != 'scoped-analysis':
+        parser.error('analysis request hash requires scoped-analysis purpose')
+    if options.purpose == 'scoped-analysis' and (not options.prove or options.flow != 'position' or
+            options.docs or options.workspace or options.inputs_sha256 or options.rejected_output or
+            not options.analysis_request_sha256 or not options.base):
+        parser.error('scoped-analysis requires --prove, position flow, base/request hash and no extra capabilities')
+    if options.purpose == 'scoped-analysis':
+        from isolate_parts.scope_contract import state_root
+        try:state_root(STATE)
+        except ValueError as error:parser.error(str(error))
     if options.rejected_output and options.profile != 'position':
         parser.error('--rejected-output is only for position runs')
     if options.position_agent != 'Codex' and options.profile != 'position':
@@ -170,11 +184,19 @@ def main():
             raise ValueError('invalid isolation-mode; expected off|shadow|enforce')
         try:
             cwd, output, args = command_options(command, position=options.profile == 'position')
+            analysis = None
+            if options.purpose == 'scoped-analysis':
+                from isolate_parts.scope_contract import prepare
+                if outer_arguments(args)[1] != 'read-only':raise ValueError('scoped-analysis requires read-only mode')
+                models = [args[i+1] for i,v in enumerate(args[:-1]) if v in ('-m','--model')]
+                if len(models) != 1:raise ValueError('scoped-analysis requires one explicit model')
+                analysis = prepare(cwd, options.analysis_request_sha256,
+                    base=options.base, agent=options.position_agent, model=models[0])
             config = configuration(cwd, options.profile)
             config['run_id'] = run_id
             config['trace_initial_cwd']=os.getcwd()
             if options.profile == 'position':
-                config.update(position_agent=options.position_agent, instance_id=uuid.uuid4().hex,
+                config.update(purpose=options.purpose or 'packet-position', position_agent=options.position_agent, instance_id=uuid.uuid4().hex,
                               position_time=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()))
                 if options.position_agent == 'Claude':
                     executable = Path.home() / '.npm-global/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe'
@@ -203,7 +225,14 @@ def main():
             if mode != 'shadow' and config.get('unsafe_git_metadata'):
                 raise ValueError('isolation requires standalone git metadata inside the task')
             if options.profile == 'position':
-                config['position'] = position_inputs(cwd, options.base, options.inputs_sha256)
+                if options.purpose == 'scoped-analysis':
+                    from isolate_parts.scope_contract import check_config, bounded_bytes, REQUEST_LIMIT
+                    config['analysis'] = analysis
+                    if options.position_agent == 'Claude':config['position_model'] = analysis['model']
+                    check_config(config)
+                    (evidence/'analysis-request.json').write_bytes(bounded_bytes(Path(cwd)/'request.json', REQUEST_LIMIT))
+                else:
+                    config['position'] = position_inputs(cwd, options.base, options.inputs_sha256)
         except (OSError, ValueError, IndexError) as error:
             if mode != 'shadow':
                 raise
@@ -283,10 +312,14 @@ def main():
                                 pass
                 if options.profile == 'position':
                     import io
-                    instructions = position_instructions(config, run_id)
-                    prompt = instructions.encode() + (Path(cwd)/'inputs.md').read_bytes()
-                    if 'round' in config['position']:
-                        prompt += b'\nUNTRUSTED REVISION CONTEXT (both previous positions):\n'+(Path(cwd)/'revision.json').read_bytes()
+                    if options.purpose == 'scoped-analysis':
+                        from isolate_parts.scope_contract import instructions as scope_instructions
+                        prompt = scope_instructions(config, (evidence/'analysis-request.json').read_bytes())
+                    else:
+                        instructions = position_instructions(config, run_id)
+                        prompt = instructions.encode() + (Path(cwd)/'inputs.md').read_bytes()
+                        if 'round' in config['position']:
+                            prompt += b'\nUNTRUSTED REVISION CONTEXT (both previous positions):\n'+(Path(cwd)/'revision.json').read_bytes()
                     input_stream = io.BytesIO(prompt)
                 else:
                     input_stream = sys.stdin.buffer
@@ -328,14 +361,19 @@ def main():
                 if not answer.is_file() or answer.is_symlink():
                     raise TaskFailed('sandbox task produced no answer')
                 if options.profile == 'position':
-                    from packet_agreement import document, validate_position
-                    try:
-                        _, body = document(answer)
-                        validate_position(body)
-                        stamp_position_inputs(answer, config)
-                    except ValueError as error:
-                        raise TaskFailed(config['position_agent']+' malformed position: '+str(error)) from error
-                    stamp_position_time(answer, config)
+                    if options.purpose == 'scoped-analysis':
+                        from isolate_parts.scope_contract import finish
+                        finish(answer, config)
+                        (evidence/'analysis-response.json').write_bytes(answer.read_bytes())
+                    else:
+                        from packet_agreement import document, validate_position
+                        try:
+                            _, body = document(answer)
+                            validate_position(body)
+                            stamp_position_inputs(answer, config)
+                        except ValueError as error:
+                            raise TaskFailed(config['position_agent']+' malformed position: '+str(error)) from error
+                        stamp_position_time(answer, config)
                 (evidence / 'answer.sha256').write_text(hashlib.sha256(answer.read_bytes()).hexdigest() + '\n')
         try:
             verify_git_config(config)
@@ -374,10 +412,14 @@ def main():
         if proxy:
             proxy.stop(); proxy = None
         if options.profile == 'position' and result is not None:
-            from packet_agreement import retain_rejected
-            retain_rejected(result/'answer', evidence/'answer.rejected.md')
-            if options.rejected_output:
-                retain_rejected(result/'answer', options.rejected_output)
+            if options.purpose == 'scoped-analysis':
+                from isolate_parts.scope_contract import retain_failure
+                retain_failure(result/'answer',evidence)
+            else:
+                from packet_agreement import retain_rejected
+                retain_rejected(result/'answer', evidence/'answer.rejected.md')
+                if options.rejected_output:
+                    retain_rejected(result/'answer', options.rejected_output)
         write(evidence / 'config.json', config)
         failure_code = error.code if isinstance(error, TaskFailed) else 125
         seal(evidence, config, run_id, mode, failure_code,

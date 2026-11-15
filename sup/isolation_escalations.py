@@ -66,7 +66,7 @@ def resolution(state, escalation):
     position = config.get('position')
     source = config.get('sources', {}).get('isolation_audit.py')
     current = sha(Path(__file__).with_name('isolation_audit.py'))
-    if (config.get('profile') != 'position' or config.get('position_agent') not in ('Codex', 'Claude') or
+    if (config.get('profile') != 'position' or config.get('purpose','packet-position') != 'packet-position' or config.get('position_agent') not in ('Codex', 'Claude') or
             not isinstance(position, dict) or not re.fullmatch('[0-9a-f]{40}', position.get('base', '')) or
             not re.fullmatch('[0-9a-f]{64}', position.get('inputs_sha256', '')) or
             not isinstance(source, str) or not re.fullmatch('[0-9a-f]{64}', source) or source == current):
@@ -77,7 +77,7 @@ def resolution(state, escalation):
             continue
         try:
             later = json.loads((candidate/'config.json').read_text())
-            if (later.get('profile') != config['profile'] or
+            if (later.get('profile') != config['profile'] or later.get('purpose','packet-position') != 'packet-position' or
                     later.get('position_agent') != config['position_agent'] or
                     later.get('position') != position or
                     later.get('run_id') != candidate.name or

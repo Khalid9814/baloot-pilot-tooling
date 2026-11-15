@@ -179,7 +179,8 @@ def check(directory, sid, packet, base, comment, owner_source, require_candidate
                 position.get('time') == cfg['position_time'], 'position time not bound to pilot clock')
         require(cfg.get('position_agent') == agent and cfg.get('instance_id') == position['instance_id'],
                 'position agent/instance not bound to launcher')
-        require(cfg.get('profile') == 'position' and cfg.get('position') == dict(base=base, inputs_sha256=ih),
+        require(cfg.get('profile') == 'position' and cfg.get('purpose','packet-position') == 'packet-position' and
+                cfg.get('position') == dict(base=base, inputs_sha256=ih),
                 'position isolation profile/inputs differs')
         require(cfg.get('extra_mounts', []) == [], 'position has extra readable paths')
         require(set(cfg['hosts']) <= POSITION_HOSTS | {'mcp.context7.com', 'api.anthropic.com'}, 'position has GitHub/undeclared network')

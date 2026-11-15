@@ -44,7 +44,7 @@ def position_checks(_module_context, /, directory, base, number, reject):
             _module_context['pa'].require(meta.get('instance_id') and meta['instance_id'] not in instances and
                        cfg.get('instance_id') == meta['instance_id'] and cfg.get('position_agent') == agent,
                        'position instance/agent differs')
-            _module_context['pa'].require(cfg.get('profile') == 'position' and cfg.get('extra_mounts', []) == [] and
+            _module_context['pa'].require(cfg.get('profile') == 'position' and cfg.get('purpose','packet-position') == 'packet-position' and cfg.get('extra_mounts', []) == [] and
                        set(cfg['hosts']) <= _module_context['POSITION_HOSTS'] | {'mcp.context7.com', 'api.anthropic.com'} and
                        _module_context['surface'](cfg) == {k:cfg[k] for k in ('mounts', 'skeleton_dirs')}, 'position surface differs')
             _module_context['pa'].require(meta.get('time') == cfg.get('position_time') and

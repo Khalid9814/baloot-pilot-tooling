@@ -21,12 +21,17 @@ import sys
 
 def main():
     model = sys.argv[1]
+    scoped = len(sys.argv) == 3 and sys.argv[2] == 'scoped-analysis'
+    if len(sys.argv) > 2 and not scoped: raise ValueError('unknown Claude transport purpose')
     command = ['/run/claude-cli', '--print', '--model', model,
                '--verbose', '--output-format', 'stream-json', '--no-session-persistence',
                '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands',
                '--tools', 'Bash,Read,Glob,Grep', '--dangerously-skip-permissions',
                '--settings', '{"disableAllHooks":true}', '--mcp-config',
                json.dumps({'mcpServers': {'context7': {'type':'http','url':'https://mcp.context7.com/mcp'}}})]
+    if scoped:
+        command[command.index('--tools')+1] = ''
+        command[command.index('--mcp-config')+1] = '{"mcpServers":{}}'
     process = subprocess.Popen(command, stdin=sys.stdin.buffer, stdout=subprocess.PIPE)
     answer = None
     tools = {}

@@ -24,8 +24,7 @@ for _dp in $fixpr $adopt; do ensure_draft "$_dp" || bail "cannot establish draft
 clone_once || { sleep 15; clone_once; } || bail "clone failed: $(tail -2 "$W/clone.log" | tr '\n' ' ' | head -c 200)"
 cd "$W/repo" || bail "cannot enter selected repository $W/repo"
 mkdir -p .autopilot "$W/gitdir/info" && echo ".autopilot/" >> "$W/gitdir/info/exclude"
-# Owner rule: the supervisor journal records every supervisor action; Codex reads it so nothing is redone.
-# Supervisor 2026-10-30: copy the journal with markdown links flattened to text; repo validators scan the worktree and
-# failed on its relative links (e.g. "(...)"), adding false failures to every review (#1745, 5 validators).
-sed -E 's/\[([^]]*)\]\([^)]*\)/\1/g' "$S/JOURNAL.md" > .autopilot/supervisor-journal.md 2>/dev/null
+# SUPERVISOR.md declares S/JOURNAL.md; absence is explicit diagnostic context.
+# Retain full raw bytes outside repo and bind every later render to this capture.
+JOURNAL_CAPTURE=$(python3 "${PREP_SOURCE_ROOT:-$D}/sup/prep/journal.py" capture "$S" "$W" "${fixpr:-${adopt:-}}") || bail "supervisor journal capture failed"
 git config user.name "Baloot Autopilot (Codex)"; git config user.email "200409231+Khalid9814@users.noreply.github.com"; git config core.hooksPath /home/khalid/work/baloot-autopilot3/hooks  # Codex trailers on every commit (supervisor 2026-11-07)

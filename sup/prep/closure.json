@@ -25,13 +25,13 @@
     "sup/prep/owner-grants.sh": "7e2019f929e21cd202c6fba881e5a0d464692a0a5c27c432178006fe6ab243b0",
     "sup/prep/library-admission.sh": "fbe783c2427524a91257ea356c21c093cb8aac4470e31919a83336047c9642f7",
     "sup/prep/select-work.sh": "df094c39e5919bb7d7e2da240df6ae9ba2085f8f91353f7eef7a0c9f1cb826ad",
-    "sup/prep/clone.sh": "b8840b7a2146cc70595abe77151f0a873d91167d48a55e67083cb9ae49cd9a96",
+    "sup/prep/clone.sh": "2d4eaf20a034ed6e4108baf16834ef2fc86b86321bb36c16f07057af1f41dced",
     "sup/prep/setup.sh": "2423d99dcf5504409d314c287e9956475965858e6d50ffc64c9bbbbaf6acefa0",
     "sup/prep/initial-publication.sh": "e433601d7419c25fb3f1626d6ce02c4d1f44e239ebc9e8fb140053cd3df89d92",
     "sup/prep/recover-publication.sh": "6e47e9c3898db221fc85de9d91b1df193a23335adb89287f156ee32eb2380a03",
-    "sup/prep/repair-existing.sh": "a7213da60e41de3344a2d1eafdf1f7fa327cceb074d5b944b91370b8df576db4",
+    "sup/prep/repair-existing.sh": "9b3fd58958b685c9fe022858f143656c59c4fd3d0f0c742f150336b0eb9597b6",
     "sup/prep/adopt-existing.sh": "20316b96977d1347e4080637b4f57f76dd269c40c65b5c5722add881c49038b7",
-    "sup/prep/select-task.sh": "a661389a21d2bcebe6f0de501be8496480c2b8b2879c8d20b11fc344bc7a4d60",
+    "sup/prep/select-task.sh": "0bbe3fd088892eaf5fb66ae351edd049a81ee22dedde6118aeb7312c6821e37e",
     "sup/prep/implement-task.sh": "6cd6e87a0ba2fdd006ace4f333d68a09e197dfd6113bc890551cdffd63a30552",
     "sup/prep/publish-task.sh": "93e26f5a7e403cbda4a68c4b875762c8f92bc6549a80f3255d2562719edf2e69",
     "sup/patch-id.sh": "0251e152f3b9099ff59d68f94f24ccec715b180967d26f0ebd6e8e1fadd6ca4f",
@@ -44,7 +44,8 @@
     "sup/review-batch.sh": "15268bddcf97980247353c33e50b0982b7d36b280e2bbd5cefb34387ccd3de7f",
     "sup/shadow.sh": "bf064d9c5b2c9f71364fa051faddfe93400005f5eade99cf51f9cf32eeea8fd9",
     "sup/prep/snapshot.py": "b2143587845d138058140e5eece12bba6c1a718fe5e9ed4f0ba89f0c707e854b",
-    "sup/prep/snapshot.sh": "03b93085c3359f68113487ceb791cfeaf161336514ed6b9cc26abb4e15b81053"
+    "sup/prep/snapshot.sh": "03b93085c3359f68113487ceb791cfeaf161336514ed6b9cc26abb4e15b81053",
+    "sup/prep/journal.py": "3831f3b0cb6960581891cc537b5b539a62c37137ff34a9beab97755030794aae"
   },
   "source_wiring": {
     "gate.sh": [

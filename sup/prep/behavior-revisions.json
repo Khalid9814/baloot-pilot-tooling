@@ -2,8 +2,8 @@
   "version": 1,
   "base_certificate_sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3",
   "base_wiring_sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8",
-  "entry_sha256": "761e20a157d292412c295528b86630ce21c028ef632633689663c00de22d2f51",
-  "closure_sha256": "91722d53b87cf761797e18c8830da1464b30a2ab1d37647512751c36cc3ba8a0",
+  "entry_sha256": "73f1e59da1d02b6190f5f0ef7e9e1d2bb401237f5bb0c551733ddeac8a8305d3",
+  "closure_sha256": "c7f30edbfd2fd3d502f46714b24f2b85209895f2fd3d6d5b42e8a1f1991cb3d6",
   "behavior_revisions": [
     {
       "path": "sup/prep/initial-publication.sh",
@@ -11,8 +11,29 @@
       "historical_sha256": "ef5130e017ac6faab47a98f4904ca11ce11789f5155edde75c5c42027b342a9d",
       "current_sha256": "e433601d7419c25fb3f1626d6ce02c4d1f44e239ebc9e8fb140053cd3df89d92",
       "reason": "A1-14: exact agreement provenance before create/recovery and binding before custody release."
+    },
+    {
+      "path": "sup/prep/clone.sh",
+      "historical_path": "sup/prep/history/clone.sh.before",
+      "historical_sha256": "b8840b7a2146cc70595abe77151f0a873d91167d48a55e67083cb9ae49cd9a96",
+      "current_sha256": "2d4eaf20a034ed6e4108baf16834ef2fc86b86321bb36c16f07057af1f41dced",
+      "reason": "A2-21: identified bounded JOURNAL snapshot with explicit absence and checked immutable full artifact; retain earlier F15/F16/F18/F19 guards and original reconstruction."
+    },
+    {
+      "path": "sup/prep/select-task.sh",
+      "historical_path": "sup/prep/history/select-task.sh.before",
+      "historical_sha256": "6fb0c7c620c50ae23acb1fe27b324a9e931d3b1d2a00a018e0c9faa6a67de160",
+      "current_sha256": "0bbe3fd088892eaf5fb66ae351edd049a81ee22dedde6118aeb7312c6821e37e",
+      "reason": "A2-21: identified bounded JOURNAL snapshot with explicit absence and checked immutable full artifact; retain earlier F15/F16/F18/F19 guards and original reconstruction."
+    },
+    {
+      "path": "sup/prep/repair-existing.sh",
+      "historical_path": "sup/prep/history/repair-existing.sh.before",
+      "historical_sha256": "d213af12906f4fe5ad9715522934dbd5f3bd51c9a6db01e75e20fe93bd36ba9b",
+      "current_sha256": "9b3fd58958b685c9fe022858f143656c59c4fd3d0f0c742f150336b0eb9597b6",
+      "reason": "A2-21: identified bounded JOURNAL snapshot with explicit absence and checked immutable full artifact; retain earlier F15/F16/F18/F19 guards and original reconstruction."
     }
   ],
-  "current_wiring_sha256": "ce36defe7a2abb748c7d1f24403fa4d4140af808ca9f24ea84046d0687159988",
-  "wiring_delta_sha256": "276d209629900003215291b103d9c1842dc049ee3db60b84ff587cbccebb840f"
+  "current_wiring_sha256": "52abd36b054289a7e81f2572ce5783cecfc3809c37bf039624541e66296ad77f",
+  "wiring_delta_sha256": "c7f6f63eb0d736c9df0cf8652153917c285985b13a81adc6a7cbc24f86ae651e"
 }

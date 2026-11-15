@@ -80,3 +80,11 @@ and 85 verified handoff hashes. Actual merge parents/tree were verified at
 normalization and quoted CSV identity findings were corrected before merge.
 See sup/ci/repair12/pr-66.json; A1-04/A1-18 remain partial until full scoped
 production and measured child integration are qualified.
+
+The scoped-analysis boundary precursor merged in PR67, head
+2ecc0e8d7a0b192bcc8e56b4cb332ced504b02d9, after clean GitHub Codex review
+and qualification run 43678513126: 2928 tests, selftest 20/0, E2E 26 PASS
+and 85 verified handoff hashes. The proof-member finding was corrected before
+merge; actual parents/tree were verified at
+3c3fa268717d3521fe24819a691c4a07d13800ca. See sup/ci/repair12/pr-67.json.
+It does not activate scope production or close A1-04/A1-18.

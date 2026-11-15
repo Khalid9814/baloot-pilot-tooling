@@ -1,7 +1,7 @@
 {
   "parent_commit": "8fe3111f84fd33cb4ac505011be4474c0f60bbfa",
   "parent_sha256": "f0044a9d2467e5552888de3239d6a4116069ee4bcb3bbfa0af07f644703fa23e",
-  "entry_sha256": "2f541de92c47fcbd6ba5d2861e1975476f5c2016008864e0af87cfe2b1319532",
+  "entry_sha256": "34bf3dc5c81693a77bb24e2166f9a6b2a4690d2f1a89341b5d1db23b26cd418a",
   "functions": [
     {
       "name": "token_re",
@@ -260,5 +260,10 @@
     "before_entry_sha256": "6c7e9c5dd8991f2e5a8839cabace5a7961e80abed2ab24f6c8049ab1c809da21",
     "after_entry_sha256": "2f541de92c47fcbd6ba5d2861e1975476f5c2016008864e0af87cfe2b1319532",
     "reason": "A1-04 precursor only: typed scoped-analysis under the unchanged position physical policy; mandatory full isolation proof and purpose-separated packet consumers; no scope producer activation."
+  },
+  "scope_stage1_revision": {
+    "before_entry_sha256": "2f541de92c47fcbd6ba5d2861e1975476f5c2016008864e0af87cfe2b1319532",
+    "after_entry_sha256": "34bf3dc5c81693a77bb24e2166f9a6b2a4690d2f1a89341b5d1db23b26cd418a",
+    "reason": "A1-04 inactive Stage1: explicitly include each delivered scope_production module in the legacy receipt closure; preserve all previous entry revisions and extracted-function proof."
   }
 }

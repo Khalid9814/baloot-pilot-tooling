@@ -61,7 +61,9 @@ RECEIPT_FILES = [PILOT / 'sup' / 'plan-next.py', PILOT / 'sup' / 'plan-regate-ch
                  *[PILOT/'sup/agreement_producer_parts'/name for name in
                    ('__init__.py','evidence.py','input_context.py','monitoring.py','publication.py',
                     'remedy_pressure.py','reporting.py','scheduling.py','source_routes.py','validation.py',
-                    'task_context.py','generated_lineage.py')]]
+                    'task_context.py','generated_lineage.py')],
+                 *[PILOT/'sup/scope_production'/name for name in
+                   ('__init__.py', 'context.py', 'contract.py', 'provenance.py', 'storage.py')]]
 CASES = 'ABCDEFGH'
 MAX_PACKET_MERGES = 20
 STALE_CLAIM_S = 6 * 3600

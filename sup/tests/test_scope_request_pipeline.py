@@ -7,7 +7,7 @@ import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock,patch
-from sup.tests.test_issue02_effective_inputs import EffectiveInputs
+from sup.tests import test_issue02_effective_inputs as effective_fixture
 from sup.tests.test_plan_enforcement import PN
 from agreement_producer_parts.input_context import bind,options
 from plan_completion import Completion
@@ -19,7 +19,7 @@ import plan_remedy as R
 
 class ScopeRequestPipeline(unittest.TestCase):
     def setUp(self):
-        self.e=EffectiveInputs();self.e.setUp();self.addCleanup(self.e.doCleanups)
+        self.e=effective_fixture.EffectiveInputs();self.e.setUp();self.addCleanup(self.e.doCleanups)
         self.f=self.e.f;self.state=self.e.state
         self.f.row.update(kind='PR',status='TODO',packet_state='TO_WRITE',depends_on=[],
                           expected_files_open=['source detector tests'],title='Scope fixture')

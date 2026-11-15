@@ -79,21 +79,24 @@ class Protocol(unittest.TestCase):
         for expected, options in scenarios:
             with self.subTest(expected=expected, options=options):
                 f = self.harness()
-                packet, request = self.choose(f, **options)
-                self.assertEqual(request, expected)
-                emitted.add(request)
-                spec = R.REQUEST_STATES[request]
-                self.assertTrue(spec.transition or (spec.completion_criteria and spec.next_state))
-                before = packet.read_bytes() if packet.exists() else None
-                f.evidence()
-                self.assertEqual(f.run_tick(), 0)
-                if not f.child.called:
-                    row = self.stable_wait(f)
-                    self.assertEqual(row['packet_sha256'], hashlib.sha256(before).hexdigest() if before else None)
-                    self.assertEqual(packet.read_bytes() if packet.exists() else None, before)
-                else:
-                    self.assertIn(f.child.call_args.args[0][1],
-                                  [str(f.a.root/'sup/packet-dryrun.sh'), str(f.a.root/'sup/agreement-producer.py')])
+                try:
+                    packet, request = self.choose(f, **options)
+                    self.assertEqual(request, expected)
+                    emitted.add(request)
+                    spec = R.REQUEST_STATES[request]
+                    self.assertTrue(spec.transition or (spec.completion_criteria and spec.next_state))
+                    before = packet.read_bytes() if packet.exists() else None
+                    f.evidence()
+                    self.assertEqual(f.run_tick(), 0)
+                    if not f.child.called:
+                        row = self.stable_wait(f)
+                        self.assertEqual(row['packet_sha256'], hashlib.sha256(before).hexdigest() if before else None)
+                        self.assertEqual(packet.read_bytes() if packet.exists() else None, before)
+                    else:
+                        self.assertIn(f.child.call_args.args[0][1],
+                                      [str(f.a.root/'sup/packet-dryrun.sh'), str(f.a.root/'sup/agreement-producer.py')])
+                finally:
+                    f.doCleanups()
         # Exercise the newly declared source request through the actual chooser
         # and reserved remedy while retaining all prior protocol assertions.
         from sup.tests.test_scope_request_pipeline import ScopeRequestPipeline

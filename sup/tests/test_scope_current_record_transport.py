@@ -1,12 +1,12 @@
 """Only a full current source-bound record short-circuits measurement transport."""
 from unittest.mock import Mock
 import unittest
-from sup.tests.test_scope_child_transport import ScopeChildTransport
+from sup.tests import test_scope_child_transport as child_fixture
 
 
 class ScopeCurrentRecordTransport(unittest.TestCase):
     def fixture(self):
-        f=ScopeChildTransport();f.setUp();self.addCleanup(f.doCleanups);return f
+        f=child_fixture.ScopeChildTransport();f.setUp();self.addCleanup(f.doCleanups);return f
 
     def test_valid_exact_current_record_skips_child_without_treating_metadata_as_proof(self):
         f=self.fixture();f.selected=f.measure();f.row=next(s for s in f.selected['slices'] if s['slice_id']=='CHILD')

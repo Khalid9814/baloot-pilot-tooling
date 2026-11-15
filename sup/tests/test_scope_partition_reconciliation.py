@@ -19,6 +19,7 @@ class PartitionReconciliation(AuthorityFixture):
         if nested:self.subdivision(child,'LEAF',1.0012,84);plan=self.plan();p=self.provider(plan)
         oldfiles={str(x):x.read_bytes() for x in (self.state/'plan-splits').glob('*.json')}
         path=self.state/'plan-scopes/CHILD.json';old=path.read_bytes()
+        previous_base=contract.record_artifact(p,json.loads(old)['proposal'])['base']
         base='c'*40;self.bases.add(base);self.f.base=base
         source,_,_,_=measurement_source(p,'CHILD',base)
         outcome=produce(plan,source,p,base,FixtureEffects(p,self.model))
@@ -43,7 +44,7 @@ class PartitionReconciliation(AuthorityFixture):
                 refs.append(self.e.save(90+len(refs),receipt));receipts.append(receipt)
                 parents.update({c['slice_id']:c for c in children});oldpartitions.remove(oldpartition)
         return dict(plan=plan,p=p,source=source,outcome=outcome,refs=refs,receipts=receipts,parents=parents,
-                    path=path,old=old,oldfiles=oldfiles,base=base)
+                    path=path,old=old,oldfiles=oldfiles,base=base,previous_base=previous_base)
 
     def activate(self,f,refs=None):
         return partitions.reconcile(f['plan'],f['source'],f['p'],f['outcome']['pending'],f['refs'] if refs is None else refs)
@@ -188,8 +189,10 @@ class PartitionReconciliation(AuthorityFixture):
 
     def test_pending_cached_reentry_keeps_old_effective_wrapper_and_never_resamples(self):
         f=self.pending()
-        current=verified_row(f['p'],'PART',self.f.base)
-        self.assertEqual(current['scope_measurement']['base'],self.f.base)
+        current=verified_row(f['p'],'PART',f['previous_base'])
+        self.assertEqual(current['scope_measurement']['base'],f['previous_base'])
+        self.assertNotEqual(f['previous_base'],f['base'])
+        self.assertEqual(self.f.base,f['base'])
         again=produce(f['plan'],f['source'],f['p'],f['base'],FixtureEffects(f['p'],self.model))
         self.assertEqual(again,f['outcome']);self.intact(f)
         with self.assertRaisesRegex(ValueError,'scope base differs'):verified_row(f['p'],'PART',f['base'])
@@ -197,6 +200,10 @@ class PartitionReconciliation(AuthorityFixture):
     def test_second_renewal_retains_full_exact_wrapper_and_partition_history(self):
         f=self.pending();self.activate(f);first=f['path'].read_bytes()
         self.f.base=f['base'];plan=self.plan();p=self.provider(plan);base='d'*40;self.bases.add(base)
+        # Advance the actual fixture origin/main alongside the requested renewal,
+        # as pending() does for the first replacement. Old proof remains at c.
+        self.f.base=base
+        self.assertEqual(p.git('rev-parse','origin/main^{commit}').stdout.strip(),base)
         source,_,_,_=measurement_source(p,'CHILD',base)
         pending=produce(plan,source,p,base,FixtureEffects(p,self.model))
         self.assertEqual(pending['status'],'pending-partition');self.assertEqual(f['path'].read_bytes(),first)

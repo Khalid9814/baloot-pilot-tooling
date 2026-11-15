@@ -128,8 +128,8 @@ def main():
     p.add_argument('--base', help='default is repository origin/main; never derived from a packet')
     p.add_argument('--ledger', type=Path, default=TASKS/'claude-ledger.md')
     p.add_argument('--chain', type=Path, default=TASKS/'owner-answers.chain.tsv')
-    p.add_argument('--codex-model', default='gpt-6-luna')
-    p.add_argument('--claude-model', default='sonnet')
+    p.add_argument('--codex-model')
+    p.add_argument('--claude-model')
     p.add_argument('--retry', action='store_true', help='retry failed/escalated attempt; retained consensus resumes without new positions')
     p.add_argument('--config', type=Path, default=TASKS/'agree/producer-config.json')
     p.add_argument('--scope-config', type=Path)
@@ -167,6 +167,10 @@ def main():
         except (OSError, ValueError, KeyError, TypeError, Fatal, subprocess.SubprocessError) as error:
             from agreement_producer_parts.reporting import report_failure
             print(report_failure(a.state,'scheduler',error,atomic_json),file=sys.stderr);return 1
+    # Keep omitted overrides absent through scheduling so scope config can win.
+    # A normal single-slice producer retains its historical model defaults.
+    if a.codex_model is None:a.codex_model='gpt-6-luna'
+    if a.claude_model is None:a.claude_model='sonnet'
     # Lock persists across the whole worker, including position/model subprocesses.
     with (a.state/'agreement-producer.lock').open('a') as lock:
         try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

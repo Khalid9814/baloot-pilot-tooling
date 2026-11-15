@@ -2,7 +2,7 @@
 +++ current prep behavior wiring
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
-++    if hashlib.sha256(manifest_raw).hexdigest() != 'c7f30edbfd2fd3d502f46714b24f2b85209895f2fd3d6d5b42e8a1f1991cb3d6':
+++    if hashlib.sha256(manifest_raw).hexdigest() != '601ec24e0fcb7259afcf3a81af8198d58a76080f68321513b89de5db8cbf4311':
 @@ -417,0 +418,32 @@
 +@@ -27,4 +27,3 @@
 +-# Owner rule: the supervisor journal records every supervisor action; Codex reads it so nothing is redone.

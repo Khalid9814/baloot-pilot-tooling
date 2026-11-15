@@ -117,11 +117,18 @@ def evidence_context(p,state,repo=None,plan_path=None):
     p.state=Path(state)
     if repo is not None:p.repo=Path(repo)
     p.plan=dict(slices=[],ext_sources={})
+    bound=False
     if path.exists():
-        from plan_overlays import load_effective
+        from plan_overlays import load_effective, bind_sources
         from plan_errors import Fatal
         try:p.plan=load_effective(path,state,repo or '/home/khalid/work/baloot-platform',tasks/'plan-completions.tsv')
         except Fatal as exc:raise ValueError('plan identity unresolved: '+str(exc)) from exc
+        bound=bind_sources(p,path,tasks/'plan-completions.tsv')
+    if bound:
+        # Match the canonical loader view, retaining inventories on full Providers.
+        if not hasattr(p,'merged'):p.merged=[]
+        if not hasattr(p,'open_prs'):p.open_prs=[]
+        return p
     p.owner=Owner(p.plan,lambda:p.file(tasks/'claude-ledger.md').decode(),
                   lambda:p.file(tasks/'owner-answers.chain.tsv').decode(),
                   expected_head=lambda:CHAIN.checkpoint_head(CHAIN.checkpoint_path(tasks/'owner-answers.chain.tsv'),p.file),

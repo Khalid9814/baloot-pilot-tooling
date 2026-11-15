@@ -163,12 +163,15 @@ class PrepJournal(unittest.TestCase):
         with self.assertRaises(FileExistsError):journal.capture(self.state, work, 7)
         self.assertEqual(journal.render(work, token), context)
 
+    def make_runs(self, pilot):
+        (pilot/'baloot-runs').mkdir()
+
     def test_actual_clone_select_task_and_repair_prompt_use_same_verified_capture(self):
         # Inert transport/resource/chooser adapters replace only external effects.
         # The clone module, chooser module, helper and repair prompt fragment are
         # the actual production bytes, not mirrored test implementations.
         pilot = self.root/'pilot';state = pilot/'baloot-state';state.mkdir(parents=True)
-        (pilot/'baloot-runs').mkdir();(pilot/'sup').mkdir();code = self.root/'code'
+        self.make_runs(pilot);(pilot/'sup').mkdir();code = self.root/'code'
         (code/'sup/prep').mkdir(parents=True);shutil.copy2(SUP/'prep/journal.py', code/'sup/prep/journal.py')
         (code/'sup/resource-lifetime.sh').write_text('resource_lease() { return 0; }\n')
         (pilot/'sup/preparation_stage.py').write_text('import subprocess,sys\nraise SystemExit(subprocess.call(sys.argv[4:]) if sys.argv[2]=="clone" else 0)\n')

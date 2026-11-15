@@ -9,6 +9,7 @@ import re
 import signal
 import stat
 import sys
+import tempfile
 import time
 import uuid
 
@@ -42,8 +43,8 @@ def directory(path):
         os.close(fd);raise
 
 
-def read_regular(path, limit=MAX_SOURCE):
-    parent = directory(path.parent)
+def read_regular(path, limit=MAX_SOURCE, *, parent_fd=None):
+    parent = directory(path.parent) if parent_fd is None else os.dup(parent_fd)
     try:
         fd = os.open(path.name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=parent)
         with os.fdopen(fd, 'rb') as stream:
@@ -154,14 +155,47 @@ def view(record, raw):
                                     omitted=total-len(included) if known else None, clipped=clipped, complete_history=False)
 
 
+def custody(fd):
+    info = os.fstat(fd)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():raise ValueError('unowned journal run')
+    return dict(device=info.st_dev, inode=info.st_ino, uid=info.st_uid, mode=info.st_mode)
+
+
+def child_directory(fd, name):
+    return os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+
+
+@contextmanager
 def run_paths(work):
-    work = Path(os.path.abspath(work));fd = directory(work)
+    # W is the pilot's selected mktemp run. Only its parent may be a deployed
+    # runtime alias; the run leaf and every descendant remain physical objects.
+    logical = Path(os.path.abspath(work));parent = logical.parent.resolve(strict=True)
+    opened = []
     try:
-        if os.fstat(fd).st_uid != os.getuid():raise ValueError('unowned journal run')
-    finally:os.close(fd)
-    for path in (work/'repo', work/'repo/.autopilot'):
-        fd = directory(path);os.close(fd)
-    return work
+        opened.append(directory(parent))
+        opened.append(child_directory(opened[0], logical.name))
+        opened.append(child_directory(opened[1], 'repo'))
+        opened.append(child_directory(opened[2], '.autopilot'))
+        names = ('parent', 'run', 'repo', 'autopilot')
+        binding = dict(actual=str(parent/logical.name), **{name:custody(fd) for name,fd in zip(names,opened)})
+        def unchanged():
+            if logical.parent.resolve(strict=True) != parent:raise ValueError('journal run alias changed')
+            fresh = []
+            try:
+                fresh.append(directory(parent))
+                for fd,name in zip(opened, names):
+                    if custody(fd) != binding[name]:raise ValueError('journal run custody changed')
+                for name in (logical.name, 'repo', '.autopilot'):
+                    fresh.append(child_directory(fresh[-1], name))
+                if any(custody(fd) != binding[name] for name,fd in zip(names,fresh)):
+                    raise ValueError('journal run custody changed')
+            finally:
+                for fd in reversed(fresh):os.close(fd)
+        unchanged()
+        yield opened[1], opened[3], binding, unchanged
+        unchanged()
+    finally:
+        for fd in reversed(opened):os.close(fd)
 
 
 def durable(path, raw):
@@ -169,40 +203,76 @@ def durable(path, raw):
     path.chmod(0o400)
 
 
+def durable_at(parent, name, raw):
+    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent)
+    with os.fdopen(fd, 'wb') as out:
+        out.write(raw);out.flush();os.fsync(out.fileno());os.fchmod(out.fileno(), 0o400)
+    os.fsync(parent)
+
+
 def capture(state, work, pr=None):
-    work = run_paths(work);base = work/'supervisor-journal';base.mkdir(exist_ok=True)
-    fd = directory(base);os.close(fd)
-    identity = uuid.uuid4().hex;stage = base/('.'+identity);stage.mkdir(mode=0o700)
-    record = dict(schema=1, capture=identity, pr=pr, **source_capture(Path(state), stage))
-    raw = read_regular(stage/record['artifact']) if record['artifact'] else b''
-    context, selection = view(record, raw);record.update(selection=selection, view_sha256=digest(context))
-    durable(stage/'context.md', context);manifest = encoded(record);durable(stage/'capture.json', manifest)
-    for path in stage.iterdir():path.chmod(0o400)
-    stage.chmod(0o500);stage.rename(base/identity)
-    # No stale view may be silently replaced, even if it came from another run.
-    durable(work/'repo/.autopilot/supervisor-journal.md', context)
-    return identity+':'+digest(manifest)
+    with run_paths(work) as (run, autopilot, binding, unchanged):
+        # Source inspection cannot be redirected by a concurrent run-path swap.
+        # Publish only from this private staging directory to pinned descriptors.
+        with tempfile.TemporaryDirectory(prefix='prep-journal-source-') as temporary:
+            stage = Path(temporary).resolve(strict=True);identity = uuid.uuid4().hex
+            record = dict(schema=2, capture=identity, pr=pr, run=binding, **source_capture(Path(state), stage))
+            raw = read_regular(stage/record['artifact']) if record['artifact'] else b''
+        context, selection = view(record, raw);record.update(selection=selection, view_sha256=digest(context))
+        manifest = encoded(record);unchanged()
+        try:os.mkdir('supervisor-journal', mode=0o700, dir_fd=run)
+        except FileExistsError:pass
+        base = child_directory(run, 'supervisor-journal')
+        try:
+            custody(base);os.mkdir('.'+identity, mode=0o700, dir_fd=base)
+            stage_fd = child_directory(base, '.'+identity)
+            try:
+                if record['artifact']:durable_at(stage_fd, record['artifact'], raw)
+                durable_at(stage_fd, 'context.md', context);durable_at(stage_fd, 'capture.json', manifest)
+                os.fchmod(stage_fd, 0o500);unchanged()
+                os.rename('.'+identity, identity, src_dir_fd=base, dst_dir_fd=base);os.fsync(base)
+            finally:os.close(stage_fd)
+            # No stale view may be silently replaced, even from another run.
+            unchanged();durable_at(autopilot, 'supervisor-journal.md', context)
+            if custody(base) != custody_path(run, 'supervisor-journal'):raise ValueError('journal custody directory changed')
+            os.fsync(run)
+        finally:os.close(base)
+        return identity+':'+digest(manifest)
 
 
 def render(work, token):
-    work = run_paths(work)
     if not re.fullmatch('[0-9a-f]{32}:[0-9a-f]{64}', token):raise ValueError('invalid journal capture token')
-    identity, expected = token.split(':');base = work/'supervisor-journal'/identity
-    manifest = read_regular(base/'capture.json')
-    if digest(manifest) != expected:raise ValueError('journal manifest tampered')
-    record = json.loads(manifest)
-    if record['schema'] != 1 or record['capture'] != identity:raise ValueError('journal capture binding differs')
-    name = record['artifact']
-    if name not in (None, 'JOURNAL.raw', 'JOURNAL.partial'):raise ValueError('unsafe journal artifact name')
-    raw = read_regular(base/name) if name else b''
-    if name and (digest(raw) != record['artifact_sha256'] or len(raw) != record['artifact_bytes']):
-        raise ValueError('journal raw artifact tampered')
-    context, selection = view(record, raw)
-    if (record['selection'] != selection or digest(context) != record['view_sha256'] or
-            read_regular(base/'context.md', VIEW_BYTES) != context or
-            read_regular(work/'repo/.autopilot/supervisor-journal.md', VIEW_BYTES) != context):
-        raise ValueError('journal view tampered')
-    return context
+    with run_paths(work) as (run, autopilot, binding, unchanged):
+        identity, expected = token.split(':');base = child_directory(run, 'supervisor-journal')
+        try:
+            custody(base);saved = child_directory(base, identity)
+            try:
+                custody(saved);manifest = read_regular(Path('capture.json'), parent_fd=saved)
+                if digest(manifest) != expected:raise ValueError('journal manifest tampered')
+                record = json.loads(manifest)
+                if record['schema'] != 2 or record['capture'] != identity or record['run'] != binding:
+                    raise ValueError('journal capture binding differs')
+                name = record['artifact']
+                if name not in (None, 'JOURNAL.raw', 'JOURNAL.partial'):raise ValueError('unsafe journal artifact name')
+                raw = read_regular(Path(name), parent_fd=saved) if name else b''
+                if name and (digest(raw) != record['artifact_sha256'] or len(raw) != record['artifact_bytes']):
+                    raise ValueError('journal raw artifact tampered')
+                context, selection = view(record, raw)
+                if (record['selection'] != selection or digest(context) != record['view_sha256'] or
+                        read_regular(Path('context.md'), VIEW_BYTES, parent_fd=saved) != context or
+                        read_regular(Path('supervisor-journal.md'), VIEW_BYTES, parent_fd=autopilot) != context):
+                    raise ValueError('journal view tampered')
+                if custody(saved) != custody_path(base, identity) or custody(base) != custody_path(run, 'supervisor-journal'):
+                    raise ValueError('journal custody directory changed')
+                unchanged();return context
+            finally:os.close(saved)
+        finally:os.close(base)
+
+
+def custody_path(parent, name):
+    fd = child_directory(parent, name)
+    try:return custody(fd)
+    finally:os.close(fd)
 
 
 def main():

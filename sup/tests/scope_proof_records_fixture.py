@@ -66,9 +66,11 @@ def proven(provider,stage,subject,answer,**kwargs):
 def record(provider,*,shape=0,measurement_identity=None,review_identity=None,documents=None):
     plan,row,payload=example(provider,shape)
     primary=provenance.snapshot(row,provider,BASE)
-    request=dict(**{key:payload[key] for key in ('slice_id','objective','source_sha256','base',
+    request=dict(**{key:payload[key] for key in ('slice_id','objective','source_sha256','source_context_sha256','base',
                  'original_expected_files','open_entries','owner_scope')},primary_sources=primary,
                  inventory={p:r for p,r in c.inventory(provider,BASE).items() if r['kind']=='blob' and r['mode'] in ('100644','100755')})
+    from scope_production.source_context import canonical
+    request['source_context']=canonical(plan,row)
     if documents is None:
         documents={'docs/source.md':dict(sha256=c.sha(provider.files['docs/source.md']),text=provider.files['docs/source.md'].decode())}
     discovery,d=proven(provider,'discover',request,dict(inspect=list(documents)))
@@ -77,7 +79,7 @@ def record(provider,*,shape=0,measurement_identity=None,review_identity=None,doc
                      **(measurement_identity(d) if measurement_identity else {}))
     payload.update(discovery_proof=discovery,measurement_proof=measured,measurement_agent=m['identity'])
     proposal=storage.retain(provider.state,payload)
-    subject=dict(proposal=payload,proposal_sha256=proposal['evidence_sha256'],sources=documents,primary_sources=primary)
+    subject=dict(proposal=payload,proposal_sha256=proposal['evidence_sha256'],sources=documents,primary_sources=primary,source_context=request['source_context'])
     reviews=[];details={};verified_reviews={}
     for agent in ('Codex','Claude'):
         answer=dict(outcome='PASS',findings=[],reason='Compared exact source, every open entry, original paths and citations.')

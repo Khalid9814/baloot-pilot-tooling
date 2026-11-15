@@ -10,8 +10,11 @@ def measurement(plan,slice_,payload,provider):
     request=measured['envelope']['request']; prior=discovery['envelope']['request']
     if prior!={k:v for k,v in request.items() if k!='sources'}:
         raise ValueError('scope discovery and measurement subjects differ')
-    for key in ('slice_id','objective','source_sha256','base','original_expected_files','open_entries','owner_scope'):
+    for key in ('slice_id','objective','source_sha256','source_context_sha256','base','original_expected_files','open_entries','owner_scope'):
         if request.get(key)!=payload.get(key):raise ValueError('scope proof source/objective/base/open entries differ')
+    from .source_context import canonical,digest
+    if request.get('source_context')!=canonical(plan,slice_) or request.get('source_context_sha256')!=digest(plan,slice_):
+        raise ValueError('scope proof canonical source context differs')
     tree=inventory(provider,base)
     if request.get('inventory')!={p:r for p,r in tree.items() if r['kind']=='blob' and r['mode'] in ('100644','100755')}:
         raise ValueError('scope proof inventory differs from exact base')
@@ -43,7 +46,7 @@ def reviews(payload,records,proposal_digest,provider,measured):
     for record in records:
         agent=record['reviewer']['agent']
         proof=consume(provider,record['proof'],base=payload['base'],agent=agent,stage='review-'+agent.lower())
-        expected=dict(proposal=payload,proposal_sha256=proposal_digest,sources=prior['sources'],primary_sources=prior['primary_sources'])
+        expected=dict(proposal=payload,proposal_sha256=proposal_digest,sources=prior['sources'],primary_sources=prior['primary_sources'],source_context=prior['source_context'])
         if proof['envelope']['request']!=expected or proof['identity']!=record['reviewer'] or any(
                 proof['answer'].get(k)!=record.get(k) for k in ('outcome','findings','reason')):
             raise ValueError('scope review differs from its proven exact proposal verdict')

@@ -1,0 +1,102 @@
+{
+  "schema": "pilot-repair12-delivery-v1",
+  "repository": "Khalid9814/baloot-pilot-tooling",
+  "issue": 6,
+  "pr": 79,
+  "source_coverage": [
+    "A2-04"
+  ],
+  "coverage_status": "Partial structured exact author-check diagnostics; actual archived-case replay, typed writer receipts and A2-02 ordering remain open",
+  "head": "f7bf8d3998cda3f14fb6cafee59d9cb94ec23d0f",
+  "merge": "078ae5c3a1fe8cec6a395f96408d0fae40f49e97",
+  "ci": {
+    "run": 43703155263,
+    "attempt": 1,
+    "job": 132778463521,
+    "status": "completed",
+    "conclusion": "success",
+    "all_steps_succeeded": true
+  },
+  "artifact": {
+    "id": 14157444274,
+    "digest": "sha256:9610074b8d63e2f7c591906499bb3abd6111b6d888be5be79d5dd2ded9fb1939",
+    "downloaded_zip_digest_verified": true
+  },
+  "identity": {
+    "candidate_sha": "f7bf8d3998cda3f14fb6cafee59d9cb94ec23d0f",
+    "checkout_sha": "f7bf8d3998cda3f14fb6cafee59d9cb94ec23d0f",
+    "trusted_base": "999d124b695dd64f14d372964db70e9242830e62",
+    "event": "pull_request",
+    "event_sha": "1db2f238976e9ac0f0f7d6e55f0ba746e29442b2",
+    "run_id": "43703155263",
+    "run_attempt": "1"
+  },
+  "results": {
+    "tests": {
+      "count": 3182,
+      "seconds": 835.287,
+      "pr79_methods_verified": 18,
+      "integrated_registry_methods_verified": 22,
+      "integrated_cap_methods_verified": 18,
+      "existing_writer_fixture_verified": true
+    },
+    "selftest": {
+      "passed": 20,
+      "failed": 0
+    },
+    "e2e": {
+      "candidate": "/home/runner/work/_temp/pilot-qualification/generation/baloot-autopilot3",
+      "seconds": 57.12347071699992,
+      "seams": 26,
+      "statuses": [
+        "PASS"
+      ],
+      "handoff_hashes_verified": 85
+    },
+    "provisioning_completed": true
+  },
+  "codex": {
+    "commit_sha": "f7bf8d3998cda3f14fb6cafee59d9cb94ec23d0f",
+    "has_any_findings": false,
+    "has_unresolved_findings": false,
+    "status": "completed",
+    "summary_id": 6892347558,
+    "bot_user_id": 199175422
+  },
+  "resolved_thread_ids": [
+    "PRRT_kwDOVtjklM63oTpz"
+  ],
+  "unresolved_thread_ids": [],
+  "integration": {
+    "candidate_sha": "f7bf8d3998cda3f14fb6cafee59d9cb94ec23d0f",
+    "ci_trusted_base": "999d124b695dd64f14d372964db70e9242830e62",
+    "premerge_main": "999d124b695dd64f14d372964db70e9242830e62",
+    "trees": {
+      "trusted_base": "26f6696ff13fba25ae70350a72a014eaa69f15de",
+      "main": "26f6696ff13fba25ae70350a72a014eaa69f15de",
+      "candidate": "743d373689114d2d3fb67b81355128e6fc6aa904"
+    },
+    "merge_result_tree": "743d373689114d2d3fb67b81355128e6fc6aa904",
+    "base_is_ancestor": true,
+    "merge_conflicts": false,
+    "merge_sha": "078ae5c3a1fe8cec6a395f96408d0fae40f49e97",
+    "actual_merge_tree_verified": true
+  },
+  "sources": {
+    "pr": "https://github.com/Khalid9814/baloot-pilot-tooling/pull/79",
+    "run": "https://github.com/Khalid9814/baloot-pilot-tooling/actions/runs/43703155263",
+    "review_summary": "https://github.com/Khalid9814/baloot-pilot-tooling/pull/79#issuecomment-6892347558",
+    "gate_comment": "https://github.com/Khalid9814/baloot-pilot-tooling/pull/79#issuecomment-6893128424"
+  },
+  "receipt_sha256": {
+    "qualification": "96ce26fdc42243ee1d21f8c2f68bc4998bf7ac648c14a56eec997cdf0ad45b0a",
+    "integration": "76ce7acc5060b556a8c6f5f11b16455514ef31e0b78d1a801446df1dfe00291d",
+    "premerge_gate": "e92a65837bd5a7791982d90ad3bd346c65b5bd4ee06bc137ad8778b6064c433a"
+  },
+  "limits": [
+    "GitHub-hosted source qualification; no live deployment/sync/model/probe/activation/audit13 acceptance claim.",
+    "Owner manual gates; main observed unprotected/no rulesets; no atomic main lock.",
+    "Superseded or failed heads are historical only; qualification never transfers to another head.",
+    "Frozen qualification receipt predates historical thread resolution; the fresh merge gate proves closure."
+  ]
+}

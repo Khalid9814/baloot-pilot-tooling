@@ -34,7 +34,8 @@ def open_entries(slice_):
 
 
 def required(slice_):
-    return bool(slice_.get('expected_files_open')) or (slice_.get('kind', 'PR') == 'PR' and not slice_.get('expected_files'))
+    return bool(slice_.get('expected_files_open')) or (slice_.get('kind', 'PR') == 'PR' and
+        ('kind' in slice_ or 'expected_files' in slice_) and not slice_.get('expected_files'))
 
 
 def read_artifact(provider, url):
@@ -107,6 +108,9 @@ def verify_payload(plan, slice_, payload, provider):
         raise ValueError('measured paths differ from exact current PLAN-SCOPE authority')
     from .provenance import verify as verify_primary_sources
     verify_primary_sources(slice_, payload, provider)
+    from .source_context import digest
+    if payload.get('source_context_sha256')!=digest(plan,slice_):
+        raise ValueError('scope measurement canonical source context differs')
     base = payload.get('base')
     tree = inventory(provider, base)
     coverage = payload.get('coverage')
@@ -161,7 +165,7 @@ def verify_payload(plan, slice_, payload, provider):
                 original_expected_files=original)
 
 
-def validate_record(plan, slice_, record, provider):
+def validate_record(plan, slice_, record, provider, *, _history=0):
     payload = record_artifact(provider, record['proposal'])
     metadata = verify_payload(plan, slice_, payload, provider)
     from . import proof_policy
@@ -180,4 +184,6 @@ def validate_record(plan, slice_, record, provider):
     proof_policy.reviews(payload, reviews, record['proposal']['evidence_sha256'], provider, measured)
     metadata['evidence_sha256'] = record['proposal']['evidence_sha256']
     metadata['isolation_proofs'] = [payload['discovery_proof'], payload['measurement_proof'], *[r['proof'] for r in reviews]]
+    from .partitions import validate_history
+    validate_history(plan,slice_,record,provider,payload,metadata,_history)
     return payload, metadata

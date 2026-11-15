@@ -26,6 +26,8 @@ class Models:
             self.catalog=[consume(provider,ref) for ref in value['proofs']]
 
     def prepare(self,agent,stage,subject):
+        from .authority import phase
+        phase(self.provider,stage,subject)
         if self.catalog is not None:
             matches=[r for r in self.catalog if r['envelope']['request']==subject and r['envelope']['agent']==agent and
                      r['envelope']['model']==self.models[agent] and r['envelope']['stage']==stage]
@@ -35,9 +37,6 @@ class Models:
         if self.reservation_fd is None:raise ValueError('live scope models require an owned remedy reservation')
         source=subject['proposal'] if stage.startswith('review-') else subject
         sid=source['slice_id']
-        from .context import owner_constraint
-        current=owner_constraint(dict(slice_id=sid,expected_files=source['original_expected_files']),self.provider)
-        if current!=source.get('owner_scope'):raise ValueError('current PLAN-SCOPE changed before model phase')
         with lease(self.state,sid,self.reservation_fd):
             capacity(self.admission_root,self.state,sid)
         base=subject['proposal']['base'] if stage.startswith('review-') else subject['base']
@@ -56,10 +55,15 @@ class Models:
             raise NotStarted('isolation-mode invalid; model not invoked')
 
     def consume(self,ref,raw):
-        return consume(self.provider,ref,raw=raw)
+        from .authority import phase
+        value=json.loads(raw);phase(self.provider,value['stage'],value['request'])
+        result=consume(self.provider,ref,raw=raw)
+        phase(self.provider,value['stage'],value['request'])
+        return result
 
     def execute(self,raw,lock_fd):
-        value=json.loads(raw)
+        from .authority import phase
+        value=json.loads(raw);phase(self.provider,value['stage'],value['request'])
         if self.catalog is not None:
             matches=[r for r in self.catalog if encoded(r['envelope'])==raw]
             if len(matches)!=1:raise ValueError('scope replay proof absent; no model fallback')
@@ -72,6 +76,8 @@ class Models:
 
     def recover(self,raw):
         """No filesystem proof substitutes for full verification of the exact nonce."""
+        from .authority import phase
+        value=json.loads(raw);phase(self.provider,value['stage'],value['request'])
         matches=[]; directory=self.state/'isolation'
         if directory.is_symlink():raise ValueError('symlinked isolation evidence root')
         for evidence in sorted(directory.glob('*')):

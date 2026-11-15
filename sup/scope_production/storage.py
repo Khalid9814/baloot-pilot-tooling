@@ -50,13 +50,27 @@ def atomic(path, raw):
 
 
 def immutable(path, raw):
+    path = Path(path)
     if path.is_symlink(): raise ValueError('symlinked scope evidence')
+    def check_existing():
+        try: existing=read_regular(path,len(raw))
+        except ValueError as error:
+            raise ValueError('immutable scope artifact collision: '+str(error)) from error
+        if existing!=raw:raise ValueError('immutable scope artifact collision')
     if path.exists():
-        if read_regular(path,len(raw)) != raw: raise ValueError('immutable scope artifact collision')
-        return
-    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, 'wb') as out: out.write(raw); out.flush(); os.fsync(out.fileno())
-    fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        check_existing()
+    else:
+        fd, name = tempfile.mkstemp(prefix='.scope-', dir=path.parent)
+        try:
+            with os.fdopen(fd, 'wb') as out:
+                if out.write(raw) != len(raw): raise OSError('short immutable scope artifact write')
+                out.flush(); os.fsync(out.fileno())
+            try: os.link(name, path, follow_symlinks=False)
+            except FileExistsError:
+                check_existing()
+        finally:
+            if os.path.exists(name): os.unlink(name)
+    fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try: os.fsync(fd)
     finally: os.close(fd)
 

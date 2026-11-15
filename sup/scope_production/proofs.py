@@ -62,12 +62,12 @@ def consume(provider, ref, *, raw=None, base=None, agent=None, model=None, stage
 
 def capture(state, evidence, raw):
     """Called after current invocation proof passes; immutable manifest binds every byte."""
-    from .storage import regular_directory, immutable, retain
-    with proof_snapshot(evidence) as saved:
+    with proof_snapshot(evidence,member_limit=MEMBER_LIMIT,total_limit=TOTAL_LIMIT,count_limit=COUNT_LIMIT) as saved:
         return _capture(state,saved,raw)
 
 
 def _capture(state,evidence,raw):
+    from .storage import regular_directory, immutable, retain
     evidence = Path(evidence)
     if evidence.is_symlink():raise ValueError('symlinked scope proof directory')
     envelope=json.loads(raw)

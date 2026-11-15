@@ -6,8 +6,8 @@ check() returns {key: (severity, message)} for watchdog.py. Each invariant fails
         writes to baloot-state/host-deps-sknana.txt during every ap3-sync (sknana-tools/cmdlink.sh). Differ -> CRIT; missing/stale -> WARN.
   F1(c) rules/standing-lessons.md: a lesson whose text is only its own number, or shorter than 40 characters -> CRIT.
   F1(d) python3 sup/owner-ledger-chain.py verify must exit 0 -> else CRIT.
-  F5    a /home/khalid/work/codex-tasks/*-result.md newer than baloot-state/sup-results-seen -> WARN (the supervisor touches the marker
-        after reading the results)."""
+  F5    explicit submitted reports remain unread until their exact current revision is delivered and individually acknowledged.
+        A missing registry warns for adoption; legacy sup-results-seen timestamps grant no acknowledgement."""
 # Direct landed CLI invocations re-attest before executing a writer.
 if __name__ == '__main__':
     from pathlib import Path as _AP3Path
@@ -225,7 +225,26 @@ def main():
     p.add_argument('--recovery-submitted', action='store_true')
     p.add_argument('--selftest', choices=['due', 'begin', 'finish', 'submit-failed', 'health'])
     p.add_argument('--rc', type=int)
+    p.add_argument('--reports', choices=['init', 'submit', 'list', 'read', 'ack'])
+    p.add_argument('--report-tasks')
+    p.add_argument('--report-task')
+    p.add_argument('--report-path')
+    p.add_argument('--report-generation')
+    p.add_argument('--report-id')
+    p.add_argument('--report-token')
     a = p.parse_args()
+    if not a.reports and any((a.report_tasks,a.report_task,a.report_path,a.report_generation,a.report_id,a.report_token)):
+        p.error('report arguments require an explicit --reports operation')
+    if a.reports:
+        if a.report_tasks is None:a.report_tasks=TASKS
+        if a.recover or a.recovery_submitted or a.selftest:
+            p.error('report operations cannot be combined with health writers')
+        from health_parts.submitted_reports import cli
+        try:
+            return cli(a, sys.stdout, sys.stderr)
+        except (OSError, ValueError, TypeError, KeyError, RecursionError) as error:
+            print('report operation refused: '+str(error), file=sys.stderr)
+            return 2
     if a.recovery_submitted:
         recovery_submitted(a.state)
         return 0

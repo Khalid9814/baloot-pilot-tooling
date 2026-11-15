@@ -22,7 +22,8 @@ def scheduled(args, root):
     from agreement_producer import observe_wait
     from plan_overlays import load_effective
     from plan_remedy import tick
-    plan=load_effective(args.plan,args.state,args.repo,args.completions)
+    from agreement_producer_parts.input_context import options
+    plan=load_effective(args.plan,args.state,args.repo,args.completions,context=options(args))
     by_id={s['slice_id']:s for s in plan['slices']}
     result=subprocess.run(command(args,root),capture_output=True,text=True,timeout=180)
     if result.returncode not in (0,1):

@@ -50,11 +50,13 @@ def check(provider,s,packet,base):
             result=provider.git('show',base+':'+path)
             if result.returncode:raise ValueError('primary evidence missing')
             return result.stdout
-        m=re.fullmatch(r'https://github.com/Khalid9814/baloot-platform/issues/(1527|929)#issuecomment-([0-9]+)',source)
-        if m:
-            row=comment(int(m[2]))
-            if row.get('issue_url')!=f'https://api.github.com/repos/Khalid9814/baloot-platform/issues/{m[1]}':raise ValueError('primary issue differs')
-            return row['body']
+        if source.startswith('https://github.com/'):
+            from agreement_sources import artifact_source
+            def blob(commit,path):
+                result=provider.git('show',commit+':'+path)
+                if result.returncode:raise ValueError('primary artifact missing at cited commit')
+                return result.stdout
+            return artifact_source(source,blob,comment)
         return owner(source)
     candidate=None
     if s.get('packet_state')=='EXISTING':

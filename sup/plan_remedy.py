@@ -334,7 +334,8 @@ def tick(report, a):
             return 0
         from plan_overlays import load_effective
         from plan_owner import Owner
-        plan = load_effective(a.plan, a.state, a.repo, a.completions)
+        from agreement_producer_parts.input_context import options, arguments
+        plan = load_effective(a.plan, a.state, a.repo, a.completions, context=options(a))
         owner = Owner(plan, a.ledger.read_text, a.chain.read_text, state=a.state)
         by_id = {s['slice_id']: s for s in plan['slices']}
         attempts = a.state/'plan-remedy-attempts'
@@ -398,7 +399,7 @@ def tick(report, a):
                     command = [sys.executable, str(a.root/'sup/agreement_inputs.py'),
                                '--slice-id', sid, '--base', base, '--repo', str(a.repo),
                                '--tasks', str(a.plan.parent), '--state', str(a.state),
-                               '--output-dir', str(a.evidence_dir), '--refresh']
+                               '--output-dir', str(a.evidence_dir), '--refresh', *arguments(options(a))]
                     log(a.root, sid, 'AGREEMENT INPUTS EXEC '+json.dumps(command))
                     rc = 1
                     try:
@@ -415,7 +416,7 @@ def tick(report, a):
                     from agreement_inputs import generate
                     try:
                         generate(sid, tasks=a.plan.parent, repo=a.repo, base=base,
-                                 output_dir=a.evidence_dir, state=a.state, owner=owner, refresh=True)
+                                 output_dir=a.evidence_dir, state=a.state, owner=owner, refresh=True, context=options(a))
                     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
                         log(a.root, sid, 'AGREEMENT INPUTS ERROR '+str(error))
                         continue  # This slice stays blocked; later requests can progress.

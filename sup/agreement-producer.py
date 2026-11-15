@@ -171,9 +171,11 @@ def main():
         except BlockingIOError: return 0
         try:
             from plan_overlays import load_effective
-            plan = load_effective(a.plan,a.state,a.repo,a.completions); by_id = {s['slice_id']:s for s in plan['slices']}
+            from agreement_producer_parts.input_context import options
+            plan = load_effective(a.plan,a.state,a.repo,a.completions,context=options(a)); by_id = {s['slice_id']:s for s in plan['slices']}
             choose = argv(a.plan_next_command_json, [sys.executable, str(ROOT/'sup/plan-next.py'), 'choose', '--agreement-report',
-                          '--plan', str(a.plan), '--state', str(a.state), '--repo', str(a.repo), '--agreements', str(a.agreements)])
+                          '--plan', str(a.plan), '--state', str(a.state), '--repo', str(a.repo), '--agreements', str(a.agreements),
+                          '--completions', str(a.completions)])
             result = subprocess.run(choose, capture_output=True, text=True, timeout=180)
             if result.returncode not in (0, 1): raise ValueError('plan-next failed: '+result.stdout+result.stderr)
             report = json.loads(result.stdout)
@@ -211,15 +213,17 @@ def main():
                 return owner.block(source)
             def primary_source(source, sha256=None):
                 from agreement_sources import primary_special
-                if source.startswith('tasks:') or source == 'pilot:plan-administration':
-                    return primary_special(source, sha256)
+                if source.startswith('tasks:'):
+                    from agreement_sources import read_regular, tasks_path, verified
+                    return verified(read_regular(a.plan.parent, tasks_path(source)), sha256)
+                if source == 'pilot:plan-administration': return primary_special(source, sha256)
+                if source.startswith('https://github.com/'):
+                    from agreement_sources import artifact_source
+                    def blob(commit, path):
+                        return subprocess.check_output(git_command(['-C', str(a.repo), 'show', commit+':'+path]),
+                                                       env=git_environment(), text=True)
+                    return artifact_source(source, blob, comment)
                 if not source.startswith('repo:'):
-                    match = re.fullmatch(r'https://github.com/Khalid9814/baloot-platform/issues/(1527|929)#issuecomment-([0-9]+)', source)
-                    if match:
-                        row = comment(int(match[2]))
-                        if row.get('issue_url') != ISSUE_URL.rsplit('/', 1)[0]+'/'+match[1]:
-                            raise ValueError('primary comment belongs to another issue')
-                        return row['body']
                     return owner_source(source)
                 path = source[5:]
                 if not re.fullmatch(r'[A-Za-z0-9_.@\[\]-]+(?:/[A-Za-z0-9_.@\[\]-]+)*', path) or '..' in Path(path).parts:
@@ -258,23 +262,19 @@ def main():
             for request in requests:
                 s = by_id[request['slice_id']]
                 evidence_path = a.evidence_dir/(s['slice_id']+'.json')
-                # Missing intent is an escalation, not an invented instruction.
-                if evidence_path.exists():
-                    from agreement_inputs import generate
-                    try:
-                        generate(s['slice_id'], tasks=a.plan.parent, repo=a.repo, base=base,
-                                 output_dir=a.evidence_dir, state=a.state, owner=owner, refresh=True)
-                    except (OSError, ValueError, KeyError, TypeError, Fatal, subprocess.SubprocessError) as error:
-                        results.append(dict(slice_id=s['slice_id'], status='failed', reason='input refresh: '+str(error)))
-                        continue
-                    evidence = json.loads(evidence_path.read_text())
-                else:
-                    try:
-                        evidence = approved_evidence(s, a.plan, owner, primary_source)
-                    except (OSError, ValueError, KeyError, TypeError, Fatal) as error:
-                        evidence = {}  # produce() writes the missing-intent escalation
-                        from agreement_producer_parts.reporting import diagnostic
-                        print(diagnostic(a.state,s['slice_id'],error,atomic_json,prefix='AGREEMENT missing source-backed intent'),file=sys.stderr)
+                # Both absent and retained manifests use the same verified
+                # effective-plan sources, including explicit CLI adapters.
+                from agreement_inputs import generate
+                try:
+                    generate(s['slice_id'], tasks=a.plan.parent, repo=a.repo, base=base,
+                             output_dir=a.evidence_dir, state=a.state, owner=owner, refresh=True, context=options(a))
+                except (OSError, ValueError, KeyError, TypeError, Fatal, subprocess.SubprocessError) as error:
+                    from agreement_producer_parts.reporting import diagnostic
+                    reason=diagnostic(a.state,s['slice_id'],error,atomic_json,prefix='AGREEMENT input refresh')
+                    print(reason,file=sys.stderr)
+                    results.append(dict(slice_id=s['slice_id'], status='failed', reason=reason))
+                    continue
+                evidence = json.loads(evidence_path.read_text())
                 candidate_source = None
                 if s.get('packet_state') == 'EXISTING':
                     ref = re.fullmatch(r'#1527 c([0-9]+)', s.get('packet_ref', ''))

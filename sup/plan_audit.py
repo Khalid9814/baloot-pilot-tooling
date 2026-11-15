@@ -177,6 +177,8 @@ class Replay(Provider):
         merged=json.loads(snapshots.read('merged'))
         opened=json.loads(snapshots.read('open'))
         super().__init__(plan,context['state'],context['repo'],merged,opened)
+        from agreement_producer_parts.source_routes import KEY, restore
+        if KEY in snapshots.items: restore(self, snapshots.read(KEY))
     def surface_fact(self,key):
         return json.loads(self.snapshots.read(key))
     def task_document(self,source,digest):

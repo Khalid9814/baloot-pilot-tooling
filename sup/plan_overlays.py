@@ -14,7 +14,7 @@ import re
 from plan_records import artifact
 
 
-def load_effective(path,state,repo,completions):
+def load_effective(path,state,repo,completions,*,context=None):
     """Resolve downstream identities through the chooser's reviewed overlays."""
     import importlib.util
     from pathlib import Path
@@ -25,9 +25,12 @@ def load_effective(path,state,repo,completions):
     loader=importlib.util.module_from_spec(spec);spec.loader.exec_module(loader)
     plan=loader.load_plan(path)
     provider=Provider(plan,state,repo,merged=[],open_prs=[])
+    if context is not None:
+        from agreement_producer_parts.input_context import bind
+        bind(provider,Path(path).parent,context=context)
     source=Path(completions)
-    records=read_records(source.read_text() if source.exists() else '',
-        identity_ids(plan,provider))
+    text=provider.file(source,missing=b'').decode() if context is not None else (source.read_text() if source.exists() else '')
+    records=read_records(text,identity_ids(plan,provider))
     return apply(plan,records,provider)
 
 

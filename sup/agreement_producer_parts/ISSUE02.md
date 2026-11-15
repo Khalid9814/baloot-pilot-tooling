@@ -46,10 +46,17 @@ against retained status; its failed predecessor is historical only. The actual
 merge tree was verified at a57fa81403c8dec40655f6c57af64bc1c6b208da. See
 plan_next_parts/DIAGNOSTICS.md and the records under sup/ci/repair12/.
 
-The pressure follow-up completes the proposed A1-13 observation/capacity path;
-see PRESSURE.md for behavior, fixtures and explicit historical-proof adaptations.
-It requires its own exact-head GitHub Codex review and hosted qualification.
-A1-04 and A1-18 still require separate implementation, review and evidence.
+A1-13 followed in merged PR64, head b44d16de853ba8acae5d7160e17a0f3c80d21e6d,
+with clean GitHub Codex review and qualification run 43662987756: 2827 tests,
+selftest 20/0, E2E 26 PASS and 82 verified handoff hashes. Its sustained-red
+consumer finding was fixed before merge, without weakening thresholds or
+assertions. The actual merge tree was verified at
+25bd84df67a7c3099267c5debd07220a5edd06e3. See PRESSURE.md and sup/ci/repair12/.
+
+The A1-18 input/source foundation is described in INPUTS.md. It requires its
+own final-head review/CI and does not complete the default chooser wiring,
+child-only citations or measured child-scope integration. A1-04 and the rest of
+A1-18 remain open until those sequential consumers and their evidence complete.
 A1-19 was already covered by PR45 and remains a required regression. Issue 2 is
 not closed by these partial deliveries. Real landing/sync acceptance and audit13
 remain separate from source qualification; the pilot stays paused.

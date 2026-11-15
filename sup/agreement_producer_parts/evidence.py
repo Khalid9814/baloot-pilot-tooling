@@ -16,6 +16,11 @@ def build_inputs(_module_context, /, s, evidence, base, owner_source, primary_so
             raise ValueError('missing owner intent/evidence: '+key)
         source = owner_source if key == 'owner_instructions' else primary_source
         for row in rows:
+            if key=='primary_evidence' and isinstance(row,dict) and isinstance(row.get('source'),str) and row['source'].startswith('tasks:'):
+                from agreement_inputs import cited_pin
+                pin=cited_pin(s,_module_context['sources'].tasks_path(row['source']))
+                if pin is not None and row.get('sha256')!=pin:
+                    raise ValueError('primary task source differs from the approved slice pin')
             _module_context['sources'].validate_row(key, row, s['objective'], source)
             if 'verbatim' in row and _module_context['PACKET_HEADER'].search(row['verbatim']):
                 raise ValueError('packet leaked into inputs')

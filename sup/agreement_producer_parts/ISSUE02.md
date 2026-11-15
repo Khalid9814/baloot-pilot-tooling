@@ -1,7 +1,10 @@
 # Issue 2: agreement and plan boundary repairs
 
-The approved repair12 sequence is strictly sequential. Only one implementation
-PR is open at a time; all Issue 2 deliveries finish before Issue 4 starts.
+Dependent scope deliveries follow their actual qualified predecessor merges;
+all Issue 2 deliveries finish before Issue 4 starts. The owner's latest
+instruction permits independent PRs in parallel after both changed-file and
+behavioral-contract nonoverlap checks. Each final integrated head still needs
+its own clean GitHub Codex review, full hosted qualification and merge gates.
 The original A1 audit and UNITS.md were read from the owner's khalidWorks device
 on 2026-11-15. No operational state or secrets were copied.
 

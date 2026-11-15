@@ -73,6 +73,7 @@ class SourceProvenance(unittest.TestCase):
         expected=provenance.snapshot(row,self.p,BASE);saved=dict(self.p.inputs);path.unlink()
         def git(*args):return SimpleNamespace(**json.loads(saved['git:'+json.dumps(args)]))
         replay=SimpleNamespace(inputs=dict(saved),file=lambda path:saved[str(path)],git=git,
+            _task_source_reader=lambda source:saved[str(self.p.tasks/agreement_sources.tasks_path(source))],
             read=lambda url:saved[url],task_document=lambda source,digest:agreement_sources.verified(saved['task-source:'+source],digest))
         with patch.object(Path,'read_bytes',side_effect=AssertionError('live source read')), \
              patch.object(agreement_sources,'read_regular',side_effect=AssertionError('live regular source')):

@@ -10,6 +10,8 @@ from .contract import MAX_SOURCE_BYTES, MAX_TOTAL_BYTES, sha, inventory, source
 from agreement_sources import PLAN_ISSUE
 from plan_evidence import REPO
 
+GITHUB_URL = re.compile(r'https://github\.com/[^\s"\'`<>]+')
+
 
 def source_fields(slice_):
     # These fields come from the verified root/child/amendment, never a packet.
@@ -19,12 +21,18 @@ def source_fields(slice_):
 
 def declared_pin(fields,aliases):
     pins=set()
+    def identity(value):
+        if isinstance(value,str) and '@' in value and (value.startswith(('tasks:','codex-tasks/','repo:')) or value.rpartition('@')[0] in aliases):
+            name,_,pin=value.rpartition('@')
+            if re.fullmatch('[0-9a-f]{64}',pin):return name,pin
+        return value,None
     def visit(value):
         if isinstance(value,dict):
-            identities=[value[k] for k in ('source','evidence_url') if k in value]
-            if any(isinstance(v,str) and v in aliases for v in identities):
-                if any(not isinstance(v,str) or v not in aliases for v in identities):
+            identities=[identity(value[k]) for k in ('source','evidence_url') if k in value]
+            if any(isinstance(v,str) and v in aliases for v,pin in identities):
+                if any(not isinstance(v,str) or v not in aliases for v,pin in identities):
                     raise ValueError('conflicting scope source identities')
+                pins.update(pin for v,pin in identities if pin is not None)
                 for key in ('sha256','evidence_sha256'):
                     if key in value:
                         if not isinstance(value[key],str) or not re.fullmatch('[0-9a-f]{64}',value[key]):
@@ -33,6 +41,10 @@ def declared_pin(fields,aliases):
             for item in value.values():visit(item)
         elif isinstance(value,list):
             for item in value:visit(item)
+        elif isinstance(value,str):
+            for alias in aliases:
+                if '://' not in alias:
+                    pins.update(re.findall(r'(?<![A-Za-z0-9_./-])'+re.escape(alias)+r'@([0-9a-f]{64})(?![0-9a-f])',value))
     visit(fields)
     if len(pins)>1:raise ValueError('conflicting scope source pins')
     return next(iter(pins),None)
@@ -49,7 +61,7 @@ def references(slice_):
     text = '\n'.join(strings(fields))
     references = set()
     occupied = []
-    for match in re.finditer(r'https://github\.com/[^\s"<>]+', text):
+    for match in GITHUB_URL.finditer(text):
         value = match[0].rstrip(').,;')
         if not value.startswith('https://github.com/'+REPO+'/'):
             raise ValueError('scope source-plan reference belongs to an unsupported repository')
@@ -69,7 +81,7 @@ def references(slice_):
 def citation_strings(value):
     """Clean actual strings before JSON encoding; preserve each line boundary."""
     if isinstance(value,str):
-        return re.sub(r'https://github\.com/[^\s"<>]+','',value).splitlines()
+        return GITHUB_URL.sub('',value).splitlines()
     # This is a search projection, not identity data; retain all keys/values
     # without collisions if cleaning two URL keys produces the same text.
     if isinstance(value,dict):return [[citation_strings(k),citation_strings(v)] for k,v in value.items()]
@@ -104,20 +116,21 @@ def snapshot(slice_, provider, base):
         if kind == 'tasks':
             reference = 'tasks:'+path
             trusted.tasks_path(reference)
-            # Inventory the first read as well as the verified regular read, so
-            # replay has both exact inputs; an explicit existing pin is honored.
-            from agreement_producer_parts.source_routes import KEY
-            from pathlib import Path
-            routes=json.loads(provider.inputs[KEY])
-            raw = provider.file(Path(routes['tasks'])/path)
-            pin = cited_pin(fields, path) or sha(raw)
+            # Validate both structured identities before a fallback pin or read.
+            pin = declared_pin(fields,{reference,'codex-tasks/'+path})
+            legacy_pin = cited_pin(fields, path)
+            if pin and legacy_pin and pin != legacy_pin:raise ValueError('conflicting scope source pins')
+            pin = pin or legacy_pin
+            from agreement_producer_parts.source_routes import capture_task
+            raw = capture_task(provider, reference)
+            pin = pin or sha(raw)
             trusted.verified(raw, pin)
             raw = provider.task_document(reference, pin)
         else:
-            if tree is None: tree = inventory(provider, base)
-            raw = source(provider, base, path, tree)
             reference = f'https://github.com/{REPO}/blob/{base}/{path}'
             pin=declared_pin(fields,{reference,'repo:'+path,path})
+            if tree is None: tree = inventory(provider, base)
+            raw = source(provider, base, path, tree)
             if pin is not None:verified(raw,pin)
         if not raw or len(raw) > MAX_SOURCE_BYTES:
             raise ValueError('required scope file citation is empty or exceeds bounded source budget')

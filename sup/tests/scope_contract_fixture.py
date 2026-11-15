@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 from scope_production import contract as c, provenance
-from agreement_producer_parts.source_routes import KEY
+from agreement_producer_parts.source_routes import KEY, record
 import agreement_sources
 
 BASE = 'a'*40
@@ -35,6 +35,7 @@ class Provider:
         self.tasks=Path(root)/'selected-tasks';self.tasks.mkdir()
         self.inputs={KEY:json.dumps(dict(tasks=str(self.tasks))).encode()}
         self.owner=None
+        record(self,self.tasks,{})
         self.files={'docs/source.md':b'Exact implementation and detector-bound tests.\n',
                     'docs/architecture/VERIFIER_CONSOLIDATION.md':b'Existing survivor map.\n'}
         self.modes={}

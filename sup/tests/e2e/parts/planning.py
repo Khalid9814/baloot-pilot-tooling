@@ -89,7 +89,7 @@ class PlanningMethods:
             self.save_db(data)
             return 0
         self.stack.enter_context(self._scenario_api.patch.object(self._scenario_api.sources,'TASKS',self.inputs.root))
-        with self._scenario_api.patch('plan_overlays.load_effective',return_value=self.plan),self._scenario_api.patch('plan_owner.Owner',return_value=self.inputs.owner),self._scenario_api.patch.object(self._scenario_api.plan_remedy,'load_allowed',return_value=True),self._scenario_api.patch.object(self._scenario_api.plan_remedy,'run_child',child):
+        with self._scenario_api.patch('plan_overlays.load_effective',return_value=self.plan),self._scenario_api.patch('plan_owner.Owner',return_value=self.inputs.owner),self._scenario_api.patch.object(self._scenario_api.plan_remedy,'load_allowed',return_value=True),self._scenario_api.patch('agreement_producer_parts.remedy_pressure.recovery_capacity',return_value=True),self._scenario_api.patch.object(self._scenario_api.plan_remedy,'run_child',child):
             self._scenario_api.require(self._scenario_api.plan_remedy.tick(self.chooser,self.args)==0,'remedy failed')
         self._scenario_api.require(self.out is not None,'remedy never reached debate')
         self._scenario_api.require(self._scenario_api.sources.acceptance_constraint() in self._scenario_api.json.loads(manifest.read_text())['scope_constraints'],'legacy policy not refreshed')

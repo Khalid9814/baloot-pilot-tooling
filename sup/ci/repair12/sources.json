@@ -1,0 +1,64 @@
+{
+  "schema": "pilot-repair12-source-captures-v1",
+  "device": "khalidWorks",
+  "purpose": "Original repair12 unit/audit requirements read at owner direction; no production runtime state or secrets.",
+  "hash_scope": "SHA256 of retained text captures, not an assertion of raw remote filesystem byte identity.",
+  "sources": [
+    {
+      "source_path": "/home/khalid/work/codex-tasks/repair12/UNITS.md",
+      "captured_text_sha256": "712d66b16a867e1f645313e632473dc278fb4c6588a580bdbf792aa1f5f9aeda",
+      "captured_bytes": 1831,
+      "capture_date": "2026-11-15"
+    },
+    {
+      "source_path": "/home/khalid/work/codex-tasks/repair12/b4-extra.md",
+      "captured_text_sha256": "acf8b90da1a80cfd0fa6ef38fb508f537bc089680c74f8c4e96f686c383fb634",
+      "captured_bytes": 2249,
+      "capture_date": "2026-11-15",
+      "limit": "Captured source contains truncated clauses; do not invent missing requirements."
+    },
+    {
+      "source_path": "/home/khalid/work/codex-tasks/repair12/batch5-extra.md",
+      "captured_text_sha256": "f4547c1c909f3a6069a89a4e9b8402caa027794a91bc1e3c661f4ab20b02f8f9",
+      "captured_bytes": 1538,
+      "capture_date": "2026-11-15"
+    },
+    {
+      "source_path": "/home/khalid/work/codex-tasks/audit12/A1/report.md",
+      "captured_text_sha256": "eb97e458b576af8a963614fe652133aa71e39df2b78c0a785e904657c7ff22fa",
+      "captured_bytes": 51855,
+      "capture_date": "2026-11-15"
+    },
+    {
+      "source_path": "/home/khalid/work/codex-tasks/audit12/A2/report.md",
+      "captured_text_sha256": "9da679a12217330a61f04e2ff5b1db94984eb1582a8696abf97913f2ca1316e4",
+      "captured_bytes": 54347,
+      "capture_date": "2026-11-15"
+    },
+    {
+      "source_path": "/home/khalid/work/codex-tasks/audit12/A3/report.md",
+      "captured_text_sha256": "bc6a576f974872ae70cc6ede52af2ac435d27dda5a3e9ee92ee0596e892765d7",
+      "captured_bytes": 50944,
+      "capture_date": "2026-11-15"
+    },
+    {
+      "source_path": "/home/khalid/work/codex-tasks/audit12/A4/report.md",
+      "captured_text_sha256": "a960323d7dc8028f9e7d020b74650128224d8aaaea0109318c3242290d274249",
+      "captured_bytes": 51882,
+      "capture_date": "2026-11-15"
+    },
+    {
+      "source_path": "/home/khalid/work/codex-tasks/audit12/A5/report.md",
+      "captured_text_sha256": "96ba6af0b0ca7cdece54ff1a11cc67d343aa197cc23d40ddc3a7746354c5c90f",
+      "captured_bytes": 47436,
+      "capture_date": "2026-11-15"
+    },
+    {
+      "source_path": "/home/khalid/work/codex-tasks/audit12/A6/report.md",
+      "captured_text_sha256": "13c8bc2ac9b9fbd33b446f17b5b31a3f05be315f3ebbbb2662eaaecd0daf6fd6",
+      "captured_bytes": 83929,
+      "capture_date": "2026-11-15"
+    }
+  ],
+  "scope_examples_limit": "Current master-plan excerpts support real-case shapes only; they do not attest complete equality with pinned v53."
+}

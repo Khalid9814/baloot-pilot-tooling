@@ -228,8 +228,9 @@ try:
         checkpoint(11)
         from governor_snapshot import snapshot as governor_snapshot, alerts as governor_alerts
         lf = S + "/load-level"
-        alerts.update(governor_alerts(lf,now.timestamp()))
-        if not governor_alerts(lf,now.timestamp()):
+        load_alerts=governor_alerts(lf,now.timestamp())
+        alerts.update(load_alerts)
+        if 'governor-observation' not in load_alerts:
             observation=governor_snapshot(lf,now.timestamp())
             if observation['level']=='red':
                 red_min=(now.timestamp()-observation['since'])/60

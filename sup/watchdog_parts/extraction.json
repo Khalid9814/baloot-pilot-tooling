@@ -1,7 +1,7 @@
 {
   "parent_commit": "dc2dc5c00ab89a430df25786a541e8e69327b10c",
   "parent_sha256": "b10d20cda8306eff5adb1a40b9ffc316a1418b06c1afd85f5f4a9d2f6c472841",
-  "entry_sha256": "76bbd754de248f0e7c67b21fb7b1e9d59678fd1c815646529be5e4d64f579cfa",
+  "entry_sha256": "226824ab60a183e115135792948201b59d20a01a3602f4d01490f90876a2ec85",
   "functions": [
     {
       "name": "sh",
@@ -83,5 +83,7 @@
       "body_sha256": "008d359e6fd8547b96cdc744f09f5ceaa2209baffa7e01e1ef980196a0c3decd",
       "signature": "arguments(posonlyargs=[], args=[], kwonlyargs=[], kw_defaults=[], defaults=[])"
     }
-  ]
+  ],
+  "entry_revision_from_sha256": "76bbd754de248f0e7c67b21fb7b1e9d59678fd1c815646529be5e4d64f579cfa",
+  "revision_reason": "A1-13/16: honor action severity and report valid sustained-red load independently of remedy starvation or corrupt pressure telemetry."
 }

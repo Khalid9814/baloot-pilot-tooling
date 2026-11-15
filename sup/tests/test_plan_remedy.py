@@ -20,6 +20,7 @@ import agreement_inputs
 import governor_snapshot
 
 ORIGINAL_LOAD_ALLOWED = R.load_allowed
+from agreement_producer_parts.remedy_pressure import recovery_capacity as ORIGINAL_RECOVERY_CAPACITY
 
 
 from sup.tests.support.remaining.remedy_generation import RemedyGenerationMethods
@@ -51,6 +52,7 @@ class RemedyTests(RemedyGenerationMethods, RemedyAgreementMethods, RemedyRecover
         self.stack = ExitStack(); self.addCleanup(self.stack.close)
         self.stack.enter_context(patch.dict(os.environ, {'BALOOT_HOST': 'khalidWorks'}))
         self.load = self.stack.enter_context(patch.object(R, 'load_allowed', return_value=True))
+        self.capacity = self.stack.enter_context(patch('agreement_producer_parts.remedy_pressure.recovery_capacity', return_value=True))
         self.stack.enter_context(patch.object(plan_overlays, 'load_effective', return_value=dict(slices=self.slices)))
         self.owner = self.stack.enter_context(patch.object(plan_owner, 'Owner')).return_value
         self.stack.enter_context(patch.object(R, 'effective_expected_files', return_value=self.scope))

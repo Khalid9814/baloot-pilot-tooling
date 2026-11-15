@@ -101,7 +101,7 @@ class CrossStageTests(unittest.TestCase):
             argv=command[1:]+['--config',str(f.root/'none'),'--plan-next-command-json','["unit3-chooser"]']
             with patch.object(cli,'Producer',return_value=f.p), patch.object(cli,'Owner',return_value=owner), patch.object(cli.subprocess,'run',side_effect=choose), patch.object(cli.sys,'argv',argv),redirect_stdout(io.StringIO()):
                 return cli.main()
-        with patch.dict(os.environ,{'BALOOT_LOG':str(f.root/'remedy.log')}),patch('plan_overlays.load_effective',return_value=plan), patch('plan_owner.Owner',return_value=owner), patch('agreement_inputs.generate',return_value={}), patch.object(remedy.R,'load_allowed',return_value=True), patch.object(remedy.R.subprocess,'check_output',return_value=f.p.base+'\n'), patch.object(remedy.R,'run_child',side_effect=child):
+        with patch.dict(os.environ,{'BALOOT_LOG':str(f.root/'remedy.log')}),patch('plan_overlays.load_effective',return_value=plan), patch('plan_owner.Owner',return_value=owner), patch('agreement_inputs.generate',return_value={}), patch.object(remedy.R,'load_allowed',return_value=True), patch('agreement_producer_parts.remedy_pressure.recovery_capacity',return_value=True), patch.object(remedy.R.subprocess,'check_output',return_value=f.p.base+'\n'), patch.object(remedy.R,'run_child',side_effect=child):
             self.assertEqual(remedy.R.tick(first,args),0)
         self.assertNotIn('AMENDED_FOR_PLAN:',packet.read_text())
         self.assertEqual(legacy.PN.evaluate(plan,[],env)['result'],'ADMIT')

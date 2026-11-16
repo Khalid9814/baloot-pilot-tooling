@@ -4,15 +4,14 @@ import json
 from pathlib import Path
 import subprocess
 from .baloot_source import read_baloot
+from .baloot_wiring_revision import verify_current_wiring
 
 
 def verify(root):
     root = Path(root)
     read_baloot(root/'baloot.sh')
     certificate = json.loads((root/'sup/baloot/extraction.json').read_bytes())
-    for field, name in [('entry_sha256','baloot.sh'), ('closure_sha256','sup/baloot/closure.json')]:
-        if hashlib.sha256((root/name).read_bytes()).hexdigest() != certificate[field]:
-            raise ValueError('unreviewed extraction wiring: ' + name)
+    projection = verify_current_wiring(root, certificate) or {}
     revisions = {}
     if 'behavior_revision' in certificate:
         revision = certificate['behavior_revision']
@@ -23,7 +22,8 @@ def verify(root):
     used = set()
     chunks = [(r['start'],r['end'],bytes.fromhex(r['hex'])) for r in certificate['retained']]
     for row in certificate['ranges']:
-        raw = (root/row['path']).read_bytes()
+        raw = projection.get(row['path'])
+        if raw is None:raw = (root/row['path']).read_bytes()
         if row['path'] in revisions:
             change = revisions[row['path']]; used.add(row['path'])
             if (change['original_sha256'] != row['sha256'] or

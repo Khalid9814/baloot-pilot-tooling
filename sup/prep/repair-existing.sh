@@ -1,5 +1,5 @@
 if [ -n "$fixpr" ]; then
-  cnt=$(cat "$S/fixcount-$fixpr" 2>/dev/null || echo 0)
+  cnt=$(repair_count_current "$fixpr") || exit 1
   # Owner 2026-11-08 (CI cost, baloot-ci-cost.md step 6): escalate after 3 rounds, not 4 (the escalated label holds the PR).
   # Supervisor 2026-11-08 (root fix, #1675 escalated 11:05 although guidance v2 was written 10:52): a guidance file is renamed to
   # guidance-used-* after one round, so the next round escalated. Guidance written in the last 3 hours still counts as active
@@ -29,9 +29,7 @@ if [ -n "$fixpr" ]; then
   cp "$S/evidence-$fixpr.md" .autopilot/fix-evidence.md || exit 1
   rm -f .autopilot/repair-notes.md
   [ ! -s "$S/repair-notes-$fixpr.md" ] || cp "$S/repair-notes-$fixpr.md" .autopilot/repair-notes.md
-  if [ -s "$S/guidance-$fixpr.md" ]; then
-    mv "$S/guidance-$fixpr.md" "$S/guidance-used-$fixpr-$(date -u +%m%d%H%M).md"
-  fi
+  # Central attempt receipts consume exact delivered content; do not rename policy as a grant.
   standing_guidance "$fixpr" .autopilot/supervisor-guidance.md || true
   # Supervisor 2026-11-08 (root fix, #1675 rounds 2-5 at medium left the same four P1 open and round 5 gave up): a PR that already
   # used 3+ fix rounds, or that carries a supervisor guidance file, is fixed at high effort. Conflict-only rounds stay medium (below).
@@ -139,7 +137,7 @@ SCOPE_ADDITIONS
     # Lesson 50 (#1672: round 4 fixed the finding but the push died in a network outage; the lost round still counted and the PR
     # escalated): a round whose push failed for a NETWORK reason (after gpush's retries) is not counted toward escalation.
     printf '%s' "$pe" | grep -qE 'Could not resolve host|Failed to connect to|Connection timed out|Operation timed out|Connection reset by peer|RPC failed|early EOF|remote end hung up unexpectedly|The requested URL returned error: 50[234]|gnutls_handshake|SSL_ERROR|SSL_connect|Recv failure|Send failure' \
-      && { echo "$cnt" > "$S/fixcount-$fixpr"; log "PR #$fixpr: push lost to a network error; this round is not counted"; }
+      && { log "PR #$fixpr: push lost to a network error; central attempt remains charged pending custody recovery"; }
     if printf '%s' "$pe" | grep -q 'lefthook'; then
       # Supervisor 2026-10-30 (root fix, #1763 looped 4 times): the clean merge of main fails the repository pre-push hook (typecheck/lint of the merged tree).
       # Silently dropping the label made the next slot repeat the same push forever; the hook output is the failure Codex must fix now.
@@ -266,7 +264,7 @@ SCOPE_ADDITIONS
     case "$_verdict" in
       OUTSIDE_SANDBOX_VERIFICATION)
         [ -z "$_legacy" ] || { fix_escalate CONTRADICTORY_FINAL_ANSWER "$_legacy"; exit 0; }
-        echo $((cnt + 1)) > "$S/fixcount-$fixpr"
+        : # Central reservation already charged the substantive writer.
         writer_verification_round; exit 0 ;;
       SCOPE_UPDATE_REQUIRED|NEEDS_SUPERVISOR|AUTHORITY) fix_escalate "$_verdict" "$_detail"; exit 0 ;;
       MAIN_DEFECT|STALE)
@@ -337,7 +335,7 @@ SCOPE_ADDITIONS
     fi
   fi
   if [ "${WRITER_RECOVERY_FAILED:-0}" = 1 ] && [ "${_verdict:-}" = CHANGED ]; then
-    echo $((cnt + 1)) > "$S/fixcount-$fixpr"
+    : # Central reservation already charged the substantive writer.
     writer_verification_round; exit 0
   fi
   bodyupd=""
@@ -354,7 +352,7 @@ SCOPE_ADDITIONS
     log "NOCHANGE class=UNCLASSIFIED pr=$fixpr round=$((cnt + 1))"
   fi
   # Conflicts caused by main moving are not failures of the PR: they do not count toward escalation.
-  [ -n "${_infra_only:-}" ] || { head -1 "$S/evidence-$fixpr.md" 2>/dev/null | grep -qE '\((conflicts|checks-infra)' || grep -qE '^# Local CI gate summary: [0-9]+ passed, 0 failed, [1-9]' "$S/evidence-$fixpr.md" 2>/dev/null; } || echo $((cnt + 1)) > "$S/fixcount-$fixpr"  # lessons 41, 49, 240 (failures all known-on-main: not a PR round)
+  # Metadata/gate-only paths never reserve; real writer attempts are centrally charged.
   # A pending squash marker is work by itself: do not take the no-change exit.
   if ! nochange_has_repair "$fixpr" "$br" && [ ! -e "$S/squash-$fixpr" ] && [ -z "$bodyupd" ] && [ -z "${_infra_only:-}" ]; then
     log "PR #$fixpr fix round $((cnt + 1)) produced no change"
@@ -426,7 +424,7 @@ Authored-by-agent: Codex") || { task_incident owner-squash-object-rejected "$sqh
     # Lesson 50 (#1672: round 4 fixed the finding but the push died in a network outage; the lost round still counted and the PR
     # escalated): a round whose push failed for a NETWORK reason (after gpush's retries) is not counted toward escalation.
     printf '%s' "$pe" | grep -qE 'Could not resolve host|Failed to connect to|Connection timed out|Operation timed out|Connection reset by peer|RPC failed|early EOF|remote end hung up unexpectedly|The requested URL returned error: 50[234]|gnutls_handshake|SSL_ERROR|SSL_connect|Recv failure|Send failure' \
-      && { echo "$cnt" > "$S/fixcount-$fixpr"; log "PR #$fixpr: push lost to a network error; this round is not counted"; }
+      && { log "PR #$fixpr: push lost to a network error; central attempt remains charged pending custody recovery"; }
     # Supervisor 2026-11-01 (root fix, #1797 was escalated for a RACE, not for a defect): the PR branch moved between this slot's fetch and its push (the merge slot
     # or another slot pushed to it, for example "merged with main in the slot"): "rejected ... (fetch first)". That is not a failed fix round. Merge the new remote
     # commits (never force, never rewrite history), push again once, and do not count the round. Not for the squash path (that one is a deliberate force-with-lease).
@@ -439,7 +437,7 @@ Authored-by-agent: Codex") || { task_incident owner-squash-object-rejected "$sqh
         [ "$gate" = 0 ] || { gate_failed "$fixpr"; exit 0; }
         if pe2=$(gpush -q origin "HEAD:$br" 2>&1); then
           [ -n "${LA_NEW:-}" ] && la_publish "$fixpr" "$LA_RB" "fix round $((cnt + 1)) of PR #$fixpr (appended entries archived before this round's first commit)"  # lesson 209
-          echo "$cnt" > "$S/fixcount-$fixpr"
+          : # Transport failure cannot roll back an already executed writer.
           [ "$gate" = 0 ] || { gate_failed "$fixpr"; exit 0; }
           log "PR #$fixpr fixed (push retried after the branch moved); pre-reviewing"; mark_prepared "$fixpr"; exit 0
         fi

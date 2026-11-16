@@ -1,3 +1,85 @@
+repair_create_pr() { # The central supervisor owns create and fresh accounting as one recoverable intent.
+  [ "${BALOOT2_SHADOW:-1}" = 0 ] || return 1
+  local request existing_pr=${1:-} operation=--create
+  local -a existing_args=()
+  if [ -n "$existing_pr" ]; then
+    [[ "$existing_pr" =~ ^[1-9][0-9]*$ ]] || return 1
+    operation=--resume-create; existing_args=("$existing_pr")
+  fi
+  request=$(mktemp "$W/.pr-creation-request.XXXXXX") || return 1
+  printf '%s' "${TASK_LEASE_RECORD:-}" > "$request.lease" || return 1
+  python3 - "$request.lease" .autopilot/task-packet.md .autopilot/pr-title.txt .autopilot/pr-body.md \
+    "$R" "$(git branch --show-current)" "$(git rev-parse HEAD)" "$TASK_BASE_BRANCH" "${PRIO_LABEL:-}" > "$request" <<'PYCREATEINPUT'
+import hashlib,json,shlex,sys
+from pathlib import Path
+lease=json.loads(Path(sys.argv[1]).read_bytes());packet=Path(sys.argv[2]).read_bytes()
+if packet!=lease['packet'].encode():raise ValueError('creation packet differs from exact task custody')
+identity=lease['identity'];labels=['autopilot','autopilot:preparing'];extra=shlex.split(sys.argv[9])
+if len(extra)%2 or any(extra[n]!='--label' or extra[n+1] not in ('autopilot:priority','autopilot:hold') for n in range(0,len(extra),2)):
+    raise ValueError('unexpected initial publication label option')
+labels.extend(extra[1::2])
+body=Path(sys.argv[4]).read_bytes().decode().rstrip('\n')+'\n\n---\nPrepared by the Codex autopilot. Stays a draft until it is its turn to merge.'
+print(json.dumps(dict(task_code=lease['task_code'],task_generation=lease['generation'],
+    packet_sha256=hashlib.sha256(packet).hexdigest(),host=lease['host'],pid=identity['pid'],
+    boot=identity['boot'],created=identity['created'],repo=sys.argv[5],branch=sys.argv[6],head=sys.argv[7],base=sys.argv[8],
+    title=Path(sys.argv[3]).read_bytes().decode().split('\n',1)[0],body=body,labels=labels)))
+PYCREATEINPUT
+  if [ "$?" != 0 ]; then rm -f "$request" "$request.lease"; return 1; fi
+  local rc
+  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+    local remote="BALOOT2_SHADOW=0 python3 '${KW_S%/baloot-state}/sup/pr_lifecycle.py' '$operation' '$KW_S'"
+    [ -z "$existing_pr" ] || remote+=" '$existing_pr'"
+    $KW_SSH "$remote" < "$request"; rc=$?
+  else python3 "$D/sup/pr_lifecycle.py" "$operation" "$S" "${existing_args[@]}" < "$request"; rc=$?; fi
+  rm -f "$request" "$request.lease"
+  return "$rc"
+}
+repair_creation_ready() { # A successful branch lookup cannot manufacture a fresh zero allowance.
+  local pr=$1
+  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+    $KW_SSH "python3 '${KW_S%/baloot-state}/sup/pr_lifecycle.py' --repair-ready '$KW_S' '$pr'"
+  else python3 "$D/sup/pr_lifecycle.py" --repair-ready "$S" "$pr"; fi
+}
+
+initial_pr_disposition() { # Own post-create disposition and any actual repair writers under one lease.
+  local pr=$1 gate=$2 rc=0 name i
+  [[ "$pr" =~ ^[1-9][0-9]*$ ]] || return 1
+  # EXIT executes after function-local variables are unwound. Keep the actual
+  # lease/accounting context visible to the existing EXIT cleanup; restore the
+  # caller's exact values (including unset variables) only on a normal return.
+  local -a context_names=(CLAIM_GENERATION _initial_disposition_pr REPAIR_ATTEMPT
+    REPAIR_ATTEMPT_PR REPAIR_STEP REPAIR_WRITER_UNCERTAIN REPAIR_GUIDANCE_CAPTURE
+    REPAIR_GUIDANCE_SHA REPAIR_GUIDANCE_FILE_SHA REPAIR_GUIDANCE_PATH FIX_REPO)
+  local -a context_values=() context_set=()
+  for name in "${context_names[@]}"; do
+    if [[ -v $name ]]; then context_values+=("${!name}"); context_set+=(1)
+    else context_values+=(""); context_set+=(0); fi
+  done
+  CLAIM_GENERATION=""; _initial_disposition_pr=$pr
+  REPAIR_ATTEMPT=""; REPAIR_ATTEMPT_PR=""; REPAIR_STEP=0; REPAIR_WRITER_UNCERTAIN=1
+  REPAIR_GUIDANCE_CAPTURE=""; REPAIR_GUIDANCE_SHA=""; REPAIR_GUIDANCE_FILE_SHA=""; REPAIR_GUIDANCE_PATH=""
+  FIX_REPO="$W/repo"
+  # Creation releases its bootstrap lease. Reacquire the actual negotiated
+  # process/generation here; a busy, stopped or foreign claim is not reusable.
+  if claim_pr "$pr"; then
+    if ! claim_fence "$pr"; then rc=1
+    elif [ "$gate" != 0 ]; then gate_failed "$pr" || rc=$?
+    else mark_prepared "$pr" || rc=$?; fi
+    # Metadata/review alone has no attempt. Complete under this exact lease.
+    repair_round_complete || rc=1
+    # This bounded handoff propagates uncertain release instead of masking it.
+    if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+      $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release '$pr' sknana '$$' '$CLAIM_GENERATION'" || rc=1
+    else bash "$D/sup/claim.sh" release "$pr" khalidWorks $$ "$CLAIM_GENERATION" || rc=1; fi
+  else rc=$?; fi
+  for ((i=0; i<${#context_names[@]}; i++)); do
+    name=${context_names[i]}
+    if [ "${context_set[i]}" = 1 ]; then printf -v "$name" '%s' "${context_values[i]}"
+    else unset "$name"; fi
+  done
+  return "$rc"
+}
+
 initial_pr_matches() {
   local row head branch
   head=$(git rev-parse HEAD) && branch=$(git branch --show-current) || return 1
@@ -111,11 +193,9 @@ url=""
 for try in 1 2 3; do
   url=$(gh pr list -R "$R" --head "$(git branch --show-current)" --state all --json url --jq '.[0].url // empty') || return 0
   [ -z "$url" ] || break
-  url=$(gh pr create -R "$R" --base "$TASK_BASE_BRANCH" --draft --label autopilot --label autopilot:preparing ${PRIO_LABEL:-} \
-    --title "$(head -1 .autopilot/pr-title.txt)" --body "$(cat .autopilot/pr-body.md)
-
----
-Prepared by the Codex autopilot. Stays a draft until it is its turn to merge." 2> "$W/pr-create.err")
+  url=$(repair_create_pr 2> "$W/pr-create.err") || {
+    log "PR creation/accounting unresolved; retained for exact receipt recovery or reviewed adoption"; return 1;
+  }
   [ -n "${url##*/}" ] && [ "${url##*/}" -eq "${url##*/}" ] 2>/dev/null && break
   # A PR may exist although the call reported an error: look it up by branch before retrying.
   url=$(gh pr list -R "$R" --head "$(git branch --show-current)" --state open --json url --jq '.[0].url // empty')
@@ -144,6 +224,17 @@ if [ "$_match" != 0 ]; then
   log "initial PR binding differs; retained for recovery"; return 1
 fi
 _initial_stage=custody-and-lock-binding
+if ! repair_creation_ready "${url##*/}"; then
+  # Branch lookup is not creation proof. Recover ONLY the exact successful
+  # create receipt; missing/unknown/different intents cannot send another POST.
+  local recovered_url
+  recovered_url=$(repair_create_pr "${url##*/}" 2> "$W/pr-create.err") || {
+    log "PR creation receipt recovery unresolved; no initial handoff"; return 1;
+  }
+  [ "$recovered_url" = "$url" ] && repair_creation_ready "${url##*/}" || {
+    log "PR has no qualified matching creation/accounting receipt; no initial handoff"; return 1;
+  }
+fi
 if [ -n "${PLAN_NEXT:-}" ]; then
   # Re-read the remote identity at the binding boundary. The durable receipt
   # comes from supervisor state, never from worker-editable handoff JSON.
@@ -174,9 +265,9 @@ if [ -n "${LA_SHA:-}" ]; then  # lesson 209: map the PR to its admission record 
   la_publish "$newpr" "$LA_HEAD" "initial implementation (phase A before the first commit of the branch)" "${LA_NOTE:-}" || return 1
 fi
 log "opened draft ${url##*/}; pre-reviewing"; tg "🛠️ جهّز PR ${url##*/}: $(head -1 .autopilot/pr-title.txt)"
-[ "$gate" = 0 ] || { gate_failed "${url##*/}"; return 0; }
 _initial_stage=preparation-handoff
-mark_prepared "${url##*/}" || return 1
+initial_pr_disposition "$newpr" "$gate" || return 1
+[ "$gate" = 0 ] || return 0
 [ -z "${INITIAL_JOB:-}" ] || task_lease initial-done "$PLAN_NEXT" || return 1
   }
 _initial_attempt; _initial_rc=$?

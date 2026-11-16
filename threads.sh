@@ -17,13 +17,14 @@ _head_is_current() { # deep review 2026-11-08: threads are judged/resolved only 
 }
 
 handle_threads() { # pr -> 0 = no open thread left; 1 = sent back (caller exits)
-  local pr=$1 n
+  local pr=$1 n judged_head
   # deep review 2026-11-08: an API error or >100 threads is NOT "no threads" (fail closed: retry next tick)
   open_threads "$pr" > "$W/threads.jsonl" || { log "PR #$pr: review threads unreadable; not proceeding"; return 1; }
   n=$(grep -c . "$W/threads.jsonl")
   [ "$n" = 0 ] && return 0
   log "PR #$pr has $n unresolved review thread(s); checking them against the head"
   _head_is_current "$pr" || { log "PR #$pr: local checkout is not the PR head; threads not judged this tick"; return 1; }
+  judged_head=$(git rev-parse HEAD) || return 1
   jq -r '"## THREAD \(.id) (\(.path):\(.line // "outdated"))\n\(.body)\n"' "$W/threads.jsonl" > .autopilot/review-threads.md
   cat > "$W/threads.md" <<EOF
 Pull request #$pr in Khalid9814/baloot-platform has unresolved review threads, listed in .autopilot/review-threads.md.
@@ -35,13 +36,27 @@ THREAD <thread id> ADDRESSED <one-sentence evidence with file:line>
 THREAD <thread id> OPEN <one-sentence reason>
 EOF
   rm -f "$W/threads.out"
-  codex_run "$W/repo" "$W/threads.md" "$W/threads.out" workspace-write
+  codex_run "$W/repo" "$W/threads.md" "$W/threads.out" read-only prep-review || { log "PR #$pr thread review failed; no judgment published"; return 1; }
+  python3 - "$W/threads.jsonl" "$W/threads.out" <<'PYTHREADCOVERAGE' || { log "PR #$pr incomplete thread review; no judgment published"; return 1; }
+import json,re,sys
+from pathlib import Path
+try:
+    expected=[json.loads(line)['id'] for line in Path(sys.argv[1]).read_text().splitlines()]
+    lines=Path(sys.argv[2]).read_text().splitlines()
+    matches=[re.fullmatch(r'THREAD (\S+) (ADDRESSED|OPEN) (\S.*)',line) for line in lines]
+    actual=[match.group(1) for match in matches if match]
+    valid=(bool(expected) and len(set(expected))==len(expected) and len(actual)==len(lines)
+           and len(actual)==len(expected) and set(actual)==set(expected))
+except (OSError,ValueError,KeyError,TypeError):valid=False
+sys.exit(0 if valid else 1)
+PYTHREADCOVERAGE
   git reset -q --hard HEAD; git clean -qfd -e .autopilot
   local id addressed=0 open=0
   while read -r id; do
     line=$(grep -E "^THREAD $id (ADDRESSED|OPEN) " "$W/threads.out" | head -1)
     if echo "$line" | grep -q " ADDRESSED "; then addressed=$((addressed + 1)); else open=$((open + 1)); fi
   done < <(jq -r .id "$W/threads.jsonl")
+  _head_is_current "$pr" && [ "$(git rev-parse HEAD)" = "$judged_head" ] || return 1
   # Owner rule 2026-11-05 (P2 after 3+ rounds; lesson #1941 14:21Z): P2-only bot threads still open after 3+ rounds are deferred to a
   # follow-up and resolved by sup/p2defer.sh instead of sending the PR back again (P0/P1, human or sensitive threads keep the old path).
   if [ "$open" -gt 0 ] && bash "$D/sup/p2defer.sh" "$pr" "$(git rev-parse HEAD)" >> "$D/sup/p2defer.log" 2>&1; then
@@ -49,7 +64,7 @@ EOF
   fi
   if [ "$open" -gt 0 ]; then
     { echo "Unresolved review threads that are still open on the head:"; cat .autopilot/review-threads.md; echo; echo "Thread check:"; cat "$W/threads.out"; } > "$W/threads-evidence.md"
-    send_back review "$W/threads-evidence.md"; return 1
+    send_back review "$W/threads-evidence.md" "$judged_head"; return 1
   fi
   _head_is_current "$pr" || { log "PR #$pr: head moved during the thread check; nothing resolved"; return 1; }
   while read -r t; do

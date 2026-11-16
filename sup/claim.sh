@@ -18,7 +18,7 @@ L="$S/claimlock-$pr"
 exec 7>"$S/.claimlock.mutex"
 # Admission is a capacity probe. An active publisher owns this mutex until
 # mutation completes; a competing claim must defer without waiting on it.
-if [ "$op" = claim ]; then flock -n 7 || exit 1
+if [ "$op" = claim ] || [ "$op" = claim-repair-v1 ] || [ "$op" = adopt-accounting ] || [ "$op" = credit-rounds ]; then flock -n 7 || exit 1
 else flock -w 30 7 || exit 1; fi
 stale() {
   python3 - "$S" "$pr" "$(dirname "$0")" <<'DEAD'
@@ -59,15 +59,20 @@ except (OSError,ValueError,TypeError,psutil.Error) as exc:
 IDENTITY
 }
 case "$op" in
-  claim)
+  claim|claim-repair-v1|adopt-accounting|credit-rounds)
     host=${3:?host}; pid=${4:?pid}
     [[ "$pid" =~ ^[1-9][0-9]*$ ]] && [[ "$host" = khalidWorks || "$host" = sknana ]] || exit 2
-    python3 - "$S" "$pr" "$(dirname "$0")" <<'CHECK' || exit 1
+    { [ "$op" = claim ] || [ "$op" = claim-repair-v1 ]; } || [ "$host" = khalidWorks ] || exit 2
+    if [ "$op" = claim ] || [ "$op" = claim-repair-v1 ]; then
+    python3 - "$S" "$pr" "$(dirname "$0")" "$op" <<'CHECK' || exit 1
 import sys
 sys.path.insert(0,sys.argv[3])
-from pr_lifecycle import apply_locked
+from pr_lifecycle import apply_locked,load
+if sys.argv[4]=='claim' and 'rounds' in load(sys.argv[1],int(sys.argv[2])):
+    raise ValueError('repair accounting protocol upgrade required; legacy worker cannot claim adopted PR')
 apply_locked(sys.argv[1],int(sys.argv[2]),'check')
 CHECK
+    fi
     if mkdir "$L" 2>/dev/null || { stale && rm -rf "$L" && mkdir "$L" 2>/dev/null; }; then
       python3 - "$L" "$host" "$pid" "${5:-}" "${6:-}" <<'LEASE' || { rm -rf "$L"; exit 1; }
 import json,sys,time,uuid,math
@@ -78,10 +83,23 @@ if host=='sknana':
     if not boot or not created or not math.isfinite(float(created)) or float(created)<=0:raise ValueError('remote process start identity required')
     (root/'identity.json').write_text(json.dumps(dict(pid=int(pid),boot=boot,created=float(created),observed=time.time())))
 LEASE
-      if printf '%s %s\n' "$host" "$pid" > "$L/holder" &&
+      _purpose=repair; { [ "$op" = claim ] || [ "$op" = claim-repair-v1 ]; } || _purpose=$op
+      if printf '%s\n' "$_purpose" > "$L/purpose" && printf '%s %s\n' "$host" "$pid" > "$L/holder" &&
           [ "$(cat "$L/holder")" = "$host $pid" ] &&
           { [ "$host" != khalidWorks ] || local_identity save "$pid"; } &&
-          date +%s > "$S/lastclaim-$pr.tmp" && mv "$S/lastclaim-$pr.tmp" "$S/lastclaim-$pr"; then
+          { { [ "$op" != claim ] && [ "$op" != claim-repair-v1 ]; } || { date +%s > "$S/lastclaim-$pr.tmp" && mv "$S/lastclaim-$pr.tmp" "$S/lastclaim-$pr"; }; }; then
+        if [ "$op" = claim-repair-v1 ]; then
+          python3 - "$S" "$pr" "$(dirname "$0")" "$host" "$pid" "$(cat "$L/generation")" <<'PROTOCOL' || { rm -rf -- "$L"; exit 1; }
+import sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[3])
+from repair_lifecycle.records import REPAIR_PROTOCOL,lease_identity
+from pr_lifecycle import save
+state,pr,host,pid,generation=sys.argv[1],int(sys.argv[2]),sys.argv[4],int(sys.argv[5]),sys.argv[6]
+lease=lease_identity(state,pr,dict(host=host,pid=pid,generation=generation))
+save(Path(state)/f'claimlock-{pr}'/'repair-protocol.json',dict(protocol=REPAIR_PROTOCOL,lease=lease),durable=True)
+PROTOCOL
+        fi
         cat "$L/generation"; exit 0
       fi
       # Still under the mutex: this is precisely the reservation we created.
@@ -91,11 +109,12 @@ LEASE
   check)
     host=${3:?host}; pid=${4:?pid}; generation=${5:?generation}
     [ "$(cat "$L/holder" 2>/dev/null)" = "$host $pid" ] && [ "$(cat "$L/generation" 2>/dev/null)" = "$generation" ] || exit 1
-    python3 - "$S" "$pr" "$(dirname "$0")" <<'FENCE'
+    [ "$(cat "$L/purpose" 2>/dev/null || echo repair)" = repair ] || exit 1
+    python3 - "$S" "$pr" "$(dirname "$0")" "$host" "$pid" "$generation" <<'FENCE'
 import sys
 sys.path.insert(0,sys.argv[3])
 from pr_lifecycle import apply_locked
-apply_locked(sys.argv[1],int(sys.argv[2]),'check')
+apply_locked(sys.argv[1],int(sys.argv[2]),'check',lease=dict(host=sys.argv[4],pid=int(sys.argv[5]),generation=sys.argv[6]))
 FENCE
     exit $? ;;
   # Supervisor 2026-11-07 (root fix, #1558 double claim): a release only removes the lock its OWN holder took.

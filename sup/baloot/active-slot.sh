@@ -231,10 +231,13 @@ EOF
       rattempt=$((rattempt+1))
       if [ "$rattempt" -gt 1 ]; then log "PR #$pr review attempt $rattempt with $rm_try (previous attempt gave no verdict: $(grep -a -m1 -i 'capacity\|rate limit\|overloaded' "$W/review.out.log" 2>/dev/null | head -c 90))"; sleep $((rattempt*40)); fi
       rm -f "$W/review.out"
-      # round-5 P2-20: read-only has no network (Codex docs), so the merge-slot review could not run gh/fetch; same mode as prep.sh review.
-      CODEX_MODEL=$rm_try codex_run "$W/repo" "$W/review.md" "$W/review.out" workspace-write prep-review
-      head -1 "$W/review.out" 2>/dev/null | tr -d '\r' | grep -qE '^VERDICT: (APPROVE|BLOCK)$' && break
+      # Independent review cannot grant a substantive repair writer.
+      if CODEX_MODEL=$rm_try codex_run "$W/repo" "$W/review.md" "$W/review.out" read-only prep-review; then
+        head -1 "$W/review.out" 2>/dev/null | tr -d '\r' | grep -qE '^VERDICT: (APPROVE|BLOCK)$' && break
+      fi
+      rm -f "$W/review.out" # A failed attempt cannot leave reusable partial APPROVE.
     done
+    [ -s "$W/review.out" ] || { log "PR #$pr independent review produced no successful verdict"; exit 1; }
     fi  # internal-review-off
     git reset -q --hard HEAD; git clean -qfd -e .autopilot
     verdict=$(head -1 "$W/review.out" | tr -d '\r')

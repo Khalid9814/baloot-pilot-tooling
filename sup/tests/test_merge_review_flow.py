@@ -17,8 +17,11 @@ class MergeReviewTests(unittest.TestCase):
     (Path(t)/'rules'/name).write_text('fixture')
    (Path(t)/'review.md').write_text('review fixture')
    env=dict(os.environ,PATH=t+':'+os.environ['PATH'],CAPTURE=t+'/args')
-   script='W='+t+'; D='+t+'; S='+t+'; MODEL=fixture; rm_try=fixture; DOCS_FLAGS=(); '+function+'\n'+line
+   # Keep the real conditional callsite balanced; a failed launcher remains a
+   # failed test rather than becoming success through the wrapper's final fi.
+   self.assertTrue(line.startswith('if ') and line.endswith('; then'))
+   script='W='+t+'; D='+t+'; S='+t+'; MODEL=fixture; rm_try=fixture; DOCS_FLAGS=(); '+function+'\n'+line+'\n:; else exit "$?"; fi\n'
    subprocess.run(['bash','-c',script],env=env,check=True)
    argv=Path(t+'/args').read_text().splitlines()
    self.assertEqual(argv[argv.index('--flow')+1],'prep-review')
-   self.assertEqual(argv[argv.index('-s')+1],'workspace-write')
+   self.assertEqual(argv[argv.index('-s')+1],'read-only')

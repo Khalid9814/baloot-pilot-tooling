@@ -1,0 +1,11 @@
+{
+  "lifted_body_sha256": "008d359e6fd8547b96cdc744f09f5ceaa2209baffa7e01e1ef980196a0c3decd",
+  "note": "Both body hashes exactly match the unchanged detector-lift.json; original proof and current reviewed behavior are tested independently.",
+  "original_detector_parent_commit": "d7d469bd26bd2dd396cf67d30b0bd6595fff63c5",
+  "reindented_original_body_sha256": "417962ca2ba73b275b392d3c838e0a00d800eddf7bbe9cf9203047a8be51bb7b",
+  "retained_path": "sup/watchdog_parts/history/cycling.py.before",
+  "schema": "retained-original-extraction/v1",
+  "sha256": "e3fa12ed2f195a6375ca9b9f9e36589ed67ac56e796c383328ffeeced22acdf6",
+  "source": "/workspace/work/pr78-delivery-coherent-318/before/sup/watchdog_parts/cycling.py",
+  "source_kind": "frozen PR78 coherent delivery archive before Issue7 behavior revision"
+}

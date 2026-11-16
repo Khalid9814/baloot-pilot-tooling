@@ -157,9 +157,11 @@ mark_prepared() { # pr: pre-review, then prepared (draft) or back to needs-fix
   claim_fence "$pr" || return 1
   prereview "$pr"; rc=$?
   if [ "$rc" = 1 ]; then
-    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null
+    # A review BLOCK on the published head remains a needs-fix handoff. Local
+    # writer work that never reached that head must retain initial custody.
+    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null && published_head_matches "$pr"
   elif [ "$rc" = 0 ] && published_head_matches "$pr"; then
-    lease_publish gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:needs-fix --add-label autopilot:prepared > /dev/null
+    lease_publish gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:needs-fix --add-label autopilot:prepared > /dev/null || return 1
     # Owner 2026-11-04 07:05Z («نعم طبقه»): request the Codex bot review as soon as a PR is prepared, so its findings are
     # fixed while the PR waits in the queue instead of costing a merge-slot round (28 of 45 send-backs on 2026-11-03/04).
     local hs; hs=$(gh pr view "$pr" -R "$R" --json headRefOid --jq .headRefOid 2>/dev/null)

@@ -1,0 +1,36 @@
+{
+  "schema": "baloot-current-wiring/v1",
+  "reason": "PR83 P2 4579833189: preserve original S2 evidence while gate-summary propagates the required split-disposition label failure.",
+  "base_certificate_sha256": "067f20304ec435535bbfe6fd92271ea9479babf484a2663571e80b7f3ee05e98",
+  "historical_entry_sha256": "f59684a07437fbaf4e6370e586af3fcac12f5cb89d3f5496e801a4d875defa00",
+  "historical_closure_sha256": "e7434ec23680ecfaf8c2ce0cd41ef7679e6fe88043cd092e45d401853a1e3f27",
+  "current_entry_sha256": "dda85029fce5059aac01e34fdc6e5b0b9ecf56b470cc3fbb9e87f3dc100e9eb1",
+  "current_closure_sha256": "59d862e01f48c97964a71ce37e198df6d7ef04092546e902fd5f5332f9aeee81",
+  "external_revision": {
+    "path": "gate-summary.sh",
+    "before_sha256": "e6c5dfaec81164ee854278b964636e1904393f153972df9dfe19059d9a93db34",
+    "after_sha256": "dd6e3d4cb58d64979fd265b0fda51d3875d253b27c0c75e447eaa193082415e4"
+  },
+  "review_boundary": {
+    "schema": "baloot-review-boundary/v1",
+    "reason": "Independent reviews are read-only; unaccounted merge-slot writers are refused. The dormant repair entry has no immutable judged-head receipt and fails closed before any read or disposition.",
+    "members": {
+      "sup/baloot/active-slot.sh": {
+        "historical_sha256": "ee356811d206a35966d692aac5f9fd953626d6486d88b1ad4952a135b9a0360d",
+        "current_sha256": "460a35f9df6ded84e7692a108717e785915b0e45d5ebe629e4ae3aaecdd61d21"
+      },
+      "sup/baloot/repair.sh": {
+        "historical_sha256": "b1195bb7dfbbd78625e98352526937953ecaf10514c217156187b615f32e3f7a",
+        "current_sha256": "585101c37667f8a6ac4d262430719363a7afe229ecf2e3b284d3f06f4abbddb0"
+      },
+      "sup/baloot/review-runtime.sh": {
+        "historical_sha256": "3bd44dcddee9bc061141e65edf2ba0d91fbd2f8d48e6a4d25bd908b2c8d568ce",
+        "current_sha256": "687ea0cc39060c28b0bd3817381275b8d1b80471761e12a9731d425294a5316f"
+      },
+      "threads.sh": {
+        "historical_sha256": "0c3648e62d71e4a38a4009c4f3b6b54ef1c873a0fd1c375b6d63d36fa0aab7bd",
+        "current_sha256": "cb2f65654d9a5981114a72f29c350d5664b89767bc7fa58011e928a57a3ada4f"
+      }
+    }
+  }
+}

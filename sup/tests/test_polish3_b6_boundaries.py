@@ -140,6 +140,8 @@ class SplitAck(Fixture):
             (self.root/'sup').mkdir(exist_ok=True)
             for name in ('owner_continuation.py','continuation_record.py','pr_lifecycle.py','plan_owner.py','plan_records.py','plan_branches.py','owner-ledger-chain.py','owner_channel.py'):
                 copyfile(SUP/name,self.root/'sup'/name)
+            from sup.tests.c2_fixture_runtime import install
+            install(self.root/'sup')
             incident=sha256(sha256((state/'ESCALATE-7').read_bytes()).hexdigest().encode()).hexdigest()
             question=f'Continue repairs for Khalid9814/baloot-platform #7 after checkpoint={continuation} for 1 additional rounds incident sha256={incident}?'
             env=owner_fixture.write(self.root,'- 2026-11-12T01:00:00Z OWNER chat CONTINUE-7 Question: «'+question+'» Answer verbatim: «yes»\n')

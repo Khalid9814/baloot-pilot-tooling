@@ -30,7 +30,9 @@ def option(name,default=None):return args[args.index(name)+1] if name in args el
 if args[:2]==['pr','create']:
     if data.get('created'):sys.exit('duplicate PR creation')
     data['created']=True
-    data['pr'].update(title=option('--title'),body=option('--body'),draft='--draft' in args,
+    body=Path(option('--body-file')).read_text() if '--body-file' in args else option('--body')
+    data['pr'].update(title=option('--title'),body=body,draft='--draft' in args,
+                      html_url='https://github.com/Khalid9814/baloot-platform/pull/7',
                       labels=[args[i+1] for i,x in enumerate(args) if x=='--label'])
     data['pr']['head']['ref']=subprocess.check_output(['git','branch','--show-current'],text=True).strip()
     data['pr']['head']['sha']=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()

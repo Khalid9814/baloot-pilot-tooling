@@ -83,11 +83,19 @@ class P2(unittest.TestCase):
     def test_G095_effective_gate_failed_escalates_size(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);(root/'gate.log').write_text('### pr-size\nSPLIT required\n### FAILED: pr-size\n### took 1s\n')
-            script='source "$1"; S=$2; W=$2; R=test; gh() { printf "%s\\n" "$*" >> "$S/calls"; }; log() { :; }; mirror_esc() { :; }; gate_failed 7'
-            r=subprocess.run(['bash','-c',script,'_',str(ROOT/'gate-summary.sh'),str(root)],capture_output=True,text=True)
+            from sup.tests.gate_checkpoint_fixture import checkpoint_setup
+            setup=checkpoint_setup(root,state=root)
+            script=setup+'source "$1"; gate_failed 7'
+            r=subprocess.run(['bash','-c',script,'_',str(ROOT/'gate-summary.sh'),str(root)],
+                             env=dict(os.environ,CASE=str(root),PILOT=str(ROOT)),capture_output=True,text=True)
             self.assertEqual(r.returncode,0,r.stderr)
             self.assertIn('split-checkpoint',(root/'ESCALATE-7').read_text())
             calls=(root/'calls').read_text();self.assertIn('--add-label autopilot:escalated',calls);self.assertNotIn('--add-label autopilot:needs-fix',calls)
+            row=json.loads((root/'pr-lifecycle-7.json').read_bytes())
+            checkpoint=next(item for item in row['checkpoints'] if item['id']==row['checkpoint'])
+            self.assertEqual(checkpoint['source']['kind'],'size')
+            self.assertTrue(row['stopped'])
+            self.assertEqual(row['rounds']['attempts'],[])
 
     def test_G144_refused_acquisition_rolls_back_after_restart(self):
         with tempfile.TemporaryDirectory() as tmp:

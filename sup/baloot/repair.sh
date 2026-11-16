@@ -16,16 +16,7 @@ gate_fix() { # pr, kind(checks|review), evidence-file
   fi
   return 0
 }
-review_fix() { # uses globals pr, W, fixes; fixes the last review findings
-  gate_fix "$pr" review "$W/review.out" || return 0
-  echo $((fixes + 1)) > "$S/fix"; cp "$W/review.out" "$W/repo/.autopilot/review-findings.md"
-  cd "$W/repo" || return 0
-  printf 'Fix every finding in .autopilot/review-findings.md for PR #%s (rules: AGENTS.md). If .autopilot/supervisor-guidance.md exists, follow it first: it is the supervisor root-cause decision. Do not commit.\n' "$pr" > "$W/fix-review.md"
-  CODEX_MODEL=$WRITER_MODEL codex_run "$W/repo" "$W/fix-review.md" "$W/fixrev-$fixes.out" workspace-write
-  git add -A
-  if git -c user.name="Baloot Autopilot (Codex)" -c user.email="200409231+Khalid9814@users.noreply.github.com" commit -q -m "fix: address autopilot review (round $((fixes + 1)))" && git push -q; then
-    log "PR #$pr review fix pushed (round $((fixes + 1)))"
-  else
-    log "PR #$pr review fix round $((fixes + 1)) produced no commit/push"
-  fi
+review_fix() { # No bound immutable review receipt exists for this dormant entry.
+  printf '%s\n' 'central-prep-required: unsupported review repair entry has no judged-head receipt' >&2
+  return 75
 }

@@ -63,7 +63,7 @@ class Publication(unittest.TestCase):
         from state_generation import snapshot,install
         with tempfile.TemporaryDirectory() as d:
             s=Path(d);(s/'evidence-7.md').write_text('before');baseline=snapshot(s)
-            incoming=json.loads(json.dumps(baseline));import base64,hashlib
+            incoming=dict(version=1,files=json.loads(json.dumps(baseline['files'])));import base64,hashlib
             incoming['files']['evidence-7.md']={'data':base64.b64encode(b'central').decode(),'sha256':hashlib.sha256(b'central').hexdigest()}
             (s/'evidence-7.md').write_text('concurrent')
             with self.assertRaises(ValueError):install(s,incoming,baseline)
@@ -75,7 +75,7 @@ class Publication(unittest.TestCase):
         import base64,hashlib
         with tempfile.TemporaryDirectory() as d:
             state=Path(d);(state/'claimlock-7').mkdir();(state/'evidence-7.md').write_text('owned worker evidence')
-            baseline=snapshot(state);incoming=json.loads(json.dumps(baseline))
+            baseline=snapshot(state);incoming=dict(version=1,files=json.loads(json.dumps(baseline['files'])))
             for name,raw in [('evidence-7.md',b'central copy'),('guidance-8.md',b'fresh guidance')]:incoming['files'][name]=dict(data=base64.b64encode(raw).decode(),sha256=hashlib.sha256(raw).hexdigest())
             result=install(state,incoming,baseline)
             self.assertEqual((state/'evidence-7.md').read_text(),'owned worker evidence')

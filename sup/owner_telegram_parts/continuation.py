@@ -6,6 +6,8 @@ class ContinuationMethods:
         """Revalidate the already consumed grant; never transact another epoch."""
         from owner_continuation import verify_grant
         from pr_lifecycle import load
+        from repair_lifecycle.rounds import current as repair_count
+        from repair_lifecycle.checkpoints import question_checkpoint
         row = load(self.state, pr)
         fields = self._owner_api.continue_grant(q['question'])
         if fields is None or q['pending']['answer'] != 'اعتمد' or row['stopped']:
@@ -19,11 +21,11 @@ class ContinuationMethods:
         grant = self._owner_api.json.loads(marker.read_bytes())
         if grant['evidence_url'] != q['receipt']['reference']:
             raise self._owner_api.Refused('deferred continuation belongs to another question')
-        current = int((self.state/f'fixcount-{pr}').read_text())
+        current = repair_count(self.state,pr,row)
         cap = self.state/'fix-round-limit'; cap = int(cap.read_text()) if cap.exists() else 5
         verified, _ = verify_grant(self.state, pr, current, cap, row.get('incident_sha256', ''),
                                    self._owner_api.REPO, ledger=self.ledger, chain=self.chain)
-        if verified != identity or current != fields['checkpoint']:
+        if verified != identity or question_checkpoint(self.state,pr,row) != fields['checkpoint']:
             raise self._owner_api.Refused('deferred continuation checkpoint/grant differs')
         escalation = self.state/f'ESCALATE-{pr}'
         if escalation.is_symlink() or not escalation.is_file():
@@ -86,7 +88,9 @@ class ContinuationMethods:
 
     def consume_continue(self, data, q, fields):
         from owner_continuation import verify_grant, incident_digest, question
-        from pr_lifecycle import load, apply_locked
+        from pr_lifecycle import load, apply_locked, continuation_target
+        from repair_lifecycle.rounds import current as repair_count
+        from repair_lifecycle.checkpoints import question_checkpoint
         pr = fields['pr']; marker = self.state/f'owner-continue-{pr}'
         intent_path = self.state/f'.owner-consume-{pr}.json'
         identity = self._owner_api.hashlib.sha256(q['receipt']['block'].encode()).hexdigest()
@@ -96,7 +100,7 @@ class ContinuationMethods:
             self.release(data, q, pr, 'continue'); return
         with self._owner_api.locked(self.state/'.claimlock.mutex'):
             row = load(self.state, pr)
-            current = int((self.state/f'fixcount-{pr}').read_text())
+            current = repair_count(self.state,pr,row)
             cap = self.state/'fix-round-limit'; cap = int(cap.read_text()) if cap.exists() else 5
             if intent_path.is_symlink(): raise self._owner_api.Refused('symlink consumption intent')
             intent = self._owner_api.json.loads(intent_path.read_bytes()) if intent_path.exists() else None
@@ -105,7 +109,7 @@ class ContinuationMethods:
                 incident = incident_digest(self.state, pr, row.get('incident_sha256', ''))
                 if q['question'] != question(self._owner_api.REPO, pr, fields['checkpoint'], fields['allowance'], incident):
                     raise self._owner_api.Refused('non-canonical continuation: required incident hash missing or different')
-                if not row['stopped'] or fields['checkpoint'] != current:
+                if not row['stopped'] or fields['checkpoint'] != question_checkpoint(self.state,pr,row):
                     raise self._owner_api.Refused('continuation replay or checkpoint differs')
                 escalation = self.state/f'ESCALATE-{pr}'
                 if escalation.is_symlink() or not escalation.is_file(): raise self._owner_api.Refused('regular open escalation required')
@@ -118,7 +122,7 @@ class ContinuationMethods:
                 grant = dict(allowance=fields['allowance'], checkpoint=fields['checkpoint'],
                              evidence_url=q['receipt']['reference'], operation='continue', pr=pr, repo=self._owner_api.REPO)
                 if incident: grant['incident_sha256'] = incident
-                target = dict(row, epoch=row['epoch']+1, count=0, signature='', regate='', stopped=False, grant=identity)
+                target = continuation_target(row, identity)
                 intent = dict(grant=grant, identity=identity, old=row, target=target,
                               previous=marker.read_bytes().hex() if marker.exists() else None,
                               binding=dict(grant=identity, epoch=target['epoch'],
@@ -126,7 +130,7 @@ class ContinuationMethods:
                 try: self._owner_api.atomic(intent_path, self._owner_api.json.dumps(intent, sort_keys=True).encode())
                 except OSError as error: raise self._owner_api.ConsumptionPending(str(error)) from error
             if (intent['identity'] != identity or intent['grant']['evidence_url'] != q['receipt']['reference'] or
-                    row not in (intent['old'], intent['target']) or fields['checkpoint'] != current):
+                    row not in (intent['old'], intent['target']) or fields['checkpoint'] != question_checkpoint(self.state,pr,row)):
                 raise self._owner_api.Refused('consumption intent conflicts with current checkpoint/epoch')
             escalation = self.state/f'ESCALATE-{pr}'
             if (escalation.is_symlink() or not escalation.is_file() or

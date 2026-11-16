@@ -44,6 +44,11 @@ def dispatch(command):
         payloads=[source.split(name+"=$(cat <<'PY'\n",1)[1].split('\nPY\n)',1)[0]
                   for name in ('AP3_SYNC_PY','AP3_CAPACITY_PY')]
         if words[2] in payloads:
+            # Direction belongs to this transport route, never submitted argv.
+            state=str(root/'baloot-autopilot3/baloot-state')
+            permitted=(words[2]==payloads[0] and words[3:]==['pack',str(root)] or
+                       words[2]==payloads[1] and words[3:] in (['read',state,'khalidWorks'],['write',state,'sknana']))
+            if not permitted:raise ValueError('unreviewed remote sync payload operation')
             sys.argv=['sync-remote',*words[3:]]
             exec(compile(words[2],'<reviewed cmdlink sync>','exec'),{'__name__':'__main__'})
             return 0
@@ -72,6 +77,10 @@ def dispatch(command):
     if words and words[0]=='python3' and len(words)>2:
         path=Path(words[1]);allowed={'state_generation.py','sync_result.py','decision_inventory.py'}
         if path.name in allowed and path.parent==root/'baloot-autopilot3/sup':
+            operations={'state_generation.py':{'snapshot','receive','revision','escalation-revision'},
+                        'sync_result.py':{'export-exact','verify'}, 'decision_inventory.py':{'snapshot','verify'}}
+            if words[2] not in operations[path.name]:
+                raise ValueError('unreviewed remote sync operation: '+path.name+' '+words[2])
             return subprocess.call([sys.executable,'-B',str(pilot/'sup'/path.name),*words[2:]])
     # host-deps used to send a shell redirection outside the landed namespace.
     # Admit just its exact fixed destination and consume bytes without a shell.

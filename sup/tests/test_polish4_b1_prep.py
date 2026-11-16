@@ -126,18 +126,34 @@ la_load_pr 7
         (self.repo/'.autopilot/pr-body.md').write_text('body')
         checkout=section('_branch_packet=${PRIO_FILE:', '\nsetup_tree || bail "new task tree setup failed"')
         create=section('url=""\nfor try in 1 2 3;', '\nif [ -z "$url" ]; then')
-        code=function('task_lease')+'\n'+function('packet_branches')+'''
+        from sup.tests import repair_creation_fixture
+        provider_env=repair_creation_fixture.install(self.root,self.root/'state',repo=self.repo)
+        code='\n'.join(function(n) for n in ('task_lease','packet_branches','repair_create_pr','repair_creation_ready'))+'''
+D="$ACTUAL_PILOT_ROOT"; R=Khalid9814/baloot-platform
+export BALOOT_STATE="$S" BALOOT_HOST=khalidWorks BALOOT2_SHADOW=0
 TASK_LEASE_RECORD=$(task_lease reserve khalidWorks $$ < .autopilot/task-packet.md) || exit 1
 git(){ if [ "$1" = fetch ]; then printf '%s\\n' "$@" > "$W/fetched"; else command git "$@"; fi; }
 gh(){
   if [ "$2" = list ]; then printf '%s\\n' "$@" > "$W/looked-up"; return 0; fi
-  printf '%s\\n' "$@" > "$W/created"; echo https://github.com/owner/repo/pull/7
+  command gh "$@"
 }
 bail(){ echo "$*" >&2; exit 1; }
 PRIO_FILE=""; PRIO_LABEL=""
-'''+checkout+'\n'+create
-        p=self.sh(code)
+'''+checkout+'''
+TASK_LEASE_RECORD=$(cat "$S/task-leases/TASK.json") || exit 1
+_create_fixture() {
+'''+create+'''
+repair_creation_ready "${url##*/}"
+}
+_create_fixture || { cat "$W/pr-create.err" >&2; exit 1; }
+'''
+        p=self.sh(code,ACTUAL_PILOT_ROOT=str(ROOT),**provider_env)
         self.assertEqual(p.returncode,0,p.stderr)
+        calls=[row for row in repair_creation_fixture.calls(self.root) if row[:2]==['pr','create']]
+        self.assertEqual(len(calls),1,p.stdout+p.stderr)
+        (self.root/'work/created').write_text('\n'.join(calls[0])+'\n')
+        lifecycle=json.loads((self.root/'state/pr-lifecycle-7.json').read_bytes())
+        self.assertEqual((lifecycle['rounds']['baseline'],lifecycle['rounds']['attempts']),(0,[]))
         self.assertEqual(self.git('branch','--show-current'),'codex/agreed-task')
         self.assertIn('--head',(self.root/'work/looked-up').read_text().splitlines())
         args=(self.root/'work/created').read_text().splitlines()

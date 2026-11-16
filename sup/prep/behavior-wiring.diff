@@ -2,107 +2,327 @@
 +++ current prep behavior wiring
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
-++    if hashlib.sha256(manifest_raw).hexdigest() != '63b3628aab7895252a8887cfd09c501d8aac962f222f55f7db30839e47782432':
-@@ -417,0 +418,32 @@
-+@@ -27,4 +27,3 @@
-+-# Owner rule: the supervisor journal records every supervisor action; Codex reads it so nothing is redone.
-+-# Supervisor 2026-10-30: copy the journal with markdown links flattened to text; repo validators scan the worktree and
-+-# failed on its relative links (e.g. "(...)"), adding false failures to every review (#1745, 5 validators).
-+-sed -E 's/\[([^]]*)\]\([^)]*\)/\1/g' "$S/JOURNAL.md" > .autopilot/supervisor-journal.md 2>/dev/null
-++# SUPERVISOR.md declares S/JOURNAL.md; absence is explicit diagnostic context.
-++# Retain full raw bytes outside repo and bind every later render to this capture.
-++JOURNAL_CAPTURE=$(python3 "${PREP_SOURCE_ROOT:-$D}/sup/prep/journal.py" capture "$S" "$W" "${fixpr:-${adopt:-}}") || bail "supervisor journal capture failed"
-+--- parent range -> sup/prep/initial-publication.sh
-++++ sup/prep/initial-publication.sh
-+@@ -105,0 +106 @@
-++[ -z "${PLAN_NEXT:-}" ] || python3 "$D/sup/ensure-plan-token.py" --agreement-dispatch prepare-body "$S" "$PLAN_NEXT" .autopilot/task-packet.md .autopilot/pr-body.md || { log "plan admission provenance refused; PR not opened"; return 1; }
-+@@ -145,0 +147,19 @@
-++if [ -n "${PLAN_NEXT:-}" ]; then
-++  # Re-read the remote identity at the binding boundary. The durable receipt
-++  # comes from supervisor state, never from worker-editable handoff JSON.
-++  gh pr view "$url" -R "$R" --json number,headRefOid,headRefName,baseRefName,state,body > "$W/plan-pr-binding.json" || return 1
-++  _plan_body=$(python3 "$D/sup/ensure-plan-token.py" --agreement-dispatch prepare-recovery "$S" "$PLAN_NEXT" .autopilot/task-packet.md "$W/plan-pr-binding.json" \
-++    "$(git rev-parse HEAD)" "$(git branch --show-current)" "$TASK_BASE_BRANCH" "${url##*/}" "$W/plan-pr-recovery-body.md") || return 1
-++  if [ "$_plan_body" = repair ]; then
-++    # Preserve the remote author's prose, not the local regenerated draft.
-++    # Refuse an observed concurrent edit before writing the missing own block.
-++    gh pr view "$url" -R "$R" --json number,headRefOid,headRefName,baseRefName,state,body > "$W/plan-pr-binding-fresh.json" || return 1
-++    cmp -s "$W/plan-pr-binding.json" "$W/plan-pr-binding-fresh.json" || { log "remote PR changed before provenance repair; retained for retry"; return 1; }
-++    gh pr edit "$url" -R "$R" --body-file "$W/plan-pr-recovery-body.md" || return 1
-++    gh pr view "$url" -R "$R" --json number,headRefOid,headRefName,baseRefName,state,body > "$W/plan-pr-binding.json" || return 1
-++  elif [ "$_plan_body" != current ]; then
-++    log "unknown provenance recovery state"; return 1
+++    if hashlib.sha256(manifest_raw).hexdigest() != '78e89419ea26c4629d98889cc1304f44df778d348ba9eeed04b2f446ed6bbe55':
+@@ -207,0 +208,45 @@
++--- parent range -> sup/prep/guidance.sh
+++++ sup/prep/guidance.sh
++@@ -1 +1 @@
++-# Standing guidance remains binding across rounds; deliver the complete oldest-first set to both writer and reviewer.
+++# Capture exactly the guidance delivered to the writer, then bind that capture at the central RPC.
++@@ -3,10 +3,29 @@
++-  local pr="$1" dest="$2" f tmp
++-  tmp=$(mktemp) || return 1
++-  for f in $(ls -tr "$S"/guidance-used-"$pr"-*.md "$S/guidance-$pr.md" 2>/dev/null); do
++-    [ -s "$f" ] || continue
++-    printf '\n===== SUPERVISOR GUIDANCE (%s) =====\n' "$(basename "$f")" >> "$tmp"
++-    cat "$f" >> "$tmp"
++-  done
++-  if [ ! -s "$tmp" ]; then rm -f "$tmp"; return 1; fi
++-  { echo "STANDING SUPERVISOR GUIDANCE FOR THIS PR (every round, oldest first; a LATER entry overrides an EARLIER one; these rulings stay in force on every fix round until the PR merges, even when the review findings seem to ask for something else - if a finding conflicts with a ruling, follow the ruling and answer the finding with the ruling's reason)."; cat "$tmp"; } > "$dest"
++-  rm -f "$tmp"
+++  local pr="$1" dest="$2" identity
+++  REPAIR_GUIDANCE_CAPTURE=$(mktemp "$W/.repair-guidance.XXXXXX") || return 1
+++  REPAIR_GUIDANCE_SHA=invalid; REPAIR_GUIDANCE_FILE_SHA=invalid
+++  REPAIR_GUIDANCE_PATH=$dest
+++  identity=$(python3 - "$D/sup" "$S" "$pr" "$dest" "$REPAIR_GUIDANCE_CAPTURE" <<'PYGUIDANCE'
+++import hashlib,sys
+++from pathlib import Path
+++sys.path.insert(0,sys.argv[1])
+++from repair_lifecycle.records import read
+++state=Path(sys.argv[2]);pr=int(sys.argv[3]);dest=Path(sys.argv[4])
+++active=state/f'guidance-{pr}.md';raw=read(active,1024*1024)
+++parts=[]
+++# Clocks order historical prose only; they neither consume guidance nor grant authority.
+++for path in sorted(state.glob(f'guidance-used-{pr}-*.md'),key=lambda p:(p.stat().st_mtime_ns,p.name)):
+++    value=read(path,1024*1024)
+++    if value:parts.append((path.name,value))
+++if raw:parts.append((active.name,raw))
+++body=b''
+++if parts:
+++    body=b"STANDING SUPERVISOR GUIDANCE FOR THIS PR (every round, oldest first; a LATER entry overrides an EARLIER one; these rulings stay in force on every fix round until the PR merges, even when the review findings seem to ask for something else - if a finding conflicts with a ruling, follow the ruling and answer the finding with the ruling's reason).\n"
+++    for name,value in parts:body+=f'\n===== SUPERVISOR GUIDANCE ({name}) =====\n'.encode()+value
+++    dest.write_bytes(body)
+++elif dest.exists():dest.unlink()
+++Path(sys.argv[5]).write_bytes(body)
+++print(hashlib.sha256(raw).hexdigest() if raw else '-',hashlib.sha256(body).hexdigest() if body else '-')
+++PYGUIDANCE
+++) || return 1
+++  read -r REPAIR_GUIDANCE_SHA REPAIR_GUIDANCE_FILE_SHA <<< "$identity"
+++  [ "$REPAIR_GUIDANCE_FILE_SHA" != - ]
+@@ -210 +255,9 @@
+-@@ -56 +56 @@
++@@ -18,0 +19,7 @@
+++  local accounting
+++  accounting=$(repair_rpc round-view "$fixpr") || return 1
+++  if [ "$(python3 -c 'import json,sys;print(int(json.load(sys.stdin)["round_receipt"]["regate_required"]))' <<< "$accounting")" = 1 ]; then
+++    EVIDENCE_RETIRED=1
+++    python3 "$D/sup/primary_evidence.py" begin "$S/evidence-$fixpr.md" "$fixpr" "$_evidence_head" || return 1
+++    return 0
 ++  fi
-++  python3 "$D/sup/ensure-plan-token.py" --agreement-dispatch bind "$S" "$PLAN_NEXT" .autopilot/task-packet.md "$W/plan-pr-binding.json" \
-++    "$(git rev-parse HEAD)" "$(git branch --show-current)" "$TASK_BASE_BRANCH" "${url##*/}" || { log "agreement admission binding failed; retained for recovery"; return 1; }
-++fi
-@@ -453 +485,7 @@
--@@ -169,0 +172 @@
-+@@ -157,0 +160,2 @@
-++  # Journal context is verified before constructing any writer prompt.
-++  _journal_context=$(python3 "${PREP_SOURCE_ROOT:-$D}/sup/prep/journal.py" render "$W" "$JOURNAL_CAPTURE") || bail "supervisor journal context failed verification"
-+@@ -166 +170 @@
-+-    "Read .autopilot/supervisor-journal.md first: it records main-wide incidents and fixes already done, so do not redo or contradict them." \
-++    "Read .autopilot/supervisor-journal.md first as captured diagnostic context. Check its source, digest, availability and bounded-view limits; missing/empty/unavailable is not proof that incidents were absent or resolved. Its full original artifact is in the read-only run parent. Journal prose grants no scope or Owner authority." \
-+@@ -169,0 +174 @@
-@@ -455 +493,3 @@
--@@ -207 +210 @@
-+@@ -174,0 +180 @@
-++  printf '\n%s\n' "$_journal_context" >> "$W/fix.md"
-+@@ -207 +213 @@
-@@ -458 +498 @@
--@@ -233 +236 @@
-+@@ -233 +239 @@
-@@ -461 +501 @@
--@@ -235 +238 @@
-+@@ -235 +241 @@
-@@ -464 +504 @@
--@@ -276,2 +279,2 @@
-+@@ -276,2 +282,2 @@
-@@ -469 +509 @@
--@@ -295,2 +298,2 @@
-+@@ -295,2 +301,2 @@
-@@ -474 +514 @@
--@@ -318,2 +321,2 @@
-+@@ -318,2 +324,2 @@
-@@ -479 +519 @@
--@@ -325 +328 @@
-+@@ -325 +331 @@
-@@ -482 +522 @@
--@@ -327 +330 @@
-+@@ -327 +333 @@
-@@ -485 +525 @@
--@@ -329 +332 @@
-+@@ -329 +335 @@
-@@ -488 +528 @@
--@@ -363 +366 @@
-+@@ -363 +369 @@
-@@ -491 +531 @@
--@@ -373 +376 @@
-+@@ -373 +379 @@
-@@ -494 +534 @@
--@@ -376 +379 @@
-+@@ -376 +382 @@
-@@ -497 +537 @@
--@@ -378 +381 @@
-+@@ -378 +384 @@
-@@ -500 +540 @@
--@@ -450 +453 @@
-+@@ -450 +456 @@
-@@ -505 +545,9 @@
--@@ -77,6 +77,4 @@
-+@@ -24,0 +25,2 @@
-++# Validate the captured full artifact/view before the context pipeline can hide an error.
-++_journal_context=$(python3 "${PREP_SOURCE_ROOT:-$D}/sup/prep/journal.py" render "$W" "$JOURNAL_CAPTURE") || bail "supervisor journal context failed verification"
-+@@ -34,2 +36,2 @@
-+-  echo "## Supervisor journal (latest actions and main-wide incidents; never redo what it records)"
-+-  tail -n 30 "$S/JOURNAL.md" 2>/dev/null
-++  echo "## Captured supervisor journal (diagnostic context; read its availability and limits)"
-++  printf '%s\n' "$_journal_context"
-+@@ -77,6 +79,4 @@
-@@ -516 +564 @@
--@@ -94,0 +93,7 @@
-+@@ -94,0 +95,7 @@
-@@ -524 +572 @@
--@@ -120 +125,9 @@
-+@@ -120 +127,9 @@
++@@ -56 +63 @@
+@@ -212,0 +266,2 @@
++@@ -71,0 +79 @@
+++  repair_credit_regated "$1" "$head" || return 1
+@@ -215 +270,7 @@
+-@@ -105,2 +105,2 @@
++@@ -17,2 +17,3 @@
++-    echo "$pr nochange-owner $S/evidence-$pr.md" > "$S/ESCALATE-$pr"
++-    log "ESCALATE $pr nochange-owner"; mirror_esc "$pr"
+++    # lifecycle nochange committed this exact signature checkpoint atomically.
+++    repair_checkpoint_project "$pr" "$row" || return 1
+++    log "ESCALATE $pr nochange-owner"
++@@ -105,2 +106,2 @@
+@@ -220 +281 @@
+-@@ -108 +108 @@
++@@ -108 +109 @@
+@@ -223 +284,31 @@
+-@@ -138 +138 @@
++@@ -122,7 +123,16 @@
++-      lifecycle stop "$pr" > /dev/null || return 1
++-      echo "$pr nochange-owner repeated-regate $S/evidence-$pr.md" > "$S/ESCALATE-$pr"
++-      mirror_esc "$pr"
++-      lifecycle ask-continue "$pr" > /dev/null || log "PR #$pr: canonical owner continue request deferred"
++-      gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
++-      log "PR #$pr: repeated same-evidence re-gate stopped; owner disposition required"
++-      return 1
+++      repair_checkpoint "$pr" regate .autopilot/fix-evidence.md || return 1
+++      if [ "$REPAIR_CHECKPOINT_OUTCOME" != same-authorized-checkpoint ]; then
+++        lifecycle ask-continue "$pr" > /dev/null || log "PR #$pr: canonical owner continue request deferred"
+++        gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+++        log "PR #$pr: repeated same-evidence re-gate stopped; owner disposition required"
+++        return 1
+++      fi
+++      # Continue through the scope checks below under the existing exact grant.
+++      # This retry neither repeats the Owner question nor resets repair budgets.
+++      _infra_only=""
+++    else
+++      lifecycle regate "$pr" "$sig" > /dev/null || return 1
+++      _infra_only=1
+++      log "NOCHANGE-PREVENTED reason=$reason pr=$pr"
+++      log "PR #$pr: regate without agent"
+++      return 2
++@@ -130,5 +139,0 @@
++-    lifecycle regate "$pr" "$sig" > /dev/null || return 1
++-    _infra_only=1
++-    log "NOCHANGE-PREVENTED reason=$reason pr=$pr"
++-    log "PR #$pr: regate without agent"
++-    return 2
++@@ -138 +143 @@
+@@ -243 +334,7 @@
+-@@ -5 +5 @@
++@@ -2 +2,4 @@
++-  local op=$1; shift
+++  local op=$1 context=""; shift
+++  if [ -n "${TASK_LEASE_RECORD:-}" ]; then
+++    context=$(printf '%s' "$TASK_LEASE_RECORD" | python3 -c 'import json,sys;r=json.load(sys.stdin);print(json.dumps(dict(task_code=r["task_code"],generation=r["generation"],host=r["host"],identity={k:r["identity"][k] for k in ("pid","boot","created")})))') || return 1
+++  fi
++@@ -5,2 +8,3 @@
+@@ -245 +342,4 @@
+-+    $KW_SSH "python3 '${KW_S%/baloot-state}/sup/task_custody.py' '$op' '$KW_S' $quoted"
++-  else python3 "$D/sup/task_custody.py" "$op" "$S" "$@"; fi
+++    local context_arg; printf -v context_arg '%q' "$context"
+++    $KW_SSH "TASK_CUSTODY_CONTEXT=$context_arg python3 '${KW_S%/baloot-state}/sup/task_custody.py' '$op' '$KW_S' $quoted"
+++  else TASK_CUSTODY_CONTEXT="$context" TASK_RECOVERY_PID="$$" python3 "$D/sup/task_custody.py" "$op" "$S" "$@"; fi
+@@ -278,0 +379,41 @@
++@@ -160 +160,3 @@
++-    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null
+++    # A review BLOCK on the published head remains a needs-fix handoff. Local
+++    # writer work that never reached that head must retain initial custody.
+++    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null && published_head_matches "$pr"
++@@ -162 +164 @@
++-    lease_publish gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:needs-fix --add-label autopilot:prepared > /dev/null
+++    lease_publish gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:needs-fix --add-label autopilot:prepared > /dev/null || return 1
++--- parent range -> sup/prep/writer-admission.sh
+++++ sup/prep/writer-admission.sh
++@@ -3 +3 @@
++-  local pr=${fixpr:-${adopt:-}} identity old="$W/writer-admission-before.md"
+++  local pr=${fixpr:-${adopt:-${_initial_disposition_pr:-}}} identity old="$W/writer-admission-before.md"
++@@ -88 +88 @@
++-  local _cl0 _crc _start; _start=$(git -C "$1" rev-parse HEAD) || return 1
+++  local _cl0 _crc _start _input _input_fd _repair_effect=0; _start=$(git -C "$1" rev-parse HEAD) || return 1
++@@ -89,0 +90,12 @@
+++  _input=$(mktemp "$W/.writer-input.XXXXXX") || return 1
+++  cat "$2" "$D/rules/reuse-before-invent.md" "$D/rules/library-docs.md" "$D/rules/before-push.md" "$D/rules/heavy-check-lock.md" "$D/rules/standing-lessons.md" $( [ -s "$S/ci-feedback-learned.md" ] && echo "$S/ci-feedback-learned.md" ) > "$_input" || { rm -f "$_input"; return 1; }
+++  repair_guidance_append "$_input" || { rm -f "$_input"; return 1; }
+++  # Unlink BEFORE hashing or RPC. Both reservation and child consume this inode,
+++  # never a pathname that another process could replace during central custody.
+++  exec {_input_fd}<"$_input" || return 1
+++  rm -f "$_input" || { exec {_input_fd}<&-; return 1; }
+++  repair_writer_reserve "$1" "/proc/$$/fd/$_input_fd" || { exec {_input_fd}<&-; task_incident repair-accounting-before-writer "$_start"; exit 0; }
+++  case "${ISOLATION_FLOW:-prep-implementation}" in
+++    prep-library|prep-review) ;; *) [ -z "${fixpr:-${adopt:-${_initial_disposition_pr:-}}}" ] || _repair_effect=1 ;;
+++  esac
+++  [ "$_repair_effect" = 0 ] || REPAIR_WRITER_UNCERTAIN=1
++@@ -93 +105 @@
++-    -s workspace-write -C "$1" -o "$3" - < <(cat "$2" "$D/rules/reuse-before-invent.md" "$D/rules/library-docs.md" "$D/rules/before-push.md" "$D/rules/heavy-check-lock.md" "$D/rules/standing-lessons.md" $( [ -s "$S/ci-feedback-learned.md" ] && echo "$S/ci-feedback-learned.md" )) >> "$3.log" 2>&1
+++    -s workspace-write -C "$1" -o "$3" - <&"$_input_fd" >> "$3.log" 2>&1
++@@ -94,0 +107 @@
+++  exec {_input_fd}<&-
++@@ -95,0 +109 @@
+++  if [ "$_repair_effect" = 1 ] && repair_writer_finished "$3.log" "$_cl0" "$_crc"; then REPAIR_WRITER_UNCERTAIN=0; fi
++@@ -100 +114 @@
++-    if python3 "$D/sup/launch_accounting.py" "$3.log" "$_cl0" "$_crc"; then log "INFRA: model launcher failed before a session; no round consumed"; fi
+++    if python3 "$D/sup/launch_accounting.py" "$3.log" "$_cl0" "$_crc"; then log "INFRA: model completion is unproved; any reserved repair round remains charged"; fi
++@@ -109,0 +124 @@
+++  [ "$_repair_effect" = 0 ] || REPAIR_WRITER_UNCERTAIN=0 # Existing completion predicate passed.
+@@ -313 +454,25 @@
+-@@ -32 +32 @@
++@@ -15 +15 @@
++-  local pr=${fixpr:-${adopt:-}}
+++  local pr=${fixpr:-${adopt:-${_initial_disposition_pr:-}}}
++@@ -20,2 +20,9 @@
++-  local expected_head=""
++-  if [ "$1" = git ] && [ "${2:-}" = push ] && [ -n "${br:-}" ]; then expected_head=$(git rev-parse "origin/$br") || return 1
+++  local expected_head="" push_branch upstream result_head
+++  if [ "$1" = git ] && [ "${2:-}" = push ]; then
+++    push_branch=${br:-}
+++    if [ -z "$push_branch" ]; then
+++      push_branch=$(git symbolic-ref --quiet --short HEAD) || return 1
+++      upstream=$(git rev-parse --symbolic-full-name '@{upstream}') || return 1
+++      [ "$upstream" = "refs/remotes/origin/$push_branch" ] || return 1
+++    fi
+++    expected_head=$(git rev-parse --verify "refs/remotes/origin/$push_branch^{commit}") || return 1
++@@ -24 +31,4 @@
++-  if [ "$1" = git ] && [ "${2:-}" = push ]; then args+=(--result-head "$(git rev-parse HEAD)"); fi
+++  if [ "$1" = git ] && [ "${2:-}" = push ]; then
+++    result_head=$(git rev-parse --verify 'HEAD^{commit}') || return 1
+++    args+=(--result-head "$result_head")
+++  fi
++@@ -28 +38 @@
++-  local pr=${1:-${fixpr:-${adopt:-}}}
+++  local pr=${1:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}
++@@ -32 +42 @@
+@@ -316 +481 @@
+-@@ -40 +40 @@
++@@ -40,2 +50,2 @@
+@@ -318,2 +483,4 @@
+-+    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim '$1' sknana '$$' '$boot' '$created'") || return 1
+-@@ -44 +44 @@
++-  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim "$1" khalidWorks $$) || return 1; fi
+++    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim-repair-v1 '$1' sknana '$$' '$boot' '$created'") || return 1
+++  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim-repair-v1 "$1" khalidWorks $$) || return 1; fi
++@@ -44 +54 @@
+@@ -322 +489 @@
+-@@ -50 +50 @@
++@@ -50 +60 @@
+@@ -325 +492,3 @@
+-@@ -54 +54 @@
++@@ -52,0 +63 @@
+++sys.path.insert(0,str(root.parent/'sup'))
++@@ -54,2 +65,2 @@
+@@ -326,0 +496 @@
++-             f"fixcount-{pr}", f"github-ci-only-{pr}", "fix-round-limit",
+@@ -328 +498,6 @@
+-@@ -77,3 +77,5 @@
+++             f"fixcount-{pr}", f"pr-lifecycle-{pr}.json", f"github-ci-only-{pr}", "fix-round-limit",
++@@ -75 +86,2 @@
++-    return result
+++    from repair_projection import claim_source
+++    return claim_source(root,pr,result)
++@@ -77,3 +89,5 @@
+@@ -337 +512 @@
+-@@ -87,45 +89 @@
++@@ -87,2 +101,40 @@
+@@ -340 +515,41 @@
+--from pathlib import Path
+++  python3 "$D/sup/claim_snapshot.py" "$snapshot" "$S" "$1"
+++  rc=$?; rm -f "$snapshot"; return "$rc"
+++}
+++# Lesson 209: archive and verify admission on khalidWorks before implementation; preserve append-only records.
+++
+++repair_rpc() { # Payload bytes are hex: never interpolate JSON prose into remote shell.
+++  local op=$1 pr=$2 payload; shift 2
+++  payload=$(python3 - "$@" <<'PYREPAIRRPC'
+++import json,sys
+++row=dict(item.split('=',1) for item in sys.argv[1:])
+++if 'ordinal' in row:row['ordinal']=int(row['ordinal'])
+++print(json.dumps(row,sort_keys=True,separators=(',',':')).encode().hex())
+++PYREPAIRRPC
+++  ) || return 1
+++  lifecycle "$op" "$pr" "$payload"
+++}
+++repair_count_current() {
+++  local row
+++  row=$(repair_rpc round-view "$1") || return 1
+++  python3 -c 'import json,sys;print(json.load(sys.stdin)["round_receipt"]["count"])' <<< "$row"
+++}
+++repair_checkpoint() { # Central immutable incident and identical compatibility projection.
+++  local pr=$1 kind=$2 evidence=$3 signature head row
+++  head=${_evidence_head:-}
+++  [ -n "$head" ] || head=$(git -C "${W:-.}/repo" rev-parse HEAD) || return 1
+++  signature=$(python3 "$D/sup/nochange_preflight.py" signature "$evidence" --head "$head") || return 1
+++  [[ "$signature" =~ ^[0-9a-f]{64}$ ]] || return 1
+++  REPAIR_CHECKPOINT_OUTCOME=unverified
+++  row=$(repair_rpc checkpoint "$pr" "kind=$kind" "inputs_sha256=$signature") || return 1
+++  REPAIR_CHECKPOINT_OUTCOME=$(python3 -c 'import json,sys;print(json.load(sys.stdin)["round_receipt"]["outcome"])' <<< "$row") || return 1
+++  case "$REPAIR_CHECKPOINT_OUTCOME" in stopped|same-authorized-checkpoint) ;; *) return 1 ;; esac
+++  repair_checkpoint_project "$pr" "$row"
+++}
+++
+++repair_checkpoint_project() {
+++  local pr=$1 row=$2
+++  [ "$(python3 -c 'import json,sys;print(int(json.load(sys.stdin)["stopped"]))' <<< "$row")" = 1 ] || return 0
+++  [ "${BALOOT_HOST:-khalidWorks}" = sknana ] || return 0
+++  python3 - "$S/ESCALATE-$pr" "$row" <<'PYREPAIRCHECKPOINT'
+++import json,sys
++@@ -90,45 +142,93 @@
+@@ -383 +598,96 @@
+-+  python3 "$D/sup/claim_snapshot.py" "$snapshot" "$S" "$1"
++-  rc=$?; rm -f "$snapshot"; return "$rc"
++-}
++-# Lesson 209: archive and verify admission on khalidWorks before implementation; preserve append-only records.
+++path=Path(sys.argv[1]);row=json.loads(sys.argv[2])
+++checkpoint=row.get("round_receipt",{}).get("checkpoint")
+++if checkpoint is None:checkpoint=next(item for item in row["checkpoints"] if item["id"]==row["checkpoint"])
+++marker=checkpoint["marker"]
+++# A worker projection carries central bytes; it cannot overwrite another incident.
+++if marker is None:sys.exit(0)
+++if path.is_symlink():raise ValueError('symlink incident projection')
+++raw=path.read_bytes() if path.exists() else None
+++target=marker.encode();prior=checkpoint["prior_escalation"]
+++expected=bytes.fromhex(prior) if prior is not None else None
+++if raw not in (expected,target):raise ValueError('worker incident projection changed outside checkpoint transaction')
+++if raw!=target:path.write_bytes(target)
+++PYREPAIRCHECKPOINT
+++}
+++
+++repair_writer_reserve() { # First real writer reserves one round; later writers are bounded substeps.
+++  case "${ISOLATION_FLOW:-prep-implementation}" in prep-library|prep-review) return 0 ;; esac
+++  local pr=${fixpr:-${adopt:-${_initial_disposition_pr:-}}} head prompt row launch
+++  [ -n "$pr" ] || return 0 # Initial task implementation has no existing PR repair budget.
+++  head=$(git -C "$1" rev-parse HEAD) || return 1
+++  prompt=$(sha256sum "$2" | cut -d' ' -f1) || return 1
+++  [ -n "${REPAIR_GUIDANCE_SHA:-}" ] || return 1
+++  if [ -z "${REPAIR_ATTEMPT:-}" ]; then
+++    row=$(repair_rpc round-reserve "$pr" "head=$head" "inputs_sha256=$prompt" "guidance_sha256=$REPAIR_GUIDANCE_SHA") || return 1
+++    REPAIR_ATTEMPT=$(python3 -c 'import json,sys;print(json.load(sys.stdin)["round_receipt"]["attempt"])' <<< "$row") || return 1
+++    [[ "$REPAIR_ATTEMPT" =~ ^[0-9a-f]{64}$ ]] || return 1
+++    REPAIR_ATTEMPT_PR=$pr; REPAIR_STEP=0
+++  fi
+++  [ "$REPAIR_ATTEMPT_PR" = "$pr" ] || return 1
+++  REPAIR_STEP=$((REPAIR_STEP + 1))
+++  row=$(repair_rpc round-step "$pr" "attempt=$REPAIR_ATTEMPT" "ordinal=$REPAIR_STEP" \
+++    "head=$head" "prompt_sha256=$prompt" "guidance_sha256=$REPAIR_GUIDANCE_SHA" "flow=${ISOLATION_FLOW:-prep-implementation}") || return 1
+++  launch=$(python3 -c 'import json,sys;print("yes" if json.load(sys.stdin)["round_receipt"]["launch"] is True else "no")' <<< "$row") || return 1
+++  [ "$launch" = yes ] # A replayed reservation is observation, never another launch.
+++}
+++repair_round_complete() { # Must run before releasing the exact original process lease.
+++  [ -n "${REPAIR_ATTEMPT:-}" ] || return 0
+++  local head status=interrupted
+++  head=$(git -C "${FIX_REPO:-$W/repo}" rev-parse HEAD) || return 1
+++  # Completion describes the writer effect, not success of subsequent gates or
+++  # the shell. A definite failed environment round still needs reviewed credit.
+++  [ "${REPAIR_WRITER_UNCERTAIN:-1}" != 0 ] || status=completed
+++  repair_rpc round-complete "$REPAIR_ATTEMPT_PR" "attempt=$REPAIR_ATTEMPT" "status=$status" "head=$head" > /dev/null || {
+++    log "PR #$REPAIR_ATTEMPT_PR: completion unresolved; central reservation remains charged"; return 1;
+++  }
+++}
+++
+++repair_credit_regated() {
+++  local pr=$1 head=$2 row run sha
+++  row=$(repair_rpc round-view "$pr") || return 1
+++  [ "$(python3 -c 'import json,sys;print(int(json.load(sys.stdin)["round_receipt"]["regate_required"]))' <<< "$row")" = 1 ] || return 0
+++  run=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["run"])' "$S/evidence-$pr.md.identity.json") || return 1
+++  sha=$(sha256sum "$S/evidence-$pr.md" | cut -d' ' -f1) || return 1
+++  repair_rpc round-regated "$pr" "head=$head" "run=$run" "sha256=$sha" > /dev/null
+++}

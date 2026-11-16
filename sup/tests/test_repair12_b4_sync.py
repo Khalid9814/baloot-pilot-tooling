@@ -72,12 +72,12 @@ class Reconciliation(unittest.TestCase):
         for name in ('evidence-7.md', 'fixcount-7'):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as d:
                 state=Path(d);(state/name).write_bytes(b'accepted')
-                sg.install(state,record({name:b'accepted'}),sg.snapshot(state))
+                sg.install(state,record({name:b'accepted'}),sg.snapshot(state,'sknana'))
                 (state/'working-7').write_text('active')
                 # Changed local content cannot defeat central absence.
                 (state/name).write_bytes(b'local changes')
                 for i in range(3):
-                    before=sg.snapshot(state)
+                    before=sg.snapshot(state,'sknana')
                     history=sg.transfer_receipt(state)
                     previous=dict(history['received_hashes'],**{n:history['received_hashes'].get(n) for n in history['pending_deletions']})
                     pull=sg.exchange(before,record({'guidance-8.md':b'other PR'}),previous)['pull']
@@ -87,7 +87,7 @@ class Reconciliation(unittest.TestCase):
                     self.assertEqual(receipt['received_hashes'][name],sg.sha(b'accepted'))
                     self.assertEqual((state/name).read_bytes(),b'local changes')
                 (state/'working-7').unlink()
-                before=sg.snapshot(state)
+                before=sg.snapshot(state,'sknana')
                 pull=sg.exchange(before,record({}),receipt['received_hashes'])['pull']
                 sg.install(state,pull,before)
                 self.assertFalse((state/name).exists())
@@ -99,7 +99,7 @@ class Reconciliation(unittest.TestCase):
                 self.assertNotIn(name,receipt['pending_deletions'])
                 # A restarted worker with stale bytes cannot resurrect a tombstone.
                 (state/name).write_bytes(b'restored old worker copy')
-                result=sg.exchange(sg.snapshot(state),record({}),receipt['received_hashes'])
+                result=sg.exchange(sg.snapshot(state,'sknana'),record({}),receipt['received_hashes'])
                 self.assertIn(name,result['pull']['deleted'])
                 self.assertNotIn(name,result['push']['files'])
 
@@ -107,7 +107,7 @@ class Reconciliation(unittest.TestCase):
         for name in ('guidance-7.md','owner-scope-7','pr-lifecycle-7.json'):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as d:
                 state=Path(d);(state/name).write_bytes(b'local only')
-                before=sg.snapshot(state);pull=sg.exchange(before,record({}))['pull']
+                before=sg.snapshot(state,'sknana');pull=sg.exchange(before,record({}))['pull']
                 self.assertIn(name,pull['deleted'])
                 sg.install(state,pull,before)
                 self.assertFalse((state/name).exists())
@@ -118,7 +118,7 @@ class Reconciliation(unittest.TestCase):
                 for central in (b'central policy',None):
                     with self.subTest(marker=marker,name=name,central=central),tempfile.TemporaryDirectory() as d:
                         state=Path(d);(state/marker).mkdir();(state/name).write_bytes(b'stale replica')
-                        sg.install(state,record({name:b'stale replica'}),sg.snapshot(state))
+                        sg.install(state,record({name:b'stale replica'}),sg.snapshot(state,'sknana'))
                         # Reproduce the already-deferred landing receipt, including
                         # deletion intent. A restart must not perpetuate that veto.
                         receipt=sg.transfer_receipt(state);receipt['deferred']=[name]
@@ -160,13 +160,13 @@ class Reconciliation(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             worker=Path(d)/'worker';central=Path(d)/'central'
             worker.mkdir();central.mkdir();(worker/'evidence-7.md').write_bytes(b'new worker evidence')
-            local=sg.snapshot(worker);remote=sg.snapshot(central);result=sg.exchange(local,remote)
+            local=sg.snapshot(worker,'sknana');remote=sg.snapshot(central);result=sg.exchange(local,remote)
             sg.install(worker,result['pull'],local)
             accepted=sg.install(central,result['push'],remote)
             path=Path(d)/'accepted.json';path.write_text(json.dumps(accepted));sr.record_peer(worker,path)
             (central/'evidence-7.md').unlink()
             previous=sg.transfer_receipt(worker)['received_hashes']
-            next_exchange=sg.exchange(sg.snapshot(worker),sg.snapshot(central),previous)
+            next_exchange=sg.exchange(sg.snapshot(worker,'sknana'),sg.snapshot(central),previous)
             self.assertIn('evidence-7.md',next_exchange['pull']['deleted'])
             self.assertNotIn('evidence-7.md',next_exchange['push']['files'])
 
@@ -193,9 +193,14 @@ class Reconciliation(unittest.TestCase):
                         self.assertFalse(sr.success(row,'a'*64))
                     self.assertEqual((worker/'guidance-8.md').read_bytes(),b'central policy')
                     self.assertEqual((central/'last-block-8').read_bytes(),b'new worker output')
+                # The final exact pull now carries actual reviewed migration
+                # covering both retained legacy counter byte hashes. All earlier
+                # undecidable scalar conflicts remain unchanged and quarantined.
+                from sup.tests.test_repair_counter_projection import reviewed_counter_manifest
+                record = lambda values: reviewed_counter_manifest(central,worker,values)
                 # An exact, explicit central repair acknowledges this epoch.
-                sg.install(worker,record({'fixcount-7':b'1','last-block-7':b'new epoch'}),sg.snapshot(worker),exact_pr=7)
-                local=sg.snapshot(worker);remote=sg.snapshot(central)
+                sg.install(worker,record({'fixcount-7':b'1','last-block-7':b'new epoch'}),sg.snapshot(worker,'sknana'),exact_pr=7)
+                local=sg.snapshot(worker,'sknana');remote=sg.snapshot(central)
                 result=sg.exchange(local,remote)
                 sg.install(worker,result['pull'],local);sg.install(central,result['push'],remote)
                 self.assertEqual(sr.outstanding(worker)[0],[])
@@ -224,8 +229,8 @@ class Reconciliation(unittest.TestCase):
             # Exact repair uses explicit central authority; no mtime winner.
             authority={n:remote['files'][n] for n in sg.evidence_names('1726')}
             incoming=dict(version=1,files=authority)
-            sg.install(worker,incoming,sg.snapshot(worker),exact_pr=1726)
-            local=sg.snapshot(worker);remote=sg.snapshot(central)
+            sg.install(worker,incoming,sg.snapshot(worker,'sknana'),exact_pr=1726)
+            local=sg.snapshot(worker,'sknana');remote=sg.snapshot(central)
             equal=sg.exchange(local,remote)
             for state,key,before in ((worker,'pull',local),(central,'push',remote)):
                 sg.install(state,equal[key],before)
@@ -345,7 +350,7 @@ class Reconciliation(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'symlink owner hold'):sg.snapshot(central)
             (worker/'fixcount-7').write_text('99')
             (worker/'.state-conflicts').symlink_to(outside)
-            before=sg.snapshot(worker)
+            before=sg.snapshot(worker,'sknana')
             incoming=sg.exchange(before,record({}),{'fixcount-7':sg.sha(b'1')})['pull']
             with self.assertRaisesRegex(ValueError,'symlink conflict backup'):sg.install(worker,incoming,before)
             self.assertEqual((worker/'fixcount-7').read_text(),'99')
@@ -366,7 +371,7 @@ class Reconciliation(unittest.TestCase):
 
     def test_remote_only_deferral_is_part_of_worker_success_contract(self):
         with tempfile.TemporaryDirectory() as d:
-            state=Path(d);sg.install(state,record({}),sg.snapshot(state))
+            state=Path(d);sg.install(state,record({}),sg.snapshot(state,'sknana'))
             peer=state/'.peer.json'
             peer.write_text(json.dumps(dict(reconciliation=dict(attempt='a'*32,deferred=['guidance-7.md'],expected_hashes={'guidance-7.md':'a'*64},installed_hashes={'guidance-7.md':None}))))
             sr.record_peer(state,peer)
@@ -379,7 +384,7 @@ class Reconciliation(unittest.TestCase):
     def test_publication_rechecks_authority_changed_since_install(self):
         for name in ('evidence-7.md','guidance-7.md','fixcount-7','pr-lifecycle-7.json'):
             with self.subTest(name=name),tempfile.TemporaryDirectory() as d:
-                state=Path(d);sg.install(state,record({name:b'accepted authority'}),sg.snapshot(state))
+                state=Path(d);sg.install(state,record({name:b'accepted authority'}),sg.snapshot(state,'sknana'))
                 (state/name).write_bytes(b'changed after installation')
                 row=sr.publish(state,'ok','a'*64)
                 self.assertEqual(row['status'],'deferred')
@@ -390,7 +395,7 @@ class Reconciliation(unittest.TestCase):
 
     def test_new_authority_after_install_cannot_certify_convergence(self):
         with tempfile.TemporaryDirectory() as d:
-            state=Path(d);sg.install(state,record({}),sg.snapshot(state))
+            state=Path(d);sg.install(state,record({}),sg.snapshot(state,'sknana'))
             (state/'evidence-7.md').write_bytes(b'not yet delivered')
             row=sr.publish(state,'ok','a'*64)
             self.assertEqual(row['status'],'deferred')
@@ -398,12 +403,12 @@ class Reconciliation(unittest.TestCase):
 
     def test_exact_repair_supersedes_older_peer_hashes_for_its_authority(self):
         with tempfile.TemporaryDirectory() as d:
-            state=Path(d);sg.install(state,record({'evidence-7.md':b'old'}),sg.snapshot(state))
+            state=Path(d);sg.install(state,record({'evidence-7.md':b'old'}),sg.snapshot(state,'sknana'))
             peer=state/'.peer.json'
             digest=sg.sha(b'old')
             peer.write_text(json.dumps(dict(reconciliation=dict(attempt='a'*32,deferred=[],expected_hashes={'evidence-7.md':digest},installed_hashes={'evidence-7.md':digest}))))
             sr.record_peer(state,peer)
-            sg.install(state,record({'evidence-7.md':b'new central authority'}),sg.snapshot(state),exact_pr=7)
+            sg.install(state,record({'evidence-7.md':b'new central authority'}),sg.snapshot(state,'sknana'),exact_pr=7)
             row=sr.publish(state,'ok','a'*64)
             self.assertEqual(row['status'],'ok')
             self.assertEqual(row['installation']['peer']['expected_hashes']['evidence-7.md'],sg.sha(b'new central authority'))
@@ -426,7 +431,7 @@ class Reconciliation(unittest.TestCase):
             (state/'ALERTS-state-record-bad.json').unlink()
             (state/'evidence-7.md').symlink_to(outside/'evidence')
             with self.assertRaisesRegex(ValueError,'symlink state equality'):
-                sg.install(state,dict(record({}),equal_hashes={'evidence-7.md':None}),sg.snapshot(state))
+                sg.install(state,dict(record({}),equal_hashes={'evidence-7.md':None}),sg.snapshot(state,'sknana'))
             (state/'evidence-7.md').unlink()
             (state/'.state-conflicts').symlink_to(outside)
             result=sg.exchange(record({'fixcount-7':b'9'}),record({'fixcount-7':b'1'}))
@@ -438,13 +443,13 @@ class Reconciliation(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             state=Path(d);(state/'evidence-7.md').write_bytes(b'local evidence')
             (state/'working-7').touch()
-            sg.install(state,dict(record({}),deleted=['evidence-7.md']),sg.snapshot(state))
+            sg.install(state,dict(record({}),deleted=['evidence-7.md']),sg.snapshot(state,'sknana'))
             (state/'working-7').unlink()
             p=subprocess.run([sys.executable,'-B',str(Path(sg.__file__)),'exchange',str(state),'sknana'],
                              input=json.dumps(record({})),capture_output=True,text=True,check=True)
             incoming=json.loads(p.stdout)['pull']
             self.assertIn('evidence-7.md',incoming['deleted'])
-            sg.install(state,incoming,sg.snapshot(state))
+            sg.install(state,incoming,sg.snapshot(state,'sknana'))
             self.assertFalse((state/'evidence-7.md').exists())
 
     def test_cli_migrates_old_forgotten_deletion_without_resurrecting_evidence(self):
@@ -457,7 +462,7 @@ class Reconciliation(unittest.TestCase):
             incoming=json.loads(p.stdout)
             self.assertEqual(incoming['pull']['deleted'],['evidence-7.md'])
             self.assertEqual(incoming['push']['files'],{})
-            sg.install(state,incoming['pull'],sg.snapshot(state))
+            sg.install(state,incoming['pull'],sg.snapshot(state,'sknana'))
             self.assertFalse((state/'evidence-7.md').exists())
 
 

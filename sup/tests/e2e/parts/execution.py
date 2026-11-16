@@ -130,7 +130,26 @@ gpush -q -u origin HEAD
         start=source.index('url=""\nfor try in 1 2 3; do')
         end=source.index('\nnewpr=${url##*/};',start)
         # Execute the entire production creation/reconciliation loop.
-        result=self.shell(self._scenario_api.function('initial_pr_matches')+'\nTASK_BASE_BRANCH=main; PRIO_LABEL=""\n'+source[start:end]+'\nprintf "%s\\n" "$url" > "$W/pr-url"\n')
+        functions='\n'.join(self._scenario_api.function(n) for n in
+                            ('initial_pr_matches','repair_create_pr','repair_creation_ready'))
+        # Keep the actual living Task holder and generation from the preceding
+        # custody seam. Python creation transport uses the executable GH adapter,
+        # actual claim protocol and retained creation receipt in this private S.
+        context='\nTASK_BASE_BRANCH=main; PRIO_LABEL=""\nTASK_LEASE_RECORD=$(cat "$S/task-leases/S1.json")\n'
+        code=functions+context+'\n_create_fixture() {\n'+source[start:end]+'''
+
+printf '%s\\n' "$url" > "$W/pr-url"
+}
+_create_fixture || { cat "$W/pr-create.err" >&2; exit 1; }
+'''
+        result=self.shell(code,env=dict(BALOOT_HOST='khalidWorks'))
+        lifecycle=self._scenario_api.json.loads((self.state/'pr-lifecycle-7.json').read_text())
+        self._scenario_api.require(lifecycle['rounds']['baseline']==0 and lifecycle['rounds']['attempts']==[],
+                                   'fresh creation accounting was not initialized exactly once')
+        created=[row for row in map(self._scenario_api.json.loads,(self.root/'gh.jsonl').read_text().splitlines())
+                 if row[:2]==['pr','create']]
+        self._scenario_api.require(len(created)==1,'creation did not perform exactly one actual provider POST')
+
         data=self.db();pr=data['pr']
         self._scenario_api.require(data['created'] and pr['head']['sha']==self.head and pr['head']['ref']=='codex/s1','PR binding differs')
         self._scenario_api.require(pr['draft'] and set(pr['labels'])=={'autopilot','autopilot:preparing'} and '(S1)' in pr['body'],'PR handoff differs')

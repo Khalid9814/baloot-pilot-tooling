@@ -47,28 +47,39 @@ class Helpers(unittest.TestCase):
             self.assertEqual(published.read_bytes(), before)
 
     def test_G089_credit_decimal_counter_and_code_injection_refusal(self):
-        with tempfile.TemporaryDirectory() as td:
-            root = Path(td); state = root/'baloot-state'; state.mkdir()
-            script = root/'credit.sh'
-            from shutil import copyfile
-            (root/'sup').mkdir(exist_ok=True)
-            for helper in ('plan_owner.py','plan_records.py','plan_branches.py','owner-ledger-chain.py','owner_channel.py','pr_lifecycle.py','owner_continuation.py','continuation_record.py','resource-lifetime.sh','resource_lifetime.py','lease-publish.py','claim_identity.py','primary_evidence.py','publication_fence.py'):
-                copyfile(ROOT/'sup'/helper,root/'sup'/helper)
-            script.write_text((ROOT/'sup/env-credit.sh').read_text().replace('/home/khalid/work/baloot-autopilot3', str(root)))
-            sentinel = root/'executed'
-            for value in ('5', '0005', '-1', '9'*200, 'PATH[$(touch '+str(sentinel)+')]'):
-                with self.subTest(value=value):
-                    counter = state/'fixcount-7'; counter.write_text(value+'\n')
-                    evidence = state/'evidence-7.md'; evidence.write_text('original\n')
-                    result = subprocess.run(['bash', str(script), '7', '2', 'fixture environment repair'], capture_output=True, text=True, timeout=10)
-                    self.assertFalse(sentinel.exists(), 'counter bytes executed as Bash code')
-                    if value in ('5', '0005'):
-                        self.assertEqual(result.returncode, 0, result.stderr)
-                        self.assertEqual(counter.read_text(), '3\n')
-                    else:
-                        self.assertNotEqual(result.returncode, 0)
-                        self.assertEqual(counter.read_text(), value+'\n')
-                        self.assertEqual(evidence.read_text(), 'original\n')
+        from sup.tests import repair_credit_fixture as fixture
+        for value in ('5', '0005', '-1', '9'*200, 'PATH[$(touch SENTINEL)]'):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as td:
+                root = Path(td); state = root/'baloot-state'; state.mkdir()
+                fixture.install(root)
+                sentinel = root/'executed'
+                value=value.replace('SENTINEL',str(sentinel))
+                counter = state/'fixcount-7'
+                evidence = state/'evidence-7.md'; evidence.write_text('original\n')
+                if value in ('5', '0005'):
+                    attempts=fixture.seed(root)
+                    counter.write_text(value+'\n')
+                    proof,sha=fixture.credit_proof(root,attempts)
+                    result=fixture.credit(root,proof,sha)
+                else:
+                    # Malformed legacy input is refused at explicit adoption;
+                    # it cannot manufacture real creditable attempt identities.
+                    counter.write_text(value+'\n')
+                    proof,sha=fixture.proof(root,'adopt',baseline=3,
+                        inventory=fixture.legacy_inventory(state,7),unknown=False)
+                    result=subprocess.run(['python3',str(root/'sup/pr_lifecycle.py'),
+                        '--maintenance',str(state),'7','adopt',str(proof),sha],
+                        env=fixture.environment(state),capture_output=True,text=True,timeout=40)
+                self.assertFalse(sentinel.exists(), 'counter bytes executed as Bash code')
+                if value in ('5', '0005'):
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(counter.read_text(), '3\n')
+                    self.assertTrue(fixture.load(state,7)['credit_regate'])
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertTrue(any(text in result.stderr for text in ('legacy fix counter','supported range','bounded repair record','byte limit')),result.stderr)
+                    self.assertEqual(counter.read_text(), value+'\n')
+                    self.assertEqual(evidence.read_text(), 'original\n')
 
     def test_G083_real_digest_and_lost_work_keep_the_selected_roots(self):
         with tempfile.TemporaryDirectory() as td:
@@ -102,6 +113,8 @@ class Helpers(unittest.TestCase):
             from shutil import copyfile
             for helper in ('decision-sync.sh','decision_inventory.py','pr_lifecycle.py'):
                 copyfile(ROOT/'sup'/helper,pilot/'sup'/helper)
+            from sup.tests.c2_fixture_runtime import install
+            install(pilot/'sup')
             script = pilot/'sup/light-gate-sync.sh'
             script.write_text((ROOT/'sup/light-gate-sync.sh').read_text().replace('/home/khalid/work/baloot-autopilot3', str(pilot)))
             executable(root/'bin/gh', 'printf "7\\tapp/dependabot\\tfixture\\n"')

@@ -16,11 +16,11 @@ def question(repo,pr,checkpoint,allowance,incident=''):
 def incident_digest(state,pr,incident=''):
     import hashlib
     if incident:return incident
-    checkpoints=[p for p in Path(state).glob(f'ESCALATE-{pr}*') if p.is_file() and not p.is_symlink() and re.fullmatch(r'ESCALATE-'+str(pr)+r'(?:[.-].*)?',p.name)]
+    checkpoints=[p for p in Path(state).glob(f'ESCALATE-{pr}*') if p.is_file() and not p.is_symlink() and '.handled-' not in p.name and re.fullmatch(r'ESCALATE-'+str(pr)+r'(?:[.-].*)?',p.name)]
     return hashlib.sha256('\n'.join(sorted(hashlib.sha256(p.read_bytes()).hexdigest() for p in checkpoints)).encode()).hexdigest() if checkpoints else ''
 
 def ask_stopped(state,pr):
-    """Reserve one pilot request per stopped epoch/incident before delivery."""
+    """Reserve one pilot request per immutable checkpoint before delivery."""
     import hashlib,json,subprocess
     from owner_record import atomic,locked
     from pr_lifecycle import load
@@ -28,12 +28,13 @@ def ask_stopped(state,pr):
     with locked(state/'.claimlock.mutex'):
         row=load(state,pr)
         if not row['stopped']:return
-        current=int((state/f'fixcount-{pr}').read_text())
+        from repair_lifecycle.checkpoints import question_checkpoint
+        current=question_checkpoint(state,pr,row)
         cap=state/'fix-round-limit';allowance=int(cap.read_text()) if cap.exists() else 5
         if current<0 or allowance<1:raise ValueError('invalid continuation checkpoint/limit')
         incident=incident_digest(state,pr,row.get('incident_sha256',''))
         text=question('Khalid9814/baloot-platform',pr,current,allowance,incident)
-        identity=hashlib.sha256(f"{row['epoch']}\n{current}\n{incident}".encode()).hexdigest()
+        identity=hashlib.sha256(f"{current}\n{allowance}\n{incident}".encode()).hexdigest()
         marker=state/f'owner-continue-ask-{pr}-{identity}.json'
         if marker.is_symlink():raise ValueError('symlink continuation request')
         key=f'CONTINUE-{pr}-C{current}-{identity}'
@@ -78,9 +79,13 @@ def verify_grant(state,pr,current,cap,incident='',repo='Khalid9814/baloot-platfo
     grant=load_record(state,pr,repo)
     if not isinstance(grant,dict):raise ValueError('JSON continuation record required')
     checkpoint=grant.get('checkpoint');allowance=grant.get('allowance')
+    from pr_lifecycle import load
+    from repair_lifecycle.rounds import current as authoritative_count
+    from repair_lifecycle.checkpoints import continuation_ceiling
+    row=load(state,pr)
     if (grant.get('operation')!='continue' or grant.get('repo')!=repo or type(grant.get('pr')) is not int or grant['pr']!=int(pr) or
         type(checkpoint) is not int or checkpoint<0 or type(allowance) is not int or not 1<=allowance<=int(cap) or
-        not checkpoint<=int(current)<=checkpoint+allowance or int((state/f'fixcount-{pr}').read_text())!=int(current)):
+        authoritative_count(state,pr,row)!=int(current)):
         raise ValueError('continuation checkpoint/repository/PR/allowance differs')
     if incident and grant.get('incident_sha256')!=incident:raise ValueError('continuation incident differs')
     ledger=Path(ledger or os.environ.get('BALOOT_OWNER_LEDGER',os.environ.get('LEDGER','/home/khalid/work/codex-tasks/claude-ledger.md')))
@@ -96,12 +101,8 @@ def verify_grant(state,pr,current,cap,incident='',repo='Khalid9814/baloot-platfo
         subject=re.fullmatch(r'Continue repairs for '+re.escape(repo)+r' #'+str(pr)+
             r' after checkpoint=([0-9]+) for ([1-9][0-9]*) additional rounds(?: incident sha256=([0-9a-f]{64}))?\?',later_pair[2])
         if subject:raise ValueError('continuation superseded')
-    from plan_records import utc
-    from plan_owner import CHAIN
-    stamp=utc(CHAIN.OWNER.match(block)[1])
-    for observed in [*state.glob(f'ESCALATE-{pr}*'),state/f'nochange-real-{pr}']:
-        if observed.is_file() and re.fullmatch(r'(?:ESCALATE-'+str(pr)+r'(?:[.-].*)?|nochange-real-'+str(pr)+')',observed.name) and observed.stat().st_mtime>=stamp:raise ValueError('new incident/checkpoint observation after continuation')
-    return hashlib.sha256(block.encode()).hexdigest(),checkpoint+allowance
+    ceiling=continuation_ceiling(state,pr,row,checkpoint,allowance)
+    return hashlib.sha256(block.encode()).hexdigest(),ceiling
 
 if __name__=='__main__':
     import sys

@@ -459,9 +459,12 @@ gate_failed() { # pr: pushed but the local gate still fails -> back to needs-fix
   # Lesson 196 (#1712, 998 lines: "pr-size: split required" sent it into fix rounds that cannot split a PR): a size failure is
   # never a fix-round problem. It goes straight to the split checkpoint (owner rule, lesson 132) with the size report as evidence.
   if grep -q '^### FAILED: pr-size' "$W/gate.log" 2>/dev/null; then
-    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:escalated > /dev/null
-    echo "$pr split-checkpoint pr-size: SPLIT (owner rule lesson 132; size gate, lesson 196) $S/evidence-$pr.md" > "$S/ESCALATE-$pr"; mirror_esc "$pr" 2>/dev/null
-    log "PR #$pr exceeds the PR size limit; escalated for a split (lesson 196)"; return
+    declare -F repair_checkpoint > /dev/null && repair_checkpoint "$pr" size "$S/evidence-$pr.md" || return 1
+    if [ "$REPAIR_CHECKPOINT_OUTCOME" != same-authorized-checkpoint ]; then
+      gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:escalated > /dev/null
+      log "PR #$pr exceeds the PR size limit; escalated for a split (lesson 196)"; return
+    fi
+    gh pr edit "$pr" -R "$R" --remove-label autopilot:escalated > /dev/null || return 1
   fi
   local evidence_head; evidence_head=$(git -C "$W/repo" rev-parse HEAD) || return 1
   python3 "${D:-${BASH_SOURCE[0]%/*}}/sup/primary_evidence.py" seal "$S/evidence-$pr.md" "$pr" "$evidence_head" "${W##*/}" || return 1

@@ -1,7 +1,5 @@
 """Environment credit cannot clear an owner stop or race a claimed round."""
-import os
 from pathlib import Path
-import subprocess
 import tempfile
 import unittest
 
@@ -12,21 +10,25 @@ class Credit(unittest.TestCase):
     def run_credit(self, stop=None, claim=False):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td); state = root / 'baloot-state'; state.mkdir()
-            (state / 'fixcount-7').write_text('5\n')
+            from sup.tests import repair_credit_fixture as fixture
             (state / 'evidence-7.md').write_text('original evidence\n')
+            attempts = fixture.seed(root)
             if stop:
                 (state / stop).write_text('7 nochange-owner\n' if stop.startswith('ESCALATE') else '2\n')
+                # The central stopped epoch is authoritative; each legacy stop
+                # remains as an immutable projection whose survival is checked.
+                fixture.transact(state, 7, 'stop')
+            proof, sha = fixture.credit_proof(root, attempts)
+            lease = fixture.claim(root) if claim else None
+            before = {p.name: p.read_bytes() for p in state.iterdir()
+                      if p.is_file() and p.name != '.claimlock.mutex'}
+            result = fixture.credit(root, proof, sha)
+            if stop:
+                self.assertIn('credit cannot release a stopped repair checkpoint', result.stderr)
             if claim:
-                (state / 'claimlock-7').mkdir()
-                (state / 'claimlock-7/holder').write_text(f'khalidWorks {os.getpid()}\n')
-            before = {p.name: p.read_bytes() for p in state.iterdir() if p.is_file()}
-            script = root / 'credit.sh'
-            from shutil import copyfile
-            (root/'sup').mkdir(exist_ok=True)
-            for helper in ('plan_owner.py','plan_records.py','plan_branches.py','owner-ledger-chain.py','owner_channel.py','pr_lifecycle.py','owner_continuation.py','continuation_record.py','resource-lifetime.sh','resource_lifetime.py','lease-publish.py','claim_identity.py','primary_evidence.py','publication_fence.py'):
-                copyfile(SUP.parent/'sup'/helper,root/'sup'/helper)
-            script.write_text((SUP / 'env-credit.sh').read_text().replace('/home/khalid/work/baloot-autopilot3', str(root)))
-            result = subprocess.run(['bash', str(script), '7', '2', 'environment repaired'], capture_output=True, text=True)
+                self.assertIn('maintenance claim unavailable', result.stderr)
+                self.assertEqual((state/'claimlock-7/generation').read_text().strip(), lease['generation'])
+                fixture.release(root, lease)
             after = {p.name: p.read_bytes() for p in state.iterdir() if p.is_file() and p.name != '.claimlock.mutex'}
             return result, before, after
 
@@ -46,7 +48,55 @@ class Credit(unittest.TestCase):
         result, _, after = self.run_credit()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(after['fixcount-7'], b'3\n')
-        self.assertIn(b'checks-infra', after['evidence-7.md'])
+        self.assertEqual(after['evidence-7.md'], b'original evidence\n')
+        import json
+        row = json.loads(after['pr-lifecycle-7.json'])
+        self.assertEqual(len(row['rounds']['credits'][0]['request']['attempts']), 2)
+        self.assertTrue(row['credit_regate'])
+
+    def test_known_failed_environment_round_credit_requires_fresh_actual_gate(self):
+        import hashlib
+        from unittest.mock import patch
+        from sup.tests import repair_credit_fixture as fixture
+        from primary_evidence import seal
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);state=root/'baloot-state';state.mkdir()
+            evidence=state/'evidence-7.md'
+            evidence.write_text('original failing gate transcript\n')
+            seal(evidence,7,'a'*40,'original-failed-gate')
+            primary=evidence.read_bytes();identity=Path(str(evidence)+'.identity.json').read_bytes()
+            attempts=fixture.seed(root,baseline=2,attempts=1,writer_code=7)
+            # A known failed writer is complete, rather than an uncertain
+            # timeout. The operator still binds the exact completed attempt.
+            row=fixture.load(state,7)
+            self.assertEqual(row['rounds']['attempts'][0]['completion']['status'],'completed')
+            proof,sha=fixture.credit_proof(root,attempts)
+            result=fixture.credit(root,proof,sha)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertEqual(evidence.read_bytes(),primary)
+            self.assertEqual(Path(str(evidence)+'.identity.json').read_bytes(),identity)
+            self.assertEqual((state/'fixcount-7').read_text(),'2\n')
+            lease=fixture.claim(root)
+            try:
+                with self.assertRaisesRegex(ValueError,'fresh bound gate'):
+                    fixture.rpc(state,lease,'round-reserve',head='a'*40,inputs_sha256='e'*64,guidance_sha256='-')
+                # Only the remote current-head observation is adapted. The
+                # primary producer seal and round-regated checks are actual.
+                with patch('primary_evidence.current_head',return_value='a'*40):
+                    with self.assertRaisesRegex(ValueError,'new gate producer run'):
+                        fixture.rpc(state,lease,'round-regated',head='a'*40,
+                            run='original-failed-gate',sha256=hashlib.sha256(primary).hexdigest())
+                    evidence.write_text('fresh successful gate transcript\n')
+                    seal(evidence,7,'a'*40,'fresh-successful-gate')
+                    receipt=fixture.rpc(state,lease,'round-regated',head='a'*40,
+                        run='fresh-successful-gate',sha256=hashlib.sha256(evidence.read_bytes()).hexdigest())
+                self.assertFalse(receipt['round_receipt']['regate_required'])
+                admitted=fixture.rpc(state,lease,'round-reserve',head='a'*40,
+                                     inputs_sha256='e'*64,guidance_sha256='-')
+                self.assertEqual(admitted['round_receipt']['count'],3)
+                self.assertTrue(admitted['round_receipt']['attempt'])
+            finally:
+                fixture.release(root,lease)
 
 
 if __name__ == '__main__':

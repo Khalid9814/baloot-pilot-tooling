@@ -25,10 +25,11 @@ def digest(raw):return hashlib.sha256(raw).hexdigest()
 def member(state,name,pr):
     allowed={f'evidence-{pr}.md',f'evidence-{pr}.md.identity.json',f'pending-squash-{pr}.json',
              f'pending-squash-{pr}.bundle',f'guidance-{pr}.md',f'repair-notes-{pr}.md',f'owner-continue-{pr}',
-             f'fixcount-{pr}',f'github-ci-only-{pr}','fix-round-limit',f'ESCALATE-{pr}'}
+             f'fixcount-{pr}',f'pr-lifecycle-{pr}.json',f'counter-projections/{pr}.json',f'github-ci-only-{pr}','fix-round-limit',f'ESCALATE-{pr}'}
     if name not in allowed and not re.fullmatch(r'guidance-used-'+re.escape(pr)+r'-[^/]+\.md',name):
         raise ValueError('invalid snapshot state path')
-    path=state/name
+    from state_generation import checked_member
+    path=checked_member(state,state/name,'claim snapshot destination')
     if path.is_symlink() or (path.exists() and not stat.S_ISREG(path.stat().st_mode)):
         raise ValueError('nonregular snapshot destination')
     return path
@@ -64,6 +65,7 @@ def reconcile_notes(old,incoming):
 
 def write_record(path,row):
     if row is None:path.unlink(missing_ok=True);return
+    path.parent.mkdir(parents=True,exist_ok=True)
     raw=decode(row);fd,tmp=tempfile.mkstemp(prefix='.claim-install-',dir=path.parent)
     try:
         with os.fdopen(fd,'wb') as stream:
@@ -102,7 +104,7 @@ def install(snapshot,state,pr):
         fcntl.flock(lock,fcntl.LOCK_EX)
         recover(state,pr,journal)
         obj=json.loads(Path(snapshot).read_bytes());records=obj['records']
-        if obj['pr']!=pr or digest(json.dumps(records,sort_keys=True).encode())!=obj['sha256']:
+        if set(obj)!={'pr','records','sha256'} or obj['pr']!=pr or digest(json.dumps(records,sort_keys=True).encode())!=obj['sha256']:
             raise ValueError('snapshot revision mismatch')
         evidence=f'evidence-{pr}.md'
         if not records.get(evidence) or not decode(records[evidence]).strip():raise ValueError('required evidence missing')
@@ -119,10 +121,14 @@ def install(snapshot,state,pr):
                     raise ValueError('newer local evidence not yet synchronized; reconcile first')
             if name==f'repair-notes-{pr}.md':row=reconcile_notes(old,row)
             before[name]=old;updates[name]=row
+        from repair_projection import claim_preflight,claim_preserve,installed
+        projection=claim_preflight(state,updates,before)
+        claim_preserve(state,projection,before)
         save(journal,dict(version=1,pr=pr,before=before),durable=True)
         try:
             for name,row in updates.items():write_record(member(state,name,pr),row)
             sync_dir(state)
+            installed(state,projection,set())
         except BaseException:
             recover(state,pr,journal)
             raise

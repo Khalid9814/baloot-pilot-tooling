@@ -179,9 +179,13 @@ def install_exact(state,manifest,pr,requested_revision,generation):
     check_exact_code(state,manifest,generation)
     if manifest['pr']!=str(pr) or manifest['requested_revision']!=requested_revision or pr_revision(manifest,pr)!=requested_revision:
         raise ValueError('invalid exact authority manifest for requested PR revision')
-    baseline=snapshot(state)
+    # This compiled operation is the worker's central-authority receiver. An
+    # inherited/default host label must neither classify it as a worker upload
+    # nor derive central counter authority from the worker's retained ledger.
+    # The central dispatcher never exposes this local installation operation.
+    baseline=snapshot(state,'sknana')
     incoming=dict(manifest,deleted=sorted(set(authority_files(baseline,pr))-set(manifest['files'])))
-    return install(state,incoming,baseline,exact_pr=pr)
+    return install(state,incoming,baseline,exact_pr=pr,worker_output=False)
 
 def publish(state,*args,**kwargs):
     from state_generation import state_root,checked_member

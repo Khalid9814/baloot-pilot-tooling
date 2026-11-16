@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from sup.tests.repair_round_fixture import shell_initialize
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'sup'))
@@ -37,13 +38,18 @@ class EvidenceCollection(unittest.TestCase):
             epoch=1, count=0, signature='', regate='', stopped=False, grant='')))
         self.prep = read_prep((ROOT / 'prep.sh'))
 
-    def shell(self, body='', mode='fail', checkout=None, retired=False):
+    def shell(self, body='', mode='fail', checkout=None, retired=False, *, claim_setup=''):
         # Only external gate execution and service/publication boundaries are
         # adapted. Preflight, accounting bypass, re-gate and gate producer are real.
         helpers = '\n'.join(function(self.prep, n) for n in (
             'nochange_job_evidence', 'primary_evidence_collection_failed',
             'primary_evidence_preflight', 'primary_evidence_regate',
             'nochange_regate', 'bail'))
+        # The real preflight now reads central accounting even for metadata.
+        # Supply its actual function closure and an explicit synthetic adopted
+        # claim; never invent a round-view response or reset a retained ledger.
+        helpers += '\n' + (ROOT / 'sup/prep/claims.sh').read_text()
+        helpers += '\n' + shell_initialize(1726)
         helpers += '\n' + function((ROOT / 'gate.sh').read_text(), 'gate_failed')
         start = self.prep.index('\nif [ -n "$fixpr" ]', self.prep.index('[ -n "$fixpr" ] && rb_combine'))
         end = self.prep.index('# light-gate-sync remains', start)
@@ -54,6 +60,7 @@ class EvidenceCollection(unittest.TestCase):
                       if 'then nochange_regate "$fixpr"; exit 0; fi' in line)
         script = '''set -uo pipefail
 S=$CASE/state; W=$CASE/run; D=$ROOT; R=fixture/repo; fixpr=1726; adopt=""
+export BALOOT_STATE="$S"
 _evidence_head=$HEAD; EVIDENCE_RETIRED=$RETIRED
 log() { echo "$*" >> "$S/events"; }
 mirror_esc() { echo mirrored >> "$S/events"; }
@@ -81,7 +88,7 @@ mark_prepared() {
   python3 "$D/sup/primary_evidence.py" verify "$S/evidence-$1.md" "$1" "$HEAD" || return 1
   echo prepared >> "$S/events"
 }
-''' + helpers + '\n' + preflight + '\n' + checkpoints + '\n' + body + '\n' + regate + '''
+''' + helpers + '\n' + claim_setup + '\n' + preflight + '\n' + checkpoints + '\n' + body + '\n' + regate + '''
 python3 "$D/sup/primary_evidence.py" verify "$S/evidence-$fixpr.md" "$fixpr" "$HEAD" || exit 1
 echo repair >> "$S/events"
 '''
@@ -89,10 +96,28 @@ echo repair >> "$S/events"
                    CHECKOUT=checkout or self.head, MODE=mode, RETIRED=str(int(retired)))
         env.pop('GIT_DIR', None)
         env.pop('GIT_WORK_TREE', None)
+        prior=json.loads((self.state/'pr-lifecycle-1726.json').read_text())
+        ledger=prior.get('rounds')
+        baseline=ledger['baseline'] if ledger is not None else int((self.state/'fixcount-1726').read_text())
         result = subprocess.run(['bash', '-c', script], env=env,
                                 capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.last_shell_stderr=result.stderr
+        current=json.loads((self.state/'pr-lifecycle-1726.json').read_text())['rounds']
+        self.assertEqual(current['baseline'],baseline)
+        self.assertEqual(current['attempts'],[])
+        self.assertEqual(current['credits'],[])
+        if ledger is not None:self.assertEqual(current,ledger)
         return (self.state / 'events').read_text()
+
+    def test_missing_protocol_stops_before_collection_without_charging_or_reset(self):
+        events=self.shell(claim_setup='rm "$S/claimlock-1726/repair-protocol.json"')
+        self.assertIn('protocol upgrade required',self.last_shell_stderr)
+        self.assertNotIn('\ngate\n',events)
+        self.assertNotIn('\nrepair\n',events)
+        self.assertFalse((self.state/'primary-evidence-collection-1726.json').exists())
+        self.assertEqual((self.state/'fixcount-1726').read_text(),'10\n')
+        self.assertEqual((self.state/'guidance-1726.md').read_text(),'standing guidance\n')
 
     def record(self):
         return json.loads((self.state / 'primary-evidence-collection-1726.json').read_text())
@@ -109,6 +134,9 @@ echo repair >> "$S/events"
         self.assertFalse(list(self.state.glob('guidance-used-*')))
 
     def test_stale_head_collects_then_next_tick_accepts_fresh_evidence(self):
+        # This is evidence routing with unused allowance, established before
+        # the first adoption. The later projection write cannot reset a ledger.
+        (self.state / 'fixcount-1726').write_text('0\n')
         seal(self.ev, 1726, 'b' * 40, 'old-run')
         self.shell()
         (self.state / 'fixcount-1726').write_text('0\n')

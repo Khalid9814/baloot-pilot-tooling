@@ -42,6 +42,7 @@ class Requests(unittest.TestCase):
         self.assertEqual(json.loads(marker.read_text())['status'], 'sent')
 
     def test_current_lifecycle_incident_is_used_and_new_epoch_reasks(self):
+        # Historical test identity retained: epoch-only metadata no longer reasks.
         self.row['incident_sha256'] = 'a'*64
         save(self.state/'pr-lifecycle-1726.json', self.row)
         with patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0)) as run:
@@ -49,7 +50,7 @@ class Requests(unittest.TestCase):
             self.row['epoch'] = 1
             save(self.state/'pr-lifecycle-1726.json', self.row)
             continuation.ask_stopped(self.state, 1726)
-        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_count, 1)
         self.assertTrue(run.call_args.args[0][3].endswith(' incident sha256='+'a'*64+'?'))
 
     def test_delivery_failure_marker_refuses_automatic_replay(self):
@@ -79,7 +80,8 @@ class Requests(unittest.TestCase):
             from sup.tests.test_polish3_b1_prep import function as shell_function
             body = shell_function(function)
             self.assertIn('lifecycle ask-continue "$pr"', body)
-            self.assertLess(body.index('> "$S/ESCALATE-$pr"'), body.index('lifecycle ask-continue'))
+            checkpoint_hook='repair_checkpoint_project "$pr"' if function=='nochange_record_round' else 'repair_checkpoint "$pr"'
+            self.assertLess(body.index(checkpoint_hook), body.index('lifecycle ask-continue'))
         self.assertIn("owner_continuation.py' '$KW_S' '$pr'", text)
 
 

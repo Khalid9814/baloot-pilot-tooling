@@ -13,4 +13,4 @@ awk -v since="$since" '
   /gave no verdict; repeating/ { match($0,/PR #[0-9]+/); pr=substr($0,RSTART+4,RLENGTH-4); fb[cur[pr]]++ }
   END { printf "%-14s %8s %8s %8s %10s\n","model","APPROVE","BLOCK","no-run","fallbacks"; for (k in a) seen[k]=1; for (k in b) seen[k]=1; for (k in e) seen[k]=1; for (k in fb) seen[k]=1; for (k in seen) printf "%-14s %8d %8d %8d %10d\n",k,a[k],b[k],e[k],fb[k] }
 ' /home/khalid/work/baloot-autopilot3/baloot-log.txt
-echo "(fix rounds per PR: see baloot-state/fixcount-N; CI failures: grep 'sent back for fixing (checks)' baloot-log.txt)"
+echo "(repair accounting: see baloot-state/pr-lifecycle-N.json; fixcount-N is a compatibility projection; CI failures: grep 'sent back for fixing (checks)' baloot-log.txt)"

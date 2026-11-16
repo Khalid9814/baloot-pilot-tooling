@@ -12,7 +12,7 @@ class SyncStateMethods:
                 (state/'pr-lifecycle-1726.json').write_text('old epoch')
                 (state/'nochange-count-1726').write_text('3\n')
                 (state/'evidence-1726.md').write_text('worker evidence')
-                before = self._test_api.snapshot(state)
+                before = self._test_api.snapshot(state,'sknana')
                 incoming = self._test_api.record({'pr-lifecycle-1726.json': b'continued epoch',
                                    'nochange-count-1726': b'0\n',
                                    'evidence-1726.md': b'central evidence'})
@@ -28,12 +28,12 @@ class SyncStateMethods:
             with self.subTest(name=name), self._test_api.tempfile.TemporaryDirectory() as d:
                 state = self._test_api.Path(d); (state/'claimlock-1726').mkdir()
                 path = state/name; path.write_bytes(b'old')
-                before = self._test_api.snapshot(state)
+                before = self._test_api.snapshot(state,'sknana')
                 path.write_bytes(b'concurrent central replica')
                 with self.assertRaisesRegex(ValueError, 'destination revision changed during transfer: '+name):
                     self._test_api.install(state, self._test_api.record({name: b'new'}), before, exact_pr=1726)
                 self.assertEqual(path.read_bytes(), b'concurrent central replica')
-                before = self._test_api.snapshot(state)
+                before = self._test_api.snapshot(state,'sknana')
                 self._test_api.install(state, dict(self._test_api.record({}), deleted=[name]), before, exact_pr=1726)
                 self.assertFalse(path.exists())
                 self.assertTrue((state/'claimlock-1726').is_dir())
@@ -129,11 +129,28 @@ class SyncStateMethods:
     def test_two_way_evidence_conflicts_preserve_both(self):
         # Every ambiguous two-way record fails closed per PR, while unrelated
         # state continues through the same exchange.
-        for name in ('last-block-7', 'fixcount-7'):
+        for name in ('last-block-7',):
             local, central = self._test_api.record({name: b'worker'}), self._test_api.record({name: b'central'})
             self.assertIn(name, self._test_api.exchange(local, central)['pull']['record_conflicts'])
             previous = {name: central['files'][name]['sha256']}
             self.assertEqual(self._test_api.exchange(local, central, previous)['push']['files'], local['files'])
+        # Repair charges are central authority, including on first exchange and
+        # when the worker claims a formerly matching baseline; never two-way.
+        # This is a reviewed central account, not authority inferred from a bare
+        # scalar. Its adoption covers the exact private worker's losing bytes.
+        from sup.tests.test_repair_counter_projection import adopted
+        with self._test_api.tempfile.TemporaryDirectory() as d:
+            root=self._test_api.Path(d); worker=root/'worker'; central=root/'central'
+            worker.mkdir(); central.mkdir()
+            (worker/'fixcount-7').write_bytes(b'0'); (central/'fixcount-7').write_bytes(b'5')
+            adopted(central,baseline=5,worker=worker)
+            local=self._test_api.snapshot(worker,'sknana')
+            central=self._test_api.snapshot(central,'khalidWorks')
+        for previous in (None, {'fixcount-7': central['files']['fixcount-7']['sha256']}):
+            repair = self._test_api.exchange(local, central, previous)
+            self.assertEqual(repair['pull']['files'], central['files'])
+            self.assertNotIn('fixcount-7', repair['push']['files'])
+            self.assertNotIn('fixcount-7', repair['pull']['record_conflicts'])
         local, central = self._test_api.record({'evidence-7.md': b'worker'}), self._test_api.record({'evidence-7.md': b'central'})
         result = self._test_api.exchange(local, central)
         self.assertIsNone(result['pull']['evidence_conflicts']['7']['winner'])
@@ -166,7 +183,7 @@ class SyncStateMethods:
             before = self._test_api.snapshot(state); inode = p.stat().st_ino
             with self._test_api.patch('state_generation.tempfile.mkstemp', wraps=__import__('tempfile').mkstemp) as stage, \
                     self._test_api.patch('state_generation.snapshot', wraps=self._test_api.snapshot) as scan:
-                self._test_api.install(state, before, before)
+                self._test_api.install(state, dict(version=1,files=before['files']), before)
             self.assertFalse(any(k.get('prefix') == '.state-stage-' for _, k in stage.call_args_list))
             self.assertEqual(scan.call_count, 1)
             self.assertEqual(p.stat().st_ino, inode)

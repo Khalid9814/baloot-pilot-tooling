@@ -187,16 +187,24 @@ def run_ancestor_identities(runs):
         path=parent
 
 
-def directory_fd_exposes_runs(fd_path,target,runs,ancestors):
-    """Reject both RUNS descendants and ancestor directory descriptors."""
+def directory_fd_exposes_runs(fd_path,target,runs,ancestors,confined_root=None):
+    """Reject RUNS descendants, ancestors and unconfined directory descriptors."""
     if under(target,str(runs)):return True
     info=os.stat(fd_path)
-    return directory_identity_exposes_runs(info,runs,ancestors)
+    return directory_identity_exposes_runs(info,runs,ancestors,target,confined_root)
 
 
-def directory_identity_exposes_runs(info,runs,ancestors):
-    """A cwd or retained descriptor can traverse RUNS from any ancestor."""
-    return stat.S_ISDIR(info.st_mode) and (info.st_dev,info.st_ino) in ancestors
+def directory_identity_exposes_runs(info,runs,ancestors,path=None,confined_root=None):
+    """A cwd or retained descriptor can traverse RUNS from any ancestor.
+
+    With confined_root (a chrooted process's host root), any directory outside
+    that root can also reach RUNS through '..' from a sibling, so it withholds
+    the waiver unless its host path is proven to lie inside the root.
+    """
+    if not stat.S_ISDIR(info.st_mode):return False
+    if (info.st_dev,info.st_ino) in ancestors:return True
+    if confined_root is None:return False
+    return not (isinstance(path,str) and os.path.isabs(path) and under(path,confined_root))
 
 
 def proven_foreign_unreachable(pid,runs):
@@ -213,9 +221,10 @@ def proven_foreign_unreachable(pid,runs):
         capabilities=int(capline.split()[1],16)
         if capabilities:return False  # Any capability can alter the inspected namespace/root.
         ancestors=run_ancestor_identities(runs)
+        confined_root=os.path.realpath(proc/'root')
         try:
             cwd=os.stat(proc/'cwd');host_runs=os.stat(runs)
-            if directory_identity_exposes_runs(cwd,runs,ancestors):return False
+            if directory_identity_exposes_runs(cwd,runs,ancestors,os.readlink(proc/'cwd'),confined_root):return False
             def unreadable(error):raise error
             for root,dirs,_ in os.walk(runs,followlinks=False,onerror=unreadable):
                 stat=os.stat(root,follow_symlinks=False)
@@ -243,7 +252,7 @@ def proven_foreign_unreachable(pid,runs):
             except FileNotFoundError:continue
             except OSError:return False
             try:
-                if directory_fd_exposes_runs(fd_path,target,runs,ancestors):return False
+                if directory_fd_exposes_runs(fd_path,target,runs,ancestors,confined_root):return False
             except FileNotFoundError:continue
             except OSError:return False
         return True

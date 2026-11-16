@@ -107,6 +107,19 @@ class Disk(Base):
         self.assertTrue(reap.directory_identity_exposes_runs(os.stat(runs.parent.parent),runs,ancestors))
         self.assertFalse(reap.directory_identity_exposes_runs(os.stat(unrelated),runs,ancestors))
 
+    def test_unconfined_sibling_directory_blocks_foreign_waiver(self):
+        host=Path(self.d)/'siblingfs';runs=host/'baloot-runs';runs.mkdir(parents=True)
+        jail=Path(self.d)/'jail';inside=jail/'work';inside.mkdir(parents=True)
+        sibling=Path(self.d)/'sibling';sibling.mkdir()
+        ancestors=reap.run_ancestor_identities(runs);root=os.path.realpath(jail)
+        # A sibling outside the chroot can reach RUNS through '..'.
+        self.assertTrue(reap.directory_fd_exposes_runs(sibling,str(sibling),runs,ancestors,root))
+        self.assertTrue(reap.directory_identity_exposes_runs(os.stat(sibling),runs,ancestors,str(sibling),root))
+        self.assertTrue(reap.directory_identity_exposes_runs(os.stat(sibling),runs,ancestors,'socket:[1]',root))
+        # A directory proven inside the process root keeps the waiver possible.
+        self.assertFalse(reap.directory_fd_exposes_runs(inside,os.path.realpath(inside),runs,ancestors,root))
+        self.assertFalse(reap.directory_identity_exposes_runs(os.stat(inside),runs,ancestors,os.path.realpath(inside),root))
+
     def test_foreign_run_waiver_does_not_authorize_temporary_sweep(self):
         import resource_lifetime
         root=os.path.join(self.d,'tmp');os.mkdir(root)

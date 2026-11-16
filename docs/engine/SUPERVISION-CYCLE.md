@@ -1,0 +1,53 @@
+# Supervision cycle for the tooling pilot (baloot-pilot-tooling)
+
+Adapted from the Aqar supervisor's working method (2026-11-16). The supervisor is
+the Suknana supervisor session; merges are delegated to it by the owner under the
+gate below.
+
+## Every ~20 minutes (self-rescheduling check-in, hourly safety net)
+
+In this order:
+
+1. Pilot health on Suknana (`UbuntuSSD`): `systemctl --user` state of
+   `tooling-pilot.timer`/`.service`, last lines of
+   `~/work/tooling-pilot/pilot-log.txt`, free memory, `STOP` present?
+2. Logins still valid: `gh auth status`, `codex login status`.
+3. Issues: `pilot:failed` (diagnose, fix the issue text or the slot, re-label
+   `pilot:ready`), `pilot:working` older than the Codex timeout (stuck run).
+4. Pilot draft PRs: review the diff yourself; if sound, mark Ready, wait for the
+   automatic Codex review, then add `pilot-qualification` once.
+5. Open PRs with review findings on the current head: fix small ones directly;
+   larger ones become a new `pilot:ready` issue or a direction comment.
+6. Green PRs: merge (gate below), then check main stayed green.
+7. Queue: keep 1-3 `pilot:ready` issues, small and independent, highest value
+   first.
+8. One line per action in `COORDINATION_LOG.md` when it matters.
+
+## Merge gate (all required, checked immediately before merging)
+
+- Codex review on the exact head with no unresolved findings.
+- `pilot-qualification` succeeded on that same head.
+- PR is not draft, has no conflicts, base is current enough to merge cleanly.
+- Merge with the expected head SHA. One PR at a time; re-check the next PR after
+  main moves.
+
+P2 findings: fix if real and small. After three rounds on the same thread, record
+a non-blocking follow-up issue instead of another round. P1 findings always block.
+
+## Escalation
+
+A run that fails twice for the same reason is classified (protected path, diff
+too large, syntax, size guard, tests, Codex timeout) and fixed at the root: the
+issue text, the prompt in `sup/engine/tooling-pilot.sh`, or the gate. Changes to
+the merge gate or safety checks need an independent review before they land.
+
+## Always the owner's decision
+
+Closing a PR, production deploys, permissions, secrets, product priorities,
+anything the owner restricted explicitly, and any disagreement between sessions.
+
+## Lessons carried over
+
+- Read the existing rules and code before proposing a mechanism; it may exist.
+- Verify every number against the source before stating it.
+- A change to a safety gate is reverted if two independent reviews call it wrong.

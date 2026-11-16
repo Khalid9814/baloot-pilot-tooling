@@ -203,9 +203,11 @@ def publish(pr,value,comments,p=None):
                 attempt.update(phase='observed',comment_id=source.get('id'),observed_at=time.time())
                 save(attempt_path,attempt)
             except APIError as error:
-                attempt['phase']='uncertain' if error.status>=500 else 'rejected'
+                # 429: GitHub definitely did not create the comment, so a later
+                # invocation may POST again; only other 4xx are permanent.
+                attempt['phase']='uncertain' if error.status>=500 else 'deferred' if error.status==429 else 'rejected'
                 attempt.update(last_error=str(error)[:300],updated_at=time.time());save(attempt_path,attempt)
-                if attempt['phase']=='rejected':raise
+                if attempt['phase'] in ('rejected','deferred'):raise
                 for retry in range(3):
                     latest=comments_for(pr)
                     found=[c for c in latest if c.get('body')==raw]

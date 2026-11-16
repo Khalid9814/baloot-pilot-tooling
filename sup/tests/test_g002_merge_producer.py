@@ -248,6 +248,21 @@ class MergeRecordDelivery(unittest.TestCase):
             writer.publish(7,self.value,[],self.provider)
         self.assertEqual(posts,1)
 
+    def test_rate_limited_post_is_retried_by_a_later_invocation(self):
+        posts=0
+        def api(path,method='GET',value=None,headers=None):
+            nonlocal posts
+            if method=='POST':
+                posts+=1
+                if posts==1:raise writer.APIError(429,'secondary rate limit')
+                return dict(self.comment,body=value['body'])
+            return []
+        with patch.object(writer,'api',side_effect=api),self.assertRaises(writer.APIError):
+            writer.publish(7,self.value,[],self.provider)
+        with patch.object(writer,'api',side_effect=api):
+            writer.publish(7,self.value,[],self.provider)
+        self.assertEqual(posts,2)
+
     def test_same_head_refresh_starts_new_generation_after_observation(self):
         comments=[];posts=0
         def api(path,method='GET',value=None,headers=None):

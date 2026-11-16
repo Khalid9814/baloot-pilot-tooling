@@ -18,7 +18,9 @@ if __name__ == '__main__':
         _ap3_fence(__file__)
 import json, re, subprocess, sys, time, pathlib
 
-R = "Khalid9814/baloot-platform"
+from sup.engine.pilot_profile import load
+
+R = load()['PILOT_PRODUCT_REPO']
 ISSUE = 1476
 COMMENTS = [6161878715, 6161879250, 6161879671, 6161880063, 6161880479]
 BASE = pathlib.Path("/home/khalid/work/baloot-autopilot3/runs/i1476")

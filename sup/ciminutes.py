@@ -9,8 +9,12 @@ if __name__ == '__main__':
 import json, subprocess, math, collections
 from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
-R = "Khalid9814/baloot-platform"
 import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from sup.engine.pilot_profile import load
+
+R = load()['PILOT_PRODUCT_REPO']
 START = datetime.strptime(sys.argv[1], "%Y-%m-%dT%H:%M:%SZ") if len(sys.argv) > 1 else datetime(2026, 11, 3, 21, 0, 0)
 END = datetime.utcnow()
 F = "%Y-%m-%dT%H:%M:%SZ"

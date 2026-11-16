@@ -41,24 +41,42 @@ if mode in ('model','owner-race'):
 with tasks.publish_task() as task:
  directory=runner.run(task)
  value=json.loads((directory/'receipt.json').read_bytes())
- refused=False
+ refused=False;refusals={}
  if value['status']=='completed' and mode.startswith('receipt-'):
   from health_parts.merge_rollout_contract import encoded
-  if mode=='receipt-tamper':(directory/'execution.json').write_bytes(b'{}')
-  elif mode=='receipt-delete':(directory/'transport.jsonl').unlink()
-  elif mode=='receipt-omit':
-   value['artifacts'].pop('execution.json');(directory/'receipt.json').write_bytes(encoded(value))
-  elif mode=='receipt-digest':
-   value['artifacts']['transport.jsonl']='x'*64;(directory/'receipt.json').write_bytes(encoded(value))
-  try:receipts.read_observation(task,directory.name)
-  except (ValueError,OSError):refused=True
-  assert refused,'actual receipt reader accepted missing/unbound/tampered evidence'
+  modes=('receipt-delete','receipt-omit','receipt-digest','receipt-tamper') if mode=='receipt-negatives' else (mode,)
+  original={name:(directory/name).read_bytes() for name in ('receipt.json','execution.json','transport.jsonl')}
+  permissions={name:(directory/name).stat().st_mode & 0o777 for name in original}
+  def restore():
+   for name,raw in original.items():
+    (directory/name).write_bytes(raw);(directory/name).chmod(permissions[name])
+  for case in modes:
+   # Restore only this genuine completed probe's exact bytes. Each mutation
+   # independently reaches the real reader; no verifier result is substituted.
+   restore()
+   changed=json.loads(original['receipt.json'])
+   if case=='receipt-tamper':(directory/'execution.json').write_bytes(b'{}')
+   elif case=='receipt-delete':(directory/'transport.jsonl').unlink()
+   elif case=='receipt-omit':
+    changed['artifacts'].pop('execution.json');(directory/'receipt.json').write_bytes(encoded(changed))
+   elif case=='receipt-digest':
+    changed['artifacts']['transport.jsonl']='x'*64;(directory/'receipt.json').write_bytes(encoded(changed))
+   else:raise ValueError('unknown receipt negative fixture')
+   refused=False
+   try:receipts.read_observation(task,directory.name)
+   except (ValueError,OSError):refused=True
+   assert refused,'actual receipt reader accepted missing/unbound/tampered evidence'
+   refusals[case]=refused
+  restore()
+  observed=receipts.read_observation(task,directory.name)
+  assert observed['observation']['status']=='completed'
+  assert not observed['activation_authorized']
  elif value['status']=='completed':
   observed=receipts.read_observation(task,directory.name)
   assert observed['activation_authorized'] is False
   assert observed['current_completion_authority_verified'] is False
   assert observed['observation']['status']=='completed'
- print(json.dumps(dict(directory=str(directory),status=value['status'],receipt_refused=refused)))
+ print(json.dumps(dict(directory=str(directory),status=value['status'],receipt_refused=refused,receipt_refusals=refusals)))
 '''
 
 
@@ -102,8 +120,8 @@ class BoundProbe(unittest.TestCase):
 
     def invoke(self,mode='good'):
         before=(self.root/'data.json').read_bytes()
-        result=subprocess.run([sys.executable,'-B',str(self.generation/'baloot-autopilot3/sup/probe_fixture_entry.py'),mode],
-            env=self.env,capture_output=True,text=True,timeout=330)
+        result=subprocess.run([sys.executable,'-B',str(self.generation/'baloot-autopilot3/sup/probe_fixture_entry.py'),
+            mode,*getattr(self,'fixture_args',())],env=self.env,capture_output=True,text=True,timeout=330)
         diagnostics=failure_diagnostics(self.state)
         if result.returncode or any(row.get('execution_status')=='refused' or
                 'failure.json' in row or 'worker-failure.json' in row for row in diagnostics):
@@ -168,10 +186,12 @@ class BoundProbe(unittest.TestCase):
         self.assertTrue((directory/'worker-failure.json').exists())
 
     def test_actual_reader_refuses_deleted_omitted_invalid_digest_and_tampered_required_artifacts(self):
-        # Every case first reaches the real completed producer/Completion path.
+        # One actual completed producer/Completion supplies all four independent
+        # mutations. Restore exact genuine evidence, never a cached verdict.
+        observed,_=self.invoke('receipt-negatives')
         for mode in ('receipt-delete','receipt-omit','receipt-digest','receipt-tamper'):
             with self.subTest(mode=mode):
-                value,_=self.invoke(mode)
+                value=dict(observed,receipt_refused=observed['receipt_refusals'][mode])
                 self.assertEqual(value['status'],'completed')
                 self.assertTrue(value['receipt_refused'])
 

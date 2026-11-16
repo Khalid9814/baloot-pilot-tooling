@@ -58,7 +58,7 @@ def environment(directory,supplied):
 def install(directory,source):
     """Source is already copied and bound to the attested generation inventory."""
     directory=Path(directory);binary=directory/'bin';binary.mkdir(mode=0o700)
-    shim=binary/'gh';entry=Path(source)/'health_parts/merge_probe_transport.py'
+    shim=binary/'gh';entry=Path(source)/'health_parts/merge_probe_client.py'
     import shlex
     shim.write_text('#!/bin/sh\nexec '+shlex.join([sys.executable,'-B',str(entry),str(directory)])+' "$@"\n');shim.chmod(0o700)
     return binary

@@ -29,8 +29,8 @@ PYCREATEINPUT
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
     local remote="BALOOT2_SHADOW=0 python3 '${KW_S%/baloot-state}/sup/pr_lifecycle.py' '$operation' '$KW_S'"
     [ -z "$existing_pr" ] || remote+=" '$existing_pr'"
-    $KW_SSH "$remote" < "$request"; rc=$?
-  else python3 "$D/sup/pr_lifecycle.py" "$operation" "$S" "${existing_args[@]}" < "$request"; rc=$?; fi
+    task_effect "" create $KW_SSH "$remote" < "$request"; rc=$?
+  else task_effect "" create python3 "$D/sup/pr_lifecycle.py" "$operation" "$S" "${existing_args[@]}" < "$request"; rc=$?; fi
   rm -f "$request" "$request.lease"
   return "$rc"
 }
@@ -185,7 +185,7 @@ fi
 _initial_stage=author-selfcheck
 [ -z "${PLAN_NEXT:-}" ] || python3 "$D/sup/ensure-plan-token.py" "$PLAN_NEXT" .autopilot/pr-title.txt .autopilot/pr-body.md || { log "admitted plan token mismatch; PR not opened"; return 0; }
 author_selfcheck "" || return 0
-[ -z "${PLAN_NEXT:-}" ] || python3 "$D/sup/ensure-plan-token.py" --agreement-dispatch prepare-body "$S" "$PLAN_NEXT" .autopilot/task-packet.md .autopilot/pr-body.md || { log "plan admission provenance refused; PR not opened"; return 1; }
+[ -z "${PLAN_NEXT:-}" ] || task_effect "" admission python3 "$D/sup/ensure-plan-token.py" --agreement-dispatch prepare-body "$S" "$PLAN_NEXT" .autopilot/task-packet.md .autopilot/pr-body.md || { log "plan admission provenance refused; PR not opened"; return 1; }
 # The final body check may repair code. Publish and verify that final HEAD too.
 gpush -q -u origin HEAD || return 0
 _initial_stage=PR-create
@@ -239,23 +239,23 @@ if [ -n "${PLAN_NEXT:-}" ]; then
   # Re-read the remote identity at the binding boundary. The durable receipt
   # comes from supervisor state, never from worker-editable handoff JSON.
   gh pr view "$url" -R "$R" --json number,headRefOid,headRefName,baseRefName,state,body > "$W/plan-pr-binding.json" || return 1
-  _plan_body=$(python3 "$D/sup/ensure-plan-token.py" --agreement-dispatch prepare-recovery "$S" "$PLAN_NEXT" .autopilot/task-packet.md "$W/plan-pr-binding.json" \
+  _plan_body=$(task_effect "" admission python3 "$D/sup/ensure-plan-token.py" --agreement-dispatch prepare-recovery "$S" "$PLAN_NEXT" .autopilot/task-packet.md "$W/plan-pr-binding.json" \
     "$(git rev-parse HEAD)" "$(git branch --show-current)" "$TASK_BASE_BRANCH" "${url##*/}" "$W/plan-pr-recovery-body.md") || return 1
   if [ "$_plan_body" = repair ]; then
     # Preserve the remote author's prose, not the local regenerated draft.
     # Refuse an observed concurrent edit before writing the missing own block.
     gh pr view "$url" -R "$R" --json number,headRefOid,headRefName,baseRefName,state,body > "$W/plan-pr-binding-fresh.json" || return 1
     cmp -s "$W/plan-pr-binding.json" "$W/plan-pr-binding-fresh.json" || { log "remote PR changed before provenance repair; retained for retry"; return 1; }
-    gh pr edit "$url" -R "$R" --body-file "$W/plan-pr-recovery-body.md" || return 1
+    lease_publish gh pr edit "$url" -R "$R" --body-file "$W/plan-pr-recovery-body.md" || return 1
     gh pr view "$url" -R "$R" --json number,headRefOid,headRefName,baseRefName,state,body > "$W/plan-pr-binding.json" || return 1
   elif [ "$_plan_body" != current ]; then
     log "unknown provenance recovery state"; return 1
   fi
-  python3 "$D/sup/ensure-plan-token.py" --agreement-dispatch bind "$S" "$PLAN_NEXT" .autopilot/task-packet.md "$W/plan-pr-binding.json" \
+  task_effect "" admission python3 "$D/sup/ensure-plan-token.py" --agreement-dispatch bind "$S" "$PLAN_NEXT" .autopilot/task-packet.md "$W/plan-pr-binding.json" \
     "$(git rev-parse HEAD)" "$(git branch --show-current)" "$TASK_BASE_BRANCH" "${url##*/}" || { log "agreement admission binding failed; retained for recovery"; return 1; }
 fi
-newpr=${url##*/}; task_release || return 1; echo $$ > "$S/working-$newpr"
-[ -z "${PLAN_NEXT:-}" ] || python3 "$D/sup/plan-bind-locks.py" "$PLAN_NEXT" "$newpr" || { log "lock binding failed for #$newpr; supervisor intervention required"; return 0; }
+newpr=${url##*/}; task_release || return 1; task_working "$newpr" || return 1
+[ -z "${PLAN_NEXT:-}" ] || task_bind_locks "$PLAN_NEXT" "$newpr" || { log "lock binding failed for #$newpr; supervisor intervention required"; return 0; }
 if [ -n "${LA_SHA:-}" ]; then  # lesson 209: map the PR to its admission record (fix rounds) and publish the record with the ordering proof
   _initial_stage=admission-publication
   printf '%s\n' "$LA_TC" > "$W/libadmit-pr" && la_put "$W/libadmit-pr" "by-pr/$newpr" || {

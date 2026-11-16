@@ -43,6 +43,11 @@ except Exception as error:
 PREP_SNAPSHOT
 ) || exit 1
 if [ "$_prep_entry" != "$_prep_root/prep.sh" ]; then
+  # Preserve the independently pinned ORIGINAL directory, not the partial
+  # private shell snapshot opened after reexec. The observer treats this
+  # descriptor number only as a locator and rechecks kernel/source identity.
+  TASK_PRODUCER_SOURCE_FD=$PREP_SNAPSHOT_FD
+  export TASK_PRODUCER_SOURCE_FD
   BALOOT_SNAPSHOT="$_prep_root/prep.sh" exec bash "$_prep_root/prep.sh" "$@"
   echo 'snapshot exec failed; refusing live execution' >&2; exit 1
 fi
@@ -70,6 +75,7 @@ source "$PREP_SOURCE_ROOT/sup/patch-id.sh"
 . "$PREP_SOURCE_ROOT/sup/prep/publication.sh"
 . "$PREP_SOURCE_ROOT/sup/prep/wake-supervisor.sh"
 . "$PREP_SOURCE_ROOT/sup/prep/claims.sh"
+. "$PREP_SOURCE_ROOT/sup/prep/task-projections.sh"
 owner_grant() { # Central claim-held owner action: operation, PR, exact head/checkpoint, allowance cap (scope uses empty bindings).
   local -a runner=(python3 -)
   local state=$S

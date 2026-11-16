@@ -1,4 +1,4 @@
-trap '_repair_exit=$?; capture_existing_exit; repair_round_complete "$_repair_exit"; [ -z "${TASK_START_HEAD:-}" ] || [ -n "${newpr:-}${INITIAL_JOB:-}" ] || task_incident task-exited-without-pr "$TASK_START_HEAD"; task_release; pg_stop; rm -f "$S/claims/slot$SLOT" ${fixpr:+"$S/working-$fixpr"} ${adopt:+"$S/working-$adopt"} ${newpr:+"$S/working-$newpr"}; release_pr "${fixpr:-}"; release_pr "${adopt:-}"; release_pr "${_initial_disposition_pr:-}"' EXIT
+trap '_repair_exit=$?; capture_existing_exit; repair_round_complete "$_repair_exit"; [ -z "${TASK_START_HEAD:-}" ] || [ -n "${newpr:-}${INITIAL_JOB:-}" ] || task_incident task-exited-without-pr "$TASK_START_HEAD"; task_release; pg_stop; task_projection_exit; release_pr "${fixpr:-}"; release_pr "${adopt:-}"; release_pr "${_initial_disposition_pr:-}"' EXIT
 # Highest priority: PRs sent back from the merge slot (failed checks/review/conflicts), unless escalated.
 fixpr=""; adopt=""; WRITER_RECOVERY=""; _infra_only=""; SELFTRIAGE=""
 # it only takes the supervisor priority queue (or chooses a roadmap item) and opens NEW PRs. Other slots fix.
@@ -33,7 +33,7 @@ for st in json.load(open("/home/khalid/work/codex-tasks/devtools/overlap-stacks.
       done
     done | sort -u); do
   gh pr view "$_hp" -R "$R" --json labels --jq '[.labels[].name] | index("autopilot:first") != null' 2>/dev/null | grep -q true \
-    || { gh pr edit "$_hp" -R "$R" --add-label autopilot:first > /dev/null 2>&1 && log "PR #$_hp heads a dependent stack: labelled autopilot:first"; }
+    || { task_pr_publish "$_hp" gh pr edit "$_hp" -R "$R" --add-label autopilot:first > /dev/null 2>&1 && log "PR #$_hp heads a dependent stack: labelled autopilot:first"; }
 done
 # Owner 2026-11-04 06:20Z: PRs labelled autopilot:first are fixed before other needs-fix PRs (CI cost plan).
 # Lesson 36 (fair order): autopilot:first first, then the longest-waiting PR (oldest central last-claim stamp); see sup/fair-order.sh.
@@ -118,7 +118,7 @@ RECOVERY_LABELS
     break; fi
   log "PR #$cand is claimed by another slot/host; trying the next"
 done
-[ -n "$fixpr" ] && { echo $$ > "$S/working-$fixpr"; gh pr edit "$fixpr" -R "$R" --add-label autopilot:preparing > /dev/null; }
+[ -n "$fixpr" ] && { task_working "$fixpr" || exit 1; task_pr_publish "$fixpr" gh pr edit "$fixpr" -R "$R" --add-label autopilot:preparing > /dev/null; }
 # Lesson 204: a pending review batch becomes ONE evidence file (pre-review, Luna, cloud auto-review, Codex bot threads) for this round.
 [ -n "$fixpr" ] && rb_combine "$fixpr"
 if [ -n "$fixpr" ] && [ -z "${WRITER_RECOVERY:-}" ] && [ ! -s "$S/pending-squash-$fixpr.json" ] && ! resource_evidence_leases "$S/evidence-$fixpr.md" "$D/baloot-runs"; then
@@ -175,7 +175,7 @@ if [ -n "$fixpr" ] && [ -z "${WRITER_RECOVERY:-}" ] && [ "${EVIDENCE_RETIRED:-0}
     [ "$_ceiling" -le "$_lim" ] || _continued=1
   fi
   if [ -z "$_infra_only" ] && [ "$cnt" -ge "$_ceiling" ]; then  # infrastructure-only execution consumes no writer allowance
-    gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+    task_pr_publish "$fixpr" gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
     repair_checkpoint "$fixpr" round-limit "$S/evidence-$fixpr.md" || exit 1
     log "PR #$fixpr: $cnt fix rounds (limit $_lim); SPLIT CHECKPOINT (lessons 115/132), paused until the supervisor splits it"
     wake_sup "ckpt-$fixpr" "PR #$fixpr reached $cnt fix rounds (limit $_lim): SPLIT it now (owner rule, lesson 132; no question needed): split-$fixpr.md + slice packets, close as superseded. Evidence: baloot-state/evidence-$fixpr.md"
@@ -188,7 +188,7 @@ if [ -n "$fixpr" ] && [ -z "${WRITER_RECOVERY:-}" ] && [ "${EVIDENCE_RETIRED:-0}
     echo "$cnt" > "$S/selftriage-$fixpr"; SELFTRIAGE=1; log "PR #$fixpr: $cnt fix rounds; self-triage round before escalation (lesson 91)"
   fi
   if [ -z "${_continued:-}" ] && [ -z "$SELFTRIAGE" ] && [ "$cnt" -ge 3 ] && [ -z "$_gfresh" ] && [ -z "$_infra_only" ] && ! head -1 "$S/evidence-$fixpr.md" 2>/dev/null | grep -q '(conflicts'; then
-    gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+    task_pr_publish "$fixpr" gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
     echo "$fixpr fix $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
     # mirror_esc above sends the control marker/notes; paired evidence uses its own publisher.
     log "PR #$fixpr escalated to supervisor after $cnt fix rounds"
@@ -207,7 +207,7 @@ for rq in "$S"/dependabot-rebase-requested-*; do
   n=${rq##*-}
   st=$(gh pr view "$n" -R "$R" --json state,headRefOid --jq '.state+" "+.headRefOid' 2>/dev/null) || continue
   case "$st" in
-    OPEN\ *) [ "${st#OPEN }" != "$(cat "$rq")" ] && { gh pr edit "$n" -R "$R" --remove-label autopilot:hold > /dev/null; rm -f "$rq"; log "PR #$n: Dependabot pushed a rebased head; released from hold"; } ;;
+    OPEN\ *) [ "${st#OPEN }" != "$(cat "$rq")" ] && { task_pr_publish "$n" gh pr edit "$n" -R "$R" --remove-label autopilot:hold > /dev/null; rm -f "$rq"; log "PR #$n: Dependabot pushed a rebased head; released from hold"; } ;;
     *) rm -f "$rq" ;;
   esac
 done
@@ -228,7 +228,7 @@ _cp=${fixpr:-$adopt}
 if [ -n "$_cp" ] && [ -f "$S/github-ci-only-$_cp" ]; then  # owner exception #1527 c6699296350
   GATE_PROMPT='Owner exception (#1527 c6699296350) for this PR: do NOT run gate.py or any heavy suite locally. Before you commit run only git diff --check and the focused tests of the files you changed; GitHub CI judges the heavy lanes after push.'
 fi
-[ -n "$adopt" ] && { echo $$ > "$S/working-$adopt"; gh pr edit "$adopt" -R "$R" --add-label autopilot --add-label autopilot:preparing > /dev/null; }
+[ -n "$adopt" ] && { task_working "$adopt" || exit 1; task_pr_publish "$adopt" gh pr edit "$adopt" -R "$R" --add-label autopilot --add-label autopilot:preparing > /dev/null; }
 fi
 [ -z "$INITIAL_PENDING" ] && [ -z "$DED" ] && [ -z "$fixpr" ] && [ -z "$adopt" ] && [ "$cap" = 1 ] && exit 0
 # Repo rule (OWNER-PARALLEL, raised by OWNER-2026-10-24-ACTIVE-TEN): at most ten actively worked A1/plan PRs. When full, do not clone or spend a Codex run on choosing.

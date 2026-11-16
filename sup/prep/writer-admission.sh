@@ -100,7 +100,10 @@ codex_run() { # dir, prompt-file, out-file
   esac
   [ "$_repair_effect" = 0 ] || REPAIR_WRITER_UNCERTAIN=1
   _cl0=$(stat -c %s "$3.log" 2>/dev/null || echo 0)
-  timeout 5400 nice -n 15 python3 /home/khalid/work/baloot-autopilot3/sup/isolate.py --flow "${ISOLATION_FLOW:-prep-implementation}" --workspace "$W" --docs -- codex exec --skip-git-repo-check -m "${CODEX_MODEL:-$MODEL}" -c model_reasoning_effort="${EFFORT:-medium}" \
+  # Library/review preserve their accounting exemptions, but every actual
+  # child still needs the canonical Task's effect fence before execution.
+  local -a _task_writer=(task_effect "${fixpr:-${adopt:-}}" writer)
+  "${_task_writer[@]}" timeout 5400 nice -n 15 python3 /home/khalid/work/baloot-autopilot3/sup/isolate.py --flow "${ISOLATION_FLOW:-prep-implementation}" --workspace "$W" --docs -- codex exec --skip-git-repo-check -m "${CODEX_MODEL:-$MODEL}" -c model_reasoning_effort="${EFFORT:-medium}" \
     -c sandbox_workspace_write.network_access=true --add-dir "$W/gitdir" --add-dir "$W" --add-dir "$HOME/.cache/baloot-gate-slots" "${DOCS_FLAGS[@]}" \
     -s workspace-write -C "$1" -o "$3" - <&"$_input_fd" >> "$3.log" 2>&1
   _crc=$?
@@ -116,7 +119,7 @@ codex_run() { # dir, prompt-file, out-file
     task_incident "model-incomplete-rc-$_crc" "$_start" || log "INFRA: incomplete capture; original work retained in $1"
     for _ip in ${fixpr:-} ${adopt:-}; do
       [ -s "$S/ESCALATE-$_ip" ] || printf '%s\n' "$_ip model-incomplete ${BALOOT_HOST:-khalidWorks}:${TASK_INCIDENT:-$W}" > "$S/ESCALATE-$_ip"
-      gh pr edit "$_ip" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+      task_pr_publish "$_ip" gh pr edit "$_ip" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
       mirror_esc "$_ip"
     done
     exit 0

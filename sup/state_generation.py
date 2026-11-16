@@ -24,6 +24,15 @@ EXCLUDED={'load-level','watchdog','.last-clean','.last-deep-clean','host-capacit
 # particular isolation contains large, actively written proxy/command traces.
 EXCLUDED.update({'pr-creations','isolation','gh','gate-logs','git-config-guards','owner-telegram',
     'sknana-working.txt','sknana-working.json','host-deps-sknana.txt'})
+# Publisher/process custody and merge-slot accounting are host-local authority.
+# Keep these explicit even where hidden-name/default rules already exclude them.
+EXCLUDED.update({'.task-close','task-publications','fix','reviewed','slot-merged-heads',
+                 'choose-task-terminal-needed'})
+def terminal_bookkeeping(name):
+    p=Path(name)
+    return bool(p.parts and (p.parts[0] in {'.task-close','task-publications','merged','current','fix',
+                'reviewed','slot-merged-heads','choose-task-terminal-needed'} or
+                p.parts[0].startswith(('slot-merge-intent-','slot-disposition-'))))
 def two_way(name):
     return bool(re.match(r'(evidence|last-block|fixcount)-',name) or
                 re.fullmatch(r'repair-notes-[0-9]+\.md',name))
@@ -31,16 +40,23 @@ def central_epoch(name):
     # prep.lifecycle() routes even worker operations to the central transaction.
     # Its epoch and compatibility count are replicas here, never slot output.
     return bool(re.fullmatch(r'(?:pr-lifecycle-[0-9]+\.json|nochange-count-[0-9]+)',name))
+def task_authority(name):
+    # Canonical task identity, recovery jobs and Owner holds are central
+    # authority. A worker may receive a replica but can never publish one,
+    # including through a forged exact-install/equality/deletion manifest.
+    return bool(Path(name).parts and Path(name).parts[0] in
+                {'task-leases','initial-publications','task-terminal'})
+
 def central_replica(name):
     # Guidance (including consumption archives) is supervisor policy. Claim's
     # fairness stamp is written by claim.sh on khalidWorks, even for worker
     # slots. Neither is output owned by a local claim/working marker. Central
     # absence revokes the replica too; evidence has separate paired arbitration.
-    return bool(re.fullmatch(r'counter-projections/[1-9][0-9]*\.json',name)) or central_epoch(name) or bool(re.fullmatch(
+    return task_authority(name) or bool(re.fullmatch(r'counter-projections/[1-9][0-9]*\.json',name)) or central_epoch(name) or bool(re.fullmatch(
         r'(?:guidance-[0-9]+\.md|guidance-used-[0-9]+-[A-Za-z0-9-]+\.md|lastclaim-[0-9]+)',name))
 def selected(name):
     p=Path(name)
-    return (bool(p.parts) and not p.is_absolute() and '..' not in p.parts and p.parts[0] not in EXCLUDED and
+    return (not terminal_bookkeeping(name) and bool(p.parts) and not p.is_absolute() and '..' not in p.parts and p.parts[0] not in EXCLUDED and
         not any(x.startswith('.') or x.endswith(('.lock','.mutex','.tmp','.log')) for x in p.parts) and
         not p.parts[0].startswith(('priority-task','ALERTS','claimlock-','working-','ESCALATE-','botreq','ready-at-','gatepass-','arwait-','mainred-','load-paused-','choose-','github-ci-only','owner-approved-github-')) and
         p.parts[0] not in ('focus-only.txt','no-light-gate-codes','decision-generation.json','decision-current.json'))
@@ -160,6 +176,7 @@ def sync_stage(path):
     with path.open('rb') as stream:os.fsync(stream.fileno())
 def revision(files):return sha(json.dumps({n:r['sha256'] for n,r in files.items() if not re.fullmatch(r'counter-projections/[1-9][0-9]*\.json',n)},sort_keys=True,separators=(',',':')).encode())
 def authoritative(name,pr):
+    if terminal_bookkeeping(name):return False
     # Source authority only. Inventories, delivery state, claim/fairness stamps
     # and attempts are derived bookkeeping, even if their names contain the PR.
     return (bool(re.fullmatch(r'counter-projections/'+re.escape(str(pr))+r'\.json',name)) or name in {'fix-round-limit','no-light-gate-codes','focus-only.txt','prep-first.txt',
@@ -308,6 +325,7 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
     scoped=terminal_authority(incoming,exact_pr) if exact_pr is not None else set()
     previous_scoped=terminal_authority(baseline,exact_pr) if exact_pr is not None else set()
     def allowed(name,deleting=False):
+        if terminal_bookkeeping(name) or worker_output and task_authority(name):return False
         if exact_pr is None:return selected(name)
         if name in (previous_scoped if deleting else scoped):return True
         # Same authority as pr_revision(snapshot), including excluded source
@@ -551,6 +569,6 @@ def exchange(local,remote,previous=None,heads=None):
         if name not in remote['files'] and (not two_way(name) or name in previous):
             deleted.append(name);continue
         if name not in remote['files'] and two_way(name):push[name]=row
-    return dict(pull=dict(version=1,files=pull,deleted=deleted,revision=revision(pull),evidence_conflicts=conflicts,record_conflicts=records,equal_hashes=equal,counter_projections=projections),push=dict(version=1,files=push,revision=revision(push),evidence_conflicts=conflicts,record_conflicts=records,equal_hashes=equal))
+    return dict(pull=dict(version=1,files=pull,deleted=deleted,revision=revision(pull),evidence_conflicts=conflicts,record_conflicts=records,equal_hashes=equal,counter_projections=projections),push=dict(version=1,files=push,revision=revision(push),evidence_conflicts=conflicts,record_conflicts=records,equal_hashes={n:v for n,v in equal.items() if not task_authority(n)}))
 
 if __name__=='__main__':main()

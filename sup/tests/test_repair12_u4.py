@@ -205,7 +205,9 @@ class InitialPublication(unittest.TestCase):
         pr_binding.atomic(pr_binding.receipt_path(self.state,'S1'),pr_binding.encode(self.admitted))
         (self.repo/'.autopilot/pr-title.txt').write_text('fix: (S1) work')
         (self.repo/'.autopilot/pr-body.md').write_text('(S1) body')
-        self.lease=custody.reserve(self.state,packet,'khalidWorks',os.getpid())
+        from sup.tests.task_close_fixture import prepare_initial_fixture
+        prepare_initial_fixture(self)
+        self.lease=custody.reserve_task(self.state,packet,'khalidWorks',os.getpid())
         custody.update(self.state,'S1',self.lease['generation'],run=str(self.run),branch='codex/s1',phase='branching')
         self.values={k:'' for k in custody.INITIAL_FIELDS}
         self.values.update(W=str(self.run),SLOT='1',PLAN_NEXT='S1',TASK_BASE_BRANCH='main',TASK_WORK_BRANCH='codex/s1',TASK_LEASE_RECORD=json.dumps(self.lease))
@@ -213,23 +215,27 @@ class InitialPublication(unittest.TestCase):
         (self.repo/'x').write_text('implemented')
         from sup.tests import repair_creation_fixture
         provider_env=repair_creation_fixture.install(self.root,self.state,repo=self.repo,run=self.run)
+        from sup.tests.task_close_fixture import install_initial_transport
+        provider_env=install_initial_transport(self.root,provider_env)
         self.env=dict(os.environ,S=str(self.state),D=str(Path(__file__).resolve().parents[2]),
-                      R='Khalid9814/baloot-platform',BALOOT_STATE=str(self.state),BALOOT_HOST='khalidWorks',BALOOT2_SHADOW='0',**provider_env)
+                      W=str(self.run),R='Khalid9814/baloot-platform',BALOOT_STATE=str(self.state),BALOOT_HOST='khalidWorks',BALOOT2_SHADOW='0',**provider_env)
         self.prelude='''
 PRIO_FILE="";PRIO_LABEL="";TASK_START_HEAD="";url="";newpr=""
 log(){ echo "$*" >&2; }; sleep(){ :; }; author_selfcheck(){ :; }; setup_tree(){ :; }
 prep_gate_and_fix(){ touch "$W/gate.log"; echo gate >> "$W/executors"; [ "$FAULT" != gate ]; }
 gpush(){ [ "$FAULT" != push ]; }; commit_repair(){ return 1; }
 codex_run(){ echo codex >> "$W/executors"; }
-mark_prepared(){ :; }; tg(){ :; }; gate_failed(){ :; }; la_put(){ :; }; lease_publish(){ "$@"; }
+mark_prepared(){ :; }; tg(){ :; }; gate_failed(){ :; }; la_put(){ :; }
 task_release(){ :; }
 task_lease(){
  [ "$1:$FAULT" != initial-done:after-comment ] || return 1
- TASK_RECOVERY_PID="$$" command python3 -c 'import os,runpy,sys,time; time.time=lambda:float(os.environ["FIXTURE_NOW"]); sys.argv=sys.argv[1:]; sys.path.insert(0,os.path.dirname(sys.argv[0])); runpy.run_path(sys.argv[0],run_name="__main__")' "$D/sup/task_custody.py" "$1" "$S" "${@:2}"
+ local op=$1 context=""
+ case "$op" in reserve|update|initial-save|initial-next|initial-start|initial-result|initial-hold|initial-done) op="$op-task-v1" ;; esac
+ [ -z "${TASK_LEASE_RECORD:-}" ] || context=$(printf '%s' "$TASK_LEASE_RECORD" | command python3 -c 'import json,sys;r=json.load(sys.stdin);print(json.dumps(dict(task_code=r["task_code"],generation=r["generation"],host=r["host"],identity={k:r["identity"][k] for k in ("pid","boot","created")})))') || return 1
+ TASK_CUSTODY_CONTEXT="$context" TASK_RECOVERY_PID="$$" command python3 -c 'import os,runpy,sys,time; time.time=lambda:float(os.environ["FIXTURE_NOW"]); sys.argv=sys.argv[1:]; sys.path.insert(0,os.path.dirname(sys.argv[0])); runpy.run_path(sys.argv[0],run_name="__main__")' "$D/sup/task_custody.py" "$op" "$S" "${@:2}"
 }
 python3(){
- if [[ "$1" = */plan-bind-locks.py ]]; then echo bound > "$W/locks-bound"
- elif [[ "$1" = */ensure-plan-token.py && "${2:-}" != --agreement-dispatch ]]; then
+ if [[ "$1" = */ensure-plan-token.py && "${2:-}" != --agreement-dispatch ]]; then
    command python3 "$@" --plan "$S/fixture-plan.json" --state "$S" --repo "$W/repo" --completions "$S/no-completions"
  elif [[ "$1" = */pr_lifecycle.py && "${2:-}" = --create && "$FAULT" = create ]]; then
    command python3 "$@" > "$W/actual-create-response" || return
@@ -259,7 +265,8 @@ gh(){
  fi
 }
 '''
-        self.functions='\n'.join(function(n) for n in ('repair_create_pr','repair_creation_ready','initial_pr_matches','la_publish','initial_publish'))
+        self.functions='\n'.join(function(n) for n in ('task_effect','task_fence','lease_publish','claim_fence',
+            'task_bind_locks','repair_create_pr','repair_creation_ready','initial_pr_matches','la_publish','initial_publish'))
         # Keep the real release body; its task_lease transport above retains the
         # deterministic clock and fault adapter while still invoking the CLI.
         release=(Path(__file__).resolve().parents[2]/'sup/prep/packet-reservation.sh').read_text()
@@ -271,8 +278,8 @@ gh(){
     def row(self):return json.loads(self.job.read_text())
 
     def shell(self,script,now=1000,fault='none'):
-        return subprocess.run(['bash','-c',self.prelude+self.functions+'\n'+script],cwd=self.repo,
-                              env=dict(self.env,FIXTURE_NOW=str(now),FAULT=fault),capture_output=True,text=True)
+        from sup.tests.task_close_fixture import initial_command
+        return initial_command(self,script,now,fault)
 
     def publish(self,now=1000,fault='none'):
         import shlex
@@ -298,7 +305,9 @@ gh(){
                 result=self.publish(1000,fault);self.assertNotEqual(result.returncode,0,result.stdout+result.stderr)
                 row=self.row();self.assertEqual(row['status'],'pending');self.assertEqual(row['attempt'],1)
                 self.assertIn(fault.split('-')[0],row['last_error'].lower())
-                custody.update(self.state,'S1',self.lease['generation'],phase='bound',pr=7)
+                # Bind only the successful actual create. A gate/push failure
+                # has no PR origin and cannot fabricate then undo a binding.
+                if fault=='create':custody.update(self.state,'S1',self.lease['generation'],phase='bound',pr=7)
                 self.assertTrue(custody.protects(self.state,self.run))
                 if fault!='create':
                     # The earlier failed gate/push created no PR; resume the
@@ -338,6 +347,7 @@ gh(){
         remote='(S1) original remote prose\n'+pr_binding.provenance({**self.admitted,'slice_id':'S2'})
         (self.run/'remote-body').write_text(remote)
         result=self.publish();self.assertNotEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertIn('PR body admission provenance differs',result.stderr)
         self.assertEqual((self.run/'remote-body').read_text(),remote)
         self.assertFalse((self.run/'body-edits').exists())
         self.assertFalse((self.state/'plan-pr-agreements/7.json').exists())

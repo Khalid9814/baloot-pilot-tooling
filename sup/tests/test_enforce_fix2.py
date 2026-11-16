@@ -17,6 +17,7 @@ import merge_slot
 from owner_requests import Requests,publish_question
 from plan_evidence import Provider
 from plan_locks import Locks
+from sup.tests.plan_lock_fixture import bind as bind_locks
 from health_invariants import plan_alerts
 from sup.tests.test_enforce_0d import row
 from sup.tests.test_enforce_fix1_evidence import comment,H,URL,STAMP
@@ -277,7 +278,7 @@ class ReminderDelivery(unittest.TestCase):
         consumer=module('plan-reminders')
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);locks=Locks(root/'locks',100000,[],lambda n:'BLOCKED',lambda sid:True)
-            locks.waiters={'module':['S','FROZEN']};locks.acquire('S',['module']);locks.bind('S',7)
+            locks.waiters={'module':['S','FROZEN']};locks.acquire('S',['module']);bind_locks(locks,'S',7,state=root/'state')
             locks.now+=86401;locks.recover()
             bodies=[];wakes=[]
             def post(args):
@@ -295,7 +296,7 @@ class ReminderDelivery(unittest.TestCase):
         consumer=module('plan-reminders')
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);locks=Locks(root/'locks',100000,[],lambda n:'BLOCKED',lambda sid:True)
-            locks.acquire('S',['module']);locks.bind('S',7);locks.now+=86401;locks.recover()
+            locks.acquire('S',['module']);bind_locks(locks,'S',7,state=root/'state');locks.now+=86401;locks.recover()
             reminder=next(locks.root.glob('*.reminder'))
             import hashlib
             token='PILOT-LOCK-REMINDER:'+hashlib.sha256(reminder.read_bytes()).hexdigest()

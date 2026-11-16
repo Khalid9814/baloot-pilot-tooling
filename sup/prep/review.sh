@@ -140,7 +140,7 @@ $(head -c 6000 "$W/review.out")" > /dev/null
       if [ "$sig" = "$prev" ]; then n=$((n + 1)); else n=1; fi
       echo "$sig $n" > "$S/block-sig-$pr"
       if [ "$n" -ge 3 ]; then
-        gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+        task_pr_publish "$pr" gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
         echo "$pr repeat-finding $S/evidence-$pr.md" > "$S/ESCALATE-$pr"; mirror_esc "$pr"; rm -f "$S/block-sig-$pr"
         log "PR #$pr: the same review finding blocked $n reviews in a row; escalated (check whether the process makes the fix impossible)"
         wake_sup "rep-$pr" "PR #$pr: SAME review finding blocked $n reviews in a row (lesson 74). Check the process, not the code: is the required fix or evidence impossible at this stage? Evidence: baloot-state/evidence-$pr.md; handle ESCALATE-$pr."
@@ -159,7 +159,7 @@ mark_prepared() { # pr: pre-review, then prepared (draft) or back to needs-fix
   if [ "$rc" = 1 ]; then
     # A review BLOCK on the published head remains a needs-fix handoff. Local
     # writer work that never reached that head must retain initial custody.
-    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null && published_head_matches "$pr"
+    task_pr_publish "$pr" gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null && published_head_matches "$pr"
   elif [ "$rc" = 0 ] && published_head_matches "$pr"; then
     lease_publish gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:needs-fix --add-label autopilot:prepared > /dev/null || return 1
     # Owner 2026-11-04 07:05Z («نعم طبقه»): request the Codex bot review as soon as a PR is prepared, so its findings are

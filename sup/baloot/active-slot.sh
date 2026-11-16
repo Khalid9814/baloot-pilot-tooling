@@ -2,27 +2,28 @@ if [ -s "$S/current" ]; then
   read -r pr W < "$S/current"
   . "${BALOOT_SOURCE_ROOT:-$D}/sup/resource-lifetime.sh"
   [ ! -d "$W" ] || resource_lease "$W" || exit 0
+  # Terminal PR observations delegate the complete publisher/lock/accounting
+  # transaction. This observer never charges a scalar or deletes task markers.
+  info=$(gh pr view "$pr" -R "$R" --json state,headRefOid,mergeable) || { log "gh view failed"; exit 0; }
+  state=$(echo "$info" | jq -r .state)
+  if [ "$state" = MERGED ] || [ "$state" = CLOSED ]; then
+    _close=$(python3 -B "$D/sup/task_custody.py" close-pr "$S" "$pr" "$W/repo") || {
+      log "PR #$pr terminal close waits: ${_close:-unreadable result}"; exit 0;
+    }
+    log "PR #$pr terminal close: $(printf '%s\n' "$_close" | jq -c '{status,count,terminal}')"
+    exit 0
+  fi
+  slot_owned_generation "$pr" "$W" || { log "PR #$pr slot-reconciliation-required: typed ownership missing or changed"; exit 0; }
   [ ! -d "$S/slot-disposition-$pr" ] || { log "PR #$pr waits for its pending disposition"; exit 0; }
   source "${BALOOT_SOURCE_ROOT:-$D}/sup/merge-slot-yield.sh"; merge_slot_yield || exit 0
   # Supervisor 2026-10-25: a hold label set while the PR is in the slot must free the slot (never merge a held PR).
   _held=$(gh pr view "$pr" -R "$R" --json labels --jq '[.labels[].name] | (index("autopilot:hold") != null) or (index("autopilot:needs-fix") != null) or (index("autopilot:escalated") != null)' 2>/dev/null) || exit 0  # deep review: unreadable = wait
   if [ "$_held" != false ]; then
-    rm -f "$S/current" "$S/fix" "$S/reviewed"; log "PR #$pr has autopilot:hold or needs-fix (supervisor); merge slot freed"; exit 0
+    slot_owned_retire "$pr" || { log "PR #$pr slot ownership changed; hold retained"; exit 0; }; log "PR #$pr has autopilot:hold or needs-fix (supervisor); merge slot freed"; exit 0
   fi
   # Supervisor 2026-11-02 (root fix): an environment escalation older than 15 min is retried automatically instead of freezing the merge lane.
   if [ -e "$S/ESCALATE" ] && grep -q ' env ' "$S/ESCALATE" && [ -n "$(find "$S/ESCALATE" -mmin +15 2>/dev/null)" ]; then log "PR #$pr environment escalation older than 15 min: clearing it and retrying"; rm -f "$S/ESCALATE"; fi
   if [ -e "$S/ESCALATE" ] && grep -q ' env ' "$S/ESCALATE"; then log "PR #$pr waiting for supervisor (environment)"; exit 0; fi
-  info=$(gh pr view "$pr" -R "$R" --json state,headRefOid,mergeable) || { log "gh view failed"; exit 0; }
-  state=$(echo "$info" | jq -r .state)
-  if [ "$state" = MERGED ]; then
-    merged=$((merged + 1)); echo "$merged" > "$S/merged"; rm -f "$S/current" "$S/fix" "$S/reviewed"
-    log "PR #$pr merged ($merged/$GOAL)"; tg "✅ اندمج PR #$pr ($merged/$GOAL)"
-    # Owner 2026-10-23: keep the Issue #1476 tracker current after every merge (async; log: tracker.log).
-    systemd-run --user --collect --unit="baloot-tracker-$pr-$(date +%s)" /usr/bin/python3 -B "$D/sup/run-landed.py" tracker-merge.sh "$pr" > /dev/null 2>&1 || true
-    [ "$merged" -ge "$GOAL" ] && { touch "$S/STOP"; tg "🏁 اكتملت التجربة: $GOAL PRs اندمجت"; }
-    exit 0
-  fi
-  if [ "$state" = CLOSED ]; then rm -f "$S/current" "$S/fix" "$S/reviewed"; log "PR #$pr closed"; exit 0; fi
   mstate=$(gh pr view "$pr" -R "$R" --json mergeStateStatus,mergeable --jq 'if .mergeable == "CONFLICTING" then "DIRTY" else .mergeStateStatus end')
   hbr=$(gh pr view "$pr" -R "$R" --json headRefName --jq .headRefName)
   behind=$(gh api "repos/$R/compare/main...$hbr" --jq .behind_by 2>/dev/null) && [[ $behind =~ ^[0-9]+$ ]] || behind=1  # deep review: error bodies land on stdout
@@ -41,7 +42,7 @@ if [ -s "$S/current" ]; then
     echo "merge conflict with main" > "$W/conflict.txt"; send_back conflicts "$W/conflict.txt" "$(printf '%s\n' "$info" | jq -r .headRefOid)"; exit 0
   fi
   if [ "$mstate" = BEHIND ]; then
-    gh pr update-branch "$pr" -R "$R" > /dev/null 2>&1 && { log "PR #$pr updated with main"; rm -f "$S/reviewed"; exit 0; }
+    gh pr update-branch "$pr" -R "$R" > /dev/null 2>&1 && { log "PR #$pr updated with main"; slot_marker_drop reviewed || exit 0; exit 0; }
     log "PR #$pr: update-branch failed while BEHIND; not marking ready on a stale head"; exit 0  # deep review 2026-11-08
   fi
   # Deployment recovery is part of this admitted merge turn, after the early
@@ -104,7 +105,7 @@ if [ -s "$S/current" ]; then
     python3 "$D/sup/ci_contract.py" request-ready --state "$S" --pr "$pr" --head "$dsha" --repo "$W/repo" && log "PR #$pr marked ready (its turn; bot clean on ${dsha:0:8}; threads answered+resolved first)"; exit 0
   fi
   if false; then
-    gh pr update-branch "$pr" -R "$R" > /dev/null 2>&1 && { log "PR #$pr updated with main"; rm -f "$S/reviewed"; exit 0; }
+    gh pr update-branch "$pr" -R "$R" > /dev/null 2>&1 && { log "PR #$pr updated with main"; slot_marker_drop reviewed || exit 0; exit 0; }
   fi
   # Exact-head CodeQL dispatch is owner-disabled; the merge gate still judges it.
   esha=$(echo "$info" | jq -r .headRefOid)
@@ -191,12 +192,12 @@ if [ -s "$S/current" ]; then
     fi
     log "PR #$pr waiting for checks"; exit 0
   fi
-  [ "$(cat "$S/reviewed" 2>/dev/null)" = "$esha" ] || rm -f "$S/reviewed"
+  [ "$(cat "$S/reviewed" 2>/dev/null)" = "$esha" ] || slot_marker_drop reviewed || exit 0
   if [ ! -e "$S/reviewed" ]; then
     cd "$W/repo" && git fetch -q origin && git reset -q --hard "origin/$hbr" && git diff origin/main...HEAD > "$W/diff.patch" && [ -s "$W/diff.patch" ] || { log "PR #$pr: empty or failed review diff"; exit 1; }
     pid=$(pilot_patch_id "$(git merge-base origin/main HEAD)" HEAD) || { log "PR #$pr: invalid review patch-id"; exit 1; }
     if [ -n "$pid" ] && [ -s "$S/approved-$pr" ] && [ "$(cat "$S/approved-$pr")" = "$(git rev-parse HEAD) $pid" ]; then
-      git rev-parse HEAD > "$S/reviewed"; log "PR #$pr pre-review valid on this exact head"
+      slot_marker_write reviewed "$(git rev-parse HEAD)" || exit 1; log "PR #$pr pre-review valid on this exact head"
       # Evidence rule (supervisor 2026-10-25): state on the PR which posted approval is reused for this head.
       gh pr comment "$pr" -R "$R" --body "Merge slot: reusing the posted Codex autopilot pre-review APPROVE for head \`$(git rev-parse HEAD)\`. Its exact head and stable patch-id match the recorded review; patch-id \`${pid}\` recorded for this exact head." > /dev/null
     fi
@@ -253,7 +254,7 @@ $(head -c 6000 "$W/review.out")" > /dev/null || exit 1
     if [ "$verdict" != "VERDICT: APPROVE" ]; then send_back review "$W/review.out" "$_slot_review_head"; exit 0; fi
     python3 "$D/sup/merge_author.py" --author-only --state "$S" --pr "$pr" --head "$_slot_review_head" || exit 1
     [ "$(git -C "$W/repo" rev-parse HEAD)" = "$_slot_review_head" ] || { log "PR #$pr head changed during review"; exit 1; }
-    printf '%s\n' "$_slot_review_head" > "$S/reviewed"
+    slot_marker_write reviewed "$_slot_review_head" || exit 1
   fi
   # The ruleset requires every review conversation resolved; verify each against the head first.
   cd "$W/repo" && git fetch -q origin && git reset -q --hard "origin/$hbr"
@@ -288,7 +289,7 @@ $(head -c 6000 "$W/review.out")" > /dev/null || exit 1
     fi
   fi
   # Final guard refreshes the candidate/owner holders before the SHA-bound PUT.
-  [ "$(cat "$S/reviewed" 2>/dev/null)" = "$GATE_SHA" ] || { rm -f "$S/reviewed"; log "PR #$pr needs review on final head $GATE_SHA"; exit 0; }
+  [ "$(cat "$S/reviewed" 2>/dev/null)" = "$GATE_SHA" ] || { slot_marker_drop reviewed || exit 0; log "PR #$pr needs review on final head $GATE_SHA"; exit 0; }
   _judged_base=$(git -C "$W/repo" rev-parse origin/main) || { log "PR #$pr judged base unreadable"; exit 0; }
   _guard_rc=0
   python3 "$D/sup/merge_slot.py" guard --state "$S" --pr "$pr" --head "$GATE_SHA" --base "$_judged_base" --repo "$W/repo" || _guard_rc=$?
@@ -324,7 +325,7 @@ LIFECYCLE
       send_back merge "$W/merge-failure.log" "$GATE_SHA"; exit 0
     fi
     if grep -qi "out of date" "$W/merge.err"; then
-      gh pr update-branch "$pr" -R "$R" > /dev/null 2>&1 && { log "PR #$pr updated with main (merge said out of date)"; rm -f "$S/reviewed"; }
+      gh pr update-branch "$pr" -R "$R" > /dev/null 2>&1 && { log "PR #$pr updated with main (merge said out of date)"; slot_marker_drop reviewed || exit 0; }
     fi
   fi
   exit 0

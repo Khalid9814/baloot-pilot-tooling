@@ -32,6 +32,11 @@ except Exception as error:
 BALOOT_SNAPSHOT
 ) || exit 1
 if [ "$_baloot_entry" != "$_baloot_root/baloot.sh" ]; then
+  # Preserve the independently pinned ORIGINAL directory, not the partial
+  # private shell snapshot opened after reexec. The observer treats this
+  # descriptor number only as a locator and rechecks kernel/source identity.
+  TASK_PRODUCER_SOURCE_FD=$BALOOT_SNAPSHOT_FD
+  export TASK_PRODUCER_SOURCE_FD
   BALOOT_SNAPSHOT="$_baloot_root/baloot.sh" exec bash "$_baloot_root/baloot.sh" "$@"
   echo 'snapshot exec failed; refusing live execution' >&2; exit 1
 fi

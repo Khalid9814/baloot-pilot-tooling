@@ -13,7 +13,7 @@ lifecycle() { # Authoritative host; each operation takes the central claim mutex
 }
 lease_publish() { # Execute the mutation while the central claim mutex stays held.
   local pr=${fixpr:-${adopt:-${_initial_disposition_pr:-}}}
-  if [ -z "$pr" ]; then "$@"; return; fi
+  if [ -z "$pr" ]; then task_effect "" publish "$@"; return; fi
   if [ "$1" = gh ]; then shift; set -- bash -c 'gh "$@"' _ "$@"; fi
   local -a args=(--state "$S" --pr "$pr" --host "${BALOOT_HOST:-khalidWorks}" --pid $$ --generation "${CLAIM_GENERATION:-}")
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then args=(--state "$KW_S" --pr "$pr" --host sknana --pid $$ --generation "${CLAIM_GENERATION:-}" --ssh "$KW_SSH"); fi
@@ -32,26 +32,27 @@ lease_publish() { # Execute the mutation while the central claim mutex stays hel
     result_head=$(git rev-parse --verify 'HEAD^{commit}') || return 1
     args+=(--result-head "$result_head")
   fi
-  python3 "$D/sup/lease-publish.py" "${args[@]}" -- "$@"
+  task_effect "$pr" publish python3 "$(task_code_root)/sup/lease-publish.py" "${args[@]}" -- "$@"
 }
 claim_fence() {
   local pr=${1:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}
-  [ -n "$pr" ] || return 0
+  if [ -z "$pr" ]; then task_fence ""; return; fi
+  task_fence "$pr" || return 1
   [ -n "${CLAIM_GENERATION:-}" ] || return 1
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
     $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' check '$pr' sknana '$$' '$CLAIM_GENERATION'"
-  else bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION"; fi
+  else bash "$(task_code_root)/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION"; fi
 }
 claim_pr() {
   local boot created
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
     boot=$(cat /proc/sys/kernel/random/boot_id) || return 1
     created=$(python3 -c 'import psutil,sys;print(psutil.Process(int(sys.argv[1])).create_time())' $$) || return 1
-    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim-repair-v1 '$1' sknana '$$' '$boot' '$created'") || return 1
-  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim-repair-v1 "$1" khalidWorks $$) || return 1; fi
+    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim-task-repair-v2 '$1' sknana '$$' '$boot' '$created'") || return 1
+  else CLAIM_GENERATION=$(bash "$(task_code_root)/sup/claim.sh" claim-task-repair-v2 "$1" khalidWorks $$) || return 1; fi
   [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]]
 }
-release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$ ${CLAIM_GENERATION:-}" 2>/dev/null; else bash "$D/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi; true; }
+release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$ ${CLAIM_GENERATION:-}" 2>/dev/null; else bash "$(task_code_root)/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi; true; }
 
 refresh_claim_state() { # Never start a remote writer from partial/failed state reads.
   local snapshot rc
@@ -231,4 +232,42 @@ try:valid=finished(sys.argv[2],int(sys.argv[3]),int(sys.argv[4]))
 except (OSError,ValueError,TypeError,KeyError):valid=False
 sys.exit(0 if valid else 1)
 PYWRITERFINISHED
+}
+
+
+task_code_root() { # Literal independently selected origin; D remains runtime.
+  printf '%s\n' "${_prep_code_origin:-$D}"
+}
+
+task_effect() { # Actual Task child identity is durable before any initial or bound effect.
+  [ "${BALOOT2_SHADOW:-1}" = 0 ] || return 1
+  local pr=$1 kind=$2 context=""; shift 2
+  if [ "${1:-}" = gh ]; then shift; set -- bash -c 'gh "$@"' _ "$@"; fi
+  if [ -n "${TASK_LEASE_RECORD:-}" ]; then
+    context=$(printf '%s' "$TASK_LEASE_RECORD" | python3 -c 'import json,sys;r=json.load(sys.stdin);print(json.dumps(dict(task_code=r["task_code"],generation=r["generation"],host=r["host"],identity={k:r["identity"][k] for k in ("pid","boot","created")})))') || return 1
+  fi
+  local -a args=(--state "$S" --kind "$kind" --host "${BALOOT_HOST:-khalidWorks}" --pid $$ --context "$context")
+  [ -z "$pr" ] || args+=(--pr "$pr" --generation "${CLAIM_GENERATION:-}")
+  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then args=(--state "$KW_S" --kind "$kind" --host sknana --pid $$ --context "$context" --ssh "$KW_SSH"); [ -z "$pr" ] || args+=(--pr "$pr" --generation "${CLAIM_GENERATION:-}"); fi
+  python3 "$(task_code_root)/sup/task-publish.py" "${args[@]}" -- "$@"
+}
+
+task_fence() {
+  [ "${BALOOT2_SHADOW:-1}" = 0 ] || return 1
+  local pr=${1:-${fixpr:-${adopt:-}}} context=""
+  [ -z "${TASK_LEASE_RECORD:-}" ] || context=$(printf '%s' "$TASK_LEASE_RECORD" | python3 -c 'import json,sys;r=json.load(sys.stdin);print(json.dumps(dict(task_code=r["task_code"],generation=r["generation"],host=r["host"],identity={k:r["identity"][k] for k in ("pid","boot","created")})))') || return 1
+  local -a args=(--check --state "$S" --host "${BALOOT_HOST:-khalidWorks}" --pid $$ --context "$context")
+  [ -z "$pr" ] || args+=(--pr "$pr" --generation "${CLAIM_GENERATION:-}")
+  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+    local quoted; printf -v quoted '%q ' "${args[@]/$S/$KW_S}"
+    $KW_SSH "BALOOT2_SHADOW=0 python3 '${KW_S%/baloot-state}/sup/task-publish.py' $quoted"
+  else python3 "$(task_code_root)/sup/task-publish.py" "${args[@]}"; fi
+}
+
+task_bind_locks() {
+  local sid=$1 pr=$2 generation
+  generation=$(printf '%s' "$TASK_LEASE_RECORD" | python3 -c 'import json,sys;print(json.load(sys.stdin)["generation"])') || return 1
+  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+    task_effect "" bind-locks $KW_SSH "TASK_CUSTODY_CONTEXT='' python3 '${KW_S%/baloot-state}/sup/task_custody.py' bind-locks '$KW_S' '$sid' '$generation' '$pr'"
+  else task_effect "" bind-locks python3 "$D/sup/task_custody.py" bind-locks "$S" "$sid" "$generation" "$pr"; fi
 }

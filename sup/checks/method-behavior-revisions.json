@@ -159,6 +159,132 @@
     "reason": "PR83 hosted failure correction: preserve the original assertions while using the actual private worker receive role, wire manifests without host-local receipts, and a real reviewed central counter adoption covering the exact worker bytes."
   },
   {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/application.py",
+    "name": "unhold",
+    "original_sha256": "0dbbea7d41112f5366521d0246db7cd9c7b12f80a06cef4e2826f6d52f6f6f8e",
+    "adapted_sha256": "3e9a1a2afdfbd31ff1652a1b06fcc8a2cbfc2cebc0dcb630ab848d68750de2f0",
+    "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/application.py",
+    "name": "release",
+    "original_sha256": "f44db3fca74a0abe2ea1649c3734fb48b1789c7c6377d3beb9b3d7b9380e5fcf",
+    "adapted_sha256": "fd2a2453b8e3dd053f408de296e11f534bb9219c5ca72d1bdbe4bd92f7704155",
+    "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/polling.py",
+    "name": "backfill_continuations",
+    "original_sha256": "4821c041c040752ecef4e2e31ba282aafa8854bc1cd53604c1550bba62f416c8",
+    "adapted_sha256": "847852e643b832fa5c4db7a4af74e64e13f3aee32e6f2a0aadaa2140cb9b51f7",
+    "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/polling.py",
+    "name": "receive_updates",
+    "original_sha256": "7bedf37075eae7691e698a90ee84bfcd33e3da07d66f8d46d800cb562685e266",
+    "adapted_sha256": "8c069f2b8167532852f9c3cd31fec7aa383f276c07e400c1867da40164a030e0",
+    "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/recovery.py",
+    "name": "reconcile_release",
+    "original_sha256": "f1ebb38a52b595ab03163188a5fafeef53ce8fc6d990a043762ee2a3730050cd",
+    "adapted_sha256": "1d0bb61bc10891914fbcc5829b50c64ee5acb3c3f641f036ffb36cca6080d986",
+    "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/consumption.py",
+    "name": "notify_typed_refusal",
+    "original_sha256": "0164d84f985ee75aa758d0d37a77a7b11b054df170281fd28f71acc6e7da7c3b",
+    "adapted_sha256": "702b6dcbd7eadf265bfac63973925c73040cff2db99baccb11d9374ccd66eeec",
+    "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation."
+  },
+  {
+    "entry": "sup/tests/test_owner_telegram.py",
+    "class_name": "Telegram",
+    "module": "sup/tests/support/owner_telegram/release_recovery.py",
+    "name": "test_already_released_grant_reconciles_before_any_attempt_and_notifies_once",
+    "original_sha256": "63bddb465e945416471d29918ca9fc75267e4f264590019a8392e4c6651b4f7c",
+    "adapted_sha256": "3264f7115a124ba958701140388c77a093e6351996fdac868c1013a16e6ce8ba",
+    "reason": "Issue #12 A3-14/A3-15: reconciliation fixtures require explicit open PR state and validate the schedulability postcondition."
+  },
+  {
+    "entry": "sup/tests/test_owner_telegram.py",
+    "class_name": "Telegram",
+    "module": "sup/tests/support/owner_telegram/release_recovery.py",
+    "name": "test_reconciliation_waits_for_authoritative_labels_without_releasing_again",
+    "original_sha256": "0d1ba6b30ce66f18111a5bdb7cfb99e8268b307fad0146f01e72761ffb8368fc",
+    "adapted_sha256": "7322ff8fcac085af1530c64619ad4d2dd215f868668318b2aee817a4a9bc0b20",
+    "reason": "Issue #12 A3-14/A3-15: reconciliation fixtures require explicit open PR state and validate the schedulability postcondition."
+  },
+  {
+    "entry": "sup/tests/test_owner_telegram.py",
+    "class_name": "Telegram",
+    "module": "sup/tests/support/owner_telegram/text_answers.py",
+    "name": "test_typed_affirmation_cannot_close_a_conversational_owner_question",
+    "original_sha256": "f4371b8de29bbcc0666dce4132e9977e2134e58b155b0a13ea0490817b610dcc",
+    "adapted_sha256": "f7e6174364c3bdbf90469c08dc014bc1383d532b04295dace413b6f0c01f60a6",
+    "reason": "Issue #12 A3-16: reject exact agreement/acknowledgment replies while preserving substantive text answers."
+  },
+  {
+    "entry": "sup/tests/test_fix4_a_sync.py",
+    "class_name": "UnholdSync",
+    "module": "sup/tests/support/remaining/sync_unhold.py",
+    "name": "test_exact_sync_refusal_explains_mismatch_without_labels_or_raw_receipt",
+    "original_sha256": "4fe791bc017b36d8e234fbadfd3729d01ab54181f4bc70c7f2b2ae76f08c0976",
+    "adapted_sha256": "c883666b4c25b342e9e211683585bcba14ce81d2b0cf5753bc4c2ae89a0cd348",
+    "reason": "Issue #12 Codex review: adapt the existing unhold fixture to valid preflight snapshots and the measured source-generation binding while preserving the authority-race, uncertain mutation, and certificate assertions."
+  },
+  {
+    "entry": "sup/tests/test_fix4_a_sync.py",
+    "class_name": "UnholdSync",
+    "module": "sup/tests/support/remaining/sync_unhold.py",
+    "name": "test_bound_release_rejects_changes_even_before_first_sync_revision",
+    "original_sha256": "c4aa81196ce0ec7580a4bf982d04ec2faef41823770e7d832b09e388ed3f18d7",
+    "adapted_sha256": "cbef31307625de10ffc1b275840ca8dff186b0f518c7886ac7b7e89b63f7906b",
+    "reason": "Issue #12 Codex review: adapt the bound-release fixture to the mandatory generation binding and keep command logs under excluded baloot-state so verification does not simulate a source deployment."
+  },
+  {
+    "entry": "sup/tests/test_fix4_a_sync.py",
+    "class_name": "UnholdSync",
+    "module": "sup/tests/support/remaining/sync_unhold.py",
+    "name": "test_github_exit_3_after_mutation_boundary_is_uncertain_not_retryable",
+    "original_sha256": "8abec49a94091cbebddf92950688803508c7b6b04cd2360da15a764f6898efe5",
+    "adapted_sha256": "8ed1adb4ed60f85be163e2e4dfffdcc91e04e86e6a42081ec0ec47117f2dfccf",
+    "reason": "Issue #12 Codex review: adapt the existing unhold fixture to valid preflight snapshots and the measured source-generation binding while preserving the authority-race, uncertain mutation, and certificate assertions."
+  },
+  {
+    "entry": "sup/tests/test_fix4_a_sync.py",
+    "class_name": "UnholdSync",
+    "module": "sup/tests/support/remaining/sync_unhold.py",
+    "name": "test_exact_sync_still_defers_real_authority_race_but_allows_bookkeeping",
+    "original_sha256": "ff05fc00d07a51450a06986b37a4f2e24646b7278af354de69968ede88a43a3e",
+    "adapted_sha256": "ac6fec6eb2e9229942a9b5ea1be7659874a59297c88d39927338309e485017a6",
+    "reason": "Issue #12 Codex review: adapt the existing unhold fixture to valid preflight snapshots and the measured source-generation binding while preserving the authority-race, uncertain mutation, and certificate assertions. Bookkeeping-only release cases report the prepared destination after the label edit, so post-edit verification passes."
+  },
+  {
+    "entry": "sup/tests/test_fix4_a_sync.py",
+    "class_name": "UnholdSync",
+    "module": "sup/tests/support/remaining/sync_unhold.py",
+    "name": "test_release_lock_timeout_has_diagnostic",
+    "original_sha256": "f61c64a09362dc3cfb8367b6b4a4b528c75a9287fd88b42ce07616fdbbee3789",
+    "adapted_sha256": "8d656d00e07ac912ce20a0eefe356108194da069ef0d640cfa4b5f68febfd17e",
+    "reason": "Issue #12 Codex review: keep fixture command logs under excluded baloot-state so release verification does not simulate a source deployment."
+  },
+  {
     "entry": "sup/tests/test_plan_remedy.py",
     "class_name": "RemedyTests",
     "module": "sup/tests/support/remaining/remedy_agreement.py",

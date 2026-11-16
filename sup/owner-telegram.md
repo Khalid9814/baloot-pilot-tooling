@@ -21,10 +21,14 @@ keys must retain their fixed field contract (do not add a suffix). A later merge
 request therefore needs a changed head. This initial version does not support
 asking the same exact merge tuple again after a refusal.
 
-The owner presses **اعتمد** or **لا** in the private bot chat. Typed replies,
-forwarded messages, other users/chats, mismatched messages/nonces, edited
-questions and repeated answers never create approval evidence. The receipt
-shows `سُجّل: اعتمد` / `سُجّل: لا` and its ledger line. Queue and plan consumers cite the returned ledger reference exactly as before.
+The owner presses **اعتمد** or **لا** in the private bot chat for authority and
+choice questions. Free-text questions accept substantive answers, but a bare
+affirmative or acknowledgment such as `نعم`, `yes`, `approved`, `sure`, `تمام`,
+or `ok` is refused; conversational text cannot close a domain decision. Forwarded messages, other users/chats,
+mismatched messages/nonces, edited questions and repeated answers never create
+approval evidence. The receipt shows `سُجّل: اعتمد` / `سُجّل: لا` and its ledger
+line. Queue and plan consumers cite the returned ledger reference exactly as
+before.
 An affirmative canonical existing-PR scope question is now applied by the pilot:
 
 ```text
@@ -64,7 +68,9 @@ operation requires operator reconciliation and never automatically repeats the
 release against a possibly newer incident. An ordinary unhold failure restores
 the escalation when possible and reports the failure. Failed application is
 terminal for that answer; after fixing its cause, reconcile the state and ask a
-fresh question with a fresh immutable key.
+fresh question with a fresh immutable key. A release is marked applied only if
+the exact tooling generation remains current and GitHub confirms the PR is open
+with the destination label and without hold/escalated labels.
 
 **Follow-ups:** queue scope, plan scope and continue remain recorded only;
 there are no automatic appliers for those forms. Previously answered entries

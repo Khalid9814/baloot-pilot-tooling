@@ -12,7 +12,11 @@ class SyncUnholdMethods:
                 commands = root/'codex-tasks/sknana-cmd'; commands.mkdir(parents=True)
                 bins = root/'bin'; bins.mkdir()
                 for name, body in {'git': 'echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n',
-                                   'gh': 'touch "$TEST_LABEL_WRITES"\n'}.items():
+                                   'gh': '''case "$*" in
+  'pr view '*) printf '%s\\n' '{"state":"OPEN","labels":[{"name":"autopilot:needs-fix"}]}' ;;
+  'pr edit '*) touch "$TEST_LABEL_WRITES" ;;
+esac
+'''}.items():
                     p = bins/name; p.write_text('#!/bin/bash\n'+body); p.chmod(0o755)
                 sleeper = bins/'sleep'
                 sleeper.write_text('#!'+self._test_api.sys.executable+'\n'+'''import json,os,time
@@ -60,7 +64,7 @@ for command in Path(os.environ['TEST_COMMANDS']).glob('*.cmd'):
             r = fixture.run_('7', 'prepared')
             self.assertEqual(r.returncode, 3, r.stdout+r.stderr)
             self.assertIn('prep claim lock timeout; release deferred', r.stderr)
-            self.assertFalse((fixture.root/'calls').exists())
+            self.assertFalse((fixture.root/'baloot-state/calls').exists())
         finally: fixture.doCleanups()
 
     def test_bound_release_rejects_changes_even_before_first_sync_revision(self):
@@ -88,17 +92,24 @@ for command in Path(os.environ['TEST_COMMANDS']).glob('*.cmd'):
                     elif change == 'open-incident': (state/'ESCALATE-7').write_text('new incident')
                     else: handled.write_text('new archived incident')
                     (state/'pr-lifecycle-7.json').write_text(self._test_api.json.dumps(row))
-                    r = fixture.run_('7', 'needs-fix', identity, '1', handled.name, digest)
+                    r = fixture.run_('7', 'needs-fix', identity, '1', handled.name, digest,
+                                     'continue', '__SOURCE_GENERATION__')
                     self.assertEqual(r.returncode, 3, r.stdout+r.stderr)
                     self.assertIn('release binding changed', r.stderr)
-                    self.assertFalse((fixture.root/'calls').exists())
+                    self.assertFalse((fixture.root/'baloot-state/calls').exists())
                 finally: fixture.doCleanups()
 
     def test_github_exit_3_after_mutation_boundary_is_uncertain_not_retryable(self):
         from sup.tests.test_audit8_b9_shell import Unhold as Fixture
         fixture = Fixture(); fixture.setUp()
         try:
-            gh = fixture.root/'bin/gh'; gh.write_text('#!/bin/bash\nexit 3\n')
+            gh = fixture.root/'bin/gh'; gh.write_text('''#!/bin/bash
+case "$*" in
+  'pr view '*) printf '%s\\n' '{"state":"OPEN","labels":[{"name":"autopilot:needs-fix"}]}' ;;
+  'pr edit '*) exit 3 ;;
+  *) exit 3 ;;
+esac
+''')
             r = fixture.run_('7', 'prepared')
             self.assertEqual(r.returncode, 1, r.stdout+r.stderr)
         finally: fixture.doCleanups()
@@ -115,7 +126,12 @@ for command in Path(os.environ['TEST_COMMANDS']).glob('*.cmd'):
                 commands = root/'codex-tasks/sknana-cmd'; commands.mkdir(parents=True)
                 bins = root/'bin'; bins.mkdir()
                 for name, body in {'git': 'echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n',
-                                   'gh': 'touch "$TEST_LABEL_WRITES"\n'}.items():
+                                   'gh': '''case "$*" in
+  'pr view '*) label=needs-fix; [ -e "$TEST_LABEL_WRITES" ] && label=prepared
+               printf '%s\\n' '{"state":"OPEN","labels":[{"name":"autopilot:'$label'"}]}' ;;
+  'pr edit '*) touch "$TEST_LABEL_WRITES" ;;
+esac
+'''}.items():
                     p = bins/name; p.write_text('#!/bin/bash\n'+body); p.chmod(0o755)
                 sleeper = bins/'sleep'
                 sleeper.write_text('#!'+self._test_api.sys.executable+'\n'+'''import json,os,time

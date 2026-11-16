@@ -39,10 +39,9 @@ class PollingMethods:
                          pending=dict(update_id='ledger-'+str(r['line']), answer=pair[3]))
                 backfills[ref] = q
                 self.save(data)
-            # The applier is selected by bytes; a header such as CONTINUE-* is
-            # deliberately irrelevant. Non-positive historical answers never act.
-            from plan_owner import AFFIRM
-            if pair[3].strip().rstrip('.!،').lower() not in AFFIRM:
+            # The release contract is the exact affirmative button. Historical
+            # synonyms remain ledger evidence only and cannot mutate state.
+            if pair[3] != 'اعتمد':
                 q.update(application='refused', completion_pending=False)
             elif self._owner_api.continue_grant(pair[2]) is None:
                 q.update(application='refused', completion_pending=False)
@@ -156,6 +155,7 @@ class PollingMethods:
                            'message-before-question', 'message-replay', 'reply-question',
                            'already-answered', 'question-not-sent', 'question-bytes',
                            'typed authority/choice answer refused', 'typed answer too long',
+                           'typed conversational answer refused',
                            'owner fields must be nonempty without guillemets/control characters',
                            'Telegram owner fields must be single lines',
                            'owner header must be a single line and continuations cannot introduce ledger entries',

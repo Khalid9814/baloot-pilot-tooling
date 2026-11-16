@@ -96,7 +96,10 @@ class RecoveryMethods:
         completed = (handled.is_file() and
                      self._owner_api.hashlib.sha256(handled.read_bytes()).hexdigest() == binding['escalation_sha256'])
         journal = release_record(self.state, pr)
-        if journal and any(journal.get(k) != v for k, v in dict(binding, operation=operation, handled=handled.name).items()):
+        expected_journal = dict(binding, operation=operation, handled=handled.name)
+        if q.get('release_generation'):
+            expected_journal['release_generation'] = q['release_generation']
+        if journal and any(journal.get(k) != v for k, v in expected_journal.items()):
             if unrelated:
                 journal = None
             else: return False
@@ -134,7 +137,10 @@ class RecoveryMethods:
             # Preserve the old operation as a terminal disposition; it must not
             # hold custody over a later, separately authorized owner operation.
             journal['phase'] = 'unrelated'; save_release(self.state, pr, journal)
-        proven = journal and journal['phase'] in ('verified', 'completed')
+        proven = (journal and journal['phase'] in ('verified', 'completed') and
+                  isinstance(q.get('release_generation'), str) and
+                  self._owner_api.re.fullmatch(r'[0-9a-f]{64}', q['release_generation']) is not None and
+                  journal.get('release_generation') == q['release_generation'])
         if not unrelated and resumed and proven:
             if original_open: finish_release_locked(self.state, pr, journal)
             application = 'applied'
@@ -147,17 +153,29 @@ class RecoveryMethods:
                      release_reconcile_after=self._owner_api.time.time()+min(3600, 60*2**min(attempts, 6)))
             self.save(data)
             try:
-                labels = self._owner_api.json.loads(self.command(['gh', 'pr', 'view', str(pr), '-R', self._owner_api.REPO,
-                                                 '--json', 'labels'], timeout=30))['labels']
-                if (not isinstance(labels, list) or
+                snapshot = self._owner_api.json.loads(self.command(['gh', 'pr', 'view', str(pr), '-R', self._owner_api.REPO,
+                                                 '--json', 'state,labels'], timeout=30))
+                labels = snapshot['labels']
+                generation = q.get('release_generation')
+                generation_current = (isinstance(generation, str) and
+                                      self._owner_api.re.fullmatch(r'[0-9a-f]{64}', generation) is not None and
+                                      self.release_generation() == generation)
+                if (snapshot.get('state') == 'OPEN' and generation_current and
+                        isinstance(labels, list) and
                         any(not isinstance(label, dict) or not isinstance(label.get('name'), str) for label in labels)):
-                    raise ValueError('invalid label response')
-                names = {label['name'] for label in labels}
-                if not {'autopilot:hold', 'autopilot:escalated'} & names and 'autopilot:needs-fix' in names:
+                    raise ValueError('invalid schedulable PR snapshot')
+                names = {label['name'] for label in labels} if isinstance(labels, list) else set()
+                if (snapshot.get('state') == 'OPEN' and generation_current and
+                        names & {'autopilot:needs-fix', 'autopilot:prepared', 'autopilot:preparing',
+                                 'autopilot:ready', 'autopilot:hold', 'autopilot:escalated'} ==
+                        {'autopilot:needs-fix'}):
                     journal = dict(binding, operation=operation, handled=handled.name, phase='verified')
+                    if q.get('release_generation'):
+                        journal['release_generation'] = q['release_generation']
                     save_release(self.state, pr, journal); finish_release_locked(self.state, pr, journal)
                     application = 'applied'
-            except (OSError, ValueError, KeyError, TypeError, self._owner_api.subprocess.SubprocessError):
+            except (OSError, ValueError, KeyError, TypeError, AttributeError,
+                    self._owner_api.ReleaseDeferred, self._owner_api.subprocess.SubprocessError):
                 pass
         changed = q.get('application') != application
         q.update(application=application, completion_pending=False)

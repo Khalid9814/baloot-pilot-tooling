@@ -58,6 +58,48 @@ canonical_run.registered(sys.argv[2],row)
         self.assertEqual(f.rows(),[])
         self.assertEqual(f.drain().returncode,0)
 
+    def test_original_run_anchor_cannot_be_transferred_to_another_canonical_host_or_actor(self):
+        f=self.fixture();path=f.task_path();original=path.read_bytes()
+        probe='''import sys
+from task_close import records,canonical_run
+row=records.task(sys.argv[1],'PUB')
+canonical_run.registered(sys.argv[1],row)
+'''
+        task=json.loads(original)
+        for changes in (dict(host='sknana'),dict(identity=dict(task['identity'],created=task['identity']['created']+1))):
+            with self.subTest(changes=changes):
+                try:
+                    # Refusal-only corruption of the real private canonical row;
+                    # retain the original genuine anchor and source observation.
+                    path.write_text(json.dumps(dict(task,**changes)))
+                    held=f.run_code(probe)
+                    self.assertNotEqual(held.returncode,0)
+                    self.assertIn('canonical Task host or actor differs',held.stderr)
+                    self.assertEqual(f.rows(),[])
+                    self.assertFalse((f.state/'.task-close/task-effect-go').exists())
+                finally:path.write_bytes(original)
+                restored=f.run_code(probe)
+                self.assertEqual(restored.returncode,0,restored.stderr)
+                self.assertEqual(path.read_bytes(),original)
+        self.assertEqual(f.drain().returncode,0)
+
+    def test_caller_cannot_substitute_host_or_actor_in_a_run_registry_read(self):
+        f=self.fixture();original=f.task_path().read_bytes()
+        for field in ('host','identity'):
+            with self.subTest(field=field):
+                held=f.run_code('''import sys
+from task_close import records,canonical_run
+row=records.task(sys.argv[1],'PUB')
+if sys.argv[2]=='host':row['host']='sknana'
+else:row['identity']=dict(row['identity'],created=row['identity']['created']+1)
+canonical_run.registered(sys.argv[1],row)
+''',field)
+                self.assertNotEqual(held.returncode,0)
+                self.assertIn('differs from actual Task custody',held.stderr)
+                self.assertEqual(f.task_path().read_bytes(),original)
+                self.assertEqual(f.rows(),[])
+        self.assertEqual(f.drain().returncode,0)
+
     @staticmethod
     def save(f,value):
         path=f.state/'task-publications'/f.task['generation']/(value['id']+'.json')

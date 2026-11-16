@@ -23,6 +23,9 @@ def source(row):
     if (not isinstance(binding,dict) or row.get('producer_binding_sha256')!=digest(binding) or
             binding.get('source_profile_digest')!=row['source_profile_ref']['digest']):
         raise ValueError('original admitted Task source controller observation unavailable')
+    if (row.get('host')!='khalidWorks' or
+            runs.identity(row['identity'])!=runs.identity(binding['actor'])):
+        raise ValueError('canonical Task host or actor differs from original run controller')
     return binding
 
 
@@ -60,7 +63,7 @@ def capture(state,row,run):
 def registered(state,row):
     """Validate exact protected registry, canonical Task and THIS local kernel."""
     state=records.root(state);actual=records.task(state,row['task_code'])
-    if any(actual.get(k)!=row.get(k) for k in ('task_code','generation','packet','run','source_profile_ref',
+    if any(actual.get(k)!=row.get(k) for k in ('task_code','generation','host','identity','packet','run','source_profile_ref',
             'producer_binding','producer_binding_sha256','canonical_run_anchor')):
         raise ValueError('original canonical run differs from actual Task custody')
     row=actual;value=records.load(path(state,row));binding=source(row)

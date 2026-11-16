@@ -45,7 +45,7 @@ and a new project needs only an install step and a profile.
 
 ### Phase 0: finish repair12 (now)
 - Close the 13 open units: #4, #6, #9-#17, #21, #22. #86 closes #22. #85 is being
-  redone as small PRs for #21 (slice 1a #105, 1b #106).
+  redone as small PRs for #21 (slice 1a PR #105, 1b PR #107).
 - Order by file overlap, not by unit number: the unit file map
   (`repair12/unit-files.json`) is stale after the prep.sh/baloot.sh split; regenerate
   it with the read-only `repair12/split/regen_unit_files.py` first. Its last result:

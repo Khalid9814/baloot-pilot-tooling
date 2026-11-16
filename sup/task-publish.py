@@ -105,8 +105,12 @@ def run(a):
             with records.locked(a.state):publishers.finish(a.state,record,process.returncode,certain=certain)
         return process.returncode if certain else 75
     finally:
+        pending_go=go is not None
         if go is not None:os.close(go)
         if process.poll() is None:publishers.stop(process)
+        if pending_go and record is not None and not a.ssh:
+            from task_close.publication_abort import before_go
+            before_go(a.state,record,process)
         if server is not None and server.poll() is None:server.terminate();server.wait(timeout=2)
 
 

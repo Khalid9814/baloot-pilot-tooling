@@ -20,6 +20,16 @@ class Held(ValueError):
     """The actual local controller/source binding cannot be established."""
 
 
+def _binding(value):
+    fields={'schema','scope','actor','source_fd','source_directory','source_profile_schema','source_profile_digest'}
+    if (not isinstance(value,dict) or set(value)!=fields or
+            value['schema']!='task-local-producer-binding/v1' or value['scope']!='local-only' or
+            value['source_profile_schema']!=source_profile.SCHEMA or
+            not isinstance(value['source_profile_digest'],str) or
+            re.fullmatch('[0-9a-f]{64}',value['source_profile_digest']) is None):
+        raise Held('complete exact local producer binding required')
+
+
 def _actor(saved, *, ancestor=True):
     if (not isinstance(saved, dict) or type(saved.get('pid')) is not int or saved['pid'] <= 0 or
             not isinstance(saved.get('boot'), str) or
@@ -151,9 +161,7 @@ def recheck(binding):
     name the invoking ancestor's live kernel identity and locked source FD.
     """
     try:
-        if (not isinstance(binding,dict) or binding.get('schema')!='task-local-producer-binding/v1' or
-                binding.get('scope')!='local-only'):
-            raise Held('actual local producer observation required')
+        _binding(binding)
         actor=_actor(binding['actor']);root,directory=_own_root();number=_locator()
         if (actor!=binding['actor'] or number!=binding['source_fd'] or
                 binding['source_directory']!=dict(device=directory[0],inode=directory[1])):
@@ -173,9 +181,7 @@ def observe_idle(binding):
     terminal sweeper may be unrelated to the original living idle controller.
     """
     try:
-        if (not isinstance(binding,dict) or binding.get('schema')!='task-local-producer-binding/v1' or
-                binding.get('scope')!='local-only'):
-            raise Held('retained local GO controller binding required')
+        _binding(binding)
         actor=_actor(binding['actor'],ancestor=False);root,directory=_own_root()
         number=binding['source_fd']
         if (type(number) is not int or number<3 or actor!=binding['actor'] or

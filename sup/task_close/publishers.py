@@ -79,7 +79,8 @@ def register(state,context,kind,publisher,host,*,pr=None,claim=None,group=None):
     key=uuid.uuid4().hex
     record=dict(schema='task-publication/v1',id=key,task_code=row['task_code'],generation=row['generation'],
                 packet_sha256=records.packet(row),kind=kind,pr=pr,host=host,identity=publisher,
-                group=group,phase='registered',claim=claim)
+                group=group,phase='registered',claim=claim,coordinator=identity(os.getpid()),
+                source_profile_sha256=row['source_profile_ref']['digest'])
     path=records.member(state,f'task-publications/{row["generation"]}/{key}.json');records.save(path,record)
     return record
 

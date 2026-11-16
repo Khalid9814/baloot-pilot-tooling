@@ -79,3 +79,44 @@ class ConnectedRunDrain(unittest.TestCase):
         self.assertEqual(json.loads(f.task_path().read_bytes())['phase'],'bound')
         self.save(f,row)
         resumed=f.drain();self.assertEqual(resumed.returncode,0,resumed.stderr)
+
+    def refuse_before_go(self):
+        f=self.fixture();descriptors=f.env.pop('PILOT_RESOURCE_FDS')
+        result=f.run(bound=True)
+        self.assertNotEqual(result.returncode,0)
+        self.assertFalse(f.marker.exists())
+        rows=f.rows();self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]['phase'],'refused-before-go')
+        self.assertNotIn('run_custody',rows[0])
+        path=f.state/'.task-close/task-effect-refused'/(rows[0]['id']+'.json')
+        proof=json.loads(path.read_bytes())
+        self.assertEqual(proof['schema'],'task-effect-refused-before-go/v1')
+        self.assertEqual(proof['publisheridentity']['pid'],rows[0]['identity']['pid'])
+        self.assertFalse((f.state/'.task-close/task-effect-go'/(rows[0]['id']+'.json')).exists())
+        f.env['PILOT_RESOURCE_FDS']=descriptors
+        return f,rows[0],path
+
+    def test_actual_pre_go_resource_refusal_reaps_child_and_retains_exact_replay_proof(self):
+        f,row,_=self.refuse_before_go()
+        drained=f.drain();self.assertEqual(drained.returncode,0,drained.stderr)
+        self.assertEqual(f.rows()[0]['phase'],'refused-before-go')
+        self.assertEqual(json.loads(f.task_path().read_bytes())['phase'],'bound')
+        result=f.run(bound=True);self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(len(f.rows()),2)
+        self.assertTrue(f.marker.exists())
+        resumed=f.drain();self.assertEqual(resumed.returncode,0,resumed.stderr)
+
+    def test_missing_retained_pre_go_refusal_is_held_instead_of_inferred_from_absence(self):
+        f,_,path=self.refuse_before_go();raw=path.read_bytes();path.unlink()
+        held=f.drain();self.assertNotEqual(held.returncode,0)
+        self.assertIn('no original GO or retained pre-GO refusal',held.stderr)
+        path.write_bytes(raw)
+        resumed=f.drain();self.assertEqual(resumed.returncode,0,resumed.stderr)
+
+    def test_original_pre_go_proof_replays_crash_before_phase_publication_without_completed_label(self):
+        f,row,_=self.refuse_before_go();before=copy.deepcopy(row)
+        before['phase']='registered';before.pop('code');before.pop('refusal_sha256')
+        self.save(f,before) # Refusal-only crash window: original actual reaper proof remains.
+        resumed=f.drain();self.assertEqual(resumed.returncode,0,resumed.stderr)
+        self.assertEqual(f.rows()[0]['phase'],'registered')
+        self.assertFalse(f.marker.exists())

@@ -10,8 +10,14 @@ def local(state,row,publications):
     local-only registry entry or worker JSON cannot grant a local exemption.
     No run, lock or process is deleted, signalled, or unlocked here.
     """
-    captures=[];idle={};observations={}
+    captures=[];idle={};observations={};refusals=[]
     for value in publications:
+        if 'run_custody' not in value:
+            from .publication_abort import refusal
+            proof=refusal(state,row,value)
+            if proof is None:raise ValueError('Task publisher has no original GO or retained pre-GO refusal')
+            refusals.append(dict(id=value['id'],sha256=digest(proof)))
+            continue
         capture=value.get('run_custody');binding=value.get('producer_binding')
         if (not isinstance(capture,dict) or not isinstance(binding,dict) or
                 value.get('host')!='khalidWorks' or capture.get('host')!='khalidWorks' or
@@ -45,8 +51,9 @@ def local(state,row,publications):
             if actual!=actor:raise ValueError('idle Task GO controller identity changed')
             idle[digest(actor)]=actor
     if not captures:
-        return dict(status='drained',scope='no-registered-publications',registry_ids=[],runs=[])
+        return dict(status='drained',scope='no-admitted-go',registry_ids=[],runs=[],pre_go_refusals=refusals)
     result=run_custody.drained(state,captures,idle_actors=list(idle.values()),current_reader=True)
     if result['status']!='drained':
         raise ValueError('task publisher is live or unknown: complete run/reference census held')
+    result['pre_go_refusals']=refusals
     return result

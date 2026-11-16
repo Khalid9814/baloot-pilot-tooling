@@ -13,7 +13,7 @@ def retain(state,source):
     if directory.is_symlink():raise ValueError('symlink child output directory')
     directory.mkdir(mode=0o700,parents=True,exist_ok=True)
     fd,tmp=tempfile.mkstemp(prefix='.child-output-',dir=directory)
-    digest=hashlib.sha256();size=0;preview=bytearray();ending=bytearray();lines=0;tail=bytearray()
+    digest=hashlib.sha256();size=0;preview=bytearray();ending=bytearray();lines=0;unterminated=False
     try:
         with os.fdopen(fd,'wb') as target:
             source.seek(0)
@@ -24,8 +24,8 @@ def retain(state,source):
                 if len(preview)<8192:preview.extend(chunk[:8192-len(preview)])
                 ending.extend(chunk)
                 if len(ending)>8192:del ending[:-8192]
-                tail.extend(chunk);lines+=tail.count(b'\n');tail=tail.rsplit(b'\n',1)[-1]
-            if tail:lines+=1
+                lines+=chunk.count(b'\n');unterminated=chunk[-1:]!=b'\n'
+            if unterminated:lines+=1
             target.flush();os.fsync(target.fileno())
         sha=digest.hexdigest();artifact=directory/(sha+'.log')
         if artifact.exists():

@@ -39,13 +39,12 @@ class Diagnostics(unittest.TestCase):
         self.assertEqual(action_report.severity(second),'CRIT')
         self.assertNotEqual(action_report.semantic_identity({},first),action_report.semantic_identity({},second))
 
-    def test_replay_alert_identity_binds_relevant_input_generation(self):
+    def test_replay_alert_identity_ignores_unrelated_input_snapshot_changes(self):
         report=self.report('/tmp/agreement-replay-one')
         plan={'_source_sha256':'a'*64}
-        first=action_report.semantic_identity(plan,report,'b'*64)
+        first=action_report.semantic_identity(plan,report)
         replay=self.report('/tmp/agreement-replay-two')
-        self.assertEqual(first,action_report.semantic_identity(plan,replay,'b'*64))
-        self.assertNotEqual(first,action_report.semantic_identity(plan,replay,'c'*64))
+        self.assertEqual(first,action_report.semantic_identity(plan,replay))
 
     def test_action_publication_retains_exact_result_and_bounds_the_inline_summary(self):
         report=self.report('/tmp/agreement-replay-first')
@@ -61,6 +60,11 @@ class Diagnostics(unittest.TestCase):
         self.assertEqual(len(raw),saved['result_bytes'])
         self.assertEqual(hashlib.sha256(raw).hexdigest(),saved['result_sha256'])
         self.assertEqual(json.loads(raw),report)
+        first_identity=saved['identity']
+        plan_publication.publish_action(context,self.state,{'_source_sha256':'a'*64},report,'c'*64)
+        updated=json.loads((self.state/'plan-next-action.json').read_text())
+        self.assertEqual(updated['identity'],first_identity)
+        self.assertEqual(updated['input_sha256'],'c'*64)
         recovered=plan_remedy.report_from_prep(self.state/'plan-next-action.json',
                                                selection='NO_TASK',chooser_rc=1,state=self.state)
         self.assertEqual(recovered,report)

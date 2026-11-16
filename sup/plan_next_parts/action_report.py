@@ -41,14 +41,14 @@ def actionable(report):
                                                  for r in report.get('lock_recovery',[])))
 
 
-def semantic_identity(plan, report, input_identity=None):
+def semantic_identity(plan, report):
     blockers=[{k:r.get(k) for k in ('slice_id','reason_code','request','severity','details')}
               for r in report.get('ready_blockers',[])]
     requests=[dict(slice_id=r['slice_id'],request=r['request'],reason_code=r.get('reason_code'),source_artifact=r.get('source_artifact'),why=stable(r.get('why')))
               for r in report.get('packet_requests',[])]
     others={key:stable(report.get(key,[]))
             for key in ('checks_ready','waiting_for_owner')}
-    value=dict(plan=plan.get('_source_sha256'),input_identity=input_identity,result=report.get('result'),
+    value=dict(plan=plan.get('_source_sha256'),result=report.get('result'),
                ready_blockers=stable(blockers),packet_requests=requests,**others,
                actionable_skips=diagnostic_skips(report),
                lock_waits=stable(report.get('lock_waits',[])),lock_wait_total=report.get('lock_wait_total',0),

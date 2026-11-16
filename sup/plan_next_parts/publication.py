@@ -142,7 +142,7 @@ def publish_action(_module_context, /, state, plan, out, input_identity):
     try:_module_context['os'].fsync(directory_fd)
     finally:_module_context['os'].close(directory_fd)
     result_ref='plan-next-action-results/'+result_sha+'.json'
-    identity = semantic_identity(plan, out, input_identity)
+    identity = semantic_identity(plan, out)
     remedies = diagnostic_lines(out)
     reason = '; '.join(remedies) or 'result='+str(out.get('result','UNKNOWN'))
     slice_info=out.get('slice')

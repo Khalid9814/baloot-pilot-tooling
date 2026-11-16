@@ -23,6 +23,18 @@ In this order:
    first.
 8. One line per action in `COORDINATION_LOG.md` when it matters.
 
+## CI budget (owner, 2026-11-16: ration hosted CI like the Aqar pilot)
+
+Hosted `pilot-qualification` costs about 45 runner-minutes per run. Before adding
+the label:
+- Local pre-qualification first: size guard, runtime entry fence, and the full
+  unit suite on Python 3.12 compared with main's failure set; any new failure
+  blocks the label. Sealed closure members (`sup/prep/closure.json`,
+  `sup/baloot/closure.json`) are checked before the run, not discovered by it.
+- One qualification per final head, after a clean Codex review. Never re-run a
+  failed run for the same cause; fix and pre-qualify again first.
+- Prefer one run at a time; label the next PR when the previous run finishes.
+
 ## Merge gate (all required, checked immediately before merging)
 
 - Codex review on the exact head with no unresolved findings.

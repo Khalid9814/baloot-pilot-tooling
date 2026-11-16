@@ -16,11 +16,29 @@ from pathlib import Path
 sys.dont_write_bytecode=True
 pilot=Path(sys.argv[1]);mode=sys.argv[2]
 sys.path.insert(0,str(pilot/'sup'))
-from task_custody import reserve_task,update
-from task_close import records,projections,custody,source_profile
+from task_custody import reserve_task,update,_reserve
+from task_close import records,projections,custody,source_profile,source_profiles,producer_binding
 state=pilot.parent/'mutation-state';state.mkdir()
 fd=os.open(pilot,os.O_RDONLY|os.O_DIRECTORY);fcntl.flock(fd,fcntl.LOCK_SH)
 os.environ.update(BALOOT2_SHADOW='0',TASK_PRODUCER_SOURCE_FD=str(fd))
+if mode=='reserve-foreign':
+ import psutil
+ actor=dict(pid=os.getpid(),boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),created=psutil.Process().create_time())
+ observed=producer_binding.capture(actor);profile=source_profiles.capture(state)
+ refused=False
+ try:_reserve(state,'TASK_CODE: MUTATION\\n','khalidWorks',actor['pid']+1,
+  dict(actor,pid=actor['pid']+1),source_profile=profile,producer_observation=observed)
+ except ValueError as error:
+  assert 'canonical reserve differs from actual source controller' in str(error)
+  refused=True
+ assert refused
+ assert not (state/'task-leases/MUTATION.json').exists()
+ assert not (state/'task-leases/MUTATION.md').exists()
+ actual=reserve_task(state,'TASK_CODE: MUTATION\\n','khalidWorks',os.getpid())
+ assert actual['source_profile_ref']==profile
+ assert actual['producer_binding']==observed
+ print(json.dumps(dict(refused=refused,restored_positive=True,profile_reference_unchanged=True)))
+ raise SystemExit(0)
 row=reserve_task(state,'TASK_CODE: MUTATION\\n','khalidWorks',os.getpid())
 context=records.context(row)
 projection=state/'claims/slot1';projection.parent.mkdir()
@@ -71,6 +89,7 @@ class MutationSourceStamp(unittest.TestCase):
     def test_canonical_update_checks_complete_source_before_mutation(self):self.invoke('update')
     def test_projection_registration_checks_complete_source_before_capturing_rights(self):self.invoke('register')
     def test_projection_cleanup_checks_complete_source_before_retiring_inode(self):self.invoke('cleanup')
+    def test_actual_source_observation_cannot_be_transferred_to_another_reservation_actor(self):self.invoke('reserve-foreign')
 
 
 if __name__=='__main__':unittest.main()

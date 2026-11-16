@@ -49,6 +49,13 @@ def _reserve(state,text,host,pid,identity=None,*,source_profile=None,producer_ob
         else:
             from task_close.producer_binding import recheck
             recheck(producer_observation)
+            from task_close.source_profiles import load as load_profile
+            profile=load_profile(state,dict(source_profile_ref=source_profile))
+            observed_actor=producer_observation['actor']
+            if (host!='khalidWorks' or pid!=observed_actor['pid'] or not isinstance(identity,dict) or
+                    any(identity.get(key)!=observed_actor[key] for key in ('pid','boot','created')) or
+                    profile['digest']!=producer_observation['source_profile_digest']):
+                raise ValueError('canonical reserve differs from actual source controller observation')
         path=records.member(state,'task-leases/'+sid+'.json') if source_profile is not None else root/(sid+'.json')
         old=records.load(path) if source_profile is not None else (json.loads(path.read_text()) if path.exists() else None)
         if old is not None:
@@ -66,7 +73,9 @@ def _reserve(state,text,host,pid,identity=None,*,source_profile=None,producer_ob
         row=dict(task_code=sid,packet=text,host=host,identity=identity,generation=uuid.uuid4().hex,phase='reserved',
                  branch='codex/'+sid.lower(),pr=None,
                  lock_rows=locks['rows'],lock_directory=locks['directory'])
-        if source_profile is not None:row.update(effect_protocol='task-publication-v1',source_profile_ref=source_profile)
+        if source_profile is not None:
+            row.update(effect_protocol='task-publication-v1',source_profile_ref=source_profile,
+                       producer_binding=producer_observation,producer_binding_sha256=records.digest(producer_observation))
         packet_path=root/(sid+'.md')
         if source_profile is None:
             save(path,row);packet_path.write_text(text);return row

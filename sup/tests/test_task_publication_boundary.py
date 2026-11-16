@@ -13,6 +13,7 @@ import unittest
 
 import psutil
 from sup.tests.task_publication_fixture import PublicationFixture
+from repair_lifecycle.records import digest
 
 
 class TaskPublicationBoundary(unittest.TestCase):
@@ -37,6 +38,11 @@ class TaskPublicationBoundary(unittest.TestCase):
         self.assertEqual(effect['record']['phase'], 'registered')
         self.assertEqual(row['phase'], 'completed')
         self.assertEqual(row['packet_sha256'], hashlib.sha256(f.packet.encode()).hexdigest())
+        binding=f.task['producer_binding']
+        self.assertEqual(f.task['producer_binding_sha256'],digest(binding))
+        self.assertEqual(binding['actor']['pid'],os.getpid())
+        self.assertEqual(binding['source_fd'],f.source_fd)
+        self.assertEqual(binding['source_profile_digest'],f.task['source_profile_ref']['digest'])
 
     def test_all_typed_effect_kinds_use_the_actual_same_before_go_boundary(self):
         f = self.fixture()

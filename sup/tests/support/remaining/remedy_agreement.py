@@ -216,7 +216,19 @@ class RemedyAgreementMethods:
             with self.subTest(questions=questions), self._test_api.patch.dict(self._test_api.os.environ, {'REMEDY_TEST_QUESTIONS': self._test_api.json.dumps(questions)}):
                 (self.a.evidence_dir/'X1.json').unlink(missing_ok=True)
                 (self.a.state/'producer-ran').unlink(missing_ok=True)
+                previous_log=self.logs()
                 self.assertEqual(self.run_tick(), 0)
+                import hashlib,re
+                current_log=self.logs()[len(previous_log):]
+                matches=list(re.finditer(r'child diagnostic result: (\d+) bytes/\d+ lines; sha256=([0-9a-f]{64}); details=(plan-remedy-child-output/[0-9a-f]{64}\.log)',current_log))
+                self.assertEqual(len(matches),2,current_log)
+                child_text=[]
+                for match in matches:
+                    path=self.a.state/match.group(3);raw=path.read_bytes()
+                    self.assertEqual(len(raw),int(match.group(1)))
+                    self.assertEqual(hashlib.sha256(raw).hexdigest(),match.group(2))
+                    self.assertEqual(path.stem,match.group(2))
+                    child_text.append(raw.decode('utf-8','replace'))
                 routed=self._test_api.json.loads((self.a.state/'generator-sources.json').read_text())
                 for key in ('plan','ledger','chain','completions'):
                     self.assertEqual(routed[key],str(getattr(self.a,key)))
@@ -224,7 +236,7 @@ class RemedyAgreementMethods:
                 self.assertEqual((self.a.state/'producer-ran').exists(), not bool(questions))
                 if questions:
                     self.assertEqual((self.a.state/'owner-question').read_text(), questions[0])
-                    self.assertIn('isolated owner channel stub', self.logs())
+                    self.assertTrue(any('isolated owner channel stub' in text for text in child_text))
                 else:
-                    self.assertIn('isolated debate stub', self.logs())
-                self.assertIn('generated for base='+self.base, self.logs())
+                    self.assertTrue(any('isolated debate stub' in text for text in child_text))
+                self.assertTrue(any('generated for base='+self.base in text for text in child_text))

@@ -191,6 +191,11 @@ def directory_fd_exposes_runs(fd_path,target,runs,ancestors):
     """Reject both RUNS descendants and ancestor directory descriptors."""
     if under(target,str(runs)):return True
     info=os.stat(fd_path)
+    return directory_identity_exposes_runs(info,runs,ancestors)
+
+
+def directory_identity_exposes_runs(info,runs,ancestors):
+    """A cwd or retained descriptor can traverse RUNS from any ancestor."""
     return stat.S_ISDIR(info.st_mode) and (info.st_dev,info.st_ino) in ancestors
 
 
@@ -207,16 +212,16 @@ def proven_foreign_unreachable(pid,runs):
         capline=next(line for line in (proc/'status').read_text().splitlines() if line.startswith('CapEff:'))
         capabilities=int(capline.split()[1],16)
         if capabilities:return False  # Any capability can alter the inspected namespace/root.
+        ancestors=run_ancestor_identities(runs)
         try:
             cwd=os.stat(proc/'cwd');host_runs=os.stat(runs)
-            if (cwd.st_dev,cwd.st_ino)==(host_runs.st_dev,host_runs.st_ino):return False
+            if directory_identity_exposes_runs(cwd,runs,ancestors):return False
             def unreadable(error):raise error
             for root,dirs,_ in os.walk(runs,followlinks=False,onerror=unreadable):
                 stat=os.stat(root,follow_symlinks=False)
                 if (cwd.st_dev,cwd.st_ino)==(stat.st_dev,stat.st_ino):return False
                 if any(os.path.islink(os.path.join(root,name)) for name in dirs):return False
         except OSError:return False
-        ancestors=run_ancestor_identities(runs)
         try:
             visible=os.stat(str(proc/'root')+str(runs))
             host_runs=os.stat(runs)

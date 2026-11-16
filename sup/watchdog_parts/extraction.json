@@ -1,7 +1,7 @@
 {
   "parent_commit": "dc2dc5c00ab89a430df25786a541e8e69327b10c",
   "parent_sha256": "b10d20cda8306eff5adb1a40b9ffc316a1418b06c1afd85f5f4a9d2f6c472841",
-  "entry_sha256": "a8555cd529965fe52f9d9a9050b9f648610cd30b3c3bd5e8aaecaa51f54206cd",
+  "entry_sha256": "34403a053c43f71c40775bcf5c90c0c7ccbb2f23f57237b7612da5f973f84258",
   "functions": [
     {
       "name": "sh",
@@ -89,5 +89,5 @@
     }
   ],
   "entry_revision_from_sha256": "226824ab60a183e115135792948201b59d20a01a3602f4d01490f90876a2ec85",
-  "revision_reason": "A1-13/16: honor action severity and report valid sustained-red load independently of remedy starvation or corrupt pressure telemetry. Issue #22 (A6-22 batch5): detector 11 surfaces repeated global reaper defers from baloot-state/reaper-defer.json (WARN at 3, CRIT at 6; unreadable state is a WARN observation)."
+  "revision_reason": "A1-13/16: honor action severity and report valid sustained-red load independently of remedy starvation or corrupt pressure telemetry. Issue #22 (A6-22 batch5): detector 11 first reads repeated global reaper defers through sup/watchdog_parts/reaper_defer.py (WARN at 3, CRIT at 6; unreadable state is a WARN observation), independent of governor telemetry; watchdog.py does not grow (size ratchet)."
 }

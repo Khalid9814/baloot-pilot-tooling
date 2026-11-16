@@ -2,6 +2,20 @@
 
 
 class TextAnswersMethods:
+    def test_typed_affirmation_cannot_close_a_conversational_owner_question(self):
+        request = self.free_request()
+        for uid, answer, mid in ((10, 'نعم', 80), (11, 'sure', 81), (12, 'تمام', 82), (13, 'ok', 83)):
+            self.deliver(self.typed_update(request, n=uid, answer=answer, mid=mid))
+        self.assertEqual(self.stored_question(request)['status'], 'sent')
+        self.assertEqual(self.extra_blocks(), [])
+        rows = [self._test_api.json.loads(s) for s in (self.state/'owner-telegram.audit.jsonl').read_text().splitlines()]
+        refused = [r for r in rows if r.get('event') == 'refused' and r.get('update_id') in (10, 11, 12, 13)]
+        self.assertEqual(len(refused), 4)
+        self.assertTrue(all(r['validation_reason'] == 'typed conversational answer refused' for r in refused))
+        self.deliver(self.typed_update(request, n=14, answer='المصدر docs/acceptance.md؛ النجاح 100%', mid=84))
+        self.assertEqual(self.stored_question(request)['status'], 'answered')
+        self.assertEqual(len(self.extra_blocks()), 1)
+
     def test_free_text_reply_records_verbatim_chained_receipt_consumed_by_agreement_inputs(self):
         from agreement_inputs import answered_inputs
         request = self.free_request()

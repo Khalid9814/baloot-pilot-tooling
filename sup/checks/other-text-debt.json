@@ -17,13 +17,6 @@
       "sha256": "82174572986c97dcd22b71daa4aceee880497fa5445ea169a680076929eb903d"
     },
     {
-      "path": "sup/owner_telegram_parts/extraction.json",
-      "base_blob": "ed5b67d93bdf1a29e690d25325f55e8d7ebf4208",
-      "count": 911,
-      "bytes": 49826,
-      "sha256": "f0067211f1fcefadea62df10e3e92049508bc01012df7188d81e7d0b0251a61b"
-    },
-    {
       "path": "sup/prep/extraction.json",
       "base_blob": "26a18661d52667f35183bd16204fd9f679f2f248",
       "count": 618,

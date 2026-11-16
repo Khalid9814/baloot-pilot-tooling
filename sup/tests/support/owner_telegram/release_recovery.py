@@ -47,12 +47,12 @@ class ReleaseRecoveryMethods:
         request = self.externally_released_continue()
         # Later repair work must not force replay of the consumed continuation.
         (self.state/'fixcount-1726').write_text('11')
-        with self._test_api.patch.object(self._test_api.tg.Bridge, 'command', return_value=self._test_api.json.dumps(dict(labels=[dict(name='autopilot:needs-fix')]))) as view, \
+        with self._test_api.patch.object(self._test_api.tg.Bridge, 'command', return_value=self._test_api.json.dumps(dict(state='OPEN', labels=[dict(name='autopilot:needs-fix')]))) as view, \
                 self._test_api.patch.object(self._test_api.tg.Bridge, 'unhold') as release, \
                 self._test_api.patch.object(self._test_api.tg.Bridge, 'apply_continue') as apply:
             for _ in range(3): self.bridge = self.make(); self.bridge.poll_once()
         release.assert_not_called(); apply.assert_not_called()
-        view.assert_called_once_with(['gh', 'pr', 'view', '1726', '-R', self._test_api.tg.REPO, '--json', 'labels'], timeout=30)
+        view.assert_called_once_with(['gh', 'pr', 'view', '1726', '-R', self._test_api.tg.REPO, '--json', 'state,labels'], timeout=30)
         q = self.stored_question(request)
         self.assertEqual((q['application'], q['release_attempts'], q['completion_pending']), ('applied', 3, False))
         self.assertEqual([p['text'] for m, p in self.transport.calls if m == 'sendMessage'], [self._test_api.tg.result_message(q)])
@@ -105,13 +105,28 @@ class ReleaseRecoveryMethods:
         q = self.stored_question(request)
         self.assertEqual(q['application'], 'release-unconfirmed')
         self.assertEqual(len([1 for m, _ in self.transport.calls if m == 'sendMessage']), 1)
-        with self._test_api.patch.object(self.bridge, 'command', return_value=self._test_api.json.dumps(dict(labels=[dict(name='autopilot:needs-fix')]))), \
+        with self._test_api.patch.object(self.bridge, 'command', return_value=self._test_api.json.dumps(dict(state='OPEN', labels=[dict(name='autopilot:needs-fix')]))), \
                 self._test_api.patch.object(self._test_api.tg.time, 'time', return_value=self.stored_question(request)['release_reconcile_after']), \
                 self._test_api.patch.object(self.bridge, 'unhold') as release:
             self.bridge.poll_once(); self.bridge.poll_once()
         release.assert_not_called()
         self.assertEqual(self.stored_question(request)['application'], 'applied')
         self.assertEqual(len([1 for m, _ in self.transport.calls if m == 'sendMessage']), 2)
+
+    def test_reconciliation_requires_open_schedulable_pr_and_unchanged_generation(self):
+        for state, generation in (('CLOSED', 'a'*64), ('OPEN', 'b'*64)):
+            with self.subTest(state=state, generation=generation):
+                fixture = self._test_api.Telegram(); fixture.setUp()
+                try:
+                    request = fixture.externally_released_continue()
+                    fixture.bridge.release_generation = lambda: generation
+                    snapshot = self._test_api.json.dumps(dict(state=state, labels=[dict(name='autopilot:needs-fix')]))
+                    with self._test_api.patch.object(fixture.bridge, 'command', return_value=snapshot), \
+                            self._test_api.patch.object(fixture.bridge, 'unhold') as release:
+                        fixture.bridge.poll_once()
+                    release.assert_not_called()
+                    self.assertEqual(fixture.stored_question(request)['application'], 'release-unconfirmed')
+                finally: fixture.doCleanups()
 
     def test_reconciliation_requires_exact_handled_binding_and_resumed_epoch(self):
         for change in ('hash', 'grant', 'epoch', 'stopped', 'receipt', 'original-open'):

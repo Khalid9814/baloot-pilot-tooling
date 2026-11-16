@@ -137,8 +137,7 @@
       "body_sha256": "d2028153fb662d02f1038604ed1a37a8082b9e33e0e7d43d14d7732b8936530c",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='root'), arg(arg='evidence')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])",
       "behavior_body_sha256": "5994bc8906aec4654f3126017902b1c8ce2e2b54cb64ce112531f55ceb99f186",
-      "behavior_reason": " Derive production isolation inputs from the invoking account or authenticated wrapper context when constructing the child environment.",
-      "context_fix_body_sha256": "5994bc8906aec4654f3126017902b1c8ce2e2b54cb64ce112531f55ceb99f186"
+      "behavior_reason": "Derive production isolation inputs from the invoking account or authenticated wrapper context when constructing the child environment."
     },
     {
       "name": "expected_policy",
@@ -163,11 +162,11 @@
       "header": "def qualify(root, evidence, policy, active=None):\n",
       "body_sha256": "9263efa891089058c825e7a4b72618c634b3ed637c173fa32c7d68ad7994ad76",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='root'), arg(arg='evidence'), arg(arg='policy'), arg(arg='active')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])",
-      "context_fix_body_sha256": "a87b87b41ec0875956895d3c21cc590f986b06e570da2516a6bcc235a33e006b",
+      "context_fix_body_sha256": "6ff2defabc4f2c135eb2108f6652f2ba615107f3cbd044229bf5c74b2bae784d",
       "context_fix_signature": "arguments(posonlyargs=[], args=[arg(arg='root'), arg(arg='evidence'), arg(arg='policy'), arg(arg='active')], kwonlyargs=[arg(arg='source_root'), arg(arg='trusted_base')], kw_defaults=[None, None], defaults=[Constant(value=None)])",
       "change": "Require explicit supervisor source_root/trusted_base; override inherited qualification anchors and retain context evidence.",
       "behavior_body_sha256": "a87b87b41ec0875956895d3c21cc590f986b06e570da2516a6bcc235a33e006b",
-      "behavior_reason": " Derive production isolation inputs from the invoking account or authenticated wrapper context when constructing the child environment."
+      "behavior_reason": "Derive production isolation inputs from the invoking account or authenticated wrapper context when constructing the child environment."
     },
     {
       "name": "validate_report",

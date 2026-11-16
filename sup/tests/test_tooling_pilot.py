@@ -147,11 +147,32 @@ esac
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn('touched a file outside the allowed list: b.txt', self.log.read_text())
 
-    def test_malformed_heading_and_empty_section_fail(self):
-        for body in ('## Allowed Files\n- `a.txt`\n', '## Allowed files\nNo paths\n'):
-            result = self.run_change(body, 'normal')
-            self.assertEqual(result.returncode, 1, result.stderr)
-            self.assertIn('allowed-files section not parseable', self.log.read_text())
+    def assert_not_parseable(self, body):
+        # One slot run per test: repeated runs in one test share the run directory.
+        result = self.run_change(body, 'normal')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('allowed-files section not parseable', self.log.read_text())
+        self.assertTrue(any('--add-label pilot:failed' in c for c in self.calls_made()))
+
+    def test_heading_case_variant_fails_closed(self):
+        self.assert_not_parseable('## Allowed Files\n- `a.txt`\n')
+
+    def test_empty_section_fails_closed(self):
+        self.assert_not_parseable('## Allowed files\nNo paths\n')
+
+    def test_bold_label_fails_closed(self):
+        self.assert_not_parseable('**Allowed files**\n- `a.txt`\n')
+
+    def test_indented_heading_fails_closed(self):
+        self.assert_not_parseable('  ## Allowed files\n- `a.txt`\n')
+
+    def test_bullet_without_backticks_fails_closed(self):
+        self.assert_not_parseable('## Allowed files\n- a.txt without backticks\n')
+
+    def test_bullet_note_is_accepted_and_prose_mention_is_ignored(self):
+        body = 'Only the allowed files may change.\n\n## Allowed files\n- `a.txt` (new)\n'
+        result = self.run_change(body, 'allowed')
+        self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
 
     def test_cache_path_fails_without_allowed_section(self):
         result = self.run_change('No section.\n', 'cache')

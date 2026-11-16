@@ -155,7 +155,7 @@ for path in paths:
         raise SystemExit(11)
 
 lines = pathlib.Path(sys.argv[2]).read_text(encoding='utf-8').splitlines()
-mentions = [line for line in lines if line.startswith('#') and 'allowed files' in line.lower()]
+mentions = [line for line in lines if re.match(r'\s*(#{1,6}|\*\*|__)\s*allowed\W*files', line, re.I)]
 strict = [i for i, line in enumerate(lines) if line == '## Allowed files']
 if mentions and (any(line != '## Allowed files' for line in mentions) or len(strict) != 1):
     print('allowed-files section not parseable')
@@ -165,9 +165,13 @@ if strict:
     for line in lines[strict[0] + 1:]:
         if line.startswith('#'):
             break
-        match = re.fullmatch(r'\s*[-*]\s+`([^`]+)`\s*', line)
-        if match:
-            allowed.append(match.group(1))
+        if not re.match(r'\s*[-*]\s', line):
+            continue
+        match = re.fullmatch(r'\s*[-*]\s+`([^`\n]+)`(\s+\([^()\n]*\))?\s*', line)
+        if not match:
+            print('allowed-files section not parseable')
+            raise SystemExit(12)
+        allowed.append(match.group(1))
     if not allowed:
         print('allowed-files section not parseable')
         raise SystemExit(12)

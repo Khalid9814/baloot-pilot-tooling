@@ -11,5 +11,8 @@ Describe the requested change and its acceptance criteria.
 - [ ] Named test proves the expected behavior.
 
 List each file the agent may change as a backticked bullet under the exact
-`## Allowed files` heading. The tooling pilot rejects malformed sections and
-changes to paths that are not listed.
+`## Allowed files` heading, one path per bullet; a bullet may end with one note
+in parentheses, for example `` - `docs/x.md` (new) ``. Any other heading or bold
+label naming "allowed files", or a bullet in another shape, fails the run as not
+parseable; changes to paths that are not listed fail it too. Mentioning allowed
+files in plain prose is fine.

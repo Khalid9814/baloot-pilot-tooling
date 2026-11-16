@@ -50,8 +50,12 @@ Format adopted from the Aqar pilot (see `docs/engine/PILOT-COMPARISON.md`).
 
 ## 4. Review and merge
 
-- Each PR gets an independent review on its final commit. Do not merge until
-  that review reports no findings on the exact head and required checks pass.
+- Each PR gets two independent reviews on its final commit (owner, 2026-11-16).
+  Do not merge until both report no blocking finding on the exact head and
+  required checks pass. Blocking: P0, P1, or a P2 that is security-related or
+  dangerous (fail-open in a gate, verifier, monitoring or authority path; hidden
+  information; data loss; stale-action acceptance) or of uncertain impact. Any
+  other P2 is recorded as a follow-up and the PR may merge.
 - Re-read head, base, checks and reviews immediately before an expected-head
   merge.
 

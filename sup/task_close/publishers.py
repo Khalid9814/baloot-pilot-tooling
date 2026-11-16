@@ -26,7 +26,7 @@ def pr_open(state,pr):
     if row is not None:records.current(state,row['task_code'],row['generation'])
 
 
-def authorize(state,context,pr=None,claim=None):
+def authorize(state,context,pr=None,claim=None,*,observe_actor=True):
     bound_claim=None
     if pr is not None:
         if claim is None:raise ValueError('bound publication requires exact PR claim')
@@ -38,7 +38,7 @@ def authorize(state,context,pr=None,claim=None):
     if row.get('effect_protocol')!='task-publication-v1':raise ValueError('legacy Task lacks publication capability')
     from .source_profiles import require,require_actor
     require(state,row)
-    require_actor(state,row,bound_claim)
+    if observe_actor:require_actor(state,row,bound_claim)
     from .local_projections import recover_working
     recovered=recover_working(state,row)
     if recovered['status']=='held':raise ValueError(recovered['reason'])
@@ -69,8 +69,62 @@ def authorize(state,context,pr=None,claim=None):
     return row
 
 
+def enclosing_go(state,context,pr,claim):
+    """Bind a trusted nested lease publisher to its enclosing Task GO.
+
+    lease-publish.py is itself the already-authorized Task child. Its writer
+    subprocess is covered by that child's original process/run census, so it
+    must not create a second Task publication lacking an independent GO.
+    This lookup succeeds only when the current process is the exact registered
+    publisher and its code-owned local GO/run/source records still agree.
+    """
+    row=authorize(state,context,pr,claim,observe_actor=False)
+    if row is None:return None
+    directory=records.member(state,'task-publications/'+row['generation'])
+    if directory.is_symlink():raise ValueError('unsafe Task publisher custody')
+    current=identity(os.getpid());matches=[]
+    for path in sorted(directory.glob('*.json')):
+        value=records.load(path,65536)
+        if (value.get('schema')=='task-publication/v1' and
+                value.get('generation')==row['generation'] and
+                value.get('task_code')==row['task_code'] and
+                value.get('packet_sha256')==records.packet(row) and
+                value.get('identity',{}).get('pid')==os.getpid()):
+            matches.append((path,value))
+    if not matches:return None
+    if len(matches)!=1:raise ValueError('ambiguous enclosing Task publisher identity')
+    path,value=matches[0]
+    binding=value.get('producer_binding');capture=value.get('run_custody')
+    if (value.get('phase')!='registered' or value.get('host')!='khalidWorks' or
+            value.get('identity',{}).get('boot')!=current['boot'] or
+            value.get('identity',{}).get('created')!=current['created'] or
+            value.get('group')!=os.getpgrp() or value.get('pr')!=pr or
+            value.get('claim')!=claim or not isinstance(binding,dict) or
+            value.get('producer_binding_sha256')!=digest(binding) or
+            value.get('source_profile_sha256')!=row['source_profile_ref']['digest'] or
+            binding.get('source_profile_digest')!=row['source_profile_ref']['digest']):
+        raise ValueError('enclosing Task publisher identity or claim differs')
+    from . import run_custody,producer_binding
+    run_custody.registered(state,capture)
+    actor={key:binding.get('actor',{}).get(key) for key in ('pid','boot','created')}
+    go=records.load(records.member(state,'.task-close/task-effect-go/'+value['id']+'.json'))
+    if (not isinstance(go,dict) or go.get('schema')!='task-effect-go/v1' or
+            go.get('scope')!='local-only' or go.get('publication_id')!=value['id'] or
+            go.get('run_custody_id')!=capture.get('id') or go.get('kind')!=value.get('kind') or
+            go.get('task_code')!=row['task_code'] or go.get('generation')!=row['generation'] or
+            go.get('packet_sha256')!=records.packet(row) or go.get('pr')!=pr or
+            go.get('publisheridentity')!=capture.get('publisheridentity') or
+            go.get('actoridentity')!=actor or go.get('source_profile_sha256')!=row['source_profile_ref']['digest'] or
+            capture.get('publisheridentity',{}).get('pid')!=os.getpid() or
+            capture.get('group')!=os.getpgrp()):
+        raise ValueError('enclosing Task GO/run/source evidence differs')
+    if producer_binding.observe_idle(binding)!=actor:
+        raise ValueError('enclosing Task source controller identity changed')
+    return value
+
+
 def register(state,context,kind,publisher,host,*,pr=None,claim=None,group=None):
-    if kind not in {'publish','create','admission','bind-locks','writer'}:raise ValueError('typed task effect required')
+    if kind not in {'publish','create','admission','bind-locks','writer','projection'}:raise ValueError('typed task effect required')
     row=authorize(state,context,pr,claim)
     if row is None:return None
     if os.environ.get('BALOOT2_SHADOW','1')!='0':raise ValueError('shadow task publication refuses writes')

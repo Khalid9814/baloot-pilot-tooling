@@ -39,7 +39,12 @@ assert go['publisheridentity']==dict(pid=pid,boot=boot,created=created)
 assert go['source_profile_sha256']==row['source_profile_sha256']
 assert 'TASK_PRODUCER_SOURCE_FD' not in os.environ
 assert str(row['run_custody']['resourcefd']) in os.environ['PILOT_RESOURCE_FDS'].split(',')
-Path(marker).write_text(json.dumps(dict(pid=pid,boot=boot,created=created,group=group,record=row)))
+if mode=='nested':
+ from task_close import publishers
+ enclosing=publishers.enclosing_go(state,None,7,row['claim'])
+ assert enclosing['id']==row['id'], 'nested trusted publisher must reuse its exact enclosing GO'
+Path(marker).write_text(json.dumps(dict(pid=pid,boot=boot,created=created,group=group,record=row,
+                                       source_locator_present='TASK_PRODUCER_SOURCE_FD' in os.environ)))
 def wait():
  deadline=time.monotonic()+20
  while not Path(release).exists():

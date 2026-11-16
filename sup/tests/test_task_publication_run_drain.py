@@ -117,6 +117,24 @@ canonical_run.registered(sys.argv[1],row)
         self.assertEqual(coordinator.returncode,0,stdout+stderr)
         self.assertEqual(f.drain().returncode,0)
 
+    def test_trusted_nested_publisher_reuses_exact_enclosing_go_without_source_locator(self):
+        f=self.fixture();coordinator=f.launch(bound=True,mode='nested');effect=f.effect()
+        self.assertFalse(effect['source_locator_present'])
+        self.assertEqual(effect['record']['phase'],'registered')
+        self.assertEqual(effect['record']['run_custody']['publisheridentity']['pid'],effect['pid'])
+        f.release.touch();stdout,stderr=coordinator.communicate(timeout=10)
+        self.assertEqual(coordinator.returncode,0,stdout+stderr)
+        self.assertEqual(f.drain().returncode,0)
+
+    def test_projection_is_a_supported_typed_task_effect(self):
+        f=self.fixture();result=f.run(bound=True,kind='projection')
+        self.assertEqual(result.returncode,0,result.stderr)
+        rows=f.rows();self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]['kind'],'projection')
+        receipt=json.loads((f.state/'.task-close/task-effect-go'/(rows[0]['id']+'.json')).read_bytes())
+        self.assertEqual(receipt['kind'],'projection')
+        self.assertEqual(f.drain().returncode,0)
+
     def test_completed_leader_with_detached_actual_child_holds_the_full_run_census(self):
         f=self.fixture();coordinator=f.launch(bound=True,mode='detach')
         effect=f.effect()

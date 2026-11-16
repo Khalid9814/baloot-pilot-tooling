@@ -49,12 +49,17 @@ def locked(a):
         path=state/f'publication-{a.pr}.json';child=None;task_record=None
         from task_close import publishers as task_publishers
         try:
+            # prep/cloud publication already entered through task-publish.py.
+            # Reuse that exact GO/run census rather than creating a second
+            # Task record for this trusted wrapper's own writer child.
+            enclosing=task_publishers.enclosing_go(state,None,a.pr,lease)
             if a.hold:
                 saved=json.loads(a.publisher)
             else:
                 child=publisher(a.command);saved=identity(child.pid)
-            task_record=task_publishers.register(state,None,'publish',saved,a.host,pr=a.pr,claim=lease,
-                                                group=getattr(a,'publisher_group',None) if a.hold else child.pid)
+            if enclosing is None:
+                task_record=task_publishers.register(state,None,'publish',saved,a.host,pr=a.pr,claim=lease,
+                                                    group=getattr(a,'publisher_group',None) if a.hold else child.pid)
             save(path,dict(host=a.host,generation=a.generation,identity=saved))
             if a.hold:
                 print('LEASE-GRANTED',flush=True)

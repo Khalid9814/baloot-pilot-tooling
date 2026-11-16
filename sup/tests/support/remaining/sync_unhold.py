@@ -12,7 +12,11 @@ class SyncUnholdMethods:
                 commands = root/'codex-tasks/sknana-cmd'; commands.mkdir(parents=True)
                 bins = root/'bin'; bins.mkdir()
                 for name, body in {'git': 'echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n',
-                                   'gh': 'touch "$TEST_LABEL_WRITES"\n'}.items():
+                                   'gh': '''case "$*" in
+  'pr view '*) printf '%s\\n' '{"state":"OPEN","labels":[{"name":"autopilot:needs-fix"}]}' ;;
+  'pr edit '*) touch "$TEST_LABEL_WRITES" ;;
+esac
+'''}.items():
                     p = bins/name; p.write_text('#!/bin/bash\n'+body); p.chmod(0o755)
                 sleeper = bins/'sleep'
                 sleeper.write_text('#!'+self._test_api.sys.executable+'\n'+'''import json,os,time
@@ -98,7 +102,13 @@ for command in Path(os.environ['TEST_COMMANDS']).glob('*.cmd'):
         from sup.tests.test_audit8_b9_shell import Unhold as Fixture
         fixture = Fixture(); fixture.setUp()
         try:
-            gh = fixture.root/'bin/gh'; gh.write_text('#!/bin/bash\nexit 3\n')
+            gh = fixture.root/'bin/gh'; gh.write_text('''#!/bin/bash
+case "$*" in
+  'pr view '*) printf '%s\\n' '{"state":"OPEN","labels":[{"name":"autopilot:needs-fix"}]}' ;;
+  'pr edit '*) exit 3 ;;
+  *) exit 3 ;;
+esac
+''')
             r = fixture.run_('7', 'prepared')
             self.assertEqual(r.returncode, 1, r.stdout+r.stderr)
         finally: fixture.doCleanups()
@@ -115,7 +125,11 @@ for command in Path(os.environ['TEST_COMMANDS']).glob('*.cmd'):
                 commands = root/'codex-tasks/sknana-cmd'; commands.mkdir(parents=True)
                 bins = root/'bin'; bins.mkdir()
                 for name, body in {'git': 'echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n',
-                                   'gh': 'touch "$TEST_LABEL_WRITES"\n'}.items():
+                                   'gh': '''case "$*" in
+  'pr view '*) printf '%s\\n' '{"state":"OPEN","labels":[{"name":"autopilot:needs-fix"}]}' ;;
+  'pr edit '*) touch "$TEST_LABEL_WRITES" ;;
+esac
+'''}.items():
                     p = bins/name; p.write_text('#!/bin/bash\n'+body); p.chmod(0o755)
                 sleeper = bins/'sleep'
                 sleeper.write_text('#!'+self._test_api.sys.executable+'\n'+'''import json,os,time

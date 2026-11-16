@@ -23,7 +23,7 @@ if [[ "$*" == *"pr view"* && "$*" == *"--json state,labels"* ]]; then
   if [ "$n" -eq 1 ]; then
     printf '%s\\n' '{"state":"OPEN","labels":[{"name":"autopilot:needs-fix"},{"name":"autopilot:preparing"},{"name":"autopilot:ready"},{"name":"autopilot:hold"},{"name":"autopilot:escalated"}]}'
   else
-    printf '%s\\n' '{"state":"OPEN","labels":[{"name":"autopilot:prepared"}]}'
+    printf '{"state":"OPEN","labels":[{"name":"autopilot:%s"}]}\\n' "${TEST_TARGET_STATE:-prepared}"
   fi
 fi
 ''');gh.chmod(0o755)
@@ -40,7 +40,8 @@ fi
         # root is the fixture pilot, whose sibling layout is selected by source_generation.
         receipt=dict(version=1,status='ok',observed=time.time(),code_generation=generation,state_revision=record['revision'],pr_revisions={'7':pr_revision(record,7)})
         (self.root/'baloot-state/sync-result.json').write_text(json.dumps(receipt))
-        return subprocess.run(['bash',str(self.script),*args],env=dict(os.environ,PATH=str(self.root/'bin')+':'+os.environ['PATH']),capture_output=True,text=True,timeout=5)
+        target=args[1] if len(args)>1 else 'needs-fix'
+        return subprocess.run(['bash',str(self.script),*args],env=dict(os.environ,PATH=str(self.root/'bin')+':'+os.environ['PATH'],TEST_TARGET_STATE=target),capture_output=True,text=True,timeout=5)
     def test_F152_prepared_replaces_needs_fix_and_all_workflow_states(self):
         r=self.run_('7','prepared');self.assertEqual(r.returncode,0,r.stderr)
         call=next(line for line in (self.root/'calls').read_text().splitlines()

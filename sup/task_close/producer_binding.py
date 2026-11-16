@@ -142,3 +142,24 @@ def capture(actor):
         raise
     except (OSError, ValueError, KeyError, TypeError, AttributeError, psutil.Error) as error:
         raise Held('local controller source binding unavailable: ' + str(error)) from error
+
+
+def recheck(binding):
+    """Recheck the actual local holder before the final canonical reservation.
+
+    This is not a serialized permission check: the supplied fields must still
+    name the invoking ancestor's live kernel identity and locked source FD.
+    """
+    try:
+        if (not isinstance(binding,dict) or binding.get('schema')!='task-local-producer-binding/v1' or
+                binding.get('scope')!='local-only'):
+            raise Held('actual local producer observation required')
+        actor=_actor(binding['actor']);root,directory=_own_root();number=_locator()
+        if (actor!=binding['actor'] or number!=binding['source_fd'] or
+                binding['source_directory']!=dict(device=directory[0],inode=directory[1])):
+            raise Held('local producer observation changed')
+        _descriptor(actor,number,directory);_probe(root,directory)
+        return actor
+    except Held:raise
+    except (OSError,ValueError,KeyError,TypeError,AttributeError,psutil.Error) as error:
+        raise Held('local producer recheck unavailable: '+str(error)) from error

@@ -17,6 +17,39 @@ import time
 from task_close import publishers,records
 
 
+def local_go(a,context,claim,process,record):
+    """Observe actual local run custody before the code-owned GO receipt.
+
+    Worker authentication and central projection settlement require their own
+    authenticated protocol; a local observation cannot stand in for either.
+    """
+    from task_close import run_custody,source_profiles
+    from repair_lifecycle.records import lease_identity,digest
+    with records.locked(a.state):
+        row=publishers.authorize(a.state,context,a.pr,claim)
+        bound=lease_identity(a.state,a.pr,claim) if claim is not None else None
+    actor=bound['identity'] if bound is not None else row['identity']
+    observed=run_custody.capture(a.state,row,actor,record['identity'],process.pid,pr=a.pr)
+    with records.locked(a.state):
+        current=publishers.authorize(a.state,context,a.pr,claim)
+        if current!=row:raise ValueError('canonical Task changed before local GO')
+        path=records.member(a.state,f'task-publications/{record["generation"]}/{record["id"]}.json')
+        if records.load(path)!=record:raise ValueError('publication changed before local GO')
+        binding=source_profiles.require_actor(a.state,current,bound)
+        record=dict(record,run_custody=observed,source_profile_sha256=current['source_profile_ref']['digest'],
+                    producer_binding_sha256=digest(binding))
+        records.save(path,record)
+        go=dict(schema='task-effect-go/v1',scope='local-only',publication_id=record['id'],
+                run_custody_id=observed['id'],task_code=current['task_code'],generation=current['generation'],
+                packet_sha256=records.packet(current),pr=a.pr,kind=a.kind,
+                publisheridentity=observed['publisheridentity'],actoridentity=observed['actoridentity'],
+                source_profile_sha256=current['source_profile_ref']['digest'])
+        receipt=records.member(a.state,'.task-close/task-effect-go/'+record['id']+'.json')
+        if records.load(receipt) is not None:raise ValueError('publication GO receipt already exists')
+        records.save(receipt,go)
+    return record
+
+
 def child(command):
     readfd,writefd=os.pipe()
     from resource_lifetime import inherited_fds
@@ -55,6 +88,7 @@ def run(a):
             with records.locked(a.state):
                 record=publishers.register(a.state,context,a.kind,publishers.identity(process.pid),a.host,
                                            pr=a.pr,claim=claim,group=process.pid)
+            record=local_go(a,context,claim,process,record)
         os.write(go,b'TASK-PUBLICATION-GO\n');os.close(go);go=None
         deadline=time.monotonic()+5400
         while process.poll() is None:
@@ -90,6 +124,8 @@ if __name__=='__main__':
     if sys.argv[1:2]==['--child']:
         fd=int(sys.argv[2])
         if not select.select([fd],[],[],65)[0] or os.read(fd,64).strip()!=b'TASK-PUBLICATION-GO':sys.exit(1)
-        os.close(fd);os.execvp(sys.argv[3],sys.argv[3:])
+        os.close(fd)
+        environment=dict(os.environ);environment.pop('TASK_PRODUCER_SOURCE_FD',None)
+        os.execvpe(sys.argv[3],sys.argv[3:],environment)
     try:sys.exit(main())
     except (OSError,ValueError,KeyError,subprocess.SubprocessError) as error:print(str(error),file=sys.stderr);sys.exit(75)

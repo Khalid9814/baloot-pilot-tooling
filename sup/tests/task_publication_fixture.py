@@ -3,7 +3,7 @@
 Only the external command is a stand-in: it checks its own pre-GO custody and
 writes private markers. No Task/PR fence, reserve, claim or drain is mocked.
 """
-from contextlib import contextmanager
+from contextlib import ExitStack,contextmanager
 import fcntl
 import json
 import os
@@ -31,6 +31,13 @@ row=hits[0]
 assert row['phase']=='registered'
 assert row['identity']['boot']==boot and row['identity']['created']==created
 assert row['group']==group==pid
+go=json.loads((Path(state)/'.task-close/task-effect-go'/ (row['id']+'.json')).read_bytes())
+assert go['publication_id']==row['id'] and go['kind']==row['kind']
+assert go['run_custody_id']==row['run_custody']['id']
+assert go['publisheridentity']==row['run_custody']['publisheridentity']
+assert go['publisheridentity']==dict(pid=pid,boot=boot,created=created)
+assert go['source_profile_sha256']==row['source_profile_sha256']
+assert 'TASK_PRODUCER_SOURCE_FD' not in os.environ
 Path(marker).write_text(json.dumps(dict(pid=pid,boot=boot,created=created,group=group,record=row)))
 def wait():
  deadline=time.monotonic()+20
@@ -58,14 +65,29 @@ class PublicationFixture:
         self.tree.mkdir()
         self.sup = self.tree / 'sup'
         shutil.copytree(SUP, self.sup, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+        for name in ('prep.sh','baloot-autoreview-cloud.sh'):
+            shutil.copy2(SUP.parent/name,self.tree/name)
         self.state = self.tree / 'baloot-state'
         self.state.mkdir()
-        self.probe = self.tree / 'harmless-effect.py'
+        self.work = self.tree / 'baloot-runs/prep1.effect'
+        (self.work/'repo').mkdir(parents=True)
+        self.stack=ExitStack()
+        from sup.tests.task_close_fixture import owned_run
+        self.stack.enter_context(owned_run(self.work))
+        from resource_lifetime import inherited_fds
+        self.resource_fds=inherited_fds()
+        self.source_fd=os.open(self.tree,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC)
+        fcntl.flock(self.source_fd,fcntl.LOCK_SH)
+        self.probe = self.work / 'harmless-effect.py'
         self.probe.write_text(PROBE)
-        self.marker = self.tree / 'effect.json'
-        self.release = self.tree / 'release-effect'
+        # Effects are runtime, not edits to the complete attested source tree.
+        self.marker = self.work / 'effect.json'
+        self.release = self.work / 'release-effect'
         self.env = dict(os.environ, BALOOT_STATE=str(self.state), BALOOT_HOST='khalidWorks',
-                        BALOOT2_SHADOW='0', PYTHONPATH=str(self.sup) + os.pathsep + str(self.tree))
+                        BALOOT2_SHADOW='0', PYTHONDONTWRITEBYTECODE='1',
+                        TASK_PRODUCER_SOURCE_FD=str(self.source_fd),
+                        PILOT_RESOURCE_FDS=','.join(map(str,self.resource_fds)),
+                        PYTHONPATH=str(self.sup) + os.pathsep + str(self.tree))
         for name in ('AP3_LANDED_GENERATION', 'AP3_DEPLOYMENT', 'TASK_CUSTODY_CONTEXT', 'PILOT_RESOURCE_FDS'):
             self.env.pop(name, None)
         self.processes = []
@@ -76,6 +98,8 @@ class PublicationFixture:
         self.task = json.loads(reserved.stdout)
         self.context = self.holder(self.task)
         self.env['TASK_CUSTODY_CONTEXT'] = json.dumps(self.context)
+        bound_run=self.update(dict(run=str(self.work)))
+        test.assertEqual(bound_run.returncode,0,bound_run.stderr)
         self.claim_generation = None
 
     @staticmethod
@@ -85,7 +109,8 @@ class PublicationFixture:
 
     def custody(self, op, *args, text=None, env=None):
         return subprocess.run([sys.executable, str(self.sup / 'task_custody.py'), op, str(self.state), *args],
-                              input=text, env=env or self.env, capture_output=True, text=True, timeout=10)
+                              input=text, env=env or self.env, capture_output=True, text=True, timeout=10,
+                              pass_fds=self.resource_fds)
 
     def update(self, fields, *, generation=None, env=None):
         result = self.custody('update', self.task['task_code'], generation or self.task['generation'],
@@ -114,12 +139,13 @@ class PublicationFixture:
 
     def launch(self, **kwargs):
         process = subprocess.Popen(self.argv(**kwargs), env=self.env, stdout=subprocess.PIPE,
-                                   stderr=subprocess.PIPE, text=True)
+                                   stderr=subprocess.PIPE, text=True,cwd=self.work/'repo',pass_fds=self.resource_fds)
         self.processes.append(process)
         return process
 
     def run(self, **kwargs):
-        return subprocess.run(self.argv(**kwargs), env=self.env, capture_output=True, text=True, timeout=10)
+        return subprocess.run(self.argv(**kwargs), env=self.env, capture_output=True, text=True, timeout=10,
+                              cwd=self.work/'repo',pass_fds=self.resource_fds)
 
     def run_code(self, code, *args):
         return subprocess.run([sys.executable, '-c', code, str(self.state), *map(str, args)], env=self.env,
@@ -184,4 +210,6 @@ with records.locked(state):
                     os.killpg(group, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
+        self.stack.close()
+        os.close(self.source_fd)
         self.temp.cleanup()

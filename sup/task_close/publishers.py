@@ -27,16 +27,18 @@ def pr_open(state,pr):
 
 
 def authorize(state,context,pr=None,claim=None):
+    bound_claim=None
     if pr is not None:
         if claim is None:raise ValueError('bound publication requires exact PR claim')
         from repair_lifecycle.records import lease_identity
-        lease_identity(state,pr,claim)
+        bound_claim=lease_identity(state,pr,claim)
     row=records.current(state,context['task_code'],context['generation']) if context else for_pr(state,pr)
     if row is None:raise ValueError('unassociated Task publisher requires explicit reconciliation; absence is not permission')
     records.current(state,row['task_code'],row['generation'])
     if row.get('effect_protocol')!='task-publication-v1':raise ValueError('legacy Task lacks publication capability')
-    from .source_profiles import require
+    from .source_profiles import require,require_actor
     require(state,row)
+    require_actor(state,row,bound_claim)
     from .local_projections import recover_working
     recovered=recover_working(state,row)
     if recovered['status']=='held':raise ValueError(recovered['reason'])

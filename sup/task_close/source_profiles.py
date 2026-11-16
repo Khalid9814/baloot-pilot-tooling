@@ -55,3 +55,21 @@ def load(state,row):
 def require(state,row):
     profile=load(state,row)
     return source_profile.require(dict(row,source_profile=profile))
+
+
+def require_actor(state,row,claim=None):
+    """Complete source identity alone does not establish the actual producer."""
+    host=row['host'];actor=row['identity']
+    if claim is not None:
+        host=claim['host'];actor=claim['identity']
+    if host!='khalidWorks':
+        # A central process must not inspect the same numeric worker PID locally
+        # or promote client JSON to an authenticated source observation.
+        raise ValueError('authenticated worker producer source observation required')
+    from . import producer_binding
+    observed=producer_binding.capture(actor)
+    expected=load(state,row)
+    if observed['source_profile_digest']!=expected['digest']:
+        raise ValueError('actual controller source differs from canonical Task profile')
+    producer_binding.recheck(observed)
+    return observed

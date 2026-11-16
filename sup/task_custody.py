@@ -21,10 +21,20 @@ def reserve(state,text,host,pid,identity=None):
 
 def reserve_task(state,text,host,pid,identity=None):
     if os.environ.get('BALOOT2_SHADOW','1')!='0':raise ValueError('shadow Task reservation refuses writes')
+    if host!='khalidWorks':raise ValueError('authenticated worker reservation source observation required')
+    from task_close import producer_binding
+    if identity is None:
+        import psutil
+        identity=dict(pid=pid,boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),created=psutil.Process(pid).create_time())
+    if not isinstance(identity,dict) or identity.get('pid')!=pid:
+        raise ValueError('reservation actor differs from requested controller')
+    observed=producer_binding.capture(identity)
     from task_close.source_profiles import capture
-    return _reserve(state,text,host,pid,identity,source_profile=capture(state))
+    profile=capture(state)
+    if profile['digest']!=observed['source_profile_digest']:raise ValueError('reservation producer source changed')
+    return _reserve(state,text,host,pid,identity,source_profile=profile,producer_observation=observed)
 
-def _reserve(state,text,host,pid,identity=None,*,source_profile=None):
+def _reserve(state,text,host,pid,identity=None,*,source_profile=None,producer_observation=None):
     state=Path(state);sid=code(text)
     if source_profile is not None:
         from task_close import records
@@ -36,6 +46,9 @@ def _reserve(state,text,host,pid,identity=None,*,source_profile=None):
     guard=records.locked(state) if source_profile is not None else (state/'.claimlock.mutex').open('a')
     with guard as lock:
         if source_profile is None:fcntl.flock(lock,fcntl.LOCK_EX)
+        else:
+            from task_close.producer_binding import recheck
+            recheck(producer_observation)
         path=records.member(state,'task-leases/'+sid+'.json') if source_profile is not None else root/(sid+'.json')
         old=records.load(path) if source_profile is not None else (json.loads(path.read_text()) if path.exists() else None)
         if old is not None:

@@ -91,6 +91,9 @@ def issue_locked(state, pr, lease):
     identity = admit_locked(state, pr, ENDPOINT)
     if identity is None:
         return None
+    from .source_profiles import require_actor
+    task=records.current(state,identity['task_code'],identity['generation'])
+    require_actor(state,task,bound)
     marker = dict(schema='task-claim-capability/v1', protocol=PROTOCOL, task=identity, claim=bound)
     path = records.member(state, f'claimlock-{pr}/' + MARKER)
     previous = records.load(path, 65536)

@@ -67,6 +67,13 @@ class Recovery(unittest.TestCase):
         task_publish.validate_worker_challenge(challenge,'publish',7,claim_generation,
             dict(task_code='S1',generation=generation),None)
 
+    def test_canonical_holder_comparison_accepts_omitted_none_claim(self):
+        central=dict(self.holder,host='sknana',claim=None,handoff=None)
+        local=dict(central);local.pop('claim')
+        self.assertTrue(transport.same_holder(central,local))
+        self.assertFalse(transport.same_holder(dict(central,handoff=dict(id='one')),
+            dict(local,handoff=dict(id='two'))))
+
     def recover(self,row=None):
         row=self.row if row is None else row
         with patch.object(recovery,'original',return_value=(row['go'],worker.holder_context(row['go']['holder']))):
@@ -438,6 +445,14 @@ class ActualCentralRPC(unittest.TestCase):
              self.assertRaisesRegex(ValueError,'claim'):
             publishers.worker_check(self.state,context,7,
                 dict(host='khalidWorks',pid=os.getpid(),generation=claim))
+
+    def test_unbound_worker_task_can_pass_pre_claim_fence(self):
+        task=self.cli('reserve-task-v1','sknana',os.getpid(),text='TASK_CODE: UNBOUND\n')
+        context={key:task[key] for key in ('task_code','generation','host','identity')}
+        with patch.dict(os.environ,SSH_CONNECTION='192.0.2.10 42000 192.0.2.20 22'):
+            row=publishers.worker_check(self.state,context,None,None)
+        self.assertEqual(row['task_code'],'UNBOUND')
+        self.assertEqual(row['host'],'sknana')
 
     def test_nested_worker_lease_reuses_exact_enclosing_go(self):
         task,claim=self.bound();context={k:task[k] for k in ('task_code','generation','host','identity')}

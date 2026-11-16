@@ -86,7 +86,10 @@ def worker_check(state,context,pr,claim):
     """Authorize a worker claim fence over its authenticated SSH session."""
     authenticated_worker_peer()
     row=authorize(state,context,pr,claim,observe_actor=False)
-    if claim is None or claim.get('host')!='sknana':
+    if pr is None:
+        if claim is not None or row.get('host')!='sknana':
+            raise ValueError('authenticated unbound worker Task holder required')
+    elif claim is None or claim.get('host')!='sknana':
         raise ValueError('authenticated worker Task claim required')
     return row
 

@@ -99,6 +99,15 @@ def journal_path(publication):
     return '.task-close/worker-transport/'+publication+'.json'
 
 
+def same_holder(go_holder,requested_holder):
+    """Compare stable holder fields while preserving explicit handoff identity."""
+    try:
+        return (worker.holder_context(go_holder)==worker.holder_context(requested_holder) and
+                go_holder.get('handoff')==requested_holder.get('handoff'))
+    except (KeyError,TypeError,ValueError):
+        return False
+
+
 class Bridge:
     def __init__(self,state,central_state,ssh,*,timeout=20):
         self.state=worker.worker(state)
@@ -124,7 +133,8 @@ class Bridge:
         value=runs.registered(self.state,value);normalized=worker.holder_context(holder)
         if (go.get('publication_id')!=publication or go.get('run_custody_id')!=custody or go.get('kind')!='projection' or
                 go.get('scope')!='authenticated-worker-session/v1' or
-                go.get('mode')!=mode or go.get('paths')!=paths or go.get('holder')!=holder or
+                go.get('mode')!=mode or go.get('paths')!=paths or
+                not same_holder(go.get('holder'),holder) or
                 any(go.get(k)!=normalized[k] or value.get(k)!=normalized[k] for k in ('task_code','generation','packet_sha256')) or
                 go.get('publisheridentity')!=value['publisheridentity'] or value['publisheridentity']['pid']!=os.getpid() or
                 value['pr']!=normalized['pr'] or os.getpgrp()!=value['group'] or os.getsid(0)!=value['group'] or

@@ -3,8 +3,8 @@
 if __name__=='__main__':
     from pathlib import Path as _Path
     if any(p.name=='generations' for p in _Path(__file__).resolve().parents):
-        from landed_entry import fence
-        fence(__file__)
+        from landed_entry import fence as _ap3_fence
+        _ap3_fence(__file__)
 import argparse
 import base64
 import hashlib

@@ -22,11 +22,11 @@ OWN
   export PILOT_RESOURCE_FDS="${PILOT_RESOURCE_FDS:+$PILOT_RESOURCE_FDS,}$fd"
 }
 resource_release() {
-  local fd=$1 entry next=""
+  local fd=$1 entry next="" released=$1
   [[ "$fd" =~ ^[0-9]+$ ]] || return 1
   exec {fd}>&-
   IFS=',' read -ra entries <<< "${PILOT_RESOURCE_FDS:-}"
-  for entry in "${entries[@]}"; do [ "$entry" = "$fd" ] || next="${next:+$next,}$entry"; done
+  for entry in "${entries[@]}"; do [ "$entry" = "$released" ] || next="${next:+$next,}$entry"; done
   export PILOT_RESOURCE_FDS=$next
 }
 resource_evidence_leases() {

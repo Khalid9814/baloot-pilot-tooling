@@ -19,7 +19,7 @@
     "threads.sh": "cb2f65654d9a5981114a72f29c350d5664b89767bc7fa58011e928a57a3ada4f",
     "premerge.sh": "8e64dd382c1fe8f27a4174ccb96969acdedafd8cbb7f1fb9dbfafb9444ea7cdc",
     "mergegate.sh": "b2dd739731c80e0fd7cd2ef187c6008361b0c2467e091f57b3c7fe83c78cefe6",
-    "sup/resource-lifetime.sh": "020cb0ddd62e39e1a0810da61ff844bc4fed7b08cd2355f3ab4e1eb4cea5fe5b",
+    "sup/resource-lifetime.sh": "b3562398a0b3adcfeab0a3247d3c84ff8fa71ac60d4d811439bbe71141829f00",
     "sup/agreement-tick.sh": "7a2fe1903188e1dd5dca75f0faecc55908b51faee1160c62376fb58974535137",
     "sup/merge-slot-yield.sh": "8b3b1cd65bc9763ca5f6d4956b0f445fbf777276af3f7311875e79595258352a",
     "gate.sh": "0bb8595471540b88a53fddb09e5b8504b27e98b8050d4b3db48419cd139f4dd6",

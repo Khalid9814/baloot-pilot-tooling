@@ -77,6 +77,16 @@ class CurrentBalootWiring(unittest.TestCase):
         path.write_text(json.dumps(row,indent=2)+'\n');self.repin_current()
         with self.assertRaisesRegex(ValueError,'beyond the external gate revision'):verify(self.root)
 
+    def test_resource_lifetime_fix_requires_the_exact_historical_descriptor_edits(self):
+        result=verify(self.root)
+        self.assertEqual(result['reconstruction'],'PASS')
+        path=self.root/'sup/resource-lifetime.sh';path.write_bytes(path.read_bytes()+b'\n# unreviewed change\n')
+        closure=self.root/'sup/baloot/closure.json';manifest=json.loads(closure.read_bytes())
+        manifest['files']['sup/resource-lifetime.sh']=hashlib.sha256(path.read_bytes()).hexdigest()
+        closure.write_text(json.dumps(manifest,indent=2)+'\n');self.repin_current()
+        with self.assertRaisesRegex(ValueError,'resource-lifetime changed beyond the exact descriptor fix'):
+            verify(self.root)
+
     def test_missing_unknown_or_malformed_sidecar_cannot_opt_out(self):
         original=self.sidecar.read_bytes()
         try:

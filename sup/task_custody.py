@@ -91,6 +91,10 @@ def _reserve(state,text,host,pid,identity=None,*,source_profile=None,producer_ob
         directory=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
         try:os.fsync(directory)
         finally:os.close(directory)
+        # Publish the canonical generation before capture_packet checks it on
+        # disk. No effect can proceed until the second write seals its stamp;
+        # a crash in between leaves a reserved, fail-closed Task for recovery.
+        records.save(path,row)
         row['packet_projection']=capture_packet(state,row)
         records.save(path,row)
         return row

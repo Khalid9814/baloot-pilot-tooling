@@ -1,11 +1,11 @@
 {
   "schema": "baloot-current-wiring/v1",
-  "reason": "PR83 P2 4579833189: preserve original S2 evidence while gate-summary propagates the required split-disposition label failure. A6-21 adds an exact Task-effect source revision over the current sealed S2 modules.",
+  "reason": "PR83 P2 4579833189: preserve original S2 evidence while gate-summary propagates the required split-disposition label failure. A6-21 adds an exact Task-effect source revision over the current sealed S2 modules. Hosted qualification adds an exact historical resource-release descriptor revision.",
   "base_certificate_sha256": "067f20304ec435535bbfe6fd92271ea9479babf484a2663571e80b7f3ee05e98",
   "historical_entry_sha256": "f59684a07437fbaf4e6370e586af3fcac12f5cb89d3f5496e801a4d875defa00",
   "historical_closure_sha256": "e7434ec23680ecfaf8c2ce0cd41ef7679e6fe88043cd092e45d401853a1e3f27",
-  "current_entry_sha256": "ab811149245272216d94d0d649e54229f8fcdae62f7adebf808b7d2b1aa8491a",
-  "current_closure_sha256": "775cd7f34b659530ce2a64b06dfcc2837d8376d43afb78e7baeee1fc31fab35a",
+  "current_entry_sha256": "91b8a309f072865482f3d4262c4d2900a9ad62a4c62a451acdacbcc589f1deaf",
+  "current_closure_sha256": "bf7b7c282a85c6b9519c6c32c7306e1c3e62ddfcf5ed8a7741479624d951daf0",
   "external_revision": {
     "path": "gate-summary.sh",
     "before_sha256": "e6c5dfaec81164ee854278b964636e1904393f153972df9dfe19059d9a93db34",
@@ -45,5 +45,9 @@
   "task_revision": {
     "path": "sup/baloot/task-effect-revision.json",
     "sha256": "7b782e0aced7a8f1785c490fae0f412442af98ac88e25d026478dcd62b78c166"
+  },
+  "resource_lifetime_revision": {
+    "path": "sup/baloot/resource-lifetime-revision.json",
+    "sha256": "7e4730bbb525e06fa7a5b3cc8c15e93190596b07aeeb5ff1cf0765fc12f9ad38"
   }
 }

@@ -130,7 +130,9 @@ fi
 _task_projection_id=$(task_projection_identity) || exit 1
 read -r _task_projection_sid _task_projection_gen <<< "$_task_projection_id"
 TASK_LEASE_RECORD=$(task_lease update "$_task_projection_sid" "$_task_projection_gen" "{\"run\":\"$W\"}") || exit 1
-printf '%s\n' "$TASK_LEASE_RECORD" > "$S/task-lease-slot$SLOT.json" || exit 1
+# Keep the registered reservation snapshot immutable. The canonical Task record
+# above carries the run binding; the slot projection remains its original
+# generation locator until exact retirement.
 { echo "slot $SLOT $(date -u +%FT%TZ): $(head -2 .autopilot/chosen-item.txt | tr '\n' ' ')"; printf 'TASK_CODE: %s\nTASK_CUSTODY: %s\n' "$_task_projection_sid" "$TASK_LEASE_RECORD"; } > "$S/claims/slot$SLOT"
 task_projection_register "claims/slot$SLOT" "task-lease-slot$SLOT.json" || exit 1
 flock -u 7; exec 7>&-

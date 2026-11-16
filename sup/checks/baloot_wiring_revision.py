@@ -13,6 +13,8 @@ FIELDS = {'schema', 'reason', 'base_certificate_sha256', 'historical_entry_sha25
           'historical_closure_sha256', 'current_entry_sha256', 'current_closure_sha256',
           'external_revision'}
 TASK_REVISION = 'sup/baloot/task-effect-revision.json'
+RESOURCE_LIFETIME_REVISION = 'sup/baloot/resource-lifetime-revision.json'
+RESOURCE_LIFETIME_CLOSURE_HISTORY = 'sup/baloot/history/closure-before-resource-lifetime.json'
 
 
 def digest(raw):return hashlib.sha256(raw).hexdigest()
@@ -127,6 +129,72 @@ def task_member_link(root, locator, path, prior_sha, current_sha):
     return False
 
 
+def resource_lifetime_intermediate(root, locator):
+    if (not isinstance(locator,dict) or set(locator)!={'path','sha256'} or
+            locator['path']!=RESOURCE_LIFETIME_REVISION):
+        raise ValueError('invalid resource-lifetime revision locator')
+    side=root/RESOURCE_LIFETIME_REVISION
+    if side.is_symlink() or not side.is_file() or side.stat().st_size>16384:
+        raise ValueError('invalid bounded resource-lifetime revision')
+    raw=side.read_bytes()
+    if digest(raw)!=locator['sha256']:
+        raise ValueError('resource-lifetime revision digest differs')
+    revision=json.loads(raw)
+    path=revision.get('historical_closure_path') if isinstance(revision,dict) else None
+    if path!=RESOURCE_LIFETIME_CLOSURE_HISTORY:
+        raise ValueError('invalid resource-lifetime closure history locator')
+    history=root/path
+    if history.is_symlink() or not history.is_file() or history.stat().st_size>32768:
+        raise ValueError('invalid resource-lifetime closure history')
+    history_raw=history.read_bytes()
+    expected=revision.get('historical_closure_sha256')
+    if not isinstance(expected,str) or digest(history_raw)!=expected:
+        raise ValueError('resource-lifetime closure history digest differs')
+    return revision,history_raw
+
+
+def verify_resource_lifetime_revision(root, locator, before, expected_entry):
+    """Authorize only the descriptor-removal fix found by hosted qualification."""
+    revision,historical_closure=resource_lifetime_intermediate(root,locator)
+    required={'schema','reason','historical_path','historical_sha256','current_sha256','replacements'}
+    required|={'historical_closure_path','historical_closure_sha256'}
+    if (not isinstance(revision,dict) or set(revision)!=required or
+            revision['schema']!='baloot-resource-lifetime-revision/v1' or
+            not isinstance(revision['reason'],str) or not revision['reason'].strip() or
+            revision['historical_path']!='sup/baloot/history/resource-lifetime-before-issue21-ci-fix.sh' or
+            any(not isinstance(revision[key],str) or not re.fullmatch('[0-9a-f]{64}',revision[key])
+                for key in ('historical_sha256','current_sha256')) or
+            not isinstance(revision['historical_closure_sha256'],str) or
+            not re.fullmatch('[0-9a-f]{64}',revision['historical_closure_sha256']) or
+            not isinstance(revision['replacements'],list) or len(revision['replacements'])!=2):
+        raise ValueError('invalid resource-lifetime revision schema')
+    if json.loads(historical_closure)!=before:
+        raise ValueError('resource-lifetime closure history differs from prior sealed revisions')
+    path='sup/resource-lifetime.sh';history=root/revision['historical_path'];source=root/path
+    if (history.is_symlink() or not history.is_file() or history.stat().st_size>32768 or
+            digest(history.read_bytes())!=revision['historical_sha256'] or
+            revision['historical_sha256']!=before['files'].get(path) or
+            source.is_symlink() or not source.is_file()):
+        raise ValueError('resource-lifetime historical source differs from the sealed closure')
+    expected=history.read_bytes()
+    for edit in revision['replacements']:
+        if (not isinstance(edit,dict) or set(edit)!={'before','after'} or
+                not isinstance(edit['before'],str) or not edit['before'] or
+                not isinstance(edit['after'],str) or not edit['after'] or
+                expected.count(edit['before'].encode())!=1):
+            raise ValueError('resource-lifetime edit is not uniquely anchored')
+        expected=expected.replace(edit['before'].encode(),edit['after'].encode(),1)
+    actual=source.read_bytes()
+    if expected!=actual or digest(actual)!=revision['current_sha256']:
+        raise ValueError('resource-lifetime changed beyond the exact descriptor fix')
+    before['files'][path]=revision['current_sha256']
+    old_pin=digest(historical_closure).encode()
+    new_pin=digest((root/'sup/baloot/closure.json').read_bytes()).encode()
+    if expected_entry.count(old_pin)!=1:
+        raise ValueError('resource-lifetime entry pin transition is not unique')
+    return expected_entry.replace(old_pin,new_pin,1)
+
+
 def verify_current_wiring(root, certificate):
     root=Path(root);path=root/'sup/baloot/current-wiring.json'
     entry=(root/'baloot.sh').read_bytes();closure=(root/'sup/baloot/closure.json').read_bytes()
@@ -137,7 +205,7 @@ def verify_current_wiring(root, certificate):
     raw=path.read_bytes()
     if len(raw)>16384:raise ValueError('oversized baloot wiring revision')
     row=json.loads(raw)
-    optional={'review_boundary','enforcement_rollout','task_revision'}
+    optional={'review_boundary','enforcement_rollout','task_revision','resource_lifetime_revision'}
     if (not isinstance(row,dict) or not FIELDS<=set(row) or set(row)-FIELDS-optional or row['schema']!='baloot-current-wiring/v1' or
             not isinstance(row['reason'],str) or not row['reason'].strip()):
         raise ValueError('invalid baloot wiring revision schema')
@@ -201,8 +269,17 @@ def verify_current_wiring(root, certificate):
     if 'enforcement_rollout' in row:
         verify_rollout_member(root,row['enforcement_rollout'],before)
     if 'task_revision' in row:
-        expected_entry,task_projection=verify_task_effect_revision(root,row['task_revision'],before,expected_entry)
+        task_entry=expected_entry
+        if 'resource_lifetime_revision' in row:
+            revision,_=resource_lifetime_intermediate(root,row['resource_lifetime_revision'])
+            prior=revision.get('historical_closure_sha256')
+            if not isinstance(prior,str) or not re.fullmatch('[0-9a-f]{64}',prior):
+                raise ValueError('invalid resource-lifetime intermediate closure digest')
+            task_entry=original_entry.replace(oldpin,prior.encode(),1)
+        expected_entry,task_projection=verify_task_effect_revision(root,row['task_revision'],before,task_entry)
         for name,value in task_projection.items():projection.setdefault(name,value)
+    if 'resource_lifetime_revision' in row:
+        expected_entry=verify_resource_lifetime_revision(root,row['resource_lifetime_revision'],before,expected_entry)
     if entry!=expected_entry:raise ValueError('baloot entry changed beyond the exact Task-effect revision')
     if after!=before:raise ValueError('baloot closure changed beyond the external gate revision')
     return projection

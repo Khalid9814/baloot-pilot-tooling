@@ -63,10 +63,10 @@ packet_reserve() { # Serialize only packet reservations; PR selection uses claim
       local lease_sid lease_generation
       lease_sid=$(printf '%s' "$custody" | python3 -c 'import json,sys;print(json.load(sys.stdin)["task_code"])') || exit 1
       lease_generation=$(printf '%s' "$custody" | python3 -c 'import json,sys;print(json.load(sys.stdin)["generation"])') || exit 1
-      task_lease update "$lease_sid" "$lease_generation" '{"phase":"released"}' >/dev/null || exit 1
       TASK_LEASE_RECORD=$custody
       task_projection_register "task-lease-slot$SLOT.json" "${dest##*/}" || exit 1
       task_lease projection-cleanup "$lease_sid" "$lease_generation" "task-lease-slot$SLOT.json" "${dest##*/}" >/dev/null || exit 1
+      task_lease update "$lease_sid" "$lease_generation" '{"phase":"released"}' >/dev/null || exit 1
       exit 1
     fi
     rm -f "$snap"

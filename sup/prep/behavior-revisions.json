@@ -3,7 +3,7 @@
   "base_certificate_sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3",
   "base_wiring_sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8",
   "entry_sha256": "605bb4b136afc8b963fddd8f45166506ec5a452340f17ffd3c1c1f228f6711e3",
-  "closure_sha256": "480a4809d803e1b7752219d51aa19eeadb2ce61cb5ad0df67bde65f65408ef58",
+  "closure_sha256": "789b9d757a879b0fcf1a99f64a0e04404f28a25fbc53cf69dd9ebada148fc358",
   "behavior_revisions": [
     {
       "path": "sup/prep/author-selfcheck.sh",
@@ -67,11 +67,12 @@
       "path": "sup/prep/packet-reservation.sh",
       "historical_path": "sup/prep/history/packet-reservation.sh.before",
       "historical_sha256": "1ff3e651c0afd449cf465e6c0067e9d8fea80a7f9dfb5aec2b588f893e8bf8e7",
-      "current_sha256": "5cb9cb43157b97489ebca178501e4c58b330b4690faaddd9fe84c26c2d0eac1f",
-      "reason": "PR83 P2 recovery restart: positive-death and run-drain Task holder handoff, exact old-to-target job CAS, and current-process mutation fencing preserve original creation provenance and budgets. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence A6-21 additionally wires exact Task publication effects.",
+      "current_sha256": "3ebf6e65db5eac5e01d9b17304d15c7badd7cd04764a6ce2df10b435a8f6c61b",
+      "reason": "PR83 P2 recovery restart: positive-death and run-drain Task holder handoff, exact old-to-target job CAS, and current-process mutation fencing preserve original creation provenance and budgets. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence A6-21 additionally wires exact Task publication effects. Hosted qualification 43843200472 exposed refusal cleanup registering after release; registration and exact cleanup now precede release.",
       "prior_current_sha256": [
         "b7d8da9370c220680b510bed14624292db8b2a03faa23ecdde9e1b6e9d65bdd2",
-        "0641b937aad19e1ad0a9133bfb4e2bbe0b4d1d4413f6cfc254bc6fae5825a9b1"
+        "0641b937aad19e1ad0a9133bfb4e2bbe0b4d1d4413f6cfc254bc6fae5825a9b1",
+        "5cb9cb43157b97489ebca178501e4c58b330b4690faaddd9fe84c26c2d0eac1f"
       ]
     },
     {
@@ -132,10 +133,11 @@
       "path": "sup/prep/select-task.sh",
       "historical_path": "sup/prep/history/select-task.sh.before",
       "historical_sha256": "6fb0c7c620c50ae23acb1fe27b324a9e931d3b1d2a00a018e0c9faa6a67de160",
-      "current_sha256": "180a07403bc0dea67370ce70374bdec0e5b0d478acaf3855f3d2794930d3122a",
-      "reason": "A2-21: identified bounded JOURNAL snapshot with explicit absence and checked immutable full artifact; retain earlier F15/F16/F18/F19 guards and original reconstruction. A6-21 additionally wires exact Task publication effects.",
+      "current_sha256": "a4f0b839aeed9cca012fde6ea220e52a41708e9f341347739bed01068a74f097",
+      "reason": "A2-21: identified bounded JOURNAL snapshot with explicit absence and checked immutable full artifact; retain earlier F15/F16/F18/F19 guards and original reconstruction. A6-21 additionally wires exact Task publication effects. GitHub Codex review on PR #85 found slot projection bytes replaced before exact registration; preserve the immutable registered reservation snapshot.",
       "prior_current_sha256": [
-        "0bbe3fd088892eaf5fb66ae351edd049a81ee22dedde6118aeb7312c6821e37e"
+        "0bbe3fd088892eaf5fb66ae351edd049a81ee22dedde6118aeb7312c6821e37e",
+        "180a07403bc0dea67370ce70374bdec0e5b0d478acaf3855f3d2794930d3122a"
       ]
     },
     {
@@ -246,8 +248,8 @@
       ]
     }
   ],
-  "current_wiring_sha256": "9e8dff1c9c2760d06c4432ef7865a3c866390753b241d9c94d1d40af61d1bfb1",
-  "wiring_delta_sha256": "541e016a1a5a1d1a01d284456f238ced9a53963193b583de6697b496b7e95a99",
+  "current_wiring_sha256": "bdb8ae9170ec210cb3b1b155f3012fcf48e698c757ef6cb9dbe41926018e9585",
+  "wiring_delta_sha256": "3cca07e93f9e3d718707e9802680a1fd315751adc4f88dcc425146afc21e547a",
   "prior_entry_sha256": [
     "f5a626eb52147f7fd9931770fd57dcfb3ede0c3aaf7f8b0f391fddc080a83bc3",
     "7bb8bf2615f7bce7a162b10df70569d9da2f8e41f1d8e088b5e7b24cf07bb269",
@@ -271,11 +273,15 @@
   "wiring_delta_parts": [
     {
       "path": "sup/prep/behavior-wiring.diff",
-      "sha256": "d500dc26e1afca1474601bb91f63d96b74837d89e454c93d8b30d9d6eeaec998"
+      "sha256": "03d2ec56a6e954685d7c65ab211e31b4c2d9a88f4d3056e1dad9aca8bf3cf81e"
     },
     {
       "path": "sup/prep/behavior-wiring-02.diff",
-      "sha256": "acf35ba24bcffa324f0b26e4841650cd5337c484c0605c8b6bad1dd0b35935a7"
+      "sha256": "43adccafe3696c92fa7174601b8782d7ce8c82adace3681dfd90f2c88d6ef1f6"
+    },
+    {
+      "path": "sup/prep/behavior-wiring-03.diff",
+      "sha256": "3bef687ba16354b5882b98487287fa96c0c67b0726935b3988c0e0d444364e6e"
     }
   ],
   "introduced_modules": [

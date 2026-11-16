@@ -6,14 +6,14 @@
       "path": "sup/cloud_review/claims.sh",
       "historical_path": "sup/cloud_review/history/issue21-ee036c8-claims.before",
       "historical_sha256": "439bd6cf79fa2b7f8ae9374ecc772ac597c21ca6b8631b69d82e425053d19170",
-      "current_sha256": "362a98eae2fc175f68149245dee5ad24018ef56ede06b9a32f103ddea1239c30",
+      "current_sha256": "4fe0ff9f4246eef7c44a1b65537ed0f5fef8f9af711c6084bb66cd017d44045e",
       "reason": "Issue21 Task GO capability and actual publication fence; candidate83 extraction history remains independently verified."
     },
     {
       "path": "sup/cloud_review/publication.sh",
       "historical_path": "sup/cloud_review/history/issue21-ee036c8-publication.before",
       "historical_sha256": "18e077c1fc6735f2dfe7624c55b7f6ee962dbd444de0ff993f48d10c6a8f694b",
-      "current_sha256": "451b543f7c6a2b0f97f63a1a8681398530cac538658217cf29f494a9a0219e4b",
+      "current_sha256": "61bf43f720b4b4c48524cc42288ac9cd9cba28c6714f6958850947c5b349961e",
       "reason": "Issue21 Task GO capability and actual publication fence; candidate83 extraction history remains independently verified."
     }
   ]

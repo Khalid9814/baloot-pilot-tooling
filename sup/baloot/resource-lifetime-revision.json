@@ -1,0 +1,19 @@
+{
+  "schema": "baloot-resource-lifetime-revision/v1",
+  "reason": "Hosted qualification run 43843200472 found resource_release removed the descriptor before filtering its exported environment number, leaving closed FDs to accumulate.",
+  "historical_path": "sup/baloot/history/resource-lifetime-before-issue21-ci-fix.sh",
+  "historical_sha256": "020cb0ddd62e39e1a0810da61ff844bc4fed7b08cd2355f3ab4e1eb4cea5fe5b",
+  "current_sha256": "b3562398a0b3adcfeab0a3247d3c84ff8fa71ac60d4d811439bbe71141829f00",
+  "replacements": [
+    {
+      "before": "  local fd=$1 entry next=\"\"",
+      "after": "  local fd=$1 entry next=\"\" released=$1"
+    },
+    {
+      "before": "  for entry in \"${entries[@]}\"; do [ \"$entry\" = \"$fd\" ] || next=\"${next:+$next,}$entry\"; done",
+      "after": "  for entry in \"${entries[@]}\"; do [ \"$entry\" = \"$released\" ] || next=\"${next:+$next,}$entry\"; done"
+    }
+  ],
+  "historical_closure_path": "sup/baloot/history/closure-before-resource-lifetime.json",
+  "historical_closure_sha256": "775cd7f34b659530ce2a64b06dfcc2837d8376d43afb78e7baeee1fc31fab35a"
+}

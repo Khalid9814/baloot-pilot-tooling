@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import select
 import shlex
+import stat
 import subprocess
 import sys
 import time
@@ -51,10 +52,16 @@ def local_go(a,context,claim,process,record):
 
 
 def child(command):
-    readfd,writefd=os.pipe()
     from resource_lifetime import inherited_fds
-    process=subprocess.Popen([sys.executable,__file__,'--child',str(readfd),*command],
-                             start_new_session=True,pass_fds=(*inherited_fds(),readfd))
+    resources=inherited_fds()
+    if any(not stat.S_ISREG(os.fstat(fd).st_mode) for fd in resources):
+        raise ValueError('Task child accepts only regular resource lock descriptors, never source directories')
+    readfd,writefd=os.pipe()
+    try:
+        process=subprocess.Popen([sys.executable,__file__,'--child',str(readfd),*command],
+                                 start_new_session=True,pass_fds=(*resources,readfd))
+    except BaseException:
+        os.close(readfd);os.close(writefd);raise
     os.close(readfd)
     return process,writefd
 

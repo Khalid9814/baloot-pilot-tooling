@@ -1,6 +1,7 @@
 """Hosted-only real GO, escaped child and foreign descriptor drain journeys."""
 import copy
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -120,3 +121,17 @@ class ConnectedRunDrain(unittest.TestCase):
         resumed=f.drain();self.assertEqual(resumed.returncode,0,resumed.stderr)
         self.assertEqual(f.rows()[0]['phase'],'registered')
         self.assertFalse(f.marker.exists())
+
+    def test_directory_disguised_as_a_resource_lock_cannot_cross_the_child_boundary(self):
+        f=self.fixture();directory=f.work/'.resource-lifetimes/source.lock';directory.mkdir(parents=True)
+        fd=os.open(directory,os.O_RDONLY|os.O_DIRECTORY)
+        try:
+            env=dict(f.env,PILOT_RESOURCE_FDS=','.join(map(str,(*f.resource_fds,fd))))
+            result=subprocess.run(f.argv(bound=True),cwd=f.work/'repo',env=env,
+                pass_fds=(*f.resource_fds,fd),capture_output=True,text=True,timeout=10)
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn('never source directories',result.stderr)
+            self.assertFalse(f.marker.exists())
+            self.assertEqual(f.rows(),[])
+            self.assertEqual(os.fstat(fd).st_ino,directory.stat().st_ino)
+        finally:os.close(fd)

@@ -127,7 +127,8 @@ esac
                 bins = root/'bin'; bins.mkdir()
                 for name, body in {'git': 'echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n',
                                    'gh': '''case "$*" in
-  'pr view '*) printf '%s\\n' '{"state":"OPEN","labels":[{"name":"autopilot:needs-fix"}]}' ;;
+  'pr view '*) label=needs-fix; [ -e "$TEST_LABEL_WRITES" ] && label=prepared
+               printf '%s\\n' '{"state":"OPEN","labels":[{"name":"autopilot:'$label'"}]}' ;;
   'pr edit '*) touch "$TEST_LABEL_WRITES" ;;
 esac
 '''}.items():

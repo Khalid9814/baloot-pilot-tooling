@@ -272,8 +272,8 @@
     "module": "sup/tests/support/remaining/sync_unhold.py",
     "name": "test_exact_sync_still_defers_real_authority_race_but_allows_bookkeeping",
     "original_sha256": "ff05fc00d07a51450a06986b37a4f2e24646b7278af354de69968ede88a43a3e",
-    "adapted_sha256": "e914b24063ee362fecde664e5abdff2f10f14b736ae3f914144db4180ee7fec4",
-    "reason": "Issue #12 Codex review: adapt the existing unhold fixture to valid preflight snapshots and the measured source-generation binding while preserving the authority-race, uncertain mutation, and certificate assertions."
+    "adapted_sha256": "ac6fec6eb2e9229942a9b5ea1be7659874a59297c88d39927338309e485017a6",
+    "reason": "Issue #12 Codex review: adapt the existing unhold fixture to valid preflight snapshots and the measured source-generation binding while preserving the authority-race, uncertain mutation, and certificate assertions. Bookkeeping-only release cases report the prepared destination after the label edit, so post-edit verification passes."
   },
   {
     "entry": "sup/tests/test_fix4_a_sync.py",

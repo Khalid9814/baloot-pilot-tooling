@@ -40,6 +40,31 @@ class ToolingPilot(unittest.TestCase):
     def calls_made(self):
         return self.calls.read_text().splitlines() if self.calls.exists() else []
 
+    def check_changed_paths(self, issue, changed):
+        source = SCRIPT.read_text()
+        start = source.index("SCOPE_REASON=$(python3 -I -B -c '") + len("SCOPE_REASON=$(python3 -I -B -c '")
+        end = source.index("\n' \"$RUN/issue.md\" <<< \"$CHANGED\")", start)
+        code = source[start:end]
+        issue_path = self.tmp / 'issue.md'; issue_path.write_text(issue)
+        return subprocess.run(['python3', '-I', '-B', '-c', code, str(issue_path)],
+                              input=changed, capture_output=True, text=True, timeout=10).stdout.strip()
+
+    def test_allowed_list_rejects_outside_file(self):
+        self.assertEqual(self.check_changed_paths('## Allowed files\n- `a.txt`\n',
+                                                  'a.txt\nb.txt\n'),
+                         'touched a file outside the allowed list: b.txt')
+
+    def test_allowed_list_accepts_listed_file(self):
+        self.assertEqual(self.check_changed_paths('## Allowed files\n- `a.txt`\n', 'a.txt\n'), '')
+
+    def test_absent_allowed_list_preserves_scope_behavior(self):
+        self.assertEqual(self.check_changed_paths('## Why\nDo work.\n', 'a.txt\nb.txt\n'), '')
+
+    def test_bytecode_path_is_rejected(self):
+        self.assertEqual(self.check_changed_paths('## Allowed files\n- `x/__pycache__/m.cpython-312.pyc`\n',
+                                                  'x/__pycache__/m.cpython-312.pyc\n'),
+                         'bytecode or cache file in the change: x/__pycache__/m.cpython-312.pyc')
+
     def test_stop_file_pauses_without_any_github_call(self):
         self.state.mkdir(parents=True); (self.state / 'STOP').touch()
         result = self.run_slot()

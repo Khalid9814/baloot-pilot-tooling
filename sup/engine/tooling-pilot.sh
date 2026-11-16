@@ -110,6 +110,11 @@ Rules (read AGENTS.md in the repository first; it is binding):
 - One kind of change only: extraction, tooling, or intentional behaviour change.
 - Keep the total diff under $MAX_DIFF changed lines. If the issue needs more, implement
   the first independent part only and say so in your final message.
+- Change only the files under ## Allowed files when the issue has that section; if a correct fix needs another file, stop and name it in the final message.
+- Satisfy every item under ## Acceptance and add the tests it names; say for each item how it is proven.
+- When the issue lists findings, end each one as FIXED (with its test) or DEFERRED (with the exact reason).
+- Run Python with -B and PYTHONDONTWRITEBYTECODE=1; leave no __pycache__.
+- Never edit a pinned digest by hand; if no recording mechanism accepts the change, stop and say so.
 - Never touch .github/, secrets, sup/tests/runtime-entry-inventory.json or any frozen
   text-debt file listed in sup/checks/other-text-debt.json.
 - New Python/shell modules go in a sup/ subpackage, not directly in sup/ or the root.
@@ -136,6 +141,23 @@ git add -A
 git diff --cached --quiet && fail "no changes produced"
 CHANGED=$(git diff --cached --name-only)
 if printf '%s\n' "$CHANGED" | grep -qE '^\.github/|^sup/tests/runtime-entry-inventory\.json$'; then fail "touched a protected path"; fi
+# Issue-local scope and bytecode checks run before syntax checks or commit.
+SCOPE_REASON=$(python3 -I -B -c '
+import pathlib, re, sys
+issue = pathlib.Path(sys.argv[1]).read_text()
+changed = sys.stdin.read().splitlines()
+match = re.search(r"(?m)^## Allowed files\s*\n(.*?)(?=^## |\Z)", issue, re.S)
+if match:
+    allowed = set(re.findall(r"(?m)^\s*[-*]\s+`([^`]+)`", match.group(1)))
+    outside = next((p for p in changed if p not in allowed), None)
+    if outside:
+        print("touched a file outside the allowed list: " + outside)
+        raise SystemExit(0)
+bytecode = next((p for p in changed if "__pycache__/" in p or p.endswith(".pyc")), None)
+if bytecode:
+    print("bytecode or cache file in the change: " + bytecode)
+' "$RUN/issue.md" <<< "$CHANGED") || fail "cannot inspect changed paths"
+[ -z "$SCOPE_REASON" ] || fail "$SCOPE_REASON"
 LINES=$(git diff --cached --numstat | awk '{a+=$1; d+=$2} END {print a+d+0}')
 [ "$LINES" -le "$MAX_DIFF" ] || fail "diff has $LINES changed lines (limit $MAX_DIFF)"
 git diff --cached --check > "$RUN/gate-check.txt" 2>&1 || fail "whitespace errors (git diff --check)"

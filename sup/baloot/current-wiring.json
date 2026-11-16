@@ -1,15 +1,15 @@
 {
   "schema": "baloot-current-wiring/v1",
-  "reason": "PR83 P2 4579833189: preserve original S2 evidence while gate-summary propagates the required split-disposition label failure.",
+  "reason": "PR83 P2 4579833189: preserve original S2 evidence while gate-summary propagates the required split-disposition label failure. Issue #91 (A2-15): gate-summary keeps its exit status under pipefail by bounding output inside awk and testing the summary with here-strings.",
   "base_certificate_sha256": "067f20304ec435535bbfe6fd92271ea9479babf484a2663571e80b7f3ee05e98",
   "historical_entry_sha256": "f59684a07437fbaf4e6370e586af3fcac12f5cb89d3f5496e801a4d875defa00",
   "historical_closure_sha256": "e7434ec23680ecfaf8c2ce0cd41ef7679e6fe88043cd092e45d401853a1e3f27",
-  "current_entry_sha256": "450d20bc62c02e791daa123f6f284a2944bba681d33d44d7f27322dbe934e500",
-  "current_closure_sha256": "e49ff3acb4da7c1c277d853bc73d6e0be45bb7ead0eb625596e89e03aedd3a1c",
+  "current_entry_sha256": "ad97fb7764c9283c2e809ae8592844c79ac83481fe1aa79a1f6cba7983241498",
+  "current_closure_sha256": "b7bbb10896b05838db9a26a5b7b4c959fd5ab5991e34fe98c9e1cc631a542ebe",
   "external_revision": {
     "path": "gate-summary.sh",
     "before_sha256": "e6c5dfaec81164ee854278b964636e1904393f153972df9dfe19059d9a93db34",
-    "after_sha256": "dd6e3d4cb58d64979fd265b0fda51d3875d253b27c0c75e447eaa193082415e4"
+    "after_sha256": "8affdf1984dc02c2504490fdfa84c654df1834e7482442c2134dd8b20c4a5900"
   },
   "review_boundary": {
     "schema": "baloot-review-boundary/v1",

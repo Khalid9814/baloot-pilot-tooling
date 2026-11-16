@@ -10,6 +10,7 @@ esac
 #    failures: they are retried once without Codex instead of costing a Codex fix round.
 gate_summary() { # $1 = gate.log -> stdout (<= 200 lines)
   awk -v LOG="$1" '
+    function emit(s) { if (++printed <= 200) print s }
     function flush(   i, s, e) {
       if (cmd == "") return
       st = failed ? (timedout || cmd ~ /gate lock/ ? "INFRA" : "FAIL") : "PASS"
@@ -31,18 +32,18 @@ gate_summary() { # $1 = gate.log -> stdout (<= 200 lines)
       flush()
       p = 0; f = 0; inf = 0
       for (i = 1; i <= L; i++) { if (line[i] ~ /^PASS/) p++; else if (line[i] ~ /^INFRA/) inf++; else f++ }
-      print "# Local CI gate summary: " p " passed, " f " failed, " inf " infrastructure"
-      print "Full log (read only the section you need): " LOG
-      print ""
-      for (i = 1; i <= L; i++) print line[i]
-      if (D) { print ""; print "# Failures (first 15 + last 25 lines each)" }
-      for (i = 1; i <= D; i++) print det[i]
-    }' "$1" | head -200
+      emit("# Local CI gate summary: " p " passed, " f " failed, " inf " infrastructure")
+      emit("Full log (read only the section you need): " LOG)
+      emit("")
+      for (i = 1; i <= L; i++) emit(line[i])
+      if (D) { emit(""); emit("# Failures (first 15 + last 25 lines each)") }
+      for (i = 1; i <= D; i++) emit(det[i])
+    }' "$1"
 }
 
 gate_only_infra() { # $1 = gate.log -> 0 when every failure is an infrastructure failure
   local s; s=$(gate_summary "$1")
-  echo "$s" | grep -q '^INFRA' && ! echo "$s" | grep -q '^FAIL '
+  grep -q '^INFRA' <<<"$s" && ! grep -q '^FAIL ' <<<"$s"
 }
 
 gate_save_abort() { # phase, command rc, log; terminal: callers must not clean/squash/push.

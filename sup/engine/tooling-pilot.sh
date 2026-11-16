@@ -6,7 +6,8 @@
 #           DRAFT pull request that closes the issue.
 # INPUTS    PILOT_PROFILE (profiles/<name>.env via sup/engine/pilot-profile.sh),
 #           PILOT_CODEX_TIMEOUT (seconds, default 5400), PILOT_MIN_MEM_MB
-#           (default 3072), PILOT_MAX_DIFF_LINES (default 800). Needs gh and
+#           (default 3072), PILOT_MAX_DIFF_LINES (default 800), PILOT_CODEX_MODEL
+#           (default gpt-6-luna; only Luna models are accepted). Needs gh and
 #           codex logged in, git, python3, flock, timeout.
 # OUTPUTS   Labels on the issue (pilot:working -> pilot:prepared | pilot:failed),
 #           one draft PR from branch pilot/issue-<n>-<utc stamp>, a run directory under
@@ -28,6 +29,8 @@ STATE=$PILOT_STATE_DIR
 LOG=$PILOT_LOG_FILE
 RUNS=$PILOT_HOME/runs
 CODEX_TIMEOUT=${PILOT_CODEX_TIMEOUT:-5400}
+# Owner decision 2026-11-16: the pilot runs Luna models only.
+CODEX_MODEL=${PILOT_CODEX_MODEL:-gpt-6-luna}
 MIN_MEM_MB=${PILOT_MIN_MEM_MB:-3072}
 MAX_DIFF=${PILOT_MAX_DIFF_LINES:-800}
 L_READY=pilot:ready L_WORKING=pilot:working L_PREPARED=pilot:prepared L_FAILED=pilot:failed
@@ -36,6 +39,10 @@ mkdir -p "$STATE" "$RUNS" "$(dirname "$LOG")" || exit 2
 log() { printf '%s [tooling-pilot] %s\n' "$(date -u +%FT%TZ)" "$*" >> "$LOG"; }
 
 [ -e "$STATE/STOP" ] && { log "STOP present; idle"; exit 0; }
+case $CODEX_MODEL in
+  *luna*) ;;
+  *) log "model $CODEX_MODEL refused: only Luna models are allowed"; exit 2 ;;
+esac
 exec 9> "$STATE/slot.lock"
 flock -n 9 || { log "slot busy; skip"; exit 0; }
 
@@ -112,8 +119,8 @@ Rules (read AGENTS.md in the repository first; it is binding):
 $(cat "$RUN/issue.md")
 EOF
 
-log "codex start #$ISSUE in $RUN"
-timeout "$CODEX_TIMEOUT" codex exec -s workspace-write -C "$RUN/repo" -o "$RUN/summary.md" - < "$RUN/prompt.md" > "$RUN/codex.log" 2>&1
+log "codex start #$ISSUE ($CODEX_MODEL) in $RUN"
+timeout "$CODEX_TIMEOUT" codex exec -m "$CODEX_MODEL" -s workspace-write -C "$RUN/repo" -o "$RUN/summary.md" - < "$RUN/prompt.md" > "$RUN/codex.log" 2>&1
 rc=$?
 [ "$rc" -eq 0 ] || fail "codex exited $rc"
 

@@ -5,7 +5,9 @@ case "$(readlink -f "${BASH_SOURCE[0]}")" in
     [ "${BASH_SOURCE[0]}" != "$0" ] || exec python3 -B "$(dirname "$(readlink -f "$0")")/sup/landed_entry.py" "$0" "$@" ;;
 esac
 # Lightweight supervisor status snapshot (read-only).
-S=/home/khalid/work/baloot-autopilot3/baloot-state; L=/home/khalid/work/baloot-autopilot3/baloot-log.txt; R=Khalid9814/baloot-platform
+# Project constants come from the selected profile (default: baloot-platform).
+. "$(dirname "$(readlink -f "$0")")/sup/engine/pilot-profile.sh" && pilot_profile_load || { echo "status: invalid pilot profile" >&2; exit 2; }
+S=$PILOT_STATE_DIR; L=$PILOT_LOG_FILE; R=$PILOT_PRODUCT_REPO
 echo "now $(date -u +%FT%H:%MZ) merged_total=$(cat $S/merged)"
 gh pr list -R $R --state merged --limit 8 --json number,mergedAt --jq 'sort_by(.mergedAt)|reverse|.[:3][]|"merged #\(.number) \(.mergedAt)"'
 gh pr list -R $R --state open --limit 50 --json number,title,labels --jq '.[]|"#\(.number) \(.title[:42]) [\(.labels|map(.name|sub("autopilot:";""))|join(","))]"'

@@ -117,6 +117,11 @@ Rules (read AGENTS.md in the repository first; it is binding):
   record the change only through the mechanisms listed there; if no mechanism accepts
   it, do not change the file and say so in your final message.
 - Do not commit, push, or open pull requests; leave the changes in the working tree.
+- Change only paths listed under the issue's exact heading: ## Allowed files.
+- Satisfy ## Acceptance with named tests.
+- End findings FIXED or DEFERRED.
+- Run Python with -B and PYTHONDONTWRITEBYTECODE=1.
+- Never edit a pinned digest by hand.
 - Finish with a short plain summary of what you changed and how you tested it.
 
 ## Sealed-file guide (from the pilot engine, it may not exist in your checkout yet)
@@ -134,8 +139,50 @@ rc=$?
 # Local gate. Hosted pilot-qualification stays the merge gate.
 git add -A
 git diff --cached --quiet && fail "no changes produced"
-CHANGED=$(git diff --cached --name-only)
-if printf '%s\n' "$CHANGED" | grep -qE '^\.github/|^sup/tests/runtime-entry-inventory\.json$'; then fail "touched a protected path"; fi
+CHANGED_FILE=$RUN/changed-paths.z
+git diff --cached --name-only --no-renames -z > "$CHANGED_FILE"
+POLICY_OUT=$RUN/path-policy.txt
+python3 -I -B - "$CHANGED_FILE" "$RUN/issue.md" > "$POLICY_OUT" 2>&1 <<'PY'
+import pathlib, re, sys
+
+paths = [p.decode('utf-8', 'surrogateescape') for p in pathlib.Path(sys.argv[1]).read_bytes().split(b'\0') if p]
+for path in paths:
+    if path.startswith('.github/') or path == 'sup/tests/runtime-entry-inventory.json':
+        print('touched a protected path: ' + path)
+        raise SystemExit(10)
+    if '__pycache__/' in path or path.lower().endswith(('.pyc', '.pyo')):
+        print('bytecode or cache file in the change: ' + path)
+        raise SystemExit(11)
+
+lines = pathlib.Path(sys.argv[2]).read_text(encoding='utf-8').splitlines()
+mentions = [line for line in lines if line.startswith('#') and 'allowed files' in line.lower()]
+strict = [i for i, line in enumerate(lines) if line == '## Allowed files']
+if mentions and (any(line != '## Allowed files' for line in mentions) or len(strict) != 1):
+    print('allowed-files section not parseable')
+    raise SystemExit(12)
+if strict:
+    allowed = []
+    for line in lines[strict[0] + 1:]:
+        if line.startswith('#'):
+            break
+        match = re.fullmatch(r'\s*[-*]\s+`([^`]+)`\s*', line)
+        if match:
+            allowed.append(match.group(1))
+    if not allowed:
+        print('allowed-files section not parseable')
+        raise SystemExit(12)
+    for path in paths:
+        if path not in allowed:
+            print('touched a file outside the allowed list: ' + path)
+            raise SystemExit(13)
+PY
+policy_rc=$?
+if [ "$policy_rc" -ne 0 ]; then
+  reason=$(cat "$POLICY_OUT")
+  [ "$policy_rc" -eq 10 ] && fail "touched a protected path"
+  fail "$reason"
+fi
+CHANGED=$(tr '\0' '\n' < "$CHANGED_FILE")
 LINES=$(git diff --cached --numstat | awk '{a+=$1; d+=$2} END {print a+d+0}')
 [ "$LINES" -le "$MAX_DIFF" ] || fail "diff has $LINES changed lines (limit $MAX_DIFF)"
 git diff --cached --check > "$RUN/gate-check.txt" 2>&1 || fail "whitespace errors (git diff --check)"

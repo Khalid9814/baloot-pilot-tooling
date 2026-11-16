@@ -1,5 +1,6 @@
 """Tooling pilot slot: pause, idle and claim-failure paths never touch work."""
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -22,16 +23,60 @@ class ToolingPilot(unittest.TestCase):
         self.state = home / 'state'; self.log = home / 'pilot.log'
         bins = self.tmp / 'bin'; bins.mkdir()
         self.calls = self.tmp / 'calls'
-        for name in ('gh', 'codex'):
-            stub = bins / name
-            stub.write_text('#!/bin/bash\necho "%s $*" >> "$TEST_CALLS"\n'
-                            'case "$*" in "issue list"*) printf "%%s" "$TEST_ISSUE" ;; '
-                            '"issue view"*) printf "%%s" "${TEST_STILL_READY:-true}" ;; '
-                            '"issue edit"*) exit "${TEST_EDIT_RC:-0}" ;; esac\n' % name)
-            stub.chmod(0o755)
+        gh = bins / 'gh'
+        gh.write_text('''#!/bin/bash
+echo "gh $*" >> "$TEST_CALLS"
+case "$*" in
+  "issue list"*) printf "%s" "$TEST_ISSUE" ;;
+  *"--json title,body"*) printf "# Test issue\\n\\n%s" "${TEST_ISSUE_BODY:-}" ;;
+  "issue view"*) printf "%s" "${TEST_STILL_READY:-true}" ;;
+  "issue edit"*) exit "${TEST_EDIT_RC:-0}" ;;
+esac
+''')
+        gh.chmod(0o755)
+        codex_stub = bins / 'codex'
+        codex_stub.write_text('#!/bin/bash\nexit 0\n')
+        codex_stub.chmod(0o755)
+        git = bins / 'git'
+        git.write_text('''#!/bin/bash
+if [[ "$1" == clone ]]; then
+  dest="${@: -1}"
+  mkdir -p "$dest"
+  cd "$dest"
+  "$REAL_GIT" init -q
+  "$REAL_GIT" config user.name seed
+  "$REAL_GIT" config user.email seed@example.invalid
+  echo seed > b.txt
+  "$REAL_GIT" add b.txt
+  "$REAL_GIT" commit -qm seed
+  exit 0
+fi
+if [[ "$1" == push ]]; then exit 0; fi
+exec "$REAL_GIT" "$@"
+''')
+        git.chmod(0o755)
+        python = bins / 'python3'
+        python.write_text('''#!/bin/bash
+case "$*" in *size_guard.py*) exit 0 ;; esac
+exec "$REAL_PYTHON" "$@"
+''')
+        python.chmod(0o755)
+        codex = bins / 'codex'
+        codex.write_text('''#!/bin/bash
+cd "$8"
+case "$TEST_ACTION" in
+  extra) echo a > a.txt; echo b > b.txt ;;
+  allowed) echo a > a.txt ;;
+  rename) mv b.txt a2.txt ;;
+  cache) mkdir -p x/__pycache__; echo x > x/__pycache__/m.cpython-312.pyc ;;
+  normal) echo x > normal.txt ;;
+esac
+''')
+        codex.chmod(0o755)
         self.env = dict(os.environ, PATH=f'{bins}:{os.environ["PATH"]}', PILOT_PROFILE='testp',
                         PILOT_PROFILE_DIR=str(profiles), PILOT_MIN_MEM_MB='0',
-                        TEST_CALLS=str(self.calls), TEST_ISSUE='')
+                        TEST_CALLS=str(self.calls), TEST_ISSUE='', REAL_GIT=shutil.which('git'),
+                        REAL_PYTHON=shutil.which('python3'))
 
     def run_slot(self, **extra):
         return subprocess.run(['bash', str(SCRIPT)], env=dict(self.env, **extra),
@@ -43,13 +88,13 @@ class ToolingPilot(unittest.TestCase):
     def test_stop_file_pauses_without_any_github_call(self):
         self.state.mkdir(parents=True); (self.state / 'STOP').touch()
         result = self.run_slot()
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
         self.assertEqual(self.calls_made(), [])
         self.assertIn('STOP present', self.log.read_text())
 
     def test_no_ready_issue_is_idle(self):
         result = self.run_slot()
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
         self.assertFalse(any(c.startswith('codex') for c in self.calls_made()))
         self.assertFalse(any('issue edit' in c for c in self.calls_made()))
         self.assertIn('idle', self.log.read_text())
@@ -82,6 +127,40 @@ class ToolingPilot(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls_made(), [])
         self.assertIn('low memory', self.log.read_text())
+
+    def run_change(self, body, action):
+        return self.run_slot(TEST_ISSUE='7', TEST_ACTION=action, TEST_ISSUE_BODY=body)
+
+    def test_allowed_list_rejects_extra_changed_path(self):
+        result = self.run_change('## Allowed files\n- `a.txt`\n', 'extra')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('touched a file outside the allowed list: b.txt', self.log.read_text())
+        self.assertTrue(any('--add-label pilot:failed' in c for c in self.calls_made()))
+
+    def test_allowed_list_accepts_only_listed_path_and_prepares(self):
+        result = self.run_change('## Allowed files\n- `a.txt`\n', 'allowed')
+        self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
+        self.assertTrue(any('--add-label pilot:prepared' in c for c in self.calls_made()))
+
+    def test_rename_checks_old_and_new_paths(self):
+        result = self.run_change('## Allowed files\n- `a2.txt`\n', 'rename')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('touched a file outside the allowed list: b.txt', self.log.read_text())
+
+    def test_malformed_heading_and_empty_section_fail(self):
+        for body in ('## Allowed Files\n- `a.txt`\n', '## Allowed files\nNo paths\n'):
+            result = self.run_change(body, 'normal')
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn('allowed-files section not parseable', self.log.read_text())
+
+    def test_cache_path_fails_without_allowed_section(self):
+        result = self.run_change('No section.\n', 'cache')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('bytecode or cache file in the change: x/__pycache__/m.cpython-312.pyc', self.log.read_text())
+
+    def test_no_allowed_section_keeps_normal_change_behavior(self):
+        result = self.run_change('No section.\n', 'normal')
+        self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
 
 
 if __name__ == '__main__':

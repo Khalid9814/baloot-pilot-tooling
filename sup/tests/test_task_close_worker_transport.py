@@ -58,6 +58,15 @@ class Recovery(unittest.TestCase):
             task_publish.validate_worker_challenge(challenge,'projection',7,claim_generation,
                 context,dict(mode='working',paths=['working-7']))
 
+    def test_non_projection_worker_challenge_uses_empty_path_list(self):
+        generation='1'*32;claim_generation='2'*32
+        challenge=dict(schema='worker-task-challenge/v1',publication_id='3'*32,token='4'*64,
+            kind='publish',task_code='S1',generation=generation,pr=7,
+            holder=dict(generation=generation,claim=dict(generation=claim_generation)),
+            mode=None,paths=[])
+        task_publish.validate_worker_challenge(challenge,'publish',7,claim_generation,
+            dict(task_code='S1',generation=generation),None)
+
     def recover(self,row=None):
         row=self.row if row is None else row
         with patch.object(recovery,'original',return_value=(row['go'],worker.holder_context(row['go']['holder']))):
@@ -418,6 +427,36 @@ class ActualCentralRPC(unittest.TestCase):
         self.bound()
         with self.assertRaisesRegex(transport.Held,'refused or unconfirmed'):
             self.rpc().call('projection-context',[7,'sknana',os.getpid(),'f'*32,1])
+
+    def test_worker_claim_fence_uses_authenticated_worker_authorization(self):
+        task,claim=self.bound();context={k:task[k] for k in ('task_code','generation','host','identity')}
+        with patch.dict(os.environ,SSH_CONNECTION='192.0.2.10 42000 192.0.2.20 22'):
+            row=publishers.worker_check(self.state,context,7,
+                dict(host='sknana',pid=os.getpid(),generation=claim))
+        self.assertEqual(row['task_code'],'WIRE')
+        with patch.dict(os.environ,SSH_CONNECTION='192.0.2.10 42000 192.0.2.20 22'),\
+             self.assertRaisesRegex(ValueError,'claim'):
+            publishers.worker_check(self.state,context,7,
+                dict(host='khalidWorks',pid=os.getpid(),generation=claim))
+
+    def test_nested_worker_lease_reuses_exact_enclosing_go(self):
+        task,claim=self.bound();context={k:task[k] for k in ('task_code','generation','host','identity')}
+        lease=dict(host='sknana',pid=os.getpid(),generation=claim)
+        with patch.dict(os.environ,SSH_CONNECTION='192.0.2.10 42000 192.0.2.20 22'):
+            with records.locked(self.state):
+                challenge=publishers.worker_remote_begin(self.state,context,'publish',7,lease,1,None)
+                publisher=dict(pid=os.getpid(),boot='a'*36,created=123.5)
+                go=publishers.worker_remote_ready(self.state,task['task_code'],task['generation'],
+                    challenge['publication_id'],challenge['token'],challenge['source_profile_sha256'],
+                    '4'*64,publisher,os.getpid())
+                reference=dict(publication_id=challenge['publication_id'],run_custody_id='4'*64,
+                    settlement_token=challenge['token'],worker_peer='192.0.2.10')
+                record=publishers.worker_enclosing_go(self.state,7,lease,reference)
+        self.assertEqual(go['scope'],'authenticated-worker-session/v1')
+        self.assertEqual(record['run_custody_id'],'4'*64)
+        with patch.dict(os.environ,SSH_CONNECTION='192.0.2.10 42000 192.0.2.20 22'),\
+             self.assertRaisesRegex(ValueError,'exact enclosing worker GO'):
+            publishers.worker_enclosing_go(self.state,7,lease,dict(reference,settlement_token='f'*64))
 
     def test_lost_actual_response_is_unknown_and_does_not_mint_success(self):
         task,claim=self.bound()

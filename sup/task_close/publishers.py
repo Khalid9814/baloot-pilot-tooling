@@ -82,6 +82,47 @@ def worker_remote_begin(state,context,kind,pr,claim,slot,spec):
         pr=pr,kind=kind,worker_peer=peer['peer'])
 
 
+def worker_check(state,context,pr,claim):
+    """Authorize a worker claim fence over its authenticated SSH session."""
+    authenticated_worker_peer()
+    row=authorize(state,context,pr,claim,observe_actor=False)
+    if claim is None or claim.get('host')!='sknana':
+        raise ValueError('authenticated worker Task claim required')
+    return row
+
+
+def worker_enclosing_go(state,pr,lease,reference):
+    """Verify nested lease custody against its exact enclosing worker GO."""
+    if (not isinstance(reference,dict) or set(reference)!={'publication_id','run_custody_id',
+            'settlement_token','worker_peer'}):
+        raise ValueError('authenticated enclosing worker GO reference required')
+    publication=reference['publication_id'];custody=reference['run_custody_id']
+    token=reference['settlement_token'];peer=authenticated_worker_peer()
+    if (not re.fullmatch('[0-9a-f]{32}',str(publication)) or
+            not re.fullmatch('[0-9a-f]{64}',str(custody)) or
+            not re.fullmatch('[0-9a-f]{64}',str(token)) or
+            reference.get('worker_peer')!=peer['peer']):
+        raise ValueError('enclosing worker GO session identity differs')
+    row=authorize(state,None,pr,lease,observe_actor=False)
+    path=records.member(state,f'task-publications/{row["generation"]}/{publication}.json')
+    record=records.load(path,65536)
+    go=records.load(records.member(state,'.task-close/task-effect-go/'+publication+'.json'))
+    session=record.get('worker_session') if isinstance(record,dict) else None
+    token_sha=hashlib.sha256(token.encode()).hexdigest()
+    if (not isinstance(record,dict) or record.get('phase') not in ('registered','completed') or
+            record.get('task_code')!=row['task_code'] or record.get('generation')!=row['generation'] or
+            record.get('packet_sha256')!=records.packet(row) or record.get('pr')!=pr or
+            record.get('claim')!=lease or record.get('kind')!='publish' or record.get('host')!='sknana' or
+            record.get('run_custody_id')!=custody or not isinstance(session,dict) or
+            session.get('peer')!=peer['peer'] or session.get('local')!=peer['local'] or
+            not secrets.compare_digest(session.get('token_sha256',''),token_sha) or
+            not isinstance(go,dict) or go.get('scope')!='authenticated-worker-session/v1' or
+            go.get('publication_id')!=publication or go.get('run_custody_id')!=custody or
+            go.get('token_sha256')!=token_sha or go.get('worker_peer')!=peer['peer']):
+        raise ValueError('nested lease is not bound to the exact enclosing worker GO')
+    return record
+
+
 def worker_remote_ready(state,code,generation,publication,token,source_digest,
                         run_custody_id,publisher,group):
     peer=authenticated_worker_peer()

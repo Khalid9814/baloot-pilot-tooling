@@ -105,9 +105,12 @@ def child_ready(fd):
     if not line.startswith(prefix):return None
     try:
         value=json.loads(line[len(prefix):])
-        if (not isinstance(value,dict) or value.get('schema')!='worker-task-child-go/v1' or
-                not isinstance(value.get('publication_id'),str) or
-                not isinstance(value.get('run_custody_id'),str)):
+        if (not isinstance(value,dict) or set(value)!={'schema','publication_id','run_custody_id',
+                'settlement_token','worker_peer'} or value.get('schema')!='worker-task-child-go/v1' or
+                not re.fullmatch('[0-9a-f]{32}',str(value.get('publication_id',''))) or
+                not re.fullmatch('[0-9a-f]{64}',str(value.get('run_custody_id',''))) or
+                not re.fullmatch('[0-9a-f]{64}',str(value.get('settlement_token',''))) or
+                not isinstance(value.get('worker_peer'),str) or not value['worker_peer']):
             return None
         return value
     except (ValueError,UnicodeError):return None
@@ -161,7 +164,7 @@ def validate_worker_challenge(challenge,kind,pr,claim_generation,context,spec):
                 holder_claim.get('generation')!=claim_generation)) or
             challenge.get('pr')!=pr or
             challenge.get('mode')!=(spec or {}).get('mode') or
-            challenge.get('paths')!=(spec or {}).get('paths')):
+            challenge.get('paths')!=(spec or {}).get('paths',[])):
         raise ValueError('central worker challenge identity differs from requested effect')
 
 
@@ -217,7 +220,9 @@ def run(a):
     context=json.loads(a.context) if a.context else None
     claim=dict(host=a.host,pid=a.pid,generation=a.generation) if a.pr and a.generation else None
     if a.check:
-        with records.locked(a.state):publishers.authorize(a.state,context,a.pr,claim)
+        with records.locked(a.state):
+            if a.host=='sknana':publishers.worker_check(a.state,context,a.pr,claim)
+            else:publishers.authorize(a.state,context,a.pr,claim)
         return 0
     if a.hold and a.host=='sknana':
         if a.ssh:raise ValueError('central worker hold cannot recurse to another SSH route')
@@ -324,12 +329,10 @@ def run(a):
                     any(central_go.get(key)!=challenge.get(key) for key in
                         ('task_code','generation','packet_sha256','pr','kind','holder','mode','paths'))):
                 raise ValueError('central worker GO identity differs from local custody')
-            if a.kind=='projection':
-                child_go(go,dict(schema='worker-task-child-go/v1',
-                    publication_id=challenge['publication_id'],run_custody_id=worker_go['run_custody_id']))
-                go=None
-            else:
-                child_go(go);go=None
+            child_go(go,dict(schema='worker-task-child-go/v1',
+                publication_id=challenge['publication_id'],run_custody_id=worker_go['run_custody_id'],
+                settlement_token=worker_go['token'],worker_peer=challenge['worker_peer']))
+            go=None
         else:
             with records.locked(a.state):
                 record=publishers.register(a.state,context,a.kind,publishers.identity(process.pid),a.host,
@@ -396,6 +399,8 @@ if __name__=='__main__':
         if message:
             environment['TASK_EFFECT_PUBLICATION_ID']=message['publication_id']
             environment['TASK_EFFECT_CUSTODY_ID']=message['run_custody_id']
+            environment['TASK_EFFECT_SETTLEMENT_TOKEN']=message['settlement_token']
+            environment['TASK_EFFECT_WORKER_PEER']=message['worker_peer']
         os.execvpe(sys.argv[3],sys.argv[3:],environment)
     try:sys.exit(main())
     except (OSError,ValueError,KeyError,subprocess.SubprocessError) as error:print(str(error),file=sys.stderr);sys.exit(75)

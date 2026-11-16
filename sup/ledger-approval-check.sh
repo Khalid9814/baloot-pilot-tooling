@@ -24,7 +24,7 @@ identity="- $ts OWNER chat $KIND pr=#$pr head=$head"
 lines=$(grep -F -- "$identity " "$L" | grep -E "^- ${ts} OWNER chat ${KIND} ")   # exact identity, optional verified channel marker
 [ "$(printf '%s\n' "$lines" | grep -c .)" = 1 ] || { echo "need exactly one $KIND line at $ts" >&2; exit 1; }
 # Lesson 225: a non-empty verbatim question shown to the owner is REQUIRED (an answer with no recorded question proves nothing).
-q=$(printf '%s\n' "$lines" | grep -oP ' Question: «\K[^»]+(?=» Answer verbatim: «)' | head -1)
+q=$(printf '%s\n' "$lines" | grep -oP ' Question: «\K[^»]+(?=» Answer verbatim: «)' | sed -n '1p')
 [ -n "$(printf '%s' "$q" | tr -d '[:space:]')" ] || { echo "no non-empty Question: «…» before the answer" >&2; exit 1; }
 # Lesson 229: the question shown to the owner must itself name what is approved: "#<pr>" (exact) and the first 12 hex of the head,
 # and for GITHUB-APPROVAL also the first 12 hex of the .github diff sha256 (an unrelated question such as "coffee?" proves nothing).
@@ -36,7 +36,7 @@ f() { printf '%s\n' "$hdr" | grep -oP "$1" | head -1; }
 [ "$(f ' pr=#\K[0-9]+(?= )')" = "$pr" ] || { echo "pr field != #$pr" >&2; exit 1; }
 [ "$(f ' head=\K[0-9a-f]{40}(?= )')" = "$head" ] || { echo "head field != $head" >&2; exit 1; }
 if [ "$KIND" = GITHUB-APPROVAL ]; then [ "$(f ' diff=\K[0-9a-f]{64}(?= )')" = "$diff" ] || { echo "diff field != $diff" >&2; exit 1; }; fi
-ans=$(printf '%s\n' "$lines" | grep -oP 'Answer verbatim: «\K[^»]*(?=»\s*$)' | head -1)
+ans=$(printf '%s\n' "$lines" | grep -oP 'Answer verbatim: «\K[^»]*(?=»\s*$)' | sed -n '1p')
 expected="- $ts OWNER chat $KIND pr=#$pr head=$head"
 [ "$KIND" != GITHUB-APPROVAL ] || expected="$expected diff=$diff"
 # Validate the optional Telegram marker separately; identifiers stay fixed.

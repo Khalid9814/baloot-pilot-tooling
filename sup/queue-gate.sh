@@ -57,7 +57,7 @@ case "$vs" in EXEMPT*) mkdir -p "$S/packet-verifierexempt"; [ -e "$S/packet-veri
 code=$(grep -m1 '^TASK_CODE:' "$pk" | sed 's/^TASK_CODE:[[:space:]]*//' | tr -cd 'A-Za-z0-9._-')
 mapfile -t scope_paths <<< "$paths"
 out=$(cd /home/khalid/work/baloot-platform && timeout 120 /usr/bin/python3 /home/khalid/work/codex-tasks/devtools/overlapcheck.py --self-task "$code" "${scope_paths[@]}" 2>&1); rc=$?
-if [ "$rc" = 3 ] || echo "$out" | grep -q '^RESULT: CONFLICT'; then
+if [ "$rc" = 3 ] || grep -q '^RESULT: CONFLICT' <<<"$out"; then
   prs=$(echo "$out" | grep -oE 'open PR #[0-9]+' | grep -oE '[0-9]+' | sort -u | tr '\n' ' ')
   if [ -n "$prs" ]; then
     old=$(grep -m1 '^GATE-MERGED:' "$pk" | sed 's/^GATE-MERGED://')
@@ -67,7 +67,7 @@ if [ "$rc" = 3 ] || echo "$out" | grep -q '^RESULT: CONFLICT'; then
   fi
   echo "overlap with open PR(s): $prs"; exit 1
 fi
-if [ "$rc" != 0 ] || [ "$(printf '%s\n' "$out" | grep -c '^RESULT:')" != 1 ] || ! printf '%s\n' "$out" | grep -qE '^RESULT: CLEAR( \(|$)'; then
+if [ "$rc" != 0 ] || [ "$(printf '%s\n' "$out" | grep -c '^RESULT:')" != 1 ] || ! grep -qE '^RESULT: CLEAR( \(|$)' <<<"$out"; then
   printf 'overlap observation unavailable (rc=%s); keep queued: %s\n' "$rc" "$out"
   exit 1
 fi

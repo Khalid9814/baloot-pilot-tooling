@@ -46,8 +46,8 @@ OWNER_PHASE
   # In-flight owner operations were excluded above by phase. An escalated label
   # permits I3 rescue after a terminal release or a legacy handled marker.
   # handled (ESCALATE-<n>.handled-* exists, no open ESCALATE-<n>) is released through the only release path, sup/unhold.sh (needs-fix).
-  if echo ",$labs," | grep -q ',autopilot:escalated,' && ! ls "$S"/ESCALATE-"$n" "$S"/ESCALATE-"$n"-* 2>/dev/null | grep -qv handled \
-     && ls "$S"/ESCALATE-"$n".handled* > /dev/null 2>&1 && ! ls "$S"/ESCALATE-"$n".handled* 2>/dev/null | grep -qE "split|close|supersed|stop"; then   # never release a PR the supervisor is splitting/closing
+  if echo ",$labs," | grep -q ',autopilot:escalated,' && ! ls "$S"/ESCALATE-"$n" "$S"/ESCALATE-"$n"-* 2>/dev/null | grep -v handled >/dev/null \
+     && ls "$S"/ESCALATE-"$n".handled* > /dev/null 2>&1 && ! ls "$S"/ESCALATE-"$n".handled* 2>/dev/null | grep -E "split|close|supersed|stop" >/dev/null; then   # never release a PR the supervisor is splitting/closing
     bash "$D/sup/unhold.sh" "$n" needs-fix > /dev/null 2>&1 && log "PR #$n escalated but every escalation handled -> released to needs-fix (I3)"
   fi
 done

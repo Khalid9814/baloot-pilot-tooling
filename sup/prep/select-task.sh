@@ -129,6 +129,10 @@ if [ -z "${TASK_LEASE_RECORD:-}" ]; then
 fi
 _task_projection_id=$(task_projection_identity) || exit 1
 read -r _task_projection_sid _task_projection_gen <<< "$_task_projection_id"
+# Autonomous roadmap reservations have no packet-reservation slot file yet.
+# Seed it once from canonical custody before adding the run binding; an existing
+# snapshot is validated and left byte-for-byte immutable.
+task_lease projection-seed-slot "$_task_projection_sid" "$_task_projection_gen" "$SLOT" >/dev/null || exit 1
 TASK_LEASE_RECORD=$(task_lease update "$_task_projection_sid" "$_task_projection_gen" "{\"run\":\"$W\"}") || exit 1
 # Keep the registered reservation snapshot immutable. The canonical Task record
 # above carries the run binding; the slot projection remains its original

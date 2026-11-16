@@ -416,36 +416,40 @@
 +@@ -94,0 +95,7 @@
 @@ -524 +1256,2 @@
 -@@ -120 +125,9 @@
-+@@ -119,2 +126,21 @@
++@@ -119,2 +126,25 @@
 +-{ echo "slot $SLOT $(date -u +%FT%TZ): $(head -2 .autopilot/chosen-item.txt | tr '\n' ' ')"; } > "$S/claims/slot$SLOT"
-@@ -525,0 +1259,12 @@
+@@ -525,0 +1259,16 @@
 ++if [ -z "${TASK_LEASE_RECORD:-}" ]; then
 ++  if [ -s "$S/task-lease-slot$SLOT.json" ]; then TASK_LEASE_RECORD=$(cat "$S/task-lease-slot$SLOT.json")
 ++  else TASK_LEASE_RECORD=$(task_lease reserve "${BALOOT_HOST:-khalidWorks}" "$$" < .autopilot/task-packet.md) || exit 1; fi
 ++fi
 ++_task_projection_id=$(task_projection_identity) || exit 1
 ++read -r _task_projection_sid _task_projection_gen <<< "$_task_projection_id"
+++# Autonomous roadmap reservations have no packet-reservation slot file yet.
+++# Seed it once from canonical custody before adding the run binding; an existing
+++# snapshot is validated and left byte-for-byte immutable.
+++task_lease projection-seed-slot "$_task_projection_sid" "$_task_projection_gen" "$SLOT" >/dev/null || exit 1
 ++TASK_LEASE_RECORD=$(task_lease update "$_task_projection_sid" "$_task_projection_gen" "{\"run\":\"$W\"}") || exit 1
 ++# Keep the registered reservation snapshot immutable. The canonical Task record
 ++# above carries the run binding; the slot projection remains its original
 ++# generation locator until exact retirement.
 ++{ echo "slot $SLOT $(date -u +%FT%TZ): $(head -2 .autopilot/chosen-item.txt | tr '\n' ' ')"; printf 'TASK_CODE: %s\nTASK_CUSTODY: %s\n' "$_task_projection_sid" "$TASK_LEASE_RECORD"; } > "$S/claims/slot$SLOT"
 ++task_projection_register "claims/slot$SLOT" "task-lease-slot$SLOT.json" || exit 1
-@@ -534,0 +1280,4 @@
+@@ -534,0 +1284,4 @@
 +--- parent range -> sup/prep/implement-task.sh
 ++++ sup/prep/implement-task.sh
 +@@ -41,0 +42 @@
 ++  task_projection_register "${PRIO_TAKEN##*/}" || exit 1
-@@ -537 +1286 @@
+@@ -537 +1290 @@
 -@@ -469 +469 @@
 +@@ -472 +472 @@
-@@ -540 +1289 @@
+@@ -540 +1293 @@
 -@@ -550,2 +550,2 @@
 +@@ -553,2 +553,2 @@
-@@ -547 +1296 @@
+@@ -547 +1300 @@
 -@@ -225 +225 @@
 +@@ -228 +228 @@
-@@ -866,0 +1616,89 @@
+@@ -866,0 +1620,89 @@
 +--- /dev/null
 ++++ sup/prep/task-projections.sh (explicit Task-effect module)
 +@@ -0,0 +1,86 @@
@@ -494,7 +498,3 @@
 ++task_projection_register() {
 ++  local sid generation
 ++  read -r sid generation < <(task_projection_identity) || return 1
-++  [ -n "$sid" ] && [ -n "$generation" ] || return 1
-++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ];then
-++    # Worker capture/registration is wired only through the actual Task GO
-++    # bridge; an unsupported installed worker cannot publish an unowned copy.

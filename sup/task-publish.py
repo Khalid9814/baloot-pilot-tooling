@@ -55,16 +55,20 @@ def worker_local_go(a,challenge,process,command_holder):
     if binding.get('source_profile_digest')!=source['digest']:
         raise ValueError('worker controller binding differs from actual source')
     producer_binding.recheck(binding)
-    captured=worker_projections.binding(a.worker_state,holder,required=True)
-    lease=json.loads(base64.b64decode(captured['data'],validate=True))
-    if (lease.get('task_code')!=holder['task_code'] or lease.get('generation')!=holder['generation'] or
-            not isinstance(lease.get('packet'),str) or
-            worker_projections.sha(lease['packet'].encode())!=holder['packet_sha256']):
-        raise ValueError('worker slot projection differs from the central Task packet')
+    packet=challenge.get('holder',{}).get('packet')
+    if not isinstance(packet,str) or worker_projections.sha(packet.encode())!=holder['packet_sha256']:
+        raise ValueError('authenticated central Task packet is unavailable')
+    captured=(worker_projections.binding(a.worker_state,holder,required=True)
+              if holder['claim'] is None else None)
+    if captured is not None:
+        lease=json.loads(base64.b64decode(captured['data'],validate=True))
+        if (lease.get('task_code')!=holder['task_code'] or lease.get('generation')!=holder['generation'] or
+                lease.get('packet')!=packet or worker_projections.sha(lease['packet'].encode())!=holder['packet_sha256']):
+            raise ValueError('worker slot projection differs from the central Task packet')
     publisher=publishers.identity(process.pid)
     actor_local=dict(actor,host='sknana')
     task=dict(task_code=holder['task_code'],generation=holder['generation'],host=holder['host'],
-              identity=holder['identity'],packet=lease['packet'],pr=holder['pr'])
+              identity=holder['identity'],packet=packet,pr=holder['pr'])
     if holder['pr'] is None:task['run']=str(Path(os.getcwd()).parent)
     run=run_custody.capture(a.worker_state,task,actor_local,
         {key:publisher[key] for key in ('pid','boot','created')},process.pid,pr=holder['pr'])
@@ -229,7 +233,9 @@ def run(a):
         spec=json.loads(a.effect_spec) if a.effect_spec else None
         with records.locked(a.state):
             challenge=publishers.worker_remote_begin(a.state,context,a.kind,a.pr,claim,a.worker_slot,spec)
-        print('TASK-PUBLICATION-CHALLENGE '+json.dumps(challenge,separators=(',',':')),flush=True)
+        encoded=json.dumps(challenge,separators=(',',':'),ensure_ascii=False)
+        if len(encoded.encode())>8*1024*1024:raise ValueError('canonical worker Task challenge exceeds byte bound')
+        print('TASK-PUBLICATION-CHALLENGE '+encoded,flush=True)
         if not select.select([sys.stdin],[],[],60)[0]:raise ValueError('worker publication READY timed out')
         raw=sys.stdin.readline(8193)
         if len(raw)>8192 or not raw.endswith('\n'):raise ValueError('worker publication READY exceeded bound')
@@ -297,8 +303,8 @@ def run(a):
             server=subprocess.Popen([*shlex.split(a.ssh),'BALOOT2_SHADOW=0 '+shlex.join(args)],
                                     stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
             if not select.select([server.stdout],[],[],60)[0]:raise ValueError('central worker session timed out')
-            line=server.stdout.readline(65537)
-            if len(line)>65536 or not line.endswith('\n') or not line.startswith('TASK-PUBLICATION-CHALLENGE '):
+            line=server.stdout.readline(8*1024*1024+1)
+            if len(line.encode())>8*1024*1024 or not line.endswith('\n') or not line.startswith('TASK-PUBLICATION-CHALLENGE '):
                 raise ValueError('central worker Task challenge was refused')
             challenge=json.loads(line.split(' ',1)[1])
             try:validate_worker_challenge(challenge,a.kind,a.pr,a.generation,context,spec)

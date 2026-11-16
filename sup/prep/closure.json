@@ -31,7 +31,7 @@
     "sup/prep/recover-publication.sh": "6e47e9c3898db221fc85de9d91b1df193a23335adb89287f156ee32eb2380a03",
     "sup/prep/repair-existing.sh": "3667be2805763ecf912bd3be24756ae4d2dd3576c2fd1c80be02c756ad12ccd8",
     "sup/prep/adopt-existing.sh": "81d5eeace2607c9ce9abfd9be267cdaeb209ebe065f8d3c85c346dd9613b15d4",
-    "sup/prep/select-task.sh": "a4f0b839aeed9cca012fde6ea220e52a41708e9f341347739bed01068a74f097",
+    "sup/prep/select-task.sh": "abcb5fea920bc7641033bc6c2599653dfd17d737c27da562bcb75647fa703ee6",
     "sup/prep/implement-task.sh": "570188cf53a5c4a109cb6a55913a3cc916ed938f068b1355c5f907e50f11ab2b",
     "sup/prep/publish-task.sh": "93e26f5a7e403cbda4a68c4b875762c8f92bc6549a80f3255d2562719edf2e69",
     "sup/patch-id.sh": "0251e152f3b9099ff59d68f94f24ccec715b180967d26f0ebd6e8e1fadd6ca4f",

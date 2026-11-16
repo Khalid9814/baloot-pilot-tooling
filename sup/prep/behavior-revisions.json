@@ -3,7 +3,7 @@
   "base_certificate_sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3",
   "base_wiring_sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8",
   "entry_sha256": "605bb4b136afc8b963fddd8f45166506ec5a452340f17ffd3c1c1f228f6711e3",
-  "closure_sha256": "789b9d757a879b0fcf1a99f64a0e04404f28a25fbc53cf69dd9ebada148fc358",
+  "closure_sha256": "564e35e9c507f3b95a0fa271a8cb26b5c8ea3a9c85c53ad5d49b63abbde9bfc1",
   "behavior_revisions": [
     {
       "path": "sup/prep/author-selfcheck.sh",
@@ -133,11 +133,12 @@
       "path": "sup/prep/select-task.sh",
       "historical_path": "sup/prep/history/select-task.sh.before",
       "historical_sha256": "6fb0c7c620c50ae23acb1fe27b324a9e931d3b1d2a00a018e0c9faa6a67de160",
-      "current_sha256": "a4f0b839aeed9cca012fde6ea220e52a41708e9f341347739bed01068a74f097",
-      "reason": "A2-21: identified bounded JOURNAL snapshot with explicit absence and checked immutable full artifact; retain earlier F15/F16/F18/F19 guards and original reconstruction. A6-21 additionally wires exact Task publication effects. GitHub Codex review on PR #85 found slot projection bytes replaced before exact registration; preserve the immutable registered reservation snapshot.",
+      "current_sha256": "abcb5fea920bc7641033bc6c2599653dfd17d737c27da562bcb75647fa703ee6",
+      "reason": "A2-21: identified bounded JOURNAL snapshot with explicit absence and checked immutable full artifact; retain earlier F15/F16/F18/F19 guards and original reconstruction. A6-21 additionally wires exact Task publication effects. GitHub Codex review on PR #85 found slot projection bytes replaced before exact registration; preserve the immutable registered reservation snapshot. GitHub Codex review on PR #85 found autonomous roadmap selection had no slot snapshot; seed the original canonical reservation before registration and preserve an existing snapshot unchanged.",
       "prior_current_sha256": [
         "0bbe3fd088892eaf5fb66ae351edd049a81ee22dedde6118aeb7312c6821e37e",
-        "180a07403bc0dea67370ce70374bdec0e5b0d478acaf3855f3d2794930d3122a"
+        "180a07403bc0dea67370ce70374bdec0e5b0d478acaf3855f3d2794930d3122a",
+        "a4f0b839aeed9cca012fde6ea220e52a41708e9f341347739bed01068a74f097"
       ]
     },
     {
@@ -248,8 +249,8 @@
       ]
     }
   ],
-  "current_wiring_sha256": "bdb8ae9170ec210cb3b1b155f3012fcf48e698c757ef6cb9dbe41926018e9585",
-  "wiring_delta_sha256": "3cca07e93f9e3d718707e9802680a1fd315751adc4f88dcc425146afc21e547a",
+  "current_wiring_sha256": "a1923dbf61d5ea9520f9b22eaf78a92d663ca9b666cfaa938001feb4a1b6fd8f",
+  "wiring_delta_sha256": "991658e48822e067e48197d621ca08dd32355f4932b78c077818bcdbf020e58b",
   "prior_entry_sha256": [
     "f5a626eb52147f7fd9931770fd57dcfb3ede0c3aaf7f8b0f391fddc080a83bc3",
     "7bb8bf2615f7bce7a162b10df70569d9da2f8e41f1d8e088b5e7b24cf07bb269",
@@ -268,7 +269,8 @@
     "2faef4fe441ec04baf24278751f3efe93c4628b27603b32b27ba38c8daeb9151",
     "1bc19e01cf0b398b8f85681fab7a5e8f1dfe232ddad896b682a0bb93256e71ff",
     "63b5ebef8d95eb75dff81a81f341e1cda255113a9f54ed7a19ef0c7d007f778d",
-    "78e89419ea26c4629d98889cc1304f44df778d348ba9eeed04b2f446ed6bbe55"
+    "78e89419ea26c4629d98889cc1304f44df778d348ba9eeed04b2f446ed6bbe55",
+    "789b9d757a879b0fcf1a99f64a0e04404f28a25fbc53cf69dd9ebada148fc358"
   ],
   "wiring_delta_parts": [
     {
@@ -277,11 +279,11 @@
     },
     {
       "path": "sup/prep/behavior-wiring-02.diff",
-      "sha256": "43adccafe3696c92fa7174601b8782d7ce8c82adace3681dfd90f2c88d6ef1f6"
+      "sha256": "023740c7381103bb0f67d9b997ed3bb3bc709dc289f3919b37b32f75bf5dc252"
     },
     {
       "path": "sup/prep/behavior-wiring-03.diff",
-      "sha256": "3bef687ba16354b5882b98487287fa96c0c67b0726935b3988c0e0d444364e6e"
+      "sha256": "6d56fb11d018d8c7ac6e662738e194120b379fa204b8c5559652523ec2846085"
     }
   ],
   "introduced_modules": [

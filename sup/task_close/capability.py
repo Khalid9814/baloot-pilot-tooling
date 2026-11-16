@@ -98,9 +98,16 @@ def issue_locked(state, pr, lease):
     identity = admit_locked(state, pr, ENDPOINT)
     if identity is None:
         return None
-    from .source_profiles import require_actor
     task=records.current(state,identity['task_code'],identity['generation'])
-    require_actor(state,task,bound)
+    if bound['host']=='sknana':
+        # Claim acquisition runs through the authenticated SSH command on the
+        # central host. The worker proves its actual source profile at GO;
+        # central /proc cannot observe a worker PID or source tree.
+        from .publishers import authenticated_worker_peer
+        authenticated_worker_peer()
+    else:
+        from .source_profiles import require_actor
+        require_actor(state,task,bound)
     marker = dict(schema='task-claim-capability/v1', protocol=PROTOCOL, task=identity, claim=bound)
     path = records.member(state, f'claimlock-{pr}/' + MARKER)
     previous = records.load(path, 65536)
@@ -261,5 +268,6 @@ def release_locked(state,pr):
     records.current(state,task['task_code'],task['generation'])
     if read(records.member(state,f'working-{pr}'),65536) is not None:
         raise ValueError('Task working projection requires exact owned cleanup before release')
-    from .publishers import drain
-    drain(state,task,pr)
+    from . import publishers
+    if publishers.enclosing_creation_release(state,task,pr) is None:
+        publishers.drain(state,task,pr)

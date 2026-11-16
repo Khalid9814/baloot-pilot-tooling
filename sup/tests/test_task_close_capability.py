@@ -41,6 +41,16 @@ class TaskClaimCapability(unittest.TestCase):
                               env=dict(os.environ, BALOOT_STATE=str(self.state)),
                               capture_output=True, text=True, timeout=10)
 
+    def worker_claim(self):
+        import psutil
+        identity=psutil.Process(os.getpid())
+        return subprocess.run(['bash',str(SUP/'claim.sh'),capability.ENDPOINT,'7','sknana',
+                               str(os.getpid()),Path('/proc/sys/kernel/random/boot_id').read_text().strip(),
+                               str(identity.create_time())],
+                              env=dict(os.environ,BALOOT_STATE=str(self.state),
+                                       SSH_CONNECTION='192.0.2.10 22222 192.0.2.1 22'),
+                              capture_output=True,text=True,timeout=10)
+
     def marker(self):
         return self.state / 'claimlock-7' / capability.MARKER
 
@@ -74,6 +84,26 @@ class TaskClaimCapability(unittest.TestCase):
         receipt = self.inspected()
         self.assertEqual(receipt['receipts'][0]['kind'], 'exact-task-go-capable-claim')
         self.assertEqual(receipt['receipts'][0]['claim']['identity']['pid'], os.getpid())
+
+    def test_worker_claim_uses_authenticated_session_and_defers_source_observation_to_go(self):
+        response=self.worker_claim()
+        self.assertEqual(response.returncode,0,response.stderr)
+        marker=json.loads(self.marker().read_bytes())
+        self.assertEqual(marker['claim']['host'],'sknana')
+        self.assertEqual(marker['claim']['pid'],os.getpid())
+
+    def test_seed_slot_snapshot_is_created_once_from_canonical_task(self):
+        from task_custody import seed_slot_projection
+        slot=self.state/'task-lease-slot1.json'
+        holder=records.context(self.task)
+        with records.locked(self.state):
+            seeded=seed_slot_projection(self.state,'CAP',self.task['generation'],1,holder)
+        before=slot.read_bytes()
+        with records.locked(self.state):
+            repeated=seed_slot_projection(self.state,'CAP',self.task['generation'],1,holder)
+        self.assertEqual(repeated,seeded)
+        self.assertEqual(slot.read_bytes(),before)
+        self.assertEqual(json.loads(before)['packet'],self.packet)
 
     def test_new_endpoint_keeps_legacy_pr_repair_protocol_without_task_marker(self):
         for endpoint, pr in (('claim', 8), ('claim-repair-v1', 9), (capability.ENDPOINT, 10)):

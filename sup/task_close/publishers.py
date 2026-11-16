@@ -35,7 +35,10 @@ def worker_projection_holder(state,row,pr,claim,slot):
     from . import projections
     if type(slot) is not int or slot<=0:raise ValueError('exact worker slot required')
     if pr is not None:
-        return projections.actor_context(state,pr,'sknana',claim['pid'],claim['generation'],slot)
+        holder=projections.actor_context(state,pr,'sknana',claim['pid'],claim['generation'],slot)
+        # The worker receives canonical packet custody over this authenticated
+        # SSH response; it need not possess the original reservation's slot file.
+        return dict(holder,packet=row['packet'])
     if row.get('host')!='sknana' or claim is not None:
         raise ValueError('unbound worker Task context required')
     return dict(records.context(row),packet_sha256=records.packet(row),claim=None,
@@ -381,6 +384,64 @@ def enclosing_go(state,context,pr,claim):
     if producer_binding.observe_idle(binding)!=actor:
         raise ValueError('enclosing Task source controller identity changed')
     return value
+
+
+def enclosing_creation_release(state,row,pr):
+    """Prove a temporary claim release is inside its own successful create GO."""
+    from . import run_custody
+    from repair_lifecycle.creation_transport import created
+    from repair_lifecycle.records import lease_identity
+    directory=records.member(state,'task-publications/'+row['generation'])
+    if directory.is_symlink():raise ValueError('unsafe Task publisher custody')
+    candidate=[]
+    for path in sorted(directory.glob('*.json')):
+        value=records.load(path,65536)
+        if (not isinstance(value,dict) or value.get('task_code')!=row['task_code'] or
+                value.get('generation')!=row['generation'] or value.get('packet_sha256')!=records.packet(row)):
+            raise ValueError('Task publisher identity is uncertain')
+        if value.get('phase')!='completed':
+            if (value.get('kind')!='create' or value.get('host')!='khalidWorks' or
+                    value.get('pr') is not None or value.get('phase')!='registered'):
+                return None
+            candidate.append(value)
+    if len(candidate)!=1:return None
+    effect=candidate[0];publisher=effect.get('identity');binding=effect.get('producer_binding')
+    custody=effect.get('run_custody')
+    if (not isinstance(publisher,dict) or not isinstance(binding,dict) or not isinstance(custody,dict) or
+            publisher.get('pid')!=effect.get('group') or
+            effect.get('source_profile_sha256')!=row.get('source_profile_ref',{}).get('digest') or
+            effect.get('producer_binding_sha256')!=digest(binding) or
+            binding.get('source_profile_digest')!=row.get('source_profile_ref',{}).get('digest')):
+        return None
+    current=identity(publisher['pid'])
+    if any(current.get(key)!=publisher.get(key) for key in ('pid','boot','created')):
+        return None
+    if os.getpgid(os.getpid())!=effect['group'] or os.getpgid(publisher['pid'])!=effect['group']:
+        return None
+    try:
+        ancestor=any(parent.pid==publisher['pid'] and parent.create_time()==publisher['created']
+                     for parent in psutil.Process(os.getpid()).parents())
+    except psutil.Error:return None
+    if not ancestor:return None
+    registered=run_custody.registered(state,custody)
+    go=records.load(records.member(state,'.task-close/task-effect-go/'+effect['id']+'.json'))
+    if (registered.get('task_code')!=row['task_code'] or registered.get('generation')!=row['generation'] or
+            registered.get('packet_sha256')!=records.packet(row) or registered.get('publisheridentity')!=publisher or
+            registered.get('group')!=effect['group'] or not isinstance(go,dict) or
+            go.get('schema')!='task-effect-go/v1' or go.get('scope')!='local-only' or
+            go.get('publication_id')!=effect['id'] or go.get('run_custody_id')!=custody.get('id') or
+            go.get('kind')!='create' or go.get('task_code')!=row['task_code'] or
+            go.get('generation')!=row['generation'] or go.get('packet_sha256')!=records.packet(row) or
+            go.get('publisheridentity')!=publisher or go.get('source_profile_sha256')!=effect['source_profile_sha256']):
+        return None
+    from .capability import _claim
+    claim=_claim(state,pr)
+    if claim is None:return None
+    bound=lease_identity(state,pr,claim)
+    intent=records.load(records.member(state,
+        'pr-creations/'+row['task_code']+'-'+row['generation']+'.json'))
+    if intent is None or created(intent)!=pr:return None
+    return dict(publication_id=effect['id'],claim=bound,creation_receipt=intent.get('creation_receipt'))
 
 
 def register(state,context,kind,publisher,host,*,pr=None,claim=None,group=None):

@@ -1,3 +1,7 @@
+++  [ -n "$sid" ] && [ -n "$generation" ] || return 1
+++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ];then
+++    # Worker capture/registration is wired only through the actual Task GO
+++    # bridge; an unsupported installed worker cannot publish an unowned copy.
 ++    local worker_holder
 ++    worker_holder=$(printf '%s' "$TASK_LEASE_RECORD" | python3 -c 'import hashlib,json,sys;r=json.load(sys.stdin);print(json.dumps(dict(task_code=r["task_code"],generation=r["generation"],host=r["host"],identity={k:r["identity"][k] for k in ("pid","boot","created")},packet_sha256=hashlib.sha256(r["packet"].encode()).hexdigest(),slot=int(sys.argv[1]),pr=r.get("pr"))))' "$SLOT") || return 1
 ++    task_effect "${fixpr:-${adopt:-${newpr:-}}}" projection python3 -B "$(task_code_root)/sup/task_close/worker_transport.py" capture "$S" "$KW_S" "$KW_SSH" "$worker_holder" "$@"

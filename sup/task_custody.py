@@ -122,6 +122,27 @@ def update(state,sid,generation,holder=None,**fields):
         if row['phase']=='released' and not row.get('effect_protocol'):path.with_suffix('.md').unlink(missing_ok=True)
         return row
 
+
+def seed_slot_projection(state,sid,generation,slot,holder):
+    """Create a new immutable slot snapshot, or verify the current generation."""
+    from task_close import records
+    from task_close.local_projection_receipts import read
+    if type(slot) is not int or slot<=0:raise ValueError('positive Task slot required')
+    row=records.current(state,sid,generation)
+    if row.get('effect_protocol')!='task-publication-v1':
+        raise ValueError('Task publication capability required for slot projection')
+    records.mutable(state,sid,generation,holder)
+    path=records.member(state,'task-lease-slot'+str(slot)+'.json')
+    raw,_=read(state,path.name)
+    if raw is None:
+        records.save(path,row)
+        return row
+    previous=json.loads(raw)
+    if (not isinstance(previous,dict) or any(previous.get(key)!=row.get(key) for key in
+            ('task_code','generation','host','identity','packet'))):
+        raise ValueError('existing slot projection belongs to another Task generation')
+    return previous
+
 def reconcile(state,sid,effects):
     """effects returns False only after complete authoritative branch/PR census."""
     state=Path(state)
@@ -522,6 +543,11 @@ if __name__=='__main__':
         Locks(Path(os.environ.get('PILOT_EVIDENCE_TASKS','/home/khalid/work/codex-tasks'))/'locks',time.time(),[],lambda _:None,lambda _:True,state=state).bind(
             args[0],int(args[2]),state=state,task_generation=args[1],
             packet_sha256=records.packet(row),expected_rows=row['lock_rows'])
+    elif op=='projection-seed-slot':
+        if holder is None:raise ValueError('actual Task holder required')
+        from task_close import records
+        with records.locked(state):
+            print(json.dumps(seed_slot_projection(state,args[0],args[1],int(args[2]),holder)))
     elif op in ('projection-register','projection-cleanup'):
         if holder is None:raise ValueError('actual Task holder required')
         from task_close import records,projections,custody

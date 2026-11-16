@@ -75,7 +75,7 @@ def guarded(directory,source,repo,binding):
         wrapper=['bash','-c','source "$1" || exit; export GH_NOCACHE=1; _gh_call "${@:2}"','plan-evidence']
         if argv[:4]==wrapper and len(argv)==8 and Path(argv[4])==Path(__file__).resolve().parents[1]/'ghwrap.sh' and argv[5]=='api' and argv[7]=='--include':
             argv=['gh','api',argv[6],'--include']
-        allowed=False
+        allowed=False;fresh_main=False
         if argv and argv[0]=='gh':
             try:
                 from health_parts.merge_probe_reads import classify
@@ -91,20 +91,17 @@ def guarded(directory,source,repo,binding):
                     and re.fullmatch('[0-9TZ:-]+',argv[5]) is not None)
             if Path(argv[1])==expected and valid:
                 argv[1]=str(source/expected.name);allowed=True
-        elif len(argv)>=5 and argv[0]==sys.executable and Path(argv[1])==Path(__file__).resolve().parents[1]/'pilot_git.py':
+        elif (len(argv)>=5 and argv[0]==sys.executable and Path(argv[1]) in
+              (Path(__file__).resolve().parents[1]/'pilot_git.py',source/'pilot_git.py')):
             if argv[2:4]==['-C',str(repo)] and argv[4:]==['ls-remote','origin','refs/heads/main']:
                 # Preserve the live-main observation via the closed REST broker;
                 # never return the previously installed local ref as a fresh fact.
-                import json
-                rc,out,err=client(directory,['api','repos/'+REPOSITORY+'/branches/main'])
-                if rc:raise ValueError('live main observation failed')
-                row=json.loads(out);sha=row.get('commit',{}).get('sha')
-                if row.get('name')!='main' or not re.fullmatch('[0-9a-f]{40}',str(sha)):
-                    raise ValueError('live main observation identity differs')
-                text=sha+'\trefs/heads/main\n'
-                log(directory,dict(kind='REST-main-read',sha=sha))
-                return subprocess.CompletedProcess(original_argv,0,text if kwargs.get('text') else text.encode(),'' if kwargs.get('text') else b'')
-            if argv[2:4]==['-C',str(repo)] and read_git(argv[4:]):
+                # The admitted private client runs outside the parent I/O
+                # refusal layer, exactly like every other broker GET. Direct
+                # socket access from the verifier remains forbidden.
+                argv=[str(directory/'bin/gh'),'api','repos/'+REPOSITORY+'/branches/main']
+                allowed=True;fresh_main=True
+            elif argv[2:4]==['-C',str(repo)] and read_git(argv[4:]):
                 argv[1]=str(source/'pilot_git.py');allowed=True
         elif (len(argv)==5 and argv[:4]==['git','--git-dir=/home/khalid/work/ap3-tooling.git','cat-file','-e']
               and re.fullmatch(r'[0-9a-f]{40}\^{commit}',argv[4])):
@@ -135,9 +132,24 @@ def guarded(directory,source,repo,binding):
             log(directory,dict(kind='refused-process'));raise ValueError('unsupported probe run stream contract')
         env=environment(directory,kwargs.get('env') or os.environ)
         log(directory,dict(kind='process',argv_sha256=digest(encoded(original_argv))))
-        return bounded(argv,env=env,cwd=directory,timeout=kwargs.get('timeout',120),
-            text=bool(kwargs.get('text') or kwargs.get('universal_newlines')),check=kwargs.get('check',False),
+        text_mode=bool(kwargs.get('text') or kwargs.get('universal_newlines'))
+        result=bounded(argv,env=env,cwd=directory,timeout=kwargs.get('timeout',120),
+            text=text_mode,check=kwargs.get('check',False) and not fresh_main,
             popen=original,record=lambda value:log(directory,value))
+        if not fresh_main:return result
+        if result.returncode:raise ValueError('live main observation failed')
+        import json
+        try:
+            row=json.loads(result.stdout)
+            commit=row.get('commit') if isinstance(row,dict) else None
+            sha=commit.get('sha') if isinstance(commit,dict) else None
+            if row.get('name')!='main' or not re.fullmatch('[0-9a-f]{40}',str(sha)):
+                raise ValueError('invalid main identity')
+        except (ValueError,AttributeError) as error:
+            raise ValueError('live main observation identity differs') from error
+        value=sha+'\trefs/heads/main\n'
+        log(directory,dict(kind='REST-main-read',sha=sha))
+        return subprocess.CompletedProcess(original_argv,0,value if text_mode else value.encode(),'' if text_mode else b'')
     def direct(*args,**kwargs):
         log(directory,dict(kind='refused-process'));raise ValueError('probe requires bounded run, never direct Popen')
     with broker(directory,environment(directory,os.environ)),patch.object(subprocess,'Popen',direct),patch.object(subprocess,'run',launch):yield

@@ -3,6 +3,7 @@ import json
 import os
 import copy
 import shutil
+import socket
 from pathlib import Path
 import subprocess
 import sys
@@ -14,6 +15,7 @@ from unittest.mock import patch
 SUP=Path(__file__).resolve().parents[1];sys.path.insert(0,str(SUP))
 from health_parts import merge_probe_get as get,merge_probe_repository as repository
 from health_parts import merge_probe_transport as transport,merge_probe_snapshot as snapshot
+from health_parts import merge_probe_io as probe_io
 
 
 class ClosedGetTransport(unittest.TestCase):
@@ -81,25 +83,77 @@ class ClosedGetTransport(unittest.TestCase):
 
     def test_fresh_main_translation_preserves_api_identity_instead_of_cached_base(self):
         with tempfile.TemporaryDirectory() as name:
-            root=Path(name);repo=root/'repo';repo.mkdir();tools=root/'tools';tools.mkdir()
+            root=Path(name);repo=root/'repo';repo.mkdir();tools=root/'tools'
+            shutil.copytree(SUP,tools,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+            transport.install(root,tools)
+            program=root/'fixed-gh';branch=root/'branch.json'
+            program.write_text('#!/bin/sh\ncat '+str(branch)+'\n');program.chmod(0o700)
+            branch.write_text(json.dumps(dict(name='main',commit=dict(sha='c'*40))))
             binding=dict(pr=7,head='a'*40,product_base='b'*40)
             argv=[sys.executable,str(SUP/'pilot_git.py'),'-C',str(repo),
                   'ls-remote','origin','refs/heads/main']
-            with (patch.object(subprocess,'Popen') as child,
-                  patch.object(transport,'client',return_value=(0,json.dumps(
-                      dict(name='main',commit=dict(sha='c'*40))).encode(),b'')) as remote,
-                  transport.guarded(root,tools,repo,binding)):
-                observed=subprocess.run(argv,capture_output=True,text=True,timeout=1)
+            with (patch.object(get,'REAL_GH',str(program)),
+                  patch.object(transport,'client',side_effect=AssertionError('no parent socket client')) as remote,
+                  transport.guarded(root,tools,repo,binding),probe_io.confined(root,SUP.parent)):
+                for script in (SUP/'pilot_git.py',tools/'pilot_git.py'):
+                    args=[argv[0],str(script),*argv[2:]]
+                    observed=subprocess.run(args,capture_output=True,text=True,timeout=30,check=True)
+                    self.assertEqual(observed.stdout,'c'*40+'\trefs/heads/main\n')
+                    self.assertEqual(observed.returncode,0)
+                    self.assertEqual(observed.args,args)
+                    self.assertEqual(observed.stderr,'')
+                    self.assertNotIn(binding['product_base'],observed.stdout)
+                observed=subprocess.run(args,capture_output=True,universal_newlines=True,timeout=30)
                 self.assertEqual(observed.stdout,'c'*40+'\trefs/heads/main\n')
-                self.assertEqual(observed.returncode,0)
-                self.assertNotIn(binding['product_base'],observed.stdout)
-                remote.assert_called_once_with(root,['api','repos/'+get.REPOSITORY+'/branches/main'])
-                child.assert_not_called()
-            for row in (dict(commit=dict(sha='c'*40)),dict(name='foreign',commit=dict(sha='c'*40)),
-                        dict(name='main',commit=dict(sha='invalid'))):
-                with self.subTest(row=row),patch.object(transport,'client',return_value=(0,json.dumps(row).encode(),b'')):
-                    with transport.guarded(root,tools,repo,binding),self.assertRaisesRegex(ValueError,'identity differs'):
-                        subprocess.run(argv,capture_output=True,text=True,timeout=1)
+                observed=subprocess.run(args,capture_output=True,timeout=30)
+                self.assertEqual(observed.stdout,('c'*40+'\trefs/heads/main\n').encode())
+                self.assertEqual(observed.stderr,b'')
+                for row in (dict(commit=dict(sha='c'*40)),dict(name='foreign',commit=dict(sha='c'*40)),
+                            dict(name='main',commit=dict(sha='invalid')),dict(name='main',commit=None),[],None):
+                    branch.write_text(json.dumps(row))
+                    with self.subTest(row=row),self.assertRaisesRegex(ValueError,'identity differs'):
+                        subprocess.run(args,capture_output=True,text=True,timeout=30)
+                branch.write_text('not JSON')
+                with self.assertRaisesRegex(ValueError,'identity differs'):
+                    subprocess.run(args,capture_output=True,text=True,timeout=30)
+                remote.assert_not_called()
+                rows=[json.loads(line) for line in (root/'transport.jsonl').read_text().splitlines()]
+                self.assertEqual(len([row for row in rows if row['kind']=='GET']),11)
+                self.assertEqual([row['sha'] for row in rows if row['kind']=='REST-main-read'],['c'*40]*4)
+                self.assertFalse(any(row['kind']=='refused-io' for row in rows))
+                with socket.socket(socket.AF_UNIX) as direct,self.assertRaisesRegex(ValueError,'direct process/network'):
+                    direct.connect(str(root/'get.sock'))
+
+    def test_only_exact_private_pilot_git_uses_copied_object_reads_and_captured_streams(self):
+        with tempfile.TemporaryDirectory() as name:
+            root=Path(name);tools=root/'tools';repo=root/'repo'
+            shutil.copytree(SUP,tools,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+            transport.install(root,tools);(root/'home').mkdir();(root/'tmp').mkdir()
+            env=transport.environment(root,{})
+            def git(*args):
+                return subprocess.run(['/usr/bin/git',*args],env=env,capture_output=True,text=True,check=True).stdout.strip()
+            git('init','--quiet','--template=',str(repo))
+            git('-C',str(repo),'-c','user.name=Fixture','-c','user.email=fixture@example.invalid',
+                'commit','--allow-empty','-qm','private fixture')
+            head=git('-C',str(repo),'rev-parse','HEAD')
+            git('-C',str(repo),'update-ref','refs/remotes/origin/main',head)
+            binding=dict(pr=7,head=head,product_base=head)
+            argv=[sys.executable,str(tools/'pilot_git.py'),'-C',str(repo),'rev-parse','origin/main']
+            with transport.guarded(root,tools,repo,binding),probe_io.confined(root,SUP.parent):
+                observed=subprocess.run(argv,capture_output=True,text=True,timeout=30,check=True)
+                self.assertEqual(observed.returncode,0);self.assertEqual(observed.stdout,head+'\n')
+                self.assertEqual(observed.stderr,'')
+                for script in (root/'foreign/pilot_git.py',tools/'foreign/pilot_git.py'):
+                    with self.subTest(script=script),self.assertRaisesRegex(ValueError,'unsupported process'):
+                        subprocess.run([argv[0],str(script),*argv[2:]],capture_output=True,text=True,timeout=30)
+                fresh=[*argv[:4],'ls-remote','origin','refs/heads/main']
+                for kwargs in (dict(text=True),dict(capture_output=True,text=True,encoding='utf-8'),
+                               dict(capture_output=True,text=True,cwd=str(repo),pass_fds=(1,))):
+                    with self.subTest(kwargs=kwargs),self.assertRaises(ValueError):
+                        subprocess.run(fresh,**kwargs)
+                rows=[json.loads(line) for line in (root/'transport.jsonl').read_text().splitlines()]
+                self.assertEqual(len([row for row in rows if row['kind']=='process']),1)
+                self.assertFalse(any(row['kind'] in ('GET','refused-io') for row in rows))
 
 
 class LocalObjectCustody(unittest.TestCase):

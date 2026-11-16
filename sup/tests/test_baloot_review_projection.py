@@ -39,6 +39,12 @@ class BalootReviewProjection(unittest.TestCase):
 
     def test_old_gate_only_layout_is_still_accepted(self):
         row=self.row()
+        # Reconstruct the actual older layout, including its original external
+        # mergegate bytes rather than retaining the later PR-context delta.
+        if 'enforcement_rollout' in row:
+            from sup.checks.baloot_wiring_revision import ROLLOUT_HISTORY
+            (self.root/'mergegate.sh').write_bytes((self.root/ROLLOUT_HISTORY).read_bytes())
+            del row['enforcement_rollout']
         for name in REVIEW_MEMBERS:
             history=self.root/'sup/baloot/history'/('before-review-boundary-'+Path(name).name+'.txt')
             (self.root/name).write_bytes(history.read_bytes())

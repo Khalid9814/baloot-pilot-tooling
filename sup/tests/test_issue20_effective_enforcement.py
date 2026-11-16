@@ -41,8 +41,10 @@ class EffectiveEnforcement(unittest.TestCase):
                 state,plan=self.setup_case(Path(tmp),lifecycle,marker,activated)
                 policy=effective_enforcement_mode(state,plan_state(plan,state))
                 self.assertEqual(policy['plan'],lifecycle)
-                expected_block=(lifecycle in ('lost','unavailable') or lifecycle=='missing' and
-                                (marker=='invalid' or marker=='absent' and activated))
+                # No row in this bare-marker matrix has a current Owner
+                # declaration. Actual declared staging is covered separately.
+                expected_block=(lifecycle in ('lost','unavailable') or
+                                lifecycle=='missing' and marker!='enforce')
                 expected_required=not expected_block and (lifecycle=='installed' or marker=='enforce')
                 self.assertEqual(policy['refused'],expected_block)
                 self.assertEqual(policy['required'],expected_required)
@@ -90,7 +92,8 @@ class EffectiveEnforcement(unittest.TestCase):
             state,plan=self.setup_case(Path(tmp),'installed','enforce',False)
             before={p.name:p.read_bytes() for p in state.iterdir()}
             policy=effective_enforcement_mode(state,plan_state(plan,state))
-            self.assertTrue(policy['required']);self.assertIsNone(health_alert(policy))
+            self.assertTrue(policy['required']);self.assertEqual(health_alert(policy)[0],'WARN')
+            self.assertIn('reviewed activation',health_alert(policy)[1])
             health.plan_alerts(state,plan)
             self.assertEqual(before,{p.name:p.read_bytes() for p in state.iterdir()})
             (state/'enforce-merge-record').unlink()
@@ -153,6 +156,7 @@ class EffectiveEnforcement(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             state,plan=self.setup_case(Path(tmp),'missing','staged',False)
             self.assertFalse(effective_enforcement_mode(state)['required'])
+            self.assertTrue(effective_enforcement_mode(state)['refused'])
             policy=effective_enforcement_mode(state,require_completion=True)
             self.assertTrue(policy['required']);self.assertFalse(policy['refused'])
             self.assertTrue(effective_enforcement_mode(state,'lost',True)['refused'])

@@ -3,9 +3,10 @@ from pathlib import Path
 import json
 import os
 import socket
-import stat
 import subprocess
 from health_parts.merge_rollout_contract import binding, digest, encoded, hex_value
+
+READ_LIMIT=32*1024*1024
 
 
 def require_current_task(context):
@@ -22,22 +23,9 @@ def git(source, *args):
 
 
 def regular(path):
-    """Read one physical file without following links or blocking on a FIFO."""
-    path=Path(path).absolute()
-    directory=os.open(path.anchor,os.O_RDONLY|os.O_DIRECTORY)
-    try:
-        for part in path.parts[1:-1]:
-            child=os.open(part,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=directory)
-            os.close(directory);directory=child
-        fd=os.open(path.name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=directory)
-        with os.fdopen(fd,'rb') as stream:
-            before=os.fstat(stream.fileno())
-            if not stat.S_ISREG(before.st_mode):raise ValueError('probe source is not a physical regular file')
-            raw=stream.read();after=os.fstat(stream.fileno())
-            if (before.st_size,before.st_mtime_ns,before.st_ctime_ns)!=(after.st_size,after.st_mtime_ns,after.st_ctime_ns):
-                raise ValueError('probe source changed during read')
-            return raw
-    finally:os.close(directory)
+    """Use the bounded, descriptor-pinned physical reader for every live input."""
+    from scope_production.storage import read_regular
+    return read_regular(path,READ_LIMIT)
 
 
 def verified_landing(deployment,commit):

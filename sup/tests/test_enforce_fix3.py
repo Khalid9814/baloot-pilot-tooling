@@ -260,7 +260,7 @@ class WriterE2E(unittest.TestCase):
         self.assertIn('run(completion_command(state, pr, repo))',final)
         self.assertIn('merge_enforcement.py',inspect.getsource(merge_slot.completion_command))
         self.assertLess(gate.index('merge_record.py'),gate.index('  # 1b. Supervisor'))
-        # Run the real publication-failure branch: only explicit staged bypasses it.
+        # A bare marker cannot authorize bypass of failed record publication.
         f=self.flow;start=gate.index('  # Publish both collected decisions');end=gate.index('  # A successful body edit is an asynchronous workflow trigger.',start)
         block=gate[start:end]
         for mode in (None,'staged','invalid'):
@@ -270,7 +270,8 @@ class WriterE2E(unittest.TestCase):
                 else:marker.unlink(missing_ok=True)
                 script='D="$1"; S="$2/state"; pr=7; GATE_SHA="$3"; log() { echo "$*"; }; gate() {\n'+block+'\necho REACHED_CHECK_WAIT; }; gate'
                 result=subprocess.run(['bash','-c',script,'_',str(SUP.parent),str(f.root),f.head],env=f.env,capture_output=True,text=True)
-                self.assertEqual('REACHED_CHECK_WAIT' in result.stdout,mode in (None,'staged'),result.stderr)
+                self.assertFalse('REACHED_CHECK_WAIT' in result.stdout,result.stderr)
+                self.assertNotEqual(result.returncode,0,result.stderr)
 
     def test_actual_review_mark_check_and_landing_migration(self):
         f=self.flow;c=comment(f.head);f.data['head_comments']=[c]

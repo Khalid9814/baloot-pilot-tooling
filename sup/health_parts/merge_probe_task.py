@@ -21,7 +21,7 @@ LIFETIME=300
 SEALS=fcntl.F_SEAL_SEAL|fcntl.F_SEAL_SHRINK|fcntl.F_SEAL_GROW|fcntl.F_SEAL_WRITE
 
 
-def entry_context():
+def entry_context(*, pr=None, product_repo=None):
     """Trusted taskenv is read afresh; never obtain base from HEAD/previous/CLI."""
     base=os.environ['TRUSTED_PR_BASE'];commit=os.environ['CANDIDATE_SHA']
     if not hex_value(base,40) or not hex_value(commit,40) or base==commit:
@@ -41,12 +41,12 @@ def entry_context():
     roots={str(Path(path).parent) for path in receipt.get('companion_aliases',{}).values()}
     if len(roots)>1:raise ValueError('ambiguous landed task root')
     tasks=Path(next(iter(roots))) if roots else deployment/'runtime/codex-tasks'
-    pr=os.environ['MERGE_PROBE_PR']
+    pr=str(pr) if pr is not None else os.environ['MERGE_PROBE_PR']
     if not re.fullmatch('[1-9][0-9]*',pr):raise ValueError('explicit probe PR required')
     return SimpleNamespace(trusted_base=base,tooling_commit=commit,source_root=source,
         deployment=deployment,state=deployment/'runtime/baloot-state',tasks=tasks,
         owner_checkpoint=tasks/'owner-answers.chain.tsv.checkpoint.json',pr=int(pr),
-        product_repo=Path(os.environ['MERGE_PROBE_REPO']),plan=tasks/'master-plan.json')
+        product_repo=Path(product_repo if product_repo is not None else os.environ['MERGE_PROBE_REPO']),plan=tasks/'master-plan.json')
 
 
 def process(pid):

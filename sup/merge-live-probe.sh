@@ -7,6 +7,13 @@ esac
 # Supervisor-only GET probe. All local writes go to a fresh /tmp directory.
 # Usage: merge-live-probe.sh PR PRODUCT_REPO PILOT_STATE TASKS
 set -euo pipefail
+# Legacy positional diagnostics below cannot produce a rollout authority record.
+# The explicit reviewed entry uses the actual single-use Task and Owner protocol.
+if [ "${1:-}" = --rollout ]; then
+  shift
+  sup=$(dirname "$(readlink -f "$0")")
+  exec python3 -B -c 'import sys; sys.path.insert(0,sys.argv.pop(1)); from health_parts.merge_rollout_cli import main; raise SystemExit(main())' "$sup" "$@"
+fi
 pr=$1; product_repo=$2; source_state=$3; source_tasks=$4
 [[ "$pr" =~ ^[1-9][0-9]*$ ]] || exit 2
 sup=$(dirname "$(readlink -f "$0")")

@@ -1,63 +1,69 @@
-# A5-15 rollout contract — dormant precursor
+# Bounded independent completion rollout
 
-This module is not wired to a gate, health reader, CLI, probe or activation path.
-It does not change the existing staged policy or close A5-15. It has no write,
-subprocess, network, model, question-delivery or activation operation.
+Installed plans always require full canonical Completion. Missing/lost/invalid
+plan and policy states retain their existing refusal rules. This procedure
+only governs the independent fallback when no plan is installed; it does not
+authorize a merge, writer, Task GO, model call or deployment.
 
-A proposal is canonical JSON with an exact schema. It names a purpose (`staged`
-or `activate`), issued/expiry UTC timestamps, a nonce, and these bindings:
+The shared gate/health reader accepts temporary staging only with an actual
+current Owner decision over a canonical proposal. Absent markers, `staged`
+strings, caller booleans and copied host records grant no window. Prior
+activation is restrictive and cannot silently downgrade to staging. An enforce
+marker alone requires Completion but does not prove reviewed activation;
+health reports that distinction without changing policy.
 
-- Product repository, PR, candidate head and product main base.
-- Explicit trusted tooling base, tooling commit and content generation.
-- Host, boot and state identity.
-- A checkpoint anchor preceding the later explicit Owner assent.
-- For activation proposals only, the exact future executable probe artifact hash.
+## Trusted supervisor context
 
-The proposal/query displays every field and its digest. A proposal is data;
-neither its existence nor a CLI flag or text marker is authorization. The new
-maximum issue-to-expiry window is 24 hours. This is a conservative implementation
-policy, not a historical repair12 term. The owner must explicitly approve the
-chosen window; no default or absent receipt grants a window.
+Use the landed `sup/merge-live-probe.sh --rollout` entry with the current
+supervisor Task environment: explicit `TRUSTED_PR_BASE`, `CANDIDATE_SHA`,
+`PILOT_SIZE_GIT_ROOT`, `MERGE_PROBE_PR`, `MERGE_PROBE_REPO` and landing context.
+The source checkout must be exact/clean, the immutable generation fully
+attested, and current PR/main, host/boot/state and independently echoed Owner
+chain must agree. Missing context refuses; no candidate-HEAD or historical
+base fallback is supplied. The observational probe capability is separate
+from canonical repair Task leases and never grants their GO.
 
-`verify_owner_assent` consumes the real existing `Owner` interface: `block`
-verifies chain inventory, external checkpoint and channel; `current` rejects
-later applicable decisions, including malformed/refused ones. The verifier then
-requires the exact canonical question, explicit affirmative answer, exact block
-hash/line reference, a preceding checkpoint anchor, and current context and time.
-It requires the full chain tip to match the checkpoint before and after validation;
-a merely extending but un-echoed suffix cannot supply new approval. A proposal
-issued before its approval cannot be consumed before that approval or at/after its
-expiry. Unknown/nonfinite clocks fail closed. The same Owner object cannot cache
-permission through revocation.
+Development and source qualification do not run this procedure on production.
+Hosted fixtures use private roots and a fake read service. Operational rollout
+remains a separately authorized activity under the program tracker.
 
-`OwnerAssent` means only current Owner assent to the displayed bytes. It is not a
-signature, a live identity observation, a successful probe or installed permission.
-The existing Owner chain/channel identity model is reused; independently deferred
-signer/actor-impersonation work is not claimed solved. A caller-supplied binding is
-not proof that the host/head/code were actually observed. Future production wiring
-must construct and recheck it through trusted readers, never a flag or supplied
-JSON bypass. Every later use must revalidate authority; serializing an assent is
-not a substitute for doing so.
+## Explicit declaration, observation and activation
 
-The existing Telegram bridge already accepts the exact `Approve ...?` question
-as a closed button decision. Its real channel verifier rejects typed text in
-place of authority and checks the retained callback against the exact question.
-This unit neither sends a question nor changes that shared grammar.
+1. `--rollout proposal staged --issued-at UTC --expires-at UTC` prints a JSON
+   object containing the exact canonical proposal string and visible Owner
+   question. The positive window is at most24 hours. Save the proposal's UTF-8
+   bytes exactly, without adding a newline; a proposal is data, not authority.
+2. Obtain an affirmative answer to that exact question through the existing
+   verified Owner channel. Retain the real block reference and SHA256 as
+   `{"evidence_url":"ledger:...#L...","evidence_sha256":"..."}`. A JSON flag or
+   a different question cannot substitute for the real current chain/channel.
+3. `--rollout stage --proposal FILE --owner-receipt FILE` reobserves current
+   context and Owner authority, then publishes an immutable host-local record
+   with a short final CAS. Only this exact PR/head/base/generation/host/window
+   can use independent staging. Candidate/Owner gates remain mandatory.
+4. `--rollout probe` creates one code-owned,300-second observational Task.
+   It copies bounded complete inputs/local objects and runs actual
+   producer/DryRun/writer/full Completion through the closed GET transport.
+   It prints a nonce and successful receipt digest only after validation.
+   Failed, unknown or incomplete execution cannot publish a success. The
+   capability is consumed once and revoked; a retained receipt never revives
+   the old Task. No agent/model or product checkout execution is admitted.
+5. Generate a separate `proposal activate ... --probe-sha256 DIGEST`, then
+   obtain its exact current Owner assent. `--rollout activate --proposal FILE
+   --owner-receipt FILE --probe-nonce NONCE` verifies that original protected
+   receipt/Owner chronology and runs full current Completion under a new Task.
+   A bounded historical observation is evidence only. Source, PR, Owner or
+   expiry drift before selection refuses. All required artifact members and
+   complete current input inventories remain mandatory.
+6. Activation writes restrictive history/enforcement before the atomic current
+   pointer. Interruption cannot create a staged exemption. A retry revalidates
+   current authority; a known selected replay verifies its complete retained
+   inputs and does not launch another probe. Lost/corrupt selection or proof
+   never removes prior enforcement. `--rollout status` observes the shared
+   policy; it does not stage, probe or activate anything.
 
-## Separate work still required
-
-1. Retain and independently verify an actual executable probe, including the real
-   `--require-completion` path, GET-only/DryRun effects, logs and exact source/host/
-   head/base/generation context. A stdout `PASS` or caller boolean is insufficient.
-2. Wire bounded staging, activation and current-context rechecks transactionally
-   into all independent completion/publication bypass consumers and health. No
-   absent/invalid/lost authorization may silently become staging. Preserve full
-   candidate/Owner/completion checks and never disable a gate to make a probe pass.
-3. Document and qualify the intentional changes to legacy staging tests. Compare
-   merge-slot behavior with Issue19 before this wiring; disjoint files alone do
-   not prove those runtime contracts independent.
-
-The new hosted tests exercise actual Owner chain/checkpoint/channel validation,
-revocation, exact question/digest binding, expiry and all identity drift. They use
-copied fixture evidence only. Existing tests/assertions are unchanged. Local
-checks are static; runtime qualification remains GitHub CI on the final head.
+Records stay under hidden `.merge-rollout`/`.merge-probe-runs` host custody and
+are not worker transfer authority. The source checkers, original extraction
+history, isolation profiles and vendor provenance remain unchanged in purpose.
+The trusted Python refusal/transport layer is not an OS sandbox; the existing
+qualified runtime boundaries remain required.

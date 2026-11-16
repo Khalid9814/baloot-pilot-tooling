@@ -126,6 +126,9 @@ def reconcile(state,sid,effects):
         task_current(state,sid,row['generation'])
         if effect is not False:
             row['phase']='recovery-required';save(path,row);return False
+        if row.get('effect_protocol'):
+            from task_close.publishers import drain_unbound
+            drain_unbound(state,row)
         queue=state/'priority-queue';queue.mkdir(exist_ok=True);dest=queue/('00-recovered-'+sid+'.md')
         if dest.exists() and dest.read_text()!=row['packet']:raise ValueError('recovery queue conflict')
         dest.write_text(row['packet'])

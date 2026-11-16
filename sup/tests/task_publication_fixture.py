@@ -111,6 +111,7 @@ class PublicationFixture:
                     identity={k: task['identity'][k] for k in ('pid', 'boot', 'created')})
 
     def custody(self, op, *args, text=None, env=None):
+        if op in ('reserve','update'):op+='-task-v1'
         return subprocess.run([sys.executable, str(self.sup / 'task_custody.py'), op, str(self.state), *args],
                               input=text, env=env or self.env, capture_output=True, text=True, timeout=10,
                               pass_fds=self.resource_fds)

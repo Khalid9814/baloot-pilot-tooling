@@ -25,7 +25,7 @@ def image(path):
 
 
 def binding(state,pr,pid,generation,holder):
-    from .capability import _find,admit_locked,ENDPOINT,MARKER
+    from .capability import _find,admit_locked,ENDPOINT,MARKER,_task_identity
     task=_find(state,pr);who=actor(pid)
     if generation:
         claim=lease_identity(state,pr,dict(host='khalidWorks',pid=pid,generation=generation))
@@ -33,7 +33,7 @@ def binding(state,pr,pid,generation,holder):
         if task is not None:
             admit_locked(state,pr,ENDPOINT)
             expected=dict(schema='task-claim-capability/v1',protocol='task-publication-v1',claim=claim,
-                          task=dict(task_code=task['task_code'],generation=task['generation'],packet_sha256=records.packet(task)))
+                          task=_task_identity(task))
             if records.load(records.member(state,f'claimlock-{pr}/'+MARKER))!=expected:
                 raise ValueError('working actual claim lacks Task GO capability')
     else:

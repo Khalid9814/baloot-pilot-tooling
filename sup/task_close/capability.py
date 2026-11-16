@@ -9,6 +9,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import stat
 
 from repair_lifecycle.records import digest, lease_identity, read
@@ -33,7 +34,13 @@ def _identity(value):
 
 
 def _task_identity(row):
-    return dict(task_code=row['task_code'], generation=row['generation'], packet_sha256=records.packet(row))
+    ref=row.get('source_profile_ref')
+    _require(isinstance(ref,dict) and set(ref)=={'schema','digest'} and
+             ref['schema']=='task-source-profile-reference/v1' and
+             isinstance(ref['digest'],str) and re.fullmatch('[0-9a-f]{64}',ref['digest']),
+             'task-capability-complete-source-reference-required')
+    return dict(task_code=row['task_code'], generation=row['generation'], packet_sha256=records.packet(row),
+                source_profile_ref=dict(ref))
 
 
 def _find(state, pr):
@@ -187,9 +194,9 @@ def inspect(state, taskrow, pr):
     state = records.root(state)
     _require(isinstance(taskrow, dict), 'task-capability-task-request-invalid')
     task = records.task(state, taskrow.get('task_code'))
+    _require(task.get('effect_protocol') == PROTOCOL, 'task-capability-legacy-task-reconciliation-required')
     _require(_task_identity(task) == _task_identity(taskrow) and task.get('pr') in (None, pr),
              'task-capability-current-task-conflict')
-    _require(task.get('effect_protocol') == PROTOCOL, 'task-capability-legacy-task-reconciliation-required')
     exact = _find(state, pr)
     _require(exact is not None and _task_identity(exact) == _task_identity(task), 'task-capability-pr-origin-unavailable')
     inventory = {}; receipts = []

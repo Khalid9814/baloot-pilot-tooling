@@ -83,6 +83,7 @@ def _drain(row, drain):
 
 def _claim_binding(before, task):
     from repair_lifecycle.records import REPAIR_PROTOCOL
+    from .capability import _task_identity
     files = before['files']
     holder = bytes.fromhex(files['holder']['hex']).decode().split()
     identity = json.loads(bytes.fromhex(files['identity.json']['hex']))
@@ -94,7 +95,7 @@ def _claim_binding(before, task):
     claim = dict(host=holder[0], generation=before['generation'],
                  identity={key: identity[key] for key in ('pid', 'boot', 'created')})
     marker = dict(schema='task-claim-capability/v1', protocol='task-publication-v1', claim=claim,
-                  task=dict(task_code=task['task_code'], generation=task['generation'], packet_sha256=records.packet(task)))
+                  task=_task_identity(task))
     _require(task.get('effect_protocol') == 'task-publication-v1' and
              bytes.fromhex(files['purpose']['hex']) == b'repair\n' and
              json.loads(bytes.fromhex(files['repair-protocol.json']['hex'])) == dict(protocol=REPAIR_PROTOCOL, lease=claim) and

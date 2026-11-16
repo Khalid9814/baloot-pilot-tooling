@@ -12,13 +12,15 @@ from unittest.mock import patch
 
 SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
-from task_custody import reserve
+from task_custody import reserve_task as reserve
 from task_close import capability, records
+from sup.tests import task_source_controller
 from repair_lifecycle.records import lease_identity, read
 
 
 class TaskClaimCapability(unittest.TestCase):
     def setUp(self):
+        self.source_fd=task_source_controller.hold(self)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
@@ -64,7 +66,8 @@ class TaskClaimCapability(unittest.TestCase):
         value = json.loads(self.marker().read_bytes())
         self.assertEqual(value, dict(schema='task-claim-capability/v1', protocol=capability.PROTOCOL,
                                     task=dict(task_code='CAP', generation=self.task['generation'],
-                                              packet_sha256=hashlib.sha256(self.packet.encode()).hexdigest()),
+                                              packet_sha256=hashlib.sha256(self.packet.encode()).hexdigest(),
+                                              source_profile_ref=self.task['source_profile_ref']),
                                     claim=self.actual_claim()))
         self.assertEqual(response.stdout.strip(), value['claim']['generation'])
         self.assertTrue((self.state / 'claimlock-7/repair-protocol.json').is_file())
@@ -138,6 +141,23 @@ class TaskClaimCapability(unittest.TestCase):
                 self.inspected()
             self.assertEqual(json.loads(self.marker().read_bytes()), value)
         self.marker().write_text(json.dumps(original))
+
+    def test_legacy_missing_or_foreign_source_stamp_never_borrows_current_claim_capability(self):
+        response=self.claim()
+        self.assertEqual(response.returncode,0,response.stderr)
+        original=json.loads(self.marker().read_bytes())
+        for mode in ('missing','digest','schema'):
+            value=copy.deepcopy(original)
+            if mode=='missing':value['task'].pop('source_profile_ref')
+            elif mode=='digest':value['task']['source_profile_ref']['digest']='f'*64
+            else:value['task']['source_profile_ref']['schema']='caller-source-flag/v1'
+            self.marker().write_text(json.dumps(value))
+            with self.subTest(mode=mode),self.assertRaisesRegex(ValueError,'task-claim-capability-conflict'):
+                self.inspected()
+            self.assertEqual(json.loads(self.marker().read_bytes()),value)
+            self.assertTrue((self.state/'claimlock-7/holder').exists())
+        self.marker().write_text(json.dumps(original))
+        self.assertEqual(self.inspected()['task']['source_profile_ref'],self.task['source_profile_ref'])
 
     def test_registered_working_projection_allows_idle_typed_creator_without_claim(self):
         path = self.state / 'working-7'

@@ -134,7 +134,7 @@ def normalized(holder):
 
 
 def actor_context(state,pr,host,pid,generation,slot):
-    from .capability import _find,MARKER,PROTOCOL
+    from .capability import _find,MARKER,PROTOCOL,_task_identity
     from repair_lifecycle.records import lease_identity
     row=_find(state,pr)
     if row is None:return None
@@ -143,7 +143,7 @@ def actor_context(state,pr,host,pid,generation,slot):
     actual=lease_identity(state,pr,dict(host=host,pid=pid,generation=generation))
     marker=records.load(records.member(state,f'claimlock-{pr}/'+MARKER))
     expected=dict(schema='task-claim-capability/v1',protocol=PROTOCOL,claim=actual,
-                  task=dict(task_code=row['task_code'],generation=row['generation'],packet_sha256=records.packet(row)))
+                  task=_task_identity(row))
     if marker!=expected:raise ValueError('worker projection needs actual Task GO claim capability')
     if host!='sknana' or type(slot) is not int or slot<=0:raise ValueError('worker projection actor/slot required')
     result=dict(records.context(row),packet_sha256=records.packet(row),

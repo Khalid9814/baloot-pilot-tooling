@@ -16,7 +16,7 @@ if __name__ == '__main__':
 #                process started (a later run). Outside-unit processes need launch ownership evidence and are protected.
 #                Every signal uses a pidfd after a fresh identity check; unknown unit state protects the process.
 # Every removal and termination request is logged (baloot-log.txt; full removal list in clean-runs.log). --dry-run changes nothing.
-import os, re, shutil, signal, subprocess, sys, time
+import fcntl, json, os, re, signal, subprocess, sys, tempfile, time
 from pathlib import Path
 
 A = "/home/khalid/work/baloot-autopilot3"
@@ -117,10 +117,11 @@ def newest_mtime(d):
         return float('inf')
 
 
-def used_paths(ps):
+def used_paths(ps,runs=RUNS):
     refs = set()
     for pid, cwd, argv, _, _ in ps:
         if cwd is None:
+            if proven_foreign_unreachable(pid,runs):continue
             raise PermissionError(f'live process {pid} reference inventory unreadable')
         refs.add(cwd.replace(" (deleted)", ""))
         refs.update(a for a in argv if a.startswith("/"))
@@ -128,14 +129,91 @@ def used_paths(ps):
     return refs
 
 
-def disk(dry, now=None, runs=RUNS, repo=REPO, ps=None):
+def proven_foreign_unreachable(pid,runs):
+    """Only waive unknown cwd when a chrooted process cannot reach host RUNS."""
+    proc=Path('/proc')/str(pid)
+    try:
+        host_root=os.stat('/')
+        process_root=os.stat(proc/'root')
+        if (host_root.st_dev,host_root.st_ino)==(process_root.st_dev,process_root.st_ino):return False
+        namespaces=(os.readlink(proc/'ns/mnt'),os.readlink('/proc/self/ns/mnt'))
+        if namespaces[0]==namespaces[1]:return False
+        capline=next(line for line in (proc/'status').read_text().splitlines() if line.startswith('CapEff:'))
+        capabilities=int(capline.split()[1],16)
+        if capabilities:return False  # Any capability can alter the inspected namespace/root.
+        try:
+            cwd=os.stat(proc/'cwd');host_runs=os.stat(runs)
+            if (cwd.st_dev,cwd.st_ino)==(host_runs.st_dev,host_runs.st_ino):return False
+            def unreadable(error):raise error
+            for root,dirs,_ in os.walk(runs,followlinks=False,onerror=unreadable):
+                stat=os.stat(root,follow_symlinks=False)
+                if (cwd.st_dev,cwd.st_ino)==(stat.st_dev,stat.st_ino):return False
+                if any(os.path.islink(os.path.join(root,name)) for name in dirs):return False
+        except OSError:return False
+        try:
+            visible=os.stat(str(proc/'root')+str(runs))
+            host_runs=os.stat(runs)
+            if (visible.st_dev,visible.st_ino)==(host_runs.st_dev,host_runs.st_ino):return False
+        except FileNotFoundError:pass
+        except OSError:return False
+        for line in (proc/'mountinfo').read_text().splitlines():
+            fields=line.split(' - ',1)[0].split()
+            if len(fields)<5:return False
+            root=re.sub(r'\\([0-7]{3})',lambda m:chr(int(m.group(1),8)),fields[3])
+            mount=re.sub(r'\\([0-7]{3})',lambda m:chr(int(m.group(1),8)),fields[4])
+            if under(root,str(runs)) or under(mount,str(runs)):return False
+        try:names=os.listdir(proc/'fd')
+        except OSError:return False
+        for name in names:
+            try:target=os.readlink(proc/'fd'/name)
+            except FileNotFoundError:continue
+            except OSError:return False
+            if under(target,str(runs)):return False
+        return True
+    except (OSError,ValueError,StopIteration):return False
+
+
+def defer_observation(state,reason=None,now=None):
+    """Durably count consecutive global defers and retain a threshold alert."""
+    if state is None:return None
+    root=Path(state);root.mkdir(parents=True,exist_ok=True);path=root/'reaper-defer.json'
+    lock_path=root/'.reaper-defer.lock'
+    if path.is_symlink() or lock_path.is_symlink():raise ValueError('symlink reaper defer state')
+    with lock_path.open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        row=json.loads(path.read_bytes()) if path.exists() and not path.is_symlink() else dict(total=0,consecutive=0)
+        if reason is None:row['consecutive']=0
+        else:
+            row['total']=int(row.get('total',0))+1;row['consecutive']=int(row.get('consecutive',0))+1
+            row['first_deferred_at']=row.get('first_deferred_at') or (now or time.time())
+            row['last_deferred_at']=now or time.time();row['last_reason']=str(reason)[:400]
+            if row['consecutive']>=3 and row['consecutive']%3==0:
+                row['threshold_alert']=dict(count=row['consecutive'],at=now or time.time(),reason=row['last_reason'])
+        fd,tmp=tempfile.mkstemp(prefix='.reaper-defer-',dir=root)
+        try:
+            with os.fdopen(fd,'w') as output:
+                json.dump(row,output,sort_keys=True);output.flush();os.fsync(output.fileno())
+            os.replace(tmp,path)
+            dfd=os.open(root,os.O_RDONLY|os.O_DIRECTORY)
+            try:os.fsync(dfd)
+            finally:os.close(dfd)
+        finally:
+            if os.path.exists(tmp):os.unlink(tmp)
+        return row
+
+
+def disk(dry, now=None, runs=RUNS, repo=REPO, ps=None, state=None):
     now = now or time.time()
     ps = procs() if ps is None else ps
     try:
-        refs = used_paths(ps)
+        refs = used_paths(ps,runs)
     except OSError as exc:
-        say(f"disk cleanup deferred: process references unknown: {exc}", dry)
+        observation=defer_observation(state,str(exc),now)
+        count=observation.get('consecutive',0) if observation else 0
+        alert='; ALERT repeated global cleanup defer threshold reached' if count>=3 and count%3==0 else ''
+        say(f"disk cleanup deferred: process references unknown: {exc}; consecutive={count}{alert}", dry)
         return [], []
+    defer_observation(state,None,now)
     try:
         with open(A + "/baloot-state/current") as f:
             cur = f.read().split()
@@ -310,4 +388,4 @@ if __name__ == "__main__":
     if "orphans" in what:
         orphans(dry)
     if "disk" in what:
-        disk(dry)
+        disk(dry,state=Path(A)/'baloot-state')

@@ -53,6 +53,25 @@ class Disk(Base):
         p = self.run_dir("prep3.eeee", OLD)
         self.assertEqual(reap.disk(False, ps=[(1, "/", ["bash", f"{p}/task.md"], "", 0)], runs=self.runs, repo=f"{self.d}/none")[0], [])
 
+    def test_unreadable_same_namespace_process_defers_and_persists_threshold(self):
+        state=os.path.join(self.d,'state');os.mkdir(state)
+        with patch.object(reap,'proven_foreign_unreachable',return_value=False),patch.object(reap,'say') as say:
+            for tick in (1,2,3):
+                reap.disk(True,now=tick,runs=self.runs,repo=f'{self.d}/none',
+                          ps=[(123,None,[],'',0)],state=state)
+        row=__import__('json').loads(open(os.path.join(state,'reaper-defer.json')).read())
+        self.assertEqual(row['total'],3);self.assertEqual(row['consecutive'],3)
+        self.assertEqual(row['threshold_alert']['count'],3)
+        self.assertIn('ALERT repeated global cleanup defer threshold reached',say.call_args.args[0])
+
+    def test_proven_foreign_namespace_is_skipped_but_unknown_local_is_held(self):
+        process=[(123,None,[],'',0)]
+        with patch.object(reap,'proven_foreign_unreachable',return_value=True):
+            self.assertEqual(reap.used_paths(process,self.runs),set())
+        with patch.object(reap,'proven_foreign_unreachable',return_value=False):
+            with self.assertRaisesRegex(PermissionError,'reference inventory unreadable'):
+                reap.used_paths(process,self.runs)
+
     def test_dry_run_changes_nothing(self):
         p = self.run_dir("prep1.ffff", OLD)
         self.assertEqual(reap.disk(True, ps=[], runs=self.runs, repo=f"{self.d}/none")[0], [p])

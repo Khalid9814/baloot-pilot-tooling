@@ -3,6 +3,8 @@ import hashlib
 import json
 import re
 
+MAX_DIAGNOSTIC_LINES=40
+
 
 def stable(value):
     if isinstance(value,str):
@@ -39,14 +41,14 @@ def actionable(report):
                                                  for r in report.get('lock_recovery',[])))
 
 
-def semantic_identity(plan, report):
+def semantic_identity(plan, report, input_identity=None):
     blockers=[{k:r.get(k) for k in ('slice_id','reason_code','request','severity','details')}
               for r in report.get('ready_blockers',[])]
     requests=[dict(slice_id=r['slice_id'],request=r['request'],reason_code=r.get('reason_code'),source_artifact=r.get('source_artifact'),why=stable(r.get('why')))
               for r in report.get('packet_requests',[])]
     others={key:stable(report.get(key,[]))
             for key in ('checks_ready','waiting_for_owner')}
-    value=dict(plan=plan.get('_source_sha256'),result=report.get('result'),
+    value=dict(plan=plan.get('_source_sha256'),input_identity=input_identity,result=report.get('result'),
                ready_blockers=stable(blockers),packet_requests=requests,**others,
                actionable_skips=diagnostic_skips(report),
                lock_waits=stable(report.get('lock_waits',[])),lock_wait_total=report.get('lock_wait_total',0),
@@ -84,7 +86,11 @@ def diagnostic_lines(report):
             hard=key in ('completion_problems','lock_violations') or (
                 key in ('reason','reasons') and report.get('result') in ('ERROR','NOT_EXECUTABLE'))
             add(key+': '+json.dumps(stable(report[key]),ensure_ascii=False,sort_keys=True),hard,5)
-    return [row[3] for row in sorted(lines)]
+    ordered=[row[3] for row in sorted(lines)]
+    if len(ordered)>MAX_DIAGNOSTIC_LINES:
+        omitted=len(ordered)-MAX_DIAGNOSTIC_LINES+1
+        ordered=ordered[:MAX_DIAGNOSTIC_LINES-1]+[f'{omitted} additional diagnostic lines omitted; inspect the retained result artifact']
+    return ordered
 
 
 def severity(report):

@@ -43,8 +43,10 @@ class AuthorProducer(unittest.TestCase):
         self.api_patch.start(); self.addCleanup(self.api_patch.stop)
         self.env = patch.dict(os.environ, PILOT_EVIDENCE_TASKS=str(self.tasks))
         self.env.start(); self.addCleanup(self.env.stop)
-        self.patches = [patch.object(writer, 'api', self.api), patch.object(producer, 'pages', side_effect=lambda path:self.api(path)),
-                        patch.object(writer, 'pages', side_effect=lambda path:self.api(path))]
+        self.patches = [patch.object(writer, 'api', self.api),
+                        patch.object(writer,'pull_snapshot',side_effect=lambda pr:(copy.deepcopy(self.pr),'"fixture-etag"')),
+                        patch.object(producer, 'pages', side_effect=lambda path:self.api(path)),
+                        patch.object(writer, 'merge_pages', side_effect=lambda path:self.api(path))]
         for p in self.patches: p.start(); self.addCleanup(p.stop)
 
     def comment(self, cid, body, login='author'):
@@ -60,7 +62,7 @@ class AuthorProducer(unittest.TestCase):
         c = self.claude
         (self.state/'sup-reviewed').write_text(f'7 {self.pr["head"]["sha"]} patch {c["html_url"]} {c["id"]} {c["updated_at"]}\n')
 
-    def api(self, path, method='GET', value=None):
+    def api(self, path, method='GET', value=None,headers=None):
         self.assertEqual(method, 'GET', 'fixture forbids GitHub writes')
         if path == 'pulls/7': return copy.deepcopy(self.pr)
         if path.startswith('issues/7/comments'): return copy.deepcopy(self.comments)
@@ -104,6 +106,89 @@ class AuthorProducer(unittest.TestCase):
         value = self.produce()
         self.assertEqual(value['head'], 'c'*40)
         self.assertTrue((self.state/'merge-assessments'/('7-'+'c'*40+'.json')).exists())
+
+
+class MergeRecordDelivery(unittest.TestCase):
+    def setUp(self):
+        self.tmp=__import__('tempfile').TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.state=Path(self.tmp.name);self.value=dict(head=H,pr=7,status='ready')
+        self.comment=dict(id=91,body=json.dumps(self.value,sort_keys=True),
+            html_url='https://github.com/Khalid9814/baloot-platform/issues/7#issuecomment-91',
+            issue_url='https://api.github.com/repos/Khalid9814/baloot-platform/issues/7',
+            user=dict(login='writer'),updated_at=STAMP)
+        self.provider=type('Evidence',(),{'state':self.state,'published':lambda _self,ref:self.value})()
+
+    def test_get_retries_only_transient_statuses_with_bounded_attempts(self):
+        events=[writer.APIError(503,'temporarily unavailable'),writer.APIError(503,'temporarily unavailable'),
+                ({'ok':True},{'etag':'"v1"'})]
+        with patch.object(writer,'exchange',side_effect=events) as exchange,patch.object(writer.time,'sleep'):
+            self.assertEqual(writer.api('issues/7/comments'),{'ok':True})
+        self.assertEqual(exchange.call_count,3)
+        with patch.object(writer,'exchange',side_effect=writer.APIError(404,'missing')),\
+             patch.object(writer.time,'sleep') as sleep,self.assertRaises(writer.APIError):
+            writer.api('issues/7/comments')
+        sleep.assert_not_called()
+
+    def test_accepted_post_with_lost_response_reconciles_after_delayed_visibility(self):
+        posts=0;reads=0
+        def api(path,method='GET',value=None,headers=None):
+            nonlocal posts,reads
+            if method=='POST':posts+=1;raise writer.APIError(503,'response lost after server accepted POST')
+            reads+=1
+            return [self.comment] if reads>=3 else []
+        with patch.object(writer,'api',side_effect=api),patch.object(writer.time,'sleep'):
+            ref=writer.publish(7,self.value,[],self.provider)
+        self.assertEqual(posts,1);self.assertEqual(ref['comment_id'],91)
+        attempt=json.loads((self.state/'merge-record-attempts'/f'7-{H}.json').read_text())
+        self.assertEqual(attempt['phase'],'observed')
+
+    def test_uncertain_post_is_never_replayed_and_later_visibility_reconciles(self):
+        posts=0;reads=0
+        def api(path,method='GET',value=None,headers=None):
+            nonlocal posts,reads
+            if method=='POST':posts+=1;raise writer.APIError(503,'accepted response unavailable')
+            reads+=1
+            return [self.comment] if reads>=4 else []
+        with patch.object(writer,'api',side_effect=api),patch.object(writer.time,'sleep'),\
+             self.assertRaisesRegex(ValueError,'outcome uncertain'):
+            writer.publish(7,self.value,[],self.provider)
+        with patch.object(writer,'api',side_effect=api),patch.object(writer.time,'sleep'):
+            writer.publish(7,self.value,[],self.provider)
+        self.assertEqual(posts,1)
+
+    def test_permanent_post_rejection_is_durable_and_not_retried(self):
+        posts=0
+        def api(path,method='GET',value=None,headers=None):
+            nonlocal posts
+            if method=='POST':posts+=1;raise writer.APIError(422,'validation failed')
+            return []
+        with patch.object(writer,'api',side_effect=api),self.assertRaises(writer.APIError):
+            writer.publish(7,self.value,[],self.provider)
+        with patch.object(writer,'api',side_effect=api),\
+             self.assertRaisesRegex(ValueError,'definitively rejected'):
+            writer.publish(7,self.value,[],self.provider)
+        self.assertEqual(posts,1)
+
+    def test_pr_body_etag_race_refetches_and_preserves_concurrent_body(self):
+        snapshots=[(dict(head=dict(sha=H),state='open',body='original'),'"v1"'),
+                   (dict(head=dict(sha=H),state='open',body='original\nowner update'),'"v2"')]
+        sent=[]
+        def api(path,method='GET',value=None,headers=None):
+            if method=='PATCH':
+                sent.append((value['body'],headers['If-Match']))
+                if len(sent)==1:raise writer.APIError(412,'body changed')
+                return {}
+            return dict(head=dict(sha=H),state='open',body=sent[-1][0])
+        with patch.object(writer,'pull_snapshot',side_effect=snapshots),patch.object(writer,'api',side_effect=api):
+            writer.publish_body(7,H,'MERGE_RECORD: https://example.test 123',self.state)
+        self.assertEqual([row[1] for row in sent],['"v1"','"v2"'])
+        self.assertIn('owner update',sent[1][0])
+
+    def test_head_change_blocks_body_patch(self):
+        with patch.object(writer,'pull_snapshot',return_value=(dict(head=dict(sha='c'*40),state='open',body=''),'"v1"')),\
+             patch.object(writer,'api') as api,self.assertRaisesRegex(ValueError,'head changed'):
+            writer.publish_body(7,H,'MERGE_RECORD: ref sha',self.state)
+        api.assert_not_called()
 
     def test_claude_fail_or_blocking_findings_refuses(self):
         original = self.claude['body']

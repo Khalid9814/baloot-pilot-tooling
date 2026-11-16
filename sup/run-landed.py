@@ -13,7 +13,7 @@ launcher=Path(__file__).resolve(strict=True)
 if Path(os.path.abspath(__file__))!=launcher:
     os.execv(sys.executable,[sys.executable,'-B',str(launcher),*sys.argv[1:]])
 sys.path[0]=str(launcher.parent)
-from landing import ENTRIES, RUNTIME_FILES, RUNTIME_DIRS, COMPANION_OUTPUT_DIRS, COMPANION_RUNTIME, pilot_runtime_member, verify_active
+from landing import RUNTIME_FILES, RUNTIME_DIRS, COMPANION_OUTPUT_DIRS, COMPANION_RUNTIME, pilot_runtime_member, verify_active
 
 
 def main():
@@ -115,7 +115,8 @@ def main():
                 if pilot_runtime_member(Path('autoreview')/rel):continue
                 target=review/rel;target.parent.mkdir(parents=True,exist_ok=True);target.touch(exist_ok=True)
                 args+=['--ro-bind',str(source),mountpilot+'/autoreview/'+str(rel)]
-        args+=['--setenv','AP3_DEPLOYMENT',host,'--setenv','AP3_LANDED_GENERATION',gen.name,
+        args+=['--setenv','AP3_DEPLOYMENT',host,'--setenv','AP3_LIVE',pilot,
+               '--setenv','AP3_LANDED_GENERATION',gen.name,
                '--setenv','AP3_TOOLING',str(a.tooling),
                '--setenv','BALOOT_STATE',str(runtime/'baloot-state'),
                '--setenv','BALOOT_LOG',str(runtime/'baloot-log.txt'),

@@ -12,7 +12,10 @@ def summaries(results):
         row={key:result[key] for key in ('slice_id','status','directory','signature','reused') if key in result}
         if result.get('reason'):
             reason=str(result['reason'])
-            row.update(reason=reason[:500],reason_sha256=hashlib.sha256(reason.encode()).hexdigest())
+            stable=stable_reason(reason)
+            sid=result.get('slice_id','scheduler')
+            path='agreement-producer-errors/'+hashlib.sha256(str(sid).encode()).hexdigest()+'.json'
+            row.update(reason=stable[:500],reason_sha256=hashlib.sha256(stable.encode()).hexdigest(),details_path=path)
         rows.append(row)
     return rows
 
@@ -45,11 +48,15 @@ def _publish_results(state, results, write):
         sid=row.get('slice_id','scheduler')
         if row['status']=='agreed':failures.pop(sid,None)
         else:
-            row['diagnostic_reason']=str(original.get('reason',''))
+            full_reason=str(original.get('reason',''))
+            row['diagnostic_ref']=retain_diagnostic(state,sid,full_reason,write,
+                error_type=original.get('error_type','ProducerFailure'))
+            row['diagnostic_reason_sha256']=row['diagnostic_ref']['reason_sha256']
             failures[sid]=row
     if failures:
         semantic={sid:dict(status=row['status'],signature=row.get('signature'),
-            reason=stable_reason(row.get('diagnostic_reason',row.get('reason',''))))
+            reason_sha256=row.get('diagnostic_reason_sha256') or
+                hashlib.sha256(stable_reason(row.get('diagnostic_reason',row.get('reason',''))).encode()).hexdigest())
             for sid,row in sorted(failures.items())}
         identity=hashlib.sha256(json.dumps(semantic,sort_keys=True).encode()).hexdigest()
         summary='; '.join(sid+': '+row['status'] for sid,row in sorted(failures.items()))
@@ -64,12 +71,25 @@ def stable_reason(reason):
     return re.sub(r"/round-[0-9a-f]{32}(?=/|\s|$|['\"])", '/<retained-round>', reason)
 
 
-def diagnostic(state, sid, error, write, prefix='AGREEMENT WARN'):
+def retain_diagnostic(state,sid,reason,write,*,error_type='ProducerFailure'):
     directory=Path(state)/'agreement-producer-errors';directory.mkdir(parents=True,exist_ok=True)
     path=directory/(hashlib.sha256(str(sid).encode()).hexdigest()+'.json')
-    reason=str(error)
-    write(path,dict(slice_id=sid,error_type=type(error).__name__,reason=reason))
-    return prefix+': '+reason[:500]+'; details: '+str(path)
+    reason=str(reason)
+    saved=None
+    if path.is_file() and not path.is_symlink():
+        try:saved=json.loads(path.read_bytes())
+        except (OSError,ValueError,TypeError):saved=None
+    if not isinstance(saved,dict) or saved.get('slice_id')!=sid or saved.get('reason')!=reason:
+        write(path,dict(slice_id=sid,error_type=error_type,reason=reason))
+    raw=path.read_bytes()
+    return dict(path=path.relative_to(Path(state)).as_posix(),sha256=hashlib.sha256(raw).hexdigest(),
+                reason_sha256=hashlib.sha256(stable_reason(reason).encode()).hexdigest())
+
+
+def diagnostic(state, sid, error, write, prefix='AGREEMENT WARN'):
+    reference=retain_diagnostic(state,sid,str(error),write,error_type=type(error).__name__)
+    path=Path(state)/reference['path']
+    return prefix+': '+stable_reason(str(error))[:500]+'; details: '+str(path)
 
 
 def report_failure(state, sid, error, write):

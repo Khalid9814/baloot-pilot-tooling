@@ -1,7 +1,6 @@
 """Focused prep remedy regressions; all commands and state are isolated."""
 import argparse
 from contextlib import ExitStack
-import fcntl
 import json
 import os
 from pathlib import Path
@@ -16,11 +15,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import plan_remedy as R
 import plan_overlays
 import plan_owner
-import agreement_inputs
 import governor_snapshot
 
 ORIGINAL_LOAD_ALLOWED = R.load_allowed
-from agreement_producer_parts.remedy_pressure import recovery_capacity as ORIGINAL_RECOVERY_CAPACITY
 
 
 from sup.tests.support.remaining.remedy_generation import RemedyGenerationMethods
@@ -167,7 +164,29 @@ class BoundaryTests(unittest.TestCase):
                 rc = R.run_child([sys.executable, '-c', 'print("stub result"); raise SystemExit(2)'],
                                  dict(os.environ), fd, root, 'X', 5)
             self.assertEqual(rc, 2)
-            self.assertIn('[plan-remedy] X: stub result', (root/'baloot-log.txt').read_text())
+            log=(root/'baloot-log.txt').read_text()
+            self.assertIn('[plan-remedy] X: child diagnostic failure',log)
+            self.assertIn('preview: stub result',log)
+
+    def test_actual_child_log_is_bounded_and_full_output_is_digest_retained(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);state=root/'state';state.mkdir()
+            with R.reservation(state,'X') as fd:
+                rc=R.run_child([sys.executable,'-c',
+                    'import sys; [print("trace-"+str(i)) for i in range(5000)]; print("FATAL stable reason"); sys.exit(2)'],
+                    dict(os.environ),fd,root,'X',5,state=state)
+            self.assertEqual(rc,2)
+            operational=(root/'baloot-log.txt').read_text()
+            self.assertLess(len(operational),10000)
+            self.assertIn('FATAL stable reason',operational)
+            import re
+            match=re.search(r'details=(plan-remedy-child-output/[0-9a-f]{64}\.log)',operational)
+            self.assertIsNotNone(match)
+            retained=state/match.group(1)
+            raw=retained.read_bytes()
+            self.assertIn(b'trace-4999\nFATAL stable reason\n',raw)
+            import hashlib
+            self.assertEqual(hashlib.sha256(raw).hexdigest(),retained.stem)
 
     def test_prep_hook_uses_private_report_after_roadmap_unlock(self):
         prep = read_prep((Path(__file__).resolve().parents[2]/'prep.sh'))

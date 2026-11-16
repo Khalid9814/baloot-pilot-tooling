@@ -158,16 +158,28 @@ class RuntimeMethods:
         self.assertEqual((assembled/'autoreview/cloud/pool').read_text(),'policy')
 
     def test_landed_stack_writer_proposes_policy_update_in_runtime(self):
-        state=self.root/'state'
-        child=self._test_api.subprocess.run(['bash',str(self._test_api.SUP/'add-stack.sh'),'12,13','TASK-A,TASK-B','reviewed-url'],
-            env=dict(self._test_api.os.environ,AP3_LANDED_GENERATION='fixture',BALOOT_STATE=str(state)),
-            capture_output=True,text=True,timeout=10)
-        self.assertEqual(child.returncode,0,child.stderr)
-        self.assertEqual(self._test_api.json.loads((state/'stack-proposals/12-13.json').read_text()),
-                         dict(prs=[12,13],tasks=['TASK-A','TASK-B'],decision='reviewed-url'))
-        tracker=(self._test_api.SUP.parent/'tracker-merge.sh').read_text()
-        self.assertIn('T=$D/baloot-state/tracker/merge-$pr.tsv',tracker)
-        self.assertNotIn('$D/runs/i1476',tracker)
+        from systemd_landing_smoke import prepare_fixture
+        _,live,_=prepare_fixture(self)
+        actual_stage=self.root/'actual-stage'
+        self._test_api.shutil.copytree(self.stage,actual_stage)
+        source=self._test_api.SUP.parent/'tracker-merge.sh';source_before=source.read_bytes()
+        installed=actual_stage/'baloot-autopilot3/tracker-merge.sh'
+        self._test_api.shutil.copy2(source,installed)
+        self._test_api.shutil.copy2(self._test_api.SUP/'landed_entry.py',
+                                    actual_stage/'baloot-autopilot3/sup/landed_entry.py')
+        self._test_api.land.activate(actual_stage,self._test_api.receipt(actual_stage),self.deployment,
+            self.tree,self.base,self.base,sync_queue=self.sync)
+        child=self._test_api.subprocess.run([self._test_api.sys.executable,'-B',str(live/'sup/run-landed.py'),
+            '--deployment',str(self.deployment),'--tooling',str(self.tree/'.git'),
+            '--live',str(live),'tracker-merge.sh','9876'],capture_output=True,text=True,timeout=30)
+        self.assertEqual(child.returncode,0,child.stdout+child.stderr)
+        runtime=self.deployment/'runtime'
+        self.assertIn('historical i1476 tracker evidence collector is not bundled',
+                      (runtime/'tracker.log').read_text())
+        self.assertTrue((runtime/'baloot-state/tracker').is_dir())
+        self.assertTrue((runtime/'.tracker.lock').is_file())
+        self.assertEqual(source.read_bytes(),source_before)
+        self.assertEqual(installed.read_bytes(),source_before)
 
     def test_watchdog_manager_jobs_reenter_launcher_and_keep_budgets(self):
         # Execute the actual scheduler function. The captured command is the

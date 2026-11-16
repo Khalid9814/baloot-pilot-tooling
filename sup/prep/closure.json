@@ -27,7 +27,7 @@
     "sup/prep/select-work.sh": "cdcf217a40cb6d68abf3d39827e9eb92f22f925a9b54cc81bbf4866719834a95",
     "sup/prep/clone.sh": "1c3a853a663f9bbcf5d410fe36e05cf79f7dab9fccc6b71cfa9ee9758104328d",
     "sup/prep/setup.sh": "2423d99dcf5504409d314c287e9956475965858e6d50ffc64c9bbbbaf6acefa0",
-    "sup/prep/initial-publication.sh": "0c8e7c74e9b5e6da267767e0f48aaea79ba7a87e2e1b97aabfeb715cb665fdd5",
+    "sup/prep/initial-publication.sh": "084c73c55e8d391953bdcb08ebb668930064468804e8b9e59636e31b311f3f9d",
     "sup/prep/recover-publication.sh": "6e47e9c3898db221fc85de9d91b1df193a23335adb89287f156ee32eb2380a03",
     "sup/prep/repair-existing.sh": "3667be2805763ecf912bd3be24756ae4d2dd3576c2fd1c80be02c756ad12ccd8",
     "sup/prep/adopt-existing.sh": "81d5eeace2607c9ce9abfd9be267cdaeb209ebe065f8d3c85c346dd9613b15d4",

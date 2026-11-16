@@ -67,10 +67,27 @@ initial_pr_disposition() { # Own post-create disposition and any actual repair w
     else mark_prepared "$pr" || rc=$?; fi
     # Metadata/review alone has no attempt. Complete under this exact lease.
     repair_round_complete || rc=1
+    # Initial publication recorded this local working projection before the
+    # PR claim existed. Retire only that unclaimed exact Task-owner image
+    # before release; cleanup failure keeps the claim for reconciliation.
+    if [ "${BALOOT_HOST:-khalidWorks}" = khalidWorks ]; then
+      task_lease projection-working-cleanup "$pr" "$$" "" >/dev/null || rc=1
+    fi
     # This bounded handoff propagates uncertain release instead of masking it.
     if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
       $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release '$pr' sknana '$$' '$CLAIM_GENERATION'" || rc=1
-    else bash "$D/sup/claim.sh" release "$pr" khalidWorks $$ "$CLAIM_GENERATION" || rc=1; fi
+    else
+      # The release census sees every process cwd. Keep its short-lived Bash
+      # wrapper outside this admitted run; its command path is the independently
+      # pinned Task code origin, and this Task controller remains GO-authenticated.
+      local release_root run_root
+      release_root=$(cd "$(task_code_root)" && pwd -P) || rc=1
+      run_root=$(cd "$W" && pwd -P) || rc=1
+      if [ "$rc" = 0 ] && [[ "$release_root/" == "$run_root/"* ]]; then rc=1; fi
+      if [ "$rc" = 0 ]; then
+        ( cd "$S" && bash "$release_root/sup/claim.sh" release "$pr" khalidWorks "$$" "$CLAIM_GENERATION" ) || rc=1
+      fi
+    fi
   else rc=$?; fi
   for ((i=0; i<${#context_names[@]}; i++)); do
     name=${context_names[i]}

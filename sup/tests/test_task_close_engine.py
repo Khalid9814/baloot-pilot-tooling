@@ -145,6 +145,15 @@ class TerminalEngine(unittest.TestCase):
         self.assertEqual(sum(row[:2]==['pr','create'] for row in transcript),1)
         self.assertFalse(out['results'][0]['completion']['done'])
 
+    def test_priority_task_uses_exact_retained_creation_when_no_plan_agreement_exists(self):
+        f=self.fixture(unbound=True);created=f.create_unbound()
+        self.assertEqual(created['number'],7)
+        (f.state/'plan-pr-agreements/7.json').unlink()
+        out=f.close()
+        self.assertEqual((out['status'],out['terminal']),('closed','closed'))
+        self.assertEqual(f.read('task-leases/S1.json')['terminal'],'closed')
+        self.assertFalse(out['completion']['done'])
+
     def test_unbound_uncertain_create_is_reported_and_sweep_continues(self):
         f=self.fixture(unbound=True);f.second()
         f.put('pr-creations/S1-'+f.lease['generation']+'.json',

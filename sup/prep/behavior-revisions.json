@@ -3,7 +3,7 @@
   "base_certificate_sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3",
   "base_wiring_sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8",
   "entry_sha256": "605bb4b136afc8b963fddd8f45166506ec5a452340f17ffd3c1c1f228f6711e3",
-  "closure_sha256": "564e35e9c507f3b95a0fa271a8cb26b5c8ea3a9c85c53ad5d49b63abbde9bfc1",
+  "closure_sha256": "6244b7adda902284cd2888233c4cf803c5766083498464c44ad923fdfbb5c5a6",
   "behavior_revisions": [
     {
       "path": "sup/prep/author-selfcheck.sh",
@@ -164,15 +164,16 @@
       "path": "sup/prep/initial-publication.sh",
       "historical_path": "sup/prep/history/initial-publication.sh.before",
       "historical_sha256": "ef5130e017ac6faab47a98f4904ca11ce11789f5155edde75c5c42027b342a9d",
-      "current_sha256": "0c8e7c74e9b5e6da267767e0f48aaea79ba7a87e2e1b97aabfeb715cb665fdd5",
-      "reason": "PR83 hosted failure correction: the actual initial repair context survives EXIT before exact completion and lease release, normal returns restore caller state, and the imported counter proof library is packaged without a new runtime CLI. PR83 P2 4579975836: initial pushes bind the tracked published head and exact result head; post-create writers use central reservation, immutable guidance, completion and exact EXIT cleanup before lease release, while strict metadata binding and published-head BLOCK handoff remain distinct. PR83 P2 4579833189: initial PR disposition reacquires its exact negotiated claim after bootstrap release, scopes metadata publication to that lease, and propagates checkpoint and required-label failures without charging a writer round. PR83 P2 4579169250: ordinary branch recovery resumes only its retained successful create receipt before accounting readiness, with no additional POST or budget reset. Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. A1-14: exact agreement provenance before create/recovery and binding before custody release. A6-21 additionally wires exact Task publication effects.",
+      "current_sha256": "084c73c55e8d391953bdcb08ebb668930064468804e8b9e59636e31b311f3f9d",
+      "reason": "PR83 hosted failure correction: the actual initial repair context survives EXIT before exact completion and lease release, normal returns restore caller state, and the imported counter proof library is packaged without a new runtime CLI. PR83 P2 4579975836: initial pushes bind the tracked published head and exact result head; post-create writers use central reservation, immutable guidance, completion and exact EXIT cleanup before lease release, while strict metadata binding and published-head BLOCK handoff remain distinct. PR83 P2 4579833189: initial PR disposition reacquires its exact negotiated claim after bootstrap release, scopes metadata publication to that lease, and propagates checkpoint and required-label failures without charging a writer round. PR83 P2 4579169250: ordinary branch recovery resumes only its retained successful create receipt before accounting readiness, with no additional POST or budget reset. Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. A1-14: exact agreement provenance before create/recovery and binding before custody release. A6-21 additionally wires exact Task publication effects. Codex P1 repair: clean the exact unclaimed initial working projection before release and run the trusted release wrapper outside the admitted run; preserve the sealed source-origin boundary.",
       "prior_current_sha256": [
         "e433601d7419c25fb3f1626d6ce02c4d1f44e239ebc9e8fb140053cd3df89d92",
         "499a3a5554f18efd034982a01b22ef0de1966e47f7ba40a2b3343710fd7dafec",
         "48463f1ceeed48257d7b8e311c479b52d77e2f77006d105a241cd704b97d3d70",
         "50e37f7c2106d0521d2a3bbec27c622da3c9dbf6be405a1ea8ed7ec3b8b844ff",
         "9213f272a518fc2d2dd0e7938f373b83da588f92415f05c6d1ee0c9c9eaf65a0",
-        "909d7412f5387239ccdc5b7f94cd3e918124384c8a67e10e9161b109934e1483"
+        "909d7412f5387239ccdc5b7f94cd3e918124384c8a67e10e9161b109934e1483",
+        "0c8e7c74e9b5e6da267767e0f48aaea79ba7a87e2e1b97aabfeb715cb665fdd5"
       ]
     },
     {
@@ -249,8 +250,8 @@
       ]
     }
   ],
-  "current_wiring_sha256": "a1923dbf61d5ea9520f9b22eaf78a92d663ca9b666cfaa938001feb4a1b6fd8f",
-  "wiring_delta_sha256": "991658e48822e067e48197d621ca08dd32355f4932b78c077818bcdbf020e58b",
+  "current_wiring_sha256": "e1b11b600660149dd16ac1c55f140e898b845b5ce9bd4717132472bc07db9d62",
+  "wiring_delta_sha256": "21c72715eddd64fecf91babfb87b0171944890ec9eacbbfeb381e64d7e447612",
   "prior_entry_sha256": [
     "f5a626eb52147f7fd9931770fd57dcfb3ede0c3aaf7f8b0f391fddc080a83bc3",
     "7bb8bf2615f7bce7a162b10df70569d9da2f8e41f1d8e088b5e7b24cf07bb269",
@@ -270,20 +271,21 @@
     "1bc19e01cf0b398b8f85681fab7a5e8f1dfe232ddad896b682a0bb93256e71ff",
     "63b5ebef8d95eb75dff81a81f341e1cda255113a9f54ed7a19ef0c7d007f778d",
     "78e89419ea26c4629d98889cc1304f44df778d348ba9eeed04b2f446ed6bbe55",
-    "789b9d757a879b0fcf1a99f64a0e04404f28a25fbc53cf69dd9ebada148fc358"
+    "789b9d757a879b0fcf1a99f64a0e04404f28a25fbc53cf69dd9ebada148fc358",
+    "564e35e9c507f3b95a0fa271a8cb26b5c8ea3a9c85c53ad5d49b63abbde9bfc1"
   ],
   "wiring_delta_parts": [
     {
       "path": "sup/prep/behavior-wiring.diff",
-      "sha256": "03d2ec56a6e954685d7c65ab211e31b4c2d9a88f4d3056e1dad9aca8bf3cf81e"
+      "sha256": "a527ed9f59a0b32f81ae717ca7eda654ab07b6bd0d0e26879778f6e5563d838c"
     },
     {
       "path": "sup/prep/behavior-wiring-02.diff",
-      "sha256": "023740c7381103bb0f67d9b997ed3bb3bc709dc289f3919b37b32f75bf5dc252"
+      "sha256": "bc68a29536a03a307318f2f831cf5c65374dfe19f44dcf9e3b180b49b74285fc"
     },
     {
       "path": "sup/prep/behavior-wiring-03.diff",
-      "sha256": "6d56fb11d018d8c7ac6e662738e194120b379fa204b8c5559652523ec2846085"
+      "sha256": "766355a3fd83ffbb72751a8fc94a23d021cbfd6195922f96ac27d608e09adc8e"
     }
   ],
   "introduced_modules": [

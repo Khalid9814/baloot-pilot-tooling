@@ -83,7 +83,8 @@ def guarded(directory,source,repo,binding):
                kwargs==expected)
         if not valid:
             log(directory,dict(kind='refused-process'));raise ValueError('unsupported bounded Scope Git transport')
-        private=[argv[0],str(source/'pilot_git.py'),*argv[2:]]
+        private=[argv[0],str(source/'health_parts/merge_probe_scope_process.py'),
+                 str(os.getpid()),str(source/'pilot_git.py'),*argv[2:]]
         log(directory,dict(kind='scope-git-read',argv_sha256=digest(encoded(list(argv)))))
         return original(private,**expected,env=environment(directory,os.environ),cwd=directory)
     scope_transport=SimpleNamespace(Popen=scope_process,PIPE=subprocess.PIPE,DEVNULL=subprocess.DEVNULL,

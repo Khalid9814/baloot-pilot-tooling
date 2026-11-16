@@ -273,11 +273,24 @@ No sysctl, AppArmor, setuid or sandbox flag changes are made. Provisioning now
 requires two nested real wrappers to pass before publishing its environment.
 
 Selftest streams the enforcement suite into both its retained file and the CI
-log. The workflow bounds selftest to 35 minutes (timeout is failure), leaving
-time for the mandatory E2E and evidence upload within the 45-minute job limit.
-The prior 30-minute cap interrupted the expanded suite while tests were still
-progressing. The whole-job cap and all per-test, writer and isolation limits
-remain unchanged; every required test and assertion must still pass.
+log. The workflow bounds selftest to 45 minutes (timeout is failure), leaving
+time for mandatory E2E and evidence upload within the 55-minute job limit.
+These are stop limits, not scheduled durations or permission to retry failures.
+The qualified 3,741-test baseline in run 43775255165 took 1,875.353 seconds.
+Run 43794157536 hit the former 35-minute cap after starting 3,312 of the
+candidate's estimated 3,817 tests. At the same last baseline method, the
+qualified baseline still had about 640 seconds remaining; its earlier prefix
+cost about 1,235 seconds, comparable to the candidate's prefix after excluding
+the new methods' approximately 852 seconds of emitted-header gaps. Header gaps
+include setup and buffering and are not exact benchmarks. The 35-minute cap
+could therefore not cover the full suite even after removing several minutes
+of duplicate fixture work. The candidate now shares genuine historical fixture
+evidence while retaining fresh Tasks, all current full Completion checks and
+every negative case, and uses the existing broker through a smaller client.
+The bounded headroom avoids paying for another predictably incomplete full
+run. Draft/manual-review/Ready-review gates still permit only one full release
+per final candidate, without automatic reruns. Every per-test, writer and
+isolation limit is unchanged; every required test and assertion must pass.
 
 Python is pinned to 3.12.16 with setup-python under
 `/usr/local/lib/pilot-python`, an existing production read-only system bind.

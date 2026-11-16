@@ -330,6 +330,7 @@ def evaluate(_module_context, /, plan, records, env, max_reasons, agreement_repo
                 if env.reserve and not agreement_report:
                     paths = env.locks.acquire(sid, lf)
                     env.acquired = [(path, sid, env.locks.now) for path in paths]
+                    env.acquired_rows={str(path):_module_context['json'].loads(path.read_bytes()) for path in paths}
                 elif any(row['path'] in lf for _, row in env.locks.records()):
                     holders.append('lock held; actual admission must recover/release it before reservation')
             except _module_context['LockRefused'] as error:

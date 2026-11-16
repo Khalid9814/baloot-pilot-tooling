@@ -58,7 +58,7 @@ author_selfcheck() { # one repair opportunity per run, at every publication/revi
     if [ "$rc" = 2 ]; then
       log "SELFCHECK infrastructure recovery; no writer or repair allowance consumed"
       if [ -n "$pr" ]; then
-        gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing > /dev/null
+        task_pr_publish "$pr" gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing > /dev/null
       fi
       return 2
     fi
@@ -90,7 +90,7 @@ author_selfcheck() { # one repair opportunity per run, at every publication/revi
   log "SELFCHECK seconds=$((SECONDS - t0)) result=fail"
   if [ -n "$pr" ]; then
     { echo "# Author self-check needs-fix PR #$pr"; cat "$W/selfcheck.log"; } > "$S/repair-notes-$pr.md"
-    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null
+    task_pr_publish "$pr" gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null
   else
     cp "$W/selfcheck.log" "$S/selfcheck-needs-fix-${SLOT:-new}.md"
     # Preserve the initial task and its patch, since no PR exists to carry needs-fix yet.

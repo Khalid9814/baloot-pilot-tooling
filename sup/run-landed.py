@@ -54,6 +54,10 @@ def main():
         args+=['--ro-bind' if hardened else '--bind',str(a.deployment),host,
               '--tmpfs',str(a.deployment),
               '--ro-bind',str(gen),str(a.deployment/'current'),
+              # Metadata-only source anchor: selected by the actual verifier
+              # above and never by publisher environment or a caller profile.
+              '--ro-bind',str(a.deployment/'receipts'/(gen.name+'.json')),
+              str(a.deployment/'.task-source-receipt.json'),
               '--bind',str(runtime),str(runtime)]
         pilot=str(a.live)
         mountpilot=str(a.deployment/'current/baloot-autopilot3')

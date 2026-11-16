@@ -95,7 +95,7 @@ class AdmissionMethods:
         self._scenario_api.PN.publish_admission(self.work,chosen['slice'],self.penv)
         self._scenario_api.require((self.work/'task-packet.md').read_bytes()==self.packet.read_bytes(),'packet changed in handoff')
         self._scenario_api.require((self.work/'chosen-item.txt').read_text().splitlines()[0]=='S1','wrong chosen identity')
-        self.lease=self._scenario_api.task_custody.reserve(self.state,self.packet.read_text(),'khalidWorks',self._scenario_api.os.getpid())
+        self.lease=self._scenario_api.task_custody.reserve_task(self.state,self.packet.read_text(),'khalidWorks',self._scenario_api.os.getpid())
         self.artifact(self.work/'task-packet.md',self.work/'chosen-item.txt',self.state/'task-leases/S1.json',self.state/'plan-admissions.jsonl')
 
     def sync(self):

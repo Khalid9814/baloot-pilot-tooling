@@ -30,7 +30,9 @@ def write_handoff(_module_context, /, directory, admitted, env):
     evidence_bodies = handoff_evidence(data.decode('utf-8'))
     from plan_next_parts.pr_binding import admission, encode
     receipt = encode(admission(admitted, data))
-    bodies = [('plan-admission.json', receipt), *evidence_bodies, ('task-packet.md', data), ('chosen-item.txt', f'{sid}\n{title}\n'.encode('utf-8'))]
+    from task_close.admission import captured
+    lock_receipt=captured(env,admitted,data)
+    bodies = [('plan-locks.json',_module_context['json'].dumps(lock_receipt).encode()), ('plan-admission.json', receipt), *evidence_bodies, ('task-packet.md', data), ('chosen-item.txt', f'{sid}\n{title}\n'.encode('utf-8'))]
     with env.publication():
         originals = {name: (directory/name).read_bytes() if (directory/name).exists() else None for name, _ in bodies}
         changed = []
@@ -54,7 +56,6 @@ def write_handoff(_module_context, /, directory, admitted, env):
 def release_attempt(_module_context, /, env):
     if env is None or not env.acquired or env.locks is None:
         return
-    from plan_locks import utc
     with env.locks.transaction():
         for path, sid, acquired in env.acquired:
             if not path.exists() or path.is_symlink(): continue
@@ -62,7 +63,7 @@ def release_attempt(_module_context, /, env):
             if not isinstance(row, dict):
                 raise ValueError('attempt lock replaced by an unreadable record: '+str(path))
             # Never release an older or subsequently bound/replaced holder.
-            if row.get('slice_id') == sid and row.get('acquired') == utc(acquired) and row.get('pr') is None:
+            if row==getattr(env,'acquired_rows',{}).get(str(path)) and row.get('pr') is None:
                 path.unlink()
     env.acquired = []
 
@@ -70,12 +71,16 @@ def release_attempt(_module_context, /, env):
 def publish_admission(_module_context, /, directory, admitted, env):
     directory = _module_context['Path'](directory) if directory else None
     from agreement_sources import packet_evidence
-    names = ('task-packet.md', 'chosen-item.txt', 'plan-admission.json',
+    names = ('task-packet.md', 'chosen-item.txt', 'plan-admission.json','plan-locks.json',
              *(_module_context['Path'](row['path']).name for row in packet_evidence(_module_context['Path'](admitted['packet']).read_text())))
     originals = {name: (directory/name).read_bytes() if (directory/name).exists() else None for name in names} if directory else {}
     from plan_next_parts.pr_binding import admission, encode, receipt_path, atomic
     receipt = encode(admission(admitted, _module_context['Path'](admitted['packet']).read_bytes()))
     target = receipt_path(env.state, admitted['slice_id'])
+    from task_close import admission as task_admission
+    lock_receipt=task_admission.captured(env,admitted,_module_context['Path'](admitted['packet']).read_bytes())
+    lock_path=task_admission.path(env.state,lock_receipt)
+    previous_locks=lock_path.read_bytes() if lock_path.exists() else None
     try:
         if directory:
             _module_context['write_handoff'](directory, admitted, env)
@@ -88,6 +93,7 @@ def publish_admission(_module_context, /, directory, admitted, env):
             previous_receipt = target.read_bytes() if target.exists() else None
             atomic(target, receipt)
             try:
+                task_admission.install(env.state,lock_receipt)
                 with (env.state/'plan-admissions.jsonl').open('a') as log:
                     _module_context['fcntl'].flock(log, _module_context['fcntl'].LOCK_EX)
                     offset = log.tell()
@@ -98,6 +104,8 @@ def publish_admission(_module_context, /, directory, admitted, env):
                         log.seek(offset); log.truncate(); log.flush()
                         raise
             except BaseException:
+                if previous_locks is None:lock_path.unlink(missing_ok=True)
+                else:atomic(lock_path,previous_locks)
                 # Restore authority before the publication mutex is released.
                 if previous_receipt is None: target.unlink(missing_ok=True)
                 else: atomic(target, previous_receipt)

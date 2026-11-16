@@ -147,6 +147,10 @@ def publisher(state,task):
     from .creation_transport import created
     intentpath=state/'pr-creations'/(task['task_code']+'-'+task['generation']+'.json')
     if intentpath.parent.is_symlink():raise ValueError('symlink creation custody directory')
+    from task_close.records import current
+    current(state,task['task_code'],task['generation'])
+    from task_close.publishers import drain_unbound
+    drain_unbound(state,task)
     intent=records.load(intentpath);request_sha=None
     if intent is not None:
         records.validate(intent,records.request(intent['request']))
@@ -198,6 +202,8 @@ def settle(state, sid):
     """Caller holds claim mutex. Finish only exact retained old→target bytes."""
     state=Path(state);path=state/'task-leases'/(sid+'.json');task=records.load(path)
     if not isinstance(task,dict):raise ValueError('current Task lease unavailable')
+    from task_close.records import current
+    current(state,sid,task['generation'])
     pending=task.get('creation_transfer')
     if pending is None:return task
     target={k:v for k,v in task.items() if k!='creation_transfer'}

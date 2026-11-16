@@ -17,7 +17,7 @@ fix_escalate() {
   if declare -F nochange_verdict_round > /dev/null; then nochange_verdict_round "$fixpr" "$br" scope; fi
   { echo "# Why PR #$fixpr needs the supervisor ($kind, $(date -u +%FT%TZ))"; printf '%s\n' "$detail"; cat "$S/evidence-$fixpr.md" 2>/dev/null; } > "$S/repair-notes-$fixpr.md.tmp"
   mv "$S/repair-notes-$fixpr.md.tmp" "$S/repair-notes-$fixpr.md"
-  gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+  task_pr_publish "$fixpr" gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
   grep -qE "^$fixpr nochange-owner( |$)" "$S/ESCALATE-$fixpr" 2>/dev/null || \
     echo "$fixpr decision-needed $S/repair-notes-$fixpr.md" > "$S/ESCALATE-$fixpr"
   mirror_esc "$fixpr"

@@ -75,7 +75,11 @@ def continuation_target(row,grant):
     if row.get('checkpoint'):target['grant_checkpoint']=row['checkpoint']
     return target
 def apply_locked(state,pr,op,**args):
-    state=Path(state);row=load(state,pr);was_stopped=row['stopped']
+    state=Path(state)
+    if op not in ('state','round-view'):
+        from task_close.publishers import pr_open
+        pr_open(state,pr)
+    row=load(state,pr);was_stopped=row['stopped']
     intent=state/f'.owner-consume-{pr}.json'
     durable=intent.exists()
     if intent.exists() or intent.is_symlink():
@@ -104,6 +108,8 @@ def apply_locked(state,pr,op,**args):
         if result.get('blocked'):raise ValueError(result['blocked'])
         return dict(row,round_receipt=result)
     if op=='check':
+        from task_close.publishers import pr_open
+        pr_open(state,pr)
         if lease is not None and 'rounds' in row:
             from repair_lifecycle.records import repair_protocol
             repair_protocol(state,pr,lease)

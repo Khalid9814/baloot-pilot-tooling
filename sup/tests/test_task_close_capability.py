@@ -1,0 +1,207 @@
+"""Actual claim capability admission; no terminal or Completion authority forged."""
+import copy
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+SUP = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SUP))
+from task_custody import reserve
+from task_close import capability, records
+from repair_lifecycle.records import lease_identity, read
+
+
+class TaskClaimCapability(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.state = self.root / 'state'
+        self.state.mkdir()
+        self.packet = 'TASK_CODE: CAP\n'
+        # New reserve must stamp this code-owned protocol itself. No fixture
+        # upgrade of an old/untyped Task and no fabricated boot/start values.
+        self.task = reserve(self.state, self.packet, 'khalidWorks', os.getpid())
+        self.assertEqual(self.task.get('effect_protocol'), capability.PROTOCOL)
+        with records.locked(self.state):
+            self.task.update(pr=7, phase='bound')
+            records.save(self.state / 'task-leases/CAP.json', self.task)
+
+    def claim(self, endpoint=capability.ENDPOINT, pr=7):
+        return subprocess.run(['bash', str(SUP / 'claim.sh'), endpoint, str(pr),
+                               'khalidWorks', str(os.getpid())],
+                              env=dict(os.environ, BALOOT_STATE=str(self.state)),
+                              capture_output=True, text=True, timeout=10)
+
+    def marker(self):
+        return self.state / 'claimlock-7' / capability.MARKER
+
+    def actual_claim(self):
+        generation = (self.state / 'claimlock-7/generation').read_text().strip()
+        return lease_identity(self.state, 7, dict(host='khalidWorks', pid=os.getpid(), generation=generation))
+
+    def inspected(self):
+        with records.locked(self.state):
+            return capability.enforce_no_legacy(self.state, self.task, 7)
+
+    def test_old_endpoints_refuse_task_owned_admission_without_creating_claim(self):
+        for endpoint in ('claim', 'claim-repair-v1'):
+            response = self.claim(endpoint)
+            self.assertNotEqual(response.returncode, 0, response.stdout)
+            self.assertIn('task-capability-upgrade-required', response.stderr)
+            self.assertFalse((self.state / 'claimlock-7').exists())
+            self.assertFalse((self.state / 'lastclaim-7').exists())
+
+    def test_new_endpoint_persists_exact_claim_and_current_task_capability(self):
+        response = self.claim()
+        self.assertEqual(response.returncode, 0, response.stderr)
+        value = json.loads(self.marker().read_bytes())
+        self.assertEqual(value, dict(schema='task-claim-capability/v1', protocol=capability.PROTOCOL,
+                                    task=dict(task_code='CAP', generation=self.task['generation'],
+                                              packet_sha256=hashlib.sha256(self.packet.encode()).hexdigest()),
+                                    claim=self.actual_claim()))
+        self.assertEqual(response.stdout.strip(), value['claim']['generation'])
+        self.assertTrue((self.state / 'claimlock-7/repair-protocol.json').is_file())
+        receipt = self.inspected()
+        self.assertEqual(receipt['receipts'][0]['kind'], 'exact-task-go-capable-claim')
+        self.assertEqual(receipt['receipts'][0]['claim']['identity']['pid'], os.getpid())
+
+    def test_new_endpoint_keeps_legacy_pr_repair_protocol_without_task_marker(self):
+        for endpoint, pr in (('claim', 8), ('claim-repair-v1', 9), (capability.ENDPOINT, 10)):
+            response = self.claim(endpoint, pr)
+            self.assertEqual(response.returncode, 0, response.stderr)
+            directory = self.state / f'claimlock-{pr}'
+            self.assertTrue((directory / 'identity.json').exists())
+            self.assertFalse((directory / capability.MARKER).exists())
+            self.assertEqual((directory / 'repair-protocol.json').exists(), endpoint != 'claim')
+
+    def test_untyped_legacy_task_is_not_upgraded_by_new_endpoint_or_empty_registry(self):
+        self.task.pop('effect_protocol')
+        records.save(self.state / 'task-leases/CAP.json', self.task)
+        response = self.claim()
+        self.assertNotEqual(response.returncode, 0)
+        self.assertIn('legacy-task-reconciliation-required', response.stderr)
+        with self.assertRaisesRegex(ValueError, 'legacy-task-reconciliation-required'):
+            self.inspected()
+        self.assertFalse(self.marker().exists())
+
+    def test_new_endpoint_refuses_terminal_phase_without_creating_capability(self):
+        self.task['phase'] = 'closing'
+        records.save(self.state / 'task-leases/CAP.json', self.task)
+        response = self.claim()
+        self.assertNotEqual(response.returncode, 0)
+        self.assertFalse((self.state / 'claimlock-7').exists())
+
+    def test_protocol83_repair_marker_does_not_establish_task_go_support(self):
+        response = self.claim()
+        self.assertEqual(response.returncode, 0, response.stderr)
+        self.marker().unlink()
+        self.assertTrue((self.state / 'claimlock-7/repair-protocol.json').exists())
+        with self.assertRaisesRegex(ValueError, 'task-legacy-claim-live-or-unknown'):
+            self.inspected()
+        self.assertTrue((self.state / 'claimlock-7/holder').exists())
+
+    def test_exact_capability_cannot_survive_claim_generation_replacement(self):
+        response = self.claim()
+        self.assertEqual(response.returncode, 0, response.stderr)
+        (self.state / 'claimlock-7/generation').write_text('f' * 32 + '\n')
+        with self.assertRaisesRegex(ValueError, 'task-claim-capability-conflict'):
+            self.inspected()
+        self.assertTrue(self.marker().exists())
+
+    def test_task_packet_and_holder_marker_tampering_is_retained_as_conflict(self):
+        response = self.claim()
+        self.assertEqual(response.returncode, 0, response.stderr)
+        original = json.loads(self.marker().read_bytes())
+        for field in ('task_generation', 'packet', 'host', 'boot', 'created', 'pid'):
+            value = copy.deepcopy(original)
+            if field == 'task_generation':
+                value['task']['generation'] = 'f' * 32
+            elif field == 'packet':
+                value['task']['packet_sha256'] = 'f' * 64
+            elif field == 'host':
+                value['claim']['host'] = 'sknana'
+            elif field == 'boot':
+                value['claim']['identity']['boot'] = 'foreign-boot'
+            elif field == 'created':
+                value['claim']['identity']['created'] += 1
+            else:
+                value['claim']['identity']['pid'] += 1
+            self.marker().write_text(json.dumps(value))
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'task-claim-capability-conflict'):
+                self.inspected()
+            self.assertEqual(json.loads(self.marker().read_bytes()), value)
+        self.marker().write_text(json.dumps(original))
+
+    def test_registered_working_projection_allows_idle_typed_creator_without_claim(self):
+        path = self.state / 'working-7'
+        path.write_text(str(os.getpid()) + '\n')
+        self.task['projections'] = [dict(path='working-7', sha256=hashlib.sha256(path.read_bytes()).hexdigest())]
+        records.save(self.state / 'task-leases/CAP.json', self.task)
+        receipt = self.inspected()
+        self.assertEqual(receipt['receipts'][0]['kind'], 'exact-task-go-capable-working')
+        self.assertEqual(receipt['receipts'][0]['identity']['pid'], os.getpid())
+        self.assertTrue(path.exists())
+
+    def test_unregistered_or_changed_working_projection_stays_held(self):
+        path = self.state / 'working-7'
+        path.write_text(str(os.getpid()) + '\n')
+        with self.assertRaisesRegex(ValueError, 'task-legacy-working-live-or-unknown'):
+            self.inspected()
+        self.task['projections'] = [dict(path='working-7', sha256=hashlib.sha256(path.read_bytes()).hexdigest())]
+        records.save(self.state / 'task-leases/CAP.json', self.task)
+        path.write_text(str(os.getpid()) + '  \n')
+        with self.assertRaisesRegex(ValueError, 'task-legacy-working-live-or-unknown'):
+            self.inspected()
+        self.assertTrue(path.exists())
+
+    def test_capable_claim_rejects_a_foreign_working_owner(self):
+        response = self.claim()
+        self.assertEqual(response.returncode, 0, response.stderr)
+        path = self.state / 'working-7'
+        path.write_text(str(os.getpid() + 1) + '\n')
+        with self.assertRaisesRegex(ValueError, 'task-legacy-working-live-or-unknown'):
+            self.inspected()
+        self.assertTrue(path.exists())
+
+    def test_legacy_coordinator_death_without_run_proof_remains_held(self):
+        response = self.claim()
+        self.assertEqual(response.returncode, 0, response.stderr)
+        self.marker().unlink()
+        # This negative case proves even a positive coordinator-death answer
+        # cannot waive the independent retained run/group custody requirement.
+        with patch('claim_identity.dead', return_value=True):
+            with self.assertRaisesRegex(ValueError, 'task-legacy-claim-live-or-unknown'):
+                self.inspected()
+        self.assertTrue((self.state / 'claimlock-7/holder').exists())
+
+    def test_stale_replacement_guard_never_retires_old_live_claim(self):
+        response = self.claim()
+        self.assertEqual(response.returncode, 0, response.stderr)
+        self.marker().unlink()
+        original = read(self.state / 'claimlock-7/generation')
+        retry = self.claim()
+        self.assertNotEqual(retry.returncode, 0)
+        self.assertIn('task-legacy-claim-live-or-unknown', retry.stderr)
+        self.assertEqual(read(self.state / 'claimlock-7/generation'), original)
+
+    def test_symlink_task_capability_marker_cannot_grant_idle_permission(self):
+        response = self.claim()
+        self.assertEqual(response.returncode, 0, response.stderr)
+        target = self.root / 'foreign-marker.json'
+        target.write_bytes(self.marker().read_bytes())
+        self.marker().unlink()
+        self.marker().symlink_to(target)
+        with self.assertRaises(ValueError):
+            self.inspected()
+        self.assertTrue(self.marker().is_symlink())
+
+
+if __name__ == '__main__':
+    unittest.main()

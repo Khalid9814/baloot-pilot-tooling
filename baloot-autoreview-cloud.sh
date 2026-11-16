@@ -37,6 +37,13 @@ if [ "$BALOOT2_SHADOW" != 0 ] || [ -n "${DRYRUN:-}" ]; then
   printf '%s\n' 'cloud review preview: no collection, publication or dispatch'
   exit 0
 fi
+# Keep the actual full code origin on the controller. No descriptor is
+# forwarded to an external model; Task GO rechecks this kernel READ lease.
+CLOUD_CODE_ORIGIN=${CLOUD_REVIEW_DIR%/sup/cloud_review}
+exec {CLOUD_TASK_SOURCE_FD}<"$CLOUD_CODE_ORIGIN" || exit 1
+flock -s "$CLOUD_TASK_SOURCE_FD" || exit 1
+TASK_PRODUCER_SOURCE_FD=$CLOUD_TASK_SOURCE_FD
+export TASK_PRODUCER_SOURCE_FD
 # The outer deadline also covers a stuck adapter or child helper.
 if [ -z "${BALOOT_CLOUD_SCAN:-}" ]; then
   BALOOT_CLOUD_SCAN=1 exec timeout --kill-after=10 600 bash "$0" "$@"

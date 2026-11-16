@@ -10,6 +10,7 @@ from unittest.mock import patch
 from sup.tests.test_audit8_b3_p1 import PN
 from sup.tests.test_plan_enforcement import Base, sl, BASE
 from plan_locks import Locks
+from sup.tests.plan_lock_fixture import bind as bind_locks
 
 
 class ParsingAndFreshness(unittest.TestCase):
@@ -122,7 +123,7 @@ class Publication(Base):
         self.fixture()
         self.environment.reserve = True
         PN.evaluate(self.plan, [], self.environment)
-        self.environment.locks.bind('S', 11)
+        bind_locks(self.environment.locks, 'S', 11, state=self.state, packet=self.path.read_text())
         PN.release_attempt(self.environment)
         rows = self.environment.locks.records()
         self.assertEqual(len(rows), 1)

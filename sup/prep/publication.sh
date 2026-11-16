@@ -81,7 +81,7 @@ ensure_draft() {
   draft=$(GH_NOCACHE=1 gh pr view "$pr" -R "$R" --json isDraft --jq .isDraft) || return 1
   case "$draft" in
     true) return 0 ;;
-    false) gh pr ready "$pr" -R "$R" --undo > /dev/null || return 1 ;;
+    false) task_pr_publish "$pr" gh pr ready "$pr" -R "$R" --undo > /dev/null || return 1 ;;
     *) return 1 ;;
   esac
   [ "$(GH_NOCACHE=1 gh pr view "$pr" -R "$R" --json isDraft --jq .isDraft)" = true ]

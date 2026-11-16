@@ -13,7 +13,7 @@ if [ -n "$adopt" ]; then
     else
     log "PR #$adopt conflicts with main outside generated files ($PREMERGE_CONFLICTS); left for the supervisor"
     fi
-    gh pr edit "$adopt" -R "$R" --remove-label autopilot --remove-label autopilot:preparing --add-label autopilot:hold > /dev/null; exit 0
+    task_pr_publish "$adopt" gh pr edit "$adopt" -R "$R" --remove-label autopilot --remove-label autopilot:preparing --add-label autopilot:hold > /dev/null; exit 0
   fi
   setup_tree || bail "integrated adoption tree setup failed"
   la_transition_pr "$adopt" adoption || la_transition_hold "$adopt"
@@ -32,7 +32,7 @@ EOF
   codex_run "$W/repo" "$W/prep.md" "$W/prep.out"
   if [ -n "$(git diff --name-only --diff-filter=U)" ] || [ -e "$(git rev-parse --git-dir)/MERGE_HEAD" ]; then
     git merge --abort 2>/dev/null; log "PR #$adopt preparation left conflicts; will retry"
-    gh pr edit "$adopt" -R "$R" --remove-label autopilot --remove-label autopilot:preparing --add-label autopilot:hold > /dev/null; exit 0
+    task_pr_publish "$adopt" gh pr edit "$adopt" -R "$R" --remove-label autopilot --remove-label autopilot:preparing --add-label autopilot:hold > /dev/null; exit 0
   fi
   commit_repair "chore: finish preparation for merge (autopilot)" || exit 0
   prep_gate_and_fix; gate=$?

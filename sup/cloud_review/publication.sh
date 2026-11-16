@@ -1,5 +1,19 @@
+cloud_effect() { # Actual publication gets its own inherited run lifetime.
+  local kind=$1; shift
+  [ "${BALOOT2_SHADOW:-1}" = 0 ] && [ "$REVIEW_CLAIM" = "$n" ] || return 1
+  if [ -z "${CLOUD_TASK_RUN:-}" ]; then
+    mkdir -p "${S%/baloot-state}/baloot-runs" || return 1
+    CLOUD_TASK_RUN=$(mktemp -d "${S%/baloot-state}/baloot-runs/cloud-publish.XXXXXX") || return 1
+    resource_lease "$CLOUD_TASK_RUN" owner || return 1
+    mkdir "$CLOUD_TASK_RUN/repo" || return 1
+  fi
+  ( cd "$CLOUD_TASK_RUN/repo" || exit 1
+    python3 "${CLOUD_CODE_ORIGIN:-$A}/sup/task-publish.py" --state "$S" --pr "$n" --host khalidWorks --pid $$ --generation "$REVIEW_CLAIM_GENERATION" --kind "$kind" -- "$@"
+  )
+}
 cloud_publish() {
-  python3 "$A/sup/lease-publish.py" --state "$S" --pr "$n" --host khalidWorks --pid $$ --generation "$REVIEW_CLAIM_GENERATION" --expected-head "$h" -- "$@"
+  if [ "$1" = gh ]; then shift; set -- bash -c 'gh "$@"' _ "$@"; fi
+  cloud_effect publish python3 "${CLOUD_CODE_ORIGIN:-$A}/sup/lease-publish.py" --state "$S" --pr "$n" --host khalidWorks --pid $$ --generation "$REVIEW_CLAIM_GENERATION" --expected-head "$h" -- "$@"
 }
 needs_fix() {
   cloud_publish gh pr edit "$1" -R "$R" --remove-label autopilot:prepared --add-label autopilot:needs-fix >/dev/null 2>&1 || return 1
@@ -34,10 +48,10 @@ settle_pending_pass() { # Retire only this attempt's unchanged repair dispositio
   grep -qxF "REVIEW-PENDING: $attempt $h" "$S/evidence-$n.md" || return 1
   current=$(GH_NOCACHE=1 gh api "repos/$R/pulls/$n" --jq ".state == \"open\" and .head.sha == \"$h\" and ([.labels[].name] | all(. != \"autopilot:hold\" and . != \"autopilot:escalated\" and . != \"autopilot:preparing\"))") || return 1
   [ "$current" = true ] || return 1
-  gh pr edit "$n" -R "$R" --remove-label autopilot:needs-fix --add-label autopilot:prepared >/dev/null || return 1
+  cloud_publish gh pr edit "$n" -R "$R" --remove-label autopilot:needs-fix --add-label autopilot:prepared >/dev/null || return 1
   current=$(GH_NOCACHE=1 gh api "repos/$R/pulls/$n" --jq ".head.sha == \"$h\" and ([.labels[].name] | index(\"autopilot:prepared\") != null and index(\"autopilot:needs-fix\") == null)") || return 1
   [ "$current" = true ] && [ "$(review_pending_identity)" = "$(cat "$guard")" ] || return 1
-  rm "$S/evidence-$n.md" || return 1
+  cloud_publish rm "$S/evidence-$n.md" || return 1
   rm -f "$guard"
 }
 
@@ -45,7 +59,7 @@ save_review_evidence() {
   local tmp
   tmp=$(mktemp "$S/.review-evidence.XXXXXX") || return 1
   cat > "$tmp" || { rm -f "$tmp"; return 1; }
-  python3 "$A/sup/review_contract.py" output --state "$S" --pr "$n" --head "$h" --attempt "$attempt" --source-id "$publication_id" --kind evidence --file "$tmp" || { rm -f "$tmp"; return 1; }
+  cloud_effect admission python3 "${CLOUD_CODE_ORIGIN:-$A}/sup/review_contract.py" output --state "$S" --pr "$n" --head "$h" --attempt "$attempt" --source-id "$publication_id" --kind evidence --file "$tmp" || { rm -f "$tmp"; return 1; }
   cloud_publish mv -fT "$tmp" "$S/evidence-$n.md" || { rm -f "$tmp"; return 1; }
 }
 
@@ -54,7 +68,7 @@ save_review_guidance() {
   tmp=$(mktemp "$S/.review-guidance.XXXXXX") || return 1
   block=$(mktemp "$C/results/.guidance-block.XXXXXX") || { rm -f "$tmp"; return 1; }
   cat > "$block" || { rm -f "$tmp" "$block"; return 1; }
-  python3 "$A/sup/review_contract.py" output --state "$S" --pr "$n" --head "$h" --attempt "$attempt" --source-id "$publication_id" --kind guidance --file "$block" || { rm -f "$tmp" "$block"; return 1; }
+  cloud_effect admission python3 "${CLOUD_CODE_ORIGIN:-$A}/sup/review_contract.py" output --state "$S" --pr "$n" --head "$h" --attempt "$attempt" --source-id "$publication_id" --kind guidance --file "$block" || { rm -f "$tmp" "$block"; return 1; }
   # Deduplication never bypasses admission: a legacy or subsequently edited
   # draft with this marker must pass the same validator on every retry.
   if grep -qF "## AUTOREVIEW head $h job $t0 cursor $cursor" "$S/guidance-$n.md" 2>/dev/null; then

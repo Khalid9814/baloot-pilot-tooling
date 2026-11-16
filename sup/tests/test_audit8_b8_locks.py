@@ -12,6 +12,7 @@ from unittest.mock import patch
 SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
 from plan_locks import Locks, resolved_problems
+from sup.tests.plan_lock_fixture import binding_context, bind as bind_locks
 
 
 class CrashLocks(unittest.TestCase):
@@ -23,8 +24,8 @@ class CrashLocks(unittest.TestCase):
     def make(self, prs=None):
         return Locks(self.root, 100000, prs or [], lambda n: 'OPEN', lambda sid: True)
 
-    def crash_after_first_record(self, operation):
-        script = '''import os,signal,sys
+    def crash_after_first_record(self, operation, context=None):
+        script = '''import json,os,signal,sys
 from pathlib import Path
 sys.path.insert(0,sys.argv[1])
 from plan_locks import Locks
@@ -39,7 +40,7 @@ def crash(src,dst):
   if count==1:os.kill(os.getpid(),signal.SIGKILL)
 os.replace=crash
 ''' + operation
-        result = subprocess.run([sys.executable, '-c', script, str(SUP), str(self.root)], capture_output=True, text=True)
+        result = subprocess.run([sys.executable, '-c', script, str(SUP), str(self.root), json.dumps(context)], capture_output=True, text=True)
         self.assertEqual(result.returncode, -9, result.stderr)
 
     def test_F186_killed_acquisition_restarts_without_uncommitted_reservation(self):
@@ -52,22 +53,35 @@ os.replace=crash
 
     def test_F186_killed_binding_restarts_with_whole_binding(self):
         self.locks.acquire('S', ['A', 'B'])
-        self.crash_after_first_record("locks.bind('S',22)\n")
+        context = binding_context(self.locks, 'S', 22)
+        self.crash_after_first_record("locks.bind('S',22,**json.loads(sys.argv[3]))\n", context)
         self.assertEqual([row['pr'] for _, row in self.make().records()], [22, 22])
 
     def test_F186_stale_predictable_temp_does_not_poison_binding(self):
         self.locks.acquire('S', ['A'])
         self.locks.path('A').with_suffix('.tmp').write_text('abandoned temp')
-        self.locks.bind('S', 22)
+        bind_locks(self.locks, 'S', 22)
         self.assertEqual(self.locks.records()[0][1]['pr'], 22)
 
     def test_F186_inferred_binding_preserves_valid_record_when_replace_fails(self):
         self.locks.acquire('S', ['A'])
         before = self.locks.path('A').read_bytes()
         locks = self.make([dict(number=22, title='fix (S)', files=['A'])])
+        # Title-only inference was unsafe: recovery must neither bind nor
+        # publish, even when a unique same-name PR exists.
+        with patch('plan_locks.os.replace', side_effect=OSError('disk failure')) as replace:
+            locks.recover()
+            replace.assert_not_called()
+        self.assertEqual(self.locks.path('A').read_bytes(), before)
+        self.assertIsNone(json.loads(before)['pr'])
+
+    def test_F186_exact_binding_preserves_valid_record_when_replace_fails(self):
+        self.locks.acquire('S', ['A'])
+        before = self.locks.path('A').read_bytes()
+        context = binding_context(self.locks, 'S', 22)
         with patch('plan_locks.os.replace', side_effect=OSError('disk failure')):
             with self.assertRaises(OSError):
-                locks.recover()
+                self.locks.bind('S', 22, **context)
         self.assertEqual(self.locks.path('A').read_bytes(), before)
         self.assertIsNone(json.loads(before)['pr'])
 

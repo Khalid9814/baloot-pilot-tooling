@@ -36,6 +36,8 @@ def absent(pid):
 def retire_dead(state,pr):
     """Caller holds .claimlock.mutex. Unknown records retain custody."""
     from pr_lifecycle import publication_retired
+    from task_close.capability import guard_reclaim_locked
+    guard_reclaim_locked(state,pr)
     state=Path(state);claim=state/f'claimlock-{pr}';working=state/f'working-{pr}'
     if not publication_retired(state,pr):return False
     try:

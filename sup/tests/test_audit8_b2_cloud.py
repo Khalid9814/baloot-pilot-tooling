@@ -25,6 +25,8 @@ class Cloud(unittest.TestCase):
         (self.root/'sup').mkdir(exist_ok=True)
         for helper in ('pr_lifecycle.py','owner_continuation.py','continuation_record.py','resource-lifetime.sh','resource_lifetime.py','lease-publish.py','claim_identity.py','primary_evidence.py','publication_fence.py'):
             copyfile(ROOT/'sup'/helper,self.root/'sup'/helper)
+        from c2_fixture_runtime import install
+        install(self.root/'sup')
         copytree(SOURCE.parent/'sup/cloud_review', self.root/'sup/cloud_review')
         self.c = self.root / 'autoreview/cloud'
         self.s = self.root / 'baloot-state'

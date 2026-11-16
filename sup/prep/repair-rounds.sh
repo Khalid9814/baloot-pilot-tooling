@@ -18,7 +18,7 @@ nochange_record_round() {
     repair_checkpoint_project "$pr" "$row" || return 1
     log "ESCALATE $pr nochange-owner"
     lifecycle ask-continue "$pr" > /dev/null || log "PR #$pr: canonical owner continue request deferred"
-    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+    task_pr_publish "$pr" gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
   fi
 }
 
@@ -107,7 +107,7 @@ nochange_prelaunch() { # copied evidence + repair packet exist; 0 launch, 1 esca
     cp "$S/repair-notes-$pr.md" .autopilot/repair-notes.md
     log "NOCHANGE-PREVENTED reason=main-defect pr=$pr"
     echo "$pr main-defect $S/repair-notes-$pr.md" > "$S/ESCALATE-$pr"; mirror_esc "$pr"
-    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+    task_pr_publish "$pr" gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
     return 1
   fi
   sig=$(python3 "$D/sup/nochange_preflight.py" signature .autopilot/fix-evidence.md --head "$head") || return 1
@@ -123,7 +123,7 @@ nochange_prelaunch() { # copied evidence + repair packet exist; 0 launch, 1 esca
       repair_checkpoint "$pr" regate .autopilot/fix-evidence.md || return 1
       if [ "$REPAIR_CHECKPOINT_OUTCOME" != same-authorized-checkpoint ]; then
         lifecycle ask-continue "$pr" > /dev/null || log "PR #$pr: canonical owner continue request deferred"
-        gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+        task_pr_publish "$pr" gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
         log "PR #$pr: repeated same-evidence re-gate stopped; owner disposition required"
         return 1
       fi
@@ -143,7 +143,7 @@ nochange_prelaunch() { # copied evidence + repair packet exist; 0 launch, 1 esca
     { echo "# SCOPE_UPDATE_REQUIRED PR #$pr"; printf '%s\n' "$paths"; cat .autopilot/fix-evidence.md; } > "$S/repair-notes-$pr.md"
     echo "$pr SCOPE_UPDATE_REQUIRED $paths" > "$S/ESCALATE-$pr"
     log "NOCHANGE-PREVENTED reason=scope pr=$pr SCOPE_UPDATE_REQUIRED $paths"; mirror_esc "$pr"
-    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+    task_pr_publish "$pr" gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
     return 1
   fi
 }

@@ -15,16 +15,37 @@ ENTRY = ROOT/'baloot-autoreview-cloud.sh'
 MODULES = ('candidates', 'claims', 'publication', 'followups', 'collect-results', 'dispatch')
 
 
+def issue21_member(path):
+    data=(ROOT/path).read_bytes()
+    revisions=json.loads((DOMAIN/'issue21-behavior-revisions.json').read_bytes())
+    if (revisions.get('schema')!='issue21-cloud-review-revisions/v1' or
+            sorted(row['path'] for row in revisions['revisions'])!=
+            ['sup/cloud_review/claims.sh','sup/cloud_review/publication.sh']):
+        raise ValueError('Issue21 cloud revision inventory differs')
+    for revision in revisions['revisions']:
+        if path!=revision['path']:continue
+        if hashlib.sha256(data).hexdigest()!=revision['current_sha256']:
+            raise ValueError('current Issue21 cloud behavior bytes differ')
+        old=(ROOT/revision['historical_path']).read_bytes()
+        if hashlib.sha256(old).hexdigest()!=revision['historical_sha256']:
+            raise ValueError('historical Issue21 cloud behavior bytes differ')
+        return old
+    return data
+
+
 def historical_member(path):
+    # Verify current -> candidate83 history first, then the original Issue7
+    # extraction chain. Returning old bytes alone would hide new behavior drift.
+    data=issue21_member(path)
     revision=json.loads((DOMAIN/'behavior-revisions.json').read_bytes())
     if path==revision['path']:
         old=(ROOT/revision['historical_path']).read_bytes()
         if hashlib.sha256(old).hexdigest()!=revision['historical_sha256']:
             raise ValueError('historical cloud claim bytes differ')
-        if hashlib.sha256((ROOT/path).read_bytes()).hexdigest()!=revision['current_sha256']:
+        if hashlib.sha256(data).hexdigest()!=revision['current_sha256']:
             raise ValueError('current cloud claim behavior bytes differ')
         return old
-    return (ROOT/path).read_bytes()
+    return data
 
 
 def assertion_inventory(data):
@@ -134,9 +155,31 @@ class Extraction(unittest.TestCase):
 
     def test_current_claim_protocol_revision_preserves_original_extraction(self):
         original=historical_member('sup/cloud_review/claims.sh')
-        current=(DOMAIN/'claims.sh').read_bytes()
+        current=issue21_member('sup/cloud_review/claims.sh')
         self.assertEqual(original.replace(b'claim.sh" claim ',b'claim.sh" claim-repair-v1 '),current)
         self.assertNotEqual(original,current)
+
+    def test_issue21_task_go_revision_preserves_candidate83_history(self):
+        before=issue21_member('sup/cloud_review/claims.sh')
+        current=(DOMAIN/'claims.sh').read_bytes()
+        self.assertEqual(before.replace(b'claim.sh" claim-repair-v1 ',
+            b'claim.sh" claim-task-repair-v2 '),current)
+        self.assertNotEqual(before,current)
+        publication=(DOMAIN/'publication.sh').read_text()
+        self.assertNotEqual(issue21_member('sup/cloud_review/publication.sh'),publication.encode())
+        start=publication.index('cloud_effect() {')
+        effect=publication[start:publication.index('\n}',start)+2]
+        self.assertIn('resource_lease "$CLOUD_TASK_RUN" owner',effect)
+        self.assertIn('cd "$CLOUD_TASK_RUN/repo"',effect)
+        for name in ('cloud_publish','save_review_evidence','save_review_guidance'):
+            with self.subTest(function=name):
+                start=publication.index(name+'() {')
+                body=publication[start:publication.index('\n}',start)+2]
+                self.assertIn('cloud_effect ',body)
+                body=effect
+                self.assertIn('"$A/sup/task-publish.py"',body)
+        self.assertIn('cloud_effect admission python3 "$A/sup/review_contract.py" output',publication)
+        self.assertIn('cloud_publish mv -fT "$tmp" "$S/evidence-$n.md"',publication)
 
     def test_existing_test_ids_and_assertions_preserved(self):
         expected = json.loads((DOMAIN/'follow-tests.json').read_text())

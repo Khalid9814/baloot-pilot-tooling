@@ -153,7 +153,7 @@ def real_env(_module_context, /, a):
         from plan_locks import slot_live
         return slot_live(state,sid,_module_context['read_texts'](_module_context['claim_files'](state)))
     env.claim_live=live
-    env.locks = Locks(_module_context['TASKS']/'locks', env.now, env.open_prs, pr_state, live)
+    env.locks = Locks(_module_context['TASKS']/'locks', env.now, env.open_prs, pr_state, live,state=env.state)
     env.locks.waiters={p:[s['slice_id'] for s in a.plan_obj['slices'] if p in (s.get('lock_files') or [])] for s in a.plan_obj['slices'] for p in (s.get('lock_files') or [])}
     def line_counts(p):
         r = git('show', 'origin/main:'+p)

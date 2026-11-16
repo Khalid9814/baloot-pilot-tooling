@@ -63,13 +63,16 @@ class Scenario(FoundationMethods, PlanningMethods, AgreementMethods, AdmissionMe
     def __init__(self):
         self.started=time.monotonic()
         self.root=Path(os.environ['PILOT_TEST_ROOT'])/'e2e'
+        require(not self.root.is_relative_to(TREE),'fixture runtime must stay outside immutable source root')
         self.root.mkdir()
-        self.state=self.root/'host-a';self.state.mkdir()
+        self.state=self.root/'baloot-state';self.state.mkdir()
         self.worker=self.root/'host-b';self.worker.mkdir()
         self.work=self.root/'work';self.work.mkdir()
         self.repo=self.root/'repo';self.repo.mkdir()
         self.tasks=self.root/'tasks';self.tasks.mkdir()
         self.stack=ExitStack()
+        from sup.tests.task_close_fixture import producer_source,install_model_guard
+        self.source_fd=self.stack.enter_context(producer_source(TREE))
         self.rows=[]
         self.policy=json.loads((TREE/'sup/tests/e2e/expected-failures.json').read_text())
         self.env=dict(os.environ,BALOOT_STATE=str(self.state),PILOT_ROOT=str(TREE),PILOT_REPO=str(self.repo),
@@ -79,6 +82,7 @@ class Scenario(FoundationMethods, PlanningMethods, AgreementMethods, AdmissionMe
         self.bin=self.root/'bin';self.bin.mkdir()
         for name,source in (('gh','github.py'),('codex','model.py'),('claude','model.py')):
             shutil.copy2(TREE/'sup/tests/e2e'/source,self.bin/name)
+        install_model_guard(self)
         # All service/SSH/Telegram effects must be scheduled through fixtures.
         for name in ('ssh','curl','systemctl','systemd-run','wget'):
             (self.bin/name).write_text('#!/bin/sh\necho "unexpected external fixture effect: $0 $*" >&2\nexit 97\n');(self.bin/name).chmod(0o755)
@@ -87,7 +91,12 @@ class Scenario(FoundationMethods, PlanningMethods, AgreementMethods, AdmissionMe
         self.artifacts=[]
 
     def command(self,args,*,cwd=None,env=None,check=True):
-        result=subprocess.run(list(map(str,args)),cwd=cwd or self.repo,env=env or self.env,capture_output=True,text=True,timeout=100)
+        from resource_lifetime import inherited_fds
+        environment=dict(env or self.env)
+        if not hasattr(self,'lease') or Path(str(args[0])).name in ('codex','claude'):
+            environment.pop('TASK_PRODUCER_SOURCE_FD',None)
+        result=subprocess.run(list(map(str,args)),cwd=cwd or self.repo,env=environment,
+            pass_fds=inherited_fds(),capture_output=True,text=True,timeout=100)
         if check:require(result.returncode==0,f'rc={result.returncode} {str(args)[:180]}\n{result.stdout[-2000:]}\n{result.stderr[-2000:]}')
         return result
 

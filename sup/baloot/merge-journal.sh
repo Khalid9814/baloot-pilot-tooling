@@ -1,19 +1,25 @@
-# Persist the exact authorized head before PUT; reconcile before observing main.
-slot_merge_intent() { # pr, exact head
-  python3 - "$S" "$1" "$2" <<'PY'
-import json, os, re, sys, tempfile
-from pathlib import Path
-state,pr,head=sys.argv[1:]
-if not re.fullmatch(r'[1-9][0-9]*',pr) or not re.fullmatch(r'[0-9a-f]{40}',head):
-    raise ValueError('invalid merge intent')
-root=Path(state);path=root/('slot-merge-intent-'+pr+'.json')
-with tempfile.NamedTemporaryFile(mode='w',dir=root,prefix='.merge-intent-',delete=False) as f:
-    json.dump(dict(pr=int(pr),head=head),f);f.flush();os.fsync(f.fileno());tmp=f.name
-os.replace(tmp,path)
-fd=os.open(root,os.O_DIRECTORY)
-try:os.fsync(fd)
-finally:os.close(fd)
-PY
+# Local helpers carry typed slot generation, never PR-number-only ownership.
+slot_accounting() {
+  python3 -B "$D/sup/task_close/accounting.py" "$@"
+}
+slot_owned_generation() { # PR, optional exact run
+  local value
+  value=$(slot_accounting slot-status "$S" "$@") || return 1
+  SLOT_GENERATION=$(printf '%s\n' "$value" | jq -er '.generation | select(test("^[0-9a-f]{32}$"))')
+}
+slot_marker_write() { slot_accounting marker-write "$S" "$pr" "${SLOT_GENERATION:-}" "$1" "$2" >/dev/null; }
+slot_marker_drop() { slot_accounting marker-drop "$S" "$pr" "${SLOT_GENERATION:-}" "$1" >/dev/null; }
+slot_owned_retire() { # PR; capture exact typed generation if this caller has none
+  local wanted=${1:-$pr} generation=${SLOT_GENERATION:-} value
+  if [ -z "$generation" ]; then
+    value=$(slot_accounting slot-status "$S" "$wanted") || return 1
+    generation=$(printf '%s\n' "$value" | jq -er '.generation') || return 1
+  fi
+  slot_accounting slot-retire "$S" "$wanted" "$generation" >/dev/null
+}
+# Persist the typed eligible task/slot identity BEFORE the SHA-bound PUT.
+slot_merge_intent() { # pr, exact head; caller already owns the lifecycle mutex
+  slot_accounting merge-intent "$S" "$1" "${SLOT_GENERATION:-}" "$2" "$R" --locked >/dev/null
 }
 slot_merge_record() { # authoritative merge SHA, pr, intended head
   python3 - "$S" "$1" "$2" "$3" <<'PY'

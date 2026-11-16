@@ -31,13 +31,21 @@ print(hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest())
 PYPURITY
 }
 LA_ARCH=${LA_ARCH:-/home/khalid/work/codex-tasks/libadmit-archive}
-la_put() { # <local file> <path relative to LA_ARCH>: the archive always lands on khalidWorks (sknana writes over KW_SSH, like mirror_esc)
+_la_put() { # <local file> <path relative to LA_ARCH>: the archive always lands on khalidWorks (sknana writes over KW_SSH, like mirror_esc)
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
     $KW_SSH "mkdir -p '$LA_ARCH/${2%/*}' && cat > '$LA_ARCH/$2.tmp' && mv -f '$LA_ARCH/$2.tmp' '$LA_ARCH/$2'" < "$1"
   else
     mkdir -p "$LA_ARCH/${2%/*}" && cp "$1" "$LA_ARCH/$2.tmp" && mv -f "$LA_ARCH/$2.tmp" "$LA_ARCH/$2"
   fi
 }
+export -f _la_put
+la_put() {
+  if [ -n "${TASK_LEASE_RECORD:-}${fixpr:-}${adopt:-}" ]; then
+    export LA_ARCH KW_SSH
+    task_effect "${fixpr:-${adopt:-}}" admission bash -c '_la_put "$@"' _ "$@"
+  else _la_put "$@"; fi
+}
+
 la_get() { # 44 = established absent record; all observation/transport errors retain their nonzero status.
   local file="$LA_ARCH/$1"
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
@@ -132,7 +140,7 @@ la_transition_hold() { # Failed adoption/legacy migration needs a repairable, pe
     echo "Inspect $W/transition.out and the archive/mapping; source work has not been authorized."
     cat "$W/transition.out" 2>/dev/null; } > "$S/repair-notes-$pr.md"
   printf '%s admission-transition %s\n' "$pr" "$S/repair-notes-$pr.md" > "$S/ESCALATE-$pr"
-  gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+  task_pr_publish "$pr" gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
   mirror_esc "$pr"; wake_sup "admission-$pr" "PR #$pr needs admission transition recovery: $S/repair-notes-$pr.md"
   log "PR #$pr: admission transition held for recovery; no implementation writer"
   exit 0

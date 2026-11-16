@@ -39,7 +39,7 @@ send_back() { # kind, evidence, mandatory judged head; retryable disposition
   [ "$(gh pr view "$pr" -R "$R" --json isDraft,headRefOid,labels --jq ".isDraft and .headRefOid == \"$hs\" and ([.labels[].name] | index(\"autopilot:needs-fix\") != null)")" = true ] || return 1
   gh api "repos/$R/actions/runs?head_sha=$hs&event=pull_request&per_page=100" --jq '.workflow_runs[] | select(.status=="in_progress" or .status=="queued" or .status=="waiting" or .status=="pending") | .id' 2>/dev/null |
     while read -r rid; do gh run cancel "$rid" -R "$R" >/dev/null 2>&1; done
-  if [ "$(awk '{print $1}' "$S/current" 2>/dev/null)" = "$pr" ]; then rm -f "$S/current" "$S/fix" "$S/reviewed"; fi
+  if [ "$(awk '{print $1}' "$S/current" 2>/dev/null)" = "$pr" ]; then slot_owned_retire "$pr" || { log "PR #$pr disposition waits for exact slot ownership"; return 1; }; fi
   rm -rf "$pending"; rm -f "$S/ESCALATE-disposition-$pr"
   log "PR #$pr sent back for fixing ($1); merge slot freed"
 }

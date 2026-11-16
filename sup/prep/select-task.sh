@@ -21,7 +21,7 @@ fi
 mkdir -p "$S/claims"
 exec 7> "$D/.prep-roadmap.lock"
 flock -w 600 7 || { log "roadmap choose lock busy"; exit 0; }
-find "$S/claims" -type f -mmin +240 -delete
+# Task claims retire by exact generation/preimage; age never grants release.
 # Validate the captured full artifact/view before the context pipeline can hide an error.
 _journal_context=$(python3 "${PREP_SOURCE_ROOT:-$D}/sup/prep/journal.py" render "$W" "$JOURNAL_CAPTURE") || bail "supervisor journal context failed verification"
 # Codex cannot always read GitHub comments from its sandbox (HTTP 404), so hand it the owner-approved matrix as a file.
@@ -123,7 +123,16 @@ if [ -n "$a1_id" ]; then
     exit 0
   fi
 fi
-{ echo "slot $SLOT $(date -u +%FT%TZ): $(head -2 .autopilot/chosen-item.txt | tr '\n' ' ')"; } > "$S/claims/slot$SLOT"
+if [ -z "${TASK_LEASE_RECORD:-}" ]; then
+  if [ -s "$S/task-lease-slot$SLOT.json" ]; then TASK_LEASE_RECORD=$(cat "$S/task-lease-slot$SLOT.json")
+  else TASK_LEASE_RECORD=$(task_lease reserve "${BALOOT_HOST:-khalidWorks}" "$$" < .autopilot/task-packet.md) || exit 1; fi
+fi
+_task_projection_id=$(task_projection_identity) || exit 1
+read -r _task_projection_sid _task_projection_gen <<< "$_task_projection_id"
+TASK_LEASE_RECORD=$(task_lease update "$_task_projection_sid" "$_task_projection_gen" "{\"run\":\"$W\"}") || exit 1
+printf '%s\n' "$TASK_LEASE_RECORD" > "$S/task-lease-slot$SLOT.json" || exit 1
+{ echo "slot $SLOT $(date -u +%FT%TZ): $(head -2 .autopilot/chosen-item.txt | tr '\n' ' ')"; printf 'TASK_CODE: %s\nTASK_CUSTODY: %s\n' "$_task_projection_sid" "$TASK_LEASE_RECORD"; } > "$S/claims/slot$SLOT"
+task_projection_register "claims/slot$SLOT" "task-lease-slot$SLOT.json" || exit 1
 flock -u 7; exec 7>&-
 if [ -n "${_plan_next_rc:-}" ]; then
   # Consume this chooser call's durable request list, including earlier requests

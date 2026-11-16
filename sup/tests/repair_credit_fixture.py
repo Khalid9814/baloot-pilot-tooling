@@ -58,9 +58,21 @@ def adopt(root, baseline):
     return json.loads(result.stdout)
 
 
+def claim_entry(root):
+    """Modern Task claims use their full code origin; legacy fixtures stay local."""
+    from task_close import records
+    from task_close.capability import _find
+    root=Path(root);state=root/'baloot-state'
+    with records.locked(state):row=_find(state,7)
+    if row is not None and row.get('effect_protocol')=='task-publication-v1':
+        return SUP/'claim.sh','claim-task-repair-v2'
+    return root/'sup/claim.sh','claim-repair-v1'
+
+
 def claim(root):
     root = Path(root); state = root / 'baloot-state'
-    result = subprocess.run(['bash', str(root / 'sup/claim.sh'), 'claim-repair-v1', '7',
+    script,endpoint=claim_entry(root)
+    result = subprocess.run(['bash', str(script), endpoint, '7',
                              'khalidWorks', str(os.getpid())], env=environment(state),
                             capture_output=True, text=True, timeout=40)
     if result.returncode:
@@ -70,7 +82,8 @@ def claim(root):
 
 def release(root, lease):
     root = Path(root); state = root / 'baloot-state'
-    subprocess.run(['bash', str(root / 'sup/claim.sh'), 'release', '7', lease['host'],
+    script,_=claim_entry(root)
+    subprocess.run(['bash', str(script), 'release', '7', lease['host'],
                     str(lease['pid']), lease['generation']], env=environment(state),
                    capture_output=True, text=True, timeout=40, check=True)
 

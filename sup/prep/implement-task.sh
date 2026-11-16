@@ -39,6 +39,7 @@ if [ -n "$PRIO_FILE" ] && [ -s "$PRIO_FILE" ]; then
   grep -q "EXCLUSIVE-MERGE" "$PRIO_FILE" && PRIO_LABEL="--label autopilot:priority"
   grep -q "OWNER-HOLD" "$PRIO_FILE" && PRIO_LABEL="${PRIO_LABEL:-} --label autopilot:hold"
   PRIO_TAKEN=$(mktemp "$S/priority-task.taken-slot$SLOT-XXXXXX.md") && mv -T "$PRIO_FILE" "$PRIO_TAKEN" || exit 0
+  task_projection_register "${PRIO_TAKEN##*/}" || exit 1
   # autopilot:priority makes the merge slot merge ONLY this PR (meant for fixes that unblock a required check on main).
   # A task gets it only when its file says EXCLUSIVE-MERGE; other supervisor tasks merge in normal order.
   log "taking supervisor priority task${PRIO_LABEL:+ (labels:${PRIO_LABEL//--label /})}"

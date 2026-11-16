@@ -13,6 +13,7 @@ from sup.tests import test_enforce_0c as f
 from sup.tests import test_plan_enforcement as chooser
 from plan_completion import Completion
 from plan_locks import Locks
+from sup.tests.plan_lock_fixture import bind as bind_locks
 from plan_records import sha
 
 spec = importlib.util.spec_from_file_location('polish4_b2_next', f.SUP/'plan-next.py')
@@ -273,7 +274,7 @@ class Chooser(unittest.TestCase):
             state=Path(d); s=chooser.sl('S',1,lock_files=['shared.py']); holder=dict(number=7,title='fix (HOLDER)',files=['shared.py'])
             env=PN.Env(state,[holder],[],lambda _:False,lambda _:0,lambda _:'a'*64,lambda *_:(0,'RESULT: CLEAR')); env.reserve=True
             locks=Locks(state/'locks',100000,[],lambda _: 'BLOCKED',lambda _:False)
-            locks.acquire('HOLDER',['shared.py']); locks.bind('HOLDER',7)
+            locks.acquire('HOLDER',['shared.py']); bind_locks(locks,'HOLDER',7,state=state)
             locks.now+=90000; locks.open=[holder]; locks.waiters={'shared.py':['S']}; env.locks=locks
             out=PN.evaluate(dict(slices=[s]),[],env)
             self.assertNotEqual(out['result'],'ADMIT')

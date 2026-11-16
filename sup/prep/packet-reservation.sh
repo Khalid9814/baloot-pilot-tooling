@@ -1,5 +1,8 @@
 task_lease() {
   local op=$1 context=""; shift
+  case "$op" in
+    reserve|update|initial-save|initial-next|initial-start|initial-result|initial-hold|initial-done) op="$op-task-v1" ;;
+  esac
   if [ -n "${TASK_LEASE_RECORD:-}" ]; then
     context=$(printf '%s' "$TASK_LEASE_RECORD" | python3 -c 'import json,sys;r=json.load(sys.stdin);print(json.dumps(dict(task_code=r["task_code"],generation=r["generation"],host=r["host"],identity={k:r["identity"][k] for k in ("pid","boot","created")})))') || return 1
   fi
@@ -7,7 +10,7 @@ task_lease() {
     local quoted; printf -v quoted '%q ' "$@"
     local context_arg; printf -v context_arg '%q' "$context"
     $KW_SSH "TASK_CUSTODY_CONTEXT=$context_arg python3 '${KW_S%/baloot-state}/sup/task_custody.py' '$op' '$KW_S' $quoted"
-  else TASK_CUSTODY_CONTEXT="$context" TASK_RECOVERY_PID="$$" python3 "$D/sup/task_custody.py" "$op" "$S" "$@"; fi
+  else TASK_CUSTODY_CONTEXT="$context" TASK_RECOVERY_PID="$$" python3 "$(task_code_root)/sup/task_custody.py" "$op" "$S" "$@"; fi
 }
 task_release() {
   local packet=${PRIO_TAKEN:-${PRIO_FILE:-}} record sid generation
@@ -26,7 +29,7 @@ LEASE_RECORD
   elif [ -n "${TASK_INCIDENT:-}" ]; then task_lease update "$sid" "$generation" "{\"phase\":\"terminal-held\",\"incident\":\"$TASK_INCIDENT\"}" >/dev/null
   elif [ -n "${TASK_START_HEAD:-}${TASK_HAS_EFFECTS:-}" ]; then task_lease update "$sid" "$generation" '{"phase":"recovery-required"}' >/dev/null
   else task_lease update "$sid" "$generation" '{"phase":"recovery-required"}' >/dev/null; fi
-  rm -f "$S/task-lease-slot$SLOT.json"
+  # Exact registered projection cleanup occurs before claim release at EXIT.
 }
 packet_reserve() { # Serialize only packet reservations; PR selection uses claim.sh.
   local source=$1 family=${2:-} dest snap
@@ -42,6 +45,7 @@ packet_reserve() { # Serialize only packet reservations; PR selection uses claim
     local custody identity
     identity=$(python3 -c 'import json,os,psutil,time;from pathlib import Path;print(json.dumps(dict(pid=int(os.environ["TASK_OWNER_PID"]),boot=Path("/proc/sys/kernel/random/boot_id").read_text().strip(),created=psutil.Process(int(os.environ["TASK_OWNER_PID"])).create_time(),observed=time.time())))') || exit 1
     custody=$(task_lease reserve "${BALOOT_HOST:-khalidWorks}" "$$" "$identity" < "$source") || exit 1
+    TASK_LEASE_RECORD=$custody
     printf '%s\n' "$custody" > "$S/task-lease-slot$SLOT.json" || exit 1
     dest=$(mktemp "$S/priority-task.inflight-slot$SLOT-${source##*/}.XXXXXX.md") || exit 1
     mv -T "$source" "$dest" || { rm -f "$dest"; exit 1; }
@@ -60,11 +64,14 @@ packet_reserve() { # Serialize only packet reservations; PR selection uses claim
       lease_sid=$(printf '%s' "$custody" | python3 -c 'import json,sys;print(json.load(sys.stdin)["task_code"])') || exit 1
       lease_generation=$(printf '%s' "$custody" | python3 -c 'import json,sys;print(json.load(sys.stdin)["generation"])') || exit 1
       task_lease update "$lease_sid" "$lease_generation" '{"phase":"released"}' >/dev/null || exit 1
-      rm -f "$S/task-lease-slot$SLOT.json"
+      TASK_LEASE_RECORD=$custody
+      task_projection_register "task-lease-slot$SLOT.json" "${dest##*/}" || exit 1
+      task_lease projection-cleanup "$lease_sid" "$lease_generation" "task-lease-slot$SLOT.json" "${dest##*/}" >/dev/null || exit 1
       exit 1
     fi
     rm -f "$snap"
     chmod 400 "$dest" || exit 1
+    task_projection_register "task-lease-slot$SLOT.json" "${dest##*/}" || exit 1
     printf '%s\n' "$dest"
   ) 6> "$D/.prep-packet.lock"
 }

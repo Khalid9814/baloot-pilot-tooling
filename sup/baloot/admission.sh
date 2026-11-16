@@ -1,5 +1,5 @@
 # ---------- merge slot is free: take the next prepared draft (prep.sh workers prepare them in parallel) ----------
-[ "$merged" -ge "$GOAL" ] && { touch "$S/STOP"; exit 0; }
+[ "${ACCOUNTING_COUNT_HELD:-1}" = 0 ] && [ "$merged" -ge "$GOAL" ] && { touch "$S/STOP"; exit 0; }
 next=""
 # Keep main health separate from merge ordering. Unknown observation cannot
 # clear an existing red alert; priority repair PRs retain their recovery lane.

@@ -60,7 +60,7 @@ def recover(state, path, row):
 
 def acquired(state, req, pr):
     sup = Path(__file__).resolve().parents[1]
-    argv = ['bash', str(sup / 'claim.sh'), 'claim-repair-v1', str(pr), req['host'], str(req['pid'])]
+    argv = ['bash', str(sup / 'claim.sh'), 'claim-task-repair-v2', str(pr), req['host'], str(req['pid'])]
     if req['host'] == 'sknana': argv += [req['boot'], str(req['created'])]
     result = subprocess.run(argv, env=dict(os.environ, BALOOT_STATE=str(state)),
                             capture_output=True, text=True, timeout=40)

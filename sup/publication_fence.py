@@ -14,6 +14,8 @@ def mutate(state,pr,head,current,action,result_head=None):
     state=Path(state)
     with (state/'.claimlock.mutex').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
+        from task_close.publishers import pr_open
+        pr_open(state,pr)
         if (state/f'claimlock-{pr}').exists():raise ValueError('another generation owns PR publication')
         if current()!=head:raise ValueError('publication target superseded')
         result=action()

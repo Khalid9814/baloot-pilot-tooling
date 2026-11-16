@@ -20,7 +20,7 @@ if [ -n "$fixpr" ]; then
   # which is not authorized, so fix rounds are futile. Detect it before Codex runs and escalate for a clean-history replacement PR.
   _trl=$(python3 /home/khalid/work/codex-tasks/devtools/gate.py commit-trailers . --head "origin/$br" 2>&1)
   if printf '%s\n' "$_trl" | grep -qE '^FAIL commit-trailers: [0-9a-f]{40}:'; then  # only real per-commit failures, never identity/config errors
-    gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:needs-fix --add-label autopilot:hold > /dev/null
+    task_pr_publish "$fixpr" gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:needs-fix --add-label autopilot:hold > /dev/null
     { echo "# Why PR #$fixpr needs the supervisor (published commits fail commit-trailers; history rewrite not authorized, $(date -u +%FT%TZ))"; printf '%s\n' "$_trl" | tail -40; } > "$S/repair-notes-$fixpr.md"
     echo "$fixpr published-trailers: REPLACE with a clean-history PR (lesson 169) $S/repair-notes-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
     wake_sup "esc-$fixpr" "PR #$fixpr: published commits fail commit-trailers; queue a clean-history replacement (lesson 169). Evidence: baloot-state/repair-notes-$fixpr.md"
@@ -119,7 +119,7 @@ SCOPE_ADDITIONS
     if ! unpark "$br"; then
       { echo "# Why PR #$fixpr needs the supervisor (Codex could not resolve the conflicts with main, $(date -u +%FT%TZ))"
         echo "$PREMERGE_CONFLICTS"; echo "Regeneration error (if any): ${REGEN_ERR:-none}"; echo "Conflicted files: $PARK_FILES"; echo; tail -60 "$W/conflict.out" 2>/dev/null; } > "$S/repair-notes-$fixpr.md"
-      gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+      task_pr_publish "$fixpr" gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
       echo "$fixpr conflicts $S/repair-notes-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
       wake_sup "esc-$fixpr" "PR #$fixpr ESCALATED (conflicts) on ${BALOOT_HOST:-khalidWorks}. Evidence: baloot-state/repair-notes-$fixpr.md; handle ESCALATE-$fixpr."
       log "PR #$fixpr: Codex could not resolve the conflicts; escalated to supervisor"; exit 0
@@ -146,7 +146,7 @@ SCOPE_ADDITIONS
         printf '%s\n' "$pe" | sed 's/\x1b\[[0-9;]*m//g' | tail -80; } > "$S/repair-notes-$fixpr.md"
       log "PR #$fixpr: merged tree fails the pre-push hook; Codex fixing it"
     else
-      gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0
+      task_pr_publish "$fixpr" gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0
     fi
   fi
   # A failed push hook adds unsealed context; freshness still checks primary evidence.
@@ -235,7 +235,7 @@ SCOPE_ADDITIONS
       fi
       if [ -n "$la_bad" ]; then
         { cat "$S/evidence-$fixpr.md" 2>/dev/null; echo; echo "## Fix-round phase A (LIBRARY_ADMISSION) stopped, $(date -u +%FT%TZ) (lesson 209)"; echo "$la_bad"; git status --porcelain --untracked-files=all | head -40; } > "$S/repair-notes-$fixpr.md.tmp" && mv "$S/repair-notes-$fixpr.md.tmp" "$S/repair-notes-$fixpr.md"
-        gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+        task_pr_publish "$fixpr" gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
         echo "$fixpr libadmit-phaseA $S/repair-notes-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
         log "PR #$fixpr: fix-round phase A failed ($la_bad); no fix code written; escalated"; exit 0
       fi
@@ -247,7 +247,7 @@ SCOPE_ADDITIONS
     ISOLATION_FLOW=prep-fix codex_run "$W/repo" "$W/fix.md" "$W/fix.out"
     if [ ! -s "$W/fix.out" ] || ! python3 "$D/sup/launch_accounting.py" --session-ran "$W/fix.out.log" "$CODEX_LOG_OFFSET" "$CODEX_RUN_RC"; then
       log "PR #$fixpr: fix agent did not run (INFRA, not counted)"
-      gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0
+      task_pr_publish "$fixpr" gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0
     fi
     _verdict=$(fix_verdict .autopilot/round-verdict.json)
     if [ -z "$_verdict" ]; then
@@ -280,7 +280,7 @@ SCOPE_ADDITIONS
         { echo "# PR #$fixpr (checks-infra: $_verdict; re-gate required, $(date -u +%FT%TZ))"; printf '%s\n' "$_detail"; cat "$S/evidence-$fixpr.md" 2>/dev/null; } > "$S/repair-notes-$fixpr.md.tmp"
         mv "$S/repair-notes-$fixpr.md.tmp" "$S/repair-notes-$fixpr.md"
         log "PR #$fixpr: $_verdict (checks-infra); re-gate, not counted"
-        gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0 ;;
+        task_pr_publish "$fixpr" gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0 ;;
     esac
     # A legacy final-answer assertion can contradict the structured result;
     # arbitrary command transcripts never classify the task.
@@ -318,7 +318,7 @@ SCOPE_ADDITIONS
         ISOLATION_FLOW=prep-fix codex_run "$W/repo" "$W/fix-req.md" "$W/fix-req.out"
         _um=$(_unmet)
         if [ -n "$_um" ]; then
-          gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+          task_pr_publish "$fixpr" gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
           { echo "# PR #$fixpr: supervisor requirements still unmet after a dedicated run (lesson 128)"; printf '%s\n' "$_um"; } > "$S/repair-notes-$fixpr.md"
           echo "$fixpr required-unmet $S/repair-notes-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
           log "PR #$fixpr: requirements still unmet; escalated"; exit 0
@@ -327,7 +327,7 @@ SCOPE_ADDITIONS
     fi
     if [ -n "${SELFTRIAGE:-}" ] && grep -q '^NEEDS SUPERVISOR:' .autopilot/self-triage.md 2>/dev/null; then
       { cat "$S/evidence-$fixpr.md"; echo; echo "## Self-triage (round $((cnt + 1)))"; cat .autopilot/self-triage.md; } > "$S/repair-notes-$fixpr.md.tmp" && mv "$S/repair-notes-$fixpr.md.tmp" "$S/repair-notes-$fixpr.md"
-      gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+      task_pr_publish "$fixpr" gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
       echo "$fixpr selftriage $S/repair-notes-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
       log "PR #$fixpr: self-triage says NEEDS SUPERVISOR; escalated"
       wake_sup "esc-$fixpr" "PR #$fixpr self-triage NEEDS SUPERVISOR: $(grep -m1 '^NEEDS SUPERVISOR:' .autopilot/self-triage.md | cut -c1-200). Evidence: baloot-state/repair-notes-$fixpr.md"
@@ -376,20 +376,20 @@ SCOPE_ADDITIONS
         nc=$(( $(cat "$S/nochange-real-$fixpr" 2>/dev/null || echo 0) + 1 )); echo "$nc" > "$S/nochange-real-$fixpr"
         { echo; echo "## AUTOPILOT NOTE (lesson 92, $(date -u +%FT%TZ)): the previous round changed NOTHING, but the evidence above shows real test/assertion failures on this head. They are caused by this PR until proven otherwise: find which file asserts what, fix the root cause (update the contract/test that encodes the old behaviour ONLY when the PR intentionally changed that behaviour, and say so in the PR body), and re-run that exact test locally."; } >> "$S/repair-notes-$fixpr.md"
         if [ "$nc" -ge 2 ]; then
-          gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+          task_pr_publish "$fixpr" gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
           echo "$fixpr nochange-real $S/repair-notes-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"; rm -f "$S/nochange-real-$fixpr"
           log "PR #$fixpr: two no-change rounds on real test failures; escalated (lesson 92)"
           wake_sup "esc-$fixpr" "PR #$fixpr: two fix rounds made no change although CI shows real assertion failures (lesson 92). Evidence: baloot-state/repair-notes-$fixpr.md"
         else
           log "PR #$fixpr: no change, but CI shows real test failures; NOT re-running CI, back to fixing at high effort (lesson 92)"
-          gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null
+          task_pr_publish "$fixpr" gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null
         fi
         exit 0
       fi
       log "PR #$fixpr: no change and no test/assertion classification; failed check remains unresolved, no CI rerun"
-      gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0
+      task_pr_publish "$fixpr" gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0
     fi
-    gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0
+    task_pr_publish "$fixpr" gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0
   fi
   prep_gate_and_fix; gate=$?
   sq=""
@@ -453,7 +453,7 @@ Authored-by-agent: Codex") || { task_incident owner-squash-object-rejected "$sqh
         echo "Run the same check locally, fix the errors below at the root (types, imports, the code that changed), and push again. Never use --no-verify, never skip or weaken the hook or any check."; echo
         printf '%s\n' "$pe" | sed 's/\x1b\[[0-9;]*m//g' | tail -80; } > "$S/repair-notes-$fixpr.md"
     fi
-    gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0; }
+    task_pr_publish "$fixpr" gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0; }
   [ -n "${LA_NEW:-}" ] && la_publish "$fixpr" "$LA_RB" "fix round $((cnt + 1)) of PR #$fixpr (appended entries archived before this round's first commit)"  # lesson 209
   if [ -n "$sq" ]; then
     observed=$(git ls-remote origin "refs/heads/$br") || exit 1

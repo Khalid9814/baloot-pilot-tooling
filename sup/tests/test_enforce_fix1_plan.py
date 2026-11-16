@@ -11,6 +11,7 @@ from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import merge_enforcement as m
 from sup.tests.test_plan_enforcement import PN,sl
+from sup.tests.plan_lock_fixture import bind as bind_locks
 SUP=Path(__file__).resolve().parents[1]
 
 class PlanBoundaries(unittest.TestCase):
@@ -53,7 +54,7 @@ class PlanBoundaries(unittest.TestCase):
                 self.assertEqual(env.completion.provider.inputs['completions'],b'')
                 self.assertEqual(env.locks.pr_state(42),'BLOCKED')
                 lock=env.locks;lock.now=100000
-                lock.acquire('S',['module']);lock.bind('S',42);lock.now+=90001
+                lock.acquire('S',['module']);bind_locks(lock,'S',42,state=state);lock.now+=90001
                 self.assertTrue(lock.recover());self.assertTrue(lock.blocked)
                 self.assertTrue(list(lock.root.glob('*.reminder')))
 
@@ -83,7 +84,7 @@ class PlanBoundaries(unittest.TestCase):
             with patch.object(PN,'TASKS',root),patch.object(PN,'gh',side_effect=gh),patch.object(PN,'fetch_all_merged',return_value=[]),patch.object(PN.subprocess,'run',side_effect=process):
                 env=PN.real_env(a);locks=env.locks
                 self.assertEqual(locks.pr_state(42),'HARD_LIMIT_REACHED')
-                locks.now=100000;locks.acquire('S',['module']);locks.bind('S',42);locks.now+=90001
+                locks.now=100000;locks.acquire('S',['module']);bind_locks(locks,'S',42,state=state);locks.now+=90001
                 locks.recover();self.assertTrue(locks.blocked)
                 self.assertTrue(list(locks.root.glob('*.reminder')))
                 locks.decision=lambda row:True

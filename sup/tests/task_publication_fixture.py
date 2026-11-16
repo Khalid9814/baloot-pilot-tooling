@@ -1,0 +1,187 @@
+"""Actual full-source CLI fixture with a declared harmless external effect.
+
+Only the external command is a stand-in: it checks its own pre-GO custody and
+writes private markers. No Task/PR fence, reserve, claim or drain is mocked.
+"""
+from contextlib import contextmanager
+import fcntl
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+SUP = Path(__file__).resolve().parents[1]
+PROBE = r'''import json,os,sys,time
+from pathlib import Path
+import psutil
+state,marker,release,mode=map(str,sys.argv[1:])
+pid=os.getpid();boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+created=psutil.Process(pid).create_time();group=os.getpgrp()
+hits=[]
+for path in (Path(state)/'task-publications').glob('*/*.json'):
+ row=json.loads(path.read_bytes())
+ if row['identity']['pid']==pid:hits.append(row)
+assert len(hits)==1, 'actual child must be durably registered before any effect'
+row=hits[0]
+assert row['phase']=='registered'
+assert row['identity']['boot']==boot and row['identity']['created']==created
+assert row['group']==group==pid
+Path(marker).write_text(json.dumps(dict(pid=pid,boot=boot,created=created,group=group,record=row)))
+def wait():
+ deadline=time.monotonic()+20
+ while not Path(release).exists():
+  if time.monotonic()>deadline:raise SystemExit(3)
+  time.sleep(.02)
+if mode=='wait':wait()
+elif mode=='fork':
+ child=os.fork()
+ if child==0:
+  Path(marker+'.descendant').write_text(json.dumps(dict(pid=os.getpid(),group=os.getpgrp())))
+  for fd in (0,1,2):
+   try:os.close(fd)
+   except OSError:pass
+  wait();os._exit(0)
+ os._exit(0)
+'''
+
+
+class PublicationFixture:
+    def __init__(self, test):
+        self.test = test
+        self.temp = tempfile.TemporaryDirectory()
+        self.tree = Path(self.temp.name) / 'pilot'
+        self.tree.mkdir()
+        self.sup = self.tree / 'sup'
+        shutil.copytree(SUP, self.sup, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+        self.state = self.tree / 'baloot-state'
+        self.state.mkdir()
+        self.probe = self.tree / 'harmless-effect.py'
+        self.probe.write_text(PROBE)
+        self.marker = self.tree / 'effect.json'
+        self.release = self.tree / 'release-effect'
+        self.env = dict(os.environ, BALOOT_STATE=str(self.state), BALOOT_HOST='khalidWorks',
+                        BALOOT2_SHADOW='0', PYTHONPATH=str(self.sup) + os.pathsep + str(self.tree))
+        for name in ('AP3_LANDED_GENERATION', 'AP3_DEPLOYMENT', 'TASK_CUSTODY_CONTEXT', 'PILOT_RESOURCE_FDS'):
+            self.env.pop(name, None)
+        self.processes = []
+        test.addCleanup(self.cleanup)
+        self.packet = 'TASK_CODE: PUB\n'
+        reserved = self.custody('reserve', 'khalidWorks', str(os.getpid()), text=self.packet)
+        test.assertEqual(reserved.returncode, 0, reserved.stderr)
+        self.task = json.loads(reserved.stdout)
+        self.context = self.holder(self.task)
+        self.env['TASK_CUSTODY_CONTEXT'] = json.dumps(self.context)
+        self.claim_generation = None
+
+    @staticmethod
+    def holder(task):
+        return dict(task_code=task['task_code'], generation=task['generation'], host=task['host'],
+                    identity={k: task['identity'][k] for k in ('pid', 'boot', 'created')})
+
+    def custody(self, op, *args, text=None, env=None):
+        return subprocess.run([sys.executable, str(self.sup / 'task_custody.py'), op, str(self.state), *args],
+                              input=text, env=env or self.env, capture_output=True, text=True, timeout=10)
+
+    def update(self, fields, *, generation=None, env=None):
+        result = self.custody('update', self.task['task_code'], generation or self.task['generation'],
+                              json.dumps(fields), env=env)
+        if result.returncode == 0:
+            self.task = json.loads(result.stdout)
+        return result
+
+    def bind(self):
+        result = self.update(dict(pr=7, phase='bound'))
+        self.test.assertEqual(result.returncode, 0, result.stderr)
+        claimed = subprocess.run(['bash', str(self.sup / 'claim.sh'), 'claim-task-repair-v2', '7',
+                                  'khalidWorks', str(os.getpid())], env=self.env,
+                                 capture_output=True, text=True, timeout=10)
+        self.test.assertEqual(claimed.returncode, 0, claimed.stderr)
+        self.claim_generation = claimed.stdout.strip()
+
+    def argv(self, *, bound=False, mode='probe', context=None, pid=None, kind='publish'):
+        result = [sys.executable, str(self.sup / 'task-publish.py'), '--state', str(self.state),
+                  '--context', json.dumps(self.context if context is None else context), '--kind', kind,
+                  '--host', 'khalidWorks', '--pid', str(os.getpid() if pid is None else pid)]
+        if bound:
+            result += ['--pr', '7', '--generation', self.claim_generation]
+        return [*result, '--', sys.executable, str(self.probe), str(self.state),
+                str(self.marker), str(self.release), mode]
+
+    def launch(self, **kwargs):
+        process = subprocess.Popen(self.argv(**kwargs), env=self.env, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, text=True)
+        self.processes.append(process)
+        return process
+
+    def run(self, **kwargs):
+        return subprocess.run(self.argv(**kwargs), env=self.env, capture_output=True, text=True, timeout=10)
+
+    def run_code(self, code, *args):
+        return subprocess.run([sys.executable, '-c', code, str(self.state), *map(str, args)], env=self.env,
+                              capture_output=True, text=True, timeout=10)
+
+    def rows(self):
+        return [json.loads(path.read_bytes()) for path in
+                sorted((self.state / 'task-publications' / self.task['generation']).glob('*.json'))]
+
+    def task_path(self):
+        return self.state / 'task-leases' / (self.task['task_code'] + '.json')
+
+    @contextmanager
+    def mutex(self):
+        with (self.state / '.claimlock.mutex').open('a') as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX)
+            yield
+
+    def closing_negative_fixture(self):
+        # A refusal-only precondition, never a fabricated successful close proof.
+        row = json.loads(self.task_path().read_bytes())
+        row['phase'] = 'closing'
+        self.task_path().write_text(json.dumps(row))
+
+    def drain(self):
+        return self.run_code('''import json,sys
+from task_close import records,publishers
+state=sys.argv[1]
+with records.locked(state):
+ row=records.task(state,'PUB')
+ print(json.dumps(publishers.drain(state,row,7)))
+''')
+
+    def wait(self, predicate, description, seconds=5):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            value = predicate()
+            if value:
+                return value
+            time.sleep(.02)
+        self.test.fail('timed out waiting for ' + description)
+
+    def effect(self):
+        return self.wait(lambda: json.loads(self.marker.read_bytes()) if self.marker.exists() else None,
+                         'actual harmless effect after GO')
+
+    def cleanup(self):
+        self.release.touch()
+        for process in self.processes:
+            if process.poll() is None:
+                process.kill()
+            try:
+                process.communicate(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.communicate(timeout=3)
+        # Kill only sessions created and durably registered by our actual CLI.
+        for row in self.rows():
+            group = row.get('group')
+            if type(group) is int and group > 0 and group == row['identity']['pid'] and group != os.getpgrp():
+                try:
+                    os.killpg(group, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        self.temp.cleanup()

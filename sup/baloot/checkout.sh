@@ -23,7 +23,10 @@ gh pr view "$next" -R "$R" --json body --jq .body > .autopilot/pr-body.md
 bash "$D/nm-cache.sh" "$W/repo" root > "$W/npm-ci.log" 2>&1 || log "npm ci failed (continuing)"  # shared node_modules cache
 bash "$D/nm-cache.sh" "$W/repo/apps/api" api >> "$W/npm-ci.log" 2>&1 || log "apps/api npm ci failed (continuing)"  # Baloot: verifier/tests need apps/api deps (zod)
 python3 "$D/sup/publication_fence.py" "$S" "$next" "$_candidate_head" -- gh pr edit "$next" -R "$R" --remove-label autopilot:prepared > /dev/null
-echo "$next $W" > "$S/current"; rm -f "$S/fix" "$S/reviewed"
+_typed_slot=$(slot_accounting slot-admit "$S" "$next" "$W" "$R" "$br" "$_candidate_head") || {
+  log "PR #$next admission waits for typed slot/accounting reconciliation"; exit 0;
+}
+SLOT_GENERATION=$(printf '%s\n' "$_typed_slot" | jq -er '.generation') || exit 1
 if ! git merge-base --is-ancestor origin/main HEAD; then
   if premerge_main; then
     # Lesson 90 (Aqar item 4): check the MERGED tree before pushing it (fast verifiers, ~1 s each), so a bad merge never costs a CI round.

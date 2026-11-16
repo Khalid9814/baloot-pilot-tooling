@@ -9,7 +9,7 @@ primary_evidence_collection_failed() {
   [ "$rc" = 0 ] || [ "$rc" = 2 ] || return 1
   printf '%s\n' "$fixpr primary-evidence-collection head=$_evidence_head: $reason" > "$S/ESCALATE-$fixpr"
   python3 "$D/sup/primary_evidence.py" published "$S/evidence-$fixpr.md" "$fixpr" "$_evidence_head" || return 1
-  gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+  task_pr_publish "$fixpr" gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
   mirror_esc "$fixpr"
   wake_sup "esc-$fixpr" "PR #$fixpr primary evidence collection failed: $reason"
   log "PR #$fixpr primary evidence collection failed: $reason; escalated without consuming guidance or a fix round"

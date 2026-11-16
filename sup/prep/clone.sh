@@ -1,6 +1,6 @@
-W=$(mktemp -d "$D/baloot-runs/prep$SLOT.XXXX")
+[ -n "${W:-}" ] || W=$(mktemp -d "$D/baloot-runs/prep$SLOT.XXXX")
 . "${PREP_SOURCE_ROOT:-$D}/sup/resource-lifetime.sh"
-resource_lease "$W" || {
+resource_lease "$W" owner || {
   [ "${EVIDENCE_RETIRED:-0}" != 1 ] || primary_evidence_collection_failed "cannot lease evidence collection run $W"
   exit 1
 }
@@ -18,7 +18,7 @@ clone_once() {
 # PR labelled "preparing" (which would hide it from every slot): release it and let the next run retry.
 bail() {
   if [ "${EVIDENCE_RETIRED:-0}" = 1 ]; then primary_evidence_collection_failed "$1"; exit 0; fi
-  log "$1; releasing ${fixpr:+#$fixpr }${adopt:+#$adopt }for retry"; for p in $fixpr $adopt; do gh pr edit "$p" -R "$R" --remove-label autopilot:preparing > /dev/null; done; exit 0;
+  log "$1; releasing ${fixpr:+#$fixpr }${adopt:+#$adopt }for retry"; for p in $fixpr $adopt; do task_pr_publish "$p" gh pr edit "$p" -R "$R" --remove-label autopilot:preparing > /dev/null; done; exit 0;
 }
 for _dp in $fixpr $adopt; do ensure_draft "$_dp" || bail "cannot establish draft state for #$_dp"; done
 clone_once || { sleep 15; clone_once; } || bail "clone failed: $(tail -2 "$W/clone.log" | tr '\n' ' ' | head -c 200)"

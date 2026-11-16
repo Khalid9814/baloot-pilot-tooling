@@ -17,21 +17,61 @@ def code(text):
     if len(values)!=1:raise ValueError('one canonical task code required')
     return values[0]
 def reserve(state,text,host,pid,identity=None):
-    state=Path(state);sid=code(text);root=state/'task-leases';root.mkdir(exist_ok=True)
-    with (state/'.claimlock.mutex').open('a') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX)
-        path=root/(sid+'.json')
-        if path.exists():
-            old=json.loads(path.read_text())
+    return _reserve(state,text,host,pid,identity)
+
+def reserve_task(state,text,host,pid,identity=None):
+    if os.environ.get('BALOOT2_SHADOW','1')!='0':raise ValueError('shadow Task reservation refuses writes')
+    from task_close.source_profiles import capture
+    return _reserve(state,text,host,pid,identity,source_profile=capture(state))
+
+def _reserve(state,text,host,pid,identity=None,*,source_profile=None):
+    state=Path(state);sid=code(text)
+    if source_profile is not None:
+        from task_close import records
+        state=records.root(state);sid=records.sid(sid);root=records.member(state,'task-leases')
+    else:root=state/'task-leases'
+    root.mkdir(exist_ok=True)
+    from task_close.custody import admission_info
+    locks=admission_info(state,sid,text)  # chooser validation precedes claim mutex; never nest them
+    guard=records.locked(state) if source_profile is not None else (state/'.claimlock.mutex').open('a')
+    with guard as lock:
+        if source_profile is None:fcntl.flock(lock,fcntl.LOCK_EX)
+        path=records.member(state,'task-leases/'+sid+'.json') if source_profile is not None else root/(sid+'.json')
+        old=records.load(path) if source_profile is not None else (json.loads(path.read_text()) if path.exists() else None)
+        if old is not None:
+            if source_profile is None and old.get('effect_protocol'):
+                raise ValueError('old Task helper cannot downgrade a Task GO generation')
+            if source_profile is not None and not old.get('source_profile_ref'):
+                raise ValueError('legacy Task requires explicit reviewed reconciliation before new producer admission')
             if old.get('phase')=='terminal-held':
                 from task_terminal import problem
                 if problem(state,text.encode()) is None:old['phase']='released';save(path,old)
-        if path.exists() and (json.loads(path.read_text()).get('phase') not in ('released','recovered') or json.loads(path.read_text()).get('terminal')=='merged'):raise ValueError('task already has custody or bound PR')
+        if old is not None and (old.get('phase') not in ('released','recovered') or old.get('terminal')=='merged'):raise ValueError('task already has custody or bound PR')
         if identity is None:
             import psutil
             identity=dict(pid=pid,boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),created=psutil.Process(pid).create_time(),observed=time.time())
-        row=dict(task_code=sid,packet=text,host=host,identity=identity,generation=uuid.uuid4().hex,phase='reserved',branch='codex/'+sid.lower(),pr=None)
-        save(path,row);(root/(sid+'.md')).write_text(text);return row
+        row=dict(task_code=sid,packet=text,host=host,identity=identity,generation=uuid.uuid4().hex,phase='reserved',
+                 branch='codex/'+sid.lower(),pr=None,
+                 lock_rows=locks['rows'],lock_directory=locks['directory'])
+        if source_profile is not None:row.update(effect_protocol='task-publication-v1',source_profile_ref=source_profile)
+        packet_path=root/(sid+'.md')
+        if source_profile is None:
+            save(path,row);packet_path.write_text(text);return row
+        # A new producer never overwrites an unregistered packet projection.
+        # Its actual immutable full stamp is retained before any GO is possible.
+        from task_close import records
+        from task_close.local_projection_receipts import capture_packet
+        packet_path=records.member(state,'task-leases/'+sid+'.md')
+        if packet_path.exists():raise ValueError('unowned packet projection requires reconciliation')
+        fd=os.open(packet_path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+        with os.fdopen(fd,'wb') as stream:
+            stream.write(text.encode());stream.flush();os.fsync(stream.fileno())
+        directory=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        try:os.fsync(directory)
+        finally:os.close(directory)
+        row['packet_projection']=capture_packet(state,row)
+        records.save(path,row)
+        return row
 
 def update(state,sid,generation,holder=None,**fields):
     state=Path(state)
@@ -39,12 +79,17 @@ def update(state,sid,generation,holder=None,**fields):
         fcntl.flock(lock,fcntl.LOCK_EX);path=state/'task-leases'/(sid+'.json');row=json.loads(path.read_text())
         from repair_lifecycle.creation_recovery import require_holder
         row=require_holder(state,sid,holder)
-        if row['generation']!=generation:raise ValueError('stale task lease')
+        from task_close.custody import mutable,validate_update
+        row=mutable(state,sid,generation,holder)
+        validate_update(row,fields)
         if fields.get('phase')=='terminal-held':
             from task_terminal import hold
             hold(state,row['packet'].encode(),'terminal-task-incident',fields['incident'])
+        if fields.get('phase')=='released' and row.get('effect_protocol'):
+            from task_close.local_projection_receipts import retire_packet
+            retire_packet(state,row)
         row.update(fields);save(path,row)
-        if row['phase']=='released':path.with_suffix('.md').unlink(missing_ok=True)
+        if row['phase']=='released' and not row.get('effect_protocol'):path.with_suffix('.md').unlink(missing_ok=True)
         return row
 
 def reconcile(state,sid,effects):
@@ -52,21 +97,30 @@ def reconcile(state,sid,effects):
     state=Path(state)
     with (state/'.claimlock.mutex').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX);path=state/'task-leases'/(sid+'.json');row=json.loads(path.read_text())
-        if row['phase'] in ('released','recovered','terminal-held') or not dead(state,row['host'],row['identity']):return False
+        if row['phase'] in ('released','recovered','terminal-held','closing') or row.get('terminal_event') or not dead(state,row['host'],row['identity']):return False
     # Remote census is observation, never custody of the global claim mutex.
     terminal=terminal_pr(row) if row.get('pr') else None
-    effect=None if terminal else effects(row)
+    if terminal:
+        from task_close.engine import close_pr
+        outcome=close_pr(state,row['pr'],Path(row.get('run',''))/'repo')
+        return outcome.get('status')=='closed'
+    effect=effects(row)
     with (state/'.claimlock.mutex').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         current=json.loads(path.read_text())
+        from task_close.records import current as task_current
         if current!=row or not dead(state,row['host'],row['identity']):return False
-        if terminal:
-            row.update(phase='released',terminal=terminal);save(path,row);path.with_suffix('.md').unlink(missing_ok=True);return True
+        task_current(state,sid,row['generation'])
         if effect is not False:
             row['phase']='recovery-required';save(path,row);return False
         queue=state/'priority-queue';queue.mkdir(exist_ok=True);dest=queue/('00-recovered-'+sid+'.md')
         if dest.exists() and dest.read_text()!=row['packet']:raise ValueError('recovery queue conflict')
-        dest.write_text(row['packet']);row['phase']='recovered';save(path,row);path.with_suffix('.md').unlink(missing_ok=True);return True
+        dest.write_text(row['packet'])
+        if row.get('effect_protocol'):
+            from task_close.local_projection_receipts import retire_packet
+            retire_packet(state,row)
+        else:path.with_suffix('.md').unlink(missing_ok=True)
+        row['phase']='recovered';save(path,row);return True
 
 def terminal_pr(row):
     import subprocess
@@ -145,7 +199,9 @@ def initial_jobs(state, slot, sid=None, *, locked=False):
             if path.is_symlink() or not path.is_file():raise ValueError('job must be a regular non-symlink file')
             raw=path.read_bytes();row=json.loads(raw)
             if not isinstance(row,dict):raise ValueError('job must be an object')
-            if row.get('status') in ('bound','terminal-held'):continue
+            from task_close.records import current as task_current
+            task_current(state,path.stem,row['generation'])
+            if row.get('status') in ('bound','terminal-held','terminal-closed'):continue
             values=row['values']
             if row['status']!='pending':raise ValueError('unknown job status')
             if any(not isinstance(values[k],str) for k in INITIAL_FIELDS):
@@ -187,6 +243,9 @@ def scan_mutate(state,path,raw,task_raw,action,*,locked=False):
     from repair_lifecycle.records import read
     with nullcontext() if locked else claim_lock(state):
         if read(path)!=raw or read(Path(state)/'task-leases'/(path.stem+'.json'))!=task_raw:return False
+        from task_close.records import current
+        try:current(state,path.stem)
+        except ValueError:return False
         action();return True
 
 
@@ -200,6 +259,9 @@ def initial_start(state, sid, holder=None):
     from repair_lifecycle.creation_recovery import require_holder
     with locked(state):
         require_holder(state,sid,holder)
+        if holder is None:raise ValueError('current Task holder context required')
+        from task_close.records import mutable
+        mutable(state,sid,holder['generation'],holder)
         for path,row in initial_jobs(state,None,sid,locked=True):
             initial_attempt(path,row);return
         raise ValueError('initial publication held or in retry backoff')
@@ -209,6 +271,9 @@ def initial_result(state, sid, rc, stage, holder=None):
     from repair_lifecycle.creation_recovery import require_holder
     with locked(state):
         require_holder(state,sid,holder)
+        if holder is None:raise ValueError('current Task holder context required')
+        from task_close.records import mutable
+        mutable(state,sid,holder['generation'],holder)
         return _initial_result(state,sid,rc,stage)
 
 def _initial_result(state,sid,rc,stage):
@@ -221,9 +286,19 @@ def _initial_result(state,sid,rc,stage):
     else:save(path,row);initial_alert(state,path,row,reason)
     return int(rc) or 1
 
-def initial_save(state, values):
+def initial_save(state,values):
+    from task_close.records import locked
+    with locked(state):return _initial_save(state,values)
+
+def _initial_save(state, values):
     import hashlib, subprocess
     state=Path(state); lease=json.loads(values['TASK_LEASE_RECORD']);sid=lease['task_code']
+    from task_close.records import mutable
+    actual=mutable(state,sid,lease['generation'])
+    from task_close.records import context
+    if context(actual)!=context(lease) or actual['packet']!=lease['packet']:
+        raise ValueError('initial publication serialized task differs')
+    lease=actual
     run=Path(values['W']);packet=run/'repo/.autopilot/task-packet.md'
     if code(packet.read_text())!=sid or packet.read_text()!=lease['packet']:
         raise ValueError('initial publication packet differs from custody')
@@ -236,7 +311,7 @@ def initial_save(state, values):
         return path
     save(path,dict(task_code=sid,generation=lease['generation'],status='pending',attempt=0,
                    packet_sha256=hashlib.sha256(packet.read_bytes()).hexdigest(),
-                   head=subprocess.check_output(['git','-C',str(run/'repo'),'rev-parse','HEAD'],text=True).strip(),values=values))
+                   head=subprocess.check_output(['git','-C',str(run/'repo'),'rev-parse','HEAD'],text=True,timeout=5).strip(),values=values))
     return path
 
 def initial_authority(state, repo, row):
@@ -275,15 +350,16 @@ def initial_authority(state, repo, row):
     from plan_locks import Locks
     open_prs=[dict(number=p['number'],files=[f['filename'] for f in provider.api('pulls/'+str(p['number'])+'/files',pages=True)])
               for p in provider.open_prs if p['head']['ref']!=row['values']['TASK_WORK_BRANCH']]
-    locks=Locks(tasks/'locks',time.time(),open_prs,lambda pr:'OPEN',lambda sid:True)
+    locks=Locks(tasks/'locks',time.time(),open_prs,lambda pr:'OPEN',lambda sid:True,state=state)
     with locks.transaction():
         held={r['path']:r for _,r in locks.records()}
-        if any(held.get(p,{}).get('slice_id',sid)!=sid for p in s.get('lock_files',[])):
-            raise ValueError('initial publication lock has another owner')
-        missing=[p for p in s.get('lock_files',[]) if p not in held]
-        if missing:locks.acquire(sid,missing)
+        from task_close.records import current
+        lease=current(state,sid,row['generation'])
+        captured={value['path']:value for value in lease.get('lock_rows',[])}
+        if set(captured)!=set(s.get('lock_files',[])) or any(held.get(p)!=value for p,value in captured.items()):
+            raise ValueError('initial publication exact lock reservation changed')
 
-def initial_next(state, slot, authority=initial_authority, *, recovery_pid=None):
+def initial_next(state, slot, authority=initial_authority, *, recovery_pid=None,task_protocol=True):
     import hashlib, shlex, subprocess
     from plan_errors import Fatal
     from repair_lifecycle.creation_recovery import admission, Busy, inherited_run_fds
@@ -292,6 +368,8 @@ def initial_next(state, slot, authority=initial_authority, *, recovery_pid=None)
     for path,row in initial_jobs(state,slot):
         from repair_lifecycle.records import read
         raw=read(path);task_raw=read(state/'task-leases'/(row['task_code']+'.json'))
+        if not task_protocol and json.loads(task_raw).get('effect_protocol'):
+            initial_alert(state,path,row,'old recovery entry cannot resume Task GO generation');continue
         try:
             from repair_lifecycle.creation import locked
             from repair_lifecycle.creation_recovery import settle
@@ -340,14 +418,67 @@ def initial_next(state, slot, authority=initial_authority, *, recovery_pid=None)
 
 if __name__=='__main__':
     op,state,*args=sys.argv[1:]
+    task_protocol=op.endswith('-task-v1')
+    if task_protocol:op=op[:-len('-task-v1')]
     holder=json.loads(os.environ['TASK_CUSTODY_CONTEXT']) if os.environ.get('TASK_CUSTODY_CONTEXT') else None
-    if op=='initial-pending':
+    if not task_protocol and op in ('update','initial-start','initial-result','initial-hold','initial-done','initial-save'):
+        from task_close import records
+        sid=(json.loads(os.environ['TASK_LEASE_RECORD'])['task_code'] if op=='initial-save' else args[0])
+        if records.task(state,sid).get('effect_protocol'):
+            raise ValueError('old Task helper cannot mutate a Task GO generation')
+    if op in ('close-pr','close-sweep'):
+        import argparse
+        parser=argparse.ArgumentParser()
+        if op=='close-pr':parser.add_argument('pr',type=int)
+        parser.add_argument('repo')
+        parser.add_argument('--plan');parser.add_argument('--completions');parser.add_argument('--locks')
+        options=parser.parse_args(args)
+        from task_close.engine import close_pr,sweep
+        kwargs=dict(plan=options.plan,completions=options.completions,locks=options.locks)
+        print(json.dumps(sweep(state,options.repo,**kwargs) if op=='close-sweep' else close_pr(state,options.pr,options.repo,**kwargs)))
+    elif op in ('projection-working','projection-working-cleanup'):
+        from task_close import records,local_projections
+        with records.locked(state):
+            fn=local_projections.working if op=='projection-working' else local_projections.cleanup
+            print(json.dumps(fn(state,int(args[0]),int(args[1]),args[2] or None,holder)))
+    elif op=='projection-context':
+        from task_close import records,projections
+        with records.locked(state):
+            print(json.dumps(projections.actor_context(state,int(args[0]),args[1],int(args[2]),args[3],int(args[4]))))
+    elif op in ('projection-register-remote','projection-plan','projection-ack'):
+        if holder is None:raise ValueError('actual Task holder required')
+        from task_close import records,projections
+        with records.locked(state):
+            if op=='projection-plan':value=projections.worker_plan(state,args[0],args[1],holder)
+            else:
+                raw=sys.stdin.buffer.read(1024*1024+1)
+                if len(raw)>1024*1024:raise ValueError('bounded projection message required')
+                payload=json.loads(raw)
+                value=(projections.register_remote if op=='projection-register-remote' else projections.worker_ack)(
+                    state,args[0],args[1],holder,payload)
+            print(json.dumps(value))
+    elif op=='bind-locks':
+        from task_close import records
+        from plan_locks import Locks
+        row=records.current(state,args[0],args[1])
+        Locks(Path(os.environ.get('PILOT_EVIDENCE_TASKS','/home/khalid/work/codex-tasks'))/'locks',time.time(),[],lambda _:None,lambda _:True,state=state).bind(
+            args[0],int(args[2]),state=state,task_generation=args[1],
+            packet_sha256=records.packet(row),expected_rows=row['lock_rows'])
+    elif op in ('projection-register','projection-cleanup'):
+        if holder is None:raise ValueError('actual Task holder required')
+        from task_close import records,projections,custody
+        if op=='projection-register':
+            with records.locked(state):
+                records.mutable(state,args[0],args[1],holder)
+                print(json.dumps(projections.register(state,args[0],args[1],args[2:])))
+        else:print(json.dumps(custody.cleanup(state,args[0],args[1],args[2:],holder)))
+    elif op=='initial-pending':
         print('1' if list(initial_jobs(state,args[0])) else '')
     elif op=='initial-save':print(initial_save(state,{k:os.environ.get(k,'') for k in INITIAL_FIELDS}))
     elif op=='initial-next':
         recovery_pid=os.environ.get('TASK_RECOVERY_PID') or (args[1] if len(args)>1 else None)
         if recovery_pid is None:raise ValueError('initial recovery requires current process context before effects')
-        print(initial_next(state,args[0],recovery_pid=int(recovery_pid)))
+        print(initial_next(state,args[0],recovery_pid=int(recovery_pid),task_protocol=task_protocol))
     elif op=='initial-start':initial_start(state,args[0],holder)
     elif op=='initial-result':sys.exit(initial_result(state,args[0],int(args[1]),args[2],holder))
     elif op in ('initial-hold','initial-done'):
@@ -355,16 +486,23 @@ if __name__=='__main__':
         from repair_lifecycle.creation_recovery import require_holder
         with locked(state):
             require_holder(state,args[0],holder)
+            if holder is None:raise ValueError('current Task holder context required')
+            from task_close.records import mutable
+            mutable(state,args[0],holder['generation'],holder)
             path=Path(state)/'initial-publications'/(args[0]+'.json');row=json.loads(path.read_text())
             if op=='initial-hold':initial_hold(state,path,row,args[1])
             else:
                 row['status']='bound';save(path,row)
                 (Path(state)/('ESCALATE-initial-'+args[0]+'.json')).unlink(missing_ok=True)
     elif op=='reserve':
-        host,pid,*identity=args;print(json.dumps(reserve(state,sys.stdin.read(),host,int(pid),json.loads(identity[0]) if identity else None)))
+        host,pid,*identity=args
+        creator=reserve_task if task_protocol else reserve
+        print(json.dumps(creator(state,sys.stdin.read(),host,int(pid),json.loads(identity[0]) if identity else None)))
     elif op=='reconcile':
         if args:
             sid=code(sys.stdin.read())
             if (Path(state)/'task-leases'/(sid+'.json')).exists():reconcile(state,sid,observed_effects)
         else:reconcile_all(state)
-    elif op=='update':print(json.dumps(update(state,args[0],args[1],holder=holder,**json.loads(args[2]))))
+    elif op=='update':
+        if holder is None:raise ValueError('current Task holder context required')
+        print(json.dumps(update(state,args[0],args[1],holder=holder,**json.loads(args[2]))))

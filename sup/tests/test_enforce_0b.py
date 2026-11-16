@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from plan_locks import Locks, Refused, resolved_problems
+from sup.tests.plan_lock_fixture import bind as bind_locks
 from plan_freeze import problem
 from merge_enforcement import owner_merge, github_approval, published_evidence
 SUP = Path(__file__).resolve().parents[1]
@@ -32,15 +33,19 @@ class CaseF(unittest.TestCase):
         self.locks=Locks(self.root,100000,self.prs,lambda n:self.status,lambda s:self.live)
     def tearDown(self): self.t.cleanup()
     def test_f_open_closed_merged_long_repair_and_unreadable(self):
-        for status, released in [('OPEN',False),('CLOSED',True),('MERGED',True),('UNKNOWN',False)]:
+        for status, released in [('OPEN',False),('CLOSED',False),('MERGED',False),('UNKNOWN',False)]:
             with self.subTest(status=status):
                 for p in self.root.glob('*.json'): p.unlink()
-                self.status='OPEN'; self.locks.acquire('A',['module']); self.locks.bind('A',22)
+                self.status='OPEN'; self.locks.acquire('A',['module']); bind_locks(self.locks,'A',22)
                 self.locks.now+=90000; self.status=status
                 if status=='UNKNOWN':
                     with self.assertRaises(Refused): self.locks.recover()
                 else: self.assertEqual(not self.locks.recover(),released)
                 self.assertEqual(self.locks.path('module').exists(),not released)
+                if status in ('CLOSED', 'MERGED'):
+                    self.assertTrue(any(row['kind'] == 'lock-terminal-close-required' and row['terminal'] == status
+                                        for row in self.locks.diagnostics))
+                    self.assertFalse((self.root / '.pending').exists())
     def test_f_stale_claim_needs_no_live_slot_and_no_open_writer(self):
         self.locks.acquire('A',['module']); self.locks.now+=21601
         self.live=True; self.assertTrue(self.locks.recover())
@@ -85,7 +90,7 @@ class CaseF(unittest.TestCase):
         self.assertTrue(resolved_problems(plan,s,['new.ts'],lambda p:590))
         self.assertFalse(resolved_problems(plan,s,['new.ts'],lambda p:590,{'new.ts':0}))
     def test_f_blocked_keeps_until_published_superseding_decision(self):
-        self.locks.acquire('A',['module']); self.locks.bind('A',22)
+        self.locks.acquire('A',['module']); bind_locks(self.locks,'A',22)
         self.status='BLOCKED'; self.locks.now+=90001
         self.assertTrue(self.locks.recover()); self.assertTrue(self.locks.blocked)
         self.locks.decision=lambda r:True

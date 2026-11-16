@@ -3,6 +3,8 @@
 
 class ExecutionMethods:
     def phase_a(self):
+        from sup.tests.task_close_fixture import prepare_scenario_run
+        prepare_scenario_run(self)
         self.git('checkout','-qb','codex/s1')
         (self.repo/'.autopilot').mkdir()
         self._scenario_api.shutil.copy2(self.work/'task-packet.md',self.repo/'.autopilot/task-packet.md')
@@ -13,13 +15,13 @@ class ExecutionMethods:
         (self.work/'writer.md').write_text('Implement the approved documentation change.\n')
         response=self.work/'phase-a-response.json'
         response.write_text(self._scenario_api.json.dumps(dict(verdict='ADMITTED',paths=[],admission_sha256=self._scenario_api.sha(self.admission.read_bytes()),reason='Existing admission covers the writer')))
-        code='\n'.join(self._scenario_api.function(n) for n in ('phase_a_identity','la_get','writer_admission_before','writer_admission_recover','writer_admission_after'))+'''
-claim_fence(){ return 0; }
-codex_run(){ codex fixture-phase-a > "$3"; }
+        code='\n'.join(self._scenario_api.function(n) for n in ('task_effect','task_fence','lease_publish','claim_fence','phase_a_identity','la_get','writer_admission_before','writer_admission_recover','writer_admission_after'))+'''
+codex_run(){ task_effect "" writer codex fixture-phase-a > "$3"; }
 writer_admission_before "$PILOT_REPO" "$W/writer.md"
 writer_admission_after
 '''
-        self.shell(code,env=dict(E2E_MODEL_RESPONSE=str(response)))
+        self.shell(code,env=dict(E2E_MODEL_RESPONSE=str(response),
+            TASK_LEASE_RECORD=(self.state/'task-leases/S1.json').read_text(),SLOT='1'))
         receipt=self._scenario_api.json.loads((self.work/'writer-admission.out').read_text())
         self._scenario_api.require(receipt['admission_sha256']==self._scenario_api.sha(self.admission.read_bytes()) and not (self.repo/'.autopilot/round-verdict.json').exists(),'phase A wrote repair verdict or lost archive binding')
         self.artifact(self.admission,self.work/'writer-admission.out',self.work/'libadmit-frozen.md')
@@ -27,7 +29,10 @@ writer_admission_after
     def writer(self):
         response=self.work/'writer-response.json'
         response.write_text(self._scenario_api.json.dumps(dict(verdict='CHANGED',paths=['docs/x.md'],reason='Implemented the approved fixture documentation')))
-        self.command(['codex','fixture-writer'],env=dict(self.env,E2E_MODEL_RESPONSE=str(response)))
+        # The scheduled external model response still comes through the actual
+        # Task publisher child/GO boundary; no paid model process is invoked.
+        self.shell(self._scenario_api.function('task_effect')+'\ntask_effect "" writer codex fixture-writer\n',
+            env=dict(E2E_MODEL_RESPONSE=str(response),TASK_LEASE_RECORD=(self.state/'task-leases/S1.json').read_text()))
         (self.repo/'docs/x.md').write_text('base\nApproved fixture documentation.\n')
         self._scenario_api.shutil.copy2(response,self.repo/'.autopilot/round-verdict.json')
         (self.repo/'.autopilot/pr-title.txt').write_text('docs: fixture work (S1)\n')
@@ -42,6 +47,8 @@ writer_admission_after
     def frozen_body(self):
         # Known repair path: actual writer's proposed replacement body omits
         # frozen entries. Feed it to the production deterministic consumer.
+        # This historical body-consumer seam does not qualify publisher fencing.
+        # Actual Task GO is exercised by push/create and terminal drain below.
         bad=self.repo/'.autopilot/pr-body-update.md';bad.write_text('(S1)\n')
         current=self.repo/'.autopilot/pr-body-current.md';current.write_text('(S1)\n'+self.admission.read_text())
         used=self.work/'selfcheck-repair-used';used.touch()
@@ -77,21 +84,30 @@ author_selfcheck 7
     def push(self):
         # Use prep's actual guarded push function. Only app-sized gate execution
         # and remote observation are injected, with the exact current SHA.
-        functions='\n'.join(self._scenario_api.function(n) for n in ('publication_gate','published_head_matches','ensure_draft','gpush'))
+        from sup.tests.task_close_fixture import install_transport
+        install_transport(self)
+        functions='\n'.join(self._scenario_api.function(n) for n in ('task_effect','task_fence','lease_publish','claim_fence','publication_gate','published_head_matches','ensure_draft','gpush'))
         code=functions+'''
 fixpr=""; adopt=""; newpr=""; br=codex/s1; TASK_BASE_BRANCH=main
 setup_tree(){ return 0; }
 author_selfcheck(){ python3 "$D/sup/author_selfcheck.py" "$PILOT_REPO" "$W/task-packet.md" .autopilot/pr-body.md .autopilot/S1-libadmit.md "$W/absent-guidance"; }
 local_gate(){ python3 scripts/file-size.py; }
 record_gate_pass(){ return 0; }
-claim_fence(){ [ -f "$S/task-leases/S1.json" ]; }
-lease_publish(){ "$@"; }
 gpush -q -u origin HEAD
 '''
-        self.shell(code)
+        custody=(self.state/'task-leases/S1.json').read_text()
+        self.shell(code,env=dict(TASK_LEASE_RECORD=custody,SLOT='1'))
         remote=self.command(['git','--git-dir',self.root/'origin.git','rev-parse','refs/heads/codex/s1']).stdout.strip()
         self._scenario_api.require(remote==self.head,'guarded push published a different head')
+        publications=list((self.state/'task-publications'/self.lease['generation']).glob('*.json'))
+        self._scenario_api.require(any(self._scenario_api.json.loads(path.read_text()).get('kind')=='publish' and
+            self._scenario_api.json.loads(path.read_text()).get('phase')=='completed' for path in publications),
+            'guarded initial push did not retain actual Task publisher completion')
+        self._scenario_api.require(any(self._scenario_api.json.loads(path.read_text()).get('kind')=='writer' and
+            self._scenario_api.json.loads(path.read_text()).get('phase')=='completed' for path in publications),
+            'scheduled writer did not retain actual Task publisher completion')
         record=self.work/'published-head';record.write_text(remote+'\n');self.artifact(record)
+        self.artifact(*publications)
 
     def pr_create(self):
         provider=self.replay_provider;provider.open_prs=[];provider.merged=[]
@@ -103,9 +119,7 @@ gpush -q -u origin HEAD
         # real executable/receipt/owner-chain verifiers now run during recovery.
         with q.activate(self._scenario_api.ap.chooser()),self._scenario_api.patch.object(self._scenario_api.Provider,'__init__',lambda obj,*args:obj.__dict__.update(provider.__dict__)),self._scenario_api.patch('plan_overlays.load_effective',return_value=q.plan):
             self._scenario_api.task_custody.initial_authority(self.state,self.repo,dict(task_code='S1',values=dict(TASK_WORK_BRANCH='codex/s1')))
-            run=self.root/'baloot-runs/prep1.recovery';run.mkdir(parents=True)
-            self._scenario_api.shutil.copytree(self.repo,run/'repo')
-            self._scenario_api.task_custody.update(self.state,'S1',self.lease['generation'],run=str(run),branch='codex/s1',phase='branching')
+            run=self._scenario_api.Path(self.lease['run'])
             values={k:'' for k in self._scenario_api.task_custody.INITIAL_FIELDS}
             values.update(W=str(run),SLOT='1',PLAN_NEXT='S1',TASK_BASE_BRANCH='main',TASK_WORK_BRANCH='codex/s1',
                           TASK_LEASE_RECORD=self._scenario_api.json.dumps(self.lease),LA_EPOCH='1')
@@ -125,17 +139,31 @@ gpush -q -u origin HEAD
                 try:self._scenario_api.task_custody.initial_authority(self.state,self.repo,dict(task_code='S1'))
                 except ValueError as error:self._scenario_api.require('owner_gate_item' in str(error),'wrong recovery refusal')
                 else:raise AssertionError('recovery skipped pending owner authority')
+        # Resume the exact retained checkout observed above. Later create,
+        # merge and terminal observation now share the canonical Task run.
+        self.repo=run/'repo';self.args.repo=self.repo
+        self.replay_provider.repo=self.repo
+        self.admission=self.repo/'.autopilot/S1-libadmit.md'
+        self.env['PILOT_REPO']=str(self.repo)
+        from sup.tests.task_close_fixture import install_transport
+        install_transport(self)
+        canonical=self._scenario_api.json.loads((self.state/'task-leases/S1.json').read_text())
+        self._scenario_api.require(self.repo==self._scenario_api.Path(canonical['run'])/'repo' and
+            self.git('rev-parse','HEAD')==self.head,'resumed Task checkout/head differs')
+        self._scenario_api.require((self.repo/'.autopilot/task-packet.md').read_bytes()==self.packet.read_bytes(),
+            'resumed Task checkout changed admitted packet')
         self.artifact(receipt,q.tasks/'owner-answers.chain.tsv',q.checkpoint)
         source=self._scenario_api.read_prep((self._scenario_api.TREE/'prep.sh'))
         start=source.index('url=""\nfor try in 1 2 3; do')
         end=source.index('\nnewpr=${url##*/};',start)
         # Execute the entire production creation/reconciliation loop.
         functions='\n'.join(self._scenario_api.function(n) for n in
-                            ('initial_pr_matches','repair_create_pr','repair_creation_ready'))
+            ('task_effect','task_fence','lease_publish','claim_fence',
+             'initial_pr_matches','repair_create_pr','repair_creation_ready'))
         # Keep the actual living Task holder and generation from the preceding
         # custody seam. Python creation transport uses the executable GH adapter,
         # actual claim protocol and retained creation receipt in this private S.
-        context='\nTASK_BASE_BRANCH=main; PRIO_LABEL=""\nTASK_LEASE_RECORD=$(cat "$S/task-leases/S1.json")\n'
+        context='\nTASK_BASE_BRANCH=main; PRIO_LABEL=""; PLAN_NEXT=S1; SLOT=1\nTASK_LEASE_RECORD=$(cat "$S/task-leases/S1.json")\n'
         code=functions+context+'\n_create_fixture() {\n'+source[start:end]+'''
 
 printf '%s\\n' "$url" > "$W/pr-url"
@@ -153,6 +181,10 @@ _create_fixture || { cat "$W/pr-create.err" >&2; exit 1; }
         data=self.db();pr=data['pr']
         self._scenario_api.require(data['created'] and pr['head']['sha']==self.head and pr['head']['ref']=='codex/s1','PR binding differs')
         self._scenario_api.require(pr['draft'] and set(pr['labels'])=={'autopilot','autopilot:preparing'} and '(S1)' in pr['body'],'PR handoff differs')
+        publications=list((self.state/'task-publications'/self.lease['generation']).glob('*.json'))
+        self._scenario_api.require(any(self._scenario_api.json.loads(path.read_text()).get('kind')=='create' and
+            self._scenario_api.json.loads(path.read_text()).get('phase')=='completed' for path in publications),
+            'initial PR creation did not retain actual Task publisher completion')
         self._scenario_api.task_custody.update(self.state,'S1',self.lease['generation'],pr=7,phase='bound')
         # Hand the real local-gate transcript through the primary evidence
         # producer/consumer contract, rather than inventing a preparation row.
@@ -162,3 +194,4 @@ _create_fixture || { cat "$W/pr-create.err" >&2; exit 1; }
         self._scenario_api.require(verify(evidence,7,self.head),'prep evidence is not producer/head bound')
         collection(evidence,7,self.head,'done')
         self.artifact(self.root/'github.json',self.work/'pr-url',self.state/'task-leases/S1.json',evidence,self._scenario_api.Path(str(evidence)+'.identity.json'),self.state/'primary-evidence-collection-7.json')
+        self.artifact(*publications)

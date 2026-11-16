@@ -74,6 +74,8 @@ def cleanup(state,code,generation,names,holder):
         if row['generation']!=generation or records.context(row)!=holder:
             raise ValueError('exit cleanup lost exact task holder')
         if row.get('effect_protocol')!='task-publication-v1':raise ValueError('legacy Task exit projection reconciliation required')
+        from .source_profiles import require
+        require(state,row)
         local.check_count(row.get('projections',[]))
         targets=[]
         for name in names:

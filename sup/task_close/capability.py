@@ -195,6 +195,8 @@ def inspect(state, taskrow, pr):
     _require(isinstance(taskrow, dict), 'task-capability-task-request-invalid')
     task = records.task(state, taskrow.get('task_code'))
     _require(task.get('effect_protocol') == PROTOCOL, 'task-capability-legacy-task-reconciliation-required')
+    from .source_profiles import load
+    load(state,task)  # A reference/digest alone is not the retained full stamp.
     _require(_task_identity(task) == _task_identity(taskrow) and task.get('pr') in (None, pr),
              'task-capability-current-task-conflict')
     exact = _find(state, pr)

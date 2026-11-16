@@ -159,6 +159,20 @@ class TaskClaimCapability(unittest.TestCase):
         self.marker().write_text(json.dumps(original))
         self.assertEqual(self.inspected()['task']['source_profile_ref'],self.task['source_profile_ref'])
 
+    def test_source_reference_without_retained_complete_profile_never_establishes_capability(self):
+        response=self.claim()
+        self.assertEqual(response.returncode,0,response.stderr)
+        marker=self.marker().read_bytes()
+        from task_close import source_profiles
+        profile=source_profiles.path(self.state,self.task['source_profile_ref']['digest'])
+        raw=profile.read_bytes();profile.unlink()
+        with self.assertRaisesRegex(ValueError,'retained complete Task source profile unavailable'):
+            self.inspected()
+        self.assertEqual(self.marker().read_bytes(),marker)
+        self.assertTrue((self.state/'claimlock-7/holder').exists())
+        profile.write_bytes(raw)
+        self.assertEqual(self.inspected()['task']['source_profile_ref'],self.task['source_profile_ref'])
+
     def test_registered_working_projection_allows_idle_typed_creator_without_claim(self):
         path = self.state / 'working-7'
         path.write_text(str(os.getpid()) + '\n')

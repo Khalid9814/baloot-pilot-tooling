@@ -8,6 +8,8 @@ def register(state,code,generation,names):
     """Caller holds shared claim mutex; retain actual stable local inodes."""
     row=records.current(state,code,generation);owned=list(row.get('projections',[]))
     if row.get('effect_protocol')!='task-publication-v1':raise ValueError('legacy Task projection reconciliation required')
+    from .source_profiles import require
+    require(state,row)
     local.check_count(owned)
     if not isinstance(names,(list,tuple)) or len(names)>local.MAX_TARGETS:
         raise ValueError('bounded local task projections required')

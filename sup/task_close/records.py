@@ -88,6 +88,9 @@ def current(state,code,generation=None):
 def mutable(state,code,generation,holder=None):
     row=current(state,code,generation)
     if holder is not None and holder!=context(row):raise ValueError('stale task holder context')
+    if row.get('effect_protocol')=='task-publication-v1':
+        from .source_profiles import require
+        require(state,row)
     return row
 
 

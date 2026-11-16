@@ -43,6 +43,8 @@ def binding(state,pr,pid,generation,holder):
     if task is not None:
         records.current(state,task['task_code'],task['generation'])
         if task.get('effect_protocol')!='task-publication-v1':raise ValueError('legacy Task working requires reconciliation')
+        from .source_profiles import require
+        require(state,task)
     return task,dict(host='khalidWorks',identity=who,claim=claim)
 
 

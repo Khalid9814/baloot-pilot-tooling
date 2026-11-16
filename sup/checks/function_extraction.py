@@ -6,11 +6,15 @@ import json
 from pathlib import Path
 import re
 import symtable
+from .chooser_task_revision import CERTIFICATE, historical_body, verify_certificate
 
 
 def verify(root, entry_path, certificate_path):
     root=Path(root)
-    record=json.loads((root/certificate_path).read_bytes())
+    raw_certificate=(root/certificate_path).read_bytes()
+    chooser=Path(certificate_path)==Path(CERTIFICATE)
+    if chooser:verify_certificate(raw_certificate)
+    record=json.loads(raw_certificate)
     entry=(root/entry_path).read_bytes()
     if hashlib.sha256(entry).hexdigest()!=record['entry_sha256']:
         raise ValueError('changed public entry: '+entry_path)
@@ -26,6 +30,7 @@ def verify(root, entry_path, certificate_path):
                 raise ValueError('changed public signature: '+fn.name)
             body=b''.join(lines[fn.body[0].lineno-1:fn.end_lineno])
             original=re.sub(rb"_module_context\['([A-Za-z_][A-Za-z_0-9]*)'\]",rb'\1',body)
+            if chooser:original=historical_body(fn.name,original)
             expected=row['body_sha256']
             if 'behavior_body_sha256' in row:
                 if not row.get('behavior_reason'):

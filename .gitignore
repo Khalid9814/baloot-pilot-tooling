@@ -1,0 +1,5 @@
+!sup/
+!sup/**/
+!sup/**
+__pycache__/
+*.pyc

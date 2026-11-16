@@ -23,8 +23,8 @@
     "module": "sup/tests/e2e/parts/planning.py",
     "name": "remedy",
     "original_sha256": "870105a31f22daf866b3470e47864e14d95ae2b178372a2c24d11ed1c153be14",
-    "adapted_sha256": "8fed5432fe9325727df03b9008f02cea27e903f53f73a9089ee89fd48149622e",
-    "reason": "A1-13/A1-18: retain explicit load/fresh-capacity fixture gates; A1-18: connected E2E uses one exact pinned source plan for chooser/generator and a seeded, chained, checkpointed Path-backed Owner; retains all scenario assertions and actual authority validators.",
+    "adapted_sha256": "bfdbb0cf6332e501a78ed75ac5cecdb9a01103fff9458bdf7e1d15a9f2f7bbad",
+    "reason": "A1-13/A1-18: retain explicit load/fresh-capacity fixture gates; A1-18: connected E2E uses one exact pinned source plan for chooser/generator and a seeded, chained, checkpointed Path-backed Owner; retains all scenario assertions and actual authority validators. Issue #22 (A6-25): the remedy child stub accepts the keyword-only state argument that run_child now forwards.",
     "prior_adapted_sha256": [
       "11f1c32e6eeffff1bee422e65d0babc5dfce8e26e292f4f481ddca516496529d"
     ]

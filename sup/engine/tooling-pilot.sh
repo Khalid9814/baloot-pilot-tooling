@@ -130,8 +130,9 @@ find . -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
 git add -A
 git commit -q -m "pilot: $TITLE (#$ISSUE)" || fail "commit failed"
 # Never execute candidate code on the host: the size guard runs from the
-# trusted engine checkout and only reads the candidate tree.
-python3 -I -B "$ENGINE/sup/checks/size_guard.py" --root . --git-root . --base "$BASE" --report "$RUN/size.json" >> "$GATE" 2>&1 || fail "size guard"
+# trusted engine checkout (its own directory supplies imports; -E -s ignore
+# environment and user-site paths) and only reads the candidate tree.
+python3 -B -E -s "$ENGINE/sup/checks/size_guard.py" --root . --git-root . --base "$BASE" --report "$RUN/size.json" >> "$GATE" 2>&1 || fail "size guard"
 # Candidate tests are not run here: they would execute agent-written code with
 # the pilot user's HOME and credentials. Hosted pilot-qualification runs them
 # inside the isolation wrapper before any merge.

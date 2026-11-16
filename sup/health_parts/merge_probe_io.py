@@ -54,6 +54,19 @@ def confined(workspace,source):
         return fd
     def close_file(fd):
         descriptors.pop(fd,None);return closing(fd)
+    def mutation_path(path,fd):
+        if fd in (-1,None):return path
+        parent=target(fd)
+        try:
+            row=os.fstat(fd)
+            if (parent is None or not stat.S_ISDIR(row.st_mode) or not inside(parent,workspace) or
+                    os.readlink('/proc/self/fd/'+str(fd))!=str(parent) or parent.resolve(strict=True)!=parent):
+                raise ValueError('probe refuses nonprivate mutation descriptor')
+            expected=parent.stat()
+            if (row.st_dev,row.st_ino)!=(expected.st_dev,expected.st_ino):
+                raise ValueError('probe refuses moved/reused mutation descriptor')
+        except OSError as error:raise ValueError('probe refuses unavailable mutation descriptor') from error
+        return parent/os.fsdecode(path)
     def audit(event,args):
         if not active:return
         try:
@@ -65,8 +78,7 @@ def confined(workspace,source):
                 else:check(path,write=write,null=True)
             elif event in ('os.listdir','os.scandir'):check(args[0] if args[0] is not None else '.')
             elif event in ('os.remove','os.rmdir','os.mkdir','os.chmod','os.utime'):
-                if args[-1] not in (-1,None):raise ValueError('probe refuses relative descriptor mutation')
-                check(args[0],write=True)
+                check(mutation_path(args[0],args[-1]),write=True)
             elif event in ('os.rename','os.link','os.symlink'):
                 fds=args[-1:] if event=='os.symlink' else args[-2:]
                 if any(fd not in (-1,None) for fd in fds):raise ValueError('probe refuses relative descriptor mutation')

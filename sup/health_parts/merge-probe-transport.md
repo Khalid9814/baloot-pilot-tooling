@@ -37,3 +37,8 @@ The Scope cases consume synthetic sealed proofs from copied stores through the
 actual Provider and reader, and check exact-size/oversized real Git blobs under
 the same I/O guard. Synthetic proof seeding remains explicitly separate from
 actual consumption and supplies no production authority or physical proof.
+Temporary proof cleanup may resolve a mutation through a tracked private
+directory descriptor. Its current device/inode, physical path and descriptor
+link must still match; foreign, unknown, moved/reused handles and escaping paths
+remain refused. This permits the existing symlink-safe `rmtree` cleanup without
+granting mutation authority over read-only source roots or other host paths.

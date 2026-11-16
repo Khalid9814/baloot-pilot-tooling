@@ -262,45 +262,19 @@ class CompleteSnapshotProofReplay(unittest.TestCase):
     def test_actual_sealed_scope_consumes_copied_stores_without_original_proofs_or_new_models(self):
         # Synthetic syscall proofs exercise the full existing verifier. This is
         # evidence-consumer coverage, not physical/runtime qualification.
-        from sup.tests import scope_contract_fixture as sources,scope_proof_records_fixture as proofs
-        from sup.tests.scope_git_test_support import synthetic
+        from sup.tests.merge_probe_scope_fixture import CapturedScope
         from scope_production import contract,git_reads
-        from plan_evidence import Provider
         with tempfile.TemporaryDirectory() as name:
-            root=Path(name);provider=sources.Provider(root)
-            repo=root/'repo';tools=root/'tools';(root/'home').mkdir();(root/'tmp').mkdir()
-            env=transport.environment(root,{})
-            def git(*args):
-                return subprocess.run(['/usr/bin/git',*args],env=env,capture_output=True,text=True,check=True).stdout.strip()
-            git('init','--quiet','--template=',str(repo))
-            for path,raw in provider.files.items():
-                target=repo/path;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(raw)
-            git('-C',str(repo),'add','.')
-            git('-C',str(repo),'-c','user.name=Fixture','-c','user.email=fixture@example.invalid',
-                'commit','-qm','synthetic measured source')
-            head=git('-C',str(repo),'rev-parse','HEAD')
-            # Only synthetic proof seeding uses the in-memory fixture reader.
-            # Consumption below uses the actual Provider and real Scope reader.
-            with patch.object(sources,'BASE',head),patch.object(proofs,'BASE',head),patch.object(git_reads,'_live',synthetic):
-                plan,row,record,_=proofs.record(provider)
-            copied=root/'copied-state';snapshot.inventory(provider.state,copied,state=True)
-            replay=Provider.__new__(Provider)
-            replay.plan=plan;replay.state=copied;replay.repo=repo;replay.owner=None;replay.inputs={}
-            shutil.rmtree(provider.state/'plan-scope-artifacts')
-            shutil.rmtree(provider.state/'plan-scope-proof-files')
-            shutil.copytree(SUP,tools,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
-            transport.install(root,tools)
-            with (patch.object(tempfile,'tempdir',str(root/'tmp')),
-                  transport.guarded(root,tools,repo,dict(pr=7,head=head,product_base=head)),
-                  probe_io.confined(root,SUP.parent)):
-                result=contract.validate_record(plan,row,record,replay)
+            fixture=CapturedScope(Path(name));provider=fixture.source;copied=fixture.state;head=fixture.head
+            with fixture.guarded() as replay:
+                result=contract.validate_record(fixture.plan,fixture.row,fixture.record,replay)
             self.assertEqual(result[0]['kind'],'SCOPE_MEASUREMENT')
             self.assertTrue(any(str(copied/'plan-scope-proof-files') in key for key in replay.inputs))
             self.assertFalse((provider.state/'plan-scope-proof-files').exists())
             self.assertFalse((provider.state/'plan-scope-artifacts').exists())
             self.assertIn(git_reads.key(('ls-tree','-rz','--full-tree',head)),replay.inputs)
-            self.assertIn(git_reads.key(('cat-file','-s',git('-C',str(repo),'rev-parse',head+':docs/source.md'))),replay.inputs)
-            rows=[json.loads(line) for line in (root/'transport.jsonl').read_text().splitlines()]
+            self.assertIn(git_reads.key(('cat-file','-s',fixture.git('-C',str(fixture.repo),'rev-parse',head+':docs/source.md'))),replay.inputs)
+            rows=[json.loads(line) for line in (fixture.workspace/'transport.jsonl').read_text().splitlines()]
             self.assertTrue(any(row['kind']=='scope-git-read' for row in rows))
             self.assertFalse(any(row['kind'].startswith('refused') or row['kind']=='GET' for row in rows))
 

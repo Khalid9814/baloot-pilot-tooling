@@ -65,7 +65,10 @@ def sweep(roots,age=7200):
         for path in root.iterdir():
             if not (path.name.startswith(('gate-tmp-','npm-cache-')) or root.name=='baloot-pg'):continue
             def eligible(p):
-                try:return time.time()-newest_mtime(p)>=age and not any(under(r,str(p)) for r in used_paths(procs()))
+                try:
+                    refs=used_paths(procs())
+                    return (not refs.blocks_foreign_target(p) and time.time()-newest_mtime(p)>=age and
+                            not any(under(r,str(p)) for r in refs))
                 except OSError:return False
             retire(path,eligible,require_owner=True)
 if __name__=='__main__':
@@ -73,5 +76,8 @@ if __name__=='__main__':
     elif sys.argv[1]=='retire':
         from reap import procs,used_paths,under
         path=Path(sys.argv[2])
-        sys.exit(0 if retire(path,lambda p:not any(under(r,str(p)) for r in used_paths([p for p in procs() if p[0]!=os.getpid()])),require_owner=True) else 1)
+        def eligible(p):
+            refs=used_paths([row for row in procs() if row[0]!=os.getpid()])
+            return not refs.blocks_foreign_target(p) and not any(under(r,str(p)) for r in refs)
+        sys.exit(0 if retire(path,eligible,require_owner=True) else 1)
     elif sys.argv[1]=='sweep':sweep([Path('/tmp'),Path('/dev/shm'),Path('/dev/shm/baloot-pg')])

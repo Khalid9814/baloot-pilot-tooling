@@ -45,6 +45,8 @@ def exchange(path,method='GET',value=None,headers=None):
     if value is not None:argv.extend(['--input','-'])
     try:result=subprocess.run(argv,input=None if value is None else json.dumps(value),
         capture_output=True,text=True,timeout=120,env=dict(os.environ,GH_NOCACHE='1'))
+    except subprocess.TimeoutExpired as error:
+        raise ValueError('GitHub API transport timed out') from error
     except (OSError,subprocess.SubprocessError) as error:
         raise ValueError('GitHub API transport outcome unavailable') from error
     raw=result.stdout
@@ -138,13 +140,36 @@ def publish(pr,value,comments,p=None):
     directory=state/'merge-record-attempts'
     if directory.is_symlink():raise ValueError('symlink merge-record attempt directory')
     directory.mkdir(parents=True,exist_ok=True)
-    attempt_path=directory/f'{pr}-{head}.json';lock_path=directory/f'{pr}-{head}.lock'
-    if attempt_path.is_symlink() or lock_path.is_symlink():raise ValueError('symlink merge-record attempt state')
+    attempt_path=directory/f'{pr}-{head}-{raw_sha}.json';lock_path=directory/f'{pr}-{head}.lock'
+    if attempt_path.is_symlink() or lock_path.is_symlink():
+        raise ValueError('symlink merge-record attempt state')
     with lock_path.open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         source=next((c for c in comments if c.get('body')==raw),None)
         matches=[c for c in comments if c.get('body')==raw]
         if len(matches)>1:raise ValueError('duplicate exact merge-record comments require reconciliation')
+        for previous_path in sorted(directory.glob(f'{pr}-{head}-*.json')):
+            if previous_path==attempt_path:continue
+            if previous_path.is_symlink():raise ValueError('symlink prior merge-record attempt')
+            previous=json.loads(previous_path.read_bytes())
+            if previous.get('pr')!=pr or previous.get('head')!=head or not re.fullmatch(
+                    r'[0-9a-f]{64}',str(previous.get('body_sha256',''))):
+                raise ValueError('prior merge-record attempt identity malformed')
+            if previous.get('phase') in ('posting','uncertain'):
+                observed=[c for c in comments if isinstance(c.get('body'),str) and
+                          sha(c['body'].encode())==previous['body_sha256']]
+                if not observed:
+                    fresh=comments_for(pr)
+                    observed=[c for c in fresh if isinstance(c.get('body'),str) and
+                              sha(c['body'].encode())==previous['body_sha256']]
+                    if observed:comments[:]=fresh
+                if len(observed)>1:raise ValueError('duplicate prior merge-record comments require reconciliation')
+                if not observed:
+                    raise ValueError('prior merge-record POST remains uncertain; new generation held')
+                previous.update(phase='observed',comment_id=observed[0].get('id'),observed_at=time.time())
+                save(previous_path,previous)
+            elif previous.get('phase') not in ('observed','rejected'):
+                raise ValueError('prior merge-record attempt phase malformed')
         attempt=json.loads(attempt_path.read_bytes()) if attempt_path.exists() else None
         expected=dict(pr=pr,head=head,body_sha256=raw_sha,deadline=0)
         if attempt is not None:

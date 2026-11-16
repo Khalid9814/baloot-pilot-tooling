@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for DAILY-POLISH P3/P4 sup/reap.py with synthetic process tables and temp dirs. Run: python3 -m unittest sup/tests/test_reap.py"""
 import importlib.util, os, subprocess, tempfile, time, unittest, sys
+from pathlib import Path
 from unittest.mock import patch
 
 SUP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -67,10 +68,25 @@ class Disk(Base):
     def test_proven_foreign_namespace_is_skipped_but_unknown_local_is_held(self):
         process=[(123,None,[],'',0)]
         with patch.object(reap,'proven_foreign_unreachable',return_value=True):
-            self.assertEqual(reap.used_paths(process,self.runs),set())
+            refs=reap.used_paths(process,self.runs)
+            self.assertEqual(refs,set())
+            self.assertFalse(refs.blocks_foreign_target(self.runs+'/old-run'))
+            self.assertTrue(refs.blocks_foreign_target(self.d+'/tmp-worktree'))
+            self.assertTrue(refs.blocks_foreign_target('/dev/shm/gate-tmp-old'))
         with patch.object(reap,'proven_foreign_unreachable',return_value=False):
             with self.assertRaisesRegex(PermissionError,'reference inventory unreadable'):
                 reap.used_paths(process,self.runs)
+
+    def test_foreign_run_waiver_does_not_authorize_temporary_sweep(self):
+        import resource_lifetime
+        root=os.path.join(self.d,'tmp');os.mkdir(root)
+        os.mkdir(os.path.join(root,'gate-tmp-old'))
+        process=[(123,None,[],'',0)]
+        with patch.object(reap,'procs',return_value=process),\
+             patch.object(reap,'proven_foreign_unreachable',return_value=True),\
+             patch.object(resource_lifetime,'retire') as retire:
+            resource_lifetime.sweep([Path(root)],age=0)
+        retire.assert_not_called()
 
     def test_dry_run_changes_nothing(self):
         p = self.run_dir("prep1.ffff", OLD)

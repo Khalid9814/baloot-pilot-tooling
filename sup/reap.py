@@ -117,11 +117,21 @@ def newest_mtime(d):
         return float('inf')
 
 
+class PathReferences(set):
+    """Known paths plus any process waived only for this RUNS root."""
+    def __init__(self,runs):
+        super().__init__();self.runs=str(runs);self.foreign_run_only=set()
+
+    def blocks_foreign_target(self,path):
+        return bool(self.foreign_run_only) and not under(str(path),self.runs)
+
+
 def used_paths(ps,runs=RUNS):
-    refs = set()
+    refs = PathReferences(runs)
     for pid, cwd, argv, _, _ in ps:
         if cwd is None:
-            if proven_foreign_unreachable(pid,runs):continue
+            if proven_foreign_unreachable(pid,runs):
+                refs.foreign_run_only.add(pid);continue
             raise PermissionError(f'live process {pid} reference inventory unreadable')
         refs.add(cwd.replace(" (deleted)", ""))
         refs.update(a for a in argv if a.startswith("/"))
@@ -241,7 +251,7 @@ def disk(dry, now=None, runs=RUNS, repo=REPO, ps=None, state=None):
                 except OSError:current=''
                 try:fresh_refs=used_paths(procs())
                 except OSError:return False
-                return (not protects(Path(A)/'baloot-state',path) and str(path)!=current.rstrip('/') and now-newest_mtime(path)>=DAY and
+                return (not fresh_refs.blocks_foreign_target(path) and not protects(Path(A)/'baloot-state',path) and str(path)!=current.rstrip('/') and now-newest_mtime(path)>=DAY and
                         not any(under(r,str(path)) for r in fresh_refs))
             if not retire(d,eligible):continue
         removed.append(d)
@@ -258,14 +268,15 @@ def disk(dry, now=None, runs=RUNS, repo=REPO, ps=None, state=None):
                 w, cur_wt = cur_wt, None
                 if not w.startswith("/tmp/") or locked or not os.path.isdir(w):
                     continue
-                if now - newest_mtime(w) < DAY or any(under(r, w) for r in refs):
+                if now - newest_mtime(w) < DAY or refs.blocks_foreign_target(w) or any(under(r, w) for r in refs):
                     continue
                 if not dry:
                     from resource_lifetime import retire
                     def eligible(path):
                         try:fresh_refs=used_paths(procs())
                         except OSError:return False
-                        return now-newest_mtime(path)>=DAY and not any(under(r,str(path)) for r in fresh_refs)
+                        return (not fresh_refs.blocks_foreign_target(path) and now-newest_mtime(path)>=DAY and
+                                not any(under(r,str(path)) for r in fresh_refs))
                     if not retire(w,eligible,remove=lambda path:subprocess.run(['git','-C',repo,'worktree','remove',str(path)],capture_output=True).returncode==0):continue
                 wts.append(w)
         if not dry:

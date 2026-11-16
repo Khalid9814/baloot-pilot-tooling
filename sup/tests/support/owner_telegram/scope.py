@@ -177,6 +177,16 @@ class ScopeMethods:
         command.assert_called_once_with(['bash', str(self._test_api.SUP/'unhold.sh'), '1726', 'needs-fix',
                                         'a'*64, '1', binding['handled'], 'b'*64], timeout=240)
 
+    def test_unhold_passes_measured_release_generation_to_final_guard(self):
+        binding = dict(grant='a'*64, epoch=1, handled='ESCALATE-1726.handled-telegram-10', escalation_sha256='b'*64)
+        self.bridge.operation.release_generation = 'c'*64
+        try:
+            with self._test_api.patch.object(self.bridge, 'command') as command: self.bridge.unhold(1726, binding)
+        finally:
+            del self.bridge.operation.release_generation
+        command.assert_called_once_with(['bash', str(self._test_api.SUP/'unhold.sh'), '1726', 'needs-fix',
+                                        'a'*64, '1', binding['handled'], 'b'*64, 'c'*64], timeout=240)
+
     def test_only_unhold_pre_mutation_exit_3_is_a_retryable_deferral(self):
         import subprocess
         args = ['bash', str(self._test_api.SUP/'unhold.sh'), '1726', 'needs-fix']

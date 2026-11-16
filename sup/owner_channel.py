@@ -39,6 +39,14 @@ def text_answer(key, question, answer):
     from owner_record import safe_fields
     if callback_answers(question): raise ValueError('typed authority/choice answer refused')
     safe_fields(key, question, answer)
+    # Acknowledgements are not substantive answers to a domain question. All
+    # affirmative authority must use the exact callback contract shown with it.
+    from plan_owner import AFFIRM
+    non_substantive = AFFIRM | {'لا', 'no', 'nope', 'ok', 'okay', 'sure', 'fine', 'got it',
+                                'sounds good', 'تمام', 'حسنا', 'حسنًا', 'اوكي', 'أوكي',
+                                'لا بأس', 'لا شكرا', 'لا شكرًا', 'ماشي', 'بالضبط'}
+    if answer.strip().rstrip('.!؟،').casefold() in non_substantive:
+        raise ValueError('typed conversational answer refused')
     if len(answer.encode('utf-16-le'))//2 > MAX_TEXT_ANSWER:
         raise ValueError('typed answer too long')
     return answer

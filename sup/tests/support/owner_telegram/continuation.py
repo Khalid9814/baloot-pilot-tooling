@@ -87,3 +87,21 @@ class ContinuationMethods:
         self.assertFalse((self.state/'owner-continue-1726').exists())
         audits = [self._test_api.json.loads(s) for s in (self.state/'owner-telegram.audit.jsonl').read_text().splitlines()]
         self.assertEqual(len([a for a in audits if a['event']=='continue-refused' and a['line']==receipt['line']]), 1)
+
+    def test_continue_backfill_requires_exact_affirmative_button_value(self):
+        from owner_record import record
+        for answer in ('نعم', 'موافق', 'yes', 'approved'):
+            with self.subTest(answer=answer):
+                fixture = self._test_api.Telegram(); fixture.setUp()
+                try:
+                    fixture.continuation_request(incident=False)
+                    receipt = record(fixture.root/'ledger', fixture.root/'chain.tsv', fixture.root/'plan.json',
+                                     'CONTINUE-SYNONYM-'+str(len(answer)), fixture.question, answer)
+                    fixture.transport.updates = []
+                    with self._test_api.patch.object(fixture.bridge, 'unhold') as release:
+                        fixture.bridge.poll_once()
+                    release.assert_not_called()
+                    self.assertFalse((fixture.state/'owner-continue-1726').exists())
+                    q = fixture.bridge.load()['continue_backfills'][receipt['reference']]
+                    self.assertEqual(q['application'], 'refused')
+                finally: fixture.doCleanups()

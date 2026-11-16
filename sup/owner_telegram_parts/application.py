@@ -62,6 +62,10 @@ class ApplicationMethods:
         if binding:
             args += [binding['grant'], str(binding['epoch']), binding['handled'], binding['escalation_sha256']]
             if binding.get('operation') == 'scope': args += ['scope']
+            generation = getattr(self.operation, 'release_generation', None)
+            if generation:
+                if binding.get('operation') == 'scope': args += [generation]
+                else: args.append(generation)
         self.command(args, timeout=240)
 
     def apply_scope(self, data, q, fields):
@@ -122,6 +126,7 @@ class ApplicationMethods:
                 q.update(release_attempts=0)
             if generation not in generations: generations.append(generation)
             q['release_generation'] = generation
+            expected['release_generation'] = generation
             # Pending custody comes first: even a crash before the outbox save
             # leaves proof that this operation has not attempted a label edit.
             journal = dict(expected, phase='prepared')
@@ -133,6 +138,8 @@ class ApplicationMethods:
                        generation=generation, attempt=q['release_attempts'])
         # The original escalation remains open. Only unhold's final locks can
         # cross the mutation boundary and mark the operation verified.
+        previous_generation = getattr(self.operation, 'release_generation', None)
+        self.operation.release_generation = q['release_generation']
         try:
             self.unhold(pr, dict(binding, handled=handled.name))
         except self._owner_api.ReleaseDeferred:
@@ -148,6 +155,12 @@ class ApplicationMethods:
                         all(pending.get(k) == v for k, v in expected.items())):
                     pending['phase'] = 'mutating'; save_release(self.state, pr, pending)
             raise
+        finally:
+            if previous_generation is None:
+                try: del self.operation.release_generation
+                except AttributeError: pass
+            else:
+                self.operation.release_generation = previous_generation
         with self._owner_api.locked(self.state/'.claimlock.mutex'):
             journal = release_record(self.state, pr)
             if not journal or any(journal.get(k) != v for k, v in expected.items()):

@@ -17,6 +17,7 @@ if __name__ == '__main__':
 #                Every signal uses a pidfd after a fresh identity check; unknown unit state protects the process.
 # Every removal and termination request is logged (baloot-log.txt; full removal list in clean-runs.log). --dry-run changes nothing.
 import fcntl, json, os, re, signal, subprocess, sys, tempfile, time
+import stat
 from pathlib import Path
 
 A = "/home/khalid/work/baloot-autopilot3"
@@ -173,6 +174,26 @@ def mount_exposes_runs(root,mount,runs,namespace_root,host_mountinfo):
     except OSError:return True  # An unreadable alias cannot justify the waiver.
 
 
+def run_ancestor_identities(runs):
+    """Identify every host directory through which a retained dirfd can reach RUNS."""
+    path=Path(os.path.realpath(runs))
+    identities=set()
+    while True:
+        info=os.stat(path)
+        if not stat.S_ISDIR(info.st_mode):raise OSError('RUNS ancestry is not a directory')
+        identities.add((info.st_dev,info.st_ino))
+        parent=path.parent
+        if parent==path:return identities
+        path=parent
+
+
+def directory_fd_exposes_runs(fd_path,target,runs,ancestors):
+    """Reject both RUNS descendants and ancestor directory descriptors."""
+    if under(target,str(runs)):return True
+    info=os.stat(fd_path)
+    return stat.S_ISDIR(info.st_mode) and (info.st_dev,info.st_ino) in ancestors
+
+
 def proven_foreign_unreachable(pid,runs):
     """Only waive unknown cwd when a chrooted process cannot reach host RUNS."""
     proc=Path('/proc')/str(pid)
@@ -195,6 +216,7 @@ def proven_foreign_unreachable(pid,runs):
                 if (cwd.st_dev,cwd.st_ino)==(stat.st_dev,stat.st_ino):return False
                 if any(os.path.islink(os.path.join(root,name)) for name in dirs):return False
         except OSError:return False
+        ancestors=run_ancestor_identities(runs)
         try:
             visible=os.stat(str(proc/'root')+str(runs))
             host_runs=os.stat(runs)
@@ -211,10 +233,14 @@ def proven_foreign_unreachable(pid,runs):
         try:names=os.listdir(proc/'fd')
         except OSError:return False
         for name in names:
-            try:target=os.readlink(proc/'fd'/name)
+            fd_path=proc/'fd'/name
+            try:target=os.readlink(fd_path)
             except FileNotFoundError:continue
             except OSError:return False
-            if under(target,str(runs)):return False
+            try:
+                if directory_fd_exposes_runs(fd_path,target,runs,ancestors):return False
+            except FileNotFoundError:continue
+            except OSError:return False
         return True
     except (OSError,ValueError,StopIteration):return False
 

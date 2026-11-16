@@ -90,6 +90,15 @@ class Disk(Base):
         self.assertTrue(reap.mount_exposes_runs('/khalid/work/baloot-autopilot3/baloot-runs/prep1.old',
                          '/work',str(runs),namespace,host_mountinfo))
 
+    def test_retained_ancestor_directory_fd_blocks_foreign_waiver(self):
+        host=Path(self.d)/'hostfs';runs=host/'baloot-runs';runs.mkdir(parents=True)
+        unrelated=Path(self.d)/'unrelated';unrelated.mkdir()
+        ancestors=reap.run_ancestor_identities(runs)
+        self.assertTrue(reap.directory_fd_exposes_runs(host,'/elsewhere',runs,ancestors))
+        self.assertTrue(reap.directory_fd_exposes_runs('/','/elsewhere',runs,ancestors))
+        self.assertTrue(reap.directory_fd_exposes_runs(runs/'old-run',str(runs/'old-run'),runs,ancestors))
+        self.assertFalse(reap.directory_fd_exposes_runs(unrelated,str(unrelated),runs,ancestors))
+
     def test_foreign_run_waiver_does_not_authorize_temporary_sweep(self):
         import resource_lifetime
         root=os.path.join(self.d,'tmp');os.mkdir(root)

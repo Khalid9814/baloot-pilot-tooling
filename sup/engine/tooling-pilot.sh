@@ -2,7 +2,8 @@
 # PURPOSE   One pilot slot for a profile-selected repository (first user:
 #           baloot-pilot-tooling on Suknana). Picks one open issue labelled
 #           pilot:ready, lets Codex implement it in a fresh clone, runs a local
-#           gate, and opens a DRAFT pull request that closes the issue.
+#           static gate (no candidate code is executed on the host), and opens a
+#           DRAFT pull request that closes the issue.
 # INPUTS    PILOT_PROFILE (profiles/<name>.env via sup/engine/pilot-profile.sh),
 #           PILOT_CODEX_TIMEOUT (seconds, default 5400), PILOT_MIN_MEM_MB
 #           (default 3072), PILOT_MAX_DIFF_LINES (default 800). Needs gh and
@@ -128,12 +129,12 @@ done <<< "$CHANGED"
 find . -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
 git add -A
 git commit -q -m "pilot: $TITLE (#$ISSUE)" || fail "commit failed"
-python3 -B sup/checks/size_guard.py --root . --git-root . --base "$BASE" --report "$RUN/size.json" >> "$GATE" 2>&1 || fail "size guard"
-TESTS=$(printf '%s\n' "$CHANGED" | grep -E '^sup/tests/test_[A-Za-z0-9_]+\.py$' | sed 's#/#.#g; s#\.py$##' | tr '\n' ' ')
-if [ -n "$TESTS" ]; then
-  # shellcheck disable=SC2086 # module names are word-split on purpose
-  timeout 1800 python3 -B -m unittest $TESTS >> "$GATE" 2>&1 || fail "unit tests: $TESTS"
-fi
+# Never execute candidate code on the host: the size guard runs from the
+# trusted engine checkout and only reads the candidate tree.
+python3 -I -B "$ENGINE/sup/checks/size_guard.py" --root . --git-root . --base "$BASE" --report "$RUN/size.json" >> "$GATE" 2>&1 || fail "size guard"
+# Candidate tests are not run here: they would execute agent-written code with
+# the pilot user's HOME and credentials. Hosted pilot-qualification runs them
+# inside the isolation wrapper before any merge.
 find . -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
 
 git push -q -u origin "$BRANCH" || fail "push failed"
@@ -148,7 +149,7 @@ git push -q -u origin "$BRANCH" || fail "push failed"
   echo "## Local gate"
   echo "- changed lines: $LINES (limit $MAX_DIFF)"
   echo "- syntax, git diff --check, size guard: pass"
-  echo "- unit tests: ${TESTS:-none changed}"
+  echo "- unit tests: not run on the host (agent code); hosted qualification runs them isolated"
   echo "- hosted pilot-qualification: not run (supervisor starts it)"
 } > "$RUN/pr-body.md"
 PR_URL=$(gh pr create -R "$REPO" --draft --base main --head "$BRANCH" --title "pilot: $TITLE (#$ISSUE)" --body-file "$RUN/pr-body.md") || fail "pull request creation failed"

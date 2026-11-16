@@ -31,8 +31,10 @@ In this order:
 - Merge with the expected head SHA. One PR at a time; re-check the next PR after
   main moves.
 
-P2 findings: fix if real and small. After three rounds on the same thread, record
-a non-blocking follow-up issue instead of another round. P1 findings always block.
+Every finding on the final head blocks the merge, P2 included, until it is fixed
+or shown invalid with a reply on its thread. When the same area keeps producing
+findings round after round, stop patching: narrow or redesign the change (or drop
+the mechanism) rather than merging with a finding open.
 
 ## Escalation
 

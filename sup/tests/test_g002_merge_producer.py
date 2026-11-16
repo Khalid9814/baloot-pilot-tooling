@@ -254,7 +254,9 @@ class MergeRecordDelivery(unittest.TestCase):
             nonlocal posts
             if method=='POST':
                 posts+=1
-                row=dict(self.comment,body=value['body'],id=90+posts)
+                comment_id=90+posts
+                row=dict(self.comment,body=value['body'],id=comment_id,
+                         html_url=f'https://github.com/Khalid9814/baloot-platform/issues/7#issuecomment-{comment_id}')
                 return row
             if path.startswith('issues/7/comments'):return list(comments)
             raise AssertionError(path)

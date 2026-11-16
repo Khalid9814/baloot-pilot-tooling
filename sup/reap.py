@@ -139,6 +139,20 @@ def used_paths(ps,runs=RUNS):
     return refs
 
 
+def mount_exposes_runs(root,mount,runs,namespace_root):
+    """Check whether an ancestor bind mount exposes RUNS under another name."""
+    root=os.path.normpath(root);mount=os.path.normpath(mount);runs=os.path.normpath(runs)
+    if not os.path.isabs(root) or not os.path.isabs(mount) or not under(runs,root):return False
+    relative=os.path.relpath(runs,root)
+    alias=os.path.normpath(os.path.join(mount,relative))
+    candidate=os.path.join(str(namespace_root),alias.lstrip('/'))
+    try:
+        visible=os.stat(candidate);host=os.stat(runs)
+        return (visible.st_dev,visible.st_ino)==(host.st_dev,host.st_ino)
+    except FileNotFoundError:return False
+    except OSError:return True  # An unreadable alias cannot justify the waiver.
+
+
 def proven_foreign_unreachable(pid,runs):
     """Only waive unknown cwd when a chrooted process cannot reach host RUNS."""
     proc=Path('/proc')/str(pid)
@@ -171,7 +185,8 @@ def proven_foreign_unreachable(pid,runs):
             if len(fields)<5:return False
             root=re.sub(r'\\([0-7]{3})',lambda m:chr(int(m.group(1),8)),fields[3])
             mount=re.sub(r'\\([0-7]{3})',lambda m:chr(int(m.group(1),8)),fields[4])
-            if under(root,str(runs)) or under(mount,str(runs)):return False
+            if under(root,str(runs)) or under(mount,str(runs)) or mount_exposes_runs(
+                    root,mount,str(runs),proc/'root'):return False
         try:names=os.listdir(proc/'fd')
         except OSError:return False
         for name in names:

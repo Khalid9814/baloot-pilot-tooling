@@ -77,16 +77,24 @@ class Disk(Base):
             with self.assertRaisesRegex(PermissionError,'reference inventory unreadable'):
                 reap.used_paths(process,self.runs)
 
+    def test_ancestor_bind_mount_aliasing_runs_blocks_foreign_waiver(self):
+        host=Path(self.d)/'baloot-autopilot3';runs=host/'baloot-runs';runs.mkdir(parents=True)
+        namespace=Path(self.d)/'namespace-root';alias=namespace/'host';alias.mkdir(parents=True)
+        alias.rmdir();alias.symlink_to(host,target_is_directory=True)
+        self.assertTrue(reap.mount_exposes_runs(str(host),'/host',str(runs),namespace))
+        self.assertFalse(reap.mount_exposes_runs(str(host),'/host',str(runs),Path(self.d)/'empty-root'))
+
     def test_foreign_run_waiver_does_not_authorize_temporary_sweep(self):
         import resource_lifetime
         root=os.path.join(self.d,'tmp');os.mkdir(root)
-        os.mkdir(os.path.join(root,'gate-tmp-old'))
+        target=Path(root)/'gate-tmp-old';target.mkdir()
+        (target/'.resource-owner.json').write_text(__import__('json').dumps(
+            dict(version=1,path=str(target.absolute()),uid=os.getuid())))
         process=[(123,None,[],'',0)]
         with patch.object(reap,'procs',return_value=process),\
-             patch.object(reap,'proven_foreign_unreachable',return_value=True),\
-             patch.object(resource_lifetime,'retire') as retire:
+             patch.object(reap,'proven_foreign_unreachable',return_value=True):
             resource_lifetime.sweep([Path(root)],age=0)
-        retire.assert_not_called()
+        self.assertTrue(target.is_dir())
 
     def test_dry_run_changes_nothing(self):
         p = self.run_dir("prep1.ffff", OLD)

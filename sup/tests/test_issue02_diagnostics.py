@@ -49,7 +49,6 @@ class Diagnostics(unittest.TestCase):
 
     def test_action_publication_retains_exact_result_and_bounds_the_inline_summary(self):
         report=self.report('/tmp/agreement-replay-first')
-        report['result']='ERROR'
         report['trace_files']={str(i):'a'*64 for i in range(10000)}
         context=dict(Path=Path,json=json,os=os,tempfile=__import__('tempfile'))
         plan_publication.publish_action(context,self.state,{'_source_sha256':'a'*64},report,'b'*64)
@@ -62,7 +61,8 @@ class Diagnostics(unittest.TestCase):
         self.assertEqual(len(raw),saved['result_bytes'])
         self.assertEqual(hashlib.sha256(raw).hexdigest(),saved['result_sha256'])
         self.assertEqual(json.loads(raw),report)
-        recovered=plan_remedy.report_from_prep(self.state/'plan-next-action.json',state=self.state)
+        recovered=plan_remedy.report_from_prep(self.state/'plan-next-action.json',
+                                               selection='NO_TASK',chooser_rc=1,state=self.state)
         self.assertEqual(recovered,report)
 
     def test_diagnostic_line_count_is_bounded_and_points_to_retained_result(self):

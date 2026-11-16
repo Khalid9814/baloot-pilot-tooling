@@ -1,9 +1,20 @@
 --- frozen prep wiring proof
 +++ current prep behavior wiring
+@@ -3 +3 @@
+-@@ -15,12 +15,188 @@
++@@ -15,12 +15,194 @@
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
 ++    if hashlib.sha256(manifest_raw).hexdigest() != '78e89419ea26c4629d98889cc1304f44df778d348ba9eeed04b2f446ed6bbe55':
-@@ -207,0 +208,45 @@
+@@ -42,0 +43,5 @@
+++  # Preserve the independently pinned ORIGINAL directory, not the partial
+++  # private shell snapshot opened after reexec. The observer treats this
+++  # descriptor number only as a locator and rechecks kernel/source identity.
+++  TASK_PRODUCER_SOURCE_FD=$PREP_SNAPSHOT_FD
+++  export TASK_PRODUCER_SOURCE_FD
+@@ -69,0 +75 @@
+++. "$PREP_SOURCE_ROOT/sup/prep/task-projections.sh"
+@@ -207,0 +214,45 @@
 +--- parent range -> sup/prep/guidance.sh
 ++++ sup/prep/guidance.sh
 +@@ -1 +1 @@
@@ -49,8 +60,11 @@
 ++) || return 1
 ++  read -r REPAIR_GUIDANCE_SHA REPAIR_GUIDANCE_FILE_SHA <<< "$identity"
 ++  [ "$REPAIR_GUIDANCE_FILE_SHA" != - ]
-@@ -210 +255,9 @@
+@@ -210 +261,12 @@
 -@@ -56 +56 @@
++@@ -12 +12 @@
++-  gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+++  task_pr_publish "$fixpr" gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
 +@@ -18,0 +19,7 @@
 ++  local accounting
 ++  accounting=$(repair_rpc round-view "$fixpr") || return 1
@@ -60,10 +74,10 @@
 ++    return 0
 ++  fi
 +@@ -56 +63 @@
-@@ -212,0 +266,2 @@
+@@ -212,0 +275,2 @@
 +@@ -71,0 +79 @@
 ++  repair_credit_regated "$1" "$head" || return 1
-@@ -215 +270,7 @@
+@@ -215 +279,10 @@
 -@@ -105,2 +105,2 @@
 +@@ -17,2 +17,3 @@
 +-    echo "$pr nochange-owner $S/evidence-$pr.md" > "$S/ESCALATE-$pr"
@@ -71,12 +85,18 @@
 ++    # lifecycle nochange committed this exact signature checkpoint atomically.
 ++    repair_checkpoint_project "$pr" "$row" || return 1
 ++    log "ESCALATE $pr nochange-owner"
++@@ -20 +21 @@
++-    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+++    task_pr_publish "$pr" gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
 +@@ -105,2 +106,2 @@
-@@ -220 +281 @@
+@@ -220 +293 @@
 -@@ -108 +108 @@
-+@@ -108 +109 @@
-@@ -223 +284,31 @@
++@@ -108,2 +109,2 @@
+@@ -221,0 +295 @@
++-    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+@@ -223 +297,32 @@
 -@@ -138 +138 @@
+++    task_pr_publish "$pr" gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
 +@@ -122,7 +123,16 @@
 +-      lifecycle stop "$pr" > /dev/null || return 1
 +-      echo "$pr nochange-owner repeated-regate $S/evidence-$pr.md" > "$S/ESCALATE-$pr"
@@ -88,7 +108,7 @@
 ++      repair_checkpoint "$pr" regate .autopilot/fix-evidence.md || return 1
 ++      if [ "$REPAIR_CHECKPOINT_OUTCOME" != same-authorized-checkpoint ]; then
 ++        lifecycle ask-continue "$pr" > /dev/null || log "PR #$pr: canonical owner continue request deferred"
-++        gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+++        task_pr_publish "$pr" gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
 ++        log "PR #$pr: repeated same-evidence re-gate stopped; owner disposition required"
 ++        return 1
 ++      fi
@@ -108,27 +128,59 @@
 +-    log "PR #$pr: regate without agent"
 +-    return 2
 +@@ -138 +143 @@
-@@ -243 +334,7 @@
+@@ -225,0 +331,3 @@
++@@ -141 +146 @@
++-    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+++    task_pr_publish "$pr" gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+@@ -228 +336,4 @@
+-@@ -92 +92 @@
++@@ -61 +61 @@
++-        gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing > /dev/null
+++        task_pr_publish "$pr" gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing > /dev/null
++@@ -92,2 +92,2 @@
+@@ -229,0 +341 @@
++-    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null
+@@ -230,0 +343 @@
+++    task_pr_publish "$pr" gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null
+@@ -243 +356,10 @@
 -@@ -5 +5 @@
-+@@ -2 +2,4 @@
++@@ -2 +2,7 @@
 +-  local op=$1; shift
 ++  local op=$1 context=""; shift
+++  case "$op" in
+++    reserve|update|initial-save|initial-next|initial-start|initial-result|initial-hold|initial-done) op="$op-task-v1" ;;
+++  esac
 ++  if [ -n "${TASK_LEASE_RECORD:-}" ]; then
 ++    context=$(printf '%s' "$TASK_LEASE_RECORD" | python3 -c 'import json,sys;r=json.load(sys.stdin);print(json.dumps(dict(task_code=r["task_code"],generation=r["generation"],host=r["host"],identity={k:r["identity"][k] for k in ("pid","boot","created")})))') || return 1
 ++  fi
-+@@ -5,2 +8,3 @@
-@@ -245 +342,4 @@
++@@ -5,2 +11,3 @@
+@@ -245 +367,16 @@
 -+    $KW_SSH "python3 '${KW_S%/baloot-state}/sup/task_custody.py' '$op' '$KW_S' $quoted"
 +-  else python3 "$D/sup/task_custody.py" "$op" "$S" "$@"; fi
 ++    local context_arg; printf -v context_arg '%q' "$context"
 ++    $KW_SSH "TASK_CUSTODY_CONTEXT=$context_arg python3 '${KW_S%/baloot-state}/sup/task_custody.py' '$op' '$KW_S' $quoted"
-++  else TASK_CUSTODY_CONTEXT="$context" TASK_RECOVERY_PID="$$" python3 "$D/sup/task_custody.py" "$op" "$S" "$@"; fi
-@@ -278,0 +379,41 @@
+++  else TASK_CUSTODY_CONTEXT="$context" TASK_RECOVERY_PID="$$" python3 "$(task_code_root)/sup/task_custody.py" "$op" "$S" "$@"; fi
++@@ -25 +32 @@
++-  rm -f "$S/task-lease-slot$SLOT.json"
+++  # Exact registered projection cleanup occurs before claim release at EXIT.
++@@ -40,0 +48 @@
+++    TASK_LEASE_RECORD=$custody
++@@ -59 +67,3 @@
++-      rm -f "$S/task-lease-slot$SLOT.json"
+++      TASK_LEASE_RECORD=$custody
+++      task_projection_register "task-lease-slot$SLOT.json" "${dest##*/}" || exit 1
+++      task_lease projection-cleanup "$lease_sid" "$lease_generation" "task-lease-slot$SLOT.json" "${dest##*/}" >/dev/null || exit 1
++@@ -63,0 +74 @@
+++    task_projection_register "task-lease-slot$SLOT.json" "${dest##*/}" || exit 1
+@@ -278,0 +416,53 @@
++@@ -143 +143 @@
++-        gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+++        task_pr_publish "$pr" gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
 +@@ -160 +160,3 @@
 +-    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null
 ++    # A review BLOCK on the published head remains a needs-fix handoff. Local
 ++    # writer work that never reached that head must retain initial custody.
-++    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null && published_head_matches "$pr"
+++    task_pr_publish "$pr" gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null && published_head_matches "$pr"
 +@@ -162 +164 @@
 +-    lease_publish gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:needs-fix --add-label autopilot:prepared > /dev/null
 ++    lease_publish gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:needs-fix --add-label autopilot:prepared > /dev/null || return 1
@@ -153,23 +205,45 @@
 ++    prep-library|prep-review) ;; *) [ -z "${fixpr:-${adopt:-${_initial_disposition_pr:-}}}" ] || _repair_effect=1 ;;
 ++  esac
 ++  [ "$_repair_effect" = 0 ] || REPAIR_WRITER_UNCERTAIN=1
-+@@ -93 +105 @@
++@@ -91 +103,4 @@
++-  timeout 5400 nice -n 15 python3 /home/khalid/work/baloot-autopilot3/sup/isolate.py --flow "${ISOLATION_FLOW:-prep-implementation}" --workspace "$W" --docs -- codex exec --skip-git-repo-check -m "${CODEX_MODEL:-$MODEL}" -c model_reasoning_effort="${EFFORT:-medium}" \
+++  # Library/review preserve their accounting exemptions, but every actual
+++  # child still needs the canonical Task's effect fence before execution.
+++  local -a _task_writer=(task_effect "${fixpr:-${adopt:-}}" writer)
+++  "${_task_writer[@]}" timeout 5400 nice -n 15 python3 /home/khalid/work/baloot-autopilot3/sup/isolate.py --flow "${ISOLATION_FLOW:-prep-implementation}" --workspace "$W" --docs -- codex exec --skip-git-repo-check -m "${CODEX_MODEL:-$MODEL}" -c model_reasoning_effort="${EFFORT:-medium}" \
++@@ -93 +108 @@
 +-    -s workspace-write -C "$1" -o "$3" - < <(cat "$2" "$D/rules/reuse-before-invent.md" "$D/rules/library-docs.md" "$D/rules/before-push.md" "$D/rules/heavy-check-lock.md" "$D/rules/standing-lessons.md" $( [ -s "$S/ci-feedback-learned.md" ] && echo "$S/ci-feedback-learned.md" )) >> "$3.log" 2>&1
 ++    -s workspace-write -C "$1" -o "$3" - <&"$_input_fd" >> "$3.log" 2>&1
-+@@ -94,0 +107 @@
++@@ -94,0 +110 @@
 ++  exec {_input_fd}<&-
-+@@ -95,0 +109 @@
++@@ -95,0 +112 @@
 ++  if [ "$_repair_effect" = 1 ] && repair_writer_finished "$3.log" "$_cl0" "$_crc"; then REPAIR_WRITER_UNCERTAIN=0; fi
-+@@ -100 +114 @@
++@@ -100 +117 @@
 +-    if python3 "$D/sup/launch_accounting.py" "$3.log" "$_cl0" "$_crc"; then log "INFRA: model launcher failed before a session; no round consumed"; fi
 ++    if python3 "$D/sup/launch_accounting.py" "$3.log" "$_cl0" "$_crc"; then log "INFRA: model completion is unproved; any reserved repair round remains charged"; fi
-+@@ -109,0 +124 @@
++@@ -105 +122 @@
++-      gh pr edit "$_ip" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+++      task_pr_publish "$_ip" gh pr edit "$_ip" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
++@@ -109,0 +127 @@
 ++  [ "$_repair_effect" = 0 ] || REPAIR_WRITER_UNCERTAIN=0 # Existing completion predicate passed.
-@@ -313 +454,25 @@
+@@ -289 +479 @@
+-@@ -18,2 +18,2 @@
++@@ -18,3 +18,3 @@
+@@ -291,0 +482 @@
++-  gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+@@ -293,0 +485 @@
+++  task_pr_publish "$fixpr" gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+@@ -301,0 +494,3 @@
++@@ -84 +84 @@
++-    false) gh pr ready "$pr" -R "$R" --undo > /dev/null || return 1 ;;
+++    false) task_pr_publish "$pr" gh pr ready "$pr" -R "$R" --undo > /dev/null || return 1 ;;
+@@ -313 +508,32 @@
 -@@ -32 +32 @@
-+@@ -15 +15 @@
++@@ -15,2 +15,2 @@
 +-  local pr=${fixpr:-${adopt:-}}
++-  if [ -z "$pr" ]; then "$@"; return; fi
 ++  local pr=${fixpr:-${adopt:-${_initial_disposition_pr:-}}}
+++  if [ -z "$pr" ]; then task_effect "" publish "$@"; return; fi
 +@@ -20,2 +20,9 @@
 +-  local expected_head=""
 +-  if [ "$1" = git ] && [ "${2:-}" = push ] && [ -n "${br:-}" ]; then expected_head=$(git rev-parse "origin/$br") || return 1
@@ -182,48 +256,58 @@
 ++      [ "$upstream" = "refs/remotes/origin/$push_branch" ] || return 1
 ++    fi
 ++    expected_head=$(git rev-parse --verify "refs/remotes/origin/$push_branch^{commit}") || return 1
-+@@ -24 +31,4 @@
++@@ -24,2 +31,5 @@
 +-  if [ "$1" = git ] && [ "${2:-}" = push ]; then args+=(--result-head "$(git rev-parse HEAD)"); fi
++-  python3 "$D/sup/lease-publish.py" "${args[@]}" -- "$@"
 ++  if [ "$1" = git ] && [ "${2:-}" = push ]; then
 ++    result_head=$(git rev-parse --verify 'HEAD^{commit}') || return 1
 ++    args+=(--result-head "$result_head")
 ++  fi
-+@@ -28 +38 @@
+++  task_effect "$pr" publish python3 "$(task_code_root)/sup/lease-publish.py" "${args[@]}" -- "$@"
++@@ -28,2 +38,3 @@
 +-  local pr=${1:-${fixpr:-${adopt:-}}}
++-  [ -n "$pr" ] || return 0
 ++  local pr=${1:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}
-+@@ -32 +42 @@
-@@ -316 +481 @@
+++  if [ -z "$pr" ]; then task_fence ""; return; fi
+++  task_fence "$pr" || return 1
++@@ -32,2 +43,2 @@
+@@ -314,0 +541 @@
++-  else bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION"; fi
+@@ -316 +543,2 @@
 -@@ -40 +40 @@
-+@@ -40,2 +50,2 @@
-@@ -318,2 +483,4 @@
+++  else bash "$(task_code_root)/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION"; fi
++@@ -40,2 +51,2 @@
+@@ -318,2 +546,4 @@
 -+    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim '$1' sknana '$$' '$boot' '$created'") || return 1
 -@@ -44 +44 @@
 +-  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim "$1" khalidWorks $$) || return 1; fi
-++    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim-repair-v1 '$1' sknana '$$' '$boot' '$created'") || return 1
-++  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim-repair-v1 "$1" khalidWorks $$) || return 1; fi
-+@@ -44 +54 @@
-@@ -322 +489 @@
+++    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim-task-repair-v2 '$1' sknana '$$' '$boot' '$created'") || return 1
+++  else CLAIM_GENERATION=$(bash "$(task_code_root)/sup/claim.sh" claim-task-repair-v2 "$1" khalidWorks $$) || return 1; fi
++@@ -44 +55 @@
+@@ -321,2 +551,2 @@
+-+release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$ ${CLAIM_GENERATION:-}" 2>/dev/null; else bash "$D/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi; true; }
 -@@ -50 +50 @@
-+@@ -50 +60 @@
-@@ -325 +492,3 @@
+++release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$ ${CLAIM_GENERATION:-}" 2>/dev/null; else bash "$(task_code_root)/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi; true; }
++@@ -50 +61 @@
+@@ -325 +555,3 @@
 -@@ -54 +54 @@
-+@@ -52,0 +63 @@
++@@ -52,0 +64 @@
 ++sys.path.insert(0,str(root.parent/'sup'))
-+@@ -54,2 +65,2 @@
-@@ -326,0 +496 @@
++@@ -54,2 +66,2 @@
+@@ -326,0 +559 @@
 +-             f"fixcount-{pr}", f"github-ci-only-{pr}", "fix-round-limit",
-@@ -328 +498,6 @@
+@@ -328 +561,6 @@
 -@@ -77,3 +77,5 @@
 ++             f"fixcount-{pr}", f"pr-lifecycle-{pr}.json", f"github-ci-only-{pr}", "fix-round-limit",
-+@@ -75 +86,2 @@
++@@ -75 +87,2 @@
 +-    return result
 ++    from repair_projection import claim_source
 ++    return claim_source(root,pr,result)
-+@@ -77,3 +89,5 @@
-@@ -337 +512 @@
++@@ -77,3 +90,5 @@
+@@ -337 +575 @@
 -@@ -87,45 +89 @@
-+@@ -87,2 +101,40 @@
-@@ -340 +515,41 @@
++@@ -87,2 +102,40 @@
+@@ -340 +578,41 @@
 --from pathlib import Path
 ++  python3 "$D/sup/claim_snapshot.py" "$snapshot" "$S" "$1"
 ++  rc=$?; rm -f "$snapshot"; return "$rc"
@@ -265,9 +349,10 @@
 ++  [ "${BALOOT_HOST:-khalidWorks}" = sknana ] || return 0
 ++  python3 - "$S/ESCALATE-$pr" "$row" <<'PYREPAIRCHECKPOINT'
 ++import json,sys
-+@@ -90,45 +142,93 @@
-@@ -383 +598,96 @@
++@@ -90,45 +143,131 @@
+@@ -383,2 +661,158 @@
 -+  python3 "$D/sup/claim_snapshot.py" "$snapshot" "$S" "$1"
+---- parent range -> sup/prep/owner-grants.sh
 +-  rc=$?; rm -f "$snapshot"; return "$rc"
 +-}
 +-# Lesson 209: archive and verify admission on khalidWorks before implementation; preserve append-only records.
@@ -326,3 +411,190 @@
 ++  sha=$(sha256sum "$S/evidence-$pr.md" | cut -d' ' -f1) || return 1
 ++  repair_rpc round-regated "$pr" "head=$head" "run=$run" "sha256=$sha" > /dev/null
 ++}
+++
+++repair_guidance_pending() {
+++  local row
+++  row=$(repair_rpc round-view "$1") || return 1
+++  python3 -c 'import json,sys;print(int(json.load(sys.stdin)["round_receipt"]["guidance_pending"]))' <<< "$row"
+++}
+++
+++repair_guidance_append() { # Use the immutable captured bytes, never re-read mutable guidance for a prompt.
+++  case "${ISOLATION_FLOW:-prep-implementation}" in prep-library|prep-review) return 0 ;; esac
+++  local pr=${fixpr:-${adopt:-${_initial_disposition_pr:-}}}
+++  [ -n "$pr" ] || return 0
+++  if [ -z "${REPAIR_GUIDANCE_CAPTURE:-}" ]; then
+++    standing_guidance "$pr" "$W/standing-guidance.md" || [ "${REPAIR_GUIDANCE_FILE_SHA:-invalid}" = - ] || return 1
+++  fi
+++  python3 - "$D/sup" "${REPAIR_GUIDANCE_CAPTURE:-}" "${REPAIR_GUIDANCE_FILE_SHA:-invalid}" "$1" <<'PYGUIDANCEINPUT'
+++import hashlib,sys
+++from pathlib import Path
+++sys.path.insert(0,sys.argv[1])
+++from repair_lifecycle.records import read
+++raw=read(Path(sys.argv[2]),16*1024*1024,missing=None) if sys.argv[2] else None
+++if raw is None:raise ValueError('captured delivered guidance missing')
+++identity=hashlib.sha256(raw).hexdigest() if raw else '-'
+++if identity!=sys.argv[3]:raise ValueError('captured delivered guidance changed')
+++with open(sys.argv[4],'ab') as stream:
+++    if raw:stream.write(b'\n'+raw)
+++PYGUIDANCEINPUT
+++}
+++
+++repair_writer_finished() {
+++  python3 - "$D/sup" "$1" "$2" "$3" <<'PYWRITERFINISHED'
+++import sys
+++sys.path.insert(0,sys.argv[1])
+++from repair_lifecycle.results import finished
+++try:valid=finished(sys.argv[2],int(sys.argv[3]),int(sys.argv[4]))
+++except (OSError,ValueError,TypeError,KeyError):valid=False
+++sys.exit(0 if valid else 1)
+++PYWRITERFINISHED
+++}
+++
+++
+++task_code_root() { # Literal independently selected origin; D remains runtime.
+++  printf '%s\n' "${_prep_code_origin:-$D}"
+++}
+++
+++task_effect() { # Actual Task child identity is durable before any initial or bound effect.
+++  [ "${BALOOT2_SHADOW:-1}" = 0 ] || return 1
+++  local pr=$1 kind=$2 context=""; shift 2
+++  if [ "${1:-}" = gh ]; then shift; set -- bash -c 'gh "$@"' _ "$@"; fi
+++  if [ -n "${TASK_LEASE_RECORD:-}" ]; then
+++    context=$(printf '%s' "$TASK_LEASE_RECORD" | python3 -c 'import json,sys;r=json.load(sys.stdin);print(json.dumps(dict(task_code=r["task_code"],generation=r["generation"],host=r["host"],identity={k:r["identity"][k] for k in ("pid","boot","created")})))') || return 1
+++  fi
+++  local -a args=(--state "$S" --kind "$kind" --host "${BALOOT_HOST:-khalidWorks}" --pid $$ --context "$context")
+++  [ -z "$pr" ] || args+=(--pr "$pr" --generation "${CLAIM_GENERATION:-}")
+++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then args=(--state "$KW_S" --kind "$kind" --host sknana --pid $$ --context "$context" --ssh "$KW_SSH"); [ -z "$pr" ] || args+=(--pr "$pr" --generation "${CLAIM_GENERATION:-}"); fi
+++  python3 "$(task_code_root)/sup/task-publish.py" "${args[@]}" -- "$@"
+++}
+++
+++task_fence() {
+++  [ "${BALOOT2_SHADOW:-1}" = 0 ] || return 1
+++  local pr=${1:-${fixpr:-${adopt:-}}} context=""
+++  [ -z "${TASK_LEASE_RECORD:-}" ] || context=$(printf '%s' "$TASK_LEASE_RECORD" | python3 -c 'import json,sys;r=json.load(sys.stdin);print(json.dumps(dict(task_code=r["task_code"],generation=r["generation"],host=r["host"],identity={k:r["identity"][k] for k in ("pid","boot","created")})))') || return 1
+++  local -a args=(--check --state "$S" --host "${BALOOT_HOST:-khalidWorks}" --pid $$ --context "$context")
+++  [ -z "$pr" ] || args+=(--pr "$pr" --generation "${CLAIM_GENERATION:-}")
+++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+++    local quoted; printf -v quoted '%q ' "${args[@]/$S/$KW_S}"
+++    $KW_SSH "BALOOT2_SHADOW=0 python3 '${KW_S%/baloot-state}/sup/task-publish.py' $quoted"
+++  else python3 "$(task_code_root)/sup/task-publish.py" "${args[@]}"; fi
+++}
+++
+++task_bind_locks() {
+++  local sid=$1 pr=$2 generation
+++  generation=$(printf '%s' "$TASK_LEASE_RECORD" | python3 -c 'import json,sys;print(json.load(sys.stdin)["generation"])') || return 1
+++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+++    task_effect "" bind-locks $KW_SSH "TASK_CUSTODY_CONTEXT='' python3 '${KW_S%/baloot-state}/sup/task_custody.py' bind-locks '$KW_S' '$sid' '$generation' '$pr'"
+++  else task_effect "" bind-locks python3 "$D/sup/task_custody.py" bind-locks "$S" "$sid" "$generation" "$pr"; fi
+++}
++--- parent range -> prep.sh
+++++ prep.sh
++@@ -0,0 +1,8 @@
+++ission.sh"
+++. "$PREP_SOURCE_ROOT/sup/prep/writer-verification.sh"
+++. "$PREP_SOURCE_ROOT/sup/prep/repair-exit.sh"
+++. "$PREP_SOURCE_ROOT/sup/prep/workload-admission.sh"
+++. "$PREP_SOURCE_ROOT/sup/prep/publication.sh"
+++. "$PREP_SOURCE_ROOT/sup/prep/wake-supervisor.sh"
+++. "$PREP_SOURCE_ROOT/sup/prep/claims.sh"
+++. "$PREP_SOURCE_ROOT/sup/prep/task-projections.sh"
++@@ -108,11 +116 @@
++-            apply_locked(state,int(pr),'continue',grant=identity)
++-        # Squash marker remains pending until exact-result remote publication.
++-        fd = os.open(state, os.O_RDONLY | os.O_DIRECTORY)
++-        try: os.fsync(fd)
++-        finally: os.close(fd)
++-        print(ceiling)
++-except Exception as error:
++-    print(f'owner action refused: {error}', file=sys.stderr)
++-    sys.exit(1)
++-PYGRANT
++-}
+++            apply_locked(state,int(pr),'cont--- parent range -> sup/prep/owner-grants.sh
+@@ -391 +825,13 @@
+-@@ -133,2 +133,2 @@
++@@ -34 +34 @@
++-la_put() { # <local file> <path relative to LA_ARCH>: the archive always lands on khalidWorks (sknana writes over KW_SSH, like mirror_esc)
+++_la_put() { # <local file> <path relative to LA_ARCH>: the archive always lands on khalidWorks (sknana writes over KW_SSH, like mirror_esc)
++@@ -40,0 +41,8 @@
+++export -f _la_put
+++la_put() {
+++  if [ -n "${TASK_LEASE_RECORD:-}${fixpr:-}${adopt:-}" ]; then
+++    export LA_ARCH KW_SSH
+++    task_effect "${fixpr:-${adopt:-}}" admission bash -c '_la_put "$@"' _ "$@"
+++  else _la_put "$@"; fi
+++}
+++
++@@ -133,4 +141,4 @@
+@@ -393,0 +840,2 @@
++-  gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
++-  mirror_esc "$pr"; wake_sup "admission-$pr" "PR #$pr needs admission transition recovery: $S/evidence-$pr.md"
+@@ -396,2 +844 @@
+-@@ -136 +136 @@
+--  mirror_esc "$pr"; wake_sup "admission-$pr" "PR #$pr needs admission transition recovery: $S/evidence-$pr.md"
+++  task_pr_publish "$pr" gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+@@ -400,0 +848,6 @@
++@@ -1 +1 @@
++-trap 'capture_existing_exit; [ -z "${TASK_START_HEAD:-}" ] || [ -n "${newpr:-}${INITIAL_JOB:-}" ] || task_incident task-exited-without-pr "$TASK_START_HEAD"; task_release; pg_stop; rm -f "$S/claims/slot$SLOT" ${fixpr:+"$S/working-$fixpr"} ${adopt:+"$S/working-$adopt"} ${newpr:+"$S/working-$newpr"}; release_pr "${fixpr:-}"; release_pr "${adopt:-}"' EXIT
+++trap '_repair_exit=$?; capture_existing_exit; repair_round_complete "$_repair_exit"; [ -z "${TASK_START_HEAD:-}" ] || [ -n "${newpr:-}${INITIAL_JOB:-}" ] || task_incident task-exited-without-pr "$TASK_START_HEAD"; task_release; pg_stop; task_projection_exit; release_pr "${fixpr:-}"; release_pr "${adopt:-}"; release_pr "${_initial_disposition_pr:-}"' EXIT
++@@ -36 +36 @@
++-    || { gh pr edit "$_hp" -R "$R" --add-label autopilot:first > /dev/null 2>&1 && log "PR #$_hp heads a dependent stack: labelled autopilot:first"; }
+++    || { task_pr_publish "$_hp" gh pr edit "$_hp" -R "$R" --add-label autopilot:first > /dev/null 2>&1 && log "PR #$_hp heads a dependent stack: labelled autopilot:first"; }
+@@ -404 +857,27 @@
+-@@ -190,7 +190 @@
++@@ -121 +121 @@
++-[ -n "$fixpr" ] && { echo $$ > "$S/working-$fixpr"; gh pr edit "$fixpr" -R "$R" --add-label autopilot:preparing > /dev/null; }
+++[ -n "$fixpr" ] && { task_working "$fixpr" || exit 1; task_pr_publish "$fixpr" gh pr edit "$fixpr" -R "$R" --add-label autopilot:preparing > /dev/null; }
++@@ -136 +136 @@
++-  cnt=$(cat "$S/fixcount-$fixpr" 2>/dev/null || echo 0)
+++  cnt=$(repair_count_current "$fixpr") || { log "PR #$fixpr: central accounting unavailable or adoption required"; exit 0; }
++@@ -155,4 +155,7 @@
++-  # Lesson 143 (#1695: guidance consumed by a round on sknana stayed "unconsumed" on khalidWorks and re-armed the agent): guidance
++-  # older than the latest fix round (fixcount-<pr> is rewritten every round, on the host that ran it, and synced) was already used.
++-  if [ -n "$_infra_only" ] && [ -s "$S/guidance-$fixpr.md" ] && { [ ! -e "$S/fixcount-$fixpr" ] || [ "$S/guidance-$fixpr.md" -nt "$S/fixcount-$fixpr" ]; }; then  # unconsumed guidance
++-    _infra_only=""; log "PR #$fixpr: infrastructure-only evidence, but newer supervisor guidance is waiting; the agent runs"
+++  # Guidance consumption follows the centrally reserved content digest, never
+++  # the local projection's write/replication time. It cannot extend the ceiling.
+++  if [ -n "$_infra_only" ]; then
+++    _guidance_pending=$(repair_guidance_pending "$fixpr") || exit 0
+++    if [ "$_guidance_pending" = 1 ]; then
+++      _infra_only=""; log "PR #$fixpr: infrastructure-only evidence, but new central guidance content is waiting; the agent runs"
+++    fi
++@@ -175,2 +178,2 @@
++-    gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
++-    echo "$fixpr split-checkpoint rounds=$cnt limit=$_lim: SPLIT (owner rule lesson 132) $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
+++    task_pr_publish "$fixpr" gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+++    repair_checkpoint "$fixpr" round-limit "$S/evidence-$fixpr.md" || exit 1
++@@ -188 +191 @@
++-    gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
+++    task_pr_publish "$fixpr" gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
++@@ -190,7 +193 @@
+@@ -412,0 +892,6 @@
++@@ -213 +210 @@
++-    OPEN\ *) [ "${st#OPEN }" != "$(cat "$rq")" ] && { gh pr edit "$n" -R "$R" --remove-label autopilot:hold > /dev/null; rm -f "$rq"; log "PR #$n: Dependabot pushed a rebased head; released from hold"; } ;;
+++    OPEN\ *) [ "${st#OPEN }" != "$(cat "$rq")" ] && { task_pr_publish "$n" gh pr edit "$n" -R "$R" --remove-label autopilot:hold > /dev/null; rm -f "$rq"; log "PR #$n: Dependabot pushed a rebased head; released from hold"; } ;;
++@@ -234 +231 @@
++-[ -n "$adopt" ] && { echo $$ > "$S/working-$adopt"; gh pr edit "$adopt" -R "$R" --add-label autopilot --add-label autopilot:preparing > /dev/null; }
+++[ -n "$adopt" ] && { task_working "$adopt" || exit 1; task_pr_publish "$adopt" gh pr edit "$adopt" -R "$R" --add-label autopilot --add-label autopilot:preparing > /dev/null; }
+@@ -415 +900,2 @@
+-@@ -2 +2 @@
++@@ -1,3 +1,3 @@
++-W=$(mktemp -d "$D/baloot-runs/prep$SLOT.XXXX")
+@@ -416,0 +903,2 @@
++-resource_lease "$W" || {
+++[ -n "${W:-}" ] || W=$(mktemp -d "$D/baloot-runs/prep$SLOT.XXXX")
+@@ -417,0 +906,149 @@
+++resource_lease "$W" owner || {
++@@ -21 +21 @@
++-  log "$1; releasing ${fixpr:+#$fixpr }${adopt:+#$adopt }for retry"; for p in $fixpr $adopt; do gh pr edit "$p" -R "$R" --remove-label autopilot:preparing > /dev/null; done; exit 0;
+++  log "$1; releasing ${fixpr:+#$fixpr }${adopt:+#$adopt }for retry"; for p in $fixpr $adopt; do task_pr_publish "$p" gh pr edit "$p" -R "$R" --remove-label autopilot:preparing > /dev/null; done; exit 0;
++@@ -27,4 +27,3 @@
++-# Owner rule: the supervisor journal records every supervisor action; Codex reads it so nothing is redone.
++-# Supervisor 2026-10-30: copy the journal with markdown links flattened to text; repo validators scan the worktree and
++-# failed on its relative links (e.g. "(...)"), adding false failures to every review (#1745, 5 validators).
++-sed -E 's/\[([^]]*)\]\([^)]*\)/\1/g' "$S/JOURNAL.md" > .autopilot/supervisor-journal.md 2>/dev/null
+++# SUPERVISOR.md declares S/JOURNAL.md; absence is explicit diagnostic context.
+++# Retain full raw bytes outside repo and bind every later render to this capture.
+++JOURNAL_CAPTURE=$(python3 "${PREP_SOURCE_ROOT:-$D}/sup/prep/journal.py" capture "$S" "$W" "${fixpr:-${adopt:-}}") || bail "supervisor journal capture failed"
++--- parent range -> sup/prep/initial-publication.sh
+++++ sup/prep/initial-publication.sh

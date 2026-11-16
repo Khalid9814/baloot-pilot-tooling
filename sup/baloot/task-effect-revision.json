@@ -1,0 +1,58 @@
+{
+  "schema": "baloot-task-effect-revision/v1",
+  "reason": "A6-21 terminal-close Task source binding and durable typed slot/custody integration; this sidecar preserves the exact prior S2 wiring and names every changed source member.",
+  "historical_entry": {
+    "path": "sup/baloot/history/entry-before-task-effects.sh.txt",
+    "sha256": "536b7f8181210d299008c4984cb5708737c9d244f1597c48d1a6526e3d187547"
+  },
+  "entry_edits": [
+    {
+      "before": "if [ \"$_baloot_entry\" != \"$_baloot_root/baloot.sh\" ]; then\n  BALOOT_SNAPSHOT=\"$_baloot_root/baloot.sh\" exec bash \"$_baloot_root/baloot.sh\" \"$@\"\n",
+      "after": "if [ \"$_baloot_entry\" != \"$_baloot_root/baloot.sh\" ]; then\n  # Preserve the independently pinned ORIGINAL directory, not the partial\n  # private shell snapshot opened after reexec. The observer treats this\n  # descriptor number only as a locator and rechecks kernel/source identity.\n  TASK_PRODUCER_SOURCE_FD=$BALOOT_SNAPSHOT_FD\n  export TASK_PRODUCER_SOURCE_FD\n  BALOOT_SNAPSHOT=\"$_baloot_root/baloot.sh\" exec bash \"$_baloot_root/baloot.sh\" \"$@\"\n"
+    }
+  ],
+  "members": [
+    {
+      "path": "sup/baloot/disposition.sh",
+      "historical_path": "sup/baloot/history/task-effect-before-disposition.sh.txt",
+      "historical_sha256": "58edea75193ce2d3f49b3f2e91fe4e5c7d0b386939426ad9fe633bad4c6df05e",
+      "current_sha256": "39f17cd565773ada1c9925b8293d0cbf288595de4bb010212200d749e985b575"
+    },
+    {
+      "path": "sup/baloot/merge-journal.sh",
+      "historical_path": "sup/baloot/history/task-effect-before-merge-journal.sh.txt",
+      "historical_sha256": "68c7c4f2cff8d4228941f39d639fd56817efe4aefff557c698e587a0b2340983",
+      "current_sha256": "d27168169d5035929cc889abcf53c0b8ab92125516e24153310ee51921e707ca"
+    },
+    {
+      "path": "sup/baloot/startup.sh",
+      "historical_path": "sup/baloot/history/task-effect-before-startup.sh.txt",
+      "historical_sha256": "e42a514da5c70bfbc389fa24b36981dd71898780a6d5b3b7cb7b38f7d094c9dc",
+      "current_sha256": "03b4e657d8fbc0f7f3f2028b02e22e6980ac55ee86e21e9e891e554221827b72"
+    },
+    {
+      "path": "sup/baloot/active-slot.sh",
+      "historical_path": "sup/baloot/history/task-effect-before-active-slot.sh.txt",
+      "historical_sha256": "460a35f9df6ded84e7692a108717e785915b0e45d5ebe629e4ae3aaecdd61d21",
+      "current_sha256": "8be76c33c168018669d5f01c4f94693ee7db34b5350271ccec2504cd37c1687d"
+    },
+    {
+      "path": "sup/baloot/admission.sh",
+      "historical_path": "sup/baloot/history/task-effect-before-admission.sh.txt",
+      "historical_sha256": "8b80e41b95d883905c71427aa4aa3bf688bd863c8e2a798e0a1c2f28c28fac4b",
+      "current_sha256": "6745a46c0c9919954774cb79ae1cb0ccacce3340a95838efbb5116700910ab56"
+    },
+    {
+      "path": "sup/baloot/checkout.sh",
+      "historical_path": "sup/baloot/history/task-effect-before-checkout.sh.txt",
+      "historical_sha256": "1919bb6dcb65b1911ff444992a2e4957a28fbd760b3b9b8369a9713e5cc23222",
+      "current_sha256": "aa28c9c265671f1b9ac35eb00a30cad7837b8bb11c0fcf319856de721be90354"
+    },
+    {
+      "path": "sup/merge-slot-yield.sh",
+      "historical_path": "sup/baloot/history/task-effect-before-merge-slot-yield.sh.txt",
+      "historical_sha256": "7f5569a6fd574f6f4f95d32a4df17eb8b6a51c172da871e418422130e15d9344",
+      "current_sha256": "8b3b1cd65bc9763ca5f6d4956b0f445fbf777276af3f7311875e79595258352a"
+    }
+  ]
+}

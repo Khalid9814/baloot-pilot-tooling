@@ -1,4 +1,5 @@
 """Small explicit behavior revisions over the immutable prep extraction proof."""
+import base64
 import copy
 import difflib
 import hashlib
@@ -14,6 +15,17 @@ def digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
+def historical_bytes(root, name):
+    path=Path(root)/name
+    if path.is_symlink() or not path.is_file() or path.stat().st_size>512*1024:
+        raise ValueError('invalid bounded prep history')
+    raw=path.read_bytes()
+    if name.endswith('.b64'):
+        try:raw=base64.b64decode(raw.strip(),validate=True)
+        except ValueError as error:raise ValueError('invalid encoded prep history') from error
+    return raw
+
+
 def revisions(root):
     path=Path(root)/'sup/prep/behavior-revisions.json'
     if not path.exists():return None
@@ -23,6 +35,17 @@ def revisions(root):
                      ('sup/prep/wiring.diff','base_wiring_sha256')]:
         if digest((Path(root)/name).read_bytes())!=row[key]:
             raise ValueError('frozen prep proof changed: '+name)
+    introduced=row.get('introduced_modules',[])
+    if not isinstance(introduced,list):raise ValueError('invalid introduced prep modules')
+    seen=set()
+    for item in introduced:
+        if (not isinstance(item,dict) or set(item)!={'path','sha256','reason'} or
+                not isinstance(item['path'],str) or
+                not re.fullmatch(r'sup/prep/[a-z][a-z0-9-]*\.sh',item['path']) or
+                item['path'] in seen or not isinstance(item['reason'],str) or not item['reason'].strip() or
+                not isinstance(item['sha256'],str) or not re.fullmatch('[0-9a-f]{64}',item['sha256'])):
+            raise ValueError('invalid or duplicate introduced prep module')
+        seen.add(item['path'])
     return row
 
 

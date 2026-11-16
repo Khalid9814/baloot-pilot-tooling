@@ -9,9 +9,9 @@ import subprocess
 import sys
 
 if __package__:
-    from .prep_certificate import certificate, verify_wiring
+    from .prep_certificate import certificate, digest, historical_bytes, revisions, verify_wiring
 else:
-    from prep_certificate import certificate, verify_wiring
+    from prep_certificate import certificate, digest, historical_bytes, revisions, verify_wiring
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -26,7 +26,7 @@ def original_modules(root=ROOT):
             change = changes[row['path']]
             if hashlib.sha256(data).hexdigest() != change['current_sha256']:
                 raise ValueError('unaudited behavior revision: ' + row['path'])
-            data = (root / change['historical_path']).read_bytes()
+            data = historical_bytes(root, change['historical_path'])
             if hashlib.sha256(data).hexdigest() != change['historical_sha256']:
                 raise ValueError('historical behavior bytes changed: ' + row['path'])
         if row['path'] != 'prep.sh' and (row['module_start'] != 0 or len(data) != row['module_end']):
@@ -101,6 +101,14 @@ def wiring_diff(root=ROOT):
         delta += ''.join(difflib.unified_diff(
             [], (root / name).read_text().splitlines(True),
             fromfile='/dev/null', tofile=name + ' (new bootstrap)', n=0))
+    revision=revisions(root)
+    if revision is not None:
+        for item in revision.get('introduced_modules',[]):
+            path=item['path'];raw=(root/path).read_bytes()
+            if digest(raw)!=item['sha256']:raise ValueError('introduced prep module changed: '+path)
+            delta += ''.join(difflib.unified_diff(
+                [], raw.decode().splitlines(True), fromfile='/dev/null',
+                tofile=path+' (explicit Task-effect module)', n=0))
     return delta
 
 
@@ -143,6 +151,13 @@ def verify(root=ROOT):
     new_names, new_decls = declarations(moved)
     if old_names != new_names or old_decls != new_decls:
         raise ValueError('declare -f mismatch')
+    introduced=revisions(root) or {}
+    added_names=[]
+    for item in introduced.get('introduced_modules',[]):
+        names,_=declarations((root/item['path']).read_bytes())
+        if set(names)&(set(old_names)|set(added_names)):
+            raise ValueError('introduced prep module shadows an extracted function')
+        added_names.extend(names)
     shell_files = [root / 'prep.sh', *sorted((root / 'sup/prep').rglob('*.sh'))]
     for path in shell_files:
         subprocess.run(['bash', '-n', str(path)], check=True)
@@ -154,7 +169,8 @@ def verify(root=ROOT):
     return dict(parent_bytes=len(parent), mapped_modules=len(shell_files)-1,
                 functions=len(old_names), recursive_bash_n='PASS',
                 reconstruction='PASS', declare_f='HISTORICAL_PASS' if manifest.get('behavior_revisions') else 'PASS',
-                behavior_revisions=len(manifest.get('behavior_revisions', [])), wiring='PASS')
+                behavior_revisions=len(manifest.get('behavior_revisions', [])),
+                introduced_functions=len(added_names),wiring='PASS')
 
 
 if __name__ == '__main__':

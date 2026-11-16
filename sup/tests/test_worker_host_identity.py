@@ -29,20 +29,18 @@ def check_worker_host_identity(text):
         if dest:
             writes[dest.group(1)] = line
 
+    # Every copied service needs a drop-in in this case; timers carry no
+    # environment and are not services, so they are not matched above.
     for unit in units:
-        dropin = (unit + '.d/live.conf' if unit == 'baloot-autopilot-prep@.service'
-                  else unit + '.d/landed.conf' if unit == 'baloot-governor.service'
-                  else None)
-        if dropin is None:
-            continue
-        target = dropin
-        line = writes.get(target)
-        if line is None:
+        targets = [t for t in writes if t.startswith(unit + '.d/')]
+        if not targets:
             raise AssertionError(f'{unit} has no drop-in written in ap3-enable')
-        if 'Environment=BALOOT_HOST=sknana' not in line:
-            raise AssertionError(f'{target} lacks the sknana host override')
-        if 'BALOOT_HOST=khalidWorks' in line:
-            raise AssertionError(f'{target} contains the central host identity')
+        for target in targets:
+            line = writes[target]
+            if 'Environment=BALOOT_HOST=sknana' not in line:
+                raise AssertionError(f'{target} lacks the sknana host override')
+            if 'BALOOT_HOST=khalidWorks' in line:
+                raise AssertionError(f'{target} contains the central host identity')
 
     for target in ('baloot-autopilot-prep@.service.d/live.conf',
                    'baloot-governor.service.d/landed.conf'):
@@ -56,6 +54,14 @@ class WorkerHostIdentity(unittest.TestCase):
         check_worker_host_identity(text)
         with self.assertRaises(AssertionError):
             check_worker_host_identity(text.replace('sknana', 'khalidWorks'))
+
+    def test_new_copied_service_without_dropin_fails(self):
+        text = SCRIPT.read_text()
+        extra = text.replace('"$A3/units/baloot-governor.service"',
+                             '"$A3/units/baloot-governor.service" "$A3/units/baloot-new.service"', 1)
+        self.assertNotEqual(extra, text)
+        with self.assertRaisesRegex(AssertionError, 'baloot-new.service has no drop-in'):
+            check_worker_host_identity(extra)
 
 
 if __name__ == '__main__':

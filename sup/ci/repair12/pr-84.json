@@ -1,0 +1,135 @@
+{
+  "schema": "pilot-repair12-delivery-v1",
+  "repository": "Khalid9814/baloot-pilot-tooling",
+  "issue": 20,
+  "pr": 84,
+  "source_coverage": [
+    "A5-15"
+  ],
+  "coverage_status": "A5-15 source acceptance complete; Issue20 is4/4 with prior A5-13/14/16 evidence. No production adoption/deployment/audit13 claim.",
+  "head": "be9843789ed5662c1ba7756aa17ecd61ae5fe4fe",
+  "merge": "5e772159854f1bba82bffc311faf95c005bf62c8",
+  "ci": {
+    "run": 43801925845,
+    "attempt": 1,
+    "job": 133083952893,
+    "status": "completed",
+    "conclusion": "success",
+    "all_steps_succeeded": true
+  },
+  "artifact": {
+    "id": 14197704080,
+    "digest": "sha256:eed98134c36c70b5e4b38a809af9aeb6b4c1f4f4ec66cb9840016412062a9150",
+    "bytes": 10970612,
+    "downloaded_zip_digest_verified": true
+  },
+  "identity": {
+    "candidate_sha": "be9843789ed5662c1ba7756aa17ecd61ae5fe4fe",
+    "checkout_sha": "be9843789ed5662c1ba7756aa17ecd61ae5fe4fe",
+    "trusted_base": "48e4668f0ec050e7b74b0b8dcb78fc402174bb13",
+    "event": "pull_request",
+    "event_sha": "39b496a3c69ef49669033797181f6ac69bad38c2",
+    "run_id": "43801925845",
+    "run_attempt": "1"
+  },
+  "results": {
+    "tests": {
+      "count": 3820,
+      "seconds": 1855.334,
+      "baseline_identities_retained": 3741,
+      "new_methods_exactly_once_ok": 79,
+      "new_skips": 0
+    },
+    "selftest": {
+      "passed": 20,
+      "failed": 0
+    },
+    "e2e": {
+      "candidate": "/home/runner/work/_temp/pilot-qualification/generation/baloot-autopilot3",
+      "seconds": 55.599234874999865,
+      "seams": 26,
+      "statuses": [
+        "PASS"
+      ],
+      "handoff_hashes_verified": 85
+    },
+    "provisioning_completed": true
+  },
+  "codex": {
+    "commit_sha": "be9843789ed5662c1ba7756aa17ecd61ae5fe4fe",
+    "has_any_findings": false,
+    "has_unresolved_findings": false,
+    "status": "completed",
+    "summary_user": {
+      "login": "chatgpt-codex-connector[bot]",
+      "id": 199175422,
+      "node_id": "BOT_kgDOC98s_g",
+      "avatar_url": "https://avatars.githubusercontent.com/in/1144995?v=4",
+      "gravatar_id": "",
+      "url": "https://api.github.com/users/chatgpt-codex-connector%5Bbot%5D",
+      "html_url": "https://github.com/apps/chatgpt-codex-connector",
+      "followers_url": "https://api.github.com/users/chatgpt-codex-connector%5Bbot%5D/followers",
+      "following_url": "https://api.github.com/users/chatgpt-codex-connector%5Bbot%5D/following{/other_user}",
+      "gists_url": "https://api.github.com/users/chatgpt-codex-connector%5Bbot%5D/gists{/gist_id}",
+      "starred_url": "https://api.github.com/users/chatgpt-codex-connector%5Bbot%5D/starred{/owner}{/repo}",
+      "subscriptions_url": "https://api.github.com/users/chatgpt-codex-connector%5Bbot%5D/subscriptions",
+      "organizations_url": "https://api.github.com/users/chatgpt-codex-connector%5Bbot%5D/orgs",
+      "repos_url": "https://api.github.com/users/chatgpt-codex-connector%5Bbot%5D/repos",
+      "events_url": "https://api.github.com/users/chatgpt-codex-connector%5Bbot%5D/events{/privacy}",
+      "received_events_url": "https://api.github.com/users/chatgpt-codex-connector%5Bbot%5D/received_events",
+      "type": "Bot",
+      "user_view_type": "public",
+      "site_admin": false
+    },
+    "summary_id": 6904119104
+  },
+  "review_receipts_sha256": {
+    "manual": "529ab5bf6509e7c4690cad463183766fc61b3a94f20cd9282330d48802e7e7fc",
+    "ready": "9d2b47b64ffcbf422f05f59bffad9a354128ce7249c1e7388bdf4e248c509115"
+  },
+  "resolved_thread_ids": [
+    "PRRT_kwDOVtjklM63vpvm",
+    "PRRT_kwDOVtjklM63vpvt",
+    "PRRT_kwDOVtjklM63v0NJ",
+    "PRRT_kwDOVtjklM63v7fh",
+    "PRRT_kwDOVtjklM63wEl5",
+    "PRRT_kwDOVtjklM63wEl7",
+    "PRRT_kwDOVtjklM63wwdV",
+    "PRRT_kwDOVtjklM63wwdZ",
+    "PRRT_kwDOVtjklM63xcjd",
+    "PRRT_kwDOVtjklM63xjOG"
+  ],
+  "unresolved_thread_ids": [],
+  "integration": {
+    "candidate_sha": "be9843789ed5662c1ba7756aa17ecd61ae5fe4fe",
+    "ci_trusted_base": "48e4668f0ec050e7b74b0b8dcb78fc402174bb13",
+    "premerge_main": "48e4668f0ec050e7b74b0b8dcb78fc402174bb13",
+    "trees": {
+      "trusted_base": "f5751bfcd5c7ab11a0e1dd460d6ef73a4d42c14c",
+      "main": "f5751bfcd5c7ab11a0e1dd460d6ef73a4d42c14c",
+      "candidate": "33c5bdd07aeeee40f8d1e6fc58357a21cc752a4d"
+    },
+    "merge_result_tree": "33c5bdd07aeeee40f8d1e6fc58357a21cc752a4d",
+    "base_is_ancestor": true,
+    "merge_conflicts": false,
+    "merge_sha": "5e772159854f1bba82bffc311faf95c005bf62c8",
+    "actual_merge_tree_verified": true
+  },
+  "sources": {
+    "pr": "https://github.com/Khalid9814/baloot-pilot-tooling/pull/84",
+    "run": "https://github.com/Khalid9814/baloot-pilot-tooling/actions/runs/43801925845",
+    "review_summary": "https://github.com/Khalid9814/baloot-pilot-tooling/pull/84#issuecomment-6904119104",
+    "gate_comment": "https://github.com/Khalid9814/baloot-pilot-tooling/pull/84#issuecomment-6907525404"
+  },
+  "receipt_sha256": {
+    "qualification": "9067bfc7d79e1e71212b10d3e02dcb19dd6113faecdea9ba1b47f758e6e7e791",
+    "integration": "7211fa4e2dd6bf90047ddde36d27ce66df70d08dd9ea61d9c662983ab52791da",
+    "premerge_gate": "6f06b0a08a503c115af4d2f77f4414228a16f5df54f544465ca7c4483436b079",
+    "data_verification": "a4e74d56ca199e4f3d05f6fb0bb0b0bb21448ca10e69277c4c7d4c63b84e3aad"
+  },
+  "limits": [
+    "GitHub-hosted qualification of exact final PR head, with actual integration tree/ordered parents verified. No separate CI run on merge SHA, live operations, production adoption/sync/deployment or audit13 claim.",
+    "Owner manual gates; main observed unprotected/no rulesets.",
+    "Superseded/failed heads remain historical. No qualification transfers to different source; only one full run on this successful head."
+  ]
+}

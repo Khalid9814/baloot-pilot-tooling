@@ -19,7 +19,8 @@ head=$(jq -r .headRefOid <<<"$info"); state=$(jq -r .state <<<"$info")
 [ -z "$want" ] || [ "$want" = "$head" ] || { echo "PR #$pr head is ${head:0:8}, expected ${want:0:8}; refusing" >&2; exit 1; }
 mc=$(jq -r '.mergeCommit.oid // ""' <<<"$info"); mat=$(jq -r '.mergedAt // ""' <<<"$info")
 nfiles=$(gh api "repos/$R/pulls/$pr" --jq .changed_files 2>/dev/null || jq '.files | length' <<<"$info")
-files=$(gh api "repos/$R/pulls/$pr/files?per_page=100" --paginate --jq '.[].filename' 2>/dev/null | head -60 | sed 's/.*/`&`/' | paste -sd, - | sed 's/,/, /g')
+file_list=$(gh api "repos/$R/pulls/$pr/files?per_page=100" --paginate --jq '.[].filename' 2>/dev/null)
+files=$(printf '%s\n' "$file_list" | sed -n '1,60p' | sed 's/.*/`&`/' | paste -sd, - | sed 's/,/, /g')
 cr=$(R=$R bash "$D/sup/checks-judge.sh" "$head") || { echo "checks unreadable" >&2; exit 1; }
 total=$(printf '%s\n' "$cr" | grep -c .); ok=$(printf '%s\n' "$cr" | awk -F'\t' 'NF && $3=="success"' | wc -l)
 sk=$(printf '%s\n' "$cr" | awk -F'\t' 'NF && ($3=="skipped"||$3=="neutral")' | wc -l)

@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from types import SimpleNamespace
 from unittest.mock import patch
 
 if __name__=='__main__':sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
@@ -67,6 +68,26 @@ def install(directory,source):
 def guarded(directory,source,repo,binding):
     directory=Path(directory);source=Path(source);repo=Path(repo)
     original=subprocess.Popen
+    from scope_production import git_reads as scope_git
+    def scope_process(argv,*args,**kwargs):
+        # Keep the real Scope reader's selectors, separate stdout/stderr byte
+        # caps, EOF/deadline checks and dedicated process-group kill/reap.
+        # Only its fixed private pilot_git read may bypass the global direct-
+        # Popen refusal; no general subprocess capability is exposed.
+        expected=dict(stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                      start_new_session=True,close_fds=True)
+        valid=(not args and isinstance(argv,(list,tuple)) and len(argv)>=5 and
+               all(isinstance(value,str) for value in argv) and argv[0]==sys.executable and
+               Path(argv[1]) in (Path(__file__).resolve().parents[1]/'pilot_git.py',source/'pilot_git.py') and
+               list(argv[2:4])==['-C',str(repo)] and scope_git.allowed(tuple(argv[4:])) and
+               kwargs==expected)
+        if not valid:
+            log(directory,dict(kind='refused-process'));raise ValueError('unsupported bounded Scope Git transport')
+        private=[argv[0],str(source/'pilot_git.py'),*argv[2:]]
+        log(directory,dict(kind='scope-git-read',argv_sha256=digest(encoded(list(argv)))))
+        return original(private,**expected,env=environment(directory,os.environ),cwd=directory)
+    scope_transport=SimpleNamespace(Popen=scope_process,PIPE=subprocess.PIPE,DEVNULL=subprocess.DEVNULL,
+                                    CompletedProcess=subprocess.CompletedProcess)
     def launch(argv,*args,**kwargs):
         if (not isinstance(argv,(list,tuple)) or kwargs.get('shell') or kwargs.get('executable') or kwargs.get('pass_fds') or kwargs.get('start_new_session') or kwargs.get('process_group') is not None):
             log(directory,dict(kind='refused-process'));raise ValueError('probe rejects shell/descriptor override')
@@ -152,7 +173,8 @@ def guarded(directory,source,repo,binding):
         return subprocess.CompletedProcess(original_argv,0,value if text_mode else value.encode(),'' if text_mode else b'')
     def direct(*args,**kwargs):
         log(directory,dict(kind='refused-process'));raise ValueError('probe requires bounded run, never direct Popen')
-    with broker(directory,environment(directory,os.environ)),patch.object(subprocess,'Popen',direct),patch.object(subprocess,'run',launch):yield
+    with (broker(directory,environment(directory,os.environ)),patch.object(subprocess,'Popen',direct),
+          patch.object(subprocess,'run',launch),patch.object(scope_git,'subprocess',scope_transport)):yield
 
 
 if __name__=='__main__':

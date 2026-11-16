@@ -155,16 +155,16 @@ esac
         self.assertTrue(any('--add-label pilot:failed' in c for c in self.calls_made()))
 
     def test_heading_case_variant_fails_closed(self):
-        self.assert_not_parseable('## Allowed Files\n- `a.txt`\n')
+        self.assert_missing('## Allowed Files\n- `a.txt`\n')
 
     def test_empty_section_fails_closed(self):
         self.assert_not_parseable('## Allowed files\nNo paths\n')
 
     def test_bold_label_fails_closed(self):
-        self.assert_not_parseable('**Allowed files**\n- `a.txt`\n')
+        self.assert_missing('**Allowed files**\n- `a.txt`\n')
 
     def test_indented_heading_fails_closed(self):
-        self.assert_not_parseable('  ## Allowed files\n- `a.txt`\n')
+        self.assert_missing('  ## Allowed files\n- `a.txt`\n')
 
     def test_bullet_without_backticks_fails_closed(self):
         self.assert_not_parseable('## Allowed files\n- a.txt without backticks\n')
@@ -175,13 +175,38 @@ esac
         self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
 
     def test_cache_path_fails_without_allowed_section(self):
-        result = self.run_change('No section.\n', 'cache')
+        result = self.run_change('## Allowed files\n- `normal.txt`\n', 'cache')
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn('bytecode or cache file in the change: x/__pycache__/m.cpython-312.pyc', self.log.read_text())
 
-    def test_no_allowed_section_keeps_normal_change_behavior(self):
+    def test_missing_section_fails_closed(self):
+        # Every pilot issue must carry the exact section; none means no run.
         result = self.run_change('No section.\n', 'normal')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('allowed-files section missing', self.log.read_text())
+        self.assertTrue(any('--add-label pilot:failed' in c for c in self.calls_made()))
+
+    def test_mistyped_heading_fails_closed(self):
+        for body in ('## Allowed_files\n- `normal.txt`\n',):
+            self.assert_missing(body)
+
+    def test_singular_heading_fails_closed(self):
+        self.assert_missing('## Allowed file\n- `normal.txt`\n')
+
+    def test_setext_heading_fails_closed(self):
+        self.assert_missing('Allowed files\n-------------\n- `normal.txt`\n')
+
+    def test_blockquoted_heading_fails_closed(self):
+        self.assert_missing('> ## Allowed files\n- `normal.txt`\n')
+
+    def test_crlf_section_is_accepted(self):
+        result = self.run_change('## Allowed files\r\n- `normal.txt`\r\n', 'normal')
         self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
+
+    def assert_missing(self, body):
+        result = self.run_change(body, 'normal')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('allowed-files section missing', self.log.read_text())
 
 
 if __name__ == '__main__':

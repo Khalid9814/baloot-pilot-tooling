@@ -117,7 +117,7 @@ Rules (read AGENTS.md in the repository first; it is binding):
   record the change only through the mechanisms listed there; if no mechanism accepts
   it, do not change the file and say so in your final message.
 - Do not commit, push, or open pull requests; leave the changes in the working tree.
-- Change only paths listed under the issue's exact heading: ## Allowed files.
+- Change only paths listed under the issue's exact heading: ## Allowed files (every pilot issue has it).
 - Satisfy ## Acceptance with named tests.
 - End findings FIXED or DEFERRED.
 - Run Python with -B and PYTHONDONTWRITEBYTECODE=1.
@@ -155,9 +155,13 @@ for path in paths:
         raise SystemExit(11)
 
 lines = pathlib.Path(sys.argv[2]).read_text(encoding='utf-8').splitlines()
-mentions = [line for line in lines if re.match(r'\s*(#{1,6}|\*\*|__)\s*allowed\W*files', line, re.I)]
+# The section is mandatory: an issue without exactly one exact heading never
+# runs unrestricted, so a mistyped or restyled heading fails closed.
 strict = [i for i, line in enumerate(lines) if line == '## Allowed files']
-if mentions and (any(line != '## Allowed files' for line in mentions) or len(strict) != 1):
+if not strict:
+    print('allowed-files section missing')
+    raise SystemExit(12)
+if len(strict) != 1:
     print('allowed-files section not parseable')
     raise SystemExit(12)
 if strict:

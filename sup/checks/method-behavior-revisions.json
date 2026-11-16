@@ -238,5 +238,41 @@
     "original_sha256": "f4371b8de29bbcc0666dce4132e9977e2134e58b155b0a13ea0490817b610dcc",
     "adapted_sha256": "f7e6174364c3bdbf90469c08dc014bc1383d532b04295dace413b6f0c01f60a6",
     "reason": "Issue #12 A3-16: reject exact agreement/acknowledgment replies while preserving substantive text answers."
+  },
+  {
+    "entry": "sup/tests/test_fix4_a_sync.py",
+    "class_name": "UnholdSync",
+    "module": "sup/tests/support/remaining/sync_unhold.py",
+    "name": "test_exact_sync_refusal_explains_mismatch_without_labels_or_raw_receipt",
+    "original_sha256": "4fe791bc017b36d8e234fbadfd3729d01ab54181f4bc70c7f2b2ae76f08c0976",
+    "adapted_sha256": "c883666b4c25b342e9e211683585bcba14ce81d2b0cf5753bc4c2ae89a0cd348",
+    "reason": "Issue #12 Codex review: adapt the existing unhold fixture to valid preflight snapshots and the measured source-generation binding while preserving the authority-race, uncertain mutation, and certificate assertions."
+  },
+  {
+    "entry": "sup/tests/test_fix4_a_sync.py",
+    "class_name": "UnholdSync",
+    "module": "sup/tests/support/remaining/sync_unhold.py",
+    "name": "test_bound_release_rejects_changes_even_before_first_sync_revision",
+    "original_sha256": "c4aa81196ce0ec7580a4bf982d04ec2faef41823770e7d832b09e388ed3f18d7",
+    "adapted_sha256": "6bc891765ecb107c4f8ee9bcca160074a5cefe407756ec69ea59533b7a72af78",
+    "reason": "Issue #12 Codex review: adapt the existing unhold fixture to valid preflight snapshots and the measured source-generation binding while preserving the authority-race, uncertain mutation, and certificate assertions."
+  },
+  {
+    "entry": "sup/tests/test_fix4_a_sync.py",
+    "class_name": "UnholdSync",
+    "module": "sup/tests/support/remaining/sync_unhold.py",
+    "name": "test_github_exit_3_after_mutation_boundary_is_uncertain_not_retryable",
+    "original_sha256": "8abec49a94091cbebddf92950688803508c7b6b04cd2360da15a764f6898efe5",
+    "adapted_sha256": "8ed1adb4ed60f85be163e2e4dfffdcc91e04e86e6a42081ec0ec47117f2dfccf",
+    "reason": "Issue #12 Codex review: adapt the existing unhold fixture to valid preflight snapshots and the measured source-generation binding while preserving the authority-race, uncertain mutation, and certificate assertions."
+  },
+  {
+    "entry": "sup/tests/test_fix4_a_sync.py",
+    "class_name": "UnholdSync",
+    "module": "sup/tests/support/remaining/sync_unhold.py",
+    "name": "test_exact_sync_still_defers_real_authority_race_but_allows_bookkeeping",
+    "original_sha256": "ff05fc00d07a51450a06986b37a4f2e24646b7278af354de69968ede88a43a3e",
+    "adapted_sha256": "e914b24063ee362fecde664e5abdff2f10f14b736ae3f914144db4180ee7fec4",
+    "reason": "Issue #12 Codex review: adapt the existing unhold fixture to valid preflight snapshots and the measured source-generation binding while preserving the authority-race, uncertain mutation, and certificate assertions."
   }
 ]

@@ -41,7 +41,8 @@ fi
         receipt=dict(version=1,status='ok',observed=time.time(),code_generation=generation,state_revision=record['revision'],pr_revisions={'7':pr_revision(record,7)})
         (self.root/'baloot-state/sync-result.json').write_text(json.dumps(receipt))
         target=args[1] if len(args)>1 else 'needs-fix'
-        return subprocess.run(['bash',str(self.script),*args],env=dict(os.environ,PATH=str(self.root/'bin')+':'+os.environ['PATH'],TEST_TARGET_STATE=target),capture_output=True,text=True,timeout=5)
+        shell_args=[generation if arg=='__SOURCE_GENERATION__' else arg for arg in args]
+        return subprocess.run(['bash',str(self.script),*shell_args],env=dict(os.environ,PATH=str(self.root/'bin')+':'+os.environ['PATH'],TEST_TARGET_STATE=target),capture_output=True,text=True,timeout=5)
     def test_F152_prepared_replaces_needs_fix_and_all_workflow_states(self):
         r=self.run_('7','prepared');self.assertEqual(r.returncode,0,r.stderr)
         call=next(line for line in (self.root/'calls').read_text().splitlines()

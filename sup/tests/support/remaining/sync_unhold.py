@@ -92,7 +92,8 @@ for command in Path(os.environ['TEST_COMMANDS']).glob('*.cmd'):
                     elif change == 'open-incident': (state/'ESCALATE-7').write_text('new incident')
                     else: handled.write_text('new archived incident')
                     (state/'pr-lifecycle-7.json').write_text(self._test_api.json.dumps(row))
-                    r = fixture.run_('7', 'needs-fix', identity, '1', handled.name, digest)
+                    r = fixture.run_('7', 'needs-fix', identity, '1', handled.name, digest,
+                                     'continue', '__SOURCE_GENERATION__')
                     self.assertEqual(r.returncode, 3, r.stdout+r.stderr)
                     self.assertIn('release binding changed', r.stderr)
                     self.assertFalse((fixture.root/'calls').exists())

@@ -248,8 +248,16 @@ task_effect() { # Actual Task child identity is durable before any initial or bo
   fi
   local -a args=(--state "$S" --kind "$kind" --host "${BALOOT_HOST:-khalidWorks}" --pid $$ --context "$context")
   [ -z "$pr" ] || args+=(--pr "$pr" --generation "${CLAIM_GENERATION:-}")
-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then args=(--state "$KW_S" --kind "$kind" --host sknana --pid $$ --context "$context" --ssh "$KW_SSH"); [ -z "$pr" ] || args+=(--pr "$pr" --generation "${CLAIM_GENERATION:-}"); fi
-  python3 "$(task_code_root)/sup/task-publish.py" "${args[@]}" -- "$@"
+  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+    task_producer_run || return 1
+    args=(--state "$KW_S" --kind "$kind" --host sknana --pid $$ --context "$context" --ssh "$KW_SSH" --worker-state "$S" --worker-slot "${SLOT:-0}")
+    [ -z "$pr" ] || args+=(--pr "$pr" --generation "${CLAIM_GENERATION:-}")
+    ( cd "$W/repo" || exit 1
+      python3 "$(task_code_root)/sup/task-publish.py" "${args[@]}" -- "$@"
+    )
+  else
+    python3 "$(task_code_root)/sup/task-publish.py" "${args[@]}" -- "$@"
+  fi
 }
 
 task_fence() {

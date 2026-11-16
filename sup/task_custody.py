@@ -471,19 +471,44 @@ if __name__=='__main__':
             fn=local_projections.working if op=='projection-working' else local_projections.cleanup
             print(json.dumps(fn(state,int(args[0]),int(args[1]),args[2] or None,holder)))
     elif op=='projection-context':
-        from task_close import records,projections
+        from task_close import records,projections,publishers
         with records.locked(state):
-            print(json.dumps(projections.actor_context(state,int(args[0]),args[1],int(args[2]),args[3],int(args[4]))))
-    elif op in ('projection-register-remote','projection-plan','projection-ack'):
+            holder=projections.actor_context(state,int(args[0]),args[1],int(args[2]),args[3],int(args[4]))
+            if len(args)>5 and args[5]:
+                publication=args[5]
+                if not re.fullmatch('[0-9a-f]{32}',publication):
+                    raise ValueError('exact authenticated worker publication required')
+                row=records.current(state,holder['task_code'],holder['generation'])
+                record=records.load(records.member(state,
+                    f'task-publications/{holder["generation"]}/{publication}.json'),65536)
+                go=records.load(records.member(state,'.task-close/task-effect-go/'+publication+'.json'))
+                session=publishers.authenticated_worker_peer();peer=session['peer']
+                if (not isinstance(record,dict) or not isinstance(go,dict) or
+                        record.get('schema')!='task-publication/v1' or record.get('phase')!='registered' or
+                        record.get('kind')!='projection' or record.get('host')!='sknana' or
+                        record.get('task_code')!=row['task_code'] or record.get('generation')!=row['generation'] or
+                        record.get('worker_session',{}).get('peer')!=peer or
+                        record.get('worker_session',{}).get('local')!=session['local'] or
+                        go.get('scope')!='authenticated-worker-session/v1' or
+                        go.get('publication_id')!=publication or go.get('kind')!='projection' or
+                        go.get('worker_peer')!=peer or
+                        go.get('token_sha256')!=record.get('worker_session',{}).get('token_sha256') or
+                        go.get('run_custody_id')!=record.get('run_custody_id') or
+                        go.get('source_profile_sha256')!=row['source_profile_ref']['digest']):
+                    raise ValueError('worker projection context lacks its exact central GO session')
+            print(json.dumps(holder))
+    elif op in ('projection-register-remote','projection-plan','projection-ack','projection-settle'):
         if holder is None:raise ValueError('actual Task holder required')
         from task_close import records,projections
         with records.locked(state):
             if op=='projection-plan':value=projections.worker_plan(state,args[0],args[1],holder)
+            elif op=='projection-register-remote':
+                raise ValueError('remote Task projection requires its original GO settlement')
             else:
                 raw=sys.stdin.buffer.read(1024*1024+1)
                 if len(raw)>1024*1024:raise ValueError('bounded projection message required')
                 payload=json.loads(raw)
-                value=(projections.register_remote if op=='projection-register-remote' else projections.worker_ack)(
+                value=(projections.settle_remote if op=='projection-settle' else projections.worker_ack)(
                     state,args[0],args[1],holder,payload)
             print(json.dumps(value))
     elif op=='bind-locks':

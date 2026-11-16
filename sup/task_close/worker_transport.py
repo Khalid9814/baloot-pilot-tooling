@@ -105,7 +105,8 @@ class Bridge:
         self.rpc=RPC(central_state,ssh,timeout)
 
     def context(self,pr,pid,claim_generation,slot):
-        value=self.rpc.call('projection-context',[pr,'sknana',pid,claim_generation,slot])
+        publication=os.environ.get('TASK_EFFECT_PUBLICATION_ID','')
+        value=self.rpc.call('projection-context',[pr,'sknana',pid,claim_generation,slot,publication])
         if not isinstance(value,dict):raise Held('no exact current Task/claim context')
         holder=worker.holder_context(value)
         if holder['claim'] is None or holder['claim']['pid']!=pid or holder['claim']['generation']!=claim_generation or holder['slot']!=slot:
@@ -122,6 +123,7 @@ class Bridge:
         if value is None:raise Held('actual local run custody missing')
         value=runs.registered(self.state,value);normalized=worker.holder_context(holder)
         if (go.get('publication_id')!=publication or go.get('run_custody_id')!=custody or go.get('kind')!='projection' or
+                go.get('scope')!='authenticated-worker-session/v1' or
                 go.get('mode')!=mode or go.get('paths')!=paths or go.get('holder')!=holder or
                 any(go.get(k)!=normalized[k] or value.get(k)!=normalized[k] for k in ('task_code','generation','packet_sha256')) or
                 go.get('publisheridentity')!=value['publisheridentity'] or value['publisheridentity']['pid']!=os.getpid() or
@@ -148,7 +150,8 @@ class Bridge:
     def settle(self,row):
         result=self.recover(row);go=row['go']
         payload={k:go[k] for k in ('publication_id','run_custody_id','task_code','generation','packet_sha256','mode','holder','source_profile_sha256')}
-        payload.update(schema='worker-projection-publication/v1',result=result,result_sha256=a.digest(result))
+        payload.update(schema='worker-projection-publication/v1',settlement_token=go['settlement_token'],
+                       result=result,result_sha256=a.digest(result))
         receipt=self.rpc.call('projection-settle',[go['task_code'],go['generation']],holder=go['holder'],payload=payload)
         expected={k:payload[k] for k in ('publication_id','run_custody_id','task_code','generation','packet_sha256','result_sha256')}
         if (not isinstance(receipt,dict) or receipt.get('schema')!='worker-projection-settlement/v1' or
@@ -257,7 +260,7 @@ def main(args):
     command,state,central,ssh,*values=args;bridge=Bridge(state,central,ssh)
     if command=='working' and len(values)==4:return bridge.working(int(values[0]),int(values[1]),values[2],int(values[3]))
     if command=='capture' and len(values)>=2:
-        holder=json.loads(values[0]);return bridge.publish(holder,'capture',values[1:])
+        holder=json.loads(values[0]);return bridge.publish(holder,'capture',sorted(values[1:]))
     if command=='flush' and not values:return bridge.flush()
     raise Held('invalid worker transport command')
 

@@ -1,4 +1,5 @@
 """Terminal run/reference barrier consumes original code-owned local Task GO."""
+import re
 from . import records,run_custody,producer_binding
 from repair_lifecycle.records import digest
 
@@ -10,8 +11,76 @@ def local(state,row,publications):
     local-only registry entry or worker JSON cannot grant a local exemption.
     No run, lock or process is deleted, signalled, or unlocked here.
     """
-    captures=[];idle={};observations={};refusals=[]
+    captures=[];idle={};observations={};refusals=[];worker_sessions=[]
     for value in publications:
+        if value.get('host')=='sknana':
+            if value.get('phase')=='completed' and 'worker_refusal' in value:
+                refusal=value['worker_refusal']
+                if (not isinstance(refusal,dict) or
+                        records.load(records.member(state,'.task-close/worker-refusals/'+value['id']+'.json'))!=refusal or
+                        records.load(records.member(state,'.task-close/task-effect-go/'+value['id']+'.json')) is not None or
+                        records.load(records.member(state,'.task-close/worker-completions/'+value['id']+'.json')) is not None or
+                        refusal.get('schema')!='worker-task-refusal/v1' or
+                        refusal.get('publication_id')!=value['id'] or
+                        refusal.get('task_code')!=row['task_code'] or
+                        refusal.get('generation')!=row['generation'] or
+                        refusal.get('source_profile_sha256')!=row['source_profile_ref']['digest'] or
+                        refusal.get('worker_peer')!=value.get('worker_session',{}).get('peer') or
+                        value.get('code')!=75 or
+                        refusal.get('sha256')!=digest({k:v for k,v in refusal.items() if k!='sha256'})):
+                    raise ValueError('worker pre-GO refusal identity differs')
+                refusals.append(dict(id=value['id'],sha256=digest(refusal)))
+                continue
+            completion=value.get('worker_completion')
+            go=records.load(records.member(state,'.task-close/task-effect-go/'+value['id']+'.json'))
+            if (value.get('phase')!='completed' or not isinstance(completion,dict) or
+                    records.load(records.member(state,'.task-close/worker-completions/'+value['id']+'.json'))!=completion or
+                    completion.get('schema')!='worker-task-completion/v1' or
+                    completion.get('scope')!='authenticated-worker-session/v1' or
+                    completion.get('publication_id')!=value['id'] or
+                    completion.get('task_code')!=row['task_code'] or
+                    completion.get('generation')!=row['generation'] or
+                    completion.get('packet_sha256')!=records.packet(row) or
+                    completion.get('source_profile_sha256')!=row['source_profile_ref']['digest'] or
+                    completion.get('run_custody_id')!=value.get('run_custody_id') or
+                    completion.get('exit_code')!=value.get('code') or
+                    completion.get('worker_peer')!=value.get('worker_session',{}).get('peer') or
+                    completion.get('sha256')!=digest({k:v for k,v in completion.items() if k!='sha256'}) or
+                    not isinstance(go,dict) or go.get('scope')!='authenticated-worker-session/v1' or
+                    go.get('schema')!='task-effect-go/v1' or
+                    go.get('publication_id')!=value['id'] or go.get('run_custody_id')!=value.get('run_custody_id') or
+                    go.get('task_code')!=row['task_code'] or go.get('generation')!=row['generation'] or
+                    go.get('packet_sha256')!=records.packet(row) or go.get('kind')!=value.get('kind') or
+                    go.get('pr')!=value.get('pr') or go.get('publisheridentity')!=value.get('identity') or
+                    go.get('group')!=value.get('group') or
+                    go.get('token_sha256')!=value.get('worker_session',{}).get('token_sha256') or
+                    go.get('source_profile_sha256')!=row['source_profile_ref']['digest'] or
+                    go.get('worker_peer')!=completion.get('worker_peer')):
+                raise ValueError('worker Task GO/completion session is not drain-compatible')
+            if value.get('kind')=='projection':
+                settlement=value.get('projection_settlement')
+                if (not isinstance(settlement,dict) or settlement.get('schema')!='worker-projection-settlement/v1' or
+                        settlement.get('status')!='settled' or
+                        records.load(records.member(state,'.task-close/worker-settlements/'+value['id']+'.json'))!=settlement or
+                        settlement.get('publication_id')!=value['id'] or
+                        settlement.get('task_code')!=row['task_code'] or
+                        settlement.get('generation')!=row['generation'] or
+                        settlement.get('packet_sha256')!=records.packet(row) or
+                        settlement.get('run_custody_id')!=value.get('run_custody_id') or
+                        settlement.get('source_profile_sha256')!=row['source_profile_ref']['digest'] or
+                        settlement.get('sha256')!=digest({k:v for k,v in settlement.items() if k!='sha256'}) or
+                        not re.fullmatch('[0-9a-f]{64}',str(settlement.get('result_sha256',''))) or
+                        not isinstance(settlement.get('projections'),list) or
+                        [target.get('path') for target in settlement['projections'] if isinstance(target,dict)]!=go.get('paths') or
+                        any(not isinstance(target,dict) or target.get('host')!='sknana' or
+                            target.get('task_code')!=row['task_code'] or target.get('generation')!=row['generation']
+                            for target in settlement.get('projections',[])) or
+                        settlement.get('worker_peer')!=completion.get('worker_peer')):
+                    raise ValueError('worker projection lacks exact central settlement')
+            worker_sessions.append(dict(publication_id=value['id'],run_custody_id=value['run_custody_id'],
+                source_profile_sha256=completion['source_profile_sha256'],completion_sha256=completion['sha256'],
+                worker_peer=completion['worker_peer']))
+            continue
         if 'run_custody' not in value:
             from .publication_abort import refusal
             proof=refusal(state,row,value)
@@ -59,9 +128,10 @@ def local(state,row,publications):
             if actual!=actor:raise ValueError('original canonical controller identity changed')
             idle[digest(actor)]=actor
     if not captures and not anchors:
-        return dict(status='drained',scope='no-admitted-go',registry_ids=[],runs=[],pre_go_refusals=refusals)
+        return dict(status='drained',scope='authenticated-worker-sessions' if worker_sessions else 'no-admitted-go',
+                    registry_ids=[],runs=[],pre_go_refusals=refusals,worker_sessions=worker_sessions)
     result=run_custody.drained(state,captures,idle_actors=list(idle.values()),current_reader=True,anchors=anchors)
     if result['status']!='drained':
         raise ValueError('task publisher is live or unknown: complete run/reference census held')
-    result['pre_go_refusals']=refusals
+    result['pre_go_refusals']=refusals;result['worker_sessions']=worker_sessions
     return result

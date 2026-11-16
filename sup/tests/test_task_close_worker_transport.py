@@ -19,6 +19,7 @@ import psutil
 
 SUP=Path(__file__).resolve().parents[1];sys.path.insert(0,str(SUP))
 from task_close import accounting as a,worker_projections as worker
+from task_close import publishers,projections,records
 from task_close import worker_projection_working as writer,worker_transport as transport
 from task_close import worker_transport_recovery as recovery
 
@@ -33,7 +34,8 @@ class Recovery(unittest.TestCase):
         self.holder=dict(task_code='S1',generation='1'*32,packet_sha256=worker.sha(b'TASK_CODE: S1\n'),
                          host='khalidWorks',identity=identity,slot=1,pr=7,
                          claim=dict(host='sknana',pid=os.getpid(),generation='2'*32,identity=identity))
-        self.go=dict(schema='task-effect-go/v1',publication_id='3'*32,run_custody_id='4'*64,
+        self.go=dict(schema='task-effect-go/v1',scope='authenticated-worker-session/v1',
+                     publication_id='3'*32,run_custody_id='4'*64,settlement_token='6'*64,
                      task_code='S1',generation='1'*32,packet_sha256=self.holder['packet_sha256'],
                      mode='working',kind='projection',holder=self.holder,paths=['working-7'],
                      publisheridentity=identity,source_profile_sha256='5'*64)
@@ -303,6 +305,86 @@ class ActualCentralRPC(unittest.TestCase):
         return task,claim.stdout.strip()
 
     def rpc(self,mode='pass',timeout=5):return transport.RPC(self.state,[str(self.ssh),mode],timeout)
+
+    def worker_start(self,spec):
+        task,claim=self.bound();context={k:task[k] for k in ('task_code','generation','host','identity')}
+        with patch.dict(os.environ,SSH_CONNECTION='192.0.2.10 42000 192.0.2.20 22'):
+            with records.locked(self.state):
+                challenge=publishers.worker_remote_begin(self.state,context,'projection',7,
+                    dict(host='sknana',pid=os.getpid(),generation=claim),1,spec)
+        return task,claim,challenge,context
+
+    def worker_ready(self,challenge):
+        publisher=dict(pid=os.getpid(),boot='a'*36,created=123.5)
+        with patch.dict(os.environ,SSH_CONNECTION='192.0.2.10 42000 192.0.2.20 22'):
+            with records.locked(self.state):
+                go=publishers.worker_remote_ready(self.state,challenge['task_code'],challenge['generation'],
+                    challenge['publication_id'],challenge['token'],challenge['source_profile_sha256'],
+                    '4'*64,publisher,os.getpid())
+        return publisher,go
+
+    def test_authenticated_worker_ready_done_and_projection_settlement_replay(self):
+        task,claim,challenge,_=self.worker_start(dict(mode='capture',paths=['claims/slot1']))
+        publisher,go=self.worker_ready(challenge)
+        self.assertEqual(go['scope'],'authenticated-worker-session/v1')
+        self.assertEqual(go['worker_peer'],'192.0.2.10')
+        self.assertEqual(go['publisheridentity'],publisher)
+        with patch.dict(os.environ,SSH_CONNECTION='192.0.2.10 42000 192.0.2.20 22'):
+            with records.locked(self.state):
+                self.assertEqual(publishers.worker_remote_ready(self.state,challenge['task_code'],
+                    challenge['generation'],challenge['publication_id'],challenge['token'],
+                    challenge['source_profile_sha256'],'4'*64,publisher,os.getpid()),go)
+        projected=dict(host='sknana',path='claims/slot1',sha256='b'*64,
+                       task_code=task['task_code'],generation=task['generation'])
+        result=dict(holder=projections.normalized(challenge['holder']),projections=[projected],handoff=None)
+        payload=dict(schema='worker-projection-publication/v1',publication_id=challenge['publication_id'],
+            run_custody_id='4'*64,task_code=task['task_code'],generation=task['generation'],
+            packet_sha256=challenge['packet_sha256'],mode='capture',holder=challenge['holder'],
+            source_profile_sha256=challenge['source_profile_sha256'],settlement_token=challenge['token'],
+            result=result,result_sha256=records.digest(result))
+        with patch.dict(os.environ,SSH_CONNECTION='192.0.2.10 42000 192.0.2.20 22'):
+            with records.locked(self.state):
+                settled=projections.settle_remote(self.state,task['task_code'],task['generation'],
+                    challenge['holder'],payload)
+                replay=projections.settle_remote(self.state,task['task_code'],task['generation'],
+                    challenge['holder'],payload)
+                completion=publishers.worker_remote_finish(self.state,task['task_code'],task['generation'],
+                    challenge['publication_id'],challenge['token'],'4'*64,0,True)
+                repeated=publishers.worker_remote_finish(self.state,task['task_code'],task['generation'],
+                    challenge['publication_id'],challenge['token'],'4'*64,0,True)
+        self.assertEqual(settled,replay)
+        self.assertEqual(completion,repeated)
+        self.assertEqual(completion['status'],'completed')
+        publication=records.load(records.member(self.state,
+            'task-publications/'+task['generation']+'/'+challenge['publication_id']+'.json'))
+        self.assertEqual(publication['projection_settlement'],settled)
+        self.assertEqual(publication['phase'],'completed')
+
+    def test_worker_context_requires_same_peer_and_code_owned_go(self):
+        task,claim,challenge,_=self.worker_start(dict(mode='working',paths=['working-7']))
+        self.worker_ready(challenge)
+        with patch.dict(os.environ,SSH_CONNECTION='192.0.2.10 42000 192.0.2.20 22'):
+            holder=self.rpc().call('projection-context',
+                [7,'sknana',os.getpid(),claim,1,challenge['publication_id']])
+        self.assertEqual(holder['task_code'],task['task_code'])
+        with patch.dict(os.environ,SSH_CONNECTION='192.0.2.11 42000 192.0.2.20 22'):
+            with self.assertRaisesRegex(transport.Held,'refused or unconfirmed'):
+                self.rpc().call('projection-context',
+                    [7,'sknana',os.getpid(),claim,1,challenge['publication_id']])
+
+    def test_pre_go_worker_refusal_is_idempotent_and_rejects_wrong_token(self):
+        task,_,challenge,_=self.worker_start(dict(mode='capture',paths=['claims/slot1']))
+        with patch.dict(os.environ,SSH_CONNECTION='192.0.2.10 42000 192.0.2.20 22'):
+            with records.locked(self.state),self.assertRaisesRegex(ValueError,'another session'):
+                publishers.worker_remote_abort(self.state,task['task_code'],task['generation'],
+                    challenge['publication_id'],'f'*64,'source mismatch')
+            with records.locked(self.state):
+                refusal=publishers.worker_remote_abort(self.state,task['task_code'],task['generation'],
+                    challenge['publication_id'],challenge['token'],'source mismatch')
+                replay=publishers.worker_remote_abort(self.state,task['task_code'],task['generation'],
+                    challenge['publication_id'],challenge['token'],'source mismatch')
+        self.assertEqual(refusal,replay)
+        self.assertEqual(refusal['schema'],'worker-task-refusal/v1')
 
     def test_private_executable_routes_context_to_actual_central_cli(self):
         task,claim=self.bound();holder=self.rpc().call('projection-context',[7,'sknana',os.getpid(),claim,1])

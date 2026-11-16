@@ -1,6 +1,8 @@
 """Generation-owned derived files retire by exact retained preimage only."""
+import hashlib
 import json
 import re
+import secrets
 from . import records,local_projection_receipts as local
 
 
@@ -108,6 +110,85 @@ def register_remote(state,code,generation,holder,values):
     return owned
 
 
+def settle_remote(state,code,generation,holder,payload):
+    """Idempotently commit one worker result under its central GO capability."""
+    from .publishers import authenticated_worker_peer
+    row=records.current(state,code,generation);session=authenticated_worker_peer()
+    publication=payload.get('publication_id') if isinstance(payload,dict) else None
+    if not isinstance(payload,dict) or not re.fullmatch('[0-9a-f]{32}',str(publication)):
+        raise ValueError('exact worker projection publication required')
+    if set(payload)!={'schema','publication_id','run_custody_id','task_code','generation',
+                      'packet_sha256','mode','holder','source_profile_sha256','settlement_token',
+                      'result','result_sha256'}:
+        raise ValueError('invalid worker projection settlement schema')
+    token=payload['settlement_token']
+    if not isinstance(token,str) or not re.fullmatch('[0-9a-f]{64}',token):
+        raise ValueError('central worker GO capability required')
+    normalized_holder=normalized(holder)
+    pub_path=records.member(state,f'task-publications/{generation}/{publication}.json')
+    record=records.load(pub_path,65536)
+    go=records.load(records.member(state,'.task-close/task-effect-go/'+publication+'.json'))
+    if not isinstance(record,dict) or not isinstance(go,dict):raise ValueError('central worker GO is unavailable')
+    if (payload['schema']!='worker-projection-publication/v1' or
+            payload['task_code']!=code or payload['generation']!=generation or
+            payload['packet_sha256']!=records.packet(row) or
+            payload['run_custody_id']!=go.get('run_custody_id') or
+            payload['source_profile_sha256']!=row['source_profile_ref']['digest'] or
+            payload['source_profile_sha256']!=go.get('source_profile_sha256') or
+            payload['mode']!=go.get('mode') or normalized_holder!=normalized(go.get('holder',{})) or
+            payload['holder']!=go.get('holder') or
+            go.get('scope')!='authenticated-worker-session/v1' or
+            go.get('kind')!='projection' or go.get('publication_id')!=publication or
+            go.get('task_code')!=code or go.get('generation')!=generation or
+            go.get('packet_sha256')!=records.packet(row) or
+            go.get('worker_peer')!=session['peer'] or
+            go.get('token_sha256')!=record.get('worker_session',{}).get('token_sha256') or
+            record.get('schema')!='task-publication/v1' or record.get('id')!=publication or
+            record.get('task_code')!=code or record.get('generation')!=generation or
+            record.get('packet_sha256')!=records.packet(row) or record.get('pr')!=go.get('pr') or
+            record.get('identity')!=go.get('publisheridentity') or record.get('group')!=go.get('group') or
+            record.get('host')!='sknana' or record.get('kind')!='projection' or
+            record.get('phase') not in ('registered','completed') or
+            record.get('worker_session',{}).get('peer')!=session['peer'] or
+            record.get('worker_session',{}).get('local')!=session['local'] or
+            record.get('run_custody_id')!=go.get('run_custody_id') or
+            record.get('worker_effect')!=dict(holder=go.get('holder'),mode=go.get('mode'),paths=go.get('paths')) or
+            not secrets.compare_digest(go.get('token_sha256',''),hashlib.sha256(token.encode()).hexdigest()) or
+            not isinstance(payload.get('result'),dict) or
+            payload['result_sha256']!=records.digest(payload['result'])):
+        raise ValueError('worker result differs from its authenticated central Task GO')
+    projected=payload['result'].get('projections')
+    if (not isinstance(projected,list) or any(not isinstance(v,dict) for v in projected) or
+            [v.get('path') for v in projected]!=go.get('paths') or
+            payload['result'].get('holder')!=normalized_holder or
+            payload['result'].get('handoff')!=go.get('holder',{}).get('handoff')):
+        raise ValueError('worker projection result differs from exact GO operation')
+    from .source_profiles import require
+    require(state,row)
+    receipt_path=records.member(state,'.task-close/worker-settlements/'+publication+'.json')
+    old=records.load(receipt_path)
+    identity=dict(publication_id=publication,task_code=code,generation=generation,
+                  packet_sha256=records.packet(row),run_custody_id=go['run_custody_id'],
+                  source_profile_sha256=go['source_profile_sha256'],result_sha256=payload['result_sha256'],
+                  worker_peer=session['peer'])
+    if old is not None:
+        if (old.get('identity')!=identity or old.get('status')!='settled' or
+                old.get('sha256')!=records.digest({k:v for k,v in old.items() if k!='sha256'})):
+            raise ValueError('conflicting worker projection settlement replay')
+        if record.get('projection_settlement')!=old:
+            records.save(pub_path,dict(record,projection_settlement=old))
+        return old
+    register_remote(state,code,generation,holder,payload['result'])
+    receipt=dict(schema='worker-projection-settlement/v1',status='settled',
+                 identity=identity,result_sha256=payload['result_sha256'],
+                 projections=payload['result']['projections'])
+    receipt.update(identity)
+    receipt['sha256']=records.digest(receipt)
+    records.save(receipt_path,receipt)
+    records.save(pub_path,dict(record,projection_settlement=receipt))
+    return receipt
+
+
 def worker_plan(state,code,generation,holder):
     row=records.task(state,code)
     if row['generation']!=generation:raise ValueError('worker plan Task changed')
@@ -115,9 +196,62 @@ def worker_plan(state,code,generation,holder):
     if row.get('phase')!='closing' or not row.get('terminal_event'):return None
     event=records.event(state,row['terminal_event'])
     targets=[v for v in event['projections'] if v.get('host')=='sknana']
-    return dict(schema='worker-projection-plan/v1',host='sknana',event_id=event['id'],identity=event['identity'],
+    from .publishers import authenticated_worker_peer
+    session=authenticated_worker_peer();peer=session['peer']
+    sessions=[]
+    for path in sorted(records.member(state,'task-publications/'+generation).glob('*.json')):
+        value=records.load(path,65536)
+        if not isinstance(value,dict):continue
+        settlement=value.get('projection_settlement')
+        if value.get('kind')!='projection' or value.get('phase')!='completed' or not isinstance(settlement,dict):
+            continue
+        go=records.load(records.member(state,'.task-close/task-effect-go/'+str(value.get('id',''))+'.json'))
+        completion=value.get('worker_completion')
+        valid=(records.load(records.member(state,'.task-close/worker-settlements/'+str(value.get('id',''))+'.json'))==settlement and
+            settlement.get('schema')=='worker-projection-settlement/v1' and settlement.get('status')=='settled' and
+            settlement.get('sha256')==records.digest({k:v for k,v in settlement.items() if k!='sha256'}) and
+            all(settlement.get(k)==expected for k,expected in (
+                ('publication_id',value.get('id')),('task_code',code),('generation',generation),
+                ('packet_sha256',records.packet(row)),('run_custody_id',value.get('run_custody_id')),
+                ('source_profile_sha256',row['source_profile_ref']['digest']),
+                ('worker_peer',value.get('worker_session',{}).get('peer')))) and
+            settlement.get('worker_peer')==peer and isinstance(go,dict) and
+            go.get('scope')=='authenticated-worker-session/v1' and go.get('kind')=='projection' and
+            go.get('publication_id')==value.get('id') and go.get('run_custody_id')==value.get('run_custody_id') and
+            go.get('worker_peer')==peer and isinstance(completion,dict) and
+            completion.get('scope')=='authenticated-worker-session/v1' and
+            completion.get('publication_id')==value.get('id') and
+            completion.get('run_custody_id')==value.get('run_custody_id') and
+            completion.get('worker_peer')==peer and
+            completion.get('sha256')==records.digest({k:v for k,v in completion.items() if k!='sha256'}))
+        projections=settlement.get('projections')
+        if (not valid or not isinstance(projections,list) or any(not isinstance(item,dict) for item in projections)):
+            raise ValueError('worker plan source settlement identity differs')
+        for value in settlement.get('projections',[]):
+            sessions.append((value,settlement.get('worker_peer')))
+    for target in targets:
+        matches=[peer_value for value,peer_value in sessions
+                 if value.get('path')==target['path'] and value.get('sha256')==target['sha256']]
+        if not matches or any(value!=peer for value in matches):
+            raise ValueError('worker terminal plan target lacks one authenticated settlement')
+    token_path=records.member(state,'.task-close/worker-plan-capabilities/'+event['id']+'.json')
+    saved=records.load(token_path)
+    plan=dict(schema='worker-projection-plan/v1',host='sknana',event_id=event['id'],identity=event['identity'],
                 task=dict(task_code=code,generation=generation,packet_sha256=records.packet(row),host='sknana',
                           phase='closing',terminal_event=event['id'],pr=event['identity']['pr']),targets=targets)
+    if saved is None:
+        saved=dict(schema='worker-projection-plan-capability/v1',peer=peer,local=session['local'],
+                   token=secrets.token_hex(32),plan_sha256=records.digest(plan))
+        records.save(token_path,saved)
+    if (saved.get('schema')!='worker-projection-plan-capability/v1' or saved.get('peer')!=peer or
+            saved.get('local')!=session['local'] or
+            not re.fullmatch('[0-9a-f]{64}',saved.get('token','')) or
+            not re.fullmatch('[0-9a-f]{64}',saved.get('plan_sha256',''))):
+        raise ValueError('terminal worker plan belongs to another authenticated peer')
+    plan['ack_token']=saved['token']
+    if saved.get('plan_sha256')!=records.digest({k:v for k,v in plan.items() if k!='ack_token'}):
+        raise ValueError('immutable worker terminal plan changed')
+    return plan
 
 
 def worker_ack(state,code,generation,holder,receipt):
@@ -125,8 +259,19 @@ def worker_ack(state,code,generation,holder,receipt):
     if plan is None or not isinstance(receipt,dict):raise ValueError('worker retirement lacks current terminal plan')
     # The only accepted result is the installed worker's complete exact-target
     # receipt; no boolean success or caller-supplied new target establishes it.
-    if (receipt.get('event_id')!=plan['event_id'] or receipt.get('status')!='retired' or
-            receipt.get('targets')!=plan['targets']):raise ValueError('worker retirement receipt differs')
+    expected_fields={'schema','host','event_id','plan_sha256','status','targets','receipts','ack_token'}
+    results=receipt.get('receipts')
+    if (set(receipt)!=expected_fields or receipt.get('schema')!='worker-projection-receipt/v1' or
+            receipt.get('host')!='sknana' or receipt.get('event_id')!=plan['event_id'] or receipt.get('status')!='retired' or
+            receipt.get('targets')!=plan['targets'] or
+            receipt.get('plan_sha256')!=records.digest(plan) or
+            receipt.get('ack_token')!=plan.get('ack_token') or not isinstance(results,list) or
+            len(results)!=len(plan['targets']) or any(not isinstance(value,dict) or
+                set(value)!={'host','path','sha256','task_code','generation','status'} or
+                value.get('status') not in ('retired','absent') or
+                {k:v for k,v in value.items() if k!='status'}!=target
+                for value,target in zip(results,plan['targets']))):
+        raise ValueError('worker retirement receipt differs')
     records.save(records.member(state,'.task-close/worker-acks/'+plan['event_id']+'.json'),receipt)
     return receipt
 

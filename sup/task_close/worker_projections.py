@@ -269,11 +269,12 @@ def unlink_exact(state, name, expected):
         os.unlink(leaf, dir_fd=directory); os.fsync(directory)
 
 
-def output(event_id, plan_id, targets, receipts, *, reason=None):
+def output(event_id, plan_id, targets, receipts, *, reason=None,ack_token=None):
     held = reason is not None or any(value['status'] not in ('retired', 'absent') for value in receipts)
     value = dict(schema='worker-projection-receipt/v1', host='sknana', event_id=event_id,
                  plan_sha256=plan_id, status='held' if held else 'retired', targets=targets, receipts=receipts)
     if reason is not None: value['reason'] = reason
+    if ack_token is not None:value['ack_token']=ack_token
     return value
 
 
@@ -298,7 +299,7 @@ def apply(state, holder, plan):
             row['plans'][event_id] = journal; save_capture(state, holder, row)
         if journal['complete'] is not None: return journal['complete']
         if any(v.get('complete') is None for v in row.get('working_ops', {}).values()):
-            return output(event_id, plan_id, targets, [], reason='working publication outcome unresolved')
+            return output(event_id, plan_id, targets, [], reason='working publication outcome unresolved',ack_token=plan.get('ack_token'))
         receipts = []
         try:
             for target in targets:
@@ -308,9 +309,9 @@ def apply(state, holder, plan):
             for target in targets:
                 name = target['path']; current = read_projection(state, name)
                 if current is not None and current != row['files'][name]:
-                    return output(event_id, plan_id, targets, [], reason='foreign projection retained: '+name)
+                    return output(event_id, plan_id, targets, [], reason='foreign projection retained: '+name,ack_token=plan.get('ack_token'))
         except (OSError, ValueError, TypeError, KeyError) as error:
-            return output(event_id, plan_id, targets, [], reason=type(error).__name__+': '+str(error))
+            return output(event_id, plan_id, targets, [], reason=type(error).__name__+': '+str(error),ack_token=plan.get('ack_token'))
         for target in targets:
             name = target['path']; expected = row['files'][name]
             step = journal['steps'].get(name)
@@ -321,7 +322,7 @@ def apply(state, holder, plan):
                 journal['steps'][name] = step; save_capture(state, holder, row)
             current = read_projection(state, name)
             if current is not None:
-                if current != expected: return output(event_id, plan_id, targets, receipts, reason='projection changed during retirement')
+                if current != expected: return output(event_id, plan_id, targets, receipts, reason='projection changed during retirement',ack_token=plan.get('ack_token'))
                 unlink_exact(state, name, expected); status = 'retired'
             else:
                 # Absence is positively read under the same writer mutex; its
@@ -331,7 +332,7 @@ def apply(state, holder, plan):
                 status = 'absent'
             step = dict(target, status=status); journal['steps'][name] = step
             save_capture(state, holder, row); receipts.append(step)
-        complete = output(event_id, plan_id, targets, receipts)
+        complete = output(event_id, plan_id, targets, receipts,ack_token=plan.get('ack_token'))
         journal['complete'] = complete; save_capture(state, holder, row)
         return complete
 

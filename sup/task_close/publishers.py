@@ -1,6 +1,11 @@
 """Actual task publishers register before GO; unknown execution retains custody."""
+import ipaddress
+import hashlib
+import math
 import os
 from pathlib import Path
+import re
+import secrets
 import signal
 import subprocess
 import time
@@ -8,6 +13,206 @@ import uuid
 import psutil
 from . import records
 from repair_lifecycle.records import digest
+
+
+def authenticated_worker_peer():
+    """Return the peer address set by sshd for this authenticated session."""
+    value=os.environ.get('SSH_CONNECTION','').split()
+    if len(value)!=4:
+        raise ValueError('authenticated worker SSH session required')
+    try:
+        peer=ipaddress.ip_address(value[0]);local=ipaddress.ip_address(value[2])
+        remote_port=int(value[1]);local_port=int(value[3])
+    except ValueError as error:
+        raise ValueError('invalid authenticated worker SSH session') from error
+    if (peer.is_unspecified or peer.is_loopback or local.is_unspecified or
+            not 1<=remote_port<=65535 or not 1<=local_port<=65535):
+        raise ValueError('nonlocal authenticated worker SSH peer required')
+    return dict(peer=str(peer),local=str(local),local_port=local_port)
+
+
+def worker_projection_holder(state,row,pr,claim,slot):
+    from . import projections
+    if type(slot) is not int or slot<=0:raise ValueError('exact worker slot required')
+    if pr is not None:
+        return projections.actor_context(state,pr,'sknana',claim['pid'],claim['generation'],slot)
+    if row.get('host')!='sknana' or claim is not None:
+        raise ValueError('unbound worker Task context required')
+    return dict(records.context(row),packet_sha256=records.packet(row),claim=None,
+                slot=slot,pr=row.get('pr'))
+
+
+def worker_remote_begin(state,context,kind,pr,claim,slot,spec):
+    """Reserve a worker effect against one authenticated SSH origin."""
+    if kind not in {'projection','publish','create','admission','bind-locks','writer'}:
+        raise ValueError('typed remote Task effect required')
+    peer=authenticated_worker_peer()
+    row=authorize(state,context,pr,claim,observe_actor=False)
+    if row is None:raise ValueError('associated Task required for worker effect')
+    holder=worker_projection_holder(state,row,pr,claim,slot)
+    mode=None;paths=[]
+    if kind=='projection':
+        if (not isinstance(spec,dict) or set(spec)!={'mode','paths'} or
+                spec.get('mode') not in ('capture','working') or
+                not isinstance(spec.get('paths'),list) or not 1<=len(spec['paths'])<=64 or
+                any(not isinstance(name,str) for name in spec['paths']) or
+                len(set(spec['paths']))!=len(spec['paths'])):
+            raise ValueError('bounded worker projection specification required')
+        mode=spec['mode'];paths=list(spec['paths'])
+        from . import worker_projections
+        for name in paths:worker_projections.allowed(name,holder)
+        if mode=='working' and (pr is None or paths!=['working-'+str(pr)]):
+            raise ValueError('exact bound worker working projection required')
+        if mode=='capture' and holder.get('handoff') is not None:
+            raise ValueError('projection handoff requires working operation')
+    elif spec is not None:
+        raise ValueError('non-projection Task effect cannot carry projection specification')
+    publication=uuid.uuid4().hex;token=secrets.token_hex(32)
+    record=dict(schema='task-publication/v1',id=publication,task_code=row['task_code'],
+        generation=row['generation'],packet_sha256=records.packet(row),kind=kind,pr=pr,host='sknana',
+        identity={},group=None,phase='starting',claim=claim,coordinator=identity(os.getpid()),
+        source_profile_sha256=row['source_profile_ref']['digest'],
+        worker_session=dict(peer=peer['peer'],local=peer['local'],local_port=peer['local_port'],
+                            token_sha256=hashlib.sha256(token.encode()).hexdigest()),
+        worker_effect=dict(holder=holder,mode=mode,paths=paths))
+    records.save(records.member(state,f'task-publications/{row["generation"]}/{publication}.json'),record)
+    return dict(schema='worker-task-challenge/v1',publication_id=publication,token=token,
+        source_profile_sha256=record['source_profile_sha256'],holder=holder,mode=mode,paths=paths,
+        task_code=row['task_code'],generation=row['generation'],packet_sha256=record['packet_sha256'],
+        pr=pr,kind=kind,worker_peer=peer['peer'])
+
+
+def worker_remote_ready(state,code,generation,publication,token,source_digest,
+                        run_custody_id,publisher,group):
+    peer=authenticated_worker_peer()
+    path=records.member(state,f'task-publications/{generation}/{publication}.json')
+    record=records.load(path,65536)
+    if not isinstance(record,dict):raise ValueError('reserved worker publication is missing')
+    row=records.current(state,code,generation)
+    session=record.get('worker_session') if isinstance(record,dict) else None
+    if (row is None or record.get('task_code')!=code or record.get('generation')!=generation or
+            record.get('id')!=publication or record.get('phase') not in ('starting','registered') or
+            record.get('host')!='sknana' or not isinstance(session,dict) or
+            session.get('peer')!=peer['peer'] or session.get('local')!=peer['local'] or
+            not secrets.compare_digest(session.get('token_sha256',''),
+                hashlib.sha256(str(token).encode()).hexdigest()) or
+            source_digest!=record.get('source_profile_sha256') or
+            source_digest!=row['source_profile_ref']['digest'] or
+            not re.fullmatch('[0-9a-f]{64}',str(run_custody_id)) or
+            not isinstance(publisher,dict) or set(publisher)!={'pid','boot','created'} or
+            type(publisher.get('pid')) is not int or publisher['pid']<=0 or
+            not isinstance(publisher.get('boot'),str) or
+            type(publisher.get('created')) not in (int,float) or
+            not math.isfinite(publisher['created']) or publisher['created']<=0 or
+            type(group) is not int or group!=publisher['pid']):
+        raise ValueError('worker source/run custody does not match the reserved Task session')
+    if (record.get('phase')=='registered' and
+            (record.get('identity')!=publisher or record.get('group')!=group or
+             record.get('run_custody_id')!=run_custody_id)):
+        raise ValueError('worker publication registration differs from its original READY')
+    from .source_profiles import require
+    require(state,row)
+    if record.get('claim') is not None:
+        from repair_lifecycle.records import lease_identity
+        lease_identity(state,record['pr'],record['claim'])
+    effect=record['worker_effect']
+    go=dict(schema='task-effect-go/v1',scope='authenticated-worker-session/v1',
+        publication_id=publication,run_custody_id=run_custody_id,task_code=code,
+        generation=generation,packet_sha256=records.packet(row),pr=record['pr'],kind=record['kind'],
+        source_profile_sha256=source_digest,publisheridentity=publisher,group=group,
+        holder=effect['holder'],mode=effect['mode'],paths=effect['paths'],
+        token_sha256=session['token_sha256'],worker_peer=session['peer'])
+    go_path=records.member(state,'.task-close/task-effect-go/'+publication+'.json')
+    previous=records.load(go_path)
+    if previous is not None and previous!=go:
+        raise ValueError('worker Task GO conflicts with the reserved session')
+    if record.get('phase')=='registered':
+        if not isinstance(previous,dict):
+            raise ValueError('worker Task GO replay differs from the original session')
+        return previous
+    record=dict(record,identity=publisher,group=group,run_custody_id=run_custody_id,phase='registered')
+    if previous is None:records.save(go_path,go)
+    records.save(path,record)
+    return go
+
+
+def worker_remote_finish(state,code,generation,publication,token,run_custody_id,exit_code,group_stopped):
+    peer=authenticated_worker_peer()
+    path=records.member(state,f'task-publications/{generation}/{publication}.json')
+    record=records.load(path,65536);go=records.load(records.member(
+        state,'.task-close/task-effect-go/'+publication+'.json'))
+    session=record.get('worker_session') if isinstance(record,dict) else None
+    token_sha=hashlib.sha256(str(token).encode()).hexdigest()
+    if (not isinstance(record,dict) or record.get('task_code')!=code or record.get('generation')!=generation or
+            record.get('id')!=publication or
+            not isinstance(session,dict) or session.get('peer')!=peer['peer'] or
+            session.get('local')!=peer['local'] or
+            not secrets.compare_digest(session.get('token_sha256',''),token_sha) or
+            not isinstance(go,dict) or go.get('scope')!='authenticated-worker-session/v1' or
+            go.get('run_custody_id')!=run_custody_id or go.get('token_sha256')!=token_sha or
+            record.get('identity')!=go.get('publisheridentity') or record.get('group')!=go.get('group') or
+            type(exit_code) is not int or not 0<=exit_code<=255 or group_stopped is not True):
+        raise ValueError('worker Task completion does not match its authenticated GO session')
+    if record.get('phase')=='completed':
+        prior=record.get('worker_completion')
+        if (not isinstance(prior,dict) or prior.get('run_custody_id')!=run_custody_id or
+                prior.get('exit_code')!=exit_code or
+                record.get('code')!=exit_code or
+                records.load(records.member(state,'.task-close/worker-completions/'+publication+'.json'))!=prior or
+                prior.get('sha256')!=digest({k:v for k,v in prior.items() if k!='sha256'})):
+            raise ValueError('conflicting worker Task completion replay')
+        return prior
+    if record.get('phase')!='registered':raise ValueError('worker Task GO has not been completed')
+    receipt=dict(schema='worker-task-completion/v1',scope='authenticated-worker-session/v1',
+        publication_id=publication,task_code=code,generation=generation,
+        packet_sha256=go['packet_sha256'],run_custody_id=run_custody_id,
+        source_profile_sha256=go['source_profile_sha256'],worker_peer=peer['peer'],
+        exit_code=exit_code,status='completed')
+    receipt['sha256']=digest(receipt)
+    receipt_path=records.member(state,'.task-close/worker-completions/'+publication+'.json')
+    previous=records.load(receipt_path)
+    if previous is not None and previous!=receipt:
+        raise ValueError('worker Task completion conflicts with an earlier receipt')
+    if previous is None:records.save(receipt_path,receipt)
+    records.save(path,dict(record,phase='completed',code=exit_code,worker_completion=receipt))
+    return receipt
+
+
+def worker_remote_abort(state,code,generation,publication,token,reason):
+    peer=authenticated_worker_peer()
+    path=records.member(state,f'task-publications/{generation}/{publication}.json')
+    record=records.load(path,65536)
+    if not isinstance(record,dict) or not isinstance(reason,str) or not reason or len(reason)>256:
+        raise ValueError('bounded pre-GO worker refusal required')
+    session=record.get('worker_session')
+    if (record.get('task_code')!=code or record.get('generation')!=generation or
+            record.get('id')!=publication or
+            not isinstance(session,dict) or session.get('peer')!=peer['peer'] or
+            session.get('local')!=peer['local'] or
+            not secrets.compare_digest(session.get('token_sha256',''),
+                hashlib.sha256(str(token).encode()).hexdigest())):
+        raise ValueError('worker refusal arrived after GO or from another session')
+    if record.get('phase')=='completed' and isinstance(record.get('worker_refusal'),dict):
+        refusal=record['worker_refusal']
+        if refusal.get('reason')!=reason or records.load(records.member(
+                state,'.task-close/worker-refusals/'+publication+'.json'))!=refusal or refusal.get('sha256')!=digest(
+                    {k:v for k,v in refusal.items() if k!='sha256'}):
+            raise ValueError('conflicting worker refusal replay')
+        return refusal
+    if (record.get('phase')!='starting' or
+            records.load(records.member(state,'.task-close/task-effect-go/'+publication+'.json')) is not None):
+        raise ValueError('worker refusal arrived after GO')
+    refusal=dict(schema='worker-task-refusal/v1',publication_id=publication,
+        task_code=code,generation=generation,source_profile_sha256=record['source_profile_sha256'],
+        worker_peer=peer['peer'],reason=reason)
+    refusal['sha256']=digest(refusal)
+    refusal_path=records.member(state,'.task-close/worker-refusals/'+publication+'.json')
+    previous=records.load(refusal_path)
+    if previous is not None and previous!=refusal:
+        raise ValueError('worker refusal conflicts with an earlier receipt')
+    if previous is None:records.save(refusal_path,refusal)
+    records.save(path,dict(record,phase='completed',code=75,worker_refusal=refusal))
+    return refusal
 
 
 def identity(pid):
@@ -186,7 +391,10 @@ def drain(state,row,pr):
         inventory[path.name]=digest(value)
         # A completion receipt is code-owned, and all later effects must still
         # register through this task's monotonic barrier.
-        if value.get('phase')!='completed' and not stopped(state,value['host'],value['identity'],value.get('group')):
+        if value.get('host')=='sknana':
+            if value.get('phase')!='completed':
+                raise ValueError('authenticated worker Task session is unresolved')
+        elif value.get('phase')!='completed' and not stopped(state,value['host'],value['identity'],value.get('group')):
             raise ValueError('task publisher is live or unknown')
         receipts.append(dict(id=value['id'],sha256=digest(value),phase=value['phase']))
         publications.append(value)
@@ -227,7 +435,10 @@ def drain_unbound(state,row):
         if (value.get('schema')!='task-publication/v1' or value.get('generation')!=row['generation'] or
                 value.get('task_code')!=row['task_code'] or value.get('packet_sha256')!=records.packet(row)):
             raise ValueError('Task publisher identity is uncertain')
-        if value.get('phase')!='completed' and not stopped(state,value['host'],value['identity'],value.get('group')):
+        if value.get('host')=='sknana':
+            if value.get('phase')!='completed':
+                raise ValueError('authenticated worker recovery session is unresolved')
+        elif value.get('phase')!='completed' and not stopped(state,value['host'],value['identity'],value.get('group')):
             raise ValueError('Task recovery publisher is live or unknown')
         publications.append(value)
     from .publication_drain import local as run_drain

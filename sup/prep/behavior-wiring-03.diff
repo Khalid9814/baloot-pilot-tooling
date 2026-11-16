@@ -404,7 +404,7 @@
 +export PREP_SOURCE_ROOT
 --- /dev/null
 +++ sup/prep/task-projections.sh (explicit Task-effect module)
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,89 @@
 +# Task-derived state never outlives its exact publisher without retained custody.
 +task_producer_run() {
 +  [ "${BALOOT2_SHADOW:-1}" = 0 ] || return 1
@@ -454,9 +454,12 @@
 +  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ];then
 +    # Worker capture/registration is wired only through the actual Task GO
 +    # bridge; an unsupported installed worker cannot publish an unowned copy.
++    task_producer_run || return 1
 +    local worker_holder
 +    worker_holder=$(printf '%s' "$TASK_LEASE_RECORD" | python3 -c 'import hashlib,json,sys;r=json.load(sys.stdin);print(json.dumps(dict(task_code=r["task_code"],generation=r["generation"],host=r["host"],identity={k:r["identity"][k] for k in ("pid","boot","created")},packet_sha256=hashlib.sha256(r["packet"].encode()).hexdigest(),slot=int(sys.argv[1]),pr=r.get("pr"))))' "$SLOT") || return 1
-+    task_effect "${fixpr:-${adopt:-${newpr:-}}}" projection python3 -B "$(task_code_root)/sup/task_close/worker_transport.py" capture "$S" "$KW_S" "$KW_SSH" "$worker_holder" "$@"
++    ( cd "$W/repo" || exit 1
++      task_effect "${fixpr:-${adopt:-${newpr:-}}}" projection python3 -B "$(task_code_root)/sup/task_close/worker_transport.py" capture "$S" "$KW_S" "$KW_SSH" "$worker_holder" "$@"
++    )
 +  else task_lease projection-register "$sid" "$generation" "$@" >/dev/null;fi
 +}
 +

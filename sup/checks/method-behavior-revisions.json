@@ -157,5 +157,86 @@
     "original_sha256": "61d5ee345bfee15692d6cbb71f409f7ee835dd3e42ffba315a512603f43aa373",
     "adapted_sha256": "42462db12e280735f046346dab43fb442630dc67b2113ca66f8614af1cea973c",
     "reason": "PR83 hosted failure correction: preserve the original assertions while using the actual private worker receive role, wire manifests without host-local receipts, and a real reviewed central counter adoption covering the exact worker bytes."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/application.py",
+    "name": "unhold",
+    "original_sha256": "0dbbea7d41112f5366521d0246db7cd9c7b12f80a06cef4e2826f6d52f6f6f8e",
+    "adapted_sha256": "3e9a1a2afdfbd31ff1652a1b06fcc8a2cbfc2cebc0dcb630ab848d68750de2f0",
+    "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/application.py",
+    "name": "release",
+    "original_sha256": "f44db3fca74a0abe2ea1649c3734fb48b1789c7c6377d3beb9b3d7b9380e5fcf",
+    "adapted_sha256": "fd2a2453b8e3dd053f408de296e11f534bb9219c5ca72d1bdbe4bd92f7704155",
+    "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/polling.py",
+    "name": "backfill_continuations",
+    "original_sha256": "4821c041c040752ecef4e2e31ba282aafa8854bc1cd53604c1550bba62f416c8",
+    "adapted_sha256": "847852e643b832fa5c4db7a4af74e64e13f3aee32e6f2a0aadaa2140cb9b51f7",
+    "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/polling.py",
+    "name": "receive_updates",
+    "original_sha256": "7bedf37075eae7691e698a90ee84bfcd33e3da07d66f8d46d800cb562685e266",
+    "adapted_sha256": "8c069f2b8167532852f9c3cd31fec7aa383f276c07e400c1867da40164a030e0",
+    "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/recovery.py",
+    "name": "reconcile_release",
+    "original_sha256": "f1ebb38a52b595ab03163188a5fafeef53ce8fc6d990a043762ee2a3730050cd",
+    "adapted_sha256": "1d0bb61bc10891914fbcc5829b50c64ee5acb3c3f641f036ffb36cca6080d986",
+    "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/consumption.py",
+    "name": "notify_typed_refusal",
+    "original_sha256": "0164d84f985ee75aa758d0d37a77a7b11b054df170281fd28f71acc6e7da7c3b",
+    "adapted_sha256": "702b6dcbd7eadf265bfac63973925c73040cff2db99baccb11d9374ccd66eeec",
+    "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation."
+  },
+  {
+    "entry": "sup/tests/test_owner_telegram.py",
+    "class_name": "Telegram",
+    "module": "sup/tests/support/owner_telegram/release_recovery.py",
+    "name": "test_already_released_grant_reconciles_before_any_attempt_and_notifies_once",
+    "original_sha256": "63bddb465e945416471d29918ca9fc75267e4f264590019a8392e4c6651b4f7c",
+    "adapted_sha256": "3264f7115a124ba958701140388c77a093e6351996fdac868c1013a16e6ce8ba",
+    "reason": "Issue #12 A3-14/A3-15: reconciliation fixtures require explicit open PR state and validate the schedulability postcondition."
+  },
+  {
+    "entry": "sup/tests/test_owner_telegram.py",
+    "class_name": "Telegram",
+    "module": "sup/tests/support/owner_telegram/release_recovery.py",
+    "name": "test_reconciliation_waits_for_authoritative_labels_without_releasing_again",
+    "original_sha256": "0d1ba6b30ce66f18111a5bdb7cfb99e8268b307fad0146f01e72761ffb8368fc",
+    "adapted_sha256": "7322ff8fcac085af1530c64619ad4d2dd215f868668318b2aee817a4a9bc0b20",
+    "reason": "Issue #12 A3-14/A3-15: reconciliation fixtures require explicit open PR state and validate the schedulability postcondition."
+  },
+  {
+    "entry": "sup/tests/test_owner_telegram.py",
+    "class_name": "Telegram",
+    "module": "sup/tests/support/owner_telegram/text_answers.py",
+    "name": "test_typed_affirmation_cannot_close_a_conversational_owner_question",
+    "original_sha256": "f4371b8de29bbcc0666dce4132e9977e2134e58b155b0a13ea0490817b610dcc",
+    "adapted_sha256": "f7e6174364c3bdbf90469c08dc014bc1383d532b04295dace413b6f0c01f60a6",
+    "reason": "Issue #12 A3-16: reject exact agreement/acknowledgment replies while preserving substantive text answers."
   }
 ]

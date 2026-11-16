@@ -15,7 +15,24 @@ case "$st" in prepared|needs-fix) ;; *) echo "destination must be prepared or ne
 # SYNC-VERIFY OK (max 150 s) BEFORE releasing; no confirmation -> the PR stays held.
 # Every release names the exact authoritative PR snapshot, even when mtimes
 # are old or equal. A generic success token cannot authorize label mutation.
-expected_generation=$(python3 "${S%/baloot-state}/sup/code_generation.py" --source "${S%/baloot-state}/.." | python3 -c 'import json,sys;print(json.load(sys.stdin)["generation"])') || exit 3
+source_generation() {
+  python3 "${S%/baloot-state}/sup/code_generation.py" --source "${S%/baloot-state}/.." | python3 -c 'import json,sys;print(json.load(sys.stdin)["generation"])'
+}
+expected_generation=$(source_generation) || exit 3
+if [ -n "${3:-}" ]; then
+  release_operation=${7:-continue}
+  release_generation_arg=${8:-}
+  if [[ "$release_operation" =~ ^[0-9a-f]{64}$ ]] && [ -z "$release_generation_arg" ]; then
+    release_generation_arg=$release_operation
+    release_operation=continue
+  fi
+  [[ "$release_operation" == continue || "$release_operation" == scope ]] &&
+    [[ "$release_generation_arg" =~ ^[0-9a-f]{64}$ ]] && [ "$release_generation_arg" = "$expected_generation" ] || {
+    echo 'owner release tooling generation changed; release deferred' >&2; exit 3;
+  }
+else
+  release_operation=continue
+fi
 revision=$(python3 "${S%/baloot-state}/sup/state_generation.py" revision "$S" "$pr") || exit 3
 escalation_revision=$(python3 "${S%/baloot-state}/sup/state_generation.py" escalation-revision "$S" "$pr") || exit 3
 c=$(mktemp "$S/.sync-release.XXXXXX")
@@ -63,7 +80,7 @@ if [ -e "$S/claimlock-$pr" ] || [ -s "$S/working-$pr" ] ||
    grep -qx "$pr" "$S/sknana-working.txt" 2>/dev/null; then
   echo "PR #$pr has a worker/claim; release refused" >&2; exit 3
 fi
-python3 - "$S" "$pr" "${S%/baloot-state}/sup" "${3:-}" "${4:-}" "${5:-}" "${6:-}" "${7:-continue}" <<'CONTINUE' || exit 3
+python3 - "$S" "$pr" "${S%/baloot-state}/sup" "${3:-}" "${4:-}" "${5:-}" "${6:-}" "$release_operation" <<'CONTINUE' || exit 3
 import hashlib,json,re,sys
 from pathlib import Path
 sys.path.insert(0,sys.argv[3])
@@ -99,6 +116,8 @@ apply_locked(sys.argv[1],int(pr),'check')
 CONTINUE
 [ "$(python3 "${S%/baloot-state}/sup/state_generation.py" revision "$S" "$pr")" = "$revision" ] || { echo 'PR state changed during sync; release deferred' >&2; exit 3; }
 [ "$(python3 "${S%/baloot-state}/sup/state_generation.py" escalation-revision "$S" "$pr")" = "$escalation_revision" ] || { echo 'PR state changed during sync; release deferred' >&2; exit 3; }
+locked_generation=$(source_generation) || exit 3
+[ "$locked_generation" = "$expected_generation" ] || { echo 'tooling generation changed during sync; release deferred' >&2; exit 3; }
 python3 - "$c.out" "$pr" "$revision" "${S%/baloot-state}/sup" "$expected_generation" <<'SYNC_FINAL' || exit 3
 import json,math,re,sys,time
 from pathlib import Path
@@ -132,15 +151,23 @@ done
 # boundary is uncertain and must never be automatically replayed by the poller.
 # Persist the external mutation boundary under both locks. After this write,
 # errors and process death require read-only reconciliation; never another edit.
+labels_before=$(gh pr view "$pr" -R "$R" --json state,labels) || exit 3
+python3 - "$labels_before" <<'SCHEDULABLE_BEFORE' || { echo 'PR is not open and schedulable; release deferred' >&2; exit 3; }
+import json,sys
+row=json.loads(sys.argv[1])
+if row.get('state')!='OPEN' or not isinstance(row.get('labels'),list):raise ValueError('open PR with labels required')
+if any(not isinstance(item,dict) or not isinstance(item.get('name'),str) for item in row['labels']):raise ValueError('invalid label snapshot')
+SCHEDULABLE_BEFORE
 if [ -n "${3:-}" ]; then
-labels_before=$(gh pr view "$pr" -R "$R" --json labels) || exit 3
 python3 - "$S" "$pr" "${S%/baloot-state}/sup" "$labels_before" <<'MUTATING' || exit 3
 import json,sys
 sys.path.insert(0,sys.argv[3])
 from pr_lifecycle import release_record,save_release
 row=release_record(sys.argv[1],int(sys.argv[2]))
 if not row or row['phase']!='prepared':raise ValueError('release phase differs')
-labels=json.loads(sys.argv[4])['labels']
+snapshot=json.loads(sys.argv[4])
+if snapshot.get('state')!='OPEN':raise ValueError('PR is not open and schedulable')
+labels=snapshot['labels']
 if not isinstance(labels,list) or any(not isinstance(v,dict) or not isinstance(v.get('name'),str) for v in labels):
     raise ValueError('invalid label snapshot')
 row.update(phase='mutating',labels_before=sorted({v['name'] for v in labels}))
@@ -148,19 +175,35 @@ save_release(sys.argv[1],int(sys.argv[2]),row)
 MUTATING
 fi
 gh pr edit "$pr" -R "$R" "${labels[@]}" --add-label "autopilot:$st" > /dev/null || exit 1
+labels_json=$(gh pr view "$pr" -R "$R" --json state,labels) || exit 1
+post_generation=$(source_generation) || exit 1
+[ "$post_generation" = "$expected_generation" ] || { echo 'tooling generation changed during release; reconciliation required' >&2; exit 1; }
 if [ -n "${3:-}" ]; then
-  labels_json=$(gh pr view "$pr" -R "$R" --json labels) || exit 1
   python3 - "$S" "$pr" "${S%/baloot-state}/sup" "$st" "$labels_json" <<'VERIFIED' || exit 1
 import json,sys
 sys.path.insert(0,sys.argv[3])
 from pr_lifecycle import release_record,save_release,finish_release_locked
-names={label['name'] for label in json.loads(sys.argv[5])['labels']}
-if {'autopilot:hold','autopilot:escalated'} & names or 'autopilot:'+sys.argv[4] not in names:
+snapshot=json.loads(sys.argv[5]);labels=snapshot.get('labels')
+if (snapshot.get('state')!='OPEN' or not isinstance(labels,list) or
+        any(not isinstance(label,dict) or not isinstance(label.get('name'),str) for label in labels)):
+    raise ValueError('release PR is not open and schedulable')
+names={label['name'] for label in labels}
+states=names & {'autopilot:needs-fix','autopilot:prepared','autopilot:preparing','autopilot:ready','autopilot:hold','autopilot:escalated'}
+if states != {'autopilot:'+sys.argv[4]}:
     raise ValueError('release labels not confirmed')
 row=release_record(sys.argv[1],int(sys.argv[2]));row['phase']='verified'
 save_release(sys.argv[1],int(sys.argv[2]),row)
 finish_release_locked(sys.argv[1],int(sys.argv[2]),row)
 VERIFIED
 else
-  gh pr view "$pr" -R "$R" --json labels --jq '[.labels[].name] | join(",")' || exit 1
+  python3 - "$labels_json" "$st" <<'UNBOUND_VERIFIED' || exit 1
+import json,sys
+row=json.loads(sys.argv[1]);labels=row.get('labels')
+if row.get('state')!='OPEN' or not isinstance(labels,list) or any(not isinstance(v,dict) or not isinstance(v.get('name'),str) for v in labels):
+    raise ValueError('release PR is not open and schedulable')
+names={v['name'] for v in labels}
+states=names & {'autopilot:needs-fix','autopilot:prepared','autopilot:preparing','autopilot:ready','autopilot:hold','autopilot:escalated'}
+if states != {'autopilot:'+sys.argv[2]}:
+    raise ValueError('release labels not confirmed')
+UNBOUND_VERIFIED
 fi

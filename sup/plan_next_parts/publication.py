@@ -152,7 +152,7 @@ def publish_action(_module_context, /, state, plan, out, input_identity):
         diagnostic_lines=len(remedies))
     payload = dict(identity=identity,input_sha256=input_identity,result_sha256=result_sha,
         result_bytes=len(result_raw),result_path=result_ref,plan_sha256=plan.get('_source_sha256'),
-        severity=severity(out),reason='plan-next action required: '+reason[:1150]+f'; details: {result_ref} sha256={result_sha}',
+        severity=severity(out),reason='plan-next action required: '+reason[:1150],
         details=summary)
     raw = _module_context['json'].dumps(payload, ensure_ascii=False, sort_keys=True)+'\n'
     if path.is_file() and path.read_text() == raw:

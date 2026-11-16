@@ -216,7 +216,8 @@ class RemedyAgreementMethods:
             with self.subTest(questions=questions), self._test_api.patch.dict(self._test_api.os.environ, {'REMEDY_TEST_QUESTIONS': self._test_api.json.dumps(questions)}):
                 (self.a.evidence_dir/'X1.json').unlink(missing_ok=True)
                 (self.a.state/'producer-ran').unlink(missing_ok=True)
-                previous_log=self.logs()
+                log_path=self.a.root/'baloot-log.txt'
+                previous_log=log_path.read_text() if log_path.is_file() else ''
                 self.assertEqual(self.run_tick(), 0)
                 import hashlib,re
                 current_log=self.logs()[len(previous_log):]

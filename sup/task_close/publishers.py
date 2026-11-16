@@ -120,7 +120,7 @@ def drain(state,row,pr):
     recovered=recover_working(state,row)
     if recovered['status']=='held':raise ValueError(recovered['reason'])
     if recovered['row']!=row:raise ValueError('working metadata recovered; reobserve terminal identity')
-    inventory={};receipts=[]
+    inventory={};receipts=[];publications=[]
     directory=records.member(state,'task-publications/'+row['generation'])
     if directory.is_symlink():raise ValueError('unsafe Task publisher custody')
     for path in sorted(directory.glob('*.json')):
@@ -134,6 +134,11 @@ def drain(state,row,pr):
         if value.get('phase')!='completed' and not stopped(state,value['host'],value['identity'],value.get('group')):
             raise ValueError('task publisher is live or unknown')
         receipts.append(dict(id=value['id'],sha256=digest(value),phase=value['phase']))
+        publications.append(value)
+    from .publication_drain import local as run_drain
+    census=run_drain(state,row,publications)
+    inventory['run_reference_census']=digest(census)
+    receipts.append(dict(kind='actual-run-reference-drain',evidence=census))
     from .capability import enforce_no_legacy
     claim_inspection=enforce_no_legacy(state,row,pr)
     inventory['claim_inspection']=digest(claim_inspection)
@@ -161,6 +166,7 @@ def drain_unbound(state,row):
     if row.get('effect_protocol')!='task-publication-v1':raise ValueError('legacy Task publisher reconciliation required')
     from .source_profiles import require
     require(state,row)
+    publications=[]
     for path in sorted(records.member(state,'task-publications/'+row['generation']).glob('*.json')):
         value=records.load(path,65536)
         if (value.get('schema')!='task-publication/v1' or value.get('generation')!=row['generation'] or
@@ -168,4 +174,7 @@ def drain_unbound(state,row):
             raise ValueError('Task publisher identity is uncertain')
         if value.get('phase')!='completed' and not stopped(state,value['host'],value['identity'],value.get('group')):
             raise ValueError('Task recovery publisher is live or unknown')
+        publications.append(value)
+    from .publication_drain import local as run_drain
+    run_drain(state,row,publications)
     return True

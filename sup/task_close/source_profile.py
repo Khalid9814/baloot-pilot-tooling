@@ -34,7 +34,9 @@ writer-verification'''.split(),
 publication'''.split(),
     'sup/task_close': '''__init__ accounting admission capability claims completion
 custody engine identity locks notifications projections publishers records
-source_profile'''.split(),
+source_profile source_profiles producer_binding run_custody publication_drain
+local_projections local_projection_receipts worker_projections
+worker_projection_working worker_transport worker_transport_recovery'''.split(),
     'sup/landing_parts': '''__init__ activation assembly bootstrap context custody
 inventory qualification references'''.split(),
 }

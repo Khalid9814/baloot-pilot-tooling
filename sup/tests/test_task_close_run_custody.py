@@ -167,6 +167,19 @@ class RunCustody(unittest.TestCase):
             with self.assertRaises(BlockingIOError):fcntl.flock(probe,fcntl.LOCK_EX|fcntl.LOCK_NB)
         finally:os.close(probe)
 
+    def test_current_reader_does_not_exempt_an_unadmitted_ancestor_run_reference(self):
+        record=self.complete()
+        code='''import json,sys
+from task_close import run_custody
+value=run_custody.drained(sys.argv[1],[json.loads(sys.argv[2])],idle_actors=[],current_reader=True)
+print(json.dumps(value))
+'''
+        result=subprocess.run([sys.executable,'-B','-c',code,str(self.state),json.dumps(record)],
+            cwd=self.pilot,env=dict(os.environ,PYTHONPATH=str(SUP)),capture_output=True,text=True,check=True)
+        observed=json.loads(result.stdout)
+        self.assertEqual(observed['status'],'held')
+        self.assertTrue(any(value.get('pid')==os.getpid() for value in observed['blockers']))
+
     def test_unassociated_descendant_in_a_different_group_holds_complete_run_census(self):
         record=self.complete();escaped=self.child()
         self.assertNotEqual(os.getpgid(escaped.pid),record['group'])

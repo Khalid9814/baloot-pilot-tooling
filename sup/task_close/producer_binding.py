@@ -20,7 +20,7 @@ class Held(ValueError):
     """The actual local controller/source binding cannot be established."""
 
 
-def _actor(saved):
+def _actor(saved, *, ancestor=True):
     if (not isinstance(saved, dict) or type(saved.get('pid')) is not int or saved['pid'] <= 0 or
             not isinstance(saved.get('boot'), str) or
             type(saved.get('created')) not in (int, float) or not math.isfinite(saved['created'])):
@@ -35,7 +35,7 @@ def _actor(saved):
     if any(value != uid for value in process.uids()) or os.geteuid() != uid:
         raise Held('local controller UID differs')
     ancestors = {os.getpid(), *(p.pid for p in psutil.Process().parents())}
-    if saved['pid'] not in ancestors:
+    if ancestor and saved['pid'] not in ancestors:
         raise Held('local controller is not the actual invoking ancestor')
     return dict(pid=saved['pid'], boot=boot, created=process.create_time(), uid=uid)
 
@@ -163,3 +163,32 @@ def recheck(binding):
     except Held:raise
     except (OSError,ValueError,KeyError,TypeError,AttributeError,psutil.Error) as error:
         raise Held('local producer recheck unavailable: '+str(error)) from error
+
+
+def observe_idle(binding):
+    """Read a retained GO controller's current kernel/source custody only.
+
+    Callers must first verify the code-owned publication and its full binding.
+    This observation cannot reserve a Task, claim it, or grant another GO. A
+    terminal sweeper may be unrelated to the original living idle controller.
+    """
+    try:
+        if (not isinstance(binding,dict) or binding.get('schema')!='task-local-producer-binding/v1' or
+                binding.get('scope')!='local-only'):
+            raise Held('retained local GO controller binding required')
+        actor=_actor(binding['actor'],ancestor=False);root,directory=_own_root()
+        number=binding['source_fd']
+        if (type(number) is not int or number<3 or actor!=binding['actor'] or
+                binding['source_directory']!=dict(device=directory[0],inode=directory[1])):
+            raise Held('retained GO controller source differs')
+        _descriptor(actor,number,directory);_probe(root,directory)
+        if source_profile.capture()['digest']!=binding['source_profile_digest']:
+            raise Held('idle controller complete source profile changed')
+        if _actor(binding['actor'],ancestor=False)!=actor:
+            raise Held('idle controller changed during source observation')
+        _descriptor(actor,number,directory);_probe(root,directory)
+        return {key:actor[key] for key in ('pid','boot','created')}
+    except Held:
+        raise
+    except (OSError,ValueError,KeyError,TypeError,AttributeError,psutil.Error) as error:
+        raise Held('idle GO controller custody unavailable: '+str(error)) from error

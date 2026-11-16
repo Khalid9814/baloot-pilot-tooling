@@ -38,6 +38,7 @@ assert go['publisheridentity']==row['run_custody']['publisheridentity']
 assert go['publisheridentity']==dict(pid=pid,boot=boot,created=created)
 assert go['source_profile_sha256']==row['source_profile_sha256']
 assert 'TASK_PRODUCER_SOURCE_FD' not in os.environ
+assert str(row['run_custody']['resourcefd']) in os.environ['PILOT_RESOURCE_FDS'].split(',')
 Path(marker).write_text(json.dumps(dict(pid=pid,boot=boot,created=created,group=group,record=row)))
 def wait():
  deadline=time.monotonic()+20
@@ -45,9 +46,10 @@ def wait():
   if time.monotonic()>deadline:raise SystemExit(3)
   time.sleep(.02)
 if mode=='wait':wait()
-elif mode=='fork':
+elif mode in ('fork','detach'):
  child=os.fork()
  if child==0:
+  if mode=='detach':os.setsid()
   Path(marker+'.descendant').write_text(json.dumps(dict(pid=os.getpid(),group=os.getpgrp())))
   for fd in (0,1,2):
    try:os.close(fd)
@@ -60,7 +62,11 @@ elif mode=='fork':
 class PublicationFixture:
     def __init__(self, test):
         self.test = test
+        self.processes = []
+        self.stack = ExitStack()
+        self.source_fd = None
         self.temp = tempfile.TemporaryDirectory()
+        test.addCleanup(self.cleanup)
         self.tree = Path(self.temp.name) / 'pilot'
         self.tree.mkdir()
         self.sup = self.tree / 'sup'
@@ -71,7 +77,6 @@ class PublicationFixture:
         self.state.mkdir()
         self.work = self.tree / 'baloot-runs/prep1.effect'
         (self.work/'repo').mkdir(parents=True)
-        self.stack=ExitStack()
         from sup.tests.task_close_fixture import owned_run
         self.stack.enter_context(owned_run(self.work))
         from resource_lifetime import inherited_fds
@@ -88,10 +93,8 @@ class PublicationFixture:
                         TASK_PRODUCER_SOURCE_FD=str(self.source_fd),
                         PILOT_RESOURCE_FDS=','.join(map(str,self.resource_fds)),
                         PYTHONPATH=str(self.sup) + os.pathsep + str(self.tree))
-        for name in ('AP3_LANDED_GENERATION', 'AP3_DEPLOYMENT', 'TASK_CUSTODY_CONTEXT', 'PILOT_RESOURCE_FDS'):
+        for name in ('AP3_LANDED_GENERATION', 'AP3_DEPLOYMENT', 'TASK_CUSTODY_CONTEXT'):
             self.env.pop(name, None)
-        self.processes = []
-        test.addCleanup(self.cleanup)
         self.packet = 'TASK_CODE: PUB\n'
         reserved = self.custody('reserve', 'khalidWorks', str(os.getpid()), text=self.packet)
         test.assertEqual(reserved.returncode, 0, reserved.stderr)
@@ -193,7 +196,8 @@ with records.locked(state):
                          'actual harmless effect after GO')
 
     def cleanup(self):
-        self.release.touch()
+        release=getattr(self,'release',None)
+        if release is not None and release.parent.is_dir():release.touch()
         for process in self.processes:
             if process.poll() is None:
                 process.kill()
@@ -203,7 +207,7 @@ with records.locked(state):
                 process.kill()
                 process.communicate(timeout=3)
         # Kill only sessions created and durably registered by our actual CLI.
-        for row in self.rows():
+        for row in self.rows() if hasattr(self,'task') else []:
             group = row.get('group')
             if type(group) is int and group > 0 and group == row['identity']['pid'] and group != os.getpgrp():
                 try:
@@ -211,5 +215,6 @@ with records.locked(state):
                 except ProcessLookupError:
                     pass
         self.stack.close()
-        os.close(self.source_fd)
+        if self.source_fd is not None:
+            os.close(self.source_fd);self.source_fd=None
         self.temp.cleanup()

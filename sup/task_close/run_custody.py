@@ -204,9 +204,8 @@ def drained(state,records,*,idle_actors,current_reader=True):
             ignored[actor['pid']] = actor
         if current_reader:
             caller = psutil.Process()
-            for item in [caller,*caller.parents()]:
-                saved = dict(pid=item.pid,boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),created=item.create_time())
-                process(saved);ignored[item.pid] = saved
+            saved = dict(pid=caller.pid,boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),created=caller.create_time())
+            process(saved);ignored[caller.pid] = saved
         from reap import procs,used_paths,under
         census = procs()
         if (not isinstance(census,list) or len(census)>65536 or

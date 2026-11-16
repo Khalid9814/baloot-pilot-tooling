@@ -37,7 +37,7 @@ def local_go(a,context,claim,process,record):
         if records.load(path)!=record:raise ValueError('publication changed before local GO')
         binding=source_profiles.require_actor(a.state,current,bound)
         record=dict(record,run_custody=observed,source_profile_sha256=current['source_profile_ref']['digest'],
-                    producer_binding_sha256=digest(binding))
+                    producer_binding=binding,producer_binding_sha256=digest(binding))
         records.save(path,record)
         go=dict(schema='task-effect-go/v1',scope='local-only',publication_id=record['id'],
                 run_custody_id=observed['id'],task_code=current['task_code'],generation=current['generation'],

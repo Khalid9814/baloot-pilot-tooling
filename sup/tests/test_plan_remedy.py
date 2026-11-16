@@ -1,6 +1,7 @@
 """Focused prep remedy regressions; all commands and state are isolated."""
 import argparse
 from contextlib import ExitStack
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -12,10 +13,14 @@ import unittest
 from unittest.mock import patch
 from sup.tests.support.prep_source import read_prep
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import agreement_inputs
 import plan_remedy as R
 import plan_overlays
 import plan_owner
 import governor_snapshot
+
+# These names are part of the fixture API consumed through RemedyTests._test_api.
+_test_fixture_exports = (fcntl, agreement_inputs)
 
 ORIGINAL_LOAD_ALLOWED = R.load_allowed
 

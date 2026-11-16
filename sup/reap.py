@@ -154,11 +154,14 @@ def mount_coordinate(path,mountinfo):
 
 
 def mount_exposes_runs(root,mount,runs,namespace_root,host_mountinfo):
-    """Check whether an ancestor bind mount exposes RUNS under another name."""
+    """Check whether a namespace mount exposes RUNS or one of its descendants."""
     root=os.path.normpath(root);mount=os.path.normpath(mount);runs=os.path.normpath(runs)
     if not os.path.isabs(root) or not os.path.isabs(mount):return True
     backing=mount_coordinate(runs,host_mountinfo)
     if backing is None:return True
+    # A mount rooted inside RUNS directly exposes that subtree, even if its
+    # namespace mountpoint has an unrelated path such as /work.
+    if under(root,backing):return True
     if not under(backing,root):return False
     relative=os.path.relpath(backing,root)
     alias=os.path.normpath(os.path.join(mount,relative))

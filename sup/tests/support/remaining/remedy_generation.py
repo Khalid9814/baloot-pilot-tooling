@@ -33,7 +33,7 @@ class RemedyGenerationMethods:
         (self.a.state/'plan-packets'/'X2.md').unlink()
         packet.parent.rmdir()
         agreed = b'packet bytes from the agreement producer\n'
-        def execute(command, env, fd, root, sid, timeout):
+        def execute(command, env, fd, root, sid, timeout, **kwargs):
             self.assertEqual(sid, 'X1')
             self.assertEqual(command[command.index('--base')+1], self.base)
             self.assertFalse(self._test_api.os.path.lexists(packet))

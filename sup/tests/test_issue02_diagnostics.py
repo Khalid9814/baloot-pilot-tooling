@@ -145,6 +145,20 @@ class Diagnostics(unittest.TestCase):
         self.assertNotIn('diagnostic_reason',retained['failures']['S1'])
         self.assertLess(len(retained['reason']),200)
 
+    def test_input_refresh_summary_preserves_the_original_full_diagnostic(self):
+        original='input refresh failed: '+('detail '*200)
+        message,reference=reporting.diagnostic_record(self.state,'S1',ValueError(original),self.write,
+                                                      prefix='AGREEMENT input refresh')
+        before=(self.state/reference['path']).read_bytes()
+        reporting.publish_results(self.state,[dict(slice_id='S1',status='failed',reason=message,
+                                                   diagnostic_ref=reference)],self.write)
+        saved=json.loads((self.state/'agreement-producer-alert.json').read_text())
+        retained=saved['failures']['S1']['diagnostic_ref']
+        after=(self.state/retained['path']).read_bytes()
+        self.assertEqual(after,before)
+        self.assertEqual(hashlib.sha256(after).hexdigest(),retained['sha256'])
+        self.assertEqual(json.loads(after)['reason'],original)
+
     def test_old_unknown_error_is_not_erased_by_new_success(self):
         (self.state/'agreement-producer-alert.json').write_text(json.dumps(dict(reason='retained old failure')))
         reporting.publish_results(self.state,[dict(slice_id='S1',status='agreed')],self.write)

@@ -49,7 +49,7 @@ class RemedyAgreementMethods:
     def test_agreement_generates_missing_inputs_then_runs_same_slice_before_next_request(self):
         self.request('AGREEMENT'); self.request('DRY_RUN', 2)
         generated = []
-        def execute(command, env, fd, root, sid, timeout):
+        def execute(command, env, fd, root, sid, timeout, **kwargs):
             self.assertEqual(sid, 'X1')
             self.assertEqual(env['BALOOT_STATE'], str(self.a.state))
             self.assertEqual(env['PILOT_REPO'], str(self.a.repo))
@@ -114,7 +114,7 @@ class RemedyAgreementMethods:
     def test_generated_questions_are_sent_verbatim_instead_of_debate(self):
         self.request('AGREEMENT'); self.request('DRY_RUN', 2)
         question = 'X1: هل نعتمد "المصدر"؟  $(touch /tmp/never) `literal`  '
-        def execute(command, env, fd, root, sid, timeout):
+        def execute(command, env, fd, root, sid, timeout, **kwargs):
             if command[1] == str(self.a.root/'sup/agreement_inputs.py'):
                 evidence = self.evidence(); evidence['open_questions'] = [question]
                 (self.a.evidence_dir/'X1.json').write_text(self._test_api.json.dumps(evidence))

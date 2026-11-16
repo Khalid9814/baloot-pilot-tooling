@@ -49,8 +49,12 @@ def _publish_results(state, results, write):
         if row['status']=='agreed':failures.pop(sid,None)
         else:
             full_reason=str(original.get('reason',''))
-            row['diagnostic_ref']=retain_diagnostic(state,sid,full_reason,write,
-                error_type=original.get('error_type','ProducerFailure'))
+            existing_ref=original.get('diagnostic_ref')
+            if existing_ref is None:
+                row['diagnostic_ref']=retain_diagnostic(state,sid,full_reason,write,
+                    error_type=original.get('error_type','ProducerFailure'))
+            else:
+                row['diagnostic_ref']=verify_diagnostic_reference(state,sid,existing_ref)
             row['diagnostic_reason_sha256']=row['diagnostic_ref']['reason_sha256']
             failures[sid]=row
     if failures:
@@ -86,10 +90,35 @@ def retain_diagnostic(state,sid,reason,write,*,error_type='ProducerFailure'):
                 reason_sha256=hashlib.sha256(stable_reason(reason).encode()).hexdigest())
 
 
+def verify_diagnostic_reference(state,sid,reference):
+    """Carry a previously retained full diagnostic through bounded publication."""
+    if not isinstance(reference,dict):raise ValueError('diagnostic reference is malformed')
+    expected='agreement-producer-errors/'+hashlib.sha256(str(sid).encode()).hexdigest()+'.json'
+    if reference.get('path')!=expected:raise ValueError('diagnostic reference path differs')
+    path=Path(state)/expected
+    raw=path.read_bytes()
+    if hashlib.sha256(raw).hexdigest()!=reference.get('sha256'):
+        raise ValueError('diagnostic reference digest differs')
+    saved=json.loads(raw)
+    reason=saved.get('reason') if isinstance(saved,dict) else None
+    if not isinstance(saved,dict) or saved.get('slice_id')!=sid or not isinstance(reason,str):
+        raise ValueError('diagnostic reference identity differs')
+    reason_sha256=hashlib.sha256(stable_reason(reason).encode()).hexdigest()
+    if reference.get('reason_sha256')!=reason_sha256:
+        raise ValueError('diagnostic reference reason differs')
+    return dict(path=expected,sha256=reference['sha256'],reason_sha256=reason_sha256)
+
+
 def diagnostic(state, sid, error, write, prefix='AGREEMENT WARN'):
+    message,reference=diagnostic_record(state,sid,error,write,prefix)
+    return message
+
+
+def diagnostic_record(state,sid,error,write,prefix='AGREEMENT WARN'):
     reference=retain_diagnostic(state,sid,str(error),write,error_type=type(error).__name__)
     path=Path(state)/reference['path']
-    return prefix+': '+stable_reason(str(error))[:500]+'; details: '+str(path)
+    message=prefix+': '+stable_reason(str(error))[:500]+'; details: '+str(path)
+    return message,reference
 
 
 def report_failure(state, sid, error, write):

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 SUP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0,SUP)
-_s = importlib.util.spec_from_file_location("reap", os.path.join(SUP, "reap.py")); reap = importlib.util.module_from_spec(_s); _s.loader.exec_module(reap)
+_s = importlib.util.spec_from_file_location("reap", os.path.join(SUP, "reap.py")); reap = importlib.util.module_from_spec(_s); sys.modules['reap'] = reap; _s.loader.exec_module(reap)
 UNIT = "/user.slice/user-1000.slice/user@1000.service/app.slice/app-baloot\\x2dautopilot\\x2dprep.slice/baloot-autopilot-prep@7.service"
 AQAR = "/user.slice/user-1000.slice/user@1000.service/app.slice/app-aqar\\x2dautopilot\\x2dprep.slice/aqar-autopilot-prep@2.service"
 OLD = 3 * 24 * 3600
@@ -87,6 +87,8 @@ class Disk(Base):
         self.assertTrue(reap.mount_exposes_runs('/khalid/work/baloot-autopilot3','/host',
                          str(runs),namespace,host_mountinfo))
         self.assertFalse(reap.mount_exposes_runs('/other','/host',str(runs),namespace,host_mountinfo))
+        self.assertTrue(reap.mount_exposes_runs('/khalid/work/baloot-autopilot3/baloot-runs/prep1.old',
+                         '/work',str(runs),namespace,host_mountinfo))
 
     def test_foreign_run_waiver_does_not_authorize_temporary_sweep(self):
         import resource_lifetime

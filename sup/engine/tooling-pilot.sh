@@ -113,11 +113,15 @@ Rules (read AGENTS.md in the repository first; it is binding):
 - Never touch .github/, secrets, sup/tests/runtime-entry-inventory.json or any frozen
   text-debt file listed in sup/checks/other-text-debt.json.
 - New Python/shell modules go in a sup/ subpackage, not directly in sup/ or the root.
-- Before changing any file, read docs/engine/SEALED-FILES.md. If the file is sealed,
+- Before changing any file, check the sealed-file guide below. If the file is sealed,
   record the change only through the mechanisms listed there; if no mechanism accepts
   it, do not change the file and say so in your final message.
 - Do not commit, push, or open pull requests; leave the changes in the working tree.
 - Finish with a short plain summary of what you changed and how you tested it.
+
+## Sealed-file guide (from the pilot engine, it may not exist in your checkout yet)
+
+$(cat "$ENGINE/docs/engine/SEALED-FILES.md" 2>/dev/null || echo "(guide unavailable: do not change any file listed in sup/prep/closure.json or sup/baloot/closure.json)")
 
 $(cat "$RUN/issue.md")
 EOF

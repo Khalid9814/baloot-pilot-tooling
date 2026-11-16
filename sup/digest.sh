@@ -88,7 +88,7 @@ for f in "$S/priority-queue"/*.md "$S/dedicated-queue"/*.md; do
   [ -f "$f" ] || continue
   family=""
   case "$f" in "$S/dedicated-queue/"*)
-    code=$(sed -n 's/^TASK_CODE: *//p' "$f" | head -1)
+    code=$(sed -n 's/^TASK_CODE: *//p' "$f" | sed -n '1p')
     for prefix in $(cat "$S"/dedicated-slot-* 2>/dev/null); do case "$code" in "$prefix"*) family=$prefix;; esac; done;;
   esac
   python3 "$A/sup/queue_readiness.py" "$f" "$S" --family "$family" > "$D/queue-observation.json"; qrc=$?

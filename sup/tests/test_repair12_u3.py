@@ -107,7 +107,7 @@ class CrossStageTests(unittest.TestCase):
         f.p.dry_run=dryrun
         spec=importlib.util.spec_from_file_location('unit3_cli',producer.SUP/'agreement-producer.py')
         cli=importlib.util.module_from_spec(spec);spec.loader.exec_module(cli)
-        def child(command,*unused):
+        def child(command,*unused,**unused_keywords):
             real_run=subprocess.run
             def choose(cmd,*a,**kw):
                 if cmd!=['unit3-chooser']:return real_run(cmd,*a,**kw)
@@ -151,7 +151,7 @@ class FollowupTests(unittest.TestCase):
             self.assertTrue(callable(primary))
             verified_sources.append(sid)
             return primary
-        def child(argv,*unused):
+        def child(argv,*unused,**unused_keywords):
             children.append(argv)
             # Exercise the real per-slice CLI, but never execute a process or
             # model: every effect is intercepted by this existing fixture.

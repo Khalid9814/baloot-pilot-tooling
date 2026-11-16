@@ -35,8 +35,8 @@
     "module": "sup/tests/support/agreement_producer/cli.py",
     "name": "test_cli_with_stub_launchers_publishes_valid_bound_artifacts",
     "original_sha256": "7fef874c9f0ce5377cbb27d499c639c2bf81da7003ce74bcfa8a837b690ff8c1",
-    "adapted_sha256": "b35ee62b498f5088d9ca7b3e46182eb1e2b1e2272ba6464228dd9630b4a040c6",
-    "reason": "A1-18: preserve the existing full synthetic CLI/scheduler integration assertions while returning complete canonical GitHub comment metadata required by verified primary artifact transport."
+    "adapted_sha256": "d7ff26538a75e5e5009433c64292ff45a2950fe2db667686173555898c3c3d45",
+    "reason": "A1-18: preserve the existing full synthetic CLI/scheduler integration assertions while returning complete canonical GitHub comment metadata required by verified primary artifact transport. Issue #22: agreement producer CLI fixture follows the reviewed reporting change in this PR."
   },
   {
     "entry": "sup/tests/test_plan_remedy.py",
@@ -44,8 +44,8 @@
     "module": "sup/tests/support/remaining/remedy_agreement.py",
     "name": "test_generation_and_dispatch_with_real_children_in_temporary_root",
     "original_sha256": "55e96f8114daaf964e6a9762cf615cc17c0dc024f224bce16b89c3736ffb6c03",
-    "adapted_sha256": "3ce3cb1e2098a6aa55cd08586ae479bc790f44e760b4305dc48f69286737ee10",
-    "reason": "A1-18: existing real-child remedy fixture accepts and verifies all explicitly forwarded source paths, retaining generation, debate, owner-question and exact-byte assertions."
+    "adapted_sha256": "eb930fa8b4b84df4ecd54f0d0f66be44c6d484f76e6ed9470e977ca5acec859e",
+    "reason": "A1-18: existing real-child remedy fixture accepts and verifies all explicitly forwarded source paths, retaining generation, debate, owner-question and exact-byte assertions. Issue #22: remedy child stubs accept the new keyword-only state argument of run_child; assertions unchanged."
   },
   {
     "entry": "sup/tests/e2e/run.py",
@@ -157,5 +157,59 @@
     "original_sha256": "61d5ee345bfee15692d6cbb71f409f7ee835dd3e42ffba315a512603f43aa373",
     "adapted_sha256": "42462db12e280735f046346dab43fb442630dc67b2113ca66f8614af1cea973c",
     "reason": "PR83 hosted failure correction: preserve the original assertions while using the actual private worker receive role, wire manifests without host-local receipts, and a real reviewed central counter adoption covering the exact worker bytes."
+  },
+  {
+    "entry": "sup/tests/test_plan_remedy.py",
+    "class_name": "RemedyTests",
+    "module": "sup/tests/support/remaining/remedy_agreement.py",
+    "name": "test_agreement_generates_missing_inputs_then_runs_same_slice_before_next_request",
+    "original_sha256": "b3951791de811c35618845a6d55cde647b273647a0a933c8d83417ea4e8b2f71",
+    "adapted_sha256": "cba25a6d38e2ec6a082d696a72e0a8403aa1db5eb8c11f91bfdb5f57d58aeaf8",
+    "reason": "Issue #22: remedy child stubs accept the new keyword-only state argument of run_child; assertions unchanged."
+  },
+  {
+    "entry": "sup/tests/test_plan_remedy.py",
+    "class_name": "RemedyTests",
+    "module": "sup/tests/support/remaining/remedy_agreement.py",
+    "name": "test_generated_questions_are_sent_verbatim_instead_of_debate",
+    "original_sha256": "32a5760e958a011364603544c94987647cdc1fb813aca95f9fd09305430808c5",
+    "adapted_sha256": "6725319a57aac0edd1e9a6b88f0a6fbd7ee70f26b1d40f8bdaa9b02b30dc7676",
+    "reason": "Issue #22: remedy child stubs accept the new keyword-only state argument of run_child; assertions unchanged."
+  },
+  {
+    "entry": "sup/tests/test_plan_remedy.py",
+    "class_name": "RemedyTests",
+    "module": "sup/tests/support/remaining/remedy_generation.py",
+    "name": "test_write_generates_inputs_then_debate_creates_packet_once",
+    "original_sha256": "51707220297afaa3e747567758964575627f9cce3f042a1f34ad743d62e41e47",
+    "adapted_sha256": "445e81c38c36a7bcf35766e9ed49851347b1741bdc49dccabd768557fd3494ed",
+    "reason": "Issue #22: remedy child stubs accept the new keyword-only state argument of run_child; assertions unchanged."
+  },
+  {
+    "entry": "sup/tests/test_plan_remedy.py",
+    "class_name": "RemedyTests",
+    "module": "sup/tests/support/remaining/remedy_generation.py",
+    "name": "test_write_preserves_packet_that_appears_during_input_generation",
+    "original_sha256": "9d355cdafde0b5ea3235246ac4da1467aa4970ea07a330d162be60f7962d6ced",
+    "adapted_sha256": "2a55ac3bc96eae3b7cc27c0b4fb614893d68a290e0dfae50e2e97bc257cf9632",
+    "reason": "Issue #22: remedy child stubs accept the new keyword-only state argument of run_child; assertions unchanged."
+  },
+  {
+    "entry": "sup/tests/test_plan_remedy.py",
+    "class_name": "RemedyTests",
+    "module": "sup/tests/support/remaining/remedy_generation.py",
+    "name": "test_hash_is_reserved_before_command_to_cover_crash",
+    "original_sha256": "1963dee7b5278fdf0773de077b6a3b14afe4d4f8fa62c01dbb974f9dd6dff223",
+    "adapted_sha256": "e9cfd057512145b77fa1b003cae399c384acb86fe3f486387236830978274387",
+    "reason": "Issue #22: remedy child stubs accept the new keyword-only state argument of run_child; assertions unchanged."
+  },
+  {
+    "entry": "sup/tests/test_plan_remedy.py",
+    "class_name": "RemedyTests",
+    "module": "sup/tests/support/remaining/remedy_recovery.py",
+    "name": "test_yellow_starvation_guard_runs_one_heavy_action_under_lock",
+    "original_sha256": "da562d9205a16451bfed029d3be1c460d11828d5406365fdfb41e44127da79d0",
+    "adapted_sha256": "f68e7f44d128231950f8aca2f8391d6d2ab6ae1e5a3e2c59503a4705d18114a2",
+    "reason": "Issue #22: remedy child stubs accept the new keyword-only state argument of run_child; assertions unchanged."
   }
 ]

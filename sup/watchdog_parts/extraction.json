@@ -84,8 +84,8 @@
       "header": "def cycling_detector():\n",
       "body_sha256": "008d359e6fd8547b96cdc744f09f5ceaa2209baffa7e01e1ef980196a0c3decd",
       "signature": "arguments(posonlyargs=[], args=[], kwonlyargs=[], kw_defaults=[], defaults=[])",
-      "behavior_body_sha256": "6791dece9eba84882b20664b666df1d4ee81eeee060fb9abd703ac9114849d56",
-      "behavior_reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only."
+      "behavior_body_sha256": "329eac9dea598063fb80f0f05248351c5caa8b40580e10eb3d5308db76367e00",
+      "behavior_reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only.; Issue #22: cycling alert reads authoritative continuation observation and lifecycle incident, CRIT when unavailable"
     }
   ],
   "entry_revision_from_sha256": "76bbd754de248f0e7c67b21fb7b1e9d59678fd1c815646529be5e4d64f579cfa",

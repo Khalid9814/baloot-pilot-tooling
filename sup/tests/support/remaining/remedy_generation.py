@@ -86,7 +86,7 @@ class RemedyGenerationMethods:
 
     def test_write_preserves_packet_that_appears_during_input_generation(self):
         packet = self.request('WRITE', missing=True)
-        def execute(*args):
+        def execute(*args, **kwargs):
             self.evidence()
             packet.write_bytes(b'concurrently installed agreement\n')
             return 0
@@ -162,7 +162,7 @@ class RemedyGenerationMethods:
 
     def test_hash_is_reserved_before_command_to_cover_crash(self):
         self.request('DRY_RUN')
-        def execute(*args):
+        def execute(*args, **kwargs):
             records = list((self.a.state/'plan-remedy-attempts').iterdir())
             self.assertEqual(len(records), 2)
             self.assertTrue(all(self._test_api.json.loads(p.read_text())['status'] == 'running' for p in records))

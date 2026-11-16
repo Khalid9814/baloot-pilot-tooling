@@ -23,6 +23,7 @@ import governor_snapshot
 _test_fixture_exports = (fcntl, agreement_inputs)
 
 ORIGINAL_LOAD_ALLOWED = R.load_allowed
+from agreement_producer_parts.remedy_pressure import recovery_capacity as ORIGINAL_RECOVERY_CAPACITY
 
 
 from sup.tests.support.remaining.remedy_generation import RemedyGenerationMethods

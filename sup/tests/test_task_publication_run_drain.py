@@ -2,6 +2,7 @@
 import copy
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -13,6 +14,49 @@ from sup.tests.task_publication_fixture import PublicationFixture
 class ConnectedRunDrain(unittest.TestCase):
     def fixture(self):
         f=PublicationFixture(self);f.bind();return f
+
+    def test_original_run_is_observed_before_first_go_without_granting_publication(self):
+        f=self.fixture();self.assertEqual(f.rows(),[])
+        observed=f.run_code('''import json,sys
+from task_close import records,canonical_run
+row=records.task(sys.argv[1],'PUB')
+value=canonical_run.registered(sys.argv[1],row)
+print(json.dumps(dict(id=value['id'],schema=value['schema'],actor=value['actoridentity'],runinode=value['runinode'])))
+''')
+        self.assertEqual(observed.returncode,0,observed.stderr)
+        value=json.loads(observed.stdout)
+        self.assertEqual(value['id'],f.task['canonical_run_anchor'])
+        self.assertEqual(value['schema'],'task-canonical-run/v1')
+        self.assertEqual(value['actor']['pid'],os.getpid())
+        self.assertEqual(value['runinode'],dict(dev=f.work.stat().st_dev,ino=f.work.stat().st_ino))
+        self.assertFalse((f.state/'.task-close/task-effect-go').exists())
+        self.assertEqual(f.drain().returncode,0)
+
+    def test_unregistered_inherited_run_fd_holds_even_before_any_publisher_go(self):
+        f=self.fixture();self.assertEqual(f.rows(),[])
+        reader=subprocess.Popen([sys.executable,'-B','-c','import sys;sys.stdin.read(1)'],
+            stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,text=True,
+            cwd='/',pass_fds=f.resource_fds,start_new_session=True)
+        f.processes.append(reader)
+        held=f.drain();self.assertNotEqual(held.returncode,0)
+        self.assertIn('census held',held.stderr)
+        self.assertEqual(f.rows(),[])
+        self.assertEqual(json.loads(f.task_path().read_bytes())['phase'],'bound')
+        reader.communicate('x',timeout=5)
+        self.assertEqual(reader.returncode,0)
+        resumed=f.drain();self.assertEqual(resumed.returncode,0,resumed.stderr)
+
+    def test_copied_canonical_anchor_and_task_bytes_cannot_localize_another_state_inode(self):
+        f=self.fixture();foreign=f.tree.parent/'foreign/baloot-state';shutil.copytree(f.state,foreign)
+        self.assertNotEqual(f.state.stat().st_ino,foreign.stat().st_ino)
+        result=f.run_code('''import sys
+from task_close import records,canonical_run
+row=records.task(sys.argv[2],'PUB')
+canonical_run.registered(sys.argv[2],row)
+''',foreign)
+        self.assertNotEqual(result.returncode,0)
+        self.assertEqual(f.rows(),[])
+        self.assertEqual(f.drain().returncode,0)
 
     @staticmethod
     def save(f,value):

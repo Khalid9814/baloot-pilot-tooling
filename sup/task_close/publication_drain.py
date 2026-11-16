@@ -50,9 +50,17 @@ def local(state,row,publications):
             actual=observations[key]
             if actual!=actor:raise ValueError('idle Task GO controller identity changed')
             idle[digest(actor)]=actor
-    if not captures:
+    anchors=[]
+    if row.get('run') is not None:
+        from .canonical_run import registered,source
+        anchor=registered(state,row);anchors=[row];binding=source(row);actor=anchor['actoridentity']
+        if run_custody.publisher_live(actor):
+            actual=producer_binding.observe_idle(binding)
+            if actual!=actor:raise ValueError('original canonical controller identity changed')
+            idle[digest(actor)]=actor
+    if not captures and not anchors:
         return dict(status='drained',scope='no-admitted-go',registry_ids=[],runs=[],pre_go_refusals=refusals)
-    result=run_custody.drained(state,captures,idle_actors=list(idle.values()),current_reader=True)
+    result=run_custody.drained(state,captures,idle_actors=list(idle.values()),current_reader=True,anchors=anchors)
     if result['status']!='drained':
         raise ValueError('task publisher is live or unknown: complete run/reference census held')
     result['pre_go_refusals']=refusals

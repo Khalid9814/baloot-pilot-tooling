@@ -176,14 +176,20 @@ def publisher_live(saved):
     except psutil.NoSuchProcess:return False
 
 
-def drained(state,records,*,idle_actors,current_reader=True):
+def drained(state,records,*,idle_actors,current_reader=True,anchors=None):
     """Full local run/reference census; no caller PID is a blanket exemption."""
     runs = {}; blockers = []; registry_ids = []
     try:
         state = storage.root(state)
-        if not isinstance(records,list) or not records or len(records)>10000:raise ValueError('complete run custody records required')
+        anchors=[] if anchors is None else anchors
+        if (not isinstance(records,list) or not isinstance(anchors,list) or not records and not anchors or
+                len(records)+len(anchors)>10000):raise ValueError('complete run custody records required')
         if type(current_reader) is not bool:raise ValueError('current reader exemption must be boolean')
         known_actors = {}
+        for row in anchors:
+            from .canonical_run import registered as canonical_run
+            value=canonical_run(state,row);registry_ids.append(value['id']);runs[value['run']]=value
+            actor=value['actoridentity'];known_actors[digest(actor)]=actor
         for record in records:
             if 'run_custody' in record:
                 if record.get('phase') != 'completed':raise ValueError('run publication outcome is not completed')
@@ -198,7 +204,7 @@ def drained(state,records,*,idle_actors,current_reader=True):
         if not isinstance(idle_actors,list):raise ValueError('typed known idle actor identities required')
         for value in idle_actors:
             actor = identity(value)
-            if digest(actor) not in known_actors:raise ValueError('idle actor was never registered by TaskGO')
+            if digest(actor) not in known_actors:raise ValueError('idle actor lacks original registered Task/run custody')
             try:process(actor)
             except psutil.NoSuchProcess:continue
             ignored[actor['pid']] = actor

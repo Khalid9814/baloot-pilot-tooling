@@ -65,6 +65,8 @@ class EngineFixture:
         self.repo=self.root/'repo';self.repo.mkdir()
         self.bin=self.root/'bin';self.bin.mkdir()
         self.run=self.root/'baloot-runs/prep1.engine';(self.run/'repo/.autopilot').mkdir(parents=True)
+        from sup.tests.task_close_fixture import owned_run
+        self.cleanups.enter_context(owned_run(self.run))
         self.db_path=self.root/'github.json'
         self.env=dict(BALOOT2_SHADOW='0',BALOOT_STATE=str(self.state),
             BALOOT_HOST='khalidWorks',PATH=str(self.bin)+':'+os.environ['PATH'],

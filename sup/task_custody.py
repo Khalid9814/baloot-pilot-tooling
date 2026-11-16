@@ -104,6 +104,10 @@ def update(state,sid,generation,holder=None,**fields):
         from task_close.custody import mutable,validate_update
         row=mutable(state,sid,generation,holder)
         validate_update(row,fields)
+        if 'run' in fields and row.get('effect_protocol'):
+            from task_close import canonical_run
+            anchor=canonical_run.capture(state,row,fields['run'])
+            row=dict(row,canonical_run_anchor=anchor['id'])
         if fields.get('phase')=='terminal-held':
             from task_terminal import hold
             hold(state,row['packet'].encode(),'terminal-task-incident',fields['incident'])

@@ -8,8 +8,10 @@ The probe worker, source_context.executable, real_env and Completion are never
 replaced. Git objects and the external service are disposable test inputs.
 """
 import hashlib
+import importlib.util
 import json
 import shutil
+import sys
 from sup.tests import test_merge_bound_probe as original
 from sup.tests.plan_receipt_fixture import Qualification
 
@@ -22,7 +24,9 @@ class Fixture:
         self.base=original.BoundProbe()
         self.base.prepare_stage=self.stage
         self.base.prepare_runtime=self.runtime
-        self.base.setUp()
+        try:self.base.setUp()
+        except BaseException:
+            self.base.doCleanups();raise
 
     def stage(self,stage,pilot):
         base=self.base
@@ -31,6 +35,7 @@ class Fixture:
                 shutil.copy2(source,pilot/source.name)
         self.plan=dict(version=53,base=base.git('rev-parse','origin/main').strip(),
             authority=dict(status='APPROVED hosted synthetic source'),enforcement_status='VERIFIED',
+            ext_sources={base.task_code:'hosted synthetic retained queue packet'},
             execution_policy=dict(completion_records='v53',roadmap_adoption=True),
             roadmap_sha256=hashlib.sha256(ROADMAP).hexdigest(),
             slices=[dict(slice_id='INSTALLED-PROBE-SENTINEL',order=1,kind='CHECK',depends_on=[])])
@@ -45,8 +50,16 @@ class Fixture:
     def runtime(self):
         base=self.base;pilot=base.generation/'baloot-autopilot3'
         from plan_receipt import inventory
+        # Author exactly the real chooser's complete qualification inventory,
+        # including its legacy explicit test files. inventory(pilot,[]) omits
+        # those required members and cannot authorize the installed reader.
+        spec=importlib.util.spec_from_file_location('installed_probe_receipt_files',pilot/'sup/plan-next.py')
+        chooser=importlib.util.module_from_spec(spec);before_path=sys.path[:]
+        try:spec.loader.exec_module(chooser)
+        finally:sys.path[:]=before_path
+        self.required_files=[pilot/path.relative_to(chooser.PILOT) for path in chooser.RECEIPT_FILES]
         q=Qualification(base.root/'installed-synthetic-receipt',self.raw,
-                        files=inventory(pilot,[]),pilot=pilot)
+                        files=inventory(pilot,self.required_files),pilot=pilot)
         # The actual verifier asks whether these exact reviewed commits exist.
         # Make their local objects available; no network or source checkout.
         base.git('fetch','-q',str(q.repo))

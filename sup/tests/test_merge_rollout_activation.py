@@ -4,8 +4,13 @@ from sup.tests import merge_rollout_probe_fixture as fixtures
 
 
 class ActivationJourney(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.f=fixtures.Fixture();cls.addClassCleanup(cls.f.close)
+        cls.f.initialize_shared()
+
     def setUp(self):
-        self.f=fixtures.Fixture();self.addCleanup(self.f.close)
+        self.f.reset()
 
     def test_current_owner_activation_reverifies_completion_and_known_replay_does_not_launch(self):
         result,_=self.f.invoke('activation')

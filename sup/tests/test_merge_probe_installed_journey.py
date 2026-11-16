@@ -12,6 +12,13 @@ class InstalledJourney(unittest.TestCase):
         result,directory=self.f.invoke()
         self.assertEqual(result['status'],'completed')
         receipt=json.loads((directory/'receipt.json').read_bytes())
+        plan=json.loads((self.f.base.tasks/'master-plan.json').read_bytes())
+        self.assertIn(self.f.base.task_code,plan['ext_sources'])
+        self.assertEqual(plan,self.f.plan)
+        qualification=json.loads((self.f.base.tasks/'plan-enforcement-receipt.md').read_bytes())
+        self.assertTrue({str(path) for path in self.f.required_files}<=set(qualification['files']))
+        self.assertIn(str(self.f.base.generation/'baloot-autopilot3/sup/tests/test_plan_enforcement.py'),qualification['files'])
+        self.assertIn(str(self.f.base.generation/'baloot-autopilot3/sup/tests/test_packet_agreement.py'),qualification['files'])
         self.assertEqual(receipt['before'],receipt['after'])
         self.assertEqual(receipt['inputs']['tasks']['master-plan.json']['sha256'],self.f.digest)
         events=json.loads((directory/'execution.json').read_bytes())['events']

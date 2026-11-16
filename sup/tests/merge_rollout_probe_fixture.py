@@ -1,4 +1,5 @@
 """Private landed producer/transport/Owner/store journey, with real verifiers."""
+import shutil
 from sup.tests import test_merge_bound_probe as original
 
 
@@ -22,10 +23,22 @@ ledger=context.tasks/'claude-ledger.md';chain=context.tasks/'owner-answers.chain
 seed=context.tasks/'rollout-fixture-plan.json'
 seed.write_bytes(contract.encoded(CHAIN.seed_plan(chain.read_text())))
 with tasks.publish_task() as task:
- directory=runner.run(task)
+ if len(sys.argv)>2:
+  if not contract.hex_value(sys.argv[2],64):raise ValueError('exact original fixture probe nonce required')
+  directory=context.state/'.merge-probe-runs'/sys.argv[2]
+ else:directory=runner.run(task)
  historical=receipts.read_observation(task,directory.name)
  assert historical['observation']['status']=='completed'
  assert not historical['activation_authorized']
+ if mode=='seed':
+  before=len(list((context.state/'.merge-probe-runs').iterdir()))
+  try:runner.run(task)
+  except (ValueError,OSError):pass
+  else:raise AssertionError('consumed Task launched another probe')
+  assert len(list((context.state/'.merge-probe-runs').iterdir()))==before
+if mode=='seed':
+ print(json.dumps(dict(status='completed',directory=str(directory),mode=mode)))
+ raise SystemExit(0)
 old_task=task
 archive=context.state/'.merge-probe-runs'
 count=lambda:len(list(archive.iterdir()))
@@ -171,8 +184,42 @@ class Fixture:
     def __init__(self):
         self.base=original.BoundProbe()
         self.base.entry_source=ENTRY
-        self.base.setUp()
+        try:self.base.setUp()
+        except BaseException:
+            self.base.doCleanups();raise
+        self.unconfirmed=False
+
+    def initialize_shared(self):
+        """One genuine historical observation, never a cached current verdict.
+
+        Each activation still obtains its own Task and executes full current
+        Completion. Fresh Tasks validate this original protected receipt through
+        the real reader. The eight cases reset only private input preconditions;
+        the original state-directory inode, Git graph and sealed code stay put.
+        """
+        value,directory=self.base.invoke('seed')
+        if value['status']!='completed':raise AssertionError('real shared fixture observation refused')
+        self.baseline=self.base.root/'activation-baseline';self.baseline.mkdir()
+        for name,path in (('state',self.base.state),('tasks',self.base.tasks)):
+            shutil.copytree(path,self.baseline/name,symlinks=True)
+        shutil.copy2(self.base.root/'data.json',self.baseline/'data.json')
+        self.base.fixture_args=(directory.name,)
+
+    def reset(self):
+        if self.unconfirmed:raise AssertionError('previous fixture process outcome unconfirmed; cannot reuse inputs')
+        for name,path in (('state',self.base.state),('tasks',self.base.tasks)):
+            for member in path.iterdir():
+                if member.is_symlink() or not member.is_dir():member.unlink()
+                else:shutil.rmtree(member)
+            for member in (self.baseline/name).iterdir():
+                if member.is_symlink():(path/member.name).symlink_to(member.readlink(),target_is_directory=member.is_dir())
+                elif member.is_dir():shutil.copytree(member,path/member.name,symlinks=True)
+                else:shutil.copy2(member,path/member.name)
+        shutil.copy2(self.baseline/'data.json',self.base.root/'data.json')
 
     def close(self):self.base.doCleanups()
 
-    def invoke(self,mode):return self.base.invoke(mode)
+    def invoke(self,mode):
+        try:return self.base.invoke(mode)
+        except BaseException:
+            self.unconfirmed=True;raise

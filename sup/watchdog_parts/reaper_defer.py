@@ -21,5 +21,5 @@ def alerts(state):
         reason = str(row.get('last_reason', ''))[:120]
         return {'reaper-defer': ('CRIT' if count >= 6 else 'WARN',
                                  f'disk cleanup deferred {count} times in a row: {reason}')}
-    except (OSError, ValueError, TypeError, AttributeError):
+    except Exception:  # Any unreadable state is reported; it never aborts detector 11.
         return {'reaper-defer-observation': ('WARN', 'reaper defer state unreadable or malformed')}

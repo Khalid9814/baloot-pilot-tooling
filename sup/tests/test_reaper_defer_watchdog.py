@@ -29,6 +29,17 @@ class ReaperDeferAlert(LoadAlertConsumer):
         self.assertEqual(alerts['reaper-defer-observation'][0], 'WARN')
 
 
+    def test_hostile_state_is_an_observation_and_keeps_load_alerts(self):
+        # Overflow and deep nesting must not abort detector 11 (load alerts kept).
+        for raw in ('{"consecutive": 1e999}', '[' * 100000):
+            with self.subTest(raw=raw[:24]):
+                self.snapshot(level='red', since=1)
+                (self.state / 'reaper-defer.json').write_text(raw)
+                alerts = self.consume()
+                self.assertEqual(alerts['reaper-defer-observation'][0], 'WARN')
+                self.assertEqual(alerts['load-red'][0], 'CRIT')
+
+
 # Only the new cases run here; the inherited load cases run in their own module.
 for _name in [n for n in dir(LoadAlertConsumer) if n.startswith('test_')]:
     setattr(ReaperDeferAlert, _name, None)

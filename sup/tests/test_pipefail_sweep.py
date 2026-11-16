@@ -41,7 +41,7 @@ class PipefailSweep(unittest.TestCase):
             "sup/receipt-audit.sh": "sort -n \"$out\" | sed -n '1,80p'",
             "sup/final-state-body.sh": "file_list=$(gh api",
             "sup/digest.sh": "sed -n '1p'",
-            "sup/accept-packet.sh": "grep -q '^# PRIORITY TASK' \"$snapshot\"",
+            "sup/accept-packet.sh": "sed -n '1p' \"$snapshot\" | grep -q '^# PRIORITY TASK'",
             "sup/state-check.sh": "grep -v handled >/dev/null",
             "sup/queue-gate.sh": "grep -q '^RESULT: CONFLICT' <<<\"$out\"",
         }

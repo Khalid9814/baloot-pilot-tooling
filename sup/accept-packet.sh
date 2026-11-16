@@ -12,7 +12,7 @@ snapshot=$(mktemp); receipt=
 trap 'rm -f -- "$snapshot" "${receipt:-}"' EXIT
 cp -- "$pk" "$snapshot"
 snapshot_sum=$(sha256sum "$snapshot")
-grep -q '^# PRIORITY TASK' "$snapshot" || { echo 'packet must start with # PRIORITY TASK' >&2; exit 3; }
+sed -n '1p' "$snapshot" | grep -q '^# PRIORITY TASK' || { echo 'packet must start with # PRIORITY TASK' >&2; exit 3; }
 [ ${#reason} -ge 20 ] || { echo "reason too short: name the resolved gaps and the record link" >&2; exit 2; }
 # Owner 2026-11-11 DAILY-POLISH F3: the supervisor override never waives the verifier-slice rule (closed-world classification +
 # generated/exhaustive negative test in REQUIRED PROPERTIES); sup/verifier-slice-check.py decides, unreadable = refused.

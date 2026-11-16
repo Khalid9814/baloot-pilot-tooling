@@ -78,11 +78,15 @@ class Disk(Base):
                 reap.used_paths(process,self.runs)
 
     def test_ancestor_bind_mount_aliasing_runs_blocks_foreign_waiver(self):
-        host=Path(self.d)/'baloot-autopilot3';runs=host/'baloot-runs';runs.mkdir(parents=True)
+        host=Path(self.d)/'homefs';runs=host/'baloot-runs';runs.mkdir(parents=True)
         namespace=Path(self.d)/'namespace-root';alias=namespace/'host';alias.mkdir(parents=True)
         alias.rmdir();alias.symlink_to(host,target_is_directory=True)
-        self.assertTrue(reap.mount_exposes_runs(str(host),'/host',str(runs),namespace))
-        self.assertFalse(reap.mount_exposes_runs(str(host),'/host',str(runs),Path(self.d)/'empty-root'))
+        host_mountinfo=f'1 0 8:2 /khalid/work/baloot-autopilot3 {host} rw - ext4 /dev/sdb rw'
+        self.assertEqual(reap.mount_coordinate(str(runs),host_mountinfo),
+                         '/khalid/work/baloot-autopilot3/baloot-runs')
+        self.assertTrue(reap.mount_exposes_runs('/khalid/work/baloot-autopilot3','/host',
+                         str(runs),namespace,host_mountinfo))
+        self.assertFalse(reap.mount_exposes_runs('/other','/host',str(runs),namespace,host_mountinfo))
 
     def test_foreign_run_waiver_does_not_authorize_temporary_sweep(self):
         import resource_lifetime
@@ -91,7 +95,8 @@ class Disk(Base):
         (target/'.resource-owner.json').write_text(__import__('json').dumps(
             dict(version=1,path=str(target.absolute()),uid=os.getuid())))
         process=[(123,None,[],'',0)]
-        with patch.object(reap,'procs',return_value=process),\
+        with patch.dict(sys.modules,{'reap':reap}),\
+             patch.object(reap,'procs',return_value=process),\
              patch.object(reap,'proven_foreign_unreachable',return_value=True):
             resource_lifetime.sweep([Path(root)],age=0)
         self.assertTrue(target.is_dir())

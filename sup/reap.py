@@ -139,11 +139,28 @@ def used_paths(ps,runs=RUNS):
     return refs
 
 
-def mount_exposes_runs(root,mount,runs,namespace_root):
+def mount_coordinate(path,mountinfo):
+    """Translate a host path to the backing filesystem root in mountinfo."""
+    path=os.path.normpath(path);best=None
+    for line in mountinfo.splitlines():
+        fields=line.split(' - ',1)[0].split()
+        if len(fields)<5:raise ValueError('host mount inventory malformed')
+        root=re.sub(r'\\([0-7]{3})',lambda m:chr(int(m.group(1),8)),fields[3])
+        mount=re.sub(r'\\([0-7]{3})',lambda m:chr(int(m.group(1),8)),fields[4])
+        if not os.path.isabs(root) or not os.path.isabs(mount):raise ValueError('host mount path malformed')
+        if under(path,mount) and (best is None or len(mount)>best[0]):
+            best=(len(mount),os.path.normpath(os.path.join(root,os.path.relpath(path,mount))))
+    return best[1] if best else None
+
+
+def mount_exposes_runs(root,mount,runs,namespace_root,host_mountinfo):
     """Check whether an ancestor bind mount exposes RUNS under another name."""
     root=os.path.normpath(root);mount=os.path.normpath(mount);runs=os.path.normpath(runs)
-    if not os.path.isabs(root) or not os.path.isabs(mount) or not under(runs,root):return False
-    relative=os.path.relpath(runs,root)
+    if not os.path.isabs(root) or not os.path.isabs(mount):return True
+    backing=mount_coordinate(runs,host_mountinfo)
+    if backing is None:return True
+    if not under(backing,root):return False
+    relative=os.path.relpath(backing,root)
     alias=os.path.normpath(os.path.join(mount,relative))
     candidate=os.path.join(str(namespace_root),alias.lstrip('/'))
     try:
@@ -162,6 +179,7 @@ def proven_foreign_unreachable(pid,runs):
         if (host_root.st_dev,host_root.st_ino)==(process_root.st_dev,process_root.st_ino):return False
         namespaces=(os.readlink(proc/'ns/mnt'),os.readlink('/proc/self/ns/mnt'))
         if namespaces[0]==namespaces[1]:return False
+        host_mountinfo=Path('/proc/self/mountinfo').read_text()
         capline=next(line for line in (proc/'status').read_text().splitlines() if line.startswith('CapEff:'))
         capabilities=int(capline.split()[1],16)
         if capabilities:return False  # Any capability can alter the inspected namespace/root.
@@ -186,7 +204,7 @@ def proven_foreign_unreachable(pid,runs):
             root=re.sub(r'\\([0-7]{3})',lambda m:chr(int(m.group(1),8)),fields[3])
             mount=re.sub(r'\\([0-7]{3})',lambda m:chr(int(m.group(1),8)),fields[4])
             if under(root,str(runs)) or under(mount,str(runs)) or mount_exposes_runs(
-                    root,mount,str(runs),proc/'root'):return False
+                    root,mount,str(runs),proc/'root',host_mountinfo):return False
         try:names=os.listdir(proc/'fd')
         except OSError:return False
         for name in names:

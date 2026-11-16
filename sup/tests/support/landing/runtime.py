@@ -175,7 +175,7 @@ class RuntimeMethods:
         self.assertEqual(child.returncode,0,child.stdout+child.stderr)
         runtime=self.deployment/'runtime'
         self.assertIn('historical i1476 tracker evidence collector is not bundled',
-                      (runtime/'tracker.log').read_text())
+                      (runtime/'baloot-log.txt').read_text())
         self.assertTrue((runtime/'baloot-state/tracker').is_dir())
         self.assertTrue((runtime/'.tracker.lock').is_file())
         self.assertEqual(source.read_bytes(),source_before)

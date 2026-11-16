@@ -63,12 +63,12 @@ class Transactions(unittest.TestCase):
         request = f.bridge.ask('operator-reset', f.question)
         gh = shell.root/'bin/gh'
         before = ['autopilot', 'autopilot:escalated']
-        labels = json.dumps(dict(labels=[dict(name=v) for v in before]))
+        labels = json.dumps(dict(state='OPEN', labels=[dict(name=v) for v in before]))
         gh.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >> "'+str(shell.root/'calls')+'"\n'
                       'if [ "$2" = view ]; then echo \''+labels+'\'; else exit 1; fi\n')
         def unhold(pr, binding):
             result = shell.run_(str(pr), 'needs-fix', binding['grant'], str(binding['epoch']),
-                                binding['handled'], binding['escalation_sha256'], 'scope')
+                                binding['handled'], binding['escalation_sha256'], 'scope', '__SOURCE_GENERATION__')
             self.assertEqual(result.returncode, 1, result.stderr)
             raise tg.Refused('definite edit failure')
         with patch.object(f.bridge, 'unhold', side_effect=unhold): f.deliver(f.update(request))
@@ -94,11 +94,11 @@ class Transactions(unittest.TestCase):
         # The existing owner answer resumes normally; it does not get asked or recorded again.
         gh.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >> "'+str(shell.root/'calls')+'"\n'
                       'if [ "$2" = edit ]; then touch "'+str(shell.root/'edited')+'"; '
-                      'elif [ -e "'+str(shell.root/'edited')+'" ]; then echo \'{"labels":[{"name":"autopilot:needs-fix"}]}\'; '
+                      'elif [ -e "'+str(shell.root/'edited')+'" ]; then echo \'{"state":"OPEN","labels":[{"name":"autopilot:needs-fix"}]}\'; '
                       'else echo \''+labels+'\'; fi\n')
         def recovered_unhold(pr, binding):
             result = shell.run_(str(pr), 'needs-fix', binding['grant'], str(binding['epoch']),
-                                binding['handled'], binding['escalation_sha256'], 'scope')
+                                binding['handled'], binding['escalation_sha256'], 'scope', '__SOURCE_GENERATION__')
             self.assertEqual(result.returncode, 0, result.stderr)
         with patch.object(f.bridge, 'unhold', side_effect=recovered_unhold) as release:
             f.bridge.poll_once(); f.bridge.poll_once()
@@ -370,7 +370,7 @@ class Transactions(unittest.TestCase):
                         else: f.deliver(f.update(request))
                     self.assertTrue((f.state/'ESCALATE-1726').is_file())
                     f.bridge = f.make(); f.transport.updates = []
-                    labels = json.dumps(dict(labels=[dict(name='autopilot:needs-fix')]))
+                    labels = json.dumps(dict(state='OPEN', labels=[dict(name='autopilot:needs-fix')]))
                     with patch.object(f.bridge, 'command', return_value=labels) as view, patch.object(f.bridge, 'unhold') as release:
                         f.bridge.poll_once(); f.bridge.poll_once()
                     release.assert_not_called(); self.assertEqual(view.call_count, 1)
@@ -417,7 +417,7 @@ class Transactions(unittest.TestCase):
         with patch.object(f.bridge, 'unhold', side_effect=stale_result): f.deliver(f.update(request))
         self.assertEqual(lifecycle.release_record(f.state, 1726)['phase'], 'mutating')
         f.transport.updates = []
-        with patch.object(f.bridge, 'command', return_value='{"labels":[{"name":"autopilot:hold"}]}'), \
+        with patch.object(f.bridge, 'command', return_value='{"state":"OPEN","labels":[{"name":"autopilot:hold"}]}'), \
                 patch.object(f.bridge, 'unhold') as release:
             f.bridge.poll_once(); f.bridge.poll_once()
         release.assert_not_called()
@@ -466,16 +466,15 @@ class FinalGuard(unittest.TestCase):
         lifecycle.save_release(state, 7, row)
         gh = f.root/'bin/gh'
         gh.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >> "'+str(f.root/'calls')+'"\n'
-                      'if [ "$2" = view ]; then echo \'{"labels":[{"name":"autopilot:needs-fix"}]}\'; fi\n')
+                      'if [ "$2" = view ]; then echo \'{"state":"OPEN","labels":[{"name":"autopilot:needs-fix"}]}\'; fi\n')
         return f, state, row
 
     def run_bound(self, f, row):
-        return f.run_('7', 'needs-fix', row['grant'], '', row['handled'], row['escalation_sha256'], 'scope')
+        return f.run_('7', 'needs-fix', row['grant'], '', row['handled'], row['escalation_sha256'], 'scope', '__SOURCE_GENERATION__')
 
     def test_real_unhold_finishes_only_after_verified_labels(self):
         f, state, row = self.fixture(); result = self.run_bound(f, row)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(lifecycle.release_record(state, 7)['phase'], 'completed')
+        self.assertEqual(result.returncode, 0, result.stderr); self.assertEqual(lifecycle.release_record(state, 7)['phase'], 'completed')
         self.assertFalse((state/'ESCALATE-7').exists()); self.assertTrue((state/row['handled']).is_file())
 
     def test_real_unhold_refuses_replacement_during_sync(self):
@@ -496,7 +495,7 @@ class FinalGuard(unittest.TestCase):
         gh = f.root/'bin/gh'
         gh.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >> "'+str(f.root/'calls')+'"\n'
                       'if [ "$2" = view ]; then if [ -e "'+str(f.root/'posted')+'" ]; then exit 1; fi; '
-                      'echo \'{"labels":[{"name":"autopilot:hold"}]}\'; else touch "'+str(f.root/'posted')+'"; fi\n')
+                      'echo \'{"state":"OPEN","labels":[{"name":"autopilot:hold"}]}\'; else touch "'+str(f.root/'posted')+'"; fi\n')
         result = self.run_bound(f, row)
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertEqual(lifecycle.release_record(state, 7)['phase'], 'mutating')
@@ -509,7 +508,8 @@ class FinalGuard(unittest.TestCase):
         f, state, row = self.fixture()
         # Prepare the clean synthetic source and exact cached sync without release.
         self.assertEqual(f.run_('7', 'unknown').returncode, 2)
-        argv = ['bash', str(f.script), '7', 'needs-fix', row['grant'], '', row['handled'], row['escalation_sha256'], 'scope']
+        generation = json.loads((state/'sync-result.json').read_text())['code_generation']
+        argv = ['bash', str(f.script), '7', 'needs-fix', row['grant'], '', row['handled'], row['escalation_sha256'], 'scope', generation]
         env = dict(os.environ, PATH=str(f.root/'bin')+':'+os.environ['PATH'])
         processes = [subprocess.Popen(argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(2)]
         results = [process.communicate(timeout=15) for process in processes]

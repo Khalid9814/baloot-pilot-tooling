@@ -43,7 +43,10 @@ def exchange(path,method='GET',value=None,headers=None):
     for name,content in (headers or {}).items():argv.extend(['-H',f'{name}: {content}'])
     argv.append(f'repos/{REPO}/{path}')
     if value is not None:argv.extend(['--input','-'])
-    try:result=subprocess.run(argv,input=None if value is None else json.dumps(value),
+    # Pass stdin only with a body: closed transports (the merge probe broker)
+    # admit GET calls solely in the plain captured-output shape.
+    stdin={} if value is None else dict(input=json.dumps(value))
+    try:result=subprocess.run(argv,**stdin,
         capture_output=True,text=True,timeout=120,env=dict(os.environ,GH_NOCACHE='1'))
     except subprocess.TimeoutExpired as error:
         raise ValueError('GitHub API transport timed out') from error

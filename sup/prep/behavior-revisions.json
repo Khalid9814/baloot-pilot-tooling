@@ -2,8 +2,8 @@
   "version": 1,
   "base_certificate_sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3",
   "base_wiring_sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8",
-  "entry_sha256": "21fb0935d6e15dfc7e468b795bdde33b8de4a4469d2eef99103f4ebcc4cca30b",
-  "closure_sha256": "78e89419ea26c4629d98889cc1304f44df778d348ba9eeed04b2f446ed6bbe55",
+  "entry_sha256": "959cced8848eb5583c5f4075c405d99e6ceb9aafa0b140a83cc65718d8b9dd2b",
+  "closure_sha256": "78ca9556f2ccabdeff94755936c2b7e57031d77ad5a3d3940161deab7aaef888",
   "behavior_revisions": [
     {
       "path": "sup/prep/author-selfcheck.sh",
@@ -187,8 +187,8 @@
       ]
     }
   ],
-  "current_wiring_sha256": "e9fbd3e1550cbd1e37ff0c6aec28a6807a071a5fc6feac2520a982beca287e99",
-  "wiring_delta_sha256": "58a98cdb627292ee230000c9f673b64a72b8758d78758b8baed0d9e3eca46a6f",
+  "current_wiring_sha256": "e0b499bd1e9ab246a975202848eca27f3c471461ca227a24b6567bb219dd0f9d",
+  "wiring_delta_sha256": "553c94725d50ccb04b1c170d249b932e298862082089e90ffc1d9cc8c53652aa",
   "prior_entry_sha256": [
     "f5a626eb52147f7fd9931770fd57dcfb3ede0c3aaf7f8b0f391fddc080a83bc3",
     "7bb8bf2615f7bce7a162b10df70569d9da2f8e41f1d8e088b5e7b24cf07bb269",
@@ -210,11 +210,11 @@
   "wiring_delta_parts": [
     {
       "path": "sup/prep/behavior-wiring.diff",
-      "sha256": "ce990d629f66fa0544d77e5a559e772e01042df44b843a9f241aecb3cddd59ce"
+      "sha256": "11a14036f1c23d6bd8fe6dc7bab0adb485001cb2570c89b4e6c0c9a706cf4a12"
     },
     {
       "path": "sup/prep/behavior-wiring-02.diff",
-      "sha256": "23bc72f2d9950145a9f3fc47d2089c93ca5fdf60fef943b5a57d506eb72797e5"
+      "sha256": "9dcffba6478ea79adbec216e4febfd01e7337e064090f61f8f0111b14001311f"
     }
   ]
 }

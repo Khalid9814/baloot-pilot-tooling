@@ -92,6 +92,34 @@ class TaskClaimCapability(unittest.TestCase):
         self.assertEqual(marker['claim']['host'],'sknana')
         self.assertEqual(marker['claim']['pid'],os.getpid())
 
+    def test_unbound_worker_holder_carries_authenticated_canonical_packet(self):
+        from task_close.publishers import worker_projection_holder
+        worker=dict(self.task,host='sknana')
+        holder=worker_projection_holder(self.state,worker,None,None,1)
+        self.assertEqual(holder['packet'],self.packet)
+        self.assertEqual(hashlib.sha256(holder['packet'].encode()).hexdigest(),holder['packet_sha256'])
+
+    def test_bootstrap_claim_uses_only_exact_enclosing_creation_go_proof(self):
+        from task_close import publishers
+        import uuid
+        directory=self.state/'claimlock-7';directory.mkdir()
+        generation=uuid.uuid4().hex
+        boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+        import psutil
+        created=psutil.Process(os.getpid()).create_time()
+        (directory/'holder').write_text(f'khalidWorks {os.getpid()}\n')
+        (directory/'generation').write_text(generation+'\n')
+        (directory/'identity.json').write_text(json.dumps(dict(pid=os.getpid(),boot=boot,created=created)))
+        lease=dict(host='khalidWorks',pid=os.getpid(),generation=generation)
+        bound=lease_identity(self.state,7,lease)
+        proof=dict(publication_id='a'*32,claim=bound)
+        with patch.object(publishers,'enclosing_creation_claim',return_value=proof), \
+             patch('task_close.source_profiles.require_actor',side_effect=AssertionError('source descriptor must not be needed')):
+            with records.locked(self.state):
+                result=capability.issue_locked(self.state,7,lease)
+        self.assertEqual(result['claim'],bound)
+        self.assertEqual(json.loads(self.marker().read_bytes())['claim'],bound)
+
     def test_seed_slot_snapshot_is_created_once_from_canonical_task(self):
         from task_custody import seed_slot_projection
         slot=self.state/'task-lease-slot1.json'

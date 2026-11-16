@@ -106,8 +106,11 @@ def issue_locked(state, pr, lease):
         from .publishers import authenticated_worker_peer
         authenticated_worker_peer()
     else:
-        from .source_profiles import require_actor
-        require_actor(state,task,bound)
+        from .publishers import enclosing_creation_claim
+        proof=enclosing_creation_claim(state,task,pr)
+        if proof is None or proof.get('claim')!=bound:
+            from .source_profiles import require_actor
+            require_actor(state,task,bound)
     marker = dict(schema='task-claim-capability/v1', protocol=PROTOCOL, task=identity, claim=bound)
     path = records.member(state, f'claimlock-{pr}/' + MARKER)
     previous = records.load(path, 65536)
@@ -269,5 +272,5 @@ def release_locked(state,pr):
     if read(records.member(state,f'working-{pr}'),65536) is not None:
         raise ValueError('Task working projection requires exact owned cleanup before release')
     from . import publishers
-    if publishers.enclosing_creation_release(state,task,pr) is None:
+    if publishers.enclosing_creation_claim(state,task,pr) is None:
         publishers.drain(state,task,pr)

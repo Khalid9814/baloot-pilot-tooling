@@ -41,7 +41,7 @@ def worker_projection_holder(state,row,pr,claim,slot):
         return dict(holder,packet=row['packet'])
     if row.get('host')!='sknana' or claim is not None:
         raise ValueError('unbound worker Task context required')
-    return dict(records.context(row),packet_sha256=records.packet(row),claim=None,
+    return dict(records.context(row),packet=row['packet'],packet_sha256=records.packet(row),claim=None,
                 slot=slot,pr=row.get('pr'))
 
 
@@ -386,10 +386,12 @@ def enclosing_go(state,context,pr,claim):
     return value
 
 
-def enclosing_creation_release(state,row,pr):
-    """Prove a temporary claim release is inside its own successful create GO."""
+def enclosing_creation_claim(state,row,pr):
+    """Prove bootstrap claim issue/release belongs to its successful create GO."""
     from . import run_custody
-    from repair_lifecycle.creation_transport import created
+    from repair_lifecycle.creation_records import request as creation_request
+    from repair_lifecycle.creation_ready import receipt
+    from repair_lifecycle.creation_transport import verify
     from repair_lifecycle.records import lease_identity
     directory=records.member(state,'task-publications/'+row['generation'])
     if directory.is_symlink():raise ValueError('unsafe Task publisher custody')
@@ -425,6 +427,7 @@ def enclosing_creation_release(state,row,pr):
     if not ancestor:return None
     registered=run_custody.registered(state,custody)
     go=records.load(records.member(state,'.task-close/task-effect-go/'+effect['id']+'.json'))
+    actor={key:binding.get('actor',{}).get(key) for key in ('pid','boot','created')}
     if (registered.get('task_code')!=row['task_code'] or registered.get('generation')!=row['generation'] or
             registered.get('packet_sha256')!=records.packet(row) or registered.get('publisheridentity')!=publisher or
             registered.get('group')!=effect['group'] or not isinstance(go,dict) or
@@ -432,7 +435,8 @@ def enclosing_creation_release(state,row,pr):
             go.get('publication_id')!=effect['id'] or go.get('run_custody_id')!=custody.get('id') or
             go.get('kind')!='create' or go.get('task_code')!=row['task_code'] or
             go.get('generation')!=row['generation'] or go.get('packet_sha256')!=records.packet(row) or
-            go.get('publisheridentity')!=publisher or go.get('source_profile_sha256')!=effect['source_profile_sha256']):
+            go.get('publisheridentity')!=publisher or go.get('actoridentity')!=actor or
+            go.get('source_profile_sha256')!=effect['source_profile_sha256']):
         return None
     from .capability import _claim
     claim=_claim(state,pr)
@@ -440,7 +444,15 @@ def enclosing_creation_release(state,row,pr):
     bound=lease_identity(state,pr,claim)
     intent=records.load(records.member(state,
         'pr-creations/'+row['task_code']+'-'+row['generation']+'.json'))
-    if intent is None or created(intent)!=pr:return None
+    if (not isinstance(intent,dict) or intent.get('phase') not in ('verified','completed') or
+            intent.get('creation_receipt')!=receipt(intent) or verify(intent)!=pr):return None
+    request=creation_request(intent.get('request'))
+    task_actor={key:row.get('identity',{}).get(key) for key in ('pid','boot','created')}
+    request_actor={key:request.get(key) for key in ('pid','boot','created')}
+    if (request.get('task_code')!=row['task_code'] or request.get('task_generation')!=row['generation'] or
+            request.get('packet_sha256')!=records.packet(row) or request.get('host')!=row.get('host') or
+            request_actor!=task_actor or bound.get('host')!=request.get('host') or
+            bound.get('identity')!=request_actor or actor!=request_actor):return None
     return dict(publication_id=effect['id'],claim=bound,creation_receipt=intent.get('creation_receipt'))
 
 

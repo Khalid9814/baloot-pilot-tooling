@@ -120,6 +120,57 @@ class TaskClaimCapability(unittest.TestCase):
         self.assertEqual(result['claim'],bound)
         self.assertEqual(json.loads(self.marker().read_bytes())['claim'],bound)
 
+    def test_bootstrap_creation_uses_normalized_publisher_and_claim_identities(self):
+        from task_close import publishers
+        from repair_lifecycle.records import digest
+        import psutil
+        row=self.task;generation=row['generation'];packet_sha=records.packet(row)
+        directory=self.state/'task-publications'/generation;directory.mkdir(parents=True)
+        boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+        created=psutil.Process(os.getpid()).create_time();group=os.getpid()
+        publisher=dict(pid=os.getpid(),boot=boot,created=created,observed=123.0)
+        actor={key:row['identity'][key] for key in ('pid','boot','created')}
+        binding=dict(actor=actor,source_profile_digest=row['source_profile_ref']['digest'])
+        custody=dict(id='c'*64)
+        publication='a'*32
+        effect=dict(id=publication,task_code=row['task_code'],generation=generation,
+            packet_sha256=packet_sha,kind='create',pr=None,host='khalidWorks',identity=publisher,
+            group=group,phase='registered',producer_binding=binding,
+            producer_binding_sha256=digest(binding),source_profile_sha256=row['source_profile_ref']['digest'],
+            run_custody=custody)
+        records.save(directory/(publication+'.json'),effect)
+        claim=dict(host='khalidWorks',generation='d'*32,
+                   identity=dict(pid=os.getpid(),boot=boot,created=created))
+        request=dict(task_code=row['task_code'],task_generation=generation,packet_sha256=packet_sha,
+                     host='khalidWorks',**actor)
+        intent=dict(phase='completed',creation_receipt='e'*64,request={})
+        records.save(self.state/'pr-creations'/(row['task_code']+'-'+generation+'.json'),intent)
+        go=dict(schema='task-effect-go/v1',scope='local-only',publication_id=publication,
+            run_custody_id=custody['id'],kind='create',task_code=row['task_code'],generation=generation,
+            packet_sha256=packet_sha,publisheridentity={key:publisher[key] for key in ('pid','boot','created')},
+            actoridentity=actor,source_profile_sha256=row['source_profile_ref']['digest'])
+        records.save(self.state/'.task-close/task-effect-go'/(publication+'.json'),go)
+
+        class FakeProcess:
+            def __init__(self,pid): self.pid=pid
+            def create_time(self): return created
+            def parents(self):
+                return [type('Parent',(),{'pid':os.getpid(),'create_time':lambda _self:created})()]
+
+        with patch.object(publishers.psutil,'Process',side_effect=lambda pid=None:FakeProcess(pid)), \
+             patch.object(publishers.os,'getpgid',return_value=group), \
+             patch('task_close.run_custody.registered',return_value=dict(
+                 task_code=row['task_code'],generation=generation,packet_sha256=packet_sha,
+                 publisheridentity={key:publisher[key] for key in ('pid','boot','created')},group=group)), \
+             patch('task_close.capability._claim',return_value=claim), \
+             patch('repair_lifecycle.records.lease_identity',side_effect=AssertionError('normalized claim revalidated as raw lease')), \
+             patch('repair_lifecycle.creation_records.request',return_value=request), \
+             patch('repair_lifecycle.creation_ready.receipt',return_value=intent['creation_receipt']), \
+             patch('repair_lifecycle.creation_transport.verify',return_value=7):
+            proof=publishers.enclosing_creation_claim(self.state,row,7)
+        self.assertEqual(proof,dict(publication_id=publication,claim=claim,
+                                    creation_receipt=intent['creation_receipt']))
+
     def test_seed_slot_snapshot_is_created_once_from_canonical_task(self):
         from task_custody import seed_slot_projection
         slot=self.state/'task-lease-slot1.json'

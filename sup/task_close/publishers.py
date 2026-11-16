@@ -392,7 +392,6 @@ def enclosing_creation_claim(state,row,pr):
     from repair_lifecycle.creation_records import request as creation_request
     from repair_lifecycle.creation_ready import receipt
     from repair_lifecycle.creation_transport import verify
-    from repair_lifecycle.records import lease_identity
     directory=records.member(state,'task-publications/'+row['generation'])
     if directory.is_symlink():raise ValueError('unsafe Task publisher custody')
     candidate=[]
@@ -407,14 +406,16 @@ def enclosing_creation_claim(state,row,pr):
                 return None
             candidate.append(value)
     if len(candidate)!=1:return None
-    effect=candidate[0];publisher=effect.get('identity');binding=effect.get('producer_binding')
+    effect=candidate[0];publisher_record=effect.get('identity');binding=effect.get('producer_binding')
     custody=effect.get('run_custody')
-    if (not isinstance(publisher,dict) or not isinstance(binding,dict) or not isinstance(custody,dict) or
-            publisher.get('pid')!=effect.get('group') or
+    if (not isinstance(publisher_record,dict) or not isinstance(binding,dict) or not isinstance(custody,dict) or
+            publisher_record.get('pid')!=effect.get('group') or
             effect.get('source_profile_sha256')!=row.get('source_profile_ref',{}).get('digest') or
             effect.get('producer_binding_sha256')!=digest(binding) or
             binding.get('source_profile_digest')!=row.get('source_profile_ref',{}).get('digest')):
         return None
+    try:publisher=run_custody.identity(publisher_record)
+    except (KeyError,TypeError,ValueError):return None
     current=identity(publisher['pid'])
     if any(current.get(key)!=publisher.get(key) for key in ('pid','boot','created')):
         return None
@@ -441,7 +442,14 @@ def enclosing_creation_claim(state,row,pr):
     from .capability import _claim
     claim=_claim(state,pr)
     if claim is None:return None
-    bound=lease_identity(state,pr,claim)
+    if (not isinstance(claim,dict) or set(claim)!={'host','generation','identity'} or
+            claim.get('host') not in ('khalidWorks','sknana') or
+            not isinstance(claim.get('identity'),dict) or
+            set(claim['identity'])!={'pid','boot','created'}):return None
+    # _claim already verifies the central lease and returns its normalized
+    # identity. Re-validating it as a raw {host,pid,generation} lease rejects
+    # genuine claims because those fields intentionally no longer exist here.
+    bound=claim
     intent=records.load(records.member(state,
         'pr-creations/'+row['task_code']+'-'+row['generation']+'.json'))
     if (not isinstance(intent,dict) or intent.get('phase') not in ('verified','completed') or

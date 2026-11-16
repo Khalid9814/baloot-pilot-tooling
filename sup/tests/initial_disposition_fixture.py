@@ -52,9 +52,12 @@ bash(){
    if [ "$2" = check ]; then
      cp "$BALOOT_STATE/claimlock-7/generation" "$W/handoff-generation"
      cp "$BALOOT_STATE/claimlock-7/identity.json" "$W/handoff-identity.json"
-   elif [ "$2" = release ] && [ "$DISPOSITION_FAULT" = release ]; then
-     printf '%s\n' "$*" > "$W/release-uncertain"
-     return 23
+   elif [ "$2" = release ]; then
+     printf '%s\n' "$*" >> "$W/claim-release-calls"
+     if [ "$DISPOSITION_FAULT" = release ]; then
+       printf '%s\n' "$*" > "$W/release-uncertain"
+       return 23
+     fi
    fi
  fi
  command bash "$@"

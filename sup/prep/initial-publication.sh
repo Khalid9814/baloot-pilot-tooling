@@ -42,7 +42,7 @@ repair_creation_ready() { # A successful branch lookup cannot manufacture a fres
 }
 
 initial_pr_disposition() { # Own post-create disposition and any actual repair writers under one lease.
-  local pr=$1 gate=$2 rc=0 name i
+  local pr=$1 gate=$2 rc=0 release_blocked=0 name i
   [[ "$pr" =~ ^[1-9][0-9]*$ ]] || return 1
   # EXIT executes after function-local variables are unwound. Keep the actual
   # lease/accounting context visible to the existing EXIT cleanup; restore the
@@ -62,30 +62,34 @@ initial_pr_disposition() { # Own post-create disposition and any actual repair w
   # Creation releases its bootstrap lease. Reacquire the actual negotiated
   # process/generation here; a busy, stopped or foreign claim is not reusable.
   if claim_pr "$pr"; then
-    if ! claim_fence "$pr"; then rc=1
+    if ! claim_fence "$pr"; then rc=1; release_blocked=1
     elif [ "$gate" != 0 ]; then gate_failed "$pr" || rc=$?
     else mark_prepared "$pr" || rc=$?; fi
     # Metadata/review alone has no attempt. Complete under this exact lease.
-    repair_round_complete || rc=1
+    repair_round_complete || { rc=1; release_blocked=1; }
     # Initial publication recorded this local working projection before the
     # PR claim existed. Retire only that unclaimed exact Task-owner image
     # before release; cleanup failure keeps the claim for reconciliation.
     if [ "${BALOOT_HOST:-khalidWorks}" = khalidWorks ]; then
-      task_lease projection-working-cleanup "$pr" "$$" "" >/dev/null || rc=1
+      task_lease projection-working-cleanup "$pr" "$$" "" >/dev/null || { rc=1; release_blocked=1; }
     fi
     # This bounded handoff propagates uncertain release instead of masking it.
-    if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+    # A failed GitHub disposition still permits release after exact local
+    # completion and projection cleanup. Keep its error in rc, but don't strand
+    # a safe lease merely because the label/comment publication failed.
+    if [ "$release_blocked" = 0 ] && [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
       $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release '$pr' sknana '$$' '$CLAIM_GENERATION'" || rc=1
-    else
+    elif [ "$release_blocked" = 0 ]; then
       # The release census sees every process cwd. Keep its short-lived Bash
       # wrapper outside this admitted run; its command path is the independently
       # pinned Task code origin, and this Task controller remains GO-authenticated.
       local release_root run_root
       release_root=$(cd "$(task_code_root)" && pwd -P) || rc=1
       run_root=$(cd "$W" && pwd -P) || rc=1
-      if [ "$rc" = 0 ] && [[ "$release_root/" == "$run_root/"* ]]; then rc=1; fi
-      if [ "$rc" = 0 ]; then
+      if [ "$release_root/" == "$run_root/"* ]; then rc=1
+      elif [ -n "$release_root" ] && [ -n "$run_root" ]; then
         ( cd "$S" && bash "$release_root/sup/claim.sh" release "$pr" khalidWorks "$$" "$CLAIM_GENERATION" ) || rc=1
+      else rc=1
       fi
     fi
   else rc=$?; fi

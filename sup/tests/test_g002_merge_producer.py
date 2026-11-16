@@ -284,6 +284,25 @@ class MergeRecordDelivery(unittest.TestCase):
         self.assertEqual(len(attempts),2)
         self.assertTrue(all(json.loads(path.read_text())['phase']=='observed' for path in attempts))
 
+    def test_rate_limited_prior_generation_does_not_block_refreshed_record(self):
+        comments=[];posts=0
+        def api(path,method='GET',value=None,headers=None):
+            nonlocal posts
+            if method=='POST':
+                posts+=1
+                if posts==1:raise writer.APIError(429,'secondary rate limit')
+                return dict(self.comment,body=value['body'],id=90+posts,
+                            html_url=f'https://github.com/Khalid9814/baloot-platform/issues/7#issuecomment-{90+posts}')
+            if path.startswith('issues/7/comments'):return list(comments)
+            raise AssertionError(path)
+        with patch.object(writer,'api',side_effect=api),patch.object(writer.time,'sleep'),\
+             self.assertRaises(writer.APIError):
+            writer.publish(7,self.value,comments,self.provider)
+        self.value=dict(head=H,pr=7,status='refreshed')
+        with patch.object(writer,'api',side_effect=api),patch.object(writer.time,'sleep'):
+            writer.publish(7,self.value,comments,self.provider)
+        self.assertEqual(posts,2)
+
     def test_unresolved_prior_generation_holds_new_same_head_record(self):
         posts=0
         def api(path,method='GET',value=None,headers=None):

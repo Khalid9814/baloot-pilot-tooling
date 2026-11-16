@@ -168,7 +168,7 @@ def publish(pr,value,comments,p=None):
                     raise ValueError('prior merge-record POST remains uncertain; new generation held')
                 previous.update(phase='observed',comment_id=observed[0].get('id'),observed_at=time.time())
                 save(previous_path,previous)
-            elif previous.get('phase') not in ('observed','rejected'):
+            elif previous.get('phase') not in ('observed','rejected','deferred'):
                 raise ValueError('prior merge-record attempt phase malformed')
         attempt=json.loads(attempt_path.read_bytes()) if attempt_path.exists() else None
         expected=dict(pr=pr,head=head,body_sha256=raw_sha,deadline=0)

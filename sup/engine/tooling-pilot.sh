@@ -9,7 +9,7 @@
 #           (default 3072), PILOT_MAX_DIFF_LINES (default 800). Needs gh and
 #           codex logged in, git, python3, flock, timeout.
 # OUTPUTS   Labels on the issue (pilot:working -> pilot:prepared | pilot:failed),
-#           one draft PR from branch pilot/issue-<n>, a run directory under
+#           one draft PR from branch pilot/issue-<n>-<utc stamp>, a run directory under
 #           $PILOT_HOME/runs, one line per event in $PILOT_LOG_FILE.
 #           Exit 0 when idle or done; 1 on a failed task; 2 on bad setup.
 # LOCKS     $PILOT_STATE_DIR/slot.lock (one task at a time).
@@ -73,8 +73,10 @@ ISSUE=$(next_issue) || { log "issue query failed"; ISSUE=""; exit 0; }
 gh issue edit "$ISSUE" -R "$REPO" --remove-label "$L_READY" --add-label "$L_WORKING" >/dev/null || { log "claim #$ISSUE failed"; ISSUE=""; exit 0; }
 log "claimed issue #$ISSUE"
 
-RUN=$RUNS/issue-$ISSUE-$(date -u +%Y%m%dT%H%M%SZ)
-BRANCH=pilot/issue-$ISSUE
+STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+RUN=$RUNS/issue-$ISSUE-$STAMP
+# One branch per attempt: a retry never collides with an earlier pushed branch.
+BRANCH=pilot/issue-$ISSUE-$STAMP
 mkdir -p "$RUN" || fail "cannot create run directory"
 gh issue view "$ISSUE" -R "$REPO" --json title,body --jq '"# " + .title + "\n\n" + (.body // "")' > "$RUN/issue.md" || fail "cannot read issue"
 TITLE=$(head -1 "$RUN/issue.md" | sed 's/^# //')

@@ -2,6 +2,7 @@
 import json
 import os
 import copy
+import errno
 import shutil
 import socket
 from pathlib import Path
@@ -196,7 +197,14 @@ class LocalObjectCustody(unittest.TestCase):
                 if kind=='fifo':os.mkfifo(path)
                 elif kind=='link':path.symlink_to(self.source/'file')
                 else:path.write_text('/outside')
-                with self.assertRaises(ValueError):repository.prepare(self.source,self.private/kind,self.binding,time.time()+60)
+                if kind=='link':
+                    with self.assertRaises(OSError) as refused:
+                        repository.prepare(self.source,self.private/kind,self.binding,time.time()+60)
+                    self.assertEqual(refused.exception.errno,errno.ELOOP)
+                    self.assertTrue(path.is_symlink())
+                    self.assertFalse((self.private/kind/'.git/objects/sentinel').exists())
+                else:
+                    with self.assertRaises(ValueError):repository.prepare(self.source,self.private/kind,self.binding,time.time()+60)
                 self.assertTrue(path.exists() or path.is_symlink());path.unlink()
 
     def test_missing_bound_head_fails_before_any_remote_transport(self):

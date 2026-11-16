@@ -37,8 +37,8 @@ the label:
 
 ## Merge gate (all required, checked immediately before merging)
 
-- Two independent reviews on the exact head (owner, 2026-11-16): Codex and a
-  Claude Sonnet review, with no blocking finding open.
+- Two independent reviews on the exact head (owner, 2026-11-16): Codex and an
+  independent Claude reviewer, with no blocking finding open.
 - `pilot-qualification` succeeded on that same head.
 - PR is not draft, has no conflicts, base is current enough to merge cleanly.
 - Merge with the expected head SHA. One PR at a time; re-check the next PR after

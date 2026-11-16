@@ -17,7 +17,7 @@ corrections). Owner decisions are listed first; tracking issue: "Shared pilot en
    the PR merges. Blocking: P0, P1, or a P2 that is security-related or dangerous
    (fail-open in a gate, verifier, monitoring or authority path; hidden information;
    data loss; stale-action acceptance) or of uncertain impact.
-5. Two independent reviews on the same exact head: Codex and a Claude Sonnet review.
+5. Two independent reviews on the same exact head: Codex and an independent Claude reviewer.
 6. Baloot resumes on its current engine after repair12, audit13 and polish;
    generalisation runs on main in parallel without changing behaviour.
 
@@ -166,17 +166,15 @@ Installer plus profile; no engine code change expected.
   Owner decision 2: isolation is the engine default.
 - CI budget: local pre-qualification first, one hosted run per final head, one at
   a time; draft-first once Phase 3 lands.
-- P2 rule (owner decision 4), from the 2026-11-13 order: a
-  non-blocking P2 is recorded as a follow-up and the PR merges; blocking means P0,
-  P1, or a P2 that is security-related or dangerous (fail-open in a gate, verifier,
-  monitoring or authority path; hidden information; data loss; stale-action
-  acceptance) or of uncertain impact. The same order requires two reviews (Sonnet
-  and Codex) on the same head; owner decision 5 restores it. Also: the 2026-11-13 repair12 order says non-blocking P2 findings
-  are recorded as follow-ups and the PR merges; `SUPERVISION-CYCLE.md` currently
-  says every finding blocks; Aqar's reviewer rules defer P2 after 3 or more
-  rounds as non-blocking follow-ups. One rule is needed, and it depends on how a
-  "round" is counted (Aqar counts "fixing PR" lines; rounds without a code change
-  do not advance it usefully).
+- P2 rule (owner decision 4), from the 2026-11-13 order: a non-blocking P2 is
+  recorded as a follow-up and the PR merges; blocking means P0, P1, or a P2 that
+  is security-related or dangerous (fail-open in a gate, verifier, monitoring or
+  authority path; hidden information; data loss; stale-action acceptance) or of
+  uncertain impact. The same order requires two reviews (an independent Claude
+  reviewer and Codex) on the same head (owner decision 5). Aqar's reviewer rules
+  also defer P2 after 3 or more rounds; that depends on how a "round" is counted
+  (Aqar counts "fixing PR" lines, and rounds without a code change do not advance
+  it usefully), so the engine counts a round only when the head changes.
 - Each supervisor changes only its own scope; disagreements go to the owner.
 
 ## From plan to issues

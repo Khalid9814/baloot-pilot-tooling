@@ -1,0 +1,169 @@
+#!/bin/bash
+# PURPOSE   One pilot slot for a profile-selected repository (first user:
+#           baloot-pilot-tooling on Suknana). Picks one open issue labelled
+#           pilot:ready, lets Codex implement it in a fresh clone, runs a local
+#           static gate (no candidate code is executed on the host), and opens a
+#           DRAFT pull request that closes the issue.
+# INPUTS    PILOT_PROFILE (profiles/<name>.env via sup/engine/pilot-profile.sh),
+#           PILOT_CODEX_TIMEOUT (seconds, default 5400), PILOT_MIN_MEM_MB
+#           (default 3072), PILOT_MAX_DIFF_LINES (default 800). Needs gh and
+#           codex logged in, git, python3, flock, timeout.
+# OUTPUTS   Labels on the issue (pilot:working -> pilot:prepared | pilot:failed),
+#           one draft PR from branch pilot/issue-<n>-<utc stamp>, a run directory under
+#           $PILOT_HOME/runs, one line per event in $PILOT_LOG_FILE.
+#           Exit 0 when idle or done; 1 on a failed task; 2 on bad setup.
+# LOCKS     $PILOT_STATE_DIR/slot.lock (one task at a time).
+# INVARIANTS Never merges, never pushes to main, never edits labels other than
+#           its own pilot:* labels, never marks a PR ready. $PILOT_STATE_DIR/STOP
+#           pauses the slot. The engine is a pinned checkout updated only by
+#           the supervisor; the pilot never updates its own code.
+set -uo pipefail
+
+ENGINE=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd) || exit 2
+# shellcheck source=sup/engine/pilot-profile.sh
+. "$ENGINE/sup/engine/pilot-profile.sh" && pilot_profile_load || { echo "tooling-pilot: invalid profile" >&2; exit 2; }
+
+REPO=$PILOT_PRODUCT_REPO
+STATE=$PILOT_STATE_DIR
+LOG=$PILOT_LOG_FILE
+RUNS=$PILOT_HOME/runs
+CODEX_TIMEOUT=${PILOT_CODEX_TIMEOUT:-5400}
+MIN_MEM_MB=${PILOT_MIN_MEM_MB:-3072}
+MAX_DIFF=${PILOT_MAX_DIFF_LINES:-800}
+L_READY=pilot:ready L_WORKING=pilot:working L_PREPARED=pilot:prepared L_FAILED=pilot:failed
+
+mkdir -p "$STATE" "$RUNS" "$(dirname "$LOG")" || exit 2
+log() { printf '%s [tooling-pilot] %s\n' "$(date -u +%FT%TZ)" "$*" >> "$LOG"; }
+
+[ -e "$STATE/STOP" ] && { log "STOP present; idle"; exit 0; }
+exec 9> "$STATE/slot.lock"
+flock -n 9 || { log "slot busy; skip"; exit 0; }
+
+available_mb() { awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo; }
+mem=$(available_mb)
+if [ "${mem:-0}" -lt "$MIN_MEM_MB" ]; then log "low memory ${mem}MB < ${MIN_MEM_MB}MB; skip"; exit 0; fi
+
+ensure_labels() {
+  local name color
+  for name in "$L_READY" "$L_WORKING" "$L_PREPARED" "$L_FAILED"; do
+    case $name in *ready) color=0e8a16 ;; *working) color=fbca04 ;; *prepared) color=1d76db ;; *) color=d93f0b ;; esac
+    gh label create "$name" -R "$REPO" --color "$color" >/dev/null 2>&1 || true
+  done
+}
+
+# LESSONS D9: label search can be stale, so the returned labels are checked too.
+ELIGIBLE="[.labels[].name] as \$l | (\$l | index(\"$L_READY\")) and ([\"$L_WORKING\",\"$L_PREPARED\",\"$L_FAILED\"] | all(. as \$x | \$l | index(\$x) | not))"
+next_issue() {
+  gh issue list -R "$REPO" --state open --label "$L_READY" --limit 50 \
+    --json number,labels --jq "[.[] | select($ELIGIBLE) | .number] | sort | .[0] // empty"
+}
+still_ready() {
+  [ "$(gh issue view "$1" -R "$REPO" --json state,labels --jq "(.state == \"OPEN\") and ($ELIGIBLE)")" = true ]
+}
+
+ISSUE="" RUN="" FAIL_REASON=""
+finish_failed() {
+  [ -n "$ISSUE" ] || return 0
+  gh issue edit "$ISSUE" -R "$REPO" --remove-label "$L_WORKING" --add-label "$L_FAILED" >/dev/null 2>&1
+  gh issue comment "$ISSUE" -R "$REPO" --body "Pilot could not prepare this issue: ${FAIL_REASON:-unexpected stop}. Run directory on Suknana: \`$RUN\`. Remove \`$L_FAILED\` and add \`$L_READY\` to retry." >/dev/null 2>&1
+  log "issue #$ISSUE failed: ${FAIL_REASON:-unexpected stop}"
+}
+fail() { FAIL_REASON=$1; finish_failed; ISSUE=""; exit 1; }
+trap 'finish_failed' EXIT
+
+ensure_labels
+ISSUE=$(next_issue) || { log "issue query failed"; ISSUE=""; exit 0; }
+[ -n "$ISSUE" ] || { log "no $L_READY issue; idle"; ISSUE=""; exit 0; }
+
+still_ready "$ISSUE" || { log "issue #$ISSUE no longer ready (stale search); skip"; ISSUE=""; exit 0; }
+gh issue edit "$ISSUE" -R "$REPO" --remove-label "$L_READY" --add-label "$L_WORKING" >/dev/null || { log "claim #$ISSUE failed"; ISSUE=""; exit 0; }
+log "claimed issue #$ISSUE"
+
+STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+RUN=$RUNS/issue-$ISSUE-$STAMP
+# One branch per attempt: a retry never collides with an earlier pushed branch.
+BRANCH=pilot/issue-$ISSUE-$STAMP
+mkdir -p "$RUN" || fail "cannot create run directory"
+gh issue view "$ISSUE" -R "$REPO" --json title,body --jq '"# " + .title + "\n\n" + (.body // "")' > "$RUN/issue.md" || fail "cannot read issue"
+TITLE=$(head -1 "$RUN/issue.md" | sed 's/^# //')
+
+git clone -q --depth 200 "https://github.com/$REPO" "$RUN/repo" || fail "clone failed"
+cd "$RUN/repo" || fail "clone missing"
+git checkout -q -b "$BRANCH" || fail "branch failed"
+git config user.name "tooling-pilot"
+git config user.email "tooling-pilot@users.noreply.github.com"
+BASE=$(git rev-parse HEAD)
+
+cat > "$RUN/prompt.md" <<EOF
+You are the implementing agent of the tooling pilot for the repository $REPO.
+Your working tree is a fresh clone on branch $BRANCH. Implement the GitHub issue below.
+
+Rules (read AGENTS.md in the repository first; it is binding):
+- Make the smallest complete change that resolves the issue, with tests.
+- One kind of change only: extraction, tooling, or intentional behaviour change.
+- Keep the total diff under $MAX_DIFF changed lines. If the issue needs more, implement
+  the first independent part only and say so in your final message.
+- Never touch .github/, secrets, sup/tests/runtime-entry-inventory.json or any frozen
+  text-debt file listed in sup/checks/other-text-debt.json.
+- New Python/shell modules go in a sup/ subpackage, not directly in sup/ or the root.
+- Do not commit, push, or open pull requests; leave the changes in the working tree.
+- Finish with a short plain summary of what you changed and how you tested it.
+
+$(cat "$RUN/issue.md")
+EOF
+
+log "codex start #$ISSUE in $RUN"
+timeout "$CODEX_TIMEOUT" codex exec -s workspace-write -C "$RUN/repo" -o "$RUN/summary.md" - < "$RUN/prompt.md" > "$RUN/codex.log" 2>&1
+rc=$?
+[ "$rc" -eq 0 ] || fail "codex exited $rc"
+
+# Local gate. Hosted pilot-qualification stays the merge gate.
+git add -A
+git diff --cached --quiet && fail "no changes produced"
+CHANGED=$(git diff --cached --name-only)
+if printf '%s\n' "$CHANGED" | grep -qE '^\.github/|^sup/tests/runtime-entry-inventory\.json$'; then fail "touched a protected path"; fi
+LINES=$(git diff --cached --numstat | awk '{a+=$1; d+=$2} END {print a+d+0}')
+[ "$LINES" -le "$MAX_DIFF" ] || fail "diff has $LINES changed lines (limit $MAX_DIFF)"
+git diff --cached --check > "$RUN/gate-check.txt" 2>&1 || fail "whitespace errors (git diff --check)"
+GATE=$RUN/gate.txt; : > "$GATE"
+while IFS= read -r file; do
+  [ -f "$file" ] || continue
+  case $file in
+    *.sh) bash -n "$file" >> "$GATE" 2>&1 || fail "bash syntax: $file" ;;
+    *.py) python3 -I -B -m py_compile "$file" >> "$GATE" 2>&1 || fail "python syntax: $file" ;;
+    *.json) python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$file" >> "$GATE" 2>&1 || fail "invalid json: $file" ;;
+  esac
+done <<< "$CHANGED"
+find . -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
+git add -A
+git commit -q -m "pilot: $TITLE (#$ISSUE)" || fail "commit failed"
+# Never execute candidate code on the host: the size guard runs from the
+# trusted engine checkout (its own directory supplies imports; -E -s ignore
+# environment and user-site paths) and only reads the candidate tree.
+python3 -B -E -s "$ENGINE/sup/checks/size_guard.py" --root . --git-root . --base "$BASE" --report "$RUN/size.json" >> "$GATE" 2>&1 || fail "size guard"
+# Candidate tests are not run here: they would execute agent-written code with
+# the pilot user's HOME and credentials. Hosted pilot-qualification runs them
+# inside the isolation wrapper before any merge.
+find . -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
+
+git push -q -u origin "$BRANCH" || fail "push failed"
+{
+  echo "Closes #$ISSUE"
+  echo
+  echo "Prepared by the tooling pilot on Suknana. Draft until the supervisor reviews it."
+  echo
+  echo "## Agent summary"
+  head -c 6000 "$RUN/summary.md" 2>/dev/null || echo "(no summary)"
+  echo
+  echo "## Local gate"
+  echo "- changed lines: $LINES (limit $MAX_DIFF)"
+  echo "- syntax, git diff --check, size guard: pass"
+  echo "- unit tests: not run on the host (agent code); hosted qualification runs them isolated"
+  echo "- hosted pilot-qualification: not run (supervisor starts it)"
+} > "$RUN/pr-body.md"
+PR_URL=$(gh pr create -R "$REPO" --draft --base main --head "$BRANCH" --title "pilot: $TITLE (#$ISSUE)" --body-file "$RUN/pr-body.md") || fail "pull request creation failed"
+gh issue edit "$ISSUE" -R "$REPO" --remove-label "$L_WORKING" --add-label "$L_PREPARED" >/dev/null 2>&1
+gh issue comment "$ISSUE" -R "$REPO" --body "Pilot prepared $PR_URL (draft)." >/dev/null 2>&1
+log "issue #$ISSUE prepared: $PR_URL"
+ISSUE=""
+exit 0

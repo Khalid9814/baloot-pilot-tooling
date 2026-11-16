@@ -1,0 +1,89 @@
+"""Project profile loader: defaults, validation and shell export."""
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'sup' / 'engine'))
+import pilot_profile  # noqa: E402
+
+LEGACY = {
+    'PILOT_PROFILE_NAME': 'baloot-platform',
+    'PILOT_PRODUCT_REPO': 'Khalid9814/baloot-platform',
+    'PILOT_PRODUCT_DIR': '/home/khalid/work/baloot-platform',
+    'PILOT_HOME': '/home/khalid/work/baloot-autopilot3',
+    'PILOT_STATE_DIR': '/home/khalid/work/baloot-autopilot3/baloot-state',
+    'PILOT_LOG_FILE': '/home/khalid/work/baloot-autopilot3/baloot-log.txt',
+}
+
+
+class ProfileTest(unittest.TestCase):
+    def setUp(self):
+        self.env = dict(os.environ)
+        self.env.pop('PILOT_PROFILE', None)
+        self.env.pop('PILOT_PROFILE_DIR', None)
+
+    def load(self, name=None, directory=None):
+        saved = dict(os.environ)
+        try:
+            os.environ.clear()
+            os.environ.update(self.env)
+            if directory:
+                os.environ['PILOT_PROFILE_DIR'] = str(directory)
+            return pilot_profile.load(name)
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+
+    def test_default_reproduces_legacy_constants(self):
+        self.assertEqual(self.load(), LEGACY)
+
+    def test_tooling_profile_targets_this_repository(self):
+        values = self.load('baloot-pilot-tooling')
+        self.assertEqual(values['PILOT_PRODUCT_REPO'], 'Khalid9814/baloot-pilot-tooling')
+        self.assertNotEqual(values['PILOT_HOME'], LEGACY['PILOT_HOME'])
+        self.assertNotEqual(values['PILOT_STATE_DIR'], LEGACY['PILOT_STATE_DIR'])
+
+    def write(self, directory, name, body):
+        (Path(directory) / (name + '.env')).write_text(body, encoding='utf-8')
+
+    def test_refusals(self):
+        good = ''.join(f'{k}={v}\n' for k, v in LEGACY.items()).replace('baloot-platform\n', 'x\n', 1)
+        cases = {
+            'expansion': good + 'PILOT_EXTRA=$HOME\n',
+            'command': good + 'PILOT_EXTRA=`id`\n',
+            'duplicate': good + 'PILOT_HOME=/tmp\n',
+            'relative': good.replace('PILOT_HOME=/home', 'PILOT_HOME=home'),
+            'missing': good.replace('PILOT_LOG_FILE', '#'),
+            'badrepo': good.replace('Khalid9814/baloot-platform', 'baloot'),
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            for label, body in cases.items():
+                self.write(directory, 'x', body)
+                with self.subTest(label), self.assertRaises(pilot_profile.ProfileError):
+                    self.load('x', directory)
+            self.write(directory, 'x', good)
+            self.assertEqual(self.load('x', directory)['PILOT_PROFILE_NAME'], 'x')
+            self.write(directory, 'y', good)
+            with self.assertRaises(pilot_profile.ProfileError):
+                self.load('y', directory)
+        for name in ('../x', 'X', ''):
+            if name:
+                with self.subTest(name), self.assertRaises(pilot_profile.ProfileError):
+                    self.load(name)
+
+    def test_shell_export(self):
+        script = f'. {ROOT}/sup/engine/pilot-profile.sh && pilot_profile_load && echo "$PILOT_PRODUCT_REPO|$PILOT_HOME"'
+        env = dict(self.env, PILOT_PROFILE='baloot-pilot-tooling')
+        out = subprocess.run(['bash', '-c', script], env=env, capture_output=True, text=True, check=True)
+        self.assertEqual(out.stdout.strip(), 'Khalid9814/baloot-pilot-tooling|/home/khalid/work/tooling-pilot')
+        bad = subprocess.run(['bash', '-c', f'. {ROOT}/sup/engine/pilot-profile.sh && pilot_profile_load'],
+                             env=dict(self.env, PILOT_PROFILE='missing'), capture_output=True, text=True)
+        self.assertEqual(bad.returncode, 2)
+
+
+if __name__ == '__main__':
+    unittest.main()

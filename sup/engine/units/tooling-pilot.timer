@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the tooling pilot slot every 20 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=20min
+Persistent=false
+
+[Install]
+WantedBy=timers.target

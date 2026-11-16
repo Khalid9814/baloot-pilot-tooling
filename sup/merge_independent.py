@@ -70,10 +70,10 @@ def identity(pr,provider,plan=None):
     return hits.pop()
 
 
-def completion_enforced(state):
+def completion_enforced(state,repo=None,pr=None):
     root=Path(state);root.mkdir(parents=True,exist_ok=True)
     from health_parts.merge_mode import effective_enforcement_mode
-    policy=effective_enforcement_mode(root)
+    policy=effective_enforcement_mode(root,repo=repo,pr=pr)
     if policy['refused']:raise ValueError(policy['reason'])
     if policy['required']:
         # Persist activation before successful independent enforcement, as before.
@@ -86,7 +86,7 @@ def completion_enforced(state):
 def merge(repo,state,n,require_completion=False):
     # Default completion enforcement is independent of plan installation.
     candidate(repo,state,n)
-    if not require_completion and not completion_enforced(state):return
+    if not require_completion and not completion_enforced(state,repo,n):return
     from plan_evidence import Provider
     from plan_completion import Completion
     plan=dict(slices=[],execution_policy={},ext_sources={})

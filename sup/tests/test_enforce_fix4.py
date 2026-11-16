@@ -200,9 +200,10 @@ class Boundaries(unittest.TestCase):
     def test_default_enforce_emergency_staged_crit_and_invalid_marker(self):
         with tempfile.TemporaryDirectory() as d:
             state=Path(d);marker=state/'enforce-merge-record'
-            self.assertFalse(completion_enforced(state))
+            with self.assertRaisesRegex(ValueError,'declaration'):completion_enforced(state)
             self.assertEqual(plan_alerts(state,state/'missing')['enforcement-merge-record'][0],'CRIT')
-            marker.write_text('staged\n');self.assertFalse(completion_enforced(state))
+            marker.write_text('staged\n')
+            with self.assertRaisesRegex(ValueError,'declaration'):completion_enforced(state)
             self.assertEqual(plan_alerts(state,state/'missing')['enforcement-merge-record'][0],'CRIT')
             marker.write_text('bad\n')
             with self.assertRaises(ValueError):completion_enforced(state)

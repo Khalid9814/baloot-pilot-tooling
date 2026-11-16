@@ -328,14 +328,15 @@ class RuntimeFix2(unittest.TestCase):
     def test_default_staged_and_explicit_enforce_requires_record(self):
         (self.state/'enforce-merge-record').unlink()
         self.pr['body']='(S)';(self.root/'data.json').write_text(json.dumps(self.data))
-        p=self.gate_then_fake_put();self.assertEqual(p.returncode,0,p.stderr)
+        p=self.gate_then_fake_put();self.assertNotEqual(p.returncode,0,p.stderr)
+        self.assertIn('declaration',p.stderr);self.assertFalse((self.root/'put').exists())
         self.assertEqual(plan_alerts(self.state,self.root/'missing')['enforcement-merge-record'][0],'CRIT')
-        (self.root/'put').unlink()
+        (self.root/'put').unlink(missing_ok=True)
         (self.state/'enforce-merge-record').write_text('enforce\n')
         p=self.gate_then_fake_put();self.assertNotEqual(p.returncode,0);self.assertFalse((self.root/'put').exists())
         (self.state/'enforce-merge-record').write_text('staged\n')
-        p=self.gate_then_fake_put();self.assertEqual(p.returncode,0,p.stderr)
-        self.assertIn('UNENFORCED_MERGE_RECORD',p.stderr)
+        p=self.gate_then_fake_put();self.assertNotEqual(p.returncode,0,p.stderr)
+        self.assertIn('downgrade',p.stderr);self.assertFalse((self.root/'put').exists())
         self.assertEqual(plan_alerts(self.state,self.root/'missing')['enforcement-merge-record'][0],'CRIT')
 
     def test_staged_completion_keeps_candidate_and_lost_plan_gates(self):

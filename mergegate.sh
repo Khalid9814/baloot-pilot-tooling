@@ -249,11 +249,11 @@ merge_gate() { # pr branch
   # the final all-checks wait. A body edit starts edited-triggered workflows.
   if ! python3 "$D/sup/merge_record.py" --produce --state "$S" --repo "$W/repo" --pr "$pr" --head "$GATE_SHA"; then
     # Only an explicit emergency staged switch may bypass publication failure.
-    if [ ! -e "$S/enforcement-plan-installed" ] && python3 - "$D/sup" "$S" <<'PYMODE'
+    if [ ! -e "$S/enforcement-plan-installed" ] && python3 - "$D/sup" "$S" "$W/repo" "$pr" <<'PYMODE'
 import sys
 sys.path.insert(0,sys.argv[1])
 from merge_independent import completion_enforced
-sys.exit(0 if not completion_enforced(sys.argv[2]) else 1)
+sys.exit(0 if not completion_enforced(sys.argv[2],sys.argv[3],int(sys.argv[4])) else 1)
 PYMODE
     then log "CRIT UNENFORCED_MERGE_RECORD: emergency bypass for PR #$pr"
     else log "PR #$pr merge record publication failed; merge held"; return 1; fi

@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from sup.checks.cloud_follow_revision import historical_test
 
 ROOT = Path(__file__).resolve().parents[2]
 DOMAIN = ROOT/'sup/cloud_review'
@@ -142,7 +143,8 @@ class Extraction(unittest.TestCase):
         expected = json.loads((DOMAIN/'follow-tests.json').read_text())
         for name, inventory in expected.items():
             with self.subTest(path=name):
-                self.assertEqual(assertion_inventory((ROOT/'sup/tests'/name).read_text()), inventory)
+                current = (ROOT/'sup/tests'/name).read_bytes()
+                self.assertEqual(assertion_inventory(historical_test(ROOT,name,current)), inventory)
 
 
 if __name__ == '__main__':

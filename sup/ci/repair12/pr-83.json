@@ -1,0 +1,111 @@
+{
+  "schema": "pilot-repair12-delivery-v1",
+  "repository": "Khalid9814/baloot-pilot-tooling",
+  "issue": 7,
+  "pr": 83,
+  "source_coverage": [
+    "A2-05",
+    "A2-06",
+    "A2-07",
+    "A6-06"
+  ],
+  "coverage_status": "Complete source acceptance:4/4Issue7; no production adoption/deployment/audit13 claim",
+  "head": "b3cbab5afca52b9e14cb41648c48ccc4a28b0ea3",
+  "merge": "48e4668f0ec050e7b74b0b8dcb78fc402174bb13",
+  "ci": {
+    "run": 43775255165,
+    "attempt": 1,
+    "job": 132999989991,
+    "status": "completed",
+    "conclusion": "success",
+    "all_steps_succeeded": true
+  },
+  "artifact": {
+    "id": 14186839477,
+    "digest": "sha256:c9a7f8533510df18f142ff782dd2cfb9da00807bb574bbe017aa7e50abe0b40d",
+    "bytes": 10762417,
+    "downloaded_zip_digest_verified": true
+  },
+  "identity": {
+    "candidate_sha": "b3cbab5afca52b9e14cb41648c48ccc4a28b0ea3",
+    "checkout_sha": "b3cbab5afca52b9e14cb41648c48ccc4a28b0ea3",
+    "trusted_base": "99ed7caf5c970a54c2dd536e78ef5828c1037b05",
+    "event": "pull_request",
+    "event_sha": "766cec731eb382e5daabfcb646faf74b539260ea",
+    "run_id": "43775255165",
+    "run_attempt": "1"
+  },
+  "results": {
+    "tests": {
+      "count": 3741,
+      "seconds": 1875.353,
+      "baseline_identities_retained": 3525,
+      "new_methods_exactly_once_ok": 216,
+      "new_skips": 0
+    },
+    "selftest": {
+      "passed": 20,
+      "failed": 0
+    },
+    "e2e": {
+      "candidate": "/home/runner/work/_temp/pilot-qualification/generation/baloot-autopilot3",
+      "seconds": 69.26338508100002,
+      "seams": 26,
+      "statuses": [
+        "PASS"
+      ],
+      "handoff_hashes_verified": 85
+    },
+    "provisioning_completed": true
+  },
+  "codex": {
+    "commit_sha": "b3cbab5afca52b9e14cb41648c48ccc4a28b0ea3",
+    "has_any_findings": false,
+    "has_unresolved_findings": false,
+    "status": "completed",
+    "summary_id": 6897443371
+  },
+  "review_receipts_sha256": {
+    "manual": "15d7a773258458656bc54dafa44937710678522618f888b368098219229529b4",
+    "ready": "a038fc3a741dd7287665d4138b7e59797bd568f09d613a41fe212aa4c2abfebf"
+  },
+  "resolved_thread_ids": [
+    "PRRT_kwDOVtjklM63rXZ0",
+    "PRRT_kwDOVtjklM63r1u3",
+    "PRRT_kwDOVtjklM63s8NC",
+    "PRRT_kwDOVtjklM63tRL6"
+  ],
+  "unresolved_thread_ids": [],
+  "integration": {
+    "candidate_sha": "b3cbab5afca52b9e14cb41648c48ccc4a28b0ea3",
+    "ci_trusted_base": "99ed7caf5c970a54c2dd536e78ef5828c1037b05",
+    "premerge_main": "99ed7caf5c970a54c2dd536e78ef5828c1037b05",
+    "trees": {
+      "trusted_base": "7472f4760c60ae584f926b0e05482e1a41bbe261",
+      "main": "7472f4760c60ae584f926b0e05482e1a41bbe261",
+      "candidate": "f5751bfcd5c7ab11a0e1dd460d6ef73a4d42c14c"
+    },
+    "merge_result_tree": "f5751bfcd5c7ab11a0e1dd460d6ef73a4d42c14c",
+    "base_is_ancestor": true,
+    "merge_conflicts": false,
+    "merge_sha": "48e4668f0ec050e7b74b0b8dcb78fc402174bb13",
+    "actual_merge_tree_verified": true
+  },
+  "sources": {
+    "pr": "https://github.com/Khalid9814/baloot-pilot-tooling/pull/83",
+    "run": "https://github.com/Khalid9814/baloot-pilot-tooling/actions/runs/43775255165",
+    "review_summary": "https://github.com/Khalid9814/baloot-pilot-tooling/pull/83#issuecomment-6897443371",
+    "gate_comment": "https://github.com/Khalid9814/baloot-pilot-tooling/pull/83#issuecomment-6903689096"
+  },
+  "receipt_sha256": {
+    "qualification": "4a167c19b7468a98f16ebfe477cc59dfdf4b25cfddd1fb6aeba1268b6fa67b5f",
+    "integration": "8c7b7472d634329558d78d931d70248e506059a0d930b017ffe33d1ec8f28956",
+    "premerge_gate": "43bf30e725df32539e42baa39a99ae24c60d88e2faa6354ff87ef271fe934b83",
+    "data_verification": "7980ead24c739d523468e594e06c48d490f120e10984bd65cce3cf3bc62ceda4"
+  },
+  "limits": [
+    "GitHub-hosted qualification of the exact final PR head, with actual integration tree/parents verified. No live operations, production adoption/sync/deployment or audit13 claim.",
+    "Owner manual gates; main observed unprotected/no rulesets.",
+    "Superseded/failed heads remain historical; no qualification transfers to different source."
+  ]
+}

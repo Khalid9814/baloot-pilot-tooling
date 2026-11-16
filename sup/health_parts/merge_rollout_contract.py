@@ -1,7 +1,7 @@
-"""Dormant A5-15 proposal/Owner-assent contract, never a runtime permission.
+"""A5-15 proposal/Owner-assent contract, never sufficient runtime permission.
 
-No gate consumes this module yet. A verified assent is not a probe result,
-activation receipt, or proof that a caller-supplied context was observed live.
+The runtime supplies current code-owned observations and separately verifies
+executable proof. An assent alone is not a probe result or activation receipt.
 """
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -107,7 +107,7 @@ class OwnerAssent:
 def verify_owner_assent(raw, receipt, owner, *, purpose, current_binding, now):
     """Revalidate real Owner authority every time; no cached/boolean authority.
 
-    Future wiring must supply current_binding from trusted code-owned readers,
+    Runtime wiring must supply current_binding from trusted code-owned readers,
     and independently verify executable proof before activating. A caller dict
     cannot establish that its host/head/generation were actually measured.
     """

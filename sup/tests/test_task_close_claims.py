@@ -18,13 +18,15 @@ from unittest.mock import patch
 
 SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
-from task_custody import reserve
+from task_custody import reserve_task as reserve
 from task_close import claims, publishers, records
+from sup.tests import task_source_controller
 from repair_lifecycle.records import digest
 
 
 class TaskCloseClaims(unittest.TestCase):
     def setUp(self):
+        self.source_fd=task_source_controller.hold(self)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)

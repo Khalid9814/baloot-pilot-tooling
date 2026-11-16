@@ -5,6 +5,7 @@ serializers, but does not qualify Completion/Owner gates or manufacture PASS.
 Missing source plans deliberately keep Completion false throughout these tests.
 """
 import copy
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,7 @@ sys.path.insert(0,str(TREE/'sup'))
 from task_close import engine,identity,records
 from plan_next_parts import pr_binding
 import task_custody
+from sup.tests import task_source_controller
 
 REPO='Khalid9814/baloot-platform'
 
@@ -48,7 +50,17 @@ def gh_main():
 
 class EngineFixture:
     def __init__(self,*,unbound=False):
+        self.cleanups=ExitStack()
+        try:self.initialize(unbound=unbound)
+        except BaseException:
+            self.cleanups.close();raise
+
+    def addCleanup(self,callback,*args):self.cleanups.callback(callback,*args)
+
+    def initialize(self,*,unbound):
+        self.source_fd=task_source_controller.hold(self)
         self.temp=tempfile.TemporaryDirectory();self.root=Path(self.temp.name)
+        self.addCleanup(self.temp.cleanup)
         self.state=self.root/'baloot-state';self.state.mkdir()
         self.repo=self.root/'repo';self.repo.mkdir()
         self.bin=self.root/'bin';self.bin.mkdir()
@@ -60,6 +72,7 @@ class EngineFixture:
             E2E_GITHUB_DB=str(self.db_path),E2E_GH_TRANSCRIPT=str(self.root/'gh.jsonl'),
             GIT_CONFIG_NOSYSTEM='1',GIT_CONFIG_GLOBAL='/dev/null',PYTHONDONTWRITEBYTECODE='1')
         self.environment=patch.dict(os.environ,self.env);self.environment.start()
+        self.addCleanup(self.environment.stop)
         shim=self.bin/'gh'
         shim.write_text('#!'+sys.executable+'\nimport sys\nsys.path[:0]='+
             repr([str(TREE),str(TREE/'sup')])+'\n'+
@@ -85,8 +98,11 @@ class EngineFixture:
         self.lease=task_custody.reserve_task(self.state,self.packet,'khalidWorks',os.getpid())
         fields=dict(branch='codex/s1',run=str(self.run),phase='branching' if unbound else 'bound')
         if not unbound:fields['pr']=7
-        self.lease=task_custody.update(self.state,'S1',self.lease['generation'],**fields)
-        self.put('task-leases/S1.md',self.packet,text=True)
+        self.lease=task_custody.update(self.state,'S1',self.lease['generation'],holder=records.context(self.lease),**fields)
+        # reserve_task owns this exact inode/stamp. Rewriting identical bytes
+        # here would invalidate its real captured mtime/ctime preimage.
+        if (self.state/'task-leases/S1.md').read_bytes()!=self.packet.encode():
+            raise ValueError('actual reserve did not publish the expected fixture packet')
         self.admitted=pr_binding.admission(dict(slice_id='S1',packet_hash=records.packet(self.lease),agreement=None),self.packet.encode())
         pr_binding.atomic(pr_binding.receipt_path(self.state,'S1'),pr_binding.encode(self.admitted))
         self.pr=dict(number=7,html_url='https://github.com/'+REPO+'/pull/7',state='open',
@@ -101,7 +117,7 @@ class EngineFixture:
             self.bind('S1',7,self.packet,self.head,'codex/s1');self.terminal()
 
     def cleanup(self):
-        self.environment.stop();self.temp.cleanup()
+        self.cleanups.close()
 
     def git(self,*args):
         return subprocess.run(['/usr/bin/git',*args],capture_output=True,text=True,check=True,
@@ -154,7 +170,7 @@ class EngineFixture:
     def second(self):
         packet='TASK_CODE: S2\nEXPECTED_FILES: ["docs/other.md"]\nMEASURED_BASE: '+self.base+'\n'
         lease=task_custody.reserve_task(self.state,packet,'khalidWorks',os.getpid())
-        task_custody.update(self.state,'S2',lease['generation'],branch='codex/s2',pr=8,phase='bound')
+        task_custody.update(self.state,'S2',lease['generation'],holder=records.context(lease),branch='codex/s2',pr=8,phase='bound')
         admitted=pr_binding.admission(dict(slice_id='S2',packet_hash=records.packet(lease),agreement=None),packet.encode())
         pr_binding.atomic(pr_binding.receipt_path(self.state,'S2'),pr_binding.encode(admitted))
         data=self.db();pr=copy.deepcopy(data['pr'])

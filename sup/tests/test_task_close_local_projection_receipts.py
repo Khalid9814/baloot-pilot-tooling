@@ -19,10 +19,12 @@ from task_custody import reserve_task
 from task_close import records, projections, custody, local_projections as working
 from task_close import local_projection_receipts as local
 from repair_lifecycle.records import digest
+from sup.tests import task_source_controller
 
 
 class LocalProjectionTests(unittest.TestCase):
     def setUp(self):
+        self.source_fd=task_source_controller.hold(self)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.state = Path(self.temp.name) / 'state'

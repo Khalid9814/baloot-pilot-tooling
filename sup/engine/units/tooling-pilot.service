@@ -1,0 +1,13 @@
+[Unit]
+Description=Tooling pilot slot (baloot-pilot-tooling profile)
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=PILOT_PROFILE=baloot-pilot-tooling
+Environment=PATH=/home/khalid/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
+WorkingDirectory=/home/khalid/work/tooling-pilot
+ExecStart=/bin/bash /home/khalid/work/tooling-pilot/engine/sup/engine/tooling-pilot.sh
+TimeoutStartSec=2h
+Nice=10
+MemoryHigh=6G

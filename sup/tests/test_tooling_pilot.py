@@ -71,11 +71,11 @@ class ToolingPilot(unittest.TestCase):
         self.assertFalse(any(c.startswith('codex') for c in calls))
         self.assertIn('no longer ready', self.log.read_text())
 
-    def test_only_luna_models_are_accepted(self):
+    def test_only_owner_approved_models_are_accepted(self):
         result = self.run_slot(PILOT_CODEX_MODEL='gpt-6.1-sol', TEST_ISSUE='7')
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertEqual(self.calls_made(), [])
-        self.assertIn('only Luna models are allowed', self.log.read_text())
+        self.assertIn('only the owner-approved model family is allowed', self.log.read_text())
 
     def test_low_memory_skips(self):
         result = self.run_slot(PILOT_MIN_MEM_MB='99999999')

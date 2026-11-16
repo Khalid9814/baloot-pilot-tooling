@@ -26,6 +26,7 @@ class ToolingPilot(unittest.TestCase):
             stub = bins / name
             stub.write_text('#!/bin/bash\necho "%s $*" >> "$TEST_CALLS"\n'
                             'case "$*" in "issue list"*) printf "%%s" "$TEST_ISSUE" ;; '
+                            '"issue view"*) printf "%%s" "${TEST_STILL_READY:-true}" ;; '
                             '"issue edit"*) exit "${TEST_EDIT_RC:-0}" ;; esac\n' % name)
             stub.chmod(0o755)
         self.env = dict(os.environ, PATH=f'{bins}:{os.environ["PATH"]}', PILOT_PROFILE='testp',
@@ -61,6 +62,14 @@ class ToolingPilot(unittest.TestCase):
         self.assertFalse(any('issue edit' in c and '--add-label pilot:failed' in c for c in calls))
         self.assertFalse(any('issue comment' in c for c in calls))
         self.assertIn('claim #7 failed', self.log.read_text())
+
+    def test_stale_search_result_is_not_claimed(self):
+        result = self.run_slot(TEST_ISSUE='7', TEST_STILL_READY='false')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.calls_made()
+        self.assertFalse(any('issue edit' in c for c in calls))
+        self.assertFalse(any(c.startswith('codex') for c in calls))
+        self.assertIn('no longer ready', self.log.read_text())
 
     def test_low_memory_skips(self):
         result = self.run_slot(PILOT_MIN_MEM_MB='99999999')

@@ -51,9 +51,14 @@ ensure_labels() {
   done
 }
 
+# LESSONS D9: label search can be stale, so the returned labels are checked too.
+ELIGIBLE="[.labels[].name] as \$l | (\$l | index(\"$L_READY\")) and ([\"$L_WORKING\",\"$L_PREPARED\",\"$L_FAILED\"] | all(. as \$x | \$l | index(\$x) | not))"
 next_issue() {
   gh issue list -R "$REPO" --state open --label "$L_READY" --limit 50 \
-    --json number,labels --jq "[.[] | select([.labels[].name] | index(\"$L_WORKING\") | not) | .number] | sort | .[0] // empty"
+    --json number,labels --jq "[.[] | select($ELIGIBLE) | .number] | sort | .[0] // empty"
+}
+still_ready() {
+  [ "$(gh issue view "$1" -R "$REPO" --json state,labels --jq "(.state == \"OPEN\") and ($ELIGIBLE)")" = true ]
 }
 
 ISSUE="" RUN="" FAIL_REASON=""
@@ -70,6 +75,7 @@ ensure_labels
 ISSUE=$(next_issue) || { log "issue query failed"; ISSUE=""; exit 0; }
 [ -n "$ISSUE" ] || { log "no $L_READY issue; idle"; ISSUE=""; exit 0; }
 
+still_ready "$ISSUE" || { log "issue #$ISSUE no longer ready (stale search); skip"; ISSUE=""; exit 0; }
 gh issue edit "$ISSUE" -R "$REPO" --remove-label "$L_READY" --add-label "$L_WORKING" >/dev/null || { log "claim #$ISSUE failed"; ISSUE=""; exit 0; }
 log "claimed issue #$ISSUE"
 

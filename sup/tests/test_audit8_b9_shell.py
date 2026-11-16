@@ -3,7 +3,6 @@ import os
 import json,time
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -16,7 +15,18 @@ class Unhold(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)/'baloot-autopilot3';self.root.mkdir()
         (self.root/'baloot-state').mkdir();(self.root/'bin').mkdir()
-        gh=self.root/'bin/gh';gh.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >> "'+str(self.root/'calls')+'"\n');gh.chmod(0o755)
+        gh=self.root/'bin/gh';gh.write_text('''#!/bin/bash
+printf "%s\\n" "$*" >> "'''+str(self.root/'calls')+'''"
+if [[ "$*" == *"pr view"* && "$*" == *"--json state,labels"* ]]; then
+  n=0; [ ! -f "'''+str(self.root/'view-count')+'''" ] || read -r n < "'''+str(self.root/'view-count')+'''"
+  n=$((n+1)); printf '%s\\n' "$n" > "'''+str(self.root/'view-count')+'''"
+  if [ "$n" -eq 1 ]; then
+    printf '%s\\n' '{"state":"OPEN","labels":[{"name":"autopilot:needs-fix"},{"name":"autopilot:preparing"},{"name":"autopilot:ready"},{"name":"autopilot:hold"},{"name":"autopilot:escalated"}]}'
+  else
+    printf '%s\\n' '{"state":"OPEN","labels":[{"name":"autopilot:prepared"}]}'
+  fi
+fi
+''');gh.chmod(0o755)
         from sup.tests.c2_fixture_runtime import install
         install(self.root/'sup')
         self.script=self.root/'unhold.sh';self.script.write_text((ROOT/'sup/unhold.sh').read_text().replace('/home/khalid/work/baloot-autopilot3',str(self.root)))
@@ -33,7 +43,8 @@ class Unhold(unittest.TestCase):
         return subprocess.run(['bash',str(self.script),*args],env=dict(os.environ,PATH=str(self.root/'bin')+':'+os.environ['PATH']),capture_output=True,text=True,timeout=5)
     def test_F152_prepared_replaces_needs_fix_and_all_workflow_states(self):
         r=self.run_('7','prepared');self.assertEqual(r.returncode,0,r.stderr)
-        call=(self.root/'calls').read_text().splitlines()[0]
+        call=next(line for line in (self.root/'calls').read_text().splitlines()
+                  if line.startswith('pr edit 7 '))
         for state in ['needs-fix','preparing','ready','hold','escalated']:
             self.assertIn('--remove-label autopilot:'+state,call)
         self.assertIn('--add-label autopilot:prepared',call)

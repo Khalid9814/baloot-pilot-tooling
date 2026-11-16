@@ -6,6 +6,7 @@ through a private executable SSH stand-in. They do not qualify TaskGO wiring,
 provider truth, Completion, or hostname/locality; those need composed tests.
 """
 import copy
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -22,6 +23,8 @@ from task_close import accounting as a,worker_projections as worker
 from task_close import publishers,projections,records
 from task_close import worker_projection_working as writer,worker_transport as transport
 from task_close import worker_transport_recovery as recovery
+_task_publish_spec=importlib.util.spec_from_file_location('task_publish',SUP/'task-publish.py')
+task_publish=importlib.util.module_from_spec(_task_publish_spec);_task_publish_spec.loader.exec_module(task_publish)
 
 
 class Recovery(unittest.TestCase):
@@ -40,6 +43,20 @@ class Recovery(unittest.TestCase):
                      mode='working',kind='projection',holder=self.holder,paths=['working-7'],
                      publisheridentity=identity,source_profile_sha256='5'*64)
         self.row=dict(schema='worker-projection-transport/v1',go=self.go,phase='pending',before={},result=None)
+
+    def test_worker_challenge_compares_task_generation_not_claim_generation(self):
+        task_generation='1'*32;claim_generation='2'*32
+        challenge=dict(schema='worker-task-challenge/v1',publication_id='3'*32,token='4'*64,
+            kind='projection',task_code='S1',generation=task_generation,pr=7,
+            holder=dict(generation=task_generation,claim=dict(generation=claim_generation)),
+            mode='working',paths=['working-7'])
+        context=dict(task_code='S1',generation=task_generation)
+        task_publish.validate_worker_challenge(challenge,'projection',7,claim_generation,
+            context,dict(mode='working',paths=['working-7']))
+        challenge['generation']=claim_generation
+        with self.assertRaisesRegex(ValueError,'challenge identity'):
+            task_publish.validate_worker_challenge(challenge,'projection',7,claim_generation,
+                context,dict(mode='working',paths=['working-7']))
 
     def recover(self,row=None):
         row=self.row if row is None else row
@@ -329,6 +346,9 @@ class ActualCentralRPC(unittest.TestCase):
         self.assertEqual(go['scope'],'authenticated-worker-session/v1')
         self.assertEqual(go['worker_peer'],'192.0.2.10')
         self.assertEqual(go['publisheridentity'],publisher)
+        expected_actor=(challenge['holder']['claim']['identity'] if challenge['holder']['claim']
+                        else challenge['holder']['identity'])
+        self.assertEqual(go['actoridentity'],{key:expected_actor[key] for key in ('pid','boot','created')})
         with patch.dict(os.environ,SSH_CONNECTION='192.0.2.10 42000 192.0.2.20 22'):
             with records.locked(self.state):
                 self.assertEqual(publishers.worker_remote_ready(self.state,challenge['task_code'],

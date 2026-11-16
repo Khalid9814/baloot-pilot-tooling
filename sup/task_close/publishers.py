@@ -116,11 +116,22 @@ def worker_remote_ready(state,code,generation,publication,token,source_digest,
         from repair_lifecycle.records import lease_identity
         lease_identity(state,record['pr'],record['claim'])
     effect=record['worker_effect']
+    holder=effect.get('holder')
+    if not isinstance(holder,dict):raise ValueError('worker Task actor holder is missing')
+    claimed=holder.get('claim')
+    actor=(claimed.get('identity') if isinstance(claimed,dict) else holder.get('identity'))
+    if not isinstance(actor,dict):raise ValueError('worker Task actor identity is missing')
+    actoridentity={key:actor.get(key) for key in ('pid','boot','created')}
+    if (type(actoridentity['pid']) is not int or actoridentity['pid']<=0 or
+            not isinstance(actoridentity['boot'],str) or not actoridentity['boot'] or
+            type(actoridentity['created']) not in (int,float) or
+            not math.isfinite(actoridentity['created']) or actoridentity['created']<=0):
+        raise ValueError('worker Task actor identity is invalid')
     go=dict(schema='task-effect-go/v1',scope='authenticated-worker-session/v1',
         publication_id=publication,run_custody_id=run_custody_id,task_code=code,
         generation=generation,packet_sha256=records.packet(row),pr=record['pr'],kind=record['kind'],
         source_profile_sha256=source_digest,publisheridentity=publisher,group=group,
-        holder=effect['holder'],mode=effect['mode'],paths=effect['paths'],
+        actoridentity=actoridentity,holder=holder,mode=effect['mode'],paths=effect['paths'],
         token_sha256=session['token_sha256'],worker_peer=session['peer'])
     go_path=records.member(state,'.task-close/task-effect-go/'+publication+'.json')
     previous=records.load(go_path)

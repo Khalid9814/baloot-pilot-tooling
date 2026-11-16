@@ -138,6 +138,33 @@ def worker_abort(server,challenge,reason):
         return False
 
 
+def validate_worker_challenge(challenge,kind,pr,claim_generation,context,spec):
+    """Bind the central challenge to Task generation and requested effect.
+
+    A PR claim generation is independent from the canonical Task generation;
+    the holder and local Task-slot binding provide the Task identity.
+    """
+    holder=challenge.get('holder') if isinstance(challenge,dict) else None
+    holder_generation=holder.get('generation') if isinstance(holder,dict) else None
+    holder_claim=holder.get('claim') if isinstance(holder,dict) else None
+    expected_generation=(context or {}).get('generation') or holder_generation
+    expected_code=(context or {}).get('task_code')
+    if (not isinstance(challenge,dict) or challenge.get('schema')!='worker-task-challenge/v1' or
+            not re.fullmatch('[0-9a-f]{32}',str(challenge.get('publication_id',''))) or
+            not re.fullmatch('[0-9a-f]{64}',str(challenge.get('token',''))) or
+            not re.fullmatch('[0-9a-f]{32}',str(holder_generation or '')) or
+            challenge.get('kind')!=kind or
+            (expected_code is not None and challenge.get('task_code')!=expected_code) or
+            challenge.get('generation')!=expected_generation or
+            challenge.get('generation')!=holder_generation or
+            (pr is not None and (not isinstance(holder_claim,dict) or
+                holder_claim.get('generation')!=claim_generation)) or
+            challenge.get('pr')!=pr or
+            challenge.get('mode')!=(spec or {}).get('mode') or
+            challenge.get('paths')!=(spec or {}).get('paths')):
+        raise ValueError('central worker challenge identity differs from requested effect')
+
+
 def local_go(a,context,claim,process,record):
     """Observe actual local run custody before the code-owned GO receipt.
 
@@ -269,19 +296,10 @@ def run(a):
             if len(line)>65536 or not line.endswith('\n') or not line.startswith('TASK-PUBLICATION-CHALLENGE '):
                 raise ValueError('central worker Task challenge was refused')
             challenge=json.loads(line.split(' ',1)[1])
-            expected_generation=a.generation or (context or {}).get('generation')
-            expected_code=(context or {}).get('task_code')
-            if (not isinstance(challenge,dict) or challenge.get('schema')!='worker-task-challenge/v1' or
-                    not re.fullmatch('[0-9a-f]{32}',str(challenge.get('publication_id',''))) or
-                    not re.fullmatch('[0-9a-f]{64}',str(challenge.get('token',''))) or
-                    challenge.get('kind')!=a.kind or
-                    (expected_code is not None and challenge.get('task_code')!=expected_code) or
-                    challenge.get('generation')!=expected_generation or
-                    challenge.get('pr')!=a.pr or
-                    challenge.get('mode')!=(spec or {}).get('mode') or
-                    challenge.get('paths')!=(spec or {}).get('paths')):
+            try:validate_worker_challenge(challenge,a.kind,a.pr,a.generation,context,spec)
+            except ValueError:
                 worker_abort(server,challenge,'challenge identity differs from the requested worker effect')
-                raise ValueError('central worker challenge identity differs from requested effect')
+                raise
             try:worker_go=worker_local_go(a,challenge,process,command_holder)
             except Exception as error:
                 worker_abort(server,challenge,type(error).__name__+': '+str(error))

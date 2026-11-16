@@ -33,7 +33,12 @@ from plan_evidence import Provider
 class APIError(ValueError):
     def __init__(self,status,body):
         super().__init__(f'GitHub API HTTP {status}: {body[:240]}')
-        self.status=status
+        self.status=status;self.body=body or ''
+
+    @property
+    def rate_limited(self):
+        # GitHub reports secondary rate limits as 429 or as 403 with this text.
+        return self.status==429 or (self.status==403 and 'rate limit' in self.body.lower())
 
 
 def exchange(path,method='GET',value=None,headers=None):
@@ -206,9 +211,9 @@ def publish(pr,value,comments,p=None):
                 attempt.update(phase='observed',comment_id=source.get('id'),observed_at=time.time())
                 save(attempt_path,attempt)
             except APIError as error:
-                # 429: GitHub definitely did not create the comment, so a later
-                # invocation may POST again; only other 4xx are permanent.
-                attempt['phase']='uncertain' if error.status>=500 else 'deferred' if error.status==429 else 'rejected'
+                # A rate-limited 429/403 definitely created no comment, so a later
+                # invocation may POST again; other 4xx are permanent.
+                attempt['phase']='uncertain' if error.status>=500 else 'deferred' if error.rate_limited else 'rejected'
                 attempt.update(last_error=str(error)[:300],updated_at=time.time());save(attempt_path,attempt)
                 if attempt['phase'] in ('rejected','deferred'):raise
                 for retry in range(3):

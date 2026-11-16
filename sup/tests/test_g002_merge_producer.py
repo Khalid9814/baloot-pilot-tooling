@@ -284,6 +284,27 @@ class MergeRecordDelivery(unittest.TestCase):
         self.assertEqual(len(attempts),2)
         self.assertTrue(all(json.loads(path.read_text())['phase']=='observed' for path in attempts))
 
+    def test_secondary_rate_limit_403_is_retried_but_permission_403_is_permanent(self):
+        for body,expected_posts in (('You have exceeded a secondary rate limit.',2),('Resource not accessible by integration',1)):
+            with self.subTest(body=body):
+                posts=0
+                def api(path,method='GET',value=None,headers=None):
+                    nonlocal posts
+                    if method=='POST':
+                        posts+=1
+                        if posts==1:raise writer.APIError(403,body)
+                        return dict(self.comment,body=value['body'])
+                    return []
+                with patch.object(writer,'api',side_effect=api),self.assertRaises(writer.APIError):
+                    writer.publish(7,self.value,[],self.provider)
+                with patch.object(writer,'api',side_effect=api):
+                    if expected_posts==2:writer.publish(7,self.value,[],self.provider)
+                    else:
+                        with self.assertRaisesRegex(ValueError,'definitively rejected'):
+                            writer.publish(7,self.value,[],self.provider)
+                self.assertEqual(posts,expected_posts)
+                for path in (self.state/'merge-record-attempts').glob('*.json'):path.unlink()
+
     def test_rate_limited_prior_generation_does_not_block_refreshed_record(self):
         comments=[];posts=0
         def api(path,method='GET',value=None,headers=None):

@@ -254,8 +254,8 @@
     "module": "sup/tests/support/remaining/sync_unhold.py",
     "name": "test_bound_release_rejects_changes_even_before_first_sync_revision",
     "original_sha256": "c4aa81196ce0ec7580a4bf982d04ec2faef41823770e7d832b09e388ed3f18d7",
-    "adapted_sha256": "6bc891765ecb107c4f8ee9bcca160074a5cefe407756ec69ea59533b7a72af78",
-    "reason": "Issue #12 Codex review: adapt the existing unhold fixture to valid preflight snapshots and the measured source-generation binding while preserving the authority-race, uncertain mutation, and certificate assertions."
+    "adapted_sha256": "cbef31307625de10ffc1b275840ca8dff186b0f518c7886ac7b7e89b63f7906b",
+    "reason": "Issue #12 Codex review: adapt the bound-release fixture to the mandatory generation binding and keep command logs under excluded baloot-state so verification does not simulate a source deployment."
   },
   {
     "entry": "sup/tests/test_fix4_a_sync.py",
@@ -274,5 +274,14 @@
     "original_sha256": "ff05fc00d07a51450a06986b37a4f2e24646b7278af354de69968ede88a43a3e",
     "adapted_sha256": "e914b24063ee362fecde664e5abdff2f10f14b736ae3f914144db4180ee7fec4",
     "reason": "Issue #12 Codex review: adapt the existing unhold fixture to valid preflight snapshots and the measured source-generation binding while preserving the authority-race, uncertain mutation, and certificate assertions."
+  },
+  {
+    "entry": "sup/tests/test_fix4_a_sync.py",
+    "class_name": "UnholdSync",
+    "module": "sup/tests/support/remaining/sync_unhold.py",
+    "name": "test_release_lock_timeout_has_diagnostic",
+    "original_sha256": "f61c64a09362dc3cfb8367b6b4a4b528c75a9287fd88b42ce07616fdbbee3789",
+    "adapted_sha256": "8d656d00e07ac912ce20a0eefe356108194da069ef0d640cfa4b5f68febfd17e",
+    "reason": "Issue #12 Codex review: keep fixture command logs under excluded baloot-state so release verification does not simulate a source deployment."
   }
 ]

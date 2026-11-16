@@ -64,7 +64,7 @@ for command in Path(os.environ['TEST_COMMANDS']).glob('*.cmd'):
             r = fixture.run_('7', 'prepared')
             self.assertEqual(r.returncode, 3, r.stdout+r.stderr)
             self.assertIn('prep claim lock timeout; release deferred', r.stderr)
-            self.assertFalse((fixture.root/'calls').exists())
+            self.assertFalse((fixture.root/'baloot-state/calls').exists())
         finally: fixture.doCleanups()
 
     def test_bound_release_rejects_changes_even_before_first_sync_revision(self):
@@ -96,7 +96,7 @@ for command in Path(os.environ['TEST_COMMANDS']).glob('*.cmd'):
                                      'continue', '__SOURCE_GENERATION__')
                     self.assertEqual(r.returncode, 3, r.stdout+r.stderr)
                     self.assertIn('release binding changed', r.stderr)
-                    self.assertFalse((fixture.root/'calls').exists())
+                    self.assertFalse((fixture.root/'baloot-state/calls').exists())
                 finally: fixture.doCleanups()
 
     def test_github_exit_3_after_mutation_boundary_is_uncertain_not_retryable(self):

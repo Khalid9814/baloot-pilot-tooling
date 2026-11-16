@@ -64,7 +64,7 @@ class Transactions(unittest.TestCase):
         gh = shell.root/'bin/gh'
         before = ['autopilot', 'autopilot:escalated']
         labels = json.dumps(dict(state='OPEN', labels=[dict(name=v) for v in before]))
-        gh.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >> "'+str(shell.root/'calls')+'"\n'
+        gh.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >> "'+str(shell.root/'baloot-state/calls')+'"\n'
                       'if [ "$2" = view ]; then echo \''+labels+'\'; else exit 1; fi\n')
         def unhold(pr, binding):
             result = shell.run_(str(pr), 'needs-fix', binding['grant'], str(binding['epoch']),
@@ -92,9 +92,9 @@ class Transactions(unittest.TestCase):
         release.assert_not_called()
         self.assertEqual(lifecycle.release_record(f.state, 7)['phase'], 'prepared')
         # The existing owner answer resumes normally; it does not get asked or recorded again.
-        gh.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >> "'+str(shell.root/'calls')+'"\n'
-                      'if [ "$2" = edit ]; then touch "'+str(shell.root/'edited')+'"; '
-                      'elif [ -e "'+str(shell.root/'edited')+'" ]; then echo \'{"state":"OPEN","labels":[{"name":"autopilot:needs-fix"}]}\'; '
+        gh.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >> "'+str(shell.root/'baloot-state/calls')+'"\n'
+                      'if [ "$2" = edit ]; then touch "'+str(shell.root/'baloot-state/edited')+'"; '
+                      'elif [ -e "'+str(shell.root/'baloot-state/edited')+'" ]; then echo \'{"state":"OPEN","labels":[{"name":"autopilot:needs-fix"}]}\'; '
                       'else echo \''+labels+'\'; fi\n')
         def recovered_unhold(pr, binding):
             result = shell.run_(str(pr), 'needs-fix', binding['grant'], str(binding['epoch']),
@@ -105,7 +105,7 @@ class Transactions(unittest.TestCase):
         self.assertEqual(release.call_count, 1)
         self.assertEqual(f.stored_question(request)['application'], 'applied')
         self.assertEqual(lifecycle.release_record(f.state, 7)['phase'], 'completed')
-        self.assertEqual(sum(line.startswith('pr edit ') for line in (shell.root/'calls').read_text().splitlines()), 2)
+        self.assertEqual(sum(line.startswith('pr edit ') for line in (shell.root/'baloot-state/calls').read_text().splitlines()), 2)
         self.assertEqual(len(f.extra_blocks()), 1)
 
     def test_unconfirmed_backoff_survives_restart_and_caps_at_one_hour(self):
@@ -465,7 +465,7 @@ class FinalGuard(unittest.TestCase):
                    escalation_sha256=hashlib.sha256(raw).hexdigest(), handled='ESCALATE-7.handled-telegram-10', phase='prepared')
         lifecycle.save_release(state, 7, row)
         gh = f.root/'bin/gh'
-        gh.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >> "'+str(f.root/'calls')+'"\n'
+        gh.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >> "'+str(f.root/'baloot-state/calls')+'"\n'
                       'if [ "$2" = view ]; then echo \'{"state":"OPEN","labels":[{"name":"autopilot:needs-fix"}]}\'; fi\n')
         return f, state, row
 
@@ -486,23 +486,23 @@ class FinalGuard(unittest.TestCase):
         flock.chmod(0o755)
         result = self.run_bound(f, row)
         self.assertEqual(result.returncode, 3, result.stderr)
-        self.assertFalse((f.root/'calls').exists())
+        self.assertFalse((f.root/'baloot-state/calls').exists())
         self.assertFalse((state/row['handled']).exists())
         self.assertIn('primary-evidence-collection', (state/'ESCALATE-7').read_text())
 
     def test_post_success_get_failure_preserves_pending_evidence_and_refuses_replay(self):
         f, state, row = self.fixture()
         gh = f.root/'bin/gh'
-        gh.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >> "'+str(f.root/'calls')+'"\n'
-                      'if [ "$2" = view ]; then if [ -e "'+str(f.root/'posted')+'" ]; then exit 1; fi; '
-                      'echo \'{"state":"OPEN","labels":[{"name":"autopilot:hold"}]}\'; else touch "'+str(f.root/'posted')+'"; fi\n')
+        gh.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >> "'+str(f.root/'baloot-state/calls')+'"\n'
+                      'if [ "$2" = view ]; then if [ -e "'+str(f.root/'baloot-state/posted')+'" ]; then exit 1; fi; '
+                      'echo \'{"state":"OPEN","labels":[{"name":"autopilot:hold"}]}\'; else touch "'+str(f.root/'baloot-state/posted')+'"; fi\n')
         result = self.run_bound(f, row)
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertEqual(lifecycle.release_record(state, 7)['phase'], 'mutating')
         self.assertTrue((state/'ESCALATE-7').is_file()); self.assertFalse((state/row['handled']).exists())
         result = self.run_bound(f, row)
         self.assertEqual(result.returncode, 3, result.stderr)
-        self.assertEqual(sum(line.startswith('pr edit ') for line in (f.root/'calls').read_text().splitlines()), 1)
+        self.assertEqual(sum(line.startswith('pr edit ') for line in (f.root/'baloot-state/calls').read_text().splitlines()), 1)
 
     def test_parallel_bound_releasers_perform_one_label_mutation(self):
         f, state, row = self.fixture()
@@ -514,7 +514,7 @@ class FinalGuard(unittest.TestCase):
         processes = [subprocess.Popen(argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(2)]
         results = [process.communicate(timeout=15) for process in processes]
         self.assertEqual(sorted(process.returncode for process in processes), [0, 3], results)
-        self.assertEqual(sum(line.startswith('pr edit ') for line in (f.root/'calls').read_text().splitlines()), 1)
+        self.assertEqual(sum(line.startswith('pr edit ') for line in (f.root/'baloot-state/calls').read_text().splitlines()), 1)
         self.assertEqual(lifecycle.release_record(state, 7)['phase'], 'completed')
 
     def test_new_worker_at_final_lock_defers_without_retiring_incident(self):
@@ -524,7 +524,7 @@ class FinalGuard(unittest.TestCase):
         flock.chmod(0o755)
         result = self.run_bound(f, row)
         self.assertEqual(result.returncode, 3, result.stderr)
-        self.assertFalse((f.root/'calls').exists()); self.assertTrue((state/'ESCALATE-7').is_file())
+        self.assertFalse((f.root/'baloot-state/calls').exists()); self.assertTrue((state/'ESCALATE-7').is_file())
         self.assertEqual(lifecycle.release_record(state, 7)['phase'], 'prepared')
 
     def test_legacy_handled_file_does_not_block_unbound_unhold_with_open_replacement(self):
@@ -534,7 +534,7 @@ class FinalGuard(unittest.TestCase):
         (state/'ESCALATE-7').write_text('7 independent replacement incident\n')
         result = f.run_('7', 'needs-fix')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('--add-label autopilot:needs-fix', (f.root/'calls').read_text())
+        self.assertIn('--add-label autopilot:needs-fix', (f.root/'baloot-state/calls').read_text())
         self.assertEqual((state/'ESCALATE-7').read_text(), '7 independent replacement incident\n')
 
     def test_unbound_unhold_after_terminal_owner_release(self):
@@ -550,7 +550,7 @@ class FinalGuard(unittest.TestCase):
     def test_unbound_caller_cannot_join_pending_release(self):
         f, state, row = self.fixture(); result = f.run_('7', 'needs-fix')
         self.assertEqual(result.returncode, 3, result.stderr)
-        self.assertIn('pending', result.stderr); self.assertFalse((f.root/'calls').exists())
+        self.assertIn('pending', result.stderr); self.assertFalse((f.root/'baloot-state/calls').exists())
 
     def test_i1_cannot_release_label_gap_during_pending_or_legacy_operation(self):
         for phase in ('mutating','legacy','completed','unrelated'):
@@ -562,24 +562,24 @@ class FinalGuard(unittest.TestCase):
                     (state/'ESCALATE-7').rename(state/row['handled'])
                 if phase=='legacy':lifecycle.release_path(state,7).unlink()
                 gh=f.root/'bin/gh'
-                gh.write_text('#!/bin/bash\nif [ "$2" = list ]; then echo "7 autopilot"; else echo "$*" >> "'+str(f.root/'calls')+'"; fi\n')
+                gh.write_text('#!/bin/bash\nif [ "$2" = list ]; then echo "7 autopilot"; else echo "$*" >> "'+str(f.root/'baloot-state/calls')+'"; fi\n')
                 source=(tg.SUP/'state-check.sh').read_text().replace('/home/khalid/work/baloot-autopilot3',str(f.root))
                 script=f.root/'state-check.sh';script.write_text(source)
                 result=subprocess.run(['bash',str(script)],env=dict(os.environ,PATH=str(f.root/'bin')+':'+os.environ['PATH']),capture_output=True,timeout=10)
                 self.assertEqual(result.returncode,0,result.stderr)
-                self.assertEqual((f.root/'calls').exists(),phase in ('completed','unrelated'))
-                if phase in ('completed','unrelated'):self.assertIn('--add-label autopilot:needs-fix',(f.root/'calls').read_text())
+                self.assertEqual((f.root/'baloot-state/calls').exists(),phase in ('completed','unrelated'))
+                if phase in ('completed','unrelated'):self.assertIn('--add-label autopilot:needs-fix',(f.root/'baloot-state/calls').read_text())
 
     def test_i3_does_not_release_pending_operation_even_with_legacy_handled_file(self):
         f, state, row = self.fixture(); (state/'ESCALATE-7').unlink()
         (state/'ESCALATE-7.handled-old').write_text('older disposition')
-        gh = f.root/'bin/gh'; gh.write_text('#!/bin/bash\nif [ "$2" = list ]; then echo "7 autopilot,autopilot:escalated"; else echo "$*" >> "'+str(f.root/'calls')+'"; fi\n')
+        gh = f.root/'bin/gh'; gh.write_text('#!/bin/bash\nif [ "$2" = list ]; then echo "7 autopilot,autopilot:escalated"; else echo "$*" >> "'+str(f.root/'baloot-state/calls')+'"; fi\n')
         source = (tg.SUP/'state-check.sh').read_text().replace('/home/khalid/work/baloot-autopilot3', str(f.root))
         script = f.root/'state-check.sh'; script.write_text(source)
-        (f.root/'sup/unhold.sh').write_text('#!/bin/bash\ntouch "'+str(f.root/'unexpected-release')+'"\n')
+        (f.root/'sup/unhold.sh').write_text('#!/bin/bash\ntouch "'+str(f.root/'baloot-state/unexpected-release')+'"\n')
         result = subprocess.run(['bash', str(script)], env=dict(os.environ, PATH=str(f.root/'bin')+':'+os.environ['PATH']), capture_output=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse((f.root/'unexpected-release').exists())
+        self.assertFalse((f.root/'baloot-state/unexpected-release').exists())
 
     def test_i3_rescues_after_completed_unrelated_or_legacy_release(self):
         for phase in ('completed', 'unrelated', 'legacy'):
@@ -590,11 +590,11 @@ class FinalGuard(unittest.TestCase):
                 else:
                     row['phase'] = phase; lifecycle.save_release(state, 7, row)
                 gh = f.root/'bin/gh'
-                gh.write_text('#!/bin/bash\nif [ "$2" = list ]; then echo "7 autopilot,autopilot:escalated"; else echo "$*" >> "'+str(f.root/'calls')+'"; fi\n')
+                gh.write_text('#!/bin/bash\nif [ "$2" = list ]; then echo "7 autopilot,autopilot:escalated"; else echo "$*" >> "'+str(f.root/'baloot-state/calls')+'"; fi\n')
                 source = (tg.SUP/'state-check.sh').read_text().replace('/home/khalid/work/baloot-autopilot3', str(f.root))
                 script = f.root/'state-check.sh'; script.write_text(source)
-                (f.root/'sup/unhold.sh').write_text('#!/bin/bash\ntouch "'+str(f.root/'rescued')+'"\n')
+                (f.root/'sup/unhold.sh').write_text('#!/bin/bash\ntouch "'+str(f.root/'baloot-state/rescued')+'"\n')
                 result = subprocess.run(['bash', str(script)], env=dict(os.environ, PATH=str(f.root/'bin')+':'+os.environ['PATH']),
                                         capture_output=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertTrue((f.root/'rescued').is_file())
+                self.assertTrue((f.root/'baloot-state/rescued').is_file())

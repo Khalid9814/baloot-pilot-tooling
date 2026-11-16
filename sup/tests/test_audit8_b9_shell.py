@@ -16,10 +16,10 @@ class Unhold(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)/'baloot-autopilot3';self.root.mkdir()
         (self.root/'baloot-state').mkdir();(self.root/'bin').mkdir()
         gh=self.root/'bin/gh';gh.write_text('''#!/bin/bash
-printf "%s\\n" "$*" >> "'''+str(self.root/'calls')+'''"
+printf "%s\\n" "$*" >> "'''+str(self.root/'baloot-state/calls')+'''"
 if [[ "$*" == *"pr view"* && "$*" == *"--json state,labels"* ]]; then
-  n=0; [ ! -f "'''+str(self.root/'view-count')+'''" ] || read -r n < "'''+str(self.root/'view-count')+'''"
-  n=$((n+1)); printf '%s\\n' "$n" > "'''+str(self.root/'view-count')+'''"
+  n=0; [ ! -f "'''+str(self.root/'baloot-state/view-count')+'''" ] || read -r n < "'''+str(self.root/'baloot-state/view-count')+'''"
+  n=$((n+1)); printf '%s\\n' "$n" > "'''+str(self.root/'baloot-state/view-count')+'''"
   if [ "$n" -eq 1 ]; then
     printf '%s\\n' '{"state":"OPEN","labels":[{"name":"autopilot:needs-fix"},{"name":"autopilot:preparing"},{"name":"autopilot:ready"},{"name":"autopilot:hold"},{"name":"autopilot:escalated"}]}'
   else
@@ -45,7 +45,7 @@ fi
         return subprocess.run(['bash',str(self.script),*shell_args],env=dict(os.environ,PATH=str(self.root/'bin')+':'+os.environ['PATH'],TEST_TARGET_STATE=target),capture_output=True,text=True,timeout=5)
     def test_F152_prepared_replaces_needs_fix_and_all_workflow_states(self):
         r=self.run_('7','prepared');self.assertEqual(r.returncode,0,r.stderr)
-        call=next(line for line in (self.root/'calls').read_text().splitlines()
+        call=next(line for line in (self.root/'baloot-state/calls').read_text().splitlines()
                   if line.startswith('pr edit 7 '))
         for state in ['needs-fix','preparing','ready','hold','escalated']:
             self.assertIn('--remove-label autopilot:'+state,call)
@@ -59,7 +59,7 @@ fi
             self.assertNotEqual(self.run_('7','prepared').returncode,0,name)
             if p.is_dir():p.rmdir()
             else:p.unlink()
-        self.assertFalse((self.root/'calls').exists())
+        self.assertFalse((self.root/'baloot-state/calls').exists())
 
 
 class GithubAsk(unittest.TestCase):

@@ -115,8 +115,7 @@ def main():
                 if pilot_runtime_member(Path('autoreview')/rel):continue
                 target=review/rel;target.parent.mkdir(parents=True,exist_ok=True);target.touch(exist_ok=True)
                 args+=['--ro-bind',str(source),mountpilot+'/autoreview/'+str(rel)]
-        args+=['--setenv','AP3_DEPLOYMENT',host,'--setenv','AP3_LIVE',pilot,
-               '--setenv','AP3_LANDED_GENERATION',gen.name,
+        args+=['--setenv','AP3_DEPLOYMENT',host,'--setenv','AP3_LANDED_GENERATION',gen.name,
                '--setenv','AP3_TOOLING',str(a.tooling),
                '--setenv','BALOOT_STATE',str(runtime/'baloot-state'),
                '--setenv','BALOOT_LOG',str(runtime/'baloot-log.txt'),

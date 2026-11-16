@@ -41,9 +41,13 @@ class APIError(ValueError):
         return self.status==429 or (self.status==403 and 'rate limit' in self.body.lower())
 
 
+class NotDispatched(ValueError):
+    """The request was refused or could not start: nothing reached GitHub."""
+
+
 def exchange(path,method='GET',value=None,headers=None):
     if method != 'GET' and os.environ.get('BALOOT2_SHADOW','1') != '0':
-        raise ValueError('shadow merge evidence transport refuses remote mutation')
+        raise NotDispatched('shadow merge evidence transport refuses remote mutation')
     argv=['gh','api','--include','--method',method]
     for name,content in (headers or {}).items():argv.extend(['-H',f'{name}: {content}'])
     argv.append(f'repos/{REPO}/{path}')
@@ -55,7 +59,10 @@ def exchange(path,method='GET',value=None,headers=None):
         capture_output=True,text=True,timeout=120,env=dict(os.environ,GH_NOCACHE='1'))
     except subprocess.TimeoutExpired as error:
         raise ValueError('GitHub API transport timed out') from error
-    except (OSError,subprocess.SubprocessError) as error:
+    except OSError as error:
+        # The client could not start, so no request was sent.
+        raise NotDispatched('GitHub API transport could not start') from error
+    except subprocess.SubprocessError as error:
         raise ValueError('GitHub API transport outcome unavailable') from error
     raw=result.stdout
     match=re.match(r'HTTP/\S+\s+(\d+)[^\r\n]*\r?\n',raw)
@@ -89,6 +96,9 @@ def api(path,method='GET',value=None,headers=None):
 
 
 def pull_snapshot(pr):
+    if isinstance(api,DryRun):
+        # Probe and preflight overlays replace `api`; reads must not bypass them.
+        return api(f'pulls/{pr}'),'"dry-run"'
     for attempt in range(3):
         try:
             value,headers=exchange(f'pulls/{pr}')
@@ -226,6 +236,11 @@ def publish(pr,value,comments,p=None):
                         save(attempt_path,attempt);break
                     if retry<2:time.sleep(.5*(2**retry))
                 if source is None:raise ValueError('merge-record POST outcome uncertain; publication held for later reconciliation')
+            except NotDispatched as error:
+                # Nothing was sent: a later invocation may POST this exact record.
+                attempt['phase']='deferred';attempt.update(last_error=str(error)[:300],updated_at=time.time())
+                save(attempt_path,attempt)
+                raise
             except (OSError,ValueError,subprocess.SubprocessError) as error:
                 attempt['phase']='uncertain';attempt.update(last_error=str(error)[:300],updated_at=time.time())
                 save(attempt_path,attempt)
@@ -266,7 +281,16 @@ def publish_body(pr,head,line,state):
             reconciled=api(f'pulls/{pr}')
             if reconciled.get('head',{}).get('sha')==head and line in (reconciled.get('body') or ''):return
             raise ValueError('conditional PR body update outcome uncertain') from error
-        return
+        # If-Match is sent, but GitHub does not guarantee it on PATCH. Read the
+        # stored body back: the record line must be present on the same head.
+        # A concurrent edit inside the read-to-write window cannot be detected
+        # by the API; the window is the time between the two calls above.
+        after,_=pull_snapshot(pr)
+        if after['head']['sha']!=head:raise ValueError('head changed during record publication')
+        stored=after.get('body') or ''
+        if stored==body or line in stored.splitlines():return
+        if attempt<2:continue
+        raise ValueError('PR body lost the merge record after publication')
     raise ValueError('PR body changed on every conditional publication attempt')
 
 

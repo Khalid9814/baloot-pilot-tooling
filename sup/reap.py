@@ -294,12 +294,13 @@ def disk(dry, now=None, runs=RUNS, repo=REPO, ps=None, state=None):
     try:
         refs = used_paths(ps,runs)
     except OSError as exc:
-        observation=defer_observation(state,str(exc),now)
+        # --dry-run changes nothing, including the durable defer counter.
+        observation=None if dry else defer_observation(state,str(exc),now)
         count=observation.get('consecutive',0) if observation else 0
         alert='; ALERT repeated global cleanup defer threshold reached' if count>=3 and count%3==0 else ''
         say(f"disk cleanup deferred: process references unknown: {exc}; consecutive={count}{alert}", dry)
         return [], []
-    defer_observation(state,None,now)
+    if not dry:defer_observation(state,None,now)
     try:
         with open(A + "/baloot-state/current") as f:
             cur = f.read().split()

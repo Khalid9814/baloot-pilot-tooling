@@ -235,6 +235,19 @@ try:
             if observation['level']=='red':
                 red_min=(now.timestamp()-observation['since'])/60
                 if red_min>20:alerts['load-red']=('CRIT' if red_min>60 else 'WARN',f'machine load has been RED for {red_min:.0f} min; slots limited to 2')
+        # Repeated global reaper defers mean disk cleanup has stalled (issue #22).
+        try:
+            import json as _rd_json
+            from pathlib import Path as _RdPath
+            _rd=_RdPath(S+'/reaper-defer.json')
+            if _rd.is_symlink():raise ValueError('symlink reaper defer state')
+            if _rd.is_file():
+                _row=_rd_json.loads(_rd.read_text());_count=int(_row.get('consecutive',0))
+                if _count>=3:
+                    alerts['reaper-defer']=('CRIT' if _count>=6 else 'WARN',
+                        f"disk cleanup deferred {_count} times in a row: {str(_row.get('last_reason',''))[:120]}")
+        except (OSError,ValueError,TypeError,AttributeError):
+            alerts['reaper-defer-observation']=('WARN','reaper defer state unreadable or malformed')
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
         detector_failed('watchdog-detector-11', error)
     else:

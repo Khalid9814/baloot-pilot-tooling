@@ -44,7 +44,7 @@ class AuthorProducer(unittest.TestCase):
         self.env = patch.dict(os.environ, PILOT_EVIDENCE_TASKS=str(self.tasks))
         self.env.start(); self.addCleanup(self.env.stop)
         self.patches = [patch.object(writer, 'api', self.api),
-                        patch.object(writer,'pull_snapshot',side_effect=lambda pr:(copy.deepcopy(self.pr),'"fixture-etag"')),
+                        patch.object(writer,'pull_snapshot',side_effect=lambda pr:(copy.deepcopy(writer.api(f'pulls/{pr}')),'"fixture-etag"')),
                         patch.object(producer, 'pages', side_effect=lambda path:self.api(path)),
                         patch.object(writer, 'merge_pages', side_effect=lambda path:self.api(path))]
         for p in self.patches: p.start(); self.addCleanup(p.stop)
@@ -352,16 +352,42 @@ class MergeRecordDelivery(unittest.TestCase):
         snapshots=[(dict(head=dict(sha=H),state='open',body='original'),'"v1"'),
                    (dict(head=dict(sha=H),state='open',body='original\nowner update'),'"v2"')]
         sent=[]
+        def snapshot(pr):
+            # Two pre-write reads, then the post-write verification read.
+            if snapshots:return snapshots.pop(0)
+            return dict(head=dict(sha=H),state='open',body=sent[-1][0]),'"v3"'
         def api(path,method='GET',value=None,headers=None):
             if method=='PATCH':
                 sent.append((value['body'],headers['If-Match']))
                 if len(sent)==1:raise writer.APIError(412,'body changed')
                 return {}
             return dict(head=dict(sha=H),state='open',body=sent[-1][0])
-        with patch.object(writer,'pull_snapshot',side_effect=snapshots),patch.object(writer,'api',side_effect=api):
+        with patch.object(writer,'pull_snapshot',side_effect=snapshot),patch.object(writer,'api',side_effect=api):
             writer.publish_body(7,H,'MERGE_RECORD: https://example.test 123',self.state)
         self.assertEqual([row[1] for row in sent],['"v1"','"v2"'])
         self.assertIn('owner update',sent[1][0])
+
+    def test_patch_that_github_ignored_is_retried_then_refused(self):
+        # GitHub may ignore If-Match: a PATCH can return 200 while the stored
+        # body lacks the record. Publication must not report success.
+        sent=[]
+        def api(path,method='GET',value=None,headers=None):
+            if method=='PATCH':sent.append(value['body']);return {}
+            raise AssertionError(path)
+        stale=(dict(head=dict(sha=H),state='open',body='owner text'),'"v1"')
+        with patch.object(writer,'pull_snapshot',return_value=stale),patch.object(writer,'api',side_effect=api),\
+             self.assertRaisesRegex(ValueError,'lost the merge record'):
+            writer.publish_body(7,H,'MERGE_RECORD: https://example.test 123',self.state)
+        self.assertEqual(len(sent),3)
+
+    def test_shadow_refusal_before_dispatch_is_deferred_not_uncertain(self):
+        # A refusal before anything is sent must not hold the record forever.
+        with patch.dict(os.environ,BALOOT2_SHADOW='1'),patch.object(writer,'comments_for',return_value=[]),\
+             self.assertRaisesRegex(ValueError,'refuses remote mutation'):
+            writer.publish(7,self.value,[],self.provider)
+        rows=[__import__('json').loads(p.read_text()) for p in Path(self.state).rglob('7-*.json')]
+        self.assertTrue(rows)
+        self.assertEqual({row['phase'] for row in rows},{'deferred'})
 
     def test_head_change_blocks_body_patch(self):
         with patch.object(writer,'pull_snapshot',return_value=(dict(head=dict(sha='c'*40),state='open',body=''),'"v1"')),\

@@ -57,8 +57,11 @@ class Disk(Base):
     def test_unreadable_same_namespace_process_defers_and_persists_threshold(self):
         state=os.path.join(self.d,'state');os.mkdir(state)
         with patch.object(reap,'proven_foreign_unreachable',return_value=False),patch.object(reap,'say') as say:
+            # --dry-run changes nothing, including the durable counter.
+            reap.disk(True,now=0,runs=self.runs,repo=f'{self.d}/none',ps=[(123,None,[],'',0)],state=state)
+            self.assertFalse(os.path.exists(os.path.join(state,'reaper-defer.json')))
             for tick in (1,2,3):
-                reap.disk(True,now=tick,runs=self.runs,repo=f'{self.d}/none',
+                reap.disk(False,now=tick,runs=self.runs,repo=f'{self.d}/none',
                           ps=[(123,None,[],'',0)],state=state)
         row=__import__('json').loads(open(os.path.join(state,'reaper-defer.json')).read())
         self.assertEqual(row['total'],3);self.assertEqual(row['consecutive'],3)

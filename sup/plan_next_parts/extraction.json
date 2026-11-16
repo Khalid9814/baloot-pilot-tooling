@@ -244,8 +244,8 @@
       "header": "def publish_action(state, plan, out, input_identity=None):\n",
       "body_sha256": "6845d0627bc1bf2a3480ff6f19683e06f9683d18ddc57e238f53d2da667e4853",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='plan'), arg(arg='out'), arg(arg='input_identity')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])",
-      "behavior_body_sha256": "b5c80745d50352b476bcd327a4f10ecfa5ea7a8539bd90d157bab455e70d5171",
-      "behavior_reason": "A1-16/17: stable diagnostics and selected-generation admission freshness; original extraction digest retained."
+      "behavior_body_sha256": "6f7eef973ba86ca7ab61f84d83d9d2e0324acc168a34e3a8a5ce5c66922358fb",
+      "behavior_reason": "A1-16/17: stable diagnostics and selected-generation admission freshness; original extraction digest retained.; Issue #22 A6-22: the plan-next alert keeps a bounded summary and retains the full action result as a digest-named artifact (result_path/result_sha256)."
     }
   ],
   "entry_adaptation": "Extend legacy receipt file inventory to cover the extracted chooser closure. Delivery 8 extends the legacy receipt to the extracted isolation closure.",

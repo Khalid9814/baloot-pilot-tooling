@@ -62,7 +62,7 @@ class ScopeScanFixture(AuthorityFixture):
             with real(state,sid) as fd:
                 self.lock_sids.append((sid,json.loads((state/'plan-remedy.lock').read_bytes())['slice_id']))
                 yield fd
-        def effect(argv,env,fd,root,sid,timeout):
+        def effect(argv,env,fd,root,sid,timeout,**unused_keywords):
             metadata=json.loads((self.state/'plan-remedy.lock').read_bytes())
             self.assertEqual(metadata['slice_id'],sid);self.assertEqual(metadata['status'],'running')
             self.assertEqual(os.fstat(fd).st_ino,(self.state/'plan-remedy.lock').stat().st_ino)
@@ -177,7 +177,7 @@ class ScopePendingScan(ScopeScanFixture):
         self.split_parent();self.old=(self.state/'plan-scopes/CHILD.json').read_bytes()
         self.f.base='c'*40;self.bases.add(self.f.base);self.a.base=self.f.base
         cli_args=self.arguments()
-        def child(argv,env,fd,root,sid,timeout):
+        def child(argv,env,fd,root,sid,timeout,**unused_keywords):
             self.assertEqual(sid,'CHILD')
             cli_args.attempt_binding=argv[argv.index('--attempt-binding')+1]
             cli_args.attempt_nonce=argv[argv.index('--attempt-nonce')+1]

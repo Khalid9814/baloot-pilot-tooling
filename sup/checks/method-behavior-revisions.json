@@ -337,5 +337,14 @@
     "original_sha256": "da562d9205a16451bfed029d3be1c460d11828d5406365fdfb41e44127da79d0",
     "adapted_sha256": "f68e7f44d128231950f8aca2f8391d6d2ab6ae1e5a3e2c59503a4705d18114a2",
     "reason": "Issue #22: remedy child stubs accept the new keyword-only state argument of run_child; assertions unchanged."
+  },
+  {
+    "entry": "sup/tests/test_landing.py",
+    "class_name": "Landing",
+    "module": "sup/tests/support/landing/runtime.py",
+    "name": "test_landed_stack_writer_proposes_policy_update_in_runtime",
+    "original_sha256": "0f2c041f171adde82c36c2d6166519891a920ab4e60f4712d459b80d847459c7",
+    "adapted_sha256": "fd2cb05f9a4b0659d0818611094f7b5ba3732ef98ee2a3f22461a28c2a3fce25",
+    "reason": "Issue #22: tracker-merge.sh writes to the configured BALOOT_LOG, so the landed runtime fixture asserts the tracker message there; assertions otherwise unchanged."
   }
 ]

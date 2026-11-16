@@ -12,6 +12,7 @@ from unittest.mock import patch
 SUP=Path(__file__).resolve().parents[1];sys.path.insert(0,str(SUP))
 from health_parts import merge_probe_transport as transport,merge_probe_snapshot as snapshots
 from sup.tests import test_enforce_fix5 as captured,test_enforce_fix1_runtime as runtime,test_landing as landed
+from sup.tests.merge_probe_diagnostics import archive as failure_diagnostics
 import landing
 
 
@@ -93,7 +94,7 @@ class BoundProbe(unittest.TestCase):
         script=runtime.GH_STUB.replace('os.environ["FIXTURE_DATA"]',repr(str(self.root/'data.json')))
         script=script.replace('os.environ["PUT_MARKER"]',repr(str(self.root/'put')))
         script=script.replace('if "/actions/runs?" in path:',
-            'if path.endswith("/branches/main"):print('+repr(base)+' if "--jq" in a else json.dumps({"name":"main","commit":{"sha":'+repr(base)+'}}))\nelif "/pulls?state=closed" in path:print("[]")\nelif "/actions/runs?" in path:')
+            'if path=="repos/Khalid9814/baloot-platform/branches/main":print('+repr(base)+' if "--jq" in a else json.dumps({"name":"main","commit":{"sha":'+repr(base)+'}}))\nelif "/pulls?state=closed" in path:print("[]")\nelif "/actions/runs?" in path:')
         self.fake_gh=self.bin/'gh';self.fake_gh.write_text('#!'+sys.executable+'\n'+script);self.fake_gh.chmod(0o700)
         self.env.update(AP3_DEPLOYMENT=str(self.deployment),TRUSTED_PR_BASE=base,CANDIDATE_SHA=self.head,
             PILOT_SIZE_GIT_ROOT=str(self.repo),MERGE_PROBE_PR='7',MERGE_PROBE_REPO=str(self.repo),
@@ -103,6 +104,10 @@ class BoundProbe(unittest.TestCase):
         before=(self.root/'data.json').read_bytes()
         result=subprocess.run([sys.executable,'-B',str(self.generation/'baloot-autopilot3/sup/probe_fixture_entry.py'),mode],
             env=self.env,capture_output=True,text=True,timeout=330)
+        diagnostics=failure_diagnostics(self.state)
+        if result.returncode or any(row.get('execution_status')=='refused' or
+                'failure.json' in row or 'worker-failure.json' in row for row in diagnostics):
+            print('PROBE_DIAGNOSTIC '+json.dumps(diagnostics,sort_keys=True),file=sys.stderr)
         self.assertEqual(result.returncode,0,result.stderr)
         value=json.loads(result.stdout.splitlines()[-1]);directory=Path(value['directory'])
         self.assertEqual((self.root/'data.json').read_bytes(),before)
@@ -131,6 +136,22 @@ class BoundProbe(unittest.TestCase):
         (self.root/'data.json').write_text(json.dumps(data))
         value,directory=self.invoke();self.assertEqual(value['status'],'refused')
         self.assertTrue((directory/'stderr.txt.sha256').read_bytes())
+
+    def test_private_service_distinguishes_branch_identity_from_required_rules(self):
+        prefix='repos/Khalid9814/baloot-platform/'
+        def read(path,*flags):
+            result=subprocess.run([str(self.fake_gh),'api',prefix+path,*flags],env=self.env,
+                capture_output=True,text=True,check=True)
+            return result.stdout
+        before=(self.root/'data.json').read_bytes()
+        main=json.loads(read('branches/main'))
+        self.assertEqual(main,dict(name='main',commit=dict(sha=self.env['TRUSTED_PR_BASE'])))
+        self.assertEqual(read('branches/main','--jq','.commit.sha').strip(),self.env['TRUSTED_PR_BASE'])
+        rules=json.loads(read('rules/branches/main'))
+        self.assertEqual(rules,[dict(type='required_status_checks',
+            parameters=dict(required_status_checks=[dict(context='quality')]))])
+        self.assertEqual((self.root/'data.json').read_bytes(),before)
+        self.assertFalse((self.root/'put').exists())
 
     def test_model_attempt_refuses_before_process_or_authority_and_retains_diagnostic(self):
         value,directory=self.invoke('model');self.assertEqual(value['status'],'refused')

@@ -55,10 +55,10 @@ def overlay(dry):
     import merge_enforcement as checker
     from plan_evidence import Provider
     original_api=Provider.api;original_run=checker.run
-    def api(p,path,pages=False):
+    def api(p,path,pages=False,fresh=False):
         base=path.split('?')[0]
         if not pages and (base in dry.comments or base in dry.prs):return dry(base)
-        data=original_api(p,path,pages)
+        data=original_api(p,path,pages,fresh=fresh)
         if pages and base.startswith('issues/') and base.endswith('/comments'):
             n=base.split('/')[1]
             data=list(data)+[c for c in dry.comments.values() if c['issue_url'].endswith('/issues/'+n)]

@@ -31,6 +31,7 @@ class Fixture:
                 shutil.copy2(source,pilot/source.name)
         self.plan=dict(version=53,base=base.git('rev-parse','origin/main').strip(),
             authority=dict(status='APPROVED hosted synthetic source'),enforcement_status='VERIFIED',
+            ext_sources={base.task_code:'hosted synthetic retained queue packet'},
             execution_policy=dict(completion_records='v53',roadmap_adoption=True),
             roadmap_sha256=hashlib.sha256(ROADMAP).hexdigest(),
             slices=[dict(slice_id='INSTALLED-PROBE-SENTINEL',order=1,kind='CHECK',depends_on=[])])

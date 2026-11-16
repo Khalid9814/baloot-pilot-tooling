@@ -12,6 +12,9 @@ class InstalledJourney(unittest.TestCase):
         result,directory=self.f.invoke()
         self.assertEqual(result['status'],'completed')
         receipt=json.loads((directory/'receipt.json').read_bytes())
+        plan=json.loads((self.f.base.tasks/'master-plan.json').read_bytes())
+        self.assertIn(self.f.base.task_code,plan['ext_sources'])
+        self.assertEqual(plan,self.f.plan)
         self.assertEqual(receipt['before'],receipt['after'])
         self.assertEqual(receipt['inputs']['tasks']['master-plan.json']['sha256'],self.f.digest)
         events=json.loads((directory/'execution.json').read_bytes())['events']

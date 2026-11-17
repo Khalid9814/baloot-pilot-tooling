@@ -27,6 +27,12 @@ class ToolingPilot(unittest.TestCase):
         gh.write_text('''#!/bin/bash
 echo "gh $*" >> "$TEST_CALLS"
 case "$*" in
+  "pr create"*)
+    while [ "$#" -gt 0 ]; do
+      if [ "$1" = --body-file ]; then shift; cat "$1" >> "$TEST_CALLS"; fi
+      shift
+    done
+    echo "https://example.invalid/pr/7" ;;
   "issue list"*) printf "%s" "$TEST_ISSUE" ;;
   *"--json title,body"*) printf "# Test issue\\n\\n%s" "${TEST_ISSUE_BODY:-}" ;;
   "issue view"*) printf "%s" "${TEST_STILL_READY:-true}" ;;
@@ -51,7 +57,7 @@ if [[ "$1" == clone ]]; then
   "$REAL_GIT" commit -qm seed
   exit 0
 fi
-if [[ "$1" == push ]]; then exit 0; fi
+if [[ " $* " == *" push "* ]]; then exit 0; fi
 exec "$REAL_GIT" "$@"
 ''')
         git.chmod(0o755)
@@ -75,6 +81,10 @@ case "$TEST_ACTION" in
   binary) printf 'a\\0b' > a.txt ;;
   linger) echo a > a.txt; (sleep 30; echo late > b.txt) & ;;
   replace) echo changed > b.txt; git add b.txt; c=$(git commit-tree "$(git write-tree)" -p HEAD -m fake); git replace HEAD "$c"; git reset -q; echo a > a.txt ;;
+  hook) for hook in pre-commit reference-transaction; do printf '#!/bin/sh\ntouch "%s/marker-%s"\n' "$TEST_MARKERS" "$hook" > ".git/hooks/$hook"; chmod +x ".git/hooks/$hook"; done; echo a > a.txt ;;
+  hooks_path) git config core.hooksPath x; echo a > a.txt ;;
+  config_alias) printf '\n[alias]\n' >> .git/config; echo a > a.txt ;;
+  summary) echo a > a.txt; printf 'Closes #999\nsummary text\nDone. Closes #8\n- Closes #9\nCloses: #10\nFixes owner/repo#11\nresolves GH-12\nfoo\rCloses #14\nsee #42 and other/repo#43\nresolved <https://github.com/o/r/pull/5>\nsee https://www.GitHub.com/o/r/issues/6 now\nbreak ``` fence\n' > "$9" ;;
 esac
 ''')
         codex.chmod(0o755)
@@ -133,8 +143,8 @@ esac
         self.assertEqual(self.calls_made(), [])
         self.assertIn('low memory', self.log.read_text())
 
-    def run_change(self, body, action):
-        return self.run_slot(TEST_ISSUE='7', TEST_ACTION=action, TEST_ISSUE_BODY=body)
+    def run_change(self, body, action, **extra):
+        return self.run_slot(TEST_ISSUE='7', TEST_ACTION=action, TEST_ISSUE_BODY=body, **extra)
 
     def test_allowed_list_rejects_extra_changed_path(self):
         result = self.run_change('## Allowed files\n- `a.txt`\n', 'extra')
@@ -243,6 +253,35 @@ esac
         result = self.run_change('## Allowed files\n- `a.txt`\n', 'linger')
         self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
         self.assertTrue(any('--add-label pilot:prepared' in c for c in self.calls_made()))
+
+    def test_agent_hooks_fail_before_any_hook_can_run(self):
+        markers = self.tmp / 'markers'; markers.mkdir()
+        result = self.run_change('## Allowed files\n- `a.txt`\n', 'hook', TEST_MARKERS=str(markers))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('agent changed git configuration', self.log.read_text())
+        self.assertEqual(list(markers.iterdir()), [])
+
+    def test_agent_git_configuration_changes_fail(self):
+        for action in ('hooks_path', 'config_alias'):
+            result = self.run_change('## Allowed files\n- `a.txt`\n', action)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn('agent changed git configuration', self.log.read_text())
+
+    def test_agent_summary_cannot_close_another_issue(self):
+        result = self.run_change('## Allowed files\n- `a.txt`\n', 'summary')
+        self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
+        output = self.calls.read_text()
+        self.assertIn('Closes #7', output)
+        self.assertIn('summary text', output)
+        # No closing line survives and no reference stays linkable.
+        for ref in ('#999', '#8', '#9', '#10', '#11', 'GH-12', '#14', '#42', '#43'):
+            self.assertNotIn(ref, output.replace('Closes #7', ''))
+        self.assertIn('see #\u200b42 and other/repo#\u200b43', output)
+        self.assertNotIn('github.com/o/r/pull/5', output.lower())
+        self.assertNotIn('github.com/o/r/issues/6', output.lower())
+        self.assertIn('see https://www.GitHub\u200b.com/o/r/issues/6 now', output)
+        self.assertIn('```text', output)
+        self.assertNotIn('break ```', output)
 
     def test_crlf_section_is_accepted(self):
         result = self.run_change('## Allowed files\r\n- `normal.txt`\r\n', 'normal')

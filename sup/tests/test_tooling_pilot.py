@@ -199,6 +199,18 @@ esac
     def test_blockquoted_heading_fails_closed(self):
         self.assert_missing('> ## Allowed files\n- `normal.txt`\n')
 
+    def test_competing_bold_label_after_exact_heading_fails_closed(self):
+        self.assert_not_parseable('## Allowed files\n- `a.txt`\n\n**Allowed files**\n- `b.txt`\n')
+
+    def test_competing_indented_heading_after_exact_heading_fails_closed(self):
+        self.assert_not_parseable('## Allowed files\n- `a.txt`\n\n  ### Allowed files\n- `b.txt`\n')
+
+    def test_bullets_under_a_later_section_do_not_widen_the_list(self):
+        body = '## Allowed files\n- `a.txt`\n\nNotes:\n- `b.txt`\n'
+        result = self.run_change(body, 'extra')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('touched a file outside the allowed list: b.txt', self.log.read_text())
+
     def test_crlf_section_is_accepted(self):
         result = self.run_change('## Allowed files\r\n- `normal.txt`\r\n', 'normal')
         self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())

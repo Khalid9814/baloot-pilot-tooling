@@ -164,13 +164,23 @@ if not strict:
 if len(strict) != 1:
     print('allowed-files section not parseable')
     raise SystemExit(12)
+# Any other line that is only a label naming "allowed files" (bold, indented,
+# quoted, setext or another heading level) competes with the exact heading.
+def label(line):
+    core = re.sub(r'[\s_-]+', ' ', line.strip().strip('>#*_: \t')).lower()
+    return re.fullmatch(r'allowed files?', core) is not None
+if any(label(line) for i, line in enumerate(lines) if i != strict[0]):
+    print('allowed-files section not parseable')
+    raise SystemExit(12)
 if strict:
     allowed = []
+    # The section is the bullets right under the heading: the first line that is
+    # neither blank nor a bullet ends it, so later bullets never widen the list.
     for line in lines[strict[0] + 1:]:
-        if line.startswith('#'):
-            break
-        if not re.match(r'\s*[-*]\s', line):
+        if not line.strip():
             continue
+        if not re.match(r'\s*[-*]\s', line):
+            break
         match = re.fullmatch(r'\s*[-*]\s+`([^`\n]+)`(\s+\([^()\n]*\))?\s*', line)
         if not match:
             print('allowed-files section not parseable')

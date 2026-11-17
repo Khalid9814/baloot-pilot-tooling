@@ -142,6 +142,16 @@ class HostCapacityFreshnessTests(unittest.TestCase):
         self.directory.write_text('not a directory', encoding='utf-8')
         self.assertEqual(self.read()['status'], 'invalid')
 
+    def test_unrepresentable_state_directory_is_invalid_and_critical(self):
+        for state_dir in (str(self.state) + '\0', str(self.state) + '\udcff'):
+            with self.subTest(state_dir=repr(state_dir)):
+                self.assertEqual(read_capacity(
+                    state_dir, 'sknana', now_ns=NOW_NS)['status'], 'invalid')
+                alert = alerts(
+                    state_dir, now_ns=NOW_NS, hosts=('sknana',))['host-capacity-sknana']
+                self.assertEqual(alert[0], 'CRIT')
+                self.assertIn('invalid', alert[1])
+
     def test_fifo_is_invalid_without_blocking(self):
         import os
         self.directory.mkdir()

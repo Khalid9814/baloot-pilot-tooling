@@ -30,20 +30,23 @@ class CentralHostIdentity(unittest.TestCase):
         service_host_lines=[]
         active=False
         for line in text.splitlines():
-            if line.startswith('['):
-                active=line=='[Service]'
-            elif line.startswith(('Environment=', 'EnvironmentFile=')) and 'BALOOT_HOST' in line:
+            stripped = line.strip()
+            if stripped.startswith('['):
+                active=stripped=='[Service]'
+            elif stripped.startswith(('Environment=', 'EnvironmentFile=')) and 'BALOOT_HOST' in stripped:
                 host_lines.append(line)
                 if active:
                     service_host_lines.append(line)
-        expected=['Environment=BALOOT_HOST=khalidWorks']
-        return host_lines==expected and service_host_lines==expected
+        return host_lines, service_host_lines
 
     def test_central_units_set_host_once_in_service_section(self):
         for name in UNITS:
             with self.subTest(unit=name):
                 text=(ROOT/'units'/name).read_text()
-                self.assertTrue(self._has_exact_central_host_setting(text))
+                host_lines, service_lines = self._has_exact_central_host_setting(text)
+                expected=['Environment=BALOOT_HOST=khalidWorks']
+                self.assertEqual(host_lines, expected, name)
+                self.assertEqual(service_lines, expected, name)
 
     def test_detector_rejects_conflicting_host_lines(self):
         invalid_units=(
@@ -52,10 +55,24 @@ class CentralHostIdentity(unittest.TestCase):
             '[Service]\nEnvironment="BALOOT_HOST=khalidWorks"',
             '[Service]\nEnvironment=BALOOT_HOST=khalidWorks\n'
             'EnvironmentFile=/etc/baloot-host\nEnvironment=X=1 BALOOT_HOST=sknana',
+            '[Service]\nEnvironment=BALOOT_HOST=khalidWorks\n'
+            '  Environment=BALOOT_HOST=sknana',
         )
         for text in invalid_units:
             with self.subTest(unit=text):
-                self.assertFalse(self._has_exact_central_host_setting(text))
+                host_lines, service_lines = self._has_exact_central_host_setting(text)
+                expected=['Environment=BALOOT_HOST=khalidWorks']
+                self.assertFalse(host_lines == expected and service_lines == expected)
+
+    def test_real_unit_rejects_indented_conflicting_host_line(self):
+        name = UNITS[0]
+        text = (ROOT/'units'/name).read_text()
+        text += '\n  Environment=BALOOT_HOST=sknana\n'
+        host_lines, service_lines = self._has_exact_central_host_setting(text)
+        expected=['Environment=BALOOT_HOST=khalidWorks']
+        with self.assertRaises(AssertionError) as raised:
+            self.assertEqual(host_lines, expected, name)
+        self.assertIn('  Environment=BALOOT_HOST=sknana', str(raised.exception))
 
     def test_snapshot_uses_unknown_host_when_unset(self):
         with tempfile.TemporaryDirectory() as directory:

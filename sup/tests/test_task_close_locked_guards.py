@@ -6,7 +6,7 @@ import stat
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from task_close import records
@@ -25,7 +25,7 @@ class TaskCloseLockedGuards(unittest.TestCase):
         target = self.state / 'target'
         target.write_text('unchanged')
         (self.state / '.claimlock.mutex').symlink_to(target)
-        body = unittest.mock.Mock()
+        body = Mock()
 
         with self.patched_member(), self.assertRaises(OSError) as raised:
             with records.locked(self.state):
@@ -42,17 +42,13 @@ class TaskCloseLockedGuards(unittest.TestCase):
         fields = list(real_stat)
         fields[0] = stat.S_IFCHR | 0o600
         fake_stat = os.stat_result(fields)
-        real_fstat = os.fstat
-        body = unittest.mock.Mock()
-
-        def fstat(fd):
-            return fake_stat if fd != 0 else real_fstat(fd)
+        body = Mock()
 
         def fd_count():
             return len(list(Path('/proc/self/fd').iterdir()))
 
         before = fd_count()
-        with self.patched_member(), patch.object(records.os, 'fstat', side_effect=fstat):
+        with self.patched_member(), patch.object(records.os, 'fstat', return_value=fake_stat):
             with self.assertRaisesRegex(ValueError, '^regular terminal mutex required$'):
                 with records.locked(self.state):
                     body()
@@ -60,7 +56,7 @@ class TaskCloseLockedGuards(unittest.TestCase):
         body.assert_not_called()
 
     def test_regular_mutex_runs_body_and_new_file_has_mode_0600(self):
-        body = unittest.mock.Mock()
+        body = Mock()
         with self.patched_member():
             with records.locked(self.state):
                 body()

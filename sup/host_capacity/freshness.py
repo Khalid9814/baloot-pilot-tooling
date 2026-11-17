@@ -1,10 +1,14 @@
 """Read and report freshness of host capacity observations."""
 
+import errno
 import json
+import os
+import stat
 from pathlib import Path
 
 
 HOSTS = ('khalidWorks', 'sknana')
+MAX_RECORD_BYTES = 65536
 
 
 def read_capacity(state_dir, host, *, now_ns, max_age_s=900):
@@ -37,10 +41,30 @@ def read_capacity(state_dir, host, *, now_ns, max_age_s=900):
         result['status'] = 'missing'
         return result
 
+    # Open without following a link swapped in after the check and without
+    # blocking on a FIFO; only a small regular file is read.
     try:
-        with path.open(encoding='utf-8') as stream:
-            value = json.load(stream)
-    except (OSError, UnicodeError, json.JSONDecodeError):
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as error:
+        result['status'] = 'symlink' if error.errno == errno.ELOOP else 'invalid'
+        return result
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_RECORD_BYTES:
+            result['status'] = 'invalid'
+            return result
+        raw = os.read(fd, MAX_RECORD_BYTES + 1)
+    except OSError:
+        result['status'] = 'invalid'
+        return result
+    finally:
+        os.close(fd)
+    try:
+        if len(raw) > MAX_RECORD_BYTES:
+            raise ValueError('record too large')
+        value = json.loads(raw.decode('utf-8'))
+    except (ValueError, RecursionError):
+        # Covers bad UTF-8, bad JSON and over-long integers.
         result['status'] = 'invalid'
         return result
 

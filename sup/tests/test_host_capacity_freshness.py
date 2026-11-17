@@ -109,6 +109,28 @@ class HostCapacityFreshnessTests(unittest.TestCase):
             read_capacity(self.state, 'other', now_ns=NOW_NS)
         with self.assertRaises(ValueError):
             read_capacity(self.state, 'sknana', now_ns=NOW_NS, max_age_s=0)
+        for bad in (-1, 1.5, True, '900'):
+            with self.subTest(max_age_s=bad), self.assertRaises(ValueError):
+                read_capacity(self.state, 'sknana', now_ns=NOW_NS, max_age_s=bad)
+
+    def test_hostile_records_are_invalid_not_raised(self):
+        cases = {
+            'huge int': '{"host": "sknana", "observed_ns": ' + '9' * 5000 + '}',
+            'deep nesting': '[' * 100000 + ']' * 100000,
+            'too large': ' ' * 70000 + '{}',
+        }
+        for name, text in cases.items():
+            with self.subTest(name):
+                self.write(text)
+                self.assertEqual(self.read()['status'], 'invalid')
+                self.assertEqual(alerts(self.state, now_ns=NOW_NS,
+                                        hosts=('sknana',))['host-capacity-sknana'][0], 'CRIT')
+
+    def test_fifo_is_invalid_without_blocking(self):
+        import os
+        self.directory.mkdir()
+        os.mkfifo(self.directory / 'sknana.json')
+        self.assertEqual(self.read()['status'], 'invalid')
 
 
 if __name__ == '__main__':

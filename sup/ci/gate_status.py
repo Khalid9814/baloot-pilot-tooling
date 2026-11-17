@@ -51,7 +51,9 @@ def _read_private(path, *, secret):
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or (secret and info.st_mode & 0o077):
-            raise ValueError('pilot-gate key must be a regular file owned and readable by this user only (chmod 600)')
+            name = Path(path).name
+            hint = ' and readable by this user only (chmod 600)' if secret else ''
+            raise ValueError(f'pilot-gate {name} must be a regular file owned{hint}')
         with os.fdopen(fd, 'rb') as handle:
             fd = None
             return handle.read(65536)
@@ -102,8 +104,8 @@ def publish(sha, state, description, target_url=None, *, config_dir):
     finally:
         try:
             request('DELETE', '/installation/token', token)  # revoke at once; never reused
-        except Exception:
-            pass  # the token still expires within an hour; the status result decides
+        except Exception as exc:
+            print(f'pilot-gate token revocation failed: {type(exc).__name__}', file=sys.stderr)
     if row.get('context') != CONTEXT or row.get('state') != state:
         raise ValueError('GitHub did not record the requested pilot-gate status')
     return row

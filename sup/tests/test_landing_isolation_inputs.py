@@ -22,7 +22,14 @@ class LandingIsolationInputs(unittest.TestCase):
     def derive(self, passwd_home=None):
         passwd_home=passwd_home or str(self.home)
         account=pwd.struct_passwd(('pilot', 'x', 1, 1, '', passwd_home, '/bin/sh'))
+        # Hosted qualification runs inside test-isolated.sh, which writes the real
+        # wrapper context; these account-home cases must see it as absent.
+        absent=RealPath(self.temp.name)/'no-isolation-context.json'
+        original=fixture.land.Path
+        def path(value):
+            return absent if str(value)=='/run/pilot-test-isolation.json' else original(value)
         with patch.object(fixture.land.pwd,'getpwuid',return_value=account), \
+             patch.object(fixture.land,'Path',side_effect=path), \
              patch.object(fixture.land.Path,'home',return_value=self.home):
             return fixture.land.isolated_host_inputs()
 

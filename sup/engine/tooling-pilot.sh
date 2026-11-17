@@ -117,6 +117,11 @@ Rules (read AGENTS.md in the repository first; it is binding):
   record the change only through the mechanisms listed there; if no mechanism accepts
   it, do not change the file and say so in your final message.
 - Do not commit, push, or open pull requests; leave the changes in the working tree.
+- Change only paths listed under the issue's exact heading: ## Allowed files (every pilot issue has it).
+- Satisfy ## Acceptance with named tests.
+- End findings FIXED or DEFERRED.
+- Run Python with -B and PYTHONDONTWRITEBYTECODE=1.
+- Never edit a pinned digest by hand.
 - Finish with a short plain summary of what you changed and how you tested it.
 
 ## Sealed-file guide (from the pilot engine, it may not exist in your checkout yet)
@@ -127,30 +132,127 @@ $(cat "$RUN/issue.md")
 EOF
 
 log "codex start #$ISSUE ($CODEX_MODEL) in $RUN"
-timeout "$CODEX_TIMEOUT" codex exec -m "$CODEX_MODEL" -s workspace-write -C "$RUN/repo" -o "$RUN/summary.md" - < "$RUN/prompt.md" > "$RUN/codex.log" 2>&1
+# The agent runs in its own session; whatever it leaves running is killed
+# before the gate, so nothing can change the tree, index or refs afterwards.
+setsid -w bash -c 'echo $$ > "$1"; shift; exec "$@"' agent "$RUN/agent.sid" \
+  timeout "$CODEX_TIMEOUT" codex exec -m "$CODEX_MODEL" -s workspace-write -C "$RUN/repo" -o "$RUN/summary.md" - < "$RUN/prompt.md" > "$RUN/codex.log" 2>&1
 rc=$?
+AGENT_SID=$(cat "$RUN/agent.sid" 2>/dev/null)
+case $AGENT_SID in ''|*[!0-9]*) fail "agent session id missing" ;; esac
+# Killed processes may linger as zombies until reaped; only live ones count.
+command -v ps >/dev/null && command -v pkill >/dev/null || fail "ps/pkill missing: cannot stop agent processes"
+agent_alive() { ps -o stat= -s "$AGENT_SID" 2>/dev/null | grep -qv '^Z'; }
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  agent_alive || break
+  pkill -KILL -s "$AGENT_SID" 2>/dev/null; sleep 0.2
+done
+agent_alive && fail "agent processes survived"
 [ "$rc" -eq 0 ] || fail "codex exited $rc"
 
 # Local gate. Hosted pilot-qualification stays the merge gate.
+# The agent must leave its work uncommitted on the branch: a commit of its own
+# would sit outside the staged diff and bypass every path check below.
+# Replace refs and grafts would make diffs against BASE compare a fake tree.
+export GIT_NO_REPLACE_OBJECTS=1
+[ -z "$(git for-each-ref refs/replace)" ] && [ ! -e .git/info/grafts ] || fail "agent wrote replace refs or grafts"
+[ "$(git rev-parse HEAD)" = "$BASE" ] || fail "agent moved HEAD (commits are not allowed)"
+[ "$(git symbolic-ref -q HEAD)" = "refs/heads/$BRANCH" ] || fail "agent switched branch"
 git add -A
-git diff --cached --quiet && fail "no changes produced"
-CHANGED=$(git diff --cached --name-only)
-if printf '%s\n' "$CHANGED" | grep -qE '^\.github/|^sup/tests/runtime-entry-inventory\.json$'; then fail "touched a protected path"; fi
-LINES=$(git diff --cached --numstat | awk '{a+=$1; d+=$2} END {print a+d+0}')
+# Freeze the staged state as an immutable tree; every check below reads this
+# tree, and the commit must carry exactly it (a leftover agent process could
+# still be writing to the working tree or the index).
+CHECKED_TREE=$(git write-tree) || fail "write-tree failed"
+git diff --quiet "$BASE" "$CHECKED_TREE" && fail "no changes produced"
+CHANGED_FILE=$RUN/changed-paths.z
+# Compare with BASE and never hide submodule (gitlink) changes, whatever the
+# agent wrote into the repository config.
+git -c diff.ignoreSubmodules=none diff --ignore-submodules=none --name-only --no-renames -z "$BASE" "$CHECKED_TREE" > "$CHANGED_FILE"
+POLICY_OUT=$RUN/path-policy.txt
+python3 -I -B - "$CHANGED_FILE" "$RUN/issue.md" > "$POLICY_OUT" 2>&1 <<'PY'
+import pathlib, re, sys
+
+paths = [p.decode('utf-8', 'surrogateescape') for p in pathlib.Path(sys.argv[1]).read_bytes().split(b'\0') if p]
+for path in paths:
+    if path.startswith('.github/') or path == 'sup/tests/runtime-entry-inventory.json':
+        print('touched a protected path: ' + path)
+        raise SystemExit(10)
+    if '__pycache__/' in path or path.lower().endswith(('.pyc', '.pyo')):
+        print('bytecode or cache file in the change: ' + path)
+        raise SystemExit(11)
+
+lines = pathlib.Path(sys.argv[2]).read_text(encoding='utf-8').splitlines()
+# The section is mandatory: an issue without exactly one exact heading never
+# runs unrestricted, so a mistyped or restyled heading fails closed.
+strict = [i for i, line in enumerate(lines) if line == '## Allowed files']
+if not strict:
+    print('allowed-files section missing')
+    raise SystemExit(12)
+if len(strict) != 1:
+    print('allowed-files section not parseable')
+    raise SystemExit(12)
+# Any other line that is only a label naming "allowed files" (bold, indented,
+# quoted, setext or another heading level) competes with the exact heading.
+def label(line):
+    core = re.sub(r'[\s_-]+', ' ', line.strip().strip('>#*_: \t')).lower()
+    return re.fullmatch(r'allowed files?', core) is not None
+if any(label(line) for i, line in enumerate(lines) if i != strict[0]):
+    print('allowed-files section not parseable')
+    raise SystemExit(12)
+if strict:
+    allowed = []
+    # The section is the bullets right under the heading: the first line that is
+    # neither blank nor a bullet ends it, so later bullets never widen the list.
+    for line in lines[strict[0] + 1:]:
+        if not line.strip():
+            continue
+        if not re.match(r'\s*[-*]\s', line):
+            break
+        match = re.fullmatch(r'\s*[-*]\s+`([^`\n]+)`(\s+\([^()\n]*\))?\s*', line)
+        if not match:
+            print('allowed-files section not parseable')
+            raise SystemExit(12)
+        allowed.append(match.group(1))
+    if not allowed:
+        print('allowed-files section not parseable')
+        raise SystemExit(12)
+    for path in paths:
+        if path not in allowed:
+            print('touched a file outside the allowed list: ' + path)
+            raise SystemExit(13)
+PY
+policy_rc=$?
+if [ "$policy_rc" -ne 0 ]; then
+  reason=$(cat "$POLICY_OUT")
+  [ "$policy_rc" -eq 10 ] && fail "touched a protected path"
+  fail "$reason"
+fi
+CHANGED=$(tr '\0' '\n' < "$CHANGED_FILE")
+LINES=$(git diff --numstat "$BASE" "$CHECKED_TREE" | awk '$1=="-" {b=1} {a+=$1; d+=$2} END {if (b) print "binary"; else print a+d+0}')
+[ "$LINES" != binary ] || fail "binary file in the change"
 [ "$LINES" -le "$MAX_DIFF" ] || fail "diff has $LINES changed lines (limit $MAX_DIFF)"
-git diff --cached --check > "$RUN/gate-check.txt" 2>&1 || fail "whitespace errors (git diff --check)"
+git diff --check "$BASE" "$CHECKED_TREE" > "$RUN/gate-check.txt" 2>&1 || fail "whitespace errors (git diff --check)"
 GATE=$RUN/gate.txt; : > "$GATE"
 while IFS= read -r file; do
   [ -f "$file" ] || continue
   case $file in
-    *.sh) bash -n "$file" >> "$GATE" 2>&1 || fail "bash syntax: $file" ;;
-    *.py) python3 -I -B -m py_compile "$file" >> "$GATE" 2>&1 || fail "python syntax: $file" ;;
-    *.json) python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$file" >> "$GATE" 2>&1 || fail "invalid json: $file" ;;
+    *.sh) bash -n "./$file" >> "$GATE" 2>&1 || fail "bash syntax: $file" ;;
+    *.py) python3 -I -B -m py_compile "./$file" >> "$GATE" 2>&1 || fail "python syntax: $file" ;;
+    *.json) python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "./$file" >> "$GATE" 2>&1 || fail "invalid json: $file" ;;
   esac
 done <<< "$CHANGED"
+# Commit exactly the checked tree: no second add, and the commit's tree and
+# parent must match what the policy saw.
 find . -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
-git add -A
-git commit -q -m "pilot: $TITLE (#$ISSUE)" || fail "commit failed"
+# Build the commit object directly from the checked tree and BASE: its id
+# fixes both, it runs no hooks, and HEAD is never read again. The branch ref
+# is updated only for the local record; the push sends this id.
+PUSH_COMMIT=$(GIT_AUTHOR_NAME=tooling-pilot GIT_AUTHOR_EMAIL=tooling-pilot@users.noreply.github.com \
+  GIT_COMMITTER_NAME=tooling-pilot GIT_COMMITTER_EMAIL=tooling-pilot@users.noreply.github.com \
+  git commit-tree "$CHECKED_TREE" -p "$BASE" -m "pilot: $TITLE (#$ISSUE)") || fail "commit failed"
+[ "$(git rev-parse "$PUSH_COMMIT^{tree}")" = "$CHECKED_TREE" ] \
+  && [ "$(git rev-list --parents -n1 "$PUSH_COMMIT")" = "$PUSH_COMMIT $BASE" ] \
+  || fail "committed tree differs from the checked index"
+git update-ref "refs/heads/$BRANCH" "$PUSH_COMMIT" "$BASE" || fail "branch moved during the gate"
 # Never execute candidate code on the host: the size guard runs from the
 # trusted engine checkout (its own directory supplies imports; -E -s ignore
 # environment and user-site paths) and only reads the candidate tree.
@@ -160,7 +262,7 @@ python3 -B -E -s "$ENGINE/sup/checks/size_guard.py" --root . --git-root . --base
 # inside the isolation wrapper before any merge.
 find . -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
 
-git push -q -u origin "$BRANCH" || fail "push failed"
+git push -q -u origin "$PUSH_COMMIT:refs/heads/$BRANCH" || fail "push failed"
 {
   echo "Closes #$ISSUE"
   echo

@@ -72,6 +72,8 @@ case "$TEST_ACTION" in
   normal) echo x > normal.txt ;;
   commit) echo changed > b.txt; git add b.txt; git commit -qm agent; echo a > a.txt ;;
   branch) git checkout -q -b other; echo a > a.txt ;;
+  binary) printf 'a\\0b' > a.txt ;;
+  linger) echo a > a.txt; (sleep 30; echo late > b.txt) & ;;
   replace) echo changed > b.txt; git add b.txt; c=$(git commit-tree "$(git write-tree)" -p HEAD -m fake); git replace HEAD "$c"; git reset -q; echo a > a.txt ;;
 esac
 ''')
@@ -231,6 +233,16 @@ esac
         result = self.run_change('## Allowed files\n- `a.txt`\n', 'replace')
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn('agent wrote replace refs or grafts', self.log.read_text())
+
+    def test_binary_change_fails(self):
+        result = self.run_change('## Allowed files\n- `a.txt`\n', 'binary')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('binary file in the change', self.log.read_text())
+
+    def test_lingering_agent_process_is_killed_before_the_gate(self):
+        result = self.run_change('## Allowed files\n- `a.txt`\n', 'linger')
+        self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
+        self.assertTrue(any('--add-label pilot:prepared' in c for c in self.calls_made()))
 
     def test_crlf_section_is_accepted(self):
         result = self.run_change('## Allowed files\r\n- `normal.txt`\r\n', 'normal')

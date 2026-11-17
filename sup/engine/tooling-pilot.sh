@@ -132,8 +132,20 @@ $(cat "$RUN/issue.md")
 EOF
 
 log "codex start #$ISSUE ($CODEX_MODEL) in $RUN"
-timeout "$CODEX_TIMEOUT" codex exec -m "$CODEX_MODEL" -s workspace-write -C "$RUN/repo" -o "$RUN/summary.md" - < "$RUN/prompt.md" > "$RUN/codex.log" 2>&1
+# The agent runs in its own session; whatever it leaves running is killed
+# before the gate, so nothing can change the tree, index or refs afterwards.
+setsid -w bash -c 'echo $$ > "$1"; shift; exec "$@"' agent "$RUN/agent.sid" \
+  timeout "$CODEX_TIMEOUT" codex exec -m "$CODEX_MODEL" -s workspace-write -C "$RUN/repo" -o "$RUN/summary.md" - < "$RUN/prompt.md" > "$RUN/codex.log" 2>&1
 rc=$?
+AGENT_SID=$(cat "$RUN/agent.sid" 2>/dev/null)
+case $AGENT_SID in ''|*[!0-9]*) fail "agent session id missing" ;; esac
+# Killed processes may linger as zombies until reaped; only live ones count.
+agent_alive() { ps -o stat= -s "$AGENT_SID" 2>/dev/null | grep -qv '^Z'; }
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  agent_alive || break
+  pkill -KILL -s "$AGENT_SID" 2>/dev/null; sleep 0.2
+done
+agent_alive && fail "agent processes survived"
 [ "$rc" -eq 0 ] || fail "codex exited $rc"
 
 # Local gate. Hosted pilot-qualification stays the merge gate.
@@ -214,16 +226,17 @@ if [ "$policy_rc" -ne 0 ]; then
   fail "$reason"
 fi
 CHANGED=$(tr '\0' '\n' < "$CHANGED_FILE")
-LINES=$(git diff --numstat "$BASE" "$CHECKED_TREE" | awk '{a+=$1; d+=$2} END {print a+d+0}')
+LINES=$(git diff --numstat "$BASE" "$CHECKED_TREE" | awk '$1=="-" {b=1} {a+=$1; d+=$2} END {if (b) print "binary"; else print a+d+0}')
+[ "$LINES" != binary ] || fail "binary file in the change"
 [ "$LINES" -le "$MAX_DIFF" ] || fail "diff has $LINES changed lines (limit $MAX_DIFF)"
 git diff --check "$BASE" "$CHECKED_TREE" > "$RUN/gate-check.txt" 2>&1 || fail "whitespace errors (git diff --check)"
 GATE=$RUN/gate.txt; : > "$GATE"
 while IFS= read -r file; do
   [ -f "$file" ] || continue
   case $file in
-    *.sh) bash -n "$file" >> "$GATE" 2>&1 || fail "bash syntax: $file" ;;
-    *.py) python3 -I -B -m py_compile "$file" >> "$GATE" 2>&1 || fail "python syntax: $file" ;;
-    *.json) python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$file" >> "$GATE" 2>&1 || fail "invalid json: $file" ;;
+    *.sh) bash -n "./$file" >> "$GATE" 2>&1 || fail "bash syntax: $file" ;;
+    *.py) python3 -I -B -m py_compile "./$file" >> "$GATE" 2>&1 || fail "python syntax: $file" ;;
+    *.json) python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "./$file" >> "$GATE" 2>&1 || fail "invalid json: $file" ;;
   esac
 done <<< "$CHANGED"
 # Commit exactly the checked tree: no second add, and the commit's tree and
@@ -232,6 +245,8 @@ find . -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
 git commit -q -m "pilot: $TITLE (#$ISSUE)" || fail "commit failed"
 [ "$(git rev-parse 'HEAD^{tree}')" = "$CHECKED_TREE" ] && [ "$(git rev-parse HEAD^)" = "$BASE" ] \
   || fail "committed tree differs from the checked index"
+# Push this verified commit by id, never whatever the branch points to later.
+PUSH_COMMIT=$(git rev-parse HEAD)
 # Never execute candidate code on the host: the size guard runs from the
 # trusted engine checkout (its own directory supplies imports; -E -s ignore
 # environment and user-site paths) and only reads the candidate tree.
@@ -241,7 +256,7 @@ python3 -B -E -s "$ENGINE/sup/checks/size_guard.py" --root . --git-root . --base
 # inside the isolation wrapper before any merge.
 find . -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
 
-git push -q -u origin "$BRANCH" || fail "push failed"
+git push -q -u origin "$PUSH_COMMIT:refs/heads/$BRANCH" || fail "push failed"
 {
   echo "Closes #$ISSUE"
   echo

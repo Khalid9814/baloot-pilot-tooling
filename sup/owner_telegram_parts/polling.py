@@ -156,6 +156,8 @@ class PollingMethods:
                            'already-answered', 'question-not-sent', 'question-bytes',
                            'typed authority/choice answer refused', 'typed answer too long',
                            'typed conversational answer refused',
+                           'nonce', 'answer-contract', 'already-answered-or-not-sent',
+                           'callback-id', 'callback-replay',
                            'owner fields must be nonempty without guillemets/control characters',
                            'Telegram owner fields must be single lines',
                            'owner header must be a single line and continuations cannot introduce ledger entries',

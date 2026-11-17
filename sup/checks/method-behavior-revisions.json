@@ -191,8 +191,14 @@
     "module": "sup/owner_telegram_parts/polling.py",
     "name": "receive_updates",
     "original_sha256": "7bedf37075eae7691e698a90ee84bfcd33e3da07d66f8d46d800cb562685e266",
-    "adapted_sha256": "8c069f2b8167532852f9c3cd31fec7aa383f276c07e400c1867da40164a030e0",
-    "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation."
+    "adapted_sha256": "30ecff7f0c9fe48fce55a2dff17cde20c69784532052437418097a04ed4dd675",
+    "reason": "Issue #168 A3-20: retain the five static callback refusal codes in callback validation audit rows.",
+    "history": [
+      {
+        "adapted_sha256": "8c069f2b8167532852f9c3cd31fec7aa383f276c07e400c1867da40164a030e0",
+        "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation."
+      }
+    ]
   },
   {
     "entry": "sup/owner_telegram.py",

@@ -314,12 +314,17 @@ hgit push -q -u origin "$PUSH_COMMIT:refs/heads/$BRANCH" || fail "push failed"
 import re, sys
 text = open(sys.argv[1], 'rb').read(6000).decode('utf-8', 'replace')
 text = text.replace('\r\n', '\n').replace('\r', '\n')
-closing = re.compile(r'(?i)\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b\W*([\w.-]+/[\w.-]+)?\s*(#|gh-)\d')
+closing = re.compile(r'(?i)\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b\W*(([\w.-]+/[\w.-]+)?\s*(#|gh-)\d|(https?://)?(www\.)?github\.com/)')
 lines = [line for line in text.split('\n') if not closing.search(line)]
 text = '\n'.join(lines)
 text = re.sub(r'#(\d)', '#\u200b\\1', text)
 text = re.sub(r'(?i)\b(gh)-(\d)', '\\1\u200b-\\2', text)
-sys.stdout.write(text + '\n')
+# Issue and PR URLs close or cross-link too: break every github.com host.
+text = re.sub(r'(?i)(github)(\.com)', '\\1\u200b\\2', text)
+# Show the summary verbatim inside a fence GitHub does not parse for
+# references; backticks are replaced so the fence cannot be closed early.
+text = text.replace('`', "'")
+sys.stdout.write('```text\n' + text + '\n```\n')
 PY
   else
     echo "(no summary)"

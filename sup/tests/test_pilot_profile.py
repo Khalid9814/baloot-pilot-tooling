@@ -1,5 +1,6 @@
 """Project profile loader: defaults, validation and shell export."""
 import os
+import ast
 import subprocess
 import sys
 import tempfile
@@ -47,6 +48,32 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(values['PILOT_PRODUCT_REPO'], 'Khalid9814/baloot-pilot-tooling')
         self.assertNotEqual(values['PILOT_HOME'], LEGACY['PILOT_HOME'])
         self.assertNotEqual(values['PILOT_STATE_DIR'], LEGACY['PILOT_STATE_DIR'])
+
+    def test_repository_entries_use_selected_profile(self):
+        for relative in ('tracker.py', 'sup/ciminutes.py'):
+            tree = ast.parse((ROOT / relative).read_text(encoding='utf-8'))
+            assignment = next(node for node in tree.body
+                              if isinstance(node, ast.Assign)
+                              and any(isinstance(target, ast.Name) and target.id == 'R'
+                                      for target in node.targets))
+            code = compile(ast.Module(body=[assignment], type_ignores=[]), relative, 'exec')
+            for profile, expected in (
+                    ('baloot-platform', 'Khalid9814/baloot-platform'),
+                    ('baloot-pilot-tooling', 'Khalid9814/baloot-pilot-tooling')):
+                with self.subTest(entry=relative, profile=profile):
+                    os.environ['PILOT_PROFILE'] = profile
+                    try:
+                        namespace = {'load_pilot_profile': pilot_profile.load}
+                        exec(code, namespace)
+                        self.assertEqual(namespace['R'], expected)
+                    finally:
+                        os.environ.pop('PILOT_PROFILE', None)
+            os.environ['PILOT_PROFILE'] = 'missing-profile'
+            try:
+                with self.assertRaises(pilot_profile.ProfileError):
+                    exec(code, {'load_pilot_profile': pilot_profile.load})
+            finally:
+                os.environ.pop('PILOT_PROFILE', None)
 
     def test_owner_channel_validation(self):
         good = ''.join(f'{k}={v}\n' for k, v in LEGACY.items() if k != 'PILOT_OWNER_CHANNEL')

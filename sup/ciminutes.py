@@ -7,10 +7,12 @@ if __name__ == '__main__':
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
 import json, subprocess, math, collections
+import pathlib, sys
 from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
-R = "Khalid9814/baloot-platform"
-import sys
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+from sup.engine.pilot_profile import load as load_pilot_profile
+R = load_pilot_profile()['PILOT_PRODUCT_REPO']
 START = datetime.strptime(sys.argv[1], "%Y-%m-%dT%H:%M:%SZ") if len(sys.argv) > 1 else datetime(2026, 11, 3, 21, 0, 0)
 END = datetime.utcnow()
 F = "%Y-%m-%dT%H:%M:%SZ"

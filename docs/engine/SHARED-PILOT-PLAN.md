@@ -447,6 +447,16 @@ Without the acceptance window, the engine work completes about D27 (2026-12-13).
 
 ## F. Risks and owner decisions needed
 
+**Owner answers (2026-11-17):**
+- **F-1:** study it with Luna and report the proposal. Open; Luna's proposal is in progress.
+- **F-2:** option (a). `--admin` stays until cutover; then 0 required approvals, with required checks and engine receipts.
+- **F-3:** **8** Aqar writer slots are authoritative. Source must be synced to the live 8 (P4-02).
+- **F-4:** "the stopped Aqar project" means the Aqar project on GitHub (`KhalidWorks/Aqar`). It is studied as a source in this plan (product requirements).
+- **F-5:** approved. Do not deploy the frozen restructure `f026f1c`; sync live into source and use its tests as parity.
+- **F-6:** explained again to the owner in plain words; awaiting an answer.
+- **F-8:** approved: about 152-164 hosted hours.
+- **F-11:** explained again to the owner in plain words; awaiting an answer.
+
 **Questions for the owner:**
 
 - **F-1. Branch protection on `baloot-pilot-tooling` main.** Decision 3 assumes protection, but none exists. Do you approve a ruleset with these rules?

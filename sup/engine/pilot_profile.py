@@ -21,6 +21,10 @@ _NAME = re.compile(r'[a-z0-9][a-z0-9-]{0,63}')
 _KEY = re.compile(r'PILOT_[A-Z0-9_]{1,60}')
 _VALUE = re.compile(r'[A-Za-z0-9_./@:+-]{1,240}')
 _REPO = re.compile(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+')
+_OWNER_CHANNEL = re.compile(r'[A-Za-z0-9_-]{1,64}')
+_BOT_TOKEN = re.compile(r'[0-9]+:[A-Za-z0-9_-]{20,}')
+OPTIONAL = ('PILOT_OWNER_CHANNEL',)
+_ALLOWED = set(REQUIRED + OPTIONAL)
 
 
 class ProfileError(ValueError):
@@ -39,8 +43,13 @@ def parse(text, name):
         if not line or line.startswith('#'):
             continue
         key, sep, value = line.partition('=')
-        if not sep or not _KEY.fullmatch(key) or not _VALUE.fullmatch(value):
+        if (not sep or not _KEY.fullmatch(key) or key not in _ALLOWED
+                or (not _VALUE.fullmatch(value) and not (key == 'PILOT_OWNER_CHANNEL' and not value))):
             raise ProfileError(f'{name}:{number}: expected PILOT_KEY=plain-value')
+        if any(part in key for part in ('TOKEN', 'SECRET', 'KEY', 'PASSWORD')):
+            raise ProfileError(f'{name}:{number}: sensitive profile key refused')
+        if _BOT_TOKEN.fullmatch(value):
+            raise ProfileError(f'{name}:{number}: bot token-shaped value refused')
         if key in values:
             raise ProfileError(f'{name}:{number}: duplicate {key}')
         values[key] = value
@@ -54,6 +63,10 @@ def parse(text, name):
     for key in REQUIRED[2:]:
         if not values[key].startswith('/'):
             raise ProfileError(f'{name}: {key} must be an absolute path')
+    channel = values.get('PILOT_OWNER_CHANNEL', '')
+    if channel and not _OWNER_CHANNEL.fullmatch(channel):
+        raise ProfileError(f'{name}: invalid PILOT_OWNER_CHANNEL')
+    values['PILOT_OWNER_CHANNEL'] = channel
     return values
 
 

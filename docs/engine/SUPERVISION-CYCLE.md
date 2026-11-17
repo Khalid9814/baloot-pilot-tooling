@@ -23,18 +23,40 @@ In this order:
    first.
 8. One line per action in `COORDINATION_LOG.md` when it matters.
 
+## CI budget (owner, 2026-11-16: ration hosted CI like the Aqar pilot)
+
+Hosted `pilot-qualification` costs about 45 runner-minutes per run. Before adding
+the label:
+- Local pre-qualification first: size guard, runtime entry fence, and the full
+  unit suite on Python 3.12 compared with main's failure set; any new failure
+  blocks the label. Sealed closure members (`sup/prep/closure.json`,
+  `sup/baloot/closure.json`) are checked before the run, not discovered by it.
+- One qualification per final head, after a clean Codex review. Never re-run a
+  failed run for the same cause; fix and pre-qualify again first.
+- Prefer one run at a time; label the next PR when the previous run finishes.
+
 ## Merge gate (all required, checked immediately before merging)
 
-- Codex review on the exact head with no unresolved findings.
+- Two independent reviews on the exact head (owner, 2026-11-16): Codex and an
+  independent Claude reviewer, with no blocking finding open.
 - `pilot-qualification` succeeded on that same head.
 - PR is not draft, has no conflicts, base is current enough to merge cleanly.
 - Merge with the expected head SHA. One PR at a time; re-check the next PR after
   main moves.
 
-Every finding on the final head blocks the merge, P2 included, until it is fixed
-or shown invalid with a reply on its thread. When the same area keeps producing
+Findings (owner order 2026-11-13, confirmed 2026-11-16): P0 and P1 block. A P2
+blocks when it is security-related or dangerous (fail-open in a gate, verifier,
+monitoring or authority path; hidden information; data loss; stale-action
+acceptance) or its impact is uncertain. Any other P2 is recorded as a follow-up
+issue linked from its thread, and the PR merges. Never merge with `--admin`. When the same area keeps producing
 findings round after round, stop patching: narrow or redesign the change (or drop
 the mechanism) rather than merging with a finding open.
+
+## Pilot issues
+
+The pilot's sandbox has no network. Every `pilot:ready` issue is self-contained:
+it carries the finding text, the exact reference code when porting, the files to
+touch and the tests to add. Never ask the pilot to fetch a branch or a URL.
 
 ## Escalation
 

@@ -18,6 +18,7 @@ LEGACY = {
     'PILOT_HOME': '/home/khalid/work/baloot-autopilot3',
     'PILOT_STATE_DIR': '/home/khalid/work/baloot-autopilot3/baloot-state',
     'PILOT_LOG_FILE': '/home/khalid/work/baloot-autopilot3/baloot-log.txt',
+    'PILOT_OWNER_CHANNEL': '',
 }
 
 
@@ -74,6 +75,26 @@ class ProfileTest(unittest.TestCase):
             finally:
                 os.environ.pop('PILOT_PROFILE', None)
 
+    def test_owner_channel_validation(self):
+        good = ''.join(f'{k}={v}\n' for k, v in LEGACY.items() if k != 'PILOT_OWNER_CHANNEL')
+        good = good.replace('baloot-platform\n', 'x\n', 1)
+        with tempfile.TemporaryDirectory() as directory:
+            self.write(directory, 'x', good + 'PILOT_OWNER_CHANNEL=baloot-tooling_bot-1\n')
+            self.assertEqual(self.load('x', directory)['PILOT_OWNER_CHANNEL'], 'baloot-tooling_bot-1')
+            self.write(directory, 'x', good)
+            self.assertEqual(self.load('x', directory)['PILOT_OWNER_CHANNEL'], '')
+            for label, channel in (
+                ('bad characters', 'baloot.bot'),
+                ('overlong', 'a' * 65),
+                ('token shaped', '12345:' + 'A' * 20),
+            ):
+                self.write(directory, 'x', good + f'PILOT_OWNER_CHANNEL={channel}\n')
+                with self.subTest(label), self.assertRaises(pilot_profile.ProfileError):
+                    self.load('x', directory)
+            self.write(directory, 'x', good + 'PILOT_BOT_TOKEN=12345\n')
+            with self.assertRaises(pilot_profile.ProfileError):
+                self.load('x', directory)
+
     def write(self, directory, name, body):
         (Path(directory) / (name + '.env')).write_text(body, encoding='utf-8')
 
@@ -103,10 +124,10 @@ class ProfileTest(unittest.TestCase):
                     self.load(name)
 
     def test_shell_export(self):
-        script = f'. {ROOT}/sup/engine/pilot-profile.sh && pilot_profile_load && echo "$PILOT_PRODUCT_REPO|$PILOT_HOME"'
+        script = f'. {ROOT}/sup/engine/pilot-profile.sh && pilot_profile_load && echo "$PILOT_PRODUCT_REPO|$PILOT_HOME|$PILOT_OWNER_CHANNEL"'
         env = dict(self.env, PILOT_PROFILE='baloot-pilot-tooling')
         out = subprocess.run(['bash', '-c', script], env=env, capture_output=True, text=True, check=True)
-        self.assertEqual(out.stdout.strip(), 'Khalid9814/baloot-pilot-tooling|/home/khalid/work/tooling-pilot')
+        self.assertEqual(out.stdout.strip(), 'Khalid9814/baloot-pilot-tooling|/home/khalid/work/tooling-pilot|')
         bad = subprocess.run(['bash', '-c', f'. {ROOT}/sup/engine/pilot-profile.sh && pilot_profile_load'],
                              env=dict(self.env, PILOT_PROFILE='missing'), capture_output=True, text=True)
         self.assertEqual(bad.returncode, 2)

@@ -29,4 +29,4 @@ verdict="PASS_ON_FINAL" if match else ("PASS_EARLIER_HEAD" if passes else ("NO_P
 print("\t".join([n,state,merged,"merge="+mc,"last="+last,verdict,";".join(f"{a}:{b}:{u}" for a,b,u in recs[-3:])]))
 ' "$n" >> "$out"
 done
-sort -n "$out" | head -80
+sort -n "$out" | sed -n '1,80p'

@@ -11,19 +11,23 @@ sys.path.insert(0,str(SUP))
 from task_close import source_profiles as profiles,source_profile
 
 
-def _producer_ready():
-    # The full producer profile needs modules from later A6-21 slices; until
-    # they land, capture() refuses with Held and this suite cannot run.
-    try:
-        source_profile.capture()
-    except source_profile.Held:
-        return False
-    return True
+def _missing_producer_modules():
+    # The full producer profile needs modules from later A6-21 slices. Skip
+    # only while those files are absent; once they exist, any Held from
+    # capture() is a real failure and must fail these tests.
+    missing = []
+    for directory, names in source_profile._MINIMUM.items():
+        suffix = '.sh' if directory in ('sup/prep', 'sup/cloud_review') else '.py'
+        missing += [directory + '/' + name + suffix for name in names
+                    if not (SUP.parent / directory / (name + suffix)).is_file()]
+    return missing
 
 
-@unittest.skipUnless(_producer_ready(),
-                     'needs producer_binding, run_custody, canonical_run, publication_drain, '
-                     'publication_abort: later A6-21 slice')
+_MISSING = _missing_producer_modules()
+
+
+@unittest.skipIf(_MISSING, 'needs producer modules from a later A6-21 slice: '
+                 + ', '.join(_MISSING[:6]) + (' ...' if len(_MISSING) > 6 else ''))
 class TaskSourceProfiles(unittest.TestCase):
     def setUp(self):
         temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup)

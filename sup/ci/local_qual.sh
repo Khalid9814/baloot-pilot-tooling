@@ -68,8 +68,10 @@ rc_p=0; rc_s=-; rc_e=-
 if [ "$rc_p" = 0 ]; then
   ( source "$R/env.sh"; export PILOT_TEST_LOG_DIR=$W/logs/selftest
     timeout --signal=TERM --kill-after=15s 100m bash "$PILOT_TREE/sup/selftest.sh" ) > "$W/logs/selftest.log" 2>&1; rc_s=$?
+  # Enter isolation before any candidate-controlled launcher runs: sup/tests/e2e/run.sh is low-risk-editable,
+  # sup/test-isolated.sh is not (sup/selftest.sh is not under sup/tests/ either and isolates itself first).
   ( source "$R/env.sh"; export PILOT_TEST_LOG_DIR=$W/logs/e2e
-    bash "$PILOT_TREE/sup/tests/e2e/run.sh" "$PILOT_TREE" ) > "$W/logs/e2e.log" 2>&1; rc_e=$?
+    bash "$PILOT_TREE/sup/test-isolated.sh" bash "$PILOT_TREE/sup/tests/e2e/run.sh" "$PILOT_TREE" ) > "$W/logs/e2e.log" 2>&1; rc_e=$?
 fi
 {
   echo "pr=$PR head=$HEAD_SHA base=$BASE_SHA"

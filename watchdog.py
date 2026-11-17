@@ -225,7 +225,7 @@ try:
         detector_completed('watchdog-detector-10')
     # Detector 11: host load.
     try:
-        checkpoint(11);from watchdog_parts.reaper_defer import alerts as reaper_defer_alerts;alerts.update(reaper_defer_alerts(S))
+        checkpoint(11);from watchdog_parts.reaper_defer import alerts as reaper_defer_alerts;alerts.update(reaper_defer_alerts(S));from watchdog_parts.host_capacity_alerts import alerts as host_capacity_alerts;alerts.update(host_capacity_alerts(S))
         from governor_snapshot import snapshot as governor_snapshot, alerts as governor_alerts
         lf = S + "/load-level"
         load_alerts=governor_alerts(lf,now.timestamp())

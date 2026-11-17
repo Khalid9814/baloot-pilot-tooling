@@ -31,10 +31,12 @@ read -r HEAD_SHA BASE_SHA PR_STATE PR_DRAFT BASE_REF <<<"$info"
 W=$Q/pr$PR-${HEAD_SHA:0:12}; rm -rf "$W"; mkdir -p "$W/logs"
 T=$W/tree; R=$W/root
 git clone -q "$REPO" "$T" && git -C "$T" fetch -q origin "pull/$PR/head" && git -C "$T" checkout -q --detach "$HEAD_SHA" \
-  && git -C "$T" cat-file -e "$BASE_SHA^{commit}" || { echo "could not check out the exact head and base"; exit 2; }
+  && git -C "$T" cat-file -e "$BASE_SHA^{commit}" && git -C "$T" cat-file -e "$main_sha^{commit}" \
+  || { echo "could not check out the exact head, base and current main"; exit 2; }
 
-# Classify the exact qualified diff, renames split into delete+add so a moved sealed file is seen (fail closed).
-files=$(git -C "$T" diff --no-renames --name-only "$BASE_SHA" "$HEAD_SHA") || exit 2
+# Classify the qualified head against current main (not the PR's possibly stale base), renames split into
+# delete+add, so every host-side file outside the low-risk paths must equal current main (fail closed).
+files=$(git -C "$T" diff --no-renames --name-only "$main_sha" "$HEAD_SHA") || exit 2
 [ -n "$files" ] || { echo "empty diff"; exit 2; }
 sealed=$(python3 -I -c 'import json,sys
 for c in sys.argv[1:]:

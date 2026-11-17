@@ -334,7 +334,7 @@ mints the token (`actions/create-github-app-token` v3.3.0, `permission-statuses:
 concurrency group; GitHub keeps one pending job per group, so a third queued run displaces the older pending one,
 which then publishes `failure` (cancelled): release one labelled PR at a time. `sup/ci/local_qual.sh <PR>` must run from a clean
 checkout of current main (checked). It refuses a PR that is not open, ready and based on `main`, classifies the exact
-`git diff --no-renames BASE..HEAD` of the checked-out head (renames count as delete plus add) and refuses any path
+`git diff --no-renames main..HEAD` (current main) of the checked-out head (renames count as delete plus add) and refuses any path
 outside `sup/tests/` (excluding `runtime-entry-inventory.json`) and `docs/**/*.md` or any sealed member. It then
 publishes pending, qualifies, re-reads the PR head, and publishes success/failure; a caught interruption, moved head or failed final
 post leaves `error` (a signal is handled after the running step; SIGKILL can leave `pending`, which never satisfies

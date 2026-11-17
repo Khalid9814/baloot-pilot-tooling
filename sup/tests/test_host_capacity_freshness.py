@@ -116,6 +116,8 @@ class HostCapacityFreshnessTests(unittest.TestCase):
     def test_hostile_records_are_invalid_not_raised(self):
         cases = {
             'huge int': '{"host": "sknana", "observed_ns": ' + '9' * 5000 + '}',
+            'float overflow int': '{"host": "sknana", "observed_ns": ' + '9' * 400 + '}',
+            'negative int': '{"host": "sknana", "observed_ns": -1}',
             'deep nesting': '[' * 100000 + ']' * 100000,
             'too large': ' ' * 70000 + '{}',
         }

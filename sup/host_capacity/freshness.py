@@ -70,6 +70,7 @@ def read_capacity(state_dir, host, *, now_ns, max_age_s=900):
 
     if (not isinstance(value, dict) or value.get('host') != host or
             type(value.get('observed_ns')) is not int or
+            not 0 <= value['observed_ns'] < 2 ** 63 or
             any(value.get(key) is not None and not isinstance(value[key], str)
                 for key in ('load', 'governor'))):
         result['status'] = 'invalid'

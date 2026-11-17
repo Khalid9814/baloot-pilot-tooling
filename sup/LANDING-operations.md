@@ -107,15 +107,20 @@ either one fresh successful worker output matching the qualified wire identity a
 `.identity.json` pair pinned by a central owner hold, with the expected worker and central hashes acknowledged by the
 peer. It is a verified transport result, not authority convergence (`sync_result.transported()`); exact PR consumers
 still require status `ok`. `sync_result.validate_central_exception()` rechecks the hold, active quarantine, canonical
-bytes and absence of any additional unresolved names. The explicit act of creating `ESCALATE-<PR>.owner-hold` is the
-approval for this exception (`state_generation.custody()`).
+bytes and absence of any additional unresolved names. The explicit act of creating a non-empty
+`ESCALATE-<PR>.owner-hold` is the approval for this exception: `state_generation.custody()` pins its content hash, so
+an empty file grants nothing and a later edit revokes the approval (`validate_central_exception()` compares the pin).
+PR #1726 is instead covered by the source-pinned `retained_owner_hold()`, used on khalidWorks only when no hold file
+exists.
 
-The exception refuses and landing reports CRIT when custody is live (`hold_blocked`, from a claim holder or
-`working-<PR>` marker), when a custody marker is malformed (it cannot establish the required claim identity and
-binding in `state_generation.custody()`), or when authority drift adds any name beyond the pinned evidence pair
-(`sync_result.authority_drift()` and `validate_central_exception()`). For each CRIT, keep sync fenced; resolve the live
-claim/working marker, repair malformed custody from its authoritative source, or reconcile the additional authority
-drift respectively, then perform a fresh dry-run before retrying.
+The exception refuses and landing reports CRIT when custody is live, or when authority drift adds any name beyond
+the pinned evidence pair (`sync_result.authority_drift()` and `validate_central_exception()`). Custody is live
+(`hold_blocked` in `state_generation.custody()`) whenever `claimlock-<PR>/holder` or `working-<PR>` exists, whether
+or not the marker is well formed; a malformed claim is not a separate cause, it only leaves the claim identity
+unrecorded. For each CRIT, keep sync fenced; resolve the live claim/working marker or reconcile the additional
+authority drift, then rerun the same committed candidate with `--retry-sync` (or supersede with a newer candidate via
+`--supersede-sync`). A plain `--dry-run` refuses while `sync-required.json` is outstanding
+(`landing.py`: "dry-run cannot reconcile it").
 
 Landing waits up to 240 seconds (`--sync-timeout`) for the accepted result. Only then does it print LANDED.
 Failure/timeout reports CRIT and retains
@@ -169,8 +174,10 @@ same qualification and changes no deployment state. Do not delete the fence.
 Wrong IDs, same-commit supersession, or mixing retry/bootstrap/migration options
 refuse. Without this explicit option, a newer landing still refuses.
 
-The live recovery for PR #1726 has not run. First run the procedure with
-`--dry-run --supersede-sync` and retain its evidence. The expected result is
+The live recovery for PR #1726 has not run. A `--dry-run --supersede-sync` run
+proves qualification only (`ACCEPT dry-run`); it never queues or waits for sync, so
+it cannot show the quarantine outcome. Retain that dry-run evidence, then verify the
+outcome of the real `--supersede-sync` landing's sync wait: the expected result is
 `expected-quarantine`, with only `evidence-1726.md` and
 `evidence-1726.md.identity.json` deferred. If any pinned input changed since the
 retained diagnosis, sync remains fenced; that is the correct fail-closed result
@@ -182,8 +189,8 @@ change.
 Until activation, the old requirement stays intact. Activation journals the old requirement, retains it in the new
 receipt and a `sync-queue/*-superseded-by-*.json` record, and atomically replaces the fence with the new requirement
 before CAS. Old output and receipt remain retained. A crash before CAS restores the old requirement; a crash after CAS
-recovers the new activation with its fence intact. Only verified new worker output plus its identical runtime receipt
-clears it. Failure leaves the new generation fenced; `--retry-sync` then retries that new commit. Pending activation
+recovers the new activation with its fence intact. Only verified new worker output plus its identical runtime receipt,
+or a verified `expected-quarantine` result, clears it. Failure leaves the new generation fenced; `--retry-sync` then retries that new commit. Pending activation
 journals must be reconciled for their original candidate before superseding an outstanding sync.
 
 Result clocks allow 120 seconds of skew (age -120 through 720 seconds, retaining

@@ -332,8 +332,10 @@ Every PR keeps the P2-01 parity snapshot identical. The Phase 2 merges begin aft
 | P2-21 | Docs: `ENGINE.md`, `PROFILE.md`, `MODULES.md` | `docs/engine/` | 2 | P2-09 | L / – | L | BS |
 | P2-22 | Companion host constants (Windows paths, `192.168.100.100`, SSH port) to the profile | cmdlink, `workload-admission.sh:21` | 1 | P2-04 | H / C, P | H | SS |
 | P2-23 | Batched follow-ups [A] | various | 4 | – | L | 2 L + 2 H | Pi |
+| P2-24 | Library-first gate for engine PRs (owner F-6): every PR that adds generic logic records `LIBRARY_ADMISSION` (need, library@installed version, exact API, docs receipt, calling file) before code; the review checks it; a missing library becomes a dependency request, never a hand-written substitute | `docs/engine/`, `sup/engine/tooling-pilot.sh` prompt, review checklist | 1 | – | M / – | H | Pi |
+| P2-25 | Shared library docs for the tooling pilot: a pilot-tooling index (Python 3.12 stdlib, bash, git, gh, systemd) built like `index-libs.sh` into a local docs-mcp-server store; the sandboxed writer gets the read-only local docs MCP (no network), as Aqar's writers already do; the store path is a profile key | profile schema, `sup/engine/tooling-pilot.sh`, index script | 2 | P2-02 | M / – | H | Pi + BS |
 
-**Phase 2 total: 48 PRs** (40 hosted, 8 local).
+**Phase 2 total: 51 PRs** (43 hosted, 8 local), including P2-24 and P2-25 added by owner decision F-6.
 
 ### Phase 3: port the proven Aqar pieces (into core, profile-gated, default = today's Baloot behaviour)
 
@@ -453,9 +455,9 @@ Without the acceptance window, the engine work completes about D27 (2026-12-13).
 - **F-3:** **8** Aqar writer slots are authoritative. Source must be synced to the live 8 (P4-02).
 - **F-4:** "the stopped Aqar project" means the Aqar project on GitHub (`KhalidWorks/Aqar`). It is studied as a source in this plan (product requirements).
 - **F-5:** approved. Do not deploy the frozen restructure `f026f1c`; sync live into source and use its tests as parity.
-- **F-6:** explained again to the owner in plain words; awaiting an answer.
+- **F-6:** approved: 300 hand-written lines, with generated seals listed and verified. **Condition: library-first.** Engine code relies on existing, installed libraries and on the shared library documentation on khalidWorks that Aqar and Baloot already use: the local docs-mcp-server indexes `~/work/aqar-docs-mcp` and `~/work/baloot-docs` (pinned docs-mcp-server 3.4.1, local SQLite FTS, telemetry off, no keys), built by their `index-libs.sh`. This adds plan items P2-24 and P2-25 below.
 - **F-8:** approved: about 152-164 hosted hours.
-- **F-11:** explained again to the owner in plain words; awaiting an answer.
+- **F-11:** approved with a change: the shadow window ends after **7 days or 150 Aqar merges, whichever comes first**, plus 100% agreement on merge-gate verdicts and escalations, at least 95% agreement on candidate choice, and every difference explained.
 
 **Questions for the owner:**
 

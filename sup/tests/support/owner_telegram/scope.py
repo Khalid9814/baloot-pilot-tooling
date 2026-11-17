@@ -208,4 +208,6 @@ class ScopeMethods:
                     self.assertIn(stderr or '<empty>', str(raised.exception))
                 else: self.bridge.command(args)
             row = self._test_api.json.loads((self.state/'owner-telegram.audit.jsonl').read_text().splitlines()[-1])
+            ts = row.pop('ts')
+            self.assertRegex(ts, r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$')
             self.assertEqual(row, dict(event='unhold-result', pr=1726, exit_code=code, stderr=stderr))

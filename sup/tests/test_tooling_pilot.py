@@ -72,6 +72,7 @@ case "$TEST_ACTION" in
   normal) echo x > normal.txt ;;
   commit) echo changed > b.txt; git add b.txt; git commit -qm agent; echo a > a.txt ;;
   branch) git checkout -q -b other; echo a > a.txt ;;
+  replace) echo changed > b.txt; git add b.txt; c=$(git commit-tree "$(git write-tree)" -p HEAD -m fake); git replace HEAD "$c"; git reset -q; echo a > a.txt ;;
 esac
 ''')
         codex.chmod(0o755)
@@ -224,6 +225,12 @@ esac
         result = self.run_change('## Allowed files\n- `a.txt`\n', 'branch')
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn('agent switched branch', self.log.read_text())
+
+    def test_agent_replace_ref_fails(self):
+        # A replace ref for BASE would hide b.txt from diffs against BASE.
+        result = self.run_change('## Allowed files\n- `a.txt`\n', 'replace')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('agent wrote replace refs or grafts', self.log.read_text())
 
     def test_crlf_section_is_accepted(self):
         result = self.run_change('## Allowed files\r\n- `normal.txt`\r\n', 'normal')

@@ -139,6 +139,9 @@ rc=$?
 # Local gate. Hosted pilot-qualification stays the merge gate.
 # The agent must leave its work uncommitted on the branch: a commit of its own
 # would sit outside the staged diff and bypass every path check below.
+# Replace refs and grafts would make diffs against BASE compare a fake tree.
+export GIT_NO_REPLACE_OBJECTS=1
+[ -z "$(git for-each-ref refs/replace)" ] && [ ! -e .git/info/grafts ] || fail "agent wrote replace refs or grafts"
 [ "$(git rev-parse HEAD)" = "$BASE" ] || fail "agent moved HEAD (commits are not allowed)"
 [ "$(git symbolic-ref -q HEAD)" = "refs/heads/$BRANCH" ] || fail "agent switched branch"
 git add -A
@@ -219,9 +222,14 @@ while IFS= read -r file; do
     *.json) python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$file" >> "$GATE" 2>&1 || fail "invalid json: $file" ;;
   esac
 done <<< "$CHANGED"
+# Commit exactly the index that was checked: no second add, and the commit's
+# tree and parent must match what the policy saw (a leftover agent process
+# could still be writing to the tree or the index).
+CHECKED_TREE=$(git write-tree) || fail "write-tree failed"
 find . -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
-git add -A
 git commit -q -m "pilot: $TITLE (#$ISSUE)" || fail "commit failed"
+[ "$(git rev-parse 'HEAD^{tree}')" = "$CHECKED_TREE" ] && [ "$(git rev-parse HEAD^)" = "$BASE" ] \
+  || fail "committed tree differs from the checked index"
 # Never execute candidate code on the host: the size guard runs from the
 # trusted engine checkout (its own directory supplies imports; -E -s ignore
 # environment and user-site paths) and only reads the candidate tree.

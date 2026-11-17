@@ -84,7 +84,7 @@ case "$TEST_ACTION" in
   hook) for hook in pre-commit reference-transaction; do printf '#!/bin/sh\ntouch "%s/marker-%s"\n' "$TEST_MARKERS" "$hook" > ".git/hooks/$hook"; chmod +x ".git/hooks/$hook"; done; echo a > a.txt ;;
   hooks_path) git config core.hooksPath x; echo a > a.txt ;;
   config_alias) printf '\n[alias]\n' >> .git/config; echo a > a.txt ;;
-  summary) echo a > a.txt; printf 'Closes #999\nsummary text\n' > "$9" ;;
+  summary) echo a > a.txt; printf 'Closes #999\nsummary text\nDone. Closes #8\n- Closes #9\nCloses: #10\nFixes owner/repo#11\nresolves GH-12\nfoo\rCloses #14\nsee #42 and other/repo#43\n' > "$9" ;;
 esac
 ''')
         codex.chmod(0o755)
@@ -271,8 +271,12 @@ esac
         result = self.run_change('## Allowed files\n- `a.txt`\n', 'summary')
         self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
         output = self.calls.read_text()
-        self.assertNotIn('#999', output)
         self.assertIn('Closes #7', output)
+        self.assertIn('summary text', output)
+        # No closing line survives and no reference stays linkable.
+        for ref in ('#999', '#8', '#9', '#10', '#11', 'GH-12', '#14', '#42', '#43'):
+            self.assertNotIn(ref, output.replace('Closes #7', ''))
+        self.assertIn('see #\u200b42 and other/repo#\u200b43', output)
 
     def test_crlf_section_is_accepted(self):
         result = self.run_change('## Allowed files\r\n- `normal.txt`\r\n', 'normal')

@@ -306,7 +306,24 @@ hgit push -q -u origin "$PUSH_COMMIT:refs/heads/$BRANCH" || fail "push failed"
   echo "Prepared by the tooling pilot on Suknana. Draft until the supervisor reviews it."
   echo
   echo "## Agent summary"
-  sed '/^[[:space:]]*\(close[sd]\?\|fix\([es][sd]\)\?\|resolve[sd]\?\)[[:space:]]\+#[0-9][0-9]*/Id' "$RUN/summary.md" 2>/dev/null | head -c 6000 || echo "(no summary)"
+  # The agent summary must never link or close issues: drop lines with a
+  # closing keyword anywhere, then neutralise every remaining reference
+  # (#N, owner/repo#N, GH-N) with a zero-width space.
+  if [ -f "$RUN/summary.md" ] && [ ! -L "$RUN/summary.md" ]; then
+    python3 -I -B - "$RUN/summary.md" <<'PY'
+import re, sys
+text = open(sys.argv[1], 'rb').read(6000).decode('utf-8', 'replace')
+text = text.replace('\r\n', '\n').replace('\r', '\n')
+closing = re.compile(r'(?i)\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b\W*([\w.-]+/[\w.-]+)?\s*(#|gh-)\d')
+lines = [line for line in text.split('\n') if not closing.search(line)]
+text = '\n'.join(lines)
+text = re.sub(r'#(\d)', '#\u200b\\1', text)
+text = re.sub(r'(?i)\b(gh)-(\d)', '\\1\u200b-\\2', text)
+sys.stdout.write(text + '\n')
+PY
+  else
+    echo "(no summary)"
+  fi
   echo
   echo "## Local gate"
   echo "- changed lines: $LINES (limit $MAX_DIFF)"
@@ -314,7 +331,7 @@ hgit push -q -u origin "$PUSH_COMMIT:refs/heads/$BRANCH" || fail "push failed"
   echo "- unit tests: not run on the host (agent code); hosted qualification runs them isolated"
   echo "- hosted pilot-qualification: not run (supervisor starts it)"
 } > "$RUN/pr-body.md"
-PR_URL=$(gh pr create -R "$REPO" --draft --base main --head "$BRANCH" --title "pilot: $TITLE (#$ISSUE)" --body-file "$RUN/pr-body.md") || fail "pull request creation failed"
+PR_URL=$(cd "$RUN" && gh pr create -R "$REPO" --draft --base main --head "$BRANCH" --title "pilot: $TITLE (#$ISSUE)" --body-file "$RUN/pr-body.md") || fail "pull request creation failed"
 gh issue edit "$ISSUE" -R "$REPO" --remove-label "$L_WORKING" --add-label "$L_PREPARED" >/dev/null 2>&1
 gh issue comment "$ISSUE" -R "$REPO" --body "Pilot prepared $PR_URL (draft)." >/dev/null 2>&1
 log "issue #$ISSUE prepared: $PR_URL"

@@ -450,7 +450,21 @@ Without the acceptance window, the engine work completes about D27 (2026-12-13).
 ## F. Risks and owner decisions needed
 
 **Owner answers (2026-11-17):**
-- **F-1:** study it with Luna and report the proposal. Open; Luna's proposal is in progress.
+- **F-1:** approved option (a), full protection with a dedicated GitHub App (2026-11-17), from Luna's study.
+  - **Ruleset on `main`:** one repository ruleset with no bypass. It requires:
+    - a pull request, with 0 approvals;
+    - the status `pilot-gate`, which only the App may publish; strict up-to-date is **off**, to avoid re-running billed CI after every merge;
+    - resolved conversations;
+    - linear history.
+
+    It blocks force pushes and deletion.
+  - **Publishing `pilot-gate`:** both the hosted workflow and the local qualification publish it through the App, on the exact head. The workflow gets one global concurrency group.
+  - **Order of steps:**
+    1. The code PR, while `main` is still unprotected.
+    2. The owner creates and installs the App and stores its key. The key is never sent in messages.
+    3. Prove a hosted and a local status on exact test heads.
+    4. Activate the ruleset.
+    5. Read back the effective rules, and test one SHA-bound merge.
 - **F-2:** option (a). `--admin` stays until cutover; then 0 required approvals, with required checks and engine receipts.
 - **F-3:** **8** Aqar writer slots are authoritative. Source must be synced to the live 8 (P4-02).
 - **F-4:** "the stopped Aqar project" means the Aqar project on GitHub (`KhalidWorks/Aqar`). It is studied as a source in this plan (product requirements).

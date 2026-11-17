@@ -94,6 +94,8 @@ class ReviewBatchSources(original.CurrentBalootWiring):
 
     def test_absent_declaration_keeps_existing_rules(self):
         self.assertEqual(verify(self.root)['reconstruction'],'PASS')
+        # The live row may now carry the declaration; this case is about its absence.
+        row=self.row();row.pop('review_batch_sources',None);self.save_row(row)
         path=self.root/'sup/review-batch.sh';path.write_bytes(path.read_bytes()+b'X')
         closure_path=self.root/'sup/baloot/closure.json';closure=json.loads(closure_path.read_bytes())
         closure['files']['sup/review-batch.sh']=sha(path.read_bytes())

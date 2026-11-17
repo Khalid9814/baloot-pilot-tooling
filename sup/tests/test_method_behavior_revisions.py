@@ -17,6 +17,7 @@ class MethodRevision(unittest.TestCase):
         (self.root/'sup/checks').mkdir(parents=True)
         shutil.copytree(ROOT/'sup/owner_telegram_parts',self.root/'sup/owner_telegram_parts')
         shutil.copyfile(ROOT/'sup/owner_telegram.py',self.root/'sup/owner_telegram.py')
+        shutil.copyfile(ROOT/'sup/checks/entry-behavior-revisions.json',self.root/'sup/checks/entry-behavior-revisions.json')
         self.record=json.loads((ROOT/'sup/owner_telegram_parts/extraction.json').read_bytes())
         self.record['units']=[u for u in self.record['units'] if u['class_name']=='Bridge']
         (self.root/'sup/owner_telegram_parts/extraction.json').write_text(json.dumps(self.record))

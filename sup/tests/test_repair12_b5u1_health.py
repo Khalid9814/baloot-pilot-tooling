@@ -431,6 +431,21 @@ class Blockers(unittest.TestCase):
         slot.write_blockers(self.state,'order',slot.row_blockers([row]),1500)
         self.assertEqual(json.loads((self.state/'merge-blockers.json').read_text())['order'][0]['first_seen'],1500)
 
+    def test_full_fresh_closed_inventory_retires_admission_blocker(self):
+        slot.write_blockers(self.state,'admission-7',[dict(pr=7,head=H,reason_code='owner-readiness-wait',
+            dependency='approval',status='retry')],1000)
+        slot.observe_order(self.state,[dict(number=7,head=H,state='CLOSED',prepared=False,held=False)])
+        saved=json.loads((self.state/'merge-blockers.json').read_text())
+        self.assertEqual(saved['admission-7'],[])
+
+    def test_unknown_candidate_inventory_retains_admission_blocker(self):
+        blocker=dict(pr=7,head=H,reason_code='owner-readiness-wait',dependency='approval',status='retry')
+        slot.write_blockers(self.state,'admission-7',[blocker.copy()],1000)
+        slot.observe_order(self.state,[dict(number=7,head=H,state='UNKNOWN',prepared=False,held=False,
+            collection_error='GitHub read unavailable')])
+        saved=json.loads((self.state/'merge-blockers.json').read_text())
+        self.assertEqual(saved['admission-7'][0]['reason_code'],'owner-readiness-wait')
+
     def test_nonfreezing_codeql_classification_does_not_conceal_other_failures(self):
         health_row = dict(head=H, scheduled=['CodeQL / Analyze [check 123]'])
         alert = self.state/('ESCALATE-nightly-'+H[:8])

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Tests for DAILY-POLISH P3/P4 sup/reap.py with synthetic process tables and temp dirs. Run: python3 -m unittest sup/tests/test_reap.py"""
 import importlib.util, os, subprocess, tempfile, time, unittest, sys
+from pathlib import Path
 from unittest.mock import patch
 
 SUP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0,SUP)
-_s = importlib.util.spec_from_file_location("reap", os.path.join(SUP, "reap.py")); reap = importlib.util.module_from_spec(_s); _s.loader.exec_module(reap)
+_s = importlib.util.spec_from_file_location("reap", os.path.join(SUP, "reap.py")); reap = importlib.util.module_from_spec(_s); sys.modules['reap'] = reap; _s.loader.exec_module(reap)
 UNIT = "/user.slice/user-1000.slice/user@1000.service/app.slice/app-baloot\\x2dautopilot\\x2dprep.slice/baloot-autopilot-prep@7.service"
 AQAR = "/user.slice/user-1000.slice/user@1000.service/app.slice/app-aqar\\x2dautopilot\\x2dprep.slice/aqar-autopilot-prep@2.service"
 OLD = 3 * 24 * 3600
@@ -52,6 +53,88 @@ class Disk(Base):
     def test_argv_reference_keeps_dir(self):
         p = self.run_dir("prep3.eeee", OLD)
         self.assertEqual(reap.disk(False, ps=[(1, "/", ["bash", f"{p}/task.md"], "", 0)], runs=self.runs, repo=f"{self.d}/none")[0], [])
+
+    def test_unreadable_same_namespace_process_defers_and_persists_threshold(self):
+        state=os.path.join(self.d,'state');os.mkdir(state)
+        with patch.object(reap,'proven_foreign_unreachable',return_value=False),patch.object(reap,'say') as say:
+            # --dry-run changes nothing, including the durable counter.
+            reap.disk(True,now=0,runs=self.runs,repo=f'{self.d}/none',ps=[(123,None,[],'',0)],state=state)
+            self.assertFalse(os.path.exists(os.path.join(state,'reaper-defer.json')))
+            for tick in (1,2,3):
+                reap.disk(False,now=tick,runs=self.runs,repo=f'{self.d}/none',
+                          ps=[(123,None,[],'',0)],state=state)
+        row=__import__('json').loads(open(os.path.join(state,'reaper-defer.json')).read())
+        self.assertEqual(row['total'],3);self.assertEqual(row['consecutive'],3)
+        self.assertEqual(row['threshold_alert']['count'],3)
+        self.assertIn('ALERT repeated global cleanup defer threshold reached',say.call_args.args[0])
+
+    def test_proven_foreign_namespace_is_skipped_but_unknown_local_is_held(self):
+        process=[(123,None,[],'',0)]
+        with patch.object(reap,'proven_foreign_unreachable',return_value=True):
+            refs=reap.used_paths(process,self.runs)
+            self.assertEqual(refs,set())
+            self.assertFalse(refs.blocks_foreign_target(self.runs+'/old-run'))
+            self.assertTrue(refs.blocks_foreign_target(self.d+'/tmp-worktree'))
+            self.assertTrue(refs.blocks_foreign_target('/dev/shm/gate-tmp-old'))
+        with patch.object(reap,'proven_foreign_unreachable',return_value=False):
+            with self.assertRaisesRegex(PermissionError,'reference inventory unreadable'):
+                reap.used_paths(process,self.runs)
+
+    def test_ancestor_bind_mount_aliasing_runs_blocks_foreign_waiver(self):
+        host=Path(self.d)/'homefs';runs=host/'baloot-runs';runs.mkdir(parents=True)
+        namespace=Path(self.d)/'namespace-root';alias=namespace/'host';alias.mkdir(parents=True)
+        alias.rmdir();alias.symlink_to(host,target_is_directory=True)
+        host_mountinfo=f'1 0 8:2 /khalid/work/baloot-autopilot3 {host} rw - ext4 /dev/sdb rw'
+        self.assertEqual(reap.mount_coordinate(str(runs),host_mountinfo),
+                         '/khalid/work/baloot-autopilot3/baloot-runs')
+        self.assertTrue(reap.mount_exposes_runs('/khalid/work/baloot-autopilot3','/host',
+                         str(runs),namespace,host_mountinfo))
+        self.assertFalse(reap.mount_exposes_runs('/other','/host',str(runs),namespace,host_mountinfo))
+        self.assertTrue(reap.mount_exposes_runs('/khalid/work/baloot-autopilot3/baloot-runs/prep1.old',
+                         '/work',str(runs),namespace,host_mountinfo))
+
+    def test_retained_ancestor_directory_fd_blocks_foreign_waiver(self):
+        host=Path(self.d)/'hostfs';runs=host/'baloot-runs';runs.mkdir(parents=True)
+        unrelated=Path(self.d)/'unrelated';unrelated.mkdir()
+        ancestors=reap.run_ancestor_identities(runs)
+        self.assertTrue(reap.directory_fd_exposes_runs(host,'/elsewhere',runs,ancestors))
+        self.assertTrue(reap.directory_fd_exposes_runs('/','/elsewhere',runs,ancestors))
+        self.assertTrue(reap.directory_fd_exposes_runs(runs/'old-run',str(runs/'old-run'),runs,ancestors))
+        self.assertFalse(reap.directory_fd_exposes_runs(unrelated,str(unrelated),runs,ancestors))
+
+    def test_retained_ancestor_cwd_blocks_foreign_waiver(self):
+        host=Path(self.d)/'homefs';runs=host/'baloot-runs';runs.mkdir(parents=True)
+        unrelated=Path(self.d)/'unrelated';unrelated.mkdir()
+        ancestors=reap.run_ancestor_identities(runs)
+        self.assertTrue(reap.directory_identity_exposes_runs(os.stat(host),runs,ancestors))
+        self.assertTrue(reap.directory_identity_exposes_runs(os.stat(runs.parent.parent),runs,ancestors))
+        self.assertFalse(reap.directory_identity_exposes_runs(os.stat(unrelated),runs,ancestors))
+
+    def test_unconfined_sibling_directory_blocks_foreign_waiver(self):
+        host=Path(self.d)/'siblingfs';runs=host/'baloot-runs';runs.mkdir(parents=True)
+        jail=Path(self.d)/'jail';inside=jail/'work';inside.mkdir(parents=True)
+        sibling=Path(self.d)/'sibling';sibling.mkdir()
+        ancestors=reap.run_ancestor_identities(runs);root=os.path.realpath(jail)
+        # A sibling outside the chroot can reach RUNS through '..'.
+        self.assertTrue(reap.directory_fd_exposes_runs(sibling,str(sibling),runs,ancestors,root))
+        self.assertTrue(reap.directory_identity_exposes_runs(os.stat(sibling),runs,ancestors,str(sibling),root))
+        self.assertTrue(reap.directory_identity_exposes_runs(os.stat(sibling),runs,ancestors,'socket:[1]',root))
+        # A directory proven inside the process root keeps the waiver possible.
+        self.assertFalse(reap.directory_fd_exposes_runs(inside,os.path.realpath(inside),runs,ancestors,root))
+        self.assertFalse(reap.directory_identity_exposes_runs(os.stat(inside),runs,ancestors,os.path.realpath(inside),root))
+
+    def test_foreign_run_waiver_does_not_authorize_temporary_sweep(self):
+        import resource_lifetime
+        root=os.path.join(self.d,'tmp');os.mkdir(root)
+        target=Path(root)/'gate-tmp-old';target.mkdir()
+        (target/'.resource-owner.json').write_text(__import__('json').dumps(
+            dict(version=1,path=str(target.absolute()),uid=os.getuid())))
+        process=[(123,None,[],'',0)]
+        with patch.dict(sys.modules,{'reap':reap}),\
+             patch.object(reap,'procs',return_value=process),\
+             patch.object(reap,'proven_foreign_unreachable',return_value=True):
+            resource_lifetime.sweep([Path(root)],age=0)
+        self.assertTrue(target.is_dir())
 
     def test_dry_run_changes_nothing(self):
         p = self.run_dir("prep1.ffff", OLD)

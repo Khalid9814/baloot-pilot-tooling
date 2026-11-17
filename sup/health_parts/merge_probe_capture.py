@@ -26,8 +26,8 @@ def execute(workspace,source,binding,routes):
             if len(row)==6:row[5]=str(state/'gate-logs'/Path(row[5]).name)
         out=io.StringIO();csv.writer(out,delimiter='\t',lineterminator='\n').writerows(rows);path.write_text(out.getvalue())
     class ObservedDryRun(dry_class):
-        def __call__(self,path,method='GET',value=None):
-            result=super().__call__(path,method,value)
+        def __call__(self,path,method='GET',value=None,headers=None):
+            result=super().__call__(path,method,value,headers)
             events.append(dict(kind='dry-run',path=path,method=method,request_sha256=digest(encoded(value)),response_sha256=digest(encoded(result))));return result
     def full(engine,n):
         event=dict(kind='completion',pr=n);events.append(event)

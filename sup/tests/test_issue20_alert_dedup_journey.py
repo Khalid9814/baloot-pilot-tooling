@@ -61,8 +61,11 @@ class AlertJourney(unittest.TestCase):
         self.assertNotIn('RESOLVED',(self.state/'ALERTS.log').read_text())
         self.assertEqual(len((self.state/'ALERTS.open').read_text().splitlines()),1)
         retained=json.loads((self.state/'plan-next-action.json').read_text())
-        self.assertEqual(retained['details'],changed)
-        self.assertIn('/tmp/agreement-replay-next',retained['details']['packet_requests'][0]['why'])
+        # The alert keeps a bounded summary; the full report is a digest-named artifact.
+        self.assertEqual(retained['details']['packet_requests'],1)
+        full=json.loads((self.state/retained['result_path']).read_text())
+        self.assertEqual(full,changed)
+        self.assertIn('/tmp/agreement-replay-next',full['packet_requests'][0]['why'])
         self.publish(changed,61)
         self.assertEqual(len(self.outbox()),2,'real cooldown expiry remains effective')
         self.assertEqual(self.publish({'result':'NONE'},62),{})

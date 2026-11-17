@@ -154,4 +154,6 @@ else:sys.exit(9)
         self.assertLess(len(result.stdout),2000)
         self.assertIn(refusal,(directory/'codex-launcher.log').read_text())
         self.assertIn(refusal,(failed_state/'ESCALATE-agreement-S1').read_text())
-        self.assertIn(refusal,self._test_api.json.loads((failed_state/'agreement-producer-alert.json').read_text())['failures']['S1']['diagnostic_reason'])
+        failures=self._test_api.json.loads((failed_state/'agreement-producer-alert.json').read_text())['failures']
+        detail=(failed_state/failures['S1']['diagnostic_ref']['path']).read_text()
+        self.assertIn(refusal,self._test_api.json.loads(detail)['reason'])

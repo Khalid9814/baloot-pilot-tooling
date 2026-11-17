@@ -7,10 +7,12 @@ esac
 # Owner approval 2026-10-23: after every merge, update that PR's row(s) in the Issue #1476 launch tracker.
 # Called by baloot.sh (async) with the merged PR number. Log: tracker.log
 # All merged PRs of the same item are passed together, so a sliced item becomes done only when every slice is merged.
-pr=$1; D=/home/khalid/work/baloot-autopilot3; T=$D/baloot-state/tracker/merge-$pr.tsv
+pr=$1; D=/home/khalid/work/baloot-autopilot3
+S=${BALOOT_STATE:-$D/baloot-state}; LOG=${BALOOT_LOG:-$D/tracker.log}
+LOCK_ROOT=${BALOOT_LOCK_ROOT:-$D}; T=$S/tracker/merge-$pr.tsv
 mkdir -p "${T%/*}"
-exec >> "$D/tracker.log" 2>&1
-exec 9> "$D/.tracker.lock"; flock -w 1800 9 || { echo "lock busy for #$pr"; exit 0; }
+exec >> "$LOG" 2>&1
+exec 9> "$LOCK_ROOT/.tracker.lock"; flock -w 1800 9 || { echo "lock busy for #$pr"; exit 0; }
 echo "$(date -u +%FT%TZ) PR #$pr"
 # Baloot port: Aqar’s i1476 evidence collector is historical run-state data absent from the complete package archive.
 echo "historical i1476 tracker evidence collector is not bundled; skipping this legacy tracker update"

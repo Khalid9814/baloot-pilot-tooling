@@ -2,6 +2,7 @@
 from sup.tests.packet_receipt_fixture import write_receipt
 import sys
 import json
+import hashlib
 from pathlib import Path
 import unittest
 
@@ -127,7 +128,10 @@ class CompletionPolicy(unittest.TestCase):
         self.assertEqual(out['slice']['slice_id'], 'GOOD')
         chooser.PN.publish_action(helper.state, plan, out)
         action = json.loads((helper.state/'plan-next-action.json').read_text())
-        self.assertIn('BAD', action['details']['completion_problems'])
+        raw=(helper.state/action['result_path']).read_bytes()
+        self.assertEqual(len(raw),action['result_bytes'])
+        self.assertEqual(hashlib.sha256(raw).hexdigest(),action['result_sha256'])
+        self.assertIn('BAD', json.loads(raw)['completion_problems'])
 
 
 if __name__ == '__main__':

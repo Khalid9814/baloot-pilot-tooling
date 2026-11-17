@@ -9,6 +9,7 @@ if __name__ == '__main__':
         _ap3_fence(__file__)
 import json
 from pathlib import Path
+import re
 
 
 def unique(pairs):
@@ -34,3 +35,37 @@ def load(state,pr,repo='Khalid9814/baloot-platform'):
 def checkpoint(state,pr):
     try:return load(state,pr)['checkpoint']
     except FileNotFoundError:return 0  # Absence is the initial checkpoint; corruption is observable.
+
+
+def observe(state,pr,*,current,cap,incident='',repo='Khalid9814/baloot-platform',ledger=None,chain=None):
+    """Return the current grant's authority and remaining round ceiling.
+
+    The record alone is only a projection. An existing grant is valid only
+    when the canonical owner chain, incident, live count, and configured cap
+    all pass verify_grant. Missing grants use the ordinary configured ceiling;
+    malformed, stale, or superseded grants are observable as invalid.
+    """
+    if type(current) is not int or current<0 or type(cap) is not int or cap<1:
+        raise ValueError('continuation observation needs an exact current count and cap')
+    try:grant=load(state,pr,repo)
+    except FileNotFoundError:
+        return dict(exists=False,valid=False,checkpoint=0,allowance=cap,spent=current,
+                    ceiling=cap,reason='no active continuation grant')
+    except (OSError,ValueError,TypeError,KeyError) as error:
+        return dict(exists=True,valid=False,checkpoint=None,allowance=None,spent=None,ceiling=None,
+                    reason=type(error).__name__+': '+str(error)[:240])
+    checkpoint_value=grant.get('checkpoint') if isinstance(grant,dict) else None
+    allowance=grant.get('allowance') if isinstance(grant,dict) else None
+    try:
+        from owner_continuation import verify_grant
+        identity,ceiling=verify_grant(state,pr,current,cap,incident,repo,ledger=ledger,chain=chain)
+        if (not isinstance(identity,str) or not re.fullmatch('[0-9a-f]{64}',identity) or
+                type(ceiling) is not int or ceiling<current):
+            raise ValueError('verified continuation ceiling is malformed')
+        spent=allowance-(ceiling-current)
+        if spent<0 or spent>allowance:raise ValueError('verified continuation allowance accounting differs')
+        return dict(exists=True,valid=True,checkpoint=checkpoint_value,allowance=allowance,
+                    spent=spent,ceiling=ceiling,identity=identity,reason='')
+    except (OSError,ValueError,TypeError,KeyError) as error:
+        return dict(exists=True,valid=False,checkpoint=checkpoint_value,allowance=allowance,
+                    spent=None,ceiling=None,reason=type(error).__name__+': '+str(error)[:240])

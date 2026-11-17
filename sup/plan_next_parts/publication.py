@@ -117,10 +117,43 @@ def publish_action(_module_context, /, state, plan, out, input_identity):
     if not actionable(out):
         path.unlink(missing_ok=True)
         return
+    import hashlib
+    result_raw=_module_context['json'].dumps(out,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()+b'\n'
+    result_sha=hashlib.sha256(result_raw).hexdigest()
+    artifact_dir=_module_context['Path'](state)/'plan-next-action-results'
+    if artifact_dir.is_symlink():raise ValueError('symlink action result artifact directory')
+    artifact_dir.mkdir(mode=0o700,parents=True,exist_ok=True)
+    artifact=artifact_dir/(result_sha+'.json')
+    if artifact.exists():
+        if artifact.is_symlink() or not artifact.is_file() or artifact.read_bytes()!=result_raw:
+            raise ValueError('retained action result digest path differs')
+    else:
+        fd,tmp=_module_context['tempfile'].mkstemp(prefix='.plan-result-',dir=artifact_dir)
+        try:
+            with _module_context['os'].fdopen(fd,'wb') as target:
+                target.write(result_raw);target.flush();_module_context['os'].fsync(target.fileno())
+            try:_module_context['os'].link(tmp,artifact)
+            except FileExistsError:
+                if artifact.is_symlink() or not artifact.is_file() or artifact.read_bytes()!=result_raw:
+                    raise ValueError('concurrent action result digest path differs')
+        finally:
+            if _module_context['os'].path.exists(tmp):_module_context['os'].unlink(tmp)
+    directory_fd=_module_context['os'].open(artifact_dir,_module_context['os'].O_RDONLY|_module_context['os'].O_DIRECTORY)
+    try:_module_context['os'].fsync(directory_fd)
+    finally:_module_context['os'].close(directory_fd)
+    result_ref='plan-next-action-results/'+result_sha+'.json'
     identity = semantic_identity(plan, out)
     remedies = diagnostic_lines(out)
     reason = '; '.join(remedies) or 'result='+str(out.get('result','UNKNOWN'))
-    payload = dict(identity=identity, input_sha256=input_identity, plan_sha256=plan.get('_source_sha256'), severity=severity(out), reason='plan-next action required: '+reason[:1400], details=out)
+    slice_info=out.get('slice')
+    summary=dict(result=out.get('result','UNKNOWN'),slice_id=slice_info.get('slice_id') if isinstance(slice_info,dict) else None,
+        ready_blockers=len(out.get('ready_blockers',[])) if isinstance(out.get('ready_blockers',[]),list) else 0,
+        packet_requests=len(out.get('packet_requests',[])) if isinstance(out.get('packet_requests',[]),list) else 0,
+        diagnostic_lines=len(remedies))
+    payload = dict(identity=identity,input_sha256=input_identity,result_sha256=result_sha,
+        result_bytes=len(result_raw),result_path=result_ref,plan_sha256=plan.get('_source_sha256'),
+        severity=severity(out),reason='plan-next action required: '+reason[:1150],
+        details=summary)
     raw = _module_context['json'].dumps(payload, ensure_ascii=False, sort_keys=True)+'\n'
     if path.is_file() and path.read_text() == raw:
         return

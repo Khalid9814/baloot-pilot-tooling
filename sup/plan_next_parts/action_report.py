@@ -3,6 +3,8 @@ import hashlib
 import json
 import re
 
+MAX_DIAGNOSTIC_LINES=40
+
 
 def stable(value):
     if isinstance(value,str):
@@ -84,7 +86,11 @@ def diagnostic_lines(report):
             hard=key in ('completion_problems','lock_violations') or (
                 key in ('reason','reasons') and report.get('result') in ('ERROR','NOT_EXECUTABLE'))
             add(key+': '+json.dumps(stable(report[key]),ensure_ascii=False,sort_keys=True),hard,5)
-    return [row[3] for row in sorted(lines)]
+    ordered=[row[3] for row in sorted(lines)]
+    if len(ordered)>MAX_DIAGNOSTIC_LINES:
+        omitted=len(ordered)-MAX_DIAGNOSTIC_LINES+1
+        ordered=ordered[:MAX_DIAGNOSTIC_LINES-1]+[f'{omitted} additional diagnostic lines omitted; inspect the retained result artifact']
+    return ordered
 
 
 def severity(report):

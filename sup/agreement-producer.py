@@ -275,10 +275,12 @@ def main():
                     generate(s['slice_id'], tasks=a.plan.parent, repo=a.repo, base=base,
                              output_dir=a.evidence_dir, state=a.state, owner=owner, refresh=True, context=options(a))
                 except (OSError, ValueError, KeyError, TypeError, Fatal, subprocess.SubprocessError) as error:
-                    from agreement_producer_parts.reporting import diagnostic
-                    reason=diagnostic(a.state,s['slice_id'],error,atomic_json,prefix='AGREEMENT input refresh')
+                    from agreement_producer_parts.reporting import diagnostic_record
+                    reason,diagnostic_ref=diagnostic_record(a.state,s['slice_id'],error,atomic_json,
+                                                            prefix='AGREEMENT input refresh')
                     print(reason,file=sys.stderr)
-                    results.append(dict(slice_id=s['slice_id'], status='failed', reason=reason))
+                    results.append(dict(slice_id=s['slice_id'], status='failed', reason=reason,
+                                        diagnostic_ref=diagnostic_ref))
                     continue
                 evidence = json.loads(evidence_path.read_text())
                 candidate_source = None

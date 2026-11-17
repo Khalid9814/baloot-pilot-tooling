@@ -1,5 +1,6 @@
 """Chooser regressions for batch 3, using the pilot's existing offline fixtures."""
 import contextlib
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -94,8 +95,12 @@ class Publication(Base):
         self.assertEqual(self.call('--slice-id'), 1)
         path = self.state/'plan-next-action.json'
         action = json.loads(path.read_text())
-        self.assertEqual(action['details']['packet_requests'][0]['slice_id'], 'S')
-        self.assertEqual(action['details']['packet_requests'][0]['request'], 'WRITE')
+        raw=(self.state/action['result_path']).read_bytes()
+        self.assertEqual(len(raw),action['result_bytes'])
+        self.assertEqual(hashlib.sha256(raw).hexdigest(),action['result_sha256'])
+        report=json.loads(raw)
+        self.assertEqual(report['packet_requests'][0]['slice_id'], 'S')
+        self.assertEqual(report['packet_requests'][0]['request'], 'WRITE')
         before = path.stat().st_mtime_ns
         self.assertEqual(self.call('--slice-id'), 1)
         self.assertEqual(path.stat().st_mtime_ns, before)

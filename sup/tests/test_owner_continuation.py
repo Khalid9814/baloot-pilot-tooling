@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import contextmanager
 from unittest.mock import patch
 
 SUP = Path(__file__).resolve().parents[1]
@@ -63,10 +64,74 @@ class Requests(unittest.TestCase):
         with patch('subprocess.run', side_effect=failed) as run:
             with self.assertRaisesRegex(ValueError, 'uncertain'):
                 continuation.ask_stopped(self.state, 1726)
-            continuation.ask_stopped(self.state, 1726)
+            with self.assertRaisesRegex(ValueError, 'continuation delivery uncertain; operator reconciliation required'):
+                continuation.ask_stopped(self.state, 1726)
         run.assert_called_once()
         marker, = self.state.glob('owner-continue-ask-*.json')
         self.assertEqual(json.loads(marker.read_text())['status'], 'uncertain')
+
+    def _request(self):
+        import hashlib
+        checkpoint=10; allowance=3; incident=continuation.incident_digest(self.state,1726)
+        identity=hashlib.sha256(f"{checkpoint}\n{allowance}\n{incident}".encode()).hexdigest()
+        key=f'CONTINUE-1726-C{checkpoint}-{identity}'
+        text=continuation.question('Khalid9814/baloot-platform',1726,checkpoint,allowance,incident)
+        marker=self.state/f'owner-continue-ask-1726-{identity}.json'
+        return key,text,marker
+
+    def _outbox(self,key,text,status):
+        import hashlib
+        (self.state/'owner-telegram-state.json').write_text(json.dumps(dict(questions={
+            hashlib.sha256(key.encode()).hexdigest():dict(key=key,question=text,status=status)})))
+
+    def test_requesting_marker_without_outbox_retries_once(self):
+        key,text,marker=self._request()
+        marker.write_text(json.dumps(dict(key=key,question=text,status='requesting')))
+        with patch('subprocess.run', return_value=subprocess.CompletedProcess([],0)) as run:
+            continuation.ask_stopped(self.state,1726)
+        run.assert_called_once()
+        self.assertEqual(json.loads(marker.read_text())['status'],'sent')
+
+    def test_telegram_mutex_timeout_then_retry(self):
+        from owner_record import locked as real_locked
+        attempted=[False]
+        @contextmanager
+        def timeout_once(path):
+            if str(path).endswith('.owner-telegram.lock') and not attempted[0]:
+                attempted[0]=True
+                raise TimeoutError('mutex timeout')
+            with real_locked(path): yield
+        with patch('owner_record.locked', side_effect=timeout_once), patch('subprocess.run', return_value=subprocess.CompletedProcess([],0)) as run:
+            with self.assertRaises(TimeoutError): continuation.ask_stopped(self.state,1726)
+            continuation.ask_stopped(self.state,1726)
+        run.assert_called_once()
+
+    def test_answered_outbox_repairs_requesting_marker_without_send(self):
+        key,text,marker=self._request()
+        marker.write_text(json.dumps(dict(key=key,question=text,status='requesting')))
+        self._outbox(key,text,'answered')
+        with patch('subprocess.run') as run: continuation.ask_stopped(self.state,1726)
+        run.assert_not_called()
+        self.assertEqual(json.loads(marker.read_text())['status'],'sent')
+
+    def test_reconciled_uncertain_marker_retries_once(self):
+        key,text,marker=self._request()
+        marker.write_text(json.dumps(dict(key=key,question=text,status='uncertain')))
+        with patch('subprocess.run', return_value=subprocess.CompletedProcess([],0)) as run:
+            continuation.ask_stopped(self.state,1726)
+        run.assert_called_once()
+
+    def test_timeout_then_sending_intent_refuses_without_resend(self):
+        key,text,marker=self._request()
+        with patch('subprocess.run', side_effect=subprocess.TimeoutExpired('owner-ask',60)) as run:
+            with self.assertRaises(subprocess.TimeoutExpired): continuation.ask_stopped(self.state,1726)
+        run.assert_called_once()
+        self._outbox(key,text,'sending')
+        with patch('subprocess.run') as retry:
+            with self.assertRaisesRegex(ValueError,'continuation delivery uncertain; operator reconciliation required'):
+                continuation.ask_stopped(self.state,1726)
+        retry.assert_not_called()
+        self.assertEqual(json.loads(marker.read_text())['status'],'uncertain')
 
     def test_running_lifecycle_does_not_ask(self):
         self.row['stopped'] = False; save(self.state/'pr-lifecycle-1726.json', self.row)

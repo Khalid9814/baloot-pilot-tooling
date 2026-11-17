@@ -323,7 +323,7 @@ only by the dedicated GitHub App (strict up-to-date off), resolved conversations
 force pushes and deletion. `pilot-gate` is qualification evidence only; the supervisor gate is unchanged (Codex and
 Sonnet clean on the same head, threads resolved, mergeable, `PUT /merge` with `sha=`).
 
-Hosted pilot-qualification publishes pending, then success/failure from `job.status`, through
+Hosted pilot-qualification publishes success/failure from `job.status` after every candidate step has finished, through
 `actions/create-github-app-token` (v3.3.0, `permission-statuses: write`, variable `PILOT_GATE_CLIENT_ID`, secret
 `PILOT_GATE_PRIVATE_KEY`), in one global never-cancelled concurrency group. `sup/ci/local_qual.sh <PR>`, run from
 trusted main on the supervisor host, refuses a PR that is not open and ready or that changes any path outside

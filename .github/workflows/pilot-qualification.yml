@@ -17,6 +17,10 @@ jobs:
     if: ${{ github.event.action == 'labeled' && github.event.label.name == 'pilot-qualification' && github.event.pull_request.state == 'open' && !github.event.pull_request.draft }}
     runs-on: ubuntu-22.04 # Pin modern runtimes; retain nested namespace enforcement.
     timeout-minutes: 55
+    # One hosted qualification at a time for the whole repository (owner decision F-1), never cancelled.
+    concurrency:
+      group: pilot-qualification-hosted
+      cancel-in-progress: false
     env:
       PYTHONDONTWRITEBYTECODE: '1'
       TRUSTED_PR_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -98,6 +102,31 @@ jobs:
           export PILOT_TEST_LOG_DIR="$RUNNER_TEMP/pilot-logs/e2e"
           bash "$PILOT_TREE/sup/tests/e2e/run.sh" "$PILOT_TREE" \
             2>&1 | tee "$RUNNER_TEMP/pilot-logs/e2e.log"
+
+      # Owner decision F-1: the `main` ruleset requires `pilot-gate` from the dedicated App only. The App token is
+      # minted only after every candidate-code step has finished, so it never exists while candidate code runs.
+      - name: Create pilot-gate status token
+        id: gate-token
+        if: ${{ always() && vars.PILOT_GATE_CLIENT_ID != '' }}
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.PILOT_GATE_CLIENT_ID }}
+          private-key: ${{ secrets.PILOT_GATE_PRIVATE_KEY }}
+          permission-statuses: write
+
+      - name: Publish pilot-gate result
+        if: ${{ always() && steps.gate-token.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ steps.gate-token.outputs.token }}
+          JOB_STATUS: ${{ job.status }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          state=failure; description="hosted qualification $JOB_STATUS"
+          if [ "$JOB_STATUS" = success ]; then state=success; description='hosted full qualification passed (selftest + E2E)'; fi
+          gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$CANDIDATE_SHA" -f state="$state" -f context=pilot-gate \
+            -f description="$description" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
 
       - name: Retain qualification evidence
         if: ${{ always() }}

@@ -83,7 +83,9 @@
       "body_sha256": "affb53e4b85e4bfc82687e9c8a7f24f96ad68e99aa6a0e461b2e017c0de73f5d",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='tree'), arg(arg='active')], kwonlyargs=[], kw_defaults=[], defaults=[])",
       "context_fix_body_sha256": "bb6f6150b05077efb3965bba84e41b07d56fc1f3e99fc2b240bae016f47e1b8a",
-      "change": "Delivery 10 assembles the current digest-checked cmdlink payload closure for override bytes and expected/transition identities; emitted standalone worker matches pre-extraction bytes."
+      "change": "Delivery 10 assembles the current digest-checked cmdlink payload closure for override bytes and expected/transition identities; emitted standalone worker matches pre-extraction bytes.",
+      "behavior_body_sha256": "85719c7833172a3ea7728d058441f907a58a1680733bc134d87f5f1c8f6df1f4",
+      "behavior_reason": "Issue #110 part 2: reviewed companion override changes must match candidate source bytes and mode while vendored members remain exact."
     },
     {
       "name": "assemble_candidate",

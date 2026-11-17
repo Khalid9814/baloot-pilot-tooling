@@ -346,5 +346,23 @@
     "original_sha256": "0f2c041f171adde82c36c2d6166519891a920ab4e60f4712d459b80d847459c7",
     "adapted_sha256": "fd2cb05f9a4b0659d0818611094f7b5ba3732ef98ee2a3f22461a28c2a3fce25",
     "reason": "Issue #22: tracker-merge.sh writes to the configured BALOOT_LOG, so the landed runtime fixture asserts the tracker message there; assertions otherwise unchanged."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/state.py",
+    "name": "audit",
+    "original_sha256": "a71ddf0df3c0b3c9a07fe22dd790aef98b8d0ea444b2bee5183a61c900343457",
+    "adapted_sha256": "39460c6a0606e5a8e48b3aa949fa1b73d5f5e89f61ac9d0c165e0f9a7fb55ac9",
+    "reason": "owner Telegram audit rows now include generated UTC timestamps and reject caller-supplied timestamps before opening the append-only audit file."
+  },
+  {
+    "entry": "sup/tests/test_owner_telegram.py",
+    "class_name": "Telegram",
+    "module": "sup/tests/support/owner_telegram/scope.py",
+    "name": "test_unhold_records_exact_exit_and_stderr_in_audit_and_exception",
+    "original_sha256": "ada2c06b56a5761ffa88454f8d5318a6530408558f443103261c8e609dfe20f0",
+    "adapted_sha256": "be61fd9476d784c196fdc0c7fd6a7df7ca1694bceac7197b2da933424e13b945",
+    "reason": "audit rows now include UTC timestamps; the assertion checks the timestamp format before comparing unchanged event fields."
   }
 ]

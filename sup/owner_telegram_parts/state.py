@@ -3,11 +3,14 @@
 
 class StateMethods:
     def audit(self, event, **fields):
+        if 'ts' in fields:
+            raise ValueError('audit ts is reserved')
+        ts = self._owner_api.time.strftime('%Y-%m-%dT%H:%M:%SZ', self._owner_api.time.gmtime())
         # Deliberately omit raw exceptions, request/response bodies, URLs and config values.
         path = self.state/'owner-telegram.audit.jsonl'
         fd = self._owner_api.os.open(path, self._owner_api.os.O_APPEND | self._owner_api.os.O_CREAT | self._owner_api.os.O_WRONLY | self._owner_api.os.O_NOFOLLOW, 0o600)
         with self._owner_api.os.fdopen(fd, 'a') as f:
-            f.write(self._owner_api.json.dumps(dict(event=event, **fields), sort_keys=True)+'\n'); f.flush(); self._owner_api.os.fsync(f.fileno())
+            f.write(self._owner_api.json.dumps(dict(event=event, ts=ts, **fields), sort_keys=True)+'\n'); f.flush(); self._owner_api.os.fsync(f.fileno())
 
     def connect(self):
         try: token, self.chat = self._owner_api.config(self.config_path)

@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import unittest
 from sup.tests import test_baloot_current_wiring as original
-from sup.checks.baloot_wiring_revision import CLOSURE_HISTORY, SOURCES_HISTORY
+from sup.checks.baloot_wiring_revision import CLOSURE_HISTORY, SOURCES_HISTORY, verify_review_batch_sources
 from sup.checks.verify_baloot_extraction import verify
 
 sha=lambda raw:hashlib.sha256(raw).hexdigest()
@@ -99,6 +99,16 @@ class ReviewBatchSources(original.CurrentBalootWiring):
         closure['files']['sup/review-batch.sh']=sha(path.read_bytes())
         closure_path.write_text(json.dumps(closure,indent=2)+'\n');self.repin_current()
         with self.assertRaisesRegex(ValueError,'beyond the external gate revision'):verify(self.root)
+
+    def test_helper_already_in_original_closure_is_rejected(self):
+        # The declaration may add exactly one new member; it must never
+        # re-authorise a helper the original closure already pins.
+        self.declare();boundary=self.row()['review_batch_sources']
+        before=json.loads((self.root/CLOSURE_HISTORY).read_bytes())
+        verify_review_batch_sources(self.root,boundary,json.loads(json.dumps(before)))
+        before['files']['sup/review_batch/sources.py']=boundary['helper']['sha256']
+        with self.assertRaisesRegex(ValueError,'invalid review batch sources helper'):
+            verify_review_batch_sources(self.root,boundary,before)
 
     def test_history_digest_matches_original_closure_member(self):
         closure=json.loads((self.root/CLOSURE_HISTORY).read_bytes())

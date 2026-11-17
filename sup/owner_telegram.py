@@ -31,6 +31,8 @@ from owner_channel import state_root, callback_answers, question_message_matches
 CONFIG = Path('/home/khalid/.config/baloot-autopilot/telegram.env')
 TASKS = Path('/home/khalid/work/codex-tasks')
 SUP = Path(__file__).resolve().parent
+# This is the only state sup/unhold.sh releases against.
+RELEASE_STATE = Path('/home/khalid/work/baloot-autopilot3/baloot-state')
 REPO = 'Khalid9814/baloot-platform'
 
 

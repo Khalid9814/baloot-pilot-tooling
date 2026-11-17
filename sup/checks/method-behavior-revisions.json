@@ -164,8 +164,8 @@
     "module": "sup/owner_telegram_parts/application.py",
     "name": "unhold",
     "original_sha256": "0dbbea7d41112f5366521d0246db7cd9c7b12f80a06cef4e2826f6d52f6f6f8e",
-    "adapted_sha256": "3e9a1a2afdfbd31ff1652a1b06fcc8a2cbfc2cebc0dcb630ab848d68750de2f0",
-    "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation."
+    "adapted_sha256": "4d675c00bf44870fdb678ae5276e295570fb9e6090ae5a102fd0e540dc82460f",
+    "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation. Issue #131 A3-21: refuse release before command construction unless the bridge state is the non-symlink production target used by unhold.sh."
   },
   {
     "entry": "sup/owner_telegram.py",

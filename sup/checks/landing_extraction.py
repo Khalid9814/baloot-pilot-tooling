@@ -31,7 +31,8 @@ def verify(root):
             expected=row.get('context_fix_body_sha256',row['body_sha256'])
             # Same reviewed behaviour-revision mechanism as function_extraction.
             if 'behavior_body_sha256' in row:
-                if not row.get('behavior_reason'):
+                reason=row.get('behavior_reason')
+                if not isinstance(reason,str) or not reason.strip():
                     raise ValueError('function behavior revision needs a reason: '+fn.name)
                 expected=row['behavior_body_sha256']
             if hashlib.sha256(original).hexdigest()!=expected:

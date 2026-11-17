@@ -12,12 +12,14 @@ MAX_RECORD_BYTES = 65536
 
 
 
-def _open_status(error):
+def _open_status(error, path):
     if error.errno == errno.ENOENT:
         return 'missing'
-    # O_NOFOLLOW reports a symlink as ELOOP; anything else (a regular file
-    # where the directory belongs, permissions) is invalid.
+    # O_NOFOLLOW reports a final symlink as ELOOP, or as ENOTDIR together with
+    # O_DIRECTORY; ENOTDIR from a regular file or any other error is invalid.
     if error.errno == errno.ELOOP:
+        return 'symlink'
+    if error.errno == errno.ENOTDIR and os.path.islink(path):
         return 'symlink'
     return 'invalid'
 
@@ -43,13 +45,13 @@ def read_capacity(state_dir, host, *, now_ns, max_age_s=900):
     try:
         dir_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except OSError as error:
-        result['status'] = _open_status(error)
+        result['status'] = _open_status(error, directory)
         return result
     try:
         fd = os.open(host + '.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
                      dir_fd=dir_fd)
     except OSError as error:
-        result['status'] = _open_status(error)
+        result['status'] = _open_status(error, directory / (host + '.json'))
         return result
     finally:
         os.close(dir_fd)

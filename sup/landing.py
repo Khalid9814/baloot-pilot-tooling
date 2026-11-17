@@ -13,6 +13,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import pwd
 import re
 from pathlib import Path
 import shutil
@@ -66,6 +67,30 @@ queue-receipt plan-admission-handoff two-host-sync phase-a-admission writer-roun
 writer-frozen-admission local-gate guarded-push-publication pr-creation-prep-evidence
 independent-review ci-judge-large-object-checks transport-consumer-negatives slot-required-objects
 merge-record merge-slot-publication postmerge-close-next-slice owner-question-tap-apply-release'''.split())
+
+
+def isolated_host_inputs():
+    """Derive production isolation inputs; never trust caller PILOT_* paths.
+
+    Match cmdlink-worker's account binding. A nested wrapper supplies the
+    original host through /run; test-isolated authenticates that read-only
+    context, its token, inodes and config mask before executing candidate code.
+    """
+    context=Path('/run/pilot-test-isolation.json')
+    if context.exists():
+        home=Path(json.loads(context.read_text())['host']['path'])
+    else:
+        home=Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(strict=True)
+        if home == Path('/') or Path.home().resolve(strict=True) != home:
+            raise ValueError('production landing HOME must be the invoking account home')
+    config=home/'.config'
+    if config.is_symlink() or not config.is_dir():
+        raise ValueError('production landing requires physical invoking home .config')
+    cli=Path.home()/'.npm-global/lib/node_modules/@openai/codex'
+    cli=cli.resolve(strict=True)
+    if not cli.is_dir():raise ValueError('production landing requires installed Codex directory')
+    return dict(PILOT_CODEX_INSTALL=str(cli),PILOT_TEST_HOST_HOME=str(home),
+                PILOT_TEST_HOST_CONFIG=str(config))
 
 
 from landing_parts.context import qualification_context

@@ -216,11 +216,12 @@ remaining finding-bound EXPECTED_FAIL seam remains part of the supervisor's revi
 self-attestation: the supervisor's independent review of the gate and exception
 policy is the trust boundary. A maliciously edited gate could approve itself.
 
-`test-isolated.sh` defaults to this host's installed Codex metadata under
-`/home/khalid/.npm-global` (override with `PILOT_CODEX_INSTALL`) and masks
-`/home/khalid/.config`. These are host-specific read/mount assumptions; tests write
-only their private state. Porting requires reviewing those paths and available
-bubblewrap/seccomp capabilities.
+`test-isolated.sh` requires `PILOT_CODEX_INSTALL`, `PILOT_TEST_HOST_HOME` and
+`PILOT_TEST_HOST_CONFIG`. Landing derives them from the invoking account's passwd
+home, its physical `.config`, and its installed
+`.npm-global/lib/node_modules/@openai/codex`, replacing caller-supplied values.
+Inside an existing wrapper, landing takes the host home from its read-only
+`/run/pilot-test-isolation.json` context. Tests write only their private state.
 
 
 ## Round 2: complete preflight and retained migration

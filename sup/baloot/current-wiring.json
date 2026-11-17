@@ -4,8 +4,8 @@
   "base_certificate_sha256": "067f20304ec435535bbfe6fd92271ea9479babf484a2663571e80b7f3ee05e98",
   "historical_entry_sha256": "f59684a07437fbaf4e6370e586af3fcac12f5cb89d3f5496e801a4d875defa00",
   "historical_closure_sha256": "e7434ec23680ecfaf8c2ce0cd41ef7679e6fe88043cd092e45d401853a1e3f27",
-  "current_entry_sha256": "ad97fb7764c9283c2e809ae8592844c79ac83481fe1aa79a1f6cba7983241498",
-  "current_closure_sha256": "b7bbb10896b05838db9a26a5b7b4c959fd5ab5991e34fe98c9e1cc631a542ebe",
+  "current_entry_sha256": "20e39f71eb39eed25b8323e36257a6a787215abe6ec31f4cd928d9fdaca22874",
+  "current_closure_sha256": "0906443561cbb85eba6d4f9f31fdcf6685a08f98dac824bbdc65bebf527e540b",
   "external_revision": {
     "path": "gate-summary.sh",
     "before_sha256": "e6c5dfaec81164ee854278b964636e1904393f153972df9dfe19059d9a93db34",
@@ -40,6 +40,19 @@
       "path": "mergegate.sh",
       "historical_sha256": "89af3c9a117a02ecb8640270506eca16f7e194d737ae04d1483f4f873570b731",
       "current_sha256": "b2dd739731c80e0fd7cd2ef187c6008361b0c2467e091f57b3c7fe83c78cefe6"
+    }
+  },
+  "review_batch_sources": {
+    "schema": "baloot-review-batch-sources/v1",
+    "reason": "Issue #93 / A2-19 slice 1: retain complete review sources locally and mark every truncation.",
+    "member": {
+      "path": "sup/review-batch.sh",
+      "historical_sha256": "15268bddcf97980247353c33e50b0982b7d36b280e2bbd5cefb34387ccd3de7f",
+      "current_sha256": "3545bcd49bdb7857a9d734d66da1b6892bc7bfc8eb788ef4ff78623464a3fd2c"
+    },
+    "helper": {
+      "path": "sup/review_batch/sources.py",
+      "sha256": "4b085edaa2a23d0d4758a66921c8ddc2f6725b74d54c0325a06ad6dfc66e08c0"
     }
   }
 }

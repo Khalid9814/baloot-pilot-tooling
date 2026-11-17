@@ -45,6 +45,11 @@ class BalootReviewProjection(unittest.TestCase):
             from sup.checks.baloot_wiring_revision import ROLLOUT_HISTORY
             (self.root/'mergegate.sh').write_bytes((self.root/ROLLOUT_HISTORY).read_bytes())
             del row['enforcement_rollout']
+        if 'review_batch_sources' in row:
+            # The later source-retention revision is also absent from the older layout.
+            from sup.checks.baloot_wiring_revision import SOURCES_HISTORY
+            (self.root/'sup/review-batch.sh').write_bytes((self.root/SOURCES_HISTORY).read_bytes())
+            del row['review_batch_sources']
         for name in REVIEW_MEMBERS:
             history=self.root/'sup/baloot/history'/('before-review-boundary-'+Path(name).name+'.txt')
             (self.root/name).write_bytes(history.read_bytes())

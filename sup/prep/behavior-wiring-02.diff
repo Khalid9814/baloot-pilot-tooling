@@ -1,3 +1,7 @@
+evidence-$pr.md.identity.json") || return 1
+++  sha=$(sha256sum "$S/evidence-$pr.md" | cut -d' ' -f1) || return 1
+++  repair_rpc round-regated "$pr" "head=$head" "run=$run" "sha256=$sha" > /dev/null
+++}
 ++
 ++repair_guidance_pending() {
 ++  local row
@@ -325,3 +329,6 @@
 @@ -547 +1060 @@
 -@@ -225 +225 @@
 +@@ -229 +229 @@
+@@ -552 +1065 @@
+-@@ -95 +95 @@
++@@ -98 +98 @@

@@ -315,3 +315,41 @@ Nested provisioning invokes the assembled wrapper, so a source checkout below
 `/tmp` remains valid after the private tmpfs hides the original source path.
 The pilot-flow fixture rewrites the actual heavy.sh root assignment and gives
 its private lock acquisition a two-second deadline; it never waits on host locks.
+
+### `pilot-gate` status and the `main` ruleset (owner decision F-1, 2026-11-17)
+
+The ruleset on `main` requires the commit status `pilot-gate` on the exact head, and only the dedicated
+GitHub App may publish it. It is one repository ruleset with no bypass actors. Its rules are:
+
+- a pull request is required, with 0 approvals;
+- `pilot-gate` is required, with strict up-to-date **off**;
+- conversations must be resolved;
+- history must be linear;
+- force pushes and deletion are blocked.
+
+`pilot-gate` is qualification evidence only. The supervisor gate is unchanged: Codex and Sonnet must be
+clean on the same head, threads resolved, the PR mergeable, and the merge done by `PUT /merge` with `sha=`.
+
+Two publishers set the status:
+
+- **Hosted run.** `pilot-qualification.yml` creates an App installation token with
+  `actions/create-github-app-token` (pinned v3.3.0, `permission-statuses: write`).
+  - It needs the repository variable `PILOT_GATE_CLIENT_ID` and the secret `PILOT_GATE_PRIVATE_KEY`.
+  - It marks `pilot-gate` pending before provisioning, and success or failure from `job.status` at the end.
+  - Without the variable, the steps are skipped and no `pilot-gate` is published.
+  - The job also holds the global concurrency group `pilot-qualification-hosted`, which is never cancelled, so only one hosted qualification runs at a time. GitHub keeps at most one pending job per group, so the supervisor still releases one labelled PR at a time.
+- **Local tier.** `sup/ci/local_qual.sh <PR>` runs on the supervisor host from trusted `main`.
+  - It first refuses any PR that is not open and ready.
+  - It also refuses any PR with a changed path outside `sup/tests/` (excluding `runtime-entry-inventory.json`) and `docs/**/*.md`, or with a sealed closure member. Classification fails closed on an API error or more than 3000 files.
+  - It then publishes pending, runs provision `--local`, the full selftest and the connected E2E on the exact head, and publishes success or failure.
+  - `sup/ci/gate_status.py` mints the App token with PyJWT from `~/.config/pilot-gate/{client-id,key.pem}` (key mode 0600, no symlinks). Tokens and the key are never printed or written.
+
+Activation order:
+
+1. Merge this tooling while `main` is still unprotected.
+2. Create, install and configure the App.
+3. Prove one hosted and one local `pilot-gate` on exact test heads.
+4. Create the ruleset and select the App as the required status source.
+5. Read back the effective rules and test one SHA-bound merge.
+
+Until step 4, merges keep the current manual gate.

@@ -1,10 +1,13 @@
 name: Pilot qualification
 
-# Owner decision F-1: pull_request_target always loads this workflow from main, so a pull request can never edit
-# the job that publishes `pilot-gate` or reach the App secret. The candidate is still checked out by exact head SHA
-# and runs only in the qualification job, with a read-only token and no secret referenced there.
+# Owner decision F-1: pull_request_target loads this workflow from the PR's base branch, so a PR into main can
+# never edit the job that publishes `pilot-gate`. The App secret lives in the `pilot-gate` environment, whose
+# deployment-branch policy admits main only, so a workflow loaded from any other base branch cannot read it.
+# The candidate is checked out by exact head SHA and runs only in the qualification job, with a read-only token,
+# no secret, and no cache or artifact that a later job consumes (keep it that way).
 on:
   pull_request_target:
+    branches: [main]
     types: [ready_for_review, converted_to_draft, synchronize, closed, labeled]
 
 permissions:
@@ -17,7 +20,7 @@ concurrency:
 jobs:
   qualification:
     name: Pilot selftest and E2E
-    if: ${{ github.event.action == 'labeled' && github.event.label.name == 'pilot-qualification' && github.event.pull_request.state == 'open' && !github.event.pull_request.draft }}
+    if: ${{ github.event.action == 'labeled' && github.event.label.name == 'pilot-qualification' && github.event.pull_request.state == 'open' && !github.event.pull_request.draft && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-22.04 # Pin modern runtimes; retain nested namespace enforcement.
     timeout-minutes: 55
     # One hosted qualification at a time for the whole repository (owner decision F-1), never cancelled.
@@ -116,11 +119,12 @@ jobs:
           retention-days: 14
 
   # Owner decision F-1: the `main` ruleset requires `pilot-gate` from the dedicated App only. The App token is minted
-  # in this separate job on a fresh runner that never runs candidate code; only it references the App secret.
+  # in this separate job on a fresh runner that never runs candidate code; only it uses the `pilot-gate` environment.
   publish-gate:
     name: Publish pilot-gate
     needs: qualification
-    if: ${{ always() && needs.qualification.result != 'skipped' && vars.PILOT_GATE_CLIENT_ID != '' }}
+    if: ${{ always() && needs.qualification.result != 'skipped' && github.event.pull_request.base.ref == 'main' }}
+    environment: pilot-gate
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     steps:

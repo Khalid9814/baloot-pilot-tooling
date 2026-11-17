@@ -15,6 +15,8 @@ REPO=https://github.com/$REPO_SLUG
 Q=${PILOT_QUAL_ROOT:-$HOME/work/suknana-sup-qual}
 CODEX_DIR=${PILOT_QUAL_CODEX:-$Q/codex-0.162.1}
 TRUSTED=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+# The App key must stay under $HOME/.config, which the isolation wrapper masks from candidate tests.
+unset PILOT_GATE_DIR
 main_sha=$(gh api "repos/$REPO_SLUG/commits/main" --jq .sha) || exit 2
 [ "$(git -C "$TRUSTED" rev-parse HEAD 2>/dev/null)" = "$main_sha" ] && [ -z "$(git -C "$TRUSTED" status --porcelain --ignored)" ] \
   || { echo "run from a clean checkout of current main ($main_sha)"; exit 2; }
@@ -34,7 +36,7 @@ git clone -q "$REPO" "$T" && git -C "$T" fetch -q origin "pull/$PR/head" && git 
 # Classify the exact qualified diff, renames split into delete+add so a moved sealed file is seen (fail closed).
 files=$(git -C "$T" diff --no-renames --name-only "$BASE_SHA" "$HEAD_SHA") || exit 2
 [ -n "$files" ] || { echo "empty diff"; exit 2; }
-sealed=$(python3 -c 'import json,sys
+sealed=$(python3 -I -c 'import json,sys
 for c in sys.argv[1:]:
     print("\n".join(json.load(open(c))["files"]))' "$TRUSTED/sup/prep/closure.json" "$TRUSTED/sup/baloot/closure.json") || exit 2
 while IFS= read -r path; do

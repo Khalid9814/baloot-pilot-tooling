@@ -47,7 +47,11 @@ def read_capacity(state_dir, host, *, now_ns, max_age_s=900):
     # read. Only a small regular file is read.
     directory = Path(state_dir) / 'host-capacity'
     try:
+        os.fspath(directory).encode('utf-8')
         dir_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except (ValueError, UnicodeError):
+        result['status'] = 'invalid'
+        return result
     except OSError as error:
         result['status'] = _open_status(error, directory)
         return result

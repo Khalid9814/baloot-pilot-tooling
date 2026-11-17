@@ -31,8 +31,9 @@ affirmations (`ConsumptionMethods.typed_reply` in
 `sup/owner_channel.py`). Typed text is recorded as a text answer, not classified
 here as approval or refusal: **A3-08 remains open**. Forwarded messages, other
 users/chats, mismatched messages/nonces, edited questions and repeated answers
-do not create evidence (`ConsumptionMethods.typed_reply` and `Bridge.require`
-in `sup/owner_channel.py`). The receipt shows the recorded answer and ledger
+do not create evidence: a typed answer must be a reply from the owner chat to the
+exact sent question (`ConsumptionMethods.typed_reply` in
+`sup/owner_telegram_parts/consumption.py`; `require` in `sup/owner_channel.py`). The receipt shows the recorded answer and ledger
 line (`ConsumptionMethods.notify` in
 `sup/owner_telegram_parts/consumption.py`).
 
@@ -65,7 +66,7 @@ Only successful verification permits renaming an open `ESCALATE-<pr>` to
 `ESCALATE-<pr>.handled-telegram-<update_id>`, then invoking
 `bash sup/unhold.sh <pr> needs-fix`. Missing/symlinked escalations refuse release.
 Verification failures preserve the open escalation and hold and log the reason
-locally (`OwnerTelegramParts.apply_scope` and `ConsumptionMethods.complete` in
+locally (`ApplicationMethods.apply_scope` and `ConsumptionMethods.complete` in
 `sup/owner_telegram_parts/application.py` and `consumption.py`). The owner sees
 sanitized Arabic result text, with only allowlisted numeric diagnostics, never
 the raw command reason (`result_message` in `sup/owner_telegram.py`;
@@ -78,19 +79,21 @@ Duplicate callbacks and restarts do not reapply completed decisions
 (`ConsumptionMethods.complete` in `sup/owner_telegram_parts/consumption.py`).
 Release intent is persisted before renaming/calling unhold; a crash or uncertain
 mutation requires read-only reconciliation and is never automatically replayed
-against a possibly newer incident (`OwnerTelegramParts.release` in
+against a possibly newer incident (`ApplicationMethods.release` in
 `sup/owner_telegram_parts/application.py`; `RecoveryMethods.reconcile_release`
 in `sup/owner_telegram_parts/recovery.py`). A non-deferred application failure
 is terminal for that answer; after its cause is fixed, reconcile local state and
 ask a fresh question with a fresh immutable key (`ConsumptionMethods.complete`
 and `DeliveryMethods.ask` in `sup/owner_telegram_parts/consumption.py` and
-`delivery.py`). Deferred continuation releases remain pending for bounded
-retries and reconciliation; they do not require a new question solely because
-the release was deferred (`ContinuationMethods.deferred_release` and
+`delivery.py`). A deferred release (`unhold.sh` exit 3), for continuation and
+scope questions alike, stays pending and is retried with backoff (parked up to
+3600 s and re-armed; the owner gets one exhausted notice) and reconciled; it does
+not require a new question solely because the release was deferred
+(`ContinuationMethods.deferred_release`, `park_release`, `renewable_release` and
 `ContinuationMethods.consume_continue` in
 `sup/owner_telegram_parts/continuation.py`). **A3-06 remains open**; this
 describes current code, not a promised fix. A release is marked applied only
-after generation and GitHub state checks (`OwnerTelegramParts.release` in
+after generation and GitHub state checks (`ApplicationMethods.release` in
 `sup/owner_telegram_parts/application.py`; `RecoveryMethods.reconcile_release`
 in `sup/owner_telegram_parts/recovery.py`).
 
@@ -106,7 +109,8 @@ only canonical `اعتمد` answers are eligible for application
 
 **Recovery:** `PollingMethods.backfill_continuations` scans the chain on polling
 and backfills legacy continuation records. An ambiguous continuation delivery
-is marked uncertain and raises instead of resending on every poll;
+whose outbox entry exists is marked uncertain and raises on every poll instead of
+resending; with no outbox entry for the key, the same key is retried;
 `PollingMethods.ask_stopped_continuations` audits `continue-ask-refused`
 (`ask_stopped` in `sup/owner_continuation.py` and
 `PollingMethods.ask_stopped_continuations` in
@@ -149,7 +153,7 @@ Bridge(state, ledger, chain, plan).ask(
 Equivalently, use `owner-ask.sh KEY QUESTION` with those exact bytes. The private
 chat displays **A (Codex)** / **B (Claude)**; it records verbatim `A` / `B` through
 the same nonce, message, archive and chained ledger path. Ordinary questions retain
-**اعتمد** / **لا**. Typed answers are still refused. The artifact hash lives in the
+**اعتمد** / **لا**. Typed answers to choice and packet questions are refused. The artifact hash lives in the
 immutable question key and chained subject; a later attempt requires its own key.
 Consult the escalation/candidate artifacts when deciding. No choice changes scope
 or authorizes a merge. The latest applicable chained selection must bind this exact
@@ -178,7 +182,7 @@ log. No exception body, token, Bot API URL, or free-text update enters logs.
 
 Use a dedicated bot with no webhook and no competing getUpdates consumer. The
 poller persists a nonnegative offset and requests callbacks plus messages (so
-free text can be explicitly refused). Updates expire at Telegram if the poller
+typed replies can be recorded or explicitly refused). Updates expire at Telegram if the poller
 stays offline too long; consult the [Bot API documentation](https://core.telegram.org/bots/api#getupdates).
 
 ## Install the user unit (operator action; not performed by this change)

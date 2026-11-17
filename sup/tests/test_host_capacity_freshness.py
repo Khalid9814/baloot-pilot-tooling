@@ -128,6 +128,10 @@ class HostCapacityFreshnessTests(unittest.TestCase):
                 self.assertEqual(alerts(self.state, now_ns=NOW_NS,
                                         hosts=('sknana',))['host-capacity-sknana'][0], 'CRIT')
 
+    def test_regular_file_in_place_of_directory_is_invalid(self):
+        self.directory.write_text('not a directory', encoding='utf-8')
+        self.assertEqual(self.read()['status'], 'invalid')
+
     def test_fifo_is_invalid_without_blocking(self):
         import os
         self.directory.mkdir()

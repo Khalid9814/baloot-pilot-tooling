@@ -11,6 +11,17 @@ HOSTS = ('khalidWorks', 'sknana')
 MAX_RECORD_BYTES = 65536
 
 
+
+def _open_status(error):
+    if error.errno == errno.ENOENT:
+        return 'missing'
+    # O_NOFOLLOW reports a symlink as ELOOP; anything else (a regular file
+    # where the directory belongs, permissions) is invalid.
+    if error.errno == errno.ELOOP:
+        return 'symlink'
+    return 'invalid'
+
+
 def read_capacity(state_dir, host, *, now_ns, max_age_s=900):
     """Return the validated capacity observation and its freshness status."""
     if host not in HOSTS:
@@ -25,29 +36,23 @@ def read_capacity(state_dir, host, *, now_ns, max_age_s=900):
         'load': None,
         'governor': None,
     }
+    # Pin the capacity directory, then open the record relative to it: neither
+    # a symlink swapped in after a check nor a FIFO can redirect or block the
+    # read. Only a small regular file is read.
     directory = Path(state_dir) / 'host-capacity'
-    if directory.is_symlink():
-        result['status'] = 'symlink'
-        return result
-    if not directory.exists():
-        result['status'] = 'missing'
-        return result
-
-    path = directory / (host + '.json')
-    if path.is_symlink():
-        result['status'] = 'symlink'
-        return result
-    if not path.exists():
-        result['status'] = 'missing'
-        return result
-
-    # Open without following a link swapped in after the check and without
-    # blocking on a FIFO; only a small regular file is read.
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        dir_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except OSError as error:
-        result['status'] = 'symlink' if error.errno == errno.ELOOP else 'invalid'
+        result['status'] = _open_status(error)
         return result
+    try:
+        fd = os.open(host + '.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                     dir_fd=dir_fd)
+    except OSError as error:
+        result['status'] = _open_status(error)
+        return result
+    finally:
+        os.close(dir_fd)
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_RECORD_BYTES:

@@ -315,3 +315,24 @@ Nested provisioning invokes the assembled wrapper, so a source checkout below
 `/tmp` remains valid after the private tmpfs hides the original source path.
 The pilot-flow fixture rewrites the actual heavy.sh root assignment and gives
 its private lock acquisition a two-second deadline; it never waits on host locks.
+
+### `pilot-gate` status and the `main` ruleset (owner decision F-1, 2026-11-17)
+
+The `main` ruleset (no bypass) requires a pull request with 0 approvals, the commit status `pilot-gate` published
+only by the dedicated GitHub App (strict up-to-date off), resolved conversations and linear history, and blocks
+force pushes and deletion. `pilot-gate` is qualification evidence only; the supervisor gate is unchanged (Codex and
+Sonnet clean on the same head, threads resolved, mergeable, `PUT /merge` with `sha=`).
+
+Hosted pilot-qualification publishes pending, then success/failure from `job.status`, through
+`actions/create-github-app-token` (v3.3.0, `permission-statuses: write`, variable `PILOT_GATE_CLIENT_ID`, secret
+`PILOT_GATE_PRIVATE_KEY`), in one global never-cancelled concurrency group. `sup/ci/local_qual.sh <PR>`, run from
+trusted main on the supervisor host, refuses a PR that is not open and ready or that changes any path outside
+`sup/tests/` (excluding `runtime-entry-inventory.json`) and `docs/**/*.md` or any sealed member (fail closed on API
+error or more than 3000 files), then publishes through `sup/ci/gate_status.py`: PyJWT App token, scope checked and
+revoked after use, redirects refused, config `~/.config/pilot-gate/{client-id,key.pem}` read without following links
+(directory 0700, key 0600, owned by the user). Nothing secret is printed or written.
+
+Activation order: merge this tooling while `main` is unprotected; create, install and configure the App; prove one
+hosted and one local `pilot-gate` on exact test heads; create the ruleset with the App as the required status
+source; read back the effective rules and test one SHA-bound merge. Until then, merges keep the current manual gate.
+The hosted steps and `local_qual.sh` arrive in part 2 of this change.

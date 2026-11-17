@@ -1,5 +1,6 @@
 """Host capacity freshness is consumed independently by watchdog detector 11."""
 import json
+import os
 import time
 import unittest
 from unittest.mock import patch
@@ -8,11 +9,16 @@ from sup.tests.test_issue02_load_alerts import LoadAlertConsumer
 from host_capacity import freshness
 
 
-HOSTS = ('khalidWorks', 'sknana')
-
 
 class HostCapacityWatchdog(LoadAlertConsumer):
     """Reuses the actual detector-11 consumer harness."""
+
+    def setUp(self):
+        super().setUp()
+        # The central host holds only the sknana (peer) observation.
+        env = patch.dict(os.environ, {'BALOOT_HOST': 'khalidWorks'})
+        env.start()
+        self.addCleanup(env.stop)
 
     def record(self, host, observed_ns=None):
         directory = self.state / 'host-capacity'
@@ -29,22 +35,34 @@ class HostCapacityWatchdog(LoadAlertConsumer):
         alerts = self.consume()
         self.assertFalse(any(key.startswith('host-capacity-') for key in alerts))
 
-    def test_fresh_stale_and_malformed_records(self):
+    def test_only_the_peer_record_is_required(self):
+        # A healthy exchange stores only the peer record; no local-host WARN.
         self.snapshot(level='green')
-        for host in HOSTS:
-            self.record(host)
+        self.record('sknana')
         alerts = self.consume()
         self.assertFalse(any(key.startswith('host-capacity-') for key in alerts))
 
-        stale_host = HOSTS[0]
-        self.record(stale_host, time.time_ns() - 901_000_000_000)
+    def test_fresh_stale_and_malformed_peer_record(self):
+        self.snapshot(level='green')
+        self.record('sknana', time.time_ns() - 901_000_000_000)
         alerts = self.consume()
-        self.assertEqual(alerts[f'host-capacity-{stale_host}'][0], 'WARN')
+        self.assertEqual(alerts['host-capacity-sknana'][0], 'WARN')
+        (self.state / 'host-capacity' / 'sknana.json').write_text('{bad json')
+        alerts = self.consume()
+        self.assertEqual(alerts['host-capacity-sknana'][0], 'CRIT')
+        self.assertNotIn('host-capacity-khalidWorks', alerts)
 
-        invalid_host = HOSTS[1]
-        (self.state / 'host-capacity' / f'{invalid_host}.json').write_text('{bad json')
-        alerts = self.consume()
-        self.assertEqual(alerts[f'host-capacity-{invalid_host}'][0], 'CRIT')
+    def test_missing_peer_record_warns(self):
+        self.snapshot(level='green')
+        self.state.joinpath('host-capacity').mkdir()
+        self.assertEqual(self.consume()['host-capacity-sknana'][0], 'WARN')
+
+    def test_unknown_local_host_is_an_observation(self):
+        self.snapshot(level='green')
+        self.record('sknana')
+        with patch.dict(os.environ, {'BALOOT_HOST': ''}):
+            alerts = self.consume()
+        self.assertEqual(alerts['host-capacity-observation'][0], 'WARN')
 
     def test_reader_failure_is_warn_and_preserves_red_load(self):
         self.snapshot(level='red', since=1)

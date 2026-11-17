@@ -6,8 +6,7 @@
 # Owner decision 2026-11-17 (#109): only a PR whose every changed path is a test under sup/tests/ or Markdown
 # under docs/ may use this tier, and it must not touch sealed records, .github/, runtime code or units.
 # Owner decision F-1: the result is published as the `pilot-gate` commit status through the dedicated App
-# (sup/ci/gate_status.py), pending first and success/failure last, on the exact qualified head.
-# Run this file from trusted main on the host, never from the candidate tree it qualifies.
+# (sup/ci/gate_status.py) on the exact qualified head. This file must run from a clean checkout of current main.
 set -uo pipefail
 PR=${1:?PR number required}
 [[ "$PR" =~ ^[1-9][0-9]*$ ]] || { echo "invalid PR number"; exit 2; }
@@ -16,17 +15,25 @@ REPO=https://github.com/$REPO_SLUG
 Q=${PILOT_QUAL_ROOT:-$HOME/work/suknana-sup-qual}
 CODEX_DIR=${PILOT_QUAL_CODEX:-$Q/codex-0.162.1}
 TRUSTED=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+main_sha=$(gh api "repos/$REPO_SLUG/commits/main" --jq .sha) || exit 2
+[ "$(git -C "$TRUSTED" rev-parse HEAD 2>/dev/null)" = "$main_sha" ] && git -C "$TRUSTED" diff --quiet HEAD \
+  || { echo "run from a clean checkout of current main ($main_sha)"; exit 2; }
 mkdir -p "$Q"
 exec 9>"$Q/.lock"; flock -n 9 || { echo "another local qualification is running"; exit 3; }
-info=$(gh api "repos/$REPO_SLUG/pulls/$PR" --jq '.head.sha+" "+.base.sha+" "+.state+" "+(.draft|tostring)') || exit 2
+pr_identity() { gh api "repos/$REPO_SLUG/pulls/$PR" --jq '.head.sha+" "+.base.sha+" "+.state+" "+(.draft|tostring)'; }
+info=$(pr_identity) || exit 2
 read -r HEAD_SHA BASE_SHA PR_STATE PR_DRAFT <<<"$info"
 [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ && "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "invalid PR identity"; exit 2; }
 [ "$PR_STATE" = open ] && [ "$PR_DRAFT" = false ] || { echo "PR #$PR must be open and ready"; exit 2; }
 
-# Classification fails closed: API error, more than 3000 files, or any path outside the low-risk set.
-files=$(gh api --paginate "repos/$REPO_SLUG/pulls/$PR/files?per_page=100" --jq '.[].filename') || { echo "file list unavailable"; exit 2; }
-count=$(printf '%s\n' "$files" | grep -c .)
-[ "$count" -ge 1 ] && [ "$count" -le 3000 ] || { echo "file list empty or too large ($count)"; exit 2; }
+W=$Q/pr$PR-${HEAD_SHA:0:12}; rm -rf "$W"; mkdir -p "$W/logs"
+T=$W/tree; R=$W/root
+git clone -q "$REPO" "$T" && git -C "$T" fetch -q origin "pull/$PR/head" && git -C "$T" checkout -q --detach "$HEAD_SHA" \
+  && git -C "$T" cat-file -e "$BASE_SHA^{commit}" || { echo "could not check out the exact head and base"; exit 2; }
+
+# Classify the exact qualified diff, renames split into delete+add so a moved sealed file is seen (fail closed).
+files=$(git -C "$T" diff --no-renames --name-only "$BASE_SHA" "$HEAD_SHA") || exit 2
+[ -n "$files" ] || { echo "empty diff"; exit 2; }
 sealed=$(python3 -c 'import json,sys
 for c in sys.argv[1:]:
     print("\n".join(json.load(open(c))["files"]))' "$TRUSTED/sup/prep/closure.json" "$TRUSTED/sup/baloot/closure.json") || exit 2
@@ -40,15 +47,16 @@ while IFS= read -r path; do
   if printf '%s\n' "$sealed" | grep -qxF -- "$path"; then echo "not low-risk: $path is sealed"; exit 4; fi
 done <<<"$files"
 
-status() { python3 "$TRUSTED/sup/ci/gate_status.py" "$HEAD_SHA" "$1" "$2" || exit 5; }
-status pending "local qualification running on the supervisor host"
+FINAL=
+post() { # bounded retry; the status is evidence only, never authority
+  local i; for i in 1 2 3; do python3 "$TRUSTED/sup/ci/gate_status.py" "$HEAD_SHA" "$1" "$2" && return 0; sleep $((i * 5)); done
+  return 1
+}
+# Once pending is published, every exit (error, signal, failed final post) leaves an `error` state, never pending.
+on_exit() { [ -n "$FINAL" ] || post error "local qualification interrupted" || true; }
+trap on_exit EXIT; trap 'exit 130' INT TERM HUP
+post pending "local qualification running on the supervisor host" || exit 5
 
-W=$Q/pr$PR-${HEAD_SHA:0:12}; rm -rf "$W"; mkdir -p "$W/logs"
-T=$W/tree; R=$W/root
-git clone -q "$REPO" "$T" || { status error "local qualification could not clone"; exit 2; }
-git -C "$T" fetch -q origin "pull/$PR/head" || { status error "local qualification could not fetch"; exit 2; }
-git -C "$T" checkout -q --detach "$HEAD_SHA" || { status error "local qualification head missing"; exit 2; }
-git -C "$T" cat-file -e "$BASE_SHA^{commit}" || { status error "local qualification base missing"; exit 2; }
 export PYTHONDONTWRITEBYTECODE=1 TRUSTED_PR_BASE=$BASE_SHA CANDIDATE_SHA=$HEAD_SHA PILOT_SIZE_GIT_ROOT=$T
 unset GIT_DIR GIT_WORK_TREE PYTHONPATH PYTHONHOME
 start=$(date +%s)
@@ -68,11 +76,14 @@ fi
   grep -aE '^Ran [0-9]+ tests|^(OK|FAILED)|^FAIL |PASS|FAILED' "$W/logs/selftest.log" "$W/logs/e2e.log" 2>/dev/null | tail -20
 } > "$W/summary.txt"
 rm -rf "$R"
+# The head must not have moved while it was qualified; a moved PR gets `error`, never a result.
+[ "$(pr_identity | cut -d' ' -f1)" = "$HEAD_SHA" ] || { echo "PR head moved during qualification"; exit 6; }
 if [ "$rc_p" = 0 ] && [ "$rc_s" = 0 ] && [ "$rc_e" = 0 ]; then
   echo "LOCAL QUALIFICATION PASS" >> "$W/summary.txt"; cat "$W/summary.txt"
-  status success "local full qualification passed (selftest + E2E)"
+  post success "local full qualification passed (selftest + E2E)" && FINAL=1
 else
   echo "LOCAL QUALIFICATION FAIL" >> "$W/summary.txt"; cat "$W/summary.txt"
-  status failure "local qualification failed: provision=$rc_p selftest=$rc_s e2e=$rc_e"
+  post failure "local qualification failed: provision=$rc_p selftest=$rc_s e2e=$rc_e" && FINAL=1
   exit 1
 fi
+[ -n "$FINAL" ] || exit 5

@@ -19,7 +19,7 @@ echo "--- slot"; grep -a -E 'PR #' $L | grep -v prep | tail -2 | cut -c1-150
 echo "--- prep"; grep -a '\[prep' $L | tail -3 | cut -c1-150
 echo "--- pilot"
 [ ! -e "$S/STOP" ] || echo "STOP present"
-grep -a '\[tooling-pilot\]' "$L" | tail -3
+grep -a '\[tooling-pilot\]' "$L" | tail -3 | cut -c1-150
 gh issue list -R "$R" --state open --search 'label:pilot:ready,pilot:working,pilot:prepared,pilot:failed' --json number,title,labels --jq '.[]|"#\(.number) \(.title[:42]) [\(.labels|map(.name)|join(","))]"'
 journalctl --user --since "-6min" --no-pager 2>/dev/null | grep -c 'syntax error' | sed 's/^/syntax_errors_6min=/'
 uptime | sed 's/.*load/load/'

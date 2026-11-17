@@ -145,11 +145,15 @@ export GIT_NO_REPLACE_OBJECTS=1
 [ "$(git rev-parse HEAD)" = "$BASE" ] || fail "agent moved HEAD (commits are not allowed)"
 [ "$(git symbolic-ref -q HEAD)" = "refs/heads/$BRANCH" ] || fail "agent switched branch"
 git add -A
-git diff --cached --quiet "$BASE" && fail "no changes produced"
+# Freeze the staged state as an immutable tree; every check below reads this
+# tree, and the commit must carry exactly it (a leftover agent process could
+# still be writing to the working tree or the index).
+CHECKED_TREE=$(git write-tree) || fail "write-tree failed"
+git diff --quiet "$BASE" "$CHECKED_TREE" && fail "no changes produced"
 CHANGED_FILE=$RUN/changed-paths.z
 # Compare with BASE and never hide submodule (gitlink) changes, whatever the
 # agent wrote into the repository config.
-git -c diff.ignoreSubmodules=none diff --cached --ignore-submodules=none --name-only --no-renames -z "$BASE" > "$CHANGED_FILE"
+git -c diff.ignoreSubmodules=none diff --ignore-submodules=none --name-only --no-renames -z "$BASE" "$CHECKED_TREE" > "$CHANGED_FILE"
 POLICY_OUT=$RUN/path-policy.txt
 python3 -I -B - "$CHANGED_FILE" "$RUN/issue.md" > "$POLICY_OUT" 2>&1 <<'PY'
 import pathlib, re, sys
@@ -210,9 +214,9 @@ if [ "$policy_rc" -ne 0 ]; then
   fail "$reason"
 fi
 CHANGED=$(tr '\0' '\n' < "$CHANGED_FILE")
-LINES=$(git diff --cached --numstat | awk '{a+=$1; d+=$2} END {print a+d+0}')
+LINES=$(git diff --numstat "$BASE" "$CHECKED_TREE" | awk '{a+=$1; d+=$2} END {print a+d+0}')
 [ "$LINES" -le "$MAX_DIFF" ] || fail "diff has $LINES changed lines (limit $MAX_DIFF)"
-git diff --cached --check > "$RUN/gate-check.txt" 2>&1 || fail "whitespace errors (git diff --check)"
+git diff --check "$BASE" "$CHECKED_TREE" > "$RUN/gate-check.txt" 2>&1 || fail "whitespace errors (git diff --check)"
 GATE=$RUN/gate.txt; : > "$GATE"
 while IFS= read -r file; do
   [ -f "$file" ] || continue
@@ -222,10 +226,8 @@ while IFS= read -r file; do
     *.json) python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$file" >> "$GATE" 2>&1 || fail "invalid json: $file" ;;
   esac
 done <<< "$CHANGED"
-# Commit exactly the index that was checked: no second add, and the commit's
-# tree and parent must match what the policy saw (a leftover agent process
-# could still be writing to the tree or the index).
-CHECKED_TREE=$(git write-tree) || fail "write-tree failed"
+# Commit exactly the checked tree: no second add, and the commit's tree and
+# parent must match what the policy saw.
 find . -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
 git commit -q -m "pilot: $TITLE (#$ISSUE)" || fail "commit failed"
 [ "$(git rev-parse 'HEAD^{tree}')" = "$CHECKED_TREE" ] && [ "$(git rev-parse HEAD^)" = "$BASE" ] \

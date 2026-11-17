@@ -22,13 +22,20 @@ request therefore needs a changed head. This initial version does not support
 asking the same exact merge tuple again after a refusal.
 
 The owner presses **اعتمد** or **لا** in the private bot chat for authority and
-choice questions. Free-text questions accept substantive answers, but a bare
-affirmative or acknowledgment such as `نعم`, `yes`, `approved`, `sure`, `تمام`,
-or `ok` is refused; conversational text cannot close a domain decision. Forwarded messages, other users/chats,
-mismatched messages/nonces, edited questions and repeated answers never create
-approval evidence. The receipt shows `سُجّل: اعتمد` / `سُجّل: لا` and its ledger
-line. Queue and plan consumers cite the returned ledger reference exactly as
-before.
+choice questions (`DeliveryMethods.ask` in `sup/owner_telegram_parts/delivery.py`).
+Substantive free-text replies are accepted only as a reply to the exact sent
+question, in the owner chat, before it has been answered. Authority/choice
+questions reject typed answers, as do bare acknowledgments and non-substantive
+affirmations (`ConsumptionMethods.typed_reply` in
+`sup/owner_telegram_parts/consumption.py`; `text_answer` in
+`sup/owner_channel.py`). Typed text is recorded as a text answer, not classified
+here as approval or refusal: **A3-08 remains open**. Forwarded messages, other
+users/chats, mismatched messages/nonces, edited questions and repeated answers
+do not create evidence (`ConsumptionMethods.typed_reply` and `Bridge.require`
+in `sup/owner_channel.py`). The receipt shows the recorded answer and ledger
+line (`ConsumptionMethods.notify` in
+`sup/owner_telegram_parts/consumption.py`).
+
 An affirmative canonical existing-PR scope question is now applied by the pilot:
 
 ```text
@@ -57,24 +64,62 @@ paths; it never sources `prep.sh` or keeps another verifier implementation.
 Only successful verification permits renaming an open `ESCALATE-<pr>` to
 `ESCALATE-<pr>.handled-telegram-<update_id>`, then invoking
 `bash sup/unhold.sh <pr> needs-fix`. Missing/symlinked escalations refuse release.
-Verification failures preserve the open escalation and hold, log the exact
-reason to `baloot-log.txt` and the audit, and send that reason to the owner.
+Verification failures preserve the open escalation and hold and log the reason
+locally (`OwnerTelegramParts.apply_scope` and `ConsumptionMethods.complete` in
+`sup/owner_telegram_parts/application.py` and `consumption.py`). The owner sees
+sanitized Arabic result text, with only allowlisted numeric diagnostics, never
+the raw command reason (`result_message` in `sup/owner_telegram.py`;
+`ConsumptionMethods.notify_result` in
+`sup/owner_telegram_parts/consumption.py`).
 The grant record may remain on verification failure; consumers must still run
 `owner_grant` and cannot treat its presence as authority.
 
-Duplicate callbacks and restarts do not reapply completed decisions. Release
-intent is persisted before renaming/calling unhold; a crash during that external
-operation requires operator reconciliation and never automatically repeats the
-release against a possibly newer incident. An ordinary unhold failure restores
-the escalation when possible and reports the failure. Failed application is
-terminal for that answer; after fixing its cause, reconcile the state and ask a
-fresh question with a fresh immutable key. A release is marked applied only if
-the exact tooling generation remains current and GitHub confirms the PR is open
-with the destination label and without hold/escalated labels.
+Duplicate callbacks and restarts do not reapply completed decisions
+(`ConsumptionMethods.complete` in `sup/owner_telegram_parts/consumption.py`).
+Release intent is persisted before renaming/calling unhold; a crash or uncertain
+mutation requires read-only reconciliation and is never automatically replayed
+against a possibly newer incident (`OwnerTelegramParts.release` in
+`sup/owner_telegram_parts/application.py`; `RecoveryMethods.reconcile_release`
+in `sup/owner_telegram_parts/recovery.py`). A non-deferred application failure
+is terminal for that answer; after its cause is fixed, reconcile local state and
+ask a fresh question with a fresh immutable key (`ConsumptionMethods.complete`
+and `DeliveryMethods.ask` in `sup/owner_telegram_parts/consumption.py` and
+`delivery.py`). Deferred continuation releases remain pending for bounded
+retries and reconciliation; they do not require a new question solely because
+the release was deferred (`ContinuationMethods.deferred_release` and
+`ContinuationMethods.consume_continue` in
+`sup/owner_telegram_parts/continuation.py`). **A3-06 remains open**; this
+describes current code, not a promised fix. A release is marked applied only
+after generation and GitHub state checks (`OwnerTelegramParts.release` in
+`sup/owner_telegram_parts/application.py`; `RecoveryMethods.reconcile_release`
+in `sup/owner_telegram_parts/recovery.py`).
 
-**Follow-ups:** queue scope, plan scope and continue remain recorded only;
-there are no automatic appliers for those forms. Previously answered entries
-from the older poller are not backfilled. No merge is performed.
+The fixed PR-scope applier and deferred continuation applier are selected only
+by canonical question bytes (`APPLIERS` in `sup/owner_telegram.py`). A positive
+continuation consumes its checkpoint and allowance grant, advances the lifecycle,
+and attempts release (`ContinuationMethods.consume_continue` in
+`sup/owner_telegram_parts/continuation.py`). Previously recorded affirmative
+continuation answers are inventoried and backfilled from the verified chain;
+only canonical `اعتمد` answers are eligible for application
+(`PollingMethods.backfill_continuations` in
+`sup/owner_telegram_parts/polling.py`).
+
+**Recovery:** `PollingMethods.backfill_continuations` scans the chain on polling
+and backfills legacy continuation records. An ambiguous continuation delivery
+is marked uncertain and raises instead of resending on every poll;
+`PollingMethods.ask_stopped_continuations` audits `continue-ask-refused`
+(`ask_stopped` in `sup/owner_continuation.py` and
+`PollingMethods.ask_stopped_continuations` in
+`sup/owner_telegram_parts/polling.py`). For an ambiguous release, polling uses
+the durable release journal, incident binding, local receipt, lifecycle and
+GitHub readback to reconcile without repeating the mutation
+(`RecoveryMethods.reconcile_release` in
+`sup/owner_telegram_parts/recovery.py`). The operator-only `retry-release`
+command may re-arm the existing approved decision only after the original
+unhold is quiesced and unchanged held labels are proven; normal checks then run
+again (`RecoveryMethods.retry_release` in
+`sup/owner_telegram_parts/recovery.py`). **A3-07 remains open**; this guide
+states current behavior only. No merge is performed (`sup/owner_telegram.py`).
 
 Questions are sent as exact plain text (no parse mode), with a 3900 UTF-16-unit
 limit to leave room for the receipt. Ledger fields must be single lines without

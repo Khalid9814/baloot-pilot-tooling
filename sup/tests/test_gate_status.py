@@ -83,6 +83,12 @@ class GateStatus(unittest.TestCase):
             gate_status.publish(SHA, 'pending', 'x', config_dir=self.conf)
         opened.assert_not_called()
 
+    def test_client_id_file_error_names_the_file(self):
+        (self.conf / 'client-id').unlink()
+        (self.conf / 'client-id').mkdir()
+        with self.assertRaisesRegex(ValueError, 'client-id.*regular file'):
+            gate_status._read_private(self.conf / 'client-id', secret=False)
+
     def test_cli_failure_reports_without_token_and_exits_nonzero(self):
         def failing(req, timeout):
             if req.full_url.endswith('/statuses/' + SHA):
@@ -104,6 +110,19 @@ class GateStatus(unittest.TestCase):
         with patch.object(gate_status._OPENER,'open', side_effect=wrong), self.assertRaisesRegex(ValueError, 'did not record'):
             gate_status.publish(SHA, 'success', 'x', config_dir=self.conf)
 
+    def test_failed_revocation_reports_type_without_token_and_returns_status(self):
+        def failing_revoke(req, timeout):
+            if req.full_url.endswith('/installation/token'):
+                raise OSError('do not print this message')
+            return self.urlopen(req, timeout)
+        err = io.StringIO()
+        with patch.object(gate_status._OPENER, 'open', side_effect=failing_revoke), patch('sys.stderr', err):
+            row = gate_status.publish(SHA, 'success', 'ok', config_dir=self.conf)
+        self.assertEqual(row, {'state': 'success', 'context': 'pilot-gate'})
+        self.assertIn('revocation failed: OSError', err.getvalue())
+        self.assertNotIn(SECRET_TOKEN, err.getvalue())
+        self.assertNotIn('do not print this message', err.getvalue())
+
 
     def test_symlinked_key_file_and_widened_token_and_redirect_are_refused(self):
         real = self.conf / 'real.pem'; (self.conf / 'key.pem').rename(real)
@@ -124,8 +143,10 @@ class GateStatus(unittest.TestCase):
 
         handler = gate_status._NoRedirect()
         req = gate_status.urllib.request.Request(gate_status.API + '/x', headers={'Authorization': 'Bearer t'})
+        response = io.BytesIO(b'redirect response')
         with self.assertRaises(gate_status.urllib.error.HTTPError) as caught:
-            handler.redirect_request(req, None, 302, 'Found', {}, 'https://elsewhere.invalid/x')
+            handler.redirect_request(req, response, 302, 'Found', {}, 'https://elsewhere.invalid/x')
+        self.assertTrue(response.closed)
         self.assertNotIn('Bearer', str(caught.exception))
 
     def test_metadata_read_alongside_statuses_is_accepted(self):

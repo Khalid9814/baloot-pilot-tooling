@@ -113,6 +113,16 @@ class HostCapacityFreshnessTests(unittest.TestCase):
             with self.subTest(max_age_s=bad), self.assertRaises(ValueError):
                 read_capacity(self.state, 'sknana', now_ns=NOW_NS, max_age_s=bad)
 
+    def test_invalid_clock_raises(self):
+        self.write(self.record())
+        for bad in (float('nan'), float('inf'), -1, 2 ** 63, 10 ** 400, None, True,
+                    '1', NOW_NS + 0.5):
+            with self.subTest(now_ns=bad):
+                with self.assertRaises(ValueError):
+                    read_capacity(self.state, 'sknana', now_ns=bad)
+                with self.assertRaises(ValueError):
+                    alerts(self.state, now_ns=bad, hosts=('sknana',))
+
     def test_hostile_records_are_invalid_not_raised(self):
         cases = {
             'huge int': '{"host": "sknana", "observed_ns": ' + '9' * 5000 + '}',

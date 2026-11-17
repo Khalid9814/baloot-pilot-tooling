@@ -30,6 +30,10 @@ def read_capacity(state_dir, host, *, now_ns, max_age_s=900):
         raise ValueError('unknown host')
     if type(max_age_s) is not int or max_age_s <= 0:
         raise ValueError('max_age_s must be a positive int')
+    # A float (NaN, inf) or unbounded clock would make every comparison
+    # false or overflow, so a stale record could read as fresh.
+    if type(now_ns) is not int or not 0 <= now_ns < 2 ** 63:
+        raise ValueError('now_ns must be an int in the 64-bit nanosecond range')
 
     result = {
         'host': host,

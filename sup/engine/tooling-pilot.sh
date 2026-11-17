@@ -140,6 +140,7 @@ rc=$?
 AGENT_SID=$(cat "$RUN/agent.sid" 2>/dev/null)
 case $AGENT_SID in ''|*[!0-9]*) fail "agent session id missing" ;; esac
 # Killed processes may linger as zombies until reaped; only live ones count.
+command -v ps >/dev/null && command -v pkill >/dev/null || fail "ps/pkill missing: cannot stop agent processes"
 agent_alive() { ps -o stat= -s "$AGENT_SID" 2>/dev/null | grep -qv '^Z'; }
 for _ in 1 2 3 4 5 6 7 8 9 10; do
   agent_alive || break
@@ -242,11 +243,16 @@ done <<< "$CHANGED"
 # Commit exactly the checked tree: no second add, and the commit's tree and
 # parent must match what the policy saw.
 find . -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
-git commit -q -m "pilot: $TITLE (#$ISSUE)" || fail "commit failed"
-[ "$(git rev-parse 'HEAD^{tree}')" = "$CHECKED_TREE" ] && [ "$(git rev-parse HEAD^)" = "$BASE" ] \
+# Build the commit object directly from the checked tree and BASE: its id
+# fixes both, it runs no hooks, and HEAD is never read again. The branch ref
+# is updated only for the local record; the push sends this id.
+PUSH_COMMIT=$(GIT_AUTHOR_NAME=tooling-pilot GIT_AUTHOR_EMAIL=tooling-pilot@users.noreply.github.com \
+  GIT_COMMITTER_NAME=tooling-pilot GIT_COMMITTER_EMAIL=tooling-pilot@users.noreply.github.com \
+  git commit-tree "$CHECKED_TREE" -p "$BASE" -m "pilot: $TITLE (#$ISSUE)") || fail "commit failed"
+[ "$(git rev-parse "$PUSH_COMMIT^{tree}")" = "$CHECKED_TREE" ] \
+  && [ "$(git rev-list --parents -n1 "$PUSH_COMMIT")" = "$PUSH_COMMIT $BASE" ] \
   || fail "committed tree differs from the checked index"
-# Push this verified commit by id, never whatever the branch points to later.
-PUSH_COMMIT=$(git rev-parse HEAD)
+git update-ref "refs/heads/$BRANCH" "$PUSH_COMMIT" "$BASE" || fail "branch moved during the gate"
 # Never execute candidate code on the host: the size guard runs from the
 # trusted engine checkout (its own directory supplies imports; -E -s ignore
 # environment and user-site paths) and only reads the candidate tree.

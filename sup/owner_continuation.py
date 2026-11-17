@@ -46,7 +46,7 @@ def ask_stopped(state,pr):
         else:atomic(marker,json.dumps(dict(key=key,question=text,status='requesting')).encode())
     # Never hold the claim mutex while owner-ask acquires the Telegram mutex.
     # The outbox writes an intent before any send. Absence permits retry of the
-    # SAME key; an existing intent (including an uncertain one) forbids replay.
+    # SAME key; a nonterminal intent forbids replay and needs operator action.
     with locked(state/'.owner-telegram.lock'):
         outbox=state/'owner-telegram-state.json'
         if outbox.is_symlink():raise ValueError('symlink owner outbox')
@@ -59,6 +59,7 @@ def ask_stopped(state,pr):
                 raise ValueError('owner outbox request identity differs')
             status='sent' if queued.get('status') in ('sent','recording','answered') else 'uncertain'
             atomic(marker,json.dumps(dict(key=key,question=text,status=status)).encode())
+            if status=='uncertain':raise ValueError('continuation delivery uncertain; operator reconciliation required')
             return
     result=subprocess.run(['bash',str(Path(__file__).resolve().parent/'owner-ask.sh'),key,text],
                           env=dict(os.environ,OWNER_APPROVAL_STATE=str(state)),capture_output=True,timeout=60)

@@ -3,6 +3,7 @@
 Description=Baloot autopilot on Khalid9814/baloot-platform (Codex, 10 PRs)
 
 [Service]
+Environment=BALOOT_HOST=khalidWorks
 Type=oneshot
 ExecStart=/usr/bin/python3 -B /home/khalid/work/baloot-autopilot3/sup/run-landed.py baloot.sh
 TimeoutStartSec=infinity

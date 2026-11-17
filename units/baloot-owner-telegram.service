@@ -4,6 +4,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
+Environment=BALOOT_HOST=khalidWorks
 Type=simple
 # Install with the reviewed landed launcher and its writable runtime root.
 WorkingDirectory=/home/khalid/work/baloot-autopilot3

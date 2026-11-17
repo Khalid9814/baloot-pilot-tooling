@@ -3,6 +3,7 @@
 Description=Baloot load governor (shared load level for all agents)
 
 [Service]
+Environment=BALOOT_HOST=khalidWorks
 Type=oneshot
 ExecStart=/usr/bin/python3 -B /home/khalid/work/baloot-autopilot3/sup/run-landed.py governor.py
 Nice=-0

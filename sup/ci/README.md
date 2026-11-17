@@ -344,12 +344,4 @@ Two publishers set the status:
   - It then publishes pending, runs provision `--local`, the full selftest and the connected E2E on the exact head, and publishes success or failure.
   - `sup/ci/gate_status.py` mints the App token with PyJWT from `~/.config/pilot-gate/{client-id,key.pem}` (key mode 0600, no symlinks). Tokens and the key are never printed or written.
 
-Activation order:
-
-1. Merge this tooling while `main` is still unprotected.
-2. Create, install and configure the App.
-3. Prove one hosted and one local `pilot-gate` on exact test heads.
-4. Create the ruleset and select the App as the required status source.
-5. Read back the effective rules and test one SHA-bound merge.
-
-Until step 4, merges keep the current manual gate.
+Activation order: merge this tooling while `main` is unprotected; create, install and configure the App; prove one hosted and one local `pilot-gate` on exact test heads; create the ruleset with the App as the required status source; read back the effective rules and test one SHA-bound merge. Until then, merges keep the current manual gate. The hosted steps and `local_qual.sh` arrive in part 2 of this change.

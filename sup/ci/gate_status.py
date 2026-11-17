@@ -16,6 +16,7 @@ import re
 import stat
 import sys
 import time
+import urllib.error
 import urllib.request
 
 API = 'https://api.github.com'
@@ -24,27 +25,51 @@ CONTEXT = 'pilot-gate'
 STATES = ('pending', 'success', 'failure', 'error')
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    # A redirect would forward the Authorization header (and may turn POST into GET): fail closed.
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, 'redirect refused', headers, fp)
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 def request(method, path, token, body=None):
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(API + path, method=method, data=data, headers={
         'Accept': 'application/vnd.github+json', 'Authorization': 'Bearer ' + token,
         'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'pilot-gate-status'})
-    with urllib.request.urlopen(req, timeout=30) as response:
+    with _OPENER.open(req, timeout=30) as response:
         return json.loads(response.read() or b'null')
+
+
+def _read_private(path, *, secret):
+    # Open without following links, then check the opened file itself (no stat/read race).
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or (secret and info.st_mode & 0o077):
+            raise ValueError('pilot-gate key must be a regular file owned and readable by this user only (chmod 600)')
+        with os.fdopen(fd, 'rb') as handle:
+            fd = None
+            return handle.read(65536)
+    finally:
+        if fd is not None:
+            os.close(fd)
 
 
 def load_config(directory):
     directory = Path(directory)
-    key_path = directory / 'key.pem'
-    if directory.is_symlink() or key_path.is_symlink():
-        raise ValueError('pilot-gate config must not be a symlink')
-    mode = key_path.stat().st_mode
-    if not stat.S_ISREG(mode) or mode & 0o077:
-        raise ValueError('pilot-gate key must be a regular file readable by its owner only (chmod 600)')
-    client_id = (directory / 'client-id').read_text().strip()
+    if directory.is_symlink() or not directory.is_dir() or directory.stat().st_mode & 0o077:
+        raise ValueError('pilot-gate config must be a private directory (chmod 700), not a symlink')
+    try:
+        key = _read_private(directory / 'key.pem', secret=True)
+        client_id = _read_private(directory / 'client-id', secret=False).decode().strip()
+    except OSError as exc:  # O_NOFOLLOW on a symlink raises ELOOP
+        raise ValueError('pilot-gate config file missing or a symlink: ' + type(exc).__name__) from None
     if not re.fullmatch(r'Iv[0-9A-Za-z.]{8,40}', client_id):
         raise ValueError('pilot-gate client-id is not a GitHub App Client ID')
-    return client_id, key_path.read_bytes()
+    return client_id, key
 
 
 def installation_token(client_id, key, *, now=None):
@@ -54,6 +79,8 @@ def installation_token(client_id, key, *, now=None):
     installation = request('GET', f'/repos/{REPO}/installation', app_jwt)
     granted = request('POST', f"/app/installations/{int(installation['id'])}/access_tokens", app_jwt,
                       {'repositories': [REPO.split('/')[1]], 'permissions': {'statuses': 'write'}})
+    if granted.get('permissions') != {'statuses': 'write'}:
+        raise ValueError('installation token permissions differ from statuses: write')
     return granted['token']
 
 
@@ -66,7 +93,14 @@ def publish(sha, state, description, target_url=None, *, config_dir):
     body = {'state': state, 'context': CONTEXT, 'description': description[:140]}
     if target_url:
         body['target_url'] = target_url
-    row = request('POST', f'/repos/{REPO}/statuses/{sha}', installation_token(client_id, key), body)
+    token = installation_token(client_id, key)
+    try:
+        row = request('POST', f'/repos/{REPO}/statuses/{sha}', token, body)
+    finally:
+        try:
+            request('DELETE', '/installation/token', token)  # revoke at once; never reused
+        except Exception:
+            pass  # the token still expires within an hour; the status result decides
     if row.get('context') != CONTEXT or row.get('state') != state:
         raise ValueError('GitHub did not record the requested pilot-gate status')
     return row

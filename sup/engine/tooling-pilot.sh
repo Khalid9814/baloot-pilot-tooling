@@ -137,10 +137,16 @@ rc=$?
 [ "$rc" -eq 0 ] || fail "codex exited $rc"
 
 # Local gate. Hosted pilot-qualification stays the merge gate.
+# The agent must leave its work uncommitted on the branch: a commit of its own
+# would sit outside the staged diff and bypass every path check below.
+[ "$(git rev-parse HEAD)" = "$BASE" ] || fail "agent moved HEAD (commits are not allowed)"
+[ "$(git symbolic-ref -q HEAD)" = "refs/heads/$BRANCH" ] || fail "agent switched branch"
 git add -A
-git diff --cached --quiet && fail "no changes produced"
+git diff --cached --quiet "$BASE" && fail "no changes produced"
 CHANGED_FILE=$RUN/changed-paths.z
-git diff --cached --name-only --no-renames -z > "$CHANGED_FILE"
+# Compare with BASE and never hide submodule (gitlink) changes, whatever the
+# agent wrote into the repository config.
+git -c diff.ignoreSubmodules=none diff --cached --ignore-submodules=none --name-only --no-renames -z "$BASE" > "$CHANGED_FILE"
 POLICY_OUT=$RUN/path-policy.txt
 python3 -I -B - "$CHANGED_FILE" "$RUN/issue.md" > "$POLICY_OUT" 2>&1 <<'PY'
 import pathlib, re, sys

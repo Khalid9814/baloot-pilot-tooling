@@ -70,6 +70,8 @@ case "$TEST_ACTION" in
   rename) mv b.txt a2.txt ;;
   cache) mkdir -p x/__pycache__; echo x > x/__pycache__/m.cpython-312.pyc ;;
   normal) echo x > normal.txt ;;
+  commit) echo changed > b.txt; git add b.txt; git commit -qm agent; echo a > a.txt ;;
+  branch) git checkout -q -b other; echo a > a.txt ;;
 esac
 ''')
         codex.chmod(0o755)
@@ -210,6 +212,18 @@ esac
         result = self.run_change(body, 'extra')
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn('touched a file outside the allowed list: b.txt', self.log.read_text())
+
+    def test_agent_commit_fails_before_path_checks(self):
+        # A commit by the agent would hide b.txt from the staged diff.
+        result = self.run_change('## Allowed files\n- `a.txt`\n', 'commit')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('agent moved HEAD', self.log.read_text())
+        self.assertTrue(any('--add-label pilot:failed' in c for c in self.calls_made()))
+
+    def test_agent_branch_switch_fails(self):
+        result = self.run_change('## Allowed files\n- `a.txt`\n', 'branch')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('agent switched branch', self.log.read_text())
 
     def test_crlf_section_is_accepted(self):
         result = self.run_change('## Allowed files\r\n- `normal.txt`\r\n', 'normal')

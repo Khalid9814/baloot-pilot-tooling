@@ -414,12 +414,12 @@ FA-01: acceptance report against §G, close #1 and #109. **1 PR, local, BS.**
 |---|---|---|
 | 0 | 70 | 63 |
 | 1 | 15-33 | 11-25 |
-| 2 | 48 | 40 |
+| 2 | 51 | 43 |
 | 3 | 36-37 | 35-36 |
 | 4 | 54-57 | 31 (plus 10-13 in the Aqar repo) |
 | 5 | 9 | 8 |
 | FA | 1 | 0 |
-| **Total** | **233-255** | **188-203** |
+| **Total** | **236-258** | **191-206** |
 
 **Hosted runs:** 207-223 base hosted PR runs; with a 10% rerun rate and rounding up, **228-246 billed runs**, about **152-164 billed hours** at 40 minutes each (reconciled with Luna, D15).
 
@@ -563,6 +563,6 @@ No substantive disagreement remains between the two planners. The open items are
 5. Phase 3 ports 17 Aqar mechanisms (36-37 PRs), each profile-gated, with Baloot enablement switched on separately by the owner.
 6. Phase 4: live→source sync first, then Aqar profile, module, parity, 7-day shadow, cutover (54-57 PRs).
 7. Phase 5: template, `doctor`, fixture project, leak test, renames (9 PRs).
-8. Total 233-255 PRs, 228-246 billed hosted runs (~152-164 hours); review, not CI, limits throughput.
+8. Total 236-258 PRs (233-255 before the F-6 library-first items), about 231-250 billed hosted runs (~154-167 hours); review, not CI, limits throughput.
 9. Done by about 2026-12-13 (engine), or 2026-12-21 including the 7-day Aqar acceptance window.
 10. Open owner questions that block work: branch protection, Aqar `--admin` and its approval ruleset, 8 vs 6 slots, what "stopped" means, and whether to deploy the frozen restructure (I recommend not).

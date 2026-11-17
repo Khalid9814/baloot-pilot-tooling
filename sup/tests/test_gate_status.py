@@ -120,12 +120,22 @@ class GateStatus(unittest.TestCase):
         with patch.object(gate_status._OPENER, 'open', side_effect=widened), self.assertRaisesRegex(ValueError, 'permissions differ'):
             gate_status.publish(SHA, 'pending', 'x', config_dir=self.conf)
         self.assertFalse(any('/statuses/' in c[1] for c in self.calls if c[0] == 'POST'))
+        self.assertEqual(self.calls[-1][:2], ('DELETE', gate_status.API + '/installation/token'))  # refused token revoked
 
         handler = gate_status._NoRedirect()
         req = gate_status.urllib.request.Request(gate_status.API + '/x', headers={'Authorization': 'Bearer t'})
         with self.assertRaises(gate_status.urllib.error.HTTPError) as caught:
             handler.redirect_request(req, None, 302, 'Found', {}, 'https://elsewhere.invalid/x')
         self.assertNotIn('Bearer', str(caught.exception))
+
+    def test_metadata_read_alongside_statuses_is_accepted(self):
+        def with_metadata(req, timeout):
+            if req.full_url.endswith('/access_tokens'):
+                return Response(json.dumps({'token': SECRET_TOKEN, 'permissions': {'statuses': 'write', 'metadata': 'read'}}).encode())
+            return self.urlopen(req, timeout)
+        with patch.object(gate_status._OPENER, 'open', side_effect=with_metadata):
+            gate_status.publish(SHA, 'pending', 'x', config_dir=self.conf)
+        self.assertEqual(self.calls[-1][0], 'DELETE')
 
     def test_group_or_world_accessible_config_directory_is_refused(self):
         os.chmod(self.conf, 0o750)

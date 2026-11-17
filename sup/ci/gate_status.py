@@ -28,7 +28,9 @@ STATES = ('pending', 'success', 'failure', 'error')
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     # A redirect would forward the Authorization header (and may turn POST into GET): fail closed.
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise urllib.error.HTTPError(req.full_url, code, 'redirect refused', headers, fp)
+        if fp is not None:
+            fp.close()
+        raise urllib.error.HTTPError(req.full_url, code, 'redirect refused', headers, None)
 
 
 _OPENER = urllib.request.build_opener(_NoRedirect)
@@ -79,9 +81,7 @@ def installation_token(client_id, key, *, now=None):
     installation = request('GET', f'/repos/{REPO}/installation', app_jwt)
     granted = request('POST', f"/app/installations/{int(installation['id'])}/access_tokens", app_jwt,
                       {'repositories': [REPO.split('/')[1]], 'permissions': {'statuses': 'write'}})
-    if granted.get('permissions') != {'statuses': 'write'}:
-        raise ValueError('installation token permissions differ from statuses: write')
-    return granted['token']
+    return granted['token'], granted.get('permissions')
 
 
 def publish(sha, state, description, target_url=None, *, config_dir):
@@ -93,8 +93,11 @@ def publish(sha, state, description, target_url=None, *, config_dir):
     body = {'state': state, 'context': CONTEXT, 'description': description[:140]}
     if target_url:
         body['target_url'] = target_url
-    token = installation_token(client_id, key)
+    token, permissions = installation_token(client_id, key)
     try:
+        # GitHub may add read-only metadata; anything wider is refused (the token is still revoked below).
+        if permissions not in ({'statuses': 'write'}, {'statuses': 'write', 'metadata': 'read'}):
+            raise ValueError('installation token permissions differ from statuses: write')
         row = request('POST', f'/repos/{REPO}/statuses/{sha}', token, body)
     finally:
         try:

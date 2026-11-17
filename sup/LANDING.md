@@ -1,5 +1,15 @@
 # Verified pilot generations
 
+## State contract: central replicas
+
+`state_generation.central_replica()` classifies central guidance, lifecycle,
+counter-projection and claim-fairness records as replicas. This is safe because
+`exchange()` excludes these names from worker pushes; a worker-local rename is
+replaced by the next central pull. When `install()` replaces such a record, it
+first preserves the losing bytes under `.state-conflicts/` and writes an
+`ALERTS-state-record-*.json` alert (`STATE-AUTHORITY resolved`). A worker must not treat a local rename
+as a central state change.
+
 Edits belong in a candidate worktree. The supervisor commits the intended range;
 `land.sh` refuses dirty, ignored, staged or untracked candidate files and refuses
 non-fast-forward promotion. Implementers never run a real landing.

@@ -106,6 +106,6 @@ def verify_grant(state,pr,current,cap,incident='',repo='Khalid9814/baloot-platfo
     return hashlib.sha256(block.encode()).hexdigest(),ceiling
 
 if __name__=='__main__':
-    import sys
+    import subprocess,sys
     try:ask_stopped(sys.argv[1],int(sys.argv[2]))
-    except (OSError,ValueError) as exc:print(str(exc),file=sys.stderr);sys.exit(1)
+    except (OSError,ValueError,subprocess.SubprocessError) as exc:print(str(exc),file=sys.stderr);sys.exit(1)

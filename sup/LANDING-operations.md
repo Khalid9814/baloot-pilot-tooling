@@ -110,11 +110,14 @@ still require status `ok`. `sync_result.validate_central_exception()` rechecks t
 bytes and absence of any additional unresolved names. The explicit act of creating a non-empty
 `ESCALATE-<PR>.owner-hold` is the approval for this exception: `state_generation.custody()` pins its content hash, so
 an empty file grants nothing and a later edit revokes the approval (`validate_central_exception()` compares the pin).
-PR #1726 is instead covered by the source-pinned `retained_owner_hold()`, used on khalidWorks only when no hold file
-exists.
+PR #1726 is instead covered by the source-pinned `retained_owner_hold()`, used on khalidWorks only when no non-empty
+hold file exists (`state_generation.custody()`).
 
-The exception refuses and landing reports CRIT when custody is live, or when authority drift adds any name beyond
-the pinned evidence pair (`sync_result.authority_drift()` and `validate_central_exception()`). Custody is live
+The CRIT conditions include live custody (`state_generation.custody()`), a missing or edited owner-hold pin, changed
+central bytes, a missing peer acknowledgement for either pinned evidence member, and any other outstanding deferred or
+quarantined name (`sync_result.expected_quarantine()` and `validate_central_exception()`). Those functions check the
+hold hash and active quarantine, compare canonical central hashes, require peer expected/installed hash entries, and
+require the complete unresolved/deferred-name set to equal the pinned evidence pair. Custody is live
 (`hold_blocked` in `state_generation.custody()`) whenever `claimlock-<PR>/holder` or `working-<PR>` exists, whether
 or not the marker is well formed; a malformed claim is not a separate cause, it only leaves the claim identity
 unrecorded. For each CRIT, keep sync fenced; resolve the live claim/working marker or reconcile the additional
@@ -122,7 +125,10 @@ authority drift, then rerun the same committed candidate with `--retry-sync` (or
 `--supersede-sync`). A plain `--dry-run` refuses while `sync-required.json` is outstanding
 (`landing.py`: "dry-run cannot reconcile it").
 
-Landing waits up to 240 seconds (`--sync-timeout`) for the accepted result. Only then does it print LANDED.
+Landing waits up to 240 seconds (`--sync-timeout`) for the accepted result. Read its status and result from
+`deployment/sync-queue/<identity>.json`, written by `wait_sync()` in `sup/landing_parts/activation.py`; the runtime
+copy is `deployment/runtime/baloot-state/sync-result.json`, which `wait_sync()` compares with the queued output.
+Only then does it print LANDED.
 Failure/timeout reports CRIT and retains
 `sync-required.json`; check-live and pilot entries refuse while sync dispatch remains usable. This is separate from the
 activation journal so sync can run. Rerun the same committed candidate with `--retry-sync` to retain old output under

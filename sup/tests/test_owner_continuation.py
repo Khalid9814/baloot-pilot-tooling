@@ -3,6 +3,7 @@ from sup.tests.support.prep_source import read_prep
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -105,6 +106,8 @@ class Requests(unittest.TestCase):
             with self.assertRaises(TimeoutError): continuation.ask_stopped(self.state,1726)
             continuation.ask_stopped(self.state,1726)
         run.assert_called_once()
+        marker, = self.state.glob('owner-continue-ask-*.json')
+        self.assertEqual(json.loads(marker.read_text())['status'], 'sent')
 
     def test_answered_outbox_repairs_requesting_marker_without_send(self):
         key,text,marker=self._request()
@@ -120,6 +123,18 @@ class Requests(unittest.TestCase):
         with patch('subprocess.run', return_value=subprocess.CompletedProcess([],0)) as run:
             continuation.ask_stopped(self.state,1726)
         run.assert_called_once()
+        self.assertEqual(json.loads(marker.read_text())['status'], 'sent')
+
+    def test_cli_timeout_is_one_line_without_traceback(self):
+        with patch.object(sys, 'argv', ['owner_continuation.py', str(self.state), '1726']), \
+             patch('subprocess.run', side_effect=subprocess.TimeoutExpired('owner-ask',60)), \
+             patch('sys.stderr') as stderr, self.assertRaises(SystemExit) as exit_info:
+            runpy.run_path(str(SUP/'owner_continuation.py'), run_name='__main__')
+        self.assertEqual(exit_info.exception.code, 1)
+        message = ''.join(call.args[0] for call in stderr.write.call_args_list)
+        self.assertEqual(message.count('\n'), 1)
+        self.assertIn('timed out', message)
+        self.assertNotIn('Traceback', message)
 
     def test_timeout_then_sending_intent_refuses_without_resend(self):
         key,text,marker=self._request()

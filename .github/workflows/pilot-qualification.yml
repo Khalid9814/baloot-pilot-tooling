@@ -1,7 +1,10 @@
 name: Pilot qualification
 
+# Owner decision F-1: pull_request_target always loads this workflow from main, so a pull request can never edit
+# the job that publishes `pilot-gate` or reach the App secret. The candidate is still checked out by exact head SHA
+# and runs only in the qualification job, with a read-only token and no secret referenced there.
 on:
-  pull_request:
+  pull_request_target:
     types: [ready_for_review, converted_to_draft, synchronize, closed, labeled]
 
 permissions:

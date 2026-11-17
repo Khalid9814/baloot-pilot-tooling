@@ -16,15 +16,15 @@ Q=${PILOT_QUAL_ROOT:-$HOME/work/suknana-sup-qual}
 CODEX_DIR=${PILOT_QUAL_CODEX:-$Q/codex-0.162.1}
 TRUSTED=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 main_sha=$(gh api "repos/$REPO_SLUG/commits/main" --jq .sha) || exit 2
-[ "$(git -C "$TRUSTED" rev-parse HEAD 2>/dev/null)" = "$main_sha" ] && git -C "$TRUSTED" diff --quiet HEAD \
+[ "$(git -C "$TRUSTED" rev-parse HEAD 2>/dev/null)" = "$main_sha" ] && [ -z "$(git -C "$TRUSTED" status --porcelain --ignored)" ] \
   || { echo "run from a clean checkout of current main ($main_sha)"; exit 2; }
 mkdir -p "$Q"
 exec 9>"$Q/.lock"; flock -n 9 || { echo "another local qualification is running"; exit 3; }
-pr_identity() { gh api "repos/$REPO_SLUG/pulls/$PR" --jq '.head.sha+" "+.base.sha+" "+.state+" "+(.draft|tostring)'; }
+pr_identity() { gh api "repos/$REPO_SLUG/pulls/$PR" --jq '.head.sha+" "+.base.sha+" "+.state+" "+(.draft|tostring)+" "+.base.ref'; }
 info=$(pr_identity) || exit 2
-read -r HEAD_SHA BASE_SHA PR_STATE PR_DRAFT <<<"$info"
+read -r HEAD_SHA BASE_SHA PR_STATE PR_DRAFT BASE_REF <<<"$info"
 [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ && "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "invalid PR identity"; exit 2; }
-[ "$PR_STATE" = open ] && [ "$PR_DRAFT" = false ] || { echo "PR #$PR must be open and ready"; exit 2; }
+[ "$PR_STATE" = open ] && [ "$PR_DRAFT" = false ] && [ "$BASE_REF" = main ] || { echo "PR #$PR must be open, ready and based on main"; exit 2; }
 
 W=$Q/pr$PR-${HEAD_SHA:0:12}; rm -rf "$W"; mkdir -p "$W/logs"
 T=$W/tree; R=$W/root
@@ -49,11 +49,11 @@ done <<<"$files"
 
 FINAL=
 post() { # bounded retry; the status is evidence only, never authority
-  local i; for i in 1 2 3; do python3 "$TRUSTED/sup/ci/gate_status.py" "$HEAD_SHA" "$1" "$2" && return 0; sleep $((i * 5)); done
+  local i; for i in 1 2 3; do python3 -I -B "$TRUSTED/sup/ci/gate_status.py" "$HEAD_SHA" "$1" "$2" && return 0; sleep $((i * 5)); done
   return 1
 }
 # Once pending is published, every exit (error, signal, failed final post) leaves an `error` state, never pending.
-on_exit() { [ -n "$FINAL" ] || post error "local qualification interrupted" || true; }
+on_exit() { [ -n "$FINAL" ] || post error "local qualification interrupted" || echo "pilot-gate error status could not be published; pending remains" >&2; }
 trap on_exit EXIT; trap 'exit 130' INT TERM HUP
 post pending "local qualification running on the supervisor host" || exit 5
 

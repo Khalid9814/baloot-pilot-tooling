@@ -323,17 +323,19 @@ only by the dedicated GitHub App (strict up-to-date off), resolved conversations
 force pushes and deletion. `pilot-gate` is qualification evidence only; the supervisor gate is unchanged (Codex and
 Sonnet clean on the same head, threads resolved, mergeable, `PUT /merge` with `sha=`).
 
-Hosted pilot-qualification publishes success/failure from `needs.qualification.result` in a separate
+Hosted pilot-qualification runs on `pull_request_target`, so its definition always comes from main and a pull
+request cannot edit the publisher; it publishes success/failure from `needs.qualification.result` in a separate
 `publish-gate` job on a fresh runner that never runs candidate code; only that job references the App secret and
 mints the token (`actions/create-github-app-token` v3.3.0, `permission-statuses: write`, variable
 `PILOT_GATE_CLIENT_ID`, secret `PILOT_GATE_PRIVATE_KEY`). The qualification job holds one global never-cancelled
 concurrency group; GitHub keeps one pending job per group, so a third queued run displaces the older pending one,
-which then posts nothing: release one labelled PR at a time. `sup/ci/local_qual.sh <PR>` must run from a clean
-checkout of current main (checked). It refuses a PR that is not open and ready, classifies the exact
+which then publishes `failure` (cancelled): release one labelled PR at a time. `sup/ci/local_qual.sh <PR>` must run from a clean
+checkout of current main (checked). It refuses a PR that is not open, ready and based on `main`, classifies the exact
 `git diff --no-renames BASE..HEAD` of the checked-out head (renames count as delete plus add) and refuses any path
 outside `sup/tests/` (excluding `runtime-entry-inventory.json`) and `docs/**/*.md` or any sealed member. It then
-publishes pending, qualifies, re-reads the PR head, and publishes success/failure; any interruption, moved head
-or failed final post leaves `error`, never pending. `sup/ci/gate_status.py` mints the App token with PyJWT
+publishes pending, qualifies, re-reads the PR head, and publishes success/failure; a caught interruption, moved head or failed final
+post leaves `error` (a signal is handled after the running step; SIGKILL can leave `pending`, which never satisfies
+the ruleset). `sup/ci/gate_status.py` mints the App token with PyJWT
 (scope checked and revoked after use, redirects refused; config `~/.config/pilot-gate/{client-id,key.pem}` read
 without following links, directory 0700, key 0600, owned by the user). Nothing secret is printed or written.
 

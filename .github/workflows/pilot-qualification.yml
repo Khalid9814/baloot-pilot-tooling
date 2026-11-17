@@ -123,7 +123,9 @@ jobs:
   publish-gate:
     name: Publish pilot-gate
     needs: qualification
-    if: ${{ always() && needs.qualification.result != 'skipped' && github.event.pull_request.base.ref == 'main' }}
+    # needs.qualification.result != 'skipped' implies the qualification condition held (same-repository head);
+    # keep both conditions if either is edited. github.ref is the base branch for pull_request_target.
+    if: ${{ always() && needs.qualification.result != 'skipped' && github.event.pull_request.base.ref == 'main' && github.ref == 'refs/heads/main' }}
     environment: pilot-gate
     runs-on: ubuntu-22.04
     timeout-minutes: 5

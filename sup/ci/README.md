@@ -343,7 +343,10 @@ the ruleset). `sup/ci/gate_status.py` mints the App token with PyJWT
 from candidate tests by the isolation wrapper and not overridable from `local_qual.sh`, read
 without following links, directory 0700, key 0600, owned by the user). Nothing secret is printed or written.
 
-Activation order: merge this tooling while `main` is unprotected; create, install and configure the App; prove one
+Applying the `pilot-qualification` label starts a hosted run, so label permission is part of this trust boundary.
+Activation order: first create the `pilot-gate` environment (deployment branches: selected, exactly `main`), put
+`PILOT_GATE_PRIVATE_KEY` and `PILOT_GATE_CLIENT_ID` in it and delete both repository-level copies (a surviving
+repository secret is readable by a workflow on any branch); then merge this tooling while `main` is unprotected; prove one
 hosted and one local `pilot-gate` on exact test heads; create the ruleset with the App as the required status
 source; read back the effective rules and test one SHA-bound merge. Until then, merges keep the current manual gate.
 The hosted steps and `local_qual.sh` arrive in part 2 of this change.

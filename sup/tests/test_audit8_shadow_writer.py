@@ -24,7 +24,8 @@ class ShadowWriter(unittest.TestCase):
                             merge_record.api('pulls/7', method, dict(body='fixture'))
                     call.assert_not_called()
         with patch.dict(os.environ, BALOOT2_SHADOW='0'), \
-             patch.object(merge_record.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '{}', '')) as call:
+             patch.object(merge_record.subprocess, 'run',
+                          return_value=subprocess.CompletedProcess([], 0, 'HTTP/2.0 200 OK\r\nContent-Type: application/json\r\n\r\n{}', '')) as call:
             self.assertEqual(merge_record.api('pulls/7', 'PATCH', dict(body='fixture')), {})
             call.assert_called_once()
 

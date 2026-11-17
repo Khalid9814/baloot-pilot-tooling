@@ -49,7 +49,7 @@ class RemedyAgreementMethods:
     def test_agreement_generates_missing_inputs_then_runs_same_slice_before_next_request(self):
         self.request('AGREEMENT'); self.request('DRY_RUN', 2)
         generated = []
-        def execute(command, env, fd, root, sid, timeout):
+        def execute(command, env, fd, root, sid, timeout, **kwargs):
             self.assertEqual(sid, 'X1')
             self.assertEqual(env['BALOOT_STATE'], str(self.a.state))
             self.assertEqual(env['PILOT_REPO'], str(self.a.repo))
@@ -114,7 +114,7 @@ class RemedyAgreementMethods:
     def test_generated_questions_are_sent_verbatim_instead_of_debate(self):
         self.request('AGREEMENT'); self.request('DRY_RUN', 2)
         question = 'X1: هل نعتمد "المصدر"؟  $(touch /tmp/never) `literal`  '
-        def execute(command, env, fd, root, sid, timeout):
+        def execute(command, env, fd, root, sid, timeout, **kwargs):
             if command[1] == str(self.a.root/'sup/agreement_inputs.py'):
                 evidence = self.evidence(); evidence['open_questions'] = [question]
                 (self.a.evidence_dir/'X1.json').write_text(self._test_api.json.dumps(evidence))
@@ -216,7 +216,20 @@ class RemedyAgreementMethods:
             with self.subTest(questions=questions), self._test_api.patch.dict(self._test_api.os.environ, {'REMEDY_TEST_QUESTIONS': self._test_api.json.dumps(questions)}):
                 (self.a.evidence_dir/'X1.json').unlink(missing_ok=True)
                 (self.a.state/'producer-ran').unlink(missing_ok=True)
+                log_path=self.a.root/'baloot-log.txt'
+                previous_log=log_path.read_text() if log_path.is_file() else ''
                 self.assertEqual(self.run_tick(), 0)
+                import hashlib,re
+                current_log=self.logs()[len(previous_log):]
+                matches=list(re.finditer(r'child diagnostic result: (\d+) bytes/\d+ lines; sha256=([0-9a-f]{64}); details=(plan-remedy-child-output/[0-9a-f]{64}\.log)',current_log))
+                self.assertEqual(len(matches),2,current_log)
+                child_text=[]
+                for match in matches:
+                    path=self.a.state/match.group(3);raw=path.read_bytes()
+                    self.assertEqual(len(raw),int(match.group(1)))
+                    self.assertEqual(hashlib.sha256(raw).hexdigest(),match.group(2))
+                    self.assertEqual(path.stem,match.group(2))
+                    child_text.append(raw.decode('utf-8','replace'))
                 routed=self._test_api.json.loads((self.a.state/'generator-sources.json').read_text())
                 for key in ('plan','ledger','chain','completions'):
                     self.assertEqual(routed[key],str(getattr(self.a,key)))
@@ -224,7 +237,7 @@ class RemedyAgreementMethods:
                 self.assertEqual((self.a.state/'producer-ran').exists(), not bool(questions))
                 if questions:
                     self.assertEqual((self.a.state/'owner-question').read_text(), questions[0])
-                    self.assertIn('isolated owner channel stub', self.logs())
+                    self.assertTrue(any('isolated owner channel stub' in text for text in child_text))
                 else:
-                    self.assertIn('isolated debate stub', self.logs())
-                self.assertIn('generated for base='+self.base, self.logs())
+                    self.assertTrue(any('isolated debate stub' in text for text in child_text))
+                self.assertTrue(any('generated for base='+self.base in text for text in child_text))

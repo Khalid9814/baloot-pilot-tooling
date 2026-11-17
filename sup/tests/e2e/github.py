@@ -21,7 +21,14 @@ def emit(value):
         result=subprocess.run(['jq','-r',args[args.index('--jq')+1]],input=json.dumps(value),text=True)
         sys.exit(result.returncode)
     if '--slurp' in args:value=[value]
-    print(json.dumps(value));sys.exit(0)
+    body=json.dumps(value)
+    if '--include' in args:
+        # Like real gh: status line and headers, then the body. The ETag
+        # follows the content, so a changed PR body gets a new ETag.
+        import hashlib
+        etag='W/"'+hashlib.sha256(body.encode()).hexdigest()[:32]+'"'
+        sys.stdout.write('HTTP/2.0 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nEtag: '+etag+'\r\n\r\n')
+    print(body);sys.exit(0)
 
 
 def option(name,default=None):return args[args.index(name)+1] if name in args else default

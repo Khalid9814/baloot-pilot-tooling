@@ -42,16 +42,31 @@ def cycling_detector(_module_context, /):
             _module_context['alerts'][f"cycling-{pr}"] = ("CRIT", f"PR #{pr}: authoritative repair accounting unavailable")
             continue
         try:
-            from continuation_record import checkpoint as continuation_checkpoint
-            oc = continuation_checkpoint(_module_context['S'],pr)
-        except FileNotFoundError: oc = 0
+            from continuation_record import observe as continuation_observe
+            from pr_lifecycle import load as lifecycle_load
+            lifecycle=lifecycle_load(_module_context['S'],pr)
+            continuation=continuation_observe(_module_context['S'],pr,current=fc,cap=lim,
+                incident=lifecycle.get('incident_sha256',''))
+        except (OSError,ValueError,TypeError,KeyError):
+            _module_context['alerts'][f"cycling-{pr}"] = ("CRIT", f"PR #{pr}: continuation authority observation unavailable")
+            continue
         try:
             _esc = open(_module_context['os'].path.join(_module_context['S'], f"ESCALATE-{pr}")).read()
         except Exception:
             _esc = ""
-        sev = "CRIT" if split_checkpoint else "WARN"
-        spent=accounting["spent_since_grant"]
-        if spent is None:spent=max(0,fc-oc)
-        _module_context['incidents'][f'cycling-{pr}']=dict(round=fc,owner_continue=oc,limit=lim,checkpoint=_esc)
-        _module_context['alerts'][f"cycling-{pr}"] = (sev, f"PR #{pr}: rounds {spent}/{lim} since last owner decision; {n24} fix rounds in 24h ({rev} after independent-review CHANGES, {nochg} with no change, rest gate/env; {infra} infra-only re-runs not counted); "
-                                   + (f"limit {lim} reached: SPLIT per owner rule (lesson 132)" if sev == "CRIT" else "mostly gate/env/no-change: find the shared root cause"))
+        if continuation['exists'] and not continuation['valid']:
+            _module_context['incidents'][f'cycling-{pr}']=dict(round=fc,continuation_exists=True,
+                continuation_valid=False,continuation_checkpoint=continuation.get('checkpoint'),
+                continuation_reason=continuation['reason'],limit=lim,checkpoint=_esc)
+            _module_context['alerts'][f"cycling-{pr}"] = ("CRIT", f"PR #{pr}: continuation grant invalid at round {fc}; owner disposition required ({continuation['reason']})")
+            continue
+        oc=continuation['checkpoint'] if continuation['valid'] else 0
+        spent=continuation['spent'] if continuation['valid'] else max(0,fc)
+        allowance=continuation['allowance']
+        ceiling=continuation['ceiling']
+        sev = "CRIT" if split_checkpoint or spent>=allowance else "WARN"
+        _module_context['incidents'][f'cycling-{pr}']=dict(round=fc,owner_continue=oc,
+            continuation_valid=continuation['valid'],continuation_identity=continuation.get('identity'),
+            continuation_ceiling=ceiling,allowance=allowance,spent=spent,limit=lim,checkpoint=_esc)
+        _module_context['alerts'][f"cycling-{pr}"] = (sev, f"PR #{pr}: rounds {spent}/{allowance} since last owner decision; ceiling {ceiling}; {n24} fix rounds in 24h ({rev} after independent-review CHANGES, {nochg} with no change, rest gate/env; {infra} infra-only re-runs not counted); "
+                                   + (f"limit {allowance} reached: SPLIT per owner rule (lesson 132)" if sev == "CRIT" else "mostly gate/env/no-change: find the shared root cause"))

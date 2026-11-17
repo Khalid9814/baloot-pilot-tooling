@@ -16,7 +16,8 @@ if __name__ == '__main__':
 #                process started (a later run). Outside-unit processes need launch ownership evidence and are protected.
 #                Every signal uses a pidfd after a fresh identity check; unknown unit state protects the process.
 # Every removal and termination request is logged (baloot-log.txt; full removal list in clean-runs.log). --dry-run changes nothing.
-import os, re, shutil, signal, subprocess, sys, time
+import fcntl, json, os, re, signal, subprocess, sys, tempfile, time
+import stat
 from pathlib import Path
 
 A = "/home/khalid/work/baloot-autopilot3"
@@ -117,10 +118,21 @@ def newest_mtime(d):
         return float('inf')
 
 
-def used_paths(ps):
-    refs = set()
+class PathReferences(set):
+    """Known paths plus any process waived only for this RUNS root."""
+    def __init__(self,runs):
+        super().__init__();self.runs=str(runs);self.foreign_run_only=set()
+
+    def blocks_foreign_target(self,path):
+        return bool(self.foreign_run_only) and not under(str(path),self.runs)
+
+
+def used_paths(ps,runs=RUNS):
+    refs = PathReferences(runs)
     for pid, cwd, argv, _, _ in ps:
         if cwd is None:
+            if proven_foreign_unreachable(pid,runs):
+                refs.foreign_run_only.add(pid);continue
             raise PermissionError(f'live process {pid} reference inventory unreadable')
         refs.add(cwd.replace(" (deleted)", ""))
         refs.update(a for a in argv if a.startswith("/"))
@@ -128,14 +140,167 @@ def used_paths(ps):
     return refs
 
 
-def disk(dry, now=None, runs=RUNS, repo=REPO, ps=None):
+def mount_coordinate(path,mountinfo):
+    """Translate a host path to the backing filesystem root in mountinfo."""
+    path=os.path.normpath(path);best=None
+    for line in mountinfo.splitlines():
+        fields=line.split(' - ',1)[0].split()
+        if len(fields)<5:raise ValueError('host mount inventory malformed')
+        root=re.sub(r'\\([0-7]{3})',lambda m:chr(int(m.group(1),8)),fields[3])
+        mount=re.sub(r'\\([0-7]{3})',lambda m:chr(int(m.group(1),8)),fields[4])
+        if not os.path.isabs(root) or not os.path.isabs(mount):raise ValueError('host mount path malformed')
+        if under(path,mount) and (best is None or len(mount)>best[0]):
+            best=(len(mount),os.path.normpath(os.path.join(root,os.path.relpath(path,mount))))
+    return best[1] if best else None
+
+
+def mount_exposes_runs(root,mount,runs,namespace_root,host_mountinfo):
+    """Check whether a namespace mount exposes RUNS or one of its descendants."""
+    root=os.path.normpath(root);mount=os.path.normpath(mount);runs=os.path.normpath(runs)
+    if not os.path.isabs(root) or not os.path.isabs(mount):return True
+    backing=mount_coordinate(runs,host_mountinfo)
+    if backing is None:return True
+    # A mount rooted inside RUNS directly exposes that subtree, even if its
+    # namespace mountpoint has an unrelated path such as /work.
+    if under(root,backing):return True
+    if not under(backing,root):return False
+    relative=os.path.relpath(backing,root)
+    alias=os.path.normpath(os.path.join(mount,relative))
+    candidate=os.path.join(str(namespace_root),alias.lstrip('/'))
+    try:
+        visible=os.stat(candidate);host=os.stat(runs)
+        return (visible.st_dev,visible.st_ino)==(host.st_dev,host.st_ino)
+    except FileNotFoundError:return False
+    except OSError:return True  # An unreadable alias cannot justify the waiver.
+
+
+def run_ancestor_identities(runs):
+    """Identify every host directory through which a retained dirfd can reach RUNS."""
+    path=Path(os.path.realpath(runs))
+    identities=set()
+    while True:
+        info=os.stat(path)
+        if not stat.S_ISDIR(info.st_mode):raise OSError('RUNS ancestry is not a directory')
+        identities.add((info.st_dev,info.st_ino))
+        parent=path.parent
+        if parent==path:return identities
+        path=parent
+
+
+def directory_fd_exposes_runs(fd_path,target,runs,ancestors,confined_root=None):
+    """Reject RUNS descendants, ancestors and unconfined directory descriptors."""
+    if under(target,str(runs)):return True
+    info=os.stat(fd_path)
+    return directory_identity_exposes_runs(info,runs,ancestors,target,confined_root)
+
+
+def directory_identity_exposes_runs(info,runs,ancestors,path=None,confined_root=None):
+    """A cwd or retained descriptor can traverse RUNS from any ancestor.
+
+    With confined_root (a chrooted process's host root), any directory outside
+    that root can also reach RUNS through '..' from a sibling, so it withholds
+    the waiver unless its host path is proven to lie inside the root.
+    """
+    if not stat.S_ISDIR(info.st_mode):return False
+    if (info.st_dev,info.st_ino) in ancestors:return True
+    if confined_root is None:return False
+    return not (isinstance(path,str) and os.path.isabs(path) and under(path,confined_root))
+
+
+def proven_foreign_unreachable(pid,runs):
+    """Only waive unknown cwd when a chrooted process cannot reach host RUNS."""
+    proc=Path('/proc')/str(pid)
+    try:
+        host_root=os.stat('/')
+        process_root=os.stat(proc/'root')
+        if (host_root.st_dev,host_root.st_ino)==(process_root.st_dev,process_root.st_ino):return False
+        namespaces=(os.readlink(proc/'ns/mnt'),os.readlink('/proc/self/ns/mnt'))
+        if namespaces[0]==namespaces[1]:return False
+        host_mountinfo=Path('/proc/self/mountinfo').read_text()
+        capline=next(line for line in (proc/'status').read_text().splitlines() if line.startswith('CapEff:'))
+        capabilities=int(capline.split()[1],16)
+        if capabilities:return False  # Any capability can alter the inspected namespace/root.
+        ancestors=run_ancestor_identities(runs)
+        confined_root=os.path.realpath(proc/'root')
+        try:
+            cwd=os.stat(proc/'cwd');host_runs=os.stat(runs)
+            if directory_identity_exposes_runs(cwd,runs,ancestors,os.readlink(proc/'cwd'),confined_root):return False
+            def unreadable(error):raise error
+            for root,dirs,_ in os.walk(runs,followlinks=False,onerror=unreadable):
+                stat=os.stat(root,follow_symlinks=False)
+                if (cwd.st_dev,cwd.st_ino)==(stat.st_dev,stat.st_ino):return False
+                if any(os.path.islink(os.path.join(root,name)) for name in dirs):return False
+        except OSError:return False
+        try:
+            visible=os.stat(str(proc/'root')+str(runs))
+            host_runs=os.stat(runs)
+            if (visible.st_dev,visible.st_ino)==(host_runs.st_dev,host_runs.st_ino):return False
+        except FileNotFoundError:pass
+        except OSError:return False
+        for line in (proc/'mountinfo').read_text().splitlines():
+            fields=line.split(' - ',1)[0].split()
+            if len(fields)<5:return False
+            root=re.sub(r'\\([0-7]{3})',lambda m:chr(int(m.group(1),8)),fields[3])
+            mount=re.sub(r'\\([0-7]{3})',lambda m:chr(int(m.group(1),8)),fields[4])
+            if under(root,str(runs)) or under(mount,str(runs)) or mount_exposes_runs(
+                    root,mount,str(runs),proc/'root',host_mountinfo):return False
+        try:names=os.listdir(proc/'fd')
+        except OSError:return False
+        for name in names:
+            fd_path=proc/'fd'/name
+            try:target=os.readlink(fd_path)
+            except FileNotFoundError:continue
+            except OSError:return False
+            try:
+                if directory_fd_exposes_runs(fd_path,target,runs,ancestors,confined_root):return False
+            except FileNotFoundError:continue
+            except OSError:return False
+        return True
+    except (OSError,ValueError,StopIteration):return False
+
+
+def defer_observation(state,reason=None,now=None):
+    """Durably count consecutive global defers and retain a threshold alert."""
+    if state is None:return None
+    root=Path(state);root.mkdir(parents=True,exist_ok=True);path=root/'reaper-defer.json'
+    lock_path=root/'.reaper-defer.lock'
+    if path.is_symlink() or lock_path.is_symlink():raise ValueError('symlink reaper defer state')
+    with lock_path.open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        row=json.loads(path.read_bytes()) if path.exists() and not path.is_symlink() else dict(total=0,consecutive=0)
+        if reason is None:row['consecutive']=0
+        else:
+            row['total']=int(row.get('total',0))+1;row['consecutive']=int(row.get('consecutive',0))+1
+            row['first_deferred_at']=row.get('first_deferred_at') or (now or time.time())
+            row['last_deferred_at']=now or time.time();row['last_reason']=str(reason)[:400]
+            if row['consecutive']>=3 and row['consecutive']%3==0:
+                row['threshold_alert']=dict(count=row['consecutive'],at=now or time.time(),reason=row['last_reason'])
+        fd,tmp=tempfile.mkstemp(prefix='.reaper-defer-',dir=root)
+        try:
+            with os.fdopen(fd,'w') as output:
+                json.dump(row,output,sort_keys=True);output.flush();os.fsync(output.fileno())
+            os.replace(tmp,path)
+            dfd=os.open(root,os.O_RDONLY|os.O_DIRECTORY)
+            try:os.fsync(dfd)
+            finally:os.close(dfd)
+        finally:
+            if os.path.exists(tmp):os.unlink(tmp)
+        return row
+
+
+def disk(dry, now=None, runs=RUNS, repo=REPO, ps=None, state=None):
     now = now or time.time()
     ps = procs() if ps is None else ps
     try:
-        refs = used_paths(ps)
+        refs = used_paths(ps,runs)
     except OSError as exc:
-        say(f"disk cleanup deferred: process references unknown: {exc}", dry)
+        # --dry-run changes nothing, including the durable defer counter.
+        observation=None if dry else defer_observation(state,str(exc),now)
+        count=observation.get('consecutive',0) if observation else 0
+        alert='; ALERT repeated global cleanup defer threshold reached' if count>=3 and count%3==0 else ''
+        say(f"disk cleanup deferred: process references unknown: {exc}; consecutive={count}{alert}", dry)
         return [], []
+    if not dry:defer_observation(state,None,now)
     try:
         with open(A + "/baloot-state/current") as f:
             cur = f.read().split()
@@ -163,7 +328,7 @@ def disk(dry, now=None, runs=RUNS, repo=REPO, ps=None):
                 except OSError:current=''
                 try:fresh_refs=used_paths(procs())
                 except OSError:return False
-                return (not protects(Path(A)/'baloot-state',path) and str(path)!=current.rstrip('/') and now-newest_mtime(path)>=DAY and
+                return (not fresh_refs.blocks_foreign_target(path) and not protects(Path(A)/'baloot-state',path) and str(path)!=current.rstrip('/') and now-newest_mtime(path)>=DAY and
                         not any(under(r,str(path)) for r in fresh_refs))
             if not retire(d,eligible):continue
         removed.append(d)
@@ -180,14 +345,15 @@ def disk(dry, now=None, runs=RUNS, repo=REPO, ps=None):
                 w, cur_wt = cur_wt, None
                 if not w.startswith("/tmp/") or locked or not os.path.isdir(w):
                     continue
-                if now - newest_mtime(w) < DAY or any(under(r, w) for r in refs):
+                if now - newest_mtime(w) < DAY or refs.blocks_foreign_target(w) or any(under(r, w) for r in refs):
                     continue
                 if not dry:
                     from resource_lifetime import retire
                     def eligible(path):
                         try:fresh_refs=used_paths(procs())
                         except OSError:return False
-                        return now-newest_mtime(path)>=DAY and not any(under(r,str(path)) for r in fresh_refs)
+                        return (not fresh_refs.blocks_foreign_target(path) and now-newest_mtime(path)>=DAY and
+                                not any(under(r,str(path)) for r in fresh_refs))
                     if not retire(w,eligible,remove=lambda path:subprocess.run(['git','-C',repo,'worktree','remove',str(path)],capture_output=True).returncode==0):continue
                 wts.append(w)
         if not dry:
@@ -310,4 +476,4 @@ if __name__ == "__main__":
     if "orphans" in what:
         orphans(dry)
     if "disk" in what:
-        disk(dry)
+        disk(dry,state=Path(A)/'baloot-state')

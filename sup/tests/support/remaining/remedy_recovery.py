@@ -49,7 +49,7 @@ class RemedyRecoveryMethods:
             with self._test_api.patch.object(self._test_api.R.time, 'time', return_value=100):
                 self.assertEqual(self.run_tick(), 0)
             self.child.assert_not_called()
-            def execute(*args):
+            def execute(*args, **kwargs):
                 with self._test_api.R.reservation(self.a.state, 'other') as fd:
                     self.assertIsNone(fd)
                 return 0

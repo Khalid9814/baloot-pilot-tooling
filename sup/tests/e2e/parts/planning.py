@@ -19,7 +19,7 @@ class PlanningMethods:
         legacy['scope_constraints'].remove(self._scenario_api.sources.acceptance_constraint())
         legacy['open_questions']=['S1: what measurable acceptance or cited primary source establishes completion of objective '+self._scenario_api.json.dumps(self.slice['objective'])+'?']
         manifest.write_text(self._scenario_api.json.dumps(legacy));old_manifest=manifest.read_bytes()
-        def child(command,env,fd,root,sid,timeout):
+        def child(command,env,fd,root,sid,timeout,**unused_keywords):
             self._scenario_api.require(sid=='S1','remedy changed identity')
             if 'agreement_inputs.py' in command[1]:
                 def real_git(repo,*args):return self._scenario_api.subprocess.check_output(['git','-C',str(repo),*args])

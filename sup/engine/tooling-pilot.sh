@@ -101,6 +101,39 @@ git config user.name "tooling-pilot"
 git config user.email "tooling-pilot@users.noreply.github.com"
 BASE=$(git rev-parse HEAD)
 
+# Snapshot the Git configuration and hook locations that host Git may consult.
+# Use lstat and readlink so symlinks are recorded without following them.
+git_guard_manifest() {
+  python3 -I -B - "$PWD/.git" <<'PY'
+import hashlib, os, stat, sys
+
+root = sys.argv[1]
+paths = [os.path.join(root, 'config')]
+for directory in ('hooks', 'info'):
+    base = os.path.join(root, directory)
+    if os.path.isdir(base):
+        for current, dirs, files in os.walk(base, followlinks=False):
+            paths.extend(os.path.join(current, name) for name in dirs + files)
+            dirs[:] = [name for name in dirs if not os.path.islink(os.path.join(current, name))]
+for path in sorted(set(paths)):
+    try:
+        mode = os.lstat(path).st_mode
+        if stat.S_ISLNK(mode):
+            kind, data = 'symlink', os.fsencode(os.readlink(path))
+        elif stat.S_ISREG(mode):
+            kind, data = 'file', open(path, 'rb').read()
+        elif stat.S_ISDIR(mode):
+            kind, data = 'directory', b''
+        else:
+            kind, data = 'other', b''
+        print(f'{os.path.relpath(path, root)}\t{kind}\t{hashlib.sha256(data).hexdigest()}')
+    except OSError as exc:
+        print(f'ERROR\t{os.path.relpath(path, root)}\t{exc}')
+        raise SystemExit(1)
+PY
+}
+GIT_CONFIG_MANIFEST=$(git_guard_manifest) || fail "cannot snapshot git configuration"
+
 cat > "$RUN/prompt.md" <<EOF
 You are the implementing agent of the tooling pilot for the repository $REPO.
 Your working tree is a fresh clone on branch $BRANCH. Implement the GitHub issue below.
@@ -149,24 +182,28 @@ done
 agent_alive && fail "agent processes survived"
 [ "$rc" -eq 0 ] || fail "codex exited $rc"
 
+CURRENT_GIT_CONFIG_MANIFEST=$(git_guard_manifest) || fail "cannot inspect git configuration"
+[ "$CURRENT_GIT_CONFIG_MANIFEST" = "$GIT_CONFIG_MANIFEST" ] || fail "agent changed git configuration"
+
 # Local gate. Hosted pilot-qualification stays the merge gate.
 # The agent must leave its work uncommitted on the branch: a commit of its own
 # would sit outside the staged diff and bypass every path check below.
 # Replace refs and grafts would make diffs against BASE compare a fake tree.
 export GIT_NO_REPLACE_OBJECTS=1
-[ -z "$(git for-each-ref refs/replace)" ] && [ ! -e .git/info/grafts ] || fail "agent wrote replace refs or grafts"
-[ "$(git rev-parse HEAD)" = "$BASE" ] || fail "agent moved HEAD (commits are not allowed)"
-[ "$(git symbolic-ref -q HEAD)" = "refs/heads/$BRANCH" ] || fail "agent switched branch"
-git add -A
+hgit() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c commit.gpgsign=false "$@"; }
+[ -z "$(hgit for-each-ref refs/replace)" ] && [ ! -e .git/info/grafts ] || fail "agent wrote replace refs or grafts"
+[ "$(hgit rev-parse HEAD)" = "$BASE" ] || fail "agent moved HEAD (commits are not allowed)"
+[ "$(hgit symbolic-ref -q HEAD)" = "refs/heads/$BRANCH" ] || fail "agent switched branch"
+hgit add -A
 # Freeze the staged state as an immutable tree; every check below reads this
 # tree, and the commit must carry exactly it (a leftover agent process could
 # still be writing to the working tree or the index).
-CHECKED_TREE=$(git write-tree) || fail "write-tree failed"
-git diff --quiet "$BASE" "$CHECKED_TREE" && fail "no changes produced"
+CHECKED_TREE=$(hgit write-tree) || fail "write-tree failed"
+hgit diff --quiet "$BASE" "$CHECKED_TREE" && fail "no changes produced"
 CHANGED_FILE=$RUN/changed-paths.z
 # Compare with BASE and never hide submodule (gitlink) changes, whatever the
 # agent wrote into the repository config.
-git -c diff.ignoreSubmodules=none diff --ignore-submodules=none --name-only --no-renames -z "$BASE" "$CHECKED_TREE" > "$CHANGED_FILE"
+hgit -c diff.ignoreSubmodules=none diff --ignore-submodules=none --name-only --no-renames -z "$BASE" "$CHECKED_TREE" > "$CHANGED_FILE"
 POLICY_OUT=$RUN/path-policy.txt
 python3 -I -B - "$CHANGED_FILE" "$RUN/issue.md" > "$POLICY_OUT" 2>&1 <<'PY'
 import pathlib, re, sys
@@ -227,10 +264,10 @@ if [ "$policy_rc" -ne 0 ]; then
   fail "$reason"
 fi
 CHANGED=$(tr '\0' '\n' < "$CHANGED_FILE")
-LINES=$(git diff --numstat "$BASE" "$CHECKED_TREE" | awk '$1=="-" {b=1} {a+=$1; d+=$2} END {if (b) print "binary"; else print a+d+0}')
+LINES=$(hgit diff --numstat "$BASE" "$CHECKED_TREE" | awk '$1=="-" {b=1} {a+=$1; d+=$2} END {if (b) print "binary"; else print a+d+0}')
 [ "$LINES" != binary ] || fail "binary file in the change"
 [ "$LINES" -le "$MAX_DIFF" ] || fail "diff has $LINES changed lines (limit $MAX_DIFF)"
-git diff --check "$BASE" "$CHECKED_TREE" > "$RUN/gate-check.txt" 2>&1 || fail "whitespace errors (git diff --check)"
+hgit diff --check "$BASE" "$CHECKED_TREE" > "$RUN/gate-check.txt" 2>&1 || fail "whitespace errors (git diff --check)"
 GATE=$RUN/gate.txt; : > "$GATE"
 while IFS= read -r file; do
   [ -f "$file" ] || continue
@@ -248,11 +285,11 @@ find . -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
 # is updated only for the local record; the push sends this id.
 PUSH_COMMIT=$(GIT_AUTHOR_NAME=tooling-pilot GIT_AUTHOR_EMAIL=tooling-pilot@users.noreply.github.com \
   GIT_COMMITTER_NAME=tooling-pilot GIT_COMMITTER_EMAIL=tooling-pilot@users.noreply.github.com \
-  git commit-tree "$CHECKED_TREE" -p "$BASE" -m "pilot: $TITLE (#$ISSUE)") || fail "commit failed"
-[ "$(git rev-parse "$PUSH_COMMIT^{tree}")" = "$CHECKED_TREE" ] \
-  && [ "$(git rev-list --parents -n1 "$PUSH_COMMIT")" = "$PUSH_COMMIT $BASE" ] \
+  hgit commit-tree "$CHECKED_TREE" -p "$BASE" -m "pilot: $TITLE (#$ISSUE)") || fail "commit failed"
+[ "$(hgit rev-parse "$PUSH_COMMIT^{tree}")" = "$CHECKED_TREE" ] \
+  && [ "$(hgit rev-list --parents -n1 "$PUSH_COMMIT")" = "$PUSH_COMMIT $BASE" ] \
   || fail "committed tree differs from the checked index"
-git update-ref "refs/heads/$BRANCH" "$PUSH_COMMIT" "$BASE" || fail "branch moved during the gate"
+hgit update-ref "refs/heads/$BRANCH" "$PUSH_COMMIT" "$BASE" || fail "branch moved during the gate"
 # Never execute candidate code on the host: the size guard runs from the
 # trusted engine checkout (its own directory supplies imports; -E -s ignore
 # environment and user-site paths) and only reads the candidate tree.
@@ -262,14 +299,14 @@ python3 -B -E -s "$ENGINE/sup/checks/size_guard.py" --root . --git-root . --base
 # inside the isolation wrapper before any merge.
 find . -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
 
-git push -q -u origin "$PUSH_COMMIT:refs/heads/$BRANCH" || fail "push failed"
+hgit push -q -u origin "$PUSH_COMMIT:refs/heads/$BRANCH" || fail "push failed"
 {
   echo "Closes #$ISSUE"
   echo
   echo "Prepared by the tooling pilot on Suknana. Draft until the supervisor reviews it."
   echo
   echo "## Agent summary"
-  head -c 6000 "$RUN/summary.md" 2>/dev/null || echo "(no summary)"
+  sed '/^[[:space:]]*\(close[sd]\?\|fix\([es][sd]\)\?\|resolve[sd]\?\)[[:space:]]\+#[0-9][0-9]*/Id' "$RUN/summary.md" 2>/dev/null | head -c 6000 || echo "(no summary)"
   echo
   echo "## Local gate"
   echo "- changed lines: $LINES (limit $MAX_DIFF)"

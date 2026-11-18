@@ -10,7 +10,10 @@ class ApplicationMethods:
         if unhold:
             # This fixed local script reads release state, never Telegram config
             # or credentials. Keep its diagnostic, including an empty stderr.
-            self.audit('unhold-result', pr=int(args[2]), exit_code=result.returncode, stderr=result.stderr)
+            fields = dict(pr=int(args[2]), exit_code=result.returncode, stderr=result.stderr)
+            if len(args) >= 8:
+                fields.update(grant=args[4], epoch=args[5], handled=args[6])
+            self.audit('unhold-result', **fields)
         if result.returncode:
             if unhold:
                 reason = f'unhold.sh exit_code={result.returncode}; stderr={result.stderr or "<empty>"}'

@@ -376,5 +376,14 @@
     "original_sha256": "ada2c06b56a5761ffa88454f8d5318a6530408558f443103261c8e609dfe20f0",
     "adapted_sha256": "be61fd9476d784c196fdc0c7fd6a7df7ca1694bceac7197b2da933424e13b945",
     "reason": "audit rows now include UTC timestamps; the assertion checks the timestamp format before comparing unchanged event fields."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/application.py",
+    "name": "command",
+    "original_sha256": "ed16554943fd003ff43b725918b32617bde31f327b042bc633923a9f838c9a29",
+    "adapted_sha256": "e9852d09303a1d04a1dc52396b51359cfab43c398d575addab51b180126dc1f8",
+    "reason": "Issue #172: bound unhold-result audit rows retain grant, epoch, and handled identity from argv."
   }
 ]

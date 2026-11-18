@@ -23,6 +23,14 @@ class ToolingPilot(unittest.TestCase):
         self.state = home / 'state'; self.log = home / 'pilot.log'
         bins = self.tmp / 'bin'; bins.mkdir()
         self.calls = self.tmp / 'calls'
+        self.global_git_config = self.tmp / 'gitconfig'
+        self.global_gitignore = self.tmp / 'global-gitignore'
+        self.global_git_config.write_text(f'[core]\n\texcludesFile = {self.global_gitignore}\n')
+        self.global_gitignore.write_text('__pycache__/\n')
+        self.fsmonitor_marker = self.tmp / 'fsmonitor-ran'
+        fsmonitor = self.tmp / 'fsmonitor-command'
+        fsmonitor.write_text(f'#!/bin/sh\ntouch "{self.fsmonitor_marker}"\n')
+        fsmonitor.chmod(0o755)
         gh = bins / 'gh'
         gh.write_text('''#!/bin/bash
 echo "gh $*" >> "$TEST_CALLS"
@@ -46,6 +54,7 @@ esac
         git = bins / 'git'
         git.write_text('''#!/bin/bash
 if [[ "$1" == clone ]]; then
+  echo "git clone $*" >> "$TEST_CALLS"
   dest="${@: -1}"
   mkdir -p "$dest"
   cd "$dest"
@@ -57,19 +66,65 @@ if [[ "$1" == clone ]]; then
   "$REAL_GIT" commit -qm seed
   exit 0
 fi
-if [[ " $* " == *" push "* ]]; then exit 0; fi
+if [[ " $* " == *" status "* ]]; then echo "git status $*" >> "$TEST_CALLS"; fi
+if [[ " $* " == *" push "* ]]; then echo "git push $*" >> "$TEST_CALLS"; exit 0; fi
 exec "$REAL_GIT" "$@"
 ''')
         git.chmod(0o755)
+        ps = bins / 'ps'
+        ps.write_text('''#!/bin/bash
+if [ "$TEST_FORCE_PLAN_SURVIVOR" = yes ] && [[ " $* " == *" -s "* ]]; then
+  echo S
+  exit 0
+fi
+exec "$REAL_PS" "$@"
+''')
+        ps.chmod(0o755)
         python = bins / 'python3'
         python.write_text('''#!/bin/bash
 case "$*" in *size_guard.py*) exit 0 ;; esac
+case "$*" in *tooling_pilot.py*)
+  if [ -n "$TEST_VALIDATOR_FAILURE" ]; then head -c 700 /dev/zero | tr '\\0' X >&2; exit 1; fi ;;
+esac
 exec "$REAL_PYTHON" "$@"
 ''')
         python.chmod(0o755)
         codex = bins / 'codex'
         codex.write_text('''#!/bin/bash
-cd "$8"
+echo "codex $*" >> "$TEST_CALLS"
+request=$(cat)
+args=("$@")
+repo=""
+skip_check=0
+out=""
+for ((i=0; i<${#args[@]}; i++)); do
+  case "${args[i]}" in
+    -C) repo="${args[i+1]}" ;;
+    -o) out="${args[i+1]}" ;;
+    --skip-git-repo-check) skip_check=1 ;;
+  esac
+done
+if ! "$REAL_GIT" -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1 && [ "$skip_check" -ne 1 ]; then
+  exit 96
+fi
+if [[ "$5" == read-only ]]; then
+  if [ "$TEST_PLAN" = __EMPTY__ ]; then :
+  elif [ -n "$TEST_PLAN" ]; then printf '%s' "$TEST_PLAN" > "$out"
+  else
+    allowed=$(printf '%s\n' "$request" | tr -d '\r' | awk '/^## Allowed files$/{found=1;next} found && /^- `/{sub(/^- `/, "");sub(/`.*/, "");print;exit}')
+    printf '{"files":["%s"],"approach":"two phases","reuse":"existing gate and label helpers","tests":["existing tooling pilot tests"]}' "$allowed" > "$out"
+  fi
+  case "$TEST_PLAN_ACTION" in
+    write) echo planner > "$repo/planner-output.txt" ;;
+    linger) (sleep 1; echo late > "$repo/planner-late.txt") & ;;
+    ignored) mkdir -p "$repo/__pycache__"; echo planned > "$repo/__pycache__/planned.pyc" ;;
+    config) printf '\n[alias]\n' >> "$repo/.git/config" ;;
+    hook) printf '#!/bin/sh\nexit 0\n' > "$repo/.git/hooks/planner-hook" ;;
+    fsmonitor) "$REAL_GIT" -C "$repo" config core.fsmonitor "$TEST_FSMONITOR_COMMAND" ;;
+  esac
+  exit 0
+fi
+cd "$repo"
 case "$TEST_ACTION" in
   extra) echo a > a.txt; echo b > b.txt ;;
   allowed) echo a > a.txt ;;
@@ -94,7 +149,10 @@ esac
                         REAL_PYTHON=shutil.which('python3'))
 
     def run_slot(self, **extra):
-        return subprocess.run(['bash', str(SCRIPT)], env=dict(self.env, **extra),
+        return subprocess.run(['bash', str(SCRIPT)], env=dict(
+            self.env, TEST_FSMONITOR_COMMAND=str(self.tmp / 'fsmonitor-command'),
+            TEST_FSMONITOR_MARKER=str(self.fsmonitor_marker), REAL_PS=shutil.which('ps'),
+            **extra),
                               capture_output=True, text=True, timeout=60)
 
     def calls_made(self):

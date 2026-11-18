@@ -5,9 +5,12 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / 'sup/engine/tooling-pilot.sh'
+sys.path.insert(0, str(ROOT / 'sup/engine'))
+from tooling_pilot import normalize, neutralize, allowed_paths
 
 
 class ToolingPilot(unittest.TestCase):
@@ -23,6 +26,7 @@ class ToolingPilot(unittest.TestCase):
         self.state = home / 'state'; self.log = home / 'pilot.log'
         bins = self.tmp / 'bin'; bins.mkdir()
         self.calls = self.tmp / 'calls'
+        self.phases = self.tmp / 'phases'
         gh = bins / 'gh'
         gh.write_text('''#!/bin/bash
 echo "gh $*" >> "$TEST_CALLS"
@@ -69,7 +73,20 @@ exec "$REAL_PYTHON" "$@"
         python.chmod(0o755)
         codex = bins / 'codex'
         codex.write_text('''#!/bin/bash
-cd "$8"
+repo=""; output=""; mode=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in -C) repo="$2"; shift 2 ;; -o) output="$2"; shift 2 ;; -s) mode="$2"; shift 2 ;; *) shift ;; esac
+done
+if [ "$mode" = read-only ]; then
+  "$REAL_GIT" -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 41
+  echo "plan:$repo" >> "$TEST_PHASES"
+  request=$(cat)
+  case "$TEST_ACTION" in cache|normal) path=normal.txt ;; rename) path=a2.txt ;; *) path=a.txt ;; esac
+  printf '{"files":["%s"],"approach":"two phases","reuse":"existing gate helpers","tests":["existing tooling pilot tests"]}\n' "$path" > "$output"
+  exit 0
+fi
+echo "write:$repo" >> "$TEST_PHASES"
+cd "$repo"
 case "$TEST_ACTION" in
   extra) echo a > a.txt; echo b > b.txt ;;
   allowed) echo a > a.txt ;;
@@ -84,13 +101,13 @@ case "$TEST_ACTION" in
   hook) for hook in pre-commit reference-transaction; do printf '#!/bin/sh\ntouch "%s/marker-%s"\n' "$TEST_MARKERS" "$hook" > ".git/hooks/$hook"; chmod +x ".git/hooks/$hook"; done; echo a > a.txt ;;
   hooks_path) git config core.hooksPath x; echo a > a.txt ;;
   config_alias) printf '\n[alias]\n' >> .git/config; echo a > a.txt ;;
-  summary) echo a > a.txt; printf 'Closes #999\nsummary text\nDone. Closes #8\n- Closes #9\nCloses: #10\nFixes owner/repo#11\nresolves GH-12\nfoo\rCloses #14\nsee #42 and other/repo#43\nresolved <https://github.com/o/r/pull/5>\nsee https://www.GitHub.com/o/r/issues/6 now\nbreak ``` fence\n' > "$9" ;;
+  summary) echo a > a.txt; printf 'Closes #999\nsummary text\nDone. Closes #8\n- Closes #9\nCloses: #10\nFixes owner/repo#11\nresolves GH-12\nfoo\rCloses #14\nsee #42 and other/repo#43\nresolved <https://github.com/o/r/pull/5>\nsee https://www.GitHub.com/o/r/issues/6 now\nbreak ``` fence\n' > "$output" ;;
 esac
 ''')
         codex.chmod(0o755)
         self.env = dict(os.environ, PATH=f'{bins}:{os.environ["PATH"]}', PILOT_PROFILE='testp',
                         PILOT_PROFILE_DIR=str(profiles), PILOT_MIN_MEM_MB='0',
-                        TEST_CALLS=str(self.calls), TEST_ISSUE='', REAL_GIT=shutil.which('git'),
+                        TEST_CALLS=str(self.calls), TEST_PHASES=str(self.phases), TEST_ISSUE='', REAL_GIT=shutil.which('git'),
                         REAL_PYTHON=shutil.which('python3'))
 
     def run_slot(self, **extra):
@@ -156,6 +173,35 @@ esac
         result = self.run_change('## Allowed files\n- `a.txt`\n', 'allowed')
         self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
         self.assertTrue(any('--add-label pilot:prepared' in c for c in self.calls_made()))
+        self.assertIn('## Implementation plan', self.calls.read_text())
+
+    def test_plan_validation_accepts_subset_and_json_fence(self):
+        allow = allowed_paths('## Allowed files\n- `a.txt`\n- `b.txt`\n')
+        plan, rendered = normalize(b'```json\n{"files":["a.txt"],"approach":"ok","reuse":"none","tests":["unit"]}\n```', allow)
+        self.assertEqual(plan['files'], ['a.txt'])
+        self.assertIn('approach', rendered)
+
+    def test_plan_refuses_schema_and_unsafe_paths(self):
+        allowed = ['a.txt']
+        bad = [b'[]', b'{', b'{"files":["a.txt","a.txt"],"approach":"a","reuse":"b","tests":["c"]}',
+               b'{"files":["/tmp/a"],"approach":"a","reuse":"b","tests":["c"]}',
+               b'{"files":["C:\\\\a"],"approach":"a","reuse":"b","tests":["c"]}',
+               b'{"files":["safe.txt"],"approach":"a","reuse":"b","tests":["c"]}']
+        for raw in bad:
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                normalize(raw, allowed)
+
+    def test_neutralize_collapses_all_line_separators(self):
+        self.assertEqual(neutralize('one\ntwo\rthree\u2028four'), 'one two three four')
+
+    def test_planner_runs_in_clone_before_workspace_writer(self):
+        result = self.run_change('## Allowed files\n- `a.txt`\n', 'allowed')
+        self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
+        output = self.calls.read_text()
+        self.assertIn('## Implementation plan', output)
+        phases = self.phases.read_text().splitlines()
+        self.assertEqual([p.split(':', 1)[0] for p in phases], ['plan', 'write'])
+        self.assertEqual(phases[0].split(':', 1)[1], phases[1].split(':', 1)[1])
 
     def test_rename_checks_old_and_new_paths(self):
         result = self.run_change('## Allowed files\n- `a2.txt`\n', 'rename')

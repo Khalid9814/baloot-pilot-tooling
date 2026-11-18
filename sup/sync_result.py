@@ -143,26 +143,43 @@ def authority_files(record,pr):
     return {n:r for n,r in dict(record['files'],**record.get('authority',{})).items() if authoritative(n,pr) or n in scoped}
 
 def authority_code():
-    import state_generation
-    return hashlib.sha256(Path(state_generation.__file__).read_bytes()).hexdigest()
+    files=[]
+    for name in ('state_generation.py','claim_identity.py','pr_lifecycle.py'):
+        path=Path(__file__).resolve().parent/name
+        if not path.is_file():raise ValueError('missing exact authority dependency: '+name)
+        files.append((name,hashlib.sha256(path.read_bytes()).hexdigest()))
+    return hashlib.sha256(json.dumps(files,separators=(',',':')).encode()).hexdigest()
 
 def check_exact_code(state,manifest,generation):
     pointer=Path(state).parent.parent/'codex-tasks/.ap3-current.json'
     installed=json.loads(pointer.read_text())['generation']
     if installed!=generation or manifest['code_generation']!=generation:
         raise ValueError('code generation mismatch: requested='+generation+' worker='+installed+' central='+manifest['code_generation'])
-    if authority_code()!=manifest['authority_code']:
-        raise ValueError('state_generation.py authority code mismatch: worker rules differ from central')
+    try:code=authority_code()
+    except (OSError,ValueError) as exc:raise ValueError('exact authority dependency unavailable: '+str(exc)) from exc
+    if code!=manifest.get('authority_code'):
+        raise ValueError('exact authority code mismatch: state_generation.py, claim_identity.py or pr_lifecycle.py differs')
 
 def export_exact(state,pr,requested_revision,generation):
+    if type(pr) is int and pr>0:pass
+    elif isinstance(pr,str) and re.fullmatch('[1-9][0-9]*',pr):pr=int(pr)
+    else:raise ValueError('invalid exact PR')
+    if not isinstance(requested_revision,str) or not re.fullmatch('[0-9a-f]{64}',requested_revision):raise ValueError('invalid exact requested revision')
+    if not isinstance(generation,str) or not re.fullmatch('[0-9a-f]{64}',generation):raise ValueError('invalid exact code generation')
     from code_generation import source_generation
     from state_generation import snapshot,pr_revision,revision
+    from claim_identity import retire_dead
     current=source_generation(Path(state).parent.parent)['generation']
     if current!=generation:raise ValueError('central code generation mismatch: requested='+generation+' central='+current)
     with (Path(state)/'.claimlock.mutex').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         record=snapshot(state);actual=pr_revision(record,pr)
         if actual!=requested_revision:raise ValueError('central PR revision mismatch: requested='+requested_revision+' central='+actual)
+        marker=marker_identity(Path(state),pr)
+        retired=retire_dead(state,pr)
+        disposition=dict(version=1,id=uuid.uuid4().hex,pr=str(pr),requested_revision=requested_revision,
+                         code_generation=generation,marker_identity=marker,status='retired' if retired else 'deferred',
+                         reason='central marker retired' if retired else 'central custody is active or unproven')
         files=authority_files(record,pr)
         for name,row in files.items():
             if 'data' not in row:
@@ -172,7 +189,17 @@ def export_exact(state,pr,requested_revision,generation):
                 if hashlib.sha256(raw).hexdigest()!=row['sha256']:raise ValueError('central authority changed: '+name)
                 row['data']=base64.b64encode(raw).decode()
         return dict(version=1,files=files,revision=revision(files),pr=str(pr),requested_revision=requested_revision,
-                    code_generation=generation,authority_code=authority_code())
+                    code_generation=generation,authority_code=authority_code(),retirement=disposition)
+
+def marker_identity(state,pr):
+    rows=[]
+    for name in ('claimlock-'+str(pr),'working-'+str(pr)):
+        path=Path(state)/name
+        if path.is_dir():
+            rows.append((name,[(p.name,hashlib.sha256(p.read_bytes()).hexdigest()) for p in sorted(path.iterdir()) if p.is_file()]))
+        elif path.exists():rows.append((name,hashlib.sha256(path.read_bytes()).hexdigest()))
+        else:rows.append((name,None))
+    return hashlib.sha256(json.dumps(rows,separators=(',',':')).encode()).hexdigest()
 
 def install_exact(state,manifest,pr,requested_revision,generation):
     from state_generation import snapshot,pr_revision,install

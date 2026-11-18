@@ -19,7 +19,7 @@ class SyncTests(unittest.TestCase):
                 (root/rel).mkdir(parents=True,exist_ok=True)
         # Both installed code generations include the shared decision protocol.
         for host in ('remote','local'):
-            for helper in ('decision-sync.sh','decision_inventory.py','pr_lifecycle.py','state_generation.py','sync_result.py','code_generation.py','lesson_index.py','lesson_inventory.py','sync_dispatch.py','landed_entry.py'):
+            for helper in ('decision-sync.sh','decision_inventory.py','pr_lifecycle.py','claim_identity.py','state_generation.py','sync_result.py','code_generation.py','lesson_index.py','lesson_inventory.py','sync_dispatch.py','landed_entry.py'):
                 (p/host/'baloot-autopilot3/sup'/helper).write_text((Path(__file__).resolve().parents[1]/helper).read_text().replace('/home/khalid/work',str(p/host)) if helper=='sync_dispatch.py' else (Path(__file__).resolve().parents[1]/helper).read_text())
             shutil.copytree(Path(__file__).resolve().parents[1]/'cmdlink',p/host/'baloot-autopilot3/sup/cmdlink')
             shutil.copytree(Path(__file__).resolve().parents[1]/'repair_projection',p/host/'baloot-autopilot3/sup/repair_projection')

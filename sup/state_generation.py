@@ -392,12 +392,23 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
                 save(checked_member(state,state/('ALERTS-state-record-'+sha(name.encode())+'.json'),'record alert'),alert)
                 print('STATE-RECORD quarantined: '+name+'; '+alert['reason'],file=sys.stderr)
             if exact_pr is not None:current=dict(current,files=dict(current['files'],**current.get('authority',{})))
+            disposition=incoming.get('retirement') if exact_pr is not None else None
+            disposition_ok=False
+            if isinstance(disposition,dict) and disposition.get('status')=='retired':
+                from sync_result import marker_identity
+                disposition_ok=(disposition.get('version')==1 and disposition.get('pr')==str(exact_pr) and
+                    disposition.get('requested_revision')==incoming.get('requested_revision') and
+                    disposition.get('code_generation')==incoming.get('code_generation') and
+                    isinstance(disposition.get('id'),str) and re.fullmatch('[0-9a-f]{32}',disposition['id']) and
+                    disposition.get('marker_identity')==marker_identity(state,exact_pr))
             def owned(name):
                 # A local (including legacy) custody marker cannot veto a
                 # central epoch update. Keep conflict checks and revision hashes
                 # for these records, and custody protection for worker output.
                 if central_replica(name) or counter_authority(incoming,name):return False
-                if exact_pr is not None:return (state/('claimlock-'+str(exact_pr))).exists() or (state/('working-'+str(exact_pr))).exists()
+                if exact_pr is not None:
+                    marked=(state/('claimlock-'+str(exact_pr))).exists() or (state/('working-'+str(exact_pr))).exists()
+                    return marked and not disposition_ok
                 match=re.search(r'(?:evidence|repair-notes|guidance|fixcount|owner-continue|lastclaim|last-block|pr-lifecycle|publication)-([0-9]+)',name)
                 return bool(match and ((state/('claimlock-'+match[1])).exists() or (state/('working-'+match[1])).exists()))
             for name,_,path in staged:

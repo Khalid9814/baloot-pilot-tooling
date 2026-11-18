@@ -1,16 +1,35 @@
 """Tooling pilot slot: pause, idle and claim-failure paths never touch work."""
+import json
 import os
 import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from sup.engine.tooling_pilot import normalize
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / 'sup/engine/tooling-pilot.sh'
 
 
 class ToolingPilot(unittest.TestCase):
+    def test_plan_schema_requires_nonempty_typed_fields(self):
+        issue = '## Allowed files\n- `a.txt`\n'
+        valid = {'files': ['a.txt'], 'approach': 'two phases', 'reuse': 'none', 'tests': ['test name']}
+        for field, value in (('files', []), ('files', 'a.txt'), ('approach', ''),
+                             ('reuse', 1), ('tests', []), ('tests', [''])):
+            with self.subTest(field=field, value=value):
+                plan = dict(valid, **{field: value})
+                with self.assertRaises(ValueError):
+                    normalize(issue, json.dumps(plan))
+
+    def test_plan_schema_rejects_duplicate_files_and_duplicate_json_keys(self):
+        issue = '## Allowed files\n- `a.txt`\n'
+        with self.assertRaisesRegex(ValueError, 'duplicate paths'):
+            normalize(issue, '{"files":["a.txt","a.txt"],"approach":"x","reuse":"none","tests":["x"]}')
+        with self.assertRaisesRegex(ValueError, 'duplicate JSON key'):
+            normalize(issue, '{"files":["a.txt"],"files":["a.txt"],"approach":"x","reuse":"none","tests":["x"]}')
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(subprocess.run, ['rm', '-rf', str(self.tmp)])
@@ -69,6 +88,25 @@ exec "$REAL_PYTHON" "$@"
         python.chmod(0o755)
         codex = bins / 'codex'
         codex.write_text('''#!/bin/bash
+echo "codex $*" >> "$TEST_CALLS"
+if [[ " $* " == *" read-only "* ]]; then
+  out=""
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = -o ]; then shift; out="$1"; fi
+    shift
+  done
+  path=$(printf '%s\\n' "$TEST_ISSUE_BODY" | tr -d '\\r' | sed -n '/^## Allowed files$/,$p' | sed -n '2s/^- `\\([^`]*\\)`.*/\\1/p' | head -1)
+  if [ "${TEST_PLAN_MODE:-}" = absent ]; then
+    exit 0
+  elif [ "${TEST_PLAN_MODE:-}" = empty ]; then
+    : > "$out"
+  elif [ -n "${TEST_PLAN:-}" ]; then
+    printf '%s' "$TEST_PLAN" > "$out"
+  else
+    printf '{"files":["%s"],"approach":"two phases","reuse":"existing gate and label helpers","tests":["existing tooling pilot tests"]}' "$path" > "$out"
+  fi
+  exit 0
+fi
 cd "$8"
 case "$TEST_ACTION" in
   extra) echo a > a.txt; echo b > b.txt ;;
@@ -156,6 +194,46 @@ esac
         result = self.run_change('## Allowed files\n- `a.txt`\n', 'allowed')
         self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
         self.assertTrue(any('--add-label pilot:prepared' in c for c in self.calls_made()))
+
+    def test_plan_precedes_implementation_and_is_recorded_in_pr_body(self):
+        result = self.run_change('## Allowed files\n- `a.txt`\n', 'allowed')
+        self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
+        calls = self.calls_made()
+        phases = [line for line in calls if line.startswith('codex ')]
+        self.assertEqual(len(phases), 2, calls)
+        self.assertIn('-s read-only', phases[0])
+        self.assertIn('-s workspace-write', phases[1])
+        body = self.calls.read_text()
+        self.assertIn('## Implementation plan', body)
+        self.assertIn('two phases', body)
+
+    def test_invalid_plan_refuses_before_implementation_or_push(self):
+        result = self.run_change('## Allowed files\n- `a.txt`\n', 'allowed',
+                                 TEST_PLAN='not json')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        calls = self.calls_made()
+        self.assertEqual(sum(line.startswith('codex ') for line in calls), 1, calls)
+        self.assertFalse(any(' push ' in line or 'pr create' in line for line in calls))
+        self.assertTrue(any('--add-label pilot:failed' in line for line in calls))
+
+    def test_plan_outside_allowed_paths_refuses_before_implementation(self):
+        plan = '{"files":["../secret"],"approach":"x","reuse":"none","tests":["x"]}'
+        result = self.run_change('## Allowed files\n- `a.txt`\n', 'allowed', TEST_PLAN=plan)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(sum(line.startswith('codex ') for line in self.calls_made()), 1)
+        self.assertFalse(any('pr create' in line for line in self.calls_made()))
+
+    def test_absent_plan_refuses_before_implementation(self):
+        result = self.run_change('## Allowed files\n- `a.txt`\n', 'allowed', TEST_PLAN_MODE='absent')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(sum(line.startswith('codex ') for line in self.calls_made()), 1)
+        self.assertFalse(any(' push ' in line or 'pr create' in line for line in self.calls_made()))
+
+    def test_empty_plan_refuses_before_implementation(self):
+        result = self.run_change('## Allowed files\n- `a.txt`\n', 'allowed', TEST_PLAN_MODE='empty')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(sum(line.startswith('codex ') for line in self.calls_made()), 1)
+        self.assertFalse(any(' push ' in line or 'pr create' in line for line in self.calls_made()))
 
     def test_rename_checks_old_and_new_paths(self):
         result = self.run_change('## Allowed files\n- `a2.txt`\n', 'rename')

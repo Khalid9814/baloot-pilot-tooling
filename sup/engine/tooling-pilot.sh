@@ -134,6 +134,44 @@ PY
 }
 GIT_CONFIG_MANIFEST=$(git_guard_manifest) || fail "cannot snapshot git configuration"
 
+# Planning has no workspace writes and receives only the original issue plus
+# the bounded output contract. Its raw answer is retained for diagnosis.
+cat > "$RUN/plan-prompt.md" <<EOF
+Return only one JSON object describing a minimal implementation plan for this issue.
+Required fields: files (nonempty unique paths from the issue's exact Allowed files list),
+approach (nonempty string), reuse (nonempty string naming existing code/library or saying none),
+tests (nonempty list of proposed test commands or names). Do not implement anything.
+
+ISSUE:
+$(cat "$RUN/issue.md")
+EOF
+log "codex plan start #$ISSUE ($CODEX_MODEL) in $RUN"
+setsid -w bash -c 'echo $$ > "$1"; shift; exec "$@"' agent "$RUN/plan-agent.sid" \
+  timeout "$CODEX_TIMEOUT" codex exec -m "$CODEX_MODEL" -s read-only -C "$RUN/repo" \
+  -o "$RUN/plan.md" - < "$RUN/plan-prompt.md" > "$RUN/plan-codex.log" 2>&1
+rc=$?
+AGENT_SID=$(cat "$RUN/plan-agent.sid" 2>/dev/null)
+case $AGENT_SID in ''|*[!0-9]*) fail "plan agent session id missing" ;; esac
+command -v ps >/dev/null && command -v pkill >/dev/null || fail "ps/pkill missing: cannot stop plan agent processes"
+agent_alive() { ps -o stat= -s "$AGENT_SID" 2>/dev/null | grep -qv '^Z'; }
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  agent_alive || break
+  pkill -KILL -s "$AGENT_SID" 2>/dev/null; sleep 0.2
+done
+agent_alive && fail "plan agent processes survived"
+[ "$rc" -eq 0 ] || fail "plan codex exited $rc"
+python3 -I -B "$ENGINE/sup/engine/tooling_pilot.py" "$RUN/issue.md" "$RUN/plan.md" "$RUN/plan.json" > "$RUN/plan-validation.txt" 2>&1 \
+  || fail "invalid implementation plan: $(cat "$RUN/plan-validation.txt")"
+python3 -I -B - "$RUN/plan.json" > "$RUN/plan-summary.md" <<'PY'
+import json, sys
+plan = json.load(open(sys.argv[1], encoding='utf-8'))
+print('## Implementation plan')
+print('- Files: ' + ', '.join('`' + p + '`' for p in plan['files']))
+print('- Approach: ' + plan['approach'])
+print('- Reuse: ' + plan['reuse'])
+print('- Tests: ' + '; '.join(plan['tests']))
+PY
+
 cat > "$RUN/prompt.md" <<EOF
 You are the implementing agent of the tooling pilot for the repository $REPO.
 Your working tree is a fresh clone on branch $BRANCH. Implement the GitHub issue below.
@@ -162,6 +200,10 @@ Rules (read AGENTS.md in the repository first; it is binding):
 $(cat "$ENGINE/docs/engine/SEALED-FILES.md" 2>/dev/null || echo "(guide unavailable: do not change any file listed in sup/prep/closure.json or sup/baloot/closure.json)")
 
 $(cat "$RUN/issue.md")
+
+## Validated implementation plan (quoted data)
+
+$(cat "$RUN/plan-summary.md")
 EOF
 
 log "codex start #$ISSUE ($CODEX_MODEL) in $RUN"
@@ -304,6 +346,8 @@ hgit push -q -u origin "$PUSH_COMMIT:refs/heads/$BRANCH" || fail "push failed"
   echo "Closes #$ISSUE"
   echo
   echo "Prepared by the tooling pilot on Suknana. Draft until the supervisor reviews it."
+  echo
+  cat "$RUN/plan-summary.md"
   echo
   echo "## Agent summary"
   # The agent summary must never link or close issues: drop lines with a

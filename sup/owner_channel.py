@@ -26,7 +26,7 @@ def callback_answers(question):
     # identity is present. Their consumers still independently verify authority.
     if re.fullmatch(r'توافق على تعديل \.github في #[1-9][0-9]* head=[0-9a-f]{12} diff=[0-9a-f]{12}؟', question):
         return {'a': 'اعتمد', 'r': 'لا'}
-    if re.fullmatch(r'Squash published history for [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+ #[1-9][0-9]* head=[0-9a-f]{40,64}\?', question):
+    if re.fullmatch(r'Squash published history for [A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]* #[1-9][0-9]* head=[0-9a-f]{40}\?', question):
         return {'a': 'اعتمد', 'r': 'لا'}
     # Closed answer forms come from the question, never its routing key.
     if (re.fullmatch(r'(?:Approve |Authorize |Add to EXPECTED_FILES for |Continue repairs for |Merge #|تدمج #).+[?؟]', question) or

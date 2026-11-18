@@ -38,12 +38,34 @@ class AuthorityForms(unittest.TestCase):
             self.assertFalse(question_message_matches(question, None))
             self.assertFalse(question_message_matches(question, ''))
 
-    def test_classification_does_not_replace_exact_authority_consumer(self):
-        # The classifier only exposes callback affordances. The consumer remains
-        # the existing full-binding exact verifier exercised by admission tests.
-        from plan_owner import Owner
-        self.assertTrue(callable(Owner.exact))
+    def test_squash_form_matches_exactly_the_prep_contract_and_nothing_wider(self):
+        # prep.sh builds the canonical squash question and its consumer requires a
+        # 40-hex head; the classifier must not offer buttons for anything wider.
+        prep = (Path(__file__).resolve().parents[2]/'prep.sh').read_text()
+        self.assertIn("question = f'Squash published history for {repo} #{pr} head={binding}?'", prep)
+        canonical = 'Squash published history for Khalid9814/baloot-platform #7 head='+'a'*40+'?'
+        self.assertEqual(callback_answers(canonical), {'a': 'اعتمد', 'r': 'لا'})
+        with self.assertRaisesRegex(ValueError, 'typed authority'):
+            text_answer('SQUASH', canonical, 'اعتمد')
+        for near in ('Squash published history for Khalid9814/baloot-platform #7 head='+'a'*41+'?',
+                     'Squash published history for Khalid9814/baloot-platform #7 head='+'a'*64+'?',
+                     'Squash published history for Khalid9814/baloot-platform #7 head='+'a'*39+'?',
+                     'Squash published history for ../.. #7 head='+'a'*40+'?',
+                     'Squash published history for ./x #7 head='+'a'*40+'?',
+                     'Squash published history for .hidden/repo #7 head='+'a'*40+'?',
+                     'Squash published history for Khalid9814/baloot-platform #07 head='+'a'*40+'?',
+                     'Squash published history for Khalid9814/baloot-platform #7 head='+'A'*40+'?'):
+            with self.subTest(near=near):
+                self.assertEqual(callback_answers(near), {})
 
+    def test_github_form_offers_only_the_two_closed_answers(self):
+        question = 'توافق على تعديل .github في #7 head=aaaaaaaaaaaa diff=bbbbbbbbbbbb؟'
+        self.assertEqual(set(callback_answers(question).values()), {'اعتمد', 'لا'})
+        for near in ('توافق على تعديل .github في #7 head=aaaaaaaaaaa diff=bbbbbbbbbbbb؟',
+                     'توافق على تعديل .github في #7 head=aaaaaaaaaaaa diff=bbbbbbbbbbbb?',
+                     'توافق على تعديل .github في #7 head=aaaaaaaaaaaa diff=bbbbbbbbbbbb؟ extra'):
+            with self.subTest(near=near):
+                self.assertEqual(callback_answers(near), {})
 
 if __name__ == '__main__':
     unittest.main()

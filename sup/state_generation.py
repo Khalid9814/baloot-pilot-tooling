@@ -345,6 +345,9 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
             from repair_projection import preflight,installed,quarantinable,authority as counter_authority
             preflight(state,incoming,current,worker_output=worker_output)
             previous=transfer_receipt(state)
+            if exact_pr is not None:
+                from claim_identity import retire_dead
+                retire_dead(state,exact_pr)
             for name in incoming.get('equal_hashes',{}):
                 checked_member(state,state/name,'state equality')
             from pr_lifecycle import save

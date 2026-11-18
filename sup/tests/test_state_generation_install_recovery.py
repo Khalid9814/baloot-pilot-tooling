@@ -132,22 +132,64 @@ class InstallRecovery(unittest.TestCase):
                 pr_lifecycle.transact(self.state, 17, 'stop')
         self.assertFalse((self.state / 'pr-lifecycle-17.json').exists())
 
+    def test_committed_recovery_refuses_newer_maintenance_write(self):
+        self.leave_journal('committed')
+        newer = b'maintenance save after interrupted install\n'
+        pr_lifecycle.save(self.state / self.names[0], newer.decode(), text=True, durable=True)
+        journal = self.state / '.state-install.json'
+        before = journal.read_bytes()
+        failure = None
+        try:
+            pr_lifecycle.recover_install_set(self.state)
+        except ValueError as exc:
+            failure = exc
+        self.assertIsNotNone(failure)
+        self.assertRegex(str(failure), 'pending recovery.*changed after journal')
+        self.assertEqual((self.state / self.names[0]).read_bytes(), newer)
+        self.assertEqual(journal.read_bytes(), before)
+        self.assertTrue(journal.exists())
+
+    def test_prepared_rollback_refuses_mismatch_and_restores_own_target(self):
+        self.leave_journal('prepared')
+        journal = self.state / '.state-install.json'
+        (self.state / self.names[0]).write_bytes(self.new[self.names[0]])
+        self.assertTrue(pr_lifecycle.recover_install_set(self.state))
+        self.assert_old()
+        self.assertFalse(journal.exists())
+
+        self.leave_journal('prepared')
+        newer = b'newer unrelated writer\n'
+        (self.state / self.names[0]).write_bytes(newer)
+        with self.assertRaisesRegex(ValueError, 'pending recovery.*changed during rollback'):
+            pr_lifecycle.recover_install_set(self.state)
+        self.assertEqual((self.state / self.names[0]).read_bytes(), newer)
+        self.assertTrue(journal.exists())
+
     def test_cli_validates_root_before_recovery(self):
         alias = Path(self.temp.name) / 'state-alias'
         alias.symlink_to(self.state, target_is_directory=True)
         missing = Path(self.temp.name) / 'not-bound'
         for op in ('snapshot', 'baseline', 'exchange'):
-            for root in (alias, missing):
-                with self.subTest(op=op, root=root.name):
-                    args = [op, str(root)]
-                    if op == 'baseline': args.append(str(Path(self.temp.name) / 'baseline.json'))
-                    if op == 'exchange': args.append('khalidWorks')
-                    with patch.object(sys, 'argv', ['state_generation.py', *args]), \
-                         patch.object(sys, 'stdin', io.StringIO('{}')), \
-                         patch.object(pr_lifecycle, 'recover_install_set') as recover:
-                        with self.assertRaises((ValueError, OSError)):
-                            state_generation.main()
-                    recover.assert_not_called()
+            with self.subTest(op=op, root='symlink'):
+                args = [op, str(alias)]
+                if op == 'baseline': args.append(str(Path(self.temp.name) / 'baseline.json'))
+                if op == 'exchange': args.append('khalidWorks')
+                with patch.object(sys, 'argv', ['state_generation.py', *args]), \
+                     patch.object(sys, 'stdin', io.StringIO('{}')), \
+                     patch.object(pr_lifecycle, 'recover_install_set') as recover:
+                    with self.assertRaisesRegex(ValueError, 'symlink state root'):
+                        state_generation.main()
+                recover.assert_not_called()
+            with self.subTest(op=op, root='missing'):
+                args = [op, str(missing)]
+                if op == 'baseline': args.append(str(Path(self.temp.name) / 'baseline.json'))
+                if op == 'exchange': args.append('khalidWorks')
+                with patch.object(sys, 'argv', ['state_generation.py', *args]), \
+                     patch.object(sys, 'stdin', io.StringIO('{}')), \
+                     patch.object(pr_lifecycle, 'recover_install_set') as recover:
+                    with self.assertRaises(FileNotFoundError):
+                        state_generation.main()
+                recover.assert_not_called()
 
     def test_lock_free_snapshot_does_not_sweep_live_install_stages(self):
         for pause_after_prepared in (False, True):
@@ -280,9 +322,10 @@ class InstallRecovery(unittest.TestCase):
                 if field == 'stage': stage = value
                 root = self.state / ('.state-install-' + '1' * 32); root.mkdir(exist_ok=True)
                 (root / '0').write_bytes(self.new['fixcount-17'])
-                members = {name: dict(stage=stage, sha256=hashlib.sha256(self.new['fixcount-17']).hexdigest())}
+                members = {name: dict(stage=stage, target_sha256=hashlib.sha256(self.new['fixcount-17']).hexdigest(),
+                    pre_sha256=None, pre_stage=None)}
                 binding = hashlib.sha256(json.dumps(dict(directory=directory, members=members), sort_keys=True, separators=(',', ':')).encode()).hexdigest()
-                row = dict(version=1, phase='committed', directory=directory, members=members, binding_sha256=binding)
+                row = dict(version=2, phase='committed', directory=directory, members=members, binding_sha256=binding)
                 (self.state / '.state-install.json').write_text(json.dumps(row))
                 victim = self.state.parent / 'victim'; victim.mkdir(exist_ok=True); (victim / 'keep').write_text('safe')
                 with self.assertRaisesRegex(ValueError, 'invalid or incomplete'):

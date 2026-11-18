@@ -7,7 +7,7 @@ if __name__ == '__main__':
         _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
-import fcntl,json,math,os,re,shutil,sys,tempfile,time,uuid
+import fcntl,json,math,os,re,shutil,stat,sys,tempfile,time,uuid
 from pathlib import Path
 
 def save(path,value,*,text=False,durable=False):
@@ -30,7 +30,7 @@ def save(path,value,*,text=False,durable=False):
         if os.path.exists(tmp):os.unlink(tmp)
 
 def recover_install_set(state):
-    """Recover one validated state generation; prepared generations roll back."""
+    """Recover one validated state generation without replaying over later writes."""
     import hashlib
     state=Path(state); journal=state/'.state-install.json'
     if journal.is_symlink():raise ValueError('symlink state install journal')
@@ -54,7 +54,7 @@ def recover_install_set(state):
         return False
     try:
         row=json.loads(journal.read_bytes())
-        if (not isinstance(row,dict) or row.get('version')!=1 or row.get('phase') not in ('prepared','committed') or
+        if (not isinstance(row,dict) or row.get('version')!=2 or row.get('phase') not in ('prepared','committed') or
             not isinstance(row.get('members'),dict) or not isinstance(row.get('directory'),str) or
             not re.fullmatch(r'\.state-install-[0-9a-f]{32}',row['directory'])):
             raise ValueError('invalid state install journal header')
@@ -70,51 +70,69 @@ def recover_install_set(state):
             if not match:return False
             from state_generation import authoritative
             return authoritative(name,match[1])
+        def valid_stage(stage,digest):
+            if digest is None:return stage is None
+            return (isinstance(stage,str) and Path(stage).as_posix()==stage and
+                Path(stage).parts[0:1]==(directory,) and len(Path(stage).parts)==2 and
+                re.fullmatch(r'[0-9]+',Path(stage).parts[1]) is not None)
         for name,member in members.items():
-            if not valid_member(name) or not isinstance(member,dict):raise ValueError('invalid state install member')
-            if member.get('delete') is True:
-                if set(member)!={'delete'}:raise ValueError('invalid state install deletion')
-                continue
-            stage=member.get('stage')
-            if (not isinstance(stage,str) or Path(stage).as_posix()!=stage or
-                Path(stage).parts[0:1]!=(directory,) or len(Path(stage).parts)!=2 or
-                not re.fullmatch(r'[0-9]+',Path(stage).parts[1])):
+            if not valid_member(name) or not isinstance(member,dict) or set(member)!={'pre_sha256','target_sha256','stage','pre_stage'}:
+                raise ValueError('invalid state install member')
+            for key in ('pre_sha256','target_sha256'):
+                digest=member[key]
+                if digest is not None and (not isinstance(digest,str) or not re.fullmatch(r'[0-9a-f]{64}',digest)):
+                    raise ValueError('invalid state install identity')
+            if not valid_stage(member['stage'],member['target_sha256']) or not valid_stage(member['pre_stage'],member['pre_sha256']):
                 raise ValueError('invalid state install stage')
-            if not re.fullmatch(r'[0-9a-f]{64}',str(member.get('sha256',''))):raise ValueError('invalid state install hash')
         root=state/directory
         if root.is_symlink() or (root.exists() and not root.is_dir()):raise ValueError('invalid state install directory')
-        if row['phase']=='prepared':
-            if root.exists():shutil.rmtree(root)
-            fd=os.open(state,os.O_RDONLY|os.O_DIRECTORY)
-            try:os.fsync(fd)
-            finally:os.close(fd)
-            journal.unlink()
-            fd=os.open(state,os.O_RDONLY|os.O_DIRECTORY)
-            try:os.fsync(fd)
-            finally:os.close(fd)
-            return True
+        def current_identity(path):
+            try:info=path.lstat()
+            except FileNotFoundError:return None
+            if not stat.S_ISREG(info.st_mode):raise ValueError('nonregular state install member')
+            return hashlib.sha256(path.read_bytes()).hexdigest()
+        def restore(path,stage,digest):
+            if digest is None:
+                path.unlink(missing_ok=True);return
+            staged=state/stage
+            raw=staged.read_bytes()
+            if hashlib.sha256(raw).hexdigest()!=digest:raise ValueError('state install staged hash differs')
+            path.parent.mkdir(parents=True,exist_ok=True)
+            tmp=path.parent/('.state-recover-'+uuid.uuid4().hex)
+            try:
+                os.link(staged,tmp,follow_symlinks=False)
+                os.replace(tmp,path)
+            finally:tmp.unlink(missing_ok=True)
+        plan=[]
         for name,member in sorted(row['members'].items()):
             rel=Path(name)
             path=state/rel
             for parent in (path,*path.parents):
                 if parent==state.parent:break
                 if parent.is_symlink():raise ValueError('symlink state install member')
-            if member.get('delete') is True:
-                path.unlink(missing_ok=True);continue
-            staged=state/member['stage']
-            if staged.is_symlink() or not staged.is_file():raise ValueError('invalid state install stage file')
-            raw=staged.read_bytes()
-            if hashlib.sha256(raw).hexdigest()!=member.get('sha256'):raise ValueError('state install staged hash differs')
-            path.parent.mkdir(parents=True,exist_ok=True)
-            tmp=path.parent/('.state-recover-'+uuid.uuid4().hex)
-            try:
-                # The staged inode was fsynced before the committed journal. A
-                # same-filesystem hard link reuses that durable data; syncing
-                # each copied destination file again would add thousands of
-                # serial flushes without strengthening the committed set.
-                os.link(staged,tmp,follow_symlinks=False)
-                os.replace(tmp,path)
-            finally:tmp.unlink(missing_ok=True)
+            for stage,digest in ((member['stage'],member['target_sha256']),(member['pre_stage'],member['pre_sha256'])):
+                if stage is not None:
+                    staged=state/stage
+                    if staged.is_symlink() or not staged.is_file() or hashlib.sha256(staged.read_bytes()).hexdigest()!=digest:
+                        raise ValueError('state install staged hash differs')
+            current=current_identity(path)
+            pre,target=member['pre_sha256'],member['target_sha256']
+            allowed=(pre,target) if row['phase']=='committed' else (target,pre)
+            if current not in allowed:
+                reason='changed after journal' if row['phase']=='committed' else 'changed during rollback'
+                raise ValueError('state install member '+reason)
+            plan.append((path,member,current,pre,target))
+        # Validate the whole set before the first replacement. A mismatch
+        # leaves every destination as it stood when recovery began.
+        for path,member,current,pre,target in plan:
+            if row['phase']=='committed':
+                if current==target:continue
+                restore(path,member['stage'],target)
+            else:
+                # A prepared transaction is rolled back. Atomic replacements
+                # leave either the prior complete file or the installed file.
+                if current==pre:continue
+                restore(path,member['pre_stage'],pre)
         directory=os.open(state,os.O_RDONLY|os.O_DIRECTORY)
         try:os.fsync(directory)
         finally:os.close(directory)
@@ -160,28 +178,39 @@ def install_set(state,members):
         while safe and parent!=state and parent!=parent.parent:
             if parent.is_symlink():safe=False;break
             parent=parent.parent
-        if raw is None:
-            if safe and not path.exists():continue
-        elif safe and path.is_file() and path.read_bytes()==raw:
+        if not safe:raise ValueError('unsafe state install destination')
+        try:info=path.lstat()
+        except FileNotFoundError:prior=None
+        else:
+            if not stat.S_ISREG(info.st_mode):raise ValueError('nonregular state install destination')
+            prior=path.read_bytes()
+        if raw is None and prior is None:continue
+        elif raw is not None and prior==raw:
             continue
-        pending[name]=raw
+        pending[name]=(raw,prior)
     members=pending
     if not members:return
     directory='.state-install-'+uuid.uuid4().hex; root=state/directory;root.mkdir(mode=0o700)
     rows={}
     try:
-        for index,(name,raw) in enumerate(sorted(members.items())):
+        for index,(name,(raw,prior)) in enumerate(sorted(members.items())):
             rel=Path(name)
-            if raw is None:rows[name]={'delete':True};continue
-            stage=Path(directory)/str(index);path=state/stage
-            with path.open('xb') as stream:stream.write(raw)
-            rows[name]={'stage':stage.as_posix(),'sha256':hashlib.sha256(raw).hexdigest()}
+            target_stage=Path(directory)/str(index) if raw is not None else None
+            prior_stage=Path(directory)/str(index+len(members)) if prior is not None else None
+            for stage,data in ((target_stage,raw),(prior_stage,prior)):
+                if stage is not None:
+                    with (state/stage).open('xb') as stream:stream.write(data)
+            rows[name]=dict(pre_sha256=hashlib.sha256(prior).hexdigest() if prior is not None else None,
+                target_sha256=hashlib.sha256(raw).hexdigest() if raw is not None else None,
+                stage=target_stage.as_posix() if target_stage is not None else None,
+                pre_stage=prior_stage.as_posix() if prior_stage is not None else None)
         from concurrent.futures import ThreadPoolExecutor
-        def flush_stage(name):
-            fd=os.open(state/rows[name]['stage'],os.O_RDONLY)
+        stages=[stage for row in rows.values() for stage in (row['stage'],row['pre_stage']) if stage is not None]
+        def flush_stage(stage):
+            fd=os.open(state/stage,os.O_RDONLY)
             try:os.fsync(fd)
             finally:os.close(fd)
-        with ThreadPoolExecutor(max_workers=8) as pool:list(pool.map(flush_stage,(name for name,row in rows.items() if 'stage' in row)))
+        with ThreadPoolExecutor(max_workers=8) as pool:list(pool.map(flush_stage,stages))
         fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY)
         try:os.fsync(fd)
         finally:os.close(fd)
@@ -190,8 +219,8 @@ def install_set(state,members):
         finally:os.close(fd)
         journal=state/'.state-install.json'
         binding=hashlib.sha256(json.dumps(dict(directory=directory,members=rows),sort_keys=True,separators=(',',':')).encode()).hexdigest()
-        save(journal,dict(version=1,phase='prepared',directory=directory,members=rows,binding_sha256=binding),durable=True)
-        save(journal,dict(version=1,phase='committed',directory=directory,members=rows,binding_sha256=binding),durable=True)
+        save(journal,dict(version=2,phase='prepared',directory=directory,members=rows,binding_sha256=binding),durable=True)
+        save(journal,dict(version=2,phase='committed',directory=directory,members=rows,binding_sha256=binding),durable=True)
         recover_install_set(state)
     except BaseException:
         # Keep journal and staged generation for restart recovery.

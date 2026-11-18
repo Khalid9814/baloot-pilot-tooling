@@ -36,7 +36,7 @@ class StateGenerationRecoveryTests(unittest.TestCase):
 
     def test_incomplete_or_corrupt_journal_refuses(self):
         journal = self.state/'.state-install.json'
-        journal.write_text(json.dumps({'version': 1, 'phase': 'prepared', 'members': {}}))
+        journal.write_text(json.dumps({'version': 2, 'phase': 'prepared', 'members': {}}))
         with self.assertRaisesRegex(ValueError, 'pending recovery'):
             pr_lifecycle.recover_install_set(self.state)
 
@@ -48,8 +48,8 @@ class StateGenerationRecoveryTests(unittest.TestCase):
             sort_keys=True, separators=(',', ':')).encode()).hexdigest()
         journal = self.state/'.state-install.json'
         for row in (
-            dict(version=2, phase='prepared', directory=directory, members=members, binding_sha256=binding),
-            dict(version=1, phase='prepared', directory=directory, members=members, binding_sha256='0'*64),
+            dict(version=1, phase='prepared', directory=directory, members=members, binding_sha256=binding),
+            dict(version=2, phase='prepared', directory=directory, members=members, binding_sha256='0'*64),
         ):
             journal.write_text(json.dumps(row))
             with self.assertRaisesRegex(ValueError, 'pending recovery'):
@@ -62,11 +62,12 @@ class StateGenerationRecoveryTests(unittest.TestCase):
         root = self.state/('.state-install-' + 'd' * 32)
         root.mkdir()
         (root/'0').write_bytes(b'wrong')
-        members = {'target': {'stage': root.name+'/0', 'sha256': '0'*64}}
+        members = {'target': {'stage': root.name+'/0', 'target_sha256': '0'*64,
+            'pre_sha256': None, 'pre_stage': None}}
         binding = hashlib.sha256(json.dumps(dict(directory=root.name, members=members),
             sort_keys=True, separators=(',', ':')).encode()).hexdigest()
         (self.state/'.state-install.json').write_text(json.dumps(dict(
-            version=1, phase='committed', directory=root.name, members=members,
+            version=2, phase='committed', directory=root.name, members=members,
             binding_sha256=binding)))
         with self.assertRaisesRegex(ValueError, 'pending recovery'):
             pr_lifecycle.recover_install_set(self.state)
@@ -80,7 +81,7 @@ class StateGenerationRecoveryTests(unittest.TestCase):
         binding = hashlib.sha256(json.dumps(dict(directory='owner-grants', members=members),
             sort_keys=True, separators=(',', ':')).encode()).hexdigest()
         (self.state/'.state-install.json').write_text(json.dumps(dict(
-            version=1, phase='prepared', directory='owner-grants', members=members,
+            version=2, phase='prepared', directory='owner-grants', members=members,
             binding_sha256=binding)))
         with self.assertRaisesRegex(ValueError, 'pending recovery'):
             pr_lifecycle.recover_install_set(self.state)

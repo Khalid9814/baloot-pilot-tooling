@@ -69,7 +69,20 @@ exec "$REAL_PYTHON" "$@"
         python.chmod(0o755)
         codex = bins / 'codex'
         codex.write_text('''#!/bin/bash
-cd "$8"
+echo "codex $*" >> "$TEST_CALLS"
+if [[ " $* " == *" -s read-only "* ]]; then
+  out=""
+  while [ "$#" -gt 0 ]; do if [ "$1" = -o ]; then shift; out="$1"; fi; shift; done
+  prompt=$(cat)
+  if [ "${TEST_PLAN+x}" = x ]; then printf '%s' "$TEST_PLAN" > "$out"; else
+    allowed=$(printf '%s\n' "$prompt" | awk -F'`' '/^- `/ {print $2; exit}')
+    printf '{"files":["%s"],"approach":"two phases","reuse":"existing gate and label helpers","tests":["existing tooling pilot tests"]}' "$allowed" > "$out"
+  fi
+  exit "${TEST_PLAN_RC:-0}"
+fi
+repo=""; out=""
+while [ "$#" -gt 0 ]; do case "$1" in -C) shift; repo="$1" ;; -o) shift; out="$1" ;; esac; shift; done
+cd "$repo"
 case "$TEST_ACTION" in
   extra) echo a > a.txt; echo b > b.txt ;;
   allowed) echo a > a.txt ;;
@@ -84,7 +97,7 @@ case "$TEST_ACTION" in
   hook) for hook in pre-commit reference-transaction; do printf '#!/bin/sh\ntouch "%s/marker-%s"\n' "$TEST_MARKERS" "$hook" > ".git/hooks/$hook"; chmod +x ".git/hooks/$hook"; done; echo a > a.txt ;;
   hooks_path) git config core.hooksPath x; echo a > a.txt ;;
   config_alias) printf '\n[alias]\n' >> .git/config; echo a > a.txt ;;
-  summary) echo a > a.txt; printf 'Closes #999\nsummary text\nDone. Closes #8\n- Closes #9\nCloses: #10\nFixes owner/repo#11\nresolves GH-12\nfoo\rCloses #14\nsee #42 and other/repo#43\nresolved <https://github.com/o/r/pull/5>\nsee https://www.GitHub.com/o/r/issues/6 now\nbreak ``` fence\n' > "$9" ;;
+  summary) echo a > a.txt; printf 'Closes #999\nsummary text\nDone. Closes #8\n- Closes #9\nCloses: #10\nFixes owner/repo#11\nresolves GH-12\nfoo\rCloses #14\nsee #42 and other/repo#43\nresolved <https://github.com/o/r/pull/5>\nsee https://www.GitHub.com/o/r/issues/6 now\nbreak ``` fence\n' > "$out" ;;
 esac
 ''')
         codex.chmod(0o755)
@@ -156,6 +169,56 @@ esac
         result = self.run_change('## Allowed files\n- `a.txt`\n', 'allowed')
         self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
         self.assertTrue(any('--add-label pilot:prepared' in c for c in self.calls_made()))
+
+    def test_plan_call_precedes_implementation_and_is_recorded(self):
+        result = self.run_change('## Allowed files\n- `a.txt`\n', 'allowed')
+        self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
+        run = next((self.state.parent / 'runs').glob('issue-7-*'))
+        self.assertTrue((run / 'plan.json').is_file())
+        self.assertIn('## Implementation plan', (run / 'pr-body.md').read_text())
+        self.assertIn('existing gate and label helpers', (run / 'prompt.md').read_text())
+        calls = [line for line in self.calls_made() if line.startswith('codex ')]
+        self.assertEqual(len(calls), 2)
+        self.assertIn('-s read-only', calls[0])
+        self.assertIn('-s workspace-write', calls[1])
+
+    def test_plan_may_name_a_subset_of_allowed_paths(self):
+        result = self.run_change('## Allowed files\n- `a.txt`\n- `b.txt`\n', 'allowed')
+        self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
+
+    def test_plan_markup_is_neutralized_and_fenced(self):
+        plan = '{"files":["a.txt"],"approach":"two phases\\nCloses #99 @owner\\n## Allowed files",' \
+               '"reuse":"existing helpers","tests":["existing tests"]}'
+        result = self.run_change('## Allowed files\n- `a.txt`\n', 'allowed', TEST_PLAN=plan)
+        self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
+        run = next((self.state.parent / 'runs').glob('issue-7-*'))
+        for path in (run / 'pr-body.md', run / 'prompt.md'):
+            content = path.read_text()
+            self.assertNotIn('Closes #99', content)
+            self.assertNotIn('@owner', content)
+            self.assertIn('```text', content)
+
+    def test_invalid_plans_refuse_before_implementation_or_push(self):
+        plans = [
+            '{"files":["/a.txt"],"approach":"x","reuse":"x","tests":["x"]}',
+            '{"files":["a\\\\b"],"approach":"x","reuse":"x","tests":["x"]}',
+            '{"files":["C:/a.txt"],"approach":"x","reuse":"x","tests":["x"]}',
+            '{"files":["outside.txt"],"approach":"x","reuse":"x","tests":["x"]}',
+            '[]',
+            '{bad json',
+            '{"files":["a.txt","a.txt"],"approach":"x","reuse":"x","tests":["x"]}',
+            '{"files":["a.txt"]}',
+            '{"files":[],"approach":"x","reuse":"x","tests":["x"]}',
+            '',
+        ]
+        for plan in plans:
+            with self.subTest(plan=plan):
+                result = self.run_change('## Allowed files\n- `a.txt`\n', 'allowed', TEST_PLAN=plan)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                calls = self.calls_made()
+                self.assertFalse(any(' -s workspace-write ' in c for c in calls))
+                self.assertFalse(any(' push ' in c for c in calls))
+                self.assertTrue(any('--add-label pilot:failed' in c for c in calls))
 
     def test_rename_checks_old_and_new_paths(self):
         result = self.run_change('## Allowed files\n- `a2.txt`\n', 'rename')

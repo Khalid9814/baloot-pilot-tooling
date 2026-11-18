@@ -18,13 +18,40 @@ from sup.checks.size_guard import check
 
 class LandingSizeMigration(unittest.TestCase):
     def assembled_tools(self, root):
-        from sup.tests.test_landing import land
         from tempfile import TemporaryDirectory
+        import shutil
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         destination = Path(temp.name)/'assembled'
-        land.assemble_candidate(root, destination)
-        return destination/'codex-tasks'
+        tools = destination/'codex-tasks'
+        tools.mkdir(parents=True)
+
+        # This is the byte-level input consumed by check_tools().  Build it
+        # directly so the assembled pilot can be a Git-free candidate tree.
+        manifest = json.loads((root/'companion/manifest.json').read_bytes())
+        for name in manifest['files']:
+            source = root/'companion'/name
+            target = tools/name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+
+        overrides = {
+            'sup/cmdlink-worker.sh': 'sknana-tools/cmdlink.sh',
+            'sup/tests/companion_gate_speed.py': 'devtools/gate_speed.py',
+        }
+        for source_name, target_name in overrides.items():
+            source = root/source_name
+            if not source.is_file():
+                continue
+            target = tools/target_name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if target_name == 'sknana-tools/cmdlink.sh':
+                from cmdlink.source import read_cmdlink
+                target.write_bytes(read_cmdlink(source).encode())
+                shutil.copystat(source, target)
+            else:
+                shutil.copy2(source, target)
+        return tools
 
     def test_worker_certificate_uses_pinned_origin_only_at_transition_base(self):
         root = Path(__file__).resolve().parents[2]

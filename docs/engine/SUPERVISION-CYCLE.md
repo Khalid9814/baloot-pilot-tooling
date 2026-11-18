@@ -25,24 +25,36 @@ In this order:
 
 ## CI budget (owner, 2026-11-16: ration hosted CI like the Aqar pilot)
 
-Hosted `pilot-qualification` costs about 45 runner-minutes per run. Before adding
-the label:
-- Local pre-qualification first: size guard, runtime entry fence, and the full
-  unit suite on Python 3.12 compared with main's failure set; any new failure
-  blocks the label. Sealed closure members (`sup/prep/closure.json`,
-  `sup/baloot/closure.json`) are checked before the run, not discovered by it.
-- One qualification per final head, after a clean Codex review. Never re-run a
-  failed run for the same cause; fix and pre-qualify again first.
-- Prefer one run at a time; label the next PR when the previous run finishes.
+There are two qualification tiers:
+- Hosted `pilot-qualification` starts when the label is applied to an eligible
+  PR into `main`. It runs on `pull_request_target` from `main`, with one hosted
+  qualification at a time.
+- The local tier is `sup/ci/local_qual.sh <PR>`, run on the supervisor host
+  from a clean checkout of current `main`. It accepts a PR only when every path
+  in the diff from current `main` to the PR head is under `sup/tests/` (except
+  `runtime-entry-inventory.json`) or matches `docs/**/*.md`, and no path is a
+  sealed closure member. Classification compares the PR head with current
+  `main`.
+
+Both tiers publish the `pilot-gate` commit status on the qualified head through
+the dedicated GitHub App. The hosted publisher is a separate `publish-gate` job
+using the `pilot-gate` environment, whose deployment-branch policy admits only
+`main`. The local tier publishes through `sup/ci/gate_status.py`.
+`pilot-gate` is qualification evidence only; it is not merge authority.
+
+Use one qualification per final head. The hosted and local tiers each qualify
+the exact head, and a moved head does not count as evidence for the new head.
 
 ## Merge gate (all required, checked immediately before merging)
 
-- Two independent reviews on the exact head (owner, 2026-11-16): Codex and an
-  independent Claude reviewer, with no blocking finding open.
-- `pilot-qualification` succeeded on that same head.
-- PR is not draft, has no conflicts, base is current enough to merge cleanly.
-- Merge with the expected head SHA. One PR at a time; re-check the next PR after
-  main moves.
+- Codex and Sonnet are both clean on the exact head.
+- `pilot-gate` is `success` on that head. Until the `main` ruleset is active,
+  the hosted run or local qualification must have succeeded on that head.
+- Review threads are resolved, and the PR is mergeable.
+- Squash merge with `sha=` set to the expected head SHA. Never use `--admin`.
+
+The `main` ruleset is **not yet active**. Its activation is the last step, and
+the owner performs it.
 
 Findings (owner order 2026-11-13, confirmed 2026-11-16): P0 and P1 block. A P2
 blocks when it is security-related or dangerous (fail-open in a gate, verifier,

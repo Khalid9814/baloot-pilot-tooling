@@ -45,13 +45,27 @@ using the `pilot-gate` environment, whose deployment-branch policy admits only
 Use one qualification per final head. The hosted and local tiers each qualify
 the exact head, and a moved head does not count as evidence for the new head.
 
+Before releasing a PR to either tier:
+- Local pre-qualification first: size guard, runtime entry fence, and the full
+  unit suite on Python 3.12 compared with main's failure set; any new failure
+  blocks qualification. Sealed closure members (`sup/prep/closure.json`,
+  `sup/baloot/closure.json`) are checked before the run, not discovered by it.
+- Never re-run a failed qualification for the same cause; fix and pre-qualify
+  again first.
+- Label one PR at a time. GitHub keeps one pending job per concurrency group, so
+  a third queued hosted run displaces the older pending one, which then
+  publishes `failure` (`sup/ci/README.md`).
+
 ## Merge gate (all required, checked immediately before merging)
 
 - Codex and Sonnet are both clean on the exact head.
 - `pilot-gate` is `success` on that head. Until the `main` ruleset is active,
   the hosted run or local qualification must have succeeded on that head.
 - Review threads are resolved, and the PR is mergeable.
-- Squash merge with `sha=` set to the expected head SHA. Never use `--admin`.
+- The PR is not draft, has no conflicts, and its base is current enough to merge
+  cleanly; re-check the next PR after main moves.
+- Squash merge with `sha=` set to the expected head SHA, one PR at a time. Never
+  use `--admin`.
 
 The `main` ruleset is **not yet active**. Its activation is the last step, and
 the owner performs it.

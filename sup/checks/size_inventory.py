@@ -12,6 +12,8 @@ from code_generation import pilot_runtime_member,COMPANION_RUNTIME,COMPANION_OUT
 
 WORKER_CERTIFICATE_ORIGIN='4610ffbe380e3b986b96721abce8f3f30c0216f9'
 WORKER_CERTIFICATE_SHA256='0738b43db26ce5e9b88469cb2d4e1ecfd82f2cf0b0717959c6a42e5549fb00dd'
+# 4610ffbe first adds sup/cmdlink/extraction.json and is not an ancestor of
+# 4256335; the SHA-256 above pins the certificate bytes.
 
 
 def shipped_names(root,tracked=(),runtime=pilot_runtime_member):

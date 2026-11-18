@@ -10,11 +10,67 @@ import subprocess
 from sup.checks.size_guard import (ANCHOR, BOOTSTRAP_BASE, LANDING_TRANSITION_BASE,
                                    TEXT_MIGRATION_ANCHOR, base_inventory)
 from sup.checks.size_inventory import vendor_seal
+from sup.checks import size_inventory
 from sup.checks.text_size_policy import validate_text_debt
+from sup.checks import size_guard
 from sup.checks.size_guard import check
 
 
 class LandingSizeMigration(unittest.TestCase):
+    def assembled_tools(self, root):
+        from sup.tests.test_landing import land
+        from tempfile import TemporaryDirectory
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        destination = Path(temp.name)/'assembled'
+        land.assemble_candidate(root, destination)
+        return destination/'codex-tasks'
+
+    def test_worker_certificate_uses_pinned_origin_only_at_transition_base(self):
+        root = Path(__file__).resolve().parents[2]
+        repository = Path(os.environ.get('PILOT_SIZE_GIT_ROOT', root))
+        tools = self.assembled_tools(root)
+        original = size_guard.git
+        calls = []
+        def record_git(repo, *args):
+            calls.append(args)
+            return original(repo, *args)
+        with patch('sup.checks.size_guard.git', side_effect=record_git):
+            errors, _ = check(root, LANDING_TRANSITION_BASE, migration=True,
+                              git_root=repository, tools_root=tools)
+        self.assertEqual(errors, [])
+        certificate_path = 'sup/cmdlink/extraction.json'
+        pinned = '4610ffbe380e3b986b96721abce8f3f30c0216f9:'+certificate_path
+        self.assertIn(('show', pinned), calls)
+
+        other_base = '66390d18fde2a3c240650fb88bcce24c6c31b0b0'
+        calls.clear()
+        with patch('sup.checks.size_guard.git', side_effect=record_git):
+            errors, _ = check(root, other_base, git_root=repository, tools_root=tools)
+        self.assertEqual(errors, [])
+        self.assertIn(('show', other_base+':'+certificate_path), calls)
+        self.assertNotIn(('show', pinned), calls)
+
+    def test_worker_certificate_rejects_wrong_pinned_digest(self):
+        root = Path(__file__).resolve().parents[2]
+        repository = Path(os.environ.get('PILOT_SIZE_GIT_ROOT', root))
+        tools = self.assembled_tools(root)
+        sealed = vendor_seal(root, repository, LANDING_TRANSITION_BASE,
+                             size_guard.git, size_guard.candidate_bytes,
+                             transition_base=LANDING_TRANSITION_BASE)
+        with patch.object(size_inventory, 'WORKER_CERTIFICATE_SHA256', '0'*64):
+            with self.assertRaisesRegex(ValueError, 'worker certificate provenance bytes changed'):
+                size_inventory.check_tools(root, tools, repository, LANDING_TRANSITION_BASE,
+                    size_guard.git, size_guard.candidate_bytes, sealed, size_guard.count,
+                    size_guard.BYTE_LIMIT, transition_base=LANDING_TRANSITION_BASE)
+
+    def test_environment_does_not_enable_migration_in_check(self):
+        root = Path(__file__).resolve().parents[2]
+        repository = Path(os.environ.get('PILOT_SIZE_GIT_ROOT', root))
+        with patch.dict(os.environ, {'PILOT_SIZE_BOOTSTRAP_MIGRATION': '1'}):
+            with self.assertRaisesRegex(ValueError, 'requires --migration'):
+                check(root, LANDING_TRANSITION_BASE, migration=False, git_root=repository)
+
     def test_check_calls_vendor_seal_with_transition_base(self):
         root = Path(__file__).resolve().parents[2]
         repository = Path(os.environ.get('PILOT_SIZE_GIT_ROOT', root))

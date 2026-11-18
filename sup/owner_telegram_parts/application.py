@@ -12,7 +12,7 @@ class ApplicationMethods:
             # or credentials. Keep its diagnostic, including an empty stderr.
             fields = dict(pr=int(args[2]), exit_code=result.returncode, stderr=result.stderr)
             if len(args) >= 8:
-                fields.update(grant=args[4], epoch=int(args[5]), handled=args[6])
+                fields.update(grant=args[4], epoch=args[5], handled=args[6])
             self.audit('unhold-result', **fields)
         if result.returncode:
             if unhold:

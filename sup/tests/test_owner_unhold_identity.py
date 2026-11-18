@@ -30,7 +30,7 @@ class OwnerUnholdIdentity(unittest.TestCase):
         question = self.f.stored_question(request)
         binding = question['release_binding']
         self.assertEqual((result['grant'], result['epoch'], result['handled']),
-                         (binding['grant'], binding['epoch'], owner_tests.Path(question['handled']).name))
+                         (binding['grant'], str(binding['epoch']), owner_tests.Path(question['handled']).name))
         self.assertEqual(attempt['update_id'], 10)
         self.assertIn(str(attempt['update_id']), result['handled'])
         self.assertEqual(attempt['attempt'], 2)
@@ -50,3 +50,14 @@ class OwnerUnholdIdentity(unittest.TestCase):
                           return_value=subprocess.CompletedProcess(bound, 3, '', 'deferred')):
             with self.assertRaises(owner_tests.tg.ReleaseDeferred):
                 self.f.bridge.command(bound)
+
+    def test_scope_binding_with_empty_epoch_is_audited_not_refused(self):
+        # apply_scope() binds epoch='' and unhold() passes it as argv[5]; the audit must not parse it.
+        scope = ['bash', str(owner_tests.tg.SUP/'unhold.sh'), '1726', 'needs-fix',
+                 'g'*64, '', 'ESCALATE-1726.handled-telegram-11', 'h'*64, 'scope']
+        with patch.object(owner_tests.tg.subprocess, 'run',
+                          return_value=subprocess.CompletedProcess(scope, 0, '', '')):
+            self.f.bridge.command(scope)
+        row = self.rows()[-1]
+        self.assertEqual((row['event'], row['grant'], row['epoch'], row['handled']),
+                         ('unhold-result', 'g'*64, '', 'ESCALATE-1726.handled-telegram-11'))

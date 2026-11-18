@@ -383,7 +383,7 @@
     "module": "sup/owner_telegram_parts/application.py",
     "name": "command",
     "original_sha256": "ed16554943fd003ff43b725918b32617bde31f327b042bc633923a9f838c9a29",
-    "adapted_sha256": "08e827313746ce8ed84e2fbe5b28bc8ddcc39bc804f2fa52f7f5530f00fe3c61",
+    "adapted_sha256": "e9852d09303a1d04a1dc52396b51359cfab43c398d575addab51b180126dc1f8",
     "reason": "Issue #172: bound unhold-result audit rows retain grant, epoch, and handled identity from argv."
   }
 ]

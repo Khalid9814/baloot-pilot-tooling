@@ -215,8 +215,14 @@
     "module": "sup/owner_telegram_parts/consumption.py",
     "name": "notify_typed_refusal",
     "original_sha256": "0164d84f985ee75aa758d0d37a77a7b11b054df170281fd28f71acc6e7da7c3b",
-    "adapted_sha256": "702b6dcbd7eadf265bfac63973925c73040cff2db99baccb11d9374ccd66eeec",
-    "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation."
+    "adapted_sha256": "0ff6ee43f3cff1ff69cc34a3dfbdf451ac6750ace848f54ba2446aa95977f878",
+    "reason": "Issue #170 A3-20: provide owner-approved Arabic recovery guidance for six additional safely classified typed refusal codes.",
+    "history": [
+      {
+        "adapted_sha256": "702b6dcbd7eadf265bfac63973925c73040cff2db99baccb11d9374ccd66eeec",
+        "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation."
+      }
+    ]
   },
   {
     "entry": "sup/tests/test_owner_telegram.py",

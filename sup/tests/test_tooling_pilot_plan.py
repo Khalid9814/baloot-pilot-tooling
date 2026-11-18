@@ -103,10 +103,12 @@ class PlanOrchestration(unittest.TestCase):
 
     def test_empty_and_malformed_outputs_refuse_before_implementation_or_push(self):
         self.assert_refused_before_write_or_push('no JSON here')
-        before = len(self.slot.calls_made())
+        self.slot = ToolingPilot()
+        self.slot.setUp()
+        self.addCleanup(self.slot.doCleanups)
         result = self.run_plan('__EMPTY__')
         self.assertEqual(result.returncode, 1, result.stderr)
-        calls = self.slot.calls_made()[before:]
+        calls = self.slot.calls_made()
         self.assertEqual(sum(line.startswith('codex ') for line in calls), 1)
         self.assertFalse(any(line.startswith('git push ') for line in calls))
 
@@ -188,6 +190,49 @@ class PlanOrchestration(unittest.TestCase):
     def test_recursion_refusal_does_not_start_writer_or_push(self):
         self.assert_refused_before_write_or_push('[' * 30000 + ']' * 30000)
         self.assertIn('malformed plan JSON', self.slot.log.read_text())
+
+
+    def test_planner_runs_in_clone_before_writer(self):
+        result = self.run_plan('')
+        self.assertEqual(result.returncode, 0, result.stderr + self.slot.log.read_text())
+        calls = self.slot.calls_made()
+        clone = next(i for i, line in enumerate(calls) if line.startswith('git clone '))
+        plan = next(i for i, line in enumerate(calls) if line.startswith('codex ') and '-s read-only' in line)
+        writer = next(i for i, line in enumerate(calls) if line.startswith('codex ') and '-s workspace-write' in line)
+        self.assertLess(clone, plan)
+        self.assertLess(plan, writer)
+        self.assertIn('/repo', calls[plan])
+
+    def test_planner_file_write_fails_before_implementation_and_push(self):
+        result = self.run_plan('', TEST_PLAN_ACTION='write')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('plan wrote files', self.slot.log.read_text())
+        calls = self.slot.calls_made()
+        self.assertEqual(sum(line.startswith('codex ') for line in calls), 1, calls)
+        self.assertFalse(any(line.startswith('git push ') for line in calls), calls)
+
+    def test_planner_git_config_and_hook_changes_are_caught_immediately(self):
+        for action in ('config', 'hook'):
+            with self.subTest(action=action):
+                slot = ToolingPilot()
+                slot.setUp()
+                self.addCleanup(slot.doCleanups)
+                result = slot.run_change('## Allowed files\n- `a.txt`\n', 'allowed',
+                                         TEST_PLAN='', TEST_PLAN_ACTION=action)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn('plan changed git configuration', slot.log.read_text())
+                calls = slot.calls_made()
+                self.assertEqual(sum(line.startswith('codex ') for line in calls), 1, calls)
+                self.assertFalse(any(line.startswith('git push ') for line in calls), calls)
+
+
+    def test_planner_child_is_stopped_before_writer(self):
+        import time
+        result = self.run_plan('', TEST_PLAN_ACTION='linger')
+        self.assertEqual(result.returncode, 0, result.stderr + self.slot.log.read_text())
+        run = next((self.slot.tmp / 'home' / 'runs').glob('issue-7-*'))
+        time.sleep(1.3)
+        self.assertFalse((run / 'repo' / 'planner-late.txt').exists())
 
 
 if __name__ == '__main__':

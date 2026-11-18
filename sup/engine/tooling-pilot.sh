@@ -94,40 +94,6 @@ mkdir -p "$RUN" || fail "cannot create run directory"
 gh issue view "$ISSUE" -R "$REPO" --json title,body --jq '"# " + .title + "\n\n" + (.body // "")' > "$RUN/issue.md" || fail "cannot read issue"
 TITLE=$(head -1 "$RUN/issue.md" | sed 's/^# //')
 
-# Planning is a bounded, read-only phase. Only a validated artifact reaches
-# the workspace writer or the pull request body.
-cat > "$RUN/plan-request.md" <<EOF
-Return only a JSON object (optionally inside one surrounding \`\`\`json fence). Plan the issue below; do not inspect or change a workspace. Required fields: files (nonempty array of exact repository-relative paths from the issue's Allowed files list), approach (string), reuse (string naming existing code/library or saying none), tests (nonempty array of proposed test commands/names). Keep the plan concise.
-
-$(cat "$RUN/issue.md")
-EOF
-log "codex plan start #$ISSUE ($CODEX_MODEL) in $RUN"
-setsid -w bash -c 'echo $$ > "$1"; shift; exec "$@"' agent "$RUN/plan.sid" \
-  timeout "$CODEX_TIMEOUT" codex exec -m "$CODEX_MODEL" -s read-only -C "$RUN" -o "$RUN/plan.md" - < "$RUN/plan-request.md" > "$RUN/plan-codex.log" 2>&1
-plan_rc=$?
-PLAN_SID=$(cat "$RUN/plan.sid" 2>/dev/null)
-case $PLAN_SID in ''|*[!0-9]*) fail "plan session id missing" ;; esac
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-  ps -o stat= -s "$PLAN_SID" 2>/dev/null | grep -qv '^Z' || break
-  pkill -KILL -s "$PLAN_SID" 2>/dev/null; sleep 0.2
-done
-ps -o stat= -s "$PLAN_SID" 2>/dev/null | grep -qv '^Z' && fail "plan processes survived"
-[ "$plan_rc" -eq 0 ] || fail "plan codex exited $plan_rc"
-PLAN_CHECK=$RUN/plan-check.txt
-python3 -I -B "$ENGINE/sup/engine/tooling_pilot.py" "$RUN/issue.md" "$RUN/plan.md" "$RUN/plan.json" 2>"$PLAN_CHECK" || {
-  PLAN_REASON=$(head -c 500 "$PLAN_CHECK" | tr '\n' ' ')
-  fail "plan refused: $PLAN_REASON"
-}
-# Render using the helper's public function without importing candidate code.
-PLAN_TEXT=$(python3 -I -B - "$ENGINE/sup/engine/tooling_pilot.py" "$RUN/plan.json" <<'PY'
-import importlib.util, json, sys
-spec = importlib.util.spec_from_file_location('tooling_pilot', sys.argv[1])
-module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
-print(module.render(json.load(open(sys.argv[2], encoding='utf-8'))))
-PY
-) || fail "cannot render validated plan"
-printf '%s\n' "$PLAN_TEXT" > "$RUN/plan-summary.txt"
-
 git clone -q --depth 200 "https://github.com/$REPO" "$RUN/repo" || fail "clone failed"
 cd "$RUN/repo" || fail "clone missing"
 git checkout -q -b "$BRANCH" || fail "branch failed"
@@ -167,6 +133,43 @@ for path in sorted(set(paths)):
 PY
 }
 GIT_CONFIG_MANIFEST=$(git_guard_manifest) || fail "cannot snapshot git configuration"
+
+# Planning is a bounded, read-only phase. Only a validated artifact reaches
+# the workspace writer or the pull request body.
+cat > "$RUN/plan-request.md" <<EOF
+Return only a JSON object (optionally inside one surrounding \`\`\`json fence). Plan the issue below; do not inspect or change a workspace. Required fields: files (nonempty array of exact repository-relative paths from the issue's Allowed files list), approach (string), reuse (string naming existing code/library or saying none), tests (nonempty array of proposed test commands/names). Keep the plan concise.
+
+$(cat "$RUN/issue.md")
+EOF
+log "codex plan start #$ISSUE ($CODEX_MODEL) in $RUN"
+setsid -w bash -c 'echo $$ > "$1"; shift; exec "$@"' agent "$RUN/plan.sid" \
+  timeout "$CODEX_TIMEOUT" codex exec -m "$CODEX_MODEL" -s read-only -C "$RUN/repo" -o "$RUN/plan.md" - < "$RUN/plan-request.md" > "$RUN/plan-codex.log" 2>&1
+plan_rc=$?
+PLAN_SID=$(cat "$RUN/plan.sid" 2>/dev/null)
+case $PLAN_SID in ''|*[!0-9]*) fail "plan session id missing" ;; esac
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  ps -o stat= -s "$PLAN_SID" 2>/dev/null | grep -qv '^Z' || break
+  pkill -KILL -s "$PLAN_SID" 2>/dev/null; sleep 0.2
+done
+ps -o stat= -s "$PLAN_SID" 2>/dev/null | grep -qv '^Z' && fail "plan processes survived"
+[ "$plan_rc" -eq 0 ] || fail "plan codex exited $plan_rc"
+[ -z "$(git status --porcelain)" ] || fail "plan wrote files"
+CURRENT_GIT_CONFIG_MANIFEST=$(git_guard_manifest) || fail "cannot inspect git configuration"
+[ "$CURRENT_GIT_CONFIG_MANIFEST" = "$GIT_CONFIG_MANIFEST" ] || fail "plan changed git configuration"
+PLAN_CHECK=$RUN/plan-check.txt
+python3 -I -B "$ENGINE/sup/engine/tooling_pilot.py" "$RUN/issue.md" "$RUN/plan.md" "$RUN/plan.json" 2>"$PLAN_CHECK" || {
+  PLAN_REASON=$(head -c 500 "$PLAN_CHECK" | tr '\n' ' ')
+  fail "plan refused: $PLAN_REASON"
+}
+# Render using the helper's public function without importing candidate code.
+PLAN_TEXT=$(python3 -I -B - "$ENGINE/sup/engine/tooling_pilot.py" "$RUN/plan.json" <<'PY'
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location('tooling_pilot', sys.argv[1])
+module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+print(module.render(json.load(open(sys.argv[2], encoding='utf-8'))))
+PY
+) || fail "cannot render validated plan"
+printf '%s\n' "$PLAN_TEXT" > "$RUN/plan-summary.txt"
 
 cat > "$RUN/prompt.md" <<EOF
 You are the implementing agent of the tooling pilot for the repository $REPO.

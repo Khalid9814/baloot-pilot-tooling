@@ -46,6 +46,7 @@ esac
         git = bins / 'git'
         git.write_text('''#!/bin/bash
 if [[ "$1" == clone ]]; then
+  echo "git clone $*" >> "$TEST_CALLS"
   dest="${@: -1}"
   mkdir -p "$dest"
   cd "$dest"
@@ -74,8 +75,20 @@ exec "$REAL_PYTHON" "$@"
         codex.write_text('''#!/bin/bash
 echo "codex $*" >> "$TEST_CALLS"
 request=$(cat)
-repo="${7}"
-out="${9}"
+args=("$@")
+repo=""
+skip_check=0
+out=""
+for ((i=0; i<${#args[@]}; i++)); do
+  case "${args[i]}" in
+    -C) repo="${args[i+1]}" ;;
+    -o) out="${args[i+1]}" ;;
+    --skip-git-repo-check) skip_check=1 ;;
+  esac
+done
+if ! "$REAL_GIT" -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1 && [ "$skip_check" -ne 1 ]; then
+  exit 96
+fi
 if [[ "$5" == read-only ]]; then
   if [ "$TEST_PLAN" = __EMPTY__ ]; then :
   elif [ -n "$TEST_PLAN" ]; then printf '%s' "$TEST_PLAN" > "$out"
@@ -83,6 +96,12 @@ if [[ "$5" == read-only ]]; then
     allowed=$(printf '%s\n' "$request" | tr -d '\r' | awk '/^## Allowed files$/{found=1;next} found && /^- `/{sub(/^- `/, "");sub(/`.*/, "");print;exit}')
     printf '{"files":["%s"],"approach":"two phases","reuse":"existing gate and label helpers","tests":["existing tooling pilot tests"]}' "$allowed" > "$out"
   fi
+  case "$TEST_PLAN_ACTION" in
+    write) echo planner > "$repo/planner-output.txt" ;;
+    linger) (sleep 1; echo late > "$repo/planner-late.txt") & ;;
+    config) printf '\n[alias]\n' >> "$repo/.git/config" ;;
+    hook) printf '#!/bin/sh\nexit 0\n' > "$repo/.git/hooks/planner-hook" ;;
+  esac
   exit 0
 fi
 cd "$repo"

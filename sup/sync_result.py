@@ -43,6 +43,17 @@ def _verify_history(value):
         unresolved=[item for item in unresolved if item['attempt'] not in supersedes]
         overflow_resolves=row.get('overflow_resolves',[])
         if not isinstance(overflow_resolves,list):raise ValueError('invalid overflow resolution')
+        omitted=row.get('omitted_failures')
+        if omitted is not None:
+            if not isinstance(omitted,list):raise ValueError('invalid omitted failure identities')
+            for identity in omitted:
+                if (not isinstance(identity,dict) or
+                        not {'attempt','pr','requested_revision'}.issubset(identity) or
+                        not isinstance(identity.get('attempt'),str) or
+                        (identity.get('pr') is not None and not isinstance(identity.get('pr'),str)) or
+                        (identity.get('requested_revision') is not None and
+                         not isinstance(identity.get('requested_revision'),str))):
+                    raise ValueError('invalid omitted failure identity')
         resolved=set(overflow_resolves)
         for item in unresolved:
             if item.get('kind')=='overflow' and isinstance(item.get('omitted_failures'),list):
@@ -66,7 +77,14 @@ def receipt_history(state,current=None):
     if path.exists():value=json.loads(path.read_text())
     else:
         value=current.get('history') if isinstance(current,dict) else None
-        if not isinstance(value,dict):return [],[]
+        if not isinstance(value,dict):
+            if isinstance(current,dict) and current.get('status') in ('failed','deferred'):
+                row=dict(attempt=str(current.get('attempt') or 'legacy-historyless'),kind='legacy',
+                         status=current['status'],reason=current.get('reason',''),
+                         pr=str(current['pr']) if current.get('pr') is not None else None,
+                         requested_revision=current.get('requested_revision'))
+                return _verify_history(_seal([row]))
+            return [],[]
     return _verify_history(value)
 
 def embedded_history(result):
@@ -145,8 +163,10 @@ def _append_history(state,row,pr,revision):
     try:rows,unresolved=receipt_history(state,current)
     except (OSError,ValueError,TypeError,KeyError):
         if path.exists() or path.is_symlink():_quarantine_history(path)
-        try:rows,unresolved=embedded_history(current or {})
-        except (ValueError,TypeError,KeyError):rows,unresolved=[],[]
+        try:rows,unresolved=receipt_history(state,current)
+        except (ValueError,TypeError,KeyError):
+            try:rows,unresolved=embedded_history(current or {})
+            except (ValueError,TypeError,KeyError):rows,unresolved=[],[]
     # Exact success resolves same-PR failures; a revision on the failure must
     # match. Periodic success resolves only periodic failures.
     supersedes=[];overflow_resolves=[]
@@ -162,6 +182,10 @@ def _append_history(state,row,pr,revision):
                                (identity.get('requested_revision') is None or identity.get('requested_revision')==revision))
                         periodic=pr is None and identity.get('pr') is None
                         if exact or periodic:overflow_resolves.append(identity.get('attempt'))
+                continue
+            if failed.get('kind')=='legacy' and failed.get('pr') is None:
+                if _full_coverage_success(dict(row,pr=str(pr) if pr is not None else None)):
+                    supersedes.append(failed['attempt'])
                 continue
             failed_revision=failed.get('requested_revision')
             same=((pr is None and failed.get('pr') is None) or

@@ -165,6 +165,17 @@ class WatchdogHistory(unittest.TestCase):
         alerts=self.fixture.run_watchdog()['alerts']
         self.assertEqual(alerts['sync-mismatch'][0],'CRIT')
 
+    def test_historyless_legacy_failure_stays_critical_after_unrelated_success(self):
+        for status in ('failed','deferred'):
+            with self.subTest(status=status):
+                legacy=dict(status=status,attempt=f'legacy-{status}',reason='old failure',pr='7',
+                            requested_revision='a'*64)
+                (self.state/'sync-result.json').write_text(json.dumps(legacy))
+                success=dict(version=1,attempt=f'success-{status}',status='ok',reason='')
+                sr._append_history(self.state,success,8,'b'*64)
+                (self.state/'sync-result.json').write_text(json.dumps(success))
+                self.assertEqual(self.fixture.run_watchdog()['alerts']['sync-mismatch'][0],'CRIT')
+
     def test_central_stale_history_cannot_mask_pushed_failure(self):
         failed=dict(version=1,attempt='failed-1',status='failed',reason='phase failed')
         sr._append_history(self.state,failed,7,None)

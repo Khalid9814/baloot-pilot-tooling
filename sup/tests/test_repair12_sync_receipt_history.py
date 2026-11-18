@@ -21,6 +21,55 @@ def chained(rows):
 
 
 class SyncReceiptHistory(unittest.TestCase):
+    def test_historyless_legacy_failures_survive_unrelated_pr_and_clear_on_matching_recovery(self):
+        from sup.tests.test_audit8_b3_watchdog import Watchdog
+        for status in ('failed','deferred'):
+            with self.subTest(status=status):
+                f=Watchdog();f.setUp()
+                try:
+                    legacy=dict(status=status,attempt=f'legacy-{status}',reason='legacy failure',
+                                pr='7',requested_revision='a'*64)
+                    receipt=f.state/'sync-result.json'
+                    receipt.write_text(json.dumps(legacy))
+                    unrelated=dict(version=1,attempt=f'unrelated-{status}',status='ok',reason='')
+                    sync_result._append_history(f.state,unrelated,8,'b'*64)
+                    receipt.write_text(json.dumps(unrelated))
+                    self.assertEqual(sync_result.embedded_history(unrelated)[1][0]['attempt'],legacy['attempt'])
+                    self.assertEqual(f.run_watchdog()['alerts']['sync-mismatch'][0],'CRIT')
+
+                    recovery=dict(version=1,attempt=f'recovery-{status}',status='ok',reason='')
+                    sync_result._append_history(f.state,recovery,7,'a'*64)
+                    receipt.write_text(json.dumps(recovery))
+                    self.assertEqual(sync_result.receipt_history(f.state)[1],[])
+                    self.assertNotIn('sync-mismatch',f.run_watchdog()['alerts'])
+                finally:
+                    f.doCleanups()
+
+    def test_unscoped_historyless_legacy_failure_requires_full_periodic_coverage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state=Path(tmp)
+            legacy=dict(status='failed',attempt='legacy-periodic',reason='old periodic failure')
+            (state/'sync-result.json').write_text(json.dumps(legacy))
+            unrelated=dict(version=1,attempt='unrelated-pr',status='ok',reason='')
+            sync_result._append_history(state,unrelated,7,'a'*64)
+            self.assertEqual([r['attempt'] for r in sync_result.receipt_history(state)[1]],['legacy-periodic'])
+            light=dict(version=1,attempt='periodic-light',status='ok',reason='')
+            sync_result._append_history(state,light,None,None)
+            self.assertEqual([r['attempt'] for r in sync_result.receipt_history(state)[1]],['legacy-periodic'])
+            full=dict(version=1,attempt='periodic-full',status='ok',reason='',pr_revisions={},
+                      converged=True,deferred_names=[],unresolved_prs=[],state_revision='b'*64)
+            sync_result._append_history(state,full,None,None)
+            self.assertEqual(sync_result.receipt_history(state)[1],[])
+
+    def test_non_dict_omitted_failure_identity_is_value_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state=Path(tmp)
+            value=chained([dict(attempt='overflow',kind='overflow',status='failed',pr=None,
+                                requested_revision=None,omitted_failures=['not-an-identity'])])
+            (state/sync_result.HISTORY).write_text(json.dumps(value))
+            with self.assertRaisesRegex(ValueError,'omitted failure identity'):
+                sync_result.receipt_history(state)
+
     def test_legacy_overflow_needs_full_periodic_coverage(self):
         with tempfile.TemporaryDirectory() as tmp:
             state=Path(tmp)

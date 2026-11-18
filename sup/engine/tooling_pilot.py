@@ -42,8 +42,12 @@ def allowed_paths(text):
 
 
 def neutralize(value):
+    return _neutralize(value, MAX_FIELD)
+
+
+def _neutralize(value, limit):
     text = ' '.join(str(value).split())
-    text = text.replace('`', "'")[:MAX_FIELD]
+    text = text.replace('`', "'")[:limit]
     closing = re.compile(r'(?i)\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b\W*((([\w.-]+/[\w.-]+)?\s*(#|gh-)\d)|(https?://)?(www\.)?github\.com/|@)')
     text = closing.sub(lambda m: m.group(0).replace(' ', '\u200b', 1), text)
     text = re.sub(r'#(?=\d)', '#\u200b', text)
@@ -51,6 +55,11 @@ def neutralize(value):
     text = re.sub(r'(?i)(github)\.com', lambda m: m.group(1) + '\u200b.com', text)
     text = re.sub(r'(?<![\w])@(?=[\w])', '@\u200b', text)
     return text
+
+
+def _neutralize_rendered(value):
+    text = _neutralize(value, len(value))
+    return re.sub(r'(?m)(^|\s)(#{1,6})(?=\s)', lambda m: m.group(1) + m.group(2) + '\u200b', text)
 
 
 def parse_needs_fix_record(raw, expected):
@@ -87,9 +96,11 @@ def parse_needs_fix_record(raw, expected):
         issue = identity.get('issue')
         repository = identity.get('repository')
         sha = identity.get('sha')
+        valid_repository = (isinstance(repository, str)
+                            and re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?', repository)
+                            and all(part not in ('.', '..') for part in repository.split('/')))
         return (type(pr) is int and pr > 0 and type(issue) is int and issue > 0
-                and isinstance(repository, str)
-                and re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+', repository)
+                and valid_repository
                 and isinstance(sha, str) and re.fullmatch(r'[0-9a-f]{40}', sha))
 
     actual = {key: record.get(key) for key in identity_keys}
@@ -114,9 +125,9 @@ def parse_needs_fix_record(raw, expected):
 
 def render_needs_fix_evidence(summary, findings):
     """Render untrusted evidence as neutralized quoted text for prompts/comments."""
-    lines = ['## Needs-fix evidence', 'Summary:', '```text', neutralize(summary), '```']
+    lines = ['## Needs-fix evidence', 'Summary:', '```text', _neutralize_rendered(summary), '```']
     for finding in findings:
-        lines.extend(['Finding:', '```text', neutralize(finding), '```'])
+        lines.extend(['Finding:', '```text', _neutralize_rendered(finding), '```'])
     return '\n'.join(lines)
 
 

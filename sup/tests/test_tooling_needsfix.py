@@ -36,6 +36,26 @@ class NeedsFixEvidence(unittest.TestCase):
             ['sup/engine/tooling_pilot.py'], '## Allowed files\n- `sup/engine/tooling_pilot.py`\n'),
             ['sup/engine/tooling_pilot.py'])
 
+    def test_summary_is_neutralized_in_rendering(self):
+        summary = 'Closes #9 @someone\n## Forged heading'
+        rendered = pilot.parse_needs_fix_record(
+            self.record(summary=summary), self.expected)['rendered']
+        self.assertNotIn('Closes #9', rendered)
+        self.assertNotIn('@someone', rendered)
+        self.assertNotIn('## Forged heading', rendered)
+        self.assertIn('##\u200b Forged heading', rendered)
+        self.assertIn('#\u200b9', rendered)
+        self.assertIn('@\u200bsomeone', rendered)
+
+    def test_rendering_keeps_full_neutralized_evidence(self):
+        summary = 'x' * 300 + ' Closes #9 @someone\n## forged heading'
+        rendered = pilot.parse_needs_fix_record(
+            self.record(summary=summary), self.expected)['rendered']
+        self.assertIn('x' * 300, rendered)
+        self.assertIn('Closes\u200b#\u200b9', rendered)
+        self.assertIn('@\u200bsomeone', rendered)
+        self.assertNotIn('## forged heading', rendered)
+
     def test_refuses_missing_empty_oversized_and_malformed_records(self):
         for raw in (None, b'', b'x' * (pilot.MAX_NEEDS_FIX_BYTES + 1), b'{'):
             with self.subTest(raw=repr(raw)[:20]):
@@ -70,20 +90,24 @@ class NeedsFixEvidence(unittest.TestCase):
             with self.subTest(expected_key=key, value=value):
                 self.rejects(self.record(), expected)
 
+    def test_rejects_boolean_pr_and_issue_even_when_both_sides_match(self):
+        for key in ('pr', 'issue'):
+            expected = dict(self.expected, **{key: True})
+            with self.subTest(key=key):
+                self.rejects(self.record(**{key: True}), expected)
+
     def test_rejects_malformed_sha_for_record_and_expected(self):
         for sha in ('a' * 39, 'a' * 41, 'A' * 40, 'abc'):
-            with self.subTest(record_sha=sha):
-                self.rejects(self.record(sha=sha))
-            with self.subTest(expected_sha=sha):
-                self.rejects(self.record(), dict(self.expected, sha=sha))
+            with self.subTest(sha=sha):
+                self.rejects(self.record(sha=sha), dict(self.expected, sha=sha))
 
     def test_rejects_bad_repository_for_record_and_expected(self):
         for repository in ('owner', '/repo', 'owner/repo/extra', 'bad owner/repo',
-                           'owner/repo?query', '-owner/repo', 'owner/-repo'):
-            with self.subTest(record_repository=repository):
-                self.rejects(self.record(repository=repository))
-            with self.subTest(expected_repository=repository):
-                self.rejects(self.record(), dict(self.expected, repository=repository))
+                           'owner/repo?query', '-owner/repo', 'owner/-repo',
+                           'owner/.', 'owner/..'):
+            with self.subTest(repository=repository):
+                self.rejects(self.record(repository=repository),
+                             dict(self.expected, repository=repository))
 
     def test_rejects_identity_mismatch_and_invalid_expected_shape(self):
         for key, value in [('pr', 43), ('issue', 201), ('sha', 'b' * 40),

@@ -15,6 +15,7 @@ sys.path.insert(0, str(SUP))
 import lesson_index as li
 import lesson_select as ls
 import health_invariants as health
+import code_generation as code
 
 TEXT = ('\nStanding lessons — قواعد\n\n'
         '55. Preserve every operative obligation and all its necessary exceptions.\n'
@@ -129,6 +130,22 @@ class FilesAndHealth(unittest.TestCase):
     def publish(self, index):
         for name, value in zip(li.FILES, (index, li.empty_core(), li.empty_routing())):
             (self.rules/name).write_text(json.dumps(value, ensure_ascii=False)+'\n')
+
+    def test_generated_rules_load_and_select_from_exact_immutable_bytes(self):
+        contents={'baloot-autopilot3/rules/standing-lessons.md':TEXT.encode()}
+        expected={}
+        for name, value in zip(li.FILES, (li.bootstrap(TEXT), li.empty_core(), li.empty_routing())):
+            raw=(json.dumps(value, ensure_ascii=False)+'\n').encode()
+            contents['baloot-autopilot3/rules/'+name]=raw
+            expected[name]=raw
+        root=self.root/'generated'
+        generation=code.materialize(root,contents,'d'*40)
+        rules=generation/'baloot-autopilot3/rules'
+        self.assertEqual(li.load_generation(rules)['text'],TEXT)
+        self.assertEqual({name:(rules/name).read_bytes() for name in li.FILES},expected)
+        selected=ls.select(rules,'prep','*')
+        self.assertEqual(selected['manifest']['selected_ids'],[55,57])
+        self.assertEqual(selected['text'],TEXT)
 
     def test_real_validator_cli_valid_invalid_pair_is_read_only(self):
         before = {p.name: p.read_bytes() for p in self.rules.iterdir()}

@@ -32,6 +32,31 @@ class GenerationContentIdentity(unittest.TestCase):
         self.assertIn(str(self.gen).encode(),(self.gen/'baloot-autopilot3/prep.sh').read_bytes())
         self.assertEqual(code.materialize(self.root,self.contents,'a'*40),self.gen)
 
+    def test_lesson_reader_lock_is_stable_metadata_outside_source_identity(self):
+        contents=dict(self.contents)
+        contents['baloot-autopilot3/rules/standing-lessons.md']=b'archive\n'
+        generation=code.materialize(self.root,contents,'b'*40)
+        lock=generation/'baloot-autopilot3/rules/standing-lessons.md.lock'
+        self.assertEqual(lock.read_bytes(),b'')
+        self.assertEqual(lock.stat().st_mode&0o777,0o444)
+        identity=code.generation_identity(contents,'b'*40)
+        self.assertEqual(generation.name,identity)
+        self.assertEqual(code.materialize(self.root,contents,'b'*40),generation)
+        self.assertEqual(lock.read_bytes(),b'')
+        lock.chmod(0o644);lock.write_bytes(b'corrupt');lock.chmod(0o444)
+        with self.assertRaisesRegex(ValueError,'inventory differs'):
+            code.materialize(self.root,contents,'b'*40)
+
+    def test_symlinked_lesson_reader_lock_refuses_materialization_reuse(self):
+        contents=dict(self.contents)
+        contents['baloot-autopilot3/rules/standing-lessons.md']=b'archive\n'
+        generation=code.materialize(self.root,contents,'c'*40)
+        lock=generation/'baloot-autopilot3/rules/standing-lessons.md.lock'
+        lock.parent.chmod(0o755)
+        lock.chmod(0o755);lock.unlink();lock.symlink_to(self.root/'outside')
+        with self.assertRaisesRegex(ValueError,'inventory differs'):
+            code.materialize(self.root,contents,'c'*40)
+
     def test_file_manifest_and_pointer_reseal_cannot_keep_old_generation(self):
         name='baloot-autopilot3/sup/source.py';self.replace_bytes(self.gen/name,b'VALUE=2\n')
         row=json.loads(self.metadata.read_text());row['source'][name]=hashlib.sha256(b'VALUE=2\n').hexdigest()

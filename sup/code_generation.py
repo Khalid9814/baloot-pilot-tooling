@@ -67,7 +67,17 @@ def _layout(root,dest,contents,modes,types):
             except UnicodeError:pass
         rows[name]=dict(type='file',mode=modes.get(name,0o755 if name.endswith('.sh') or name.endswith('/git') else 0o644)&~0o222,
                         sha256=hashlib.sha256(raw).hexdigest());data[name]=raw
-    links={ 'baloot-autopilot3/'+n:str(root/'baloot-autopilot3'/n) for n in (*RUNTIME_DIRS,*RUNTIME_FILES)}
+    # Generated lesson readers need the stable inode used by archive_snapshot.
+    # This operational file is deliberately absent from the source identity.
+    if 'baloot-autopilot3/rules/standing-lessons.md' in contents:
+        lock='baloot-autopilot3/rules/standing-lessons.md.lock'
+        if lock in rows:raise ValueError('lesson reader lock is generation metadata, not source')
+        rows[lock]=dict(type='file',mode=0o444,sha256=hashlib.sha256(b'').hexdigest())
+        data[lock]=b''
+    generation_lesson_lock=('baloot-autopilot3/rules/standing-lessons.md' in contents)
+    links={ 'baloot-autopilot3/'+n:str(root/'baloot-autopilot3'/n)
+            for n in (*RUNTIME_DIRS,*RUNTIME_FILES)
+            if not (generation_lesson_lock and n=='rules/standing-lessons.md.lock')}
     links.update({'baloot-autopilot3/autoreview/'+n:str(root/'baloot-autopilot3/autoreview'/n)
                   for n in ('done','logs','fullcheck','attempts','failed','autoreview.log')})
     links.update({'baloot-autopilot3/autoreview/cloud/'+n:str(root/'baloot-autopilot3/autoreview/cloud'/n)

@@ -176,5 +176,21 @@ class WatchdogHistory(unittest.TestCase):
         stale.write_text(json.dumps(dict(version=1,rows=[])))
         self.assertEqual(self.fixture.run_watchdog()['alerts']['sync-mismatch'][0],'CRIT')
 
+    def test_overflow_survives_corrupt_history_and_periodic_success(self):
+        latest=None
+        for i in range(60):
+            latest=dict(version=1,attempt=f'pr-failure-{i}',status='failed',reason='phase failed')
+            sr._append_history(self.state,latest,i+1,None)
+        (self.state/'sync-result.json').write_text(json.dumps(latest))
+        (self.state/sr.HISTORY).write_text('{corrupt')
+        success=dict(version=1,attempt='periodic-success',status='ok',reason='')
+        sr._append_history(self.state,success,None,None)
+        _,open_rows=sr.embedded_history(success)
+        overflow=[row for row in open_rows if row.get('kind')=='overflow']
+        self.assertEqual(len(overflow),1)
+        self.assertIsNone(overflow[0]['pr'])
+        (self.state/'sync-result.json').write_text(json.dumps(success))
+        self.assertEqual(self.fixture.run_watchdog()['alerts']['sync-mismatch'][0],'CRIT')
+
 
 if __name__=='__main__':unittest.main()

@@ -76,14 +76,14 @@ def _embedded_history(history,unresolved):
     if omitted:
         identities='\n'.join(str(row.get('attempt','')) for row in unresolved[:-len(selected)])
         digest=hashlib.sha256(identities.encode()).hexdigest()[:16]
-        selected.insert(0,dict(attempt='unresolved-overflow-'+digest,status='failed',
+        selected.insert(0,dict(attempt='unresolved-overflow-'+digest,kind='overflow',status='failed',
                                reason=f'{omitted} unresolved sync failures are represented by this bounded summary; inspect worker history',
                                pr=None,requested_revision=None,supersedes=[]))
     if latest.get('attempt') not in {row.get('attempt') for row in selected}:selected.append(latest)
     minimal=[]
     for row in selected:
         minimal.append({k:(str(v)[:256] if k=='reason' else v) for k,v in row.items()
-                        if k in ('attempt','status','reason','pr','requested_revision','supersedes')})
+                        if k in ('attempt','kind','status','reason','pr','requested_revision','supersedes')})
     return _seal(minimal)
 
 def _quarantine_history(path):
@@ -118,7 +118,9 @@ def _append_history(state,row,pr,revision):
     if row['status'] in ('ok','expected-quarantine'):
         for failed in unresolved:
             failed_revision=failed.get('requested_revision')
-            same=(pr is None and failed.get('pr') is None) or (pr is not None and failed.get('pr')==str(pr) and (failed_revision is None or failed_revision==revision))
+            same=(failed.get('kind')!='overflow' and
+                  ((pr is None and failed.get('pr') is None) or
+                   (pr is not None and failed.get('pr')==str(pr) and (failed_revision is None or failed_revision==revision))))
             if same:supersedes.append(failed['attempt'])
     entry=dict(row,pr=str(pr) if pr is not None else None,requested_revision=revision,
                previous=rows[-1]['chain_sha256'] if rows else '',supersedes=supersedes)

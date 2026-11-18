@@ -8,6 +8,8 @@ MAX_PLAN_BYTES = 65536
 MAX_ITEMS = 50
 MAX_FIELD = 240
 MAX_RENDERED = 4000
+MAX_NEEDS_FIX_BYTES = 65536
+MAX_NEEDS_FIX_TEXT_BYTES = 4000
 
 
 def allowed_paths(text):
@@ -40,8 +42,12 @@ def allowed_paths(text):
 
 
 def neutralize(value):
+    return _neutralize(value, MAX_FIELD)
+
+
+def _neutralize(value, limit):
     text = ' '.join(str(value).split())
-    text = text.replace('`', "'")[:MAX_FIELD]
+    text = text.replace('`', "'")[:limit]
     closing = re.compile(r'(?i)\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b\W*((([\w.-]+/[\w.-]+)?\s*(#|gh-)\d)|(https?://)?(www\.)?github\.com/|@)')
     text = closing.sub(lambda m: m.group(0).replace(' ', '\u200b', 1), text)
     text = re.sub(r'#(?=\d)', '#\u200b', text)
@@ -49,6 +55,91 @@ def neutralize(value):
     text = re.sub(r'(?i)(github)\.com', lambda m: m.group(1) + '\u200b.com', text)
     text = re.sub(r'(?<![\w])@(?=[\w])', '@\u200b', text)
     return text
+
+
+def _neutralize_rendered(value):
+    text = _neutralize(value, len(value))
+    return re.sub(r'(?m)(^|\s)(#{1,6})(?=\s)', lambda m: m.group(1) + m.group(2) + '\u200b', text)
+
+
+def parse_needs_fix_record(raw, expected):
+    """Validate bounded needs-fix evidence against its immutable identity."""
+    if not isinstance(raw, bytes) or not raw or len(raw) > MAX_NEEDS_FIX_BYTES:
+        raise ValueError('needs-fix record missing or exceeds size limit')
+
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError('duplicate needs-fix record key')
+            result[key] = value
+        return result
+
+    try:
+        record = json.loads(raw.decode('utf-8'), object_pairs_hook=unique_object)
+    except (UnicodeError, json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError('malformed needs-fix record') from exc
+    if not isinstance(record, dict):
+        raise ValueError('needs-fix record must be an object')
+    if type(record.get('schema')) is not int or record['schema'] != 1:
+        raise ValueError('unknown needs-fix schema')
+    if not isinstance(expected, dict):
+        raise ValueError('expected identity must be an object')
+    identity_keys = ('pr', 'sha', 'issue', 'repository')
+    if set(record) != {'schema', 'summary', 'findings', *identity_keys}:
+        raise ValueError('unknown needs-fix record key')
+    if set(expected) != set(identity_keys):
+        raise ValueError('invalid expected identity')
+
+    def valid_identity(identity):
+        pr = identity.get('pr')
+        issue = identity.get('issue')
+        repository = identity.get('repository')
+        sha = identity.get('sha')
+        valid_repository = (isinstance(repository, str)
+                            and re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?', repository)
+                            and all(part not in ('.', '..') for part in repository.split('/')))
+        return (type(pr) is int and pr > 0 and type(issue) is int and issue > 0
+                and valid_repository
+                and isinstance(sha, str) and re.fullmatch(r'[0-9a-f]{40}', sha))
+
+    actual = {key: record.get(key) for key in identity_keys}
+    if not valid_identity(expected):
+        raise ValueError('invalid expected identity')
+    if not valid_identity(actual):
+        raise ValueError('invalid needs-fix identity')
+    for key in identity_keys:
+        if actual[key] != expected[key]:
+            raise ValueError('needs-fix identity mismatch: ' + key)
+    summary = record.get('summary')
+    findings = record.get('findings')
+    if (not isinstance(summary, str) or len(summary.encode('utf-8')) > MAX_NEEDS_FIX_TEXT_BYTES
+            or not isinstance(findings, list) or len(findings) > MAX_ITEMS
+            or any(not isinstance(item, str) or len(item.encode('utf-8')) > MAX_NEEDS_FIX_TEXT_BYTES
+                   for item in findings)):
+        raise ValueError('invalid needs-fix evidence')
+    result = {'schema': 1, **actual, 'summary': summary, 'findings': findings}
+    result['rendered'] = render_needs_fix_evidence(summary, findings)
+    return result
+
+
+def render_needs_fix_evidence(summary, findings):
+    """Render untrusted evidence as neutralized quoted text for prompts/comments."""
+    lines = ['## Needs-fix evidence', 'Summary:', '```text', _neutralize_rendered(summary), '```']
+    for finding in findings:
+        lines.extend(['Finding:', '```text', _neutralize_rendered(finding), '```'])
+    return '\n'.join(lines)
+
+
+def validate_needs_fix_scope(paths, issue_body):
+    """Refuse changed paths outside the original issue's allowed-files list."""
+    allowed = allowed_paths(issue_body)
+    if not isinstance(paths, list) or not paths:
+        raise ValueError('changed paths must be a nonempty list')
+    for path in paths:
+        if not isinstance(path, str) or path not in allowed:
+            raise ValueError('changed path outside allowed files: ' + neutralize(path))
+    return paths
 
 
 def normalize(value, allowed):

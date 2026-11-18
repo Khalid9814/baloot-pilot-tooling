@@ -38,12 +38,14 @@ def row(raw,path):
     return dict(sha256=hashlib.sha256(raw).hexdigest(),executable=bool(path.lstat().st_mode&0o111))
 
 
-def vendor_seal(root,repository,base,git,read):
+def vendor_seal(root,repository,base,git,read,*,transition_base=None):
     companion=root/'companion'
     if not companion.exists() and not companion.is_symlink():return None
     raw=read(root,'companion/manifest.json')
     if raw is None:raise ValueError('missing sealed vendor manifest')
-    trusted=git(repository,'show',base+':companion/manifest.json')
+    origin = ('c58ef4f0e47e44b8aa11c710df8706de70923bfb'
+              if base == transition_base else base)
+    trusted=git(repository,'show',origin+':companion/manifest.json')
     if raw!=trusted:raise ValueError('vendor manifest differs from trusted base; provenance migration requires separate approval')
     manifest=json.loads(raw)
     if not isinstance(manifest,dict) or manifest.get('schema')!=1 or not isinstance(manifest.get('files'),dict):

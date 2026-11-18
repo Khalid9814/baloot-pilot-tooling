@@ -1,0 +1,101 @@
+"""The live-generation size transition is bound to one custody checked base."""
+import hashlib
+import json
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+import os
+import subprocess
+
+from sup.checks.size_guard import (ANCHOR, BOOTSTRAP_BASE, LANDING_TRANSITION_BASE,
+                                   TEXT_MIGRATION_ANCHOR, base_inventory)
+from sup.checks.size_inventory import vendor_seal
+from sup.checks.text_size_policy import validate_text_debt
+from sup.checks.size_guard import check
+
+
+class LandingSizeMigration(unittest.TestCase):
+    def test_check_fails_if_vendor_seal_is_skipped(self):
+        root = Path(__file__).resolve().parents[2]
+        with patch('sup.checks.size_guard.vendor_seal', return_value=None):
+            errors, _ = check(root, LANDING_TRANSITION_BASE, migration=True, git_root=root)
+        self.assertTrue(any('unsealed vendor member' in error for error in errors), errors)
+
+    def test_trusted_qualification_overwrites_inherited_migration_flag(self):
+        from sup.tests.test_landing import Landing, report, land
+        fixture = Landing(); fixture.setUp()
+        try:
+            stage, source = fixture.stage, fixture.tree
+            for base, expected, inherited in (
+                (LANDING_TRANSITION_BASE, '1', '0'),
+                ('66390d18fde2a3c240650fb88bcce24c6c31b0b0', '0', '1'),
+            ):
+                evidence = fixture.root/('evidence-'+expected)
+                observed = []
+                report_path = evidence/'private/e2e-report.json'
+                def execute(command, **kwargs):
+                    observed.append(kwargs['env']['PILOT_SIZE_BOOTSTRAP_MIGRATION'])
+                    if 'e2e/run.sh' in str(command):
+                        report_path.parent.mkdir(parents=True, exist_ok=True)
+                        report_path.write_text(json.dumps(report(stage)))
+                    return subprocess.CompletedProcess(command, 0)
+                with patch.dict(os.environ, {'PILOT_SIZE_BOOTSTRAP_MIGRATION': inherited}), \
+                     patch.object(land, 'check_companions'), \
+                     patch.object(land.subprocess, 'run', side_effect=execute):
+                    land.qualify(stage, evidence, {}, source_root=source, trusted_base=base)
+                self.assertEqual(observed, [expected, expected])
+        finally:
+            fixture.cleanup()
+
+    def test_only_exact_transition_base_may_migrate(self):
+        root = Path(__file__).resolve().parents[2]
+        inventory = base_inventory(root, TEXT_MIGRATION_ANCHOR)
+        raw = (root/'sup/checks/other-text-debt.json').read_bytes()
+        rows = json.loads(raw)['exceptions']
+        prior = {name: value for name, value in inventory.items()}
+        candidate = dict(version=2, byte_limit=262144, exceptions=rows)
+        self.assertEqual(len(validate_text_debt(candidate, prior, None,
+                                                migration_inventory=inventory)), len(rows))
+        for index, field in enumerate(('path', 'base_blob', 'count', 'bytes', 'sha256')):
+            changed = [dict(row) for row in rows]
+            row = changed[index % len(changed)]
+            row[field] = 'wrong' if isinstance(row[field], str) else row[field] + 1
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                validate_text_debt(dict(candidate, exceptions=changed), prior, None,
+                                   migration_inventory=inventory)
+        self.assertEqual((ANCHOR, BOOTSTRAP_BASE),
+                         ('0c06debbdf31e8d3bd2101eaeb433303917978d8',
+                          '45b782d09210287ecf4bf3f89557f3ad2ece682e'))
+        self.assertNotIn('66390d18fde2a3c240650fb88bcce24c6c31b0b0',
+                         (ANCHOR, BOOTSTRAP_BASE, LANDING_TRANSITION_BASE))
+
+    def test_vendor_manifest_origin_is_exact_and_members_remain_sealed(self):
+        origin = 'c58ef4f0e47e44b8aa11c710df8706de70923bfb'
+        payload = b'vendor\n'
+        expected = dict(sha256=hashlib.sha256(payload).hexdigest(), executable=True)
+        manifest = json.dumps(dict(schema=1, files={'vendor.sh': expected}),
+                              separators=(',', ':')).encode()
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as temp:
+            root = Path(temp); (root/'companion').mkdir()
+            (root/'companion/manifest.json').write_bytes(manifest)
+            member=root/'companion/vendor.sh'; member.write_bytes(payload); member.chmod(0o755)
+            def git(_repo, *args):
+                if args[0] == 'show' and args[1] == origin+':companion/manifest.json': return manifest
+                raise ValueError('unexpected manifest provenance')
+            self.assertEqual(vendor_seal(root, root, LANDING_TRANSITION_BASE, git,
+                                         lambda _root, name: (root/name).read_bytes(),
+                                         transition_base=LANDING_TRANSITION_BASE), {'vendor.sh': expected})
+            with self.assertRaises(ValueError):
+                vendor_seal(root, root, '66390d18fde2a3c240650fb88bcce24c6c31b0b0', git,
+                            lambda _root, name: (root/name).read_bytes(),
+                            transition_base=LANDING_TRANSITION_BASE)
+            member.write_bytes(b'changed\n')
+            with self.assertRaisesRegex(ValueError, 'sealed vendor member'):
+                vendor_seal(root, root, LANDING_TRANSITION_BASE, git,
+                            lambda _root, name: (root/name).read_bytes(),
+                            transition_base=LANDING_TRANSITION_BASE)
+
+
+if __name__ == '__main__':
+    unittest.main()

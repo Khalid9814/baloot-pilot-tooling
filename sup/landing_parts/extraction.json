@@ -167,8 +167,8 @@
       "context_fix_body_sha256": "6ff2defabc4f2c135eb2108f6652f2ba615107f3cbd044229bf5c74b2bae784d",
       "context_fix_signature": "arguments(posonlyargs=[], args=[arg(arg='root'), arg(arg='evidence'), arg(arg='policy'), arg(arg='active')], kwonlyargs=[arg(arg='source_root'), arg(arg='trusted_base')], kw_defaults=[None, None], defaults=[Constant(value=None)])",
       "change": "Require explicit supervisor source_root/trusted_base; override inherited qualification anchors and retain context evidence.",
-      "behavior_body_sha256": "a87b87b41ec0875956895d3c21cc590f986b06e570da2516a6bcc235a33e006b",
-      "behavior_reason": "Derive production isolation inputs from the invoking account or authenticated wrapper context when constructing the child environment."
+      "behavior_body_sha256": "e0093be48e3d39229c907d68dce743147554e426ba7568d1a5c54f2364cf65ab",
+      "behavior_reason": "Derive production isolation inputs from the invoking account or authenticated wrapper context when constructing the child environment. Overwrite the inherited size migration flag from the validated trusted base, enabling it only for the exact approved landing transition."
     },
     {
       "name": "validate_report",

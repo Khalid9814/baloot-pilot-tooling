@@ -489,12 +489,14 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
 def main():
     op,state,*rest=sys.argv[1:];state=Path(state)
     if op=='snapshot':
+        state=state_root(state)
         with (state/'.claimlock.mutex').open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
             from pr_lifecycle import recover_install_set
             recover_install_set(state)
             print(json.dumps(snapshot(state,rest[0] if rest else None)))
     elif op=='baseline':
+        state=state_root(state)
         with (state/'.claimlock.mutex').open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
             from pr_lifecycle import recover_install_set
@@ -502,6 +504,7 @@ def main():
             Path(rest[0]).write_text(json.dumps(snapshot(state,rest[1] if len(rest)>1 else None)))
     elif op=='install':print(json.dumps(install(state,json.load(sys.stdin),json.loads(Path(rest[0]).read_text()))))
     elif op=='exchange':
+        state=state_root(state)
         remote=json.load(sys.stdin)
         with (state/'.claimlock.mutex').open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)

@@ -109,6 +109,46 @@ class InstallRecovery(unittest.TestCase):
         self.assert_new()
         self.assertFalse((self.state / '.state-install.json').exists())
 
+    def test_lifecycle_check_recovers_committed_set_before_later_writes(self):
+        self.leave_journal('committed')
+        self.assertTrue((self.state / '.state-install.json').exists())
+
+        # The ordinary claim/lifecycle boundary must finish the committed
+        # generation before it can read lifecycle state or permit a claim.
+        pr_lifecycle.transact(self.state, 17, 'check')
+        self.assert_new()
+        self.assertFalse((self.state / '.state-install.json').exists())
+
+        # A write made after recovery must remain authoritative on later calls;
+        # no stale committed journal may replay over it.
+        later = b'later lifecycle-adjacent write'
+        (self.state / self.names[0]).write_bytes(later)
+        pr_lifecycle.transact(self.state, 17, 'stop')
+        self.assertEqual((self.state / self.names[0]).read_bytes(), later)
+
+    def test_lifecycle_mutation_fails_closed_when_recovery_fails(self):
+        with patch.object(pr_lifecycle, 'recover_install_set', side_effect=ValueError('pending recovery')):
+            with self.assertRaisesRegex(ValueError, 'pending recovery'):
+                pr_lifecycle.transact(self.state, 17, 'stop')
+        self.assertFalse((self.state / 'pr-lifecycle-17.json').exists())
+
+    def test_cli_validates_root_before_recovery(self):
+        alias = Path(self.temp.name) / 'state-alias'
+        alias.symlink_to(self.state, target_is_directory=True)
+        missing = Path(self.temp.name) / 'not-bound'
+        for op in ('snapshot', 'baseline', 'exchange'):
+            for root in (alias, missing):
+                with self.subTest(op=op, root=root.name):
+                    args = [op, str(root)]
+                    if op == 'baseline': args.append(str(Path(self.temp.name) / 'baseline.json'))
+                    if op == 'exchange': args.append('khalidWorks')
+                    with patch.object(sys, 'argv', ['state_generation.py', *args]), \
+                         patch.object(sys, 'stdin', io.StringIO('{}')), \
+                         patch.object(pr_lifecycle, 'recover_install_set') as recover:
+                        with self.assertRaises((ValueError, OSError)):
+                            state_generation.main()
+                    recover.assert_not_called()
+
     def test_lock_free_snapshot_does_not_sweep_live_install_stages(self):
         for pause_after_prepared in (False, True):
             with self.subTest(pause_after_prepared=pause_after_prepared):

@@ -244,7 +244,12 @@ def continuation_target(row,grant):
     if row.get('checkpoint'):target['grant_checkpoint']=row['checkpoint']
     return target
 def apply_locked(state,pr,op,**args):
-    state=Path(state);row=load(state,pr);was_stopped=row['stopped']
+    state=Path(state)
+    # This function is the shared boundary for every lifecycle and claim
+    # mutation. Its caller already owns .claimlock.mutex; recovery deliberately
+    # takes no lock of its own. Refuse the operation if recovery cannot finish.
+    recover_install_set(state)
+    row=load(state,pr);was_stopped=row['stopped']
     intent=state/f'.owner-consume-{pr}.json'
     durable=intent.exists()
     if intent.exists() or intent.is_symlink():

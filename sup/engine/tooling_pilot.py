@@ -99,6 +99,7 @@ def read_plan(path):
     if len(raw) > MAX_PLAN_BYTES:
         raise ValueError('plan output exceeds 65536 bytes')
     text = raw.decode('utf-8')
+    text = text.strip()
     if text.startswith('```json') and text.endswith('```'):
         text = text[len('```json'): -3].strip()
     try:

@@ -69,6 +69,31 @@ class PlanValidation(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '65536'):
                 pilot.read_plan(path)
 
+    def test_fenced_json_accepts_trailing_newline_and_surrounding_blank_lines(self):
+        import tempfile
+        value = json.dumps(self.raw())
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'plan'
+            for text in ('```json\n' + value + '\n```\n',
+                         '\n\n```json\n' + value + '\n```\n\n'):
+                with self.subTest(text=text[:20]):
+                    path.write_text(text)
+                    self.assertEqual(pilot.read_plan(path)['files'], ['a.txt'])
+
+    def test_fenced_json_refuses_multiple_fences_and_text_outside(self):
+        import tempfile
+        value = json.dumps(self.raw())
+        invalid = ('```json\n' + value + '\n```\n```json\n' + value + '\n```',
+                   'before\n```json\n' + value + '\n```',
+                   '```json\n' + value + '\n```\nafter')
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'plan'
+            for text in invalid:
+                with self.subTest(text=text[:20]):
+                    path.write_text(text)
+                    with self.assertRaisesRegex(ValueError, 'malformed plan JSON'):
+                        pilot.read_plan(path)
+
     def test_deep_json_has_clean_recursion_refusal(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:

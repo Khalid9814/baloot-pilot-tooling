@@ -123,6 +123,35 @@ class GateStatus(unittest.TestCase):
         self.assertNotIn(SECRET_TOKEN, err.getvalue())
         self.assertNotIn('do not print this message', err.getvalue())
 
+    def test_broken_stderr_does_not_replace_publish_result_or_status_error(self):
+        class BrokenStderr:
+            def write(self, _value):
+                raise OSError('closed stderr')
+
+            def flush(self):
+                pass
+
+        def revoke_fails(req, timeout):
+            if req.full_url.endswith('/installation/token'):
+                raise OSError('revocation unavailable')
+            return self.urlopen(req, timeout)
+
+        with patch.object(gate_status._OPENER, 'open', side_effect=revoke_fails), patch('sys.stderr', BrokenStderr()):
+            row = gate_status.publish(SHA, 'success', 'ok', config_dir=self.conf)
+        self.assertEqual(row, {'state': 'success', 'context': 'pilot-gate'})
+
+        status_error = RuntimeError('status post failed')
+
+        def status_fails(req, timeout):
+            if '/statuses/' in req.full_url:
+                raise status_error
+            return revoke_fails(req, timeout)
+
+        with patch.object(gate_status._OPENER, 'open', side_effect=status_fails), patch('sys.stderr', BrokenStderr()):
+            with self.assertRaises(RuntimeError) as caught:
+                gate_status.publish(SHA, 'success', 'ok', config_dir=self.conf)
+        self.assertIs(caught.exception, status_error)
+
 
     def test_symlinked_key_file_and_widened_token_and_redirect_are_refused(self):
         real = self.conf / 'real.pem'; (self.conf / 'key.pem').rename(real)

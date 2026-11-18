@@ -29,16 +29,16 @@ class CallbackRefusalReasons(unittest.TestCase):
                     data['questions'][request['id']]['status'] = 'recorded'
                     self.bridge.save(data)
                 elif reason == 'callback-id':
-                    with patch.object(self.bridge, 'button_reply',
-                                      side_effect=self._test_api.tg.Refused('callback-id')):
-                        self.bridge.receive_updates([update])
+                    callback['id'] = ''
+                    self.bridge.receive_updates([update])
                     rows = [self._test_api.json.loads(line) for line in
                             (self.state/'owner-telegram.audit.jsonl').read_text().splitlines()]
                     refusal = next(row for row in rows if row.get('event') == 'refused' and
                                    row.get('update_id') == uid)
                     self.assertEqual(refusal['reason'], 'callback-validation')
                     self.assertEqual(refusal['validation_reason'], reason)
-                    self.assertIn(callback['id'], self.bridge.load()['callback_acks'])
+                    self.assertEqual(self.bridge.load()['offset'], uid + 1)
+                    self.assertNotIn(callback['id'], self.bridge.load()['callback_acks'])
                     continue
                 elif reason == 'callback-replay':
                     data = self.bridge.load()
@@ -73,3 +73,4 @@ class CallbackRefusalReasons(unittest.TestCase):
         self.assertEqual([method for method, _ in self.transport.calls if method == 'answerCallbackQuery'],
                          ['answerCallbackQuery'])
         self.assertNotIn('pending', self.bridge.load()['questions'][request['id']])
+        self.assertNotIn('private arbitrary text', (self.state/'owner-telegram.audit.jsonl').read_text())

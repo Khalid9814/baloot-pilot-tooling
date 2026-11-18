@@ -22,7 +22,8 @@ else:
 TEXT_MIGRATION_ANCHOR = 'be9b43f0422a91312f352fe3c6d7ec36f4bd74c7'
 ANCHOR = '0c06debbdf31e8d3bd2101eaeb433303917978d8'
 BOOTSTRAP_BASE = '45b782d09210287ecf4bf3f89557f3ad2ece682e'
-MIGRATION_BASES = (ANCHOR, BOOTSTRAP_BASE)
+LANDING_TRANSITION_BASE = '42563356326b50907dee6d05d4112430666d5923'
+MIGRATION_BASES = (LANDING_TRANSITION_BASE,)
 DEBT = 'sup/checks/size-debt.json'
 
 
@@ -113,14 +114,28 @@ def check(root, base, migration=False, git_root=None, *, tools_root=None):
     old_text=git(repository,'show',base+':'+TEXT_DEBT) if TEXT_DEBT in prior else None
     initial=text_policy['exceptions'] and (old_text is None or isinstance(json.loads(old_text),list))
     migration_inventory=base_inventory(repository,TEXT_MIGRATION_ANCHOR) if initial else None
-    text_exceptions=validate_text_debt(text_policy,prior,old_text,migration_inventory=migration_inventory)
+    if migration and base == LANDING_TRANSITION_BASE:
+        migration_inventory=base_inventory(repository,TEXT_MIGRATION_ANCHOR)
+    text_validation_prior=dict(prior)
+    if migration and base == LANDING_TRANSITION_BASE:
+        text_validation_prior.update(migration_inventory)
+    text_exceptions=validate_text_debt(text_policy,text_validation_prior,old_text,migration_inventory=migration_inventory)
+    text_prior=dict(prior)
+    if migration and base == LANDING_TRANSITION_BASE:
+        for row in text_policy['exceptions']:
+            historical=migration_inventory.get(row['path'])
+            if historical is None:
+                raise ValueError('text debt not frozen against trusted base: '+row['path'])
+            text_prior[row['path']]=historical
     errors, report = [], []
     tracked=[n.decode('utf-8','surrogateescape') for n in git(repository,'ls-files','-z').split(b'\0') if n]
     try:names=shipped_names(root,tracked)
     except (OSError,ValueError) as error:
         return ['candidate inventory: '+str(error)],report
     sealed=None;vendor_failed=False
-    try:sealed=vendor_seal(root,repository,base,git,candidate_bytes)
+    try:sealed=vendor_seal(root,repository,base,git,candidate_bytes,
+                           manifest_origin='c58ef4f0e47e44b8aa11c710df8706de70923bfb'
+                           if migration and base == LANDING_TRANSITION_BASE else None)
     except (OSError,ValueError,subprocess.CalledProcessError) as error:
         errors.append('companion: '+str(error));vendor_failed=True
     for name in names:
@@ -137,7 +152,7 @@ def check(root, base, migration=False, git_root=None, *, tools_root=None):
                     errors.append(name+(': binary source' if enforced else ': NUL byte in declared text'))
                 else:raw.decode('utf-8')
             n=count(raw)
-            errors.extend(text_bounds(name,raw,prior,text_exceptions,count))
+            errors.extend(text_bounds(name,raw,text_prior,text_exceptions,count))
             if not enforced:
                 if (text_member(name,raw) and n>600) or len(raw)>BYTE_LIMIT:
                     report.append(dict(path=name,count=n,bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest()))

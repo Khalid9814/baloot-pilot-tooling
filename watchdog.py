@@ -174,7 +174,7 @@ try:
                 alerts['sync-observation']=('WARN','latest sync receipt is stale or does not match current generation')
         except (OSError,ValueError,KeyError,TypeError):
             alerts['sync-observation']=('WARN','durable sync receipt history absent, malformed, or unreadable; no verified recovery')
-            if result.get('status')=='failed':
+            if result.get('status') in ('failed','deferred'):
                 alerts['sync-mismatch']=('CRIT','sync attempt '+str(result.get('attempt','unknown'))+': '+str(result.get('reason','sync failed')))
 
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.

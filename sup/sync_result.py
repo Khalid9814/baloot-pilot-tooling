@@ -92,11 +92,21 @@ def _quarantine_history(path):
     path.replace(target)
     return target
 
+def _read_current(state):
+    path=Path(state)/'sync-result.json'
+    try:
+        value=json.loads(path.read_text()) if path.exists() else None
+        if value is not None and not isinstance(value,dict):raise ValueError('malformed sync result')
+        return value
+    except (OSError,ValueError,TypeError):
+        if path.exists() or path.is_symlink():
+            path.replace(path.with_name(path.name+'.corrupt.'+str(time.time_ns())))
+        return None
+
 def _append_history(state,row,pr,revision):
     from state_generation import checked_member
     path=checked_member(Path(state),Path(state)/HISTORY,'sync history')
-    current_path=Path(state)/'sync-result.json'
-    current=json.loads(current_path.read_text()) if current_path.exists() else None
+    current=_read_current(state)
     try:rows,unresolved=receipt_history(state,current)
     except (OSError,ValueError,TypeError,KeyError):
         if path.exists() or path.is_symlink():_quarantine_history(path)

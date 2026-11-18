@@ -23,7 +23,7 @@
   {
     "entry": "watchdog.py",
     "original_sha256": "24997677cc8013df722b35594917c051b74f65ab46c1bba3d2ed408b50ded9e5",
-    "adapted_sha256": "d0f0270a7ab5a76d870903b2f360a4c01de951afeeb8e3585e313631ff012de8",
-    "reason": "Issue #17 A4-18: replace historical command-output scanning with bounded hash-verified pushed receipt history, explicit unresolved-attempt CRIT reporting, legacy failed-receipt CRIT, and malformed-history WARN."
+    "adapted_sha256": "111409de2d2efd06f1c20e8b0e3510550ea94e46db20ec6f24155dff9abc01df",
+    "reason": "Issue #17 A4-18: replace historical command-output scanning with bounded hash-verified pushed receipt history, explicit unresolved-attempt CRIT reporting, legacy failed/deferred receipt CRIT, and malformed-history WARN."
   }
 ]

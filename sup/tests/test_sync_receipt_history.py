@@ -49,6 +49,31 @@ class History(unittest.TestCase):
         self.assertTrue(list(self.state.glob(sr.HISTORY+'.corrupt.*')))
         self.assertEqual([r['attempt'] for r in sr.receipt_history(self.state)[1]],['failed'])
 
+    def test_corrupt_current_receipt_does_not_block_ok_or_failed_publication_history(self):
+        self.append('prior','ok')
+        receipt=self.state/'sync-result.json';receipt.write_text('{broken')
+        failed=self.append('failed-after-corruption','failed',reason='publish failed')
+        self.assertTrue(list(self.state.glob('sync-result.json.corrupt.*')))
+        self.assertEqual([r['attempt'] for r in sr.receipt_history(self.state)[0]],['prior','failed-after-corruption'])
+        receipt.write_text('not-json')
+        success=self.append('ok-after-corruption','ok')
+        self.assertEqual([r['attempt'] for r in sr.receipt_history(self.state)[0]],['prior','failed-after-corruption','ok-after-corruption'])
+        self.assertEqual(success['history']['rows'][-1]['attempt'],'ok-after-corruption')
+
+    def test_publish_recovers_from_corrupt_receipt_for_ok_and_failed_attempts(self):
+        from unittest.mock import patch
+        self.append('verified-worker-history','ok')
+        record=dict(files={},revision='state-revision',authority={})
+        with patch('state_generation.snapshot',return_value=record), patch.object(sr,'outstanding',return_value=([],{})):
+            for status in ('ok','failed'):
+                receipt=self.state/'sync-result.json';receipt.write_text('{corrupt')
+                result=sr._publish_locked(self.state,status,'generation',reason='failure' if status=='failed' else '')
+                self.assertEqual(result['status'],status)
+                self.assertEqual(json.loads(receipt.read_text())['status'],status)
+                rows,_=sr.receipt_history(self.state)
+                self.assertEqual(rows[-1]['attempt'],result['attempt'])
+        self.assertEqual(len(list(self.state.glob('sync-result.json.corrupt.*'))),2)
+
     def test_corrupt_embedded_chain_raises_instead_of_becoming_empty(self):
         value=sr._seal([dict(attempt='bad',status='failed',reason='x')])
         value['rows'][0]['reason']='tampered'
@@ -132,6 +157,11 @@ class WatchdogHistory(unittest.TestCase):
 
     def test_historyless_legacy_failure_remains_critical(self):
         (self.state/'sync-result.json').write_text(json.dumps(dict(status='failed',attempt='legacy',reason='old worker')))
+        alerts=self.fixture.run_watchdog()['alerts']
+        self.assertEqual(alerts['sync-mismatch'][0],'CRIT')
+
+    def test_historyless_legacy_deferred_remains_critical(self):
+        (self.state/'sync-result.json').write_text(json.dumps(dict(status='deferred',attempt='legacy',reason='authority unresolved')))
         alerts=self.fixture.run_watchdog()['alerts']
         self.assertEqual(alerts['sync-mismatch'][0],'CRIT')
 

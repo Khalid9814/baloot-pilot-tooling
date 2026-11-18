@@ -84,6 +84,43 @@ class Publication(unittest.TestCase):
                 self.assertEqual(len(list(child.queue.glob('*.cmd'))), 1)
                 self.assertFalse(child.pending.exists())
 
+    def test_same_text_retry_still_finishes_existing_journal(self):
+        self.stage(self.index)
+        result=self.invoke()
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(self.source.read_text().count(TEXT),1)
+        self.assertEqual(len(list(self.queue.glob('*.cmd'))),1)
+
+    def test_recovery_only_finishes_pending_and_no_journal_does_not_lock_reader(self):
+        lock=self.rules/'standing-lessons.md.lock'
+        lock.touch()
+        inode=lock.stat().st_ino
+        result=self.invoke('--recover')
+        self.assertEqual(result.returncode,0,result.stderr)
+        with lock.open('rb') as held:
+            fcntl.flock(held,fcntl.LOCK_SH|fcntl.LOCK_NB)
+            result=self.invoke('--recover')
+            self.assertEqual(result.returncode,0,result.stderr)
+        self.stage(self.index)
+        result=self.invoke('--recover')
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(lock.stat().st_ino,inode)
+        self.assertFalse(self.pending.exists())
+        self.assertEqual(self.source.read_text().count(TEXT),1)
+        self.assertEqual(len(list(self.queue.glob('*.cmd'))),1)
+
+    def test_recovery_keeps_malformed_or_symlinked_journal(self):
+        for symlink in (False,True):
+            with self.subTest(symlink=symlink):
+                if symlink:
+                    target=self.root/'target';target.write_text('{}')
+                    self.pending.symlink_to(target)
+                else:self.pending.write_text('{bad')
+                result=self.invoke('--recover')
+                self.assertNotEqual(result.returncode,0)
+                self.assertTrue(self.pending.is_symlink() if symlink else self.pending.exists())
+                self.pending.unlink()
+
     def test_pre_index_v2_journal_upgrade_recovers(self):
         old = li.load_json(self.index)
         record = self.stage(self.index)

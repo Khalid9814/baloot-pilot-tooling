@@ -30,64 +30,161 @@ def save(path,value,*,text=False,durable=False):
         if os.path.exists(tmp):os.unlink(tmp)
 
 def recover_install_set(state):
-    """Finish a committed state install generation or fail closed on an intent."""
+    """Recover one validated state generation; prepared generations roll back."""
     import hashlib
     state=Path(state); journal=state/'.state-install.json'
     if journal.is_symlink():raise ValueError('symlink state install journal')
-    if not journal.exists():return False
+    if not journal.exists():
+        # Orphan stages are safe to discard only under the caller's claim mutex.
+        # All production entry points (install and the snapshot CLI) hold it.
+        for root in state.glob('.state-install-*'):
+            if re.fullmatch(r'\.state-install-[0-9a-f]{32}',root.name) and not root.is_symlink() and root.is_dir():
+                shutil.rmtree(root)
+        if any(state.glob('.state-install-*')):
+            fd=os.open(state,os.O_RDONLY|os.O_DIRECTORY)
+            try:os.fsync(fd)
+            finally:os.close(fd)
+        return False
     try:
         row=json.loads(journal.read_bytes())
-        if not isinstance(row,dict) or row.get('version')!=1 or row.get('phase')!='committed' or not isinstance(row.get('members'),dict):
-            raise ValueError('state installation pending recovery')
+        if (not isinstance(row,dict) or row.get('version')!=1 or row.get('phase') not in ('prepared','committed') or
+            not isinstance(row.get('members'),dict) or not isinstance(row.get('directory'),str) or
+            not re.fullmatch(r'\.state-install-[0-9a-f]{32}',row['directory'])):
+            raise ValueError('invalid state install journal header')
+        members=row['members'];directory=row['directory']
+        binding=hashlib.sha256(json.dumps(dict(directory=directory,members=members),sort_keys=True,separators=(',',':')).encode()).hexdigest()
+        if row.get('binding_sha256')!=binding:raise ValueError('state install journal binding differs')
+        from state_generation import selected
+        def valid_member(name):
+            if not isinstance(name,str) or not name or Path(name).as_posix()!=name:return False
+            if selected(name):return True
+            if name in ('focus-only.txt','no-light-gate-codes'):return True
+            match=re.search(r'([1-9][0-9]*)',name)
+            if not match:return False
+            from state_generation import authoritative
+            return authoritative(name,match[1])
+        for name,member in members.items():
+            if not valid_member(name) or not isinstance(member,dict):raise ValueError('invalid state install member')
+            if member.get('delete') is True:
+                if set(member)!={'delete'}:raise ValueError('invalid state install deletion')
+                continue
+            stage=member.get('stage')
+            if (not isinstance(stage,str) or Path(stage).as_posix()!=stage or
+                Path(stage).parts[0:1]!=(directory,) or len(Path(stage).parts)!=2 or
+                not re.fullmatch(r'[0-9]+',Path(stage).parts[1])):
+                raise ValueError('invalid state install stage')
+            if not re.fullmatch(r'[0-9a-f]{64}',str(member.get('sha256',''))):raise ValueError('invalid state install hash')
+        root=state/directory
+        if root.is_symlink() or (root.exists() and not root.is_dir()):raise ValueError('invalid state install directory')
+        if row['phase']=='prepared':
+            if root.exists():shutil.rmtree(root)
+            fd=os.open(state,os.O_RDONLY|os.O_DIRECTORY)
+            try:os.fsync(fd)
+            finally:os.close(fd)
+            journal.unlink()
+            fd=os.open(state,os.O_RDONLY|os.O_DIRECTORY)
+            try:os.fsync(fd)
+            finally:os.close(fd)
+            return True
         for name,member in sorted(row['members'].items()):
             rel=Path(name)
-            if rel.is_absolute() or '..' in rel.parts or not isinstance(member,dict):raise ValueError('invalid state install journal')
             path=state/rel
             for parent in (path,*path.parents):
                 if parent==state.parent:break
                 if parent.is_symlink():raise ValueError('symlink state install member')
             if member.get('delete') is True:
                 path.unlink(missing_ok=True);continue
-            raw=(state/member['stage']).read_bytes()
+            staged=state/member['stage']
+            if staged.is_symlink() or not staged.is_file():raise ValueError('invalid state install stage file')
+            raw=staged.read_bytes()
             if hashlib.sha256(raw).hexdigest()!=member.get('sha256'):raise ValueError('state install staged hash differs')
             path.parent.mkdir(parents=True,exist_ok=True)
             tmp=path.parent/('.state-recover-'+uuid.uuid4().hex)
             try:
-                with tmp.open('xb') as stream:stream.write(raw);stream.flush();os.fsync(stream.fileno())
+                # The staged inode was fsynced before the committed journal. A
+                # same-filesystem hard link reuses that durable data; syncing
+                # each copied destination file again would add thousands of
+                # serial flushes without strengthening the committed set.
+                os.link(staged,tmp,follow_symlinks=False)
                 os.replace(tmp,path)
             finally:tmp.unlink(missing_ok=True)
         directory=os.open(state,os.O_RDONLY|os.O_DIRECTORY)
         try:os.fsync(directory)
         finally:os.close(directory)
-        shutil.rmtree(state/row['directory'])
+        parents={(state/name).parent for name in row['members']}
+        for parent in sorted(parents):
+            if not parent.exists():continue
+            fd=os.open(parent,os.O_RDONLY|os.O_DIRECTORY)
+            try:os.fsync(fd)
+            finally:os.close(fd)
         journal.unlink()
         directory=os.open(state,os.O_RDONLY|os.O_DIRECTORY)
         try:os.fsync(directory)
         finally:os.close(directory)
+        if root.exists():
+            shutil.rmtree(root)
+            directory=os.open(state,os.O_RDONLY|os.O_DIRECTORY)
+            try:os.fsync(directory)
+            finally:os.close(directory)
         return True
     except (OSError,KeyError,TypeError,ValueError) as exc:
-        raise ValueError('state installation pending recovery') from exc
+        raise ValueError('invalid or incomplete state installation recovery: '+str(exc)) from exc
 
 def install_set(state,members):
     """Durably install a mapping of relative names to bytes or None as one set."""
     import hashlib,shutil
     state=Path(state);recover_install_set(state)
+    # Replaying the same set is idempotent: identical regular files are already
+    # installed, so avoid creating a journal or doing redundant durable writes.
+    pending={}
+    from state_generation import selected,authoritative
+    for name,raw in sorted(members.items()):
+        rel=Path(name)
+        permitted=selected(name) if isinstance(name,str) else False
+        if isinstance(name,str) and not permitted:
+            permitted=name in ('focus-only.txt','no-light-gate-codes')
+            match=re.search(r'([1-9][0-9]*)',name)
+            if match:permitted=permitted or authoritative(name,match[1])
+        if not isinstance(name,str) or not name or rel.is_absolute() or '..' in rel.parts or rel.as_posix()!=name or not permitted:
+            raise ValueError('invalid state install member')
+        path=state/rel
+        safe=not path.is_symlink()
+        parent=path.parent
+        while safe and parent!=state and parent!=parent.parent:
+            if parent.is_symlink():safe=False;break
+            parent=parent.parent
+        if raw is None:
+            if safe and not path.exists():continue
+        elif safe and path.is_file() and path.read_bytes()==raw:
+            continue
+        pending[name]=raw
+    members=pending
+    if not members:return
     directory='.state-install-'+uuid.uuid4().hex; root=state/directory;root.mkdir(mode=0o700)
     rows={}
     try:
         for index,(name,raw) in enumerate(sorted(members.items())):
             rel=Path(name)
-            if rel.is_absolute() or '..' in rel.parts:raise ValueError('invalid state install member')
             if raw is None:rows[name]={'delete':True};continue
             stage=Path(directory)/str(index);path=state/stage
-            with path.open('xb') as stream:stream.write(raw);stream.flush();os.fsync(stream.fileno())
+            with path.open('xb') as stream:stream.write(raw)
             rows[name]={'stage':stage.as_posix(),'sha256':hashlib.sha256(raw).hexdigest()}
+        from concurrent.futures import ThreadPoolExecutor
+        def flush_stage(name):
+            fd=os.open(state/rows[name]['stage'],os.O_RDONLY)
+            try:os.fsync(fd)
+            finally:os.close(fd)
+        with ThreadPoolExecutor(max_workers=8) as pool:list(pool.map(flush_stage,(name for name,row in rows.items() if 'stage' in row)))
+        fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(fd)
+        finally:os.close(fd)
         fd=os.open(state,os.O_RDONLY|os.O_DIRECTORY)
         try:os.fsync(fd)
         finally:os.close(fd)
         journal=state/'.state-install.json'
-        save(journal,dict(version=1,phase='prepared',directory=directory,members=rows),durable=True)
-        save(journal,dict(version=1,phase='committed',directory=directory,members=rows),durable=True)
+        binding=hashlib.sha256(json.dumps(dict(directory=directory,members=rows),sort_keys=True,separators=(',',':')).encode()).hexdigest()
+        save(journal,dict(version=1,phase='prepared',directory=directory,members=rows,binding_sha256=binding),durable=True)
+        save(journal,dict(version=1,phase='committed',directory=directory,members=rows,binding_sha256=binding),durable=True)
         recover_install_set(state)
     except BaseException:
         # Keep journal and staged generation for restart recovery.

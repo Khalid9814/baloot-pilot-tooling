@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import sys
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -208,15 +209,24 @@ class InstallRecovery(unittest.TestCase):
                     if op == 'baseline': self.assertTrue(json.loads(baseline_path.read_text())['files'])
                     state_generation.snapshot(self.state)
 
-    def test_revision_cli_recovers_pending_journal(self):
+    def test_revision_cli_refuses_pending_journal_without_waiting_for_mutex(self):
         self.leave_journal('prepared')
-        output = io.StringIO()
-        with patch.object(sys, 'argv', ['state_generation.py', 'revision', str(self.state), '17']), \
-             contextlib.redirect_stdout(output):
-            state_generation.main()
+        journal = self.state / '.state-install.json'
+        journal_before = journal.read_bytes()
+        root = self.state / json.loads(journal_before)['directory']
+        stage_before = {p.name: p.read_bytes() for p in root.iterdir()}
+        with (self.state / '.claimlock.mutex').open('a') as lock:
+            import fcntl
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            result = subprocess.run(
+                [sys.executable, str(Path(state_generation.__file__)), 'revision', str(self.state), '17'],
+                capture_output=True, text=True, timeout=3,
+            )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('pending recovery', result.stderr)
         self.assert_old()
-        self.assertFalse((self.state / '.state-install.json').exists())
-        state_generation.snapshot(self.state)
+        self.assertEqual(journal.read_bytes(), journal_before)
+        self.assertEqual({p.name: p.read_bytes() for p in root.iterdir()}, stage_before)
 
     def test_forged_directory_stage_and_member_are_rejected(self):
         for field, value in (('directory', '../victim'), ('directory', '.'),

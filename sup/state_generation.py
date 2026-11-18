@@ -519,11 +519,9 @@ def main():
     elif op=='receive':
         value=json.load(sys.stdin);print(json.dumps(install(state,value['incoming'],value['baseline'],worker_output=True)))
     elif op=='revision':
-        with (state/'.claimlock.mutex').open('a') as lock:
-            fcntl.flock(lock,fcntl.LOCK_EX)
-            from pr_lifecycle import recover_install_set
-            recover_install_set(state)
-            print(pr_revision(snapshot(state),rest[0]))
+        # Read-only and lock-free: callers may already hold the claim mutex.
+        # Central recovery runs through mutex-held snapshot/receive/baseline ops.
+        print(pr_revision(snapshot(state),rest[0]))
     elif op=='escalation-revision':print(escalation_revision(state,rest[0]))
 
 def exchange(local,remote,previous=None,heads=None):

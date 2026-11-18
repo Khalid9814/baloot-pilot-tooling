@@ -8,6 +8,7 @@ MAX_PLAN_BYTES = 65536
 MAX_ITEMS = 50
 MAX_FIELD = 240
 MAX_RENDERED = 4000
+MAX_NEEDS_FIX_BYTES = 65536
 
 
 def allowed_paths(text):
@@ -49,6 +50,45 @@ def neutralize(value):
     text = re.sub(r'(?i)(github)\.com', lambda m: m.group(1) + '\u200b.com', text)
     text = re.sub(r'(?<![\w])@(?=[\w])', '@\u200b', text)
     return text
+
+
+def parse_needs_fix_record(raw, expected):
+    """Validate bounded needs-fix evidence against its immutable identity."""
+    if not isinstance(raw, bytes) or not raw or len(raw) > MAX_NEEDS_FIX_BYTES:
+        raise ValueError('needs-fix record missing or exceeds size limit')
+    try:
+        record = json.loads(raw.decode('utf-8'))
+    except (UnicodeError, json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError('malformed needs-fix record') from exc
+    if not isinstance(record, dict) or record.get('schema') != 1:
+        raise ValueError('unknown needs-fix schema')
+    if not isinstance(expected, dict):
+        raise ValueError('expected identity must be an object')
+    for key in ('pr', 'sha', 'issue', 'repository'):
+        value = expected.get(key)
+        if not isinstance(value, (str, int)) or isinstance(value, bool) or not str(value):
+            raise ValueError('invalid expected identity')
+        if record.get(key) != value:
+            raise ValueError('needs-fix identity mismatch: ' + key)
+    summary = record.get('summary')
+    findings = record.get('findings')
+    if not isinstance(summary, str) or not isinstance(findings, list):
+        raise ValueError('invalid needs-fix evidence')
+    return {'schema': 1, 'pr': record['pr'], 'sha': record['sha'],
+            'issue': record['issue'], 'repository': record['repository'],
+            'summary': neutralize(summary),
+            'findings': [neutralize(item) for item in findings if isinstance(item, str)][:50]}
+
+
+def validate_needs_fix_scope(paths, issue_body):
+    """Refuse changed paths outside the original issue's allowed-files list."""
+    allowed = allowed_paths(issue_body)
+    if not isinstance(paths, list) or not paths:
+        raise ValueError('changed paths must be a nonempty list')
+    for path in paths:
+        if not isinstance(path, str) or path not in allowed:
+            raise ValueError('changed path outside allowed files: ' + neutralize(path))
+    return paths
 
 
 def normalize(value, allowed):

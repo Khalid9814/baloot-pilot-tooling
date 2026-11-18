@@ -57,19 +57,35 @@ if [[ "$1" == clone ]]; then
   "$REAL_GIT" commit -qm seed
   exit 0
 fi
-if [[ " $* " == *" push "* ]]; then exit 0; fi
+if [[ " $* " == *" push "* ]]; then echo "git push $*" >> "$TEST_CALLS"; exit 0; fi
 exec "$REAL_GIT" "$@"
 ''')
         git.chmod(0o755)
         python = bins / 'python3'
         python.write_text('''#!/bin/bash
 case "$*" in *size_guard.py*) exit 0 ;; esac
+case "$*" in *tooling_pilot.py*)
+  if [ -n "$TEST_VALIDATOR_FAILURE" ]; then head -c 700 /dev/zero | tr '\\0' X >&2; exit 1; fi ;;
+esac
 exec "$REAL_PYTHON" "$@"
 ''')
         python.chmod(0o755)
         codex = bins / 'codex'
         codex.write_text('''#!/bin/bash
-cd "$8"
+echo "codex $*" >> "$TEST_CALLS"
+request=$(cat)
+repo="${7}"
+out="${9}"
+if [[ "$5" == read-only ]]; then
+  if [ "$TEST_PLAN" = __EMPTY__ ]; then :
+  elif [ -n "$TEST_PLAN" ]; then printf '%s' "$TEST_PLAN" > "$out"
+  else
+    allowed=$(printf '%s\n' "$request" | tr -d '\r' | awk '/^## Allowed files$/{found=1;next} found && /^- `/{sub(/^- `/, "");sub(/`.*/, "");print;exit}')
+    printf '{"files":["%s"],"approach":"two phases","reuse":"existing gate and label helpers","tests":["existing tooling pilot tests"]}' "$allowed" > "$out"
+  fi
+  exit 0
+fi
+cd "$repo"
 case "$TEST_ACTION" in
   extra) echo a > a.txt; echo b > b.txt ;;
   allowed) echo a > a.txt ;;

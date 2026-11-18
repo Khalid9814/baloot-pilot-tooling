@@ -105,7 +105,10 @@ def publish(sha, state, description, target_url=None, *, config_dir):
         try:
             request('DELETE', '/installation/token', token)  # revoke at once; never reused
         except Exception as exc:
-            print(f'pilot-gate token revocation failed: {type(exc).__name__}', file=sys.stderr)
+            try:
+                print(f'pilot-gate token revocation failed: {type(exc).__name__}', file=sys.stderr)
+            except Exception:
+                pass
     if row.get('context') != CONTEXT or row.get('state') != state:
         raise ValueError('GitHub did not record the requested pilot-gate status')
     return row

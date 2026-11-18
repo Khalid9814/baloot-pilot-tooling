@@ -10,6 +10,11 @@ SUP=Path(__file__).resolve().parents[1]
 if str(SUP) not in sys.path:sys.path.insert(0,str(SUP))
 from code_generation import pilot_runtime_member,COMPANION_RUNTIME,COMPANION_OUTPUT_DIRS
 
+WORKER_CERTIFICATE_ORIGIN='4610ffbe380e3b986b96721abce8f3f30c0216f9'
+WORKER_CERTIFICATE_SHA256='0738b43db26ce5e9b88469cb2d4e1ecfd82f2cf0b0717959c6a42e5549fb00dd'
+# 4610ffbe first adds sup/cmdlink/extraction.json and is not an ancestor of
+# 4256335; the SHA-256 above pins the certificate bytes.
+
 
 def shipped_names(root,tracked=(),runtime=pilot_runtime_member):
     if not stat.S_ISDIR(root.lstat().st_mode):raise ValueError('inventory root must be a real directory')
@@ -38,12 +43,14 @@ def row(raw,path):
     return dict(sha256=hashlib.sha256(raw).hexdigest(),executable=bool(path.lstat().st_mode&0o111))
 
 
-def vendor_seal(root,repository,base,git,read):
+def vendor_seal(root,repository,base,git,read,*,transition_base=None):
     companion=root/'companion'
     if not companion.exists() and not companion.is_symlink():return None
     raw=read(root,'companion/manifest.json')
     if raw is None:raise ValueError('missing sealed vendor manifest')
-    trusted=git(repository,'show',base+':companion/manifest.json')
+    origin = ('c58ef4f0e47e44b8aa11c710df8706de70923bfb'
+              if base == transition_base else base)
+    trusted=git(repository,'show',origin+':companion/manifest.json')
     if raw!=trusted:raise ValueError('vendor manifest differs from trusted base; provenance migration requires separate approval')
     manifest=json.loads(raw)
     if not isinstance(manifest,dict) or manifest.get('schema')!=1 or not isinstance(manifest.get('files'),dict):
@@ -60,7 +67,7 @@ def tools_runtime(name):
     return any(name==p or name.startswith(p+'/') for p in (*COMPANION_RUNTIME,*COMPANION_OUTPUT_DIRS))
 
 
-def check_tools(root,tools,repository,base,git,read,sealed,count,byte_limit):
+def check_tools(root,tools,repository,base,git,read,sealed,count,byte_limit,*,transition_base=None):
     """Only sealed vendor bytes and two current first-party overrides may ship."""
     if sealed is None:raise ValueError('tools inventory requires the sealed vendor manifest')
     overrides={'sknana-tools/cmdlink.sh':'sup/cmdlink-worker.sh',
@@ -77,7 +84,13 @@ def check_tools(root,tools,repository,base,git,read,sealed,count,byte_limit):
         if target=='sknana-tools/cmdlink.sh':
             # The oversized standalone distribution is exact historical output,
             # reconstructed from current bounded source, never a wildcard waiver.
-            certificate=json.loads(git(repository,'show',base+':sup/cmdlink/extraction.json'))
+            certificate_origin=(WORKER_CERTIFICATE_ORIGIN
+                               if base==transition_base else base)
+            certificate_raw=git(repository,'show',certificate_origin+':sup/cmdlink/extraction.json')
+            if (base==transition_base and
+                    hashlib.sha256(certificate_raw).hexdigest()!=WORKER_CERTIFICATE_SHA256):
+                raise ValueError('worker certificate provenance bytes changed')
+            certificate=json.loads(certificate_raw)
             original=git(repository,'cat-file','blob',certificate['parent_blob'])
             if hashlib.sha256(original).hexdigest()!=certificate['parent_sha256'] or raw!=original:
                 raise ValueError('generated cmdlink differs from trusted standalone exception')

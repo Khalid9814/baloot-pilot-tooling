@@ -13,16 +13,15 @@ from pr_lifecycle import save
 
 CLOCK_SKEW_SECONDS=120
 MAX_AGE_SECONDS=600
+# Worker baloot-state owns this file; the central watchdog reads pushed sync-result.json history only.
 HISTORY='.sync-history.json'
+RESOLVED_HISTORY_LIMIT=50
+EMBEDDED_UNRESOLVED_LIMIT=50
+EMBEDDED_HISTORY_LIMIT=52
 
-def receipt_history(state,current=None):
-    """Return hash-verified append history and its still-unresolved failures."""
-    path=Path(state)/HISTORY
-    if path.is_symlink():raise ValueError('symlink sync history')
-    if not path.exists():
-        value=current.get('history') if isinstance(current,dict) else None
-        if not isinstance(value,dict):return [],[]
-    else:value=json.loads(path.read_text())
+def _verify_history(value):
+    """Validate a self-contained receipt chain and return rows plus open failures."""
+    if not isinstance(value,dict):raise ValueError('malformed sync history')
     rows=value.get('rows')
     if value.get('version')!=1 or not isinstance(rows,list):raise ValueError('malformed sync history')
     previous='';unresolved=[]
@@ -37,23 +36,92 @@ def receipt_history(state,current=None):
         if row.get('status') in ('failed','deferred'):unresolved.append(row)
     return rows,unresolved
 
+def receipt_history(state,current=None):
+    """Return verified worker history; a pushed receipt is only a legacy fallback."""
+    path=Path(state)/HISTORY
+    if path.is_symlink():raise ValueError('symlink sync history')
+    if path.exists():value=json.loads(path.read_text())
+    else:
+        value=current.get('history') if isinstance(current,dict) else None
+        if not isinstance(value,dict):return [],[]
+    return _verify_history(value)
+
+def embedded_history(result):
+    """Validate only the history transported in the receipt to the central host."""
+    value=result.get('history') if isinstance(result,dict) else None
+    if not isinstance(value,dict):return [],[]
+    return _verify_history(value)
+
+def _seal(rows):
+    previous='';sealed=[]
+    for source in rows:
+        row={k:v for k,v in source.items() if k not in ('previous','chain_sha256')}
+        row['previous']=previous
+        row['chain_sha256']=hashlib.sha256(json.dumps(row,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+        previous=row['chain_sha256'];sealed.append(row)
+    return dict(version=1,rows=sealed)
+
+def _compact_history(rows,unresolved):
+    open_attempts={row['attempt'] for row in unresolved}
+    resolved=[row for row in rows if row.get('attempt') not in open_attempts]
+    kept={row.get('attempt'):row for row in rows if row.get('attempt') in open_attempts}
+    kept.update({row.get('attempt'):row for row in resolved[-RESOLVED_HISTORY_LIMIT:]})
+    return _seal([row for row in rows if row.get('attempt') in kept])
+
+def _embedded_history(history,unresolved):
+    """Keep the pushed audit bounded while preserving a CRIT for overflow."""
+    rows=history['rows'];latest=rows[-1]
+    selected=list(unresolved[-EMBEDDED_UNRESOLVED_LIMIT:])
+    omitted=max(0,len(unresolved)-len(selected))
+    if omitted:
+        identities='\n'.join(str(row.get('attempt','')) for row in unresolved[:-len(selected)])
+        digest=hashlib.sha256(identities.encode()).hexdigest()[:16]
+        selected.insert(0,dict(attempt='unresolved-overflow-'+digest,status='failed',
+                               reason=f'{omitted} unresolved sync failures are represented by this bounded summary; inspect worker history',
+                               pr=None,requested_revision=None,supersedes=[]))
+    if latest.get('attempt') not in {row.get('attempt') for row in selected}:selected.append(latest)
+    minimal=[]
+    for row in selected:
+        minimal.append({k:(str(v)[:256] if k=='reason' else v) for k,v in row.items()
+                        if k in ('attempt','status','reason','pr','requested_revision','supersedes')})
+    return _seal(minimal)
+
+def _quarantine_history(path):
+    stamp=f'{time.time_ns()}'
+    target=path.with_name(path.name+'.corrupt.'+stamp)
+    path.replace(target)
+    return target
+
 def _append_history(state,row,pr,revision):
     from state_generation import checked_member
     path=checked_member(Path(state),Path(state)/HISTORY,'sync history')
-    rows,unresolved=receipt_history(state,json.loads((Path(state)/'sync-result.json').read_text()) if (Path(state)/'sync-result.json').exists() else None)
-    # A generic success supersedes only global failures. Exact success requires
-    # the same PR and revision. Generic failures remain global authority.
+    current_path=Path(state)/'sync-result.json'
+    current=json.loads(current_path.read_text()) if current_path.exists() else None
+    try:rows,unresolved=receipt_history(state,current)
+    except (OSError,ValueError,TypeError,KeyError):
+        if path.exists() or path.is_symlink():_quarantine_history(path)
+        try:rows,unresolved=embedded_history(current or {})
+        except (ValueError,TypeError,KeyError):rows,unresolved=[],[]
+    # Exact success resolves same-PR failures; a revision on the failure must
+    # match. Periodic success resolves only periodic failures.
     supersedes=[]
     if row['status'] in ('ok','expected-quarantine'):
         for failed in unresolved:
-            same=(pr is None and failed.get('pr') is None) or (pr is not None and failed.get('pr')==str(pr) and revision is not None and failed.get('requested_revision')==revision)
+            failed_revision=failed.get('requested_revision')
+            same=(pr is None and failed.get('pr') is None) or (pr is not None and failed.get('pr')==str(pr) and (failed_revision is None or failed_revision==revision))
             if same:supersedes.append(failed['attempt'])
     entry=dict(row,pr=str(pr) if pr is not None else None,requested_revision=revision,
                previous=rows[-1]['chain_sha256'] if rows else '',supersedes=supersedes)
     entry['chain_sha256']=hashlib.sha256(json.dumps(entry,sort_keys=True,separators=(',',':')).encode()).hexdigest()
-    history=dict(version=1,rows=rows+[entry])
+    all_rows=rows+[entry]
+    full_history=_seal(all_rows)
+    _,open_rows=_verify_history(full_history)
+    history=_compact_history(full_history['rows'],open_rows)
+    # Persist history first. If the following result replacement is interrupted,
+    # the next publish reads this chain and republishes a matching result.
     save(path,history,durable=True)
-    row['history']=history
+    _,open_rows=_verify_history(history)
+    row['history']=_embedded_history(history,open_rows)
     row['supersedes']=supersedes
     return row
 

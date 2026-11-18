@@ -151,23 +151,31 @@ try:
     # Detector 5: retained cross-host sync outcome.
     try:
         checkpoint(5)
-        from sync_result import success, outstanding, receipt_history
+        from sync_result import success, outstanding, embedded_history
         unresolved,_=outstanding(S)
         if unresolved:
             alerts['sync-quarantine']=('CRIT','sync authority unresolved: '+', '.join(unresolved))
         path=Path(S)/'sync-result.json'
+        result={}
         try:
             result=json.loads(path.read_text())
             pointer=Path('/home/khalid/work/codex-tasks/.ap3-current.json')
             generation=json.loads(pointer.read_text())['generation'] if pointer.exists() else result.get('code_generation')
-            rows,failures=receipt_history(S,result)
+            # The worker publishes this pushed receipt; the central watchdog
+            # trusts only its embedded history, never a stale central history file.
+            rows,failures=embedded_history(result)
             if not rows or rows[-1].get('attempt')!=result.get('attempt'):
                 raise ValueError('receipt history does not match current attempt')
             for failure in failures:
                 alerts['sync-mismatch']=('CRIT','unresolved sync attempt '+failure['attempt']+': '+str(failure.get('reason','')))
-            if not success(result,generation,now=now.timestamp()) and not failures:
+            if result.get('status')=='failed' and not failures:
+                alerts['sync-mismatch']=('CRIT','sync attempt '+str(result.get('attempt','unknown'))+': '+str(result.get('reason','sync failed')))
+            elif not success(result,generation,now=now.timestamp()) and not failures:
                 alerts['sync-observation']=('WARN','latest sync receipt is stale or does not match current generation')
-        except (OSError,ValueError,KeyError,TypeError):alerts['sync-observation']=('WARN','durable sync receipt history absent, malformed, or unreadable; no verified recovery')
+        except (OSError,ValueError,KeyError,TypeError):
+            alerts['sync-observation']=('WARN','durable sync receipt history absent, malformed, or unreadable; no verified recovery')
+            if result.get('status')=='failed':
+                alerts['sync-mismatch']=('CRIT','sync attempt '+str(result.get('attempt','unknown'))+': '+str(result.get('reason','sync failed')))
 
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
         detector_failed('watchdog-detector-5', error)

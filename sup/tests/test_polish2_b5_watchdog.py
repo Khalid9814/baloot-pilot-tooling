@@ -20,8 +20,15 @@ class Detector(Fixture):
         self.assertIn('prior notification', out.read_text())
 
     def test_g160_sync_failure_survives_unrelated_traffic_and_missing_source(self):
+        import sys
+        sys.path.insert(0, str(ROOT/'sup'))
+        import sync_result
+        failed=dict(version=1,attempt='failed-1',status='failed',reason='wrong bytes')
+        sync_result._append_history(self.state,failed,None,None)
+        result=dict(failed,observed=time.time(),code_generation='a'*64,history=failed['history'])
+        receipt=self.state/'sync-result.json';receipt.write_text(json.dumps(result))
         commands = self.root/'commands'; commands.mkdir()
-        sync = commands/'old.out'; sync.write_text('ap3-sync done\nSYNC-MISMATCH: wrong bytes\n')
+        sync=commands/'old.out';sync.write_text('ap3-sync done\nSYNC-MISMATCH: wrong bytes\n')
         os.utime(sync, (time.time()-300,)*2)
         for n in range(35): (commands/f'{n}.out').write_text('unrelated\n')
         self.assertIn('sync-mismatch', self.run_watchdog()['alerts'])
@@ -29,7 +36,10 @@ class Detector(Fixture):
         self.assertIn('sync-mismatch', self.run_watchdog()['alerts'])
         (commands/'success.out').write_text('ap3-sync done\nSYNC-VERIFY OK\n')
         self.assertIn('sync-mismatch', self.run_watchdog()['alerts'])
-        (self.state/'sync-result.json').write_text(json.dumps(dict(version=1,status='ok',observed=time.time(),code_generation='a'*64,state_revision='b'*64,pr_revisions={})))
+        success=dict(version=1,attempt='success-2',status='ok',reason='')
+        sync_result._append_history(self.state,success,None,None)
+        result=dict(success,observed=time.time(),code_generation='a'*64,state_revision='b'*64,pr_revisions={},history=success['history'])
+        receipt.write_text(json.dumps(result))
         self.assertNotIn('sync-mismatch', self.run_watchdog()['alerts'])
 
     def test_g161_adoption_uses_current_invocation(self):

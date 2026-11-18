@@ -1,0 +1,59 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+import sys
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import pr_lifecycle
+
+
+class StateGenerationRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.state = Path(self.temp.name)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_committed_journal_replays_whole_set_and_deletion(self):
+        (self.state/'a').write_bytes(b'old-a')
+        (self.state/'b').write_bytes(b'old-b')
+        original = pr_lifecycle.save
+        def interrupted(path, value, **kwargs):
+            original(path, value, **kwargs)
+            if path.name == '.state-install.json' and value.get('phase') == 'committed':
+                raise OSError('simulated process interruption')
+        with patch.object(pr_lifecycle, 'save', side_effect=interrupted):
+            with self.assertRaises(OSError):
+                pr_lifecycle.install_set(self.state, {'a': b'new-a', 'b': None})
+        self.assertTrue(pr_lifecycle.recover_install_set(self.state))
+        self.assertEqual((self.state/'a').read_bytes(), b'new-a')
+        self.assertFalse((self.state/'b').exists())
+        self.assertFalse((self.state/'.state-install.json').exists())
+
+    def test_incomplete_or_corrupt_journal_refuses(self):
+        journal = self.state/'.state-install.json'
+        journal.write_text(json.dumps({'version': 1, 'phase': 'prepared', 'members': {}}))
+        with self.assertRaisesRegex(ValueError, 'pending recovery'):
+            pr_lifecycle.recover_install_set(self.state)
+        journal.write_text('{')
+        with self.assertRaisesRegex(ValueError, 'pending recovery'):
+            pr_lifecycle.recover_install_set(self.state)
+
+    def test_staged_hash_mismatch_refuses_without_applying(self):
+        root = self.state/'.state-install-test'
+        root.mkdir()
+        (root/'0').write_bytes(b'wrong')
+        (self.state/'.state-install.json').write_text(json.dumps({
+            'version': 1, 'phase': 'committed', 'directory': root.name,
+            'members': {'target': {'stage': root.name+'/0', 'sha256': '0'*64}},
+        }))
+        with self.assertRaisesRegex(ValueError, 'pending recovery'):
+            pr_lifecycle.recover_install_set(self.state)
+        self.assertFalse((self.state/'target').exists())
+
+
+if __name__ == '__main__':
+    unittest.main()

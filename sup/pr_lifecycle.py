@@ -7,7 +7,7 @@ if __name__ == '__main__':
         _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
-import fcntl,json,math,os,re,sys,tempfile,time,uuid
+import fcntl,json,math,os,re,shutil,sys,tempfile,time,uuid
 from pathlib import Path
 
 def save(path,value,*,text=False,durable=False):
@@ -28,6 +28,71 @@ def save(path,value,*,text=False,durable=False):
             finally:os.close(directory)
     finally:
         if os.path.exists(tmp):os.unlink(tmp)
+
+def recover_install_set(state):
+    """Finish a committed state install generation or fail closed on an intent."""
+    import hashlib
+    state=Path(state); journal=state/'.state-install.json'
+    if journal.is_symlink():raise ValueError('symlink state install journal')
+    if not journal.exists():return False
+    try:
+        row=json.loads(journal.read_bytes())
+        if not isinstance(row,dict) or row.get('version')!=1 or row.get('phase')!='committed' or not isinstance(row.get('members'),dict):
+            raise ValueError('state installation pending recovery')
+        for name,member in sorted(row['members'].items()):
+            rel=Path(name)
+            if rel.is_absolute() or '..' in rel.parts or not isinstance(member,dict):raise ValueError('invalid state install journal')
+            path=state/rel
+            for parent in (path,*path.parents):
+                if parent==state.parent:break
+                if parent.is_symlink():raise ValueError('symlink state install member')
+            if member.get('delete') is True:
+                path.unlink(missing_ok=True);continue
+            raw=(state/member['stage']).read_bytes()
+            if hashlib.sha256(raw).hexdigest()!=member.get('sha256'):raise ValueError('state install staged hash differs')
+            path.parent.mkdir(parents=True,exist_ok=True)
+            tmp=path.parent/('.state-recover-'+uuid.uuid4().hex)
+            try:
+                with tmp.open('xb') as stream:stream.write(raw);stream.flush();os.fsync(stream.fileno())
+                os.replace(tmp,path)
+            finally:tmp.unlink(missing_ok=True)
+        directory=os.open(state,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(directory)
+        finally:os.close(directory)
+        shutil.rmtree(state/row['directory'])
+        journal.unlink()
+        directory=os.open(state,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(directory)
+        finally:os.close(directory)
+        return True
+    except (OSError,KeyError,TypeError,ValueError) as exc:
+        raise ValueError('state installation pending recovery') from exc
+
+def install_set(state,members):
+    """Durably install a mapping of relative names to bytes or None as one set."""
+    import hashlib,shutil
+    state=Path(state);recover_install_set(state)
+    directory='.state-install-'+uuid.uuid4().hex; root=state/directory;root.mkdir(mode=0o700)
+    rows={}
+    try:
+        for index,(name,raw) in enumerate(sorted(members.items())):
+            rel=Path(name)
+            if rel.is_absolute() or '..' in rel.parts:raise ValueError('invalid state install member')
+            if raw is None:rows[name]={'delete':True};continue
+            stage=Path(directory)/str(index);path=state/stage
+            with path.open('xb') as stream:stream.write(raw);stream.flush();os.fsync(stream.fileno())
+            rows[name]={'stage':stage.as_posix(),'sha256':hashlib.sha256(raw).hexdigest()}
+        fd=os.open(state,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(fd)
+        finally:os.close(fd)
+        journal=state/'.state-install.json'
+        save(journal,dict(version=1,phase='prepared',directory=directory,members=rows),durable=True)
+        save(journal,dict(version=1,phase='committed',directory=directory,members=rows),durable=True)
+        recover_install_set(state)
+    except BaseException:
+        # Keep journal and staged generation for restart recovery.
+        if not (state/'.state-install.json').exists():shutil.rmtree(root,ignore_errors=True)
+        raise
 def load(state,pr):
     path=Path(state)/f'pr-lifecycle-{pr}.json'
     if path.is_symlink():raise ValueError('symlink lifecycle')

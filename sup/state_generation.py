@@ -167,7 +167,10 @@ def authoritative(name,pr):
         bool(re.fullmatch(r'(?:evidence|guidance|fixcount|last-block|nochange-real|nochange-count|nochange-sig|pr-lifecycle|owner-scope|owner-continue|owner-approved-github|github-ci-only|squash|packet-amendment|pending-squash|ESCALATE)-'+re.escape(str(pr))+r'(?:\.md(?:\.identity\.json)?|\.json|\.bundle)?',name)) or
         bool(re.fullmatch(r'owner-grants/(?:continue|scope)-'+re.escape(str(pr))+r'-[0-9a-f]{64}\.json',name)))
 def snapshot(state,host=None):
-    state=state_root(state);files={}
+    state=state_root(state)
+    from pr_lifecycle import recover_install_set
+    recover_install_set(state)
+    files={}
     for parent,dirs,names in os.walk(state,followlinks=False):
         dirs[:]=[n for n in dirs if selected((Path(parent)/n).relative_to(state)) and not (Path(parent)/n).is_symlink()]
         for filename in names:
@@ -432,10 +435,14 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
                 save(checked_member(state,state/('ALERTS-state-record-'+key+'.json'),'record alert'),alert,durable=True)
                 label=', '.join(names) if len(names)<=16 else str(len(names))+' central replica records'
                 print('STATE-AUTHORITY resolved: '+label+'; '+alert['reason']+'; '+alert['backup'],file=sys.stderr)
+            install_members={}
             for name,tmp,path in staged:
-                if name not in deferred and tmp is not None:os.replace(tmp,path)
+                if name not in deferred and tmp is not None:install_members[name]=tmp.read_bytes()
             for name in incoming.get('deleted',[]):
-                if name not in deferred:(state/name).unlink(missing_ok=True)
+                if name not in deferred:install_members[name]=None
+            if install_members:
+                from pr_lifecycle import install_set
+                install_set(state,install_members)
             installed(state,incoming,deferred)
             changed=any(tmp is not None and name not in deferred for name,tmp,_ in staged) or any(name not in deferred for name in incoming.get('deleted',[]))
             result=snapshot(state) if changed else current

@@ -7,6 +7,8 @@ import sys
 import tempfile
 import threading
 import unittest
+import io
+import contextlib
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -171,6 +173,50 @@ class InstallRecovery(unittest.TestCase):
         def observe(*args, **kwargs): calls.append(True); return original(*args, **kwargs)
         with patch.object(pr_lifecycle, 'install_set', side_effect=observe): self.install()
         self.assertTrue(calls)
+
+    def leave_journal(self, phase):
+        original = pr_lifecycle.save
+        def interrupt(path, value, **kwargs):
+            result = original(path, value, **kwargs)
+            if path.name == '.state-install.json' and value['phase'] == phase:
+                raise OSError('simulated process interruption')
+            return result
+        with patch.object(pr_lifecycle, 'save', side_effect=interrupt), self.assertRaises(OSError):
+            self.install()
+
+    def test_cli_snapshot_baseline_exchange_recover_prepared_and_committed_journals(self):
+        remote = json.dumps(state_generation.snapshot(self.state))
+        for op in ('snapshot', 'baseline', 'exchange'):
+            for phase, expected in (('prepared', 'old'), ('committed', 'new')):
+                with self.subTest(op=op, phase=phase):
+                    (self.state / '.state-install.json').unlink(missing_ok=True)
+                    for root in self.state.glob('.state-install-*'):
+                        import shutil; shutil.rmtree(root)
+                    for name, raw in self.old.items(): (self.state / name).write_bytes(raw)
+                    self.leave_journal(phase)
+                    baseline_path = Path(self.temp.name) / 'baseline.json'
+                    args = [op, str(self.state)]
+                    if op == 'baseline': args.append(str(baseline_path))
+                    if op == 'exchange': args.append('khalidWorks')
+                    output = io.StringIO()
+                    with patch.object(sys, 'argv', ['state_generation.py', *args]), \
+                         patch.object(sys, 'stdin', io.StringIO(remote)), \
+                         contextlib.redirect_stdout(output):
+                        state_generation.main()
+                    (self.assert_old if expected == 'old' else self.assert_new)()
+                    self.assertFalse((self.state / '.state-install.json').exists())
+                    if op == 'baseline': self.assertTrue(json.loads(baseline_path.read_text())['files'])
+                    state_generation.snapshot(self.state)
+
+    def test_revision_cli_recovers_pending_journal(self):
+        self.leave_journal('prepared')
+        output = io.StringIO()
+        with patch.object(sys, 'argv', ['state_generation.py', 'revision', str(self.state), '17']), \
+             contextlib.redirect_stdout(output):
+            state_generation.main()
+        self.assert_old()
+        self.assertFalse((self.state / '.state-install.json').exists())
+        state_generation.snapshot(self.state)
 
     def test_forged_directory_stage_and_member_are_rejected(self):
         for field, value in (('directory', '../victim'), ('directory', '.'),

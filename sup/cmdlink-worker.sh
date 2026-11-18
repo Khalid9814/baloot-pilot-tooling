@@ -412,7 +412,11 @@ while :; do
   # Claude 2026-11-07: one pilot on two hosts — keep sknana's code (every ~5 min) and supervisor state (every ~60 s:
   # guidance/evidence/fixcount/focus, khalidWorks is authoritative) in step with khalidWorks automatically.
   n_ap3=$(( ${n_ap3:-0} + 1 ))
-  if [ -d /home/khalid/work/baloot-autopilot3 ] && [ $((n_ap3 % 15)) = 0 ]; then run_handler "ap3-sync" >> $log 2>&1; fi
+  if [ -d /home/khalid/work/baloot-autopilot3 ] && [ $((n_ap3 % 15)) = 0 ]; then
+    /home/khalid/work/baloot-autopilot3/sup/add-lesson.sh --recover >> "$log" 2>&1 ||
+      echo "$(date -u +%FT%TZ) lesson publication recovery failed" >> "$log"
+    run_handler "ap3-sync" >> $log 2>&1
+  fi
   # Claude 2026-11-07 (root fix): state written uses the shared atomic revision protocol.
   if [ -d /home/khalid/work/baloot-autopilot3/baloot-state ] && [ $((n_ap3 % 3)) = 1 ]; then
     AP3_SYNC_REASON=

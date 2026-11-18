@@ -38,6 +38,9 @@ class Publication(unittest.TestCase):
         return subprocess.run(['bash', str(self.script), *(args or (TEXT,))], env=env,
                               capture_output=True, text=True, timeout=15)
 
+    def recover(self):
+        return self.invoke('--recover')
+
     def stage(self, destination):
         """Kill the actual writer just before a selected durable rename."""
         hook = self.root/'hook'; hook.mkdir(exist_ok=True)
@@ -77,12 +80,39 @@ class Publication(unittest.TestCase):
                 child.stage(target)
                 with self.assertRaisesRegex(ValueError, 'pending'):
                     li.validate_files(child.rules)
-                result = child.invoke()
+                result = child.recover()
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(li.validate_files(child.rules), 2)
                 self.assertEqual(child.source.read_text().count(TEXT), 1)
                 self.assertEqual(len(list(child.queue.glob('*.cmd'))), 1)
                 self.assertFalse(child.pending.exists())
+
+    def test_recovery_is_noop_without_journal_and_retries_preserve_lock_inode(self):
+        lock=self.rules/'standing-lessons.md.lock'
+        self.assertEqual(self.recover().returncode,0)
+        self.assertFalse(self.pending.exists())
+        inode=lock.stat().st_ino
+        self.stage(self.source)
+        for _ in range(2):
+            self.assertEqual(self.recover().returncode,0)
+            self.assertFalse(self.pending.exists())
+            self.assertEqual(lock.stat().st_ino,inode)
+        self.assertEqual(self.source.read_text().count(TEXT),1)
+
+    def test_recovery_rejects_symlink_and_malformed_journals_without_mutation(self):
+        outside=self.root/'outside';outside.write_text('{}')
+        self.pending.symlink_to(outside)
+        result=self.recover()
+        self.assertNotEqual(result.returncode,0)
+        self.assertTrue(self.pending.is_symlink())
+        self.assertEqual(outside.read_text(),'{}')
+        self.pending.unlink()
+        self.pending.write_text('{')
+        before=self.source.read_bytes()
+        result=self.recover()
+        self.assertNotEqual(result.returncode,0)
+        self.assertEqual(self.pending.read_text(),'{')
+        self.assertEqual(self.source.read_bytes(),before)
 
     def test_pre_index_v2_journal_upgrade_recovers(self):
         old = li.load_json(self.index)

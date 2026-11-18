@@ -15,11 +15,15 @@ if [ -n "${AP3_LANDED_GENERATION:-}" ]; then
   exit 1
 fi
 D=/home/khalid/work/baloot-autopilot3; F=$D/rules/standing-lessons.md
-operation=append; metadata=; author=; reviewer=; txt=${1:?lesson text}
-if [ "$txt" = --update-index ]; then
+operation=append; metadata=; author=; reviewer=; txt=
+if [ "${1:-}" = --recover ]; then
+  [ $# -eq 1 ] || { echo 'usage: add-lesson.sh --recover' >&2; exit 2; }
+  operation=recover
+elif [ "${1:-}" = --update-index ]; then
   [ $# -eq 4 ] || { echo 'usage: add-lesson.sh --update-index <json> <author> <reviewer>' >&2; exit 2; }
   operation=update; metadata=$2; author=$3; reviewer=$4; txt=
 else
+txt=$1
 # Lesson 247: a numeric-only text or a second argument means the caller passed "<n> <text>" (lessons 212-246 were saved as their own numbers); refuse.
 [ $# -eq 1 ] || { echo "usage: add-lesson.sh \"<text>\" (exactly one argument; the number is assigned automatically)" >&2; exit 2; }
 [[ "$txt" =~ ^[0-9[:space:]]+$ || ${#txt} -lt 40 ]] && { echo "lesson text too short or numeric-only; refusing" >&2; exit 2; }
@@ -183,11 +187,14 @@ def finish(record):
 if pending.is_symlink():raise ValueError('symlinked lesson transaction')
 if pending.exists():
     record=load_json(pending);finish(record)
+    if operation=='recover':sys.exit(0)
     if operation=='append' and record.get('operation','append')=='append' and record['text']==text:sys.exit(0)
     if (operation=='update' and record.get('operation')=='update' and
         record['index_after']==candidate()[0] and record.get('aux_after')==candidate()[1] and
         record['author']==author and record['reviewer']==reviewer):sys.exit(0)
     allocated=inventory(source.read_text())+1
+elif operation=='recover':
+    sys.exit(0)
 
 before=source.read_text();number=inventory(before)+(operation=='append')
 if operation=='append' and number!=allocated:raise ValueError('lesson allocation changed during transaction; retry')

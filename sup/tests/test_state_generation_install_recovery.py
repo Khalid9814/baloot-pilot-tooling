@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -56,8 +57,10 @@ class InstallRecovery(unittest.TestCase):
             return result
         with patch.object(pr_lifecycle, 'save', side_effect=fail), self.assertRaises(OSError): self.install()
         self.assertTrue((self.state / '.state-install.json').exists())
-        state_generation.snapshot(self.state); self.assert_old()
-        self.assertFalse((self.state / '.state-install.json').exists())
+        with self.assertRaisesRegex(ValueError, 'pending recovery'):
+            state_generation.snapshot(self.state)
+        self.assert_old()
+        self.assertTrue((self.state / '.state-install.json').exists())
         self.install(); self.assert_new()
 
     def test_mid_apply_failure_recovers_to_new_set(self):
@@ -68,6 +71,7 @@ class InstallRecovery(unittest.TestCase):
                 fired = True; raise OSError('mid apply')
             return original(src, dst)
         with patch.object(pr_lifecycle.os, 'replace', side_effect=fail), self.assertRaises(ValueError): self.install()
+        self.assertTrue(pr_lifecycle.recover_install_set(self.state))
         state_generation.snapshot(self.state); self.assert_new()
 
     def test_crash_after_apply_before_cleanup_recovers_idempotently(self):
@@ -82,7 +86,7 @@ class InstallRecovery(unittest.TestCase):
         self.assert_new()
         self.assertFalse(pr_lifecycle.recover_install_set(self.state))
 
-    def test_snapshot_is_startup_recovery_entry(self):
+    def test_snapshot_refuses_journal_without_recovery(self):
         original = pr_lifecycle.save
         def fail(path, value, **kwargs):
             result = original(path, value, **kwargs)
@@ -90,9 +94,57 @@ class InstallRecovery(unittest.TestCase):
             return result
         with patch.object(pr_lifecycle, 'save', side_effect=fail), self.assertRaises(OSError): self.install()
         self.assert_old()
+        journal = self.state / '.state-install.json'
+        root_name = json.loads(journal.read_text())['directory']
+        stage = self.state / root_name
+        with self.assertRaisesRegex(ValueError, 'pending recovery'):
+            state_generation.snapshot(self.state)
+        self.assertTrue(journal.exists())
+        self.assertTrue(stage.exists())
+        self.assertTrue(pr_lifecycle.recover_install_set(self.state))
         state_generation.snapshot(self.state)
         self.assert_new()
         self.assertFalse((self.state / '.state-install.json').exists())
+
+    def test_lock_free_snapshot_does_not_sweep_live_install_stages(self):
+        for pause_after_prepared in (False, True):
+            with self.subTest(pause_after_prepared=pause_after_prepared):
+                # Start each case from the same stable old generation.
+                for name, raw in self.old.items(): (self.state / name).write_bytes(raw)
+                entered = threading.Event(); release = threading.Event(); outcomes = []
+                original = pr_lifecycle.save
+                def pause(path, value, **kwargs):
+                    if path.name == '.state-install.json' and value['phase'] == 'prepared':
+                        if pause_after_prepared: original(path, value, **kwargs)
+                        entered.set()
+                        if not release.wait(5): raise TimeoutError('test did not release install')
+                        if not pause_after_prepared: return original(path, value, **kwargs)
+                        return None
+                    return original(path, value, **kwargs)
+                def run_install():
+                    try: self.install()
+                    except BaseException as exc: outcomes.append(exc)
+                with patch.object(pr_lifecycle, 'save', side_effect=pause):
+                    writer = threading.Thread(target=run_install)
+                    writer.start()
+                    self.assertTrue(entered.wait(5), 'install did not reach prepared boundary')
+                    journal = self.state / '.state-install.json'
+                    if pause_after_prepared:
+                        root = self.state / json.loads(journal.read_text())['directory']
+                        with self.assertRaisesRegex(ValueError, 'pending recovery'):
+                            state_generation.snapshot(self.state)
+                        self.assertTrue(journal.exists())
+                        self.assertTrue(root.exists())
+                    else:
+                        roots = list(self.state.glob('.state-install-*'))
+                        self.assertTrue(roots)
+                        state_generation.snapshot(self.state)
+                        self.assertTrue(all(root.exists() for root in roots))
+                    release.set(); writer.join(5)
+                    self.assertFalse(writer.is_alive(), 'install remained wedged')
+                self.assertEqual(outcomes, [])
+                self.assertFalse((self.state / '.state-install.json').exists())
+                self.assert_new()
 
     def test_journal_flushes_are_durable(self):
         original = pr_lifecycle.save; calls = []
@@ -125,7 +177,7 @@ class InstallRecovery(unittest.TestCase):
                              ('stage', '../victim/0'), ('member', '../victim')):
             with self.subTest(field=field):
                 # Build a well-bound journal so each specific malformed value is what fails validation.
-                name = 'fixcount-17' if field != 'member' else '../victim'
+                name = 'fixcount-17' if field != 'member' else '../victim/keep'
                 directory = '.state-install-' + '1' * 32
                 stage = directory + '/0'
                 if field == 'directory': directory = value; stage = value + '/0'
@@ -145,8 +197,11 @@ class InstallRecovery(unittest.TestCase):
 
     def test_orphan_stage_is_swept(self):
         orphan = self.state / ('.state-install-' + 'a' * 32); orphan.mkdir(); (orphan / '0').write_bytes(b'x')
+        nested = self.state / 'owner-grants'; nested.mkdir()
+        recovery_tmp = nested / ('.state-recover-' + 'b' * 32); recovery_tmp.write_bytes(b'x')
         pr_lifecycle.recover_install_set(self.state)
         self.assertFalse(orphan.exists())
+        self.assertFalse(recovery_tmp.exists())
 
     def test_derived_receipt_bookkeeping_is_idempotent_after_replay(self):
         (self.state / 'fixcount-7').write_text('1\n')

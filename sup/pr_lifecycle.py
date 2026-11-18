@@ -35,13 +35,20 @@ def recover_install_set(state):
     state=Path(state); journal=state/'.state-install.json'
     if journal.is_symlink():raise ValueError('symlink state install journal')
     if not journal.exists():
-        # Orphan stages are safe to discard only under the caller's claim mutex.
-        # All production entry points (install and the snapshot CLI) hold it.
+        # Orphan transaction artifacts are safe to discard only under the
+        # caller's claim mutex. Destination recovery temps may be nested.
+        changed=[]
         for root in state.glob('.state-install-*'):
             if re.fullmatch(r'\.state-install-[0-9a-f]{32}',root.name) and not root.is_symlink() and root.is_dir():
-                shutil.rmtree(root)
-        if any(state.glob('.state-install-*')):
-            fd=os.open(state,os.O_RDONLY|os.O_DIRECTORY)
+                shutil.rmtree(root);changed.append(state)
+        for parent,dirs,names in os.walk(state,followlinks=False):
+            dirs[:]=[name for name in dirs if not (Path(parent)/name).is_symlink()]
+            for name in names:
+                path=Path(parent)/name
+                if re.fullmatch(r'\.state-recover-[0-9a-f]{32}',name) and not path.is_symlink() and path.is_file():
+                    path.unlink();changed.append(path.parent)
+        for directory in sorted(set(changed)):
+            fd=os.open(directory,os.O_RDONLY|os.O_DIRECTORY)
             try:os.fsync(fd)
             finally:os.close(fd)
         return False
@@ -128,7 +135,7 @@ def recover_install_set(state):
             finally:os.close(directory)
         return True
     except (OSError,KeyError,TypeError,ValueError) as exc:
-        raise ValueError('invalid or incomplete state installation recovery: '+str(exc)) from exc
+        raise ValueError('state installation pending recovery; invalid or incomplete recovery: '+str(exc)) from exc
 
 def install_set(state,members):
     """Durably install a mapping of relative names to bytes or None as one set."""

@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import unittest
@@ -38,21 +39,52 @@ class StateGenerationRecoveryTests(unittest.TestCase):
         journal.write_text(json.dumps({'version': 1, 'phase': 'prepared', 'members': {}}))
         with self.assertRaisesRegex(ValueError, 'pending recovery'):
             pr_lifecycle.recover_install_set(self.state)
+
+    def test_unsupported_version_and_bad_binding_refuse(self):
+        import hashlib
+        directory = '.state-install-' + 'c' * 32
+        members = {}
+        binding = hashlib.sha256(json.dumps(dict(directory=directory, members=members),
+            sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+        journal = self.state/'.state-install.json'
+        for row in (
+            dict(version=2, phase='prepared', directory=directory, members=members, binding_sha256=binding),
+            dict(version=1, phase='prepared', directory=directory, members=members, binding_sha256='0'*64),
+        ):
+            journal.write_text(json.dumps(row))
+            with self.assertRaisesRegex(ValueError, 'pending recovery'):
+                pr_lifecycle.recover_install_set(self.state)
         journal.write_text('{')
         with self.assertRaisesRegex(ValueError, 'pending recovery'):
             pr_lifecycle.recover_install_set(self.state)
 
     def test_staged_hash_mismatch_refuses_without_applying(self):
-        root = self.state/'.state-install-test'
+        root = self.state/('.state-install-' + 'd' * 32)
         root.mkdir()
         (root/'0').write_bytes(b'wrong')
-        (self.state/'.state-install.json').write_text(json.dumps({
-            'version': 1, 'phase': 'committed', 'directory': root.name,
-            'members': {'target': {'stage': root.name+'/0', 'sha256': '0'*64}},
-        }))
+        members = {'target': {'stage': root.name+'/0', 'sha256': '0'*64}}
+        binding = hashlib.sha256(json.dumps(dict(directory=root.name, members=members),
+            sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+        (self.state/'.state-install.json').write_text(json.dumps(dict(
+            version=1, phase='committed', directory=root.name, members=members,
+            binding_sha256=binding)))
         with self.assertRaisesRegex(ValueError, 'pending recovery'):
             pr_lifecycle.recover_install_set(self.state)
         self.assertFalse((self.state/'target').exists())
+
+    def test_prepared_journal_cannot_delete_single_component_state_directory(self):
+        import hashlib
+        directory = self.state/'owner-grants'; directory.mkdir()
+        keep = directory/'keep.json'; keep.write_text('preserve')
+        members = {}
+        binding = hashlib.sha256(json.dumps(dict(directory='owner-grants', members=members),
+            sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+        (self.state/'.state-install.json').write_text(json.dumps(dict(
+            version=1, phase='prepared', directory='owner-grants', members=members,
+            binding_sha256=binding)))
+        with self.assertRaisesRegex(ValueError, 'pending recovery'):
+            pr_lifecycle.recover_install_set(self.state)
+        self.assertEqual(keep.read_text(), 'preserve')
 
 
 if __name__ == '__main__':

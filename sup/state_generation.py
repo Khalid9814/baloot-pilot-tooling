@@ -168,8 +168,9 @@ def authoritative(name,pr):
         bool(re.fullmatch(r'owner-grants/(?:continue|scope)-'+re.escape(str(pr))+r'-[0-9a-f]{64}\.json',name)))
 def snapshot(state,host=None):
     state=state_root(state)
-    from pr_lifecycle import recover_install_set
-    recover_install_set(state)
+    journal=checked_member(state,state/'.state-install.json','state install journal')
+    if journal.exists() or journal.is_symlink():
+        raise ValueError('state installation pending recovery')
     files={}
     for parent,dirs,names in os.walk(state,followlinks=False):
         dirs[:]=[n for n in dirs if selected((Path(parent)/n).relative_to(state)) and not (Path(parent)/n).is_symlink()]
@@ -344,6 +345,8 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
             list(pool.map(sync_stage,(tmp for _,tmp,_ in staged if tmp is not None)))
         with checked_member(state,state/'.claimlock.mutex','state mutex').open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
+            from pr_lifecycle import recover_install_set
+            recover_install_set(state)
             current=snapshot(state,baseline.get('host'));deferred=set();resolved=set();conflict_expected={}
             from repair_projection import preflight,installed,quarantinable,authority as counter_authority
             preflight(state,incoming,current,worker_output=worker_output)
@@ -487,15 +490,23 @@ def main():
     op,state,*rest=sys.argv[1:];state=Path(state)
     if op=='snapshot':
         with (state/'.claimlock.mutex').open('a') as lock:
-            fcntl.flock(lock,fcntl.LOCK_EX);print(json.dumps(snapshot(state,rest[0] if rest else None)))
+            fcntl.flock(lock,fcntl.LOCK_EX)
+            from pr_lifecycle import recover_install_set
+            recover_install_set(state)
+            print(json.dumps(snapshot(state,rest[0] if rest else None)))
     elif op=='baseline':
         with (state/'.claimlock.mutex').open('a') as lock:
-            fcntl.flock(lock,fcntl.LOCK_EX);Path(rest[0]).write_text(json.dumps(snapshot(state,rest[1] if len(rest)>1 else None)))
+            fcntl.flock(lock,fcntl.LOCK_EX)
+            from pr_lifecycle import recover_install_set
+            recover_install_set(state)
+            Path(rest[0]).write_text(json.dumps(snapshot(state,rest[1] if len(rest)>1 else None)))
     elif op=='install':print(json.dumps(install(state,json.load(sys.stdin),json.loads(Path(rest[0]).read_text()))))
     elif op=='exchange':
         remote=json.load(sys.stdin)
         with (state/'.claimlock.mutex').open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
+            from pr_lifecycle import recover_install_set
+            recover_install_set(state)
             history=transfer_receipt(state)
             previous=history.get('received_hashes',{})
             # Old receipts retained deferred names but dropped their hashes and

@@ -9,6 +9,7 @@ MAX_ITEMS = 50
 MAX_FIELD = 240
 MAX_RENDERED = 4000
 MAX_NEEDS_FIX_BYTES = 65536
+MAX_NEEDS_FIX_TEXT_BYTES = 4000
 
 
 def allowed_paths(text):
@@ -56,28 +57,67 @@ def parse_needs_fix_record(raw, expected):
     """Validate bounded needs-fix evidence against its immutable identity."""
     if not isinstance(raw, bytes) or not raw or len(raw) > MAX_NEEDS_FIX_BYTES:
         raise ValueError('needs-fix record missing or exceeds size limit')
+
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError('duplicate needs-fix record key')
+            result[key] = value
+        return result
+
     try:
-        record = json.loads(raw.decode('utf-8'))
+        record = json.loads(raw.decode('utf-8'), object_pairs_hook=unique_object)
     except (UnicodeError, json.JSONDecodeError, RecursionError) as exc:
         raise ValueError('malformed needs-fix record') from exc
-    if not isinstance(record, dict) or record.get('schema') != 1:
+    if not isinstance(record, dict):
+        raise ValueError('needs-fix record must be an object')
+    if type(record.get('schema')) is not int or record['schema'] != 1:
         raise ValueError('unknown needs-fix schema')
     if not isinstance(expected, dict):
         raise ValueError('expected identity must be an object')
-    for key in ('pr', 'sha', 'issue', 'repository'):
-        value = expected.get(key)
-        if not isinstance(value, (str, int)) or isinstance(value, bool) or not str(value):
-            raise ValueError('invalid expected identity')
-        if record.get(key) != value:
+    identity_keys = ('pr', 'sha', 'issue', 'repository')
+    if set(record) != {'schema', 'summary', 'findings', *identity_keys}:
+        raise ValueError('unknown needs-fix record key')
+    if set(expected) != set(identity_keys):
+        raise ValueError('invalid expected identity')
+
+    def valid_identity(identity):
+        pr = identity.get('pr')
+        issue = identity.get('issue')
+        repository = identity.get('repository')
+        sha = identity.get('sha')
+        return (type(pr) is int and pr > 0 and type(issue) is int and issue > 0
+                and isinstance(repository, str)
+                and re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+', repository)
+                and isinstance(sha, str) and re.fullmatch(r'[0-9a-f]{40}', sha))
+
+    actual = {key: record.get(key) for key in identity_keys}
+    if not valid_identity(expected):
+        raise ValueError('invalid expected identity')
+    if not valid_identity(actual):
+        raise ValueError('invalid needs-fix identity')
+    for key in identity_keys:
+        if actual[key] != expected[key]:
             raise ValueError('needs-fix identity mismatch: ' + key)
     summary = record.get('summary')
     findings = record.get('findings')
-    if not isinstance(summary, str) or not isinstance(findings, list):
+    if (not isinstance(summary, str) or len(summary.encode('utf-8')) > MAX_NEEDS_FIX_TEXT_BYTES
+            or not isinstance(findings, list) or len(findings) > MAX_ITEMS
+            or any(not isinstance(item, str) or len(item.encode('utf-8')) > MAX_NEEDS_FIX_TEXT_BYTES
+                   for item in findings)):
         raise ValueError('invalid needs-fix evidence')
-    return {'schema': 1, 'pr': record['pr'], 'sha': record['sha'],
-            'issue': record['issue'], 'repository': record['repository'],
-            'summary': neutralize(summary),
-            'findings': [neutralize(item) for item in findings if isinstance(item, str)][:50]}
+    result = {'schema': 1, **actual, 'summary': summary, 'findings': findings}
+    result['rendered'] = render_needs_fix_evidence(summary, findings)
+    return result
+
+
+def render_needs_fix_evidence(summary, findings):
+    """Render untrusted evidence as neutralized quoted text for prompts/comments."""
+    lines = ['## Needs-fix evidence', 'Summary:', '```text', neutralize(summary), '```']
+    for finding in findings:
+        lines.extend(['Finding:', '```text', neutralize(finding), '```'])
+    return '\n'.join(lines)
 
 
 def validate_needs_fix_scope(paths, issue_body):

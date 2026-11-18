@@ -15,10 +15,19 @@ from sup.checks.size_guard import check
 
 
 class LandingSizeMigration(unittest.TestCase):
-    def test_check_fails_if_vendor_seal_is_skipped(self):
+    def test_check_calls_vendor_seal_with_transition_base(self):
         root = Path(__file__).resolve().parents[2]
+        repository = Path(os.environ.get('PILOT_SIZE_GIT_ROOT', root))
+        with patch('sup.checks.size_guard.vendor_seal', wraps=vendor_seal) as seal:
+            check(root, LANDING_TRANSITION_BASE, migration=True, git_root=repository)
+        seal.assert_called_once()
+        self.assertEqual(seal.call_args.kwargs['transition_base'], LANDING_TRANSITION_BASE)
+
+    def test_check_rejects_skipped_vendor_seal_result(self):
+        root = Path(__file__).resolve().parents[2]
+        repository = Path(os.environ.get('PILOT_SIZE_GIT_ROOT', root))
         with patch('sup.checks.size_guard.vendor_seal', return_value=None):
-            errors, _ = check(root, LANDING_TRANSITION_BASE, migration=True, git_root=root)
+            errors, _ = check(root, LANDING_TRANSITION_BASE, migration=True, git_root=repository)
         self.assertTrue(any('unsealed vendor member' in error for error in errors), errors)
 
     def test_trusted_qualification_overwrites_inherited_migration_flag(self):
@@ -49,7 +58,8 @@ class LandingSizeMigration(unittest.TestCase):
 
     def test_only_exact_transition_base_may_migrate(self):
         root = Path(__file__).resolve().parents[2]
-        inventory = base_inventory(root, TEXT_MIGRATION_ANCHOR)
+        repository = Path(os.environ.get('PILOT_SIZE_GIT_ROOT', root))
+        inventory = base_inventory(repository, TEXT_MIGRATION_ANCHOR)
         raw = (root/'sup/checks/other-text-debt.json').read_bytes()
         rows = json.loads(raw)['exceptions']
         prior = {name: value for name, value in inventory.items()}
@@ -63,11 +73,14 @@ class LandingSizeMigration(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 validate_text_debt(dict(candidate, exceptions=changed), prior, None,
                                    migration_inventory=inventory)
-        self.assertEqual((ANCHOR, BOOTSTRAP_BASE),
-                         ('0c06debbdf31e8d3bd2101eaeb433303917978d8',
-                          '45b782d09210287ecf4bf3f89557f3ad2ece682e'))
-        self.assertNotIn('66390d18fde2a3c240650fb88bcce24c6c31b0b0',
-                         (ANCHOR, BOOTSTRAP_BASE, LANDING_TRANSITION_BASE))
+        transition_errors, _ = check(root, LANDING_TRANSITION_BASE, migration=True,
+                                     git_root=repository)
+        self.assertEqual(transition_errors, [])
+        with self.assertRaisesRegex(ValueError, 'text debt not frozen against trusted base'):
+            check(root, BOOTSTRAP_BASE, migration=True, git_root=repository)
+        with self.assertRaisesRegex(ValueError, 'restricted'):
+            check(root, '66390d18fde2a3c240650fb88bcce24c6c31b0b0', migration=True,
+                  git_root=repository)
 
     def test_vendor_manifest_origin_is_exact_and_members_remain_sealed(self):
         origin = 'c58ef4f0e47e44b8aa11c710df8706de70923bfb'

@@ -34,6 +34,7 @@ def qualify(_module_context, /, root, evidence, policy, active, *, source_root, 
     for key in ('GIT_DIR','GIT_WORK_TREE','PYTHONPATH','PYTHONHOME','PILOT_TEST_ROOT'):
         env.pop(key,None)
     env.update(context)
+    # The size guard pins worker-certificate provenance to this same exact base.
     env['PILOT_SIZE_BOOTSTRAP_MIGRATION'] = (
         '1' if trusted_base == '42563356326b50907dee6d05d4112430666d5923' else '0')
     _module_context['save'](evidence/'qualification-context.json',context)

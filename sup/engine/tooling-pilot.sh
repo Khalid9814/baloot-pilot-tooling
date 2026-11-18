@@ -33,7 +33,7 @@ CODEX_TIMEOUT=${PILOT_CODEX_TIMEOUT:-5400}
 CODEX_MODEL=${PILOT_CODEX_MODEL:-gpt-6-luna}
 MIN_MEM_MB=${PILOT_MIN_MEM_MB:-3072}
 MAX_DIFF=${PILOT_MAX_DIFF_LINES:-800}
-L_READY=pilot:ready L_WORKING=pilot:working L_PREPARED=pilot:prepared L_FAILED=pilot:failed
+L_READY=pilot:ready L_NEEDS_FIX=pilot:needs-fix L_WORKING=pilot:working L_PREPARED=pilot:prepared L_FAILED=pilot:failed
 
 mkdir -p "$STATE" "$RUNS" "$(dirname "$LOG")" || exit 2
 log() { printf '%s [tooling-pilot] %s\n' "$(date -u +%FT%TZ)" "$*" >> "$LOG"; }
@@ -52,7 +52,7 @@ if [ "${mem:-0}" -lt "$MIN_MEM_MB" ]; then log "low memory ${mem}MB < ${MIN_MEM_
 
 ensure_labels() {
   local name color
-  for name in "$L_READY" "$L_WORKING" "$L_PREPARED" "$L_FAILED"; do
+  for name in "$L_READY" "$L_NEEDS_FIX" "$L_WORKING" "$L_PREPARED" "$L_FAILED"; do
     case $name in *ready) color=0e8a16 ;; *working) color=fbca04 ;; *prepared) color=1d76db ;; *) color=d93f0b ;; esac
     gh label create "$name" -R "$REPO" --color "$color" >/dev/null 2>&1 || true
   done
@@ -92,6 +92,27 @@ RUN=$RUNS/issue-$ISSUE-$STAMP
 BRANCH=pilot/issue-$ISSUE-$STAMP
 mkdir -p "$RUN" || fail "cannot create run directory"
 gh issue view "$ISSUE" -R "$REPO" --json title,body --jq '"# " + .title + "\n\n" + (.body // "")' > "$RUN/issue.md" || fail "cannot read issue"
+# Scope authority is captured once before any PR is opened. Never refresh it
+# from the editable GitHub issue on a retry.
+SNAPSHOT_DIR=$STATE/issues
+mkdir -p "$SNAPSHOT_DIR" || fail "cannot create issue snapshot directory"
+SNAPSHOT=$SNAPSHOT_DIR/$ISSUE.md
+if [ -e "$SNAPSHOT" ]; then
+  cmp -s "$SNAPSHOT" "$RUN/issue.md" || fail "issue body differs from immutable snapshot"
+else
+  python3 -I -B - "$SNAPSHOT" "$RUN/issue.md" <<'PY'
+import os, sys
+target, source = sys.argv[1:]
+data = open(source, 'rb').read()
+fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+with os.fdopen(fd, 'wb') as out:
+    out.write(data)
+    out.flush()
+    os.fsync(out.fileno())
+PY
+  rc=$?
+  [ "$rc" -eq 0 ] || fail "cannot create immutable issue snapshot"
+fi
 TITLE=$(head -1 "$RUN/issue.md" | sed 's/^# //')
 
 git clone -q --depth 200 "https://github.com/$REPO" "$RUN/repo" || fail "clone failed"

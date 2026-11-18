@@ -13,6 +13,49 @@ from pr_lifecycle import save
 
 CLOCK_SKEW_SECONDS=120
 MAX_AGE_SECONDS=600
+HISTORY='.sync-history.json'
+
+def receipt_history(state,current=None):
+    """Return hash-verified append history and its still-unresolved failures."""
+    path=Path(state)/HISTORY
+    if path.is_symlink():raise ValueError('symlink sync history')
+    if not path.exists():
+        value=current.get('history') if isinstance(current,dict) else None
+        if not isinstance(value,dict):return [],[]
+    else:value=json.loads(path.read_text())
+    rows=value.get('rows')
+    if value.get('version')!=1 or not isinstance(rows,list):raise ValueError('malformed sync history')
+    previous='';unresolved=[]
+    for row in rows:
+        if not isinstance(row,dict) or row.get('previous')!=previous:raise ValueError('broken sync history chain')
+        digest=row.get('chain_sha256');body={k:v for k,v in row.items() if k!='chain_sha256'}
+        if digest!=hashlib.sha256(json.dumps(body,sort_keys=True,separators=(',',':')).encode()).hexdigest():raise ValueError('invalid sync history digest')
+        previous=digest
+        supersedes=row.get('supersedes',[])
+        if not isinstance(supersedes,list):raise ValueError('invalid sync supersession')
+        unresolved=[item for item in unresolved if item['attempt'] not in supersedes]
+        if row.get('status') in ('failed','deferred'):unresolved.append(row)
+    return rows,unresolved
+
+def _append_history(state,row,pr,revision):
+    from state_generation import checked_member
+    path=checked_member(Path(state),Path(state)/HISTORY,'sync history')
+    rows,unresolved=receipt_history(state,json.loads((Path(state)/'sync-result.json').read_text()) if (Path(state)/'sync-result.json').exists() else None)
+    # A generic success supersedes only global failures. Exact success requires
+    # the same PR and revision. Generic failures remain global authority.
+    supersedes=[]
+    if row['status'] in ('ok','expected-quarantine'):
+        for failed in unresolved:
+            same=(pr is None and failed.get('pr') is None) or (pr is not None and failed.get('pr')==str(pr) and revision is not None and failed.get('requested_revision')==revision)
+            if same:supersedes.append(failed['attempt'])
+    entry=dict(row,pr=str(pr) if pr is not None else None,requested_revision=revision,
+               previous=rows[-1]['chain_sha256'] if rows else '',supersedes=supersedes)
+    entry['chain_sha256']=hashlib.sha256(json.dumps(entry,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+    history=dict(version=1,rows=rows+[entry])
+    save(path,history,durable=True)
+    row['history']=history
+    row['supersedes']=supersedes
+    return row
 
 def outstanding(state):
     from state_generation import state_root,transfer_receipt,conflict_alerts
@@ -237,6 +280,7 @@ def _publish_locked(state,status,generation,reason='',pr=None,requested_revision
         if expected_quarantine(row):
             row.update(status='expected-quarantine',reason='transport verified with pinned central owner hold; authority remains quarantined: '+', '.join(deferred))
     from state_generation import checked_member
+    _append_history(state,row,pr,requested_revision)
     save(checked_member(Path(state),Path(state)/'sync-result.json','sync result'),row);return row
 if __name__=='__main__':
     if sys.argv[1]=='publish':

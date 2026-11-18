@@ -19,5 +19,11 @@
     "original_sha256": "906d3d6cd2fb3016a18c902b048e2d0275bf309869f4d8ec2b87d3e711d48c6f",
     "adapted_sha256": "2653914ccf427aba163dec69fc8f5afa985d0d1759252081865a625bb8654220",
     "reason": "Issue #131 A3-21: bind the existing temporary-state bridge suite to its fixture release target so its release tests remain isolated."
+  },
+  {
+    "entry": "watchdog.py",
+    "original_sha256": "24997677cc8013df722b35594917c051b74f65ab46c1bba3d2ed408b50ded9e5",
+    "adapted_sha256": "38b0c5c97160c7a099eff961e840c728904e90db1023065d82da8f18a8fbabcb",
+    "reason": "Issue #17 A4-18: replace historical command-output scanning with hash-verified sync receipt history and explicit unresolved-attempt reporting."
   }
 ]

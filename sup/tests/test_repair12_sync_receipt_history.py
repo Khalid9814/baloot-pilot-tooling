@@ -1,0 +1,82 @@
+"""Durable sync failure resolution is attempt-bound and watchdog-only."""
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+import sys
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+import sync_result
+
+
+def chained(rows):
+    previous=''
+    for row in rows:
+        row['previous']=previous
+        row['supersedes']=row.get('supersedes',[])
+        row['chain_sha256']=hashlib.sha256(json.dumps(row,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+        previous=row['chain_sha256']
+    return dict(version=1,rows=rows)
+
+
+class SyncReceiptHistory(unittest.TestCase):
+    def test_generic_success_does_not_resolve_exact_pr_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state=Path(tmp)
+            failed=dict(version=1,attempt='failed-1',status='failed',pr='7',requested_revision='a'*64,reason='phase failed')
+            sync_result._append_history(state,failed,7,'a'*64)
+            success=dict(version=1,attempt='generic-2',status='ok')
+            sync_result._append_history(state,success,None,None)
+            _,unresolved=sync_result.receipt_history(state)
+            self.assertEqual([row['attempt'] for row in unresolved],['failed-1'])
+
+    def test_exact_success_resolves_only_matching_pr_and_revision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state=Path(tmp)
+            failed=dict(version=1,attempt='failed-1',status='failed',pr='7',requested_revision='a'*64,reason='phase failed')
+            sync_result._append_history(state,failed,7,'a'*64)
+            success=dict(version=1,attempt='success-2',status='ok')
+            sync_result._append_history(state,success,7,'b'*64)
+            self.assertEqual(len(sync_result.receipt_history(state)[1]),1)
+            success=dict(version=1,attempt='success-3',status='ok')
+            sync_result._append_history(state,success,7,'a'*64)
+            self.assertEqual(sync_result.receipt_history(state)[1],[])
+
+    def test_corrupt_chain_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state=Path(tmp);value=chained([dict(attempt='x',status='ok',reason='')])
+            (state/sync_result.HISTORY).write_text(json.dumps(value))
+            self.assertEqual(len(sync_result.receipt_history(state)[0]),1)
+            value['rows'][0]['reason']='tampered'
+            (state/sync_result.HISTORY).write_text(json.dumps(value))
+            with self.assertRaisesRegex(ValueError,'digest'):
+                sync_result.receipt_history(state)
+
+    def test_watchdog_does_not_resurrect_old_output_after_verified_resolution(self):
+        from sup.tests.test_audit8_b3_watchdog import Watchdog
+        f=Watchdog();f.setUp()
+        try:
+            history=chained([dict(attempt='failed-1',status='failed',reason='old failure',pr=None,requested_revision=None),
+                             dict(attempt='success-2',status='ok',reason='',pr=None,requested_revision=None,supersedes=['failed-1'])])
+            result=dict(attempt='success-2',status='ok',observed=__import__('time').time(),code_generation='a'*64,
+                        state_revision='b'*64,pr_revisions={},history=history)
+            (f.state/'sync-result.json').write_text(json.dumps(result))
+            commands=f.root/'commands';commands.mkdir()
+            (commands/'ancient.out').write_text('SYNC-MISMATCH')
+            alerts=f.run_watchdog()['alerts']
+            self.assertNotIn('sync-mismatch',alerts)
+        finally:f.doCleanups()
+
+    def test_missing_history_is_observation_warning_not_recovery(self):
+        from sup.tests.test_audit8_b3_watchdog import Watchdog
+        f=Watchdog();f.setUp()
+        try:
+            (f.state/'sync-result.json').write_text(json.dumps(dict(version=1,status='ok',attempt='legacy')))
+            alerts=f.run_watchdog()['alerts']
+            self.assertIn('sync-observation',alerts)
+            self.assertNotIn('sync-mismatch',alerts)
+        finally:f.doCleanups()
+
+
+if __name__=='__main__':unittest.main()

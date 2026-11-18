@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from sup.tests import test_fix4_a_sync as fixture
 record=fixture.record
@@ -12,6 +13,56 @@ import sync_result as sr
 
 
 class Reconciliation(unittest.TestCase):
+    def exact_marker_install(self,state,marker_name='evidence-7.md'):
+        before=sg.snapshot(state,'sknana')
+        return sg.install(state,record({marker_name:b'central authority'}),before,exact_pr=7)
+
+    def test_exact_install_retires_only_proven_dead_custody_and_preserves_other_pr(self):
+        import os
+        with tempfile.TemporaryDirectory() as d:
+            state=Path(d)
+            dead=2**30
+            claim=state/'claimlock-7';claim.mkdir()
+            (claim/'holder').write_text('khalidWorks '+str(dead))
+            (claim/'identity.json').write_text('{malformed legacy identity')
+            (state/'working-8').write_text('active replacement for another PR')
+            result=self.exact_marker_install(state)
+            self.assertEqual((state/'evidence-7.md').read_bytes(),b'central authority')
+            self.assertFalse(claim.exists())
+            self.assertTrue((state/'working-8').exists())
+            self.assertEqual(result['reconciliation']['deferred'],[])
+
+    def test_exact_install_defers_active_malformed_replaced_and_disagreeing_custody(self):
+        import os
+        cases=('active','malformed','replacement','disagreement')
+        for case in cases:
+            with self.subTest(case=case),tempfile.TemporaryDirectory() as d:
+                state=Path(d);claim=state/'claimlock-7';claim.mkdir()
+                if case=='active':
+                    (claim/'holder').write_text('khalidWorks '+str(os.getpid()))
+                    (claim/'identity.json').write_text('{}')
+                else:
+                    (claim/'holder').write_text('khalidWorks '+str(2**30))
+                    (claim/'identity.json').write_text('{broken')
+                if case=='malformed':(claim/'holder').write_text('not a holder')
+                if case=='replacement':(state/'working-7').write_text(str(2**30+1))
+                if case=='disagreement':(state/'working-7').write_text(str(os.getpid()))
+                result=self.exact_marker_install(state)
+                self.assertFalse((state/'evidence-7.md').exists())
+                self.assertIn('evidence-7.md',result['reconciliation']['deferred'])
+                self.assertTrue(claim.exists())
+
+    def test_exact_install_interrupted_marker_cleanup_stays_deferred(self):
+        with tempfile.TemporaryDirectory() as d:
+            state=Path(d);claim=state/'claimlock-7';claim.mkdir()
+            (claim/'holder').write_text('khalidWorks '+str(2**30))
+            (claim/'identity.json').write_text('{broken')
+            with patch('claim_identity.shutil.rmtree',side_effect=OSError('interrupted cleanup')):
+                result=self.exact_marker_install(state)
+            self.assertFalse((state/'evidence-7.md').exists())
+            self.assertIn('evidence-7.md',result['reconciliation']['deferred'])
+            self.assertTrue(claim.exists())
+
     def retained_hold(self,root):
         import base64
         versions=json.loads((Path(__file__).parent/'fixtures/repair12-held-1726.json').read_text())['versions']

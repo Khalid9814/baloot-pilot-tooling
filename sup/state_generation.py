@@ -397,7 +397,10 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
                 # central epoch update. Keep conflict checks and revision hashes
                 # for these records, and custody protection for worker output.
                 if central_replica(name) or counter_authority(incoming,name):return False
-                if exact_pr is not None:return (state/('claimlock-'+str(exact_pr))).exists() or (state/('working-'+str(exact_pr))).exists()
+                if exact_pr is not None:
+                    from claim_identity import retire_dead
+                    if not retire_dead(state,exact_pr):return True
+                    return (state/('claimlock-'+str(exact_pr))).exists() or (state/('working-'+str(exact_pr))).exists()
                 match=re.search(r'(?:evidence|repair-notes|guidance|fixcount|owner-continue|lastclaim|last-block|pr-lifecycle|publication)-([0-9]+)',name)
                 return bool(match and ((state/('claimlock-'+match[1])).exists() or (state/('working-'+match[1])).exists()))
             for name,_,path in staged:

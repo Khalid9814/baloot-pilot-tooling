@@ -17,6 +17,16 @@ from sup.checks.size_guard import check
 
 
 class LandingSizeMigration(unittest.TestCase):
+    def policy_bearing_base(self, repository):
+        # Select the latest ancestor that changed the policy file. This keeps
+        # the provenance check valid in ordinary and shallow-free clones.
+        result = subprocess.run(
+            ['git', '-C', str(repository), 'rev-list', '-n', '1', 'HEAD', '--',
+             'sup/checks/size-debt.json'], check=True, capture_output=True, text=True)
+        base = result.stdout.strip()
+        self.assertTrue(base, 'size policy has no commit in tested HEAD history')
+        return base
+
     def assembled_tools(self, root):
         from tempfile import TemporaryDirectory
         import shutil
@@ -70,7 +80,7 @@ class LandingSizeMigration(unittest.TestCase):
         pinned = '4610ffbe380e3b986b96721abce8f3f30c0216f9:'+certificate_path
         self.assertIn(('show', pinned), calls)
 
-        other_base = '66390d18fde2a3c240650fb88bcce24c6c31b0b0'
+        other_base = self.policy_bearing_base(repository)
         calls.clear()
         with patch('sup.checks.size_guard.git', side_effect=record_git):
             errors, _ = check(root, other_base, git_root=repository, tools_root=tools)
@@ -115,12 +125,13 @@ class LandingSizeMigration(unittest.TestCase):
 
     def test_trusted_qualification_overwrites_inherited_migration_flag(self):
         from sup.tests.test_landing import Landing, report, land
+        repository = Path(os.environ.get('PILOT_SIZE_GIT_ROOT', Path(__file__).resolve().parents[2]))
         fixture = Landing(); fixture.setUp()
         try:
             stage, source = fixture.stage, fixture.tree
             for base, expected, inherited in (
                 (LANDING_TRANSITION_BASE, '1', '0'),
-                ('66390d18fde2a3c240650fb88bcce24c6c31b0b0', '0', '1'),
+                (self.policy_bearing_base(repository), '0', '1'),
             ):
                 evidence = fixture.root/('evidence-'+expected)
                 observed = []
@@ -162,7 +173,7 @@ class LandingSizeMigration(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'text debt not frozen against trusted base'):
             check(root, BOOTSTRAP_BASE, migration=True, git_root=repository)
         with self.assertRaisesRegex(ValueError, 'restricted'):
-            check(root, '66390d18fde2a3c240650fb88bcce24c6c31b0b0', migration=True,
+            check(root, self.policy_bearing_base(repository), migration=True,
                   git_root=repository)
 
     def test_vendor_manifest_origin_is_exact_and_members_remain_sealed(self):
@@ -183,7 +194,8 @@ class LandingSizeMigration(unittest.TestCase):
                                          lambda _root, name: (root/name).read_bytes(),
                                          transition_base=LANDING_TRANSITION_BASE), {'vendor.sh': expected})
             with self.assertRaises(ValueError):
-                vendor_seal(root, root, '66390d18fde2a3c240650fb88bcce24c6c31b0b0', git,
+                vendor_seal(root, root, self.policy_bearing_base(Path(os.environ.get(
+                    'PILOT_SIZE_GIT_ROOT', Path(__file__).resolve().parents[2]))), git,
                             lambda _root, name: (root/name).read_bytes(),
                             transition_base=LANDING_TRANSITION_BASE)
             member.write_bytes(b'changed\n')

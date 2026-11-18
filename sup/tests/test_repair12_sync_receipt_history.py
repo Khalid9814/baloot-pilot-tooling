@@ -21,6 +21,38 @@ def chained(rows):
 
 
 class SyncReceiptHistory(unittest.TestCase):
+    def test_legacy_overflow_needs_full_periodic_coverage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state=Path(tmp)
+            legacy=chained([dict(attempt='old-overflow',kind='overflow',status='failed',pr=None,requested_revision=None)])
+            (state/'sync-result.json').write_text(json.dumps(dict(history=legacy)))
+            (state/sync_result.HISTORY).write_text('{corrupt')
+            periodic=dict(version=1,attempt='periodic-light',status='ok',reason='')
+            sync_result._append_history(state,periodic,None,None)
+            self.assertTrue(any(row.get('kind')=='overflow' for row in sync_result.embedded_history(periodic)[1]))
+            full=dict(version=1,attempt='periodic-full',status='ok',reason='',pr_revisions={},
+                      converged=True,deferred_names=[],unresolved_prs=[],state_revision='b'*64)
+            sync_result._append_history(state,full,None,None)
+            self.assertFalse(any(row.get('kind')=='overflow' for row in sync_result.receipt_history(state)[1]))
+
+    def test_oversized_identity_set_requires_full_coverage(self):
+        failures=[dict(attempt=f'failed-{i}',status='failed',pr=str(i+1),requested_revision=None) for i in range(180)]
+        embedded=sync_result._embedded_history(sync_result._seal(failures),failures)
+        overflow=embedded['rows'][0]
+        self.assertTrue(overflow['coverage_required'])
+        self.assertEqual(overflow['omitted_failures'],[])
+        with tempfile.TemporaryDirectory() as tmp:
+            state=Path(tmp)
+            (state/'sync-result.json').write_text(json.dumps(dict(history=embedded)))
+            (state/sync_result.HISTORY).write_text('{corrupt')
+            light=dict(version=1,attempt='periodic-light',status='ok',reason='')
+            sync_result._append_history(state,light,None,None)
+            self.assertTrue(any(row.get('kind')=='overflow' for row in sync_result.embedded_history(light)[1]))
+            full=dict(version=1,attempt='periodic-full',status='ok',reason='',pr_revisions={},
+                      converged=True,deferred_names=[],unresolved_prs=[],state_revision='b'*64)
+            sync_result._append_history(state,full,None,None)
+            self.assertFalse(any(row.get('kind')=='overflow' for row in sync_result.receipt_history(state)[1]))
+
     def test_generic_success_does_not_resolve_exact_pr_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
             state=Path(tmp)

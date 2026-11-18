@@ -177,6 +177,10 @@ class WatchdogHistory(unittest.TestCase):
         self.assertEqual(self.fixture.run_watchdog()['alerts']['sync-mismatch'][0],'CRIT')
 
     def test_overflow_survives_corrupt_history_and_periodic_success(self):
+        def append(attempt,status,pr=None,revision=None):
+            row=dict(version=1,attempt=attempt,status=status,reason='')
+            sr._append_history(self.state,row,pr,revision)
+            return row
         latest=None
         for i in range(60):
             latest=dict(version=1,attempt=f'pr-failure-{i}',status='failed',reason='phase failed')
@@ -185,12 +189,47 @@ class WatchdogHistory(unittest.TestCase):
         (self.state/sr.HISTORY).write_text('{corrupt')
         success=dict(version=1,attempt='periodic-success',status='ok',reason='')
         sr._append_history(self.state,success,None,None)
+        (self.state/'sync-result.json').write_text(json.dumps(success))
         _,open_rows=sr.embedded_history(success)
         overflow=[row for row in open_rows if row.get('kind')=='overflow']
         self.assertEqual(len(overflow),1)
         self.assertIsNone(overflow[0]['pr'])
-        (self.state/'sync-result.json').write_text(json.dumps(success))
+        self.assertEqual(len(overflow[0]['omitted_failures']),10)
+        self.assertEqual({item['pr'] for item in overflow[0]['omitted_failures']},{str(i) for i in range(1,11)})
+        # This PR was retained outside the summary, so its success cannot clear
+        # the separate failures represented by overflow.
+        other=append('unrelated-pr-success','ok',60,'b'*64)
+        (self.state/'sync-result.json').write_text(json.dumps(other))
+        overflow=[row for row in sr.embedded_history(other)[1] if row.get('kind')=='overflow']
+        self.assertEqual(len(overflow),1)
+        # A lone periodic success cannot resolve PR-scoped omitted identities.
+        periodic=append('second-periodic-success','ok')
+        (self.state/'sync-result.json').write_text(json.dumps(periodic))
+        self.assertTrue(any(row.get('kind')=='overflow' for row in sr.embedded_history(periodic)[1]))
         self.assertEqual(self.fixture.run_watchdog()['alerts']['sync-mismatch'][0],'CRIT')
+        # All 60 PRs succeeding resolves the represented identities and the
+        # retained rows; further periodic successes keep the summary absent.
+        for pr in range(1,61):
+            current=append(f'pr-success-{pr}','ok',pr,'b'*64)
+            (self.state/'sync-result.json').write_text(json.dumps(current))
+        for i in range(3):
+            current=append(f'periodic-after-resolution-{i}','ok')
+            (self.state/'sync-result.json').write_text(json.dumps(current))
+        _,open_rows=sr.embedded_history(current)
+        self.assertEqual(open_rows,[])
+        self.assertFalse(any(row.get('kind')=='overflow' for row in current['history']['rows']))
+
+    def test_noncorrupt_overflow_is_regenerated_from_worker_history(self):
+        latest=None
+        for i in range(60):
+            latest=dict(version=1,attempt=f'pr-failure-{i}',status='failed',reason='phase failed')
+            sr._append_history(self.state,latest,i+1,None)
+        self.assertTrue(any(row.get('kind')=='overflow' for row in latest['history']['rows']))
+        for pr in range(1,61):
+            latest=dict(version=1,attempt=f'pr-success-{pr}',status='ok',reason='')
+            sr._append_history(self.state,latest,pr,'b'*64)
+        self.assertEqual(sr.receipt_history(self.state)[1],[])
+        self.assertFalse(any(row.get('kind')=='overflow' for row in latest['history']['rows']))
 
 
 if __name__=='__main__':unittest.main()

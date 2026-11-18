@@ -18,6 +18,14 @@ HISTORY='.sync-history.json'
 RESOLVED_HISTORY_LIMIT=50
 EMBEDDED_UNRESOLVED_LIMIT=50
 EMBEDDED_HISTORY_LIMIT=52
+OVERFLOW_IDENTITY_LIMIT=128
+
+def _full_coverage_success(row):
+    """A full periodic snapshot is the bounded fallback for oversized overflow."""
+    return (row.get('status')=='ok' and row.get('pr') is None and row.get('converged') is True and
+            row.get('deferred_names')==[] and row.get('unresolved_prs')==[] and
+            isinstance(row.get('state_revision'),str) and bool(re.fullmatch('[0-9a-f]{64}',row['state_revision'])) and
+            isinstance(row.get('pr_revisions'),dict))
 
 def _verify_history(value):
     """Validate a self-contained receipt chain and return rows plus open failures."""
@@ -33,7 +41,22 @@ def _verify_history(value):
         supersedes=row.get('supersedes',[])
         if not isinstance(supersedes,list):raise ValueError('invalid sync supersession')
         unresolved=[item for item in unresolved if item['attempt'] not in supersedes]
-        if row.get('status') in ('failed','deferred'):unresolved.append(row)
+        overflow_resolves=row.get('overflow_resolves',[])
+        if not isinstance(overflow_resolves,list):raise ValueError('invalid overflow resolution')
+        resolved=set(overflow_resolves)
+        for item in unresolved:
+            if item.get('kind')=='overflow' and isinstance(item.get('omitted_failures'),list):
+                item['omitted_failures']=[identity for identity in item['omitted_failures'] if identity.get('attempt') not in resolved]
+        if _full_coverage_success(row):
+            unresolved=[item for item in unresolved if item.get('kind')!='overflow' or not item.get('coverage_required')]
+        unresolved=[item for item in unresolved if item.get('kind')!='overflow' or item.get('coverage_required') or item.get('omitted_failures')]
+        if row.get('status') in ('failed','deferred'):
+            failure=row
+            if row.get('kind')=='overflow' and not isinstance(row.get('omitted_failures'),list):
+                # Older embedded summaries have no identities. Preserve their
+                # alert until a complete periodic snapshot supplies coverage.
+                failure=dict(row,omitted_failures=[],coverage_required=True)
+            unresolved.append(failure)
     return rows,unresolved
 
 def receipt_history(state,current=None):
@@ -64,26 +87,38 @@ def _seal(rows):
 def _compact_history(rows,unresolved):
     open_attempts={row['attempt'] for row in unresolved}
     resolved=[row for row in rows if row.get('attempt') not in open_attempts]
-    kept={row.get('attempt'):row for row in rows if row.get('attempt') in open_attempts}
+    current={row.get('attempt'):row for row in unresolved}
+    kept={row.get('attempt'):current.get(row.get('attempt'),row) for row in rows if row.get('attempt') in open_attempts}
     kept.update({row.get('attempt'):row for row in resolved[-RESOLVED_HISTORY_LIMIT:]})
-    return _seal([row for row in rows if row.get('attempt') in kept])
+    return _seal([kept[row.get('attempt')] for row in rows if row.get('attempt') in kept])
 
 def _embedded_history(history,unresolved):
     """Keep the pushed audit bounded while preserving a CRIT for overflow."""
     rows=history['rows'];latest=rows[-1]
-    selected=list(unresolved[-EMBEDDED_UNRESOLVED_LIMIT:])
-    omitted=max(0,len(unresolved)-len(selected))
-    if omitted:
-        identities='\n'.join(str(row.get('attempt','')) for row in unresolved[:-len(selected)])
+    prior_overflow=[row for row in unresolved if row.get('kind')=='overflow']
+    ordinary=[row for row in unresolved if row.get('kind')!='overflow']
+    selected=list(ordinary[-EMBEDDED_UNRESOLVED_LIMIT:])
+    omitted_rows=ordinary[:-len(selected)] if len(ordinary)>len(selected) else []
+    prior_identities=[identity for row in prior_overflow for identity in row.get('omitted_failures',[])]
+    all_identities=prior_identities+[dict(attempt=row.get('attempt'),pr=row.get('pr'),
+                                          requested_revision=row.get('requested_revision')) for row in omitted_rows]
+    if prior_overflow or omitted_rows:
+        identities='\n'.join(str(identity.get('attempt','')) for identity in all_identities)
         digest=hashlib.sha256(identities.encode()).hexdigest()[:16]
+        coverage_required=(any(row.get('coverage_required') for row in prior_overflow) or
+                           len(all_identities)>OVERFLOW_IDENTITY_LIMIT)
+        omitted_failures=[] if coverage_required else all_identities
+        omitted=len(all_identities) if not coverage_required else sum(1 for row in prior_overflow)+len(omitted_rows)
         selected.insert(0,dict(attempt='unresolved-overflow-'+digest,kind='overflow',status='failed',
                                reason=f'{omitted} unresolved sync failures are represented by this bounded summary; inspect worker history',
-                               pr=None,requested_revision=None,supersedes=[]))
+                               pr=None,requested_revision=None,supersedes=[],omitted_failures=omitted_failures,
+                               coverage_required=coverage_required))
     if latest.get('attempt') not in {row.get('attempt') for row in selected}:selected.append(latest)
     minimal=[]
     for row in selected:
         minimal.append({k:(str(v)[:256] if k=='reason' else v) for k,v in row.items()
-                        if k in ('attempt','kind','status','reason','pr','requested_revision','supersedes')})
+                        if k in ('attempt','kind','status','reason','pr','requested_revision','supersedes',
+                                 'omitted_failures','coverage_required')})
     return _seal(minimal)
 
 def _quarantine_history(path):
@@ -114,14 +149,25 @@ def _append_history(state,row,pr,revision):
         except (ValueError,TypeError,KeyError):rows,unresolved=[],[]
     # Exact success resolves same-PR failures; a revision on the failure must
     # match. Periodic success resolves only periodic failures.
-    supersedes=[]
+    supersedes=[];overflow_resolves=[]
     if row['status'] in ('ok','expected-quarantine'):
         for failed in unresolved:
+            if failed.get('kind')=='overflow':
+                if failed.get('coverage_required'):
+                    if _full_coverage_success(dict(row,pr=str(pr) if pr is not None else None)):
+                        supersedes.append(failed['attempt'])
+                else:
+                    for identity in failed.get('omitted_failures',[]):
+                        exact=(pr is not None and identity.get('pr')==str(pr) and
+                               (identity.get('requested_revision') is None or identity.get('requested_revision')==revision))
+                        periodic=pr is None and identity.get('pr') is None
+                        if exact or periodic:overflow_resolves.append(identity.get('attempt'))
+                continue
             failed_revision=failed.get('requested_revision')
-            same=(failed.get('kind')!='overflow' and
-                  ((pr is None and failed.get('pr') is None) or
-                   (pr is not None and failed.get('pr')==str(pr) and (failed_revision is None or failed_revision==revision))))
+            same=((pr is None and failed.get('pr') is None) or
+                  (pr is not None and failed.get('pr')==str(pr) and (failed_revision is None or failed_revision==revision)))
             if same:supersedes.append(failed['attempt'])
+    if overflow_resolves:row['overflow_resolves']=sorted(set(overflow_resolves))
     entry=dict(row,pr=str(pr) if pr is not None else None,requested_revision=revision,
                previous=rows[-1]['chain_sha256'] if rows else '',supersedes=supersedes)
     entry['chain_sha256']=hashlib.sha256(json.dumps(entry,sort_keys=True,separators=(',',':')).encode()).hexdigest()

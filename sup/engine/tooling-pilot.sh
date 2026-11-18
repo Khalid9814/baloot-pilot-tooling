@@ -134,6 +134,11 @@ PY
 }
 GIT_CONFIG_MANIFEST=$(git_guard_manifest) || fail "cannot snapshot git configuration"
 
+# Use these settings for every Git command that runs after an untrusted phase.
+# In particular, status must not honor repo-controlled fsmonitor or hooks.
+export GIT_NO_REPLACE_OBJECTS=1
+hgit() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.untrackedCache=false -c commit.gpgsign=false "$@"; }
+
 # Planning is a bounded, read-only phase. Only a validated artifact reaches
 # the workspace writer or the pull request body.
 cat > "$RUN/plan-request.md" <<EOF
@@ -152,10 +157,10 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
   pkill -KILL -s "$PLAN_SID" 2>/dev/null; sleep 0.2
 done
 ps -o stat= -s "$PLAN_SID" 2>/dev/null | grep -qv '^Z' && fail "plan processes survived"
-[ "$plan_rc" -eq 0 ] || fail "plan codex exited $plan_rc"
-[ -z "$(git status --porcelain)" ] || fail "plan wrote files"
 CURRENT_GIT_CONFIG_MANIFEST=$(git_guard_manifest) || fail "cannot inspect git configuration"
 [ "$CURRENT_GIT_CONFIG_MANIFEST" = "$GIT_CONFIG_MANIFEST" ] || fail "plan changed git configuration"
+[ "$plan_rc" -eq 0 ] || fail "plan codex exited $plan_rc"
+[ -z "$(hgit status --porcelain --ignored)" ] || fail "plan wrote files"
 PLAN_CHECK=$RUN/plan-check.txt
 python3 -I -B "$ENGINE/sup/engine/tooling_pilot.py" "$RUN/issue.md" "$RUN/plan.md" "$RUN/plan.json" 2>"$PLAN_CHECK" || {
   PLAN_REASON=$(head -c 500 "$PLAN_CHECK" | tr '\n' ' ')
@@ -232,8 +237,6 @@ CURRENT_GIT_CONFIG_MANIFEST=$(git_guard_manifest) || fail "cannot inspect git co
 # The agent must leave its work uncommitted on the branch: a commit of its own
 # would sit outside the staged diff and bypass every path check below.
 # Replace refs and grafts would make diffs against BASE compare a fake tree.
-export GIT_NO_REPLACE_OBJECTS=1
-hgit() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c commit.gpgsign=false "$@"; }
 [ -z "$(hgit for-each-ref refs/replace)" ] && [ ! -e .git/info/grafts ] || fail "agent wrote replace refs or grafts"
 [ "$(hgit rev-parse HEAD)" = "$BASE" ] || fail "agent moved HEAD (commits are not allowed)"
 [ "$(hgit symbolic-ref -q HEAD)" = "refs/heads/$BRANCH" ] || fail "agent switched branch"

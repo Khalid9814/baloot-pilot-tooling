@@ -225,6 +225,38 @@ class PlanOrchestration(unittest.TestCase):
                 self.assertEqual(sum(line.startswith('codex ') for line in calls), 1, calls)
                 self.assertFalse(any(line.startswith('git push ') for line in calls), calls)
 
+    def test_fsmonitor_config_is_rejected_before_any_status_or_writer(self):
+        result = self.run_plan('', TEST_PLAN_ACTION='fsmonitor')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('plan changed git configuration', self.slot.log.read_text())
+        self.assertFalse(self.slot.fsmonitor_marker.exists())
+        calls = self.slot.calls_made()
+        self.assertEqual(sum(line.startswith('codex ') for line in calls), 1, calls)
+        self.assertFalse(any(line.startswith('git status ') for line in calls), calls)
+        self.assertFalse(any(line.startswith('git push ') for line in calls), calls)
+
+    def test_ignored_planner_file_is_rejected_by_hardened_status(self):
+        result = self.run_plan('', TEST_PLAN_ACTION='ignored',
+                               GIT_CONFIG_GLOBAL=str(self.slot.global_git_config))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('plan wrote files', self.slot.log.read_text())
+        status = next(line for line in self.slot.calls_made() if line.startswith('git status '))
+        for option in ('-c core.hooksPath=/dev/null', '-c core.fsmonitor=false',
+                       '-c core.untrackedCache=false', '--porcelain', '--ignored'):
+            self.assertIn(option, status)
+        calls = self.slot.calls_made()
+        self.assertEqual(sum(line.startswith('codex ') for line in calls), 1, calls)
+        self.assertFalse(any(line.startswith('git push ') for line in calls), calls)
+
+    def test_live_planner_session_refuses_before_writer_or_push(self):
+        result = self.run_plan('', TEST_FORCE_PLAN_SURVIVOR='yes')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('plan processes survived', self.slot.log.read_text())
+        calls = self.slot.calls_made()
+        self.assertEqual(sum(line.startswith('codex ') for line in calls), 1, calls)
+        self.assertFalse(any(line.startswith('git status ') for line in calls), calls)
+        self.assertFalse(any(line.startswith('git push ') for line in calls), calls)
+
 
     def test_planner_child_is_stopped_before_writer(self):
         import time

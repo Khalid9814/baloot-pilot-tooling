@@ -14,10 +14,6 @@ INPUT = 'd' * 64
 
 
 class Cloud(unittest.TestCase):
-    def test_review_findings_parser_counts_real_cloud_fixture(self):
-        from sup.review_batch.findings import parse_findings
-        self.assertEqual(parse_findings(self.comment()['body'].encode(), 'cloud_review'), 1)
-
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)

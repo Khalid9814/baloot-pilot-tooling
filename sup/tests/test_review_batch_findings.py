@@ -32,6 +32,11 @@ def source(kind, payload=None, reason=None, source_id=None):
 
 
 class FindingsLedger(unittest.TestCase):
+    def test_real_cloud_fixture_counts_one_finding(self):
+        import runpy
+        cloud = runpy.run_path(str(Path(__file__).with_name("test_audit8_b2_cloud.py")))["Cloud"]("test_f128_shadow_has_no_state_or_child_effects")
+        self.assertEqual(parse_findings(cloud.comment()["body"].encode(), "cloud_review"), 1)
+
     def test_identity_is_head_bound_and_duplicate_rejected(self):
         data = inputs()
         ledger = json.loads(build_ledger("run-1", HEAD, data))

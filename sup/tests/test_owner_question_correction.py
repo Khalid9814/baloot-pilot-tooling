@@ -166,6 +166,10 @@ class OwnerQuestionCorrection(unittest.TestCase):
         self.assertEqual(first_block, first_receipt['block'])
         later_block = json.loads(rows[-1][4])
         self.assertIn('Answer verbatim: «'+self.ANSWER+'»', later_block)
+        for block in (first_block, later_block):
+            self.assertIn(' OWNER chat '+identity['key']+' ', block)
+            self.assertIn(' question_sha256='+identity['question_sha256']+
+                          ' Question: «'+identity['question']+'»', block)
         selected = answered_inputs('LR119-F0', dict(open_questions=[self.QUESTION], owner_instructions=[]), self.owner())
         # agreement_inputs deliberately leaves [missing-primary-source] questions open.
         # The corrected receipt is still the latest chained record for this key.
@@ -210,20 +214,26 @@ class OwnerQuestionCorrection(unittest.TestCase):
                 with self.assertRaises(ValueError): self.bridge.typed_reply(self.bridge.load(), candidate)
 
         data = self.bridge.load(); q = data['questions'][request['id']]
-        q['correction_binding']['chat_id'] = 999; self.bridge.save(data)
-        with self.assertRaisesRegex(ValueError, 'already-answered'):
-            self.bridge.typed_reply(self.bridge.load(), self.update(request, uid=23, mid=93, reply_text=displayed))
-
-        data = self.bridge.load(); q = data['questions'][request['id']]
-        q['question_sha256'] = '0'*64; self.bridge.save(data)
-        with self.assertRaisesRegex(ValueError, 'already-answered'):
-            self.bridge.typed_reply(self.bridge.load(), self.update(request, uid=21, mid=91, reply_text=displayed))
-
-        data = self.bridge.load(); q = data['questions'][request['id']]
-        q['question_sha256'] = 'f'*64; q['correction_binding']['question_sha256'] = 'f'*64
-        self.bridge.save(data)
-        with self.assertRaisesRegex(ValueError, 'already-answered'):
-            self.bridge.typed_reply(self.bridge.load(), self.update(request, uid=24, mid=94, reply_text=displayed))
+        original_q = copy.deepcopy(q)
+        cases = (
+            ('binding chat', lambda q: q['correction_binding'].__setitem__('chat_id', 999)),
+            ('question digest', lambda q: q.__setitem__('question_sha256', '0'*64)),
+            ('binding digest', lambda q: q['correction_binding'].__setitem__('question_sha256', 'f'*64)),
+            ('question and binding digest', lambda q: (q.__setitem__('question_sha256', 'e'*64),
+                q['correction_binding'].__setitem__('question_sha256', 'e'*64))),
+            ('binding id', lambda q: q['correction_binding'].__setitem__('id', 'other-question')),
+            ('binding key', lambda q: q['correction_binding'].__setitem__('key', 'other-key')),
+        )
+        for number, (name, mutate) in enumerate(cases, 21):
+            with self.subTest(case=name):
+                data = self.bridge.load()
+                data['questions'][request['id']] = copy.deepcopy(original_q)
+                self.bridge.save(data)
+                data = self.bridge.load(); mutate(data['questions'][request['id']])
+                self.bridge.save(data)
+                with self.assertRaisesRegex(ValueError, 'already-answered'):
+                    self.bridge.typed_reply(self.bridge.load(), self.update(
+                        request, uid=number, mid=90+number, reply_text=displayed))
 
         for name, mutate in (
             ('unknown qid', lambda d: d['questions'].pop(request['id'])),

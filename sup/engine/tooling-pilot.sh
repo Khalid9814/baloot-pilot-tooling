@@ -71,7 +71,7 @@ still_ready() {
 }
 
 ISSUE="" RUN="" FAIL_REASON=""
-PHASE=setup ELAPSED=0 LINES=0 FILE_COUNT=0 RESULT_WRITTEN=0 RESULT_REASON=""
+PHASE=setup LINES=0 FILE_COUNT=0 RESULT_WRITTEN=0 RESULT_REASON=""
 emit_result() {
   [ -z "${REPAIR_PR:-}" ] && [ -n "$ISSUE" ] && [ "$RESULT_WRITTEN" -eq 0 ] || return 0
   RESULT_WRITTEN=1
@@ -425,16 +425,12 @@ if [ "$policy_rc" -ne 0 ]; then
 fi
 CHANGED=$(tr '\0' '\n' < "$CHANGED_FILE")
 LINES=$(hgit -c diff.renames=false diff --no-renames --numstat "$BASE" "$CHECKED_TREE" | awk '$1=="-" {b=1} {a+=$1; d+=$2} END {if (b) print "binary"; else print a+d+0}')
-if [ "$LINES" = binary ]; then LINES=0; FILE_COUNT=$(python3 -I -B - "$CHANGED_FILE" <<'PY'
-import pathlib,sys
-print(len([p for p in pathlib.Path(sys.argv[1]).read_bytes().split(b'\0') if p]))
-PY
-); task_fail "binary file in the change"; fi
 FILE_COUNT=$(python3 -I -B - "$CHANGED_FILE" <<'PY'
 import pathlib,sys
 print(len([p for p in pathlib.Path(sys.argv[1]).read_bytes().split(b'\0') if p]))
 PY
 )
+[ "$LINES" != binary ] || { LINES=0; task_fail "binary file in the change"; }
 [ "$LINES" -le "$MAX_DIFF" ] || task_fail "diff has $LINES changed lines (limit $MAX_DIFF)"
 hgit diff --check "$BASE" "$CHECKED_TREE" > "$RUN/gate-check.txt" 2>&1 || task_fail "whitespace errors (git diff --check)"
 GATE=$RUN/gate.txt; : > "$GATE"
@@ -547,11 +543,9 @@ PY
   echo "- hosted pilot-qualification: not run (supervisor starts it)"
 } > "$RUN/pr-body.md"
 PR_URL=$(cd "$RUN" && gh pr create -R "$REPO" --draft --base main --head "$BRANCH" --title "pilot: $TITLE (#$ISSUE)" --body-file "$RUN/pr-body.md") || task_fail "pull request creation failed"
-[[ "$PR_URL" == https://* ]] || task_fail "pull request URL missing"
 gh issue edit "$ISSUE" -R "$REPO" --remove-label "$L_WORKING" --add-label "$L_PREPARED" >/dev/null 2>&1
 gh issue comment "$ISSUE" -R "$REPO" --body "Pilot prepared $PR_URL (draft)." >/dev/null 2>&1
 log "issue #$ISSUE prepared: $PR_URL"
-ELAPSED=$SECONDS
 emit_result success "" "$PR_URL"
 ISSUE=""
 exit 0

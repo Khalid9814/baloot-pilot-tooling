@@ -62,6 +62,12 @@ class ScopeReleaseRetry(unittest.TestCase):
         request = f.scope_request()
         with patch.object(f.bridge, 'unhold', side_effect=telegram.Refused('fixture refusal')) as boundary:
             f.deliver(f.update(request))
+            first = f.stored_question(request)
+            first_journal = pr_lifecycle.release_record(f.state, 1726)
+            self.assertEqual(first['application'], 'failed')
+            self.assertNotIn('release_exit_code', first)
+            self.assertEqual(first_journal['phase'], 'mutating')
+            self.assertEqual(first['release_attempts'], 1)
             f.bridge.poll_once()
 
         boundary.assert_called_once()

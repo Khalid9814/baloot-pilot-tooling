@@ -33,7 +33,7 @@ class MergedInventoryBoundsTests(unittest.TestCase):
         self.assertEqual(module.inventory(self.root,HEAD,self.fetch,NOW),[row(2)]);self.assertFalse(self.calls)
 
     def test_corrupt_cache_falls_back_to_live_fetch(self):
-        for corrupt in (cache([row()])[:-5],gzip.compress(b'not deflate')[:-8]+b'badcrc!!',gzip.compress(b'{"rows":['+b'['*1500+b'0'+b']'*1500+b'],"observed":1800000000}')):
+        for corrupt in (cache([row()])[:-5],gzip.compress(b'not deflate')[:-8]+b'badcrc!!',gzip.compress(b'{"rows":['+b'['*10000+b'0'+b']'*10000+b'],"observed":1800000000}')):
             with self.subTest(size=len(corrupt)):
                 for p in self.root.glob('*.json.gz'):p.unlink()
                 self.write(self.root/f'inventory-{HEAD}.json.gz',corrupt);self.calls.clear()
@@ -45,10 +45,11 @@ class MergedInventoryBoundsTests(unittest.TestCase):
         self.assertEqual(module.inventory(self.root,HEAD,self.fetch,NOW),self.fetched);self.assertTrue(self.calls)
 
     def test_lock_time_exact_head_symlink_recheck_falls_back_to_fetch(self):
-        outside=self.root/'outside.gz';self.write(outside,cache([row(2)],time.time()))
+        observed=time.time();now=observed-1
+        outside=self.root/'outside.gz';self.write(outside,cache([row(2)],observed))
         def replace(since):
             (self.root/f'inventory-{HEAD}.json.gz').symlink_to(outside);return self.fetched
-        result=module.inventory(self.root,HEAD,replace,NOW)
+        result=module.inventory(self.root,HEAD,replace,now)
         self.assertEqual(result,self.fetched)
 
     def test_compressed_over_limit_cache_falls_back_to_live_fetch(self):
@@ -86,7 +87,9 @@ class MergedInventoryBoundsTests(unittest.TestCase):
         with patch.object(module,'MAX_COMPRESSED_CACHE_BYTES',100):self.assert_publish_rejected()
 
     def assert_publish_rejected(self):
+        prior=self.root/('inventory-'+'b'*40+'.json.gz')
+        self.write(prior,cache([]))
         expected=self.fetched;self.assertEqual(module.inventory(self.root,HEAD,self.fetch,NOW),expected)
-        self.assertTrue(self.calls);self.assertEqual(list(self.root.glob('*.json.gz')),[])
+        self.assertTrue(self.calls);self.assertFalse(prior.exists());self.assertEqual(list(self.root.glob('*.json.gz')),[])
 
 if __name__=='__main__':unittest.main()

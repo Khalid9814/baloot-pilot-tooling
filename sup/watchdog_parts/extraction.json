@@ -1,7 +1,7 @@
 {
   "parent_commit": "dc2dc5c00ab89a430df25786a541e8e69327b10c",
   "parent_sha256": "b10d20cda8306eff5adb1a40b9ffc316a1418b06c1afd85f5f4a9d2f6c472841",
-  "entry_sha256": "24997677cc8013df722b35594917c051b74f65ab46c1bba3d2ed408b50ded9e5",
+  "entry_sha256": "111409de2d2efd06f1c20e8b0e3510550ea94e46db20ec6f24155dff9abc01df",
   "functions": [
     {
       "name": "sh",
@@ -89,5 +89,5 @@
     }
   ],
   "entry_revision_from_sha256": "34403a053c43f71c40775bcf5c90c0c7ccbb2f23f57237b7612da5f973f84258",
-  "revision_reason": "A1-13/16: honor action severity and report valid sustained-red load independently of remedy starvation or corrupt pressure telemetry. Issue #22 (A6-22 batch5): detector 11 first reads repeated global reaper defers through sup/watchdog_parts/reaper_defer.py (WARN at 3, CRIT at 6; unreadable state is a WARN observation), independent of governor telemetry; watchdog.py does not grow (size ratchet). Issue #17 (A4-20 slice 2): detector 11 also reports stale/missing/invalid host capacity observations through sup/watchdog_parts/host_capacity_alerts.py (quiet when the exchange directory is absent; unreadable state is a WARN observation); watchdog.py does not grow (size ratchet)."
+  "revision_reason": "Issue #17 A4-18: validate only bounded pushed sync receipt history, preserve CRIT for unresolved and legacy failures, and warn on corruption or attempt mismatch."
 }

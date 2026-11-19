@@ -4,8 +4,8 @@
   "base_certificate_sha256": "067f20304ec435535bbfe6fd92271ea9479babf484a2663571e80b7f3ee05e98",
   "historical_entry_sha256": "f59684a07437fbaf4e6370e586af3fcac12f5cb89d3f5496e801a4d875defa00",
   "historical_closure_sha256": "e7434ec23680ecfaf8c2ce0cd41ef7679e6fe88043cd092e45d401853a1e3f27",
-  "current_entry_sha256": "295ff4bec210be700e05696ae03925e2a14facccf8205f14830731bcef392a6a",
-  "current_closure_sha256": "50110ae0e10ca654fb3e89347b2e9219d50be0779e39cf03c01167655d390b4e",
+  "current_entry_sha256": "5bca6833486875f97df8d4c2e2bd333d0e7b62574bf6e69f0f3fa9725028c935",
+  "current_closure_sha256": "8b9e2ae83080e0fef2ce6e9e04e321f9fb7f6934d9ca56c532e1382741ef9d02",
   "external_revision": {
     "path": "gate-summary.sh",
     "before_sha256": "e6c5dfaec81164ee854278b964636e1904393f153972df9dfe19059d9a93db34",
@@ -65,7 +65,7 @@
     },
     "helper": {
       "path": "sup/review_batch/findings.py",
-      "sha256": "3ab7aec4a45e2c3763423f7c8e0c3970ac82834e99bae3f663266db3c77fa4df"
+      "sha256": "f5ec926db9c580b619c91bbb2a40c3709c3be3130f1cd29a2bdd4cdcb2e18e01"
     }
   }
 }

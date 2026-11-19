@@ -5,7 +5,6 @@ import os
 from pathlib import Path
 import re
 import tempfile
-from jsonschema import Draft7Validator, ValidationError
 
 SCHEMA = "baloot-review-findings-ledger/v1"
 KINDS = ("pre_review", "luna", "cloud_review", "codex_inline")
@@ -19,6 +18,10 @@ _FINDING_SCHEMA = {"type": "array", "minItems": 1, "maxItems": 100,
                                             "line": {"type": "integer", "minimum": 1},
                                             "reason": {"type": "string", "pattern": r"\S"}},
                              "additionalProperties": False}}
+
+
+class SchemaValidatorUnavailable(ValueError):
+    """Structured cloud findings cannot be counted without schema validation."""
 
 
 def parse_findings(raw, source_kind=None):
@@ -35,6 +38,10 @@ def parse_findings(raw, source_kind=None):
     if records:
         if source_kind != "cloud_review" or len(records) != 1:
             raise ValueError("malformed structured findings")
+        try:
+            from jsonschema import Draft7Validator, ValidationError
+        except ImportError as error:
+            raise SchemaValidatorUnavailable("schema validator unavailable") from error
         try:
             findings = json.loads(records[0])
             Draft7Validator(_FINDING_SCHEMA).validate(findings)
@@ -63,6 +70,8 @@ def _row(run_id, head, kind, source_id, data, reason=None, component=None):
         if has_data:
             try:
                 parsed = parse_findings(data, kind)
+            except SchemaValidatorUnavailable:
+                reason = "schema validator unavailable"
             except ValueError:
                 reason = "malformed response: " + reason
         return {"run_id": run_id, "source_kind": kind, "source_id": source_id,
@@ -73,6 +82,8 @@ def _row(run_id, head, kind, source_id, data, reason=None, component=None):
         raise ValueError("available source requires exact raw bytes")
     try:
         findings = parse_findings(data, kind)
+    except SchemaValidatorUnavailable:
+        return _row(run_id, head, kind, source_id, data, "schema validator unavailable")
     except ValueError:
         return _row(run_id, head, kind, source_id, data, "malformed response")
     result = {"run_id": run_id, "source_kind": kind, "source_id": source_id,

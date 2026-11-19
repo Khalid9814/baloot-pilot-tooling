@@ -4,6 +4,7 @@ import difflib
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from sup.checks import prep_certificate as proof
@@ -13,6 +14,14 @@ ROOT=Path(__file__).resolve().parents[2]
 
 
 class PrepWiringParts(unittest.TestCase):
+    def test_bootstrap_pins_match_both_closure_manifests(self):
+        for entry, closure in (("prep.sh", "sup/prep/closure.json"),
+                ("baloot.sh", "sup/baloot/closure.json")):
+            with self.subTest(entry=entry):
+                raw=(ROOT/closure).read_bytes()
+                pin=re.search(r"hexdigest\(\) != '([0-9a-f]{64})'",(ROOT/entry).read_text()).group(1)
+                self.assertEqual(pin,proof.digest(raw))
+
     def setUp(self):
         temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup)
         self.root=Path(temporary.name);self.directory=self.root/'sup/prep';self.directory.mkdir(parents=True)

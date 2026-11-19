@@ -180,6 +180,19 @@ class NeedsFixEvidence(unittest.TestCase):
             self.assertFalse(pilot.append_intake_event(path, 42, 200, 'a' * 40, raw,
                                                        timestamp='second'))
             self.assertEqual(len(path.read_text().splitlines()), 1)
+
+    def test_repair_events_validate_and_count_durable_attempts(self):
+        attempt = pilot.repair_event('attempt', 42, 200, 'a' * 40, timestamp='t')
+        completed = pilot.repair_event('completed', 42, 200, 'a' * 40,
+                                       'b' * 40, timestamp='t')
+        raw = (json.dumps(attempt) + '\n' + json.dumps(completed) + '\n').encode()
+        self.assertEqual(pilot.parse_fix_rounds(raw), 1)
+        for malformed in (b'{', b'[]\n', b'{"kind":"attempt","pr":42}\n',
+                          b'{"kind":"attempt","pr":true}\n'):
+            with self.subTest(malformed=malformed), self.assertRaises(ValueError):
+                pilot.parse_fix_rounds(malformed)
+        with self.assertRaisesRegex(ValueError, 'completed commit'):
+            pilot.repair_event('completed', 42, 200, 'a' * 40, 'bad')
             self.assertTrue(pilot.append_intake_event(path, 42, 200, 'a' * 40,
                                                       self.record(summary='changed')))
             self.assertEqual(len(path.read_text().splitlines()), 2)

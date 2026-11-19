@@ -81,6 +81,12 @@ PY
   fi
   issue=$(sed -n '1p' "$RUNS/needs-fix-$pr-check.txt")
   sha=$(sed -n '2p' "$RUNS/needs-fix-$pr-check.txt")
+  REPAIR_PR=$pr REPAIR_SHA=$sha REPAIR_ISSUE=$issue
+  REPAIR_BRANCH=$(python3 -I -B - "$meta" <<'PY'
+import json, pathlib, sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text())['headRefName'])
+PY
+  ) || return 2
   status=0
   if [ -e "$STATE/fixcount-$pr" ]; then
     status=$(cat "$STATE/fixcount-$pr" 2>/dev/null) || status=1
@@ -113,6 +119,46 @@ except OSError as exc:
     raise SystemExit(1)
 PY
   [ "$?" -eq 0 ] || { log "needs-fix intake event write failed for PR #$pr; refusing ready work"; return 2; }
-  log "needs-fix intake accepted; repair round not yet enabled (PR #$pr)"
+  log "needs-fix intake accepted (PR #$pr)"
   return 0
+}
+
+repair_refuse() {
+  local code=$1 message=$2
+  printf 'needs-fix repair refused for PR #%s: %s\n' "${REPAIR_PR:-unknown}" "$message" > "$STATE/needs-fix-repair-refusal-${REPAIR_PR:-unknown}.txt"
+  log "needs-fix repair refused for PR #${REPAIR_PR:-unknown}: $message"
+  exit "$code"
+}
+
+repair_identity_check() {
+  local meta=$1
+  gh pr view "$REPAIR_PR" -R "$REPO" --json number,state,headRefOid,headRefName,baseRefName,headRepositoryOwner,headRepository,closingIssuesReferences,labels > "$meta" 2>"$STATE/needs-fix-query.err" || return 1
+  python3 -I -B - "$ENGINE/sup/engine/tooling_pilot.py" "$meta" "$REPO" "$REPAIR_PR" "$REPAIR_ISSUE" "$REPAIR_SHA" <<'PY'
+import importlib.util, json, pathlib, sys
+spec = importlib.util.spec_from_file_location('tp', sys.argv[1]); tp = importlib.util.module_from_spec(spec); spec.loader.exec_module(tp)
+m = json.loads(pathlib.Path(sys.argv[2]).read_text()); owner=m.get('headRepositoryOwner') or {}; repo=m.get('headRepository') or {}; refs=m.get('closingIssuesReferences') or []
+labels=[x.get('name') for x in m.get('labels', []) if isinstance(x,dict)]
+tp.validate_needs_fix_pr({'pr':m.get('number'),'state':m.get('state'),'sha':m.get('headRefOid'),'branch':m.get('headRefName'),'base':m.get('baseRefName'),'issue':refs[0].get('number') if len(refs)==1 else None,'head_owner':owner.get('login'),'head_repository':repo.get('nameWithOwner'),'repository':sys.argv[3]}, {'pr':int(sys.argv[4]),'issue':int(sys.argv[5]),'sha':sys.argv[6],'repository':sys.argv[3]})
+if 'pilot:needs-fix' not in labels: raise SystemExit('needs-fix label missing')
+PY
+}
+
+repair_record_attempt() {
+  local events=$STATE/fixrounds-$REPAIR_PR.jsonl count=$STATE/fixcount-$REPAIR_PR
+  python3 -I -B - "$ENGINE/sup/engine/tooling_pilot.py" "$events" "$count" "$REPAIR_PR" "$REPAIR_ISSUE" "$REPAIR_SHA" <<'PY'
+import importlib.util, json, os, pathlib, sys, tempfile
+spec=importlib.util.spec_from_file_location('tp',sys.argv[1]); tp=importlib.util.module_from_spec(spec); spec.loader.exec_module(tp)
+events=pathlib.Path(sys.argv[2]); count=pathlib.Path(sys.argv[3]); pr,issue,head=map(str,sys.argv[4:])
+raw=events.read_bytes() if events.exists() else b''
+used=tp.parse_fix_rounds(raw)
+try: old=int(count.read_text()) if count.exists() else 0
+except (ValueError, OSError): raise SystemExit('invalid fixcount')
+if old not in (0,1) or used >= 1: raise SystemExit('one-round cap reached')
+row=tp.repair_event('attempt',int(pr),int(issue),head)
+with events.open('ab') as out: out.write(json.dumps(row,separators=(',',':')).encode()+b'\n'); out.flush(); os.fsync(out.fileno())
+tmp=count.with_name(count.name+'.new')
+fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600)
+with os.fdopen(fd,'w') as out: out.write('1\n'); out.flush(); os.fsync(out.fileno())
+os.replace(tmp,count)
+PY
 }

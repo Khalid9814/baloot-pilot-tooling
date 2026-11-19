@@ -225,6 +225,71 @@ def append_intake_event(path, pr, issue, sha, record_bytes, timestamp=None):
     return True
 
 
+def parse_fix_rounds(raw):
+    """Validate durable round events and return the number of consumed rounds."""
+    if not isinstance(raw, bytes):
+        raise ValueError('malformed fixrounds event log')
+    attempts = 0
+    if not raw:
+        return attempts
+    try:
+        lines = raw.decode('utf-8').splitlines()
+        for line in lines:
+            event = json.loads(line)
+            if not isinstance(event, dict) or event.get('kind') not in ('intake', 'attempt', 'completed'):
+                raise ValueError('invalid fixrounds event')
+            if type(event.get('pr')) is not int or event['pr'] <= 0:
+                raise ValueError('invalid fixrounds PR')
+            if event['kind'] == 'intake':
+                if (set(event) != {'kind', 'timestamp', 'pr', 'issue', 'head', 'record_sha256'}
+                        or type(event.get('issue')) is not int or event['issue'] <= 0
+                        or not isinstance(event.get('head'), str)
+                        or not re.fullmatch(r'[0-9a-f]{40}', event['head'])
+                        or not isinstance(event.get('record_sha256'), str)
+                        or not re.fullmatch(r'[0-9a-f]{64}', event['record_sha256'])
+                        or not isinstance(event.get('timestamp'), str)):
+                    raise ValueError('invalid fixrounds intake event')
+            elif event['kind'] == 'attempt':
+                if set(event) != {'kind', 'timestamp', 'pr', 'issue', 'head'}:
+                    raise ValueError('invalid fixrounds attempt event')
+                if (type(event.get('issue')) is not int or event['issue'] <= 0
+                        or not isinstance(event.get('head'), str)
+                        or not re.fullmatch(r'[0-9a-f]{40}', event['head'])
+                        or not isinstance(event.get('timestamp'), str)):
+                    raise ValueError('invalid fixrounds repair event')
+                attempts += 1
+            else:
+                if set(event) != {'kind', 'timestamp', 'pr', 'issue', 'head', 'commit'}:
+                    raise ValueError('invalid fixrounds completed event')
+                if (type(event.get('issue')) is not int or event['issue'] <= 0
+                        or not isinstance(event.get('head'), str)
+                        or not re.fullmatch(r'[0-9a-f]{40}', event['head'])
+                        or not isinstance(event.get('commit'), str)
+                        or not re.fullmatch(r'[0-9a-f]{40}', event['commit'])
+                        or not isinstance(event.get('timestamp'), str)):
+                    raise ValueError('invalid fixrounds completed event')
+                attempts = max(attempts, 1)
+    except (UnicodeError, json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError('malformed fixrounds event log') from exc
+    return attempts
+
+
+def repair_event(kind, pr, issue, head, commit=None, timestamp=None):
+    """Construct a deterministic, bounded repair event without performing I/O."""
+    import datetime
+    if kind not in ('attempt', 'completed') or type(pr) is not int or pr <= 0:
+        raise ValueError('invalid repair event identity')
+    if type(issue) is not int or issue <= 0 or not isinstance(head, str) or not re.fullmatch(r'[0-9a-f]{40}', head):
+        raise ValueError('invalid repair event identity')
+    row = {'kind': kind, 'timestamp': timestamp or datetime.datetime.now(
+        datetime.timezone.utc).isoformat(), 'pr': pr, 'issue': issue, 'head': head}
+    if kind == 'completed':
+        if not isinstance(commit, str) or not re.fullmatch(r'[0-9a-f]{40}', commit):
+            raise ValueError('invalid completed commit')
+        row['commit'] = commit
+    return row
+
+
 def render_needs_fix_evidence(summary, findings):
     """Render untrusted evidence as neutralized quoted text for prompts/comments."""
     lines = ['## Needs-fix evidence', 'Summary:', '```text', _neutralize_rendered(summary), '```']

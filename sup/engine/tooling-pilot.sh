@@ -433,7 +433,23 @@ hgit update-ref "refs/heads/$BRANCH" "$PUSH_COMMIT" "$BASE" || task_fail "branch
 # environment and user-site paths) and only reads the candidate tree.
 CHECKED_ROOT=$RUN/checked-tree
 mkdir -p "$CHECKED_ROOT" || task_fail "cannot create checked-tree export"
-hgit archive "$CHECKED_TREE" | tar -x -C "$CHECKED_ROOT" || task_fail "cannot export checked tree"
+GIT_INDEX_FILE=$RUN/checked.index hgit read-tree "$CHECKED_TREE" \
+  || task_fail "cannot prepare checked-tree index"
+GIT_INDEX_FILE=$RUN/checked.index hgit checkout-index -a --prefix="$CHECKED_ROOT/" \
+  || task_fail "cannot export checked tree"
+hgit ls-tree -r --name-only -z "$CHECKED_TREE" > "$RUN/checked.expected" || task_fail "cannot list checked tree"
+python3 -I -B - "$CHECKED_ROOT" "$RUN/checked.expected" <<'PY' || task_fail "checked-tree export incomplete"
+import os, sys
+root=sys.argv[1]; expected=set(open(sys.argv[2],"rb").read().split(b"\0")[:-1]); actual=set()
+for d,dirs,files in os.walk(root,followlinks=False):
+ for n in dirs+files:
+  p=os.path.join(d,n); rel=os.fsencode(os.path.relpath(p,root))
+  if os.path.islink(p): actual.add(rel); dirs.remove(n) if n in dirs else None
+  elif n in files:
+   if not os.path.isfile(p): raise SystemExit(1)
+   actual.add(rel)
+if actual!=expected: raise SystemExit(1)
+PY
 python3 -B -E -s "$ENGINE/sup/checks/size_guard.py" --root "$CHECKED_ROOT" --git-root . --base "$BASE" --report "$RUN/size.json" >> "$GATE" 2>&1 || task_fail "size guard"
 # Candidate tests are not run here: they would execute agent-written code with
 # the pilot user's HOME and credentials. Hosted pilot-qualification runs them

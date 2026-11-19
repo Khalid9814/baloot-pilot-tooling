@@ -245,6 +245,23 @@ class WatchdogHistory(unittest.TestCase):
         self.assertEqual(open_rows,[])
         self.assertFalse(any(row.get('kind')=='overflow' for row in current['history']['rows']))
 
+    def test_old_overflow_identity_without_kind_requires_full_coverage(self):
+        legacy=sr._seal([dict(attempt='legacy-attempt',kind='overflow',status='failed',pr=None,
+                              requested_revision=None,omitted_failures=[dict(
+                                  attempt='old-identity',pr=None,requested_revision=None)],coverage_required=False)])
+        (self.state/'sync-result.json').write_text(json.dumps(dict(history=legacy)))
+        (self.state/sr.HISTORY).write_text('{corrupt')
+        expected_quarantine=dict(version=1,attempt='held-periodic',status='expected-quarantine',reason='')
+        sr._append_history(self.state,expected_quarantine,None,None)
+        unresolved=sr.receipt_history(self.state)[1]
+        self.assertIn('old-identity',{item['attempt'] for row in unresolved if row.get('kind')=='overflow'
+                                     for item in row['omitted_failures']})
+
+        full=dict(version=1,attempt='full-coverage',status='ok',reason='',pr_revisions={},
+                  converged=True,deferred_names=[],unresolved_prs=[],state_revision='b'*64)
+        sr._append_history(self.state,full,None,None)
+        self.assertEqual(sr.receipt_history(self.state)[1],[])
+
     def test_noncorrupt_overflow_is_regenerated_from_worker_history(self):
         latest=None
         for i in range(60):

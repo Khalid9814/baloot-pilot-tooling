@@ -27,6 +27,22 @@ def _full_coverage_success(row):
             isinstance(row.get('state_revision'),str) and bool(re.fullmatch('[0-9a-f]{64}',row['state_revision'])) and
             isinstance(row.get('pr_revisions'),dict))
 
+def _success_resolves_failure(success,failure,*,omitted_identity=False):
+    """Apply the same recovery rule to a full failure row and its summary identity."""
+    if success.get('status') not in ('ok','expected-quarantine'):return False
+    kind=failure.get('kind')
+    if kind=='overflow':return False
+    # Old embedded identities did not record kind. Their scope is ambiguous,
+    # so only a complete periodic authority snapshot can close them.
+    if omitted_identity and kind is None:return _full_coverage_success(success)
+    if kind=='legacy' and failure.get('pr') is None:return _full_coverage_success(success)
+    if kind not in ('legacy','periodic','pr'):return _full_coverage_success(success)
+    failed_pr=failure.get('pr')
+    pr=success.get('pr')
+    if failed_pr is None:return pr is None
+    failed_revision=failure.get('requested_revision')
+    return pr==failed_pr and (failed_revision is None or failed_revision==success.get('requested_revision'))
+
 def _verify_history(value):
     """Validate a self-contained receipt chain and return rows plus open failures."""
     if not isinstance(value,dict):raise ValueError('malformed sync history')
@@ -123,8 +139,10 @@ def _embedded_history(history,unresolved):
     selected=list(ordinary[-EMBEDDED_UNRESOLVED_LIMIT:])
     omitted_rows=ordinary[:-len(selected)] if len(ordinary)>len(selected) else []
     prior_identities=[identity for row in prior_overflow for identity in row.get('omitted_failures',[])]
-    all_identities=prior_identities+[dict(attempt=row.get('attempt'),pr=row.get('pr'),
-                                          requested_revision=row.get('requested_revision')) for row in omitted_rows]
+    all_identities=prior_identities+[dict(attempt=row.get('attempt'),kind=row.get('kind') or
+                                          ('periodic' if row.get('pr') is None else 'pr'),
+                                          pr=row.get('pr'),requested_revision=row.get('requested_revision'))
+                                     for row in omitted_rows]
     if prior_overflow or omitted_rows:
         identities='\n'.join(str(identity.get('attempt','')) for identity in all_identities)
         digest=hashlib.sha256(identities.encode()).hexdigest()[:16]
@@ -175,30 +193,25 @@ def _append_history(state,row,pr,revision):
             try:rows,unresolved=embedded_history(current or {})
             except (ValueError,TypeError,KeyError):rows,unresolved=[],[]
             if not rows:rows,unresolved=_legacy_receipt_history(current)
-    # Exact success resolves same-PR failures; a revision on the failure must
-    # match. Periodic success resolves only periodic failures.
+    # A single rule owns recovery semantics for full rows and omitted identities.
     supersedes=[];overflow_resolves=[]
     if row['status'] in ('ok','expected-quarantine'):
+        success_row=dict(row,pr=str(pr) if pr is not None else None,requested_revision=revision)
         for failed in unresolved:
             if failed.get('kind')=='overflow':
                 if failed.get('coverage_required'):
-                    if _full_coverage_success(dict(row,pr=str(pr) if pr is not None else None)):
+                    if _success_resolves_failure(success_row,dict(kind='legacy',pr=None)):
                         supersedes.append(failed['attempt'])
                 else:
                     for identity in failed.get('omitted_failures',[]):
-                        exact=(pr is not None and identity.get('pr')==str(pr) and
-                               (identity.get('requested_revision') is None or identity.get('requested_revision')==revision))
-                        periodic=pr is None and identity.get('pr') is None
-                        if exact or periodic:overflow_resolves.append(identity.get('attempt'))
+                        if _success_resolves_failure(success_row,identity,omitted_identity=True):
+                            overflow_resolves.append(identity.get('attempt'))
                 continue
-            if failed.get('kind')=='legacy' and failed.get('pr') is None:
-                if _full_coverage_success(dict(row,pr=str(pr) if pr is not None else None)):
-                    supersedes.append(failed['attempt'])
-                continue
-            failed_revision=failed.get('requested_revision')
-            same=((pr is None and failed.get('pr') is None) or
-                  (pr is not None and failed.get('pr')==str(pr) and (failed_revision is None or failed_revision==revision)))
-            if same:supersedes.append(failed['attempt'])
+            # Historical full rows without a kind use their durable scope;
+            # legacy rows retain their explicit full-coverage requirement.
+            if failed.get('kind') is None:
+                failed=dict(failed,kind='periodic' if failed.get('pr') is None else 'pr')
+            if _success_resolves_failure(success_row,failed):supersedes.append(failed['attempt'])
     if overflow_resolves:row['overflow_resolves']=sorted(set(overflow_resolves))
     entry=dict(row,pr=str(pr) if pr is not None else None,requested_revision=revision,
                previous=rows[-1]['chain_sha256'] if rows else '',supersedes=supersedes)

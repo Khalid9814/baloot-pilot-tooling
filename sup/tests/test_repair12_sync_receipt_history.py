@@ -90,6 +90,71 @@ class SyncReceiptHistory(unittest.TestCase):
             sync_result._append_history(state,full,None,None)
             self.assertEqual(sync_result.receipt_history(state)[1],[])
 
+    def test_historyless_legacy_in_overflow_keeps_coverage_requirement_after_corruption(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state=Path(tmp)
+            legacy=dict(status='failed',attempt='legacy-periodic',reason='unknown old failure')
+            (state/'sync-result.json').write_text(json.dumps(legacy))
+            latest=None
+            for i in range(50):
+                latest=dict(version=1,attempt=f'other-failure-{i}',status='failed',reason='phase failed')
+                sync_result._append_history(state,latest,None,None)
+            (state/'sync-result.json').write_text(json.dumps(latest))
+            overflow=[row for row in sync_result.embedded_history(latest)[1] if row.get('kind')=='overflow']
+            self.assertEqual(len(overflow),1)
+            identity=next(item for item in overflow[0]['omitted_failures'] if item['attempt']=='legacy-periodic')
+            self.assertEqual(identity['kind'],'legacy','overflow must retain the resolver classification')
+
+            (state/sync_result.HISTORY).write_text('{corrupt')
+            expected_quarantine=dict(version=1,attempt='held-periodic',status='expected-quarantine',reason='')
+            sync_result._append_history(state,expected_quarantine,None,None)
+            open_overflow=[row for row in sync_result.embedded_history(expected_quarantine)[1]
+                           if row.get('kind')=='overflow']
+            self.assertEqual(len(open_overflow),1)
+            self.assertIn('legacy-periodic',{item['attempt'] for item in open_overflow[0]['omitted_failures']})
+
+            full=dict(version=1,attempt='full-coverage',status='ok',reason='',pr_revisions={},
+                      converged=True,deferred_names=[],unresolved_prs=[],state_revision='b'*64)
+            sync_result._append_history(state,full,None,None)
+            self.assertFalse(any(row.get('kind')=='overflow' for row in sync_result.receipt_history(state)[1]))
+
+    def test_pr_scoped_legacy_in_overflow_requires_exact_pr_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state=Path(tmp)
+            legacy=dict(status='failed',attempt='legacy-pr',reason='old exact failure',pr='7',
+                        requested_revision='a'*64)
+            (state/'sync-result.json').write_text(json.dumps(legacy))
+            latest=None
+            for i in range(50):
+                latest=dict(version=1,attempt=f'other-failure-{i}',status='failed',reason='phase failed')
+                sync_result._append_history(state,latest,None,None)
+            (state/'sync-result.json').write_text(json.dumps(latest))
+            (state/sync_result.HISTORY).write_text('{corrupt')
+
+            periodic=dict(version=1,attempt='periodic',status='ok',reason='')
+            sync_result._append_history(state,periodic,None,None)
+            wrong=dict(version=1,attempt='wrong-pr',status='ok',reason='')
+            sync_result._append_history(state,wrong,8,'a'*64)
+            wrong_revision=dict(version=1,attempt='wrong-revision',status='ok',reason='')
+            sync_result._append_history(state,wrong_revision,7,'b'*64)
+            self.assertIn('legacy-pr',{item['attempt'] for row in sync_result.receipt_history(state)[1]
+                                       if row.get('kind')=='overflow' for item in row['omitted_failures']})
+
+            exact=dict(version=1,attempt='exact-pr',status='ok',reason='')
+            sync_result._append_history(state,exact,7,'a'*64)
+            self.assertNotIn('legacy-pr',{item['attempt'] for row in sync_result.receipt_history(state)[1]
+                                          if row.get('kind')=='overflow' for item in row['omitted_failures']})
+
+    def test_valid_empty_worker_history_falls_back_to_current_legacy_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state=Path(tmp)
+            current=dict(status='failed',attempt='legacy-current',reason='failure without history')
+            (state/'sync-result.json').write_text(json.dumps(current))
+            (state/sync_result.HISTORY).write_text(json.dumps(dict(version=1,rows=[])))
+            rows,unresolved=sync_result.receipt_history(state,current)
+            self.assertEqual([row['attempt'] for row in rows],['legacy-current'])
+            self.assertEqual([row['attempt'] for row in unresolved],['legacy-current'])
+
     def test_non_dict_omitted_failure_identity_is_value_error(self):
         with tempfile.TemporaryDirectory() as tmp:
             state=Path(tmp)

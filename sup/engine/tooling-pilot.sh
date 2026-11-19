@@ -59,7 +59,7 @@ ensure_labels() {
 }
 
 needsfix_intake() {
-  local listing pr meta record issue sha candidate_sha selected= status
+  local listing pr meta record issue sha candidate_sha status select_rc
   local dir=$STATE/needs-fix
   listing=$(gh pr list -R "$REPO" --state open --limit 1000 \
     --json number,labels,headRefOid 2>"$STATE/needs-fix-query.err") || {
@@ -68,32 +68,26 @@ needsfix_intake() {
   [ -n "$listing" ] || listing='[]'
   local list_file=$RUNS/needs-fix-pr-list.json
   printf '%s' "$listing" > "$list_file" || { log "needs-fix candidate list write failed; refusing ready work"; return 2; }
-  selected=$(python3 -I -B - "$list_file" "$dir" "$L_NEEDS_FIX" <<'PY'
+  local selection_file=$RUNS/needs-fix-selected.tsv
+  python3 -I -B - "$ENGINE" "$list_file" "$dir" "$L_NEEDS_FIX" > "$selection_file" <<'PY'
 import json, pathlib, sys
-rows = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
-if not isinstance(rows, list) or len(rows) >= 1000:
-    raise SystemExit(2)
-ready = []
-for row in rows:
-    if not isinstance(row, dict) or type(row.get('number')) is not int:
-        raise SystemExit(2)
-    if sys.argv[3] not in [x.get('name') for x in row.get('labels', []) if isinstance(x, dict)]:
-        continue
-    sha = row.get('headRefOid')
-    if not isinstance(sha, str) or len(sha) != 40 or any(c not in '0123456789abcdef' for c in sha):
-        print(row['number']); raise SystemExit(0)
-    record = pathlib.Path(sys.argv[2]) / f"{row['number']}-{sha}.json"
-    if record.is_symlink() or not record.is_file():
-        print(row['number']); raise SystemExit(0)
-    ready.append((record.stat().st_mtime_ns, row['number'], sha))
-for _, number, sha in sorted(ready):
-    print(number, sha)
+sys.path.insert(0, str(pathlib.Path(sys.argv[1]) / 'sup' / 'engine'))
+from tooling_pilot import select_needs_fix_candidate
+_, list_path, records_dir, label = sys.argv[1:]
+rows = json.loads(pathlib.Path(list_path).read_text(encoding='utf-8'))
+selected = select_needs_fix_candidate(rows, records_dir, label)
+if selected is not None:
+    number, sha = selected
+    print(f'{number}\t{sha}')
 PY
-  ) || { log "needs-fix candidate list invalid; refusing ready work"; return 2; }
-  [ -n "$selected" ] || return 1
-  pr=${selected%% *}
-  candidate_sha=${selected#* }
+  select_rc=$?
+  [ "$select_rc" -eq 0 ] || { log "needs-fix candidate list invalid; refusing ready work"; return 2; }
+  [ ! -s "$selection_file" ] && return 1
+  [ "$(wc -l < "$selection_file")" -eq 1 ] || { log "needs-fix candidate selection ambiguous; refusing ready work"; return 2; }
+  IFS=$'\t' read -r pr candidate_sha < "$selection_file" || { log "needs-fix candidate selection invalid; refusing ready work"; return 2; }
   [ "$pr" -gt 0 ] 2>/dev/null || { log "needs-fix record missing or ambiguous for PR $pr"; return 2; }
+  [[ -z "$candidate_sha" || "$candidate_sha" =~ ^[0-9a-f]{40}$ ]] || { log "needs-fix candidate SHA invalid; refusing ready work"; return 2; }
+  [ -n "$candidate_sha" ] || { printf 'needs-fix record missing for PR %s\n' "$pr" > "$STATE/needs-fix-refusal-$pr.txt"; log "needs-fix record missing for PR #$pr; refusing ready work"; return 2; }
   meta=$RUNS/needs-fix-$pr-meta.json
   if ! gh pr view "$pr" -R "$REPO" --json number,state,headRefOid,headRefName,baseRefName,headRepositoryOwner,headRepository,closingIssuesReferences,labels > "$meta" 2>"$STATE/needs-fix-query.err"; then
     log "needs-fix PR #$pr metadata query failed; refusing ready work"; return 2
@@ -168,8 +162,12 @@ import importlib.util, pathlib, sys
 module_path, path, record_path, pr, issue, sha = sys.argv[1:]
 spec = importlib.util.spec_from_file_location('tooling_pilot', module_path)
 pilot = importlib.util.module_from_spec(spec); spec.loader.exec_module(pilot)
-pilot.append_intake_event(path, int(pr), int(issue), sha,
-                          pathlib.Path(record_path).read_bytes())
+try:
+    pilot.append_intake_event(path, int(pr), int(issue), sha,
+                              pathlib.Path(record_path).read_bytes())
+except OSError as exc:
+    print('needs-fix intake event write failed: ' + str(exc), file=sys.stderr)
+    raise SystemExit(1)
 PY
   [ "$?" -eq 0 ] || { log "needs-fix intake event write failed for PR #$pr; refusing ready work"; return 2; }
   log "needs-fix intake accepted; repair round not yet enabled (PR #$pr)"
@@ -231,9 +229,17 @@ rows = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8')); issue = int(sy
 if not isinstance(rows, list) or len(rows) >= 1000:
     raise SystemExit(2)
 branch = re.compile(r'pilot/issue-' + str(issue) + r'-[0-9]{8}T[0-9]{6}Z')
-matches = [str(row['number']) for row in rows if
-           any(x.get('number') == issue for x in row.get('closingIssuesReferences', []))
-           or branch.fullmatch(row.get('headRefName', ''))]
+matches = []
+for row in rows:
+    if not isinstance(row, dict) or type(row.get('number')) is not int or row['number'] <= 0:
+        raise SystemExit(2)
+    references = row.get('closingIssuesReferences', [])
+    if not isinstance(references, list) or any(not isinstance(ref, dict) for ref in references):
+        raise SystemExit(2)
+    if (any(type(ref.get('number')) is int and ref['number'] == issue for ref in references)
+            or (isinstance(row.get('headRefName'), str)
+                and branch.fullmatch(row['headRefName']))):
+        matches.append(row['number'])
 print(matches[0] if matches else '')
 PY
 ) || fail "cannot parse issue PR history"

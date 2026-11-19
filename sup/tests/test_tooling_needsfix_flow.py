@@ -174,26 +174,79 @@ esac
         self.assertEqual(self.meta['headRefOid'], head_before)
         self.assertIn(malicious, self.record_path.read_text())
 
+    def add_candidate(self, number, sha, timestamp):
+        record = self.state / 'needs-fix' / f'{number}-{sha}.json'
+        row = {'schema': 1, 'pr': number, 'sha': sha, 'issue': self.issue,
+               'repository': 'example/repo', 'summary': f'PR {number}',
+               'findings': ['review finding'],
+               'snapshot_sha256': hashlib.sha256(self.snapshot).hexdigest()}
+        record.write_text(json.dumps(row))
+        os.utime(record, (timestamp, timestamp))
+        self.listing.append({'number': number, 'headRefOid': sha,
+                             'labels': [{'name': 'pilot:needs-fix'}]})
+        return record
+
     def test_needs_fix_precedes_ready_and_orders_by_recorded_waiting_time(self):
         second = 43
         second_sha = 'd' * 40
-        second_record = self.state / 'needs-fix' / f'{second}-{second_sha}.json'
-        row = {'schema': 1, 'pr': second, 'sha': second_sha, 'issue': self.issue,
-               'repository': 'example/repo', 'summary': 'older', 'findings': ['old'],
-               'snapshot_sha256': hashlib.sha256(self.snapshot).hexdigest()}
-        second_record.write_text(json.dumps(row))
-        os.utime(second_record, (100, 100))
+        self.add_candidate(second, second_sha, 100)
         os.utime(self.record_path, (200, 200))
-        self.listing.append({'number': second, 'headRefOid': second_sha,
-                             'labels': [{'name': 'pilot:needs-fix'}]})
+        self.meta = self.metadata(number=second, headRefOid=second_sha,
+                                  headRefName=f'pilot/issue-{self.issue}-20261118T120000Z')
         self.write_github()
-        # A candidate with an older record is chosen first; deliberately stale metadata refuses before ready.
         result = self.run_intake()
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = ToolingPilot.calls_made(self)
         self.assertTrue(any('pr view 43' in c for c in calls), calls)
+        self.assertIn('needs-fix intake accepted; repair round not yet enabled (PR #43)', self.log.read_text())
+        events = [json.loads(line) for line in (self.state / 'fixrounds-43.jsonl').read_text().splitlines()]
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]['kind'], 'intake')
+        self.assertFalse((self.state / 'fixrounds-42.jsonl').exists())
         self.assertFalse(any('issue list' in c for c in calls), calls)
         self.assertFalse(any('issue edit' in c for c in calls), calls)
+
+    def test_equal_record_mtimes_choose_lower_pr_number(self):
+        second_sha = 'd' * 40
+        self.add_candidate(43, second_sha, 100)
+        os.utime(self.record_path, (100, 100))
+        self.listing.reverse()
+        self.write_github()
+        result = self.run_intake()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = ToolingPilot.calls_made(self)
+        self.assertTrue(any('pr view 42' in c for c in calls), calls)
+        self.assertFalse(any('pr view 43' in c for c in calls), calls)
+        events = [json.loads(line) for line in (self.state / 'fixrounds-42.jsonl').read_text().splitlines()]
+        self.assertEqual(len(events), 1)
+        self.assertFalse((self.state / 'fixrounds-43.jsonl').exists())
+        self.assertFalse(any('issue list' in c for c in calls), calls)
+
+    def test_snapshot_without_or_duplicate_allowed_files_section_refuses(self):
+        for snapshot in (
+                b'# Original issue\n\nNo scope section here\n',
+                b'## Allowed files\n- `one.py`\n\n## Allowed files\n- `two.py`\n'):
+            with self.subTest(snapshot=snapshot):
+                self.calls.write_text('')
+                self.state.joinpath('fixrounds-42.jsonl').unlink(missing_ok=True)
+                self.snapshot = snapshot
+                (self.state / 'issues' / f'{self.issue}.md').write_bytes(snapshot)
+                self.write_record()
+                result = self.run_intake()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assert_no_work_mutations()
+                self.assertIn('needs-fix intake refused for PR #42', self.log.read_text())
+                self.assertFalse((self.state / 'fixrounds-42.jsonl').exists())
+                self.assertFalse(any('issue list' in c for c in ToolingPilot.calls_made(self)))
+
+    def test_fixrounds_write_failure_refuses_without_ready_work(self):
+        event_path = self.state / 'fixrounds-42.jsonl'
+        event_path.mkdir()
+        result = self.run_intake()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_no_work_mutations()
+        self.assertIn('needs-fix intake event write failed for PR #42; refusing ready work', self.log.read_text())
+        self.assertFalse(any('issue list' in c for c in ToolingPilot.calls_made(self)))
 
 
     def test_snapshot_rebinds_after_issue_edit_before_any_pr_exists(self):

@@ -41,6 +41,39 @@ def allowed_paths(text):
     return allowed
 
 
+def select_needs_fix_candidate(rows, records_dir, label):
+    """Return one validated needs-fix PR and SHA, oldest record first."""
+    if not isinstance(rows, list) or len(rows) >= 1000:
+        raise ValueError('needs-fix candidate list invalid')
+    candidates = []
+    records = Path(records_dir)
+    for row in rows:
+        if not isinstance(row, dict) or type(row.get('number')) is not int or row['number'] <= 0:
+            raise ValueError('needs-fix candidate list invalid')
+        labels = row.get('labels')
+        if not isinstance(labels, list) or any(not isinstance(item, dict) for item in labels):
+            raise ValueError('needs-fix candidate list invalid')
+        if label not in [item.get('name') for item in labels]:
+            continue
+        sha = row.get('headRefOid')
+        if not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{40}', sha):
+            candidates.append((0, row['number'], ''))
+            continue
+        record = records / f'{row["number"]}-{sha}.json'
+        if record.is_symlink() or not record.is_file():
+            candidates.append((0, row['number'], ''))
+            continue
+        try:
+            waiting_since = record.stat().st_mtime_ns
+        except OSError as exc:
+            raise ValueError('needs-fix candidate record unreadable') from exc
+        candidates.append((waiting_since, row['number'], sha))
+    if not candidates:
+        return None
+    _, number, sha = min(candidates, key=lambda item: (item[0], item[1]))
+    return number, sha
+
+
 def neutralize(value):
     return _neutralize(value, MAX_FIELD)
 

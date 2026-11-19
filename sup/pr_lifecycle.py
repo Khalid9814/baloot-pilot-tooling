@@ -457,11 +457,16 @@ def save_release(state,pr,record):
 def finish_release_locked(state,pr,record):
     """Only a verified external release may retire the exact original incident."""
     import hashlib
-    if record['phase'] not in ('verified','completed'):raise ValueError('release is not verified')
+    if record['phase'] not in ('verified','completed','unrelated'):raise ValueError('release is not verified')
     state=Path(state);handled=state/record['handled'];incident=state/f'ESCALATE-{pr}'
     if not re.fullmatch(r'ESCALATE-'+str(pr)+r'\.handled-telegram-(?:[0-9]+|ledger-[0-9]+)',record['handled']):
         raise ValueError('invalid handled destination')
     if handled.is_symlink():raise ValueError('symlink handled destination')
+    if record['phase']=='unrelated':
+        try:from disposition.store import write_disposition
+        except ModuleNotFoundError:from sup.disposition.store import write_disposition
+        write_disposition(state,pr,record)
+        return
     if handled.exists():
         if hashlib.sha256(handled.read_bytes()).hexdigest()!=record['escalation_sha256']:
             raise ValueError('handled incident differs')
@@ -472,6 +477,9 @@ def finish_release_locked(state,pr,record):
         finally:os.close(directory)
     else:raise ValueError('release incident changed')
     record['phase']='completed';save_release(state,pr,record)
+    try:from disposition.store import write_disposition
+    except ModuleNotFoundError:from sup.disposition.store import write_disposition
+    write_disposition(state,pr,record)
 
 def transact(state,pr,op,**args):
     state=Path(state)

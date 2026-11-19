@@ -137,6 +137,7 @@ class RecoveryMethods:
             # Preserve the old operation as a terminal disposition; it must not
             # hold custody over a later, separately authorized owner operation.
             journal['phase'] = 'unrelated'; save_release(self.state, pr, journal)
+            finish_release_locked(self.state, pr, journal)
         proven = (journal and journal['phase'] in ('verified', 'completed') and
                   isinstance(q.get('release_generation'), str) and
                   self._owner_api.re.fullmatch(r'[0-9a-f]{64}', q['release_generation']) is not None and

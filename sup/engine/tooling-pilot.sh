@@ -53,9 +53,126 @@ if [ "${mem:-0}" -lt "$MIN_MEM_MB" ]; then log "low memory ${mem}MB < ${MIN_MEM_
 ensure_labels() {
   local name color
   for name in "$L_READY" "$L_NEEDS_FIX" "$L_WORKING" "$L_PREPARED" "$L_FAILED"; do
-    case $name in *ready) color=0e8a16 ;; *working) color=fbca04 ;; *prepared) color=1d76db ;; *) color=d93f0b ;; esac
+    case $name in *ready) color=0e8a16 ;; *needs-fix) color=5319e7 ;; *working) color=fbca04 ;; *prepared) color=1d76db ;; *) color=d93f0b ;; esac
     gh label create "$name" -R "$REPO" --color "$color" >/dev/null 2>&1 || true
   done
+}
+
+needsfix_intake() {
+  local listing pr meta record issue sha candidate_sha selected= status
+  local dir=$STATE/needs-fix
+  listing=$(gh pr list -R "$REPO" --state open --limit 1000 \
+    --json number,labels,headRefOid 2>"$STATE/needs-fix-query.err") || {
+    log "needs-fix discovery failed; refusing ready work"; return 2;
+  }
+  [ -n "$listing" ] || listing='[]'
+  selected=$(python3 -I -B - "$listing" "$dir" "$L_NEEDS_FIX" <<'PY'
+import json, pathlib, sys
+rows = json.loads(sys.argv[1])
+if not isinstance(rows, list) or len(rows) >= 1000:
+    raise SystemExit(2)
+ready = []
+for row in rows:
+    if not isinstance(row, dict) or type(row.get('number')) is not int:
+        raise SystemExit(2)
+    if sys.argv[3] not in [x.get('name') for x in row.get('labels', []) if isinstance(x, dict)]:
+        continue
+    sha = row.get('headRefOid')
+    if not isinstance(sha, str) or len(sha) != 40 or any(c not in '0123456789abcdef' for c in sha):
+        print(row['number']); raise SystemExit(0)
+    record = pathlib.Path(sys.argv[2]) / f"{row['number']}-{sha}.json"
+    if record.is_symlink() or not record.is_file():
+        print(row['number']); raise SystemExit(0)
+    ready.append((record.stat().st_mtime_ns, row['number'], sha))
+for _, number, sha in sorted(ready):
+    print(number, sha)
+PY
+  ) || { log "needs-fix candidate list invalid; refusing ready work"; return 2; }
+  [ -n "$selected" ] || return 1
+  pr=${selected%% *}
+  candidate_sha=${selected#* }
+  [ "$pr" -gt 0 ] 2>/dev/null || { log "needs-fix record missing or ambiguous for PR $pr"; return 2; }
+  meta=$RUNS/needs-fix-$pr-meta.json
+  if ! gh pr view "$pr" -R "$REPO" --json number,state,headRefOid,headRefName,baseRefName,headRepositoryOwner,headRepository,closingIssuesReferences,labels > "$meta" 2>"$STATE/needs-fix-query.err"; then
+    log "needs-fix PR #$pr metadata query failed; refusing ready work"; return 2
+  fi
+  record=$dir/$pr-$candidate_sha.json
+  [ -f "$record" ] && [ ! -L "$record" ] || { printf 'needs-fix record missing for PR %s\n' "$pr" > "$STATE/needs-fix-refusal-$pr.txt"; log "needs-fix record missing for PR #$pr; refusing ready work"; return 2; }
+  if ! python3 -I -B - "$ENGINE/sup/engine/tooling_pilot.py" "$meta" "$record" "$STATE/issues" "$REPO" "$pr" > "$RUNS/needs-fix-$pr-check.txt" 2>&1 <<'PY'
+import hashlib, importlib.util, json, pathlib, sys
+module_path, meta_path, record_path, snapshots, repo, pr = sys.argv[1:]
+spec = importlib.util.spec_from_file_location('tooling_pilot', module_path)
+pilot = importlib.util.module_from_spec(spec); spec.loader.exec_module(pilot)
+pr = int(pr)
+meta = json.loads(pathlib.Path(meta_path).read_text(encoding='utf-8'))
+labels = [x.get('name') for x in meta.get('labels', []) if isinstance(x, dict)]
+issues = meta.get('closingIssuesReferences', [])
+if len(issues) != 1 or type(issues[0].get('number')) is not int:
+    raise SystemExit('needs-fix PR must close exactly one issue')
+issue = issues[0]['number']
+sha = meta.get('headRefOid')
+expected = {'pr': pr, 'sha': sha, 'issue': issue, 'repository': repo}
+owner = meta.get('headRepositoryOwner')
+owner = owner.get('login') if isinstance(owner, dict) else None
+head_repo = meta.get('headRepository')
+head_repo = head_repo.get('nameWithOwner') if isinstance(head_repo, dict) else None
+pilot.validate_needs_fix_pr({'pr': meta.get('number'), 'state': meta.get('state'), 'sha': sha,
+    'branch': meta.get('headRefName'), 'base': meta.get('baseRefName'), 'issue': issue,
+    'head_owner': owner, 'head_repository': head_repo, 'repository': repo}, expected)
+if 'pilot:needs-fix' not in labels:
+    raise SystemExit('needs-fix label missing on PR')
+raw = pathlib.Path(record_path).read_bytes()
+record = pilot.parse_needs_fix_record(raw, expected)
+snapshot = pathlib.Path(snapshots) / (str(issue) + '.md')
+if snapshot.is_symlink() or not snapshot.is_file():
+    raise SystemExit('immutable issue snapshot missing')
+data = snapshot.read_bytes()
+snapshot_text = snapshot.read_text(encoding='utf-8')
+allowed = pilot.allowed_paths(snapshot_text)
+pilot.validate_needs_fix_scope([allowed[0]], snapshot_text)
+pilot.validate_snapshot_digest(record, data)
+print(f'{issue}\n{sha}\n{record["rendered"]}')
+PY
+  then
+    printf '%s\n' "needs-fix intake refused: $(head -c 500 "$RUNS/needs-fix-$pr-check.txt" | tr '\n' ' ')" > "$STATE/needs-fix-refusal-$pr.txt"
+    if grep -q 'immutable issue snapshot missing' "$RUNS/needs-fix-$pr-check.txt"; then
+      printf 'missing immutable issue snapshot for PR %s at %s\n' "$pr" "$(date -u +%FT%TZ)" > "$STATE/ESCALATE-$pr"
+    fi
+    log "needs-fix intake refused for PR #$pr; refusing ready work"
+    return 2
+  fi
+  issue=$(sed -n '1p' "$RUNS/needs-fix-$pr-check.txt")
+  sha=$(sed -n '2p' "$RUNS/needs-fix-$pr-check.txt")
+  status=0
+  if [ -e "$STATE/fixcount-$pr" ]; then
+    status=$(cat "$STATE/fixcount-$pr" 2>/dev/null) || status=1
+    case $status in 0) ;; *) status=1 ;; esac
+  fi
+  if [ "$status" = 1 ] || [ -e "$STATE/ESCALATE-$pr" ]; then
+    python3 -I -B - "$STATE/ESCALATE-$pr" "$pr" "$sha" <<'PY'
+import os, pathlib, sys
+target = pathlib.Path(sys.argv[1]); temporary = target.with_name(target.name + '.new')
+fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, 'w', encoding='utf-8') as out:
+    out.write(f'needs-fix intake refused: one-round cap or escalation for PR {sys.argv[2]} at {sys.argv[3]}\n')
+    out.flush(); os.fsync(out.fileno())
+os.replace(temporary, target)
+PY
+    [ "$?" -eq 0 ] || { log "needs-fix escalation write failed for PR #$pr; refusing ready work"; return 2; }
+    log "needs-fix PR #$pr reached one-round cap; escalated"
+    return 2
+  fi
+  python3 -I -B - "$STATE/fixrounds-$pr.jsonl" "$pr" "$issue" "$sha" <<'PY'
+import datetime, json, os, sys
+path, pr, issue, sha = sys.argv[1:]
+row = {'kind': 'intake', 'timestamp': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+       'pr': int(pr), 'issue': int(issue), 'head': sha}
+with open(path, 'a', encoding='utf-8') as out:
+    out.write(json.dumps(row, separators=(',', ':')) + '\n'); out.flush(); os.fsync(out.fileno())
+PY
+  [ "$?" -eq 0 ] || { log "needs-fix intake event write failed for PR #$pr; refusing ready work"; return 2; }
+  log "needs-fix intake accepted; repair round not yet enabled (PR #$pr)"
+  return 0
 }
 
 # LESSONS D9: label search can be stale, so the returned labels are checked too.
@@ -78,6 +195,9 @@ finish_failed() {
 fail() { FAIL_REASON=$1; finish_failed; ISSUE=""; exit 1; }
 trap 'finish_failed' EXIT
 
+needsfix_intake
+status=$?
+[ "$status" -eq 1 ] || exit 0
 ensure_labels
 ISSUE=$(next_issue) || { log "issue query failed"; ISSUE=""; exit 0; }
 [ -n "$ISSUE" ] || { log "no $L_READY issue; idle"; ISSUE=""; exit 0; }
@@ -97,9 +217,38 @@ gh issue view "$ISSUE" -R "$REPO" --json title,body --jq '"# " + .title + "\n\n"
 SNAPSHOT_DIR=$STATE/issues
 mkdir -p "$SNAPSHOT_DIR" || fail "cannot create issue snapshot directory"
 SNAPSHOT=$SNAPSHOT_DIR/$ISSUE.md
+[ ! -L "$SNAPSHOT" ] || fail "immutable issue snapshot is a symlink"
+if [ -e "$SNAPSHOT" ] && [ ! -f "$SNAPSHOT" ]; then fail "immutable issue snapshot is not a regular file"; fi
+ISSUE_PRS=$(gh pr list -R "$REPO" --state all --limit 1000 --json number,headRefName,closingIssuesReferences 2>"$STATE/issue-pr-query.err") || fail "cannot establish issue PR history"
+[ -n "$ISSUE_PRS" ] || ISSUE_PRS='[]'
+HAS_ISSUE_PR=$(python3 -I -B - "$ISSUE_PRS" "$ISSUE" <<'PY'
+import json, re, sys
+rows = json.loads(sys.argv[1]); issue = int(sys.argv[2])
+if not isinstance(rows, list) or len(rows) >= 1000:
+    raise SystemExit(2)
+branch = re.compile(r'pilot/issue-' + str(issue) + r'-[0-9]{8}T[0-9]{6}Z')
+matches = [str(row['number']) for row in rows if
+           any(x.get('number') == issue for x in row.get('closingIssuesReferences', []))
+           or branch.fullmatch(row.get('headRefName', ''))]
+print(matches[0] if matches else '')
+PY
+) || fail "cannot parse issue PR history"
 if [ -e "$SNAPSHOT" ]; then
-  cmp -s "$SNAPSHOT" "$RUN/issue.md" || fail "issue body differs from immutable snapshot"
+  if ! cmp -s "$SNAPSHOT" "$RUN/issue.md"; then
+    [ -z "$HAS_ISSUE_PR" ] || { printf 'snapshot mismatch after PR #%s opened\n' "$HAS_ISSUE_PR" > "$STATE/ESCALATE-$HAS_ISSUE_PR"; fail "issue body differs from immutable snapshot after PR opened"; }
+    python3 -I -B - "$SNAPSHOT" "$RUN/issue.md" <<'PY'
+import os, pathlib, sys
+target, source = map(pathlib.Path, sys.argv[1:])
+temporary = target.with_name(target.name + '.new')
+fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, 'wb') as out:
+    out.write(source.read_bytes()); out.flush(); os.fsync(out.fileno())
+os.replace(temporary, target)
+PY
+    [ "$?" -eq 0 ] || fail "cannot rebind issue snapshot before any PR was opened"
+  fi
 else
+  [ -z "$HAS_ISSUE_PR" ] || { printf 'missing immutable issue snapshot; PR #%s already opened\n' "$HAS_ISSUE_PR" > "$STATE/ESCALATE-$HAS_ISSUE_PR"; fail "immutable issue snapshot missing after PR opened"; }
   python3 -I -B - "$SNAPSHOT" "$RUN/issue.md" <<'PY'
 import os, sys
 target, source = sys.argv[1:]

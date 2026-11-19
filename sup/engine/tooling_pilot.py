@@ -86,7 +86,8 @@ def parse_needs_fix_record(raw, expected):
     if not isinstance(expected, dict):
         raise ValueError('expected identity must be an object')
     identity_keys = ('pr', 'sha', 'issue', 'repository')
-    if set(record) != {'schema', 'summary', 'findings', *identity_keys}:
+    optional_keys = {'snapshot_sha256'}
+    if not {'schema', 'summary', 'findings', *identity_keys}.issubset(record) or set(record) - {'schema', 'summary', 'findings', *identity_keys} - optional_keys:
         raise ValueError('unknown needs-fix record key')
     if set(expected) != set(identity_keys):
         raise ValueError('invalid expected identity')
@@ -119,8 +120,47 @@ def parse_needs_fix_record(raw, expected):
                    for item in findings)):
         raise ValueError('invalid needs-fix evidence')
     result = {'schema': 1, **actual, 'summary': summary, 'findings': findings}
+    digest = record.get('snapshot_sha256')
+    if digest is not None:
+        if not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{64}', digest):
+            raise ValueError('invalid needs-fix snapshot digest')
+        result['snapshot_sha256'] = digest
     result['rendered'] = render_needs_fix_evidence(summary, findings)
     return result
+
+
+def validate_needs_fix_pr(metadata, expected):
+    """Validate GitHub PR identity and lifecycle fields for needs-fix intake."""
+    if not isinstance(metadata, dict) or not isinstance(expected, dict):
+        raise ValueError('invalid pull request metadata')
+    issue = metadata.get('issue')
+    owner = metadata.get('head_owner')
+    repo = metadata.get('head_repository')
+    branch = metadata.get('branch')
+    sha = metadata.get('sha')
+    if (metadata.get('state') != 'OPEN' or type(metadata.get('pr')) is not int
+            or metadata['pr'] != expected.get('pr') or type(issue) is not int
+            or issue != expected.get('issue') or metadata.get('base') != 'main'
+            or metadata.get('repository') != expected.get('repository')
+            or repo != expected.get('repository') or not isinstance(owner, str)
+            or owner.casefold() != expected.get('repository', '/').split('/')[0].casefold()
+            or not isinstance(branch, str)
+            or not re.fullmatch(r'pilot/issue-' + str(issue) + r'-[0-9]{8}T[0-9]{6}Z', branch)
+            or not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{40}', sha)
+            or sha != expected.get('sha')):
+        raise ValueError('needs-fix pull request identity or state mismatch')
+    return metadata
+
+
+def validate_snapshot_digest(record, snapshot_bytes):
+    """Bind a needs-fix record to the immutable issue snapshot bytes."""
+    import hashlib
+    if not isinstance(record, dict) or not isinstance(snapshot_bytes, bytes):
+        raise ValueError('invalid needs-fix snapshot')
+    digest = record.get('snapshot_sha256')
+    if not isinstance(digest, str) or hashlib.sha256(snapshot_bytes).hexdigest() != digest:
+        raise ValueError('needs-fix snapshot digest mismatch')
+    return digest
 
 
 def render_needs_fix_evidence(summary, findings):

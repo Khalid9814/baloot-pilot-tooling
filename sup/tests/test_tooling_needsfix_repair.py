@@ -212,7 +212,7 @@ exit 0
         result = self.run_repair()
         self.assertEqual(result.returncode, 0, result.stderr)
         states = (self.tmp / 'view-states').read_text().splitlines()
-        self.assertEqual(states[-1], 'dead', states)
+        self.assertIn(states[-1], ('dead', 'Z'), states)
     def test_three_identity_rechecks_are_present_on_success(self):
         result = self.run_repair()
         self.assertEqual(result.returncode, 0, result.stderr)

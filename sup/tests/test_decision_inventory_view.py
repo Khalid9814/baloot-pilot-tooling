@@ -7,6 +7,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 SUP=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(SUP))
@@ -59,10 +60,21 @@ class DecisionInventoryViewTests(unittest.TestCase):
         (self.state/'focus-only.txt').mkdir()
         with self.assertRaises(InventoryUnavailable):read_view(self.state)
 
+    def test_manifest_listed_symlink_with_matching_bytes_is_rejected(self):
+        self.publish({'fix-round-limit':b'5','focus-only.txt':b'5'})
+        (self.state/'focus-only.txt').unlink()
+        (self.state/'focus-only.txt').symlink_to(self.state/'fix-round-limit')
+        with self.assertRaises(InventoryUnavailable):read_view(self.state)
+
     def test_manifest_tampering_and_unlisted_file_refuse(self):
         self.publish({'fix-round-limit':b'5'})
         record=json.loads((self.state/'decision-inventory.json').read_text())
         record['files']['focus-only.txt']=base64.b64encode(b'x').decode()
+        (self.state/'decision-inventory.json').write_text(json.dumps(record))
+        with self.assertRaises(InventoryUnavailable):read_view(self.state)
+        self.publish({'fix-round-limit':b'5'})
+        record=json.loads((self.state/'decision-inventory.json').read_text())
+        record['generation']='0'*64
         (self.state/'decision-inventory.json').write_text(json.dumps(record))
         with self.assertRaises(InventoryUnavailable):read_view(self.state)
         self.publish({'fix-round-limit':b'5'})
@@ -71,30 +83,74 @@ class DecisionInventoryViewTests(unittest.TestCase):
 
     def test_reconcile_and_reader_observe_a_complete_generation(self):
         old=self.publish({'fix-round-limit':b'5','focus-only.txt':b'yes'})
-        new={'version':1,'files':{}}
         from decision_inventory import snapshot_digest
+        new_files={'fix-round-limit':b'7','focus-only.txt':b'no'}
+        encoded={name:base64.b64encode(raw).decode() for name,raw in new_files.items()}
+        new={'version':1,'files':encoded}
         new['generation']=snapshot_digest(new['files'])
-        ready=threading.Event()
+        manifest_captured=threading.Event()
+        continue_reader=threading.Event()
+        publication_window=threading.Event()
+        continue_writer=threading.Event()
+        writer_started=threading.Event()
+        writer_done=threading.Event()
         result=[]
-        with (self.state/'.claimlock.mutex').open('a') as lock:
-            fcntl.flock(lock,fcntl.LOCK_EX)
-            def reader():
-                ready.set()
-                try:result.append(read_view(self.state))
-                except Exception as exc:result.append(exc)
-            thread=threading.Thread(target=reader)
-            thread.start();ready.wait(2)
-            (self.state/'fix-round-limit').write_bytes(b'5')
-            fcntl.flock(lock,fcntl.LOCK_UN)
-        reconcile(self.state,new)
-        thread.join(5)
-        self.assertFalse(thread.is_alive())
+        import decision_inventory
+        original_read_text=Path.read_text
+        original_replace=decision_inventory.os.replace
+
+        def pause_after_manifest(path,*args,**kwargs):
+            content=original_read_text(path,*args,**kwargs)
+            if path == self.state/'decision-inventory.json':
+                manifest_captured.set()
+                if not continue_reader.wait(5):
+                    raise AssertionError('reader capture was not released')
+            return content
+
+        def pause_in_publication(source,destination):
+            original_replace(source,destination)
+            if Path(destination) == self.state/'fix-round-limit':
+                publication_window.set()
+                if not continue_writer.wait(5):
+                    raise AssertionError('writer publication was not released')
+
+        def reader():
+            try:result.append(read_view(self.state))
+            except Exception as exc:result.append(exc)
+
+        def writer():
+            writer_started.set()
+            try:reconcile(self.state,new)
+            finally:writer_done.set()
+
+        with patch.object(Path,'read_text',pause_after_manifest), patch.object(decision_inventory.os,'replace',pause_in_publication):
+            reader_thread=threading.Thread(target=reader,name='inventory-reader')
+            writer_thread=threading.Thread(target=writer,name='inventory-writer')
+            reader_thread.start()
+            self.assertTrue(manifest_captured.wait(2),'reader did not capture the manifest')
+            writer_thread.start()
+            self.assertTrue(writer_started.wait(2),'publisher did not start')
+            try:
+                # Without the reader's held flock, reconcile reaches this point
+                # after replacing one member, while the reader still has the
+                # old manifest. With the lock, publication waits until capture.
+                publication_window.wait(0.2)
+            finally:
+                continue_reader.set()
+                continue_writer.set()
+                reader_thread.join(5)
+                writer_thread.join(5)
+        self.assertFalse(reader_thread.is_alive())
+        self.assertFalse(writer_thread.is_alive())
+        self.assertTrue(writer_done.is_set())
         self.assertEqual(len(result),1)
         if isinstance(result[0],InventoryUnavailable):
-            self.fail(f'reader observed unavailable inventory: {result[0]}')
+            self.fail(f'reader observed a mixed publication: {result[0]}')
         view=result[0]
-        self.assertIn(view.generation,(old['generation'],new['generation']))
-        self.assertIn(dict(view.inventory),({'fix-round-limit':b'5','focus-only.txt':b'yes'},{}))
+        generations={old['generation']: {'fix-round-limit':b'5','focus-only.txt':b'yes'},
+                     new['generation']: new_files}
+        self.assertIn(view.generation,generations)
+        self.assertEqual(dict(view.inventory),generations[view.generation])
 
     def test_publication_byte_race_is_unavailable(self):
         self.publish({'fix-round-limit':b'5','focus-only.txt':b'yes'})

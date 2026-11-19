@@ -335,7 +335,8 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
             # thousands of identical lastclaim records on every periodic pull.
             if row['sha256']==baseline['files'].get(name,{}).get('sha256'):
                 staged.append((name,None,path));continue
-            path.parent.mkdir(parents=True,exist_ok=True)
+            from pr_lifecycle import ensure_durable_directory
+            ensure_durable_directory(state,path.parent)
             fd,tmp=tempfile.mkstemp(prefix='.state-stage-',dir=path.parent)
             staged.append((name,Path(tmp),path))
             with os.fdopen(fd,'wb') as stream:stream.write(raw)

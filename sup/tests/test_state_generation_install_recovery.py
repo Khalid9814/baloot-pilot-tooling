@@ -10,6 +10,7 @@ import threading
 import unittest
 import io
 import contextlib
+import os
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -149,6 +150,17 @@ class InstallRecovery(unittest.TestCase):
         self.assertEqual(journal.read_bytes(), before)
         self.assertTrue(journal.exists())
 
+    def test_committed_recovery_validates_last_sorted_member_before_replacing_any(self):
+        self.leave_journal('committed')
+        last = self.names[-1]
+        newer = b'newer write to the last sorted member\n'
+        (self.state / last).write_bytes(newer)
+        with self.assertRaisesRegex(ValueError, 'pending recovery.*changed after journal'):
+            pr_lifecycle.recover_install_set(self.state)
+        self.assertEqual((self.state / self.names[0]).read_bytes(), self.old[self.names[0]])
+        self.assertEqual((self.state / last).read_bytes(), newer)
+        self.assertTrue((self.state / '.state-install.json').exists())
+
     def test_prepared_rollback_refuses_mismatch_and_restores_own_target(self):
         self.leave_journal('prepared')
         journal = self.state / '.state-install.json'
@@ -238,6 +250,78 @@ class InstallRecovery(unittest.TestCase):
             return original(path, value, **kwargs)
         with patch.object(pr_lifecycle, 'save', side_effect=observe): self.install()
         self.assertEqual(calls, [('prepared', True), ('committed', True)])
+
+    def test_preimage_stages_are_fsynced_before_prepared_journal_save(self):
+        original_fsync = pr_lifecycle.os.fsync
+        original_save = pr_lifecycle.save
+        events = []; pre_stages = []
+        def observe_fsync(fd):
+            try: path = Path(os.readlink('/proc/self/fd/' + str(fd)))
+            except OSError: path = None
+            events.append(('fsync', path))
+            return original_fsync(fd)
+        def observe_save(path, value, **kwargs):
+            if path.name == '.state-install.json' and value['phase'] == 'prepared':
+                pre_stages.extend(self.state / row['pre_stage'] for row in value['members'].values() if row['pre_stage'])
+                events.append(('prepared-save', None))
+            return original_save(path, value, **kwargs)
+        with patch.object(pr_lifecycle.os, 'fsync', side_effect=observe_fsync), \
+             patch.object(pr_lifecycle, 'save', side_effect=observe_save):
+            self.install()
+        prepared = next(index for index, event in enumerate(events) if event[0] == 'prepared-save')
+        flushed_before_save = {path for kind, path in events[:prepared] if kind == 'fsync'}
+        self.assertTrue(pre_stages)
+        self.assertTrue(set(pre_stages) <= flushed_before_save)
+
+    def test_new_nested_ancestors_are_fsynced_before_journal_unlink(self):
+        name = 'plan-pr-agreement-observations/197/observation.json'
+        ancestors = [self.state / 'plan-pr-agreement-observations',
+                     self.state / 'plan-pr-agreement-observations' / '197']
+        events = []
+        original_fsync = pr_lifecycle.os.fsync
+        original_unlink = Path.unlink
+        def observe_fsync(fd):
+            try: path = Path(os.readlink('/proc/self/fd/' + str(fd)))
+            except OSError: path = None
+            events.append(('fsync', path))
+            return original_fsync(fd)
+        def observe_unlink(path, *args, **kwargs):
+            if Path(path).name == '.state-install.json': events.append(('journal-unlink', Path(path)))
+            return original_unlink(path, *args, **kwargs)
+        with patch.object(pr_lifecycle.os, 'fsync', side_effect=observe_fsync), \
+             patch.object(Path, 'unlink', observe_unlink):
+            pr_lifecycle.install_set(self.state, {name: b'observation'})
+        unlink_index = next(index for index, event in enumerate(events) if event[0] == 'journal-unlink')
+        flushed_before_unlink = {path for kind, path in events[:unlink_index] if kind == 'fsync'}
+        self.assertTrue(set(ancestors) <= flushed_before_unlink, repr(events))
+        self.assertIn(self.state, flushed_before_unlink)
+        self.assertEqual((self.state / name).read_bytes(), b'observation')
+
+    def test_public_install_fsyncs_nested_parents_before_journal_save(self):
+        name = 'plan-pr-agreement-observations/197/observation.json'
+        before = state_generation.snapshot(self.state)
+        incoming = dict(version=1, files={name: record(b'observation')}, deleted=[], equal_hashes={})
+        ancestors = [self.state / 'plan-pr-agreement-observations',
+                     self.state / 'plan-pr-agreement-observations' / '197']
+        events = []
+        original_fsync = pr_lifecycle.os.fsync
+        original_save = pr_lifecycle.save
+        def observe_fsync(fd):
+            try: path = Path(os.readlink('/proc/self/fd/' + str(fd)))
+            except OSError: path = None
+            events.append(('fsync', path))
+            return original_fsync(fd)
+        def observe_save(path, value, **kwargs):
+            if path.name == '.state-install.json' and value['phase'] == 'prepared':
+                events.append(('prepared-save', None))
+            return original_save(path, value, **kwargs)
+        with patch.object(pr_lifecycle.os, 'fsync', side_effect=observe_fsync), \
+             patch.object(pr_lifecycle, 'save', side_effect=observe_save):
+            state_generation.install(self.state, incoming, before)
+        save_index = next(index for index, event in enumerate(events) if event[0] == 'prepared-save')
+        flushed_before_save = {path for kind, path in events[:save_index] if kind == 'fsync'}
+        self.assertTrue(set(ancestors) <= flushed_before_save, repr(events))
+        self.assertIn(self.state, flushed_before_save)
 
     def test_empty_and_identical_sets_skip_journaling_and_preserve_inode(self):
         path = self.state / self.names[0]; inode = path.stat().st_ino

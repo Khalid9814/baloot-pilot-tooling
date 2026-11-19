@@ -1,0 +1,96 @@
+"""Build deterministic, write-once ledgers for collected review sources."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+
+SCHEMA = "baloot-review-findings-ledger/v1"
+KINDS = ("pre_review", "luna", "cloud_review", "codex_inline")
+HEAD = re.compile(r"[0-9a-f]{40,64}")
+
+
+def parse_findings(raw):
+    """Count deterministic finding records represented by source text."""
+    text = raw.decode("utf-8")
+    # Findings are emitted as headed numbered findings or explicit severity rows.
+    return sum(bool(re.match(r"^\s*(?:P[0-3]\b|Finding\s+\d+\b|\d+[.)]\s+\[(?:P[0-3])\])", line, re.I))
+               for line in text.splitlines())
+
+
+def _row(run_id, head, kind, source_id, data, reason=None, component=None):
+    if not isinstance(source_id, str) or not source_id.strip() or source_id == "sup/review-batch.sh":
+        raise ValueError("source identity must be a stable source ID")
+    if reason is not None:
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError("pending source requires a reason")
+        return {"run_id": run_id, "source_kind": kind, "source_id": source_id,
+                "reviewed_head_sha": head, "status": "pending", "reason": reason,
+                "records_fetched": 0, "findings_parsed": 0, "raw_sha256": None}
+    if not isinstance(data, bytes):
+        raise ValueError("available source requires exact raw bytes")
+    result = {"run_id": run_id, "source_kind": kind, "source_id": source_id,
+              "reviewed_head_sha": head, "status": "complete", "reason": None,
+              "records_fetched": 1, "findings_parsed": parse_findings(data),
+              "raw_sha256": hashlib.sha256(data).hexdigest()}
+    if component is not None:
+        result["component"] = component
+    return result
+
+
+def build_ledger(run_id, reviewed_head_sha, sources):
+    """Validate source descriptors and return canonical ledger bytes."""
+    if not isinstance(run_id, str) or not run_id.strip() or not isinstance(reviewed_head_sha, str) or not HEAD.fullmatch(reviewed_head_sha):
+        raise ValueError("invalid run or reviewed head identity")
+    if not isinstance(sources, list):
+        raise ValueError("sources must be a list")
+    rows = []
+    seen = set()
+    kinds = set()
+    for source in sources:
+        if not isinstance(source, dict) or set(source) - {"kind", "source_id", "data", "reason", "component"}:
+            raise ValueError("invalid source descriptor")
+        kind = source.get("kind")
+        if kind not in KINDS:
+            raise ValueError("unknown source kind")
+        sid = source.get("source_id")
+        identity = (kind, sid, reviewed_head_sha)
+        if identity in seen:
+            raise ValueError("duplicate source identity")
+        seen.add(identity); kinds.add(kind)
+        if kind == "cloud_review" and not sid.startswith("review-comment:"):
+            raise ValueError("cloud source ID must bind review comment ID")
+        if kind == "codex_inline" and not sid.startswith("inline-comment:"):
+            raise ValueError("inline source ID must bind comment ID")
+        if "reason" in source:
+            row = _row(run_id, reviewed_head_sha, kind, sid, None, source["reason"])
+        elif "data" in source:
+            row = _row(run_id, reviewed_head_sha, kind, sid, source["data"], component=source.get("component"))
+        else:
+            raise ValueError("source unavailable without reason")
+        rows.append(row)
+    if kinds != set(KINDS):
+        raise ValueError("run requires each source kind")
+    rows.sort(key=lambda row: (row["source_kind"], row["source_id"]))
+    ledger = {"schema": SCHEMA, "run_id": run_id, "reviewed_head_sha": reviewed_head_sha, "sources": rows}
+    return (json.dumps(ledger, sort_keys=True, separators=(",", ":")) + "\n").encode()
+
+
+def publish_ledger(state, run_id, reviewed_head_sha, sources):
+    """Publish one immutable run ledger, refusing a different collision."""
+    raw = build_ledger(run_id, reviewed_head_sha, sources)
+    directory = Path(state); directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"review-findings-{run_id}-{reviewed_head_sha}.json"
+    fd, temporary = tempfile.mkstemp(prefix=".review-findings-", dir=directory)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(raw); stream.flush(); os.fsync(stream.fileno())
+        try:
+            os.link(temporary, path)
+        except FileExistsError:
+            if path.is_symlink() or path.read_bytes() != raw:
+                raise ValueError("ledger collision differs")
+    finally:
+        os.unlink(temporary)
+    return path

@@ -1,0 +1,92 @@
+import gzip
+import json
+import os
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import merged_inventory as module
+
+HEAD='a'*40
+NOW=1_800_000_000
+
+def row(number=1,body=''):
+    return dict(number=number,title='fixture',base={'ref':'main'},body=body,updated_at='2026-01-01T00:00:00Z',merged_at='2026-01-01T00:00:00Z')
+
+def cache(rows,observed=NOW):
+    return gzip.compress(json.dumps(dict(rows=rows,observed=observed)).encode())
+
+class MergedInventoryBoundsTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.root=Path(self.temp.name);self.fetched=[row(90)]
+        self.calls=[]
+    def tearDown(self):self.temp.cleanup()
+    def fetch(self,since):self.calls.append(since);return self.fetched
+    def write(self,path,data):path.write_bytes(data)
+    def assert_fetch_result(self,expected=None):
+        self.assertTrue(self.calls);self.assertEqual(module.inventory(self.root,HEAD,self.fetch,NOW),expected or self.fetched)
+
+    def test_valid_small_cache_control(self):
+        self.write(self.root/f'inventory-{HEAD}.json.gz',cache([row(2)]))
+        self.assertEqual(module.inventory(self.root,HEAD,self.fetch,NOW),[row(2)]);self.assertFalse(self.calls)
+
+    def test_corrupt_cache_falls_back_to_live_fetch(self):
+        for corrupt in (cache([row()])[:-5],gzip.compress(b'not deflate')[:-8]+b'badcrc!!',gzip.compress(b'{"rows":['+b'['*1500+b'0'+b']'*1500+b'],"observed":1800000000}')):
+            with self.subTest(size=len(corrupt)):
+                for p in self.root.glob('*.json.gz'):p.unlink()
+                self.write(self.root/f'inventory-{HEAD}.json.gz',corrupt);self.calls.clear()
+                self.assertEqual(module.inventory(self.root,HEAD,self.fetch,NOW),self.fetched);self.assertTrue(self.calls)
+
+    def test_pre_fetch_symlink_cache_falls_back_to_live_fetch(self):
+        outside=self.root/'outside.gz';self.write(outside,cache([row(2)]));self.assertEqual(module.inventory(self.root,HEAD,self.fetch,NOW),self.fetched)
+        candidate=self.root/f'inventory-{HEAD}.json.gz';candidate.unlink();candidate.symlink_to(outside);self.calls.clear()
+        self.assertEqual(module.inventory(self.root,HEAD,self.fetch,NOW),self.fetched);self.assertTrue(self.calls)
+
+    def test_lock_time_exact_head_symlink_recheck_falls_back_to_fetch(self):
+        outside=self.root/'outside.gz';self.write(outside,cache([row(2)],time.time()))
+        def replace(since):
+            (self.root/f'inventory-{HEAD}.json.gz').symlink_to(outside);return self.fetched
+        result=module.inventory(self.root,HEAD,replace,NOW)
+        self.assertEqual(result,self.fetched)
+
+    def test_compressed_over_limit_cache_falls_back_to_live_fetch(self):
+        with patch.object(module,'MAX_COMPRESSED_CACHE_BYTES',200):
+            self.write(self.root/f'inventory-{HEAD}.json.gz',cache([row()])+b'x'*201)
+            self.assertEqual(module.inventory(self.root,HEAD,self.fetch,NOW),self.fetched);self.assertTrue(self.calls)
+
+    def test_production_compressed_limit_plus_one_is_rejected(self):
+        with patch.object(module,'MAX_COMPRESSED_CACHE_BYTES',32*1024*1024):
+            path=self.root/f'inventory-{HEAD}.json.gz'
+            with path.open('wb') as stream:stream.truncate(32*1024*1024+1)
+            self.assertEqual(module.inventory(self.root,HEAD,self.fetch,NOW),self.fetched);self.assertTrue(self.calls)
+
+    def test_expansion_heavy_valid_json_cache_falls_back_to_live_fetch(self):
+        expanded=json.dumps(dict(rows=[row()],observed=NOW)).encode()+b' '*1000
+        with patch.object(module,'MAX_DECOMPRESSED_CACHE_BYTES',len(expanded)-10):
+            self.write(self.root/f'inventory-{HEAD}.json.gz',gzip.compress(expanded))
+            self.assertEqual(module.inventory(self.root,HEAD,self.fetch,NOW),self.fetched);self.assertTrue(self.calls)
+
+    def test_row_count_over_limit_cache_falls_back_to_live_fetch(self):
+        with patch.object(module,'MAX_CACHE_ROWS',1):
+            self.write(self.root/f'inventory-{HEAD}.json.gz',cache([row(1),row(2)]))
+            self.assertEqual(module.inventory(self.root,HEAD,self.fetch,NOW),self.fetched);self.assertTrue(self.calls)
+
+    def test_oversized_rows_are_purged_and_returned(self):
+        self.fetched=[row(i) for i in range(1,4)]
+        with patch.object(module,'MAX_CACHE_ROWS',2):self.assert_publish_rejected()
+
+    def test_oversized_decoded_result_is_purged_and_returned(self):
+        self.fetched=[row(body='x'*2000)]
+        with patch.object(module,'MAX_DECOMPRESSED_CACHE_BYTES',1000):self.assert_publish_rejected()
+
+    def test_oversized_compressed_result_is_purged_and_returned(self):
+        self.fetched=[row(body='0123456789'*100)]
+        with patch.object(module,'MAX_COMPRESSED_CACHE_BYTES',100):self.assert_publish_rejected()
+
+    def assert_publish_rejected(self):
+        expected=self.fetched;self.assertEqual(module.inventory(self.root,HEAD,self.fetch,NOW),expected)
+        self.assertTrue(self.calls);self.assertEqual(list(self.root.glob('*.json.gz')),[])
+
+if __name__=='__main__':unittest.main()

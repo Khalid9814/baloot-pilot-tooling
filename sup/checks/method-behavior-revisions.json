@@ -385,5 +385,23 @@
     "original_sha256": "ed16554943fd003ff43b725918b32617bde31f327b042bc633923a9f838c9a29",
     "adapted_sha256": "e9852d09303a1d04a1dc52396b51359cfab43c398d575addab51b180126dc1f8",
     "reason": "Issue #172: bound unhold-result audit rows retain grant, epoch, and handled identity from argv."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/consumption.py",
+    "name": "notify",
+    "original_sha256": "fc6f6beae3fa678c0103d4e0c33fbc4199bdb83df5648f7380171d879449901b",
+    "adapted_sha256": "8d978d545e243dd7fcd44f207308c6ddc123e57f2082200f6e969a7fa00b94f5",
+    "reason": "B15-07: expose a durable, single-use correction reply only for the exact unusable LR119-F0 free-text question, bound to its original identity and edited message."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/consumption.py",
+    "name": "typed_reply",
+    "original_sha256": "fd7d3f3e3a0702cbb771b5128d8ea6f093893175e37813eb6fcdafa415652d95",
+    "adapted_sha256": "7e01522add30d43368ca86734ecccecb0e70c92f0dfc2af3aba4cffd800068ea",
+    "reason": "B15-07: expose a durable, single-use correction reply only for the exact unusable LR119-F0 free-text question, bound to its original identity and edited message."
   }
 ]

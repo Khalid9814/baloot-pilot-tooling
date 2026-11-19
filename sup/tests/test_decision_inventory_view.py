@@ -2,6 +2,7 @@
 import base64
 import fcntl
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -40,6 +41,7 @@ class DecisionInventoryViewTests(unittest.TestCase):
         self.assertEqual(view.generation,record['generation'])
         self.assertEqual(dict(view.decisions),{'fix-round-limit':b'5','focus-only.txt':b'yes'})
         self.assertEqual(view.lookup('fix-round-limit'),b'5')
+        self.assertFalse(view.is_absent('fix-round-limit'))
         self.assertTrue(view.is_absent('prep-first.txt'))
         empty=self.publish({})
         self.assertEqual(dict(read_view(self.state).inventory),{})
@@ -90,59 +92,63 @@ class DecisionInventoryViewTests(unittest.TestCase):
         new['generation']=snapshot_digest(new['files'])
         manifest_captured=threading.Event()
         continue_reader=threading.Event()
-        publication_window=threading.Event()
-        continue_writer=threading.Event()
-        writer_started=threading.Event()
+        writer_lock_attempted=threading.Event()
+        writer_lock_acquired=threading.Event()
         writer_done=threading.Event()
         result=[]
-        import decision_inventory
-        original_read_text=Path.read_text
-        original_replace=decision_inventory.os.replace
+        original_read_bytes=Path.read_bytes
+        original_flock=fcntl.flock
 
-        def pause_after_manifest(path,*args,**kwargs):
-            content=original_read_text(path,*args,**kwargs)
-            if path == self.state/'decision-inventory.json':
+        def pause_during_member_read(path,*args,**kwargs):
+            if path == self.state/'fix-round-limit':
                 manifest_captured.set()
                 if not continue_reader.wait(5):
-                    raise AssertionError('reader capture was not released')
-            return content
+                    raise AssertionError('reader member capture was not released')
+            return original_read_bytes(path,*args,**kwargs)
 
-        def pause_in_publication(source,destination):
-            original_replace(source,destination)
-            if Path(destination) == self.state/'fix-round-limit':
-                publication_window.set()
-                if not continue_writer.wait(5):
-                    raise AssertionError('writer publication was not released')
+        def track_writer_flock(fd,operation):
+            is_writer=threading.current_thread().name=='inventory-writer'
+            if is_writer and operation==fcntl.LOCK_EX:
+                writer_lock_attempted.set()
+            result=original_flock(fd,operation)
+            if is_writer and operation==fcntl.LOCK_EX:
+                writer_lock_acquired.set()
+            return result
 
         def reader():
             try:result.append(read_view(self.state))
             except Exception as exc:result.append(exc)
 
         def writer():
-            writer_started.set()
             try:reconcile(self.state,new)
             finally:writer_done.set()
 
-        with patch.object(Path,'read_text',pause_after_manifest), patch.object(decision_inventory.os,'replace',pause_in_publication):
+        with patch.object(Path,'read_bytes',pause_during_member_read), patch.object(fcntl,'flock',track_writer_flock):
             reader_thread=threading.Thread(target=reader,name='inventory-reader')
-            writer_thread=threading.Thread(target=writer,name='inventory-writer')
             reader_thread.start()
-            self.assertTrue(manifest_captured.wait(2),'reader did not capture the manifest')
-            writer_thread.start()
-            self.assertTrue(writer_started.wait(2),'publisher did not start')
+            writer_thread=None
             try:
-                # Without the reader's held flock, reconcile reaches this point
-                # after replacing one member, while the reader still has the
-                # old manifest. With the lock, publication waits until capture.
-                publication_window.wait(0.2)
+                self.assertTrue(manifest_captured.wait(2),'reader did not reach a member read after parsing the manifest')
+
+                # A third descriptor deterministically proves the reader still
+                # owns the mutex while it captures member bytes.
+                probe_fd=os.open(self.state/'.claimlock.mutex',os.O_CREAT|os.O_RDWR,0o600)
+                with os.fdopen(probe_fd,'a') as probe:
+                    with self.assertRaises(BlockingIOError):
+                        fcntl.flock(probe,fcntl.LOCK_EX|fcntl.LOCK_NB)
+
+                writer_thread=threading.Thread(target=writer,name='inventory-writer')
+                writer_thread.start()
+                self.assertTrue(writer_lock_attempted.wait(2),'publisher did not attempt the inventory mutex')
+                self.assertFalse(writer_lock_acquired.is_set(),'publisher acquired the mutex during reader capture')
             finally:
                 continue_reader.set()
-                continue_writer.set()
                 reader_thread.join(5)
-                writer_thread.join(5)
+                if writer_thread is not None:writer_thread.join(5)
         self.assertFalse(reader_thread.is_alive())
-        self.assertFalse(writer_thread.is_alive())
-        self.assertTrue(writer_done.is_set())
+        if writer_thread is not None:
+            self.assertFalse(writer_thread.is_alive())
+            self.assertTrue(writer_done.is_set())
         self.assertEqual(len(result),1)
         if isinstance(result[0],InventoryUnavailable):
             self.fail(f'reader observed a mixed publication: {result[0]}')
@@ -160,6 +166,12 @@ class DecisionInventoryViewTests(unittest.TestCase):
     def test_missing_pull_cannot_become_empty_view(self):
         with self.assertRaises(InventoryUnavailable):read_view(self.state)
         (self.state/'decision-inventory.json').write_text(json.dumps({'version':1,'files':{},'generation':'bad'}))
+        with self.assertRaises(InventoryUnavailable):read_view(self.state)
+
+    def test_unsupported_manifest_version_is_unavailable(self):
+        record=self.publish({'fix-round-limit':b'5'})
+        record['version']=2
+        (self.state/'decision-inventory.json').write_text(json.dumps(record))
         with self.assertRaises(InventoryUnavailable):read_view(self.state)
 
     def test_returned_state_is_immutable(self):

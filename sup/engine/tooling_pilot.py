@@ -41,6 +41,39 @@ def allowed_paths(text):
     return allowed
 
 
+def select_needs_fix_candidate(rows, records_dir, label):
+    """Return one validated needs-fix PR and SHA, oldest record first."""
+    if not isinstance(rows, list) or len(rows) >= 1000:
+        raise ValueError('needs-fix candidate list invalid')
+    candidates = []
+    records = Path(records_dir)
+    for row in rows:
+        if not isinstance(row, dict) or type(row.get('number')) is not int or row['number'] <= 0:
+            raise ValueError('needs-fix candidate list invalid')
+        labels = row.get('labels')
+        if not isinstance(labels, list) or any(not isinstance(item, dict) for item in labels):
+            raise ValueError('needs-fix candidate list invalid')
+        if label not in [item.get('name') for item in labels]:
+            continue
+        sha = row.get('headRefOid')
+        if not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{40}', sha):
+            candidates.append((0, row['number'], ''))
+            continue
+        record = records / f'{row["number"]}-{sha}.json'
+        if record.is_symlink() or not record.is_file():
+            candidates.append((0, row['number'], ''))
+            continue
+        try:
+            waiting_since = record.stat().st_mtime_ns
+        except OSError as exc:
+            raise ValueError('needs-fix candidate record unreadable') from exc
+        candidates.append((waiting_since, row['number'], sha))
+    if not candidates:
+        return None
+    _, number, sha = min(candidates, key=lambda item: (item[0], item[1]))
+    return number, sha
+
+
 def neutralize(value):
     return _neutralize(value, MAX_FIELD)
 
@@ -86,7 +119,8 @@ def parse_needs_fix_record(raw, expected):
     if not isinstance(expected, dict):
         raise ValueError('expected identity must be an object')
     identity_keys = ('pr', 'sha', 'issue', 'repository')
-    if set(record) != {'schema', 'summary', 'findings', *identity_keys}:
+    optional_keys = {'snapshot_sha256'}
+    if not {'schema', 'summary', 'findings', *identity_keys}.issubset(record) or set(record) - {'schema', 'summary', 'findings', *identity_keys} - optional_keys:
         raise ValueError('unknown needs-fix record key')
     if set(expected) != set(identity_keys):
         raise ValueError('invalid expected identity')
@@ -119,8 +153,76 @@ def parse_needs_fix_record(raw, expected):
                    for item in findings)):
         raise ValueError('invalid needs-fix evidence')
     result = {'schema': 1, **actual, 'summary': summary, 'findings': findings}
+    digest = record.get('snapshot_sha256')
+    if digest is not None:
+        if not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{64}', digest):
+            raise ValueError('invalid needs-fix snapshot digest')
+        result['snapshot_sha256'] = digest
     result['rendered'] = render_needs_fix_evidence(summary, findings)
     return result
+
+
+def validate_needs_fix_pr(metadata, expected):
+    """Validate GitHub PR identity and lifecycle fields for needs-fix intake."""
+    if not isinstance(metadata, dict) or not isinstance(expected, dict):
+        raise ValueError('invalid pull request metadata')
+    issue = metadata.get('issue')
+    owner = metadata.get('head_owner')
+    repo = metadata.get('head_repository')
+    branch = metadata.get('branch')
+    sha = metadata.get('sha')
+    if (metadata.get('state') != 'OPEN' or type(metadata.get('pr')) is not int
+            or metadata['pr'] != expected.get('pr') or type(issue) is not int
+            or issue != expected.get('issue') or metadata.get('base') != 'main'
+            or metadata.get('repository') != expected.get('repository')
+            or repo != expected.get('repository') or not isinstance(owner, str)
+            or owner.casefold() != expected.get('repository', '/').split('/')[0].casefold()
+            or not isinstance(branch, str)
+            or not re.fullmatch(r'pilot/issue-' + str(issue) + r'-[0-9]{8}T[0-9]{6}Z', branch)
+            or not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{40}', sha)
+            or sha != expected.get('sha')):
+        raise ValueError('needs-fix pull request identity or state mismatch')
+    return metadata
+
+
+def validate_snapshot_digest(record, snapshot_bytes):
+    """Bind a needs-fix record to the immutable issue snapshot bytes."""
+    import hashlib
+    if not isinstance(record, dict) or not isinstance(snapshot_bytes, bytes):
+        raise ValueError('invalid needs-fix snapshot')
+    digest = record.get('snapshot_sha256')
+    if not isinstance(digest, str) or hashlib.sha256(snapshot_bytes).hexdigest() != digest:
+        raise ValueError('needs-fix snapshot digest mismatch')
+    return digest
+
+
+def append_intake_event(path, pr, issue, sha, record_bytes, timestamp=None):
+    """Append one durable intake event per PR/head/record identity."""
+    import datetime
+    import hashlib
+    import json
+    from pathlib import Path
+    target = Path(path)
+    identity = hashlib.sha256(record_bytes).hexdigest()
+    if target.exists():
+        for line in target.read_text(encoding='utf-8').splitlines():
+            try:
+                event = json.loads(line)
+            except (json.JSONDecodeError, RecursionError) as exc:
+                raise ValueError('malformed fixrounds event log') from exc
+            if (isinstance(event, dict) and event.get('kind') == 'intake'
+                    and event.get('pr') == pr and event.get('head') == sha
+                    and event.get('record_sha256') == identity):
+                return False
+    row = {'kind': 'intake', 'timestamp': timestamp or datetime.datetime.now(
+        datetime.timezone.utc).isoformat(), 'pr': pr, 'issue': issue,
+        'head': sha, 'record_sha256': identity}
+    with target.open('a', encoding='utf-8') as out:
+        out.write(json.dumps(row, separators=(',', ':')) + '\n')
+        out.flush()
+        import os
+        os.fsync(out.fileno())
+    return True
 
 
 def render_needs_fix_evidence(summary, findings):

@@ -1,5 +1,7 @@
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from sup.engine import tooling_pilot as pilot
 
@@ -127,11 +129,60 @@ class NeedsFixEvidence(unittest.TestCase):
         self.rejects(self.record(summary=too_long))
         self.rejects(self.record(findings=[too_long]))
 
+    def test_snapshot_digest_is_required_by_intake_and_bound_to_exact_bytes(self):
+        import hashlib
+        snapshot = b'## Allowed files\n- `sup/engine/tooling_pilot.py`\n'
+        record = json.loads(self.record())
+        record['snapshot_sha256'] = hashlib.sha256(snapshot).hexdigest()
+        parsed = pilot.parse_needs_fix_record(json.dumps(record).encode(), self.expected)
+        self.assertEqual(pilot.validate_snapshot_digest(parsed, snapshot), record['snapshot_sha256'])
+        with self.assertRaisesRegex(ValueError, 'digest'):
+            pilot.validate_snapshot_digest(parsed, snapshot + b'edited')
+        del record['snapshot_sha256']
+        parsed = pilot.parse_needs_fix_record(json.dumps(record).encode(), self.expected)
+        with self.assertRaisesRegex(ValueError, 'digest'):
+            pilot.validate_snapshot_digest(parsed, snapshot)
+
+    def test_each_pull_request_identity_predicate_is_enforced(self):
+        expected = {'pr': 42, 'sha': 'a' * 40, 'issue': 200,
+                    'repository': 'Khalid9814/baloot-pilot-tooling'}
+        metadata = {'pr': 42, 'state': 'OPEN', 'sha': 'a' * 40,
+                    'branch': 'pilot/issue-200-20261118T120000Z', 'base': 'main',
+                    'issue': 200, 'head_owner': 'Khalid9814',
+                    'head_repository': expected['repository'], 'repository': expected['repository']}
+        for key, value in [('pr', 43), ('pr', 42.0), ('state', 'CLOSED'), ('sha', 'b' * 40),
+                           ('sha', 'A' * 40), ('branch', 'someone/else'), ('branch', None),
+                           ('base', 'release'), ('issue', 201), ('issue', 200.0),
+                           ('head_owner', 'other'), ('head_owner', None),
+                           ('head_repository', 'other/fork'), ('head_repository', None),
+                           ('repository', 'other/repo')]:
+            bad = dict(metadata, **{key: value})
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                pilot.validate_needs_fix_pr(bad, expected)
+        issue_branch = dict(metadata, issue=201,
+                            branch='pilot/issue-201-20261118T120000Z')
+        with self.assertRaises(ValueError):
+            pilot.validate_needs_fix_pr(issue_branch, expected)
+        self.assertEqual(pilot.validate_needs_fix_pr(metadata, expected), metadata)
+
     def test_scope_rejects_unlisted_and_traversal_paths(self):
         issue = '## Allowed files\n- `sup/engine/tooling_pilot.py`\n'
         for path in ('sup/engine/other.py', '../escape'):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 pilot.validate_needs_fix_scope([path], issue)
+
+    def test_intake_event_is_idempotent_per_pr_head_and_record(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'events.jsonl'
+            raw = self.record()
+            self.assertTrue(pilot.append_intake_event(path, 42, 200, 'a' * 40, raw,
+                                                      timestamp='first'))
+            self.assertFalse(pilot.append_intake_event(path, 42, 200, 'a' * 40, raw,
+                                                       timestamp='second'))
+            self.assertEqual(len(path.read_text().splitlines()), 1)
+            self.assertTrue(pilot.append_intake_event(path, 42, 200, 'a' * 40,
+                                                      self.record(summary='changed')))
+            self.assertEqual(len(path.read_text().splitlines()), 2)
 
 
 if __name__ == '__main__':

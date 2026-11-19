@@ -20,6 +20,7 @@ import json
 import os
 from pathlib import Path
 import threading
+import time
 
 
 class Refused(ValueError):
@@ -38,7 +39,10 @@ def epoch(stamp):
 
 
 class Locks:
-    def __init__(self, directory, now, open_prs, pr_state, live, decision=lambda row: False):
+    ACQUISITION_BUDGET = 2.0
+
+    def __init__(self, directory, now, open_prs, pr_state, live, decision=lambda row: False,
+                 acquisition_budget=ACQUISITION_BUDGET):
         self.root, self.now = Path(directory), now
         self.open = open_prs
         self.pr_state, self.live, self.decision = pr_state, live, decision
@@ -46,6 +50,7 @@ class Locks:
         self.waiters={}
         self._depth = 0
         self._thread_lock = threading.RLock()
+        self.acquisition_budget = acquisition_budget
 
     @contextmanager
     def transaction(self):
@@ -55,7 +60,16 @@ class Locks:
                 return
             self.root.mkdir(parents=True, exist_ok=True)
             with (self.root / '.choose.lock').open('a') as fd:
-                fcntl.flock(fd, fcntl.LOCK_EX)
+                deadline = time.monotonic() + self.acquisition_budget
+                while True:
+                    try:
+                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            raise Refused('publication lock acquisition timed out')
+                        time.sleep(min(0.05, remaining))
                 self._depth = 1
                 try:
                     self._replay()

@@ -23,8 +23,9 @@ def verify_receipt(path, files, cases):
     probs = []
     if 'STATUS: FINAL' not in lines:
         probs.append('receipt STATUS is not FINAL (a DRAFT never authorizes VERIFIED)')
-    if not any(re.fullmatch(r'PILOT_COMMIT: [0-9a-f]{7,40}', l) for l in lines):
-        probs.append('no PILOT_COMMIT: <hex> line')
+    commit_rows = [l for l in lines if l.startswith('PILOT_COMMIT:')]
+    if len(commit_rows) != 1 or not re.fullmatch(r'PILOT_COMMIT: [0-9a-f]{7,40}', commit_rows[0]):
+        probs.append('exactly one canonical PILOT_COMMIT: <hex> line required')
     for f in files:
         want = [l.split()[1] for l in lines if l.startswith('PILOT_FILE_SHA256: ') and len(l.split()) == 3 and l.split()[2] == str(f)]
         try:

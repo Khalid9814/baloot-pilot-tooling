@@ -72,6 +72,39 @@ def read_view(state):
     except (OSError,ValueError,KeyError,TypeError,AttributeError) as exc:
         raise InventoryUnavailable('decision inventory unavailable') from exc
 
+def capture_view(state):
+    """Validate a stable private copy without acquiring the caller's mutex."""
+    state=Path(state); sources={}
+    try:
+        for path in state.iterdir():
+            if path.name=='decision-inventory.json' or PATTERN.fullmatch(path.name):
+                before=path.lstat()
+                if not path.is_file() or path.is_symlink():raise InventoryUnavailable('invalid decision member')
+                raw=path.read_bytes();after=path.lstat()
+                identity=lambda s:(s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
+                if identity(before)!=identity(after):raise InventoryUnavailable('decision member changed during capture')
+                sources[path.name]=(identity(after),raw)
+        if 'decision-inventory.json' not in sources:
+            if any(PATTERN.fullmatch(n) for n in sources):raise InventoryUnavailable('decision inventory unavailable')
+            empty=MappingProxyType({})
+            return DecisionView(snapshot_digest({}),empty,empty)
+        with tempfile.TemporaryDirectory(prefix='decision-view-') as temp:
+            staged=Path(temp)
+            for name,(_,raw) in sources.items():(staged/name).write_bytes(raw)
+            view=read_view(staged)
+        current={}
+        for path in state.iterdir():
+            if path.name=='decision-inventory.json' or PATTERN.fullmatch(path.name):
+                before=path.lstat()
+                if not path.is_file() or path.is_symlink():raise InventoryUnavailable('invalid decision member')
+                raw=path.read_bytes();after=path.lstat()
+                if identity(before)!=identity(after):raise InventoryUnavailable('decision member changed during capture')
+                current[path.name]=(identity(after),raw)
+        if current!=sources:raise InventoryUnavailable('decision set changed during capture')
+        return view
+    except InventoryUnavailable:raise
+    except (OSError,ValueError,TypeError) as exc:raise InventoryUnavailable('decision inventory unavailable') from exc
+
 def snapshot(state):
     state=Path(state)
     with (state/'.claimlock.mutex').open('a') as lock:

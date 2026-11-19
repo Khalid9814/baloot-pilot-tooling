@@ -187,8 +187,12 @@ def snapshot(state,host=None):
     # Some source decisions deliberately do not travel in
     # the general state exchange. Include them in revision metadata, without
     # changing the transfer inventory or importing another host's escalation.
-    authority={}
+    from decision_inventory import capture_view, PATTERN
+    view=capture_view(state);authority={}
+    for name,raw in view.inventory.items():
+        if not selected(name):authority[name]=dict(sha256=sha(raw))
     for path in state.iterdir():
+        if PATTERN.fullmatch(path.name):continue
         if path.name in files or selected(path.name):continue
         match=re.fullmatch(r'(?:github-ci-only|owner-approved-github)-([0-9]+)',path.name)
         if not (match or authoritative(path.name,'')):continue
@@ -200,7 +204,7 @@ def snapshot(state,host=None):
     host=host or os.environ.get('BALOOT_HOST','unknown')
     from repair_projection import snapshot as counter_snapshot
     counters=counter_snapshot(state,host,files)
-    return dict(version=1,files=files,authority=authority,revision=revision(files),host=host,custody=custody(state,files,host),**counters)
+    return dict(version=1,files=files,authority=authority,decision_generation=view.generation,revision=revision(files),host=host,custody=custody(state,files,host),**counters)
 def terminal_authority(record,pr=None):
     """Terminal records plus the leases that bind them to a published PR."""
     files=dict(record['files'],**record.get('authority',{}))

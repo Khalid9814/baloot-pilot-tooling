@@ -3,6 +3,7 @@ import base64
 import fcntl
 import json
 import os
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -13,6 +14,7 @@ from unittest.mock import patch
 SUP=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(SUP))
 from decision_inventory import InventoryUnavailable, read_view, reconcile, snapshot
+decision_snapshot=snapshot
 
 
 class DecisionInventoryViewTests(unittest.TestCase):
@@ -190,5 +192,83 @@ class DecisionInventoryViewTests(unittest.TestCase):
             with self.assertRaises(ValueError):method('../secret')
             with self.assertRaises(ValueError):method(None)
 
+
+if __name__=='__main__':unittest.main()
+
+
+class DecisionInventorySnapshotTests(unittest.TestCase):
+    def run_snapshot(self,state):
+        env=dict(os.environ,PYTHONPATH=str(SUP),BALOOT_HOST='khalidWorks',BALOOT2_SHADOW='')
+        return subprocess.run([sys.executable,'-B',str(SUP/'state_generation.py'),'snapshot',str(state)],
+                              text=True,capture_output=True,env=env,timeout=10)
+
+    def state(self):
+        td=tempfile.TemporaryDirectory();self.addCleanup(td.cleanup)
+        root=Path(td.name);(root/'fix-round-limit').write_bytes(b'7')
+        return root
+
+    def test_snapshot_decision_and_verified_absence_share_generation(self):
+        state=self.state();record=decision_snapshot(state);reconcile(state,record)
+        result=self.run_snapshot(state);self.assertEqual(result.returncode,0,result.stderr)
+        row=json.loads(result.stdout)
+        self.assertEqual(row['decision_generation'],record['generation'])
+        self.assertEqual(base64.b64decode(record['files']['fix-round-limit']),b'7')
+        self.assertEqual(row['files']['fix-round-limit']['sha256'],__import__('hashlib').sha256(b'7').hexdigest())
+        self.assertNotIn('focus-only.txt',row['authority'])
+        empty=decision_snapshot(self.state());other=self.state();reconcile(other,empty)
+        empty_result=self.run_snapshot(other);self.assertEqual(empty_result.returncode,0,empty_result.stderr)
+        self.assertEqual(json.loads(empty_result.stdout)['decision_generation'],empty['generation'])
+
+    def test_snapshot_refuses_missing_inventory_with_raw_decision_present(self):
+        state=self.state();result=self.run_snapshot(state)
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('InventoryUnavailable',result.stderr)
+        (state/'decision-inventory.json').write_text('{')
+        result=self.run_snapshot(state)
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('InventoryUnavailable',result.stderr)
+
+    def test_missing_inventory_without_decisions_is_verified_empty(self):
+        state=self.state();(state/'fix-round-limit').unlink()
+        result=self.run_snapshot(state);self.assertEqual(result.returncode,0,result.stderr)
+        self.assertTrue(json.loads(result.stdout)['decision_generation'])
+
+    def test_snapshot_refuses_unlisted_or_changed_decision_member(self):
+        state=self.state();reconcile(state,decision_snapshot(state))
+        (state/'focus-only.txt').write_text('unlisted')
+        result=self.run_snapshot(state);self.assertNotEqual(result.returncode,0)
+        (state/'focus-only.txt').unlink();(state/'fix-round-limit').write_text('changed')
+        result=self.run_snapshot(state);self.assertNotEqual(result.returncode,0)
+
+    def test_snapshot_decision_and_absence_share_generation_during_reconcile(self):
+        state=self.state();reconcile(state,decision_snapshot(state))
+        (state/'fix-round-limit').write_text('9');new=decision_snapshot(state)
+        entered=threading.Event();release=threading.Event()
+        import pr_lifecycle
+        original=pr_lifecycle.save
+        def pause_save(path,value):
+            entered.set()
+            if not release.wait(5):raise RuntimeError('writer pause timed out')
+            return original(path,value)
+        failure=[]
+        def writer():
+            try:
+                with patch.object(pr_lifecycle,'save',pause_save):reconcile(state,new)
+            except Exception as exc:failure.append(exc)
+        thread=threading.Thread(target=writer);thread.start()
+        self.assertTrue(entered.wait(5))
+        proc=subprocess.Popen([sys.executable,'-B',str(SUP/'state_generation.py'),'snapshot',str(state)],
+                              text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                              env=dict(os.environ,PYTHONPATH=str(SUP),BALOOT_HOST='sknana',BALOOT2_SHADOW=''))
+        try:
+            with self.assertRaises(subprocess.TimeoutExpired):proc.communicate(timeout=.1)
+        finally:
+            release.set();thread.join(5)
+        output,error=proc.communicate(timeout=5)
+        self.assertFalse(failure,failure)
+        self.assertEqual(proc.returncode,0,error)
+        row=json.loads(output)
+        self.assertEqual(row['decision_generation'],new['generation'])
+        self.assertEqual(row['files']['fix-round-limit']['sha256'],__import__('hashlib').sha256(b'9').hexdigest())
 
 if __name__=='__main__':unittest.main()

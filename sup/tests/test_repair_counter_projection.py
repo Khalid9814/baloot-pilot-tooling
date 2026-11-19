@@ -422,7 +422,7 @@ class CounterProjection(unittest.TestCase):
     def test_standalone_legacy_copy_needs_no_accounting_package_and_keeps_unrelated_records(self):
         tools=self.root/'tools';tools.mkdir()
         source=Path(sg.__file__).parent
-        for name in ('state_generation.py','pr_lifecycle.py'):
+        for name in ('state_generation.py','decision_inventory.py','pr_lifecycle.py'):
             shutil.copyfile(source/name,tools/name)
         shutil.copytree(source/'repair_projection',tools/'repair_projection')
         self.assertFalse((tools/'repair_lifecycle').exists())

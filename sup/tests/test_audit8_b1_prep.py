@@ -222,6 +222,7 @@ class AuthoritativeRefresh(PrepFixture):
         import shutil
         remote_sup=self.root/'sup';remote_sup.mkdir(exist_ok=True)
         shutil.copy2(ROOT/'sup/state_generation.py',remote_sup/'state_generation.py')
+        shutil.copy2(ROOT/'sup/decision_inventory.py',remote_sup/'decision_inventory.py')
         shutil.copytree(ROOT/'sup/repair_projection',remote_sup/'repair_projection',dirs_exist_ok=True)
         (remote / 'evidence-42.md').write_text('authoritative\n')
         (remote / 'repair-notes-42.md').write_text('unsealed diagnostic\n')

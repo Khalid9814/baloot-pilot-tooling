@@ -13,7 +13,7 @@ def install(directory):
     directory=Path(directory);directory.mkdir(parents=True,exist_ok=True)
     shutil.copytree(SUP/'repair_lifecycle',directory/'repair_lifecycle',dirs_exist_ok=True)
     shutil.copytree(SUP/'repair_projection',directory/'repair_projection',dirs_exist_ok=True)
-    for name in ('nochange_preflight.py','task_custody.py','claim_identity.py','pr_lifecycle.py','packet_retry.py','plan_records.py','task_terminal.py','owner_continuation.py','continuation_record.py','state_generation.py','sync_result.py','code_generation.py'):
+    for name in ('nochange_preflight.py','task_custody.py','claim_identity.py','pr_lifecycle.py','packet_retry.py','plan_records.py','task_terminal.py','owner_continuation.py','continuation_record.py','state_generation.py','decision_inventory.py','sync_result.py','code_generation.py'):
         shutil.copyfile(SUP/name,directory/name)
 def effective(path,state):
     if str(SUP) not in sys.path:sys.path.insert(0,str(SUP))

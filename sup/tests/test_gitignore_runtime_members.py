@@ -94,14 +94,21 @@ class GitignoreRuntimeMembersTests(unittest.TestCase):
         inventory = set(self.git('ls-files', '--others', '--exclude-standard').splitlines())
         self.assertTrue(set(paths).isdisjoint(inventory))
 
-    def test_new_fixture_log_stays_visible(self):
-        path = 'sup/tests/fixtures/x/a.log'
-        self.put(path)
-        result = subprocess.run(['git', 'check-ignore', '--no-index', '-q', '--', path],
+    def test_fixture_junk_stays_ignored_and_logs_stay_visible(self):
+        base = 'sup/tests/fixtures/q/'
+        paths = [base + name for name in (
+            '.env', '.env.local', 'x.lock', '.gate.lock', '.lesson-a', 'x.tmp', 'x.bak')]
+        for path in paths:
+            self.put(path)
+        self.ignored(paths)
+        visible = base + 'a.log'
+        self.put(visible)
+        result = subprocess.run(['git', 'check-ignore', '--no-index', '-q', '--', visible],
                                 cwd=self.root, env=self.env)
-        self.assertNotEqual(result.returncode, 0, path)
+        self.assertNotEqual(result.returncode, 0, visible)
         inventory = set(self.git('ls-files', '--others', '--exclude-standard').splitlines())
-        self.assertIn(path, inventory)
+        self.assertTrue(set(paths).isdisjoint(inventory))
+        self.assertIn(visible, inventory)
 
     def test_real_checkout_has_no_tracked_ignored_files(self):
         result = subprocess.run(
@@ -111,6 +118,8 @@ class GitignoreRuntimeMembersTests(unittest.TestCase):
 
     def test_ignore_policy_never_uses_broad_sup_negation(self):
         text = IGNORE.decode()
+        forbidden = {'!/sup/tests/fixtures/**', '!/sup/tests/**'}
+        self.assertTrue(forbidden.isdisjoint(text.splitlines()))
         for line in text.splitlines():
             if not line.startswith('!'):
                 continue

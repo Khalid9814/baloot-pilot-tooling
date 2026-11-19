@@ -30,6 +30,6 @@
 /sup/**/*.tmp.*
 /sup/**/.lesson-*
 /sup/**/.standing-lessons.*
-!/sup/tests/fixtures/**
+!/sup/tests/fixtures/**/*.log
 __pycache__/
 *.pyc

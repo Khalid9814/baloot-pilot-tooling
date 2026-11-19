@@ -31,6 +31,7 @@ class ClaimCustody(unittest.TestCase):
         (self.python / 'sitecustomize.py').write_text('''
 import errno, os
 _open = os.open
+_fdopen = os.fdopen
 def guarded(path, flags, mode=0o777, *, dir_fd=None):
     inject = os.environ.get('INJECT_OPEN_ERROR')
     if inject and dir_fd is not None and path == os.environ.get('INJECT_NAME'):
@@ -38,6 +39,20 @@ def guarded(path, flags, mode=0o777, *, dir_fd=None):
         raise OSError(number, os.strerror(number), path)
     return _open(path, flags, mode, dir_fd=dir_fd) if dir_fd is not None else _open(path, flags, mode)
 os.open = guarded
+class ReadFailure:
+    def __init__(self, source): self.source = source
+    def __enter__(self): return self
+    def __exit__(self, *args): self.source.close()
+    def read(self, *args, **kwargs): raise OSError(errno.EIO, 'injected read failure')
+def guarded_fdopen(fd, *args, **kwargs):
+    source = _fdopen(fd, *args, **kwargs)
+    marker = os.environ.get('INJECT_READ_MARKER')
+    if marker:
+        marker_fd = _open(marker, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.close(marker_fd)
+        return ReadFailure(source)
+    return source
+os.fdopen = guarded_fdopen
 ''')
 
     def tearDown(self):
@@ -48,14 +63,16 @@ os.open = guarded
         path.write_text(content)
         path.chmod(0o755)
 
-    def run_cli(self, *, cap='4', slot='9', inject=None, name=None):
+    def run_cli(self, *, cap='4', slot='9', inject=None, name=None, read_marker=None):
         env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ['PATH'],
                    PYTHONPATH=str(self.python), CODEX_TASKS_DEVTOOLS=str(self.devtools),
-                   PILOT_REPO=str(self.root), BALOOT_HOST='khalidWorks',
-                   BALOOT2_SHADOW='0', SLOT=slot, A1_CAP=cap)
+                   PILOT_REPO=str(self.root), BALOOT_HOST=os.environ.get('BALOOT_HOST','khalidWorks'),
+                   BALOOT2_SHADOW=os.environ.get('BALOOT2_SHADOW','0'), SLOT=slot, A1_CAP=cap)
         if inject:
             env['INJECT_OPEN_ERROR'] = inject
             env['INJECT_NAME'] = name or ''
+        if read_marker:
+            env['INJECT_READ_MARKER'] = str(read_marker)
         result = subprocess.run([sys.executable, '-B', str(CLI), str(self.packet),
                                  str(self.state)], env=env, capture_output=True,
                                 text=True, timeout=10)
@@ -114,6 +131,21 @@ os.open = guarded
         result, row = self.run_cli()
         self.assertNotEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertNotIn('reserved dedicated family', row['reasons'])
+
+    def test_regular_dedicated_slot_reserves_matching_task_family(self):
+        (self.state / 'dedicated-slot-1').write_text('TASK-\n')
+        result, row = self.run_cli()
+        self.assertIn('reserved dedicated family', row['reasons'])
+        self.assertNotEqual(result.returncode, 2, result.stdout + result.stderr)
+
+    def test_dedicated_slot_read_error_after_open_is_unavailable(self):
+        (self.state / 'dedicated-slot-1').write_text('TASK-\n')
+        marker = self.root / 'fdopen-entered'
+        result, row = self.run_cli(read_marker=marker)
+        self.assertTrue(marker.exists(), 'read injection did not follow a successful open')
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertFalse(row['ready'])
+        self.assertIn('claim census unavailable', ' '.join(row['reasons']))
 
     def test_regular_claims_still_drive_capacity_and_followup_checks(self):
         claims = self.state / 'claims'

@@ -20,6 +20,15 @@ from merge_enforcement import SUP,run
 from merge_slot import REPO,pages
 
 
+def needs_post(done,token):
+    if done.get('token')!=token:return True
+    if done.get('delivery_status')=='delivered':return False
+    if done.get('url') and 'delivery_status' not in done:
+        done['delivery_status']='delivered'
+        return False
+    return True
+
+
 def deliver(locks,state):
     root=Path(locks);state=Path(state);state.mkdir(parents=True,exist_ok=True)
     if not root.exists():return 0
@@ -38,15 +47,25 @@ def deliver(locks,state):
             receipt=path.with_suffix('.published')
             done=json.loads(receipt.read_text()) if receipt.exists() else {}
             if done.get('token')==token and done.get('woken'):continue
-            if done.get('token')!=token:
-                comments=pages('issues/1527/comments?per_page=100')
-                comment=next((c for c in comments if token in c.get('body','')),None)
-                if comment is None:
-                    with tempfile.TemporaryDirectory(prefix='lock-reminder-') as d:
-                        text=Path(d)/'body.md';text.write_text(body+'\n\n'+token+'\n')
-                        url=run(['gh','issue','comment','1527','-R',REPO,'--body-file',text]).strip()
-                else:url=comment['html_url']
-                done=dict(token=token,url=url,woken=False)
+            if needs_post(done,token):
+                try:
+                    comments=pages('issues/1527/comments?per_page=100')
+                    comment=next((c for c in comments if token in c.get('body','')),None)
+                    if comment is None:
+                        done=dict(done,token=token,delivery_status='queued',woken=False)
+                        receipt.write_text(json.dumps(done)+'\n')
+                        with tempfile.TemporaryDirectory(prefix='lock-reminder-') as d:
+                            text=Path(d)/'body.md';text.write_text(body+'\n\n'+token+'\n')
+                            url=run(['gh','issue','comment','1527','-R',REPO,'--body-file',text]).strip()
+                    else:url=comment['html_url']
+                    done=dict(token=token,url=url,woken=False,delivery_status='delivered')
+                    receipt.write_text(json.dumps(done)+'\n')
+                except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):
+                    failed=dict(done,token=token,woken=False,delivery_status='failed')
+                    try:receipt.write_text(json.dumps(failed)+'\n')
+                    except OSError:pass
+                    raise
+            elif done.get('delivery_status')=='delivered':
                 receipt.write_text(json.dumps(done)+'\n')
             # Wake is separately retried if posting succeeded but scheduling failed.
             subprocess.run(['systemd-run','--user','--collect','--quiet','/usr/bin/python3','-B',

@@ -38,6 +38,17 @@ class LegacyReceiptCommitIdentityTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(self.verify(self.receipt([f'PILOT_COMMIT: {value}'])), [])
 
+    def test_commit_identity_rejects_trailing_junk_after_hex(self):
+        value = 'a' * 40 + 'junk'
+        self.assertTrue(self.verify(self.receipt([f'PILOT_COMMIT: {value}'])))
+
+    def test_commit_identity_rejects_41_hex_characters(self):
+        value = 'a' * 41
+        self.assertTrue(self.verify(self.receipt([f'PILOT_COMMIT: {value}'])))
+
+    def test_commit_identity_rejects_missing_space_after_prefix(self):
+        self.assertTrue(self.verify(self.receipt(['PILOT_COMMIT:' + 'a' * 40])))
+
     def test_duplicate_or_malformed_commit_row_refuses(self):
         fixtures = (
             ['PILOT_COMMIT: ' + 'a' * 40, 'PILOT_COMMIT: ' + 'b' * 40],

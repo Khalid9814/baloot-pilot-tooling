@@ -42,4 +42,3 @@ def verify_receipt(path, files, cases):
     if len(rv) != 1 or not rv[0] or re.search(r'[<>]|TBD|PLACEHOLDER|PENDING', rv[0], re.I):
         probs.append('INDEPENDENT_REVIEWER missing or a placeholder')
     return probs
-

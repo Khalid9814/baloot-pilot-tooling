@@ -16,9 +16,11 @@ import argparse
 import csv
 import io
 import json
+import math
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -26,6 +28,35 @@ import required_checks
 from merge_enforcement import candidate, github_approval, git, owner_merge, run as _read_run, SUP, BLOCKING_LABELS
 
 REPO='Khalid9814/baloot-platform'
+
+def _load_blockers(path):
+    """Read and validate the complete blocker authority without following links."""
+    try: fd=os.open(path,os.O_RDONLY|getattr(os,'O_NOFOLLOW',0))
+    except FileNotFoundError:return {}
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):raise ValueError('merge-blockers store is not a regular file')
+        with os.fdopen(fd,'rb') as stream:
+            fd=-1; raw=stream.read()
+    finally:
+        if fd>=0:os.close(fd)
+    def unique(pairs):
+        result={}
+        for key,value in pairs:
+            if key in result:raise ValueError('duplicate merge-blockers JSON key: '+key)
+            result[key]=value
+        return result
+    data=json.loads(raw.decode('utf-8'),object_pairs_hook=unique,parse_constant=lambda value:(_ for _ in ()).throw(ValueError('invalid JSON number')))
+    if not isinstance(data,dict):raise ValueError('merge-blockers root must be an object')
+    for stage,rows in data.items():
+        if not isinstance(stage,str) or not stage or not isinstance(rows,list):raise ValueError('invalid merge-blockers stage')
+        for row in rows:
+            if not isinstance(row,dict) or set(row)-{'stage','pr','head','reason_code','dependency','status','first_seen','last_seen','detail'} or not {'stage','pr','head','reason_code','dependency','status','first_seen','last_seen'}<=set(row):raise ValueError('invalid merge-blockers row')
+            if row['stage']!=stage or (row['pr'] is not None and (type(row['pr']) is not int or row['pr']<1)):raise ValueError('invalid merge-blockers identity')
+            if not isinstance(row['head'],str) or (row['head'] and not re.fullmatch('[0-9a-f]{40}',row['head'])):raise ValueError('invalid merge-blockers head')
+            if any(not isinstance(row[k],str) or not row[k] for k in ('reason_code','dependency')) or row['status'] not in ('retry','unknown','inhibited'):raise ValueError('invalid merge-blockers values')
+            if any(type(row[k]) not in (int,float) or not math.isfinite(row[k]) for k in ('first_seen','last_seen')):raise ValueError('invalid merge-blockers timestamp')
+            if 'detail' in row and not isinstance(row['detail'],str):raise ValueError('invalid merge-blockers detail')
+    return data
 
 
 def run(argv):
@@ -45,7 +76,7 @@ def write_blockers(state, stage, rows, now=None):
     with (root/'.merge-blockers.mutex').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         path = root/'merge-blockers.json'
-        data = json.loads(path.read_text()) if path.exists() else {}
+        data = _load_blockers(path)
         previous = data.get(stage, [])
         for row in rows:
             identity = {k: row.get(k) for k in ('pr', 'head', 'reason_code', 'dependency')}
@@ -81,8 +112,11 @@ def observe_order(state, rows):
     write_blockers(state, 'order', row_blockers(rows))
     # A full fresh inventory positively retires waits for closed, superseded or
     # returned-to-prep candidates. A failed candidate observation retires none.
+    import fcntl
     path = Path(state)/'merge-blockers.json'
-    recorded = json.loads(path.read_text())
+    with (Path(state)/'.merge-blockers.mutex').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        recorded = _load_blockers(path)
     current = {r['number']: r for r in rows}
     for stage, blockers in recorded.items():
         if not stage.startswith(('admission-', 'gate-', 'checkout-')) or not blockers:
@@ -530,7 +564,8 @@ def main(argv=None):
         return 0
     except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as error:
         if a.command=='order':
-            write_blockers(a.state,'order',[dict(pr=None,head='',reason_code='ordering-observation-failed',dependency='GitHub/ruleset/readiness',status='unknown',detail=str(error))])
+            try:write_blockers(a.state,'order',[dict(pr=None,head='',reason_code='ordering-observation-failed',dependency='GitHub/ruleset/readiness',status='unknown',detail=str(error))])
+            except (OSError,ValueError):pass
         print('merge-slot refused: '+str(error),file=sys.stderr)
         return 1
 

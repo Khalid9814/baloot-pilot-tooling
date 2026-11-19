@@ -111,8 +111,11 @@ class ClaimMutexRecovery(unittest.TestCase):
         with self.assertRaises(life.InstallRecoveryRefused):
             with life.claim_mutex(self.state): self.fail('symlink accepted')
         mutex.unlink(); os.mkfifo(mutex)
-        with self.assertRaises(life.InstallRecoveryRefused):
-            with life.claim_mutex(self.state): self.fail('FIFO accepted')
+        reader = os.open(mutex, os.O_RDONLY | os.O_NONBLOCK)
+        try:
+            with self.assertRaises(life.InstallRecoveryRefused):
+                with life.claim_mutex(self.state): self.fail('FIFO accepted')
+        finally: os.close(reader)
 
     def test_nonblocking_reconcile_returns_empty_when_mutex_is_contended(self):
         (self.state / 'ESCALATE-17').write_text('retained')
@@ -135,16 +138,14 @@ class ClaimMutexRecovery(unittest.TestCase):
 
     def test_unhold_style_caller_recovers_before_first_lifecycle_read(self):
         seed(self.state)
-        fd = os.open(self.state / '.claimlock.mutex', os.O_RDWR | os.O_CREAT, 0o600)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
-            original = life.load; observed = []
-            def read(state, pr):
-                observed.append((Path(state) / 'fixcount-17').read_bytes())
-                return original(state, pr)
-            with patch.object(life, 'load', side_effect=read): life.apply_locked(self.state, 17, 'check')
-            self.assertEqual(observed, [b'1\n'])
-        finally: os.close(fd)
+        script = ("import fcntl,os,sys; from pathlib import Path; import pr_lifecycle as life; "
+                  "s=Path(sys.argv[1]); fd=os.open(s/'.claimlock.mutex',os.O_RDWR|os.O_CREAT,0o600); "
+                  "fcntl.flock(fd,fcntl.LOCK_EX); original=life.load; observed=[]; "
+                  "life.load=lambda state,pr:(observed.append((Path(state)/'fixcount-17').read_bytes()) or original(state,pr)); "
+                  "life.apply_locked(s,17,'check'); assert observed==[b'1\\n'],observed")
+        result = subprocess.run([sys.executable, '-B', '-c', script, str(self.state)],
+            cwd=ROOT, env=self.env, capture_output=True, text=True, timeout=3)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def cli(self, module, *args):
         result = subprocess.run([sys.executable, '-B', str(ROOT / 'sup' / module), *map(str, args)],

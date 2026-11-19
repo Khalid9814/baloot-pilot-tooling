@@ -52,13 +52,20 @@ class DispositionRecordTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.validate(record)
 
+    def test_schema_requires_supported_version(self):
+        record = valid_record()
+        record['schema'] = 'disposition/v2'
+        with self.assertRaises(ValueError):
+            self.validate(record)
+
     def test_identity_fields_require_sha256_hex(self):
-        for field, value in (('incident_id', 'A' * 64), ('resolution_id', 'f' * 63),
-                             ('tooling_generation', 'g' * 64)):
-            record = valid_record()
-            record[field] = value
-            with self.subTest(field=field), self.assertRaises(ValueError):
-                self.validate(record)
+        invalid_values = ('A' * 64, 'f' * 63, 'a' * 65, 'g' * 64)
+        for field in ('incident_id', 'resolution_id', 'tooling_generation'):
+            for value in invalid_values:
+                record = valid_record()
+                record[field] = value
+                with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                    self.validate(record, **{field: value})
 
     def test_record_fields_require_strings(self):
         for field, value in (('schema', None), ('incident_id', 1),
@@ -109,8 +116,8 @@ class DispositionRecordTests(unittest.TestCase):
     def test_empty_next_state_refuses(self):
         record = valid_record()
         record['next_state'] = ''
-        with self.assertRaises(ValueError):
-            self.validate(record, next_state='')
+        with self.assertRaisesRegex(ValueError, 'next_state must be non-empty'):
+            self.validate(record)
 
 
 if __name__ == '__main__':

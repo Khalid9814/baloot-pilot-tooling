@@ -4,19 +4,18 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 import threading
 import unittest
 from unittest.mock import patch
-
 SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
 from agreement_inputs import answered_inputs, question_key
 from plan_owner import Owner
 from sup.tests.owner_fixture import write
 import owner_telegram as tg
-
 
 class FakeTransport:
     def __init__(self):
@@ -35,7 +34,6 @@ class FakeTransport:
             return dict(message_id=payload['message_id'], chat={'id': 123}, text=payload['text'])
         return True
 
-
 class OwnerQuestionCorrection(unittest.TestCase):
     QUESTION = ('LR119-F0: [missing-primary-source] cite the primary source proving '
                 'completion of the repair objective.')
@@ -43,14 +41,12 @@ class OwnerQuestionCorrection(unittest.TestCase):
     BAD_ANSWER = 'I do not know.'
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         write(self.root)
         self.state = self.root/'state'
         self.config = self.root/'telegram.env'
-        self.config.write_text('TELEGRAM_BOT_TOKEN=FAKE_TOKEN\nTELEGRAM_CHAT_ID=123\n')
-        self.config.chmod(0o600)
+        self.config.write_text('TELEGRAM_BOT_TOKEN=FAKE_TOKEN\nTELEGRAM_CHAT_ID=123\n'); self.config.chmod(0o600)
         self.transport = FakeTransport()
         generation = patch.object(tg.Bridge, 'release_generation', return_value='a'*64)
         generation.start(); self.addCleanup(generation.stop)
@@ -63,9 +59,8 @@ class OwnerQuestionCorrection(unittest.TestCase):
                          self.config, transport=self.transport, sleep=lambda _: None)
 
     def owner(self):
-        return Owner(json.loads((self.root/'plan.json').read_text()),
-                     (self.root/'ledger').read_text, (self.root/'chain.tsv').read_text,
-                     state=self.state)
+        return Owner(json.loads((self.root/'plan.json').read_text()), (self.root/'ledger').read_text,
+                     (self.root/'chain.tsv').read_text, state=self.state)
 
     def ask_target(self):
         return self.bridge.ask(question_key('LR119-F0', self.QUESTION), self.QUESTION)
@@ -86,8 +81,7 @@ class OwnerQuestionCorrection(unittest.TestCase):
                                     'chat': {'id': reply_chat}, 'text': original}}))
 
     def deliver(self, update):
-        self.transport.updates = [update]
-        self.bridge.poll_once()
+        self.transport.updates = [update]; self.bridge.poll_once()
 
     def edit_payloads(self):
         return [p for method, p in self.transport.calls if method == 'editMessageText']
@@ -97,15 +91,18 @@ class OwnerQuestionCorrection(unittest.TestCase):
         plan = json.loads((self.root/'plan.json').read_text())
         return CHAIN.inventory((self.root/'ledger').read_text(), plan)
 
+    def corrected(self):
+        request = self.ask_target(); self.deliver(self.update(request, answer=self.BAD_ANSWER))
+        displayed = self.edit_payloads()[-1]['text']
+        self.deliver(self.update(request, uid=11, mid=81, reply_text=displayed))
+        return request, displayed, self.stored(request)
+
     def test_ordinary_answer_gets_no_correction_instruction_and_button_route_is_unchanged(self):
-        question = 'S1: explain the ordinary question.'
-        request = self.bridge.ask('S1 ordinary', question)
+        question = 'S1: explain the ordinary question.'; request = self.bridge.ask('S1 ordinary', question)
         self.deliver(self.update(request, answer='A substantive ordinary answer.'))
         self.assertNotIn('صحّحه بالرد', self.edit_payloads()[-1]['text'])
-        q = self.stored(request)
-        self.assertEqual(q['status'], 'answered')
+        q = self.stored(request); self.assertEqual(q['status'], 'answered')
         self.assertEqual(len(self.ledger_receipts()), 15)
-
         button = self.bridge.ask('button route', 'S2 approve?')
         self.transport.updates = [{'update_id': 11, 'callback_query': {
             'id': 'cb11', 'from': {'id': 123}, 'data': 'ot:'+button['nonce']+':a',
@@ -113,14 +110,12 @@ class OwnerQuestionCorrection(unittest.TestCase):
         self.bridge.poll_once()
         self.assertEqual(self.stored(button)['status'], 'answered')
         self.assertEqual(self.stored(button)['pending']['answer'], 'اعتمد')
-
         # Similar-looking free text stays on the ordinary route unless both its
         # exact identity and LR119-F0 key match the correction target.
         lookalike = 'LR119-F0: [missing-primary-source] ordinary but differently keyed question.'
         other = self.bridge.ask('not the required key', lookalike)
         self.deliver(self.update(other, uid=12, mid=101, answer='The primary source is docs/acceptance.md.'))
         self.assertNotIn('صحّحه بالرد', self.edit_payloads()[-1]['text'])
-
         refused = self.bridge.ask('ordinary refusal', 'S4: provide the requested detail.')
         self.deliver(self.update(refused, uid=13, mid=102, answer=''))
         self.assertEqual(self.stored(refused)['status'], 'sent')
@@ -129,8 +124,7 @@ class OwnerQuestionCorrection(unittest.TestCase):
                             for method, p in self.transport.calls if method == 'sendMessage'))
 
     def test_correction_instruction_binding_and_later_receipt_are_exact_and_preserved(self):
-        request = self.ask_target()
-        original = self.update(request, answer=self.BAD_ANSWER)
+        request = self.ask_target(); original = self.update(request, answer=self.BAD_ANSWER)
         self.deliver(original)
         first = self.stored(request)
         self.assertEqual(first['status'], 'answered')
@@ -142,10 +136,8 @@ class OwnerQuestionCorrection(unittest.TestCase):
         self.assertIn(instruction, edit['text'])
         self.assertEqual(hashlib.sha256(edit['text'].encode()).hexdigest(), first['correction_binding']['correction_text_sha256'])
         self.assertEqual(edit['message_id'], request['message_id'])
-
         correction = self.update(request, uid=11, answer=self.ANSWER, mid=81, reply_text=edit['text'])
-        snapshots = []
-        save = self.bridge.save
+        snapshots = []; save = self.bridge.save
         def capture(data):
             q = data['questions'][request['id']]
             if q.get('correction_used'):
@@ -159,29 +151,23 @@ class OwnerQuestionCorrection(unittest.TestCase):
         self.assertTrue(corrected['correction_used'])
         self.assertEqual(corrected['correction_text_sha256'], hashlib.sha256(edit['text'].encode()).hexdigest())
         self.assertTrue(snapshots)
-        self.assertTrue(all(used and digest == hashlib.sha256(edit['text'].encode()).hexdigest()
-                            for used, digest in snapshots))
-        rows = self.ledger_receipts()
-        self.assertEqual(len(rows), 16)
+        self.assertTrue(all(used and digest == hashlib.sha256(edit['text'].encode()).hexdigest() for used, digest in snapshots))
+        rows = self.ledger_receipts(); self.assertEqual(len(rows), 16)
         first_block = json.loads(rows[-2][4])
         self.assertEqual(first_block, first_receipt['block'])
         later_block = json.loads(rows[-1][4])
         self.assertIn('Answer verbatim: «'+self.ANSWER+'»', later_block)
         for block in (first_block, later_block):
             self.assertIn(' OWNER chat '+identity['key']+' ', block)
-            self.assertIn(' question_sha256='+identity['question_sha256']+
-                          ' Question: «'+identity['question']+'»', block)
+            self.assertIn(' question_sha256='+identity['question_sha256']+' Question: «'+identity['question']+'»', block)
         selected = answered_inputs('LR119-F0', dict(open_questions=[self.QUESTION], owner_instructions=[]), self.owner())
         # agreement_inputs deliberately leaves [missing-primary-source] questions open.
         # The corrected receipt is still the latest chained record for this key.
         self.assertEqual(selected['open_questions'], [self.QUESTION])
         self.assertEqual(selected['owner_instructions'], [])
         self.assertEqual(corrected['receipt']['block'], json.loads(rows[-1][4]))
-
-        self.assertEqual(corrected['correction_used'], True)
-        self.bridge = self.make()
-        self.bridge.connect()
-        durable = self.stored(request)
+        self.assertEqual(corrected['correction_used'], True); self.bridge = self.make()
+        self.bridge.connect(); durable = self.stored(request)
         self.assertTrue(durable['correction_used'])
         self.assertEqual(durable['correction_text_sha256'], hashlib.sha256(edit['text'].encode()).hexdigest())
         with self.assertRaisesRegex(ValueError, 'already-answered'):
@@ -203,11 +189,9 @@ class OwnerQuestionCorrection(unittest.TestCase):
         request = self.ask_target(); self.deliver(self.update(request, answer=self.BAD_ANSWER))
         displayed = self.edit_payloads()[-1]['text']
         self.deliver(self.update(request, uid=11, mid=81, reply_text=displayed))
-        q = self.stored(request)
-        ref = q['receipt']['reference']
+        q = self.stored(request); ref = q['receipt']['reference']
         self.assertEqual(self.owner().block(ref), q['receipt']['block'])
-        archive = self.state/'owner-telegram'/'11.json'
-        original = archive.read_bytes()
+        archive = self.state/'owner-telegram'/'11.json'; original = archive.read_bytes()
         edited = json.loads(original)
         edited['message']['reply_to_message']['text'] += ' edited'
         archive.write_text(json.dumps(edited, ensure_ascii=False, separators=(',', ':')))
@@ -216,10 +200,8 @@ class OwnerQuestionCorrection(unittest.TestCase):
 
     def test_correction_intent_and_consumption_marker_share_one_save(self):
         request = self.ask_target(); self.deliver(self.update(request, answer=self.BAD_ANSWER))
-        displayed = self.edit_payloads()[-1]['text']
-        update = self.update(request, uid=11, mid=81, reply_text=displayed)
-        snapshots = []
-        save = self.bridge.save
+        displayed = self.edit_payloads()[-1]['text']; update = self.update(request, uid=11, mid=81, reply_text=displayed)
+        snapshots = []; save = self.bridge.save
         def crash_after_save(data):
             save(data)
             q = data['questions'][request['id']]
@@ -230,10 +212,67 @@ class OwnerQuestionCorrection(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'injected crash'):
                 self.bridge.receive_updates([update])
         self.assertEqual(snapshots, [('recording', 11)])
-        durable = self.stored(request)
-        self.assertTrue(durable['correction_used'])
+        durable = self.stored(request); self.assertTrue(durable['correction_used'])
         self.assertEqual(durable['status'], 'recording')
         self.assertEqual(durable['pending']['update_id'], 11)
+
+    def test_truncated_correction_digest_matches_exact_telegram_text(self):
+        instruction = 'إذا كان ردك السابق غير صالح، صحّحه بالرد على هذه الرسالة.'
+        question = self.QUESTION.replace('[missing-primary-source] ', '[missing-primary-source] '+instruction+' ')
+        request = self.bridge.ask(question_key('LR119-F0', question), question)
+        self.deliver(self.update(request, answer=self.BAD_ANSWER))
+        q = self.stored(request)
+        q['application_message'] = 'long diagnostic'; q['notification_pending'] = True
+        q.pop('notified_text_sha256', None); q.pop('correction_binding', None)
+        data = self.bridge.load(); data['questions'][request['id']] = q
+        self.bridge.save(data)
+        with patch.object(tg, 'result_message', return_value='x'*9000): self.bridge.dispatch_operations(wait=True)
+        sent = self.edit_payloads()[-1]['text']
+        pre = f"{question}\n\nتم تسجيل جوابك.\nسطر السجل {q['receipt']['line']}\n"+'x'*9000+'\n\n'+instruction
+        truncated = pre.encode('utf-16-le')[:8192].decode('utf-16-le', errors='ignore')
+        digest = hashlib.sha256(truncated.encode()).hexdigest()
+        self.assertEqual(sent, truncated)
+        self.assertEqual(self.stored(request)['correction_binding']['correction_text_sha256'], digest)
+        self.assertNotEqual(digest, hashlib.sha256(pre.encode()).hexdigest())
+
+    def test_owner_channel_rejects_forged_correction_archives(self):
+        import owner_channel
+        request, displayed, q = self.corrected(); block = q['receipt']['block']; rows = self.ledger_receipts()
+        owner_channel.require(block, rows, state=self.state)
+        store = self.state/'owner-telegram-state.json'; archive_dir = self.state/'owner-telegram'
+        archive = archive_dir/'11.json'; original_state = json.loads(store.read_text())
+        original_archive_raw = archive.read_bytes(); original_archive = json.loads(archive.read_text())
+        cases = ('update id', 'correction used', 'instruction', 'receipt block', 'text hash')
+        for case in cases:
+            with self.subTest(case=case):
+                state = copy.deepcopy(original_state); data = copy.deepcopy(original_archive)
+                candidate = block; saved_uid = 11
+                if case == 'update id':
+                    saved_uid = 12; data['update_id'] = saved_uid
+                elif case == 'correction used':
+                    state['questions'][request['id']]['correction_used'] = False
+                elif case == 'instruction':
+                    text = displayed.replace('\n\nإذا كان ردك السابق غير صالح، صحّحه بالرد على هذه الرسالة.', '')
+                    data['message']['reply_to_message']['text'] = text
+                    digest = hashlib.sha256(text.encode()).hexdigest(); q = state['questions'][request['id']]
+                    q['correction_text_sha256'] = digest; q['correction_binding']['correction_text_sha256'] = digest
+                elif case == 'text hash':
+                    data['message']['reply_to_message']['text'] += ' forged'
+                if case in ('update id', 'instruction', 'text hash'):
+                    raw = json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode()
+                    candidate = candidate.replace('update_id=11', f'update_id={saved_uid}')
+                    marker = re.search(r'raw_sha256=[0-9a-f]{64}', candidate).group()
+                    candidate = candidate.replace(marker, 'raw_sha256='+hashlib.sha256(raw).hexdigest())
+                    archive_path = archive_dir/f'{saved_uid}.json'; archive_path.write_bytes(raw); archive_path.chmod(0o600)
+                    state['questions'][request['id']]['receipt']['block'] = candidate
+                if case == 'receipt block':
+                    state['questions'][request['id']]['receipt']['block'] += ' forged'
+                store.write_text(json.dumps(state, ensure_ascii=False))
+                with self.assertRaises(ValueError):
+                    owner_channel.require(candidate, rows, state=self.state)
+                store.write_text(json.dumps(original_state, ensure_ascii=False))
+                for path in archive_dir.glob('*.json'): path.unlink()
+                archive.write_bytes(original_archive_raw); archive.chmod(0o600)
 
     def test_predeploy_answered_target_gets_one_correction_recovery_edit(self):
         request = self.ask_target(); self.deliver(self.update(request, answer=self.BAD_ANSWER))
@@ -267,8 +306,7 @@ class OwnerQuestionCorrection(unittest.TestCase):
         worker.start(); self.assertTrue(entered.wait(5))
         self.bridge.receive_updates([self.update(request, uid=11, mid=81, reply_text=displayed)])
         release.set(); worker.join(5)
-        self.assertFalse(worker.is_alive())
-        durable = self.stored(request)
+        self.assertFalse(worker.is_alive()); durable = self.stored(request)
         self.assertEqual(durable['status'], 'recording')
         self.assertTrue(durable['correction_used'])
         self.assertEqual(durable['pending']['update_id'], 11)
@@ -281,10 +319,8 @@ class OwnerQuestionCorrection(unittest.TestCase):
         with patch.object(self.bridge, 'echo_checkpoint', wraps=self.bridge.echo_checkpoint) as echo:
             self.deliver(self.update(request, uid=11, mid=81, reply_text=displayed))
         self.assertEqual(echo.call_count, 1)
-        q = self.stored(request)
-        rows = self.ledger_receipts()
-        self.assertTrue(q['checkpoint_recorded'])
-        self.assertEqual(q['echo']['head'], rows[-1][3])
+        q = self.stored(request); rows = self.ledger_receipts()
+        self.assertTrue(q['checkpoint_recorded']); self.assertEqual(q['echo']['head'], rows[-1][3])
 
     def test_correction_binding_rejects_identity_digest_replay_and_question_kind_mismatches(self):
         request = self.ask_target(); self.deliver(self.update(request, answer=self.BAD_ANSWER))
@@ -300,7 +336,6 @@ class OwnerQuestionCorrection(unittest.TestCase):
                 fields = dict(uid=20, mid=90, reply_text=displayed); fields.update(changes)
                 candidate = self.update(request, **fields)
                 with self.assertRaises(ValueError): self.bridge.typed_reply(self.bridge.load(), candidate)
-
         data = self.bridge.load(); q = data['questions'][request['id']]
         original_q = copy.deepcopy(q)
         cases = (
@@ -322,7 +357,6 @@ class OwnerQuestionCorrection(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'already-answered'):
                     self.bridge.typed_reply(self.bridge.load(), self.update(
                         request, uid=number, mid=90+number, reply_text=displayed))
-
         for name, mutate in (
             ('unknown qid', lambda d: d['questions'].pop(request['id'])),
             ('ambiguous qid', lambda d: d['questions'].__setitem__('second', copy.deepcopy(d['questions'][request['id']]))),
@@ -331,7 +365,6 @@ class OwnerQuestionCorrection(unittest.TestCase):
                 data = self.bridge.load(); mutate(data)
                 with self.assertRaisesRegex(ValueError, 'reply-question'):
                     self.bridge.typed_reply(data, self.update(request, uid=22, mid=92, reply_text=displayed))
-
         for number, (name, question) in enumerate((('authority', 'S3 approve?'),
                 ('choice', 'Choose packet for S3: A (Codex) or B (Claude)?')), 30):
             with self.subTest(case=name):
@@ -362,7 +395,6 @@ class OwnerQuestionCorrection(unittest.TestCase):
                 self.assertEqual(len(self.ledger_receipts()), 15)
         self.deliver(self.update(request, uid=20, mid=120, answer=self.ANSWER, reply_text=displayed))
         self.assertEqual(len(self.ledger_receipts()), 16)
-
 
 if __name__ == '__main__':
     unittest.main()

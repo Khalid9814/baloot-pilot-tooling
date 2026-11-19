@@ -27,13 +27,23 @@ def admission_inputs(_module_context, /, a):
     for path in sorted(paths):
         try:
             info = path.lstat()
-            if stat.S_ISLNK(info.st_mode):
+            queue_root = next((root for root in queue_roots if path == root or root in path.parents), None)
+            rejected_queue_entry = bool(queue_root and (
+                queue_root.is_symlink() or
+                (path != queue_root and (stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode)))))
+            if rejected_queue_entry and stat.S_ISLNK(info.st_mode):
                 identity = ('symlink', info.st_mode, info.st_ino, info.st_dev,
                             info.st_mtime_ns, info.st_ctime_ns, os.readlink(path))
                 identities[str(path)] = _module_context['hashlib'].sha256(
                     _module_context['json'].dumps(identity).encode()).hexdigest()
-            elif any(root.is_symlink() and (path == root or root in path.parents) for root in queue_roots):
-                identities[str(path)] = None
+            elif rejected_queue_entry:
+                identities[str(path)] = _module_context['hashlib'].sha256(
+                    _module_context['json'].dumps(('queue-entry', info.st_mode, info.st_ino,
+                        info.st_dev, info.st_mtime_ns, info.st_ctime_ns)).encode()).hexdigest()
+            elif stat.S_ISLNK(info.st_mode):
+                # Non-queue symlinks are consumed by their normal readers, which
+                # follow them. Pin those target bytes just like other inputs.
+                identities[str(path)] = _module_context['sha256_file'](path)
             else:
                 identities[str(path)] = _module_context['sha256_file'](path) if stat.S_ISREG(info.st_mode) else None
         except FileNotFoundError:

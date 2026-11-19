@@ -125,8 +125,10 @@ def queue_inventory(state):
 def _queue_io_alert(state, path, reason):
     relative = str(path.relative_to(state))
     alert = state/('ALERTS-queue-packet-'+hashlib.sha256(relative.encode()).hexdigest()+'.json')
+    remedy = ('Replace it with a real directory.' if path.name in ('priority-queue', 'dedicated-queue')
+              else 'Replace this entry with a regular queue packet.')
     row = dict(status='QUARANTINED', packet=relative, reason=reason,
-               remedy='Remove the symlink or replace it with a regular queue packet.')
+               remedy=remedy)
     try:
         if alert.is_symlink(): raise ValueError('symlinked queue quarantine alert')
         publish_alert(state, alert, row)
@@ -144,12 +146,20 @@ def alert_packet_present(state, row):
 
 
 def reconcile_alerts(state):
-    """Claim/removal/move retires the old queue location's diagnostic."""
+    """Repair/removal/move retires the old queue location's diagnostic."""
     for path in state.glob('ALERTS-queue-packet-*.json'):
         try:
             if path.is_symlink(): continue
             row = json.loads(path.read_text())
-            if row['status'] == 'QUARANTINED' and not alert_packet_present(state, row):
+            if not isinstance(row, dict): raise ValueError('invalid quarantine record')
+            packet = row.get('packet')
+            packet_path = state/packet if isinstance(packet, str) else None
+            root_repaired = bool(packet in ('priority-queue', 'dedicated-queue') and packet_path and
+                                 not packet_path.is_symlink() and
+                                 stat.S_ISDIR(packet_path.lstat().st_mode))
+            if row['status'] == 'QUARANTINED' and root_repaired:
+                publish_alert(state, path, dict(row, status='RESOLVED', resolution='queue root replaced with safe directory'))
+            elif row['status'] == 'QUARANTINED' and not alert_packet_present(state, row):
                 publish_alert(state, path, dict(row, status='RESOLVED', resolution='packet left queue location'))
         except (OSError, ValueError, KeyError, TypeError):
             continue  # A broken diagnostic cannot stop unrelated selection.
@@ -191,5 +201,3 @@ def queue_files(state):
         if (state / q).is_dir():
             fs += sorted((state / q).glob('*.md'))
     return fs + sorted(state.glob('priority-task.inflight-*.md')) + [f for f in [state / 'priority-task.md'] if f.is_file()]
-
-

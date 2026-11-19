@@ -1,8 +1,10 @@
 """Queue chooser rejects symlinks without reading their targets."""
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 from types import SimpleNamespace
 
 from sup.tests.test_plan_enforcement import PN
@@ -57,6 +59,43 @@ class QueueSymlinkTests(unittest.TestCase):
             alert = next(p for p in self.state.glob('ALERTS-queue-packet-*.json')
                          if json.loads(p.read_text())['packet'] == packet)
             self.assertEqual(json.loads(alert.read_text())['status'], 'RESOLVED')
+        self.assertNotIn('Remove the symlink', json.dumps(quarantined))
+
+    def test_fifo_packet_is_opened_nonblocking_and_quarantined(self):
+        fifo = self.state/'priority-queue'/'pipe.md'
+        os.mkfifo(fifo)
+        real_open = os.open
+        flags_seen = []
+
+        def track_open(path, flags, *args, **kwargs):
+            if Path(path) == fifo:
+                flags_seen.append(flags)
+                flags |= os.O_NONBLOCK
+            return real_open(path, flags, *args, **kwargs)
+
+        with patch.object(plan_inputs.os, 'open', side_effect=track_open):
+            valid, quarantined = plan_inputs.queue_inventory(self.state)
+        self.assertEqual(valid, [])
+        row = next(row for row in quarantined if row['packet'] == 'priority-queue/pipe.md')
+        self.assertEqual(row['reason'], 'queue packet is not a regular file')
+        self.assertTrue(flags_seen)
+        self.assertTrue(flags_seen[0] & os.O_NONBLOCK)
+        self.assertEqual(row['remedy'], 'Replace this entry with a regular queue packet.')
+
+    def test_root_alert_resolves_when_symlink_root_is_replaced_by_directory(self):
+        queue = self.state/'priority-queue'
+        queue.rmdir()
+        queue.symlink_to(self.outside, target_is_directory=True)
+        plan_inputs.queue_inventory(self.state)
+        alert = next(p for p in self.state.glob('ALERTS-queue-packet-*.json')
+                     if json.loads(p.read_text())['packet'] == 'priority-queue')
+        self.assertEqual(json.loads(alert.read_text())['status'], 'QUARANTINED')
+        queue.unlink()
+        queue.mkdir()
+        plan_inputs.reconcile_alerts(self.state)
+        row = json.loads(alert.read_text())
+        self.assertEqual(row['status'], 'RESOLVED')
+        self.assertEqual(row['resolution'], 'queue root replaced with safe directory')
 
     def test_admission_snapshot_changes_when_queue_symlink_is_retargeted(self):
         for name in ('first.md', 'second.md'):
@@ -72,6 +111,26 @@ class QueueSymlinkTests(unittest.TestCase):
         link.symlink_to(self.outside/'second.md')
         after = PN.admission_inputs(args)
         self.assertNotEqual(before[str(link)], after[str(link)])
+
+    def test_admission_snapshot_tracks_symlinked_claim_target_bytes(self):
+        target = self.outside/'claim.md'
+        target.write_text('claim bytes one\n')
+        link = self.state/'claims'/'slot1'
+        link.parent.mkdir(exist_ok=True)
+        link.symlink_to(target)
+        args = SimpleNamespace(state=self.state, plan=self.root/'plan.json',
+                               completions=self.root/'completions.tsv', receipt=self.root/'receipt',
+                               ledger=self.root/'ledger', chain=self.root/'chain',
+                               comment_command_json=None, repo=self.root)
+        before = PN.admission_inputs(args)
+        target.write_text('claim bytes two\n')
+        after = PN.admission_inputs(args)
+        self.assertNotEqual(before[str(link)], after[str(link)])
+
+    def test_plan_inputs_has_one_final_newline(self):
+        source = Path(plan_inputs.__file__).read_bytes()
+        self.assertTrue(source.endswith(b'\n'))
+        self.assertFalse(source.endswith(b'\n\n'))
 
 
 if __name__ == '__main__':

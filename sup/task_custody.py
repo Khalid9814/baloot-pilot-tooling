@@ -14,8 +14,9 @@ from pr_lifecycle import save,InstallRecoveryRefused
 
 def source_generation(state):
     from code_generation import source_generation as capture
+    import subprocess
     try:return capture(Path(state).parent.parent)['generation']
-    except (OSError,ValueError,RuntimeError):return None
+    except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired):return None
 
 def code(text):
     values=re.findall(r'^TASK_CODE: *([A-Za-z0-9][A-Za-z0-9._-]*) *$',text,re.M)

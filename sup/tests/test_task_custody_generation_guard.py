@@ -5,7 +5,9 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from unittest.mock import patch
 
 SUP=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(SUP))
@@ -51,6 +53,16 @@ class TaskCustodyGenerationGuard(unittest.TestCase):
         self.assertIsNone(lease['source_generation'])
         self.assertEqual(lease['source_generation_status'],'generation-unpinned')
 
+    def test_reservation_timeout_is_generation_unpinned(self):
+        import task_custody
+        identity=dict(pid=os.getpid(),boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),
+                      created=1,observed=1)
+        with patch('subprocess.run',side_effect=subprocess.TimeoutExpired(['git'],10)):
+            lease=task_custody.reserve(self.state,'TASK_CODE: TASK-239\n','khalidWorks',
+                                       os.getpid(),identity)
+        self.assertIsNone(lease['source_generation'])
+        self.assertEqual(lease['source_generation_status'],'generation-unpinned')
+
     def test_bound_generation_match_and_mismatch(self):
         lease=self.reserve()
         self.assertEqual(self.update(lease,'bound').returncode,0)
@@ -61,6 +73,40 @@ class TaskCustodyGenerationGuard(unittest.TestCase):
         (self.root/'baloot-autopilot3'/'tracked.py').write_text('value = 2\n')
         result=self.update(lease,'bound')
         self.assertNotEqual(result.returncode,0)
+        self.assertIn('tooling generation changed before task release',result.stderr)
+        row=json.loads((self.state/'task-leases/TASK-239.json').read_text())
+        self.assertEqual(row['phase'],'reserved')
+
+    def test_generation_change_while_waiting_for_release_lock_refuses_bound(self):
+        lease=self.reserve()
+        mutex=self.state/'.claimlock.mutex'
+        lock=mutex.open('a')
+        import fcntl
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        process=subprocess.Popen(
+            ['python3.12','-B',str(SUP/'task_custody.py'),'update',str(self.state),
+             'TASK-239',lease['generation'],json.dumps(dict(phase='bound'))],
+            text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=self.env)
+        try:
+            marker=f'-> FLOCK  ADVISORY  WRITE {process.pid} '
+            deadline=time.monotonic()+10
+            while time.monotonic()<deadline:
+                try:locks=Path('/proc/locks').read_text()
+                except OSError:locks=''
+                if any(marker in line for line in locks.splitlines()):
+                    break
+                if process.poll() is not None:
+                    self.fail('update CLI exited before blocking on the mutex')
+            else:
+                self.fail('update CLI did not appear as a blocked flock waiter in /proc/locks')
+            (self.root/'baloot-autopilot3'/'tracked.py').write_text('value = 2\n')
+        finally:
+            fcntl.flock(lock,fcntl.LOCK_UN)
+            lock.close()
+            if process.poll() is None:process.communicate(timeout=10)
+        stdout,stderr=process.communicate(timeout=10)
+        self.assertNotEqual(process.returncode,0,stdout)
+        self.assertIn('tooling generation changed before task release',stderr)
         row=json.loads((self.state/'task-leases/TASK-239.json').read_text())
         self.assertEqual(row['phase'],'reserved')
 

@@ -1,4 +1,5 @@
 import os
+import shutil
 import sys
 import subprocess
 import tempfile
@@ -111,10 +112,33 @@ class GitignoreRuntimeMembersTests(unittest.TestCase):
         self.assertIn(visible, inventory)
 
     def test_real_checkout_has_no_tracked_ignored_files(self):
-        result = subprocess.run(
-            ['git', 'ls-files', '-ci', '--exclude-standard'],
-            cwd=ROOT, env=self.env, check=True, capture_output=True, text=True)
-        self.assertEqual(result.stdout, '')
+        probe = subprocess.run(
+            ['git', '-C', str(ROOT), 'rev-parse', '--show-toplevel'],
+            env=self.env, capture_output=True, text=True)
+        if probe.returncode == 0 and Path(probe.stdout.strip()).resolve() == ROOT:
+            result = subprocess.run(
+                ['git', '-C', str(ROOT), 'ls-files', '-z'],
+                env=self.env, check=True, capture_output=True)
+            members = {os.fsdecode(name) for name in result.stdout.split(b'\0') if name}
+        else:
+            members = set()
+            for directory, dirnames, filenames in os.walk(ROOT):
+                dirnames[:] = [name for name in dirnames if name != '.git']
+                parent = Path(directory)
+                for name in filenames:
+                    path = parent / name
+                    members.add(path.relative_to(ROOT).as_posix())
+
+        members.update({'.gitignore', 'sup/.gitignore'})
+        for member in sorted(members):
+            source = ROOT / member
+            self.assertTrue(source.is_file(), f'missing candidate member: {member}')
+            target = self.root / member
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+
+        self.git('add', '-f', '--', *sorted(members))
+        self.assertEqual(self.git('ls-files', '-ci', '--exclude-standard'), '')
 
     def test_ignore_policy_never_uses_broad_sup_negation(self):
         text = IGNORE.decode()

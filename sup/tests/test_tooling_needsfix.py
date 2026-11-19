@@ -1,5 +1,7 @@
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from sup.engine import tooling_pilot as pilot
 
@@ -168,6 +170,19 @@ class NeedsFixEvidence(unittest.TestCase):
         for path in ('sup/engine/other.py', '../escape'):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 pilot.validate_needs_fix_scope([path], issue)
+
+    def test_intake_event_is_idempotent_per_pr_head_and_record(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'events.jsonl'
+            raw = self.record()
+            self.assertTrue(pilot.append_intake_event(path, 42, 200, 'a' * 40, raw,
+                                                      timestamp='first'))
+            self.assertFalse(pilot.append_intake_event(path, 42, 200, 'a' * 40, raw,
+                                                       timestamp='second'))
+            self.assertEqual(len(path.read_text().splitlines()), 1)
+            self.assertTrue(pilot.append_intake_event(path, 42, 200, 'a' * 40,
+                                                      self.record(summary='changed')))
+            self.assertEqual(len(path.read_text().splitlines()), 2)
 
 
 if __name__ == '__main__':

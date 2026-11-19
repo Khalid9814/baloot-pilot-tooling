@@ -163,6 +163,35 @@ def validate_snapshot_digest(record, snapshot_bytes):
     return digest
 
 
+def append_intake_event(path, pr, issue, sha, record_bytes, timestamp=None):
+    """Append one durable intake event per PR/head/record identity."""
+    import datetime
+    import hashlib
+    import json
+    from pathlib import Path
+    target = Path(path)
+    identity = hashlib.sha256(record_bytes).hexdigest()
+    if target.exists():
+        for line in target.read_text(encoding='utf-8').splitlines():
+            try:
+                event = json.loads(line)
+            except (json.JSONDecodeError, RecursionError) as exc:
+                raise ValueError('malformed fixrounds event log') from exc
+            if (isinstance(event, dict) and event.get('kind') == 'intake'
+                    and event.get('pr') == pr and event.get('head') == sha
+                    and event.get('record_sha256') == identity):
+                return False
+    row = {'kind': 'intake', 'timestamp': timestamp or datetime.datetime.now(
+        datetime.timezone.utc).isoformat(), 'pr': pr, 'issue': issue,
+        'head': sha, 'record_sha256': identity}
+    with target.open('a', encoding='utf-8') as out:
+        out.write(json.dumps(row, separators=(',', ':')) + '\n')
+        out.flush()
+        import os
+        os.fsync(out.fileno())
+    return True
+
+
 def render_needs_fix_evidence(summary, findings):
     """Render untrusted evidence as neutralized quoted text for prompts/comments."""
     lines = ['## Needs-fix evidence', 'Summary:', '```text', _neutralize_rendered(summary), '```']

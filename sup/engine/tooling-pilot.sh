@@ -66,9 +66,11 @@ needsfix_intake() {
     log "needs-fix discovery failed; refusing ready work"; return 2;
   }
   [ -n "$listing" ] || listing='[]'
-  selected=$(python3 -I -B - "$listing" "$dir" "$L_NEEDS_FIX" <<'PY'
+  local list_file=$RUNS/needs-fix-pr-list.json
+  printf '%s' "$listing" > "$list_file" || { log "needs-fix candidate list write failed; refusing ready work"; return 2; }
+  selected=$(python3 -I -B - "$list_file" "$dir" "$L_NEEDS_FIX" <<'PY'
 import json, pathlib, sys
-rows = json.loads(sys.argv[1])
+rows = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
 if not isinstance(rows, list) or len(rows) >= 1000:
     raise SystemExit(2)
 ready = []
@@ -128,8 +130,7 @@ if snapshot.is_symlink() or not snapshot.is_file():
     raise SystemExit('immutable issue snapshot missing')
 data = snapshot.read_bytes()
 snapshot_text = snapshot.read_text(encoding='utf-8')
-allowed = pilot.allowed_paths(snapshot_text)
-pilot.validate_needs_fix_scope([allowed[0]], snapshot_text)
+pilot.allowed_paths(snapshot_text)
 pilot.validate_snapshot_digest(record, data)
 print(f'{issue}\n{sha}\n{record["rendered"]}')
 PY
@@ -162,13 +163,13 @@ PY
     log "needs-fix PR #$pr reached one-round cap; escalated"
     return 2
   fi
-  python3 -I -B - "$STATE/fixrounds-$pr.jsonl" "$pr" "$issue" "$sha" <<'PY'
-import datetime, json, os, sys
-path, pr, issue, sha = sys.argv[1:]
-row = {'kind': 'intake', 'timestamp': datetime.datetime.now(datetime.timezone.utc).isoformat(),
-       'pr': int(pr), 'issue': int(issue), 'head': sha}
-with open(path, 'a', encoding='utf-8') as out:
-    out.write(json.dumps(row, separators=(',', ':')) + '\n'); out.flush(); os.fsync(out.fileno())
+  python3 -I -B - "$ENGINE/sup/engine/tooling_pilot.py" "$STATE/fixrounds-$pr.jsonl" "$record" "$pr" "$issue" "$sha" <<'PY'
+import importlib.util, pathlib, sys
+module_path, path, record_path, pr, issue, sha = sys.argv[1:]
+spec = importlib.util.spec_from_file_location('tooling_pilot', module_path)
+pilot = importlib.util.module_from_spec(spec); spec.loader.exec_module(pilot)
+pilot.append_intake_event(path, int(pr), int(issue), sha,
+                          pathlib.Path(record_path).read_bytes())
 PY
   [ "$?" -eq 0 ] || { log "needs-fix intake event write failed for PR #$pr; refusing ready work"; return 2; }
   log "needs-fix intake accepted; repair round not yet enabled (PR #$pr)"
@@ -221,9 +222,12 @@ SNAPSHOT=$SNAPSHOT_DIR/$ISSUE.md
 if [ -e "$SNAPSHOT" ] && [ ! -f "$SNAPSHOT" ]; then fail "immutable issue snapshot is not a regular file"; fi
 ISSUE_PRS=$(gh pr list -R "$REPO" --state all --limit 1000 --json number,headRefName,closingIssuesReferences 2>"$STATE/issue-pr-query.err") || fail "cannot establish issue PR history"
 [ -n "$ISSUE_PRS" ] || ISSUE_PRS='[]'
-HAS_ISSUE_PR=$(python3 -I -B - "$ISSUE_PRS" "$ISSUE" <<'PY'
+ISSUE_PR_LIST=$RUN/issue-pr-list.json
+printf '%s' "$ISSUE_PRS" > "$ISSUE_PR_LIST" || fail "cannot save issue PR history"
+HAS_ISSUE_PR=$(python3 -I -B - "$ISSUE_PR_LIST" "$ISSUE" <<'PY'
 import json, re, sys
-rows = json.loads(sys.argv[1]); issue = int(sys.argv[2])
+from pathlib import Path
+rows = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8')); issue = int(sys.argv[2])
 if not isinstance(rows, list) or len(rows) >= 1000:
     raise SystemExit(2)
 branch = re.compile(r'pilot/issue-' + str(issue) + r'-[0-9]{8}T[0-9]{6}Z')

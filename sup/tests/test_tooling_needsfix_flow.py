@@ -27,20 +27,28 @@ class NeedsFixIntake(unittest.TestCase):
                          'labels': [{'name': 'pilot:needs-fix'}]}]
         self.pr_list_file = self.tmp / 'pr-list.json'
         self.meta_file = self.tmp / 'pr-meta.json'
+        self.issue_prs_file = self.tmp / 'issue-prs.json'
+        self.issue_prs_file.write_text('[]')
         self.write_github()
         gh = Path(self.env['PATH'].split(':')[0]) / 'gh'
         gh.write_text('''#!/bin/bash
 echo "gh $*" >> "$TEST_CALLS"
 case "$1 $2" in
-  "pr list") [ "${TEST_PR_LIST_FAIL:-}" != yes ] || exit 1; cat "$TEST_PR_LIST_FILE" ;;
+  "pr list")
+    if [[ " $* " == *" --state all "* ]]; then cat "$TEST_ISSUE_PRS_FILE"; exit; fi
+    [ "${TEST_PR_LIST_FAIL:-}" != yes ] || exit 1; cat "$TEST_PR_LIST_FILE" ;;
   "pr view") [ "${TEST_PR_VIEW_FAIL:-}" != yes ] || exit 1; cat "$TEST_PR_META_FILE" ;;
   "label create"*) exit 0 ;;
   "issue list"*) printf "%s" "$TEST_ISSUE" ;;
+  "issue view")
+    if [[ " $* " == *" --json title,body "* ]]; then printf '# Test issue\n\n%s' "${TEST_ISSUE_BODY:-}";
+    else printf true; fi ;;
   *) exit 0 ;;
 esac
 ''')
         gh.chmod(0o755)
-        self.env.update(TEST_PR_LIST_FILE=str(self.pr_list_file), TEST_PR_META_FILE=str(self.meta_file))
+        self.env.update(TEST_PR_LIST_FILE=str(self.pr_list_file), TEST_PR_META_FILE=str(self.meta_file),
+                        TEST_ISSUE_PRS_FILE=str(self.issue_prs_file))
 
     def metadata(self, **changes):
         result = {'number': self.pr, 'state': 'OPEN', 'headRefOid': self.sha,
@@ -87,6 +95,10 @@ esac
         self.assertEqual(events[0]['head'], before_head)
         self.assertFalse((self.state / f'fixcount-{self.pr}').exists())
         self.assertFalse(any('issue view' in c for c in ToolingPilot.calls_made(self)))
+        again = self.run_intake(TEST_ISSUE_BODY='edited live issue body')
+        self.assertEqual(again.returncode, 0, again.stderr)
+        events = [json.loads(line) for line in (self.state / f'fixrounds-{self.pr}.jsonl').read_text().splitlines()]
+        self.assertEqual(len(events), 1)
 
     def test_refusal_matrix_fails_closed_without_fallback_or_mutation(self):
         cases = [
@@ -141,6 +153,15 @@ esac
                 self.assert_no_work_mutations()
                 if scenario in ('cap reached', 'missing snapshot'):
                     self.assertTrue((self.state / f'ESCALATE-{self.pr}').is_file())
+                if scenario == 'bad digest':
+                    self.assertIn('needs-fix intake refused for PR #42', self.log.read_text())
+                    refusal = self.state / 'needs-fix-refusal-42.txt'
+                    self.assertTrue(refusal.is_file())
+                    self.assertIn('digest mismatch', refusal.read_text())
+                    self.assertFalse((self.state / 'fixrounds-42.jsonl').exists())
+                if scenario == 'query failure':
+                    self.assertIn('needs-fix discovery failed; refusing ready work', self.log.read_text())
+                    self.assertFalse(any('issue list' in c for c in ToolingPilot.calls_made(self)))
                 if scenario == 'STOP': self.assertEqual(ToolingPilot.calls_made(self), [])
 
     def test_moved_or_untrusted_evidence_stays_data_and_never_changes_head(self):
@@ -154,7 +175,7 @@ esac
         self.assertIn(malicious, self.record_path.read_text())
 
     def test_needs_fix_precedes_ready_and_orders_by_recorded_waiting_time(self):
-        second = 41
+        second = 43
         second_sha = 'd' * 40
         second_record = self.state / 'needs-fix' / f'{second}-{second_sha}.json'
         row = {'schema': 1, 'pr': second, 'sha': second_sha, 'issue': self.issue,
@@ -170,9 +191,38 @@ esac
         result = self.run_intake()
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = ToolingPilot.calls_made(self)
-        self.assertTrue(any('pr view 41' in c for c in calls), calls)
+        self.assertTrue(any('pr view 43' in c for c in calls), calls)
         self.assertFalse(any('issue list' in c for c in calls), calls)
         self.assertFalse(any('issue edit' in c for c in calls), calls)
+
+
+    def test_snapshot_rebinds_after_issue_edit_before_any_pr_exists(self):
+        self.listing = []
+        self.write_github()
+        snapshot_path = self.state / 'issues' / '7.md'
+        snapshot_path.write_text('old snapshot')
+        body = '## Allowed files\n- `normal.txt`\n'
+        result = self.run_intake(TEST_ISSUE='7', TEST_ISSUE_BODY=body,
+                                 TEST_ACTION='normal', TEST_PLAN='')
+        self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
+        self.assertEqual(snapshot_path.read_text(), '# Test issue\n\n' + body)
+        self.assertFalse(any(p.name.startswith('ESCALATE-') for p in self.state.iterdir()))
+
+    def test_snapshot_stays_bound_after_pr_exists_and_live_issue_changes(self):
+        self.listing = []
+        self.write_github()
+        snapshot_path = self.state / 'issues' / '7.md'
+        original = b'# Original issue\n\n## Allowed files\n- `normal.txt`\n'
+        snapshot_path.write_bytes(original)
+        self.issue_prs_file.write_text(json.dumps([{
+            'number': 88, 'headRefName': 'pilot/issue-7-20261118T120000Z',
+            'closingIssuesReferences': [{'number': 7}],
+        }]))
+        result = self.run_intake(TEST_ISSUE='7', TEST_ISSUE_BODY='## Allowed files\n- `other.txt`\n')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(snapshot_path.read_bytes(), original)
+        self.assertTrue((self.state / 'ESCALATE-88').is_file())
+        self.assertIn('issue body differs from immutable snapshot after PR opened', self.log.read_text())
 
 
 if __name__ == '__main__':

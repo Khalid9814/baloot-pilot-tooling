@@ -42,12 +42,16 @@ def question_message_matches(question, text):
     return text == question or (not callback_answers(question) and text == question+'\n\n'+TEXT_REPLY_HINT)
 
 
-def correction_message_matches(root, pair, uid, mid, sender, text, block):
+def correction_message_matches(root, pair, uid, mid, sender, text, block, read_file=None):
     """Accept only the consumed correction bound to this exact Telegram receipt."""
     path = root/'owner-telegram-state.json'
     try:
-        if path.is_symlink(): return False
-        state = json.loads(path.read_bytes())
+        if read_file is None:
+            if path.is_symlink(): return False
+            data = path.read_bytes()
+        else:
+            data = read_file(path)
+        state = json.loads(data)
         from owner_telegram_parts.correction import INSTRUCTION
         key = pair[1].split(' TELEGRAM ', 1)[0]
         for q in state.get('questions', {}).values():
@@ -137,7 +141,7 @@ def require(block, rows, state=None, read_file=None, selected_span=None):
     pair = PAIR.fullmatch(block)
     question_ok = pair and question_message_matches(pair[2], message.get('text'))
     correction_ok = (pair and typed and correction_message_matches(
-        root, pair, uid, mid, sender, message.get('text'), block))
+        root, pair, uid, mid, sender, message.get('text'), block, read_file=read_file))
     if not pair or hashlib.sha256(pair[2].encode()).hexdigest() != qhash or not (question_ok or correction_ok):
         raise ValueError('Telegram archived question mismatch')
     if typed:

@@ -38,16 +38,24 @@ def deliver(locks,state):
             receipt=path.with_suffix('.published')
             done=json.loads(receipt.read_text()) if receipt.exists() else {}
             if done.get('token')==token and done.get('woken'):continue
-            if done.get('token')!=token:
+            if done.get('token')!=token or done.get('delivery_status') not in ('delivered',) and not (done.get('url') and 'delivery_status' not in done):
                 comments=pages('issues/1527/comments?per_page=100')
                 comment=next((c for c in comments if token in c.get('body','')),None)
-                if comment is None:
-                    with tempfile.TemporaryDirectory(prefix='lock-reminder-') as d:
-                        text=Path(d)/'body.md';text.write_text(body+'\n\n'+token+'\n')
-                        url=run(['gh','issue','comment','1527','-R',REPO,'--body-file',text]).strip()
-                else:url=comment['html_url']
-                done=dict(token=token,url=url,woken=False)
-                receipt.write_text(json.dumps(done)+'\n')
+                try:
+                    if comment is None:
+                        done=dict(token=token,delivery_status='queued',woken=False)
+                        receipt.write_text(json.dumps(done)+'\n')
+                        with tempfile.TemporaryDirectory(prefix='lock-reminder-') as d:
+                            text=Path(d)/'body.md';text.write_text(body+'\n\n'+token+'\n')
+                            url=run(['gh','issue','comment','1527','-R',REPO,'--body-file',text]).strip()
+                    else:url=comment['html_url']
+                    done=dict(token=token,url=url,woken=False,delivery_status='delivered')
+                    receipt.write_text(json.dumps(done)+'\n')
+                except (OSError,ValueError,subprocess.SubprocessError):
+                    receipt.write_text(json.dumps(dict(token=token,woken=False,delivery_status='failed'))+'\n')
+                    raise
+            elif done.get('token')==token and 'delivery_status' not in done:
+                done['delivery_status']='delivered'
             # Wake is separately retried if posting succeeded but scheduling failed.
             subprocess.run(['systemd-run','--user','--collect','--quiet','/usr/bin/python3','-B',
                             '/home/khalid/work/baloot-autopilot3/sup/run-landed.py','sup/wake-supervisor.sh',

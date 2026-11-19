@@ -115,11 +115,25 @@ def check_tools(root,tools,repository,base,git,read,sealed,count,byte_limit,*,tr
             original_sha=hashlib.sha256(original).hexdigest()
             if original_sha!=certificate['parent_sha256']:
                 raise ValueError('trusted standalone certificate differs')
-            revisions=git(repository,'show',base+':sup/checks/size-revisions.json')
-            head=size_revision_head(revisions,original_sha)
-            if hashlib.sha256(raw).hexdigest() not in {original_sha,head}:
+            output_sha=hashlib.sha256(raw).hexdigest()
+            head=None
+            # Historical output is fully authorized by the original certificate.
+            # Older trusted bases need not contain the later revisions record.
+            if output_sha!=original_sha:
+                revision_path='sup/checks/size-revisions.json'
+                entries=git(repository,'ls-tree','-z',base,'--',revision_path)
+                if entries:
+                    entry=entries.rstrip(b'\0').split(b'\t',1)
+                    if len(entry)!=2 or entry[1].decode()!=revision_path:
+                        raise ValueError('generated cmdlink differs from trusted standalone exception')
+                    mode,kind,blob=entry[0].decode().split()
+                    if kind!='blob' or mode not in {'100644','100755'}:
+                        raise ValueError('trusted size revisions path is not a regular file')
+                    revisions=git(repository,'show',base+':'+revision_path)
+                    head=size_revision_head(revisions,original_sha)
+            if output_sha not in {original_sha,head}:
                 raise ValueError('generated cmdlink differs from trusted standalone exception')
-            accepted=original if hashlib.sha256(raw).hexdigest()==original_sha else raw
+            accepted=original if output_sha==original_sha else raw
             generated=dict(path=target,count=count(accepted),bytes=len(accepted),sha256=hashlib.sha256(accepted).hexdigest())
         elif count(raw)>600 or len(raw)>byte_limit:
             raise ValueError('first-party override exceeds source bounds: '+target)

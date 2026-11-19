@@ -1,14 +1,14 @@
 """Worker distribution stays standalone and byte-identical after source splitting."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
-from sup.cmdlink.source import read_cmdlink
 from sup.checks.size_inventory import size_revision_head
-import os
+from sup.cmdlink.source import read_cmdlink
 
 ROOT=Path(__file__).resolve().parents[2]
 
@@ -20,10 +20,19 @@ class CmdlinkExtraction(unittest.TestCase):
         self.assertEqual(hashlib.sha256(entry.read_bytes()).hexdigest(),record['entry_sha256'])
         bundle=read_cmdlink(entry).encode()
         base=os.environ.get('TRUSTED_PR_BASE','HEAD')
-        revisions=subprocess.run(['git','show',base+':sup/checks/size-revisions.json'],
+        path='sup/checks/size-revisions.json'
+        tree_entry=subprocess.run(['git','ls-tree','-z',base,'--',path],
             cwd=ROOT,check=True,capture_output=True).stdout
-        self.assertIn(hashlib.sha256(bundle).hexdigest(),
-                      {record['parent_sha256'],size_revision_head(revisions,record['parent_sha256'])})
+        accepted={record['parent_sha256']}
+        if tree_entry:
+            metadata,name=tree_entry.rstrip(b'\0').split(b'\t',1)
+            mode,kind,_blob=metadata.decode().split()
+            self.assertEqual(name.decode(),path)
+            self.assertIn((mode,kind),{('100644','blob'),('100755','blob')})
+            revisions=subprocess.run(['git','show',base+':'+path],cwd=ROOT,check=True,capture_output=True).stdout
+            head=size_revision_head(revisions,record['parent_sha256'])
+            if head:accepted.add(head)
+        self.assertIn(hashlib.sha256(bundle).hexdigest(),accepted)
         self.assertNotIn(b'# BEGIN cmdlink sync payload',bundle)
 
     def test_missing_or_changed_declared_payload_fails_closed(self):

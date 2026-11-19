@@ -18,7 +18,8 @@ class GitignoreRuntimeMembersTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name) / 'repo'
         self.root.mkdir()
-        self.env = os.environ.copy()
+        self.env = {key: value for key, value in os.environ.items()
+                    if not key.startswith('GIT_')}
         self.env.update({
             'GIT_CONFIG_GLOBAL': '/dev/null',
             'GIT_CONFIG_SYSTEM': '/dev/null',
@@ -92,6 +93,21 @@ class GitignoreRuntimeMembersTests(unittest.TestCase):
         self.ignored(paths)
         inventory = set(self.git('ls-files', '--others', '--exclude-standard').splitlines())
         self.assertTrue(set(paths).isdisjoint(inventory))
+
+    def test_new_fixture_log_stays_visible(self):
+        path = 'sup/tests/fixtures/x/a.log'
+        self.put(path)
+        result = subprocess.run(['git', 'check-ignore', '--no-index', '-q', '--', path],
+                                cwd=self.root, env=self.env)
+        self.assertNotEqual(result.returncode, 0, path)
+        inventory = set(self.git('ls-files', '--others', '--exclude-standard').splitlines())
+        self.assertIn(path, inventory)
+
+    def test_real_checkout_has_no_tracked_ignored_files(self):
+        result = subprocess.run(
+            ['git', 'ls-files', '-ci', '--exclude-standard'],
+            cwd=ROOT, env=self.env, check=True, capture_output=True, text=True)
+        self.assertEqual(result.stdout, '')
 
     def test_ignore_policy_never_uses_broad_sup_negation(self):
         text = IGNORE.decode()

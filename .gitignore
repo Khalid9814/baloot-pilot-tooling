@@ -30,14 +30,6 @@
 /sup/**/*.tmp.*
 /sup/**/.lesson-*
 /sup/**/.standing-lessons.*
-/sup/**/autoreview/done/
-/sup/**/autoreview/logs/
-/sup/**/autoreview/fullcheck/
-/sup/**/autoreview/attempts/
-/sup/**/autoreview/failed/
-/sup/**/autoreview/autoreview.log
-/sup/**/autoreview/cloud/*
-!/sup/**/autoreview/cloud/system.md
-!/sup/**/autoreview/cloud/pool/
+!/sup/tests/fixtures/**
 __pycache__/
 *.pyc

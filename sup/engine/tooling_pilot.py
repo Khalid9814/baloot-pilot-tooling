@@ -225,6 +225,13 @@ def append_intake_event(path, pr, issue, sha, record_bytes, timestamp=None):
     return True
 
 
+def parse_fix_count(raw):
+    """Parse a durable one-round counter; absence is supplied as empty bytes."""
+    if not isinstance(raw, bytes) or raw not in (b'', b'0', b'0\n', b'1', b'1\n'):
+        raise ValueError('invalid fixcount')
+    return int(raw.strip() or b'0')
+
+
 def parse_fix_rounds(raw):
     """Validate durable round events and return the number of consumed rounds."""
     if not isinstance(raw, bytes):
@@ -250,18 +257,20 @@ def parse_fix_rounds(raw):
                         or not isinstance(event.get('timestamp'), str)):
                     raise ValueError('invalid fixrounds intake event')
             elif event['kind'] == 'attempt':
-                if set(event) != {'kind', 'timestamp', 'pr', 'issue', 'head'}:
+                if set(event) != {'kind', 'timestamp', 'pr', 'issue', 'head', 'count'}:
                     raise ValueError('invalid fixrounds attempt event')
                 if (type(event.get('issue')) is not int or event['issue'] <= 0
+                        or type(event.get('count')) is not int or event['count'] != 1
                         or not isinstance(event.get('head'), str)
                         or not re.fullmatch(r'[0-9a-f]{40}', event['head'])
                         or not isinstance(event.get('timestamp'), str)):
                     raise ValueError('invalid fixrounds repair event')
                 attempts += 1
             else:
-                if set(event) != {'kind', 'timestamp', 'pr', 'issue', 'head', 'commit'}:
+                if set(event) != {'kind', 'timestamp', 'pr', 'issue', 'head', 'commit', 'count'}:
                     raise ValueError('invalid fixrounds completed event')
                 if (type(event.get('issue')) is not int or event['issue'] <= 0
+                        or type(event.get('count')) is not int or event['count'] != 1
                         or not isinstance(event.get('head'), str)
                         or not re.fullmatch(r'[0-9a-f]{40}', event['head'])
                         or not isinstance(event.get('commit'), str)
@@ -282,7 +291,7 @@ def repair_event(kind, pr, issue, head, commit=None, timestamp=None):
     if type(issue) is not int or issue <= 0 or not isinstance(head, str) or not re.fullmatch(r'[0-9a-f]{40}', head):
         raise ValueError('invalid repair event identity')
     row = {'kind': kind, 'timestamp': timestamp or datetime.datetime.now(
-        datetime.timezone.utc).isoformat(), 'pr': pr, 'issue': issue, 'head': head}
+        datetime.timezone.utc).isoformat(), 'pr': pr, 'issue': issue, 'head': head, 'count': 1}
     if kind == 'completed':
         if not isinstance(commit, str) or not re.fullmatch(r'[0-9a-f]{40}', commit):
             raise ValueError('invalid completed commit')

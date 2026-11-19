@@ -312,6 +312,23 @@ esac
         self.assertTrue((self.state / 'ESCALATE-88').is_file())
         self.assertIn('issue body differs from immutable snapshot after PR opened', self.log.read_text())
 
+    def test_missing_snapshot_after_pr_open_escalates_without_rebinding(self):
+        self.listing = []
+        self.write_github()
+        snapshot_path = self.state / 'issues' / '7.md'
+        snapshot_path.unlink(missing_ok=True)
+        self.issue_prs_file.write_text(json.dumps([{
+            'number': 88, 'headRefName': 'pilot/issue-7-20261118T120000Z',
+            'closingIssuesReferences': [{'number': 7}],
+        }]))
+        result = self.run_intake(TEST_ISSUE='7', TEST_ISSUE_BODY='## Allowed files\n- `normal.txt`\n',
+                                 TEST_ACTION='normal')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertFalse(snapshot_path.exists())
+        self.assertTrue((self.state / 'ESCALATE-88').is_file())
+        calls = ToolingPilot.calls_made(self)
+        self.assertFalse(any(c.startswith('codex ') or 'pr create' in c for c in calls), calls)
+
 
 if __name__ == '__main__':
     unittest.main()

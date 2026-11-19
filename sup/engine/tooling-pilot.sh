@@ -78,7 +78,8 @@ finish_failed() {
   gh issue comment "$ISSUE" -R "$REPO" --body "Pilot could not prepare this issue: ${FAIL_REASON:-unexpected stop}. Run directory on Suknana: \`$RUN\`. Remove \`$L_FAILED\` and add \`$L_READY\` to retry." >/dev/null 2>&1
   log "issue #$ISSUE failed: ${FAIL_REASON:-unexpected stop}"
 }
-fail() { FAIL_REASON=$1; [ -z "${REPAIR_PR:-}" ] || repair_refuse 1 "$1"; finish_failed; ISSUE=""; exit 1; }
+fail() { FAIL_REASON=$1; [ -z "${REPAIR_PR:-}" ] || log "generic failure handler reached during repair"; finish_failed; ISSUE=""; exit 1; }
+task_fail() { [ -z "${REPAIR_PR:-}" ] && fail "$1" || repair_refuse 1 "$1"; }
 trap 'finish_failed' EXIT
 
 REPAIR_PR= REPAIR_SHA= REPAIR_ISSUE= REPAIR_BRANCH=
@@ -117,19 +118,19 @@ STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 RUN=$RUNS/issue-$ISSUE-$STAMP
 # One branch per attempt: a retry never collides with an earlier pushed branch.
 BRANCH=pilot/issue-$ISSUE-$STAMP
-mkdir -p "$RUN" || fail "cannot create run directory"
-gh issue view "$ISSUE" -R "$REPO" --json title,body --jq '"# " + .title + "\n\n" + (.body // "")' > "$RUN/issue.md" || fail "cannot read issue"
+mkdir -p "$RUN" || task_fail "cannot create run directory"
+gh issue view "$ISSUE" -R "$REPO" --json title,body --jq '"# " + .title + "\n\n" + (.body // "")' > "$RUN/issue.md" || task_fail "cannot read issue"
 # Scope authority is captured once before any PR is opened. Never refresh it
 # from the editable GitHub issue on a retry.
 SNAPSHOT_DIR=$STATE/issues
-mkdir -p "$SNAPSHOT_DIR" || fail "cannot create issue snapshot directory"
+mkdir -p "$SNAPSHOT_DIR" || task_fail "cannot create issue snapshot directory"
 SNAPSHOT=$SNAPSHOT_DIR/$ISSUE.md
-[ ! -L "$SNAPSHOT" ] || fail "immutable issue snapshot is a symlink"
-if [ -e "$SNAPSHOT" ] && [ ! -f "$SNAPSHOT" ]; then fail "immutable issue snapshot is not a regular file"; fi
-ISSUE_PRS=$(gh pr list -R "$REPO" --state all --limit 1000 --json number,headRefName,closingIssuesReferences 2>"$STATE/issue-pr-query.err") || fail "cannot establish issue PR history"
+[ ! -L "$SNAPSHOT" ] || task_fail "immutable issue snapshot is a symlink"
+if [ -e "$SNAPSHOT" ] && [ ! -f "$SNAPSHOT" ]; then task_fail "immutable issue snapshot is not a regular file"; fi
+ISSUE_PRS=$(gh pr list -R "$REPO" --state all --limit 1000 --json number,headRefName,closingIssuesReferences 2>"$STATE/issue-pr-query.err") || task_fail "cannot establish issue PR history"
 [ -n "$ISSUE_PRS" ] || ISSUE_PRS='[]'
 ISSUE_PR_LIST=$RUN/issue-pr-list.json
-printf '%s' "$ISSUE_PRS" > "$ISSUE_PR_LIST" || fail "cannot save issue PR history"
+printf '%s' "$ISSUE_PRS" > "$ISSUE_PR_LIST" || task_fail "cannot save issue PR history"
 HAS_ISSUE_PR=$(python3 -I -B - "$ISSUE_PR_LIST" "$ISSUE" <<'PY'
 import json, re, sys
 from pathlib import Path
@@ -150,10 +151,10 @@ for row in rows:
         matches.append(row['number'])
 print(matches[0] if matches else '')
 PY
-) || fail "cannot parse issue PR history"
+) || task_fail "cannot parse issue PR history"
 if [ -e "$SNAPSHOT" ]; then
   if ! cmp -s "$SNAPSHOT" "$RUN/issue.md"; then
-    [ -z "$HAS_ISSUE_PR" ] || { printf 'snapshot mismatch after PR #%s opened\n' "$HAS_ISSUE_PR" > "$STATE/ESCALATE-$HAS_ISSUE_PR"; fail "issue body differs from immutable snapshot after PR opened"; }
+    [ -z "$HAS_ISSUE_PR" ] || { printf 'snapshot mismatch after PR #%s opened\n' "$HAS_ISSUE_PR" > "$STATE/ESCALATE-$HAS_ISSUE_PR"; task_fail "issue body differs from immutable snapshot after PR opened"; }
     python3 -I -B - "$SNAPSHOT" "$RUN/issue.md" <<'PY'
 import os, pathlib, sys
 target, source = map(pathlib.Path, sys.argv[1:])
@@ -163,10 +164,10 @@ with os.fdopen(fd, 'wb') as out:
     out.write(source.read_bytes()); out.flush(); os.fsync(out.fileno())
 os.replace(temporary, target)
 PY
-    [ "$?" -eq 0 ] || fail "cannot rebind issue snapshot before any PR was opened"
+    [ "$?" -eq 0 ] || task_fail "cannot rebind issue snapshot before any PR was opened"
   fi
 else
-  [ -z "$HAS_ISSUE_PR" ] || { printf 'missing immutable issue snapshot; PR #%s already opened\n' "$HAS_ISSUE_PR" > "$STATE/ESCALATE-$HAS_ISSUE_PR"; fail "immutable issue snapshot missing after PR opened"; }
+  [ -z "$HAS_ISSUE_PR" ] || { printf 'missing immutable issue snapshot; PR #%s already opened\n' "$HAS_ISSUE_PR" > "$STATE/ESCALATE-$HAS_ISSUE_PR"; task_fail "immutable issue snapshot missing after PR opened"; }
   python3 -I -B - "$SNAPSHOT" "$RUN/issue.md" <<'PY'
 import os, sys
 target, source = sys.argv[1:]
@@ -178,13 +179,13 @@ with os.fdopen(fd, 'wb') as out:
     os.fsync(out.fileno())
 PY
   rc=$?
-  [ "$rc" -eq 0 ] || fail "cannot create immutable issue snapshot"
+  [ "$rc" -eq 0 ] || task_fail "cannot create immutable issue snapshot"
 fi
 TITLE=$(head -1 "$RUN/issue.md" | sed 's/^# //')
 
-git clone -q --depth 200 "https://github.com/$REPO" "$RUN/repo" || fail "clone failed"
-cd "$RUN/repo" || fail "clone missing"
-git checkout -q -b "$BRANCH" || fail "branch failed"
+git clone -q --depth 200 "https://github.com/$REPO" "$RUN/repo" || task_fail "clone failed"
+cd "$RUN/repo" || task_fail "clone missing"
+git checkout -q -b "$BRANCH" || task_fail "branch failed"
 git config user.name "tooling-pilot"
 git config user.email "tooling-pilot@users.noreply.github.com"
 BASE=$(git rev-parse HEAD)
@@ -221,7 +222,7 @@ for path in sorted(set(paths)):
         raise SystemExit(1)
 PY
 }
-GIT_CONFIG_MANIFEST=$(git_guard_manifest) || fail "cannot snapshot git configuration"
+GIT_CONFIG_MANIFEST=$(git_guard_manifest) || task_fail "cannot snapshot git configuration"
 
 # Use these settings for every Git command that runs after an untrusted phase.
 # In particular, status must not honor repo-controlled fsmonitor or hooks.
@@ -257,20 +258,20 @@ setsid -w bash -c 'echo $$ > "$1"; shift; exec "$@"' agent "$RUN/plan.sid" \
   timeout "$CODEX_TIMEOUT" codex exec -m "$CODEX_MODEL" -s read-only -C "$RUN/repo" -o "$RUN/plan.md" - < "$RUN/plan-request.md" > "$RUN/plan-codex.log" 2>&1
 plan_rc=$?
 PLAN_SID=$(cat "$RUN/plan.sid" 2>/dev/null)
-case $PLAN_SID in ''|*[!0-9]*) fail "plan session id missing" ;; esac
+case $PLAN_SID in ''|*[!0-9]*) task_fail "plan session id missing" ;; esac
 for _ in 1 2 3 4 5 6 7 8 9 10; do
   ps -o stat= -s "$PLAN_SID" 2>/dev/null | grep -qv '^Z' || break
   pkill -KILL -s "$PLAN_SID" 2>/dev/null; sleep 0.2
 done
-ps -o stat= -s "$PLAN_SID" 2>/dev/null | grep -qv '^Z' && fail "plan processes survived"
-CURRENT_GIT_CONFIG_MANIFEST=$(git_guard_manifest) || fail "cannot inspect git configuration"
-[ "$CURRENT_GIT_CONFIG_MANIFEST" = "$GIT_CONFIG_MANIFEST" ] || fail "plan changed git configuration"
-[ "$plan_rc" -eq 0 ] || fail "plan codex exited $plan_rc"
-[ -z "$(hgit status --porcelain --ignored)" ] || fail "plan wrote files"
+ps -o stat= -s "$PLAN_SID" 2>/dev/null | grep -qv '^Z' && task_fail "plan processes survived"
+CURRENT_GIT_CONFIG_MANIFEST=$(git_guard_manifest) || task_fail "cannot inspect git configuration"
+[ "$CURRENT_GIT_CONFIG_MANIFEST" = "$GIT_CONFIG_MANIFEST" ] || task_fail "plan changed git configuration"
+[ "$plan_rc" -eq 0 ] || task_fail "plan codex exited $plan_rc"
+[ -z "$(hgit status --porcelain --ignored)" ] || task_fail "plan wrote files"
 PLAN_CHECK=$RUN/plan-check.txt
 python3 -I -B "$ENGINE/sup/engine/tooling_pilot.py" "$RUN/issue.md" "$RUN/plan.md" "$RUN/plan.json" 2>"$PLAN_CHECK" || {
   PLAN_REASON=$(head -c 500 "$PLAN_CHECK" | tr '\n' ' ')
-  fail "plan refused: $PLAN_REASON"
+  task_fail "plan refused: $PLAN_REASON"
 }
 # Render using the helper's public function without importing candidate code.
 PLAN_TEXT=$(python3 -I -B - "$ENGINE/sup/engine/tooling_pilot.py" "$RUN/plan.json" <<'PY'
@@ -279,7 +280,7 @@ spec = importlib.util.spec_from_file_location('tooling_pilot', sys.argv[1])
 module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
 print(module.render(json.load(open(sys.argv[2], encoding='utf-8'))))
 PY
-) || fail "cannot render validated plan"
+) || task_fail "cannot render validated plan"
 printf '%s\n' "$PLAN_TEXT" > "$RUN/plan-summary.txt"
 
 if [ -n "$REPAIR_PR" ]; then
@@ -331,38 +332,38 @@ setsid -w bash -c 'echo $$ > "$1"; shift; exec "$@"' agent "$RUN/agent.sid" \
   timeout "$CODEX_TIMEOUT" codex exec -m "$CODEX_MODEL" -s workspace-write -C "$RUN/repo" -o "$RUN/summary.md" - < "$RUN/prompt.md" > "$RUN/codex.log" 2>&1
 rc=$?
 AGENT_SID=$(cat "$RUN/agent.sid" 2>/dev/null)
-case $AGENT_SID in ''|*[!0-9]*) fail "agent session id missing" ;; esac
+case $AGENT_SID in ''|*[!0-9]*) task_fail "agent session id missing" ;; esac
 # Killed processes may linger as zombies until reaped; only live ones count.
-command -v ps >/dev/null && command -v pkill >/dev/null || fail "ps/pkill missing: cannot stop agent processes"
+command -v ps >/dev/null && command -v pkill >/dev/null || task_fail "ps/pkill missing: cannot stop agent processes"
 agent_alive() { ps -o stat= -s "$AGENT_SID" 2>/dev/null | grep -qv '^Z'; }
 for _ in 1 2 3 4 5 6 7 8 9 10; do
   agent_alive || break
   pkill -KILL -s "$AGENT_SID" 2>/dev/null; sleep 0.2
 done
-agent_alive && fail "agent processes survived"
+agent_alive && task_fail "agent processes survived"
 
 if [ -n "$REPAIR_PR" ]; then
   repair_identity_check "$RUN/identity-after.json" || repair_refuse 1 "PR identity changed after writer"
   [ "$(hgit rev-parse HEAD)" = "$REPAIR_SHA" ] && [ "$(hgit symbolic-ref -q HEAD)" = "refs/heads/$BRANCH" ] || repair_refuse 1 "writer moved checked branch or head"
 fi
-[ "$rc" -eq 0 ] || fail "codex exited $rc"
+[ "$rc" -eq 0 ] || task_fail "codex exited $rc"
 
-CURRENT_GIT_CONFIG_MANIFEST=$(git_guard_manifest) || fail "cannot inspect git configuration"
-[ "$CURRENT_GIT_CONFIG_MANIFEST" = "$GIT_CONFIG_MANIFEST" ] || fail "agent changed git configuration"
+CURRENT_GIT_CONFIG_MANIFEST=$(git_guard_manifest) || task_fail "cannot inspect git configuration"
+[ "$CURRENT_GIT_CONFIG_MANIFEST" = "$GIT_CONFIG_MANIFEST" ] || task_fail "agent changed git configuration"
 
 # Local gate. Hosted pilot-qualification stays the merge gate.
 # The agent must leave its work uncommitted on the branch: a commit of its own
 # would sit outside the staged diff and bypass every path check below.
 # Replace refs and grafts would make diffs against BASE compare a fake tree.
-[ -z "$(hgit for-each-ref refs/replace)" ] && [ ! -e .git/info/grafts ] || fail "agent wrote replace refs or grafts"
-[ "$(hgit rev-parse HEAD)" = "$BASE" ] || fail "agent moved HEAD (commits are not allowed)"
-[ "$(hgit symbolic-ref -q HEAD)" = "refs/heads/$BRANCH" ] || fail "agent switched branch"
+[ -z "$(hgit for-each-ref refs/replace)" ] && [ ! -e .git/info/grafts ] || task_fail "agent wrote replace refs or grafts"
+[ "$(hgit rev-parse HEAD)" = "$BASE" ] || task_fail "agent moved HEAD (commits are not allowed)"
+[ "$(hgit symbolic-ref -q HEAD)" = "refs/heads/$BRANCH" ] || task_fail "agent switched branch"
 hgit add -A
 # Freeze the staged state as an immutable tree; every check below reads this
 # tree, and the commit must carry exactly it (a leftover agent process could
 # still be writing to the working tree or the index).
-CHECKED_TREE=$(hgit write-tree) || fail "write-tree failed"
-hgit diff --quiet "$BASE" "$CHECKED_TREE" && fail "no changes produced"
+CHECKED_TREE=$(hgit write-tree) || task_fail "write-tree failed"
+hgit diff --quiet "$BASE" "$CHECKED_TREE" && task_fail "no changes produced"
 CHANGED_FILE=$RUN/changed-paths.z
 # Compare with BASE and never hide submodule (gitlink) changes, whatever the
 # agent wrote into the repository config.
@@ -395,21 +396,23 @@ PY
 policy_rc=$?
 if [ "$policy_rc" -ne 0 ]; then
   reason=$(cat "$POLICY_OUT")
-  [ "$policy_rc" -eq 10 ] && fail "touched a protected path"
-  fail "$reason"
+  [ "$policy_rc" -eq 10 ] && task_fail "touched a protected path"
+  task_fail "$reason"
 fi
 CHANGED=$(tr '\0' '\n' < "$CHANGED_FILE")
 LINES=$(hgit diff --numstat "$BASE" "$CHECKED_TREE" | awk '$1=="-" {b=1} {a+=$1; d+=$2} END {if (b) print "binary"; else print a+d+0}')
-[ "$LINES" != binary ] || fail "binary file in the change"
-[ "$LINES" -le "$MAX_DIFF" ] || fail "diff has $LINES changed lines (limit $MAX_DIFF)"
-hgit diff --check "$BASE" "$CHECKED_TREE" > "$RUN/gate-check.txt" 2>&1 || fail "whitespace errors (git diff --check)"
+[ "$LINES" != binary ] || task_fail "binary file in the change"
+[ "$LINES" -le "$MAX_DIFF" ] || task_fail "diff has $LINES changed lines (limit $MAX_DIFF)"
+hgit diff --check "$BASE" "$CHECKED_TREE" > "$RUN/gate-check.txt" 2>&1 || task_fail "whitespace errors (git diff --check)"
 GATE=$RUN/gate.txt; : > "$GATE"
 while IFS= read -r file; do
-  [ -f "$file" ] || continue
+  hgit cat-file -e "$CHECKED_TREE:$file" 2>/dev/null || continue
+  syntax_file=$RUN/syntax-check-${file//\//_}
+  hgit show "$CHECKED_TREE:$file" > "$syntax_file" || task_fail "cannot read checked tree path: $file"
   case $file in
-    *.sh) bash -n "./$file" >> "$GATE" 2>&1 || fail "bash syntax: $file" ;;
-    *.py) python3 -I -B -m py_compile "./$file" >> "$GATE" 2>&1 || fail "python syntax: $file" ;;
-    *.json) python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "./$file" >> "$GATE" 2>&1 || fail "invalid json: $file" ;;
+    *.sh) bash -n "$syntax_file" >> "$GATE" 2>&1 || task_fail "bash syntax: $file" ;;
+    *.py) python3 -I -B -c 'import ast,sys; ast.parse(open(sys.argv[1], encoding="utf-8").read())' "$syntax_file" >> "$GATE" 2>&1 || task_fail "python syntax: $file" ;;
+    *.json) python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$syntax_file" >> "$GATE" 2>&1 || task_fail "invalid json: $file" ;;
   esac
 done <<< "$CHANGED"
 # Commit exactly the checked tree: no second add, and the commit's tree and
@@ -420,15 +423,18 @@ find . -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
 # is updated only for the local record; the push sends this id.
 PUSH_COMMIT=$(GIT_AUTHOR_NAME=tooling-pilot GIT_AUTHOR_EMAIL=tooling-pilot@users.noreply.github.com \
   GIT_COMMITTER_NAME=tooling-pilot GIT_COMMITTER_EMAIL=tooling-pilot@users.noreply.github.com \
-  hgit commit-tree "$CHECKED_TREE" -p "$BASE" -m "pilot: $TITLE (#$ISSUE)") || fail "commit failed"
+  hgit commit-tree "$CHECKED_TREE" -p "$BASE" -m "pilot: $TITLE (#$ISSUE)") || task_fail "commit failed"
 [ "$(hgit rev-parse "$PUSH_COMMIT^{tree}")" = "$CHECKED_TREE" ] \
   && [ "$(hgit rev-list --parents -n1 "$PUSH_COMMIT")" = "$PUSH_COMMIT $BASE" ] \
-  || fail "committed tree differs from the checked index"
-hgit update-ref "refs/heads/$BRANCH" "$PUSH_COMMIT" "$BASE" || fail "branch moved during the gate"
+  || task_fail "committed tree differs from the checked index"
+hgit update-ref "refs/heads/$BRANCH" "$PUSH_COMMIT" "$BASE" || task_fail "branch moved during the gate"
 # Never execute candidate code on the host: the size guard runs from the
 # trusted engine checkout (its own directory supplies imports; -E -s ignore
 # environment and user-site paths) and only reads the candidate tree.
-python3 -B -E -s "$ENGINE/sup/checks/size_guard.py" --root . --git-root . --base "$BASE" --report "$RUN/size.json" >> "$GATE" 2>&1 || fail "size guard"
+CHECKED_ROOT=$RUN/checked-tree
+mkdir -p "$CHECKED_ROOT" || task_fail "cannot create checked-tree export"
+hgit archive "$CHECKED_TREE" | tar -x -C "$CHECKED_ROOT" || task_fail "cannot export checked tree"
+python3 -B -E -s "$ENGINE/sup/checks/size_guard.py" --root "$CHECKED_ROOT" --git-root . --base "$BASE" --report "$RUN/size.json" >> "$GATE" 2>&1 || task_fail "size guard"
 # Candidate tests are not run here: they would execute agent-written code with
 # the pilot user's HOME and credentials. Hosted pilot-qualification runs them
 # inside the isolation wrapper before any merge.
@@ -448,7 +454,7 @@ PY
   ISSUE=""
   exit 0
 fi
-hgit push -q -u origin "$PUSH_COMMIT:refs/heads/$BRANCH" || fail "push failed"
+hgit push -q -u origin "$PUSH_COMMIT:refs/heads/$BRANCH" || task_fail "push failed"
 {
   echo "Closes #$ISSUE"
   echo
@@ -490,7 +496,7 @@ PY
   echo "- unit tests: not run on the host (agent code); hosted qualification runs them isolated"
   echo "- hosted pilot-qualification: not run (supervisor starts it)"
 } > "$RUN/pr-body.md"
-PR_URL=$(cd "$RUN" && gh pr create -R "$REPO" --draft --base main --head "$BRANCH" --title "pilot: $TITLE (#$ISSUE)" --body-file "$RUN/pr-body.md") || fail "pull request creation failed"
+PR_URL=$(cd "$RUN" && gh pr create -R "$REPO" --draft --base main --head "$BRANCH" --title "pilot: $TITLE (#$ISSUE)" --body-file "$RUN/pr-body.md") || task_fail "pull request creation failed"
 gh issue edit "$ISSUE" -R "$REPO" --remove-label "$L_WORKING" --add-label "$L_PREPARED" >/dev/null 2>&1
 gh issue comment "$ISSUE" -R "$REPO" --body "Pilot prepared $PR_URL (draft)." >/dev/null 2>&1
 log "issue #$ISSUE prepared: $PR_URL"

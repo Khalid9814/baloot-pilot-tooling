@@ -187,6 +187,11 @@ class NeedsFixEvidence(unittest.TestCase):
                                        'b' * 40, timestamp='t')
         raw = (json.dumps(attempt) + '\n' + json.dumps(completed) + '\n').encode()
         self.assertEqual(pilot.parse_fix_rounds(raw), 1)
+        self.assertEqual(pilot.parse_fix_count(b''), 0)
+        self.assertEqual(pilot.parse_fix_count(b'1\n'), 1)
+        for malformed_count in (b'01', b'-1', b'2', b'1\nextra', b'bad'):
+            with self.subTest(count=malformed_count), self.assertRaises(ValueError):
+                pilot.parse_fix_count(malformed_count)
         for malformed in (b'{', b'[]\n', b'{"kind":"attempt","pr":42}\n',
                           b'{"kind":"attempt","pr":true}\n'):
             with self.subTest(malformed=malformed), self.assertRaises(ValueError):

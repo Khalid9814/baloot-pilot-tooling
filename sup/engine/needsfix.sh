@@ -87,11 +87,18 @@ import json, pathlib, sys
 print(json.loads(pathlib.Path(sys.argv[1]).read_text())['headRefName'])
 PY
   ) || return 2
-  status=0
-  if [ -e "$STATE/fixcount-$pr" ]; then
-    status=$(cat "$STATE/fixcount-$pr" 2>/dev/null) || status=1
-    case $status in 0) ;; *) status=1 ;; esac
+  if [ -e "$STATE/fixrounds-$pr.jsonl" ] && { [ -L "$STATE/fixrounds-$pr.jsonl" ] || [ ! -f "$STATE/fixrounds-$pr.jsonl" ]; }; then
+    log "needs-fix intake event write failed for PR #$pr; refusing ready work"; return 2
   fi
+  status=$(python3 -I -B - "$ENGINE/sup/engine/tooling_pilot.py" "$STATE/fixrounds-$pr.jsonl" "$STATE/fixcount-$pr" <<'PY'
+import importlib.util, pathlib, sys
+spec=importlib.util.spec_from_file_location('tp',sys.argv[1]); tp=importlib.util.module_from_spec(spec); spec.loader.exec_module(tp)
+events,count=map(pathlib.Path,sys.argv[2:])
+rounds=tp.parse_fix_rounds(events.read_bytes() if events.exists() else b'')
+number=tp.parse_fix_count(count.read_bytes() if count.exists() else b'')
+print(1 if number or rounds else 0)
+PY
+  ) || { printf 'malformed needs-fix round state for PR %s\n' "$pr" > "$STATE/needs-fix-refusal-$pr.txt"; log "needs-fix round state malformed for PR #$pr; refusing ready work"; return 2; }
   if [ "$status" = 1 ] || [ -e "$STATE/ESCALATE-$pr" ]; then
     python3 -I -B - "$STATE/ESCALATE-$pr" "$pr" "$sha" <<'PY'
 import os, pathlib, sys
@@ -133,13 +140,14 @@ repair_refuse() {
 repair_identity_check() {
   local meta=$1
   gh pr view "$REPAIR_PR" -R "$REPO" --json number,state,headRefOid,headRefName,baseRefName,headRepositoryOwner,headRepository,closingIssuesReferences,labels > "$meta" 2>"$STATE/needs-fix-query.err" || return 1
-  python3 -I -B - "$ENGINE/sup/engine/tooling_pilot.py" "$meta" "$REPO" "$REPAIR_PR" "$REPAIR_ISSUE" "$REPAIR_SHA" <<'PY'
+  python3 -I -B - "$ENGINE/sup/engine/tooling_pilot.py" "$meta" "$REPO" "$REPAIR_PR" "$REPAIR_ISSUE" "$REPAIR_SHA" "$REPAIR_BRANCH" <<'PY'
 import importlib.util, json, pathlib, sys
 spec = importlib.util.spec_from_file_location('tp', sys.argv[1]); tp = importlib.util.module_from_spec(spec); spec.loader.exec_module(tp)
 m = json.loads(pathlib.Path(sys.argv[2]).read_text()); owner=m.get('headRepositoryOwner') or {}; repo=m.get('headRepository') or {}; refs=m.get('closingIssuesReferences') or []
 labels=[x.get('name') for x in m.get('labels', []) if isinstance(x,dict)]
 tp.validate_needs_fix_pr({'pr':m.get('number'),'state':m.get('state'),'sha':m.get('headRefOid'),'branch':m.get('headRefName'),'base':m.get('baseRefName'),'issue':refs[0].get('number') if len(refs)==1 else None,'head_owner':owner.get('login'),'head_repository':repo.get('nameWithOwner'),'repository':sys.argv[3]}, {'pr':int(sys.argv[4]),'issue':int(sys.argv[5]),'sha':sys.argv[6],'repository':sys.argv[3]})
 if 'pilot:needs-fix' not in labels: raise SystemExit('needs-fix label missing')
+if m.get('headRefName') != sys.argv[7]: raise SystemExit('needs-fix branch changed')
 PY
 }
 
@@ -151,7 +159,7 @@ spec=importlib.util.spec_from_file_location('tp',sys.argv[1]); tp=importlib.util
 events=pathlib.Path(sys.argv[2]); count=pathlib.Path(sys.argv[3]); pr,issue,head=map(str,sys.argv[4:])
 raw=events.read_bytes() if events.exists() else b''
 used=tp.parse_fix_rounds(raw)
-try: old=int(count.read_text()) if count.exists() else 0
+try: old=tp.parse_fix_count(count.read_bytes() if count.exists() else b'')
 except (ValueError, OSError): raise SystemExit('invalid fixcount')
 if old not in (0,1) or used >= 1: raise SystemExit('one-round cap reached')
 row=tp.repair_event('attempt',int(pr),int(issue),head)
@@ -160,5 +168,6 @@ tmp=count.with_name(count.name+'.new')
 fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600)
 with os.fdopen(fd,'w') as out: out.write('1\n'); out.flush(); os.fsync(out.fileno())
 os.replace(tmp,count)
+d=os.open(count.parent,os.O_RDONLY); os.fsync(d); os.close(d)
 PY
 }

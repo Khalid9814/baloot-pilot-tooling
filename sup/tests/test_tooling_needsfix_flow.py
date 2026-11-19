@@ -2,6 +2,8 @@
 import hashlib
 import json
 import os
+import shutil
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -74,6 +76,37 @@ esac
 
     def run_intake(self, **extra):
         return ToolingPilot.run_slot(self, **({'TEST_ISSUE': '7'} | extra))
+
+    def test_needsfix_module_sources_without_side_effects_and_missing_source_fails_loudly(self):
+        module = Path(__file__).resolve().parents[1] / 'engine' / 'needsfix.sh'
+        calls_before = ToolingPilot.calls_made(self)
+        state_before = sorted(str(path.relative_to(self.tmp)) for path in self.tmp.rglob('*'))
+        sourced = subprocess.run(['bash', '-c', '. "$1"', 'bash', str(module)],
+                                 capture_output=True, text=True, timeout=10)
+        self.assertEqual(sourced.returncode, 0, sourced.stderr)
+        self.assertEqual(sourced.stdout, '')
+        self.assertEqual(sourced.stderr, '')
+        self.assertEqual(ToolingPilot.calls_made(self), calls_before)
+        self.assertEqual(sorted(str(path.relative_to(self.tmp)) for path in self.tmp.rglob('*')),
+                         state_before)
+
+        # Run the real bootstrap from a temporary engine tree with only its
+        # profile loader present, so the guarded needsfix source is missing.
+        engine = self.tmp / 'broken-engine'
+        (engine / 'sup' / 'engine').mkdir(parents=True)
+        (engine / 'sup' / 'engine' / 'tooling-pilot.sh').write_bytes(
+            (Path(__file__).resolve().parents[1] / 'engine' / 'tooling-pilot.sh').read_bytes())
+        shutil.copy2(module.parent / 'pilot-profile.sh', engine / 'sup' / 'engine' / 'pilot-profile.sh')
+        shutil.copy2(module.parent / 'pilot_profile.py', engine / 'sup' / 'engine' / 'pilot_profile.py')
+        result = subprocess.run(['bash', str(engine / 'sup' / 'engine' / 'tooling-pilot.sh')],
+                                env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(result.stderr.splitlines()[-1], 'needsfix.sh failed to load')
+
+        # The source operation is on the production path, adjacent to profile setup.
+        bootstrap = (Path(__file__).resolve().parents[1] / 'engine' / 'tooling-pilot.sh').read_text()
+        self.assertIn('. "$ENGINE/sup/engine/needsfix.sh" || { echo "needsfix.sh failed to load" >&2; exit 2; }',
+                      bootstrap)
 
     def assert_no_work_mutations(self):
         calls = ToolingPilot.calls_made(self)

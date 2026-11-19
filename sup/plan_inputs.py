@@ -10,6 +10,8 @@ if __name__ == '__main__':
 import hashlib
 import json
 import os
+import errno
+import stat
 import tempfile
 
 from packet_scope import parse_expected
@@ -80,11 +82,57 @@ def queue_scope(state, path, text):
 def queue_inventory(state):
     valid, quarantined = [], []
     reconcile_alerts(state)
-    for path, text, _ in read_texts(queue_files(state)):
+    state = state.resolve()
+    roots = (state/'priority-queue', state/'dedicated-queue')
+    unsafe_roots = {root for root in roots if root.is_symlink()}
+    for root in unsafe_roots:
+        problem = _queue_io_alert(state, root, 'symlinked queue root')
+        if problem: quarantined.append(problem)
+    candidates = [p for p in queue_files(state)
+                  if not any(p == root or root in p.parents for root in unsafe_roots)]
+    for path in candidates:
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            try:
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode):
+                    raise ValueError('queue packet is not a regular file')
+                chunks = []
+                while True:
+                    chunk = os.read(fd, 65536)
+                    if not chunk: break
+                    chunks.append(chunk)
+                text = b''.join(chunks).decode('utf-8', errors='surrogateescape')
+            finally:
+                os.close(fd)
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError) as error:
+            if isinstance(error, OSError) and error.errno not in (errno.ELOOP, errno.ENXIO):
+                # Other open/read failures also fail closed without exposing packet bytes.
+                reason = 'queue packet could not be opened safely'
+            else:
+                reason = str(error) if isinstance(error, ValueError) else 'symlinked queue packet'
+            problem = _queue_io_alert(state, path, reason)
+            if problem: quarantined.append(problem)
+            continue
         paths, problem = queue_scope(state, path, text)
         if problem: quarantined.append(problem)
         else: valid.append((path, text, paths))
     return valid, quarantined
+
+
+def _queue_io_alert(state, path, reason):
+    relative = str(path.relative_to(state))
+    alert = state/('ALERTS-queue-packet-'+hashlib.sha256(relative.encode()).hexdigest()+'.json')
+    row = dict(status='QUARANTINED', packet=relative, reason=reason,
+               remedy='Remove the symlink or replace it with a regular queue packet.')
+    try:
+        if alert.is_symlink(): raise ValueError('symlinked queue quarantine alert')
+        publish_alert(state, alert, row)
+    except (OSError, ValueError):
+        pass
+    return row
 
 
 def alert_packet_present(state, row):

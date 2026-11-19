@@ -16,11 +16,29 @@ def admission_inputs(_module_context, /, a):
              state/'audit-binding-invalid', state/'slot-merged-heads', state/'merge-observed-main',
              state/'plan-observed-main', state/'current', state/'merged'})
     paths.update(_module_context['claim_files'](state)); paths.update(_module_context['queue_files'](state));paths.update((state/'task-terminal').glob('*.json'))
+    queue_roots = (state/'priority-queue', state/'dedicated-queue')
+    paths.update(queue_roots)
     paths.update((state/'plan-packets').glob('*.md'))
     paths.update((state/'plan-scopes').glob('*.json'))
     paths.update(state.glob('owner-*'))
     # Agreement bytes are pinned per selected slice by agreement()/local_check.
-    return {str(path): _module_context['sha256_file'](path) if path.is_file() else None for path in sorted(paths)}
+    import os, stat
+    identities = {}
+    for path in sorted(paths):
+        try:
+            info = path.lstat()
+            if stat.S_ISLNK(info.st_mode):
+                identity = ('symlink', info.st_mode, info.st_ino, info.st_dev,
+                            info.st_mtime_ns, info.st_ctime_ns, os.readlink(path))
+                identities[str(path)] = _module_context['hashlib'].sha256(
+                    _module_context['json'].dumps(identity).encode()).hexdigest()
+            elif any(root.is_symlink() and (path == root or root in path.parents) for root in queue_roots):
+                identities[str(path)] = None
+            else:
+                identities[str(path)] = _module_context['sha256_file'](path) if stat.S_ISREG(info.st_mode) else None
+        except FileNotFoundError:
+            identities[str(path)] = None
+    return identities
 
 
 def pr_snapshot(_module_context, /, prs):

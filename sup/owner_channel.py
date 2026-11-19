@@ -42,6 +42,35 @@ def question_message_matches(question, text):
     return text == question or (not callback_answers(question) and text == question+'\n\n'+TEXT_REPLY_HINT)
 
 
+def correction_message_matches(root, pair, uid, mid, sender, text, block, read_file=None):
+    """Accept only the consumed correction bound to this exact Telegram receipt."""
+    path = root/'owner-telegram-state.json'
+    try:
+        if read_file is None:
+            if path.is_symlink(): return False
+            data = path.read_bytes()
+        else:
+            data = read_file(path)
+        state = json.loads(data)
+        from owner_telegram_parts.correction import INSTRUCTION
+        key = pair[1].split(' TELEGRAM ', 1)[0]
+        for q in state.get('questions', {}).values():
+            bound = q.get('correction_binding', {})
+            if (q.get('correction_used') is True and q.get('key') == key and
+                    q.get('question') == pair[2] and q.get('message_id') == int(mid) and
+                    q.get('chat_id') == int(sender) and bound.get('id') == q.get('id') and
+                    bound.get('key') == key and bound.get('question_sha256') == q.get('question_sha256') and
+                    bound.get('message_id') == int(mid) and bound.get('chat_id') == int(sender) and
+                    q.get('correction_text_sha256') == bound.get('correction_text_sha256') and
+                    hashlib.sha256(text.encode()).hexdigest() == bound.get('correction_text_sha256') and
+                    INSTRUCTION in text and q.get('pending', {}).get('update_id') == int(uid) and
+                    q.get('receipt', {}).get('block') == block):
+                return True
+    except (OSError, ValueError, TypeError, KeyError):
+        return False
+    return False
+
+
 def text_answer(key, question, answer):
     from owner_record import safe_fields
     if callback_answers(question): raise ValueError('typed authority/choice answer refused')
@@ -110,7 +139,10 @@ def require(block, rows, state=None, read_file=None, selected_span=None):
         raise ValueError('Telegram archive identity mismatch')
     from plan_owner import PAIR
     pair = PAIR.fullmatch(block)
-    if not pair or hashlib.sha256(pair[2].encode()).hexdigest() != qhash or not question_message_matches(pair[2], message.get('text')):
+    question_ok = pair and question_message_matches(pair[2], message.get('text'))
+    correction_ok = (pair and typed and correction_message_matches(
+        root, pair, uid, mid, sender, message.get('text'), block, read_file=read_file))
+    if not pair or hashlib.sha256(pair[2].encode()).hexdigest() != qhash or not (question_ok or correction_ok):
         raise ValueError('Telegram archived question mismatch')
     if typed:
         answer = text_answer(pair[1].split(' TELEGRAM ', 1)[0], pair[2], c['text'])

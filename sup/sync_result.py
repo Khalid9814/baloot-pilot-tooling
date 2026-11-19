@@ -70,6 +70,16 @@ def _verify_history(value):
             unresolved.append(failure)
     return rows,unresolved
 
+def _legacy_receipt_history(current):
+    """Seed a conservative legacy failure, or allow empty only for absent/ok receipts."""
+    if isinstance(current,dict) and current.get('status') in ('failed','deferred'):
+        row=dict(attempt=str(current.get('attempt') or 'legacy-historyless'),kind='legacy',
+                 status=current['status'],reason=str(current.get('reason') or ''),
+                 pr=str(current['pr']) if current.get('pr') is not None else None,
+                 requested_revision=current.get('requested_revision'))
+        return _verify_history(_seal([row]))
+    return [],[]
+
 def receipt_history(state,current=None):
     """Return verified worker history; a pushed receipt is only a legacy fallback."""
     path=Path(state)/HISTORY
@@ -78,14 +88,9 @@ def receipt_history(state,current=None):
     else:
         value=current.get('history') if isinstance(current,dict) else None
         if not isinstance(value,dict):
-            if isinstance(current,dict) and current.get('status') in ('failed','deferred'):
-                row=dict(attempt=str(current.get('attempt') or 'legacy-historyless'),kind='legacy',
-                         status=current['status'],reason=current.get('reason',''),
-                         pr=str(current['pr']) if current.get('pr') is not None else None,
-                         requested_revision=current.get('requested_revision'))
-                return _verify_history(_seal([row]))
-            return [],[]
-    return _verify_history(value)
+            return _legacy_receipt_history(current)
+    rows,unresolved=_verify_history(value)
+    return (rows,unresolved) if rows else _legacy_receipt_history(current)
 
 def embedded_history(result):
     """Validate only the history transported in the receipt to the central host."""
@@ -154,7 +159,9 @@ def _read_current(state):
     except (OSError,ValueError,TypeError):
         if path.exists() or path.is_symlink():
             path.replace(path.with_name(path.name+'.corrupt.'+str(time.time_ns())))
-        return None
+        # An unreadable receipt cannot prove that the prior attempt was clean.
+        return dict(status='failed',attempt='legacy-unreadable-receipt',
+                    reason='current sync receipt is unreadable')
 
 def _append_history(state,row,pr,revision):
     from state_generation import checked_member
@@ -167,6 +174,7 @@ def _append_history(state,row,pr,revision):
         except (ValueError,TypeError,KeyError):
             try:rows,unresolved=embedded_history(current or {})
             except (ValueError,TypeError,KeyError):rows,unresolved=[],[]
+            if not rows:rows,unresolved=_legacy_receipt_history(current)
     # Exact success resolves same-PR failures; a revision on the failure must
     # match. Periodic success resolves only periodic failures.
     supersedes=[];overflow_resolves=[]

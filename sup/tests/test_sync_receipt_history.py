@@ -60,6 +60,21 @@ class History(unittest.TestCase):
         self.assertEqual([r['attempt'] for r in sr.receipt_history(self.state)[0]],['prior','failed-after-corruption','ok-after-corruption'])
         self.assertEqual(success['history']['rows'][-1]['attempt'],'ok-after-corruption')
 
+    def test_invalid_embedded_history_on_ok_receipt_may_start_empty(self):
+        current=dict(status='ok',attempt='latest-ok',history={'version':1,'rows':'invalid'})
+        (self.state/'sync-result.json').write_text(json.dumps(current))
+        success=dict(version=1,attempt='next-ok',status='ok',reason='')
+        sr._append_history(self.state,success,None,None)
+        self.assertEqual(sr.receipt_history(self.state)[1],[])
+
+    def test_unreadable_receipt_is_conservatively_seeded(self):
+        receipt=self.state/'sync-result.json';receipt.write_text('{broken')
+        current=sr._read_current(self.state)
+        rows,unresolved=sr._legacy_receipt_history(current)
+        self.assertEqual(rows[0]['kind'],'legacy')
+        self.assertEqual(rows[0]['status'],'failed')
+        self.assertEqual(unresolved[0]['attempt'],'legacy-unreadable-receipt')
+
     def test_publish_recovers_from_corrupt_receipt_for_ok_and_failed_attempts(self):
         from unittest.mock import patch
         self.append('verified-worker-history','ok')

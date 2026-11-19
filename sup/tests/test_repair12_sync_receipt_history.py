@@ -21,6 +21,35 @@ def chained(rows):
 
 
 class SyncReceiptHistory(unittest.TestCase):
+    def test_invalid_object_history_and_corrupt_worker_seed_legacy_failure(self):
+        from sup.tests.test_audit8_b3_watchdog import Watchdog
+        for status in ('failed','deferred'):
+            with self.subTest(status=status):
+                f=Watchdog();f.setUp()
+                try:
+                    original=dict(status=status,attempt=f'broken-{status}',reason='known failure',
+                                  pr='7',requested_revision='a'*64,
+                                  history={'version':1,'rows':[{'attempt':'tampered'}]})
+                    receipt=f.state/'sync-result.json'
+                    receipt.write_text(json.dumps(original))
+                    (f.state/sync_result.HISTORY).write_text('{corrupt')
+
+                    unrelated=dict(version=1,attempt=f'unrelated-{status}',status='ok',reason='')
+                    sync_result._append_history(f.state,unrelated,8,'b'*64)
+                    receipt.write_text(json.dumps(unrelated))
+                    rows,failures=sync_result.embedded_history(unrelated)
+                    self.assertEqual(rows[0]['kind'],'legacy')
+                    self.assertEqual(failures[0]['attempt'],original['attempt'])
+                    self.assertEqual(f.run_watchdog()['alerts']['sync-mismatch'][0],'CRIT')
+
+                    recovery=dict(version=1,attempt=f'recovery-{status}',status='ok',reason='')
+                    sync_result._append_history(f.state,recovery,7,'a'*64)
+                    receipt.write_text(json.dumps(recovery))
+                    self.assertEqual(sync_result.receipt_history(f.state)[1],[])
+                    self.assertNotIn('sync-mismatch',f.run_watchdog()['alerts'])
+                finally:
+                    f.doCleanups()
+
     def test_historyless_legacy_failures_survive_unrelated_pr_and_clear_on_matching_recovery(self):
         from sup.tests.test_audit8_b3_watchdog import Watchdog
         for status in ('failed','deferred'):

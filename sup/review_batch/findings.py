@@ -5,21 +5,51 @@ import os
 from pathlib import Path
 import re
 import tempfile
+from jsonschema import Draft7Validator, ValidationError
 
 SCHEMA = "baloot-review-findings-ledger/v1"
 KINDS = ("pre_review", "luna", "cloud_review", "codex_inline")
 HEAD = re.compile(r"[0-9a-f]{40,64}")
+_BADGE = re.compile(r"!\[P[0-3](?:\s+Badge)?\]\([^\n)]*img\.shields\.io/badge/P[0-3]-[^\n)]*\)", re.I)
+_FINDING_SCHEMA = {"type": "array", "minItems": 1, "maxItems": 100,
+                   "items": {"type": "object", "required": ["line", "reason"],
+                             "properties": {"path": {"type": "string", "minLength": 1},
+                                            "target": {"enum": ["file", "base-file", "deleted-file", "pr-body", "pr-title"]},
+                                            "base": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+                                            "line": {"type": "integer", "minimum": 1},
+                                            "reason": {"type": "string", "pattern": r"\S"}},
+                             "additionalProperties": False}}
 
 
-def parse_findings(raw):
-    """Count deterministic finding records represented by source text."""
+def parse_findings(raw, source_kind=None):
+    """Count deterministic finding records represented by a review source."""
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as error:
         raise ValueError("malformed UTF-8 source") from error
-    # Findings are emitted as headed numbered findings or explicit severity rows.
-    return sum(bool(re.match(r"^\s*(?:P[0-3]\b|Finding\s+\d+\b|\d+[.)]\s+\[(?:P[0-3])\])", line, re.I))
-               for line in text.splitlines())
+    lines = text.splitlines()
+    records = [line.removeprefix("REVIEW-FINDINGS: ") for line in lines
+               if line.startswith("REVIEW-FINDINGS: ")]
+    if "REVIEW-FINDINGS" in text and not records:
+        raise ValueError("malformed structured findings")
+    if records:
+        if source_kind != "cloud_review" or len(records) != 1:
+            raise ValueError("malformed structured findings")
+        try:
+            findings = json.loads(records[0])
+            Draft7Validator(_FINDING_SCHEMA).validate(findings)
+        except (ValueError, TypeError, ValidationError) as error:
+            raise ValueError("malformed structured findings") from error
+        return len(findings)
+    if source_kind == "cloud_review" and re.search(r"\bCHANGES(?: REQUESTED)?\b", text, re.I):
+        raise ValueError("malformed response: missing REVIEW-FINDINGS")
+    legacy = [bool(re.match(r"^\s*(?:#{1,6}\s*)?(?:P[0-3]\b|Finding\s+\d+\b|\d+[.)]\s+\[(?:P[0-3])\])", line, re.I))
+              for line in lines]
+    if source_kind == "codex_inline":
+        badges = sum(len(_BADGE.findall(line)) for line in lines)
+        if badges:
+            return badges + sum(found for line, found in zip(lines, legacy) if not _BADGE.search(line))
+    return sum(legacy)
 
 
 def _row(run_id, head, kind, source_id, data, reason=None, component=None):
@@ -32,7 +62,7 @@ def _row(run_id, head, kind, source_id, data, reason=None, component=None):
         parsed = 0
         if has_data:
             try:
-                parsed = parse_findings(data)
+                parsed = parse_findings(data, kind)
             except ValueError:
                 reason = "malformed response: " + reason
         return {"run_id": run_id, "source_kind": kind, "source_id": source_id,
@@ -42,7 +72,7 @@ def _row(run_id, head, kind, source_id, data, reason=None, component=None):
     if not isinstance(data, bytes):
         raise ValueError("available source requires exact raw bytes")
     try:
-        findings = parse_findings(data)
+        findings = parse_findings(data, kind)
     except ValueError:
         return _row(run_id, head, kind, source_id, data, "malformed response")
     result = {"run_id": run_id, "source_kind": kind, "source_id": source_id,

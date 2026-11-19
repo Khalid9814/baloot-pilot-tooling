@@ -57,7 +57,8 @@ def verify_review_batch_sources(root, boundary, before):
             boundary['schema']!='baloot-review-batch-sources/v1' or
             not isinstance(boundary['reason'],str) or not boundary['reason'].strip()):
         raise ValueError('invalid baloot review batch sources schema')
-    member=boundary['member'];helper=boundary['helper']
+    member=boundary['member']
+    helper=boundary['helper']
     if (not isinstance(member,dict) or set(member)!={'path','historical_sha256','current_sha256'} or
             member['path']!='sup/review-batch.sh' or any(not isinstance(member[k],str) or
             not re.fullmatch('[0-9a-f]{64}',member[k]) for k in ('historical_sha256','current_sha256'))):
@@ -108,7 +109,8 @@ def verify_review_batch_ledger(root, boundary, before):
             boundary['schema']!='baloot-review-batch-ledger/v1' or
             not isinstance(boundary['reason'],str) or not boundary['reason'].strip()):
         raise ValueError('invalid review batch ledger schema')
-    member=boundary['member'];helper=boundary['helper']
+    member=boundary['member']
+    helper=boundary['helper']
     if (not isinstance(member,dict) or set(member)!={'path','historical_sha256','current_sha256'} or
             member['path']!='sup/review-batch.sh' or any(not isinstance(member[k],str) or
             not re.fullmatch('[0-9a-f]{64}',member[k]) for k in ('historical_sha256','current_sha256'))):
@@ -137,8 +139,10 @@ def verify_review_batch_ledger(root, boundary, before):
 
 
 def verify_current_wiring(root, certificate):
-    root=Path(root);path=root/'sup/baloot/current-wiring.json'
-    entry=(root/'baloot.sh').read_bytes();closure=(root/'sup/baloot/closure.json').read_bytes()
+    root=Path(root)
+    path=root/'sup/baloot/current-wiring.json'
+    entry=(root/'baloot.sh').read_bytes()
+    closure=(root/'sup/baloot/closure.json').read_bytes()
     if not path.exists() and not path.is_symlink():
         for raw,key in ((entry,'entry_sha256'),(closure,'closure_sha256')):
             if digest(raw)!=certificate[key]:raise ValueError('unreviewed extraction wiring: '+key)
@@ -155,14 +159,16 @@ def verify_current_wiring(root, certificate):
             raise ValueError('invalid baloot wiring revision digest')
     if digest((root/'sup/baloot/extraction.json').read_bytes())!=row['base_certificate_sha256']:
         raise ValueError('original baloot certificate changed')
-    original_entry=(root/ENTRY_HISTORY).read_bytes();original_closure=(root/CLOSURE_HISTORY).read_bytes()
+    original_entry=(root/ENTRY_HISTORY).read_bytes()
+    original_closure=(root/CLOSURE_HISTORY).read_bytes()
     for raw,key,old_key in ((original_entry,'historical_entry_sha256','entry_sha256'),
                             (original_closure,'historical_closure_sha256','closure_sha256')):
         if digest(raw)!=row[key] or row[key]!=certificate[old_key]:
             raise ValueError('original baloot wiring history changed')
     if digest(entry)!=row['current_entry_sha256'] or digest(closure)!=row['current_closure_sha256']:
         raise ValueError('current baloot wiring pin differs')
-    oldpin=certificate['closure_sha256'].encode();newpin=row['current_closure_sha256'].encode()
+    oldpin=certificate['closure_sha256'].encode()
+    newpin=row['current_closure_sha256'].encode()
     if (original_entry.count(oldpin)!=1 or
             original_entry.count(b"hexdigest() != '"+oldpin+b"'")!=1 or
             entry!=original_entry.replace(oldpin,newpin,1)):
@@ -171,7 +177,8 @@ def verify_current_wiring(root, certificate):
     if (not isinstance(revision,dict) or set(revision)!={'path','before_sha256','after_sha256'} or
             revision['path']!='gate-summary.sh'):
         raise ValueError('only the declared external gate revision is supported')
-    before=json.loads(original_closure);after=json.loads(closure)
+    before=json.loads(original_closure)
+    after=json.loads(closure)
     if (revision['before_sha256']!=before['files']['gate-summary.sh'] or
             revision['after_sha256']!=digest((root/'gate-summary.sh').read_bytes()) or
             revision['before_sha256']==revision['after_sha256']):

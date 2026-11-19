@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 import tempfile
 import unittest
-from sup.checks.baloot_wiring_revision import CLOSURE_HISTORY, REVIEW_MEMBERS
+from sup.checks.baloot_wiring_revision import CLOSURE_HISTORY, LEDGER_HISTORY, REVIEW_MEMBERS
 from sup.checks.verify_baloot_extraction import verify
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -14,11 +14,14 @@ sha=lambda raw:hashlib.sha256(raw).hexdigest()
 
 class BalootReviewProjection(unittest.TestCase):
     def setUp(self):
-        tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);self.root=Path(tmp.name)
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root=Path(tmp.name)
         shutil.copytree(ROOT/'sup/baloot',self.root/'sup/baloot')
         row=json.loads((ROOT/'sup/baloot/closure.json').read_bytes())
         for name in ['baloot.sh',*row['files']]:
-            dest=self.root/name;dest.parent.mkdir(parents=True,exist_ok=True)
+            dest=self.root/name
+            dest.parent.mkdir(parents=True,exist_ok=True)
             shutil.copyfile(ROOT/name,dest)
         self.sidecar=self.root/'sup/baloot/current-wiring.json'
 
@@ -26,7 +29,8 @@ class BalootReviewProjection(unittest.TestCase):
     def save(self,row):self.sidecar.write_text(json.dumps(row,indent=2)+'\n')
 
     def test_full_reconstruction_uses_verified_history_with_original_mutation_reversal(self):
-        result=verify(self.root);row=self.row()
+        result=verify(self.root)
+        row=self.row()
         historical=json.loads((self.root/CLOSURE_HISTORY).read_bytes())
         self.assertEqual(result['reconstruction'],'PASS')
         self.assertEqual(result['modules'],12)
@@ -45,6 +49,11 @@ class BalootReviewProjection(unittest.TestCase):
             from sup.checks.baloot_wiring_revision import ROLLOUT_HISTORY
             (self.root/'mergegate.sh').write_bytes((self.root/ROLLOUT_HISTORY).read_bytes())
             del row['enforcement_rollout']
+        if 'review_batch_ledger' in row:
+            # The ledger stacks after source retention and adds one worker helper.
+            (self.root/'sup/review-batch.sh').write_bytes((self.root/LEDGER_HISTORY).read_bytes())
+            del row['review_batch_ledger']
+            (self.root/'sup/review_batch/findings.py').unlink()
         if 'review_batch_sources' in row:
             # The later source-retention revision is also absent from the older layout.
             from sup.checks.baloot_wiring_revision import SOURCES_HISTORY
@@ -56,17 +65,23 @@ class BalootReviewProjection(unittest.TestCase):
         closure=self.root/'sup/baloot/closure.json'
         c=json.loads((self.root/CLOSURE_HISTORY).read_bytes())
         c['files']['gate-summary.sh']=row['external_revision']['after_sha256']
+        c['files'].pop('sup/review_batch/findings.py',None)
         closure.write_text(json.dumps(c,indent=2)+'\n')
-        old=row['current_closure_sha256'];row['current_closure_sha256']=sha(closure.read_bytes())
-        entry=self.root/'baloot.sh';entry.write_bytes(entry.read_bytes().replace(old.encode(),row['current_closure_sha256'].encode(),1))
-        row['current_entry_sha256']=sha(entry.read_bytes());del row['review_boundary'];self.save(row)
+        old=row['current_closure_sha256']
+        row['current_closure_sha256']=sha(closure.read_bytes())
+        entry=self.root/'baloot.sh'
+        entry.write_bytes(entry.read_bytes().replace(old.encode(),row['current_closure_sha256'].encode(),1))
+        row['current_entry_sha256']=sha(entry.read_bytes())
+        del row['review_boundary']
+        self.save(row)
         self.assertEqual(verify(self.root)['reconstruction'],'PASS')
 
     def test_undeclared_or_incomplete_stage_set_cannot_authorize_projection(self):
         original=self.sidecar.read_bytes()
         for kind in ('missing','extra','traversal','unknownfield'):
             with self.subTest(kind=kind):
-                row=json.loads(original);members=row['review_boundary']['members']
+                row=json.loads(original)
+                members=row['review_boundary']['members']
                 if kind=='missing':del members['threads.sh']
                 elif kind=='extra':members['sup/baloot/startup.sh']=members['threads.sh']
                 elif kind=='traversal':members['../threads.sh']=members.pop('threads.sh')
@@ -76,28 +91,36 @@ class BalootReviewProjection(unittest.TestCase):
         self.sidecar.write_bytes(original)
 
     def test_repinning_history_cannot_replace_the_original_closure_anchor(self):
-        name='sup/baloot/active-slot.sh';row=self.row()
+        name='sup/baloot/active-slot.sh'
+        row=self.row()
         history=self.root/'sup/baloot/history/before-review-boundary-active-slot.sh.txt'
         history.write_bytes(history.read_bytes()+b'\n# fabricated history\n')
-        row['review_boundary']['members'][name]['historical_sha256']=sha(history.read_bytes());self.save(row)
+        row['review_boundary']['members'][name]['historical_sha256']=sha(history.read_bytes())
+        self.save(row)
         with self.assertRaisesRegex(ValueError,'history differs from original closure'):verify(self.root)
 
     def test_symlink_or_missing_historical_stage_is_rejected(self):
-        history=self.root/'sup/baloot/history/before-review-boundary-repair.sh.txt';raw=history.read_bytes()
+        history=self.root/'sup/baloot/history/before-review-boundary-repair.sh.txt'
+        raw=history.read_bytes()
         history.unlink()
         with self.assertRaisesRegex(ValueError,'invalid baloot review boundary history'):verify(self.root)
-        target=self.root/'other';target.write_bytes(raw);history.symlink_to(target)
+        target=self.root/'other'
+        target.write_bytes(raw)
+        history.symlink_to(target)
         with self.assertRaisesRegex(ValueError,'invalid baloot review boundary history'):verify(self.root)
 
     def test_current_whole_closure_is_verified_before_projection(self):
-        path=self.root/'sup/baloot/review-runtime.sh';path.write_bytes(path.read_bytes()+b'\n# unreviewed\n')
+        path=self.root/'sup/baloot/review-runtime.sh'
+        path.write_bytes(path.read_bytes()+b'\n# unreviewed\n')
         with self.assertRaisesRegex(ValueError,'changed baloot closure member'):verify(self.root)
 
     def test_bad_current_digest_cannot_make_historical_projection_authority(self):
-        row=self.row();row['review_boundary']['members']['sup/baloot/repair.sh']['current_sha256']='0'*64
+        row=self.row()
+        row['review_boundary']['members']['sup/baloot/repair.sh']['current_sha256']='0'*64
         self.save(row)
         with self.assertRaisesRegex(ValueError,'beyond the external gate revision'):verify(self.root)
 
     def test_original_mutation_history_remains_mandatory_after_projection(self):
-        path=self.root/'sup/baloot/mutation-revision.json';path.write_bytes(path.read_bytes()+b'\n')
+        path=self.root/'sup/baloot/mutation-revision.json'
+        path.write_bytes(path.read_bytes()+b'\n')
         with self.assertRaisesRegex(ValueError,'unreviewed baloot behavior revision'):verify(self.root)

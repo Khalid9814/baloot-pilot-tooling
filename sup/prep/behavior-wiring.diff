@@ -2,7 +2,7 @@
 +++ current prep behavior wiring
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
-++    if hashlib.sha256(manifest_raw).hexdigest() != 'f396a0ebb45845119a929c935e85493e3824b3db660c309dbf10e8cf23b1a61d':
+++    if hashlib.sha256(manifest_raw).hexdigest() != '4f7f933a1bf7d7d8b7179f779a02acba4bbd3b7f151566e9bb689c0c385017a8':
 @@ -207,0 +208,45 @@
 +--- parent range -> sup/prep/guidance.sh
 ++++ sup/prep/guidance.sh
@@ -322,4 +322,9 @@
 ++  local pr=$1 head=$2 row run sha
 ++  row=$(repair_rpc round-view "$pr") || return 1
 ++  [ "$(python3 -c 'import json,sys;print(int(json.load(sys.stdin)["round_receipt"]["regate_required"]))' <<< "$row")" = 1 ] || return 0
-++  run=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["run"])' "$S/
+++  run=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["run"])' "$S/evidence-$pr.md.identity.json") || return 1
+++  sha=$(sha256sum "$S/evidence-$pr.md" | cut -d' ' -f1) || return 1
+++  repair_rpc round-regated "$pr" "head=$head" "run=$run" "sha256=$sha" > /dev/null
+++}
+++
+++repair_guidance_pending() {

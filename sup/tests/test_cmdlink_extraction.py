@@ -3,9 +3,12 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 import unittest
 from sup.cmdlink.source import read_cmdlink
+from sup.checks.size_inventory import size_revision_head
+import os
 
 ROOT=Path(__file__).resolve().parents[2]
 
@@ -16,7 +19,11 @@ class CmdlinkExtraction(unittest.TestCase):
         entry=ROOT/'sup/cmdlink-worker.sh'
         self.assertEqual(hashlib.sha256(entry.read_bytes()).hexdigest(),record['entry_sha256'])
         bundle=read_cmdlink(entry).encode()
-        self.assertEqual(hashlib.sha256(bundle).hexdigest(),record['parent_sha256'])
+        base=os.environ.get('TRUSTED_PR_BASE','HEAD')
+        revisions=subprocess.run(['git','show',base+':sup/checks/size-revisions.json'],
+            cwd=ROOT,check=True,capture_output=True).stdout
+        self.assertIn(hashlib.sha256(bundle).hexdigest(),
+                      {record['parent_sha256'],size_revision_head(revisions,record['parent_sha256'])})
         self.assertNotIn(b'# BEGIN cmdlink sync payload',bundle)
 
     def test_missing_or_changed_declared_payload_fails_closed(self):

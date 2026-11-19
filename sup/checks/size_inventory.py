@@ -67,6 +67,26 @@ def tools_runtime(name):
     return any(name==p or name.startswith(p+'/') for p in (*COMPANION_RUNTIME,*COMPANION_OUTPUT_DIRS))
 
 
+def size_revision_head(raw,original):
+    """Validate a reviewed output chain and return its only additional digest."""
+    data=json.loads(raw)
+    if not isinstance(data,dict) or set(data)!={'version','revisions'} or data['version']!=1 or not isinstance(data['revisions'],list):
+        raise ValueError('malformed trusted size revisions')
+    current=original;parent=None;seen=set()
+    for item in data['revisions']:
+        if not isinstance(item,dict) or set(item)!={'id','target','from_sha256','to_sha256','reason','parent_row'}:
+            raise ValueError('malformed trusted size revision row')
+        ident=item['id'];to=item['to_sha256']
+        if (not isinstance(ident,str) or not ident or ident in seen or
+                item['target']!='sknana-tools/cmdlink.sh' or item['from_sha256']!=current or
+                not isinstance(to,str) or len(to)!=64 or any(c not in '0123456789abcdef' for c in to) or
+                not isinstance(item['reason'],str) or not item['reason'].strip() or
+                item['parent_row']!=parent):
+            raise ValueError('invalid trusted size revision chain')
+        seen.add(ident);parent=ident;current=to
+    return current if parent is not None else None
+
+
 def check_tools(root,tools,repository,base,git,read,sealed,count,byte_limit,*,transition_base=None):
     """Only sealed vendor bytes and two current first-party overrides may ship."""
     if sealed is None:raise ValueError('tools inventory requires the sealed vendor manifest')
@@ -92,9 +112,15 @@ def check_tools(root,tools,repository,base,git,read,sealed,count,byte_limit,*,tr
                 raise ValueError('worker certificate provenance bytes changed')
             certificate=json.loads(certificate_raw)
             original=git(repository,'cat-file','blob',certificate['parent_blob'])
-            if hashlib.sha256(original).hexdigest()!=certificate['parent_sha256'] or raw!=original:
+            original_sha=hashlib.sha256(original).hexdigest()
+            if original_sha!=certificate['parent_sha256']:
+                raise ValueError('trusted standalone certificate differs')
+            revisions=git(repository,'show',base+':sup/checks/size-revisions.json')
+            head=size_revision_head(revisions,original_sha)
+            if hashlib.sha256(raw).hexdigest() not in {original_sha,head}:
                 raise ValueError('generated cmdlink differs from trusted standalone exception')
-            generated=dict(path=target,count=count(original),bytes=len(original),sha256=certificate['parent_sha256'])
+            accepted=original if hashlib.sha256(raw).hexdigest()==original_sha else raw
+            generated=dict(path=target,count=count(accepted),bytes=len(accepted),sha256=hashlib.sha256(accepted).hexdigest())
         elif count(raw)>600 or len(raw)>byte_limit:
             raise ValueError('first-party override exceeds source bounds: '+target)
     names=shipped_names(tools,runtime=tools_runtime)

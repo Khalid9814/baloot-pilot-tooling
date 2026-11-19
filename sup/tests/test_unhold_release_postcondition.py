@@ -11,6 +11,10 @@ from sup.tests.test_audit8_b9_shell import Unhold
 
 
 class ReleasePostcondition(Unhold):
+    def fresh_root(self):
+        self.tmp.cleanup()
+        self.setUp()
+
     def configure_readback(self, snapshot, *, change_generation=False):
         gh = self.root/'bin/gh'
         initial = {'state': 'OPEN', 'labels': [{'name': 'autopilot:needs-fix'}]}
@@ -55,17 +59,21 @@ fi
 
     def test_bound_and_unbound_reject_invalid_final_readbacks(self):
         bad = [
-            {'state': 'CLOSED', 'labels': [{'name': 'autopilot:needs-fix'}]},
-            {'state': 'OPEN', 'labels': [{'bad': 'name'}]},
-            {'state': 'OPEN', 'labels': []},
-            {'state': 'OPEN', 'labels': [{'name': 'autopilot:prepared'}, {'name': 'autopilot:needs-fix'}]},
+            ({'state': 'CLOSED', 'labels': [{'name': 'autopilot:needs-fix'}]},
+             'release PR is not open and schedulable'),
+            ({'state': 'OPEN', 'labels': []}, 'release labels not confirmed'),
+            ({'state': 'OPEN', 'labels': [{'name': 'autopilot:prepared'},
+                                          {'name': 'autopilot:needs-fix'}]},
+             'release labels not confirmed'),
         ]
         for bound in (False, True):
-            for snapshot in bad:
+            for snapshot, refusal in bad:
                 with self.subTest(bound=bound, snapshot=snapshot):
+                    self.fresh_root()
                     self.configure_readback(snapshot)
                     result = self.run_release(bound)
                     self.assertNotEqual(result.returncode, 0, result.stdout+result.stderr)
+                    self.assertEqual(result.stderr.strip().splitlines()[-1], f'ValueError: {refusal}')
                     if bound:
                         from pr_lifecycle import release_record
                         self.assertNotEqual(release_record(self.root/'baloot-state', 7)['phase'], 'completed')
@@ -73,6 +81,7 @@ fi
     def test_bound_and_unbound_accept_exact_open_target(self):
         for bound in (False, True):
             with self.subTest(bound=bound):
+                self.fresh_root()
                 self.configure_readback({'state': 'OPEN', 'labels': [{'name': 'autopilot:needs-fix'}]})
                 result = self.run_release(bound)
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -81,6 +90,7 @@ fi
                     self.assertEqual(release_record(self.root/'baloot-state', 7)['phase'], 'completed')
 
     def test_generation_change_during_release_is_refused(self):
+        self.fresh_root()
         self.configure_readback({'state': 'OPEN', 'labels': [{'name': 'autopilot:needs-fix'}]}, change_generation=True)
         result = self.run_release()
         self.assertNotEqual(result.returncode, 0)

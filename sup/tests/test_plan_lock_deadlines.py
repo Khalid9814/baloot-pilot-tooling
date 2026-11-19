@@ -30,6 +30,51 @@ class PlanLockDeadlineTests(unittest.TestCase):
             [sys.executable, str(SUP / 'plan-bind-locks.py'), 'deadline-slice', '42',
              '--locks', str(self.root)], capture_output=True, text=True, timeout=timeout)
 
+    def test_nested_operations_do_not_consume_outer_transaction_budget(self):
+        locks = Locks(self.root / 'nested', int(time.time()), [], lambda _: 'OPEN',
+                      lambda _: True, acquisition_budget=0.2)
+        with locks.transaction():
+            time.sleep(0.5)
+            with locks.transaction():
+                pass
+            self.assertEqual(locks.records(), [])
+            self.assertEqual(locks.recover(), [])
+            created = locks.acquire('nested-slice', ['nested.py'])
+            self.assertEqual(len(created), 1)
+            self.assertEqual(len(locks.records()), 1)
+
+    def test_refusal_resets_depth_and_lock_can_be_reacquired(self):
+        locks = Locks(self.root / 'refusal', int(time.time()), [], lambda _: 'OPEN',
+                      lambda _: True, acquisition_budget=0.2)
+        lock_path = locks.root / '.choose.lock'
+        lock_path.parent.mkdir(parents=True)
+        with lock_path.open('a') as holder:
+            fcntl.flock(holder, fcntl.LOCK_EX)
+            with self.assertRaisesRegex(ValueError, 'publication lock acquisition timed out'):
+                with locks.transaction():
+                    self.fail('contended transaction unexpectedly acquired the lock')
+            self.assertEqual(locks._depth, 0)
+        with locks.transaction():
+            self.assertEqual(locks._depth, 1)
+        self.assertEqual(locks._depth, 0)
+
+    def test_contended_refusal_backs_off_instead_of_busy_spinning(self):
+        locks = Locks(self.root / 'backoff', int(time.time()), [], lambda _: 'OPEN',
+                      lambda _: True, acquisition_budget=0.3)
+        lock_path = locks.root / '.choose.lock'
+        lock_path.parent.mkdir(parents=True)
+        with lock_path.open('a') as holder:
+            fcntl.flock(holder, fcntl.LOCK_EX)
+            wall_started = time.monotonic()
+            cpu_started = time.process_time()
+            with self.assertRaisesRegex(ValueError, 'publication lock acquisition timed out'):
+                with locks.transaction():
+                    self.fail('contended transaction unexpectedly acquired the lock')
+            cpu_elapsed = time.process_time() - cpu_started
+            wall_elapsed = time.monotonic() - wall_started
+        self.assertGreaterEqual(wall_elapsed, 0.25)
+        self.assertLess(cpu_elapsed, wall_elapsed * 0.25)
+
     def test_bind_cli_refuses_after_deadline_without_changing_records(self):
         before = self.snapshot()
         with (self.root / '.choose.lock').open('a') as holder:

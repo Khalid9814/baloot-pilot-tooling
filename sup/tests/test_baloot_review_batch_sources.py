@@ -229,27 +229,29 @@ class ReviewBatchLedger(original.CurrentBalootWiring):
             verify_review_batch_ledger(self.root,row['review_batch_ledger'],before)
 
     def test_tampered_helper_and_wrong_helper_digest_are_rejected(self):
-        helper=self.root/'sup/review_batch/findings.py'
-        raw=helper.read_bytes()
-        helper.write_bytes(raw+b'\n')
-        row,before=self._before_ledger()
-        with self.assertRaisesRegex(ValueError,'changed baloot closure member|invalid review batch ledger helper'):
-            verify_review_batch_ledger(self.root,row['review_batch_ledger'],before)
-        helper.write_bytes(raw)
-        row,before=self._before_ledger()
-        row['review_batch_ledger']['helper']['sha256']='0'*64
-        with self.assertRaisesRegex(ValueError,'invalid review batch ledger helper'):
-            verify_review_batch_ledger(self.root,row['review_batch_ledger'],before)
+        helper=self.root/'sup/review_batch/findings.py'; raw=helper.read_bytes(); helper.write_bytes(raw+b'\n'); row,before=self._before_ledger()
+        with self.assertRaisesRegex(ValueError,'changed baloot closure member|invalid review batch ledger helper'):verify_review_batch_ledger(self.root,row['review_batch_ledger'],before)
+        helper.write_bytes(raw); row,before=self._before_ledger(); row['review_batch_ledger']['helper']['sha256']='0'*64
+        with self.assertRaisesRegex(ValueError,'invalid review batch ledger helper'):verify_review_batch_ledger(self.root,row['review_batch_ledger'],before)
+
+    def test_ledger_boundary_rejects_helper_history_and_metadata_mutations(self):
+        bad=((lambda b:b.update(schema='wrong'),'ledger schema'),(lambda b:b.pop('reason'),'ledger schema'),(lambda b:b.update(reason=''),'ledger schema'),(lambda b:b['member'].update(path='other'),'ledger member'))
+        for change,error in bad:
+            row,before=self._before_ledger(); change(row['review_batch_ledger'])
+            with self.subTest(error=error),self.assertRaisesRegex(ValueError,error):verify_review_batch_ledger(self.root,row['review_batch_ledger'],before)
+        row,before=self._before_ledger(); helper=self.root/'sup/review_batch/findings.py'; raw=helper.read_bytes(); helper.unlink(); target=self.root/'helper-copy'; target.write_bytes(raw); helper.symlink_to(target)
+        with self.assertRaisesRegex(ValueError,'invalid review batch ledger helper'):verify_review_batch_ledger(self.root,row['review_batch_ledger'],before)
+        helper.unlink(); helper.write_bytes(raw); row,before=self._before_ledger()
+        before['files'][row['review_batch_ledger']['helper']['path']]=row['review_batch_ledger']['helper']['sha256']
+        with self.assertRaisesRegex(ValueError,'invalid review batch ledger helper'):verify_review_batch_ledger(self.root,row['review_batch_ledger'],before)
+        history=self.root/LEDGER_HISTORY; raw=history.read_bytes(); history.unlink(); target=self.root/'history-copy'; target.write_bytes(raw); history.symlink_to(target); row,before=self._before_ledger()
+        with self.assertRaisesRegex(ValueError,'invalid review batch ledger history'):verify_review_batch_ledger(self.root,row['review_batch_ledger'],before)
 
     def test_unknown_ledger_fields_and_paths_are_rejected(self):
-        row=self.row()
-        row['review_batch_ledger']['extra']=True
-        with self.assertRaisesRegex(ValueError,'review batch ledger schema'):
-            verify_review_batch_ledger(self.root,row['review_batch_ledger'],self._before_ledger()[1])
-        row,before=self._before_ledger()
-        row['review_batch_ledger']['helper']['path']='other.py'
-        with self.assertRaisesRegex(ValueError,'invalid review batch ledger helper'):
-            verify_review_batch_ledger(self.root,row['review_batch_ledger'],before)
+        row=self.row(); row['review_batch_ledger']['extra']=True
+        with self.assertRaisesRegex(ValueError,'review batch ledger schema'):verify_review_batch_ledger(self.root,row['review_batch_ledger'],self._before_ledger()[1])
+        row,before=self._before_ledger(); row['review_batch_ledger']['helper']['path']='other.py'
+        with self.assertRaisesRegex(ValueError,'invalid review batch ledger helper'):verify_review_batch_ledger(self.root,row['review_batch_ledger'],before)
 
     def test_absent_optional_ledger_key_keeps_legacy_verification(self):
         row=self.row()

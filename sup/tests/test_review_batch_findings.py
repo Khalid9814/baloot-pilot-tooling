@@ -38,6 +38,10 @@ class FindingsLedger(unittest.TestCase):
         data[0]["source_id"] = "sup/review-batch.sh"
         with self.assertRaisesRegex(ValueError, "stable"):
             build_ledger("run-1", HEAD, data)
+        for kind, index in (("cloud_review", 2), ("codex_inline", 4)):
+            data = inputs(); data[index]["source_id"] = "wrong-prefix:1"
+            with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, "source ID"): build_ledger("run-1", HEAD, data)
+        with self.assertRaisesRegex(ValueError, "reviewed head"): build_ledger("run-1", "not-a-head", inputs())
 
     def test_distinct_cloud_comments_on_same_head_do_not_collide(self):
         rows = ledger_rows(build_ledger("run-1", HEAD, inputs()))
@@ -64,8 +68,7 @@ class FindingsLedger(unittest.TestCase):
                 data[1] = {"kind": "luna", "source_id": "review-batch-7-" + HEAD + ".luna", "reason": reason}
                 row = next(row for row in ledger_rows(build_ledger("run-1", HEAD, data))
                            if row["source_kind"] == "luna")
-                self.assertEqual(row["status"], "pending")
-                self.assertTrue(row["reason"])
+                self.assertEqual(row["status"], "pending"); self.assertEqual(row["reviewed_head_sha"], HEAD); self.assertTrue(row["reason"])
                 self.assertEqual(row["records_fetched"], 0)
         data = inputs()
         data[1] = {"kind": "luna", "source_id": "review-batch-7-" + HEAD + ".luna", "data": b"\xff", "reason": "fetch returned malformed response"}
@@ -106,6 +109,9 @@ class FindingsLedger(unittest.TestCase):
                 publish_ledger(directory, "run-1", HEAD, changed)
             self.assertEqual(path.read_bytes(), before)
             self.assertEqual(path.stat().st_ino, inode)
+            path.unlink(); target = Path(directory) / "target"; target.write_bytes(build_ledger("run-1", HEAD, changed)); path.symlink_to(target)
+            with self.assertRaisesRegex(ValueError, "collision"): publish_ledger(directory, "run-1", HEAD, changed)
+            self.assertEqual(target.read_bytes(), build_ledger("run-1", HEAD, changed)); self.assertTrue(path.is_symlink())
 
     def test_run_requires_each_source_kind(self):
         data = [row for row in inputs() if row["kind"] != "codex_inline"]
@@ -113,10 +119,9 @@ class FindingsLedger(unittest.TestCase):
             build_ledger("run-1", HEAD, data)
 
     def test_run_id_cannot_escape_state_directory(self):
-        for run_id in ("part/run", "..", "run..suffix", "bad\x00run"):
+        for run_id in ("", "part/run", "..", "run..suffix", "bad\x00run"):
             with self.subTest(run_id=run_id):
-                with self.assertRaisesRegex(ValueError, "invalid run"):
-                    build_ledger(run_id, HEAD, inputs())
+                with self.assertRaisesRegex(ValueError, "invalid run"): build_ledger(run_id, HEAD, inputs())
 
     def test_pending_comment_source_may_have_no_comment_id(self):
         for kind, index in (("cloud_review", 2), ("codex_inline", 4)):

@@ -120,8 +120,6 @@ class ConsumptionMethods:
                 q['notified_text_sha256'] = text_hash
                 if offer_correction and correction.INSTRUCTION in text:
                     q['correction_binding'] = correction.binding(self, q, text)
-                elif q.get('correction_used'):
-                    q.pop('correction_binding', None)
                 self.save(data)
             except self._owner_api.Refused:
                 failed = True; self.audit('notification-failed', method='editMessageText', update_id=pending['update_id'])
@@ -152,7 +150,8 @@ class ConsumptionMethods:
                 answer = self._owner_api.text_answer(q['key'], q['question'], message['text'])
                 q['correction_used'] = True
                 q['correction_text_sha256'] = q['correction_binding']['correction_text_sha256']
-                self.save(data)
+                q.pop('checkpoint_recorded', None)
+                q['completion_pending'] = True
                 return q, dict(callback_id='', kind='text', message_id=mid, answer=answer)
             raise self._owner_api.Refused('already-answered')
         if q['status'] != 'sent': raise self._owner_api.Refused('question-not-sent')

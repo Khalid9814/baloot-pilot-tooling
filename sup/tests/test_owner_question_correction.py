@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -197,6 +198,93 @@ class OwnerQuestionCorrection(unittest.TestCase):
             with self.subTest(uid=uid):
                 with self.assertRaisesRegex(ValueError, 'already-answered'):
                     self.bridge.typed_reply(self.bridge.load(), self.update(request, uid=uid, mid=80+uid, reply_text=reply))
+
+    def test_corrected_receipt_verifies_and_edited_correction_archive_fails(self):
+        request = self.ask_target(); self.deliver(self.update(request, answer=self.BAD_ANSWER))
+        displayed = self.edit_payloads()[-1]['text']
+        self.deliver(self.update(request, uid=11, mid=81, reply_text=displayed))
+        q = self.stored(request)
+        ref = q['receipt']['reference']
+        self.assertEqual(self.owner().block(ref), q['receipt']['block'])
+        archive = self.state/'owner-telegram'/'11.json'
+        original = archive.read_bytes()
+        edited = json.loads(original)
+        edited['message']['reply_to_message']['text'] += ' edited'
+        archive.write_text(json.dumps(edited, ensure_ascii=False, separators=(',', ':')))
+        with self.assertRaisesRegex(ValueError, 'sha256 mismatch'):
+            self.owner().block(ref)
+
+    def test_correction_intent_and_consumption_marker_share_one_save(self):
+        request = self.ask_target(); self.deliver(self.update(request, answer=self.BAD_ANSWER))
+        displayed = self.edit_payloads()[-1]['text']
+        update = self.update(request, uid=11, mid=81, reply_text=displayed)
+        snapshots = []
+        save = self.bridge.save
+        def crash_after_save(data):
+            save(data)
+            q = data['questions'][request['id']]
+            if q.get('correction_used'):
+                snapshots.append((q.get('status'), q.get('pending', {}).get('update_id')))
+                raise RuntimeError('injected crash after atomic correction save')
+        with patch.object(self.bridge, 'save', side_effect=crash_after_save):
+            with self.assertRaisesRegex(RuntimeError, 'injected crash'):
+                self.bridge.receive_updates([update])
+        self.assertEqual(snapshots, [('recording', 11)])
+        durable = self.stored(request)
+        self.assertTrue(durable['correction_used'])
+        self.assertEqual(durable['status'], 'recording')
+        self.assertEqual(durable['pending']['update_id'], 11)
+
+    def test_predeploy_answered_target_gets_one_correction_recovery_edit(self):
+        request = self.ask_target(); self.deliver(self.update(request, answer=self.BAD_ANSWER))
+        data = self.bridge.load(); q = data['questions'][request['id']]
+        q.pop('correction_binding'); q['notification_pending'] = False
+        q.pop('notified_text_sha256', None); self.bridge.save(data)
+        before = len(self.edit_payloads())
+        self.bridge.dispatch_operations(wait=True)
+        after = self.edit_payloads()
+        self.assertEqual(len(after), before+1)
+        self.assertIn('صحّحه بالرد', after[-1]['text'])
+        q = self.stored(request)
+        self.assertTrue(q['correction_binding'])
+        self.assertFalse(q['notification_pending'])
+        self.bridge.dispatch_operations(wait=True)
+        self.assertEqual(len(self.edit_payloads()), before+1)
+
+    def test_stale_notification_worker_cannot_overwrite_correction_recording(self):
+        request = self.ask_target(); self.deliver(self.update(request, answer=self.BAD_ANSWER))
+        displayed = self.edit_payloads()[-1]['text']
+        data = self.bridge.load(); q = data['questions'][request['id']]
+        q['text_ack_pending'] = True; q['notification_pending'] = True; self.bridge.save(data)
+        entered, release = threading.Event(), threading.Event()
+        transport = self.transport
+        def paused(method, payload):
+            if method == 'sendMessage' and payload.get('text') == 'تم تسجيل جوابك.':
+                entered.set(); release.wait(5)
+            return transport(method, payload)
+        self.bridge.transport = paused
+        worker = threading.Thread(target=self.bridge.run_operation, args=('questions', request['id']))
+        worker.start(); self.assertTrue(entered.wait(5))
+        self.bridge.receive_updates([self.update(request, uid=11, mid=81, reply_text=displayed)])
+        release.set(); worker.join(5)
+        self.assertFalse(worker.is_alive())
+        durable = self.stored(request)
+        self.assertEqual(durable['status'], 'recording')
+        self.assertTrue(durable['correction_used'])
+        self.assertEqual(durable['pending']['update_id'], 11)
+
+    def test_correction_resets_and_re_echoes_receipt_checkpoint(self):
+        request = self.ask_target(); self.deliver(self.update(request, answer=self.BAD_ANSWER))
+        displayed = self.edit_payloads()[-1]['text']
+        before = self.stored(request)
+        self.assertTrue(before.get('checkpoint_recorded'))
+        with patch.object(self.bridge, 'echo_checkpoint', wraps=self.bridge.echo_checkpoint) as echo:
+            self.deliver(self.update(request, uid=11, mid=81, reply_text=displayed))
+        self.assertEqual(echo.call_count, 1)
+        q = self.stored(request)
+        rows = self.ledger_receipts()
+        self.assertTrue(q['checkpoint_recorded'])
+        self.assertEqual(q['echo']['head'], rows[-1][3])
 
     def test_correction_binding_rejects_identity_digest_replay_and_question_kind_mismatches(self):
         request = self.ask_target(); self.deliver(self.update(request, answer=self.BAD_ANSWER))

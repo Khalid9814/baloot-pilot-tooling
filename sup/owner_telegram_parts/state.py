@@ -30,7 +30,18 @@ class StateMethods:
             section, key = target
             with self._owner_api.locked(self.state/'.owner-telegram.lock'):
                 latest = self.load()
-                latest.setdefault(section, {})[key] = data[section][key]
+                incoming = data[section][key]
+                current = latest.get(section, {}).get(key, {})
+                # An in-flight notification worker may have loaded its snapshot
+                # before correction intake. Preserve a newer atomic correction
+                # recording intent until a worker loaded from that intent finishes it.
+                correction_recording = (current.get('correction_used') is True and
+                    current.get('status') == 'recording' and
+                    current.get('pending', {}).get('kind') == 'text')
+                same_recording = (incoming.get('pending', {}).get('update_id') ==
+                    current.get('pending', {}).get('update_id'))
+                if not (correction_recording and not same_recording):
+                    latest.setdefault(section, {})[key] = incoming
                 latest['callback_acks'] = list(dict.fromkeys(
                     latest.get('callback_acks', [])+data.get('callback_acks', [])))
                 self._owner_api.atomic(self.store, self._owner_api.json.dumps(latest, ensure_ascii=False, sort_keys=True).encode())

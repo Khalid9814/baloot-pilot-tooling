@@ -29,6 +29,13 @@ def unusable(bridge, q):
         return False
 
 
+def recovery_eligible(bridge, q):
+    """One-time bounded upgrade for an already answered target text question."""
+    return (q.get('status') == 'answered' and q.get('pending', {}).get('kind') == 'text' and
+            bool(q.get('receipt')) and not q.get('correction_used') and
+            not q.get('correction_binding') and target(q) and unusable(bridge, q))
+
+
 def binding(bridge, q, sent_text):
     if INSTRUCTION not in sent_text or hashlib.sha256(INSTRUCTION.encode()).hexdigest() != INSTRUCTION_SHA256:
         raise bridge._owner_api.Refused('correction-instruction')

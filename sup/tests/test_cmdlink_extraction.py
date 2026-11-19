@@ -64,10 +64,10 @@ class CmdlinkExtraction(unittest.TestCase):
     def test_git_free_copy_accepts_historical_bundle_without_git(self):
         with tempfile.TemporaryDirectory() as tmp:
             candidate=Path(tmp)/'candidate';(candidate/'sup').mkdir(parents=True)
-            shutil.copytree(ROOT/'sup/cmdlink',candidate/'sup/cmdlink')
-            shutil.copy2(ROOT/'sup/cmdlink-worker.sh',candidate/'sup/cmdlink-worker.sh')
-            record=json.loads((candidate/'sup/cmdlink/extraction.json').read_bytes())
-            bundle=read_cmdlink(candidate/'sup/cmdlink-worker.sh').encode()
+            bundle=b'fixture historical cmdlink worker\n'
+            record_path=candidate/'sup/cmdlink-extraction.json'
+            record_path.write_text(json.dumps({'parent_sha256':hashlib.sha256(bundle).hexdigest()}))
+            record=json.loads(record_path.read_bytes())
             with patch.dict(os.environ,{'PILOT_SIZE_GIT_ROOT':'','TRUSTED_PR_BASE':''}):
                 self.assert_bundle_is_trusted(bundle,record,candidate)
 
@@ -100,6 +100,26 @@ class CmdlinkExtraction(unittest.TestCase):
                                 capture_output=True,text=True).stdout.strip()
             with patch.dict(os.environ,{'PILOT_SIZE_GIT_ROOT':str(repository),'TRUSTED_PR_BASE':base}):
                 self.assert_bundle_is_trusted(changed,{'parent_sha256':parent_sha},Path(tmp)/'candidate')
+
+    def test_changed_bundle_absent_from_trusted_base_chain_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repository=Path(tmp)/'source';revisions=repository/'sup/checks/size-revisions.json'
+            revisions.parent.mkdir(parents=True)
+            original=b'historical';changed=b'changed';unrecorded=b'unrecorded'
+            parent_sha=hashlib.sha256(original).hexdigest()
+            changed_sha=hashlib.sha256(changed).hexdigest()
+            revisions.write_text(json.dumps({'version':1,'revisions':[dict(id='r1',
+                target='sknana-tools/cmdlink.sh',from_sha256=parent_sha,to_sha256=changed_sha,
+                reason='Reviewed worker output update',parent_row=None)]}))
+            subprocess.run(['git','init','-q'],cwd=repository,check=True)
+            subprocess.run(['git','add','sup/checks/size-revisions.json'],cwd=repository,check=True)
+            subprocess.run(['git','-c','user.name=Test','-c','user.email=test@example.invalid',
+                            'commit','-qm','trusted revision fixture'],cwd=repository,check=True)
+            base=subprocess.run(['git','rev-parse','HEAD'],cwd=repository,check=True,
+                                capture_output=True,text=True).stdout.strip()
+            with patch.dict(os.environ,{'PILOT_SIZE_GIT_ROOT':str(repository),'TRUSTED_PR_BASE':base}):
+                with self.assertRaisesRegex(AssertionError,'absent from the trusted-base revision chain'):
+                    self.assert_bundle_is_trusted(unrecorded,{'parent_sha256':parent_sha},Path(tmp)/'candidate')
 
     def test_missing_or_changed_declared_payload_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,10 +1,8 @@
 """Fresh creation owns POST provenance; missing responses never authorize zero."""
-import fcntl
 import os
 from pathlib import Path
 import re
 import subprocess
-import stat
 from time import monotonic as _monotonic
 from contextlib import contextmanager
 from . import creation_records as records

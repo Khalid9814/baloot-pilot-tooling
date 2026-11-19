@@ -60,7 +60,7 @@ class InstallRecoveryRefused(RuntimeError):
 def claim_mutex(state, *, blocking=True):
     """Own the shared claim mutex, recover state installs, then yield."""
     state=Path(state);path=state/'.claimlock.mutex'
-    if path.is_symlink():raise InstallRecoveryRefused('symlink state claim mutex')
+    # O_NOFOLLOW rejects symlinks atomically, including replacement races.
     try:
         fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
     except OSError as exc:

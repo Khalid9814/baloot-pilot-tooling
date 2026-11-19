@@ -167,7 +167,11 @@ def authoritative(name,pr):
         bool(re.fullmatch(r'(?:evidence|guidance|fixcount|last-block|nochange-real|nochange-count|nochange-sig|pr-lifecycle|owner-scope|owner-continue|owner-approved-github|github-ci-only|squash|packet-amendment|pending-squash|ESCALATE)-'+re.escape(str(pr))+r'(?:\.md(?:\.identity\.json)?|\.json|\.bundle)?',name)) or
         bool(re.fullmatch(r'owner-grants/(?:continue|scope)-'+re.escape(str(pr))+r'-[0-9a-f]{64}\.json',name)))
 def snapshot(state,host=None):
-    state=state_root(state);files={}
+    state=state_root(state)
+    journal=checked_member(state,state/'.state-install.json','state install journal')
+    if journal.exists() or journal.is_symlink():
+        raise ValueError('state installation pending recovery')
+    files={}
     for parent,dirs,names in os.walk(state,followlinks=False):
         dirs[:]=[n for n in dirs if selected((Path(parent)/n).relative_to(state)) and not (Path(parent)/n).is_symlink()]
         for filename in names:
@@ -331,7 +335,8 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
             # thousands of identical lastclaim records on every periodic pull.
             if row['sha256']==baseline['files'].get(name,{}).get('sha256'):
                 staged.append((name,None,path));continue
-            path.parent.mkdir(parents=True,exist_ok=True)
+            from pr_lifecycle import ensure_durable_directory
+            ensure_durable_directory(state,path.parent)
             fd,tmp=tempfile.mkstemp(prefix='.state-stage-',dir=path.parent)
             staged.append((name,Path(tmp),path))
             with os.fdopen(fd,'wb') as stream:stream.write(raw)
@@ -341,6 +346,8 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
             list(pool.map(sync_stage,(tmp for _,tmp,_ in staged if tmp is not None)))
         with checked_member(state,state/'.claimlock.mutex','state mutex').open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
+            from pr_lifecycle import recover_install_set
+            recover_install_set(state)
             current=snapshot(state,baseline.get('host'));deferred=set();resolved=set();conflict_expected={}
             from repair_projection import preflight,installed,quarantinable,authority as counter_authority
             preflight(state,incoming,current,worker_output=worker_output)
@@ -432,10 +439,14 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
                 save(checked_member(state,state/('ALERTS-state-record-'+key+'.json'),'record alert'),alert,durable=True)
                 label=', '.join(names) if len(names)<=16 else str(len(names))+' central replica records'
                 print('STATE-AUTHORITY resolved: '+label+'; '+alert['reason']+'; '+alert['backup'],file=sys.stderr)
+            install_members={}
             for name,tmp,path in staged:
-                if name not in deferred and tmp is not None:os.replace(tmp,path)
+                if name not in deferred and tmp is not None:install_members[name]=tmp.read_bytes()
             for name in incoming.get('deleted',[]):
-                if name not in deferred:(state/name).unlink(missing_ok=True)
+                if name not in deferred:install_members[name]=None
+            if install_members:
+                from pr_lifecycle import install_set
+                install_set(state,install_members)
             installed(state,incoming,deferred)
             changed=any(tmp is not None and name not in deferred for name,tmp,_ in staged) or any(name not in deferred for name in incoming.get('deleted',[]))
             result=snapshot(state) if changed else current
@@ -479,16 +490,27 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
 def main():
     op,state,*rest=sys.argv[1:];state=Path(state)
     if op=='snapshot':
+        state=state_root(state)
         with (state/'.claimlock.mutex').open('a') as lock:
-            fcntl.flock(lock,fcntl.LOCK_EX);print(json.dumps(snapshot(state,rest[0] if rest else None)))
+            fcntl.flock(lock,fcntl.LOCK_EX)
+            from pr_lifecycle import recover_install_set
+            recover_install_set(state)
+            print(json.dumps(snapshot(state,rest[0] if rest else None)))
     elif op=='baseline':
+        state=state_root(state)
         with (state/'.claimlock.mutex').open('a') as lock:
-            fcntl.flock(lock,fcntl.LOCK_EX);Path(rest[0]).write_text(json.dumps(snapshot(state,rest[1] if len(rest)>1 else None)))
+            fcntl.flock(lock,fcntl.LOCK_EX)
+            from pr_lifecycle import recover_install_set
+            recover_install_set(state)
+            Path(rest[0]).write_text(json.dumps(snapshot(state,rest[1] if len(rest)>1 else None)))
     elif op=='install':print(json.dumps(install(state,json.load(sys.stdin),json.loads(Path(rest[0]).read_text()))))
     elif op=='exchange':
+        state=state_root(state)
         remote=json.load(sys.stdin)
         with (state/'.claimlock.mutex').open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
+            from pr_lifecycle import recover_install_set
+            recover_install_set(state)
             history=transfer_receipt(state)
             previous=history.get('received_hashes',{})
             # Old receipts retained deferred names but dropped their hashes and
@@ -500,7 +522,10 @@ def main():
         print(json.dumps(exchange(local,remote,previous,current_heads(local,remote))))
     elif op=='receive':
         value=json.load(sys.stdin);print(json.dumps(install(state,value['incoming'],value['baseline'],worker_output=True)))
-    elif op=='revision':print(pr_revision(snapshot(state),rest[0]))
+    elif op=='revision':
+        # Read-only and lock-free: callers may already hold the claim mutex.
+        # Central recovery runs through mutex-held snapshot/receive/baseline ops.
+        print(pr_revision(snapshot(state),rest[0]))
     elif op=='escalation-revision':print(escalation_revision(state,rest[0]))
 
 def exchange(local,remote,previous=None,heads=None):

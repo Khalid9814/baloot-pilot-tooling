@@ -7,7 +7,7 @@ if __name__ == '__main__':
         _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
-import fcntl,json,math,os,re,sys,tempfile,time,uuid
+import fcntl,json,math,os,re,shutil,stat,sys,tempfile,time,uuid
 from pathlib import Path
 
 def save(path,value,*,text=False,durable=False):
@@ -28,6 +28,225 @@ def save(path,value,*,text=False,durable=False):
             finally:os.close(directory)
     finally:
         if os.path.exists(tmp):os.unlink(tmp)
+
+def ensure_durable_directory(state,path):
+    """Create a destination directory and persist every new path component."""
+    state=Path(state);path=Path(path)
+    try:relative=path.relative_to(state)
+    except ValueError as exc:raise ValueError('state install directory escapes state root') from exc
+    if relative==Path('.'):return
+    if '..' in relative.parts:raise ValueError('invalid state install directory')
+    missing=[];current=state
+    for part in relative.parts:
+        current=current/part
+        if current.is_symlink():raise ValueError('symlink state install directory')
+        if not current.exists():missing.append(current)
+    path.mkdir(parents=True,exist_ok=True)
+    # Persist both each new directory's contents and the directory entry in its
+    # parent. This must happen before a journal can be advanced or removed.
+    directories={directory for created in missing for directory in (created,created.parent)}
+    for directory in sorted(directories,key=lambda item:(-len(item.parts),str(item))):
+        fd=os.open(directory,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(fd)
+        finally:os.close(fd)
+
+def recover_install_set(state):
+    """Recover one validated state generation without replaying over later writes."""
+    import hashlib
+    state=Path(state); journal=state/'.state-install.json'
+    if journal.is_symlink():raise ValueError('symlink state install journal')
+    if not journal.exists():
+        # Orphan transaction artifacts are safe to discard only under the
+        # caller's claim mutex. Destination recovery temps may be nested.
+        changed=[]
+        for root in state.glob('.state-install-*'):
+            if re.fullmatch(r'\.state-install-[0-9a-f]{32}',root.name) and not root.is_symlink() and root.is_dir():
+                shutil.rmtree(root);changed.append(state)
+        for parent,dirs,names in os.walk(state,followlinks=False):
+            dirs[:]=[name for name in dirs if not (Path(parent)/name).is_symlink()]
+            for name in names:
+                path=Path(parent)/name
+                if re.fullmatch(r'\.state-recover-[0-9a-f]{32}',name) and not path.is_symlink() and path.is_file():
+                    path.unlink();changed.append(path.parent)
+        for directory in sorted(set(changed)):
+            fd=os.open(directory,os.O_RDONLY|os.O_DIRECTORY)
+            try:os.fsync(fd)
+            finally:os.close(fd)
+        return False
+    try:
+        row=json.loads(journal.read_bytes())
+        if (not isinstance(row,dict) or row.get('version')!=2 or row.get('phase') not in ('prepared','committed') or
+            not isinstance(row.get('members'),dict) or not isinstance(row.get('directory'),str) or
+            not re.fullmatch(r'\.state-install-[0-9a-f]{32}',row['directory'])):
+            raise ValueError('invalid state install journal header')
+        members=row['members'];directory=row['directory']
+        binding=hashlib.sha256(json.dumps(dict(directory=directory,members=members),sort_keys=True,separators=(',',':')).encode()).hexdigest()
+        if row.get('binding_sha256')!=binding:raise ValueError('state install journal binding differs')
+        from state_generation import selected
+        def valid_member(name):
+            if not isinstance(name,str) or not name or Path(name).as_posix()!=name:return False
+            if selected(name):return True
+            if name in ('focus-only.txt','no-light-gate-codes'):return True
+            match=re.search(r'([1-9][0-9]*)',name)
+            if not match:return False
+            from state_generation import authoritative
+            return authoritative(name,match[1])
+        def valid_stage(stage,digest):
+            if digest is None:return stage is None
+            return (isinstance(stage,str) and Path(stage).as_posix()==stage and
+                Path(stage).parts[0:1]==(directory,) and len(Path(stage).parts)==2 and
+                re.fullmatch(r'[0-9]+',Path(stage).parts[1]) is not None)
+        for name,member in members.items():
+            if not valid_member(name) or not isinstance(member,dict) or set(member)!={'pre_sha256','target_sha256','stage','pre_stage'}:
+                raise ValueError('invalid state install member')
+            for key in ('pre_sha256','target_sha256'):
+                digest=member[key]
+                if digest is not None and (not isinstance(digest,str) or not re.fullmatch(r'[0-9a-f]{64}',digest)):
+                    raise ValueError('invalid state install identity')
+            if not valid_stage(member['stage'],member['target_sha256']) or not valid_stage(member['pre_stage'],member['pre_sha256']):
+                raise ValueError('invalid state install stage')
+        root=state/directory
+        if root.is_symlink() or (root.exists() and not root.is_dir()):raise ValueError('invalid state install directory')
+        def current_identity(path):
+            try:info=path.lstat()
+            except FileNotFoundError:return None
+            if not stat.S_ISREG(info.st_mode):raise ValueError('nonregular state install member')
+            return hashlib.sha256(path.read_bytes()).hexdigest()
+        def restore(path,stage,digest):
+            if digest is None:
+                path.unlink(missing_ok=True);return
+            staged=state/stage
+            raw=staged.read_bytes()
+            if hashlib.sha256(raw).hexdigest()!=digest:raise ValueError('state install staged hash differs')
+            ensure_durable_directory(state,path.parent)
+            tmp=path.parent/('.state-recover-'+uuid.uuid4().hex)
+            try:
+                os.link(staged,tmp,follow_symlinks=False)
+                os.replace(tmp,path)
+            finally:tmp.unlink(missing_ok=True)
+        plan=[]
+        for name,member in sorted(row['members'].items()):
+            rel=Path(name)
+            path=state/rel
+            for parent in (path,*path.parents):
+                if parent==state.parent:break
+                if parent.is_symlink():raise ValueError('symlink state install member')
+            for stage,digest in ((member['stage'],member['target_sha256']),(member['pre_stage'],member['pre_sha256'])):
+                if stage is not None:
+                    staged=state/stage
+                    if staged.is_symlink() or not staged.is_file() or hashlib.sha256(staged.read_bytes()).hexdigest()!=digest:
+                        raise ValueError('state install staged hash differs')
+            current=current_identity(path)
+            pre,target=member['pre_sha256'],member['target_sha256']
+            allowed=(pre,target) if row['phase']=='committed' else (target,pre)
+            if current not in allowed:
+                reason='changed after journal' if row['phase']=='committed' else 'changed during rollback'
+                raise ValueError('state install member '+reason)
+            plan.append((path,member,current,pre,target))
+        # Validate the whole set before the first replacement. A mismatch
+        # leaves every destination as it stood when recovery began.
+        for path,member,current,pre,target in plan:
+            if row['phase']=='committed':
+                if current==target:continue
+                restore(path,member['stage'],target)
+            else:
+                # A prepared transaction is rolled back. Atomic replacements
+                # leave either the prior complete file or the installed file.
+                if current==pre:continue
+                restore(path,member['pre_stage'],pre)
+        directory=os.open(state,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(directory)
+        finally:os.close(directory)
+        parents={(state/name).parent for name in row['members']}
+        for parent in sorted(parents):
+            if not parent.exists():continue
+            fd=os.open(parent,os.O_RDONLY|os.O_DIRECTORY)
+            try:os.fsync(fd)
+            finally:os.close(fd)
+        journal.unlink()
+        directory=os.open(state,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(directory)
+        finally:os.close(directory)
+        if root.exists():
+            shutil.rmtree(root)
+            directory=os.open(state,os.O_RDONLY|os.O_DIRECTORY)
+            try:os.fsync(directory)
+            finally:os.close(directory)
+        return True
+    except (OSError,KeyError,TypeError,ValueError) as exc:
+        raise ValueError('state installation pending recovery; invalid or incomplete recovery: '+str(exc)) from exc
+
+def install_set(state,members):
+    """Durably install a mapping of relative names to bytes or None as one set."""
+    import hashlib,shutil
+    state=Path(state);recover_install_set(state)
+    # Replaying the same set is idempotent: identical regular files are already
+    # installed, so avoid creating a journal or doing redundant durable writes.
+    pending={}
+    from state_generation import selected,authoritative
+    for name,raw in sorted(members.items()):
+        rel=Path(name)
+        permitted=selected(name) if isinstance(name,str) else False
+        if isinstance(name,str) and not permitted:
+            permitted=name in ('focus-only.txt','no-light-gate-codes')
+            match=re.search(r'([1-9][0-9]*)',name)
+            if match:permitted=permitted or authoritative(name,match[1])
+        if not isinstance(name,str) or not name or rel.is_absolute() or '..' in rel.parts or rel.as_posix()!=name or not permitted:
+            raise ValueError('invalid state install member')
+        path=state/rel
+        safe=not path.is_symlink()
+        parent=path.parent
+        while safe and parent!=state and parent!=parent.parent:
+            if parent.is_symlink():safe=False;break
+            parent=parent.parent
+        if not safe:raise ValueError('unsafe state install destination')
+        try:info=path.lstat()
+        except FileNotFoundError:prior=None
+        else:
+            if not stat.S_ISREG(info.st_mode):raise ValueError('nonregular state install destination')
+            prior=path.read_bytes()
+        if raw is None and prior is None:continue
+        elif raw is not None and prior==raw:
+            continue
+        pending[name]=(raw,prior)
+    members=pending
+    if not members:return
+    directory='.state-install-'+uuid.uuid4().hex; root=state/directory;root.mkdir(mode=0o700)
+    rows={}
+    try:
+        for index,(name,(raw,prior)) in enumerate(sorted(members.items())):
+            rel=Path(name)
+            target_stage=Path(directory)/str(index) if raw is not None else None
+            prior_stage=Path(directory)/str(index+len(members)) if prior is not None else None
+            for stage,data in ((target_stage,raw),(prior_stage,prior)):
+                if stage is not None:
+                    with (state/stage).open('xb') as stream:stream.write(data)
+            rows[name]=dict(pre_sha256=hashlib.sha256(prior).hexdigest() if prior is not None else None,
+                target_sha256=hashlib.sha256(raw).hexdigest() if raw is not None else None,
+                stage=target_stage.as_posix() if target_stage is not None else None,
+                pre_stage=prior_stage.as_posix() if prior_stage is not None else None)
+        from concurrent.futures import ThreadPoolExecutor
+        stages=[stage for row in rows.values() for stage in (row['stage'],row['pre_stage']) if stage is not None]
+        def flush_stage(stage):
+            fd=os.open(state/stage,os.O_RDONLY)
+            try:os.fsync(fd)
+            finally:os.close(fd)
+        with ThreadPoolExecutor(max_workers=8) as pool:list(pool.map(flush_stage,stages))
+        fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(fd)
+        finally:os.close(fd)
+        fd=os.open(state,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(fd)
+        finally:os.close(fd)
+        journal=state/'.state-install.json'
+        binding=hashlib.sha256(json.dumps(dict(directory=directory,members=rows),sort_keys=True,separators=(',',':')).encode()).hexdigest()
+        save(journal,dict(version=2,phase='prepared',directory=directory,members=rows,binding_sha256=binding),durable=True)
+        save(journal,dict(version=2,phase='committed',directory=directory,members=rows,binding_sha256=binding),durable=True)
+        recover_install_set(state)
+    except BaseException:
+        # Keep journal and staged generation for restart recovery.
+        if not (state/'.state-install.json').exists():shutil.rmtree(root,ignore_errors=True)
+        raise
 def load(state,pr):
     path=Path(state)/f'pr-lifecycle-{pr}.json'
     if path.is_symlink():raise ValueError('symlink lifecycle')
@@ -75,7 +294,12 @@ def continuation_target(row,grant):
     if row.get('checkpoint'):target['grant_checkpoint']=row['checkpoint']
     return target
 def apply_locked(state,pr,op,**args):
-    state=Path(state);row=load(state,pr);was_stopped=row['stopped']
+    state=Path(state)
+    # This function is the shared boundary for every lifecycle and claim
+    # mutation. Its caller already owns .claimlock.mutex; recovery deliberately
+    # takes no lock of its own. Refuse the operation if recovery cannot finish.
+    recover_install_set(state)
+    row=load(state,pr);was_stopped=row['stopped']
     intent=state/f'.owner-consume-{pr}.json'
     durable=intent.exists()
     if intent.exists() or intent.is_symlink():

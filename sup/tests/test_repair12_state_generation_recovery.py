@@ -62,7 +62,7 @@ class StateGenerationRecoveryTests(unittest.TestCase):
         root = self.state/('.state-install-' + 'd' * 32)
         root.mkdir()
         (root/'0').write_bytes(b'wrong')
-        members = {'fixcount-17': {'stage': root.name+'/0', 'target_sha256': '0'*64,
+        members = {'fixture-record-17.json': {'stage': root.name+'/0', 'target_sha256': '0'*64,
             'pre_sha256': None, 'pre_stage': None}}
         binding = hashlib.sha256(json.dumps(dict(directory=root.name, members=members),
             sort_keys=True, separators=(',', ':')).encode()).hexdigest()
@@ -71,7 +71,7 @@ class StateGenerationRecoveryTests(unittest.TestCase):
             binding_sha256=binding)))
         with self.assertRaisesRegex(ValueError, 'pending recovery.*staged hash differs'):
             pr_lifecycle.recover_install_set(self.state)
-        self.assertFalse((self.state/'fixcount-17').exists())
+        self.assertFalse((self.state/'fixture-record-17.json').exists())
 
     def test_prepared_journal_cannot_delete_single_component_state_directory(self):
         import hashlib

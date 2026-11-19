@@ -28,16 +28,18 @@ class InstallRecovery(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
         self.state = Path(self.temp.name) / 'state'; self.state.mkdir()
-        self.names = ('fixcount-17', 'repair-notes-17.md')
+        # This fixture exercises whole-set install recovery, not counter
+        # authority. Keep its incoming files ordinary worker-installable data.
+        self.names = ('fixture-record-17.json', 'repair-notes-17.md')
         self.old = {name: ('old ' + name).encode() for name in self.names}
         for name, raw in self.old.items(): (self.state / name).write_bytes(raw)
-        self.baseline = state_generation.snapshot(self.state)
+        self.baseline = state_generation.snapshot(self.state, 'sknana')
         self.new = {name: ('new ' + name).encode() for name in self.names}
         self.incoming = dict(version=1, files={name: record(raw) for name, raw in self.new.items()},
                              deleted=[], equal_hashes={}, counter_projections={})
 
     def install(self):
-        return state_generation.install(self.state, self.incoming, self.baseline)
+        return state_generation.install(self.state, self.incoming, self.baseline, worker_output=True)
 
     def assert_old(self):
         for name, raw in self.old.items(): self.assertEqual((self.state / name).read_bytes(), raw)
@@ -51,7 +53,7 @@ class InstallRecovery(unittest.TestCase):
             if path.name == '.state-install.json': raise OSError('before journal')
             return original(path, value, **kwargs)
         with patch.object(pr_lifecycle, 'save', side_effect=fail), self.assertRaises(OSError): self.install()
-        state_generation.snapshot(self.state); self.assert_old()
+        state_generation.snapshot(self.state, 'sknana'); self.assert_old()
 
     def test_crash_after_prepared_rolls_back_and_next_install_commits(self):
         original = pr_lifecycle.save
@@ -62,7 +64,7 @@ class InstallRecovery(unittest.TestCase):
         with patch.object(pr_lifecycle, 'save', side_effect=fail), self.assertRaises(OSError): self.install()
         self.assertTrue((self.state / '.state-install.json').exists())
         with self.assertRaisesRegex(ValueError, 'pending recovery'):
-            state_generation.snapshot(self.state)
+            state_generation.snapshot(self.state, 'sknana')
         self.assert_old()
         self.assertTrue((self.state / '.state-install.json').exists())
         self.install(); self.assert_new()
@@ -76,7 +78,7 @@ class InstallRecovery(unittest.TestCase):
             return original(src, dst)
         with patch.object(pr_lifecycle.os, 'replace', side_effect=fail), self.assertRaises(ValueError): self.install()
         self.assertTrue(pr_lifecycle.recover_install_set(self.state))
-        state_generation.snapshot(self.state); self.assert_new()
+        state_generation.snapshot(self.state, 'sknana'); self.assert_new()
 
     def test_crash_after_apply_before_cleanup_recovers_idempotently(self):
         original = Path.unlink; fired = False
@@ -102,11 +104,11 @@ class InstallRecovery(unittest.TestCase):
         root_name = json.loads(journal.read_text())['directory']
         stage = self.state / root_name
         with self.assertRaisesRegex(ValueError, 'pending recovery'):
-            state_generation.snapshot(self.state)
+            state_generation.snapshot(self.state, 'sknana')
         self.assertTrue(journal.exists())
         self.assertTrue(stage.exists())
         self.assertTrue(pr_lifecycle.recover_install_set(self.state))
-        state_generation.snapshot(self.state)
+        state_generation.snapshot(self.state, 'sknana')
         self.assert_new()
         self.assertFalse((self.state / '.state-install.json').exists())
 
@@ -229,13 +231,13 @@ class InstallRecovery(unittest.TestCase):
                     if pause_after_prepared:
                         root = self.state / json.loads(journal.read_text())['directory']
                         with self.assertRaisesRegex(ValueError, 'pending recovery'):
-                            state_generation.snapshot(self.state)
+                            state_generation.snapshot(self.state, 'sknana')
                         self.assertTrue(journal.exists())
                         self.assertTrue(root.exists())
                     else:
                         roots = list(self.state.glob('.state-install-*'))
                         self.assertTrue(roots)
-                        state_generation.snapshot(self.state)
+                        state_generation.snapshot(self.state, 'sknana')
                         self.assertTrue(all(root.exists() for root in roots))
                     release.set(); writer.join(5)
                     self.assertFalse(writer.is_alive(), 'install remained wedged')
@@ -299,7 +301,7 @@ class InstallRecovery(unittest.TestCase):
 
     def test_public_install_fsyncs_nested_parents_before_journal_save(self):
         name = 'plan-pr-agreement-observations/197/observation.json'
-        before = state_generation.snapshot(self.state)
+        before = state_generation.snapshot(self.state, 'sknana')
         incoming = dict(version=1, files={name: record(b'observation')}, deleted=[], equal_hashes={})
         ancestors = [self.state / 'plan-pr-agreement-observations',
                      self.state / 'plan-pr-agreement-observations' / '197']
@@ -317,7 +319,7 @@ class InstallRecovery(unittest.TestCase):
             return original_save(path, value, **kwargs)
         with patch.object(pr_lifecycle.os, 'fsync', side_effect=observe_fsync), \
              patch.object(pr_lifecycle, 'save', side_effect=observe_save):
-            state_generation.install(self.state, incoming, before)
+            state_generation.install(self.state, incoming, before, worker_output=True)
         save_index = next(index for index, event in enumerate(events) if event[0] == 'prepared-save')
         flushed_before_save = {path for kind, path in events[:save_index] if kind == 'fsync'}
         self.assertTrue(set(ancestors) <= flushed_before_save, repr(events))
@@ -352,7 +354,7 @@ class InstallRecovery(unittest.TestCase):
             self.install()
 
     def test_cli_snapshot_baseline_exchange_recover_prepared_and_committed_journals(self):
-        remote = json.dumps(state_generation.snapshot(self.state))
+        remote = json.dumps(state_generation.snapshot(self.state, 'sknana'))
         for op in ('snapshot', 'baseline', 'exchange'):
             for phase, expected in (('prepared', 'old'), ('committed', 'new')):
                 with self.subTest(op=op, phase=phase):
@@ -373,7 +375,7 @@ class InstallRecovery(unittest.TestCase):
                     (self.assert_old if expected == 'old' else self.assert_new)()
                     self.assertFalse((self.state / '.state-install.json').exists())
                     if op == 'baseline': self.assertTrue(json.loads(baseline_path.read_text())['files'])
-                    state_generation.snapshot(self.state)
+                    state_generation.snapshot(self.state, 'sknana')
 
     def test_revision_cli_refuses_pending_journal_without_waiting_for_mutex(self):
         self.leave_journal('prepared')
@@ -399,14 +401,14 @@ class InstallRecovery(unittest.TestCase):
                              ('stage', '../victim/0'), ('member', '../victim')):
             with self.subTest(field=field):
                 # Build a well-bound journal so each specific malformed value is what fails validation.
-                name = 'fixcount-17' if field != 'member' else '../victim/keep'
+                name = 'fixture-record-17.json' if field != 'member' else '../victim/keep'
                 directory = '.state-install-' + '1' * 32
                 stage = directory + '/0'
                 if field == 'directory': directory = value; stage = value + '/0'
                 if field == 'stage': stage = value
                 root = self.state / ('.state-install-' + '1' * 32); root.mkdir(exist_ok=True)
-                (root / '0').write_bytes(self.new['fixcount-17'])
-                members = {name: dict(stage=stage, target_sha256=hashlib.sha256(self.new['fixcount-17']).hexdigest(),
+                (root / '0').write_bytes(self.new['fixture-record-17.json'])
+                members = {name: dict(stage=stage, target_sha256=hashlib.sha256(self.new['fixture-record-17.json']).hexdigest(),
                     pre_sha256=None, pre_stage=None)}
                 binding = hashlib.sha256(json.dumps(dict(directory=directory, members=members), sort_keys=True, separators=(',', ':')).encode()).hexdigest()
                 row = dict(version=2, phase='committed', directory=directory, members=members, binding_sha256=binding)

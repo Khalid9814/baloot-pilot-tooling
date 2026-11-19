@@ -11,6 +11,16 @@ from sup.tests.test_tooling_pilot import ToolingPilot
 
 
 class NeedsFixIntake(unittest.TestCase):
+    def test_export_ignore_file_is_present_in_checked_tree(self):
+        codex = Path(self.env['PATH'].split(':')[0]) / 'codex'; source = codex.read_text()
+        needle = '  normal) echo x > normal.txt ;;'; self.assertIn(needle, source)
+        codex.write_text(source.replace(needle, needle + "\n  export_ignore_big) printf 'big.txt export-ignore\\n' > .gitattributes; yes x | head -n 601 > big.txt ;;"))
+        self.listing = []; self.write_github()
+        result = ToolingPilot.run_slot(self, TEST_ISSUE='7', TEST_ACTION='export_ignore_big', TEST_ISSUE_BODY='## Allowed files\n- `.gitattributes`\n- `big.txt`\n', TEST_PLAN='{"files":[".gitattributes","big.txt"],"approach":"two phases","reuse":"existing gate and label helpers","tests":["existing tooling pilot tests"]}')
+        self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
+        path = next((self.state.parent / 'runs').glob('issue-7-*')) / 'checked-tree' / 'big.txt'
+        self.assertEqual(len(path.read_text().splitlines()), 601)
+
     def setUp(self):
         ToolingPilot.setUp(self)
         self.issue = 203
@@ -116,12 +126,12 @@ esac
         self.assertFalse(any('issue edit' in c for c in calls), calls)
         self.assertFalse(any('pr edit' in c or 'pr comment' in c for c in calls), calls)
 
-    def test_accepted_intake_records_event_and_does_not_start_repair(self):
+    def test_accepted_intake_records_event_then_repair_refuses_before_plan(self):
         before_head = self.sha
         result = self.run_intake(TEST_ISSUE_BODY='edited live issue body')
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 2, result.stderr)
         self.assert_no_work_mutations()
-        self.assertIn('needs-fix intake accepted; repair round not yet enabled', self.log.read_text())
+        self.assertIn('needs-fix repair refused for PR #42', self.log.read_text())
         events = [json.loads(line) for line in (self.state / f'fixrounds-{self.pr}.jsonl').read_text().splitlines()]
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0]['kind'], 'intake')
@@ -129,7 +139,7 @@ esac
         self.assertFalse((self.state / f'fixcount-{self.pr}').exists())
         self.assertFalse(any('issue view' in c for c in ToolingPilot.calls_made(self)))
         again = self.run_intake(TEST_ISSUE_BODY='edited live issue body')
-        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(again.returncode, 2, again.stderr)
         events = [json.loads(line) for line in (self.state / f'fixrounds-{self.pr}.jsonl').read_text().splitlines()]
         self.assertEqual(len(events), 1)
 
@@ -182,7 +192,7 @@ esac
                 if scenario == 'STOP': (self.state / 'STOP').touch()
                 if scenario == 'query failure': extra['TEST_PR_LIST_FAIL'] = 'yes'
                 result = self.run_intake(**extra)
-                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.returncode, 2 if scenario == 'cap reached' else 0, result.stderr)
                 self.assert_no_work_mutations()
                 if scenario in ('cap reached', 'missing snapshot'):
                     self.assertTrue((self.state / f'ESCALATE-{self.pr}').is_file())
@@ -202,10 +212,11 @@ esac
         self.write_record(findings=[malicious])
         head_before = self.meta['headRefOid']
         result = self.run_intake()
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 2, result.stderr)
         self.assert_no_work_mutations()
         self.assertEqual(self.meta['headRefOid'], head_before)
         self.assertIn(malicious, self.record_path.read_text())
+        self.assertIn('needs-fix repair refused for PR #42', self.log.read_text())
 
     def add_candidate(self, number, sha, timestamp):
         record = self.state / 'needs-fix' / f'{number}-{sha}.json'
@@ -228,10 +239,10 @@ esac
                                   headRefName=f'pilot/issue-{self.issue}-20261118T120000Z')
         self.write_github()
         result = self.run_intake()
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 2, result.stderr)
         calls = ToolingPilot.calls_made(self)
         self.assertTrue(any('pr view 43' in c for c in calls), calls)
-        self.assertIn('needs-fix intake accepted; repair round not yet enabled (PR #43)', self.log.read_text())
+        self.assertIn('needs-fix repair refused for PR #43', self.log.read_text())
         events = [json.loads(line) for line in (self.state / 'fixrounds-43.jsonl').read_text().splitlines()]
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0]['kind'], 'intake')
@@ -246,10 +257,11 @@ esac
         self.listing.reverse()
         self.write_github()
         result = self.run_intake()
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 2, result.stderr)
         calls = ToolingPilot.calls_made(self)
         self.assertTrue(any('pr view 42' in c for c in calls), calls)
         self.assertFalse(any('pr view 43' in c for c in calls), calls)
+        self.assertIn('needs-fix repair refused for PR #42', self.log.read_text())
         events = [json.loads(line) for line in (self.state / 'fixrounds-42.jsonl').read_text().splitlines()]
         self.assertEqual(len(events), 1)
         self.assertFalse((self.state / 'fixrounds-43.jsonl').exists())
@@ -276,7 +288,7 @@ esac
         event_path = self.state / 'fixrounds-42.jsonl'
         event_path.mkdir()
         result = self.run_intake()
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 2, result.stderr)
         self.assert_no_work_mutations()
         self.assertIn('needs-fix intake event write failed for PR #42; refusing ready work', self.log.read_text())
         self.assertFalse(any('issue list' in c for c in ToolingPilot.calls_made(self)))
@@ -309,6 +321,23 @@ esac
         self.assertEqual(snapshot_path.read_bytes(), original)
         self.assertTrue((self.state / 'ESCALATE-88').is_file())
         self.assertIn('issue body differs from immutable snapshot after PR opened', self.log.read_text())
+
+    def test_missing_snapshot_after_pr_open_escalates_without_rebinding(self):
+        self.listing = []
+        self.write_github()
+        snapshot_path = self.state / 'issues' / '7.md'
+        snapshot_path.unlink(missing_ok=True)
+        self.issue_prs_file.write_text(json.dumps([{
+            'number': 88, 'headRefName': 'pilot/issue-7-20261118T120000Z',
+            'closingIssuesReferences': [{'number': 7}],
+        }]))
+        result = self.run_intake(TEST_ISSUE='7', TEST_ISSUE_BODY='## Allowed files\n- `normal.txt`\n',
+                                 TEST_ACTION='normal')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertFalse(snapshot_path.exists())
+        self.assertTrue((self.state / 'ESCALATE-88').is_file())
+        calls = ToolingPilot.calls_made(self)
+        self.assertFalse(any(c.startswith('codex ') or 'pr create' in c for c in calls), calls)
 
 
 if __name__ == '__main__':

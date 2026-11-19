@@ -184,6 +184,24 @@ class NeedsFixEvidence(unittest.TestCase):
                                                       self.record(summary='changed')))
             self.assertEqual(len(path.read_text().splitlines()), 2)
 
+    def test_repair_events_validate_and_count_durable_attempts(self):
+        attempt = pilot.repair_event('attempt', 42, 200, 'a' * 40, timestamp='t')
+        completed = pilot.repair_event('completed', 42, 200, 'a' * 40,
+                                       'b' * 40, timestamp='t')
+        raw = (json.dumps(attempt) + '\n' + json.dumps(completed) + '\n').encode()
+        self.assertEqual(pilot.parse_fix_rounds(raw), 1)
+        self.assertEqual(pilot.parse_fix_count(b''), 0)
+        self.assertEqual(pilot.parse_fix_count(b'1\n'), 1)
+        for malformed_count in (b'01', b'-1', b'2', b'1\nextra', b'bad'):
+            with self.subTest(count=malformed_count), self.assertRaises(ValueError):
+                pilot.parse_fix_count(malformed_count)
+        for malformed in (b'{', b'[]\n', b'{"kind":"attempt","pr":42}\n',
+                          b'{"kind":"attempt","pr":true}\n'):
+            with self.subTest(malformed=malformed), self.assertRaises(ValueError):
+                pilot.parse_fix_rounds(malformed)
+        with self.assertRaisesRegex(ValueError, 'completed commit'):
+            pilot.repair_event('completed', 42, 200, 'a' * 40, 'bad')
+
 
 if __name__ == '__main__':
     unittest.main()

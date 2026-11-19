@@ -1,0 +1,110 @@
+import os
+import sys
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'sup'))
+from code_generation import RUNTIME_DIRS, RUNTIME_FILES, pilot_runtime_member
+
+
+IGNORE = (ROOT / '.gitignore').read_bytes()
+
+
+class GitignoreRuntimeMembersTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name) / 'repo'
+        self.root.mkdir()
+        self.env = os.environ.copy()
+        self.env.update({
+            'GIT_CONFIG_GLOBAL': '/dev/null',
+            'GIT_CONFIG_SYSTEM': '/dev/null',
+            'GIT_CONFIG_NOSYSTEM': '1',
+            'HOME': str(self.root),
+        })
+        self.git('init', '-q')
+        self.git('config', 'user.name', 'Fixture')
+        self.git('config', 'user.email', 'fixture@example.invalid')
+        (self.root / '.gitignore').write_bytes(IGNORE)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def git(self, *args):
+        return subprocess.run(['git', *args], cwd=self.root, env=self.env,
+                              check=True, capture_output=True, text=True).stdout
+
+    def put(self, path):
+        target = self.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text('fixture\n')
+
+    def ignored(self, paths):
+        for path in paths:
+            with self.subTest(path=path):
+                result = subprocess.run(['git', 'check-ignore', '--no-index', '-q', '--', path],
+                                        cwd=self.root, env=self.env)
+                self.assertEqual(result.returncode, 0, f'Git did not ignore {path}')
+
+    def test_every_runtime_classifier_path_class_is_ignored(self):
+        paths = list(RUNTIME_FILES)
+        paths.extend(f'{directory}/nested/state.json' for directory in RUNTIME_DIRS)
+        paths.extend([
+            'sup/pkg/worker.lock', 'sup/pkg/worker.lock.1', 'sup/pkg/worker.gate.lock.extra',
+            'sup/pkg/worker.rlock', 'sup/pkg/worker.mutex', 'sup/pkg/worker.tmp',
+            'sup/pkg/worker.tmp.1', 'sup/pkg/.lesson-note', 'sup/pkg/.standing-lessons.md',
+            'autoreview/done/item', 'autoreview/logs/item', 'autoreview/fullcheck/item',
+            'autoreview/attempts/item', 'autoreview/failed/item', 'autoreview/autoreview.log',
+            'autoreview/cloud/dispatch.log', 'sup/pkg/__pycache__/module.cpython-312.pyc',
+            'sup/pkg/module.pyc',
+        ])
+        self.assertTrue(all(pilot_runtime_member(path) for path in paths if not path.endswith('.pyc') and '__pycache__' not in path))
+        for path in paths:
+            self.put(path)
+        self.ignored(paths)
+
+    def test_new_sup_source_package_is_visible_with_shared_sup_exclude(self):
+        info = self.root / '.git' / 'info' / 'exclude'
+        info.write_text('sup/\n')
+        paths = ['sup/fresh_pkg/__init__.py', 'sup/fresh_pkg/worker.py',
+                 'sup/fresh_pkg/extraction.json']
+        for path in paths:
+            self.put(path)
+        for path in paths:
+            result = subprocess.run(['git', 'check-ignore', '--no-index', '-q', '--', path],
+                                    cwd=self.root, env=self.env)
+            self.assertNotEqual(result.returncode, 0, path)
+        inventory = set(self.git('ls-files', '--others', '--exclude-standard').splitlines())
+        self.assertTrue(set(paths).issubset(inventory))
+
+    def test_runtime_sensitive_and_junk_files_stay_ignored_in_new_package(self):
+        (self.root / '.git' / 'info' / 'exclude').write_text('sup/\n')
+        base = 'sup/fresh_pkg/'
+        paths = [base + name for name in (
+            '.env', '.env.local', 'debug.log', 'saved.bak', 'worker.lock', 'worker.rlock',
+            'worker.mutex', 'worker.tmp', 'worker.tmp.1', '.lesson-note',
+            '.standing-lessons.md', '.gate.lock', '.gate.lock.2', 'worker.lock.1')]
+        for path in paths:
+            self.put(path)
+        self.ignored(paths)
+        inventory = set(self.git('ls-files', '--others', '--exclude-standard').splitlines())
+        self.assertTrue(set(paths).isdisjoint(inventory))
+
+    def test_ignore_policy_never_uses_broad_sup_negation(self):
+        text = IGNORE.decode()
+        for line in text.splitlines():
+            if not line.startswith('!'):
+                continue
+            pattern = line[1:].lstrip('/')
+            if line.endswith('/') or pattern.endswith('/autoreview/cloud/system.md') or pattern.endswith('/autoreview/cloud/pool'):
+                continue
+            self.assertNotIn('sup/**', pattern, line)
+            self.assertNotIn('sup/*', pattern, line)
+            self.assertNotEqual(pattern, 'sup', line)
+
+
+if __name__ == '__main__':
+    unittest.main()

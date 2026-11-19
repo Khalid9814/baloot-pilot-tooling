@@ -19,13 +19,8 @@ __all__ = ('create', 'ready')
 
 @contextmanager
 def locked(state):
-    path = Path(state) / '.claimlock.mutex'
-    if path.is_symlink(): raise ValueError('symlink creation claim mutex')
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
-    if not stat.S_ISREG(os.fstat(fd).st_mode):
-        os.close(fd);raise ValueError('regular creation claim mutex required')
-    with os.fdopen(fd, 'a') as stream:
-        fcntl.flock(stream, fcntl.LOCK_EX)
+    from pr_lifecycle import claim_mutex
+    with claim_mutex(state):
         yield
 
 

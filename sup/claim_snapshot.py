@@ -16,7 +16,7 @@ import re
 import stat
 import sys
 import tempfile
-from pr_lifecycle import save
+from pr_lifecycle import save, claim_mutex, InstallRecoveryRefused
 
 
 def digest(raw):return hashlib.sha256(raw).hexdigest()
@@ -98,10 +98,8 @@ def recover(state,pr,journal):
 def install(snapshot,state,pr):
     state=Path(state);pr=str(pr)
     if not re.fullmatch('[1-9][0-9]*',pr):raise ValueError('invalid PR')
-    lockpath=state/'.claimlock.mutex';journal=state/f'.claim-install-{pr}.json'
-    if lockpath.is_symlink():raise ValueError('symlink state mutex')
-    with lockpath.open('a') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX)
+    journal=state/f'.claim-install-{pr}.json'
+    with claim_mutex(state):
         recover(state,pr,journal)
         obj=json.loads(Path(snapshot).read_bytes());records=obj['records']
         if set(obj)!={'pr','records','sha256'} or obj['pr']!=pr or digest(json.dumps(records,sort_keys=True).encode())!=obj['sha256']:
@@ -137,5 +135,7 @@ def install(snapshot,state,pr):
 
 if __name__=='__main__':
     try:install(*sys.argv[1:])
+    except InstallRecoveryRefused as error:
+        print('authoritative snapshot not installed: '+str(error),file=sys.stderr);sys.exit(1)
     except (OSError,ValueError,KeyError,TypeError) as error:
         print('authoritative snapshot not installed: '+str(error),file=sys.stderr);sys.exit(1)

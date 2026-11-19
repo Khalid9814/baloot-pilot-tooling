@@ -45,9 +45,8 @@ def perform(state, pr, kind, proof_path, expected):
     generation = claimed.stdout.strip()
     lease = dict(host='khalidWorks', pid=os.getpid(), generation=generation)
     try:
-        from owner_record import locked
-        from pr_lifecycle import load, save
-        with locked(state / '.claimlock.mutex'):
+        from pr_lifecycle import claim_mutex, load, save
+        with claim_mutex(state):
             if (state / f'.owner-consume-{pr}.json').exists() or (state / f'.owner-consume-{pr}.json').is_symlink():
                 raise ValueError('owner continuation consumption pending')
             row = load(state, pr)

@@ -10,7 +10,7 @@ if __name__ == '__main__':
 import fcntl,json,os,re,time,uuid,sys,base64
 from pathlib import Path
 from claim_identity import dead
-from pr_lifecycle import save
+from pr_lifecycle import save,InstallRecoveryRefused
 
 def code(text):
     values=re.findall(r'^TASK_CODE: *([A-Za-z0-9][A-Za-z0-9._-]*) *$',text,re.M)
@@ -339,32 +339,37 @@ def initial_next(state, slot, authority=initial_authority, *, recovery_pid=None)
     return ''
 
 if __name__=='__main__':
-    op,state,*args=sys.argv[1:]
-    holder=json.loads(os.environ['TASK_CUSTODY_CONTEXT']) if os.environ.get('TASK_CUSTODY_CONTEXT') else None
-    if op=='initial-pending':
-        print('1' if list(initial_jobs(state,args[0])) else '')
-    elif op=='initial-save':print(initial_save(state,{k:os.environ.get(k,'') for k in INITIAL_FIELDS}))
-    elif op=='initial-next':
-        recovery_pid=os.environ.get('TASK_RECOVERY_PID') or (args[1] if len(args)>1 else None)
-        if recovery_pid is None:raise ValueError('initial recovery requires current process context before effects')
-        print(initial_next(state,args[0],recovery_pid=int(recovery_pid)))
-    elif op=='initial-start':initial_start(state,args[0],holder)
-    elif op=='initial-result':sys.exit(initial_result(state,args[0],int(args[1]),args[2],holder))
-    elif op in ('initial-hold','initial-done'):
-        from repair_lifecycle.creation import locked
-        from repair_lifecycle.creation_recovery import require_holder
-        with locked(state):
-            require_holder(state,args[0],holder)
-            path=Path(state)/'initial-publications'/(args[0]+'.json');row=json.loads(path.read_text())
-            if op=='initial-hold':initial_hold(state,path,row,args[1])
-            else:
-                row['status']='bound';save(path,row)
-                (Path(state)/('ESCALATE-initial-'+args[0]+'.json')).unlink(missing_ok=True)
-    elif op=='reserve':
-        host,pid,*identity=args;print(json.dumps(reserve(state,sys.stdin.read(),host,int(pid),json.loads(identity[0]) if identity else None)))
-    elif op=='reconcile':
-        if args:
-            sid=code(sys.stdin.read())
-            if (Path(state)/'task-leases'/(sid+'.json')).exists():reconcile(state,sid,observed_effects)
-        else:reconcile_all(state)
-    elif op=='update':print(json.dumps(update(state,args[0],args[1],holder=holder,**json.loads(args[2]))))
+    try:
+        op,state,*args=sys.argv[1:]
+        holder=json.loads(os.environ['TASK_CUSTODY_CONTEXT']) if os.environ.get('TASK_CUSTODY_CONTEXT') else None
+        if op=='initial-pending':
+            from repair_lifecycle.creation import locked
+            with locked(state):
+                print('1' if list(initial_jobs(state,args[0],locked=True)) else '')
+        elif op=='initial-save':print(initial_save(state,{k:os.environ.get(k,'') for k in INITIAL_FIELDS}))
+        elif op=='initial-next':
+            recovery_pid=os.environ.get('TASK_RECOVERY_PID') or (args[1] if len(args)>1 else None)
+            if recovery_pid is None:raise ValueError('initial recovery requires current process context before effects')
+            print(initial_next(state,args[0],recovery_pid=int(recovery_pid)))
+        elif op=='initial-start':initial_start(state,args[0],holder)
+        elif op=='initial-result':sys.exit(initial_result(state,args[0],int(args[1]),args[2],holder))
+        elif op in ('initial-hold','initial-done'):
+            from repair_lifecycle.creation import locked
+            from repair_lifecycle.creation_recovery import require_holder
+            with locked(state):
+                require_holder(state,args[0],holder)
+                path=Path(state)/'initial-publications'/(args[0]+'.json');row=json.loads(path.read_text())
+                if op=='initial-hold':initial_hold(state,path,row,args[1])
+                else:
+                    row['status']='bound';save(path,row)
+                    (Path(state)/('ESCALATE-initial-'+args[0]+'.json')).unlink(missing_ok=True)
+        elif op=='reserve':
+            host,pid,*identity=args;print(json.dumps(reserve(state,sys.stdin.read(),host,int(pid),json.loads(identity[0]) if identity else None)))
+        elif op=='reconcile':
+            if args:
+                sid=code(sys.stdin.read())
+                if (Path(state)/'task-leases'/(sid+'.json')).exists():reconcile(state,sid,observed_effects)
+            else:reconcile_all(state)
+        elif op=='update':print(json.dumps(update(state,args[0],args[1],holder=holder,**json.loads(args[2]))))
+    except InstallRecoveryRefused as error:
+        print('state install recovery refused: '+str(error),file=sys.stderr);sys.exit(1)

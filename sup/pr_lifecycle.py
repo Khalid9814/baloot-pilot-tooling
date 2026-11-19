@@ -8,6 +8,7 @@ if __name__ == '__main__':
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
 import fcntl,json,math,os,re,shutil,stat,sys,tempfile,time,uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 def save(path,value,*,text=False,durable=False):
@@ -30,25 +31,56 @@ def save(path,value,*,text=False,durable=False):
         if os.path.exists(tmp):os.unlink(tmp)
 
 def ensure_durable_directory(state,path):
-    """Create a destination directory and persist every new path component."""
+    """Create a destination directory and persist it and every ancestor."""
     state=Path(state);path=Path(path)
     try:relative=path.relative_to(state)
     except ValueError as exc:raise ValueError('state install directory escapes state root') from exc
     if relative==Path('.'):return
     if '..' in relative.parts:raise ValueError('invalid state install directory')
-    missing=[];current=state
+    directories=[];current=state
     for part in relative.parts:
         current=current/part
         if current.is_symlink():raise ValueError('symlink state install directory')
-        if not current.exists():missing.append(current)
+        directories.append(current)
     path.mkdir(parents=True,exist_ok=True)
     # Persist both each new directory's contents and the directory entry in its
     # parent. This must happen before a journal can be advanced or removed.
-    directories={directory for created in missing for directory in (created,created.parent)}
-    for directory in sorted(directories,key=lambda item:(-len(item.parts),str(item))):
+    directories.append(state)
+    for directory in reversed(directories):
         fd=os.open(directory,os.O_RDONLY|os.O_DIRECTORY)
         try:os.fsync(fd)
         finally:os.close(fd)
+
+
+class InstallRecoveryRefused(RuntimeError):
+    """Recovery could not establish a safe committed state generation."""
+
+
+@contextmanager
+def claim_mutex(state, *, blocking=True):
+    """Own the shared claim mutex, recover state installs, then yield."""
+    state=Path(state);path=state/'.claimlock.mutex'
+    # O_NOFOLLOW rejects symlinks atomically, including replacement races.
+    try:
+        fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
+    except OSError as exc:
+        raise InstallRecoveryRefused(f'cannot open state claim mutex: {exc}') from exc
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise InstallRecoveryRefused('regular state claim mutex required')
+        with os.fdopen(fd,'a') as lock:
+            fd=-1
+            try:
+                fcntl.flock(lock,fcntl.LOCK_EX|(0 if blocking else fcntl.LOCK_NB))
+            except BlockingIOError:
+                raise
+            try:recover_install_set(state)
+            except (ValueError,OSError) as exc:
+                raise InstallRecoveryRefused(str(exc)) from exc
+            yield
+    finally:
+        if fd>=0:os.close(fd)
+
 
 def recover_install_set(state):
     """Recover one validated state generation without replaying over later writes."""

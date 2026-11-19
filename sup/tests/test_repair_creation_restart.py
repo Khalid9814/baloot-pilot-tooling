@@ -13,6 +13,11 @@ from resource_lifetime import lock_path
 
 
 class CreationRestart(unittest.TestCase):
+    def setUp(self):
+        env_patch = patch.dict(os.environ, {'BALOOT_HOST': 'khalidWorks', 'BALOOT2_SHADOW': '0'})
+        env_patch.start()
+        self.addCleanup(env_patch.stop)
+
     def started(self, *, fault='get-down'):
         case=fixture.parent(self);process=fixture.start(case,fault=fault)
         fixture.finish(self,process)

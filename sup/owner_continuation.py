@@ -23,9 +23,14 @@ def ask_stopped(state,pr):
     """Reserve one pilot request per immutable checkpoint before delivery."""
     import hashlib,json,subprocess
     from owner_record import atomic,locked
-    from pr_lifecycle import load
+    from pr_lifecycle import load,claim_mutex,InstallRecoveryRefused
     state=Path(state)
-    with locked(state/'.claimlock.mutex'):
+    try:
+        guard=claim_mutex(state)
+        guard.__enter__()
+    except InstallRecoveryRefused as exc:
+        raise ValueError('state install recovery refused: '+str(exc)) from exc
+    try:
         row=load(state,pr)
         if not row['stopped']:return
         from repair_lifecycle.checkpoints import question_checkpoint
@@ -44,6 +49,8 @@ def ask_stopped(state,pr):
             if saved.get('status')=='sent':return
             if saved.get('status') not in ('requesting','uncertain'):raise ValueError('invalid continuation request status')
         else:atomic(marker,json.dumps(dict(key=key,question=text,status='requesting')).encode())
+    finally:
+        guard.__exit__(None,None,None)
     # Never hold the claim mutex while owner-ask acquires the Telegram mutex.
     # The outbox writes an intent before any send. Absence permits retry of the
     # SAME key; a nonterminal intent forbids replay and needs operator action.

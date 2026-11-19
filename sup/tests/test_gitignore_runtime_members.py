@@ -51,6 +51,25 @@ class GitignoreRuntimeMembersTests(unittest.TestCase):
                                         cwd=self.root, env=self.env)
                 self.assertEqual(result.returncode, 0, f'Git did not ignore {path}')
 
+    def candidate_members(self, root, *, git_free=False):
+        probe = subprocess.run(['git', '-C', str(root), 'rev-parse', '--show-toplevel'],
+                               env=self.env, capture_output=True, text=True)
+        if not git_free and probe.returncode == 0 and Path(probe.stdout.strip()).resolve() == root.resolve():
+            result = subprocess.run(['git', '-C', str(root), 'ls-files', '-z'],
+                                    env=self.env, check=True, capture_output=True)
+            return {os.fsdecode(name) for name in result.stdout.split(b'\0') if name}
+
+        members = set()
+        for directory, dirnames, filenames in os.walk(root):
+            dirnames[:] = [name for name in dirnames if name != '.git']
+            parent = Path(directory)
+            for name in filenames:
+                path = parent / name
+                member = path.relative_to(root).as_posix()
+                if not pilot_runtime_member(member):
+                    members.add(member)
+        return members
+
     def test_every_runtime_classifier_path_class_is_ignored(self):
         paths = list(RUNTIME_FILES)
         paths.extend(f'{directory}/nested/state.json' for directory in RUNTIME_DIRS)
@@ -112,23 +131,7 @@ class GitignoreRuntimeMembersTests(unittest.TestCase):
         self.assertIn(visible, inventory)
 
     def test_real_checkout_has_no_tracked_ignored_files(self):
-        probe = subprocess.run(
-            ['git', '-C', str(ROOT), 'rev-parse', '--show-toplevel'],
-            env=self.env, capture_output=True, text=True)
-        if probe.returncode == 0 and Path(probe.stdout.strip()).resolve() == ROOT:
-            result = subprocess.run(
-                ['git', '-C', str(ROOT), 'ls-files', '-z'],
-                env=self.env, check=True, capture_output=True)
-            members = {os.fsdecode(name) for name in result.stdout.split(b'\0') if name}
-        else:
-            members = set()
-            for directory, dirnames, filenames in os.walk(ROOT):
-                dirnames[:] = [name for name in dirnames if name != '.git']
-                parent = Path(directory)
-                for name in filenames:
-                    path = parent / name
-                    members.add(path.relative_to(ROOT).as_posix())
-
+        members = self.candidate_members(ROOT)
         members.update({'.gitignore', 'sup/.gitignore'})
         for member in sorted(members):
             source = ROOT / member
@@ -139,6 +142,31 @@ class GitignoreRuntimeMembersTests(unittest.TestCase):
 
         self.git('add', '-f', '--', *sorted(members))
         self.assertEqual(self.git('ls-files', '-ci', '--exclude-standard'), '')
+
+    def test_assembled_candidate_walk_excludes_runtime_and_git_metadata(self):
+        fixture = 'sup/tests/fixtures/enforce5/gate-logs/633b48f05c2dc8743aece7fca3c9d683e458410561ab3956a2e6af0bb8b70fa3.log'
+        source = ROOT / fixture
+        target = self.root / fixture
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+        self.git('add', '-f', '--', '.gitignore', fixture)
+
+        # Match _copy_candidate: runtime paths are created empty after copying.
+        for name in RUNTIME_FILES:
+            runtime = self.root / name
+            runtime.parent.mkdir(parents=True, exist_ok=True)
+            runtime.touch(exist_ok=True)
+        (self.root / '.git' / 'assembled-marker').write_text('metadata\n')
+
+        members = self.candidate_members(self.root, git_free=True)
+        self.assertTrue(set(RUNTIME_FILES).isdisjoint(members))
+        self.assertNotIn('.git/assembled-marker', members)
+        self.git('add', '-f', '--', *sorted(members))
+        self.assertEqual(self.git('ls-files', '-ci', '--exclude-standard'), '')
+
+        result = subprocess.run(['git', 'check-ignore', '--no-index', '-q', '--', fixture],
+                                cwd=self.root, env=self.env)
+        self.assertNotEqual(result.returncode, 0, fixture)
 
     def test_ignore_policy_never_uses_broad_sup_negation(self):
         text = IGNORE.decode()

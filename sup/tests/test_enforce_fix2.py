@@ -273,6 +273,126 @@ class OwnerBinding(unittest.TestCase):
 
 
 class ReminderDelivery(unittest.TestCase):
+    def reminder_fixture(self,root):
+        locks=Locks(root/'locks',100000,[],lambda n:'BLOCKED',lambda sid:True)
+        locks.acquire('S',['module']);locks.bind('S',7);locks.now+=86401;locks.recover()
+        reminder=next(locks.root.glob('*.reminder'))
+        import hashlib
+        token='PILOT-LOCK-REMINDER:'+hashlib.sha256(reminder.read_bytes()).hexdigest()
+        return locks,reminder,reminder.with_suffix('.published'),token
+
+    def cli(self,consumer,locks,state,pages_fn=None,run_fn=None,wake_fn=None):
+        with patch.object(consumer,'pages',side_effect=pages_fn or (lambda endpoint:[])), \
+             patch.object(consumer,'run',side_effect=run_fn or (lambda args:'https://github.com/fixture/comment-1')), \
+             patch.object(consumer.subprocess,'run',side_effect=wake_fn or (lambda args,**kw:subprocess.CompletedProcess(args,0))), \
+             patch.object(sys,'argv',['plan-reminders.py','--locks',str(locks.root),'--state',str(state)]):
+            return consumer.main()
+
+    def test_outbox_alone_is_queued_not_delivered(self):
+        consumer=module('plan-reminders')
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);locks,reminder,receipt,token=self.reminder_fixture(root);observed=root/'observed.jsonl'
+            def fake_gh(args):
+                with observed.open('a') as log:log.write(receipt.read_text())
+                raise subprocess.CalledProcessError(1,args)
+            self.assertEqual(self.cli(consumer,locks,root/'state',run_fn=fake_gh),1)
+            seen=[json.loads(line) for line in observed.read_text().splitlines()]
+            self.assertEqual(seen[0]['delivery_status'],'queued')
+            self.assertEqual(json.loads(receipt.read_text())['delivery_status'],'failed')
+            self.assertTrue((root/'state'/'enforcement-lock-alert.json').exists())
+
+    def test_comment_delivery_survives_wake_failure(self):
+        consumer=module('plan-reminders')
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);locks,reminder,receipt,token=self.reminder_fixture(root);posts=[];wakes=[]
+            def post(args):posts.append(args);return 'https://github.com/fixture/comment-1'
+            def wake_fail(args,**kw):wakes.append(args);raise subprocess.CalledProcessError(1,args)
+            self.assertEqual(self.cli(consumer,locks,root/'state',run_fn=post,wake_fn=wake_fail),1)
+            first=json.loads(receipt.read_text())
+            self.assertEqual(first['delivery_status'],'delivered');self.assertFalse(first['woken'])
+            self.assertEqual(self.cli(consumer,locks,root/'state',pages_fn=lambda endpoint:self.fail('duplicate lookup'),run_fn=post,wake_fn=lambda args,**kw:wakes.append(args)),0)
+            self.assertEqual(len(posts),1);self.assertEqual(len(wakes),2)
+
+    def test_failed_post_is_recorded_and_reconciled(self):
+        consumer=module('plan-reminders')
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);locks,reminder,receipt,token=self.reminder_fixture(root);observed=root/'observed.jsonl'
+            receipt.write_text(json.dumps(dict(token=token,url='https://github.com/fixture/prior',woken=False,delivery_status='failed'))+'\n')
+            def fail_post(args):
+                with observed.open('a') as log:log.write(receipt.read_text())
+                raise subprocess.CalledProcessError(1,args)
+            self.assertEqual(self.cli(consumer,locks,root/'state',run_fn=fail_post),1)
+            with observed.open('a') as log:log.write(receipt.read_text())
+            seen=[json.loads(line)['delivery_status'] for line in observed.read_text().splitlines()]
+            self.assertEqual(seen,['queued','failed'])
+            failed=json.loads(receipt.read_text());self.assertEqual(failed['delivery_status'],'failed')
+            self.assertEqual(failed['url'],'https://github.com/fixture/prior')
+            self.assertEqual(self.cli(consumer,locks,root/'state',pages_fn=lambda endpoint:[dict(body=token,html_url='https://github.com/fixture/comment-2')]),0)
+            final=json.loads(receipt.read_text());self.assertEqual(final['delivery_status'],'delivered')
+            self.assertEqual(final['url'],'https://github.com/fixture/comment-2')
+
+    def test_failed_post_reconciles_exact_token_before_retry(self):
+        consumer=module('plan-reminders')
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);locks,reminder,receipt,token=self.reminder_fixture(root);observed=root/'observed.jsonl';posts=[]
+            def ambiguous_post(args):
+                posts.append(args)
+                with observed.open('a') as log:log.write(receipt.read_text())
+                raise subprocess.CalledProcessError(1,args)
+            self.assertEqual(self.cli(consumer,locks,root/'state',run_fn=ambiguous_post),1)
+            comments=[dict(body='already visible '+token,html_url='https://github.com/fixture/comment-3')]
+            self.assertEqual(self.cli(consumer,locks,root/'state',pages_fn=lambda endpoint:comments,run_fn=lambda args:posts.append(args)),0)
+            self.assertEqual(len(posts),1)
+            self.assertEqual(json.loads(receipt.read_text())['url'],'https://github.com/fixture/comment-3')
+
+    def test_legacy_url_receipt_is_delivered(self):
+        consumer=module('plan-reminders')
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);locks,reminder,receipt,token=self.reminder_fixture(root)
+            receipt.write_text(json.dumps(dict(token=token,url='https://github.com/fixture/legacy',woken=False))+'\n')
+            posts=[]
+            self.assertEqual(self.cli(consumer,locks,root/'state',run_fn=lambda args:posts.append(args)),0)
+            self.assertEqual(posts,[])
+            saved=json.loads(receipt.read_text());self.assertEqual(saved['delivery_status'],'delivered')
+            self.assertEqual(saved['url'],'https://github.com/fixture/legacy')
+
+    def test_old_receipt_cannot_satisfy_changed_reminder(self):
+        consumer=module('plan-reminders')
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);locks,reminder,receipt,old_token=self.reminder_fixture(root)
+            receipt.write_text(json.dumps(dict(token=old_token,url='https://github.com/fixture/old',woken=True,delivery_status='delivered'))+'\n')
+            reminder.write_bytes(reminder.read_bytes()+b' ')
+            import hashlib
+            new_token='PILOT-LOCK-REMINDER:'+hashlib.sha256(reminder.read_bytes()).hexdigest();observed=[]
+            def post(args):observed.append(json.loads(receipt.read_text()));return 'https://github.com/fixture/new'
+            self.assertEqual(self.cli(consumer,locks,root/'state',run_fn=post),0)
+            self.assertEqual(len(observed),1);self.assertEqual(observed[0]['token'],new_token)
+            self.assertEqual(observed[0]['delivery_status'],'queued')
+            self.assertEqual(json.loads(receipt.read_text())['token'],new_token)
+
+    def test_lookup_failure_is_recorded_and_main_alerts(self):
+        consumer=module('plan-reminders')
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);locks,reminder,receipt,token=self.reminder_fixture(root)
+            def broken_lookup(endpoint):raise OSError('comment lookup failed')
+            self.assertEqual(self.cli(consumer,locks,root/'state',pages_fn=broken_lookup),1)
+            self.assertEqual(json.loads(receipt.read_text())['delivery_status'],'failed')
+            self.assertIn('comment lookup failed',(root/'state'/'enforcement-lock-alert.json').read_text())
+
+    def test_failed_receipt_write_preserves_original_exception_and_prior_url(self):
+        consumer=module('plan-reminders')
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);locks,reminder,receipt,token=self.reminder_fixture(root)
+            receipt.write_text(json.dumps(dict(token=token,url='https://github.com/fixture/prior',woken=False,delivery_status='failed'))+'\n')
+            original=ValueError('lookup original')
+            real_write=Path.write_text
+            def fail_failed_receipt(path,data,*args,**kwargs):
+                if path==receipt and json.loads(data).get('delivery_status')=='failed':raise OSError('receipt disk failure')
+                return real_write(path,data,*args,**kwargs)
+            with patch.object(consumer,'pages',side_effect=original),patch.object(Path,'write_text',fail_failed_receipt):
+                with self.assertRaises(ValueError) as caught:consumer.deliver(locks.root,root/'state')
+            self.assertIs(caught.exception,original)
+            self.assertEqual(json.loads(receipt.read_text())['url'],'https://github.com/fixture/prior')
     def test_real_lock_writer_to_watchdog_consumer_posts_and_wakes_once(self):
         consumer=module('plan-reminders')
         with tempfile.TemporaryDirectory() as d:

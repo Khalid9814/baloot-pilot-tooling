@@ -109,7 +109,10 @@ def publish(sha, state, description, target_url=None, *, config_dir):
                 print(f'pilot-gate token revocation failed: {type(exc).__name__}', file=sys.stderr)
             except Exception:
                 pass
-    if row.get('context') != CONTEXT or row.get('state') != state:
+    status_url = row.get('url')
+    if (row.get('context') != CONTEXT or row.get('state') != state
+            or not isinstance(status_url, str)
+            or status_url.rsplit('/statuses/', 1)[-1] != sha):
         raise ValueError('GitHub did not record the requested pilot-gate status')
     return row
 

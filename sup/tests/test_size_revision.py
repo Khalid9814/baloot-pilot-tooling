@@ -52,7 +52,11 @@ class SizeRevision(unittest.TestCase):
         row.update(changes);return {'version':1,'revisions':[row]}
 
     def test_historical_output_passes_without_revision_read(self):
-        self.assertEqual(self.inspect(self.original,path_state='absent')['sha256'],self.digest(self.original))
+        malformed={'version':2,'revisions':[]}
+        for path_state,trusted_rows in [('error',self.rows),('file',malformed)]:
+            with self.subTest(path_state=path_state):
+                self.assertEqual(self.inspect(self.original,trusted_rows,path_state=path_state)['sha256'],
+                                 self.digest(self.original))
 
     def test_exact_trusted_chain_head_passes(self):
         self.assertEqual(self.inspect(self.changed,self.row())['sha256'],self.digest(self.changed))

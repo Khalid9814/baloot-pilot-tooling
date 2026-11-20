@@ -16,8 +16,8 @@ from pathlib import Path
 from plan_records import sha
 from pr_lifecycle import save
 FIELDS={'REQUEUED','GATE-MERGED','GATE-A1-DONE','PREVIOUS_PATCH_SHA256','PREVIOUS-ATTEMPT-PATCH'}
-def issue(state,raw,metadata):
-    if not metadata or set(metadata)-FIELDS or any(not isinstance(v,str) or not v or '\n' in v for v in metadata.values()):raise ValueError('invalid retry metadata')
+def validate_metadata(state,metadata):
+    if not isinstance(metadata,dict) or not metadata or set(metadata)-FIELDS or any(not isinstance(v,str) or not v or '\n' in v for v in metadata.values()):raise ValueError('invalid retry metadata')
     if 'REQUEUED' in metadata and not re.fullmatch('[12]',metadata['REQUEUED']):raise ValueError('retry limit')
     for key in ('GATE-MERGED','GATE-A1-DONE'):
         if key in metadata and not re.fullmatch(r'(?:[1-9][0-9]*(?: [1-9][0-9]*)*)' if key=='GATE-MERGED' else r'A1-[0-9]+(?: A1-[0-9]+)*',metadata[key]):raise ValueError('invalid wait')
@@ -25,14 +25,19 @@ def issue(state,raw,metadata):
     if 'PREVIOUS-ATTEMPT-PATCH' in metadata:
         path=Path(metadata['PREVIOUS-ATTEMPT-PATCH'])
         if path.parent.resolve()!=Path(state).resolve() or not path.name.startswith('wip-') or path.suffix!='.patch' or path.is_symlink() or sha(path.read_bytes())!=metadata.get('PREVIOUS_PATCH_SHA256'):raise ValueError('retry patch path/hash not retained under pilot custody')
+def issue(state,raw,metadata):
+    validate_metadata(state,metadata)
     row=dict(version=1,packet_sha256=sha(raw),metadata=metadata);digest=sha(json.dumps(row,sort_keys=True).encode());row['receipt']=digest
     root=Path(state)/'packet-retries';root.mkdir(exist_ok=True);save(root/(digest+'.json'),row)
     return row
 
 def verify(state,raw,row):
-    saved=json.loads((Path(state)/'packet-retries'/(row['receipt']+'.json')).read_text())
-    if saved!=row or row.get('packet_sha256')!=sha(raw):raise ValueError('retry envelope differs from central issuance')
-    metadata=row['metadata']
+    if not isinstance(row,dict) or set(row)!={'version','packet_sha256','metadata','receipt'} or type(row.get('version')) is not int or row['version']!=1 or row.get('packet_sha256')!=sha(raw):raise ValueError('retry envelope differs from central issuance')
+    metadata=row['metadata'];validate_metadata(state,metadata)
+    issued=dict(version=1,packet_sha256=sha(raw),metadata=metadata);digest=sha(json.dumps(issued,sort_keys=True).encode())
+    if row['receipt']!=digest:raise ValueError('retry receipt identity mismatch')
+    saved=json.loads((Path(state)/'packet-retries'/(digest+'.json')).read_text())
+    if saved!=row:raise ValueError('retry envelope differs from central issuance')
     if 'PREVIOUS-ATTEMPT-PATCH' in metadata and sha(Path(metadata['PREVIOUS-ATTEMPT-PATCH']).read_bytes())!=metadata.get('PREVIOUS_PATCH_SHA256'):raise ValueError('retained retry patch changed')
     return metadata
 

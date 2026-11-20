@@ -14,10 +14,13 @@ if __name__ == '__main__':
         _ap3_fence(__file__)
 import argparse
 from datetime import datetime
+import errno
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import stat
 import sys
 
 from packet_scope import parse_expected
@@ -82,9 +85,41 @@ def encode(packet_hash, text, issued_at, report=None, reviewed_base=None, reason
 def load(state, packet_hash, text):
     if not isinstance(packet_hash, str) or not re.fullmatch('[0-9a-f]{64}', packet_hash):
         raise ValueError('invalid packet hash')
-    path = Path(state)/'packet-ok'/packet_hash
-    if path.is_symlink() or not path.is_file(): raise ValueError('receipt missing or symlinked')
-    row = json.loads(path.read_text(), object_pairs_hook=unique_object, parse_constant=invalid_constant)
+    root_fd = os.open(state, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        packet_ok_fd = os.open('packet-ok', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                               dir_fd=root_fd)
+    except OSError as error:
+        if error.errno in (errno.ENOENT, errno.ELOOP, errno.ENOTDIR):
+            raise ValueError('receipt missing or symlinked') from None
+        raise
+    finally:
+        os.close(root_fd)
+    try:
+        try:
+            receipt_fd = os.open(packet_hash, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                                 dir_fd=packet_ok_fd)
+        except OSError as error:
+            if error.errno in (errno.ENOENT, errno.ELOOP, errno.ENOTDIR):
+                raise ValueError('receipt missing or symlinked') from None
+            raise
+        try:
+            if not stat.S_ISREG(os.fstat(receipt_fd).st_mode):
+                raise ValueError('receipt is not a regular file')
+            with os.fdopen(receipt_fd, 'rb') as receipt:
+                receipt_fd = None
+                try:
+                    raw = receipt.read()
+                except OSError as error:
+                    if error.errno in (errno.ENOENT, errno.ELOOP, errno.ENOTDIR):
+                        raise ValueError('receipt missing or symlinked') from None
+                    raise
+        finally:
+            if receipt_fd is not None:
+                os.close(receipt_fd)
+    finally:
+        os.close(packet_ok_fd)
+    row = json.loads(raw, object_pairs_hook=unique_object, parse_constant=invalid_constant)
     return validate(row, packet_hash, text)
 
 

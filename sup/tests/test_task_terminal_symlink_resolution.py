@@ -212,6 +212,24 @@ class TerminalResolution(unittest.TestCase):
         self.assertNotEqual(child.returncode, 0, stderr)
         self.assertIn('terminal incident changed during validation', stderr)
 
+    def test_identical_inode_replacement_under_lock_refuses_release(self):
+        path=self.record();packet=self.root/'packet';packet.write_bytes(RAW)
+        lockpath=self.state/'.claimlock.mutex';fd=os.open(lockpath,os.O_CREAT|os.O_RDWR,0o600);fcntl.flock(fd,fcntl.LOCK_EX)
+        env=os.environ.copy();env.update(BALOOT_HOST='khalidWorks',BALOOT2_SHADOW='0')
+        child=subprocess.Popen([sys.executable,'-B',str(SUP/'task_terminal.py'),str(self.state),str(packet)],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,env=env)
+        deadline=time.monotonic()+5
+        try:
+            while time.monotonic()<deadline:
+                try:
+                    if any(os.readlink(Path('/proc')/str(child.pid)/'fd'/name)==str(lockpath) for name in os.listdir(Path('/proc')/str(child.pid)/'fd')):break
+                except (FileNotFoundError,PermissionError):pass
+                time.sleep(.01)
+            else:self.fail('release child did not open claim lock before deadline')
+            old=path.stat().st_ino;replacement=path.with_suffix('.replacement');replacement.write_bytes(path.read_bytes());os.replace(replacement,path)
+            self.assertNotEqual(old,path.stat().st_ino)
+        finally:fcntl.flock(fd,fcntl.LOCK_UN);os.close(fd)
+        _,stderr=child.communicate(timeout=5);self.assertNotEqual(child.returncode,0,stderr);self.assertEqual(json.loads(path.read_text())['admitted'],[])
+
 
 if __name__ == '__main__':
     unittest.main()

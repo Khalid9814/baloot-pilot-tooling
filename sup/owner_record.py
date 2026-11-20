@@ -111,7 +111,10 @@ def record(ledger, chain, plan, key, question, answer, marker='', timestamp=None
             line = old.count('\n')+(1 if not old or old.endswith('\n') else 2)
             pending = dict(before_length=len(old), before_sha256=CHAIN.digest(old), after_sha256=CHAIN.digest(old+addition),
                            addition=addition, line=line, stamp=stamp, head=head, block=block)
-            atomic(journal, json.dumps(pending, ensure_ascii=False).encode())
+            raw_pending = json.dumps(pending, ensure_ascii=False).encode()
+            if len(raw_pending) > MAX_PENDING_BYTES:
+                raise ValueError('owner record too large to journal recoverably')
+            atomic(journal, raw_pending)
             _finish(ledger, chain, plan, pending)
             journal.unlink(); syncdir(journal.parent)
             return receipt(pending['line'], block)

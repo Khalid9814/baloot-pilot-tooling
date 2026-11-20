@@ -23,8 +23,8 @@ class OwnerRecordRecoveryBounds(unittest.TestCase):
         self.env = dict(os.environ, **self.paths, BALOOT_HOST='khalidWorks', BALOOT2_SHADOW='0',
                         PYTHONDONTWRITEBYTECODE='1')
 
-    def cli(self, timeout=10):
-        return subprocess.run([sys.executable, str(SUP / 'owner_record.py'), 'NEXT', 'Authorize next?', 'yes'],
+    def cli(self, timeout=10, question='Authorize next?', answer='yes'):
+        return subprocess.run([sys.executable, str(SUP / 'owner_record.py'), 'NEXT', question, answer],
                               env=self.env, capture_output=True, text=True, timeout=timeout)
 
     def assert_refused_unchanged(self, expected):
@@ -37,7 +37,7 @@ class OwnerRecordRecoveryBounds(unittest.TestCase):
         self.assertEqual((ledger.read_bytes(), chain.read_bytes()), before)
         self.assertTrue(self.journal.exists())
 
-    def pending(self):
+    def pending(self, question='Authorize next?', answer='yes'):
         ledger_path = Path(self.paths['LEDGER'])
         chain_path = Path(self.paths['OWNER_CHAIN'])
         old = ledger_path.read_text()
@@ -45,7 +45,7 @@ class OwnerRecordRecoveryBounds(unittest.TestCase):
         from plan_owner import CHAIN
         head = CHAIN.verify(chain_path.read_text(), CHAIN.inventory(old, plan))
         stamp = '2026-11-20T00:00:00Z'
-        block = f'- {stamp} OWNER chat NEXT Question: «Authorize next?» Answer verbatim: «yes»'
+        block = f'- {stamp} OWNER chat NEXT Question: «{question}» Answer verbatim: «{answer}»'
         addition = block + '\n'
         return dict(before_length=len(old), before_sha256=CHAIN.digest(old),
                     after_sha256=CHAIN.digest(old + addition), addition=addition,
@@ -108,6 +108,32 @@ class OwnerRecordRecoveryBounds(unittest.TestCase):
         CHAIN.verify(Path(self.paths['OWNER_CHAIN']).read_text(),
                      CHAIN.inventory(Path(self.paths['LEDGER']).read_text(), plan))
         self.assertFalse(self.journal.exists())
+
+    def test_oversized_new_record_refuses_before_persisting_or_appending(self):
+        ledger = Path(self.paths['LEDGER'])
+        chain = Path(self.paths['OWNER_CHAIN'])
+        before = ledger.read_bytes(), chain.read_bytes()
+        result = self.cli(timeout=10, question='q' * 70000, answer='a' * 70000)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('owner record too large to journal recoverably', result.stderr)
+        self.assertNotIn('Traceback', result.stderr)
+        self.assertEqual((ledger.read_bytes(), chain.read_bytes()), before)
+        self.assertFalse(self.journal.exists())
+
+    def test_new_record_at_journal_cap_succeeds(self):
+        question = 'q' * 65000
+        answer = 'a' * 65000
+        raw_pending = json.dumps(self.pending(question, answer), ensure_ascii=False).encode()
+        self.assertLessEqual(len(raw_pending), LIMIT)
+        self.assertLessEqual(LIMIT - len(raw_pending), 4096)
+        result = self.cli(timeout=10, question=question, answer=answer)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.journal.exists())
+        from plan_owner import CHAIN
+        plan = json.loads(Path(self.paths['OWNER_CHAIN_PLAN']).read_text())
+        ledger = Path(self.paths['LEDGER']).read_text()
+        self.assertIn(f'Question: «{question}» Answer verbatim: «{answer}»', ledger)
+        CHAIN.verify(Path(self.paths['OWNER_CHAIN']).read_text(), CHAIN.inventory(ledger, plan))
 
 
 if __name__ == '__main__':

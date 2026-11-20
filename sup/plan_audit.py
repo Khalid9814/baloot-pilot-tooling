@@ -25,6 +25,27 @@ import tempfile
 from plan_records import sha,HEX40,independent
 from plan_evidence import Provider
 
+MAX_AUDIT_ARTIFACT_BYTES=2*1024*1024
+MAX_AUDIT_TRANSCRIPT_BYTES=16*1024*1024
+
+
+def audit_bytes(path,limit):
+    """Capture one stable regular audit-tree leaf without following symlinks."""
+    path=Path(path);directory=os.open(path.parent,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:
+        fd=os.open(path.name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=directory)
+        with os.fdopen(fd,'rb') as source:
+            before=os.fstat(source.fileno())
+            if not stat.S_ISREG(before.st_mode) or before.st_size>limit:raise ValueError('bounded audit input refused')
+            raw=source.read(limit+1);after=os.fstat(source.fileno())
+            fields=lambda value:(value.st_dev,value.st_ino,value.st_size,value.st_mtime_ns,value.st_ctime_ns)
+            if len(raw)>limit or len(raw)!=before.st_size or fields(before)!=fields(after):raise ValueError('bounded audit input refused')
+            return raw
+    except (OSError,ValueError) as error:
+        if str(error)=='bounded audit input refused':raise
+        raise ValueError('bounded audit input refused') from error
+    finally:os.close(directory)
+
 def runtime_code(directory,read=None,available=None):
     """Derive the package/import closure from the supplied historical source."""
     directory=Path(directory)
@@ -299,7 +320,9 @@ def verify_artifact(a,receipt,root,scope,resolve,code_check=code_valid,recompute
     auditor=a.get('auditor',{})
     if not all(auditor.get(k) for k in ('agent','model','instance')):raise ValueError('auditor identity missing')
     transcript=Path(root)/'transcript.log'
-    if transcript.is_symlink() or sha(transcript.read_bytes())!=a.get('transcript_sha256'):raise ValueError('missing/changed run transcript')
+    try:transcript_raw=audit_bytes(transcript,MAX_AUDIT_TRANSCRIPT_BYTES)
+    except ValueError as error:raise ValueError('missing/changed run transcript: '+str(error)) from error
+    if sha(transcript_raw)!=a.get('transcript_sha256'):raise ValueError('missing/changed run transcript')
     nonmechanical=[s for s in scope if not s.startswith('MECHANICAL:')]
     entries=a.get('entries',[]);checks=receipt.get('rechecks',[])
     if [e.get('scope') for e in entries]!=nonmechanical or [e.get('scope') for e in checks]!=nonmechanical:
@@ -320,7 +343,9 @@ def verify_artifact(a,receipt,root,scope,resolve,code_check=code_valid,recompute
     if recompute is None:
         # Execute only bytes just matched to the immutable tooling commit. Replay
         # provider serves saved inputs and never falls back to live GitHub/files.
-        if json.loads((Path(root)/'artifact.json').read_text())!=a:raise ValueError('replay artifact changed')
+        try:retained_raw=audit_bytes(Path(root)/'artifact.json',MAX_AUDIT_ARTIFACT_BYTES);retained=json.loads(retained_raw)
+        except (ValueError,UnicodeDecodeError,RecursionError) as error:raise ValueError('bounded audit input refused') from error
+        if retained!=a:raise ValueError('replay artifact changed')
         with tempfile.TemporaryDirectory(prefix='pilot-audit-replay-') as tmp:
             code=Path(tmp)
             names=[row['file'] for row in a['code']]
@@ -386,8 +411,13 @@ def binding(provider,release,report,a,receipt,root,scope,**kwargs):
 def main():
     p=argparse.ArgumentParser();p.add_argument('--replay',type=Path,required=True);args=p.parse_args()
     try:
-        a=json.loads((args.replay/'artifact.json').read_text());print(mechanical(args.replay,a).decode());return 0
-    except (OSError,ValueError,KeyError,TypeError) as e:
+        raw=audit_bytes(args.replay/'artifact.json',MAX_AUDIT_ARTIFACT_BYTES)
+        a=json.loads(raw)
+        if not isinstance(a,dict):raise ValueError('bounded audit input refused')
+        print(mechanical(args.replay,a).decode());return 0
+    except (OSError,ValueError,KeyError,TypeError,UnicodeDecodeError,RecursionError) as e:
+        if isinstance(e,(OSError,UnicodeDecodeError,RecursionError)) or str(e)=='bounded audit input refused':
+            e=ValueError('bounded audit input refused')
         print(str(e),file=sys.stderr);return 1
 
 

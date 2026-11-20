@@ -19,6 +19,7 @@ FLOWS = ('prep-fix', 'prep-implementation', 'prep-roadmap', 'prep-library',
 WRITERS = {'prep-fix', 'prep-implementation', 'prep-roadmap', 'merge-slot', 'autopilot'}
 CONTEXT7_URL = 'https://mcp.context7.com/mcp'
 CONTEXT7_HOST = 'mcp.context7.com'
+MAX_DB_CAPABILITY_BYTES = 16 * 1024
 
 
 def configure(config, flow, workspace=None, docs=False):
@@ -101,17 +102,44 @@ def private_dependencies(config,directory):
 
 def database_capability(workspace,repo):
     """The supervisor alone writes this record in the read-only run parent."""
-    import os,stat
+    import errno, os, stat
     from urllib.parse import quote
     w=Path(workspace).resolve();repo=Path(repo).resolve();path=w/'disposable-db.json'
-    if not path.exists():return None
-    if path.is_symlink() or repo!=w/'repo' or path.stat().st_uid!=os.getuid():raise ValueError('unowned DB capability')
-    row=json.loads(path.read_text());directory=Path(row['directory']);port=row['port'];database=row['database']
+    flags=os.O_RDONLY|getattr(os,'O_NOFOLLOW',0)|getattr(os,'O_NONBLOCK',0)
+    try: fd=os.open(path,flags)
+    except FileNotFoundError:return None
+    except OSError as exc:
+        if exc.errno==errno.ELOOP:raise ValueError('database capability is a symlink (ELOOP)') from exc
+        raise ValueError('database capability malformed') from exc
+    try:
+        info=os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):raise ValueError('database capability is not regular')
+        if info.st_uid!=os.getuid():raise ValueError('database capability not owned')
+        chunks=[];remaining=MAX_DB_CAPABILITY_BYTES+1
+        while remaining:
+            chunk=os.read(fd,min(remaining,4096))
+            if not chunk:break
+            chunks.append(chunk);remaining-=len(chunk)
+        raw=b''.join(chunks)
+        if len(raw)>MAX_DB_CAPABILITY_BYTES:raise ValueError('database capability too large')
+    finally:os.close(fd)
+    if repo!=w/'repo':raise ValueError('database capability workspace mismatch')
+    try:row=json.loads(raw.decode('utf-8'))
+    except (UnicodeDecodeError,ValueError):raise ValueError('database capability malformed') from None
+    try:directory=Path(row['directory']);port=row['port'];database=row['database']
+    except (KeyError,TypeError):raise ValueError('database capability malformed') from None
+    if not isinstance(row,dict):raise ValueError('database capability malformed')
+    if row.get('owner_uid')!=os.getuid():raise ValueError('database capability not owned')
+    if row.get('workspace')!=str(w):raise ValueError('database capability workspace mismatch')
+    if (directory.is_symlink() or directory.parent!=w or directory.name not in ('pgsocket','pg')):raise ValueError('database capability directory outside workspace')
     if (row.get('version')!=1 or row.get('workspace')!=str(w) or row.get('owner_uid')!=os.getuid() or
-        type(port) is not int or not 1024<port<65536 or not __import__('re').fullmatch('baloot_tmp_prep[0-9]+',database) or
-        directory.is_symlink() or directory.parent!=w or directory.name not in ('pgsocket','pg')):raise ValueError('DB capability outside owned disposable run')
-    sock=directory/('.s.PGSQL.'+str(port));st=sock.stat()
-    if not stat.S_ISSOCK(st.st_mode) or st.st_uid!=os.getuid():raise ValueError('owned DB socket unavailable')
+        type(port) is not int or not 1024<port<65536 or not isinstance(database,str) or not __import__('re').fullmatch('baloot_tmp_prep[0-9]+',database)):
+        raise ValueError('database capability malformed')
+    if not directory.is_dir():raise ValueError('database capability directory outside workspace')
+    sock=directory/('.s.PGSQL.'+str(port))
+    try:st=sock.stat()
+    except OSError:raise ValueError('database capability socket unavailable') from None
+    if not stat.S_ISSOCK(st.st_mode) or st.st_uid!=os.getuid():raise ValueError('database capability socket unavailable')
     return dict(mounts=[dict(kind='ro-bind',source=str(sock),target=str(sock))],environment={
         'DATABASE_URL':f'postgresql://baloot_ci:baloot_ci@localhost:{port}/{database}?host='+quote(str(directory),safe='')+'&schema=public',
         'PGHOST':str(directory),'PGPORT':str(port),'PGDATABASE':database,'PGUSER':'baloot_ci','BALOOT_REAL_DB_TESTS':'1','BALOOT_DISPOSABLE_DATABASE':'1'})

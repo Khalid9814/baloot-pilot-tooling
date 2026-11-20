@@ -7,7 +7,8 @@ if __name__ == '__main__':
         _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
-import fcntl,json,os,re,subprocess,sys
+import errno,fcntl,json,os,re,subprocess,sys
+import stat
 from datetime import datetime, timezone
 from pathlib import Path
 from plan_records import sha
@@ -58,9 +59,38 @@ def seal(path,pr,head,run):
 
 def verify(path,pr,head):
     path=Path(path)
-    if (path.parent/f'.claim-install-{pr}.json').exists():raise ValueError('claim snapshot recovery required')
-    raw=path.read_bytes();record=json.loads(Path(str(path)+'.identity.json').read_text())
-    if path.is_symlink() or not raw.strip() or record.get('version')!=1 or record.get('pr')!=int(pr) or record.get('head')!=head or not record.get('run') or record.get('sha256')!=sha(raw):raise ValueError('primary evidence missing/stale/unbound')
+    if os.path.lexists(path.parent/f'.claim-install-{pr}.json'):raise ValueError('claim snapshot recovery required')
+    def capture(target,limit,label):
+        flags=os.O_RDONLY|os.O_NONBLOCK|getattr(os,'O_NOFOLLOW',0)
+        try:fd=os.open(target,flags)
+        except FileNotFoundError as exc:raise FileNotFoundError(f'{label} missing') from exc
+        except OSError as exc:
+            if exc.errno in (errno.ELOOP,errno.EMLINK):
+                raise ValueError(f'{label} symlink refused') from exc
+            raise
+        try:
+            info=os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode):raise ValueError(f'{label} nonregular file refused')
+            if info.st_size>limit:raise ValueError(f'{label} oversized')
+            chunks=[];remaining=limit+1
+            while remaining:
+                chunk=os.read(fd,min(65536,remaining))
+                if not chunk:break
+                chunks.append(chunk);remaining-=len(chunk)
+            raw=b''.join(chunks)
+            if len(raw)>limit:raise ValueError(f'{label} oversized')
+            return raw
+        finally:os.close(fd)
+    identity=Path(str(path)+'.identity.json')
+    sidecar=capture(identity,4096,'identity sidecar')
+    try:record=json.loads(sidecar)
+    except (UnicodeDecodeError,json.JSONDecodeError) as exc:raise ValueError('identity sidecar malformed JSON') from exc
+    if not isinstance(record,dict):raise ValueError('identity sidecar malformed schema')
+    raw=capture(path,32*1024*1024,'primary evidence')
+    if (not raw.strip() or record.get('version')!=1 or record.get('pr')!=int(pr) or
+            record.get('head')!=head or not isinstance(record.get('run'),str) or not record.get('run') or
+            not isinstance(record.get('sha256'),str) or record.get('sha256')!=sha(raw)):
+        raise ValueError('primary evidence missing/stale/unbound')
     return True
 
 def collection(path,pr,head,op,reason=''):

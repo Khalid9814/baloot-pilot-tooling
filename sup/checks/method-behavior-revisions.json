@@ -385,5 +385,50 @@
     "original_sha256": "ed16554943fd003ff43b725918b32617bde31f327b042bc633923a9f838c9a29",
     "adapted_sha256": "e9852d09303a1d04a1dc52396b51359cfab43c398d575addab51b180126dc1f8",
     "reason": "Issue #172: bound unhold-result audit rows retain grant, epoch, and handled identity from argv."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/consumption.py",
+    "name": "notify",
+    "original_sha256": "fc6f6beae3fa678c0103d4e0c33fbc4199bdb83df5648f7380171d879449901b",
+    "adapted_sha256": "93d838ab61729c0e4d8c591722c00138ab053d56bb93819ce83e4c4948b3bbe4",
+    "reason": "B15-07: expose a durable, single-use correction reply only for the exact unusable LR119-F0 free-text question, bound to its original identity and edited message."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/consumption.py",
+    "name": "typed_reply",
+    "original_sha256": "fd7d3f3e3a0702cbb771b5128d8ea6f093893175e37813eb6fcdafa415652d95",
+    "adapted_sha256": "309a2738221c0216ac6115eba6974bf98fe72f4ca77d4d4812eb58846b0c7cbf",
+    "reason": "B15-07: expose a durable, single-use correction reply only for the exact unusable LR119-F0 free-text question, bound to its original identity and edited message."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/polling.py",
+    "name": "run_operation",
+    "original_sha256": "099b60521ddfada7259511f4974e12d30668a6a74c56ffa2ccfed3f35328fb43",
+    "adapted_sha256": "50b3bf1467ea42311eed766417212ca050484299aaecc44edbd6f9ec41ce57d9",
+    "reason": "B15-07: correction receipt recovery is serialized by preserving a newer atomic recording intent against stale operation snapshots."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/polling.py",
+    "name": "dispatch_operations",
+    "original_sha256": "a148a3a2ad2de297f276a53f184c09d3b733683267ea1dacedba3666a23e5abc",
+    "adapted_sha256": "7e7cd1695ab91ebb134e6406fa4ce72f04f9317eb0d26bbee03cdeabe47465ac",
+    "reason": "B15-07: schedule the exact eligible answered LR119-F0 text question for one correction-binding edit."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/state.py",
+    "name": "save",
+    "original_sha256": "3c14a2c0b244536de6bd2a9510d1caf351266b8a11a7bb98979b939c0237dfa7",
+    "adapted_sha256": "74e824a1e7e6fc8a0ae544a5c572e54455c36e523b2304cc9a6cebbbd5406faa",
+    "reason": "B15-07: stale worker snapshots preserve a newer correction recording intent while same-update recovery can finish it."
   }
 ]

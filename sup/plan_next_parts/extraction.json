@@ -185,8 +185,8 @@
       "header": "def admission_inputs(a):\n",
       "body_sha256": "32d9e8d713514a02ad9a46f4c1d7af424bf2c33cbdc5d2dc7a79dc29e1fffc2e",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='a')], kwonlyargs=[], kw_defaults=[], defaults=[])",
-      "behavior_body_sha256": "6f1c82838e755bd7fd9d722c5ec823a1b5d60b1817fb2bc5250e82a8cd9f2c52",
-      "behavior_reason": "A1-18: preserve explicit current owner sources, state and captured replay context without global mutation.",
+      "behavior_body_sha256": "9cf38c32fa23f6c0d5ecc67efaa52c1dca62b68914df12fcc5066aacb7ca01d6",
+      "behavior_reason": "B15-45: preserve metadata-only identities for rejected queue entries and symlinked roots; hash non-queue symlinks only when they target regular files.",
       "prior_behavior_body_sha256": "cc778fb308f420b0b1a8e1c89cbc872913d581dc4f505d9f01a5cee8f097fa24"
     },
     {

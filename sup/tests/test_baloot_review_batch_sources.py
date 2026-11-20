@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import unittest
 from sup.tests import test_baloot_current_wiring as original
-from sup.checks.baloot_wiring_revision import CLOSURE_HISTORY, SOURCES_HISTORY, verify_review_batch_sources
+from sup.checks.baloot_wiring_revision import CLOSURE_HISTORY, LEDGER_HISTORY, SOURCES_HISTORY, verify_review_batch_ledger, verify_review_batch_sources
 from sup.checks.verify_baloot_extraction import verify
 
 sha=lambda raw:hashlib.sha256(raw).hexdigest()
@@ -21,6 +21,20 @@ PAIRS=(
 )
 
 class ReviewBatchSources(original.CurrentBalootWiring):
+    def setUp(self):
+        super().setUp()
+        # Keep these cases focused on the already-existing source-retention
+        # revision by projecting the fixture back one stacked revision.
+        row=self.row()
+        row.pop('review_batch_ledger',None)
+        self.save_row(row)
+        closure_path=self.root/'sup/baloot/closure.json'
+        closure=json.loads(closure_path.read_bytes())
+        closure['files'].pop('sup/review_batch/findings.py',None)
+        closure_path.write_text(json.dumps(closure,indent=2)+'\n')
+        (self.root/'sup/review_batch/findings.py').unlink()
+        self.repin_current()
+
     def rebuilt(self):
         raw=(self.root/SOURCES_HISTORY).read_bytes()
         for old,new in PAIRS:
@@ -29,83 +43,129 @@ class ReviewBatchSources(original.CurrentBalootWiring):
         return raw
 
     def declare(self):
-        row=self.row();historical=sha((self.root/SOURCES_HISTORY).read_bytes())
-        rebuilt=self.rebuilt();source=self.root/'sup/review-batch.sh';source.write_bytes(rebuilt)
-        helper=self.root/'sup/review_batch/sources.py';helper.parent.mkdir(parents=True,exist_ok=True)
+        row=self.row()
+        historical=sha((self.root/SOURCES_HISTORY).read_bytes())
+        rebuilt=self.rebuilt()
+        source=self.root/'sup/review-batch.sh'
+        source.write_bytes(rebuilt)
+        helper=self.root/'sup/review_batch/sources.py'
+        helper.parent.mkdir(parents=True,exist_ok=True)
         helper.write_bytes(b'def retain(): return None\n')
         row['review_batch_sources']={'schema':'baloot-review-batch-sources/v1','reason':'retain source text locally',
             'member':{'path':'sup/review-batch.sh','historical_sha256':historical,'current_sha256':sha(rebuilt)},
             'helper':{'path':'sup/review_batch/sources.py','sha256':sha(helper.read_bytes())}}
         self.save_row(row)
-        closure_path=self.root/'sup/baloot/closure.json';closure=json.loads(closure_path.read_bytes())
+        closure_path=self.root/'sup/baloot/closure.json'
+        closure=json.loads(closure_path.read_bytes())
         closure['files']['sup/review-batch.sh']=sha(rebuilt)
         closure['files']['sup/review_batch/sources.py']=sha(helper.read_bytes())
         closure_path.write_text(json.dumps(closure,indent=2)+'\n')
         self.repin_current()
 
     def repin_delta(self):
-        row=self.row();closure_path=self.root/'sup/baloot/closure.json';closure=json.loads(closure_path.read_bytes())
+        row=self.row()
+        closure_path=self.root/'sup/baloot/closure.json'
+        closure=json.loads(closure_path.read_bytes())
         closure['files']['sup/review-batch.sh']=sha((self.root/'sup/review-batch.sh').read_bytes())
         closure['files']['sup/review_batch/sources.py']=sha((self.root/'sup/review_batch/sources.py').read_bytes())
-        closure_path.write_text(json.dumps(closure,indent=2)+'\n');self.repin_current()
+        closure_path.write_text(json.dumps(closure,indent=2)+'\n')
+        self.repin_current()
 
     def test_valid_declared_delta_passes(self):
-        self.declare();self.assertEqual(verify(self.root)['reconstruction'],'PASS')
+        self.declare()
+        self.assertEqual(verify(self.root)['reconstruction'],'PASS')
 
     def test_extra_byte_or_dropped_failure_guard_is_rejected(self):
-        self.declare();path=self.root/'sup/review-batch.sh';raw=path.read_bytes()
+        self.declare()
+        path=self.root/'sup/review-batch.sh'
+        raw=path.read_bytes()
         for changed in (raw+b'X',raw.replace(b' || return 1',b'',1)):
             with self.subTest(changed=changed[-30:]):
-                path.write_bytes(changed);self.repin_delta()
+                path.write_bytes(changed)
+                self.repin_delta()
                 with self.assertRaisesRegex(ValueError,'changed beyond exact review source retention'):verify(self.root)
-        path.write_bytes(raw);self.repin_delta()
+        path.write_bytes(raw)
+        self.repin_delta()
 
     def test_history_must_be_original_regular_file(self):
-        self.declare();path=self.root/SOURCES_HISTORY;raw=path.read_bytes();path.unlink()
+        self.declare()
+        path=self.root/SOURCES_HISTORY
+        raw=path.read_bytes()
+        path.unlink()
         with self.assertRaisesRegex(ValueError,'invalid baloot review batch sources history'):verify(self.root)
-        other=self.root/'history-copy';other.write_bytes(raw);path.symlink_to(other)
+        other=self.root/'history-copy'
+        other.write_bytes(raw)
+        path.symlink_to(other)
         with self.assertRaisesRegex(ValueError,'invalid baloot review batch sources history'):verify(self.root)
-        path.unlink();path.write_bytes(raw+b'X')
-        row=self.row();row['review_batch_sources']['member']['historical_sha256']=sha(path.read_bytes());self.save_row(row)
+        path.unlink()
+        path.write_bytes(raw+b'X')
+        row=self.row()
+        row['review_batch_sources']['member']['historical_sha256']=sha(path.read_bytes())
+        self.save_row(row)
         with self.assertRaisesRegex(ValueError,'differs from original closure'):verify(self.root)
 
     def test_source_and_helper_symlinks_are_rejected(self):
-        self.declare();source=self.root/'sup/review-batch.sh';raw=source.read_bytes();source.unlink()
-        target=self.root/'source-copy';target.write_bytes(raw);source.symlink_to(target)
+        self.declare()
+        source=self.root/'sup/review-batch.sh'
+        raw=source.read_bytes()
+        source.unlink()
+        target=self.root/'source-copy'
+        target.write_bytes(raw)
+        source.symlink_to(target)
         with self.assertRaisesRegex(ValueError,'changed beyond exact review source retention'):verify(self.root)
-        source.unlink();source.write_bytes(raw)
-        helper=self.root/'sup/review_batch/sources.py';data=helper.read_bytes();helper.unlink()
-        target=self.root/'helper-copy';target.write_bytes(data);helper.symlink_to(target)
+        source.unlink()
+        source.write_bytes(raw)
+        helper=self.root/'sup/review_batch/sources.py'
+        data=helper.read_bytes()
+        helper.unlink()
+        target=self.root/'helper-copy'
+        target.write_bytes(data)
+        helper.symlink_to(target)
         with self.assertRaisesRegex(ValueError,'invalid review batch sources helper'):verify(self.root)
 
     def test_current_and_helper_digests_are_checked(self):
-        self.declare();row=self.row();row['review_batch_sources']['member']['current_sha256']='0'*64;self.save_row(row)
+        self.declare()
+        row=self.row()
+        row['review_batch_sources']['member']['current_sha256']='0'*64
+        self.save_row(row)
         with self.assertRaisesRegex(ValueError,'current digest differs'):verify(self.root)
-        self.declare();row=self.row();row['review_batch_sources']['helper']['sha256']='0'*64;self.save_row(row)
+        self.declare()
+        row=self.row()
+        row['review_batch_sources']['helper']['sha256']='0'*64
+        self.save_row(row)
         with self.assertRaisesRegex(ValueError,'invalid review batch sources helper'):verify(self.root)
 
     def test_unknown_fields_and_paths_are_rejected(self):
-        self.declare();base=self.row()
+        self.declare()
+        base=self.row()
         for mutate,error in ((lambda b:b.update(extra=True),'schema'),
           (lambda b:b['member'].update(path='other'),'member'),
           (lambda b:b['helper'].update(path='other'),'member')):
-            row=json.loads(json.dumps(base));mutate(row['review_batch_sources']);self.save_row(row)
+            row=json.loads(json.dumps(base))
+            mutate(row['review_batch_sources'])
+            self.save_row(row)
             with self.assertRaisesRegex(ValueError,'review batch sources '+error):verify(self.root)
 
     def test_absent_declaration_keeps_existing_rules(self):
         self.assertEqual(verify(self.root)['reconstruction'],'PASS')
         # The live row may now carry the declaration; this case is about its absence.
-        row=self.row();row.pop('review_batch_sources',None);self.save_row(row)
-        path=self.root/'sup/review-batch.sh';path.write_bytes(path.read_bytes()+b'X')
-        closure_path=self.root/'sup/baloot/closure.json';closure=json.loads(closure_path.read_bytes())
+        row=self.row()
+        row.pop('review_batch_sources',None)
+        self.save_row(row)
+        path=self.root/'sup/review-batch.sh'
+        path.write_bytes(path.read_bytes()+b'X')
+        closure_path=self.root/'sup/baloot/closure.json'
+        closure=json.loads(closure_path.read_bytes())
         closure['files']['sup/review-batch.sh']=sha(path.read_bytes())
-        closure_path.write_text(json.dumps(closure,indent=2)+'\n');self.repin_current()
+        closure_path.write_text(json.dumps(closure,indent=2)+'\n')
+        self.repin_current()
         with self.assertRaisesRegex(ValueError,'beyond the external gate revision'):verify(self.root)
 
     def test_helper_already_in_original_closure_is_rejected(self):
         # The declaration may add exactly one new member; it must never
         # re-authorise a helper the original closure already pins.
-        self.declare();boundary=self.row()['review_batch_sources']
+        self.declare()
+        boundary=self.row()['review_batch_sources']
         before=json.loads((self.root/CLOSURE_HISTORY).read_bytes())
         verify_review_batch_sources(self.root,boundary,json.loads(json.dumps(before)))
         before['files']['sup/review_batch/sources.py']=boundary['helper']['sha256']
@@ -115,3 +175,92 @@ class ReviewBatchSources(original.CurrentBalootWiring):
     def test_history_digest_matches_original_closure_member(self):
         closure=json.loads((self.root/CLOSURE_HISTORY).read_bytes())
         self.assertEqual(sha((self.root/SOURCES_HISTORY).read_bytes()),closure['files']['sup/review-batch.sh'])
+
+
+class ReviewBatchLedger(original.CurrentBalootWiring):
+    def _before_ledger(self):
+        row=self.row()
+        before=json.loads((self.root/CLOSURE_HISTORY).read_bytes())
+        before['files']['gate-summary.sh']=row['external_revision']['after_sha256']
+        for name,member in row['review_boundary']['members'].items():
+            before['files'][name]=member['current_sha256']
+        before['files']['mergegate.sh']=row['enforcement_rollout']['member']['current_sha256']
+        before['files']['sup/review-batch.sh']=row['review_batch_sources']['member']['current_sha256']
+        before['files']['sup/review_batch/sources.py']=row['review_batch_sources']['helper']['sha256']
+        return row,before
+
+    def repin_ledger(self):
+        row=self.row()
+        closure_path=self.root/'sup/baloot/closure.json'
+        closure=json.loads(closure_path.read_bytes())
+        closure['files']['sup/review_batch/findings.py']=sha((self.root/'sup/review_batch/findings.py').read_bytes())
+        closure_path.write_text(json.dumps(closure,indent=2)+'\n')
+        self.repin_current()
+
+    def test_schema_exact_delta_and_helper_digest_are_enforced(self):
+        row,before=self._before_ledger()
+        verify_review_batch_ledger(self.root,row['review_batch_ledger'],before)
+        self.assertEqual(verify(self.root)['reconstruction'],'PASS')
+        row,before=self._before_ledger()
+        row['review_batch_ledger']['helper']['sha256']='0'*64
+        with self.assertRaisesRegex(ValueError,'invalid review batch ledger helper'):
+            verify_review_batch_ledger(self.root,row['review_batch_ledger'],before)
+
+    def test_verify_review_batch_ledger_runs_on_the_declared_tree(self):
+        row,before=self._before_ledger()
+        verify_review_batch_ledger(self.root,row['review_batch_ledger'],before)
+        self.assertEqual(before['files']['sup/review_batch/findings.py'],
+                         row['review_batch_ledger']['helper']['sha256'])
+
+    def test_exact_delta_rejects_tampered_review_batch_script(self):
+        path=self.root/'sup/review-batch.sh'
+        raw=path.read_bytes()
+        path.write_bytes(raw+b'X')
+        with self.assertRaisesRegex(ValueError,'changed baloot closure member|review-batch.sh changed beyond exact review batch ledger delta'):
+            row,before=self._before_ledger()
+            verify_review_batch_ledger(self.root,row['review_batch_ledger'],before)
+
+    def test_history_snapshot_is_immutable(self):
+        path=self.root/LEDGER_HISTORY
+        raw=path.read_bytes()
+        path.write_bytes(raw+b'X')
+        row,before=self._before_ledger()
+        with self.assertRaisesRegex(ValueError,'history differs from source revision'):
+            verify_review_batch_ledger(self.root,row['review_batch_ledger'],before)
+
+    def test_tampered_helper_and_wrong_helper_digest_are_rejected(self):
+        helper=self.root/'sup/review_batch/findings.py'; raw=helper.read_bytes(); helper.write_bytes(raw+b'\n'); row,before=self._before_ledger()
+        with self.assertRaisesRegex(ValueError,'changed baloot closure member|invalid review batch ledger helper'):verify_review_batch_ledger(self.root,row['review_batch_ledger'],before)
+        helper.write_bytes(raw); row,before=self._before_ledger(); row['review_batch_ledger']['helper']['sha256']='0'*64
+        with self.assertRaisesRegex(ValueError,'invalid review batch ledger helper'):verify_review_batch_ledger(self.root,row['review_batch_ledger'],before)
+
+    def test_ledger_boundary_rejects_helper_history_and_metadata_mutations(self):
+        bad=((lambda b:b.update(schema='wrong'),'ledger schema'),(lambda b:b.pop('reason'),'ledger schema'),(lambda b:b.update(reason=''),'ledger schema'),(lambda b:b['member'].update(path='other'),'ledger member'))
+        for change,error in bad:
+            row,before=self._before_ledger(); change(row['review_batch_ledger'])
+            with self.subTest(error=error),self.assertRaisesRegex(ValueError,error):verify_review_batch_ledger(self.root,row['review_batch_ledger'],before)
+        row,before=self._before_ledger(); helper=self.root/'sup/review_batch/findings.py'; raw=helper.read_bytes(); helper.unlink(); target=self.root/'helper-copy'; target.write_bytes(raw); helper.symlink_to(target)
+        with self.assertRaisesRegex(ValueError,'invalid review batch ledger helper'):verify_review_batch_ledger(self.root,row['review_batch_ledger'],before)
+        helper.unlink(); helper.write_bytes(raw); row,before=self._before_ledger()
+        before['files'][row['review_batch_ledger']['helper']['path']]=row['review_batch_ledger']['helper']['sha256']
+        with self.assertRaisesRegex(ValueError,'invalid review batch ledger helper'):verify_review_batch_ledger(self.root,row['review_batch_ledger'],before)
+        history=self.root/LEDGER_HISTORY; raw=history.read_bytes(); history.unlink(); target=self.root/'history-copy'; target.write_bytes(raw); history.symlink_to(target); row,before=self._before_ledger()
+        with self.assertRaisesRegex(ValueError,'invalid review batch ledger history'):verify_review_batch_ledger(self.root,row['review_batch_ledger'],before)
+
+    def test_unknown_ledger_fields_and_paths_are_rejected(self):
+        row=self.row(); row['review_batch_ledger']['extra']=True
+        with self.assertRaisesRegex(ValueError,'review batch ledger schema'):verify_review_batch_ledger(self.root,row['review_batch_ledger'],self._before_ledger()[1])
+        row,before=self._before_ledger(); row['review_batch_ledger']['helper']['path']='other.py'
+        with self.assertRaisesRegex(ValueError,'invalid review batch ledger helper'):verify_review_batch_ledger(self.root,row['review_batch_ledger'],before)
+
+    def test_absent_optional_ledger_key_keeps_legacy_verification(self):
+        row=self.row()
+        row.pop('review_batch_ledger')
+        self.save_row(row)
+        closure_path=self.root/'sup/baloot/closure.json'
+        closure=json.loads(closure_path.read_bytes())
+        closure['files'].pop('sup/review_batch/findings.py')
+        closure_path.write_text(json.dumps(closure,indent=2)+'\n')
+        (self.root/'sup/review_batch/findings.py').unlink()
+        self.repin_current()
+        self.assertEqual(verify(self.root)['reconstruction'],'PASS')

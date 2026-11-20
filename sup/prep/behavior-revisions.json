@@ -2,8 +2,8 @@
   "version": 1,
   "base_certificate_sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3",
   "base_wiring_sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8",
-  "entry_sha256": "005efa23153826eabe65764679a5eeea1dedcef26257d7d2b0526048593e1216",
-  "closure_sha256": "f396a0ebb45845119a929c935e85493e3824b3db660c309dbf10e8cf23b1a61d",
+  "entry_sha256": "e2a8aa7aeba9f8060e56d284acd4947b955e5187b81a451ed6e85279755b398e",
+  "closure_sha256": "9b0c1724fafa45067cf42429a26d7edbe27ba2eda4c6ada781911527596aee8f",
   "behavior_revisions": [
     {
       "path": "sup/prep/author-selfcheck.sh",
@@ -58,10 +58,11 @@
       "path": "sup/prep/packet-reservation.sh",
       "historical_path": "sup/prep/history/packet-reservation.sh.before",
       "historical_sha256": "1ff3e651c0afd449cf465e6c0067e9d8fea80a7f9dfb5aec2b588f893e8bf8e7",
-      "current_sha256": "0641b937aad19e1ad0a9133bfb4e2bbe0b4d1d4413f6cfc254bc6fae5825a9b1",
-      "reason": "PR83 P2 recovery restart: positive-death and run-drain Task holder handoff, exact old-to-target job CAS, and current-process mutation fencing preserve original creation provenance and budgets. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence",
+      "current_sha256": "24234689907f3c6f09e4eac7d84880965e265b0ede06da686dce39e30a3a2090",
+      "reason": "PR83 P2 recovery restart: positive-death and run-drain Task holder handoff, exact old-to-target job CAS, and current-process mutation fencing preserve original creation provenance and budgets. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence. B15-66: each task_release lease update propagates failure before slot cleanup.",
       "prior_current_sha256": [
-        "b7d8da9370c220680b510bed14624292db8b2a03faa23ecdde9e1b6e9d65bdd2"
+        "b7d8da9370c220680b510bed14624292db8b2a03faa23ecdde9e1b6e9d65bdd2",
+        "0641b937aad19e1ad0a9133bfb4e2bbe0b4d1d4413f6cfc254bc6fae5825a9b1"
       ]
     },
     {
@@ -187,9 +188,10 @@
       ]
     }
   ],
-  "current_wiring_sha256": "c2d996a10f953a962ac878202b9d4450cd7e50ba36eea6ef5aebbdbb5c67f63a",
-  "wiring_delta_sha256": "cd2a497b436b4f371ddff15d0c7e2e03bb1608aef7224a5a45af2407dcab185e",
+  "current_wiring_sha256": "59298bfa25551c35dc6d805da8c0850f5df2270d3cb53f36efc0cc68bc6e3765",
+  "wiring_delta_sha256": "d0b965d929b3d0b2f7848519573d407217c26ba81e1c54f7fcd595d2550d051f",
   "prior_entry_sha256": [
+    "932b7cb6ea66e2ee2a27bdfdff263e8881dc410988a1bbc5497f21f364b29591",
     "f5a626eb52147f7fd9931770fd57dcfb3ede0c3aaf7f8b0f391fddc080a83bc3",
     "7bb8bf2615f7bce7a162b10df70569d9da2f8e41f1d8e088b5e7b24cf07bb269",
     "0be0b8e5e7e29341780150a763a4892213debfbf003a91209444ff64e72d778e",
@@ -199,6 +201,7 @@
     "25d988822253bdfd027f57f3d5e75772be7568b06cd6ad903a3e1493af857018"
   ],
   "prior_closure_sha256": [
+    "eb98b5cf0fa48500d05a2ead3b991ee413971b9b8316aa6363792dbeda9d4b98",
     "63b3628aab7895252a8887cfd09c501d8aac962f222f55f7db30839e47782432",
     "9f09f7c6514183437b52d31273b1ae8b72efc98823c30c036bc6292d0e88e002",
     "b5f9e15e77f2ce00de83e5a5ec196c3320daa3b26dc3d9df928212f016b54952",
@@ -210,11 +213,11 @@
   "wiring_delta_parts": [
     {
       "path": "sup/prep/behavior-wiring.diff",
-      "sha256": "0c180c18b03b64617895a8090f4b35c38076cf24270bd45abd870e05eef518fc"
+      "sha256": "c1d0e78aeeac313b141e0e7ebfe94638fca732fba6293b886d67d3cb02e7f2d0"
     },
     {
       "path": "sup/prep/behavior-wiring-02.diff",
-      "sha256": "a9161ace964778577c0639115528bab3150c582f53b1eff2fed7a1994a4a3f47"
+      "sha256": "39976cfdcbc7ef3836e9d4c501c216522e4d79c2236e696e2d68941e1f3e9a79"
     }
   ]
 }

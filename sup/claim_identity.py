@@ -11,6 +11,8 @@ import json, math, shutil
 from pathlib import Path
 import psutil
 
+MAX_RUNTIME_JSON_BYTES = 1_048_576
+
 def local_dead(saved):
     try:
         pid=saved['pid']
@@ -24,8 +26,12 @@ def dead(state,host,saved):
     if host=='khalidWorks':return local_dead(saved)
     if host!='sknana':return False
     from pr_lifecycle import remote_dead
-    try:return remote_dead(json.loads((Path(state)/'sknana-working.json').read_text()),saved)
-    except (OSError,ValueError):return False
+    from repair_lifecycle.records import read
+    try:
+        raw=read(Path(state)/'sknana-working.json',MAX_RUNTIME_JSON_BYTES,missing=None)
+        if raw is None:return False
+        return remote_dead(json.loads(raw.decode('utf-8')),saved)
+    except (OSError,ValueError,UnicodeError,RecursionError):return False
 
 def absent(pid):
     if type(pid) is not int or pid<=0:return False

@@ -22,7 +22,7 @@ class StoreBounds(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
 
-    def build_landed_source(self):
+    def build_landed_source(self, member_size=None):
         self.commit = 'a' * 40
         self.base = 'b' * 40
         self.contents = {
@@ -31,6 +31,8 @@ class StoreBounds(unittest.TestCase):
             'codex-tasks/localci/a.bin': b'a' * 80,
             'codex-tasks/localci/z.bin': b'z' * 48,
         }
+        if member_size is not None:
+            self.contents['codex-tasks/localci/limit.bin'] = b'l' * member_size
         self.modes = {name: 0o555 if name.endswith('.sh') else 0o444
                       for name in self.contents}
         self.types = {name: 'file' for name in self.contents}
@@ -103,6 +105,26 @@ class StoreBounds(unittest.TestCase):
             store.regular(second, budget)
         self.assertEqual(budget.remaining, 2)
 
+    def test_regular_reads_exactly_cap_plus_one_bytes(self):
+        path = self.root/'member'
+        path.write_bytes(b'bounded input')
+        sizes = []
+        original = os.fdopen
+
+        class RecordingRead:
+            def __init__(self, stream):self.stream = stream
+            def __enter__(self):self.stream.__enter__();return self
+            def __exit__(self, *args):return self.stream.__exit__(*args)
+            def fileno(self):return self.stream.fileno()
+            def read(self, size=-1):
+                sizes.append(size)
+                return self.stream.read(size)
+
+        with patch('worker_execution.store.os.fdopen',
+                   side_effect=lambda *args, **kwargs:RecordingRead(original(*args, **kwargs))):
+            self.assertEqual(store.regular(path)[0], b'bounded input')
+        self.assertEqual(sizes, [store.MAX_FILE_BYTES + 1])
+
     @unittest.skipUnless(Path('/proc/self/maps').exists(), 'requires Linux procfs')
     def test_proc_regular_file_over_cap(self):
         previous = store.MAX_FILE_BYTES
@@ -146,6 +168,32 @@ class StoreBounds(unittest.TestCase):
             self.assertFalse(self.destination.exists())
             self.assert_no_staging()
         finally:
+            store.MAX_FILE_BYTES, store.MAX_TOTAL_BYTES = previous_file, previous_total
+
+    def test_producer_enforces_exact_per_file_limit_and_limit_plus_one(self):
+        previous_file, previous_total = store.MAX_FILE_BYTES, store.MAX_TOTAL_BYTES
+        original_root = self.root
+        try:
+            store.MAX_FILE_BYTES = 65536
+            store.MAX_TOTAL_BYTES = 1024 * 1024
+            for size, succeeds in ((65536, True), (65537, False)):
+                with self.subTest(size=size):
+                    self.root = original_root / str(size)
+                    self.root.mkdir()
+                    self.build_landed_source(member_size=size)
+                    try:
+                        if succeeds:
+                            result = produce_from_landed(self.deployment, self.destination, self.expected)
+                            self.assertEqual(result, verify_raw(self.destination, self.expected))
+                        else:
+                            with self.assertRaisesRegex(ValueError, 'exceeds per-file cap'):
+                                produce_from_landed(self.deployment, self.destination, self.expected)
+                            self.assertFalse(self.destination.exists())
+                        self.assert_no_staging()
+                    finally:
+                        self.make_writable()
+        finally:
+            self.root = original_root
             store.MAX_FILE_BYTES, store.MAX_TOTAL_BYTES = previous_file, previous_total
 
     def test_empty_inventory_uses_zero_aggregate_budget(self):

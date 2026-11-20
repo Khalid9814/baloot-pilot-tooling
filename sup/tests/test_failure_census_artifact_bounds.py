@@ -1,6 +1,8 @@
 """Resource and file-type bounds for persisted failure census evidence."""
 import hashlib
 import importlib.util
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -8,12 +10,17 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "companion/devtools"))
 SPEC = importlib.util.spec_from_file_location("failure_census", ROOT / "sup/failure_census.py")
 fc = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(fc)
+MKA_SPEC = importlib.util.spec_from_file_location("mka", ROOT / "sup/main-known-auto.py")
+mka = importlib.util.module_from_spec(MKA_SPEC)
+MKA_SPEC.loader.exec_module(mka)
+SHA = "a3440cd3ea83447996e19a4bb644ebdf0b58f87b"
 TAP = ("TAP version 13\n# Subtest: all runner lanes use a disposable worktree and leave the checkout byte-identical\n"
        "not ok 1 - all runner lanes use a disposable worktree and leave the checkout byte-identical\n"
        "  ---\n  failureType: testCodeFailure\n  error: expected clean checkout\n  type: test\n  ...\n"
@@ -145,6 +152,19 @@ class ArtifactBounds(unittest.TestCase):
             log = f"COMMAND_CENSUS: {child} {hashlib.sha256(seal_raw).hexdigest()}\nGATE EXIT CODE: 1\n"
             self.assertIsNone(fc.child_rows(log))
 
+    def test_child_seal_cap_plus_one_refuses(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp); output = write(d / "out.tap", TAP); child = d / "child.jsonl"
+            raw = json.dumps(row(output), separators=(",", ":")).encode() + b"\n"
+            write(child, raw)
+            seal = {"complete": True, "census_sha256": hashlib.sha256(raw).hexdigest(),
+                    "inventory": [{}], "results": [{}], "exit_code": 1}
+            base = json.dumps(seal).encode()
+            seal_raw = base + b" " * (CAPS["seal"] + 1 - len(base))
+            write(str(child) + ".seal.json", seal_raw)
+            log = f"COMMAND_CENSUS: {child} {hashlib.sha256(seal_raw).hexdigest()}\nGATE EXIT CODE: 1\n"
+            self.assertIsNone(fc.child_rows(log))
+
     def test_row_count_cap_refuses_before_cli_exemption(self):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d); output = write(d / "out.tap", TAP); log = write(d / "gate.log", b"log")
@@ -182,6 +202,101 @@ class ArtifactBounds(unittest.TestCase):
             self.assertIsNone(fc.terminal_rows(log))
             census_path.unlink()
             self.assertIsNone(fc.terminal_rows(log))
+
+    def test_stale_seal_digest_refuses_before_opening_any_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp); output = write(d / "out.tap", TAP); log, _ = sealed(d / "gate.log", output)
+            seal_path = Path(str(log) + ".commands.seal.json")
+            seal = json.loads(seal_path.read_bytes())
+            seal["census_sha256"] = "0" * 64
+            seal_path.write_text(json.dumps(seal))
+            real_open = os.open
+            output_opens = []
+
+            def count_output(path, *args, **kwargs):
+                if os.fspath(path) == str(output):
+                    output_opens.append(path)
+                return real_open(path, *args, **kwargs)
+
+            with patch.object(fc.os, "open", side_effect=count_output):
+                self.assertIsNone(fc.terminal_rows(log))
+            self.assertEqual(output_opens, [])
+
+            seal["census_sha256"] = hashlib.sha256(
+                Path(str(log) + ".commands.jsonl").read_bytes()).hexdigest()
+            seal["log_sha256"] = "f" * 64
+            seal_path.write_text(json.dumps(seal))
+            with patch.object(fc.os, "open", side_effect=count_output):
+                self.assertIsNone(fc.terminal_rows(log))
+            self.assertEqual(output_opens, [])
+
+            child = d / "child.jsonl"
+            child_raw = json.dumps(row(output), separators=(",", ":")).encode() + b"\n"
+            write(child, child_raw)
+            child_seal = {"complete": True, "census_sha256": "0" * 64,
+                          "inventory": [{}], "results": [{"index": 0}], "exit_code": 1}
+            child_seal_raw = json.dumps(child_seal).encode()
+            write(str(child) + ".seal.json", child_seal_raw)
+            child_log = (f"COMMAND_CENSUS: {child} {hashlib.sha256(child_seal_raw).hexdigest()}\n"
+                         "GATE EXIT CODE: 1\n")
+            with patch.object(fc.os, "open", side_effect=count_output):
+                self.assertIsNone(fc.child_rows(child_log))
+            self.assertEqual(output_opens, [])
+
+    def test_child_non_object_result_refuses_cleanly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp); output = write(d / "out.tap", TAP); child = d / "child.jsonl"
+            raw = (json.dumps(row(output), separators=(",", ":")).encode() + b"\n")
+            write(child, raw)
+            seal = {"complete": True, "census_sha256": hashlib.sha256(raw).hexdigest(),
+                    "inventory": [{}], "results": [5], "exit_code": 1}
+            seal_raw = json.dumps(seal).encode(); write(str(child) + ".seal.json", seal_raw)
+            log = f"COMMAND_CENSUS: {child} {hashlib.sha256(seal_raw).hexdigest()}\nGATE EXIT CODE: 1\n"
+            self.assertIsNone(fc.child_rows(log))
+
+    def test_missing_devtools_root_skips_tap_census_without_oserror(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp); log = d / "gate.log"; output = d / "tap.out"; registry = d / "auto.txt"
+            output.write_text(TAP)
+            log.write_text("runner log\n")
+            census = Path(str(log) + ".commands.jsonl")
+            census_raw = (json.dumps(dict(command="node --test", exit_code=1,
+                output_path=str(output), output_sha256=hashlib.sha256(output.read_bytes()).hexdigest())) + "\n").encode()
+            census.write_bytes(census_raw)
+            Path(str(log) + ".commands.seal.json").write_text(json.dumps(dict(
+                log_sha256=hashlib.sha256(log.read_bytes()).hexdigest(),
+                census_sha256=hashlib.sha256(census_raw).hexdigest())))
+            missing = d / "missing-tools"
+            with patch.dict(os.environ, {"CODEX_TASKS_DEVTOOLS": str(missing)}):
+                real_import = __import__
+                def without_gate_failures(name, *args, **kwargs):
+                    if name == "gate_failures":
+                        raise ImportError("forced fallback")
+                    return real_import(name, *args, **kwargs)
+                with patch("builtins.__import__", side_effect=without_gate_failures):
+                    self.assertEqual(mka.main([SHA, str(registry), str(log)]), 0)
+            self.assertNotIn("ASSERTION_SHA256:", registry.read_text())
+
+    def test_unavailable_census_keeps_other_registry_rows_and_exits_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp); unavailable = d / "unavailable.log"; valid = d / "valid.log"
+            unavailable.write_text("runner output\n")
+            Path(str(unavailable) + ".commands.jsonl").write_text("{broken\n")
+            output = d / "valid.tap"; output.write_text(TAP)
+            valid.write_text("runner output\n")
+            census = Path(str(valid) + ".commands.jsonl")
+            census_raw = (json.dumps(dict(command="node --test", exit_code=1,
+                output_path=str(output), output_sha256=hashlib.sha256(output.read_bytes()).hexdigest())) + "\n").encode()
+            census.write_bytes(census_raw)
+            Path(str(valid) + ".commands.seal.json").write_text(json.dumps(dict(
+                log_sha256=hashlib.sha256(valid.read_bytes()).hexdigest(),
+                census_sha256=hashlib.sha256(census_raw).hexdigest())))
+            registry = d / "auto.txt"; errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                code = mka.main([SHA, str(registry), str(unavailable), str(valid)])
+            self.assertEqual(code, 1)
+            self.assertIn("invalid or unavailable failure census", errors.getvalue())
+            self.assertIn("ASSERTION_SHA256:", registry.read_text())
 
     def test_valid_json_non_object_census_or_seal_refuses(self):
         with tempfile.TemporaryDirectory() as tmp:

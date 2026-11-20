@@ -78,7 +78,7 @@ def census(rows):
                     root=__import__('pathlib').Path(os.environ.get('CODEX_TASKS_DEVTOOLS',str(__import__('pathlib').Path(os.environ.get('PILOT_TEST_TOOLS_ROOT','/home/khalid/work/codex-tasks'))/'devtools')))
                     spec=importlib.util.spec_from_file_location('c2_terminal_tap',root/'gate_failures.py');module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);tap_failures=module.tap_failures
                 assertions=tap_failures(text[text.index('TAP version 13'):].strip())
-            except (ImportError,ValueError):return None
+            except (ImportError,ValueError,OSError):return None
             if not assertions:return None
             failed.extend(assertions.elements());continue
         return None
@@ -98,11 +98,16 @@ def child_rows(text):
         seal_raw=_read_regular(path+'.seal.json', MAX_SEAL_BYTES)
         raw=_read_regular(path, MAX_CENSUS_BYTES)
         if hashlib.sha256(seal_raw).hexdigest()!=digest:return None
-        meta=_json(seal_raw);rows=_rows(raw,path)
+        meta=_json(seal_raw)
         if not isinstance(meta,dict):return None
+        if meta.get('census_sha256')!=hashlib.sha256(raw).hexdigest():return None
+        inventory,results=meta.get('inventory'),meta.get('results')
+        if (not isinstance(inventory,list) or not isinstance(results,list) or
+            any(not isinstance(result,dict) for result in results)):return None
+        rows=_rows(raw,path)
         terminal=re.findall(r'^GATE EXIT CODE: ([01])$',text,re.M)
-        if (not rows or meta.get('complete') is not True or meta.get('census_sha256')!=hashlib.sha256(raw).hexdigest() or
-            len(meta.get('inventory',[]))!=len(rows) or len(meta.get('results',[]))!=len(rows) or not terminal or int(terminal[-1])!=meta.get('exit_code')):return None
+        if (not rows or meta.get('complete') is not True or
+            len(inventory)!=len(rows) or len(results)!=len(rows) or not terminal or int(terminal[-1])!=meta.get('exit_code')):return None
         for index,(row,result) in enumerate(zip(rows,meta['results'])):
             if result.get('index')!=index or result.get('command')!=row['command'] or result.get('exit_code')!=row['exit_code'] or result.get('output_sha256')!=row['output_sha256']:return None
         return rows
@@ -125,9 +130,10 @@ def terminal_rows(log):
     try:
         log_raw=_read_regular(log, MAX_LOG_BYTES)
         seal_raw=_read_regular(str(log)+'.commands.seal.json', MAX_SEAL_BYTES)
-        seal=_json(seal_raw);rows=_rows(census_raw,path)
+        seal=_json(seal_raw)
         if not isinstance(seal,dict):return None
         if seal.get('log_sha256')!=hashlib.sha256(log_raw).hexdigest() or seal.get('census_sha256')!=hashlib.sha256(census_raw).hexdigest():return None
+        rows=_rows(census_raw,path)
         result=[]
         for row in rows:
             if re.search(r'^COMMAND_CENSUS:',row['output'],re.M):

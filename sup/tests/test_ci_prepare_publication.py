@@ -31,6 +31,18 @@ class PreparePublication(unittest.TestCase):
         self.base = Path(self.temp.name)
         self.home = self.base/'home'
         self.home.mkdir()
+        self.tree = self.base/'tree'
+        shutil.copytree(ROOT, self.tree, ignore=shutil.ignore_patterns('.git', '__pycache__'))
+        git_env = dict(os.environ, GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
+        for key in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR'):
+            git_env.pop(key, None)
+        subprocess.run(['git', 'init', '-q', str(self.tree)], check=True, env=git_env)
+        identity = ['git', '-C', str(self.tree), '-c', 'user.name=Pilot Test',
+                    '-c', 'user.email=pilot-test@example.invalid']
+        subprocess.run(identity + ['add', '-f', '-A'], check=True, env=git_env)
+        subprocess.run(identity + ['commit', '-q', '-m', 'private provisioning fixture'],
+                       check=True, env=dict(git_env, GIT_AUTHOR_DATE='2000-01-01T00:00:00Z',
+                                            GIT_COMMITTER_DATE='2000-01-01T00:00:00Z'))
 
     def invoke(self, name, inject=False):
         root = self.base/name
@@ -40,11 +52,19 @@ class PreparePublication(unittest.TestCase):
         if inject:
             command = ['strace', '-f', '-e', 'inject=rename:error=EIO:when=2',
                        '-yy', '-e', 'trace=rename,fsync', '-o', str(trace)]
-        command += ['python3.12', '-B', str(ROOT/'sup/ci/prepare.py'), '--tree', str(ROOT),
+        command += ['python3.12', '-B', str(ROOT/'sup/ci/prepare.py'), '--tree', str(self.tree),
                     '--root', str(root), '--codex', str(self.codex), '--local']
+        command = ['bwrap', '--unshare-user', '--unshare-pid', '--ro-bind', '/', '/',
+                   '--bind', '/tmp', '/tmp', '--dev', '/dev', '--proc', '/proc',
+                   '--bind', str(self.base), str(self.base), '--tmpfs', '/run', '--', *command]
         env = dict(os.environ, HOME=str(self.home), PYTHONDONTWRITEBYTECODE='1')
-        for key in ('GIT_DIR', 'GIT_WORK_TREE', 'PILOT_NODE_INSTALL'):
-            env.pop(key, None)
+        inherited_test_context = {'GIT_DIR', 'GIT_WORK_TREE', 'PILOT_NODE_INSTALL',
+            'PILOT_TREE', 'PILOT_CODEX_INSTALL', 'PILOT_READONLY_ROOT',
+            'CODEX_TASKS_DEVTOOLS', 'BALOOT_STATE', 'BALOOT_HOST', 'TMPDIR',
+            'CODEX_HOME', 'CLAUDE_CONFIG_DIR'}
+        for key in tuple(env):
+            if key.startswith('PILOT_TEST_') or key in inherited_test_context:
+                env.pop(key)
         result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=240)
         return root, trace, result
 

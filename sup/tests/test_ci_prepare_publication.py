@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -14,7 +15,7 @@ CODEX_VERSION = '0.162.1'
 
 class PreparePublication(unittest.TestCase):
     def setUp(self):
-        required = ('bwrap', 'strace', 'python3.12')
+        required = ('bwrap', 'strace')
         missing = [name for name in required if shutil.which(name) is None]
         if missing:
             self.fail('qualification prerequisites missing: ' + ', '.join(missing))
@@ -52,7 +53,7 @@ class PreparePublication(unittest.TestCase):
         if inject:
             command = ['strace', '-f', '-e', 'inject=rename:error=EIO:when=2',
                        '-yy', '-e', 'trace=rename,fsync', '-o', str(trace)]
-        command += ['python3.12', '-B', str(ROOT/'sup/ci/prepare.py'), '--tree', str(self.tree),
+        command += [sys.executable, '-B', str(ROOT/'sup/ci/prepare.py'), '--tree', str(self.tree),
                     '--root', str(root), '--codex', str(self.codex), '--local']
         command = ['bwrap', '--unshare-user', '--unshare-pid', '--ro-bind', '/', '/',
                    '--bind', '/tmp', '/tmp', '--dev', '/dev', '--proc', '/proc',

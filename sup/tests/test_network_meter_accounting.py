@@ -330,7 +330,7 @@ class NetworkMeterTests(unittest.TestCase):
         self.assertEqual((row['network_status'], row['bytes_sent'], row['bytes_received']),
                          ('measured', len(tunnel), 6))
     def test_real_unix_proxy_loopback_and_meter_cli_end_to_end(self):
-        sock_path = self.root / 'proxy.sock'
+        sock_tmp = tempfile.TemporaryDirectory(); self.addCleanup(sock_tmp.cleanup); sock_path = Path(sock_tmp.name) / 'proxy.sock'
         try:
             listener = socket.socket()
         except OSError as error:

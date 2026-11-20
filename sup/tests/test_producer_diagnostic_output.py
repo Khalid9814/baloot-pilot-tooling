@@ -25,7 +25,8 @@ class DiagnosticOutput(unittest.TestCase):
             self.assertIn(str(path),result.stderr)
             failures=json.loads((state/'agreement-producer-alert.json').read_text())['failures']
             self.assertEqual(failures['S1']['status'],'failed')
-            self.assertIn(key,failures['S1']['diagnostic_reason'])
+            detail=(state/failures['S1']['diagnostic_ref']['path']).read_text()
+            self.assertIn(key,json.loads(detail)['reason'])
 
     def test_direct_cli_failure_retains_full_detail_with_bounded_stderr(self):
         self.failed_chooser(['--slice-id','S1'],'S1')

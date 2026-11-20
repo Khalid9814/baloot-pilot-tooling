@@ -1,0 +1,390 @@
+"""Bounded planning artifact validation for the tooling pilot."""
+import json
+import re
+import sys
+from pathlib import Path
+
+MAX_PLAN_BYTES = 65536
+MAX_ITEMS = 50
+MAX_FIELD = 240
+MAX_RENDERED = 4000
+MAX_NEEDS_FIX_BYTES = 65536
+MAX_NEEDS_FIX_TEXT_BYTES = 4000
+
+
+def allowed_paths(text):
+    lines = text.splitlines()
+    strict = [i for i, line in enumerate(lines) if line == '## Allowed files']
+    if not strict:
+        raise ValueError('allowed-files section missing')
+    if len(strict) != 1:
+        raise ValueError('allowed-files section not parseable')
+
+    def label(line):
+        core = re.sub(r'[\s_-]+', ' ', line.strip().strip('>#*_: \t')).lower()
+        return re.fullmatch(r'allowed files?', core) is not None
+
+    if any(label(line) for i, line in enumerate(lines) if i != strict[0]):
+        raise ValueError('allowed-files section not parseable')
+    allowed = []
+    for line in lines[strict[0] + 1:]:
+        if not line.strip():
+            continue
+        if not re.match(r'\s*[-*]\s', line):
+            break
+        match = re.fullmatch(r'\s*[-*]\s+`([^`\n]+)`(\s+\([^()\n]*\))?\s*', line)
+        if not match:
+            raise ValueError('allowed-files section not parseable')
+        allowed.append(match.group(1))
+    if not allowed:
+        raise ValueError('allowed-files section not parseable')
+    return allowed
+
+
+def select_needs_fix_candidate(rows, records_dir, label):
+    """Return one validated needs-fix PR and SHA, oldest record first."""
+    if not isinstance(rows, list) or len(rows) >= 1000:
+        raise ValueError('needs-fix candidate list invalid')
+    candidates = []
+    records = Path(records_dir)
+    for row in rows:
+        if not isinstance(row, dict) or type(row.get('number')) is not int or row['number'] <= 0:
+            raise ValueError('needs-fix candidate list invalid')
+        labels = row.get('labels')
+        if not isinstance(labels, list) or any(not isinstance(item, dict) for item in labels):
+            raise ValueError('needs-fix candidate list invalid')
+        if label not in [item.get('name') for item in labels]:
+            continue
+        sha = row.get('headRefOid')
+        if not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{40}', sha):
+            candidates.append((0, row['number'], ''))
+            continue
+        record = records / f'{row["number"]}-{sha}.json'
+        if record.is_symlink() or not record.is_file():
+            candidates.append((0, row['number'], ''))
+            continue
+        try:
+            waiting_since = record.stat().st_mtime_ns
+        except OSError as exc:
+            raise ValueError('needs-fix candidate record unreadable') from exc
+        candidates.append((waiting_since, row['number'], sha))
+    if not candidates:
+        return None
+    _, number, sha = min(candidates, key=lambda item: (item[0], item[1]))
+    return number, sha
+
+
+def neutralize(value):
+    return _neutralize(value, MAX_FIELD)
+
+
+def _neutralize(value, limit):
+    text = ' '.join(str(value).split())
+    text = text.replace('`', "'")[:limit]
+    closing = re.compile(r'(?i)\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b\W*((([\w.-]+/[\w.-]+)?\s*(#|gh-)\d)|(https?://)?(www\.)?github\.com/|@)')
+    text = closing.sub(lambda m: m.group(0).replace(' ', '\u200b', 1), text)
+    text = re.sub(r'#(?=\d)', '#\u200b', text)
+    text = re.sub(r'(?i)\b(gh)-(?=\d)', lambda m: m.group(1) + '\u200b-', text)
+    text = re.sub(r'(?i)(github)\.com', lambda m: m.group(1) + '\u200b.com', text)
+    text = re.sub(r'(?<![\w])@(?=[\w])', '@\u200b', text)
+    return text
+
+
+def _neutralize_rendered(value):
+    text = _neutralize(value, len(value))
+    return re.sub(r'(?m)(^|\s)(#{1,6})(?=\s)', lambda m: m.group(1) + m.group(2) + '\u200b', text)
+
+
+def parse_needs_fix_record(raw, expected):
+    """Validate bounded needs-fix evidence against its immutable identity."""
+    if not isinstance(raw, bytes) or not raw or len(raw) > MAX_NEEDS_FIX_BYTES:
+        raise ValueError('needs-fix record missing or exceeds size limit')
+
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError('duplicate needs-fix record key')
+            result[key] = value
+        return result
+
+    try:
+        record = json.loads(raw.decode('utf-8'), object_pairs_hook=unique_object)
+    except (UnicodeError, json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError('malformed needs-fix record') from exc
+    if not isinstance(record, dict):
+        raise ValueError('needs-fix record must be an object')
+    if type(record.get('schema')) is not int or record['schema'] != 1:
+        raise ValueError('unknown needs-fix schema')
+    if not isinstance(expected, dict):
+        raise ValueError('expected identity must be an object')
+    identity_keys = ('pr', 'sha', 'issue', 'repository')
+    optional_keys = {'snapshot_sha256'}
+    if not {'schema', 'summary', 'findings', *identity_keys}.issubset(record) or set(record) - {'schema', 'summary', 'findings', *identity_keys} - optional_keys:
+        raise ValueError('unknown needs-fix record key')
+    if set(expected) != set(identity_keys):
+        raise ValueError('invalid expected identity')
+
+    def valid_identity(identity):
+        pr = identity.get('pr')
+        issue = identity.get('issue')
+        repository = identity.get('repository')
+        sha = identity.get('sha')
+        valid_repository = (isinstance(repository, str)
+                            and re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?', repository)
+                            and all(part not in ('.', '..') for part in repository.split('/')))
+        return (type(pr) is int and pr > 0 and type(issue) is int and issue > 0
+                and valid_repository
+                and isinstance(sha, str) and re.fullmatch(r'[0-9a-f]{40}', sha))
+
+    actual = {key: record.get(key) for key in identity_keys}
+    if not valid_identity(expected):
+        raise ValueError('invalid expected identity')
+    if not valid_identity(actual):
+        raise ValueError('invalid needs-fix identity')
+    for key in identity_keys:
+        if actual[key] != expected[key]:
+            raise ValueError('needs-fix identity mismatch: ' + key)
+    summary = record.get('summary')
+    findings = record.get('findings')
+    if (not isinstance(summary, str) or len(summary.encode('utf-8')) > MAX_NEEDS_FIX_TEXT_BYTES
+            or not isinstance(findings, list) or len(findings) > MAX_ITEMS
+            or any(not isinstance(item, str) or len(item.encode('utf-8')) > MAX_NEEDS_FIX_TEXT_BYTES
+                   for item in findings)):
+        raise ValueError('invalid needs-fix evidence')
+    result = {'schema': 1, **actual, 'summary': summary, 'findings': findings}
+    digest = record.get('snapshot_sha256')
+    if digest is not None:
+        if not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{64}', digest):
+            raise ValueError('invalid needs-fix snapshot digest')
+        result['snapshot_sha256'] = digest
+    result['rendered'] = render_needs_fix_evidence(summary, findings)
+    return result
+
+
+def validate_needs_fix_pr(metadata, expected):
+    """Validate GitHub PR identity and lifecycle fields for needs-fix intake."""
+    if not isinstance(metadata, dict) or not isinstance(expected, dict):
+        raise ValueError('invalid pull request metadata')
+    issue = metadata.get('issue')
+    owner = metadata.get('head_owner')
+    repo = metadata.get('head_repository')
+    branch = metadata.get('branch')
+    sha = metadata.get('sha')
+    if (metadata.get('state') != 'OPEN' or type(metadata.get('pr')) is not int
+            or metadata['pr'] != expected.get('pr') or type(issue) is not int
+            or issue != expected.get('issue') or metadata.get('base') != 'main'
+            or metadata.get('repository') != expected.get('repository')
+            or repo != expected.get('repository') or not isinstance(owner, str)
+            or owner.casefold() != expected.get('repository', '/').split('/')[0].casefold()
+            or not isinstance(branch, str)
+            or not re.fullmatch(r'pilot/issue-' + str(issue) + r'-[0-9]{8}T[0-9]{6}Z', branch)
+            or not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{40}', sha)
+            or sha != expected.get('sha')):
+        raise ValueError('needs-fix pull request identity or state mismatch')
+    return metadata
+
+
+def validate_snapshot_digest(record, snapshot_bytes):
+    """Bind a needs-fix record to the immutable issue snapshot bytes."""
+    import hashlib
+    if not isinstance(record, dict) or not isinstance(snapshot_bytes, bytes):
+        raise ValueError('invalid needs-fix snapshot')
+    digest = record.get('snapshot_sha256')
+    if not isinstance(digest, str) or hashlib.sha256(snapshot_bytes).hexdigest() != digest:
+        raise ValueError('needs-fix snapshot digest mismatch')
+    return digest
+
+
+def append_intake_event(path, pr, issue, sha, record_bytes, timestamp=None):
+    """Append one durable intake event per PR/head/record identity."""
+    import datetime
+    import hashlib
+    import json
+    from pathlib import Path
+    target = Path(path)
+    identity = hashlib.sha256(record_bytes).hexdigest()
+    if target.exists():
+        for line in target.read_text(encoding='utf-8').splitlines():
+            try:
+                event = json.loads(line)
+            except (json.JSONDecodeError, RecursionError) as exc:
+                raise ValueError('malformed fixrounds event log') from exc
+            if (isinstance(event, dict) and event.get('kind') == 'intake'
+                    and event.get('pr') == pr and event.get('head') == sha
+                    and event.get('record_sha256') == identity):
+                return False
+    row = {'kind': 'intake', 'timestamp': timestamp or datetime.datetime.now(
+        datetime.timezone.utc).isoformat(), 'pr': pr, 'issue': issue,
+        'head': sha, 'record_sha256': identity}
+    with target.open('a', encoding='utf-8') as out:
+        out.write(json.dumps(row, separators=(',', ':')) + '\n')
+        out.flush()
+        import os
+        os.fsync(out.fileno())
+    return True
+
+
+def parse_fix_count(raw):
+    """Parse a durable one-round counter; absence is supplied as empty bytes."""
+    if not isinstance(raw, bytes) or raw not in (b'', b'0', b'0\n', b'1', b'1\n'):
+        raise ValueError('invalid fixcount')
+    return int(raw.strip() or b'0')
+
+
+def parse_fix_rounds(raw):
+    """Validate durable round events and return the number of consumed rounds."""
+    if not isinstance(raw, bytes):
+        raise ValueError('malformed fixrounds event log')
+    attempts = 0
+    if not raw:
+        return attempts
+    try:
+        lines = raw.decode('utf-8').splitlines()
+        for line in lines:
+            event = json.loads(line)
+            if not isinstance(event, dict) or event.get('kind') not in ('intake', 'attempt', 'completed'):
+                raise ValueError('invalid fixrounds event')
+            if type(event.get('pr')) is not int or event['pr'] <= 0:
+                raise ValueError('invalid fixrounds PR')
+            if event['kind'] == 'intake':
+                if (set(event) != {'kind', 'timestamp', 'pr', 'issue', 'head', 'record_sha256'}
+                        or type(event.get('issue')) is not int or event['issue'] <= 0
+                        or not isinstance(event.get('head'), str)
+                        or not re.fullmatch(r'[0-9a-f]{40}', event['head'])
+                        or not isinstance(event.get('record_sha256'), str)
+                        or not re.fullmatch(r'[0-9a-f]{64}', event['record_sha256'])
+                        or not isinstance(event.get('timestamp'), str)):
+                    raise ValueError('invalid fixrounds intake event')
+            elif event['kind'] == 'attempt':
+                if set(event) != {'kind', 'timestamp', 'pr', 'issue', 'head', 'count'}:
+                    raise ValueError('invalid fixrounds attempt event')
+                if (type(event.get('issue')) is not int or event['issue'] <= 0
+                        or type(event.get('count')) is not int or event['count'] != 1
+                        or not isinstance(event.get('head'), str)
+                        or not re.fullmatch(r'[0-9a-f]{40}', event['head'])
+                        or not isinstance(event.get('timestamp'), str)):
+                    raise ValueError('invalid fixrounds repair event')
+                attempts += 1
+            else:
+                if set(event) != {'kind', 'timestamp', 'pr', 'issue', 'head', 'commit', 'count'}:
+                    raise ValueError('invalid fixrounds completed event')
+                if (type(event.get('issue')) is not int or event['issue'] <= 0
+                        or type(event.get('count')) is not int or event['count'] != 1
+                        or not isinstance(event.get('head'), str)
+                        or not re.fullmatch(r'[0-9a-f]{40}', event['head'])
+                        or not isinstance(event.get('commit'), str)
+                        or not re.fullmatch(r'[0-9a-f]{40}', event['commit'])
+                        or not isinstance(event.get('timestamp'), str)):
+                    raise ValueError('invalid fixrounds completed event')
+                attempts = max(attempts, 1)
+    except (UnicodeError, json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError('malformed fixrounds event log') from exc
+    return attempts
+
+
+def repair_event(kind, pr, issue, head, commit=None, timestamp=None):
+    """Construct a deterministic, bounded repair event without performing I/O."""
+    import datetime
+    if kind not in ('attempt', 'completed') or type(pr) is not int or pr <= 0:
+        raise ValueError('invalid repair event identity')
+    if type(issue) is not int or issue <= 0 or not isinstance(head, str) or not re.fullmatch(r'[0-9a-f]{40}', head):
+        raise ValueError('invalid repair event identity')
+    row = {'kind': kind, 'timestamp': timestamp or datetime.datetime.now(
+        datetime.timezone.utc).isoformat(), 'pr': pr, 'issue': issue, 'head': head, 'count': 1}
+    if kind == 'completed':
+        if not isinstance(commit, str) or not re.fullmatch(r'[0-9a-f]{40}', commit):
+            raise ValueError('invalid completed commit')
+        row['commit'] = commit
+    return row
+
+
+def render_needs_fix_evidence(summary, findings):
+    """Render untrusted evidence as neutralized quoted text for prompts/comments."""
+    lines = ['## Needs-fix evidence', 'Summary:', '```text', _neutralize_rendered(summary), '```']
+    for finding in findings:
+        lines.extend(['Finding:', '```text', _neutralize_rendered(finding), '```'])
+    return '\n'.join(lines)
+
+
+def validate_needs_fix_scope(paths, issue_body):
+    """Refuse changed paths outside the original issue's allowed-files list."""
+    allowed = allowed_paths(issue_body)
+    if not isinstance(paths, list) or not paths:
+        raise ValueError('changed paths must be a nonempty list')
+    for path in paths:
+        if not isinstance(path, str) or path not in allowed:
+            raise ValueError('changed path outside allowed files: ' + neutralize(path))
+    return paths
+
+
+def normalize(value, allowed):
+    if not isinstance(value, dict):
+        raise ValueError('plan must be a JSON object')
+    files = value.get('files')
+    tests = value.get('tests')
+    if not isinstance(files, list) or not files or len(files) > MAX_ITEMS:
+        raise ValueError('files must be a nonempty list of at most 50 paths')
+    if not isinstance(tests, list) or not tests or len(tests) > MAX_ITEMS:
+        raise ValueError('tests must be a nonempty list of at most 50 items')
+    clean_files = []
+    for path in files:
+        if not isinstance(path, str) or not path or path.startswith('/') or '\\' in path or re.match(r'^[A-Za-z]:', path):
+            raise ValueError('unsafe plan path')
+        parts = path.split('/')
+        if any(part in ('', '.', '..') for part in parts):
+            raise ValueError('unsafe plan path')
+        if path not in allowed:
+            raise ValueError('plan path outside allowed files: ' + neutralize(path))
+        if path in clean_files:
+            raise ValueError('duplicate plan path')
+        clean_files.append(path)
+    for key in ('approach', 'reuse'):
+        if not isinstance(value.get(key), str) or not value[key].strip():
+            raise ValueError(key + ' must be a nonempty string')
+    if any(not isinstance(item, str) or not item.strip() for item in tests):
+        raise ValueError('tests must contain nonempty strings')
+    result = {'files': clean_files, 'approach': neutralize(value['approach']),
+              'reuse': neutralize(value['reuse']), 'tests': [neutralize(x) for x in tests]}
+    rendered = render(result)
+    if len(rendered) > MAX_RENDERED:
+        raise ValueError('normalized plan exceeds 4000 characters')
+    return result
+
+
+def render(plan):
+    return ('Files: ' + ', '.join(plan['files']) + '\nApproach: ' + plan['approach'] +
+            '\nReuse: ' + plan['reuse'] + '\nTests: ' + '; '.join(plan['tests']))
+
+
+def read_plan(path):
+    plan_path = Path(path)
+    if plan_path.stat().st_size > MAX_PLAN_BYTES:
+        raise ValueError('plan output exceeds 65536 bytes')
+    with plan_path.open('rb') as source:
+        raw = source.read(MAX_PLAN_BYTES + 1)
+    if len(raw) > MAX_PLAN_BYTES:
+        raise ValueError('plan output exceeds 65536 bytes')
+    text = raw.decode('utf-8')
+    text = text.strip()
+    if text.startswith('```json') and text.endswith('```'):
+        text = text[len('```json'): -3].strip()
+    try:
+        return json.loads(text)
+    except (json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError('malformed plan JSON') from exc
+
+
+def main(argv):
+    try:
+        issue, raw, output = map(Path, argv[1:4])
+        plan = normalize(read_plan(raw), allowed_paths(issue.read_text(encoding='utf-8')))
+        output.write_text(json.dumps(plan, ensure_ascii=False), encoding='utf-8')
+    except (OSError, UnicodeError, ValueError, RecursionError) as exc:
+        print(neutralize(str(exc))[:500], file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main(sys.argv))

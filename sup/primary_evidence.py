@@ -11,7 +11,7 @@ import fcntl,json,os,re,subprocess,sys
 from datetime import datetime, timezone
 from pathlib import Path
 from plan_records import sha
-from pr_lifecycle import load,save
+from pr_lifecycle import load,save,InstallRecoveryRefused
 
 def tooling_generation():
     """Reuse the worker's content/commit identity, including installed devtools."""
@@ -65,8 +65,8 @@ def verify(path,pr,head):
 
 def collection(path,pr,head,op,reason=''):
     state=Path(path).parent
-    with (state/'.claimlock.mutex').open('a') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX)
+    from pr_lifecycle import claim_mutex
+    with claim_mutex(state):
         return collection_locked(path,pr,head,op,reason)
 
 def collection_locked(path,pr,head,op,reason=''):
@@ -149,9 +149,14 @@ def reconcile(state,now):
     state=Path(state);alerts={};generation=None
     paths=[p for p in sorted(state.glob('ESCALATE-*')) if re.fullmatch(r'ESCALATE-[1-9][0-9]*',p.name)]
     if not paths:return alerts
-    with (state/'.claimlock.mutex').open('a') as lock:
-        try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        except BlockingIOError:return alerts
+    from pr_lifecycle import claim_mutex,InstallRecoveryRefused
+    try:
+        lock_context=claim_mutex(state,blocking=False)
+        lock_context.__enter__()
+    except BlockingIOError:return alerts
+    except InstallRecoveryRefused as error:
+        return {'state-install-recovery-refused':('CRIT','state install recovery refused: '+str(error))}
+    try:
         for alert in paths:
             try:
                 pr=int(alert.name.removeprefix('ESCALATE-'))
@@ -199,6 +204,8 @@ def reconcile(state,now):
             except (OSError,ValueError,KeyError,TypeError,AttributeError,subprocess.SubprocessError) as error:
                 alerts['primary-evidence-escalation-proof']=('WARN',
                     f'primary evidence escalation kept open: {alert.name}: {type(error).__name__}: {error}')
+    finally:
+        lock_context.__exit__(None,None,None)
     return alerts
 
 if __name__=='__main__':
@@ -207,4 +214,5 @@ if __name__=='__main__':
         if op in ('begin','fail','done','published'):
             if not collection(path,int(pr),head,op,run[0] if run else ''):sys.exit(2)
         else:seal(path,int(pr),head,run[0]) if op=='seal' else verify(path,int(pr),head)
+    except InstallRecoveryRefused as exc:print(str(exc),file=sys.stderr);sys.exit(1)
     except (OSError,ValueError,KeyError,IndexError) as exc:print(str(exc),file=sys.stderr);sys.exit(1)

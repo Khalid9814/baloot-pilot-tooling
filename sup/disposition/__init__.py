@@ -1,0 +1,1 @@
+"""Typed incident disposition records."""

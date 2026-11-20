@@ -7,7 +7,7 @@ if __name__ == '__main__':
         _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
-import argparse,json,os,re,subprocess,sys,time
+import argparse,errno,json,os,re,stat,subprocess,sys,time
 from pathlib import Path
 from task_terminal import problem
 SUP=Path(__file__).resolve().parent
@@ -92,8 +92,39 @@ def observe(packet,state,family='',source_name=None):
         tool=Path(os.environ.get('CODEX_TASKS_DEVTOOLS','/home/khalid/work/codex-tasks/devtools'))/'overlapcheck.py'
         result=subprocess.run([sys.executable,str(tool),'--self-task',sid,*paths],cwd=os.environ.get('PILOT_REPO','/home/khalid/work/baloot-platform'),capture_output=True,text=True,timeout=120)
         overlap=result.returncode==0 and len(re.findall('^RESULT:',result.stdout,re.M))==1 and bool(re.search(r'^RESULT: CLEAR(?: |$)',result.stdout,re.M))
-    claims=[p.read_text() for p in (state/'claims').glob('*') if p.is_file() and p.name!='slot'+os.environ.get('SLOT','')]
-    dedicated=[p.read_text().strip() for p in state.glob('dedicated-slot-*') if p.is_file()]
+    def read_entries(directory_fd,names):
+        values=[]
+        for name in names:
+            try:fd=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=directory_fd)
+            except OSError as error:
+                if error.errno in (errno.ENOENT,errno.ELOOP):continue
+                raise ValueError('claim census unavailable: '+str(error)) from error
+            try:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):continue
+                with os.fdopen(fd,'r',encoding='utf-8') as source:
+                    fd=-1;values.append(source.read())
+            except OSError as error:
+                raise ValueError('claim census unavailable: '+str(error)) from error
+            finally:
+                if fd>=0:os.close(fd)
+        return values
+    state_fd=os.open(state,os.O_RDONLY|os.O_DIRECTORY)
+    try:
+        try:claims_fd=os.open('claims',os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=state_fd)
+        except OSError as error:
+            if error.errno==errno.ENOENT:claims=[]
+            else:raise ValueError('claim census unavailable: '+str(error)) from error
+        else:
+            try:
+                names=[entry.name for entry in os.scandir(claims_fd)
+                       if entry.name!='slot'+os.environ.get('SLOT','')]
+                claims=read_entries(claims_fd,names)
+            except OSError as error:raise ValueError('claim census unavailable: '+str(error)) from error
+            finally:os.close(claims_fd)
+        dedicated_names=[entry.name for entry in os.scandir(state_fd)
+                         if entry.name.startswith('dedicated-slot-')]
+        dedicated=[value.strip() for value in read_entries(state_fd,dedicated_names)]
+    finally:os.close(state_fd)
     pause=state/'pause-new-prs'
     follow=re.search(r'FOLLOWUP from cloud review of PR #([0-9]+)|FOLLOWUP-([0-9]+)|followup-pr([0-9]+)-',text+'\n'+packet.name)
     source=next((g for g in follow.groups() if g),None) if follow else None

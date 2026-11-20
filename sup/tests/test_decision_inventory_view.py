@@ -1,0 +1,194 @@
+"""Complete, immutable views of one verified decision inventory generation."""
+import base64
+import fcntl
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+SUP=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(SUP))
+from decision_inventory import InventoryUnavailable, read_view, reconcile, snapshot
+
+
+class DecisionInventoryViewTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.state=Path(self.tmp.name)
+
+    def publish(self,files):
+        from decision_inventory import PATTERN
+        for path in self.state.iterdir():
+            if PATTERN.fullmatch(path.name):
+                if path.is_dir() and not path.is_symlink():path.rmdir()
+                else:path.unlink()
+        for name,raw in files.items():
+            (self.state/name).write_bytes(raw)
+        record={'version':1,'files':{n:base64.b64encode(v).decode() for n,v in files.items()}}
+        from decision_inventory import snapshot_digest
+        record['generation']=snapshot_digest(record['files'])
+        (self.state/'decision-inventory.json').write_text(json.dumps(record))
+        return record
+
+    def test_valid_nonempty_and_empty_views_are_verified(self):
+        record=self.publish({'fix-round-limit':b'5','focus-only.txt':b'yes'})
+        view=read_view(self.state)
+        self.assertEqual(view.generation,record['generation'])
+        self.assertEqual(dict(view.decisions),{'fix-round-limit':b'5','focus-only.txt':b'yes'})
+        self.assertEqual(view.lookup('fix-round-limit'),b'5')
+        self.assertFalse(view.is_absent('fix-round-limit'))
+        self.assertTrue(view.is_absent('prep-first.txt'))
+        empty=self.publish({})
+        self.assertEqual(dict(read_view(self.state).inventory),{})
+        self.assertNotEqual(empty['generation'],'')
+        (self.state/'decision-inventory.json').unlink()
+        with self.assertRaises(InventoryUnavailable):read_view(self.state)
+        (self.state/'decision-inventory.json').write_text('{')
+        with self.assertRaises(InventoryUnavailable):read_view(self.state)
+
+    def test_every_member_and_entry_type_is_checked(self):
+        self.publish({'fix-round-limit':b'5','focus-only.txt':b'yes'})
+        (self.state/'focus-only.txt').write_bytes(b'changed')
+        with self.assertRaises(InventoryUnavailable):read_view(self.state)
+        self.publish({'fix-round-limit':b'5'})
+        (self.state/'focus-only.txt').symlink_to(self.state/'fix-round-limit')
+        with self.assertRaises(InventoryUnavailable):read_view(self.state)
+        (self.state/'focus-only.txt').unlink()
+        (self.state/'focus-only.txt').mkdir()
+        with self.assertRaises(InventoryUnavailable):read_view(self.state)
+
+    def test_manifest_listed_symlink_with_matching_bytes_is_rejected(self):
+        self.publish({'fix-round-limit':b'5','focus-only.txt':b'5'})
+        (self.state/'focus-only.txt').unlink()
+        (self.state/'focus-only.txt').symlink_to(self.state/'fix-round-limit')
+        with self.assertRaises(InventoryUnavailable):read_view(self.state)
+
+    def test_manifest_tampering_and_unlisted_file_refuse(self):
+        self.publish({'fix-round-limit':b'5'})
+        record=json.loads((self.state/'decision-inventory.json').read_text())
+        record['files']['focus-only.txt']=base64.b64encode(b'x').decode()
+        (self.state/'decision-inventory.json').write_text(json.dumps(record))
+        with self.assertRaises(InventoryUnavailable):read_view(self.state)
+        self.publish({'fix-round-limit':b'5'})
+        record=json.loads((self.state/'decision-inventory.json').read_text())
+        record['generation']='0'*64
+        (self.state/'decision-inventory.json').write_text(json.dumps(record))
+        with self.assertRaises(InventoryUnavailable):read_view(self.state)
+        self.publish({'fix-round-limit':b'5'})
+        (self.state/'focus-only.txt').write_text('unlisted')
+        with self.assertRaises(InventoryUnavailable):read_view(self.state)
+
+    def test_reconcile_and_reader_observe_a_complete_generation(self):
+        old=self.publish({'fix-round-limit':b'5','focus-only.txt':b'yes'})
+        from decision_inventory import snapshot_digest
+        new_files={'fix-round-limit':b'7','focus-only.txt':b'no'}
+        encoded={name:base64.b64encode(raw).decode() for name,raw in new_files.items()}
+        new={'version':1,'files':encoded}
+        new['generation']=snapshot_digest(new['files'])
+        manifest_captured=threading.Event()
+        continue_reader=threading.Event()
+        writer_lock_attempted=threading.Event()
+        writer_lock_acquired=threading.Event()
+        writer_done=threading.Event()
+        result=[]
+        original_read_bytes=Path.read_bytes
+        original_flock=fcntl.flock
+
+        def pause_during_member_read(path,*args,**kwargs):
+            if path == self.state/'fix-round-limit':
+                manifest_captured.set()
+                if not continue_reader.wait(5):
+                    raise AssertionError('reader member capture was not released')
+            return original_read_bytes(path,*args,**kwargs)
+
+        def track_writer_flock(fd,operation):
+            is_writer=threading.current_thread().name=='inventory-writer'
+            if is_writer and operation==fcntl.LOCK_EX:
+                writer_lock_attempted.set()
+            result=original_flock(fd,operation)
+            if is_writer and operation==fcntl.LOCK_EX:
+                writer_lock_acquired.set()
+            return result
+
+        def reader():
+            try:result.append(read_view(self.state))
+            except Exception as exc:result.append(exc)
+
+        def writer():
+            try:reconcile(self.state,new)
+            finally:writer_done.set()
+
+        with patch.object(Path,'read_bytes',pause_during_member_read), patch.object(fcntl,'flock',track_writer_flock):
+            reader_thread=threading.Thread(target=reader,name='inventory-reader')
+            reader_thread.start()
+            writer_thread=None
+            try:
+                self.assertTrue(manifest_captured.wait(2),'reader did not reach a member read after parsing the manifest')
+
+                # A third descriptor deterministically proves the reader still
+                # owns the mutex while it captures member bytes.
+                probe_fd=os.open(self.state/'.claimlock.mutex',os.O_CREAT|os.O_RDWR,0o600)
+                with os.fdopen(probe_fd,'a') as probe:
+                    with self.assertRaises(BlockingIOError):
+                        fcntl.flock(probe,fcntl.LOCK_EX|fcntl.LOCK_NB)
+
+                writer_thread=threading.Thread(target=writer,name='inventory-writer')
+                writer_thread.start()
+                self.assertTrue(writer_lock_attempted.wait(2),'publisher did not attempt the inventory mutex')
+                self.assertFalse(writer_lock_acquired.is_set(),'publisher acquired the mutex during reader capture')
+            finally:
+                continue_reader.set()
+                reader_thread.join(5)
+                if writer_thread is not None:writer_thread.join(5)
+        self.assertFalse(reader_thread.is_alive())
+        if writer_thread is not None:
+            self.assertFalse(writer_thread.is_alive())
+            self.assertTrue(writer_done.is_set())
+        self.assertEqual(len(result),1)
+        if isinstance(result[0],InventoryUnavailable):
+            self.fail(f'reader observed a mixed publication: {result[0]}')
+        view=result[0]
+        generations={old['generation']: {'fix-round-limit':b'5','focus-only.txt':b'yes'},
+                     new['generation']: new_files}
+        self.assertIn(view.generation,generations)
+        self.assertEqual(dict(view.inventory),generations[view.generation])
+
+    def test_publication_byte_race_is_unavailable(self):
+        self.publish({'fix-round-limit':b'5','focus-only.txt':b'yes'})
+        (self.state/'focus-only.txt').write_bytes(b'changed')
+        with self.assertRaises(InventoryUnavailable):read_view(self.state)
+
+    def test_missing_pull_cannot_become_empty_view(self):
+        with self.assertRaises(InventoryUnavailable):read_view(self.state)
+        (self.state/'decision-inventory.json').write_text(json.dumps({'version':1,'files':{},'generation':'bad'}))
+        with self.assertRaises(InventoryUnavailable):read_view(self.state)
+
+    def test_unsupported_manifest_version_is_unavailable(self):
+        record=self.publish({'fix-round-limit':b'5'})
+        record['version']=2
+        (self.state/'decision-inventory.json').write_text(json.dumps(record))
+        with self.assertRaises(InventoryUnavailable):read_view(self.state)
+
+    def test_returned_state_is_immutable(self):
+        self.publish({'fix-round-limit':b'5'})
+        view=read_view(self.state)
+        with self.assertRaises(TypeError):view.decisions['fix-round-limit']=b'6'
+        with self.assertRaises(TypeError):view.inventory['focus-only.txt']=b'x'
+        with self.assertRaises(AttributeError):view.generation='changed'
+
+    def test_lookup_and_absence_require_a_validated_generation_and_name(self):
+        self.publish({'fix-round-limit':b'5'})
+        view=read_view(self.state)
+        self.assertIsNone(view.lookup('prep-first.txt'))
+        self.assertTrue(view.is_absent('prep-first.txt'))
+        for method in (view.lookup,view.is_absent):
+            with self.assertRaises(ValueError):method('../secret')
+            with self.assertRaises(ValueError):method(None)
+
+
+if __name__=='__main__':unittest.main()

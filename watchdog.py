@@ -151,31 +151,31 @@ try:
     # Detector 5: retained cross-host sync outcome.
     try:
         checkpoint(5)
-        from sync_result import success, outstanding
+        from sync_result import success, outstanding, embedded_history
         unresolved,_=outstanding(S)
         if unresolved:
             alerts['sync-quarantine']=('CRIT','sync authority unresolved: '+', '.join(unresolved))
         path=Path(S)/'sync-result.json'
+        result={}
         try:
             result=json.loads(path.read_text())
             pointer=Path('/home/khalid/work/codex-tasks/.ap3-current.json')
             generation=json.loads(pointer.read_text())['generation'] if pointer.exists() else result.get('code_generation')
-            if not success(result,generation,now=now.timestamp()):
-                failed=result.get('status') in ('failed','deferred')
-                alerts['sync-mismatch' if failed else 'sync-observation']=('CRIT' if failed else 'WARN','sync failed/deferred/stale/future or generation differs; '+str(result.get('reason','')))
-        except (OSError,ValueError,KeyError,TypeError):alerts['sync-observation']=('WARN','durable sync result absent or malformed; no verified recovery')
-        if 'sync-observation' in alerts or 'sync-mismatch' in alerts:
-            retained=Path(W)/'sync.json'
-            try:legacy=json.loads(retained.read_text())
-            except (OSError,ValueError):legacy={}
-            directory=Path('/home/khalid/work/codex-tasks/sknana-cmd')
-            for source in directory.glob('*.out'):
-                try:
-                    if 'SYNC-MISMATCH' in ''.join(tail_lines(source,10000,1024*1024)):
-                        legacy=dict(status='mismatch',source=str(source));break
-                except OSError:continue
-            if legacy.get('status')=='mismatch':
-                retained.write_text(json.dumps(legacy));alerts['sync-mismatch']=('CRIT','prior sync failure retained until fresh verified generation/revision success')
+            # The worker publishes this pushed receipt; the central watchdog
+            # trusts only its embedded history, never a stale central history file.
+            rows,failures=embedded_history(result)
+            if not rows or rows[-1].get('attempt')!=result.get('attempt'):
+                raise ValueError('receipt history does not match current attempt')
+            for failure in failures:
+                alerts['sync-mismatch']=('CRIT','unresolved sync attempt '+failure['attempt']+': '+str(failure.get('reason','')))
+            if result.get('status')=='failed' and not failures:
+                alerts['sync-mismatch']=('CRIT','sync attempt '+str(result.get('attempt','unknown'))+': '+str(result.get('reason','sync failed')))
+            elif not success(result,generation,now=now.timestamp()) and not failures:
+                alerts['sync-observation']=('WARN','latest sync receipt is stale or does not match current generation')
+        except (OSError,ValueError,KeyError,TypeError):
+            alerts['sync-observation']=('WARN','durable sync receipt history absent, malformed, or unreadable; no verified recovery')
+            if result.get('status') in ('failed','deferred'):
+                alerts['sync-mismatch']=('CRIT','sync attempt '+str(result.get('attempt','unknown'))+': '+str(result.get('reason','sync failed')))
 
     except (Exception, DetectorDeadline) as error:  # One observation must never abort independent alerts.
         detector_failed('watchdog-detector-5', error)
@@ -225,7 +225,7 @@ try:
         detector_completed('watchdog-detector-10')
     # Detector 11: host load.
     try:
-        checkpoint(11)
+        checkpoint(11);from watchdog_parts.reaper_defer import alerts as reaper_defer_alerts;alerts.update(reaper_defer_alerts(S));from watchdog_parts.host_capacity_alerts import alerts as host_capacity_alerts;alerts.update(host_capacity_alerts(S))
         from governor_snapshot import snapshot as governor_snapshot, alerts as governor_alerts
         lf = S + "/load-level"
         load_alerts=governor_alerts(lf,now.timestamp())

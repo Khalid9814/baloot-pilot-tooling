@@ -12,7 +12,9 @@ if __name__ == '__main__':
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
 import hashlib,json,os,re,shutil,sys,tempfile
+from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from pr_lifecycle import save
 
 RUNTIME_FILES = ('sup/.ci-feedback-seen','baloot-log.txt','tracker.log','sup/p2defer.log',
@@ -168,7 +170,8 @@ def materialize(root,contents,commit,modes=None,types=None):
     if base.is_symlink():raise ValueError('symlink generation directory')
     if not re.fullmatch('[0-9a-f]{40}',commit):raise ValueError('full source commit required')
     identity=generation_identity(contents,commit,modes,types);dest=base/identity
-    rows,data=_layout(root,dest,contents,modes or {},types or {})
+    modes=dict(modes or {});types=dict(types or {})
+    rows,data=_layout(root,dest,contents,modes,types)
     if not dest.exists():
         stage=Path(tempfile.mkdtemp(prefix='.generation-',dir=base))
         try:
@@ -177,7 +180,7 @@ def materialize(root,contents,commit,modes=None,types=None):
                 if row['type']=='directory':path.mkdir(exist_ok=True)
                 elif row['type']=='symlink':path.symlink_to(row['target'])
                 else:path.write_bytes(data[name]);path.chmod(row['mode'])
-            record=dict(version=2,generation=identity,commit=commit,modes=modes or {},types=types or {},
+            record=dict(version=2,generation=identity,commit=commit,modes=modes,types=types,
                         source={n:hashlib.sha256(raw).hexdigest() for n,raw in contents.items()},
                         originals={n:base64.b64encode(raw).decode() for n,raw in contents.items()
                                    if (types or {}).get(n)=='symlink' or data.get(n)!=raw})
@@ -222,11 +225,28 @@ def worker_launch_environment(root):
     return generation,dict(PILOT_TEST_TOOLS_ROOT=str(tools),CODEX_TASKS_DEVTOOLS=str(devtools))
 
 
-def source_payload(root, *, commit=None, readonly=False, pilot=None, tasks=None, qualified=False):
+@dataclass(frozen=True)
+class SourcePayload:
+    contents: object
+    commit: str
+    modes: object
+    types: object
+
+    def identity(self):
+        return generation_identity(self.contents,self.commit,self.modes,self.types)
+
+    def wire_entries(self):
+        return {name:dict(type=self.types[name],mode=self.modes[name],
+                          sha256=hashlib.sha256(raw).hexdigest())
+                for name,raw in self.contents.items()}
+
+
+def capture_source_payload(root, *, commit=None, readonly=False, pilot=None, tasks=None, qualified=False):
     """Same source inventory as the wire packer; no state, locks or runtime files."""
     import stat,subprocess
     root=Path(root);paths=[];pilot=Path(pilot) if pilot is not None else root/'baloot-autopilot3'
     tasks=Path(tasks) if tasks is not None else root/'codex-tasks'
+    if not pilot.is_dir():raise FileNotFoundError('source inventory root unavailable: '+str(pilot))
     # A landed source is a receipt-bound artifact, never a filesystem alias
     # inventory. Runtime overlays and absolute alias targets cannot enter wire code.
     deployment = None
@@ -256,7 +276,7 @@ def source_payload(root, *, commit=None, readonly=False, pilot=None, tasks=None,
                 if any(companion==n or companion.startswith(n+'/') for n in COMPANION_RUNTIME):continue
             else:continue
             contents[name]=path.read_bytes();modes[name]=stat.S_IMODE(path.stat().st_mode)&~0o222;types[name]='file'
-        return contents, head, modes, types
+        return SourcePayload(MappingProxyType(contents),head,MappingProxyType(modes),MappingProxyType(types))
     def member(path):
         try:return Path('baloot-autopilot3')/path.relative_to(pilot)
         except ValueError:return Path('codex-tasks')/path.relative_to(tasks)
@@ -289,14 +309,19 @@ def source_payload(root, *, commit=None, readonly=False, pilot=None, tasks=None,
             result=subprocess.run(args,capture_output=True,text=True,timeout=10)
             if result.returncode==0 and re.fullmatch('[0-9a-f]{40}',result.stdout.strip()):commit=result.stdout.strip();break
     if commit is None:raise ValueError('source tooling commit unavailable')
-    return contents,commit,modes,types
+    return SourcePayload(MappingProxyType(contents),commit,MappingProxyType(modes),MappingProxyType(types))
+
+def source_payload(root, *, commit=None, readonly=False, pilot=None, tasks=None, qualified=False):
+    """Compatibility tuple for existing inventory consumers."""
+    payload=capture_source_payload(root,commit=commit,readonly=readonly,pilot=pilot,tasks=tasks,qualified=qualified)
+    return payload.contents,payload.commit,payload.modes,payload.types
 
 def source_generation(root, **kwargs):
-    contents,commit,modes,types=source_payload(root,**kwargs)
-    return dict(generation=generation_identity(contents,commit,modes,types),commit=commit)
+    payload=capture_source_payload(root,**kwargs)
+    return dict(generation=payload.identity(),commit=payload.commit)
 
 def generation_identity(contents,commit,modes=None,types=None):
-    return hashlib.sha256(json.dumps(dict(version=2,commit=commit,files={n:hashlib.sha256(v).hexdigest() for n,v in contents.items()},modes=modes or {},types=types or {}),sort_keys=True).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(dict(version=2,commit=commit,files={n:hashlib.sha256(v).hexdigest() for n,v in contents.items()},modes=dict(modes or {}),types=dict(types or {})),sort_keys=True).encode()).hexdigest()
 if __name__=='__main__':
     if sys.argv[1]=='--source':
         print(json.dumps(source_generation(sys.argv[2])));sys.exit(0)

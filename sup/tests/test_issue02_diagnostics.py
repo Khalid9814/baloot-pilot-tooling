@@ -1,13 +1,16 @@
 """Operational identities stay stable while retained evidence stays complete."""
 import copy
+import hashlib
 import json
+import os
 from pathlib import Path
 import tempfile
 import time
 import unittest
 from unittest.mock import patch
 from sup.agreement_producer_parts import monitoring, reporting
-from sup.plan_next_parts import action_report, admission_snapshot
+from sup import plan_remedy
+from sup.plan_next_parts import action_report, admission_snapshot, publication as plan_publication
 
 
 class Diagnostics(unittest.TestCase):
@@ -35,6 +38,42 @@ class Diagnostics(unittest.TestCase):
         second['packet_requests'][0]['reason_code']='AGREEMENT_INVALID'
         self.assertEqual(action_report.severity(second),'CRIT')
         self.assertNotEqual(action_report.semantic_identity({},first),action_report.semantic_identity({},second))
+
+    def test_replay_alert_identity_ignores_unrelated_input_snapshot_changes(self):
+        report=self.report('/tmp/agreement-replay-one')
+        plan={'_source_sha256':'a'*64}
+        first=action_report.semantic_identity(plan,report)
+        replay=self.report('/tmp/agreement-replay-two')
+        self.assertEqual(first,action_report.semantic_identity(plan,replay))
+
+    def test_action_publication_retains_exact_result_and_bounds_the_inline_summary(self):
+        report=self.report('/tmp/agreement-replay-first')
+        report['trace_files']={str(i):'a'*64 for i in range(10000)}
+        context=dict(Path=Path,json=json,os=os,tempfile=__import__('tempfile'))
+        plan_publication.publish_action(context,self.state,{'_source_sha256':'a'*64},report,'b'*64)
+        saved=json.loads((self.state/'plan-next-action.json').read_text())
+        self.assertEqual(saved['input_sha256'],'b'*64)
+        self.assertEqual(len(saved['result_sha256']),64)
+        self.assertLess(len(json.dumps(saved)),3000)
+        self.assertNotIn('trace_files',saved['details'])
+        raw=(self.state/saved['result_path']).read_bytes()
+        self.assertEqual(len(raw),saved['result_bytes'])
+        self.assertEqual(hashlib.sha256(raw).hexdigest(),saved['result_sha256'])
+        self.assertEqual(json.loads(raw),report)
+        first_identity=saved['identity']
+        plan_publication.publish_action(context,self.state,{'_source_sha256':'a'*64},report,'c'*64)
+        updated=json.loads((self.state/'plan-next-action.json').read_text())
+        self.assertEqual(updated['identity'],first_identity)
+        self.assertEqual(updated['input_sha256'],'c'*64)
+        recovered=plan_remedy.report_from_prep(self.state/'plan-next-action.json',
+                                               selection='NO_TASK',chooser_rc=1,state=self.state)
+        self.assertEqual(recovered,report)
+
+    def test_diagnostic_line_count_is_bounded_and_points_to_retained_result(self):
+        report=dict(skipped=[dict(slice_id=f'S{i}',reason='lock held: '+str(i)) for i in range(1000)])
+        lines=action_report.diagnostic_lines(report)
+        self.assertEqual(len(lines),action_report.MAX_DIAGNOSTIC_LINES)
+        self.assertIn('additional diagnostic lines omitted',lines[-1])
 
     def test_agreed_queue_blocker_precedes_unrelated_missing_packet(self):
         report=self.report('/tmp/replay')
@@ -102,8 +141,27 @@ class Diagnostics(unittest.TestCase):
         self.assertEqual(len(summary[0]['reason_sha256']),64)
         reporting.publish_results(self.state,[raw],self.write)
         retained=json.loads((self.state/'agreement-producer-alert.json').read_text())
-        self.assertEqual(retained['failures']['S1']['diagnostic_reason'],raw['reason'])
+        reference=retained['failures']['S1']['diagnostic_ref']
+        self.assertEqual(reference['path'],'agreement-producer-errors/'+hashlib.sha256(b'S1').hexdigest()+'.json')
+        details=(self.state/reference['path']).read_bytes()
+        self.assertEqual(hashlib.sha256(details).hexdigest(),reference['sha256'])
+        self.assertEqual(json.loads(details)['reason'],raw['reason'])
+        self.assertNotIn('diagnostic_reason',retained['failures']['S1'])
         self.assertLess(len(retained['reason']),200)
+
+    def test_input_refresh_summary_preserves_the_original_full_diagnostic(self):
+        original='input refresh failed: '+('detail '*200)
+        message,reference=reporting.diagnostic_record(self.state,'S1',ValueError(original),self.write,
+                                                      prefix='AGREEMENT input refresh')
+        before=(self.state/reference['path']).read_bytes()
+        reporting.publish_results(self.state,[dict(slice_id='S1',status='failed',reason=message,
+                                                   diagnostic_ref=reference)],self.write)
+        saved=json.loads((self.state/'agreement-producer-alert.json').read_text())
+        retained=saved['failures']['S1']['diagnostic_ref']
+        after=(self.state/retained['path']).read_bytes()
+        self.assertEqual(after,before)
+        self.assertEqual(hashlib.sha256(after).hexdigest(),retained['sha256'])
+        self.assertEqual(json.loads(after)['reason'],original)
 
     def test_old_unknown_error_is_not_erased_by_new_success(self):
         (self.state/'agreement-producer-alert.json').write_text(json.dumps(dict(reason='retained old failure')))

@@ -58,6 +58,8 @@ class Telegram(PresentationMethods, TextAnswersMethods, ScopeMethods, ReceiptsMe
         generation = patch.object(tg.Bridge, 'release_generation', return_value='a'*64)
         self.generation = generation.start(); self.addCleanup(generation.stop)
         self.bridge = self.make()
+        release_target = patch.object(tg, 'RELEASE_STATE', self.state)
+        release_target.start(); self.addCleanup(release_target.stop)
         self.question = 'S1 approve?'
 
     def make(self):

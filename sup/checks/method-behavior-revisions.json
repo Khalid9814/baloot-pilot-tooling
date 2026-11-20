@@ -23,8 +23,8 @@
     "module": "sup/tests/e2e/parts/planning.py",
     "name": "remedy",
     "original_sha256": "870105a31f22daf866b3470e47864e14d95ae2b178372a2c24d11ed1c153be14",
-    "adapted_sha256": "8fed5432fe9325727df03b9008f02cea27e903f53f73a9089ee89fd48149622e",
-    "reason": "A1-13/A1-18: retain explicit load/fresh-capacity fixture gates; A1-18: connected E2E uses one exact pinned source plan for chooser/generator and a seeded, chained, checkpointed Path-backed Owner; retains all scenario assertions and actual authority validators.",
+    "adapted_sha256": "bfdbb0cf6332e501a78ed75ac5cecdb9a01103fff9458bdf7e1d15a9f2f7bbad",
+    "reason": "A1-13/A1-18: retain explicit load/fresh-capacity fixture gates; A1-18: connected E2E uses one exact pinned source plan for chooser/generator and a seeded, chained, checkpointed Path-backed Owner; retains all scenario assertions and actual authority validators. Issue #22 (A6-25): the remedy child stub accepts the keyword-only state argument that run_child now forwards.",
     "prior_adapted_sha256": [
       "11f1c32e6eeffff1bee422e65d0babc5dfce8e26e292f4f481ddca516496529d"
     ]
@@ -35,8 +35,8 @@
     "module": "sup/tests/support/agreement_producer/cli.py",
     "name": "test_cli_with_stub_launchers_publishes_valid_bound_artifacts",
     "original_sha256": "7fef874c9f0ce5377cbb27d499c639c2bf81da7003ce74bcfa8a837b690ff8c1",
-    "adapted_sha256": "b35ee62b498f5088d9ca7b3e46182eb1e2b1e2272ba6464228dd9630b4a040c6",
-    "reason": "A1-18: preserve the existing full synthetic CLI/scheduler integration assertions while returning complete canonical GitHub comment metadata required by verified primary artifact transport."
+    "adapted_sha256": "d7ff26538a75e5e5009433c64292ff45a2950fe2db667686173555898c3c3d45",
+    "reason": "A1-18: preserve the existing full synthetic CLI/scheduler integration assertions while returning complete canonical GitHub comment metadata required by verified primary artifact transport. Issue #22: agreement producer CLI fixture follows the reviewed reporting change in this PR."
   },
   {
     "entry": "sup/tests/test_plan_remedy.py",
@@ -44,8 +44,8 @@
     "module": "sup/tests/support/remaining/remedy_agreement.py",
     "name": "test_generation_and_dispatch_with_real_children_in_temporary_root",
     "original_sha256": "55e96f8114daaf964e6a9762cf615cc17c0dc024f224bce16b89c3736ffb6c03",
-    "adapted_sha256": "3ce3cb1e2098a6aa55cd08586ae479bc790f44e760b4305dc48f69286737ee10",
-    "reason": "A1-18: existing real-child remedy fixture accepts and verifies all explicitly forwarded source paths, retaining generation, debate, owner-question and exact-byte assertions."
+    "adapted_sha256": "eb930fa8b4b84df4ecd54f0d0f66be44c6d484f76e6ed9470e977ca5acec859e",
+    "reason": "A1-18: existing real-child remedy fixture accepts and verifies all explicitly forwarded source paths, retaining generation, debate, owner-question and exact-byte assertions. Issue #22: remedy child stubs accept the new keyword-only state argument of run_child; assertions unchanged."
   },
   {
     "entry": "sup/tests/e2e/run.py",
@@ -164,8 +164,8 @@
     "module": "sup/owner_telegram_parts/application.py",
     "name": "unhold",
     "original_sha256": "0dbbea7d41112f5366521d0246db7cd9c7b12f80a06cef4e2826f6d52f6f6f8e",
-    "adapted_sha256": "3e9a1a2afdfbd31ff1652a1b06fcc8a2cbfc2cebc0dcb630ab848d68750de2f0",
-    "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation."
+    "adapted_sha256": "4d675c00bf44870fdb678ae5276e295570fb9e6090ae5a102fd0e540dc82460f",
+    "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation. Issue #131 A3-21: refuse release before command construction unless the bridge state is the non-symlink production target used by unhold.sh."
   },
   {
     "entry": "sup/owner_telegram.py",
@@ -191,8 +191,14 @@
     "module": "sup/owner_telegram_parts/polling.py",
     "name": "receive_updates",
     "original_sha256": "7bedf37075eae7691e698a90ee84bfcd33e3da07d66f8d46d800cb562685e266",
-    "adapted_sha256": "8c069f2b8167532852f9c3cd31fec7aa383f276c07e400c1867da40164a030e0",
-    "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation."
+    "adapted_sha256": "30ecff7f0c9fe48fce55a2dff17cde20c69784532052437418097a04ed4dd675",
+    "reason": "Issue #168 A3-20: retain the five static callback refusal codes in callback validation audit rows.",
+    "history": [
+      {
+        "adapted_sha256": "8c069f2b8167532852f9c3cd31fec7aa383f276c07e400c1867da40164a030e0",
+        "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation."
+      }
+    ]
   },
   {
     "entry": "sup/owner_telegram.py",
@@ -209,8 +215,14 @@
     "module": "sup/owner_telegram_parts/consumption.py",
     "name": "notify_typed_refusal",
     "original_sha256": "0164d84f985ee75aa758d0d37a77a7b11b054df170281fd28f71acc6e7da7c3b",
-    "adapted_sha256": "702b6dcbd7eadf265bfac63973925c73040cff2db99baccb11d9374ccd66eeec",
-    "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation."
+    "adapted_sha256": "0ff6ee43f3cff1ff69cc34a3dfbdf451ac6750ace848f54ba2446aa95977f878",
+    "reason": "Issue #170 A3-20: provide owner-approved Arabic recovery guidance for six additional safely classified typed refusal codes.",
+    "history": [
+      {
+        "adapted_sha256": "702b6dcbd7eadf265bfac63973925c73040cff2db99baccb11d9374ccd66eeec",
+        "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation."
+      }
+    ]
   },
   {
     "entry": "sup/tests/test_owner_telegram.py",
@@ -283,5 +295,140 @@
     "original_sha256": "f61c64a09362dc3cfb8367b6b4a4b528c75a9287fd88b42ce07616fdbbee3789",
     "adapted_sha256": "8d656d00e07ac912ce20a0eefe356108194da069ef0d640cfa4b5f68febfd17e",
     "reason": "Issue #12 Codex review: keep fixture command logs under excluded baloot-state so release verification does not simulate a source deployment."
+  },
+  {
+    "entry": "sup/tests/test_plan_remedy.py",
+    "class_name": "RemedyTests",
+    "module": "sup/tests/support/remaining/remedy_agreement.py",
+    "name": "test_agreement_generates_missing_inputs_then_runs_same_slice_before_next_request",
+    "original_sha256": "b3951791de811c35618845a6d55cde647b273647a0a933c8d83417ea4e8b2f71",
+    "adapted_sha256": "cba25a6d38e2ec6a082d696a72e0a8403aa1db5eb8c11f91bfdb5f57d58aeaf8",
+    "reason": "Issue #22: remedy child stubs accept the new keyword-only state argument of run_child; assertions unchanged."
+  },
+  {
+    "entry": "sup/tests/test_plan_remedy.py",
+    "class_name": "RemedyTests",
+    "module": "sup/tests/support/remaining/remedy_agreement.py",
+    "name": "test_generated_questions_are_sent_verbatim_instead_of_debate",
+    "original_sha256": "32a5760e958a011364603544c94987647cdc1fb813aca95f9fd09305430808c5",
+    "adapted_sha256": "6725319a57aac0edd1e9a6b88f0a6fbd7ee70f26b1d40f8bdaa9b02b30dc7676",
+    "reason": "Issue #22: remedy child stubs accept the new keyword-only state argument of run_child; assertions unchanged."
+  },
+  {
+    "entry": "sup/tests/test_plan_remedy.py",
+    "class_name": "RemedyTests",
+    "module": "sup/tests/support/remaining/remedy_generation.py",
+    "name": "test_write_generates_inputs_then_debate_creates_packet_once",
+    "original_sha256": "51707220297afaa3e747567758964575627f9cce3f042a1f34ad743d62e41e47",
+    "adapted_sha256": "445e81c38c36a7bcf35766e9ed49851347b1741bdc49dccabd768557fd3494ed",
+    "reason": "Issue #22: remedy child stubs accept the new keyword-only state argument of run_child; assertions unchanged."
+  },
+  {
+    "entry": "sup/tests/test_plan_remedy.py",
+    "class_name": "RemedyTests",
+    "module": "sup/tests/support/remaining/remedy_generation.py",
+    "name": "test_write_preserves_packet_that_appears_during_input_generation",
+    "original_sha256": "9d355cdafde0b5ea3235246ac4da1467aa4970ea07a330d162be60f7962d6ced",
+    "adapted_sha256": "2a55ac3bc96eae3b7cc27c0b4fb614893d68a290e0dfae50e2e97bc257cf9632",
+    "reason": "Issue #22: remedy child stubs accept the new keyword-only state argument of run_child; assertions unchanged."
+  },
+  {
+    "entry": "sup/tests/test_plan_remedy.py",
+    "class_name": "RemedyTests",
+    "module": "sup/tests/support/remaining/remedy_generation.py",
+    "name": "test_hash_is_reserved_before_command_to_cover_crash",
+    "original_sha256": "1963dee7b5278fdf0773de077b6a3b14afe4d4f8fa62c01dbb974f9dd6dff223",
+    "adapted_sha256": "e9cfd057512145b77fa1b003cae399c384acb86fe3f486387236830978274387",
+    "reason": "Issue #22: remedy child stubs accept the new keyword-only state argument of run_child; assertions unchanged."
+  },
+  {
+    "entry": "sup/tests/test_plan_remedy.py",
+    "class_name": "RemedyTests",
+    "module": "sup/tests/support/remaining/remedy_recovery.py",
+    "name": "test_yellow_starvation_guard_runs_one_heavy_action_under_lock",
+    "original_sha256": "da562d9205a16451bfed029d3be1c460d11828d5406365fdfb41e44127da79d0",
+    "adapted_sha256": "f68e7f44d128231950f8aca2f8391d6d2ab6ae1e5a3e2c59503a4705d18114a2",
+    "reason": "Issue #22: remedy child stubs accept the new keyword-only state argument of run_child; assertions unchanged."
+  },
+  {
+    "entry": "sup/tests/test_landing.py",
+    "class_name": "Landing",
+    "module": "sup/tests/support/landing/runtime.py",
+    "name": "test_landed_stack_writer_proposes_policy_update_in_runtime",
+    "original_sha256": "0f2c041f171adde82c36c2d6166519891a920ab4e60f4712d459b80d847459c7",
+    "adapted_sha256": "fd2cb05f9a4b0659d0818611094f7b5ba3732ef98ee2a3f22461a28c2a3fce25",
+    "reason": "Issue #22: tracker-merge.sh writes to the configured BALOOT_LOG, so the landed runtime fixture asserts the tracker message there; assertions otherwise unchanged."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/state.py",
+    "name": "audit",
+    "original_sha256": "a71ddf0df3c0b3c9a07fe22dd790aef98b8d0ea444b2bee5183a61c900343457",
+    "adapted_sha256": "39460c6a0606e5a8e48b3aa949fa1b73d5f5e89f61ac9d0c165e0f9a7fb55ac9",
+    "reason": "owner Telegram audit rows now include generated UTC timestamps and reject caller-supplied timestamps before opening the append-only audit file."
+  },
+  {
+    "entry": "sup/tests/test_owner_telegram.py",
+    "class_name": "Telegram",
+    "module": "sup/tests/support/owner_telegram/scope.py",
+    "name": "test_unhold_records_exact_exit_and_stderr_in_audit_and_exception",
+    "original_sha256": "ada2c06b56a5761ffa88454f8d5318a6530408558f443103261c8e609dfe20f0",
+    "adapted_sha256": "be61fd9476d784c196fdc0c7fd6a7df7ca1694bceac7197b2da933424e13b945",
+    "reason": "audit rows now include UTC timestamps; the assertion checks the timestamp format before comparing unchanged event fields."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/application.py",
+    "name": "command",
+    "original_sha256": "ed16554943fd003ff43b725918b32617bde31f327b042bc633923a9f838c9a29",
+    "adapted_sha256": "e9852d09303a1d04a1dc52396b51359cfab43c398d575addab51b180126dc1f8",
+    "reason": "Issue #172: bound unhold-result audit rows retain grant, epoch, and handled identity from argv."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/consumption.py",
+    "name": "notify",
+    "original_sha256": "fc6f6beae3fa678c0103d4e0c33fbc4199bdb83df5648f7380171d879449901b",
+    "adapted_sha256": "93d838ab61729c0e4d8c591722c00138ab053d56bb93819ce83e4c4948b3bbe4",
+    "reason": "B15-07: expose a durable, single-use correction reply only for the exact unusable LR119-F0 free-text question, bound to its original identity and edited message."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/consumption.py",
+    "name": "typed_reply",
+    "original_sha256": "fd7d3f3e3a0702cbb771b5128d8ea6f093893175e37813eb6fcdafa415652d95",
+    "adapted_sha256": "309a2738221c0216ac6115eba6974bf98fe72f4ca77d4d4812eb58846b0c7cbf",
+    "reason": "B15-07: expose a durable, single-use correction reply only for the exact unusable LR119-F0 free-text question, bound to its original identity and edited message."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/polling.py",
+    "name": "run_operation",
+    "original_sha256": "099b60521ddfada7259511f4974e12d30668a6a74c56ffa2ccfed3f35328fb43",
+    "adapted_sha256": "50b3bf1467ea42311eed766417212ca050484299aaecc44edbd6f9ec41ce57d9",
+    "reason": "B15-07: correction receipt recovery is serialized by preserving a newer atomic recording intent against stale operation snapshots."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/polling.py",
+    "name": "dispatch_operations",
+    "original_sha256": "a148a3a2ad2de297f276a53f184c09d3b733683267ea1dacedba3666a23e5abc",
+    "adapted_sha256": "7e7cd1695ab91ebb134e6406fa4ce72f04f9317eb0d26bbee03cdeabe47465ac",
+    "reason": "B15-07: schedule the exact eligible answered LR119-F0 text question for one correction-binding edit."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/state.py",
+    "name": "save",
+    "original_sha256": "3c14a2c0b244536de6bd2a9510d1caf351266b8a11a7bb98979b939c0237dfa7",
+    "adapted_sha256": "74e824a1e7e6fc8a0ae544a5c572e54455c36e523b2304cc9a6cebbbd5406faa",
+    "reason": "B15-07: stale worker snapshots preserve a newer correction recording intent while same-update recovery can finish it."
   }
 ]

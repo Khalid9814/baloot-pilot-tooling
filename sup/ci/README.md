@@ -315,3 +315,38 @@ Nested provisioning invokes the assembled wrapper, so a source checkout below
 `/tmp` remains valid after the private tmpfs hides the original source path.
 The pilot-flow fixture rewrites the actual heavy.sh root assignment and gives
 its private lock acquisition a two-second deadline; it never waits on host locks.
+
+### `pilot-gate` status and the `main` ruleset (owner decision F-1, 2026-11-17)
+
+The `main` ruleset (no bypass) requires a pull request with 0 approvals, the commit status `pilot-gate` published
+only by the dedicated GitHub App (strict up-to-date off), resolved conversations and linear history, and blocks
+force pushes and deletion. `pilot-gate` is qualification evidence only; the supervisor gate is unchanged (Codex and
+Sonnet clean on the same head, threads resolved, mergeable, `PUT /merge` with `sha=`).
+
+Hosted pilot-qualification runs on `pull_request_target` for PRs into main, so the definition comes from main and
+a pull request cannot edit the publisher. The App secret and client id live in the `pilot-gate` environment, whose
+deployment-branch policy admits only main, so a workflow loaded from another base branch cannot read them. The
+qualification job runs same-repository PRs only and must never gain a cache or artifact that a later job consumes.
+It publishes success/failure from `needs.qualification.result` in a separate
+`publish-gate` job on a fresh runner that never runs candidate code; only that job references the App secret and
+mints the token (`actions/create-github-app-token` v3.3.0, `permission-statuses: write`, variable
+`PILOT_GATE_CLIENT_ID`, secret `PILOT_GATE_PRIVATE_KEY`). The qualification job holds one global never-cancelled
+concurrency group; GitHub keeps one pending job per group, so a third queued run displaces the older pending one,
+which then publishes `failure` (cancelled): release one labelled PR at a time. `sup/ci/local_qual.sh <PR>` must run from a clean
+checkout of current main (checked). It refuses a PR that is not open, ready and based on `main`, classifies the exact
+`git diff --no-renames main..HEAD` (current main) of the checked-out head (renames count as delete plus add) and refuses any path
+outside `sup/tests/` (excluding `runtime-entry-inventory.json`) and `docs/**/*.md` or any sealed member. It then
+publishes pending, qualifies, re-reads the PR head, and publishes success/failure; a caught interruption, moved head or failed final
+post leaves `error` (a signal is handled after the running step; SIGKILL can leave `pending`, which never satisfies
+the ruleset). `sup/ci/gate_status.py` mints the App token with PyJWT
+(scope checked and revoked after use, redirects refused; config `~/.config/pilot-gate/{client-id,key.pem}`, masked
+from candidate tests by the isolation wrapper and not overridable from `local_qual.sh`, read
+without following links, directory 0700, key 0600, owned by the user). Nothing secret is printed or written.
+
+Applying the `pilot-qualification` label starts a hosted run, so label permission is part of this trust boundary.
+Activation order: first create the `pilot-gate` environment (deployment branches: selected, exactly `main`), put
+`PILOT_GATE_PRIVATE_KEY` and `PILOT_GATE_CLIENT_ID` in it and delete both repository-level copies (a surviving
+repository secret is readable by a workflow on any branch); then merge this tooling while `main` is unprotected; prove one
+hosted and one local `pilot-gate` on exact test heads; create the ruleset with the App as the required status
+source; read back the effective rules and test one SHA-bound merge. Until then, merges keep the current manual gate.
+The hosted steps and `local_qual.sh` arrive in part 2 of this change.

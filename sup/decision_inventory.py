@@ -8,8 +8,70 @@ if __name__ == '__main__':
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
 import base64,fcntl,hashlib,json,os,re,sys,tempfile
+from dataclasses import dataclass
+from types import MappingProxyType
 from pathlib import Path
 PATTERN=re.compile(r'(?:github-ci-only-(?:task-)?[A-Za-z0-9._-]+|squash-[0-9]+|owner-continue-[0-9]+|owner-approved-github-[0-9]+|packet-amendment-[0-9]+\.json|no-light-gate-codes|fix-round-limit|focus-only.txt|prep-first.txt)')
+
+class InventoryUnavailable(ValueError):
+    """The published inventory cannot establish a complete decision view."""
+
+@dataclass(frozen=True)
+class DecisionView:
+    generation: str
+    decisions: object
+    inventory: object
+
+    def lookup(self,name):
+        if not isinstance(name,str) or not PATTERN.fullmatch(name):
+            raise ValueError('invalid decision name')
+        return self.decisions.get(name)
+
+    def is_absent(self,name):
+        if not isinstance(name,str) or not PATTERN.fullmatch(name):
+            raise ValueError('invalid decision name')
+        return name not in self.inventory
+
+def read_view(state):
+    state=Path(state)
+    try:
+        with (state/'.claimlock.mutex').open('a') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX)
+            record=json.loads((state/'decision-inventory.json').read_text())
+            if not isinstance(record,dict):
+                raise InventoryUnavailable('invalid decision inventory')
+            files=record.get('files')
+            generation=record.get('generation')
+            if (type(record.get('version')) is not int or record['version']!=1 or
+                    not isinstance(files,dict) or not isinstance(generation,str) or
+                    any(not isinstance(n,str) or not PATTERN.fullmatch(n) or not isinstance(v,str) for n,v in files.items()) or
+                    snapshot_digest(files)!=generation):
+                raise InventoryUnavailable('invalid decision inventory')
+            disk={}
+            for path in state.iterdir():
+                if not PATTERN.fullmatch(path.name):
+                    continue
+                if path.is_symlink() or not path.is_file():
+                    raise InventoryUnavailable('invalid decision file')
+                disk[path.name]=path
+            if set(disk)!=set(files):
+                raise InventoryUnavailable('decision inventory is incomplete')
+            decoded={}
+            for name,encoded in files.items():
+                try: expected=base64.b64decode(encoded,validate=True)
+                except (ValueError,base64.binascii.Error) as exc:
+                    raise InventoryUnavailable('invalid decision bytes') from exc
+                actual=disk[name].read_bytes()
+                if actual!=expected:
+                    raise InventoryUnavailable('decision bytes differ')
+                decoded[name]=actual
+            frozen=MappingProxyType(decoded)
+            return DecisionView(generation,frozen,frozen)
+    except InventoryUnavailable:
+        raise
+    except (OSError,ValueError,KeyError,TypeError,AttributeError) as exc:
+        raise InventoryUnavailable('decision inventory unavailable') from exc
+
 def snapshot(state):
     state=Path(state)
     with (state/'.claimlock.mutex').open('a') as lock:

@@ -3,7 +3,6 @@
 The location, not caller environment, selects the deployment. Re-entry inside
 run-landed is checked against the fixed current mount and receipt identity.
 """
-import json
 import os
 from pathlib import Path
 import sys

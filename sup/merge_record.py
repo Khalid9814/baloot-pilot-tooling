@@ -15,6 +15,7 @@ if __name__ == '__main__':
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
 import argparse
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -22,29 +23,116 @@ import re
 import subprocess
 import sys
 import tempfile
-from merge_slot import REPO, review_reference, pages
-from merge_enforcement import run, merge_document
+import time
+from merge_slot import REPO, review_reference, pages as merge_pages
+from merge_enforcement import merge_document
 from plan_records import sha, independent, HEX40
 from plan_evidence import Provider
 
 
-def api(path,method='GET',value=None):
+class APIError(ValueError):
+    def __init__(self,status,body):
+        super().__init__(f'GitHub API HTTP {status}: {body[:240]}')
+        self.status=status;self.body=body or ''
+
+    @property
+    def rate_limited(self):
+        # GitHub reports secondary rate limits as 429 or as 403 with this text.
+        return self.status==429 or (self.status==403 and 'rate limit' in self.body.lower())
+
+
+class NotDispatched(ValueError):
+    """The request was refused or could not start: nothing reached GitHub."""
+
+
+def exchange(path,method='GET',value=None,headers=None):
     if method != 'GET' and os.environ.get('BALOOT2_SHADOW','1') != '0':
-        raise ValueError('shadow merge evidence transport refuses remote mutation')
-    argv=['gh','api','--method',method,f'repos/{REPO}/{path}']
-    if value is None:return json.loads(run(argv))
-    result=subprocess.run([*argv,'--input','-'],input=json.dumps(value),capture_output=True,text=True,timeout=120)
-    if result.returncode:raise ValueError('merge evidence publication failed: '+result.stderr[:200])
-    return json.loads(result.stdout)
+        raise NotDispatched('shadow merge evidence transport refuses remote mutation')
+    argv=['gh','api','--include','--method',method]
+    for name,content in (headers or {}).items():argv.extend(['-H',f'{name}: {content}'])
+    argv.append(f'repos/{REPO}/{path}')
+    if value is not None:argv.extend(['--input','-'])
+    # Pass stdin only with a body: closed transports (the merge probe broker)
+    # admit GET calls solely in the plain captured-output shape.
+    stdin={} if value is None else dict(input=json.dumps(value))
+    try:result=subprocess.run(argv,**stdin,
+        capture_output=True,text=True,timeout=120,env=dict(os.environ,GH_NOCACHE='1'))
+    except subprocess.TimeoutExpired as error:
+        raise ValueError('GitHub API transport timed out') from error
+    except OSError as error:
+        # The client could not start, so no request was sent.
+        raise NotDispatched('GitHub API transport could not start') from error
+    except subprocess.SubprocessError as error:
+        raise ValueError('GitHub API transport outcome unavailable') from error
+    raw=result.stdout
+    match=re.match(r'HTTP/\S+\s+(\d+)[^\r\n]*\r?\n',raw)
+    if not match:
+        if result.returncode:raise ValueError('GitHub API response unavailable: '+result.stderr[:160])
+        raise ValueError('GitHub API response headers missing')
+    status=int(match.group(1));separator=re.search(r'\r?\n\r?\n',raw[match.end():])
+    if not separator:raise ValueError('GitHub API response body separator missing')
+    header_end=match.end()+separator.start();body_start=match.end()+separator.end()
+    response_headers={}
+    for line in raw[match.end():header_end].splitlines():
+        if ':' in line:
+            key,content=line.split(':',1);response_headers[key.lower().strip()]=content.strip()
+    body=raw[body_start:]
+    if status<200 or status>=300:raise APIError(status,body or result.stderr)
+    try:payload=json.loads(body)
+    except ValueError:raise ValueError('GitHub API response JSON invalid') from None
+    return payload,response_headers
+
+
+def api(path,method='GET',value=None,headers=None):
+    attempts=3 if method=='GET' else 1
+    for attempt in range(attempts):
+        try:return exchange(path,method,value,headers)[0]
+        except APIError as error:
+            if method!='GET' or error.status not in (429,500,502,503,504) or attempt+1==attempts:raise
+        except ValueError as error:
+            if method!='GET' or attempt+1==attempts or not re.search(
+                    r'(?:timed out|temporarily unavailable|connection reset|HTTP 5\d\d)',str(error),re.I):raise
+        time.sleep(.25*(2**attempt))
+
+
+def pull_snapshot(pr):
+    if isinstance(api,DryRun):
+        # Probe and preflight overlays replace `api`; reads must not bypass them.
+        return api(f'pulls/{pr}'),'"dry-run"'
+    for attempt in range(3):
+        try:
+            value,headers=exchange(f'pulls/{pr}')
+            etag=headers.get('etag')
+            if not isinstance(etag,str) or not etag:raise ValueError('PR body ETag unavailable')
+            return value,etag
+        except APIError as error:
+            if error.status not in (429,500,502,503,504) or attempt==2:raise
+        except ValueError as error:
+            if attempt==2 or not re.search(r'(?:timed out|temporarily unavailable|connection reset|HTTP 5\d\d)',str(error),re.I):raise
+        time.sleep(.25*(2**attempt))
+
+
+def comments_for(pr,*,page_limit=20):
+    rows=[]
+    for page in range(1,page_limit+1):
+        part=api(f'issues/{pr}/comments?per_page=100&page={page}')
+        if not isinstance(part,list) or len(part)>100:raise ValueError('merge-record comment inventory malformed')
+        rows.extend(part)
+        if len(part)<100:return rows
+    raise ValueError('merge-record comment inventory exceeded bounded page limit')
 
 
 def save(path,value):
     path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
+    if path.parent.is_symlink():raise ValueError('symlink merge-record state directory')
     fd,tmp=tempfile.mkstemp(prefix='.merge-record-',dir=path.parent)
     try:
         with os.fdopen(fd,'w') as f:
             json.dump(value,f,sort_keys=True);f.flush();os.fsync(f.fileno())
         os.replace(tmp,path)
+        dfd=os.open(path.parent,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(dfd)
+        finally:os.close(dfd)
     finally:
         if os.path.exists(tmp):os.unlink(tmp)
 
@@ -57,20 +145,153 @@ def provider(repo=None,state=None):
     p=Provider.__new__(Provider)
     p.repo=Path(repo) if repo is not None else REPOSITORY
     p.inputs={};p.memo={};p.state=Path(state) if state is not None else None
-    p.api=lambda path,pages=False: globals()['pages'](path) if pages else api(path)
+    p.api=lambda path,pages=False: merge_pages(path) if pages else api(path)
     return p
 
 
 def publish(pr,value,comments,p=None):
     raw=json.dumps(value,sort_keys=True)
-    # Fetch-first deduplication also recovers a crash after POST, before receipt.
-    source=next((c for c in comments if c.get('body')==raw),None)
-    if source is None:
-        source=api(f'issues/{pr}/comments','POST',dict(body=raw));comments.append(source)
+    p=p or provider();state=Path(p.state) if getattr(p,'state',None) is not None else None
+    if state is None:raise ValueError('durable merge-record publication state required')
+    head=value.get('head');raw_sha=sha(raw.encode())
+    if not isinstance(head,str) or not HEX40.fullmatch(head):raise ValueError('merge record head required')
+    directory=state/'merge-record-attempts'
+    if directory.is_symlink():raise ValueError('symlink merge-record attempt directory')
+    directory.mkdir(parents=True,exist_ok=True)
+    attempt_path=directory/f'{pr}-{head}-{raw_sha}.json';lock_path=directory/f'{pr}-{head}.lock'
+    if attempt_path.is_symlink() or lock_path.is_symlink():
+        raise ValueError('symlink merge-record attempt state')
+    with lock_path.open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        source=next((c for c in comments if c.get('body')==raw),None)
+        matches=[c for c in comments if c.get('body')==raw]
+        if len(matches)>1:raise ValueError('duplicate exact merge-record comments require reconciliation')
+        for previous_path in sorted(directory.glob(f'{pr}-{head}-*.json')):
+            if previous_path==attempt_path:continue
+            if previous_path.is_symlink():raise ValueError('symlink prior merge-record attempt')
+            previous=json.loads(previous_path.read_bytes())
+            if previous.get('pr')!=pr or previous.get('head')!=head or not re.fullmatch(
+                    r'[0-9a-f]{64}',str(previous.get('body_sha256',''))):
+                raise ValueError('prior merge-record attempt identity malformed')
+            if previous.get('phase') in ('posting','uncertain'):
+                observed=[c for c in comments if isinstance(c.get('body'),str) and
+                          sha(c['body'].encode())==previous['body_sha256']]
+                if not observed:
+                    fresh=comments_for(pr)
+                    observed=[c for c in fresh if isinstance(c.get('body'),str) and
+                              sha(c['body'].encode())==previous['body_sha256']]
+                    if observed:comments[:]=fresh
+                if len(observed)>1:raise ValueError('duplicate prior merge-record comments require reconciliation')
+                if not observed:
+                    raise ValueError('prior merge-record POST remains uncertain; new generation held')
+                previous.update(phase='observed',comment_id=observed[0].get('id'),observed_at=time.time())
+                save(previous_path,previous)
+            elif previous.get('phase') not in ('observed','rejected','deferred'):
+                raise ValueError('prior merge-record attempt phase malformed')
+        attempt=json.loads(attempt_path.read_bytes()) if attempt_path.exists() else None
+        expected=dict(pr=pr,head=head,body_sha256=raw_sha,deadline=0)
+        if attempt is not None:
+            if any(attempt.get(k)!=v for k,v in expected.items() if k!='deadline'):
+                raise ValueError('durable merge-record attempt identity differs')
+            if attempt.get('phase') in ('posting','uncertain','observed') and source is None:
+                if attempt.get('phase')=='posting':
+                    attempt['phase']='uncertain';save(attempt_path,attempt)
+                expired=time.time()>attempt.get('deadline',0)
+                for retry in range(1 if expired else 3):
+                    latest=comments_for(pr)
+                    found=[c for c in latest if c.get('body')==raw]
+                    if len(found)>1:raise ValueError('duplicate exact merge-record comments require reconciliation')
+                    if found:
+                        source=found[0];comments[:]=latest
+                        attempt.update(phase='observed',comment_id=source.get('id'),observed_at=time.time())
+                        save(attempt_path,attempt);break
+                    if not expired and retry<2:time.sleep(.5*(2**retry))
+                if source is None and expired:
+                    raise ValueError('merge-record POST remains uncertain past its reconciliation deadline')
+                if source is None:raise ValueError('merge-record POST outcome uncertain; publication held for later reconciliation')
+            elif attempt.get('phase')=='rejected' and source is None:
+                raise ValueError('previous merge-record POST was definitively rejected')
+        if source is None:
+            attempt=dict(pr=pr,head=head,body_sha256=raw_sha,phase='posting',
+                         started_at=time.time(),deadline=time.time()+600)
+            save(attempt_path,attempt)
+            try:
+                source=api(f'issues/{pr}/comments','POST',dict(body=raw));comments.append(source)
+                if source.get('body')!=raw:raise ValueError('merge-record POST returned different comment bytes')
+                attempt.update(phase='observed',comment_id=source.get('id'),observed_at=time.time())
+                save(attempt_path,attempt)
+            except APIError as error:
+                # A rate-limited 429/403 definitely created no comment, so a later
+                # invocation may POST again; other 4xx are permanent.
+                attempt['phase']='uncertain' if error.status>=500 else 'deferred' if error.rate_limited else 'rejected'
+                attempt.update(last_error=str(error)[:300],updated_at=time.time());save(attempt_path,attempt)
+                if attempt['phase'] in ('rejected','deferred'):raise
+                for retry in range(3):
+                    latest=comments_for(pr)
+                    found=[c for c in latest if c.get('body')==raw]
+                    if len(found)>1:raise ValueError('duplicate exact merge-record comments require reconciliation')
+                    if found:
+                        source=found[0];comments[:]=latest
+                        attempt.update(phase='observed',comment_id=source.get('id'),observed_at=time.time())
+                        save(attempt_path,attempt);break
+                    if retry<2:time.sleep(.5*(2**retry))
+                if source is None:raise ValueError('merge-record POST outcome uncertain; publication held for later reconciliation')
+            except NotDispatched as error:
+                # Nothing was sent: a later invocation may POST this exact record.
+                attempt['phase']='deferred';attempt.update(last_error=str(error)[:300],updated_at=time.time())
+                save(attempt_path,attempt)
+                raise
+            except (OSError,ValueError,subprocess.SubprocessError) as error:
+                attempt['phase']='uncertain';attempt.update(last_error=str(error)[:300],updated_at=time.time())
+                save(attempt_path,attempt)
+                for retry in range(3):
+                    latest=comments_for(pr)
+                    found=[c for c in latest if c.get('body')==raw]
+                    if len(found)>1:raise ValueError('duplicate exact merge-record comments require reconciliation')
+                    if found:
+                        source=found[0];comments[:]=latest
+                        attempt.update(phase='observed',comment_id=source.get('id'),observed_at=time.time())
+                        save(attempt_path,attempt);break
+                    if retry<2:time.sleep(.5*(2**retry))
+                if source is None:raise ValueError('merge-record POST outcome uncertain; publication held for later reconciliation') from error
     url,cid,stamp=review_reference(source,pr)
     ref=dict(published_url=url,published_sha256=sha(raw.encode()),comment_id=cid,updated_at=stamp)
-    if (p or provider()).published(ref)!=value:raise ValueError('published evidence round-trip differs')
+    if p.published(ref)!=value:raise ValueError('published evidence round-trip differs')
     return ref
+
+
+def publish_body(pr,head,line,state):
+    """Conditionally update the PR body, retrying only after a fresh ETag read."""
+    for attempt in range(3):
+        latest,etag=pull_snapshot(pr)
+        if latest['head']['sha']!=head or latest['state']!='open':
+            raise ValueError('head changed before record publication')
+        old=latest.get('body') or ''
+        body=re.sub(r'^MERGE_RECORD:.*(?:\n|$)','',old,flags=re.M).rstrip()+'\n'+line+'\n'
+        if body==old:return
+        (Path(state)/f'evidence-wait-{pr}-{head}').unlink(missing_ok=True)
+        try:api(f'pulls/{pr}','PATCH',dict(body=body),headers={'If-Match':etag})
+        except APIError as error:
+            if error.status==412 and attempt<2:continue
+            if error.status==412:raise ValueError('PR body kept changing during merge-record publication') from error
+            reconciled=api(f'pulls/{pr}')
+            if reconciled.get('head',{}).get('sha')==head and line in (reconciled.get('body') or ''):return
+            raise
+        except (OSError,ValueError,subprocess.SubprocessError) as error:
+            reconciled=api(f'pulls/{pr}')
+            if reconciled.get('head',{}).get('sha')==head and line in (reconciled.get('body') or ''):return
+            raise ValueError('conditional PR body update outcome uncertain') from error
+        # If-Match is sent, but GitHub does not guarantee it on PATCH. Read the
+        # stored body back: the record line must be present on the same head.
+        # A concurrent edit inside the read-to-write window cannot be detected
+        # by the API; the window is the time between the two calls above.
+        after,_=pull_snapshot(pr)
+        if after['head']['sha']!=head:raise ValueError('head changed during record publication')
+        stored=after.get('body') or ''
+        if stored==body or line in stored.splitlines():return
+        if attempt<2:continue
+        raise ValueError('PR body lost the merge record after publication')
+    raise ValueError('PR body changed on every conditional publication attempt')
 
 
 def assessment(pr,state):
@@ -116,7 +337,7 @@ def write_record(state,n,head,repo=None,plan_path=None):
     review=p.published(value['independent_review'])
     if not independent(review,value['author'],code,value['finding_sha256'],head,target):
         raise ValueError('independent source review incomplete or stale')
-    comments=pages(f'issues/{n}/comments?per_page=100')
+    comments=comments_for(n)
     record={k:value[k] for k in ('head','slice_id','objective','author','author_assessment','agreement','finding_sha256')}
     record['pr']=n
     from historical_checks import contract
@@ -137,13 +358,7 @@ def write_record(state,n,head,repo=None,plan_path=None):
     line='MERGE_RECORD: '+ref['published_url']+' '+ref['published_sha256']
     # Re-read immediately before editing: preserve concurrent PR body updates and
     # refuse a head change. The merge PUT remains SHA-bound after the final guard.
-    latest=api(f'pulls/{n}')
-    if latest['head']['sha']!=head or latest['state']!='open':raise ValueError('head changed before record publication')
-    old=latest.get('body') or ''
-    body=re.sub(r'^MERGE_RECORD:.*(?:\n|$)','',old,flags=re.M).rstrip()+'\n'+line+'\n'
-    if body!=old:
-        (Path(state)/f'evidence-wait-{n}-{head}').unlink(missing_ok=True)
-        api(f'pulls/{n}','PATCH',dict(body=body))
+    publish_body(n,head,line,state)
     published=api(f'pulls/{n}')
     if published['head']['sha']!=head:raise ValueError('head changed after record publication')
     merge_document(published.get('body',''),head,p.read,p.published)
@@ -158,7 +373,7 @@ class DryRun:
     def __init__(self,read):
         self.read=read;self.comments={};self.prs={};self.counter=900000000000
 
-    def __call__(self,path,method='GET',value=None):
+    def __call__(self,path,method='GET',value=None,headers=None):
         if method=='POST' and re.fullmatch(r'issues/[1-9][0-9]*/comments',path):
             n=int(path.split('/')[1]);self.counter+=1
             c=dict(id=self.counter,html_url=f'https://github.com/{REPO}/pull/{n}#issuecomment-{self.counter}',

@@ -1,7 +1,7 @@
 {
   "parent_commit": "dc2dc5c00ab89a430df25786a541e8e69327b10c",
   "parent_sha256": "b10d20cda8306eff5adb1a40b9ffc316a1418b06c1afd85f5f4a9d2f6c472841",
-  "entry_sha256": "226824ab60a183e115135792948201b59d20a01a3602f4d01490f90876a2ec85",
+  "entry_sha256": "111409de2d2efd06f1c20e8b0e3510550ea94e46db20ec6f24155dff9abc01df",
   "functions": [
     {
       "name": "sh",
@@ -84,10 +84,10 @@
       "header": "def cycling_detector():\n",
       "body_sha256": "008d359e6fd8547b96cdc744f09f5ceaa2209baffa7e01e1ef980196a0c3decd",
       "signature": "arguments(posonlyargs=[], args=[], kwonlyargs=[], kw_defaults=[], defaults=[])",
-      "behavior_body_sha256": "6791dece9eba84882b20664b666df1d4ee81eeee060fb9abd703ac9114849d56",
-      "behavior_reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only."
+      "behavior_body_sha256": "329eac9dea598063fb80f0f05248351c5caa8b40580e10eb3d5308db76367e00",
+      "behavior_reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only.; Issue #22: cycling alert reads authoritative continuation observation and lifecycle incident, CRIT when unavailable"
     }
   ],
-  "entry_revision_from_sha256": "76bbd754de248f0e7c67b21fb7b1e9d59678fd1c815646529be5e4d64f579cfa",
-  "revision_reason": "A1-13/16: honor action severity and report valid sustained-red load independently of remedy starvation or corrupt pressure telemetry."
+  "entry_revision_from_sha256": "34403a053c43f71c40775bcf5c90c0c7ccbb2f23f57237b7612da5f973f84258",
+  "revision_reason": "Issue #17 A4-18: validate only bounded pushed sync receipt history, preserve CRIT for unresolved and legacy failures, and warn on corruption or attempt mismatch."
 }

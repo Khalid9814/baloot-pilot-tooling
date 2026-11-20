@@ -2,6 +2,7 @@
 Description=Baloot CI feedback: local gate passed but GitHub CI failed -> ESCALATE-cimismatch (lesson 83)
 
 [Service]
+Environment=BALOOT_HOST=khalidWorks
 Type=simple
 ExecStart=/usr/bin/python3 -B /home/khalid/work/baloot-autopilot3/sup/run-landed.py sup/ci-feedback.sh
 Restart=always

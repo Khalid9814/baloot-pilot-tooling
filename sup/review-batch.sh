@@ -66,6 +66,9 @@ rb_waiting() { # pr -> 0 while its blocked batch is still collecting reviews (th
   [ -e "$S/rbchk-$pr-$h" ] || log "PR #$pr: review batch on ${h:0:8} still collecting (cloud auto-review / Codex bot); fix round waits (lesson 204)"
   touch "$S/rbchk-$pr-$h"; return 0
 }
+rb_source() { # pr head source cap < complete text; retain locally beside evidence
+  python3 "$(dirname "${BASH_SOURCE[0]}")/review_batch/sources.py" "$S" "$1" "$2" "$3" "$4"
+}
 rb_combine() { # pr: if a blocked batch is pending, write ONE evidence file (a section per reviewer) and close the batch
   local pr=$1 h t0 cur cb bot v blk rep st=complete pre luna fresh
   read -r h t0 < <(rb_cat "batchwait-$pr") || return 0
@@ -78,13 +81,13 @@ rb_combine() { # pr: if a blocked batch is pending, write ONE evidence file (a s
   { [ -z "$v" ] && rb_cloud_on; } && st=TIMEOUT; [ "$bot" = none ] && st=TIMEOUT
   blk=$(printf '%s\n' "$cb" | awk '/^## Blocking findings/{f=1;next} /^## /{f=0} f')
   rep=$(printf '%s\n' "$cb" | awk '/^## Repair guidance/{f=1;next} /^## /{f=0} f')
-  fresh=$(GH_NOCACHE=1 gh api "repos/$R/pulls/$pr/comments?per_page=100" --paginate --jq ".[] | select(.in_reply_to_id == null and .original_commit_id == \"$h\") | \"### \\(.path):\\(.line // .original_line) (\\(.user.login))\\n\\(.body)\\n\"" 2>/dev/null | sed 's/!\[P\([0-9]\) Badge\]([^)]*)/P\1/g' | head -c 12000)
+  fresh=$(GH_NOCACHE=1 gh api "repos/$R/pulls/$pr/comments?per_page=100" --paginate --jq ".[] | select(.in_reply_to_id == null and .original_commit_id == \"$h\") | \"### \\(.path):\\(.line // .original_line) (\\(.user.login))\\n\\(.body)\\n\"" 2>/dev/null | sed 's/!\[P\([0-9]\) Badge\]([^)]*)/P\1/g' | rb_source "$pr" "$h" bot 12000) || return 1
   { echo "# Why PR #$pr left the queue (review, combined review batch on head $h, $(date -u +%FT%TZ))"
     echo "## COMBINED REVIEW BATCH (owner 2026-11-10, lesson 204): pre-review, Luna, cloud auto-review and Codex bot all reviewed head $h in parallel."
     echo "Fix ALL findings below in this round, every section; do not stop after the first one."
     [ "$st" = TIMEOUT ] && echo "Note: not every reviewer reported within $((RB_TIMEOUT / 60)) min of the pre-review block; the sections hold what was in."
-    echo; echo "## 1. Pre-review (Codex autopilot, BLOCK)"; printf '%s\n' "${pre:-(pre-review output unavailable)}" | head -c 12000
-    echo; echo "## 2. C21b Luna pre-review"; printf '%s\n' "${luna:-(not run for this diff, or no output)}" | head -c 6000
+    echo; echo "## 1. Pre-review (Codex autopilot, BLOCK)"; printf '%s\n' "${pre:-(pre-review output unavailable)}" | rb_source "$pr" "$h" pre 12000 || return 1
+    echo; echo "## 2. C21b Luna pre-review"; printf '%s\n' "${luna:-(not run for this diff, or no output)}" | rb_source "$pr" "$h" luna 6000 || return 1
     echo; echo "## 3. Cloud auto-review: ${v:-NOT REPORTED on this head (cloud reviewer off, or still running at combine time)}"
     [ -n "$blk" ] && { echo "### Blocking findings"; printf '%s\n' "$blk"; }
     [ -n "$rep" ] && { echo "### Repair guidance"; printf '%s\n' "$rep"; }

@@ -14,7 +14,6 @@ if __name__ == '__main__':
         _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
-import argparse
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from dataclasses import dataclass
@@ -97,13 +96,29 @@ def log(root, sid, message):
             out.write(f'{stamp} [plan-remedy] {sid}: {line}\n')
 
 
-def report_from_prep(path, selection=None, chooser_rc=None):
+def report_from_prep(path, selection=None, chooser_rc=None, state=None):
     if selection is not None:
         # publish_action completes before a successful --slice-id call returns.
         # Failed/killed chooser calls cannot authorize an older durable report.
         if chooser_rc not in (0, 1) or not Path(path).is_file():
             return {}
-        result = json.loads(Path(path).read_text())['details']
+        saved=json.loads(Path(path).read_text())
+        result=saved['details']
+        if 'result_path' in saved:
+            if state is None:state=Path(path).parent
+            relative=saved['result_path']
+            if not isinstance(relative,str):return {}
+            relative_path=Path(relative);target=Path(state)/relative_path
+            artifact_root=Path(state)/'plan-next-action-results'
+            if (relative_path.is_absolute() or '..' in relative_path.parts or
+                    relative_path.parts[:1]!=('plan-next-action-results',) or artifact_root.is_symlink() or
+                    target.is_symlink() or not target.is_file()):
+                return {}
+            raw=target.read_bytes()
+            if (len(raw)!=saved.get('result_bytes') or
+                    hashlib.sha256(raw).hexdigest()!=saved.get('result_sha256')):
+                return {}
+            result=json.loads(raw)
         if (chooser_rc == 0 and result.get('result') == 'ADMIT' and
                 result.get('slice', {}).get('slice_id') == selection):
             return result
@@ -267,23 +282,9 @@ def administrative_packet(raw, s, scope):
     return (missing+''.join(result)).encode('utf-8')
 
 
-def run_child(command, env, fd, root, sid, timeout):
-    # An orphan direct child retains the reservation until it exits. On normal
-    # cancellation/timeout kill and reap the entire process group before unlock.
-    with tempfile.TemporaryFile(mode='w+') as output:
-        child = subprocess.Popen(command, env=env, stdout=output, stderr=subprocess.STDOUT,
-                                 pass_fds=(fd,), start_new_session=True)
-        try:
-            rc = child.wait(timeout=timeout)
-        except BaseException:
-            os.killpg(child.pid, signal.SIGKILL)
-            child.wait()
-            raise
-        finally:
-            output.seek(0)
-            for line in output:
-                log(root, sid, line.rstrip('\n'))
-    return rc
+def run_child(command, env, fd, root, sid, timeout, *, state=None):
+    from plan_remedy_parts.child_output import run_child as retained_run
+    return retained_run(command,env,fd,root,sid,timeout,state=state,logger=log)
 
 
 def supervisor_wait(state, s, request, reason=None, *, binding=None):
@@ -410,7 +411,7 @@ def tick(report, a):
                     log(a.root, sid, 'AGREEMENT INPUTS EXEC '+json.dumps(command))
                     rc = 1
                     try:
-                        rc = run_child(command, env, fd, a.root, sid, 300)
+                        rc = run_child(command, env, fd, a.root, sid, 300,state=a.state)
                         if rc == 0 and not evidence_path.is_file():
                             raise ValueError('generator did not create agreement inputs')
                     except (OSError, ValueError, subprocess.SubprocessError, InterruptedError) as error:
@@ -509,7 +510,7 @@ def tick(report, a):
                         command = ['bash', str(a.root/'sup/owner-ask.sh'), question_key(sid, question), question]
                         log(a.root, sid, 'AGREEMENT OWNER-ASK EXEC '+json.dumps(command, ensure_ascii=False))
                         rc = 1
-                        rc = run_child(command, env, fd, a.root, sid, 300)
+                        rc = run_child(command, env, fd, a.root, sid, 300,state=a.state)
                         log(a.root, sid, 'AGREEMENT OWNER-ASK RESULT rc='+str(rc))
                         if rc != 0:
                             break
@@ -549,7 +550,7 @@ def tick(report, a):
                     command += producer_options(a)
                     timeout = 21600
                 log(a.root, sid, 'EXEC '+json.dumps(command))
-                rc = run_child(command, env, fd, a.root, sid, timeout)
+                rc = run_child(command, env, fd, a.root, sid, timeout,state=a.state)
             except (OSError, ValueError, subprocess.SubprocessError, InterruptedError) as error:
                 log(a.root, sid, remedy+' ERROR '+str(error))
             finally:
@@ -575,7 +576,7 @@ def main(argv=None):
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
     try:
-        report = report_from_prep(a.report, a.selection, a.chooser_rc)
+        report = report_from_prep(a.report, a.selection, a.chooser_rc,a.state)
         return tick(report, a)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         log(a.root, report.get('slice_id', 'unknown'), 'ERROR '+str(error))

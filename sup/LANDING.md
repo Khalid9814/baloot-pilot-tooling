@@ -17,6 +17,16 @@ env -u GIT_DIR -u GIT_WORK_TREE \
 bash sup/land.sh --dry-run --tools-root /path/to/companions /path/to/clean-candidate
 ```
 
+## State contract: central replicas
+
+`state_generation.central_replica()` classifies central guidance, lifecycle,
+counter-projection and claim-fairness records as replicas. This is safe because
+`exchange()` excludes these names from worker pushes; a worker-local rename is
+replaced by the next central pull. When `install()` replaces such a record, it
+first preserves the losing bytes under `.state-conflicts/` and writes an
+`ALERTS-state-record-*.json` alert (`STATE-AUTHORITY resolved`). A worker must not treat a local rename
+as a central state change.
+
 Selftest requires `TRUSTED_PR_BASE` in every context: direct runs, landing, CI prepare and
 nested/isolated subprocesses. This is the full parent commit selected by the trusted supervisor/CI,
 never inferred from candidate HEAD or a fallback. The isolation wrapper inherits it. A fixture that
@@ -216,11 +226,12 @@ remaining finding-bound EXPECTED_FAIL seam remains part of the supervisor's revi
 self-attestation: the supervisor's independent review of the gate and exception
 policy is the trust boundary. A maliciously edited gate could approve itself.
 
-`test-isolated.sh` defaults to this host's installed Codex metadata under
-`/home/khalid/.npm-global` (override with `PILOT_CODEX_INSTALL`) and masks
-`/home/khalid/.config`. These are host-specific read/mount assumptions; tests write
-only their private state. Porting requires reviewing those paths and available
-bubblewrap/seccomp capabilities.
+`test-isolated.sh` requires `PILOT_CODEX_INSTALL`, `PILOT_TEST_HOST_HOME` and
+`PILOT_TEST_HOST_CONFIG`. Landing derives them from the invoking account's passwd
+home, its physical `.config`, and its installed
+`.npm-global/lib/node_modules/@openai/codex`, replacing caller-supplied values.
+Inside an existing wrapper, landing takes the host home from its read-only
+`/run/pilot-test-isolation.json` context. Tests write only their private state.
 
 
 ## Round 2: complete preflight and retained migration

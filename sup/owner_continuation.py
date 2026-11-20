@@ -23,9 +23,14 @@ def ask_stopped(state,pr):
     """Reserve one pilot request per immutable checkpoint before delivery."""
     import hashlib,json,subprocess
     from owner_record import atomic,locked
-    from pr_lifecycle import load
+    from pr_lifecycle import load,claim_mutex,InstallRecoveryRefused
     state=Path(state)
-    with locked(state/'.claimlock.mutex'):
+    try:
+        guard=claim_mutex(state)
+        guard.__enter__()
+    except InstallRecoveryRefused as exc:
+        raise ValueError('state install recovery refused: '+str(exc)) from exc
+    try:
         row=load(state,pr)
         if not row['stopped']:return
         from repair_lifecycle.checkpoints import question_checkpoint
@@ -44,9 +49,11 @@ def ask_stopped(state,pr):
             if saved.get('status')=='sent':return
             if saved.get('status') not in ('requesting','uncertain'):raise ValueError('invalid continuation request status')
         else:atomic(marker,json.dumps(dict(key=key,question=text,status='requesting')).encode())
+    finally:
+        guard.__exit__(None,None,None)
     # Never hold the claim mutex while owner-ask acquires the Telegram mutex.
     # The outbox writes an intent before any send. Absence permits retry of the
-    # SAME key; an existing intent (including an uncertain one) forbids replay.
+    # SAME key; a nonterminal intent forbids replay and needs operator action.
     with locked(state/'.owner-telegram.lock'):
         outbox=state/'owner-telegram-state.json'
         if outbox.is_symlink():raise ValueError('symlink owner outbox')
@@ -59,13 +66,14 @@ def ask_stopped(state,pr):
                 raise ValueError('owner outbox request identity differs')
             status='sent' if queued.get('status') in ('sent','recording','answered') else 'uncertain'
             atomic(marker,json.dumps(dict(key=key,question=text,status=status)).encode())
+            if status=='uncertain':raise ValueError('continuation delivery uncertain; operator reconciliation required')
             return
     result=subprocess.run(['bash',str(Path(__file__).resolve().parent/'owner-ask.sh'),key,text],
                           env=dict(os.environ,OWNER_APPROVAL_STATE=str(state)),capture_output=True,timeout=60)
     atomic(marker,json.dumps(dict(key=key,question=text,status='sent' if result.returncode==0 else 'uncertain')).encode())
     if result.returncode:raise ValueError('canonical continuation delivery uncertain; see owner outbox')
 
-def verify_grant(state,pr,current,cap,incident='',repo='Khalid9814/baloot-platform',*,ledger=None,chain=None):
+def verify_grant(state,pr,expected_current,cap,incident='',repo='Khalid9814/baloot-platform',*,ledger=None,chain=None,row=None,current=None):
     """The single JSON checkpoint/incident continuation authority for all actions.
 
     Caller holds the stable claim mutex; verification itself has no side effects.
@@ -82,10 +90,12 @@ def verify_grant(state,pr,current,cap,incident='',repo='Khalid9814/baloot-platfo
     from pr_lifecycle import load
     from repair_lifecycle.rounds import current as authoritative_count
     from repair_lifecycle.checkpoints import continuation_ceiling
-    row=load(state,pr)
+    if (row is None) != (current is None):raise ValueError('preloaded continuation snapshot must include row and count')
+    if row is None:row=load(state,pr)
+    observed=authoritative_count(state,pr,row) if current is None else current
     if (grant.get('operation')!='continue' or grant.get('repo')!=repo or type(grant.get('pr')) is not int or grant['pr']!=int(pr) or
         type(checkpoint) is not int or checkpoint<0 or type(allowance) is not int or not 1<=allowance<=int(cap) or
-        authoritative_count(state,pr,row)!=int(current)):
+        observed!=int(expected_current) or (current is not None and current!=expected_current)):
         raise ValueError('continuation checkpoint/repository/PR/allowance differs')
     if incident and grant.get('incident_sha256')!=incident:raise ValueError('continuation incident differs')
     ledger=Path(ledger or os.environ.get('BALOOT_OWNER_LEDGER',os.environ.get('LEDGER','/home/khalid/work/codex-tasks/claude-ledger.md')))
@@ -105,6 +115,6 @@ def verify_grant(state,pr,current,cap,incident='',repo='Khalid9814/baloot-platfo
     return hashlib.sha256(block.encode()).hexdigest(),ceiling
 
 if __name__=='__main__':
-    import sys
+    import subprocess,sys
     try:ask_stopped(sys.argv[1],int(sys.argv[2]))
-    except (OSError,ValueError) as exc:print(str(exc),file=sys.stderr);sys.exit(1)
+    except (OSError,ValueError,subprocess.SubprocessError) as exc:print(str(exc),file=sys.stderr);sys.exit(1)

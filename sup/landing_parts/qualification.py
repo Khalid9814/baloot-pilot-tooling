@@ -28,11 +28,15 @@ def qualify(_module_context, /, root, evidence, policy, active, *, source_root, 
     _module_context['check_unit_launchers'](root/'baloot-autopilot3/units')
     evidence.mkdir(parents=True,exist_ok=True)
     _module_context['check_companions'](root,evidence)
-    env=dict(_module_context['os'].environ,PILOT_TREE=str(root/'baloot-autopilot3'),
-             PILOT_TEST_TOOLS_ROOT=str(root/'codex-tasks'),PILOT_TEST_LOG_DIR=str(evidence/'private'))
+    env=dict(_module_context['os'].environ, **_module_context['isolated_host_inputs']())
+    env.update(PILOT_TREE=str(root/'baloot-autopilot3'),
+               PILOT_TEST_TOOLS_ROOT=str(root/'codex-tasks'),PILOT_TEST_LOG_DIR=str(evidence/'private'))
     for key in ('GIT_DIR','GIT_WORK_TREE','PYTHONPATH','PYTHONHOME','PILOT_TEST_ROOT'):
         env.pop(key,None)
     env.update(context)
+    # The size guard pins worker-certificate provenance to this same exact base.
+    env['PILOT_SIZE_BOOTSTRAP_MIGRATION'] = (
+        '1' if trusted_base == '42563356326b50907dee6d05d4112430666d5923' else '0')
     _module_context['save'](evidence/'qualification-context.json',context)
     checks=[]
     _module_context['save'](evidence/'checks.json',checks)

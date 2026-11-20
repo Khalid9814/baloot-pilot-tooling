@@ -45,7 +45,8 @@ class ContinuationDeliveryRecovery(unittest.TestCase):
             with self.assertRaises(OSError):self.ask()
         for status in ('sending','uncertain'):
             self.outbox(status)
-            with patch('subprocess.run') as run:self.ask()
+            # Never replayed, and never silent: every call reports the uncertain delivery (A3-09).
+            with patch('subprocess.run') as run, self.assertRaisesRegex(ValueError,'uncertain'):self.ask()
             run.assert_not_called()
 
     def test_corrupt_outbox_is_not_treated_as_absence(self):

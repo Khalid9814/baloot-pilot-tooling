@@ -3,7 +3,21 @@
     "entry": "sup/tests/test_plan_remedy.py",
     "class_name": "RemedyTests",
     "original_sha256": "585f1ffd581a91e22688c1cd5fce71866aa0d78c2b454ba6ac26afd93951ff00",
-    "adapted_sha256": "1ad11d66e1056e429e88e0afe2f97a558a10e1e674d983ba7183e89c00418ebd",
-    "reason": "A1-13/A5-16: retain all planner assertions while explicitly mocking both load admission and fresh-capacity gate in isolated non-pressure fixtures; dedicated hosted pressure tests exercise actual gates."
+    "adapted_sha256": "b5ca8a33590ed3a2edd2bcebbbe3b1d975783d585ea66ba70cc2fda459764140",
+    "reason": "A1-13/A5-16: retain all planner assertions while explicitly mocking both load admission and fresh-capacity gate in isolated non-pressure fixtures; dedicated hosted pressure tests exercise actual gates. Issue #22: keep the ORIGINAL_RECOVERY_CAPACITY fixture export used by test_issue02_pressure, export agreement_inputs/fcntl to the fixture API, and add the bounded child-log regression."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "original_sha256": "d431d25d30e0de4c23f7840fc5d4eb53a7f1c67dd0aaa3e2cfe5d5436aa2bcc1",
+    "adapted_sha256": "c0293e872e8742e618d874373e69eba061b16b82a6cc76c2c9ea7e6db3b5cb4e",
+    "reason": "Issue #131 A3-21: add the fixed unhold release state target to the public bridge entry."
+  },
+  {
+    "entry": "sup/tests/test_owner_telegram.py",
+    "class_name": "Telegram",
+    "original_sha256": "906d3d6cd2fb3016a18c902b048e2d0275bf309869f4d8ec2b87d3e711d48c6f",
+    "adapted_sha256": "2653914ccf427aba163dec69fc8f5afa985d0d1759252081865a625bb8654220",
+    "reason": "Issue #131 A3-21: bind the existing temporary-state bridge suite to its fixture release target so its release tests remain isolated."
   }
 ]

@@ -117,8 +117,9 @@ for name in ('gate','gate_slot_run','gate_flutter_outputs','gate_speed','gate_fa
 '''
     # Importing a candidate is execution. Its top-level code must have the same
     # kernel write boundary and private HOME as the full gate, before promotion.
-    env=dict(_module_context['os'].environ,PILOT_TREE=str(root/'baloot-autopilot3'),
-             PILOT_TEST_TOOLS_ROOT=str(root/'codex-tasks'))
+    env=dict(_module_context['os'].environ, **_module_context['isolated_host_inputs']())
+    env.update(PILOT_TREE=str(root/'baloot-autopilot3'),
+               PILOT_TEST_TOOLS_ROOT=str(root/'codex-tasks'))
     for key in ('GIT_DIR','GIT_WORK_TREE','PYTHONPATH','PYTHONHOME','PILOT_TEST_ROOT','PILOT_TEST_LOG_DIR'):
         env.pop(key,None)
     command=['bash',str(root/'baloot-autopilot3/sup/test-isolated.sh'),'python3',

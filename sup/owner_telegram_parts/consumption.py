@@ -89,6 +89,7 @@ class ConsumptionMethods:
                 self.audit('notification-failed', method='sendMessage', update_id=q['pending']['update_id'])
 
     def notify(self, data, q):
+        from owner_telegram_parts import correction
         pending = q['pending']
         if q.get('text_ack_pending'):
             try:
@@ -99,6 +100,11 @@ class ConsumptionMethods:
         answer = 'تم تسجيل جوابك.' if pending.get('kind') == 'text' else f"سُجّل: {pending['answer']}"
         text = f"{q['question']}\n\n{answer}\nسطر السجل {q['receipt']['line']}"
         if q.get('application_message'): text += '\n'+self._owner_api.result_message(q)
+        offer_correction = (not q.get('correction_used') and correction.unusable(self, q))
+        if offer_correction:
+            if correction.INSTRUCTION_SHA256 != self._owner_api.hashlib.sha256(correction.INSTRUCTION.encode()).hexdigest():
+                raise self._owner_api.Refused('correction-instruction')
+            text += '\n\n'+correction.INSTRUCTION
         self.notify_result(data, q)
         # The ledger is already durable. Notification failure never rolls it back.
         failed = False
@@ -111,12 +117,16 @@ class ConsumptionMethods:
             try:
                 self.call('editMessageText', dict(chat_id=q['chat_id'], message_id=q['message_id'], text=text,
                                                 reply_markup=dict(inline_keyboard=[])))
-                q['notified_text_sha256'] = text_hash; self.save(data)
+                q['notified_text_sha256'] = text_hash
+                if offer_correction and correction.INSTRUCTION in text:
+                    q['correction_binding'] = correction.binding(self, q, text)
+                self.save(data)
             except self._owner_api.Refused:
                 failed = True; self.audit('notification-failed', method='editMessageText', update_id=pending['update_id'])
         q['notification_pending'] = failed or q.get('result_notification_pending', False) or q.get('text_ack_pending', False); self.save(data)
 
     def typed_reply(self, data, update):
+        from owner_telegram_parts import correction
         message = update.get('message')
         if not isinstance(message, dict): raise self._owner_api.Refused('message-shape')
         reply = message.get('reply_to_message')
@@ -134,7 +144,16 @@ class ConsumptionMethods:
                    if q.get('message_id') == reply_id and q['chat_id'] == self.chat]
         if len(matches) != 1: raise self._owner_api.Refused('reply-question')
         q = matches[0]
-        if q['status'] == 'answered': raise self._owner_api.Refused('already-answered')
+        if q['status'] == 'answered':
+            if (correction.accepts(self, q, reply, reply.get('text')) and
+                    self._owner_api.hashlib.sha256(q['question'].encode()).hexdigest() == q['question_sha256']):
+                answer = self._owner_api.text_answer(q['key'], q['question'], message['text'])
+                q['correction_used'] = True
+                q['correction_text_sha256'] = q['correction_binding']['correction_text_sha256']
+                q.pop('checkpoint_recorded', None)
+                q['completion_pending'] = True
+                return q, dict(callback_id='', kind='text', message_id=mid, answer=answer)
+            raise self._owner_api.Refused('already-answered')
         if q['status'] != 'sent': raise self._owner_api.Refused('question-not-sent')
         if (self._owner_api.hashlib.sha256(q['question'].encode()).hexdigest() != q['question_sha256'] or
             not self._owner_api.question_message_matches(q['question'], reply.get('text'))):
@@ -155,6 +174,12 @@ class ConsumptionMethods:
             'question-bytes': 'لم يُسجّل جوابك؛ استخدم «رد» على رسالة السؤال الأصلي، ثم أعد إرسال جوابك.',
             'already-answered': 'لم يُسجّل جواب جديد؛ هذا السؤال أُجيب عنه بالفعل.',
             'question-not-sent': 'لم يُسجّل جوابك؛ لم يكتمل إرسال هذا السؤال، ويلزم فحص المشرف.',
+            'reply-message-id': 'لم يُسجّل جوابك؛ استخدم «رد» على رسالة السؤال الأصلي نفسها، ثم أعد إرسال جوابك.',
+            'message-before-question': 'لم يُسجّل جوابك؛ رسالتك أقدم من السؤال. استخدم «رد» على السؤال الأصلي وأرسل جوابًا جديدًا.',
+            'message-replay': 'لم يُسجّل جواب جديد؛ هذه الرسالة سُجّلت من قبل.',
+            'owner fields must be nonempty without guillemets/control characters': 'لم يُسجّل جوابك؛ لا تستخدم علامتي « » أو رموز التحكم، ولا ترسل جوابًا فارغًا. أعد إرساله باستخدام «رد» على السؤال الأصلي.',
+            'owner header must be a single line and continuations cannot introduce ledger entries': 'لم يُسجّل جوابك؛ أعد إرساله في سطر واحد دون أسطر إضافية، باستخدام «رد» على السؤال الأصلي.',
+            'reserved owner header token': 'لم يُسجّل جوابك؛ يحتوي كلمة محجوزة للنظام. أعد صياغته ثم أرسله باستخدام «رد» على السؤال الأصلي.',
             'typed authority/choice answer refused': 'لم يُسجّل اعتماد نصّي؛ استخدم أزرار القرار الموجودة على رسالة السؤال.',
             'typed conversational answer refused': 'لم يُسجّل ردّ إقرار أو مجاملة؛ استخدم زر القرار للسؤال الذي يطلب قرارًا، أو أرسل جوابًا موضوعيًا للسؤال النصّي.',
             'Telegram owner fields must be single lines': 'لم يُسجّل جوابك؛ أعد إرساله في سطر واحد باستخدام «رد» على السؤال الأصلي.',

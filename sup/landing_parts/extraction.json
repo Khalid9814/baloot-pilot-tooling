@@ -1,7 +1,7 @@
 {
   "parent_commit": "bfb8c085629a008e0e0a37270e8cb162bba9d345",
   "parent_sha256": "22e42c10e50d5010f87532fa251805ea147ec96b443b994fd6f63c5de47216d7",
-  "entry_sha256": "a44ebf12b3213506820c2eb9a2cf9e11f1d95acf253ce15dabd098b6c696e5b2",
+  "entry_sha256": "1528fd7d40d5744678bf32c02f5966e1cee24e5d2c907d442e0c17ae0a874d89",
   "functions": [
     {
       "name": "digest",
@@ -83,7 +83,9 @@
       "body_sha256": "affb53e4b85e4bfc82687e9c8a7f24f96ad68e99aa6a0e461b2e017c0de73f5d",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='tree'), arg(arg='active')], kwonlyargs=[], kw_defaults=[], defaults=[])",
       "context_fix_body_sha256": "bb6f6150b05077efb3965bba84e41b07d56fc1f3e99fc2b240bae016f47e1b8a",
-      "change": "Delivery 10 assembles the current digest-checked cmdlink payload closure for override bytes and expected/transition identities; emitted standalone worker matches pre-extraction bytes."
+      "change": "Delivery 10 assembles the current digest-checked cmdlink payload closure for override bytes and expected/transition identities; emitted standalone worker matches pre-extraction bytes.",
+      "behavior_body_sha256": "85719c7833172a3ea7728d058441f907a58a1680733bc134d87f5f1c8f6df1f4",
+      "behavior_reason": "Issue #110 part 2: reviewed companion override changes must match candidate source bytes and mode while vendored members remain exact."
     },
     {
       "name": "assemble_candidate",
@@ -135,7 +137,9 @@
       "original_sha256": "1f9788aabfeb932dfe8aa318c1228bedd48f3a758f33847bc4a36919e5f1b8ae",
       "header": "def check_companions(root, evidence=None):\n",
       "body_sha256": "d2028153fb662d02f1038604ed1a37a8082b9e33e0e7d43d14d7732b8936530c",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='root'), arg(arg='evidence')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='root'), arg(arg='evidence')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])",
+      "behavior_body_sha256": "5994bc8906aec4654f3126017902b1c8ce2e2b54cb64ce112531f55ceb99f186",
+      "behavior_reason": "Derive production isolation inputs from the invoking account or authenticated wrapper context when constructing the child environment."
     },
     {
       "name": "expected_policy",
@@ -162,7 +166,9 @@
       "signature": "arguments(posonlyargs=[], args=[arg(arg='root'), arg(arg='evidence'), arg(arg='policy'), arg(arg='active')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])",
       "context_fix_body_sha256": "6ff2defabc4f2c135eb2108f6652f2ba615107f3cbd044229bf5c74b2bae784d",
       "context_fix_signature": "arguments(posonlyargs=[], args=[arg(arg='root'), arg(arg='evidence'), arg(arg='policy'), arg(arg='active')], kwonlyargs=[arg(arg='source_root'), arg(arg='trusted_base')], kw_defaults=[None, None], defaults=[Constant(value=None)])",
-      "change": "Require explicit supervisor source_root/trusted_base; override inherited qualification anchors and retain context evidence."
+      "change": "Require explicit supervisor source_root/trusted_base; override inherited qualification anchors and retain context evidence.",
+      "behavior_body_sha256": "c0ad6a6ae557b87f61929834e9c337a0e247e38d4c004cec2d3d2c03ff1b410a",
+      "behavior_reason": "Derive production isolation inputs from the invoking account or authenticated wrapper context when constructing the child environment. Overwrite the inherited size migration flag from the validated trusted base, enabling it only for the exact approved landing transition. For the same exact base, the size guard uses pinned worker-certificate provenance while rechecking current source and shipped bytes."
     },
     {
       "name": "validate_report",

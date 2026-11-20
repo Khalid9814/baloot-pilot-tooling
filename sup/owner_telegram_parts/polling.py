@@ -81,6 +81,9 @@ class PollingMethods:
             self.operation.target = (section, key)
             if q.get('status') == 'recording': self.finish(data, q)
             else:
+                if section == 'questions':
+                    from owner_telegram_parts import correction
+                    if correction.recovery_eligible(self, q): q['notification_pending'] = True
                 if self.operation_pending(q): self.complete(data, q)
                 if section == 'questions':
                     if q.get('notification_pending'): self.notify(data, q)
@@ -98,10 +101,12 @@ class PollingMethods:
                     self.audit('refused', reason='operation-recovery')
         with self._owner_api.locked(self.state/'.owner-telegram.lock'):
             data = self.load()
+            from owner_telegram_parts import correction
             targets = [(section, key) for section in ('questions', 'continue_backfills')
                        for key, q in data.get(section, {}).items()
                        if q.get('status') == 'recording' or self.operation_pending(q)
-                       or q.get('notification_pending') or q.get('result_notification_pending')]
+                       or q.get('notification_pending') or q.get('result_notification_pending')
+                       or (section == 'questions' and correction.recovery_eligible(self, q))]
         if targets and self.executor is None:
             self.executor = self._owner_api.ThreadPoolExecutor(max_workers=4, thread_name_prefix='owner-operation')
         for target in targets:
@@ -156,6 +161,8 @@ class PollingMethods:
                            'already-answered', 'question-not-sent', 'question-bytes',
                            'typed authority/choice answer refused', 'typed answer too long',
                            'typed conversational answer refused',
+                           'nonce', 'answer-contract', 'already-answered-or-not-sent',
+                           'callback-id', 'callback-replay',
                            'owner fields must be nonempty without guillemets/control characters',
                            'Telegram owner fields must be single lines',
                            'owner header must be a single line and continuations cannot introduce ledger entries',

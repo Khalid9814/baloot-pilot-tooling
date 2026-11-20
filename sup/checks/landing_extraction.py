@@ -28,7 +28,14 @@ def verify(root):
                 raise ValueError('changed public signature: '+fn.name)
             body=b''.join(lines[fn.body[0].lineno-1:fn.end_lineno])
             original=re.sub(rb"_module_context\['([A-Za-z_][A-Za-z_0-9]*)'\]",rb'\1',body)
-            if hashlib.sha256(original).hexdigest()!=row.get('context_fix_body_sha256',row['body_sha256']):
+            expected=row.get('context_fix_body_sha256',row['body_sha256'])
+            # Same reviewed behaviour-revision mechanism as function_extraction.
+            if 'behavior_body_sha256' in row:
+                reason=row.get('behavior_reason')
+                if not isinstance(reason,str) or not reason.strip():
+                    raise ValueError('function behavior revision needs a reason: '+fn.name)
+                expected=row['behavior_body_sha256']
+            if hashlib.sha256(original).hexdigest()!=expected:
                 raise ValueError('changed function body: '+fn.name)
         def check(table):
             for symbol in table.get_symbols():

@@ -1,5 +1,4 @@
 """Actual mergegate command, temp Git graph and fetched plain comment evidence."""
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -135,6 +134,14 @@ class RuntimeMerge(unittest.TestCase):
 GH_STUB=r'''import json,os,sys
 from pathlib import Path
 a=sys.argv[1:]
+plain_print=print
+def print(*values,**kwargs):
+ if "--include" in a:
+  plain_print("HTTP/1.1 200 OK")
+  plain_print('ETag: "fixture-etag"')
+  plain_print("Content-Type: application/json")
+  plain_print()
+ plain_print(*values,**kwargs)
 if "PUT" in a:Path(os.environ["PUT_MARKER"]).write_text("fake PUT");sys.exit(0)
 d=json.loads(Path(os.environ["FIXTURE_DATA"]).read_text())
 if "graphql" in a:
@@ -151,7 +158,8 @@ if method=="PATCH" and path.endswith("/pulls/7"):
 # audit11 b3-ledger G054: exact attempt identity and its immutable jobs endpoint.
 if "/actions/runs?" in path:print("1\t10\tpull_request\t2026-11-11T00:00:00Z\tcompleted\tsuccess\tCI\turl\t1".replace("\t","\t"))
 elif "/actions/runs/1/attempts/1/jobs?" in path:print("quality\tcompleted\t"+d.get("ci_conclusion","success")+"\turl\t"+json.dumps(d["ci_meta"]))
-elif "/statuses?" in path:pass
+elif "/statuses?" in path:
+ if "--include" in a:print("[]")
 elif "/check-runs?" in path:print("[]")  # G010: complete empty external-check page
 elif "/rules/branches/main" in path:print(json.dumps([dict(type="required_status_checks",parameters=dict(required_status_checks=[dict(context="quality")]))]))
 elif "/issues/7/comments?" in path:print(json.dumps([d.get("head_comments",[])+[c for c in d["comments"].values() if c["issue_url"].endswith("/issues/7")]] if "--slurp" in a else d.get("head_comments",[])+[c for c in d["comments"].values() if c["issue_url"].endswith("/issues/7")]))

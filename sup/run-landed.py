@@ -13,7 +13,7 @@ launcher=Path(__file__).resolve(strict=True)
 if Path(os.path.abspath(__file__))!=launcher:
     os.execv(sys.executable,[sys.executable,'-B',str(launcher),*sys.argv[1:]])
 sys.path[0]=str(launcher.parent)
-from landing import ENTRIES, RUNTIME_FILES, RUNTIME_DIRS, COMPANION_OUTPUT_DIRS, COMPANION_RUNTIME, pilot_runtime_member, verify_active
+from landing import RUNTIME_FILES, RUNTIME_DIRS, COMPANION_OUTPUT_DIRS, COMPANION_RUNTIME, pilot_runtime_member, verify_active
 
 
 def main():

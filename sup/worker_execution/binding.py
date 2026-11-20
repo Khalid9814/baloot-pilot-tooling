@@ -7,7 +7,7 @@ import re
 
 import landing
 from .model import code_member, digest, source_identity
-from .store import CaptureBudget, MAX_TOTAL_BYTES, physical, regular, write_raw
+from . import store as _store
 
 
 @dataclass(frozen=True)
@@ -50,7 +50,7 @@ def verified_landing(deployment, expected, receipt):
     generation = landing.verify_active(deployment, expected.commit, check_aliases=False, allow_sync=True)
     path = deployment/'receipts'/(expected.landed_generation+'.json')
     if (generation != previous or generation.name != expected.landed_generation or
-            regular(path)[0] != receipt or (deployment/'current').resolve(strict=True) != generation):
+            _store.regular(path)[0] != receipt or (deployment/'current').resolve(strict=True) != generation):
         raise ValueError('source receipt/pointer changed across full verification')
     aliases = check_receipt(receipt, expected).get('companion_aliases', {})
     if not isinstance(aliases, dict) or set(aliases)-set(landing.ALIAS_DIRS):
@@ -60,7 +60,7 @@ def verified_landing(deployment, expected, receipt):
         alias = Path(source);target = generation/'codex-tasks'/name
         if not alias.is_absolute() or not alias.is_symlink() or not os.path.samefile(alias, target):
             raise ValueError('companion alias differs from actual qualified object: '+name)
-    if regular(path)[0] != receipt or (deployment/'current').resolve(strict=True) != generation:
+    if _store.regular(path)[0] != receipt or (deployment/'current').resolve(strict=True) != generation:
         raise ValueError('source receipt/pointer changed during alias verification')
     return generation
 
@@ -73,13 +73,13 @@ def produce_from_landed(deployment, destination, expected):
     This inactive API cannot launch, mount, grant Owner, or publish a Task.
     """
     if not isinstance(expected, ExpectedSource):raise ValueError('independent ExpectedSource required')
-    deployment = physical(deployment)
+    deployment = _store.physical(deployment)
     receipt_path = deployment/'receipts'/(expected.landed_generation+'.json')
-    receipt, _ = regular(physical(receipt_path));check_receipt(receipt, expected)
+    receipt, _ = _store.regular(_store.physical(receipt_path));check_receipt(receipt, expected)
     generation = verified_landing(deployment, expected, receipt)
     if generation.name != expected.landed_generation:raise ValueError('landed source generation differs')
-    if regular(receipt_path)[0] != receipt:raise ValueError('source receipt changed during verification')
-    contents = {};modes = {};types = {};budget = CaptureBudget(MAX_TOTAL_BYTES)
+    if _store.regular(receipt_path)[0] != receipt:raise ValueError('source receipt changed during verification')
+    contents = {};modes = {};types = {};budget = _store.CaptureBudget(_store.MAX_TOTAL_BYTES)
     # verify_active checked the complete regular-only landed inventory. Traverse
     # its bound manifest, not ambient aliases or environment-selected tooling.
     for name in check_receipt(receipt, expected)['manifest']:
@@ -93,13 +93,13 @@ def produce_from_landed(deployment, destination, expected):
             if name.startswith('baloot-autopilot3/') and pilot_runtime_member(Path(*relative)):continue
             if name.startswith('codex-tasks/') and any('/'.join(relative) == p or '/'.join(relative).startswith(p+'/') for p in COMPANION_RUNTIME):continue
             raise
-        raw, mode = regular(physical(generation/name), budget)
+        raw, mode = _store.regular(_store.physical(generation/name), budget)
         contents[name] = raw;modes[name] = mode & ~0o222;types[name] = 'file'
     if source_identity(contents, expected.commit, modes, types) != expected.generation:
         raise ValueError('qualified source identity differs')
-    source_record, _ = regular(physical(generation/'generation.json'))
+    source_record, _ = _store.regular(_store.physical(generation/'generation.json'))
     if json.loads(source_record) != dict(schema=1, commit=expected.commit, generation=expected.generation):
         raise ValueError('qualified source identity record differs')
     if (verified_landing(deployment, expected, receipt) != generation or
-            regular(receipt_path)[0] != receipt):raise ValueError('source changed while exporting')
-    return write_raw(destination, contents, modes, types, receipt, expected)
+            _store.regular(receipt_path)[0] != receipt):raise ValueError('source changed while exporting')
+    return _store.write_raw(destination, contents, modes, types, receipt, expected)

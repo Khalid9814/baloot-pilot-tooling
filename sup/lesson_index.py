@@ -366,7 +366,14 @@ def load_generation(rules):
             try:
                 if not stat.S_ISREG(os.fstat(fd).st_mode):
                     raise ValueError(f'{name} is not a regular file')
-                data = os.read(fd, MAX_METADATA_BYTES + 1)
+                chunks = bytearray()
+                while len(chunks) <= MAX_METADATA_BYTES:
+                    chunk = os.read(fd, min(64 * 1024,
+                                            MAX_METADATA_BYTES + 1 - len(chunks)))
+                    if not chunk:
+                        break
+                    chunks.extend(chunk)
+                data = bytes(chunks)
             finally:
                 os.close(fd)
             if len(data) > MAX_METADATA_BYTES:

@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
@@ -55,6 +56,27 @@ class MetadataBounds(unittest.TestCase):
         result = self.cli()
         self.assertEqual(result.returncode, 1)
         self.assertIn(f'{name} exceeds {li.MAX_METADATA_BYTES} byte limit', result.stderr)
+
+    def test_MUTATION_SINGLE_READ_short_reads_are_fully_consumed(self):
+        expected = li.load_generation(self.rules)['generation']
+        real_read = li.os.read
+
+        def short_read(fd, size):
+            return real_read(fd, min(size, 7))
+
+        with patch.object(li.os, 'read', side_effect=short_read):
+            actual = li.load_generation(self.rules)['generation']
+        self.assertEqual(actual, expected)
+
+        name = li.FILES[1]
+        base = json.dumps(li.empty_core()).encode()
+        (self.rules/name).write_bytes(
+            base + b' ' * (li.MAX_METADATA_BYTES + 1 - len(base)))
+        with patch.object(li.os, 'read', side_effect=short_read):
+            with self.assertRaisesRegex(
+                    ValueError,
+                    f'{name} exceeds {li.MAX_METADATA_BYTES} byte limit'):
+                li.load_generation(self.rules)
 
     def test_missing_member_and_symlink_refuse(self):
         name = li.FILES[0]

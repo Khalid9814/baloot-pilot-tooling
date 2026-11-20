@@ -9,13 +9,17 @@ if __name__ == '__main__':
         _ap3_fence(__file__)
 from contextlib import contextmanager
 from datetime import datetime, timezone
+import errno
 import fcntl
 import json
 import os
 from pathlib import Path
 import re
 import tempfile
+from repair_lifecycle import records
 from plan_owner import CHAIN
+
+MAX_PENDING_BYTES = 256 * 1024
 
 
 @contextmanager
@@ -70,8 +74,19 @@ def record(ledger, chain, plan, key, question, answer, marker='', timestamp=None
         directory = os.open(chain.parent, os.O_RDONLY | os.O_DIRECTORY)
         try:
             fcntl.flock(directory, fcntl.LOCK_EX)
-            if journal.exists():
-                pending = json.loads(journal.read_bytes())
+            try:
+                raw = records.read(journal, MAX_PENDING_BYTES, missing=None)
+            except OSError as e:
+                if e.errno == errno.ELOOP:
+                    raise ValueError('regular bounded repair record required: ' + journal.name) from e
+                raise
+            if raw is not None:
+                try:
+                    pending = json.loads(raw)
+                except (json.JSONDecodeError, RecursionError) as e:
+                    raise ValueError('owner pending journal malformed JSON') from e
+                if not isinstance(pending, dict):
+                    raise ValueError('owner pending journal must be an object')
                 _finish(ledger, chain, plan, pending)
                 journal.unlink(); syncdir(journal.parent)
             old = ledger.read_text()

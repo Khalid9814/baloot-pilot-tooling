@@ -7,7 +7,7 @@ import re
 
 import landing
 from .model import code_member, digest, source_identity
-from .store import physical, regular, write_raw
+from .store import CaptureBudget, MAX_TOTAL_BYTES, physical, regular, write_raw
 
 
 @dataclass(frozen=True)
@@ -79,7 +79,7 @@ def produce_from_landed(deployment, destination, expected):
     generation = verified_landing(deployment, expected, receipt)
     if generation.name != expected.landed_generation:raise ValueError('landed source generation differs')
     if regular(receipt_path)[0] != receipt:raise ValueError('source receipt changed during verification')
-    contents = {};modes = {};types = {}
+    contents = {};modes = {};types = {};budget = CaptureBudget(MAX_TOTAL_BYTES)
     # verify_active checked the complete regular-only landed inventory. Traverse
     # its bound manifest, not ambient aliases or environment-selected tooling.
     for name in check_receipt(receipt, expected)['manifest']:
@@ -93,7 +93,7 @@ def produce_from_landed(deployment, destination, expected):
             if name.startswith('baloot-autopilot3/') and pilot_runtime_member(Path(*relative)):continue
             if name.startswith('codex-tasks/') and any('/'.join(relative) == p or '/'.join(relative).startswith(p+'/') for p in COMPANION_RUNTIME):continue
             raise
-        raw, mode = regular(physical(generation/name))
+        raw, mode = regular(physical(generation/name), budget)
         contents[name] = raw;modes[name] = mode & ~0o222;types[name] = 'file'
     if source_identity(contents, expected.commit, modes, types) != expected.generation:
         raise ValueError('qualified source identity differs')

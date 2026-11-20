@@ -30,16 +30,18 @@ DEAD
 }
 
 local_identity() {
-  python3 - "$1" "$2" "$L/identity.json" <<'IDENTITY'
+  python3 - "$1" "$2" "$(dirname "$0")" "$L/identity.json" <<'IDENTITY'
 import json, math, sys
 from pathlib import Path
+sys.path.insert(0,sys.argv[3])
+from pr_lifecycle import save
 import psutil
-op,pid,path=sys.argv[1],int(sys.argv[2]),Path(sys.argv[3])
+op,pid,path=sys.argv[1],int(sys.argv[2]),Path(sys.argv[4])
 try:
     boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip()
     current=dict(pid=pid,boot=boot,created=psutil.Process(pid).create_time())
     if op=='save':
-        path.write_text(json.dumps(current)+'\n')
+        save(path,current,durable=True)
         if json.loads(path.read_text())!=current:raise ValueError('identity persistence failed')
         sys.exit(0)
     # Legacy records can only be retired on positive process absence. A live
@@ -74,14 +76,16 @@ apply_locked(sys.argv[1],int(sys.argv[2]),'check')
 CHECK
     fi
     if mkdir "$L" 2>/dev/null || { stale && rm -rf "$L" && mkdir "$L" 2>/dev/null; }; then
-      python3 - "$L" "$host" "$pid" "${5:-}" "${6:-}" <<'LEASE' || { rm -rf "$L"; exit 1; }
+    python3 - "$L" "$host" "$pid" "${5:-}" "${6:-}" "$(dirname "$0")" <<'LEASE' || { rm -rf "$L"; exit 1; }
 import json,sys,time,uuid,math
 from pathlib import Path
-root,host,pid,boot,created=sys.argv[1:];root=Path(root)
-(root/'generation').write_text(uuid.uuid4().hex+'\n')
+sys.path.insert(0,sys.argv[6])
+from pr_lifecycle import save
+root,host,pid,boot,created=sys.argv[1:6];root=Path(root)
+save(root/'generation',uuid.uuid4().hex+'\n',text=True,durable=True)
 if host=='sknana':
     if not boot or not created or not math.isfinite(float(created)) or float(created)<=0:raise ValueError('remote process start identity required')
-    (root/'identity.json').write_text(json.dumps(dict(pid=int(pid),boot=boot,created=float(created),observed=time.time())))
+    save(root/'identity.json',dict(pid=int(pid),boot=boot,created=float(created),observed=time.time()),durable=True)
 LEASE
       _purpose=repair; { [ "$op" = claim ] || [ "$op" = claim-repair-v1 ]; } || _purpose=$op
       if printf '%s\n' "$_purpose" > "$L/purpose" && printf '%s %s\n' "$host" "$pid" > "$L/holder" &&

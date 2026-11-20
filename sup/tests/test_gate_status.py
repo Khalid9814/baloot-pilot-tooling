@@ -41,7 +41,8 @@ class GateStatus(unittest.TestCase):
             return Response(json.dumps({'token': SECRET_TOKEN, 'permissions': {'statuses': 'write'}}).encode())
         if req.full_url.endswith('/installation/token'):
             return Response(b'')
-        return Response(json.dumps({'state': body['state'], 'context': body['context']}).encode())
+        return Response(json.dumps({'state': body['state'], 'context': body['context'],
+                                    'url': f'https://api.github.com/repos/{gate_status.REPO}/statuses/{SHA}'}).encode())
 
     def test_publishes_exact_context_with_installation_token_scoped_to_statuses(self):
         with patch.object(gate_status._OPENER,'open', side_effect=self.urlopen):
@@ -118,7 +119,8 @@ class GateStatus(unittest.TestCase):
         err = io.StringIO()
         with patch.object(gate_status._OPENER, 'open', side_effect=failing_revoke), patch('sys.stderr', err):
             row = gate_status.publish(SHA, 'success', 'ok', config_dir=self.conf)
-        self.assertEqual(row, {'state': 'success', 'context': 'pilot-gate'})
+        self.assertEqual(row, {'state': 'success', 'context': 'pilot-gate',
+                               'url': f'https://api.github.com/repos/{gate_status.REPO}/statuses/{SHA}'})
         self.assertIn('revocation failed: OSError', err.getvalue())
         self.assertNotIn(SECRET_TOKEN, err.getvalue())
         self.assertNotIn('do not print this message', err.getvalue())
@@ -138,7 +140,8 @@ class GateStatus(unittest.TestCase):
 
         with patch.object(gate_status._OPENER, 'open', side_effect=revoke_fails), patch('sys.stderr', BrokenStderr()):
             row = gate_status.publish(SHA, 'success', 'ok', config_dir=self.conf)
-        self.assertEqual(row, {'state': 'success', 'context': 'pilot-gate'})
+        self.assertEqual(row, {'state': 'success', 'context': 'pilot-gate',
+                               'url': f'https://api.github.com/repos/{gate_status.REPO}/statuses/{SHA}'})
 
         status_error = RuntimeError('status post failed')
 

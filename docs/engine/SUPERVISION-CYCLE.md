@@ -52,9 +52,10 @@ Before releasing a PR to either tier:
   `sup/baloot/closure.json`) are checked before the run, not discovered by it.
 - Never re-run a failed qualification for the same cause; fix and pre-qualify
   again first.
-- Label one PR at a time. GitHub keeps one pending job per concurrency group, so
-  a third queued hosted run displaces the older pending one, which then
-  publishes `failure` (`sup/ci/README.md`).
+- Hosted qualification runs in parallel across PRs (one concurrency group per PR,
+  owner decision 2026-11-20). Do not relabel the same PR while its run is queued:
+  GitHub keeps one pending job per group, so a third queued run for that PR
+  displaces the older pending one, which then publishes `failure` (`sup/ci/README.md`).
 
 ## Merge gate (all required, checked immediately before merging)
 

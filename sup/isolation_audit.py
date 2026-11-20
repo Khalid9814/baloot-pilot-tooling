@@ -18,6 +18,100 @@ from isolation_policy import digest, visible
 from isolation_strace import open_result
 
 
+RECEIPT_BYTES = 512 * 1024
+CONFIG_BYTES = 1024 * 1024
+ACCESS_BYTES = 64 * 1024 * 1024
+TRACE_BYTES = 16 * 1024 * 1024
+EXECUTABLE_OBJECTS_BYTES = 256 * 1024
+PROXY_BYTES = 256 * 1024
+COMMANDS_BYTES = 8 * 1024
+PRIVATE_DEPENDENCIES_DIRECTORY = 'private-dependencies'
+from isolate_parts.scope_contract import ANSWER_LIMIT
+ANSWER_REJECTED_BYTES = ANSWER_LIMIT  # packet_agreement.retain_rejected copies the answer unbounded; larger files become refusal entries.
+ANSWER_SHA256_BYTES = 4 * 1024
+BWRAP_STDERR_BYTES = 4 * 1024
+OWNER_BYTES = 4 * 1024
+PROBE_STDERR_BYTES = 4 * 1024
+SHADOW_DONE_BYTES = 4 * 1024
+SHADOW_STARTED_BYTES = 4 * 1024
+# Rejected answers reuse the existing related cap. packet_agreement.retain_rejected
+# copies the answer unbounded, so a larger answer becomes a refusal entry instead
+# of an exception.
+# Probe diagnostics reuse the existing 4 KiB stderr cap.
+# Shadow incomplete messages are at most 8 * (200 chars) plus a short prefix;
+# the fixed capped-trace message also fits the existing 4 KiB shadow cap.
+ARTIFACT_LIMITS = {
+    'receipt.json': RECEIPT_BYTES, 'config.json': CONFIG_BYTES,
+    'access.json': ACCESS_BYTES, 'executable-objects.json': EXECUTABLE_OBJECTS_BYTES,
+    'proxy.jsonl': PROXY_BYTES, 'commands.json': COMMANDS_BYTES,
+    'answer.rejected': ANSWER_REJECTED_BYTES,
+    'answer.rejected.md': ANSWER_REJECTED_BYTES,
+    'answer.sha256': ANSWER_SHA256_BYTES,
+    'bwrap.stderr': BWRAP_STDERR_BYTES, 'owner.json': OWNER_BYTES,
+    'owner': OWNER_BYTES, 'probe.stderr': PROBE_STDERR_BYTES,
+    'shadow.done': SHADOW_DONE_BYTES, 'shadow.started': SHADOW_STARTED_BYTES,
+    'shadow.done.tmp': SHADOW_DONE_BYTES,
+    'probe.failure': PROBE_STDERR_BYTES,
+    'shadow-incomplete.txt': SHADOW_DONE_BYTES,
+    'shadow-trace-capped.txt': SHADOW_DONE_BYTES,
+    'analysis-request.json': 12 * 1024 * 1024,
+    'analysis-response.json': 2 * 1024 * 1024,
+    'analysis-answer.json': 2 * 1024 * 1024,
+    'analysis-rejected.bin': 2 * 1024 * 1024,
+    'analysis-rejection.json': 2 * 1024 * 1024,
+    'isolation_audit.py': 256 * 1024,
+    'launcher-extra.log': 64 * 1024 * 1024,
+}
+
+
+def artifact_limit(name):
+    if name.startswith(('trace.', 'probe.trace')):
+        return TRACE_BYTES
+    try:
+        return ARTIFACT_LIMITS[name]
+    except KeyError:
+        raise ValueError('unknown isolation artifact: ' + name)
+
+
+def read_artifact(directory_fd, name, limit):
+    if not isinstance(name, str) or not name or os.path.basename(name) != name or name in ('.', '..'):
+        raise ValueError('invalid isolation artifact name')
+    if type(limit) is not int or limit < 0:
+        raise ValueError('invalid isolation artifact limit')
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    fd = os.open(name, flags, dir_fd=directory_fd)
+    try:
+        info = os.fstat(fd)
+        import stat
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError('isolation artifact is not a regular file')
+        if info.st_size > limit:
+            raise ValueError('isolation artifact exceeds byte limit')
+        chunks = []
+        remaining = limit + 1
+        while remaining:
+            chunk = os.read(fd, min(65536, remaining))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        data = b''.join(chunks)
+        if len(data) > limit:
+            raise ValueError('isolation artifact exceeds byte limit')
+        return data
+    finally:
+        os.close(fd)
+
+
+def _read_path(path):
+    path = Path(path)
+    directory_fd = os.open(path.parent, os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0))
+    try:
+        return read_artifact(directory_fd, path.name, artifact_limit(path.name))
+    finally:
+        os.close(directory_fd)
+
+
 class TaskFailed(ValueError):
     def __init__(self, message, code=1):
         super().__init__(message)
@@ -25,7 +119,7 @@ class TaskFailed(ValueError):
 
 
 def sha(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    return hashlib.sha256(_read_path(path)).hexdigest()
 
 
 def record_fields(line):
@@ -36,7 +130,7 @@ def record_fields(line):
 def process_coverage(paths):
     traced={p.suffix[1:] for p in paths}
     for path in paths:
-        for raw in path.read_text().splitlines():
+        for raw in _read_path(path).decode().splitlines():
             line=record_fields(raw)
             call=re.match(r'^\d+\.\d+ (clone3?|fork|vfork)\(',line)
             if not call:continue
@@ -57,7 +151,7 @@ def process_coverage(paths):
 
 
 def trace_complete(path):
-    data = Path(path).read_text()
+    data = _read_path(path).decode()
     lines = data.splitlines()
     checked = data
     # strace 6.8 can lose a thread's syscall identity during process exit.
@@ -83,7 +177,7 @@ def bwrap_setup_records(paths):
     into the finished root and clones the command. Never propagate status to that
     command, or grant it to a later exec of bwrap inside the sandbox.
     """
-    logs = {p.suffix[1:]: p.read_text().splitlines() for p in paths}
+    logs = {p.suffix[1:]: _read_path(p).decode().splitlines() for p in paths}
     if not logs or any(not lines or not re.match(r'^\d+\.\d+ ', lines[0]) for lines in logs.values()):
         return set()
     launcher = min(logs, key=lambda pid: float(logs[pid][0].split()[0]))
@@ -147,7 +241,7 @@ def access_events(directory, config, mode):
     config=dict(config)
     proof_path=Path(directory)/'executable-objects.json'
     if proof_path.exists():
-        proof=json.loads(proof_path.read_text())
+        proof=json.loads(_read_path(proof_path).decode())
         if proof.get('version')!=1 or not isinstance(proof.get('unchanged'),list):raise ValueError('invalid executable object evidence')
         config['executable_objects_unchanged_paths']=set(proof['unchanged'])
     paths = sorted(Path(directory).glob('trace.*'))
@@ -158,7 +252,7 @@ def access_events(directory, config, mode):
     start = 0.0 if mode == 'shadow' else None
     if start is None:
         for p in paths:
-            for line in p.read_text().splitlines():
+            for line in _read_path(p).decode().splitlines():
                 # argv, failed attempts and paths merely containing the marker
                 # are not the successful open of the mounted handoff object.
                 if (re.match(r'^\d+\.\d+ (?:open|openat|openat2)\(',line) and
@@ -173,12 +267,10 @@ def access_events(directory, config, mode):
     cwd_at=cwd_evidence(paths,config.get('trace_initial_cwd',config.get('cwd')),config)
     # Any successful filesystem mutation or write-open makes pre/post pathname
     # snapshots insufficient to prove relative executable identity in this run.
-    mutations=any(re.search(r' (?:rename\w*|link\w*|symlink\w*|unlink\w*|mkdir\w*|rmdir|mknod\w*|truncate\w*)\(.*\) = 0$',record_fields(line)) or
-                  (re.search(r' (?:open|openat|openat2)\(',line) and re.search(r'\bO_(?:WRONLY|RDWR|TRUNC|CREAT)\b',record_fields(line)) and re.search(r' = [0-9]+<',line))
-                  for p in paths for line in p.read_text().splitlines())
+    mutations = _trace_mutations(paths)
     events = []
     for p in paths:
-        for line in p.read_text().splitlines():
+        for line in _read_path(p).decode().splitlines():
             if not re.match(r'^\d+\.\d+ ', line):
                 continue
             call = re.match(r'^\d+\.\d+ (open|openat|openat2|connect|execve|execveat|kill|tkill|tgkill|pidfd_send_signal)\(', line)
@@ -292,18 +384,115 @@ def access_events(directory, config, mode):
     return sorted(events, key=lambda x: (float(x['time']), x['pid'])), complete
 
 
+def _trace_mutations(paths):
+    return any(re.search(r' (?:rename\w*|link\w*|symlink\w*|unlink\w*|mkdir\w*|rmdir|mknod\w*|truncate\w*)\(.*\) = 0$', record_fields(line)) or
+               (re.search(r' (?:open|openat|openat2)\(', line) and re.search(r'\bO_(?:WRONLY|RDWR|TRUNC|CREAT)\b', record_fields(line)) and re.search(r' = [0-9]+<', line))
+               for path in paths for line in _read_path(path).decode().splitlines())
+
+
+def _private_dependencies_directory(directory_fd):
+    """Return true only for a real private-dependencies directory entry."""
+    import stat
+    try:
+        fd = os.open(PRIVATE_DEPENDENCIES_DIRECTORY,
+                     os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0) | getattr(os, 'O_NOFOLLOW', 0),
+                     dir_fd=directory_fd)
+    except OSError:
+        return False
+    try:
+        return stat.S_ISDIR(os.fstat(fd).st_mode)
+    finally:
+        os.close(fd)
+
+
+def _evidence_file_names(directory_fd):
+    import stat
+    names = set()
+    for name in os.listdir(directory_fd):
+        try:
+            info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+        except OSError as error:
+            raise ValueError('evidence inventory could not inspect: ' + name) from error
+        if name == PRIVATE_DEPENDENCIES_DIRECTORY:
+            if stat.S_ISDIR(info.st_mode) and _private_dependencies_directory(directory_fd):
+                continue
+            raise ValueError('private-dependencies is not a real directory')
+        if stat.S_ISREG(info.st_mode):
+            names.add(name)
+        elif stat.S_ISLNK(info.st_mode):
+            try:
+                target = os.stat(name, dir_fd=directory_fd, follow_symlinks=True)
+            except OSError:
+                continue
+            if stat.S_ISREG(target.st_mode):
+                names.add(name)
+    return names
+
+
 def seal(directory, config, run_id, mode, rc, complete, reason=None):
     directory = Path(directory)
-    files = [p for p in directory.iterdir() if p.is_file() and p.name != 'receipt.json']
+    directory_fd = os.open(directory, os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0))
+    files = {}
+    refusals = []
+    try:
+        import stat
+        for name in sorted(os.listdir(directory_fd)):
+            if name == 'receipt.json':
+                continue
+            try:
+                info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+            except OSError:
+                refusals.append(dict(name=name, reason='read_error'))
+                continue
+            if name == PRIVATE_DEPENDENCIES_DIRECTORY:
+                if stat.S_ISDIR(info.st_mode) and _private_dependencies_directory(directory_fd):
+                    continue
+                if stat.S_ISLNK(info.st_mode):
+                    refusals.append(dict(name=name, reason='symlink'))
+                    continue
+                if not stat.S_ISREG(info.st_mode):
+                    refusals.append(dict(name=name, reason='non_regular'))
+                    continue
+            if stat.S_ISDIR(info.st_mode):
+                continue
+            try:
+                limit = artifact_limit(name)
+            except ValueError:
+                refusals.append(dict(name=name, reason='unknown_name'))
+                continue
+            if stat.S_ISLNK(info.st_mode):
+                refusals.append(dict(name=name, reason='symlink'))
+                continue
+            if not stat.S_ISREG(info.st_mode):
+                refusals.append(dict(name=name, reason='non_regular'))
+                continue
+            if info.st_size > limit:
+                refusals.append(dict(name=name, reason='over_cap', observed_st_size=info.st_size))
+                continue
+            try:
+                data = read_artifact(directory_fd, name, limit)
+            except (OSError, ValueError) as error:
+                if isinstance(error, ValueError) and 'exceeds byte limit' in str(error):
+                    try:
+                        size = os.stat(name, dir_fd=directory_fd, follow_symlinks=False).st_size
+                    except OSError:
+                        size = info.st_size
+                    refusals.append(dict(name=name, reason='over_cap', observed_st_size=size))
+                else:
+                    refusals.append(dict(name=name, reason='read_error'))
+                continue
+            files[name] = hashlib.sha256(data).hexdigest()
+    finally:
+        os.close(directory_fd)
     receipt = dict(version=1, run_id=run_id, mode=mode, config_hash=digest(config),
                    launcher_complete=bool(complete), exit_code=rc, reason=reason,
-                   files={p.name: sha(p) for p in sorted(files)})
+                   files=files, refusals=refusals)
     (directory / 'receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
     return receipt
 
 
 def verify_commands(path):
-    data = json.loads(Path(path).read_text())
+    data = json.loads(_read_path(path).decode())
     rows = data['commands']
     if data.get('version') != 1 or type(data.get('agent_failed')) is not bool or not isinstance(rows, list):
         raise ValueError('invalid command evidence')
@@ -322,8 +511,10 @@ def verify_commands(path):
 
 def verify(directory, require_enforce=True):
     directory = Path(directory)
-    receipt = json.loads((directory / 'receipt.json').read_text())
-    config = json.loads((directory / 'config.json').read_text())
+    receipt = json.loads(_read_path(directory / 'receipt.json').decode())
+    if receipt.get('refusals'):
+        raise ValueError('evidence receipt contains refused members')
+    config = json.loads(_read_path(directory / 'config.json').decode())
     if not receipt['launcher_complete'] or receipt['exit_code'] != 0:
         raise ValueError('launcher did not certify a complete successful run')
     if require_enforce and receipt['mode'] not in ('enforce', 'prove'):
@@ -333,7 +524,11 @@ def verify(directory, require_enforce=True):
     if config.get('purpose') == 'scoped-analysis':
         from isolate_parts.scope_contract import verify_files
         verify_files(directory, config)  # bound scoped members before generic file hashing
-    actual = {p.name for p in directory.iterdir() if p.is_file() and p.name != 'receipt.json'}
+    directory_fd = os.open(directory, os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0))
+    try:
+        actual = _evidence_file_names(directory_fd) - {'receipt.json'}
+    finally:
+        os.close(directory_fd)
     if actual != set(receipt['files']):
         raise ValueError('evidence inventory differs')
     for name, expected in receipt['files'].items():
@@ -342,13 +537,13 @@ def verify(directory, require_enforce=True):
     events, complete = access_events(directory, config, receipt['mode'])
     if not complete:
         raise ValueError('syscall log is incomplete')
-    if events != json.loads((directory / 'access.json').read_text()):
+    if events != json.loads(_read_path(directory / 'access.json').decode()):
         raise ValueError('derived access log differs from raw syscalls')
     if receipt['mode'] != 'shadow':
         verify_commands(directory / 'commands.json')
         if any(e['would_deny'] and (e.get('opened') or e.get('connected') or e.get('executed')) for e in events):
             raise ValueError('actual access escaped the declared sandbox surface')
-        proxy = [json.loads(s) for s in (directory / 'proxy.jsonl').read_text().splitlines()]
+        proxy = [json.loads(s) for s in _read_path(directory / 'proxy.jsonl').decode().splitlines()]
         if not proxy or proxy[0]['event'] != 'start' or proxy[-1]['event'] != 'complete' or proxy[-1]['ok'] is not True:
             raise ValueError('proxy log is incomplete')
         for number, row in enumerate(proxy, 1):

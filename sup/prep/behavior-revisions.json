@@ -59,7 +59,7 @@
       "historical_path": "sup/prep/history/packet-reservation.sh.before",
       "historical_sha256": "1ff3e651c0afd449cf465e6c0067e9d8fea80a7f9dfb5aec2b588f893e8bf8e7",
       "current_sha256": "24234689907f3c6f09e4eac7d84880965e265b0ede06da686dce39e30a3a2090",
-      "reason": "PR83 P2 recovery restart: positive-death and run-drain Task holder handoff, exact old-to-target job CAS, and current-process mutation fencing preserve original creation provenance and budgets. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence B15-66: each task_release lease update propagates failure before slot cleanup.",
+      "reason": "PR83 P2 recovery restart: positive-death and run-drain Task holder handoff, exact old-to-target job CAS, and current-process mutation fencing preserve original creation provenance and budgets. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence. B15-66: each task_release lease update propagates failure before slot cleanup.",
       "prior_current_sha256": [
         "b7d8da9370c220680b510bed14624292db8b2a03faa23ecdde9e1b6e9d65bdd2",
         "0641b937aad19e1ad0a9133bfb4e2bbe0b4d1d4413f6cfc254bc6fae5825a9b1"
@@ -191,6 +191,7 @@
   "current_wiring_sha256": "59298bfa25551c35dc6d805da8c0850f5df2270d3cb53f36efc0cc68bc6e3765",
   "wiring_delta_sha256": "d0b965d929b3d0b2f7848519573d407217c26ba81e1c54f7fcd595d2550d051f",
   "prior_entry_sha256": [
+    "932b7cb6ea66e2ee2a27bdfdff263e8881dc410988a1bbc5497f21f364b29591",
     "f5a626eb52147f7fd9931770fd57dcfb3ede0c3aaf7f8b0f391fddc080a83bc3",
     "7bb8bf2615f7bce7a162b10df70569d9da2f8e41f1d8e088b5e7b24cf07bb269",
     "0be0b8e5e7e29341780150a763a4892213debfbf003a91209444ff64e72d778e",
@@ -200,6 +201,7 @@
     "25d988822253bdfd027f57f3d5e75772be7568b06cd6ad903a3e1493af857018"
   ],
   "prior_closure_sha256": [
+    "eb98b5cf0fa48500d05a2ead3b991ee413971b9b8316aa6363792dbeda9d4b98",
     "63b3628aab7895252a8887cfd09c501d8aac962f222f55f7db30839e47782432",
     "9f09f7c6514183437b52d31273b1ae8b72efc98823c30c036bc6292d0e88e002",
     "b5f9e15e77f2ce00de83e5a5ec196c3320daa3b26dc3d9df928212f016b54952",

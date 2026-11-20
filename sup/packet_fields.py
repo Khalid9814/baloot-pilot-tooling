@@ -23,6 +23,8 @@ POSITION_KEYS = tuple(key for key in COMPLETE if key not in PILOT_KEYS) + ('APPR
 PROSE_KEYS = ('APPROACH', 'RISKS', 'UNRESOLVED_QUESTIONS')
 HEADER = re.compile(r'^[A-Z][A-Z0-9_ -]*:')
 EXACT_PATH = re.compile(r'[A-Za-z0-9_.@\[\]-]+(?:/[A-Za-z0-9_.@\[\]-]+)*')
+MAX_EXPECTED_FILES = 128
+MAX_EXPECTED_FILES_BYTES = 16384
 
 
 def pilot_branches(task_code):
@@ -51,6 +53,8 @@ def parse_expected(lines):
     from packet_scope import section as scope_section
     sec = scope_section(lines, 'EXPECTED_FILES')
     if sec is None:return None, ['EXPECTED_FILES missing or repeated']
+    if len(sec.encode('utf-8', errors='surrogateescape')) > MAX_EXPECTED_FILES_BYTES:
+        return None, ['EXPECTED_FILES exceeds encoded byte limit']
     if sec.lstrip().startswith(('[', '{')):
         try:
             paths = json.loads(sec)
@@ -61,6 +65,7 @@ def parse_expected(lines):
                     any(part in ('.', '..') for part in path.split('/')) for path in paths)):
             return None, ['EXPECTED_FILES JSON must be a nonempty exact-path array']
         if len(set(paths)) != len(paths):return None, ['EXPECTED_FILES duplicate paths']
+        if len(paths) > MAX_EXPECTED_FILES:return None, ['EXPECTED_FILES exceeds file count limit']
         return paths, []
     from nochange_preflight import packet_paths
     # Plain legacy scopes are comma-separated paths or one path per list line.
@@ -72,6 +77,8 @@ def parse_expected(lines):
     paths = packet_paths('EXPECTED_FILES: ' + sec)
     tokens = [t.strip('`\"\'').rstrip('.;') for t in re.split(r'[,\s]+',sec) if t not in ('','-','*')]
     bad = [t for t in tokens if t not in paths] + [p for p in paths if p.startswith('-') or not EXACT_PATH.fullmatch(p) or any(x in ('.','..') for x in p.split('/'))]
+    if paths and not bad and len(paths) > MAX_EXPECTED_FILES:
+        return None, ['EXPECTED_FILES exceeds file count limit']
     return (paths, bad) if paths else (None, ['EXPECTED_FILES empty'])
 
 def position_template():

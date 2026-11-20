@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 SUP=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(SUP))
-from decision_inventory import InventoryUnavailable, read_view, reconcile, snapshot
+from decision_inventory import InventoryUnavailable, capture_view, read_view, reconcile, snapshot
 decision_snapshot=snapshot
 
 
@@ -49,7 +49,9 @@ class DecisionInventoryViewTests(unittest.TestCase):
         self.assertEqual(dict(read_view(self.state).inventory),{})
         self.assertNotEqual(empty['generation'],'')
         (self.state/'decision-inventory.json').unlink()
-        with self.assertRaises(InventoryUnavailable):read_view(self.state)
+        rebuilt=read_view(self.state)
+        self.assertEqual(dict(rebuilt.inventory),{})
+        self.assertTrue((self.state/'decision-inventory.json').is_file())
         (self.state/'decision-inventory.json').write_text('{')
         with self.assertRaises(InventoryUnavailable):read_view(self.state)
 
@@ -166,7 +168,7 @@ class DecisionInventoryViewTests(unittest.TestCase):
         with self.assertRaises(InventoryUnavailable):read_view(self.state)
 
     def test_missing_pull_cannot_become_empty_view(self):
-        with self.assertRaises(InventoryUnavailable):read_view(self.state)
+        self.assertEqual(dict(read_view(self.state).inventory),{})
         (self.state/'decision-inventory.json').write_text(json.dumps({'version':1,'files':{},'generation':'bad'}))
         with self.assertRaises(InventoryUnavailable):read_view(self.state)
 
@@ -192,8 +194,37 @@ class DecisionInventoryViewTests(unittest.TestCase):
             with self.assertRaises(ValueError):method('../secret')
             with self.assertRaises(ValueError):method(None)
 
+    def test_capture_revalidates_the_complete_member_set(self):
+        self.publish({'fix-round-limit':b'5'})
+        original=Path.iterdir
+        state_scans=0
+        def add_member_before_revalidation(path):
+            nonlocal state_scans
+            if path==self.state:
+                state_scans+=1
+                if state_scans==2:(self.state/'focus-only.txt').write_bytes(b'unlisted')
+            return original(path)
+        with patch.object(Path,'iterdir',add_member_before_revalidation):
+            with self.assertRaisesRegex(InventoryUnavailable,'decision set changed'):
+                capture_view(self.state)
+        self.assertEqual(state_scans,2)
 
-if __name__=='__main__':unittest.main()
+    def test_capture_rejects_member_replacement_during_its_read(self):
+        self.publish({'fix-round-limit':b'5'})
+        original=Path.read_bytes
+        replaced=False
+        def replace_before_read(path):
+            nonlocal replaced
+            if path==self.state/'fix-round-limit' and not replaced:
+                replaced=True
+                temporary=self.state/'replacement'
+                temporary.write_bytes(b'5')
+                os.replace(temporary,path)
+            return original(path)
+        with patch.object(Path,'read_bytes',replace_before_read):
+            with self.assertRaisesRegex(InventoryUnavailable,'changed during capture'):
+                capture_view(self.state)
+        self.assertTrue(replaced)
 
 
 class DecisionInventorySnapshotTests(unittest.TestCase):
@@ -219,26 +250,60 @@ class DecisionInventorySnapshotTests(unittest.TestCase):
         empty_result=self.run_snapshot(other);self.assertEqual(empty_result.returncode,0,empty_result.stderr)
         self.assertEqual(json.loads(empty_result.stdout)['decision_generation'],empty['generation'])
 
-    def test_snapshot_refuses_missing_inventory_with_raw_decision_present(self):
+    def test_snapshot_publishes_missing_inventory_from_current_decisions(self):
         state=self.state();result=self.run_snapshot(state)
-        self.assertNotEqual(result.returncode,0)
-        self.assertIn('InventoryUnavailable',result.stderr)
-        (state/'decision-inventory.json').write_text('{')
+        self.assertEqual(result.returncode,0,result.stderr)
+        row=json.loads(result.stdout)
+        published=json.loads((state/'decision-inventory.json').read_text())
+        self.assertEqual(row['decision_generation'],published['generation'])
+        self.assertEqual(base64.b64decode(published['files']['fix-round-limit']),b'7')
+
+    def test_snapshot_republishes_present_invalid_inventory_from_sources(self):
+        state=self.state();(state/'decision-inventory.json').write_text('{')
         result=self.run_snapshot(state)
-        self.assertNotEqual(result.returncode,0)
-        self.assertIn('InventoryUnavailable',result.stderr)
+        self.assertEqual(result.returncode,0,result.stderr)
+        published=json.loads((state/'decision-inventory.json').read_text())
+        self.assertEqual(json.loads(result.stdout)['decision_generation'],published['generation'])
+
+    def test_failed_receipt_publishes_missing_inventory_while_mutex_is_held(self):
+        state=self.state()
+        script=("import sys; from pathlib import Path; sys.path.insert(0, 'sup'); "
+                "from sync_result import publish; "
+                "row=publish(Path(sys.argv[1]), 'failed', 'a'*64, reason='expected'); "
+                "assert row['status']=='failed'; "
+                "assert (Path(sys.argv[1])/'decision-inventory.json').is_file()")
+        result=subprocess.run([sys.executable,'-B','-c',script,str(state)],
+                              cwd=SUP.parent,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                              text=True,timeout=5)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
     def test_missing_inventory_without_decisions_is_verified_empty(self):
         state=self.state();(state/'fix-round-limit').unlink()
         result=self.run_snapshot(state);self.assertEqual(result.returncode,0,result.stderr)
         self.assertTrue(json.loads(result.stdout)['decision_generation'])
 
-    def test_snapshot_refuses_unlisted_or_changed_decision_member(self):
+    def test_snapshot_republishes_unlisted_or_changed_decision_member(self):
         state=self.state();reconcile(state,decision_snapshot(state))
         (state/'focus-only.txt').write_text('unlisted')
-        result=self.run_snapshot(state);self.assertNotEqual(result.returncode,0)
+        result=self.run_snapshot(state);self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(base64.b64decode(json.loads((state/'decision-inventory.json').read_text())['files']['focus-only.txt']),b'unlisted')
         (state/'focus-only.txt').unlink();(state/'fix-round-limit').write_text('changed')
-        result=self.run_snapshot(state);self.assertNotEqual(result.returncode,0)
+        result=self.run_snapshot(state);self.assertEqual(result.returncode,0,result.stderr)
+        published=json.loads((state/'decision-inventory.json').read_text())
+        self.assertEqual(base64.b64decode(published['files']['fix-round-limit']),b'changed')
+
+    def test_snapshot_republishes_valid_stale_inventory_before_reading(self):
+        import state_generation
+        state=self.state();(state/'owner-continue-1726').write_bytes(b'old grant')
+        reconcile(state,decision_snapshot(state))
+        previous=json.loads((state/'decision-inventory.json').read_text())
+        (state/'owner-continue-1726').write_bytes(b'new grant')
+        record=state_generation.snapshot(state,'khalidWorks')
+        published=json.loads((state/'decision-inventory.json').read_text())
+        self.assertNotEqual(previous['generation'],published['generation'])
+        self.assertEqual(record['decision_generation'],published['generation'])
+        self.assertEqual(base64.b64decode(published['files']['owner-continue-1726']),b'new grant')
+        self.assertIn('decision-inventory.json',record['files'])
 
     def test_snapshot_decision_and_absence_share_generation_during_reconcile(self):
         state=self.state();reconcile(state,decision_snapshot(state))
@@ -270,5 +335,26 @@ class DecisionInventorySnapshotTests(unittest.TestCase):
         row=json.loads(output)
         self.assertEqual(row['decision_generation'],new['generation'])
         self.assertEqual(row['files']['fix-round-limit']['sha256'],__import__('hashlib').sha256(b'9').hexdigest())
+
+    def test_snapshot_uses_one_capture_for_decisions_and_authority(self):
+        import decision_inventory
+        import state_generation
+        state=self.state();(state/'github-ci-only-task-237').write_bytes(b'first')
+        first=decision_snapshot(state);reconcile(state,first)
+        expected_hash=__import__('hashlib').sha256(b'first').hexdigest()
+        capture=decision_inventory.capture_view
+        calls=[]
+        def change_between_captures(root,**kwargs):
+            view=capture(root,**kwargs)
+            calls.append(view)
+            if len(calls)==1:
+                (state/'github-ci-only-task-237').write_bytes(b'second')
+                reconcile(state,decision_snapshot(state))
+            return view
+        with patch.object(decision_inventory,'capture_view',change_between_captures):
+            record=state_generation.snapshot(state,'khalidWorks')
+        self.assertEqual(len(calls),1,'snapshot must capture its decision view once')
+        self.assertEqual(record['decision_generation'],first['generation'])
+        self.assertEqual(record['authority']['github-ci-only-task-237']['sha256'],expected_hash)
 
 if __name__=='__main__':unittest.main()

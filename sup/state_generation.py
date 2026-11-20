@@ -166,7 +166,7 @@ def authoritative(name,pr):
                      'owner-approval-mode','owner-approval-cutover.json','owner-preapproved-github.tsv'} or
         bool(re.fullmatch(r'(?:evidence|guidance|fixcount|last-block|nochange-real|nochange-count|nochange-sig|pr-lifecycle|owner-scope|owner-continue|owner-approved-github|github-ci-only|squash|packet-amendment|pending-squash|ESCALATE)-'+re.escape(str(pr))+r'(?:\.md(?:\.identity\.json)?|\.json|\.bundle)?',name)) or
         bool(re.fullmatch(r'owner-grants/(?:continue|scope)-'+re.escape(str(pr))+r'-[0-9a-f]{64}\.json',name)))
-def snapshot(state,host=None):
+def snapshot(state,host=None,decision_lock_held=False):
     state=state_root(state)
     journal=checked_member(state,state/'.state-install.json','state install journal')
     if journal.exists() or journal.is_symlink():
@@ -187,8 +187,9 @@ def snapshot(state,host=None):
     # Some source decisions deliberately do not travel in
     # the general state exchange. Include them in revision metadata, without
     # changing the transfer inventory or importing another host's escalation.
-    from decision_inventory import capture_view, PATTERN
-    view=capture_view(state);authority={}
+    from decision_inventory import snapshot_view, PATTERN
+    view=snapshot_view(state,files,selected,lock_held=decision_lock_held)
+    authority={}
     for name,raw in view.inventory.items():
         if not selected(name):authority[name]=dict(sha256=sha(raw))
     for path in state.iterdir():
@@ -352,7 +353,7 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
             fcntl.flock(lock,fcntl.LOCK_EX)
             from pr_lifecycle import recover_install_set
             recover_install_set(state)
-            current=snapshot(state,baseline.get('host'));deferred=set();resolved=set();conflict_expected={}
+            current=snapshot(state,baseline.get('host'),decision_lock_held=True);deferred=set();resolved=set();conflict_expected={}
             from repair_projection import preflight,installed,quarantinable,authority as counter_authority
             preflight(state,incoming,current,worker_output=worker_output)
             previous=transfer_receipt(state)
@@ -451,9 +452,11 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
             if install_members:
                 from pr_lifecycle import install_set
                 install_set(state,install_members)
+                from decision_inventory import reconcile_locked, snapshot_locked
+                reconcile_locked(state,snapshot_locked(state))
             installed(state,incoming,deferred)
             changed=any(tmp is not None and name not in deferred for name,tmp,_ in staged) or any(name not in deferred for name in incoming.get('deleted',[]))
-            result=snapshot(state) if changed else current
+            result=snapshot(state,decision_lock_held=True) if changed else current
             observed=dict(result['files'],**result.get('authority',{}))
             # For an unresolved conflict this is the observed central version,
             # not a chosen winner. Its names remain deferred on BOTH receivers.
@@ -499,14 +502,14 @@ def main():
             fcntl.flock(lock,fcntl.LOCK_EX)
             from pr_lifecycle import recover_install_set
             recover_install_set(state)
-            print(json.dumps(snapshot(state,rest[0] if rest else None)))
+            print(json.dumps(snapshot(state,rest[0] if rest else None,decision_lock_held=True)))
     elif op=='baseline':
         state=state_root(state)
         with (state/'.claimlock.mutex').open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
             from pr_lifecycle import recover_install_set
             recover_install_set(state)
-            Path(rest[0]).write_text(json.dumps(snapshot(state,rest[1] if len(rest)>1 else None)))
+            Path(rest[0]).write_text(json.dumps(snapshot(state,rest[1] if len(rest)>1 else None,decision_lock_held=True)))
     elif op=='install':print(json.dumps(install(state,json.load(sys.stdin),json.loads(Path(rest[0]).read_text()))))
     elif op=='exchange':
         state=state_root(state)
@@ -522,14 +525,14 @@ def main():
             # replica; never bootstrap it as a new worker-only publication.
             retained=set(history.get('pending_deletions',[]))|set(history.get('deferred',[]))
             previous=dict(previous,**{n:previous.get(n) for n in retained})
-            local=snapshot(state,rest[0] if rest else None)
+            local=snapshot(state,rest[0] if rest else None,decision_lock_held=True)
         print(json.dumps(exchange(local,remote,previous,current_heads(local,remote))))
     elif op=='receive':
         value=json.load(sys.stdin);print(json.dumps(install(state,value['incoming'],value['baseline'],worker_output=True)))
     elif op=='revision':
-        # Read-only and lock-free: callers may already hold the claim mutex.
-        # Central recovery runs through mutex-held snapshot/receive/baseline ops.
-        print(pr_revision(snapshot(state),rest[0]))
+        # Callers may already hold the claim mutex; stale-view repair must not
+        # reacquire it while checking the PR release revision.
+        print(pr_revision(snapshot(state,decision_lock_held=True),rest[0]))
     elif op=='escalation-revision':print(escalation_revision(state,rest[0]))
 
 def exchange(local,remote,previous=None,heads=None):
@@ -577,6 +580,8 @@ def exchange(local,remote,previous=None,heads=None):
         else:pull[name]=row
     for name,row in local['files'].items():
         if name in handled:continue
+        if name=='decision-inventory.json' and name not in remote['files']:
+            continue
         if name not in remote['files'] and (not two_way(name) or name in previous):
             deleted.append(name);continue
         if name not in remote['files'] and two_way(name):push[name]=row

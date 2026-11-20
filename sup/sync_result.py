@@ -375,7 +375,7 @@ def export_exact(state,pr,requested_revision,generation):
     if current!=generation:raise ValueError('central code generation mismatch: requested='+generation+' central='+current)
     with (Path(state)/'.claimlock.mutex').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
-        record=snapshot(state);actual=pr_revision(record,pr)
+        record=snapshot(state,decision_lock_held=True);actual=pr_revision(record,pr)
         if actual!=requested_revision:raise ValueError('central PR revision mismatch: requested='+requested_revision+' central='+actual)
         files=authority_files(record,pr)
         for name,row in files.items():
@@ -411,7 +411,7 @@ def publish(state,*args,**kwargs):
 def _publish_locked(state,status,generation,reason='',pr=None,requested_revision=None,requested_generation=None,manifest_path=None):
     from state_generation import snapshot,pr_revision
     if status!='ok':reason=reason.strip() or 'sync failed without a phase diagnostic'
-    try:record=snapshot(state)
+    try:record=snapshot(state,decision_lock_held=True)
     except (OSError,ValueError,TypeError,KeyError) as exc:
         if status=='ok':raise
         # A failed state read must not prevent recording the original failure.

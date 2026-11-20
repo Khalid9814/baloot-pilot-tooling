@@ -12,7 +12,8 @@ from isolation_audit import verify
 
 MAX_NETWORK_BYTES = 2**63 - 1
 MAX_PROXY_LOG = 16 * 1024 * 1024
-MAX_IDENTITY_FILE = 64 * 1024
+# Use the issue #274 audit's 1 MiB config.json cap; observed configs reach 86,761 bytes.
+MAX_IDENTITY_FILE = 1024 * 1024
 MAX_REPORT = 2048
 RUN_ID = re.compile(r'\d{8}T\d{6}Z-[0-9a-f]{12}\Z')
 SHA256 = re.compile(r'[0-9a-f]{64}\Z')
@@ -60,6 +61,11 @@ def _identity(directory):
         receipt = json.loads(_read_regular(directory / 'receipt.json', MAX_IDENTITY_FILE))
         config = json.loads(_read_regular(directory / 'config.json', MAX_IDENTITY_FILE))
         if not isinstance(receipt, dict) or not isinstance(config, dict):
+            return result, 'audit_invalid'
+        files = receipt.get('files')
+        if (not isinstance(files, dict) or
+                any(not isinstance(name, str) or not isinstance(value, str)
+                    for name, value in files.items())):
             return result, 'audit_invalid'
         for key, value, pattern in (
             ('run_id', receipt.get('run_id'), RUN_ID),

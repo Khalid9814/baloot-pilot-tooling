@@ -12,18 +12,14 @@ import tempfile
 import threading
 import unittest
 from unittest.mock import Mock, patch
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ci.network_meter as meter
 from isolation_audit import access_events, seal, verify
 from isolation_policy import digest
 from isolation_proxy import Handler, Proxy
 from sup.tests.test_isolation import fixture_config, hello
-
 ROOT = Path(__file__).resolve().parents[2]
 RUN = '20261120T023421Z-0123456789ab'
-
-
 class NetworkMeterTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -41,7 +37,6 @@ class NetworkMeterTests(unittest.TestCase):
             commands=[dict(exit_code=0, status='completed')])))
         self.write_log(dict(event='complete', ok=True, network_status='measured',
                             bytes_sent=17, bytes_received=29))
-
     def write_log(self, terminal, raw_terminal=None):
         rows = [dict(event='start'), terminal]
         for seq, row in enumerate(rows, 1):
@@ -54,31 +49,37 @@ class NetworkMeterTests(unittest.TestCase):
         events, complete = access_events(self.root, self.config, 'prove')
         (self.root / 'access.json').write_text(json.dumps(events))
         seal(self.root, self.config, RUN, 'prove', 0, complete)
-
     def cli(self):
         env = dict(os.environ, BALOOT_HOST='khalidWorks', BALOOT2_SHADOW='1',
                    PYTHONDONTWRITEBYTECODE='1')
         proc = subprocess.run([sys.executable, '-B', '-m', 'sup.ci.network_meter', str(self.root)],
                               cwd=ROOT, env=env, text=True, capture_output=True, timeout=30)
         return proc, json.loads(proc.stdout)
-
     def reseal_log(self, rows):
         (self.root / 'proxy.jsonl').write_text(''.join(json.dumps(row) + '\n' for row in rows))
         events, complete = access_events(self.root, self.config, 'prove')
         (self.root / 'access.json').write_text(json.dumps(events))
         seal(self.root, self.config, RUN, 'prove', 0, complete)
-
     def test_cli_reports_exact_counts(self):
         proc, result = self.cli()
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual((result['bytes_sent'], result['bytes_received'], result['total_bytes']),
                          (17, 29, 46))
         self.assertEqual(result['status'], 'measured')
-
     def test_non_object_identity_and_deep_json_are_json_unavailable(self):
-        for name, value in (('receipt.json', 'null'), ('config.json', '[]')):
+        receipt_path, config_path = self.root / 'receipt.json', self.root / 'config.json'
+        receipt_raw, config_raw = receipt_path.read_bytes(), config_path.read_bytes()
+        cases = [('receipt.json', 'null'), ('config.json', '[]')]
+        for shape in ('list', 'values'):
+            bad = json.loads(receipt_raw)
+            bad['files'] = list(bad['files']) if shape == 'list' else {key: [] for key in bad['files']}
+            cases.append(('receipt.json', json.dumps(bad)))
+        for name, value in cases:
             with self.subTest(name=name):
+                receipt_path.write_bytes(receipt_raw); config_path.write_bytes(config_raw)
                 (self.root / name).write_text(value)
+                if name == 'receipt.json' and value != 'null':
+                    self.assertEqual(meter._identity(self.root)[1], 'audit_invalid')
                 result = meter.report(self.root)
                 self.assertEqual((result['status'], result['reason']), ('unavailable', 'audit_invalid'))
                 self.assertIsNone(result['total_bytes'])
@@ -89,7 +90,6 @@ class NetworkMeterTests(unittest.TestCase):
         proc = subprocess.run([sys.executable, '-B', '-m', 'sup.ci.network_meter', str(self.root)],
                               cwd=ROOT, text=True, capture_output=True, timeout=30)
         self.assertEqual(json.loads(proc.stdout)['status'], 'unavailable')
-
     def test_bounded_single_descriptor_read_rejects_special_and_oversize(self):
         self.write_log(dict(event='complete', ok=True, network_status='measured',
                             bytes_sent=1, bytes_received=2))
@@ -109,7 +109,6 @@ class NetworkMeterTests(unittest.TestCase):
         (self.root / 'proxy.jsonl').write_text('x' * (meter.MAX_PROXY_LOG + 1))
         self.assertEqual(meter.report(self.root)['status'], 'unavailable')
         self.assertLessEqual(len(json.dumps(meter.report(self.root)).encode()), 2048)
-
     def test_binding_and_single_terminal_checks_are_isolated(self):
         self.write_log(dict(event='complete', ok=True, network_status='measured',
                             bytes_sent=1, bytes_received=2))
@@ -133,7 +132,6 @@ class NetworkMeterTests(unittest.TestCase):
         with patch.object(meter, 'verify', return_value={'mode': 'prove'}):
             result = meter.report(self.root)
         self.assertEqual(result.get('reason'), 'invalid_terminal_record')
-
     def test_sealed_evidence_is_verified_before_reporting(self):
         self.write_log(dict(event='complete', ok=True, network_status='measured',
                             bytes_sent=3, bytes_received=4))
@@ -141,7 +139,6 @@ class NetworkMeterTests(unittest.TestCase):
         self.assertEqual(meter.report(self.root)['status'], 'unavailable')
         with patch.object(meter, 'verify', return_value={'mode': 'prove'}):
             self.assertEqual(meter.report(self.root)['status'], 'measured')
-
     def test_duplicate_key_hook_and_closed_reason_set(self):
         terminal = dict(seq=2, event='complete', ok=True, network_status='measured',
                         bytes_sent=1, bytes_received=2, run_id=RUN,
@@ -154,7 +151,6 @@ class NetworkMeterTests(unittest.TestCase):
             result = meter.report(self.root)
         self.assertEqual((result['status'], result['reason']), ('unavailable', 'duplicate_key'))
         self.assertEqual(meter._unavailable({}, 'arbitrary').get('reason'), 'audit_invalid')
-
     def test_invalid_and_legacy_counters_are_unavailable(self):
         cases = ((-1, 0, 'invalid_counter'), (True, 0, 'invalid_counter'),
                  (0, -1, 'invalid_counter'), (0, True, 'invalid_counter'),
@@ -172,7 +168,6 @@ class NetworkMeterTests(unittest.TestCase):
                     result = meter.report(self.root)
                 self.assertIsNone(result['total_bytes'])
                 self.assertEqual((result['status'], result['reason']), ('unavailable', reason))
-
     def test_unsupported_network_status_is_counter_unavailable(self):
         self.write_log(dict(event='complete', ok=True, network_status='not_measured',
                             bytes_sent=4, bytes_received=5))
@@ -181,19 +176,17 @@ class NetworkMeterTests(unittest.TestCase):
         self.assertIsNone(result['total_bytes'])
         self.assertEqual((result['status'], result['reason']),
                          ('unavailable', 'counter_unavailable'))
-
     def test_post_read_cap_rejects_valid_padded_json(self):
         self.write_log(dict(event='complete', ok=True, network_status='measured',
                             bytes_sent=1, bytes_received=2))
-        log = self.root / 'proxy.jsonl'
-        raw = log.read_bytes()
-        # JSON whitespace keeps the terminal record valid while crossing only the read cap.
-        log.write_bytes(raw + b' ' * (meter.MAX_PROXY_LOG + 1 - len(raw)))
-        with patch.object(meter, 'verify', return_value={'mode': 'prove'}):
+        log = self.root / 'proxy.jsonl'; raw = log.read_bytes()
+        log.write_bytes(raw[:raw.rfind(b'}')] + b' ' * (meter.MAX_PROXY_LOG + 1 - len(raw)) +
+                        raw[raw.rfind(b'}'):])
+        with patch.object(meter, 'verify', return_value={'mode': 'prove'}), \
+                patch.object(meter.json, 'loads', wraps=json.loads) as loads:
             result = meter.report(self.root)
-        self.assertIsNone(result['total_bytes'])
-        self.assertEqual((result['status'], result['reason']), ('unavailable', 'audit_invalid'))
-
+            self.assertEqual(loads.call_count, 2, 'over-cap input must refuse before proxy JSON parsing')
+        self.assertIsNone(result['total_bytes']); self.assertEqual((result['status'], result['reason']), ('unavailable', 'audit_invalid'))
     def test_nonregular_proxy_log_reason_and_nofollow_symlink(self):
         self.write_log(dict(event='complete', ok=True, network_status='measured',
                             bytes_sent=1, bytes_received=2))
@@ -208,54 +201,50 @@ class NetworkMeterTests(unittest.TestCase):
                 patch.object(meter.os, 'fstat', side_effect=directory_for_proxy):
             result = meter.report(self.root)
         self.assertEqual((result['status'], result['reason']), ('unavailable', 'audit_invalid'))
-        valid_log = log.read_bytes()
-        log.unlink()
+        valid_log = log.read_bytes(); log.unlink()
         target = self.root / 'sealed-log.jsonl'
-        target.write_bytes(valid_log)
-        log.symlink_to(target)
+        target.write_bytes(valid_log); log.symlink_to(target)
         with patch.object(meter, 'verify', return_value={'mode': 'prove'}):
             result = meter.report(self.root)
         self.assertEqual((result['status'], result['reason']), ('unavailable', 'audit_invalid'))
-
-    def test_identity_reader_bounds_and_rejects_symlink(self):
-        self.assertLess((self.root / 'receipt.json').stat().st_size, meter.MAX_IDENTITY_FILE)
-        self.assertLess((self.root / 'config.json').stat().st_size, meter.MAX_IDENTITY_FILE)
+    def test_identity_reader_bounds_and_rejects_symlink_and_nonregular(self):
+        self.assertGreaterEqual(meter.MAX_IDENTITY_FILE, 86761)
+        self.assertLess((self.root / 'receipt.json').stat().st_size, meter.MAX_IDENTITY_FILE); self.assertLess((self.root / 'config.json').stat().st_size, meter.MAX_IDENTITY_FILE)
         receipt = self.root / 'receipt.json'
         original = receipt.read_bytes()
         receipt.write_bytes(original + b' ' * (meter.MAX_IDENTITY_FILE + 1 - len(original)))
-        self.assertEqual(meter.report(self.root)['reason'], 'audit_invalid')
-        receipt.unlink()
-        target = self.root / 'receipt-target.json'
+        self.assertEqual(meter._identity(self.root)[1], 'audit_invalid')
+        receipt.unlink(); target = self.root / 'receipt-target.json'
         target.write_bytes(original)
         receipt.symlink_to(target)
-        self.assertEqual(meter.report(self.root)['reason'], 'audit_invalid')
-
+        self.assertEqual(meter._identity(self.root)[1], 'audit_invalid')
+        receipt.unlink()
+        receipt.mkdir()
+        self.assertEqual(meter._identity(self.root)[1], 'audit_invalid')
+        with self.assertRaisesRegex(ValueError, 'not a regular file'):
+            meter._read_regular(receipt, meter.MAX_IDENTITY_FILE)
     def test_deep_identity_and_report_recursion_are_unavailable(self):
         (self.root / 'receipt.json').write_text('[' * 1100 + '0' + ']' * 1100)
         self.assertEqual(meter.report(self.root)['reason'], 'audit_invalid')
         with patch.object(meter, '_report', side_effect=RecursionError()):
             result = meter.report(self.root)
         self.assertEqual((result['status'], result['reason']), ('unavailable', 'audit_invalid'))
-
     def test_unsupported_mode_is_refused_with_specific_reason(self):
         with patch.object(meter, 'verify', return_value={'mode': 'shadow'}):
             result = meter.report(self.root)
         self.assertIsNone(result['total_bytes'])
         self.assertEqual((result['status'], result['reason']), ('unavailable', 'unsupported_mode'))
-
     def test_report_is_bounded_even_for_untrusted_large_identity(self):
         with patch.object(meter, '_identity', return_value=({'unexpected': 'x' * 3000}, None)), \
                 patch.object(meter, 'verify', return_value={'mode': 'shadow'}):
             result = meter.report(self.root)
         self.assertLessEqual(len(json.dumps(result, separators=(',', ':')).encode()), meter.MAX_REPORT)
         self.assertEqual(result['reason'], 'audit_invalid')
-
     def _proxy(self, suffix):
         with patch.object(socketserver.ThreadingUnixStreamServer, '__init__', return_value=None):
             proxy = Proxy(self.root / ('sock-' + suffix), self.root / ('proxy-' + suffix),
                           RUN, 'b' * 64, {'api.github.com'})
         return proxy
-
     def _handler(self, proxy, client, remote=None, select_side=None):
         client.recv.side_effect = io.BytesIO(
             b'CONNECT api.github.com:443 HTTP/1.1\r\n\r\n' + hello('api.github.com') + b'payload').read
@@ -267,11 +256,9 @@ class NetworkMeterTests(unittest.TestCase):
                 patch('isolation_proxy.select.select', side_effect=select_side or [([remote], [], []), ([], [], [])]):
             (remote or Mock()).getpeername.return_value = ('8.8.8.8', 443)
             Handler(client, None, proxy)
-
     def _stop(self, proxy):
         with patch.object(proxy, 'shutdown'), patch.object(proxy, 'server_close'):
             proxy.stop()
-
     def test_handler_send_failures_counter_overflow_and_success_stop_counts(self):
         tunnel = hello('api.github.com')
         # A relay-direction send fails after the handshake was successfully counted.
@@ -285,11 +272,10 @@ class NetworkMeterTests(unittest.TestCase):
         self.assertEqual(row['network_status'], 'unavailable')
         self.assertFalse(proxy.network_available)
         self.assertEqual(row['event'], 'complete')
-
         # A failed CONNECT 200 response is unavailable even though no tunnel began.
         proxy, client = self._proxy('connect-fail'), Mock()
         client.recv.side_effect = io.BytesIO(b'CONNECT api.github.com:443 HTTP/1.1\r\n\r\n').read
-        client.sendall.side_effect = OSError('connect response failed')
+        client.sendall.side_effect = [OSError('connect response failed'), None]
         with patch.object(proxy, 'resolve', return_value=[(2, 1, 6, '', ('8.8.8.8', 443))]), \
                 patch('isolation_proxy.public_addresses', return_value=[(2, 1, 6, '', ('8.8.8.8', 443))]):
             Handler(client, None, proxy)
@@ -298,7 +284,6 @@ class NetworkMeterTests(unittest.TestCase):
         self.assertEqual(row['network_status'], 'unavailable')
         self.assertFalse(proxy.network_available)
         self.assertEqual(row['event'], 'complete')
-
         # ClientHello forwarding fails after CONNECT succeeded; the final record is unavailable.
         proxy, client, remote = self._proxy('hello-send-fail'), Mock(), Mock()
         remote.getpeername.return_value = ('8.8.8.8', 443)
@@ -308,7 +293,6 @@ class NetworkMeterTests(unittest.TestCase):
         row = json.loads((self.root / 'proxy-hello-send-fail').read_text().splitlines()[-1])
         self.assertFalse(proxy.network_available)
         self.assertEqual((row['event'], row['network_status']), ('complete', 'unavailable'))
-
         # A failed 403 is also a network-send failure, reached through Handler.
         proxy, client = self._proxy('forbidden-send-fail'), Mock()
         client.recv.side_effect = io.BytesIO(
@@ -323,7 +307,6 @@ class NetworkMeterTests(unittest.TestCase):
         row = json.loads((self.root / 'proxy-forbidden-send-fail').read_text().splitlines()[-1])
         self.assertFalse(proxy.network_available)
         self.assertEqual((row['event'], row['network_status']), ('complete', 'unavailable'))
-
         # Overflow refuses the counter instead of wrapping it.
         proxy, client, remote = self._proxy('overflow'), Mock(), Mock()
         proxy.bytes_sent = 2**63 - 1
@@ -332,7 +315,6 @@ class NetworkMeterTests(unittest.TestCase):
         self._stop(proxy)
         row = json.loads((self.root / 'proxy-overflow').read_text().splitlines()[-1])
         self.assertEqual((row['network_status'], row['bytes_sent']), ('unavailable', None))
-
         proxy = self._proxy('shutdown-incomplete')
         worker = Mock()
         worker.is_alive.return_value = True
@@ -340,7 +322,6 @@ class NetworkMeterTests(unittest.TestCase):
         self._stop(proxy)
         row = json.loads((self.root / 'proxy-shutdown-incomplete').read_text().splitlines()[-1])
         self.assertEqual((row['network_status'], row['bytes_received']), ('unavailable', None))
-
         # Successful stop seals exact directional counts.
         proxy = self._proxy('success-stop')
         proxy.bytes_sent, proxy.bytes_received = len(tunnel), 6
@@ -348,7 +329,6 @@ class NetworkMeterTests(unittest.TestCase):
         row = json.loads((self.root / 'proxy-success-stop').read_text().splitlines()[-1])
         self.assertEqual((row['network_status'], row['bytes_sent'], row['bytes_received']),
                          ('measured', len(tunnel), 6))
-
     def test_real_unix_proxy_loopback_and_meter_cli_end_to_end(self):
         sock_path = self.root / 'proxy.sock'
         try:
@@ -363,14 +343,12 @@ class NetworkMeterTests(unittest.TestCase):
         port = listener.getsockname()[1]
         request, response = hello('api.github.com'), b'upstream-reply'
         observed = []
-
         def upstream():
             conn, _ = listener.accept()
             with conn:
                 observed.append(conn.recv(65536))
                 conn.sendall(response)
             listener.close()
-
         thread = threading.Thread(target=upstream)
         thread.daemon = True
         thread.start()
@@ -417,7 +395,5 @@ class NetworkMeterTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual((result['status'], result['bytes_sent'], result['bytes_received']),
                          ('measured', len(request), len(response)))
-
-
 if __name__ == '__main__':
     unittest.main()

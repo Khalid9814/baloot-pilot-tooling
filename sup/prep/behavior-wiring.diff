@@ -2,7 +2,7 @@
 +++ current prep behavior wiring
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
-++    if hashlib.sha256(manifest_raw).hexdigest() != 'eb98b5cf0fa48500d05a2ead3b991ee413971b9b8316aa6363792dbeda9d4b98':
+++    if hashlib.sha256(manifest_raw).hexdigest() != '9b0c1724fafa45067cf42429a26d7edbe27ba2eda4c6ada781911527596aee8f':
 @@ -207,0 +208,45 @@
 +--- parent range -> sup/prep/guidance.sh
 ++++ sup/prep/guidance.sh
@@ -117,13 +117,22 @@
 ++    context=$(printf '%s' "$TASK_LEASE_RECORD" | python3 -c 'import json,sys;r=json.load(sys.stdin);print(json.dumps(dict(task_code=r["task_code"],generation=r["generation"],host=r["host"],identity={k:r["identity"][k] for k in ("pid","boot","created")})))') || return 1
 ++  fi
 +@@ -5,2 +8,3 @@
-@@ -245 +342,4 @@
+@@ -245 +342,13 @@
 -+    $KW_SSH "python3 '${KW_S%/baloot-state}/sup/task_custody.py' '$op' '$KW_S' $quoted"
 +-  else python3 "$D/sup/task_custody.py" "$op" "$S" "$@"; fi
 ++    local context_arg; printf -v context_arg '%q' "$context"
 ++    $KW_SSH "TASK_CUSTODY_CONTEXT=$context_arg python3 '${KW_S%/baloot-state}/sup/task_custody.py' '$op' '$KW_S' $quoted"
 ++  else TASK_CUSTODY_CONTEXT="$context" TASK_RECOVERY_PID="$$" python3 "$D/sup/task_custody.py" "$op" "$S" "$@"; fi
-@@ -278,0 +379,41 @@
++@@ -21,4 +25,4 @@
++-  if [ -n "${newpr:-}" ]; then task_lease update "$sid" "$generation" "{\"phase\":\"bound\",\"pr\":$newpr}" >/dev/null
++-  elif [ -n "${TASK_INCIDENT:-}" ]; then task_lease update "$sid" "$generation" "{\"phase\":\"terminal-held\",\"incident\":\"$TASK_INCIDENT\"}" >/dev/null
++-  elif [ -n "${TASK_START_HEAD:-}${TASK_HAS_EFFECTS:-}" ]; then task_lease update "$sid" "$generation" '{"phase":"recovery-required"}' >/dev/null
++-  else task_lease update "$sid" "$generation" '{"phase":"recovery-required"}' >/dev/null; fi
+++  if [ -n "${newpr:-}" ]; then task_lease update "$sid" "$generation" "{\"phase\":\"bound\",\"pr\":$newpr}" >/dev/null || return 1
+++  elif [ -n "${TASK_INCIDENT:-}" ]; then task_lease update "$sid" "$generation" "{\"phase\":\"terminal-held\",\"incident\":\"$TASK_INCIDENT\"}" >/dev/null || return 1
+++  elif [ -n "${TASK_START_HEAD:-}${TASK_HAS_EFFECTS:-}" ]; then task_lease update "$sid" "$generation" '{"phase":"recovery-required"}' >/dev/null || return 1
+++  else task_lease update "$sid" "$generation" '{"phase":"recovery-required"}' >/dev/null || return 1; fi
+@@ -278,0 +388,41 @@
 +@@ -160 +160,3 @@
 +-    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null
 ++    # A review BLOCK on the published head remains a needs-fix handoff. Local
@@ -165,7 +174,7 @@
 ++    if python3 "$D/sup/launch_accounting.py" "$3.log" "$_cl0" "$_crc"; then log "INFRA: model completion is unproved; any reserved repair round remains charged"; fi
 +@@ -109,0 +124 @@
 ++  [ "$_repair_effect" = 0 ] || REPAIR_WRITER_UNCERTAIN=0 # Existing completion predicate passed.
-@@ -313 +454,25 @@
+@@ -313 +463,25 @@
 -@@ -32 +32 @@
 +@@ -15 +15 @@
 +-  local pr=${fixpr:-${adopt:-}}
@@ -192,27 +201,27 @@
 +-  local pr=${1:-${fixpr:-${adopt:-}}}
 ++  local pr=${1:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}
 +@@ -32 +42 @@
-@@ -316 +481 @@
+@@ -316 +490 @@
 -@@ -40 +40 @@
 +@@ -40,2 +50,2 @@
-@@ -318,2 +483,4 @@
+@@ -318,2 +492,4 @@
 -+    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim '$1' sknana '$$' '$boot' '$created'") || return 1
 -@@ -44 +44 @@
 +-  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim "$1" khalidWorks $$) || return 1; fi
 ++    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim-repair-v1 '$1' sknana '$$' '$boot' '$created'") || return 1
 ++  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim-repair-v1 "$1" khalidWorks $$) || return 1; fi
 +@@ -44 +54 @@
-@@ -322 +489 @@
+@@ -322 +498 @@
 -@@ -50 +50 @@
 +@@ -50 +60 @@
-@@ -325 +492,3 @@
+@@ -325 +501,3 @@
 -@@ -54 +54 @@
 +@@ -52,0 +63 @@
 ++sys.path.insert(0,str(root.parent/'sup'))
 +@@ -54,2 +65,2 @@
-@@ -326,0 +496 @@
+@@ -326,0 +505 @@
 +-             f"fixcount-{pr}", f"github-ci-only-{pr}", "fix-round-limit",
-@@ -328 +498,6 @@
+@@ -328 +507,6 @@
 -@@ -77,3 +77,5 @@
 ++             f"fixcount-{pr}", f"pr-lifecycle-{pr}.json", f"github-ci-only-{pr}", "fix-round-limit",
 +@@ -75 +86,2 @@
@@ -220,10 +229,10 @@
 ++    from repair_projection import claim_source
 ++    return claim_source(root,pr,result)
 +@@ -77,3 +89,5 @@
-@@ -337 +512 @@
+@@ -337 +521 @@
 -@@ -87,45 +89 @@
 +@@ -87,2 +101,40 @@
-@@ -340 +515,41 @@
+@@ -340 +524,41 @@
 --from pathlib import Path
 ++  python3 "$D/sup/claim_snapshot.py" "$snapshot" "$S" "$1"
 ++  rc=$?; rm -f "$snapshot"; return "$rc"
@@ -266,7 +275,7 @@
 ++  python3 - "$S/ESCALATE-$pr" "$row" <<'PYREPAIRCHECKPOINT'
 ++import json,sys
 +@@ -90,45 +142,93 @@
-@@ -383 +598,96 @@
+@@ -383 +607,96 @@
 -+  python3 "$D/sup/claim_snapshot.py" "$snapshot" "$S" "$1"
 +-  rc=$?; rm -f "$snapshot"; return "$rc"
 +-}
@@ -319,12 +328,3 @@
 ++}
 ++
 ++repair_credit_regated() {
-++  local pr=$1 head=$2 row run sha
-++  row=$(repair_rpc round-view "$pr") || return 1
-++  [ "$(python3 -c 'import json,sys;print(int(json.load(sys.stdin)["round_receipt"]["regate_required"]))' <<< "$row")" = 1 ] || return 0
-++  run=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["run"])' "$S/evidence-$pr.md.identity.json") || return 1
-++  sha=$(sha256sum "$S/evidence-$pr.md" | cut -d' ' -f1) || return 1
-++  repair_rpc round-regated "$pr" "head=$head" "run=$run" "sha256=$sha" > /dev/null
-++}
-++
-++repair_guidance_pending() {

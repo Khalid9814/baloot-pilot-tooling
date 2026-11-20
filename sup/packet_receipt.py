@@ -14,6 +14,7 @@ if __name__ == '__main__':
         _ap3_fence(__file__)
 import argparse
 from datetime import datetime
+import errno
 import hashlib
 import json
 import os
@@ -88,17 +89,31 @@ def load(state, packet_hash, text):
     try:
         packet_ok_fd = os.open('packet-ok', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
                                dir_fd=root_fd)
+    except OSError as error:
+        if error.errno in (errno.ENOENT, errno.ELOOP, errno.ENOTDIR):
+            raise ValueError('receipt missing or symlinked') from None
+        raise
     finally:
         os.close(root_fd)
     try:
-        receipt_fd = os.open(packet_hash, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
-                             dir_fd=packet_ok_fd)
+        try:
+            receipt_fd = os.open(packet_hash, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                                 dir_fd=packet_ok_fd)
+        except OSError as error:
+            if error.errno in (errno.ENOENT, errno.ELOOP, errno.ENOTDIR):
+                raise ValueError('receipt missing or symlinked') from None
+            raise
         try:
             if not stat.S_ISREG(os.fstat(receipt_fd).st_mode):
-                raise ValueError('receipt missing or symlinked')
+                raise ValueError('receipt is not a regular file')
             with os.fdopen(receipt_fd, 'rb') as receipt:
                 receipt_fd = None
-                raw = receipt.read()
+                try:
+                    raw = receipt.read()
+                except OSError as error:
+                    if error.errno in (errno.ENOENT, errno.ELOOP, errno.ENOTDIR):
+                        raise ValueError('receipt missing or symlinked') from None
+                    raise
         finally:
             if receipt_fd is not None:
                 os.close(receipt_fd)

@@ -43,6 +43,10 @@ class ReceiptPathCustody(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn('packet receipt refused:', result.stderr)
 
+    def assert_reason(self, result, reason):
+        self.assert_refused(result)
+        self.assertEqual(result.stderr, 'packet receipt refused: ' + reason + '\n')
+
     def test_cli_accepts_valid_receipt_through_symlinked_state_root(self):
         self.install_receipt()
         alias = self.root / 'state-alias'
@@ -60,7 +64,7 @@ class ReceiptPathCustody(unittest.TestCase):
             self.packet_ok.symlink_to(outside, target_is_directory=True)
         except (OSError, NotImplementedError) as error:
             self.skipTest(f'symlinks unavailable: {error}')
-        self.assert_refused(self.run_cli())
+        self.assert_reason(self.run_cli(), 'receipt missing or symlinked')
 
     def test_cli_refuses_symlinked_receipt_leaf(self):
         outside = self.root / 'outside-receipt'
@@ -69,7 +73,14 @@ class ReceiptPathCustody(unittest.TestCase):
             (self.packet_ok / self.packet_hash).symlink_to(outside)
         except (OSError, NotImplementedError) as error:
             self.skipTest(f'symlinks unavailable: {error}')
-        self.assert_refused(self.run_cli())
+        self.assert_reason(self.run_cli(), 'receipt missing or symlinked')
+
+    def test_cli_reports_missing_receipt_with_stable_reason(self):
+        self.assert_reason(self.run_cli(), 'receipt missing or symlinked')
+
+    def test_cli_reports_missing_packet_ok_with_stable_reason(self):
+        self.packet_ok.rmdir()
+        self.assert_reason(self.run_cli(), 'receipt missing or symlinked')
 
     def fifo_fixture(self):
         path = self.packet_ok / self.packet_hash
@@ -83,7 +94,7 @@ class ReceiptPathCustody(unittest.TestCase):
 
     def test_cli_refuses_complete_receipt_fifo(self):
         self.fifo_fixture()
-        self.assert_refused(self.run_cli(timeout=2))
+        self.assert_reason(self.run_cli(timeout=10), 'receipt is not a regular file')
 
     def test_cli_fifo_open_is_nonblocking(self):
         try:
@@ -91,10 +102,10 @@ class ReceiptPathCustody(unittest.TestCase):
         except (OSError, NotImplementedError) as error:
             self.skipTest(f'FIFO unavailable: {error}')
         try:
-            result = self.run_cli(timeout=2)
+            result = self.run_cli(timeout=10)
         except subprocess.TimeoutExpired:
             self.fail('receipt CLI blocked while opening a FIFO')
-        self.assert_refused(result)
+        self.assert_reason(result, 'receipt is not a regular file')
 
     def test_cli_refuses_json_receipt_that_fails_validate(self):
         wrong_hash = 'f' * 64

@@ -29,23 +29,16 @@ from merge_enforcement import candidate, github_approval, git, owner_merge, run 
 
 REPO='Khalid9814/baloot-platform'
 
-def _load_blockers(path):
-    """Read and validate the complete blocker authority without following links."""
-    try: fd=os.open(path,os.O_RDONLY|getattr(os,'O_NOFOLLOW',0))
-    except FileNotFoundError:return {}
-    try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):raise ValueError('merge-blockers store is not a regular file')
-        with os.fdopen(fd,'rb') as stream:
-            fd=-1; raw=stream.read()
-    finally:
-        if fd>=0:os.close(fd)
-    def unique(pairs):
-        result={}
-        for key,value in pairs:
-            if key in result:raise ValueError('duplicate merge-blockers JSON key: '+key)
-            result[key]=value
-        return result
-    data=json.loads(raw.decode('utf-8'),object_pairs_hook=unique,parse_constant=lambda value:(_ for _ in ()).throw(ValueError('invalid JSON number')))
+def _unique_blocker_keys(pairs):
+    result={}
+    for key,value in pairs:
+        if key in result:raise ValueError('duplicate merge-blockers JSON key: '+key)
+        result[key]=value
+    return result
+
+
+def _validate_blockers(data):
+    """Validate the complete blocker authority, including every stage."""
     if not isinstance(data,dict):raise ValueError('merge-blockers root must be an object')
     for stage,rows in data.items():
         if not isinstance(stage,str) or not stage or not isinstance(rows,list):raise ValueError('invalid merge-blockers stage')
@@ -53,10 +46,27 @@ def _load_blockers(path):
             if not isinstance(row,dict) or set(row)-{'stage','pr','head','reason_code','dependency','status','first_seen','last_seen','detail'} or not {'stage','pr','head','reason_code','dependency','status','first_seen','last_seen'}<=set(row):raise ValueError('invalid merge-blockers row')
             if row['stage']!=stage or (row['pr'] is not None and (type(row['pr']) is not int or row['pr']<1)):raise ValueError('invalid merge-blockers identity')
             if not isinstance(row['head'],str) or (row['head'] and not re.fullmatch('[0-9a-f]{40}',row['head'])):raise ValueError('invalid merge-blockers head')
-            if any(not isinstance(row[k],str) or not row[k] for k in ('reason_code','dependency')) or row['status'] not in ('retry','unknown','inhibited'):raise ValueError('invalid merge-blockers values')
+            if not isinstance(row['reason_code'],str) or not row['reason_code']:raise ValueError('invalid merge-blockers reason_code')
+            if not isinstance(row['dependency'],str) or not row['dependency']:raise ValueError('invalid merge-blockers dependency')
+            if row['status'] not in ('retry','unknown','inhibited'):raise ValueError('invalid merge-blockers status')
             if any(type(row[k]) not in (int,float) or not math.isfinite(row[k]) for k in ('first_seen','last_seen')):raise ValueError('invalid merge-blockers timestamp')
             if 'detail' in row and not isinstance(row['detail'],str):raise ValueError('invalid merge-blockers detail')
     return data
+
+
+def _load_blockers(path):
+    """Read and validate the complete blocker authority without following links."""
+    try: fd=os.open(path,os.O_RDONLY|getattr(os,'O_NOFOLLOW',0)|getattr(os,'O_NONBLOCK',0))
+    except FileNotFoundError:return {}
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):raise ValueError('merge-blockers store is not a regular file')
+        with os.fdopen(fd,'rb') as stream:
+            fd=-1; raw=stream.read()
+    finally:
+        if fd>=0:os.close(fd)
+    data=json.loads(raw.decode('utf-8'),object_pairs_hook=_unique_blocker_keys,
+                    parse_constant=lambda value:(_ for _ in ()).throw(ValueError('invalid JSON number')))
+    return _validate_blockers(data)
 
 
 def run(argv):
@@ -83,6 +93,7 @@ def write_blockers(state, stage, rows, now=None):
             old = next((r for r in previous if all(r.get(k) == v for k, v in identity.items())), {})
             row.update(stage=stage, first_seen=old.get('first_seen', now), last_seen=now)
         data[stage] = rows
+        _validate_blockers(data)
         save(path, data, durable=True)
 
 

@@ -18,10 +18,10 @@ class MergeBlockerStoreValidation(unittest.TestCase):
         self.state = Path(self.tmp.name)
         self.path = self.state / 'merge-blockers.json'
 
-    def invoke(self, *args):
+    def invoke(self, *args, timeout=None):
         env = dict(os.environ, BALOOT_HOST='khalidWorks', BALOOT2_SHADOW='0')
         return subprocess.run([sys.executable, '-B', str(CLI), *args, '--state', str(self.state)],
-                              cwd=CLI.parents[2], env=env, text=True, capture_output=True)
+                              cwd=CLI.parents[2], env=env, text=True, capture_output=True, timeout=timeout)
 
     def blocker(self, stage='order', pr=7, head=HEAD):
         return self.invoke('blocker', '--stage', stage, '--pr', str(pr), '--head', head,
@@ -66,6 +66,40 @@ class MergeBlockerStoreValidation(unittest.TestCase):
         self.path.mkdir()
         self.assertNotEqual(self.blocker().returncode, 0)
         self.assertTrue(self.path.is_dir())
+
+    def test_fifo_is_refused_without_blocking(self):
+        os.mkfifo(self.path)
+        try:
+            result = self.invoke('blocker', '--stage', 'order', '--pr', '7', '--head', HEAD,
+                                 '--reason', 'owner-readiness-wait', '--dependency', 'approval',
+                                 '--status', 'retry', timeout=3)
+        except subprocess.TimeoutExpired:
+            self.fail('merge-slot blocked while opening FIFO merge-blockers store')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('merge-slot refused: merge-blockers store is not a regular file', result.stderr)
+        self.assertTrue(self.path.is_fifo())
+
+    def test_invalid_head_refuses_write_without_changing_bytes_then_valid_write_works(self):
+        original = b'{"order":[],"other":[]}'
+        self.path.write_bytes(original)
+        result = self.invoke('blocker', '--stage', 'order', '--pr', '7', '--head', 'XYZ',
+                             '--reason', 'held', '--dependency', 'owner', '--status', 'retry')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('merge-slot refused: invalid merge-blockers head', result.stderr)
+        self.assertEqual(self.path.read_bytes(), original)
+        valid = self.blocker()
+        self.assertEqual(valid.returncode, 0, valid.stderr)
+
+    def test_missing_reason_refuses_write_without_changing_bytes_then_valid_write_works(self):
+        original = b'{"order":[],"other":[]}'
+        self.path.write_bytes(original)
+        result = self.invoke('blocker', '--stage', 'order', '--pr', '7', '--head', HEAD,
+                             '--dependency', 'owner', '--status', 'retry')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('merge-slot refused: invalid merge-blockers reason_code', result.stderr)
+        self.assertEqual(self.path.read_bytes(), original)
+        valid = self.blocker()
+        self.assertEqual(valid.returncode, 0, valid.stderr)
 
     def test_order_fallback_refusal_keeps_invalid_bytes_and_reports_error(self):
         original = b'{"order":[],"order":[],"unrelated":[]}'

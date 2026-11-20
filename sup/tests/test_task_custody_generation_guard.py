@@ -28,7 +28,7 @@ class TaskCustodyGenerationGuard(unittest.TestCase):
         self.env=dict(os.environ,BALOOT_HOST='khalidWorks',BALOOT2_SHADOW='0',
                       PYTHONDONTWRITEBYTECODE='1',TASK_CUSTODY_CONTEXT='')
     def cli(self,*args,input=None,check=True):
-        return subprocess.run(['python3.12','-B',str(SUP/'task_custody.py'),*map(str,args)],
+        return subprocess.run([sys.executable,'-B',str(SUP/'task_custody.py'),*map(str,args)],
             input=input,text=True,capture_output=True,env=self.env,check=check)
     def reserve(self):
         identity=dict(pid=os.getpid(),boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),
@@ -84,7 +84,7 @@ class TaskCustodyGenerationGuard(unittest.TestCase):
         import fcntl
         fcntl.flock(lock,fcntl.LOCK_EX)
         process=subprocess.Popen(
-            ['python3.12','-B',str(SUP/'task_custody.py'),'update',str(self.state),
+            [sys.executable,'-B',str(SUP/'task_custody.py'),'update',str(self.state),
              'TASK-239',lease['generation'],json.dumps(dict(phase='bound'))],
             text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=self.env)
         try:

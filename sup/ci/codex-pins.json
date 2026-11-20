@@ -1,29 +1,28 @@
 {
   "registry_source": "https://registry.npmjs.org/@openai%2fcodex",
-  "registry_retrieved_at": "2026-11-06T11:35:36.052000+00:00",
-  "registry_response_date": "Fri, 06 Nov 2026 11:35:36 GMT",
-  "registry_response_integrity": "sha512-+S4FWlqiWzXBYWy2ncxvPtoAEtrlGgcQ04khgL49ZgsnBcmbooAH6mQGTYTIJAMbCLTva1+Rge40AfBmK5HzGA==",
-  "replayed_at": "2026-11-14T01:52:57.991405+00:00",
-  "retrieval_method": "Verified npm HTTP cache replay; fresh retrieval failed DNS (curl exit 6)",
+  "registry_retrieved_at": "2026-11-20T23:29:37.487953+00:00",
+  "registry_response_date": "Fri, 20 Nov 2026 23:29:38 GMT",
+  "registry_response_integrity": "sha512-JJ3M/Yq2cQNnlW/fppYPU0r8G1fmcoN7onHJGHzgkp33L0AvOrK+DQY9OaWXaCsH0qKUwD/Rp9aSDYleh2nuTw==",
+  "retrieval_method": "Direct HTTPS GET from registry.npmjs.org with urllib; no proxy, no redirects; HTTP 200. Response integrity is SHA-512 of launcher metadata JSON bytes; native metadata was fetched in the same run.",
   "packages": [
     {
       "name": "@openai/codex",
-      "version": "0.162.1",
+      "version": "0.169.0",
       "target": "launcher",
-      "metadata_url": "https://registry.npmjs.org/@openai%2fcodex/0.162.1",
+      "metadata_url": "https://registry.npmjs.org/@openai%2fcodex/0.169.0",
       "dist": {
-        "integrity": "sha512-NWZdi/kxyjv/8EUGFupziGU38YyleugZRM4JXgY5XFH7FUmaFA33NZS2Bmq0HPazf7S3jJQQWsZ/jAK9jsrV3Q==",
-        "tarball": "https://registry.npmjs.org/@openai/codex/-/codex-0.162.1.tgz"
+        "integrity": "sha512-KhzYlkKPxoNssR8CEm45IjqnFWn7UtlF4CiD3tOJPea51xBs7MaHy0UQG9GSbCqk6Lrjn5QdJDV0QD1/FgWlGw==",
+        "tarball": "https://registry.npmjs.org/@openai/codex/-/codex-0.169.0.tgz"
       }
     },
     {
       "name": "@openai/codex",
-      "version": "0.162.1-linux-x64",
+      "version": "0.169.0-linux-x64",
       "target": "linux-x64",
-      "metadata_url": "https://registry.npmjs.org/@openai%2fcodex/0.162.1-linux-x64",
+      "metadata_url": "https://registry.npmjs.org/@openai%2fcodex/0.169.0-linux-x64",
       "dist": {
-        "integrity": "sha512-cjK2mdHIfEepZ1lQ1MX3aTQC+8ncIsvnacl/6vI2dIIcfP8/MrhTQ2+qRlkXFNDzJSj1d36quIszP+3/4CUJWQ==",
-        "tarball": "https://registry.npmjs.org/@openai/codex/-/codex-0.162.1-linux-x64.tgz"
+        "integrity": "sha512-o05NyAOCDygSPRo1yinzxvkRSdmsZyBD9E7mbpmjRanSfM8lypqWtQgEo4XfNkwhuCR2aFu8mlGOsQGFXVbVww==",
+        "tarball": "https://registry.npmjs.org/@openai/codex/-/codex-0.169.0-linux-x64.tgz"
       }
     }
   ]

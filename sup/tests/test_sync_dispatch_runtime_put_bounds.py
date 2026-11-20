@@ -78,6 +78,35 @@ class RuntimePutBounds(unittest.TestCase):
                 self.assertEqual(target.read_bytes(), b'preserve')
                 self.assert_no_temp()
 
+    def test_schema_bounds_refuse_with_specific_messages(self):
+        target = self.target('sknana-working.json')
+        cases = (
+            (HEARTBEAT.replace(b'\"generated\":1.5', b'\"generated\":0'),
+             'invalid heartbeat generation time'),
+            (HEARTBEAT.replace(b'\"generated\":1.5', b'\"generated\":-1'),
+             'invalid heartbeat generation time'),
+            (HEARTBEAT.replace(b'\"boot\":\"boot-id\"', b'\"boot\":\"\"'),
+             'invalid heartbeat boot ID'),
+            (HEARTBEAT.replace(b'\"boot\":\"boot-id\"', b'\"boot\":1'),
+             'invalid heartbeat boot ID'),
+            (HEARTBEAT.replace(b'\"processes\":{\"1\":2.5}', b'\"processes\":[]'),
+             'invalid heartbeat processes'),
+            (HEARTBEAT.replace(b'\"1\":2.5', b'\"1\":0'),
+             'invalid heartbeat process time'),
+            (HEARTBEAT.replace(b'\"1\":2.5', b'\"1\":-1'),
+             'invalid heartbeat process time'),
+            (HEARTBEAT.replace(b'\"1\":2.5', b'\"1\":1e999'),
+             'invalid heartbeat process time'),
+        )
+        for payload, message in cases:
+            with self.subTest(payload=payload):
+                target.write_bytes(b'preserve')
+                result = self.invoke(target.name, payload)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stderr, ('REFUSE sync: ' + message + '\n').encode())
+                self.assertEqual(target.read_bytes(), b'preserve')
+                self.assert_no_temp()
+
     def test_deeply_nested_json_refuses_without_traceback(self):
         target = self.target('sknana-working.json')
         result = self.invoke(target.name, b'[' * 10000 + b']' * 10000)

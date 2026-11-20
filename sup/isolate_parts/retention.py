@@ -1,6 +1,5 @@
 """Plan chooser retention; explicit call-time context preserves public dependency seams."""
 
-
 def cap_shadow(_module_context, /, directory, limit):
     """Bound retained raw data after tracing ends; shadow never interrupts work."""
     traces = list(directory.glob('trace.*'))
@@ -18,17 +17,17 @@ def rotate_shadow(_module_context, /, directory, count, limit):
     if not directory.exists():
         return
     os_module = _module_context['os']
-    stat_module = _module_context['stat']
+    cap = 1024 * 1024
 
     def read_metadata(path):
         fd = None
         try:
             fd = os_module.open(path, os_module.O_RDONLY | os_module.O_NOFOLLOW | os_module.O_NONBLOCK)
             info = os_module.fstat(fd)
-            if not stat_module.S_ISREG(info.st_mode) or info.st_size > 1024 * 1024:
+            if not _module_context['stat'].S_ISREG(info.st_mode) or info.st_size > cap:
                 return None
-            raw = os_module.read(fd, 1024 * 1024 + 1)
-            if len(raw) > 1024 * 1024:
+            raw = os_module.read(fd, cap + 1)
+            if len(raw) > cap:
                 return None
             value = _module_context['json'].loads(raw.decode('utf-8'))
             return value if isinstance(value, dict) else None

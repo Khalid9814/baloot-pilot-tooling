@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import stat
 import tempfile
 import unittest
 
@@ -11,6 +12,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 CLI = ROOT / 'sup' / 'isolate.py'
 CAP = 1024 * 1024
+from sup.isolate_parts import retention
 
 
 class RetentionMetadata(unittest.TestCase):
@@ -65,21 +67,149 @@ class RetentionMetadata(unittest.TestCase):
     def test_fifo_receipt_and_owner_are_nonblocking_and_preserved(self):
         fifo_receipt = self.run_dir('fifo-receipt')
         os.mkfifo(fifo_receipt / 'receipt.json')
+        for name in ('zz-shadow-03', 'zz-shadow-02', 'zz-shadow-01', 'zz-shadow-00'):
+            candidate = self.run_dir(name)
+            self.receipt(candidate)
         fifo_owner = self.run_dir('fifo-owner')
         os.mkfifo(fifo_owner / 'owner.json')
+        import json
+        receipt_fd = os.open(fifo_receipt / 'receipt.json', os.O_RDWR | os.O_NONBLOCK)
+        owner_fd = os.open(fifo_owner / 'owner.json', os.O_RDWR | os.O_NONBLOCK)
+        self.addCleanup(os.close, receipt_fd)
+        self.addCleanup(os.close, owner_fd)
+        os.write(receipt_fd, b'{"mode":"shadow"}')
+        os.write(owner_fd, json.dumps(
+            {'mode': 'shadow', 'processes': [{'pid': 2147483647, 'created': 0}]}).encode())
         self.run_cli()
         self.assertTrue(fifo_receipt.exists())
         self.assertTrue(fifo_owner.exists())
 
     def test_oversized_receipt_and_owner_are_preserved(self):
+        for name in ('zz-shadow-03', 'zz-shadow-02', 'zz-shadow-01', 'zz-shadow-00'):
+            candidate = self.run_dir(name)
+            self.receipt(candidate)
         receipt = self.run_dir('large-receipt')
-        (receipt / 'receipt.json').write_bytes(b' ' * (CAP + 1))
+        receipt_raw = json.dumps({'mode': 'shadow', 'pad': 'x' * CAP}).encode()
+        self.assertGreater(len(receipt_raw), CAP)
+        (receipt / 'receipt.json').write_bytes(receipt_raw)
         owner = self.run_dir('large-owner')
         (owner / 'receipt.json').write_text('{')
-        (owner / 'owner.json').write_bytes(b' ' * (CAP + 1))
+        owner_raw = json.dumps({'mode': 'shadow', 'processes': [
+            {'pid': 2147483647, 'created': 0}], 'pad': 'x' * CAP}).encode()
+        self.assertGreater(len(owner_raw), CAP)
+        (owner / 'owner.json').write_bytes(owner_raw)
         self.run_cli()
         self.assertTrue(receipt.exists())
         self.assertTrue(owner.exists())
+
+    def test_value_error_and_recursion_error_are_unavailable_per_run(self):
+        malformed = {
+            'a-value-error': '{',
+            'b-recursion-error': '[' * 10000 + ']' * 10000,
+        }
+        for name in sorted(malformed):
+            path = self.run_dir(name)
+            (path / 'receipt.json').write_text(malformed[name])
+        stale = self.run_dir('z-stale-owner')
+        (stale / 'owner.json').write_text(json.dumps(
+            {'mode': 'shadow', 'processes': [{'pid': 2147483647, 'created': 0}]}))
+        self.run_cli()
+        for name in malformed:
+            self.assertTrue((self.runs / name).exists(), name)
+        self.assertFalse(stale.exists())
+
+    def test_metadata_reader_checks_reported_size_before_read(self):
+        reads = []
+        parsed = []
+        path = self.run_dir('fixture')
+        (path / 'receipt.json').write_text('{"mode":"shadow"}')
+        real_fstat = os.fstat
+
+        class FakeOS:
+            O_RDONLY = os.O_RDONLY
+            O_NOFOLLOW = os.O_NOFOLLOW
+            O_NONBLOCK = os.O_NONBLOCK
+            O_DIRECTORY = os.O_DIRECTORY
+
+            @staticmethod
+            def open(*args):
+                return os.open(*args)
+
+            @staticmethod
+            def fstat(fd):
+                info = real_fstat(fd)
+                return type('Info', (), {'st_mode': info.st_mode,
+                                         'st_size': CAP + 1})()
+
+            @staticmethod
+            def read(_fd, size):
+                reads.append(size)
+                return b'{"mode":"shadow"}'
+
+            @staticmethod
+            def close(fd):
+                os.close(fd)
+
+        class FakeJSON:
+            @staticmethod
+            def loads(raw):
+                parsed.append(raw)
+                return json.loads(raw)
+
+        import fcntl
+        import shutil
+        context = {'os': FakeOS, 'stat': stat, 'json': FakeJSON,
+                   'fcntl': fcntl, 'shutil': shutil}
+        retention.rotate_shadow(context, self.runs, 4, CAP * 2)
+        self.assertEqual(reads, [])
+        self.assertEqual(parsed, [])
+
+    def test_metadata_reader_caps_read_at_cap_plus_one_and_rejects_that_length(self):
+        reads = []
+        parsed = []
+        path = self.run_dir('fixture')
+        (path / 'receipt.json').write_text('{"mode":"shadow"}')
+        valid_prefix = b'{"mode":"shadow"}'
+        payload = valid_prefix + b' ' * (CAP + 2 - len(valid_prefix))
+        real_fstat = os.fstat
+
+        class FakeOS:
+            O_RDONLY = os.O_RDONLY
+            O_NOFOLLOW = os.O_NOFOLLOW
+            O_NONBLOCK = os.O_NONBLOCK
+            O_DIRECTORY = os.O_DIRECTORY
+
+            @staticmethod
+            def open(*args):
+                return os.open(*args)
+
+            @staticmethod
+            def fstat(fd):
+                info = real_fstat(fd)
+                return type('Info', (), {'st_mode': info.st_mode, 'st_size': 0})()
+
+            @staticmethod
+            def read(_fd, size):
+                reads.append(size)
+                return payload[:size]
+
+            @staticmethod
+            def close(fd):
+                os.close(fd)
+
+        class FakeJSON:
+            @staticmethod
+            def loads(raw):
+                parsed.append(raw)
+                return json.loads(raw)
+
+        import fcntl
+        import shutil
+        context = {'os': FakeOS, 'stat': stat, 'json': FakeJSON,
+                   'fcntl': fcntl, 'shutil': shutil}
+        retention.rotate_shadow(context, self.runs, 4, CAP * 2)
+        self.assertEqual(reads, [CAP + 1])
+        self.assertEqual(parsed, [])
 
     def test_invalid_metadata_schemas_are_preserved(self):
         cases = {

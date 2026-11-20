@@ -74,7 +74,10 @@ class AuditArtifactBounds(unittest.TestCase):
         self.assertNotIn('bounded audit input refused',result.stderr)
 
     def test_verify_rejects_oversized_retained_artifact(self):
-        (self.root/'artifact.json').write_bytes(b' '* (EXPECTED_ARTIFACT_LIMIT+1))
+        raw=json.dumps({'padding':'x'*EXPECTED_ARTIFACT_LIMIT}).encode()
+        self.assertGreater(len(raw),EXPECTED_ARTIFACT_LIMIT)
+        self.assertIsInstance(json.loads(raw),dict)
+        (self.root/'artifact.json').write_bytes(raw)
         with self.assertRaisesRegex(ValueError,'bounded audit input refused'):
             self.verify(recompute=None)
 

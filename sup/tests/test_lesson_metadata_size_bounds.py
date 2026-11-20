@@ -58,9 +58,13 @@ class MetadataBounds(unittest.TestCase):
 
     def test_missing_member_and_symlink_refuse(self):
         name = li.FILES[0]
+        valid_index = (self.rules/name).read_bytes()
         (self.rules/name).unlink()
         self.assertEqual(self.cli().returncode, 1)
-        (self.rules/name).symlink_to(self.rules/li.FILES[1])
+        copy = self.rules/'index-copy.json'
+        copy.write_bytes(valid_index)
+        self.assertEqual(copy.read_bytes(), valid_index)
+        (self.rules/name).symlink_to(copy)
         result = self.cli()
         self.assertEqual(result.returncode, 1)
         self.assertIn(name, result.stderr)

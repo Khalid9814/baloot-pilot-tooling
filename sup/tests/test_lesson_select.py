@@ -3,6 +3,7 @@ import copy
 import fcntl
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -168,16 +169,20 @@ class Selection(unittest.TestCase):
         self.assertFalse(self.lock.exists())
 
     def test_generation_metadata_is_read_while_shared_writer_lock_is_held(self):
-        read_bytes = Path.read_bytes
+        os_open = li.os.open
         checked = []
-        def read_with_writer_attempt(path):
-            if path.name in li.FILES:
-                with self.lock.open('rb') as lock:
+        def open_with_writer_attempt(path, flags, *args, **kwargs):
+            name = Path(path).name
+            if name in li.FILES:
+                lock_fd = os_open(self.lock, os.O_RDONLY)
+                try:
                     with self.assertRaises(BlockingIOError):
-                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                checked.append(path.name)
-            return read_bytes(path)
-        with patch.object(Path, 'read_bytes', read_with_writer_attempt):
+                        fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    checked.append(name)
+                finally:
+                    li.os.close(lock_fd)
+            return os_open(path, flags, *args, **kwargs)
+        with patch.object(li.os, 'open', open_with_writer_attempt):
             self.assertEqual(ls.check_shadow(self.rules), 2)
         self.assertEqual(checked, list(li.FILES))
 

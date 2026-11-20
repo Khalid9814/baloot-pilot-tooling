@@ -12,6 +12,12 @@ from pathlib import Path
 from claim_identity import dead
 from pr_lifecycle import save,InstallRecoveryRefused
 
+def source_generation(state):
+    from code_generation import source_generation as capture
+    import subprocess
+    try:return capture(Path(state).parent.parent)['generation']
+    except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired):return None
+
 def code(text):
     values=re.findall(r'^TASK_CODE: *([A-Za-z0-9][A-Za-z0-9._-]*) *$',text,re.M)
     if len(values)!=1:raise ValueError('one canonical task code required')
@@ -30,7 +36,10 @@ def reserve(state,text,host,pid,identity=None):
         if identity is None:
             import psutil
             identity=dict(pid=pid,boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),created=psutil.Process(pid).create_time(),observed=time.time())
-        row=dict(task_code=sid,packet=text,host=host,identity=identity,generation=uuid.uuid4().hex,phase='reserved',branch='codex/'+sid.lower(),pr=None)
+        source=source_generation(state)
+        row=dict(task_code=sid,packet=text,host=host,identity=identity,generation=uuid.uuid4().hex,
+                 source_generation=source,source_generation_status='pinned' if source else 'generation-unpinned',
+                 phase='reserved',branch='codex/'+sid.lower(),pr=None)
         save(path,row);(root/(sid+'.md')).write_text(text);return row
 
 def update(state,sid,generation,holder=None,**fields):
@@ -40,6 +49,9 @@ def update(state,sid,generation,holder=None,**fields):
         from repair_lifecycle.creation_recovery import require_holder
         row=require_holder(state,sid,holder)
         if row['generation']!=generation:raise ValueError('stale task lease')
+        if fields.get('phase')=='bound' and row.get('source_generation') is not None:
+            current=source_generation(state)
+            if current!=row['source_generation']:raise ValueError('tooling generation changed before task release')
         if fields.get('phase')=='terminal-held':
             from task_terminal import hold
             hold(state,row['packet'].encode(),'terminal-task-incident',fields['incident'])

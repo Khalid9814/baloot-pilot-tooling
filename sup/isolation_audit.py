@@ -32,17 +32,30 @@ OWNER_BYTES = 4 * 1024
 PROBE_STDERR_BYTES = 4 * 1024
 SHADOW_DONE_BYTES = 4 * 1024
 SHADOW_STARTED_BYTES = 4 * 1024
+# Rejected answers reuse the existing related cap; scoped rejection payloads
+# cannot exceed ANSWER_LIMIT (scope_contract.py: bounded_bytes).
+# Probe diagnostics reuse the existing 4 KiB stderr cap.
+# Shadow incomplete messages are at most 8 * (200 chars) plus a short prefix;
+# the fixed capped-trace message also fits the existing 4 KiB shadow cap.
 ARTIFACT_LIMITS = {
     'receipt.json': RECEIPT_BYTES, 'config.json': CONFIG_BYTES,
     'access.json': ACCESS_BYTES, 'executable-objects.json': EXECUTABLE_OBJECTS_BYTES,
     'proxy.jsonl': PROXY_BYTES, 'commands.json': COMMANDS_BYTES,
-    'answer.rejected': ANSWER_REJECTED_BYTES, 'answer.sha256': ANSWER_SHA256_BYTES,
+    'answer.rejected': ANSWER_REJECTED_BYTES,
+    'answer.rejected.md': ANSWER_REJECTED_BYTES,
+    'answer.sha256': ANSWER_SHA256_BYTES,
     'bwrap.stderr': BWRAP_STDERR_BYTES, 'owner.json': OWNER_BYTES,
     'owner': OWNER_BYTES, 'probe.stderr': PROBE_STDERR_BYTES,
     'shadow.done': SHADOW_DONE_BYTES, 'shadow.started': SHADOW_STARTED_BYTES,
+    'shadow.done.tmp': SHADOW_DONE_BYTES,
+    'probe.failure': PROBE_STDERR_BYTES,
+    'shadow-incomplete.txt': SHADOW_DONE_BYTES,
+    'shadow-trace-capped.txt': SHADOW_DONE_BYTES,
     'analysis-request.json': 12 * 1024 * 1024,
     'analysis-response.json': 2 * 1024 * 1024,
     'analysis-answer.json': 2 * 1024 * 1024,
+    'analysis-rejected.bin': 2 * 1024 * 1024,
+    'analysis-rejection.json': 2 * 1024 * 1024,
     'isolation_audit.py': 256 * 1024,
     'launcher-extra.log': 64 * 1024 * 1024,
 }

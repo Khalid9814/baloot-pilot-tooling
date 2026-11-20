@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -52,7 +53,7 @@ else:
         self.path = self.state/'author-assessments'/f'{PR}-{HEAD}.json'
 
     def run_cli(self):
-        return subprocess.run(['python3.12','-B',str(ROOT/'sup/merge_author.py'),'--author-only','--state',str(self.state),
+        return subprocess.run([sys.executable,'-B',str(ROOT/'sup/merge_author.py'),'--author-only','--state',str(self.state),
             '--pr',str(PR),'--head',HEAD], cwd=ROOT, env=self.env, text=True, capture_output=True)
 
     def create(self):

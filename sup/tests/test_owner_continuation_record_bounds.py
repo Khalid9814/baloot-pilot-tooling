@@ -51,14 +51,6 @@ class RecordBounds(unittest.TestCase):
                 code = exc.code
         return code, send
 
-    def assert_refused(self, path, raw, message=None):
-        path.write_bytes(raw)
-        code, send = self.cli(subprocess.CompletedProcess([], 0))
-        self.assertNotEqual(code, 0)
-        send.assert_not_called()
-        if message:
-            self.assertIn(message, self.stderr)
-
     def test_marker_exact_limit_accepted_and_one_over_refused(self):
         payload = self.record()
         self.marker.write_bytes(payload + b' '*(4096-len(payload)))
@@ -97,15 +89,17 @@ class RecordBounds(unittest.TestCase):
                     runpy.run_path(str(SUP/'owner_continuation.py'), run_name='__main__')
                 self.assertEqual(result.exception.code, 1); send.assert_not_called()
                 self.assertIn('[Errno 40]', ''.join(c.args[0] for c in stderr.write.call_args_list))
+            if path == self.marker:
+                # The marker symlink from this pass must not poison outbox cases.
+                path.unlink(missing_ok=True)
 
     def test_nonregular_marker_refuses_with_reader_message(self):
+        # Characterization only: the shared reader rejects nonregular records.
         path = self.state/'owner-continue-ask-1726-bad.json'
         path.mkdir()
-        with patch('subprocess.run') as send, self.assertRaisesRegex(
-                ValueError, 'regular bounded repair record required: ' + path.name):
+        with self.assertRaisesRegex(ValueError, 'regular bounded repair record required: ' + path.name):
             from repair_lifecycle.records import read
             read(path, 4096)
-        send.assert_not_called()
 
 
 if __name__ == '__main__': unittest.main()

@@ -61,8 +61,16 @@ class PrimaryEvidenceIdentityBounds(unittest.TestCase):
         self.refuses('identity sidecar missing')
         self.sidecar.write_text('{')
         self.refuses('identity sidecar malformed JSON')
+
+    def test_valid_json_non_object_sidecar_refuses_with_schema_message(self):
         self.sidecar.write_text('[]')
         self.refuses('identity sidecar malformed schema')
+
+    def test_truthy_non_string_run_refuses_as_unbound(self):
+        record=json.loads(self.sidecar.read_text())
+        record['run']=5
+        self.sidecar.write_text(json.dumps(record,separators=(',',':')))
+        self.refuses('primary evidence missing/stale/unbound')
 
     def test_symlink_fifo_and_nonregular_sidecars_refuse_without_blocking(self):
         real=self.root/'real.json'

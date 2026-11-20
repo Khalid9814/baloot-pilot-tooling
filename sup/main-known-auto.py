@@ -44,15 +44,15 @@ def main(argv):
     sha12, out, logs = argv[0][:12], argv[1], argv[2:]
     found = []
     for p in logs:
-        try:
-            with open(p, encoding="utf-8", errors="replace") as f:
-                text=f.read()
-                from failure_census import census,terminal_rows
-                rows=terminal_rows(p)
-                complete=census(rows) if rows else None
-                if complete:found+=complete
-        except OSError:
-            continue
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from failure_census import census,terminal_rows
+        rows=terminal_rows(p)
+        if rows is None and (os.path.lexists(p + ".commands.jsonl") or
+                             os.path.lexists(p + ".commands.seal.json")):
+            print(f"invalid or unavailable failure census: {p}", file=sys.stderr)
+            return 1
+        complete=census(rows) if rows else None
+        if complete:found+=complete
     found = sorted(set(found))
     body = ("# AUTO registry (DAILY-POLISH F2): exact test names failing on clean origin/main, written by sup/main-known-auto.py after each\n"
             f"# main baseline. Replaced every run; edit main-known-failures.txt (manual) instead. main {sha12}\n"

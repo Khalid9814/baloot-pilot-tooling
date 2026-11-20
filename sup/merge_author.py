@@ -22,6 +22,44 @@ DECISION = 'published-head-decision-v1'
 AGREEMENT = 'owner-admission-head-passes-v1'
 
 
+def unique_author_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('retained author assessment: duplicate JSON key')
+        result[key] = value
+    return result
+
+
+def validate_retained_author(value, pr, head):
+    fields = {'complete', 'head', 'authored_by', 'assessment_text', 'source'}
+    source_fields = {'published_url', 'published_sha256', 'comment_id', 'updated_at'}
+    if not isinstance(value, dict) or set(value) != fields:
+        raise ValueError('retained author assessment: invalid fields')
+    if (value['complete'] is not True or value['head'] != head or
+            any(not isinstance(value[k], str) or not value[k] for k in ('head', 'authored_by', 'assessment_text'))):
+        if value.get('head') != head:
+            raise ValueError('retained author assessment: head mismatch')
+        raise ValueError('retained author assessment: invalid fields')
+    source = value['source']
+    if not isinstance(source, dict) or set(source) != source_fields:
+        raise ValueError('retained author assessment: invalid source reference')
+    cid = source['comment_id']
+    if (type(cid) is not int or cid <= 0 or
+            not isinstance(source['published_sha256'], str) or
+            not re.fullmatch(r'[0-9a-f]{64}', source['published_sha256']) or
+            any(not isinstance(source[k], str) or not source[k] for k in ('published_url', 'updated_at'))):
+        raise ValueError('retained author assessment: invalid source reference')
+    from merge_slot import review_reference
+    comment = dict(id=cid, html_url=source['published_url'], updated_at=source['updated_at'],
+                   issue_url=f'https://api.github.com/repos/Khalid9814/baloot-platform/issues/{pr}',
+                   user={'login': value['authored_by']})
+    try:
+        review_reference(comment, pr)
+    except (ValueError, TypeError):
+        raise ValueError('retained author assessment: source PR mismatch') from None
+
+
 def author_source(pr, comments):
     from merge_producer import source_pass
     head = pr['head']['sha']
@@ -52,7 +90,14 @@ def retain_author(state, pr, comments):
     path = Path(state)/'author-assessments'/f'{pr["number"]}-{pr["head"]["sha"]}.json'
     if path.is_symlink(): raise ValueError('symlinked author assessment')
     if path.exists():
-        previous=json.loads(path.read_text())
+        try:
+            previous=json.loads(path.read_text(), object_pairs_hook=unique_author_object)
+        except ValueError as error:
+            if 'duplicate JSON key' in str(error): raise
+            raise ValueError('retained author assessment: invalid fields') from None
+        except TypeError:
+            raise ValueError('retained author assessment: invalid fields') from None
+        validate_retained_author(previous, pr['number'], pr['head']['sha'])
         if previous != a and previous['source']['comment_id'] == a['source']['comment_id']:
             raise ValueError('retained author evidence hash differs; explicit new assessment required')
     save(path, a)

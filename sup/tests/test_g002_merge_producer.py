@@ -184,6 +184,16 @@ class AuthorProducer(unittest.TestCase):
         self.comment(5, self.claude['body'].replace('review PASS','review CHANGES REQUESTED'),login='Khalid9814')
         with self.assertRaisesRegex(ValueError,'Claude PASS'):self.produce()
 
+    def test_same_pr_head_new_comment_id_refreshes(self):
+        self.produce()
+        retained=self.state/'author-assessments'/f'7-{H}.json'
+        previous=json.loads(retained.read_text())
+        previous['source']['comment_id']=99
+        previous['source']['published_url']=previous['source']['published_url'].rsplit('-',1)[0]+'-99'
+        retained.write_text(json.dumps(previous))
+        self.assertEqual(self.produce()['author_assessment']['source']['comment_id'],1)
+        self.assertEqual(json.loads(retained.read_text())['source']['comment_id'],1)
+
 
 class MergeRecordDelivery(unittest.TestCase):
     def setUp(self):

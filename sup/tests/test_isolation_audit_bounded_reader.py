@@ -1,5 +1,6 @@
 import os
 import ast
+from contextlib import nullcontext as _nullcontext
 from pathlib import Path
 import hashlib
 import json
@@ -12,8 +13,11 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from isolation_audit import (ARTIFACT_LIMITS, access_events, artifact_limit,
-                             read_artifact, seal, sha, trace_complete, verify)
+                             bwrap_setup_records, process_coverage, read_artifact, seal, sha,
+                             trace_complete, verify, verify_commands)
+import isolation_audit
 from isolation_policy import digest
+from isolate_parts.scope_contract import ANSWER_LIMIT
 from sup.tests.retained_isolation_fixture import retained
 
 
@@ -65,6 +69,7 @@ class BoundedAuditReaderTests(unittest.TestCase):
         for name, cap in ARTIFACT_LIMITS.items():
             self.assertEqual(artifact_limit(name), cap)
         self.assertEqual(artifact_limit('trace.123'), artifact_limit('probe.trace'))
+        self.assertEqual(artifact_limit('answer.rejected.md'), ANSWER_LIMIT)
 
     def test_unknown_member_kind_refuses(self):
         with self.assertRaises(ValueError):
@@ -112,6 +117,110 @@ class BoundedAuditReaderTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'exceeds byte limit'):
                 access_events(self.root, {}, 'prove')
 
+    @staticmethod
+    def make_valid(evidence):
+        config = json.loads((evidence / 'config.json').read_text())
+        receipt = json.loads((evidence / 'receipt.json').read_text())
+        events, complete = access_events(evidence, config, receipt['mode'])
+        (evidence / 'access.json').write_text(json.dumps(events, indent=2) + '\n')
+        receipt.update(launcher_complete=True, exit_code=0, reason=None,
+                       config_hash=digest(config),
+                       files={p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                              for p in evidence.iterdir() if p.is_file() and p.name != 'receipt.json'})
+        (evidence / 'receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
+
+    @staticmethod
+    def bypass_member_hashes(evidence):
+        files = json.loads((evidence / 'receipt.json').read_text())['files']
+        return patch('isolation_audit.sha', side_effect=lambda path: files.get(Path(path).name, 'sealed'))
+
+    def test_public_readers_reject_symlinked_evidence_members(self):
+        # Exercise every audited read site through its public operation. For
+        # verify(), bypass the earlier digest pass so the named read site runs.
+        target = self.root / 'outside'
+        cases = ('process_coverage', 'bwrap_setup_records', 'proof', 'access_start',
+                 'access_mutations', 'access_events', 'config.json', 'access.json',
+                 'commands.json', 'proxy.jsonl')
+        with retained('setup') as evidence:
+            self.make_valid(evidence)
+            config = json.loads((evidence / 'config.json').read_text())
+            for name in cases:
+                with self.subTest(name=name):
+                    proof = name == 'proof'
+                    if name in ('process_coverage', 'bwrap_setup_records') or name.startswith('access_'):
+                        member = next(evidence.glob('trace.*'))
+                    elif proof:
+                        member = evidence / 'executable-objects.json'
+                        member.write_text('{"version":1,"unchanged":[]}')
+                    else:
+                        member = evidence / name
+                    original = member.read_bytes()
+                    if name == 'process_coverage':
+                        operation = lambda: process_coverage([member])
+                    elif name == 'bwrap_setup_records':
+                        operation = lambda: bwrap_setup_records([member])
+                    elif proof:
+                        operation = lambda: access_events(evidence, config, 'shadow')
+                    elif name.startswith('access_'):
+                        operation = lambda: self.access_events_without_prior_trace_reads(
+                            evidence, member, 'prove' if name == 'access_start' else 'shadow',
+                            later=name != 'access_start')
+                    elif name == 'commands.json':
+                        operation = lambda: verify_commands(member)
+                    else:
+                        operation = lambda: verify(evidence)
+                    target.write_bytes(original)
+                    if name == 'access_start':
+                        target.write_text('1.000 +++ exited with 0 +++\n')
+                    member.unlink(); member.symlink_to(target)
+                    try:
+                        check = self.assertRaises(OSError)
+                        with (self.bypass_member_hashes(evidence) if name in
+                              ('config.json', 'access.json', 'commands.json', 'proxy.jsonl') else _nullcontext()):
+                            with check:
+                                operation()
+                    finally:
+                        target.unlink(); member.unlink()
+                        if not proof:
+                            member.write_bytes(original)
+
+    @staticmethod
+    def access_events_without_prior_trace_reads(evidence, member, mode, later=False):
+        original = isolation_audit._read_path
+        config = json.loads((evidence / 'config.json').read_text())
+        with patch('isolation_audit.trace_complete', return_value=True), \
+                patch('isolation_audit.process_coverage', return_value=True), \
+                patch('isolation_audit.bwrap_setup_records', return_value=set()), \
+                patch('executable_evidence.cwd_evidence', return_value={}):
+            if later:
+                calls = 0
+                def read(path):
+                    nonlocal calls
+                    calls += 1
+                    return member.resolve().read_bytes() if calls == 1 else original(path)
+                with patch('isolation_audit._read_path', side_effect=read):
+                    return access_events(evidence, config, mode)
+            with patch('isolation_audit._read_path', side_effect=OSError('symlinked trace rejected')):
+                return access_events(evidence, config, mode)
+
+    def test_verify_rejects_over_cap_config_access_commands_and_proxy_reads(self):
+        with retained('setup') as evidence:
+            self.make_valid(evidence)
+            for name in ('config.json', 'commands.json', 'proxy.jsonl'):
+                with self.subTest(name=name):
+                    member = evidence / name
+                    original = member.read_bytes()
+                    if name == 'proxy.jsonl':
+                        end = original.rfind(b'}')
+                        padded = original[:end] + b' ' * (artifact_limit(name) + 1 - len(original)) + original[end:]
+                    else:
+                        padded = original + b' ' * (artifact_limit(name) + 1 - len(original))
+                    member.write_bytes(padded)
+                    with self.bypass_member_hashes(evidence):
+                        with self.assertRaisesRegex(ValueError, 'exceeds byte limit'):
+                            verify(evidence)
+                    member.write_bytes(original)
+
     def test_seal_accepts_each_newly_declared_producer_name(self):
         names = (
             'answer.rejected.md', 'analysis-rejected.bin',
@@ -128,46 +237,73 @@ class BoundedAuditReaderTests(unittest.TestCase):
     def test_every_literal_evidence_write_name_has_a_limit(self):
         source_root = Path(__file__).resolve().parents[1]
         producer_files = [source_root / 'isolate.py', *sorted((source_root / 'isolate_parts').glob('*.py'))]
-        # Collect literal basenames joined to the evidence path variables used
-        # by the launcher and its evidence-producing parts.
         names = set()
+        for producer in producer_files:
+            names.update(self.evidence_write_names(producer.read_text()))
+        missing = sorted(names - set(ARTIFACT_LIMITS))
+        self.assertFalse(missing, f'evidence producer names lack ARTIFACT_LIMITS: {missing}')
+
+    @staticmethod
+    def evidence_write_names(source):
+        tree = ast.parse(source)
+        aliases = set()
 
         def evidence_path(node):
-            if isinstance(node, ast.Name) and node.id in {'evidence', 'directory'}:
-                return True
+            if isinstance(node, ast.Name):
+                return node.id in {'evidence', 'directory'} | aliases
             if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
                 return evidence_path(node.left) or evidence_path(node.right)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'Path':
+                return any(evidence_path(arg) for arg in node.args)
             return False
 
-        def strings(node):
+        for _ in range(len(tree.body) + 1):
+            before = len(aliases)
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.Assign, ast.AnnAssign)):
+                    value = node.value
+                    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                    if evidence_path(value):
+                        aliases.update(t.id for t in targets if isinstance(t, ast.Name))
+            if len(aliases) == before:
+                break
+        names = set()
+
+        def literals(node):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 yield node.value
             for child in ast.iter_child_nodes(node):
-                yield from strings(child)
+                yield from literals(child)
 
-        for producer in producer_files:
-            tree = ast.parse(producer.read_text(), filename=str(producer))
-            for node in ast.walk(tree):
-                if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and evidence_path(node):
-                    for literal in strings(node):
-                        if literal not in {'.', '..', 'trace.', 'probe.trace'} and '/' not in literal and '.' in literal:
-                            names.add(literal)
-                if not isinstance(node, ast.Call):
-                    continue
-                # Direct file operations and launcher write helper calls.
-                # Dynamic trace.<pid> is covered by artifact_limit's prefix.
-                method = node.func.attr if isinstance(node.func, ast.Attribute) else None
-                is_launcher_write = isinstance(node.func, ast.Name) and node.func.id == 'write'
-                for candidate in ([node.func.value] if method else []) + list(node.args[:1] if is_launcher_write else []):
-                    if not evidence_path(candidate):
-                        continue
-                    for literal in strings(candidate):
-                        if literal in {'.', '..', 'trace.', 'probe.trace'} or '/' in literal:
-                            continue
-                        if '.' in literal and not literal.startswith('.'):
-                            names.add(literal)
-        missing = sorted(names - set(ARTIFACT_LIMITS))
-        self.assertFalse(missing, f'evidence producer names lack ARTIFACT_LIMITS: {missing}')
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            function = node.func
+            method = function.attr if isinstance(function, ast.Attribute) else ''
+            is_os_open = (method == 'open' and isinstance(function.value, ast.Name) and
+                          function.value.id == 'os')
+            is_builtin_open = isinstance(function, ast.Name) and function.id == 'open'
+            is_write_helper = isinstance(function, ast.Name) and function.id == 'write'
+            candidates = ([node.args[0]] if (is_os_open or is_builtin_open or is_write_helper) and node.args
+                          else [function.value] if method in {'open', 'write_text', 'write_bytes'} else [])
+            for candidate in candidates:
+                if evidence_path(candidate):
+                    names.update(literal for literal in literals(candidate)
+                                 if literal not in {'.', '..', 'trace.', 'probe.trace'} and '/' not in literal)
+        return names
+
+    def test_inventory_finder_catches_dotless_and_descriptor_open_writes(self):
+        plants = (
+            ("(evidence / 'manifest').write_text('x')", 'manifest'),
+            ("os.open(directory / 'receipt', os.O_WRONLY | os.O_CREAT)", 'receipt'),
+            ("open(Path(evidence) / 'stamp', 'w')", 'stamp'),
+        )
+        for statement, name in plants:
+            with self.subTest(name=name):
+                names = self.evidence_write_names('from pathlib import Path\nimport os\n' + statement)
+                self.assertIn(name, names)
+                self.assertIn(name, names - set(ARTIFACT_LIMITS),
+                              'a fake producer without an ARTIFACT_LIMITS entry must make the inventory fail')
 
     def test_directory_fd_reader_uses_named_member(self):
         (self.root / 'member').write_bytes(b'directory-bound')

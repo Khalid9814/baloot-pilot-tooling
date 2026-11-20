@@ -16,11 +16,40 @@ def admission_inputs(_module_context, /, a):
              state/'audit-binding-invalid', state/'slot-merged-heads', state/'merge-observed-main',
              state/'plan-observed-main', state/'current', state/'merged'})
     paths.update(_module_context['claim_files'](state)); paths.update(_module_context['queue_files'](state));paths.update((state/'task-terminal').glob('*.json'))
+    queue_roots = (state/'priority-queue', state/'dedicated-queue')
+    paths.update(queue_roots)
     paths.update((state/'plan-packets').glob('*.md'))
     paths.update((state/'plan-scopes').glob('*.json'))
     paths.update(state.glob('owner-*'))
     # Agreement bytes are pinned per selected slice by agreement()/local_check.
-    return {str(path): _module_context['sha256_file'](path) if path.is_file() else None for path in sorted(paths)}
+    import os, stat
+    identities = {}
+    for path in sorted(paths):
+        try:
+            info = path.lstat()
+            queue_root = next((root for root in queue_roots if path == root or root in path.parents), None)
+            rejected_queue_entry = bool(queue_root and (
+                queue_root.is_symlink() or
+                (path != queue_root and (stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode)))))
+            if rejected_queue_entry and stat.S_ISLNK(info.st_mode):
+                identity = ('symlink', info.st_mode, info.st_ino, info.st_dev,
+                            info.st_mtime_ns, info.st_ctime_ns, os.readlink(path))
+                identities[str(path)] = _module_context['hashlib'].sha256(
+                    _module_context['json'].dumps(identity).encode()).hexdigest()
+            elif rejected_queue_entry:
+                identities[str(path)] = _module_context['hashlib'].sha256(
+                    _module_context['json'].dumps(('queue-entry', info.st_mode, info.st_ino,
+                        info.st_dev, info.st_mtime_ns, info.st_ctime_ns)).encode()).hexdigest()
+            elif stat.S_ISLNK(info.st_mode):
+                # Non-queue symlinks are consumed by their normal readers, which
+                # follow regular-file targets. Preserve the old None identity
+                # for directories and special targets without opening them.
+                identities[str(path)] = _module_context['sha256_file'](path) if path.is_file() else None
+            else:
+                identities[str(path)] = _module_context['sha256_file'](path) if stat.S_ISREG(info.st_mode) else None
+        except FileNotFoundError:
+            identities[str(path)] = None
+    return identities
 
 
 def pr_snapshot(_module_context, /, prs):

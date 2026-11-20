@@ -12,9 +12,48 @@ if __name__ == '__main__':
         _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
-import fcntl,gzip,json,os,tempfile,time
+import fcntl,gzip,json,os,stat,tempfile,time,zlib
 from datetime import datetime,timezone
 from pathlib import Path
+
+MAX_COMPRESSED_CACHE_BYTES=32*1024*1024
+MAX_DECOMPRESSED_CACHE_BYTES=126_094_304
+MAX_CACHE_ROWS=100000
+
+class CacheLimitError(ValueError):pass
+
+def _decode_cache(path):
+    """Read one regular cache file without following links or unbounded expansion."""
+    flags=os.O_RDONLY|getattr(os,'O_NOFOLLOW',0)|getattr(os,'O_CLOEXEC',0)
+    fd=os.open(path,flags)
+    try:
+        info=os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size>MAX_COMPRESSED_CACHE_BYTES:
+            raise CacheLimitError('invalid or oversized compressed cache')
+        decoder=zlib.decompressobj(16+zlib.MAX_WBITS);decoded=bytearray();consumed=0
+        with os.fdopen(fd,'rb',closefd=False) as stream:
+            while True:
+                chunk=stream.read(min(64*1024,MAX_COMPRESSED_CACHE_BYTES+1-consumed))
+                if not chunk:break
+                consumed+=len(chunk)
+                if consumed>MAX_COMPRESSED_CACHE_BYTES:raise CacheLimitError('oversized compressed cache')
+                remaining=MAX_DECOMPRESSED_CACHE_BYTES+1-len(decoded)
+                decoded.extend(decoder.decompress(chunk,remaining))
+                if len(decoded)>MAX_DECOMPRESSED_CACHE_BYTES:raise CacheLimitError('oversized decoded cache')
+                while decoder.unconsumed_tail:
+                    remaining=MAX_DECOMPRESSED_CACHE_BYTES+1-len(decoded)
+                    decoded.extend(decoder.decompress(decoder.unconsumed_tail,remaining))
+                    if len(decoded)>MAX_DECOMPRESSED_CACHE_BYTES:raise CacheLimitError('oversized decoded cache')
+            if not decoder.eof:raise EOFError('truncated gzip cache')
+            if decoder.unused_data:raise ValueError('trailing data after gzip cache')
+        decoded.extend(decoder.flush(MAX_DECOMPRESSED_CACHE_BYTES+1-len(decoded)))
+        if len(decoded)>MAX_DECOMPRESSED_CACHE_BYTES:raise CacheLimitError('oversized decoded cache')
+        value=json.loads(decoded)
+        if not isinstance(value,dict) or not isinstance(value.get('rows'),list) or len(value['rows'])>MAX_CACHE_ROWS:
+            raise CacheLimitError('invalid or oversized cache rows')
+        validate(value['rows'])
+        return value
+    finally:os.close(fd)
 
 def validate(rows):
     if not isinstance(rows,list):raise ValueError('merged inventory must be a list')
@@ -41,30 +80,30 @@ def inventory(root,head,fetch,now=None):
     for candidate in dict.fromkeys(candidates):
         if candidate.is_symlink():continue
         try:
-            value=json.loads(gzip.decompress(candidate.read_bytes()));validate(value['rows'])
+            value=_decode_cache(candidate)
             if type(value['observed']) not in (int,float) or not 0<=value['observed']<=now:continue
             saved=value;break
-        except (ValueError,OSError,KeyError,TypeError):continue
+        except (ValueError,OSError,KeyError,TypeError,EOFError,zlib.error,RecursionError):continue
     if saved and path==candidate and now-saved['observed']<300:return saved['rows']
     since=datetime.fromtimestamp(max(0,saved['observed']-1),timezone.utc).isoformat().replace('+00:00','Z') if saved else None
     delta=validate(fetch(since));rows={r['number']:r for r in saved['rows']} if saved else {}
     for row in delta:
         if row.get('merged_at'):rows[row['number']]=row
         else:rows.pop(row['number'],None)
-    result=list(rows.values());payload=gzip.compress(json.dumps(dict(observed=now,rows=result)).encode())
+    result=list(rows.values());raw=json.dumps(dict(observed=now,rows=result)).encode();payload=gzip.compress(raw)
     # Cache publication is optional. Contention cannot delay completion or new
     # work; an independently verified observation remains usable without cache.
     with (root/'.inventory.lock').open('a') as lock:
         try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:return result
-        if len(payload)>32*1024*1024:
+        if len(result)>MAX_CACHE_ROWS or len(raw)>MAX_DECOMPRESSED_CACHE_BYTES or len(payload)>MAX_COMPRESSED_CACHE_BYTES:
             for old in root.glob('*.json.gz'):old.unlink(missing_ok=True)
             return result
         if path.exists():
             try:
-                current=json.loads(gzip.decompress(path.read_bytes()));validate(current['rows'])
+                current=_decode_cache(path)
                 if now<current['observed']<=time.time():return current['rows']
-            except (ValueError,OSError,KeyError,TypeError):pass
+            except (ValueError,OSError,KeyError,TypeError,EOFError,zlib.error,RecursionError):pass
         fd,tmp=tempfile.mkstemp(prefix='.inventory-',dir=root)
         try:
             with os.fdopen(fd,'wb') as stream:stream.write(payload);stream.flush();os.fsync(stream.fileno())

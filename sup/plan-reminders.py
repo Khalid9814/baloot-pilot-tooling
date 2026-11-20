@@ -12,12 +12,14 @@ import argparse
 import fcntl
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 from merge_enforcement import SUP,run
 from merge_slot import REPO,pages
+from watchdog_parts.notification_delivery import read as read_regular
 
 
 def needs_post(done,token):
@@ -36,16 +38,17 @@ def deliver(locks,state):
         fcntl.flock(lock,fcntl.LOCK_EX)
         active=[]
         for path in sorted(root.glob('*.reminder')):
-            r=json.loads(path.read_text());holder=r['holder'];record=path.with_suffix('.json')
+            reminder_raw=read_regular(path)
+            r=json.loads(reminder_raw);holder=r['holder'];record=path.with_suffix('.json')
             # Resolved or superseded locks must not publish stale escalations.
-            if not record.exists() or json.loads(record.read_text())!=holder:continue
+            if not os.path.lexists(record) or json.loads(read_regular(record))!=holder:continue
             frozen=', '.join(r['frozen_slices']) or '(none declared)'
             body=(f"Blocked lock >24h: {holder['slice_id']} PR #{holder['pr']}; path {r['frozen_path']}. "
                   f"Frozen slices: {frozen}. Supervisor: resolve blocker or record explicit supersession; lock stays held.")
             active.append(body)
-            token='PILOT-LOCK-REMINDER:'+hashlib.sha256(path.read_bytes()).hexdigest()
+            token='PILOT-LOCK-REMINDER:'+hashlib.sha256(reminder_raw).hexdigest()
             receipt=path.with_suffix('.published')
-            done=json.loads(receipt.read_text()) if receipt.exists() else {}
+            done=json.loads(read_regular(receipt)) if os.path.lexists(receipt) else {}
             if done.get('token')==token and done.get('woken'):continue
             if needs_post(done,token):
                 try:

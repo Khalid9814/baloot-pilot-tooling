@@ -14,6 +14,15 @@ import urllib.request
 
 VERSION = '0.162.1'
 REGISTRY = 'https://registry.npmjs.org/'
+MAX_PACKAGE_JSON_BYTES = 65_536
+
+
+def read_package_metadata(path):
+    with Path(path).open('rb') as source:
+        contents = source.read(MAX_PACKAGE_JSON_BYTES + 1)
+    if len(contents) > MAX_PACKAGE_JSON_BYTES:
+        raise ValueError('extracted package.json exceeds 65536 bytes')
+    return json.loads(contents)
 
 
 class RejectRedirects(urllib.request.HTTPRedirectHandler):
@@ -89,7 +98,7 @@ def install(root, pins_path, opener=None):
             unpacked = staging/pin['target']
             with tarfile.open(archive, 'r:gz') as package:
                 package.extractall(unpacked, filter='data')
-            metadata = json.loads((unpacked/'package/package.json').read_text())
+            metadata = read_package_metadata(unpacked/'package/package.json')
             if (metadata.get('name'), metadata.get('version')) != (pin['name'], pin['version']):
                 raise ValueError('extracted package identity mismatch')
         launcher = staging/'launcher/package'

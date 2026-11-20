@@ -16,13 +16,25 @@ from pathlib import Path
 import re
 import sys
 
+MAX_LOG_BYTES = 8 * 1024 * 1024
+
+
+def _read_segment(path, offset):
+    """Return a complete bounded log suffix, or None when it is unavailable."""
+    with Path(path).open('rb') as stream:
+        stream.seek(offset)
+        data = stream.read(MAX_LOG_BYTES + 1)
+    if len(data) > MAX_LOG_BYTES or (data and not data.endswith(b'\n')):
+        return None
+    return data.decode(errors='replace')
+
 
 def session_ran(path, offset, code):
     """Check only this invocation; enforce/prove retain a run-bound receipt."""
     try:
-        with Path(path).open('rb') as stream:
-            stream.seek(offset)
-            text = stream.read().decode(errors='replace')
+        text = _read_segment(path, offset)
+        if text is None:
+            return False
         runs = re.findall(r'^ISOLATION mode=(shadow|enforce|prove) run=(\S+) evidence=(\S+)$', text, re.M)
         if runs and runs[0][0] in ('enforce', 'prove'):
             mode, run, directory = runs[0]
@@ -38,9 +50,9 @@ def launch_failed(path, offset, code):
     if code == 0:
         return False
     try:
-        with Path(path).open('rb') as stream:
-            stream.seek(offset)
-            text=stream.read().decode(errors='replace')
+        text=_read_segment(path, offset)
+        if text is None:
+            return True
         runs=re.findall(r'^ISOLATION mode=(shadow|enforce|prove) run=(\S+) evidence=(\S+)$',text,re.M)
         if runs and runs[0][0] in ('enforce','prove'):
             mode,run,directory=runs[0]

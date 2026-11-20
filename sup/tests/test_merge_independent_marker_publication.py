@@ -71,10 +71,11 @@ class MarkerPublicationTests(unittest.TestCase):
         def failing_fsync(fd):
             if boundary == 'fsync':
                 try:
-                    if os.fstat(fd).st_mode:
-                        # Directory descriptors identify the durability boundary.
-                        if stat.S_ISDIR(os.fstat(fd).st_mode):
-                            raise OSError(message)
+                    path = Path(os.readlink(f'/proc/self/fd/{fd}'))
+                    mode = os.fstat(fd).st_mode
+                    if (path.parent == self.state and path.name.startswith('.merge-observed-main')
+                            and stat.S_ISREG(mode)):
+                        raise OSError(message)
                 except OSError as exc:
                     if str(exc) == message:
                         raise
@@ -93,7 +94,7 @@ class MarkerPublicationTests(unittest.TestCase):
         if boundary == 'fsync': return patch.object(pr_lifecycle.os, 'fsync', side_effect=failing_fsync)
         return patch.object(pr_lifecycle.os, 'fdopen', side_effect=failing_fdopen)
 
-    def assert_refused(self, boundary, initial):
+    def assert_refused(self, boundary):
         self.state.mkdir(parents=True, exist_ok=True)
         (self.state / 'enforcement-observe-installed').write_text('installed\n')
         old = self.git('-C', str(self.repo), 'rev-parse', 'origin/main').stdout.strip()
@@ -128,21 +129,49 @@ class MarkerPublicationTests(unittest.TestCase):
         self.assertEqual(marker.read_bytes(), (expected + '\n').encode())
 
     def test_MUTATION_OBSERVE_FINAL_DIRECT_WRITE(self):
-        self.assert_refused('replace', initial=False)
+        self.assert_refused('replace')
 
-    def test_MUTATION_OBSERVE_NOT_DURABLE(self):
+    def test_marker_file_fsync_failure_refuses_and_recovers(self):
+        self.assert_refused('fsync')
+
+    def test_marker_publication_is_durable_at_both_call_sites(self):
         self.state.mkdir(parents=True, exist_ok=True)
-        (self.state / 'enforcement-observe-installed').write_text('installed\n')
+        events = []
+        original_replace = pr_lifecycle.os.replace
+        original_fsync = pr_lifecycle.os.fsync
         marker = self.state / 'merge-observed-main'
-        marker.write_text(self.git('-C', str(self.repo), 'rev-parse', 'origin/main').stdout.strip() + '\n')
-        self.advance_main()
-        with patch.object(pr_lifecycle.os, 'replace', wraps=pr_lifecycle.os.replace) as replace, \
-             patch.object(pr_lifecycle.os, 'fsync', wraps=pr_lifecycle.os.fsync) as fsync:
+
+        def traced_fsync(fd):
+            path = Path(os.readlink(f'/proc/self/fd/{fd}'))
+            mode = os.fstat(fd).st_mode
+            if path.parent == self.state and path.name.startswith('.merge-observed-main') and stat.S_ISREG(mode):
+                events.append(('file_fsync', path))
+            elif path == self.state and stat.S_ISDIR(mode):
+                events.append(('directory_fsync', path))
+            return original_fsync(fd)
+
+        def traced_replace(src, dst):
+            if Path(dst) == marker:
+                events.append(('replace', (Path(src), Path(dst))))
+            return original_replace(src, dst)
+
+        with patch.object(pr_lifecycle.os, 'replace', side_effect=traced_replace), \
+             patch.object(pr_lifecycle.os, 'fsync', side_effect=traced_fsync):
             rc, _, err = self.cli()
         self.assertEqual(rc, 0, err)
-        self.assertTrue(replace.called)
-        self.assertGreaterEqual(fsync.call_count, 2)
-        self.assertEqual(marker.read_bytes(), (self.git('-C', str(self.repo), 'rev-parse', 'origin/main').stdout.strip() + '\n').encode())
+        self.assertEqual(len(events), 6)
+        for offset in (0, 3):
+            self.assertEqual([kind for kind, _ in events[offset:offset + 3]],
+                             ['file_fsync', 'replace', 'directory_fsync'])
+            _, temp_path = events[offset]
+            _, (replace_src, replace_dst) = events[offset + 1]
+            _, directory_path = events[offset + 2]
+            self.assertEqual(temp_path, replace_src)
+            self.assertEqual(replace_dst, marker)
+            self.assertEqual(directory_path, self.state)
+
+    def test_MUTATION_OBSERVE_NOT_DURABLE(self):
+        self.test_marker_publication_is_durable_at_both_call_sites()
 
     def test_MUTATION_OBSERVE_NOT_TEXT(self):
         self.state.mkdir(parents=True, exist_ok=True)

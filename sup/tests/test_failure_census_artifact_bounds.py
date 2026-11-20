@@ -174,7 +174,65 @@ class ArtifactBounds(unittest.TestCase):
             self.assertLess(len(raw), CAPS["census"])
             write(str(log)+".commands.jsonl", raw)
             write(str(log)+".commands.seal.json", json.dumps({"log_sha256": hashlib.sha256(log.read_bytes()).hexdigest(), "census_sha256": hashlib.sha256(raw).hexdigest()}).encode())
+            real_open = os.open
+            output_opens = []
+
+            def count_output(path, *args, **kwargs):
+                if os.fspath(path) == str(output):
+                    output_opens.append(path)
+                return real_open(path, *args, **kwargs)
+
+            with patch.object(fc.os, "open", side_effect=count_output):
+                self.assertIsNone(fc.terminal_rows(log))
+            self.assertEqual(output_opens, [])
+
+    def test_cr_separated_rows_refuse_before_opening_outputs(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d); output = write(d / "out.tap", TAP); log = write(d / "gate.log", b"log")
+            line = json.dumps(row(output), separators=(",", ":")).encode()
+            raw = b"\r".join([line] * (ROW_LIMIT + 1))
+            self.assertLess(len(raw), CAPS["census"])
+            write(str(log) + ".commands.jsonl", raw)
+            write(str(log) + ".commands.seal.json", json.dumps({
+                "log_sha256": hashlib.sha256(log.read_bytes()).hexdigest(),
+                "census_sha256": hashlib.sha256(raw).hexdigest()}).encode())
+            real_open = os.open
+            output_opens = []
+
+            def count_output(path, *args, **kwargs):
+                if os.fspath(path) == str(output):
+                    output_opens.append(path)
+                return real_open(path, *args, **kwargs)
+
+            with patch.object(fc.os, "open", side_effect=count_output):
+                self.assertIsNone(fc.terminal_rows(log))
+            self.assertEqual(output_opens, [])
+
+    def test_embedded_cr_in_single_census_row_refuses(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d); output = write(d / "out.tap", TAP); log = write(d / "gate.log", b"log")
+            raw = json.dumps(row(output), separators=(",", ":")).encode() + b"\r\n"
+            write(str(log) + ".commands.jsonl", raw)
+            write(str(log) + ".commands.seal.json", json.dumps({
+                "log_sha256": hashlib.sha256(log.read_bytes()).hexdigest(),
+                "census_sha256": hashlib.sha256(raw).hexdigest()}).encode())
             self.assertIsNone(fc.terminal_rows(log))
+
+    def test_deeply_nested_seal_refuses_without_traceback(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d); output = write(d / "out.tap", TAP); log = write(d / "gate.log", b"log")
+            census_raw = json.dumps(row(output), separators=(",", ":")).encode() + b"\n"
+            write(str(log) + ".commands.jsonl", census_raw)
+            seal = (b'{"log_sha256":"' + hashlib.sha256(log.read_bytes()).hexdigest().encode() +
+                    b'","census_sha256":"' + hashlib.sha256(census_raw).hexdigest().encode() +
+                    b'","nested":' + b"[" * 100_000 + b"0" + b"]" * 100_000 + b"}")
+            write(str(log) + ".commands.seal.json", seal)
+            self.assertIsNone(fc.terminal_rows(log))
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                self.assertEqual(mka.main([SHA, str(d / "registry.txt"), str(log)]), 1)
+            self.assertIn("invalid or unavailable failure census", errors.getvalue())
+            self.assertNotIn("Traceback", errors.getvalue())
 
     def test_main_known_auto_malformed_json_fails_closed_with_clear_message(self):
         with tempfile.TemporaryDirectory() as d:

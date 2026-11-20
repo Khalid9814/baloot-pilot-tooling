@@ -45,12 +45,17 @@ def _json(raw):
 def _rows(raw, census_path):
     if len(raw) > MAX_CENSUS_BYTES:
         raise ValueError('census too large')
-    line_count = raw.count(b'\n') + bool(raw and not raw.endswith(b'\n'))
-    if line_count > MAX_CENSUS_ROWS:
+    lines = raw.split(b'\n') if raw else []
+    if lines and lines[-1] == b'':
+        lines.pop()
+    if len(lines) > MAX_CENSUS_ROWS:
         raise ValueError('too many census rows')
-    lines = raw.splitlines()
     if len(raw) < len(lines) * MIN_CENSUS_ROW_BYTES:
         raise ValueError('invalid census row count or size')
+    separators = (b'\r', b'\v', b'\f', b'\x1c', b'\x1d', b'\x1e',
+                  b'\x85', b'\xe2\x80\xa8', b'\xe2\x80\xa9')
+    if any(any(separator in line for separator in separators) for line in lines):
+        raise ValueError('invalid census row separator')
     rows = [_json(line) for line in lines]
     for row in rows:
         if not isinstance(row, dict) or not isinstance(row.get('output_path'), str):

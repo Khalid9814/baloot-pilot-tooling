@@ -2,6 +2,7 @@ import json
 import os
 import socket
 import sys
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -63,7 +64,14 @@ class CapabilityRecord(unittest.TestCase):
 
     def test_fifo_refused(self):
         os.mkfifo(self.workspace / 'disposable-db.json')
-        self.refused('database capability is not regular')
+        code = ('import sys\nfrom isolation_flows import database_capability\n'
+                'try:\n    database_capability(sys.argv[1], sys.argv[2])\n'
+                'except ValueError as exc:\n    print(exc)\n')
+        env = dict(os.environ, PYTHONPATH=str(SUP) + os.pathsep + os.environ.get('PYTHONPATH', ''))
+        result = subprocess.run([sys.executable, '-c', code, str(self.workspace), str(self.repo)],
+                                capture_output=True, text=True, env=env, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'database capability is not regular')
 
     def test_malformed_record_refused(self):
         (self.workspace / 'disposable-db.json').write_bytes(b'{')
@@ -89,6 +97,11 @@ class CapabilityRecord(unittest.TestCase):
         self.write(self.record(workspace='/other'))
         self.refused('database capability workspace mismatch')
 
+    def test_repo_path_mismatch_refused(self):
+        self.write(self.record())
+        with self.assertRaisesRegex(ValueError, '^database capability workspace mismatch$'):
+            database_capability(self.workspace, self.workspace / 'other-repo')
+
     def test_out_of_scope_directory_refused(self):
         outside = self.workspace.parent / 'outside-pg'
         outside.mkdir()
@@ -99,6 +112,13 @@ class CapabilityRecord(unittest.TestCase):
     def test_invalid_socket_refused(self):
         self.listener.close()
         self.socket_path.unlink()
+        self.write(self.record())
+        self.refused('database capability socket unavailable')
+
+    def test_regular_file_at_socket_path_refused(self):
+        self.listener.close()
+        self.socket_path.unlink()
+        self.socket_path.write_text('not a socket')
         self.write(self.record())
         self.refused('database capability socket unavailable')
 

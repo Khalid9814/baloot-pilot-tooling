@@ -1,5 +1,6 @@
 """Scope release retry characterization through the real Bridge poller."""
 import hashlib
+import json
 import sys
 import unittest
 from unittest.mock import patch
@@ -60,7 +61,19 @@ class ScopeReleaseRetry(unittest.TestCase):
     def test_scope_refusal_stays_terminal(self):
         f = self.f
         request = f.scope_request()
-        with patch.object(f.bridge, 'unhold', side_effect=telegram.Refused('fixture refusal')) as boundary:
+        reads = []
+        original_command = f.bridge.command
+
+        def reconciliation_read(args, **kwargs):
+            if (args[:4] == ['gh', 'pr', 'view', '1726'] and
+                    args[-2:] == ['--json', 'state,labels']):
+                reads.append(list(args))
+                # A closed PR with no labels cannot prove the release applied.
+                return json.dumps({'state': 'CLOSED', 'labels': []})
+            return original_command(args, **kwargs)
+
+        with patch.object(f.bridge, 'unhold', side_effect=telegram.Refused('fixture refusal')) as boundary, \
+                patch.object(f.bridge, 'command', side_effect=reconciliation_read):
             f.deliver(f.update(request))
             first = f.stored_question(request)
             first_journal = pr_lifecycle.release_record(f.state, 1726)
@@ -71,6 +84,8 @@ class ScopeReleaseRetry(unittest.TestCase):
             f.bridge.poll_once()
 
         boundary.assert_called_once()
+        self.assertEqual(len(reads), 1)
+        self.assertEqual(reads[0][3], '1726')
         question = f.stored_question(request)
         journal = pr_lifecycle.release_record(f.state, 1726)
         self.assertEqual(question['application'], 'release-unconfirmed')

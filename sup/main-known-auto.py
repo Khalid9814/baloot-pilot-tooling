@@ -43,14 +43,15 @@ def main(argv):
         return 2
     sha12, out, logs = argv[0][:12], argv[1], argv[2:]
     found = []
+    unavailable = False
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from failure_census import census,terminal_rows
     for p in logs:
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-        from failure_census import census,terminal_rows
         rows=terminal_rows(p)
         if rows is None and (os.path.lexists(p + ".commands.jsonl") or
                              os.path.lexists(p + ".commands.seal.json")):
             print(f"invalid or unavailable failure census: {p}", file=sys.stderr)
-            return 1
+            unavailable = True
         complete=census(rows) if rows else None
         if complete:found+=complete
     found = sorted(set(found))
@@ -63,7 +64,7 @@ def main(argv):
     os.chmod(tmp, 0o644)
     os.replace(tmp, out)
     print(f"{len(found)} failing test name(s) on main {sha12} -> {out}")
-    return 0
+    return 1 if unavailable else 0
 
 
 if __name__ == "__main__":

@@ -76,6 +76,13 @@ class ArtifactBounds(unittest.TestCase):
             log = write(d / "gate.log", f"COMMAND_CENSUS: {child} {hashlib.sha256(child_seal_raw).hexdigest()}\nGATE EXIT CODE: 1\n")
             Path(str(log) + ".commands.jsonl").symlink_to(d / "absent")
             self.assertIsNone(fc.terminal_rows(log))
+            registry = d / "registry.txt"; registry.write_text("old registry\n")
+            proc = subprocess.run([sys.executable, str(ROOT / "sup/main-known-auto.py"), "a" * 40,
+                                   str(registry), str(log)], text=True, capture_output=True,
+                                  env=self.env(), timeout=20)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("invalid or unavailable failure census", proc.stderr)
+            self.assertIn("# AUTO registry", registry.read_text())
 
     def test_referenced_output_fifo_refuses_without_hanging(self):
         if not hasattr(os, "mkfifo"):
@@ -158,7 +165,7 @@ class ArtifactBounds(unittest.TestCase):
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn("invalid or unavailable failure census", proc.stderr)
             self.assertNotIn("Traceback", proc.stderr)
-            self.assertEqual(output.read_text(), "preserve me\n")
+            self.assertIn("# AUTO registry", output.read_text())
 
     def test_valid_registered_failure_is_accepted_and_registry_unchanged(self):
         with tempfile.TemporaryDirectory() as d:
@@ -175,6 +182,32 @@ class ArtifactBounds(unittest.TestCase):
             self.assertIsNone(fc.terminal_rows(log))
             census_path.unlink()
             self.assertIsNone(fc.terminal_rows(log))
+
+    def test_valid_json_non_object_census_or_seal_refuses(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp); output = write(d / "out.tap", TAP); log, census_path = sealed(d / "gate.log", output)
+            write(str(log) + ".commands.seal.json", b"[]")
+            self.assertIsNone(fc.terminal_rows(log))
+            census_raw = b"[]\n"
+            write(census_path, census_raw)
+            write(str(log) + ".commands.seal.json", json.dumps({
+                "log_sha256": hashlib.sha256(log.read_bytes()).hexdigest(),
+                "census_sha256": hashlib.sha256(census_raw).hexdigest()}).encode())
+            self.assertIsNone(fc.terminal_rows(log))
+
+            child = d / "child.jsonl"
+            raw = json.dumps(row(output), separators=(",", ":")).encode() + b"\n"
+            write(child, raw)
+            seal_raw = b"[]"; write(str(child) + ".seal.json", seal_raw)
+            child_log = f"COMMAND_CENSUS: {child} {hashlib.sha256(seal_raw).hexdigest()}\nGATE EXIT CODE: 1\n"
+            self.assertIsNone(fc.child_rows(child_log))
+            child_census = b"[]\n"; write(child, child_census)
+            seal_raw = json.dumps({"complete": True,
+                                   "census_sha256": hashlib.sha256(child_census).hexdigest(),
+                                   "inventory": [], "results": [], "exit_code": 1}).encode()
+            write(str(child) + ".seal.json", seal_raw)
+            child_log = f"COMMAND_CENSUS: {child} {hashlib.sha256(seal_raw).hexdigest()}\nGATE EXIT CODE: 1\n"
+            self.assertIsNone(fc.child_rows(child_log))
 
     def known_only(self, d, log):
         evidence = d / "evidence.md"; evidence.write_text(f"# Local CI gate summary: 1 passed, 1 failed\nFull log (read only the section you need): {log}\n")

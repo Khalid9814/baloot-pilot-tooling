@@ -99,6 +99,7 @@ def child_rows(text):
         raw=_read_regular(path, MAX_CENSUS_BYTES)
         if hashlib.sha256(seal_raw).hexdigest()!=digest:return None
         meta=_json(seal_raw);rows=_rows(raw,path)
+        if not isinstance(meta,dict):return None
         terminal=re.findall(r'^GATE EXIT CODE: ([01])$',text,re.M)
         if (not rows or meta.get('complete') is not True or meta.get('census_sha256')!=hashlib.sha256(raw).hexdigest() or
             len(meta.get('inventory',[]))!=len(rows) or len(meta.get('results',[]))!=len(rows) or not terminal or int(terminal[-1])!=meta.get('exit_code')):return None
@@ -125,6 +126,7 @@ def terminal_rows(log):
         log_raw=_read_regular(log, MAX_LOG_BYTES)
         seal_raw=_read_regular(str(log)+'.commands.seal.json', MAX_SEAL_BYTES)
         seal=_json(seal_raw);rows=_rows(census_raw,path)
+        if not isinstance(seal,dict):return None
         if seal.get('log_sha256')!=hashlib.sha256(log_raw).hexdigest() or seal.get('census_sha256')!=hashlib.sha256(census_raw).hexdigest():return None
         result=[]
         for row in rows:

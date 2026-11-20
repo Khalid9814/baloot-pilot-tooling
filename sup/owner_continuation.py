@@ -10,6 +10,9 @@ if __name__ == '__main__':
 import os,re
 from pathlib import Path
 
+CONTINUATION_MARKER_MAX_BYTES = 4096
+CONTINUATION_OUTBOX_MAX_BYTES = 4 * 1024 * 1024
+
 def question(repo,pr,checkpoint,allowance,incident=''):
     return f'Continue repairs for {repo} #{pr} after checkpoint={checkpoint} for {allowance} additional rounds'+(f' incident sha256={incident}' if incident else '')+'?'
 
@@ -23,6 +26,7 @@ def ask_stopped(state,pr):
     """Reserve one pilot request per immutable checkpoint before delivery."""
     import hashlib,json,subprocess
     from owner_record import atomic,locked
+    from repair_lifecycle.records import read as read_record
     from pr_lifecycle import load,claim_mutex,InstallRecoveryRefused
     state=Path(state)
     try:
@@ -41,10 +45,10 @@ def ask_stopped(state,pr):
         text=question('Khalid9814/baloot-platform',pr,current,allowance,incident)
         identity=hashlib.sha256(f"{current}\n{allowance}\n{incident}".encode()).hexdigest()
         marker=state/f'owner-continue-ask-{pr}-{identity}.json'
-        if marker.is_symlink():raise ValueError('symlink continuation request')
         key=f'CONTINUE-{pr}-C{current}-{identity}'
-        if marker.exists():
-            saved=json.loads(marker.read_bytes())
+        raw=read_record(marker,CONTINUATION_MARKER_MAX_BYTES)
+        if raw is not None:
+            saved=json.loads(raw)
             if saved.get('key')!=key or saved.get('question')!=text:raise ValueError('continuation request identity differs')
             if saved.get('status')=='sent':return
             if saved.get('status') not in ('requesting','uncertain'):raise ValueError('invalid continuation request status')
@@ -56,8 +60,8 @@ def ask_stopped(state,pr):
     # SAME key; a nonterminal intent forbids replay and needs operator action.
     with locked(state/'.owner-telegram.lock'):
         outbox=state/'owner-telegram-state.json'
-        if outbox.is_symlink():raise ValueError('symlink owner outbox')
-        data=json.loads(outbox.read_bytes()) if outbox.exists() else dict(questions={})
+        raw=read_record(outbox,CONTINUATION_OUTBOX_MAX_BYTES)
+        data=json.loads(raw) if raw is not None else dict(questions={})
         questions=data.get('questions')
         if not isinstance(questions,dict):raise ValueError('invalid owner outbox')
         queued=questions.get(hashlib.sha256(key.encode()).hexdigest())

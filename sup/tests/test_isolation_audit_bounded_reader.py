@@ -14,6 +14,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from isolation_audit import (ARTIFACT_LIMITS, access_events, artifact_limit,
                              bwrap_setup_records, process_coverage, read_artifact, seal, sha,
+                             _trace_mutations,
                              trace_complete, verify, verify_commands)
 import isolation_audit
 from isolation_policy import digest
@@ -116,6 +117,13 @@ class BoundedAuditReaderTests(unittest.TestCase):
                 patch('isolation_audit.process_coverage', return_value=True):
             with self.assertRaisesRegex(ValueError, 'exceeds byte limit'):
                 access_events(self.root, {}, 'prove')
+
+    def test_mutations_scan_uses_bounded_reader_without_events_scan(self):
+        trace = self.root / 'trace.123'
+        with trace.open('wb') as stream:
+            stream.truncate(artifact_limit(trace.name) + 1)
+        with self.assertRaisesRegex(ValueError, 'exceeds byte limit'):
+            _trace_mutations([trace])
 
     @staticmethod
     def make_valid(evidence):
@@ -233,6 +241,48 @@ class BoundedAuditReaderTests(unittest.TestCase):
                 (self.root / name).write_bytes(b'x')
         receipt = seal(self.root, {}, 'run', 'enforce', 1, False)
         self.assertEqual(set(receipt['files']), set(names))
+
+    def test_seal_records_over_cap_symlink_and_unknown_members_and_verify_refuses(self):
+        trace = self.root / 'trace.1'
+        with trace.open('wb') as stream:
+            stream.truncate(artifact_limit(trace.name) + 1)
+        (self.root / 'source').write_bytes(b'secret')
+        (self.root / 'owner').symlink_to('source')
+        (self.root / 'owner.json').mkdir()
+        (self.root / 'unknown.member').write_bytes(b'secret')
+        receipt = seal(self.root, {}, 'run', 'enforce', 0, True)
+        by_name = {row['name']: row for row in receipt['refusals']}
+        self.assertEqual(by_name['trace.1'], dict(name='trace.1', reason='over_cap',
+                                                  observed_st_size=artifact_limit('trace.1') + 1))
+        self.assertEqual(by_name['owner'], dict(name='owner', reason='symlink'))
+        self.assertEqual(by_name['owner.json'], dict(name='owner.json', reason='non_regular'))
+        self.assertEqual(by_name['unknown.member'], dict(name='unknown.member', reason='unknown_name'))
+        self.assertNotIn('trace.1', receipt['files'])
+        self.assertNotIn('owner', receipt['files'])
+        self.assertNotIn('owner.json', receipt['files'])
+        self.assertNotIn('unknown.member', receipt['files'])
+        self.assertTrue((self.root / 'receipt.json').is_file())
+        with self.assertRaisesRegex(ValueError, 'receipt contains refused members'):
+            verify(self.root)
+
+    def test_verify_rejects_refusal_entry_even_when_all_hashed_members_are_valid(self):
+        with retained('setup') as evidence:
+            self.make_valid(evidence)
+            receipt_path = evidence / 'receipt.json'
+            receipt = json.loads(receipt_path.read_text())
+            receipt['refusals'] = [dict(name='trace.unknown', reason='over_cap', observed_st_size=1)]
+            receipt_path.write_text(json.dumps(receipt, indent=2) + '\n')
+            with self.assertRaisesRegex(ValueError, 'receipt contains refused members'):
+                verify(evidence)
+
+    def test_oversized_answer_rejected_markdown_is_a_refusal_entry(self):
+        member = self.root / 'answer.rejected.md'
+        with member.open('wb') as stream:
+            stream.truncate(ANSWER_LIMIT + 1)
+        receipt = seal(self.root, {}, 'run', 'enforce', 1, False, 'answer too large')
+        self.assertEqual(receipt['refusals'], [dict(name='answer.rejected.md', reason='over_cap',
+                                                     observed_st_size=ANSWER_LIMIT + 1)])
+        self.assertNotIn('answer.rejected.md', receipt['files'])
 
     def test_every_literal_evidence_write_name_has_a_limit(self):
         source_root = Path(__file__).resolve().parents[1]

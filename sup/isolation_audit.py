@@ -26,15 +26,16 @@ EXECUTABLE_OBJECTS_BYTES = 256 * 1024
 PROXY_BYTES = 256 * 1024
 COMMANDS_BYTES = 8 * 1024
 from isolate_parts.scope_contract import ANSWER_LIMIT
-ANSWER_REJECTED_BYTES = ANSWER_LIMIT  # retain_rejected receives the ANSWER_LIMIT-bounded answer (scope_contract.py:74).
+ANSWER_REJECTED_BYTES = ANSWER_LIMIT  # packet_agreement.retain_rejected copies the answer unbounded; larger files become refusal entries.
 ANSWER_SHA256_BYTES = 4 * 1024
 BWRAP_STDERR_BYTES = 4 * 1024
 OWNER_BYTES = 4 * 1024
 PROBE_STDERR_BYTES = 4 * 1024
 SHADOW_DONE_BYTES = 4 * 1024
 SHADOW_STARTED_BYTES = 4 * 1024
-# Rejected answers reuse the existing related cap; scoped rejection payloads
-# cannot exceed ANSWER_LIMIT (scope_contract.py: bounded_bytes).
+# Rejected answers reuse the existing related cap. packet_agreement.retain_rejected
+# copies the answer unbounded, so a larger answer becomes a refusal entry instead
+# of an exception.
 # Probe diagnostics reuse the existing 4 KiB stderr cap.
 # Shadow incomplete messages are at most 8 * (200 chars) plus a short prefix;
 # the fixed capped-trace message also fits the existing 4 KiB shadow cap.
@@ -265,9 +266,7 @@ def access_events(directory, config, mode):
     cwd_at=cwd_evidence(paths,config.get('trace_initial_cwd',config.get('cwd')),config)
     # Any successful filesystem mutation or write-open makes pre/post pathname
     # snapshots insufficient to prove relative executable identity in this run.
-    mutations=any(re.search(r' (?:rename\w*|link\w*|symlink\w*|unlink\w*|mkdir\w*|rmdir|mknod\w*|truncate\w*)\(.*\) = 0$',record_fields(line)) or
-                  (re.search(r' (?:open|openat|openat2)\(',line) and re.search(r'\bO_(?:WRONLY|RDWR|TRUNC|CREAT)\b',record_fields(line)) and re.search(r' = [0-9]+<',line))
-                  for p in paths for line in _read_path(p).decode().splitlines())
+    mutations = _trace_mutations(paths)
     events = []
     for p in paths:
         for line in _read_path(p).decode().splitlines():
@@ -384,12 +383,59 @@ def access_events(directory, config, mode):
     return sorted(events, key=lambda x: (float(x['time']), x['pid'])), complete
 
 
+def _trace_mutations(paths):
+    return any(re.search(r' (?:rename\w*|link\w*|symlink\w*|unlink\w*|mkdir\w*|rmdir|mknod\w*|truncate\w*)\(.*\) = 0$', record_fields(line)) or
+               (re.search(r' (?:open|openat|openat2)\(', line) and re.search(r'\bO_(?:WRONLY|RDWR|TRUNC|CREAT)\b', record_fields(line)) and re.search(r' = [0-9]+<', line))
+               for path in paths for line in _read_path(path).decode().splitlines())
+
+
 def seal(directory, config, run_id, mode, rc, complete, reason=None):
     directory = Path(directory)
-    files = [p for p in directory.iterdir() if p.is_file() and p.name != 'receipt.json']
+    directory_fd = os.open(directory, os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0))
+    files = {}
+    refusals = []
+    try:
+        import stat
+        for name in sorted(os.listdir(directory_fd)):
+            if name == 'receipt.json':
+                continue
+            try:
+                limit = artifact_limit(name)
+            except ValueError:
+                refusals.append(dict(name=name, reason='unknown_name'))
+                continue
+            try:
+                info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+            except OSError:
+                refusals.append(dict(name=name, reason='read_error'))
+                continue
+            if stat.S_ISLNK(info.st_mode):
+                refusals.append(dict(name=name, reason='symlink'))
+                continue
+            if not stat.S_ISREG(info.st_mode):
+                refusals.append(dict(name=name, reason='non_regular'))
+                continue
+            if info.st_size > limit:
+                refusals.append(dict(name=name, reason='over_cap', observed_st_size=info.st_size))
+                continue
+            try:
+                data = read_artifact(directory_fd, name, limit)
+            except (OSError, ValueError) as error:
+                if isinstance(error, ValueError) and 'exceeds byte limit' in str(error):
+                    try:
+                        size = os.stat(name, dir_fd=directory_fd, follow_symlinks=False).st_size
+                    except OSError:
+                        size = info.st_size
+                    refusals.append(dict(name=name, reason='over_cap', observed_st_size=size))
+                else:
+                    refusals.append(dict(name=name, reason='read_error'))
+                continue
+            files[name] = hashlib.sha256(data).hexdigest()
+    finally:
+        os.close(directory_fd)
     receipt = dict(version=1, run_id=run_id, mode=mode, config_hash=digest(config),
                    launcher_complete=bool(complete), exit_code=rc, reason=reason,
-                   files={p.name: sha(p) for p in sorted(files)})
+                   files=files, refusals=refusals)
     (directory / 'receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
     return receipt
 
@@ -415,6 +461,8 @@ def verify_commands(path):
 def verify(directory, require_enforce=True):
     directory = Path(directory)
     receipt = json.loads(_read_path(directory / 'receipt.json').decode())
+    if receipt.get('refusals'):
+        raise ValueError('evidence receipt contains refused members')
     config = json.loads(_read_path(directory / 'config.json').decode())
     if not receipt['launcher_complete'] or receipt['exit_code'] != 0:
         raise ValueError('launcher did not certify a complete successful run')

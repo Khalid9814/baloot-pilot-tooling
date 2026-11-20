@@ -71,16 +71,37 @@ still_ready() {
 }
 
 ISSUE="" RUN="" FAIL_REASON=""
+PHASE=setup LINES=0 FILE_COUNT=0 RESULT_WRITTEN=0 RESULT_REASON=""
+emit_result() {
+  [ -z "${REPAIR_PR:-}" ] && [ -n "$ISSUE" ] && [ "$RESULT_WRITTEN" -eq 0 ] || return 0
+  RESULT_WRITTEN=1
+  local outcome=$1 reason=${2:-} pr=${3:-} elapsed=$SECONDS
+  mkdir -p "$STATE/task-results" 2>/dev/null || true
+  python3 -I -B - "$STATE/task-results/$ISSUE-${STAMP:-unknown}.json" "$elapsed" "$LINES" "$FILE_COUNT" "$outcome" "$reason" "$pr" <<'PY' 2>/dev/null || log "task result write failed"
+import json, os, pathlib, sys
+path=pathlib.Path(sys.argv[1]); row={'elapsed_seconds':int(sys.argv[2]),'changed_lines':int(sys.argv[3]),'file_count':int(sys.argv[4]),'outcome':sys.argv[5]}
+if sys.argv[6]: row['reason']=sys.argv[6]
+if sys.argv[7]: row['pr_url']=sys.argv[7]
+fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+with os.fdopen(fd,'w',encoding='utf-8') as out: json.dump(row,out,separators=(',',':')); out.write('\n')
+PY
+}
+stable_reason() {
+  case $PHASE in setup) RESULT_REASON=task_setup_failed ;; plan) RESULT_REASON=plan_failed ;; implement) RESULT_REASON=implementation_failed ;; gate) RESULT_REASON=gate_failed ;; publish) RESULT_REASON=publish_failed ;; *) RESULT_REASON=unexpected_stop ;; esac
+  [[ "$FAIL_REASON" == "touched a file outside the allowed list:"* ]] && RESULT_REASON='touched a file outside the allowed list'
+}
 finish_failed() {
   [ -z "${REPAIR_PR:-}" ] || return 0
   [ -n "$ISSUE" ] || return 0
+  stable_reason
+  emit_result failure "$RESULT_REASON"
   gh issue edit "$ISSUE" -R "$REPO" --remove-label "$L_WORKING" --add-label "$L_FAILED" >/dev/null 2>&1
   gh issue comment "$ISSUE" -R "$REPO" --body "Pilot could not prepare this issue: ${FAIL_REASON:-unexpected stop}. Run directory on Suknana: \`$RUN\`. Remove \`$L_FAILED\` and add \`$L_READY\` to retry." >/dev/null 2>&1
   log "issue #$ISSUE failed: ${FAIL_REASON:-unexpected stop}"
 }
 fail() { FAIL_REASON=$1; [ -z "${REPAIR_PR:-}" ] || log "generic failure handler reached during repair"; finish_failed; ISSUE=""; exit 1; }
 task_fail() { [ -z "${REPAIR_PR:-}" ] && fail "$1" || repair_refuse 1 "$1"; }
-trap 'finish_failed' EXIT
+trap 'if [ -n "$ISSUE" ] && [ -z "${REPAIR_PR:-}" ]; then FAIL_REASON=${FAIL_REASON:-unexpected stop}; finish_failed; fi' EXIT
 
 REPAIR_PR= REPAIR_SHA= REPAIR_ISSUE= REPAIR_BRANCH=
 needsfix_intake
@@ -113,7 +134,7 @@ ISSUE=$(next_issue) || { log "issue query failed"; ISSUE=""; exit 0; }
 still_ready "$ISSUE" || { log "issue #$ISSUE no longer ready (stale search); skip"; ISSUE=""; exit 0; }
 gh issue edit "$ISSUE" -R "$REPO" --remove-label "$L_READY" --add-label "$L_WORKING" >/dev/null || { log "claim #$ISSUE failed"; ISSUE=""; exit 0; }
 log "claimed issue #$ISSUE"
-
+SECONDS=0
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 RUN=$RUNS/issue-$ISSUE-$STAMP
 # One branch per attempt: a retry never collides with an earlier pushed branch.
@@ -231,6 +252,7 @@ hgit() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.untrack
 
 # Planning is a bounded, read-only phase. Only a validated artifact reaches
 # the workspace writer or the pull request body.
+PHASE=plan
 cat > "$RUN/plan-request.md" <<EOF
 Return only a JSON object (optionally inside one surrounding \`\`\`json fence). Plan the issue below; do not inspect or change a workspace. Required fields: files (nonempty array of exact repository-relative paths from the issue's Allowed files list), approach (string), reuse (string naming existing code/library or saying none), tests (nonempty array of proposed test commands/names). Keep the plan concise.
 
@@ -326,6 +348,7 @@ $(cat "$RUN/plan-summary.txt")
 EOF
 
 log "codex start #$ISSUE ($CODEX_MODEL) in $RUN"
+PHASE=implement
 # The agent runs in its own session; whatever it leaves running is killed
 # before the gate, so nothing can change the tree, index or refs afterwards.
 setsid -w bash -c 'echo $$ > "$1"; shift; exec "$@"' agent "$RUN/agent.sid" \
@@ -352,6 +375,7 @@ CURRENT_GIT_CONFIG_MANIFEST=$(git_guard_manifest) || task_fail "cannot inspect g
 [ "$CURRENT_GIT_CONFIG_MANIFEST" = "$GIT_CONFIG_MANIFEST" ] || task_fail "agent changed git configuration"
 
 # Local gate. Hosted pilot-qualification stays the merge gate.
+PHASE=gate
 # The agent must leave its work uncommitted on the branch: a commit of its own
 # would sit outside the staged diff and bypass every path check below.
 # Replace refs and grafts would make diffs against BASE compare a fake tree.
@@ -400,8 +424,13 @@ if [ "$policy_rc" -ne 0 ]; then
   task_fail "$reason"
 fi
 CHANGED=$(tr '\0' '\n' < "$CHANGED_FILE")
-LINES=$(hgit diff --numstat "$BASE" "$CHECKED_TREE" | awk '$1=="-" {b=1} {a+=$1; d+=$2} END {if (b) print "binary"; else print a+d+0}')
-[ "$LINES" != binary ] || task_fail "binary file in the change"
+LINES=$(hgit -c diff.renames=false diff --no-renames --numstat "$BASE" "$CHECKED_TREE" | awk '$1=="-" {b=1} {a+=$1; d+=$2} END {if (b) print "binary"; else print a+d+0}')
+FILE_COUNT=$(python3 -I -B - "$CHANGED_FILE" <<'PY'
+import pathlib,sys
+print(len([p for p in pathlib.Path(sys.argv[1]).read_bytes().split(b'\0') if p]))
+PY
+)
+[ "$LINES" != binary ] || { LINES=0; task_fail "binary file in the change"; }
 [ "$LINES" -le "$MAX_DIFF" ] || task_fail "diff has $LINES changed lines (limit $MAX_DIFF)"
 hgit diff --check "$BASE" "$CHECKED_TREE" > "$RUN/gate-check.txt" 2>&1 || task_fail "whitespace errors (git diff --check)"
 GATE=$RUN/gate.txt; : > "$GATE"
@@ -470,6 +499,7 @@ PY
   ISSUE=""
   exit 0
 fi
+PHASE=publish
 hgit push -q -u origin "$PUSH_COMMIT:refs/heads/$BRANCH" || task_fail "push failed"
 {
   echo "Closes #$ISSUE"
@@ -516,5 +546,6 @@ PR_URL=$(cd "$RUN" && gh pr create -R "$REPO" --draft --base main --head "$BRANC
 gh issue edit "$ISSUE" -R "$REPO" --remove-label "$L_WORKING" --add-label "$L_PREPARED" >/dev/null 2>&1
 gh issue comment "$ISSUE" -R "$REPO" --body "Pilot prepared $PR_URL (draft)." >/dev/null 2>&1
 log "issue #$ISSUE prepared: $PR_URL"
+emit_result success "" "$PR_URL"
 ISSUE=""
 exit 0

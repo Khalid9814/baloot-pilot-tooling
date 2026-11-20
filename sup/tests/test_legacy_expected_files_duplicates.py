@@ -24,7 +24,7 @@ class LegacyExpectedFilesDuplicates(unittest.TestCase):
             env = dict(os.environ, BALOOT_HOST='khalidWorks', BALOOT2_SHADOW='0',
                        PYTHONDONTWRITEBYTECODE='1')
             return subprocess.run(
-                ['python3.12', '-B', str(CLI), 'scope', str(evidence), '--packet', str(packet)],
+                [sys.executable, '-B', str(CLI), 'scope', str(evidence), '--packet', str(packet)],
                 cwd=ROOT, env=env, text=True, capture_output=True, check=False)
 
     def test_comma_separated_duplicate_scope_is_unavailable(self):

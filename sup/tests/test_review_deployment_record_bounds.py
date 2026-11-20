@@ -4,8 +4,10 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import stat
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 SUP=Path(__file__).resolve().parents[1]
@@ -26,6 +28,19 @@ class DeploymentBounds(unittest.TestCase):
              patch('merge_slot.review_reference',return_value=('ref',8)):
             return contract.publish(state,7,'a'*40,comment,deployment)
 
+    def accepted(self,state,deployment,*,attempt='owned'):
+        head='a'*40;inputs='c'*64
+        body=('REVIEW-ATTEMPT: '+attempt+'\nREVIEW-INPUT: '+inputs)
+        comment=dict(id=8,body=body,user={'login':'owner'})
+        reference=['ref',8]
+        receipt=dict(version=1,pr=7,head=head,reference=reference,record={'base':'b'*40},publisher='owner',
+                     comment_sha256=contract.digest(body),deployment=deployment)
+        (Path(state)/'review-publications').mkdir(exist_ok=True)
+        (Path(state)/'review-publications'/'8.json').write_text(json.dumps(receipt))
+        with patch.object(contract,'eligible',return_value=True),patch.object(contract,'record',return_value={'base':'b'*40}),\
+             patch.object(contract,'snapshot',return_value=inputs),patch('merge_slot.review_reference',return_value=tuple(reference)):
+            return contract.accepted(state,7,head,comment)
+
     def test_publish_rejects_symlink_to_valid_matching_deployment(self):
         with tempfile.TemporaryDirectory() as d:
             state=Path(d);directory=state/'review-deployments';directory.mkdir()
@@ -35,16 +50,46 @@ class DeploymentBounds(unittest.TestCase):
             self.assertFalse((state/'review-publications').exists())
 
     @unittest.skipUnless(hasattr(os,'mkfifo'),'FIFO is unavailable')
-    def test_publish_rejects_fifo_without_hanging(self):
+    def test_reader_rejects_prefilled_open_rw_fifo(self):
         with tempfile.TemporaryDirectory() as d:
             state=Path(d);directory=state/'review-deployments';directory.mkdir();fifo=directory/'owned.json';os.mkfifo(fifo)
-            code="import sys;sys.path.insert(0,sys.argv[1]);from review_contract import read_deployment_json;read_deployment_json(sys.argv[2],state=sys.argv[3],attempt='owned')"
-            result=subprocess.run([sys.executable,'-B','-c',code,str(SUP),str(fifo),str(state)],
-                                  capture_output=True,text=True,timeout=2,
-                                  env=dict(os.environ,PYTHONDONTWRITEBYTECODE='1'))
-            self.assertNotEqual(result.returncode,0)
-            self.assertIn(contract.DEPLOYMENT_REFUSAL,result.stderr)
-            self.assertFalse((state/'review-publications').exists())
+            deployment=self.deployment();payload=json.dumps(deployment).encode()
+            fd=os.open(fifo,os.O_RDWR|os.O_NONBLOCK)
+            try:
+                os.write(fd,payload)
+                actual_fstat=os.fstat
+                def fifo_stat(target_fd):
+                    info=actual_fstat(target_fd)
+                    if stat.S_ISFIFO(info.st_mode):
+                        return SimpleNamespace(st_mode=stat.S_IFIFO|0o600,st_size=len(payload),st_dev=info.st_dev,
+                                               st_ino=info.st_ino,st_mtime_ns=info.st_mtime_ns,st_ctime_ns=info.st_ctime_ns)
+                    return info
+                with patch('review_contract.os.fstat',side_effect=fifo_stat):
+                    with self.assertRaisesRegex(ValueError,contract.DEPLOYMENT_REFUSAL):
+                        contract.read_deployment_json(fifo,state=state,attempt='owned')
+            finally:os.close(fd)
+
+    def test_accepted_default_path_rejects_oversized_matching_deployment(self):
+        with tempfile.TemporaryDirectory() as d:
+            state=Path(d);directory=state/'review-deployments';directory.mkdir()
+            deployment=self.deployment();deployment['padding']='x'*contract.MAX_DEPLOYMENT_BYTES
+            (directory/'owned.json').write_text(json.dumps(deployment))
+            self.assertFalse(self.accepted(state,deployment))
+
+    def test_accepted_default_path_rejects_symlinked_matching_deployment(self):
+        with tempfile.TemporaryDirectory() as d:
+            state=Path(d);directory=state/'review-deployments';directory.mkdir()
+            deployment=self.deployment();outside=state/'valid.json';outside.write_text(json.dumps(deployment))
+            (directory/'owned.json').symlink_to(outside)
+            self.assertFalse(self.accepted(state,deployment))
+
+    def test_reader_refuses_symlinked_review_deployments_directory(self):
+        with tempfile.TemporaryDirectory() as d:
+            state=Path(d);outside=state/'outside';outside.mkdir()
+            (outside/'owned.json').write_text(json.dumps(self.deployment()))
+            (state/'review-deployments').symlink_to(outside,target_is_directory=True)
+            with self.assertRaisesRegex(ValueError,contract.DEPLOYMENT_REFUSAL):
+                contract.read_deployment_json(contract.deployment_path(state,'owned'),state=state,attempt='owned')
 
     def test_publish_rejects_oversized_saved_deployment(self):
         with tempfile.TemporaryDirectory() as d:
@@ -69,20 +114,25 @@ class DeploymentBounds(unittest.TestCase):
             self.assertIn(contract.DEPLOYMENT_REFUSAL,result.stderr)
             self.assertFalse((Path(d)/'review-publications').exists())
 
-    def test_terminal_rejects_traversal_with_valid_matching_target(self):
-        from review_terminal import collect
+    def test_cli_rejects_traversal_attempt_argument(self):
         with tempfile.TemporaryDirectory() as d:
-            state=Path(d);directory=state/'review-deployments';directory.mkdir()
-            (state/'x.json').write_text(json.dumps(dict(pr=7,head='a'*40,attempt='../x',input_sha256='b'*64,session='s')))
-            with self.assertRaisesRegex(ValueError,contract.DEPLOYMENT_REFUSAL):
-                collect(state,7,'a'*40,'../x','b'*64,'s',[])
-            self.assertFalse((state/'review-terminal').exists())
+            state=Path(d);head='a'*40;blocks=state/'review-output-blocks'
+            (state/'review-publications').mkdir()
+            receipt=dict(pr=7,head=head,deployment={'attempt':'../x'},reference=['ref',8],comment_sha256='f'*64)
+            (state/'review-publications'/'8.json').write_text(json.dumps(receipt))
+            block=state/'block.txt';block.write_text('owned output')
+            result=subprocess.run([sys.executable,str(SUP/'review_contract.py'),'output','--state',d,'--pr','7',
+                                   '--head',head,'--attempt','../x','--kind','evidence','--file',str(block)],
+                                  capture_output=True,text=True,timeout=10,
+                                  env=dict(os.environ,BALOOT_HOST='khalidWorks',BALOOT2_SHADOW='0',PYTHONDONTWRITEBYTECODE='1'))
+            self.assertEqual(result.returncode,1,result.stdout+result.stderr)
+            self.assertIn('review contract refused:',result.stderr)
+            self.assertFalse(any(blocks.rglob('*.json')))
 
     def test_helper_converts_deep_json_recursion_to_value_error(self):
         with tempfile.TemporaryDirectory() as d:
-            path=Path(d)/'deep.json';path.write_text('{}')
-            with patch.object(contract.json,'loads',side_effect=RecursionError('deep input')):
-                with self.assertRaisesRegex(ValueError,contract.DEPLOYMENT_REFUSAL):contract.read_deployment_json(path)
+            path=Path(d)/'deep.json';path.write_text('['*10000+'0'+']'*10000)
+            with self.assertRaisesRegex(ValueError,contract.DEPLOYMENT_REFUSAL):contract.read_deployment_json(path)
 
     def test_helper_accepts_exact_limit_record(self):
         with tempfile.TemporaryDirectory() as d:

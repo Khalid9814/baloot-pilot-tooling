@@ -12,28 +12,53 @@ from isolation_audit import verify
 
 MAX_NETWORK_BYTES = 2**63 - 1
 MAX_PROXY_LOG = 16 * 1024 * 1024
+MAX_IDENTITY_FILE = 64 * 1024
 MAX_REPORT = 2048
 RUN_ID = re.compile(r'\d{8}T\d{6}Z-[0-9a-f]{12}\Z')
 SHA256 = re.compile(r'[0-9a-f]{64}\Z')
 REASONS = {'audit_invalid', 'unsupported_mode', 'counter_unavailable',
-           'invalid_counter', 'invalid_terminal_record'}
+           'invalid_counter', 'invalid_terminal_record', 'duplicate_key'}
+
+
+class DuplicateKeyError(ValueError):
+    pass
 
 
 def _pairs(pairs):
     result = {}
     for key, value in pairs:
         if key in result:
-            raise ValueError('duplicate key')
+            raise DuplicateKeyError('duplicate key')
         result[key] = value
     return result
+
+
+def _read_regular(path, limit):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError('identity is not a regular file')
+        chunks, remaining = [], limit + 1
+        while remaining:
+            block = os.read(fd, min(65536, remaining))
+            if not block:
+                break
+            chunks.append(block)
+            remaining -= len(block)
+        raw = b''.join(chunks)
+        if len(raw) > limit:
+            raise ValueError('identity exceeds size limit')
+        return raw
+    finally:
+        os.close(fd)
 
 
 def _identity(directory):
     result = {}
     reason = None
     try:
-        receipt = json.loads((directory / 'receipt.json').read_text())
-        config = json.loads((directory / 'config.json').read_text())
+        receipt = json.loads(_read_regular(directory / 'receipt.json', MAX_IDENTITY_FILE))
+        config = json.loads(_read_regular(directory / 'config.json', MAX_IDENTITY_FILE))
         if not isinstance(receipt, dict) or not isinstance(config, dict):
             return result, 'audit_invalid'
         for key, value, pattern in (
@@ -99,6 +124,8 @@ def _report(directory):
         result = dict(schema=1, status='measured', **identity, unit='bytes',
                       bytes_sent=sent, bytes_received=received,
                       total_bytes=sent + received)
+    except DuplicateKeyError:
+        result = _unavailable(identity, 'duplicate_key')
     except (OSError, ValueError, TypeError, KeyError, IndexError, RecursionError):
         result = _unavailable(identity, 'audit_invalid')
     encoded = json.dumps(result, separators=(',', ':'), sort_keys=True)
@@ -108,9 +135,12 @@ def _report(directory):
 
 
 def report(directory):
-    result = _report(directory)
-    encoded = json.dumps(result, separators=(',', ':'), sort_keys=True)
-    return result if len(encoded.encode('utf-8')) <= MAX_REPORT else _unavailable({}, 'audit_invalid')
+    try:
+        result = _report(directory)
+        encoded = json.dumps(result, separators=(',', ':'), sort_keys=True)
+        return result if len(encoded.encode('utf-8')) <= MAX_REPORT else _unavailable({}, 'audit_invalid')
+    except (TypeError, ValueError, RecursionError):
+        return _unavailable({}, 'audit_invalid')
 
 
 def main(argv=None):

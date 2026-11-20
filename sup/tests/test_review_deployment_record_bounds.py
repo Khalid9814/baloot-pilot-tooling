@@ -13,6 +13,7 @@ from unittest.mock import patch
 SUP=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(SUP))
 import review_contract as contract
+import review_terminal
 
 
 class DeploymentBounds(unittest.TestCase):
@@ -68,6 +69,54 @@ class DeploymentBounds(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError,contract.DEPLOYMENT_REFUSAL):
                         contract.read_deployment_json(fifo,state=state,attempt='owned')
             finally:os.close(fd)
+
+    @unittest.skipUnless(hasattr(os,'mkfifo'),'FIFO is unavailable')
+    def test_publish_rejects_fifo_without_hanging(self):
+        with tempfile.TemporaryDirectory() as d:
+            state=Path(d);directory=state/'review-deployments';directory.mkdir()
+            fifo=directory/'owned.json';os.mkfifo(fifo)
+            code=('import sys;sys.path.insert(0,sys.argv[1]);'
+                  'from unittest.mock import patch;import review_contract as c;'
+                  'dep=dict(pr=7,head="'+'a'*40+'",attempt="owned",base="'+'b'*40+'",'
+                  'input_sha256="'+'c'*64+'",session="s",policy_sha256="'+'d'*64+'",lessons_sha256="'+'e'*64+'");'
+                  'comment=dict(id=8,body="REVIEW-ATTEMPT: owned\\nREVIEW-INPUT: '+'c'*64+'",user={"login":"owner"});'
+                  'p=patch.object(c,"eligible",return_value=True);p.start();'
+                  'q=patch.object(c,"record",return_value={"base":"'+'b'*40+'"});q.start();'
+                  'r=patch("merge_slot.review_reference",return_value=("ref",8));r.start();'
+                  'c.publish(sys.argv[2],7,"'+'a'*40+'",comment,dep)')
+            try:
+                result=subprocess.run([sys.executable,'-B','-c',code,str(SUP),str(state)],
+                                      capture_output=True,text=True,timeout=10,
+                                      env=dict(os.environ,PYTHONDONTWRITEBYTECODE='1'))
+            except subprocess.TimeoutExpired:
+                self.fail('review deployment reader blocked on FIFO without a writer')
+            self.assertNotEqual(result.returncode,0)
+            self.assertTrue(fifo.exists())
+
+    def test_terminal_rejects_traversal_with_valid_matching_target(self):
+        with tempfile.TemporaryDirectory() as d:
+            state=Path(d);directory=state/'review-deployments';directory.mkdir()
+            attempt='../outside'
+            deployment=self.deployment();deployment['attempt']=attempt
+            (state/'outside.json').write_text(json.dumps(deployment))
+            with self.assertRaisesRegex(ValueError,contract.DEPLOYMENT_REFUSAL):
+                review_terminal.collect(state,7,'a'*40,attempt,'c'*64,'session',[])
+
+    def test_terminal_collect_uses_bounded_deployment_reader(self):
+        with tempfile.TemporaryDirectory() as d:
+            state=Path(d);directory=state/'review-deployments';directory.mkdir()
+            target=directory/'owned.json';target.write_text(json.dumps(self.deployment()))
+            with patch.object(review_terminal,'read_deployment_json',wraps=contract.read_deployment_json) as reader:
+                with self.assertRaisesRegex(ValueError,'no trusted terminal completion'):
+                    review_terminal.collect(state,7,'a'*40,'owned','c'*64,'session',[])
+                reader.assert_called_once()
+
+    def test_deployment_limit_is_literally_65536_bytes(self):
+        self.assertEqual(contract.MAX_DEPLOYMENT_BYTES,65536)
+
+    def test_deployment_json_must_be_a_dict(self):
+        with self.assertRaisesRegex(ValueError,contract.DEPLOYMENT_REFUSAL):
+            contract._parse_deployment(b'[]')
 
     def test_accepted_default_path_rejects_oversized_matching_deployment(self):
         with tempfile.TemporaryDirectory() as d:

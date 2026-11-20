@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import stat
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -26,6 +27,29 @@ class QueueSymlinkTests(unittest.TestCase):
 
     def packet(self, path, task):
         path.write_text(f'EXPECTED_FILES: src/{task}.ts\n')
+
+    def admission_args(self):
+        return SimpleNamespace(state=self.state, plan=self.root/'plan.json',
+                               completions=self.root/'completions.tsv', receipt=self.root/'receipt',
+                               ledger=self.root/'ledger', chain=self.root/'chain',
+                               comment_command_json=None, repo=self.root)
+
+    @staticmethod
+    def nonblocking_regular_hash_guard(path):
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise AssertionError(f'admission snapshot opened non-regular target: {path}')
+            chunks = []
+            while True:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+            import hashlib
+            return hashlib.sha256(b''.join(chunks)).hexdigest()
+        finally:
+            os.close(fd)
 
     def test_queue_symlinks_are_quarantined_without_reading_targets(self):
         regular = self.state/'priority-queue'/'regular.md'
@@ -126,6 +150,50 @@ class QueueSymlinkTests(unittest.TestCase):
         target.write_text('claim bytes two\n')
         after = PN.admission_inputs(args)
         self.assertNotEqual(before[str(link)], after[str(link)])
+
+    def test_MUTATION_NONQUEUE_SYMLINK_UNGUARDED(self):
+        leases = self.state/'task-leases'
+        leases.mkdir()
+        directory = self.outside/'directory'
+        directory.mkdir()
+        (self.state/'owner-directory').symlink_to(directory, target_is_directory=True)
+        (leases/'x.md').symlink_to(directory, target_is_directory=True)
+        fifo = self.outside/'pipe'
+        os.mkfifo(fifo)
+        (leases/'fifo.md').symlink_to(fifo)
+        (self.state/'owner-pipe').symlink_to(fifo)
+
+        with patch.object(PN, 'sha256_file', side_effect=self.nonblocking_regular_hash_guard):
+            identities = PN.admission_inputs(self.admission_args())
+        self.assertIsNone(identities[str(self.state/'owner-directory')])
+        self.assertIsNone(identities[str(leases/'x.md')])
+        self.assertIsNone(identities[str(leases/'fifo.md')])
+        self.assertIsNone(identities[str(self.state/'owner-pipe')])
+
+    def test_symlinked_queue_root_entries_are_metadata_only(self):
+        queue = self.state/'priority-queue'
+        queue.rmdir()
+        queue.symlink_to(self.outside, target_is_directory=True)
+        target = self.outside/'linked-root.md'
+        target.write_text('first payload\n')
+        entry = queue/'linked-root.md'
+        args = self.admission_args()
+        with patch.object(PN, 'sha256_file', side_effect=self.nonblocking_regular_hash_guard) as hash_file:
+            identities = PN.admission_inputs(args)
+        self.assertIsNotNone(identities[str(entry)])
+        hash_file.assert_not_called()
+
+    def test_nonregular_queue_children_are_metadata_only(self):
+        directory = self.state/'priority-queue'/'folder.md'
+        directory.mkdir()
+        fifo = self.state/'priority-queue'/'pipe.md'
+        os.mkfifo(fifo)
+        args = self.admission_args()
+        with patch.object(PN, 'sha256_file', side_effect=self.nonblocking_regular_hash_guard) as hash_file:
+            identities = PN.admission_inputs(args)
+        self.assertIsNotNone(identities[str(directory)])
+        self.assertIsNotNone(identities[str(fifo)])
+        hash_file.assert_not_called()
 
     def test_plan_inputs_has_one_final_newline(self):
         source = Path(plan_inputs.__file__).read_bytes()

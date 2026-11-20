@@ -42,8 +42,9 @@ def admission_inputs(_module_context, /, a):
                         info.st_dev, info.st_mtime_ns, info.st_ctime_ns)).encode()).hexdigest()
             elif stat.S_ISLNK(info.st_mode):
                 # Non-queue symlinks are consumed by their normal readers, which
-                # follow them. Pin those target bytes just like other inputs.
-                identities[str(path)] = _module_context['sha256_file'](path)
+                # follow regular-file targets. Preserve the old None identity
+                # for directories and special targets without opening them.
+                identities[str(path)] = _module_context['sha256_file'](path) if path.is_file() else None
             else:
                 identities[str(path)] = _module_context['sha256_file'](path) if stat.S_ISREG(info.st_mode) else None
         except FileNotFoundError:

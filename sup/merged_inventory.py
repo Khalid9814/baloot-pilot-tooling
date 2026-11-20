@@ -44,9 +44,10 @@ def _decode_cache(path):
                     remaining=MAX_DECOMPRESSED_CACHE_BYTES+1-len(decoded)
                     decoded.extend(decoder.decompress(decoder.unconsumed_tail,remaining))
                     if len(decoded)>MAX_DECOMPRESSED_CACHE_BYTES:raise CacheLimitError('oversized decoded cache')
+            if not decoder.eof:raise EOFError('truncated gzip cache')
+            if decoder.unused_data or stream.read(1):raise ValueError('trailing data after gzip cache')
         decoded.extend(decoder.flush(MAX_DECOMPRESSED_CACHE_BYTES+1-len(decoded)))
         if len(decoded)>MAX_DECOMPRESSED_CACHE_BYTES:raise CacheLimitError('oversized decoded cache')
-        if not decoder.eof:raise EOFError('truncated gzip cache')
         value=json.loads(decoded)
         if not isinstance(value,dict) or not isinstance(value.get('rows'),list) or len(value['rows'])>MAX_CACHE_ROWS:
             raise CacheLimitError('invalid or oversized cache rows')

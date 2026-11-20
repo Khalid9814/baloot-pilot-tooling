@@ -39,6 +39,14 @@ class MergedInventoryBoundsTests(unittest.TestCase):
                 self.write(self.root/f'inventory-{HEAD}.json.gz',corrupt);self.calls.clear()
                 self.assertEqual(module.inventory(self.root,HEAD,self.fetch,NOW),self.fetched);self.assertTrue(self.calls)
 
+    def test_valid_gzip_member_with_garbage_suffix_falls_back_to_live_fetch(self):
+        self.write(self.root/f'inventory-{HEAD}.json.gz',cache([row(2)])+b'garbage')
+        self.assertEqual(module.inventory(self.root,HEAD,self.fetch,NOW),self.fetched);self.assertTrue(self.calls)
+
+    def test_valid_gzip_member_with_second_member_falls_back_to_live_fetch(self):
+        self.write(self.root/f'inventory-{HEAD}.json.gz',cache([row(2)])+gzip.compress(b'{}'))
+        self.assertEqual(module.inventory(self.root,HEAD,self.fetch,NOW),self.fetched);self.assertTrue(self.calls)
+
     def test_pre_fetch_symlink_cache_falls_back_to_live_fetch(self):
         outside=self.root/'outside.gz';self.write(outside,cache([row(2)]));self.assertEqual(module.inventory(self.root,HEAD,self.fetch,NOW),self.fetched)
         candidate=self.root/f'inventory-{HEAD}.json.gz';candidate.unlink();candidate.symlink_to(outside);self.calls.clear()

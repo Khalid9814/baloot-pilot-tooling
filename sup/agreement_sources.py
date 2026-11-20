@@ -21,6 +21,7 @@ import stat
 from packet_fields import BRANCH_RULE, EXACT_PATH, section
 
 TASKS = Path('/home/khalid/work/codex-tasks')
+MAX_SOURCE_BYTES = 16 * 1024 * 1024
 ADMIN_SOURCE = 'pilot:plan-administration'
 # Extracted from prep.sh's recorded administrative defaults, owner #1527 c6769881753.
 PLAN_ISSUE = '1527'
@@ -91,7 +92,10 @@ def read_regular(root, path):
         with os.fdopen(file_fd, 'rb') as stream:
             if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
                 raise ValueError('evidence must be a regular non-symlink file')
-            return stream.read()
+            raw = stream.read(MAX_SOURCE_BYTES + 1)
+            if len(raw) > MAX_SOURCE_BYTES:
+                raise ValueError('agreement source exceeds MAX_SOURCE_BYTES')
+            return raw
     finally:
         os.close(fd)
 

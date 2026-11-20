@@ -16,6 +16,7 @@ import re
 import sys
 import time
 from merge_enforcement import git
+import owner_record
 
 
 def apply(command,state,repo,reason,main=None,plan=None):
@@ -40,8 +41,8 @@ def apply(command,state,repo,reason,main=None,plan=None):
             if data and data['main']!=main:raise ValueError('fetch/observe current main before acknowledging')
             with (state/'enforcement-outside-ack.jsonl').open('a') as out:
                 out.write(json.dumps(dict(main=main,reason=reason,previous=data,at=time.time()))+'\n')
-            (state/'enforcement-observe-installed').write_text(main+'\n')
-            (state/'merge-observed-main').write_text(main+'\n')
+            owner_record.atomic(state/'enforcement-observe-installed', (main+'\n').encode())
+            owner_record.atomic(state/'merge-observed-main', (main+'\n').encode())
             alert.unlink(missing_ok=True)
         with (state/'enforcement-admin.jsonl').open('a') as out:
             out.write(json.dumps(dict(command=command,reason=reason,at=time.time()))+'\n')

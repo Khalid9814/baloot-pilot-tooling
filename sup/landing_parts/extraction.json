@@ -167,8 +167,8 @@
       "context_fix_body_sha256": "6ff2defabc4f2c135eb2108f6652f2ba615107f3cbd044229bf5c74b2bae784d",
       "context_fix_signature": "arguments(posonlyargs=[], args=[arg(arg='root'), arg(arg='evidence'), arg(arg='policy'), arg(arg='active')], kwonlyargs=[arg(arg='source_root'), arg(arg='trusted_base')], kw_defaults=[None, None], defaults=[Constant(value=None)])",
       "change": "Require explicit supervisor source_root/trusted_base; override inherited qualification anchors and retain context evidence.",
-      "behavior_body_sha256": "c0ad6a6ae557b87f61929834e9c337a0e247e38d4c004cec2d3d2c03ff1b410a",
-      "behavior_reason": "Derive production isolation inputs from the invoking account or authenticated wrapper context when constructing the child environment. Overwrite the inherited size migration flag from the validated trusted base, enabling it only for the exact approved landing transition. For the same exact base, the size guard uses pinned worker-certificate provenance while rechecking current source and shipped bytes."
+      "behavior_body_sha256": "810a57aad6a0fc418adf346c56b9070959da7c7c79b2ddff0e4edff45b9154f2",
+      "behavior_reason": "Derive production isolation inputs from the invoking account or authenticated wrapper context when constructing the child environment. Overwrite the inherited size migration flag from the validated trusted base, enabling it only for the exact approved landing transition. For the same exact base, the size guard uses pinned worker-certificate provenance while rechecking current source and shipped bytes. Owner decision 2026-11-20: landing selftest timeout raised to 7200 seconds after khalidWorks under load reached about 90% (4,030 log lines) of the suite within 3600 seconds; the suite grows daily."
     },
     {
       "name": "validate_report",

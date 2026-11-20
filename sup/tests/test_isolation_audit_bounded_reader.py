@@ -1,20 +1,13 @@
-import os
-import ast
+import ast, os
 from contextlib import nullcontext as _nullcontext
 from pathlib import Path
-import hashlib
-import json
-import shutil
-import subprocess
-import sys
-import tempfile
-import unittest
+import hashlib, json
+import shutil, subprocess, sys, tempfile, unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from isolation_audit import (ARTIFACT_LIMITS, access_events, artifact_limit,
-                             bwrap_setup_records, process_coverage, read_artifact, seal, sha,
-                             _trace_mutations,
+from isolation_audit import (ARTIFACT_LIMITS, access_events, artifact_limit, bwrap_setup_records,
+                             process_coverage, read_artifact, seal, sha, _trace_mutations,
                              trace_complete, verify, verify_commands)
 import isolation_audit
 from isolation_policy import digest
@@ -24,9 +17,7 @@ from sup.tests.retained_isolation_fixture import retained
 
 class BoundedAuditReaderTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name)
-        self.dirfd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY)
+        self.tmp = tempfile.TemporaryDirectory(); self.root = Path(self.tmp.name); self.dirfd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY)
 
     def tearDown(self):
         os.close(self.dirfd)
@@ -53,7 +44,6 @@ class BoundedAuditReaderTests(unittest.TestCase):
 
     def test_nonregular_member_refuses(self):
         (self.root / 'member').mkdir()
-        # A directory's st_size is small; only S_ISREG can reject this member.
         with self.assertRaises(ValueError):
             read_artifact(self.dirfd, 'member', 1 << 60)
 
@@ -111,8 +101,6 @@ class BoundedAuditReaderTests(unittest.TestCase):
         trace = self.root / 'trace.123'
         with trace.open('wb') as stream:
             stream.truncate(artifact_limit(trace.name) + 1)
-        # Skip trace validation so this independently exercises access_events'
-        # own per-trace reads, which otherwise stop in trace_complete first.
         with patch('isolation_audit.trace_complete', return_value=True), \
                 patch('isolation_audit.process_coverage', return_value=True):
             with self.assertRaisesRegex(ValueError, 'exceeds byte limit'):
@@ -143,8 +131,6 @@ class BoundedAuditReaderTests(unittest.TestCase):
         return patch('isolation_audit.sha', side_effect=lambda path: files.get(Path(path).name, 'sealed'))
 
     def test_public_readers_reject_symlinked_evidence_members(self):
-        # Exercise every audited read site through its public operation. For
-        # verify(), bypass the earlier digest pass so the named read site runs.
         target = self.root / 'outside'
         cases = ('process_coverage', 'bwrap_setup_records', 'proof', 'access_start',
                  'access_mutations', 'access_events', 'config.json', 'access.json',
@@ -255,7 +241,7 @@ class BoundedAuditReaderTests(unittest.TestCase):
         self.assertEqual(by_name['trace.1'], dict(name='trace.1', reason='over_cap',
                                                   observed_st_size=artifact_limit('trace.1') + 1))
         self.assertEqual(by_name['owner'], dict(name='owner', reason='symlink'))
-        self.assertEqual(by_name['owner.json'], dict(name='owner.json', reason='non_regular'))
+        self.assertNotIn('owner.json', by_name)
         self.assertEqual(by_name['unknown.member'], dict(name='unknown.member', reason='unknown_name'))
         self.assertNotIn('trace.1', receipt['files'])
         self.assertNotIn('owner', receipt['files'])
@@ -274,6 +260,31 @@ class BoundedAuditReaderTests(unittest.TestCase):
             receipt_path.write_text(json.dumps(receipt, indent=2) + '\n')
             with self.assertRaisesRegex(ValueError, 'receipt contains refused members'):
                 verify(evidence)
+
+    def test_private_dependencies_directory_is_skipped_and_bad_kinds_refuse(self):
+        evidence = self.root; private = evidence / 'private-dependencies'; private.mkdir(); (private / 'secret').write_text('secret')
+        config = {}; config_hash = digest(config); (evidence / 'config.json').write_text('{}')
+        (evidence / 'access.json').write_text('[]')
+        commands = dict(version=1, agent_failed=False, commands=[dict(exit_code=0, status='completed')])
+        (evidence / 'commands.json').write_text(json.dumps(commands))
+        rows = (dict(event='start', seq=1, run_id='run', config_hash=config_hash),
+                dict(event='complete', seq=2, run_id='run', config_hash=config_hash, ok=True))
+        (evidence / 'proxy.jsonl').write_text('\n'.join(map(json.dumps, rows)) + '\n')
+        receipt = seal(evidence, config, 'run', 'enforce', 0, True)
+        self.assertNotIn('private-dependencies', receipt['files'])
+        self.assertEqual(receipt['refusals'], [])
+        with patch('isolation_audit.access_events', return_value=([], True)):
+            verify(evidence)
+        for kind in ('symlink', 'file', 'fifo'):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp); member = root / 'private-dependencies'
+                if kind == 'symlink': member.symlink_to(root, target_is_directory=True)
+                elif kind == 'fifo': os.mkfifo(member)
+                else: member.write_text('not a directory')
+                refusal = seal(root, {}, 'run', 'enforce', 0, True)['refusals']
+                self.assertEqual(refusal[0]['name'], 'private-dependencies')
+                expected = {'symlink': 'symlink', 'fifo': 'non_regular', 'file': 'unknown_name'}[kind]
+                self.assertEqual(refusal[0]['reason'], expected)
 
     def test_oversized_answer_rejected_markdown_is_a_refusal_entry(self):
         member = self.root / 'answer.rejected.md'

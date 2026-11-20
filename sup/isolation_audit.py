@@ -25,6 +25,7 @@ TRACE_BYTES = 16 * 1024 * 1024
 EXECUTABLE_OBJECTS_BYTES = 256 * 1024
 PROXY_BYTES = 256 * 1024
 COMMANDS_BYTES = 8 * 1024
+PRIVATE_DEPENDENCIES_DIRECTORY = 'private-dependencies'
 from isolate_parts.scope_contract import ANSWER_LIMIT
 ANSWER_REJECTED_BYTES = ANSWER_LIMIT  # packet_agreement.retain_rejected copies the answer unbounded; larger files become refusal entries.
 ANSWER_SHA256_BYTES = 4 * 1024
@@ -389,6 +390,45 @@ def _trace_mutations(paths):
                for path in paths for line in _read_path(path).decode().splitlines())
 
 
+def _private_dependencies_directory(directory_fd):
+    """Return true only for a real private-dependencies directory entry."""
+    import stat
+    try:
+        fd = os.open(PRIVATE_DEPENDENCIES_DIRECTORY,
+                     os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0) | getattr(os, 'O_NOFOLLOW', 0),
+                     dir_fd=directory_fd)
+    except OSError:
+        return False
+    try:
+        return stat.S_ISDIR(os.fstat(fd).st_mode)
+    finally:
+        os.close(fd)
+
+
+def _evidence_file_names(directory_fd):
+    import stat
+    names = set()
+    for name in os.listdir(directory_fd):
+        try:
+            info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+        except OSError as error:
+            raise ValueError('evidence inventory could not inspect: ' + name) from error
+        if name == PRIVATE_DEPENDENCIES_DIRECTORY:
+            if stat.S_ISDIR(info.st_mode) and _private_dependencies_directory(directory_fd):
+                continue
+            raise ValueError('private-dependencies is not a real directory')
+        if stat.S_ISREG(info.st_mode):
+            names.add(name)
+        elif stat.S_ISLNK(info.st_mode):
+            try:
+                target = os.stat(name, dir_fd=directory_fd, follow_symlinks=True)
+            except OSError:
+                continue
+            if stat.S_ISREG(target.st_mode):
+                names.add(name)
+    return names
+
+
 def seal(directory, config, run_id, mode, rc, complete, reason=None):
     directory = Path(directory)
     directory_fd = os.open(directory, os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0))
@@ -400,14 +440,25 @@ def seal(directory, config, run_id, mode, rc, complete, reason=None):
             if name == 'receipt.json':
                 continue
             try:
-                limit = artifact_limit(name)
-            except ValueError:
-                refusals.append(dict(name=name, reason='unknown_name'))
-                continue
-            try:
                 info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
             except OSError:
                 refusals.append(dict(name=name, reason='read_error'))
+                continue
+            if name == PRIVATE_DEPENDENCIES_DIRECTORY:
+                if stat.S_ISDIR(info.st_mode) and _private_dependencies_directory(directory_fd):
+                    continue
+                if stat.S_ISLNK(info.st_mode):
+                    refusals.append(dict(name=name, reason='symlink'))
+                    continue
+                if not stat.S_ISREG(info.st_mode):
+                    refusals.append(dict(name=name, reason='non_regular'))
+                    continue
+            if stat.S_ISDIR(info.st_mode):
+                continue
+            try:
+                limit = artifact_limit(name)
+            except ValueError:
+                refusals.append(dict(name=name, reason='unknown_name'))
                 continue
             if stat.S_ISLNK(info.st_mode):
                 refusals.append(dict(name=name, reason='symlink'))
@@ -473,7 +524,11 @@ def verify(directory, require_enforce=True):
     if config.get('purpose') == 'scoped-analysis':
         from isolate_parts.scope_contract import verify_files
         verify_files(directory, config)  # bound scoped members before generic file hashing
-    actual = {p.name for p in directory.iterdir() if p.is_file() and p.name != 'receipt.json'}
+    directory_fd = os.open(directory, os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0))
+    try:
+        actual = _evidence_file_names(directory_fd) - {'receipt.json'}
+    finally:
+        os.close(directory_fd)
     if actual != set(receipt['files']):
         raise ValueError('evidence inventory differs')
     for name, expected in receipt['files'].items():

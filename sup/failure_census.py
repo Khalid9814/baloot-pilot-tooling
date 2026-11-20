@@ -16,6 +16,7 @@ OBSERVED_MAX_OUTPUT_BYTES = 289_059
 MAX_OUTPUT_BYTES = max(32 * 1024 * 1024, 8 * OBSERVED_MAX_OUTPUT_BYTES)
 MIN_CENSUS_ROW_BYTES = 131
 MAX_CENSUS_ROWS = 4_000
+REJECTED_EVIDENCE = object()
 
 
 def _read_regular(path, limit):
@@ -96,56 +97,62 @@ def read_rows(path):
 
 def child_rows(text):
     import re
+    markers=re.findall(r'^COMMAND_CENSUS:.*$',text,re.M)
+    if not markers:return None
     refs=re.findall(r'^COMMAND_CENSUS: (\S+) ([0-9a-f]{64})$',text,re.M)
-    if len(refs)!=1:return None
+    if len(markers)!=1 or len(refs)!=1:return REJECTED_EVIDENCE
     path,digest=refs[0]
     try:
         seal_raw=_read_regular(path+'.seal.json', MAX_SEAL_BYTES)
         raw=_read_regular(path, MAX_CENSUS_BYTES)
-        if hashlib.sha256(seal_raw).hexdigest()!=digest:return None
+        if hashlib.sha256(seal_raw).hexdigest()!=digest:return REJECTED_EVIDENCE
         meta=_json(seal_raw)
-        if not isinstance(meta,dict):return None
-        if meta.get('census_sha256')!=hashlib.sha256(raw).hexdigest():return None
+        if not isinstance(meta,dict):return REJECTED_EVIDENCE
+        if meta.get('census_sha256')!=hashlib.sha256(raw).hexdigest():return REJECTED_EVIDENCE
         inventory,results=meta.get('inventory'),meta.get('results')
         if (not isinstance(inventory,list) or not isinstance(results,list) or
-            any(not isinstance(result,dict) for result in results)):return None
+            any(not isinstance(result,dict) for result in results)):return REJECTED_EVIDENCE
         rows=_rows(raw,path)
         terminal=re.findall(r'^GATE EXIT CODE: ([01])$',text,re.M)
         if (not rows or meta.get('complete') is not True or
-            len(inventory)!=len(rows) or len(results)!=len(rows) or not terminal or int(terminal[-1])!=meta.get('exit_code')):return None
+            len(inventory)!=len(rows) or len(results)!=len(rows) or not terminal or int(terminal[-1])!=meta.get('exit_code')):return REJECTED_EVIDENCE
         for index,(row,result) in enumerate(zip(rows,meta['results'])):
-            if result.get('index')!=index or result.get('command')!=row['command'] or result.get('exit_code')!=row['exit_code'] or result.get('output_sha256')!=row['output_sha256']:return None
+            if result.get('index')!=index or result.get('command')!=row['command'] or result.get('exit_code')!=row['exit_code'] or result.get('output_sha256')!=row['output_sha256']:return REJECTED_EVIDENCE
         return rows
     except (OSError,ValueError,TypeError,KeyError,UnicodeError,RecursionError):
-        return None
+        return REJECTED_EVIDENCE
 
 
 def terminal_rows(log):
     path=str(log)+'.commands.jsonl'
+    seal_path=str(log)+'.commands.seal.json'
     try:
         census_raw=_read_regular(path, MAX_CENSUS_BYTES)
     except OSError as error:
-        if error.errno != errno.ENOENT:return None
+        if error.errno != errno.ENOENT or os.path.lexists(seal_path):return REJECTED_EVIDENCE
         try:
             log_raw=_read_regular(log, MAX_LOG_BYTES)
             return child_rows(log_raw.decode('utf-8'))
-        except (OSError,ValueError,UnicodeError):return None
+        except OSError as log_error:
+            return None if log_error.errno == errno.ENOENT else REJECTED_EVIDENCE
+        except (ValueError,UnicodeError):return REJECTED_EVIDENCE
     except (ValueError,UnicodeError):
-        return None
+        return REJECTED_EVIDENCE
     try:
         log_raw=_read_regular(log, MAX_LOG_BYTES)
-        seal_raw=_read_regular(str(log)+'.commands.seal.json', MAX_SEAL_BYTES)
+        seal_raw=_read_regular(seal_path, MAX_SEAL_BYTES)
         seal=_json(seal_raw)
-        if not isinstance(seal,dict):return None
-        if seal.get('log_sha256')!=hashlib.sha256(log_raw).hexdigest() or seal.get('census_sha256')!=hashlib.sha256(census_raw).hexdigest():return None
+        if not isinstance(seal,dict):return REJECTED_EVIDENCE
+        if seal.get('log_sha256')!=hashlib.sha256(log_raw).hexdigest() or seal.get('census_sha256')!=hashlib.sha256(census_raw).hexdigest():return REJECTED_EVIDENCE
         rows=_rows(census_raw,path)
         result=[]
         for row in rows:
             if re.search(r'^COMMAND_CENSUS:',row['output'],re.M):
                 children=child_rows(row['output'])
-                if not children or (row['exit_code'] and not any(r.get('exit_code') for r in children)):return None
+                if children is REJECTED_EVIDENCE:return REJECTED_EVIDENCE
+                if not children or (row['exit_code'] and not any(r.get('exit_code') for r in children)):return REJECTED_EVIDENCE
                 result.extend(children)
             else:result.append(row)
-        return result or None
+        return result or REJECTED_EVIDENCE
     except (OSError,ValueError,TypeError,KeyError,UnicodeError,RecursionError):
-        return None
+        return REJECTED_EVIDENCE

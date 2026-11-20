@@ -45,11 +45,10 @@ def main(argv):
     found = []
     unavailable = False
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from failure_census import census,terminal_rows
+    from failure_census import REJECTED_EVIDENCE,census,terminal_rows
     for p in logs:
         rows=terminal_rows(p)
-        if rows is None and (os.path.lexists(p + ".commands.jsonl") or
-                             os.path.lexists(p + ".commands.seal.json")):
+        if rows is REJECTED_EVIDENCE:
             print(f"invalid or unavailable failure census: {p}", file=sys.stderr)
             unavailable = True
         complete=census(rows) if rows else None

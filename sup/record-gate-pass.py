@@ -20,6 +20,9 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import stat
+
+MAX_GATE_LOG_BYTES = 16 * 1024 * 1024
 
 
 def record(state,head,branch,log,mode,attempt_pr=None,exit_code=0,manifest=None):
@@ -27,7 +30,23 @@ def record(state,head,branch,log,mode,attempt_pr=None,exit_code=0,manifest=None)
     if not re.fullmatch('[0-9a-f]{40}',head) or not branch or mode not in ('heavy','light','post-merge-main'):
         raise ValueError('invalid gate record identity/mode')
     if mode=='post-merge-main' and branch!='main':raise ValueError('post-merge record must be on main')
-    data=Path(log).read_bytes()
+    try:
+        fd=os.open(log,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    except OSError as e:
+        raise ValueError('bounded gate log capture refused') from e
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError('bounded gate log capture refused')
+        chunks=[];total=0
+        while total <= MAX_GATE_LOG_BYTES:
+            chunk=os.read(fd,min(65536,MAX_GATE_LOG_BYTES+1-total))
+            if not chunk:break
+            chunks.append(chunk);total+=len(chunk)
+            if total>MAX_GATE_LOG_BYTES:
+                raise ValueError('bounded gate log capture refused: limit exceeded')
+        data=b''.join(chunks)
+    finally:
+        os.close(fd)
     if not data:raise ValueError('empty gate log')
     evidence=None
     if exit_code==0:

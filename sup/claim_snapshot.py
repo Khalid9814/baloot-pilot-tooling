@@ -18,8 +18,19 @@ import sys
 import tempfile
 from pr_lifecycle import save, claim_mutex, InstallRecoveryRefused
 
+MAX_SNAPSHOT_BYTES = 32 * 1024 * 1024
+MAX_SNAPSHOT_RECORDS = 256
+
 
 def digest(raw):return hashlib.sha256(raw).hexdigest()
+
+
+def bounded_read(path, label):
+    with open(path, 'rb') as stream:
+        raw = stream.read(MAX_SNAPSHOT_BYTES + 1)
+    if len(raw) > MAX_SNAPSHOT_BYTES:
+        raise ValueError(f'claim {label} exceeds MAX_SNAPSHOT_BYTES')
+    return raw
 
 
 def member(state,name,pr):
@@ -84,7 +95,7 @@ def sync_dir(state):
 def recover(state,pr,journal):
     if journal.is_symlink():raise ValueError('symlink claim recovery journal')
     if not journal.exists():return
-    row=json.loads(journal.read_bytes())
+    row=json.loads(bounded_read(journal, 'recovery journal'))
     if row.get('version')!=1 or row.get('pr')!=pr:raise ValueError('invalid claim recovery journal')
     # Validate the whole recovery payload before restoring its first member.
     for name,value in row['before'].items():
@@ -101,7 +112,9 @@ def install(snapshot,state,pr):
     journal=state/f'.claim-install-{pr}.json'
     with claim_mutex(state):
         recover(state,pr,journal)
-        obj=json.loads(Path(snapshot).read_bytes());records=obj['records']
+        obj=json.loads(bounded_read(snapshot, 'snapshot'));records=obj['records']
+        if not isinstance(records, dict):raise ValueError('snapshot records must be an object')
+        if len(records)>MAX_SNAPSHOT_RECORDS:raise ValueError('claim snapshot exceeds MAX_SNAPSHOT_RECORDS')
         if set(obj)!={'pr','records','sha256'} or obj['pr']!=pr or digest(json.dumps(records,sort_keys=True).encode())!=obj['sha256']:
             raise ValueError('snapshot revision mismatch')
         evidence=f'evidence-{pr}.md'
@@ -122,7 +135,10 @@ def install(snapshot,state,pr):
         from repair_projection import claim_preflight,claim_preserve,installed
         projection=claim_preflight(state,updates,before)
         claim_preserve(state,projection,before)
-        save(journal,dict(version=1,pr=pr,before=before),durable=True)
+        journal_row=dict(version=1,pr=pr,before=before)
+        if len(json.dumps(journal_row,sort_keys=True).encode())>MAX_SNAPSHOT_BYTES:
+            raise ValueError('claim recovery journal exceeds MAX_SNAPSHOT_BYTES')
+        save(journal,journal_row,durable=True)
         try:
             for name,row in updates.items():write_record(member(state,name,pr),row)
             sync_dir(state)

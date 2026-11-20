@@ -20,13 +20,14 @@ class ClaimPublication(unittest.TestCase):
         self.state.mkdir()
         self.hook = self.root / 'sitecustomize.py'
         self.hook.write_text(textwrap.dedent('''\
-            import json, os
+            import json, os, sys
             from pathlib import Path
             log = os.environ.get('CLAIM_EVENTS')
             def event(kind, path):
                 if log:
                     with open(log, 'a') as f: f.write(json.dumps([kind, str(path)])+'\\n')
             original_fsync = os.fsync
+            directory_calls = {}
             def fsync(fd):
                 try: path = os.readlink('/proc/self/fd/'+str(fd))
                 except OSError: path = ''
@@ -34,7 +35,12 @@ class ClaimPublication(unittest.TestCase):
                 target = os.environ.get('CLAIM_FAIL_TARGET')
                 stage = os.environ.get('CLAIM_FAIL_STAGE')
                 if target and name.startswith('.'+target) and stage == 'file_fsync': raise OSError('injected file fsync')
-                if target and path.endswith('/claimlock-741') and stage == 'dir_fsync': raise OSError('injected directory fsync')
+                identity_save = target == 'identity.json' and (sys.argv[1:2] == ['save'] or sys.argv[2:3] == ['sknana'])
+                if ((target == 'generation' or identity_save) and
+                    path.endswith('/claimlock-741') and stage == 'dir_fsync'):
+                    directory_calls[path] = directory_calls.get(path, 0) + 1
+                    expected_call = int(os.environ.get('CLAIM_FAIL_DIR_CALL', '1'))
+                    if directory_calls[path] == expected_call: raise OSError('injected '+target+' directory fsync')
                 event('fsync', path); return original_fsync(fd)
             os.fsync = fsync
             original_replace = os.replace
@@ -103,11 +109,26 @@ class ClaimPublication(unittest.TestCase):
 
     def test_MUTATION_CLAIM_PUBLICATION_ERROR_IGNORED(self):
         for target, stage in [('generation', 'file_fsync'), ('generation', 'replace'),
-                              ('generation', 'dir_fsync'), ('identity.json', 'dir_fsync')]:
-            result = self.run_claim(extra={'CLAIM_FAIL_TARGET': target, 'CLAIM_FAIL_STAGE': stage})
-            self.assertNotEqual(result.returncode, 0, (target, stage, result.stdout, result.stderr))
-            self.assertEqual(result.stdout, '', (target, stage, result.stdout))
-            self.assertFalse((self.state/'claimlock-741').exists())
+                              ('generation', 'dir_fsync')]:
+            with self.subTest(target=target, stage=stage):
+                result = self.run_claim(extra={'CLAIM_FAIL_TARGET': target, 'CLAIM_FAIL_STAGE': stage})
+                self.assertNotEqual(result.returncode, 0, (target, stage, result.stdout, result.stderr))
+                self.assertEqual(result.stdout, '', (target, stage, result.stdout))
+                self.assertFalse((self.state/'claimlock-741').exists())
+
+    def test_MUTATION_CLAIM_IDENTITY_PUBLICATION_ERROR_IGNORED(self):
+        for host, boot, created in [('khalidWorks', '', ''), ('sknana', 'remote-boot', '123.5')]:
+            for stage in ('file_fsync', 'replace', 'dir_fsync'):
+                with self.subTest(host=host, stage=stage):
+                    import shutil
+                    shutil.rmtree(self.state/'claimlock-741', ignore_errors=True)
+                    self.events.unlink(missing_ok=True)
+                    result = self.run_claim(host, boot, created, extra={
+                        'CLAIM_FAIL_TARGET': 'identity.json', 'CLAIM_FAIL_STAGE': stage,
+                        'CLAIM_FAIL_DIR_CALL': '2' if host == 'sknana' else '1'})
+                    self.assertNotEqual(result.returncode, 0, (host, stage, result.stdout, result.stderr))
+                    self.assertEqual(result.stdout, '', (host, stage, result.stdout))
+                    self.assertFalse((self.state/'claimlock-741').exists())
 
 
 if __name__ == '__main__':

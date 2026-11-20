@@ -76,7 +76,7 @@ apply_locked(sys.argv[1],int(sys.argv[2]),'check')
 CHECK
     fi
     if mkdir "$L" 2>/dev/null || { stale && rm -rf "$L" && mkdir "$L" 2>/dev/null; }; then
-    python3 - "$L" "$host" "$pid" "${5:-}" "${6:-}" "$(dirname "$0")" <<'LEASE' || { rm -rf "$L"; exit 1; }
+      python3 - "$L" "$host" "$pid" "${5:-}" "${6:-}" "$(dirname "$0")" <<'LEASE' || { rm -rf "$L"; exit 1; }
 import json,sys,time,uuid,math
 from pathlib import Path
 sys.path.insert(0,sys.argv[6])

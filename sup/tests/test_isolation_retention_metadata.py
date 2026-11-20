@@ -84,6 +84,13 @@ class RetentionMetadata(unittest.TestCase):
         self.assertTrue(fifo_receipt.exists())
         self.assertTrue(fifo_owner.exists())
 
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'FIFO is unavailable')
+    def test_no_writer_fifo_receipt_refuses_without_blocking_in_subprocess(self):
+        fifo_run = self.run_dir('no-writer-fifo')
+        os.mkfifo(fifo_run / 'receipt.json')
+        self.run_cli()
+        self.assertTrue((fifo_run / 'receipt.json').exists())
+
     def test_oversized_receipt_and_owner_are_preserved(self):
         for name in ('zz-shadow-03', 'zz-shadow-02', 'zz-shadow-01', 'zz-shadow-00'):
             candidate = self.run_dir(name)

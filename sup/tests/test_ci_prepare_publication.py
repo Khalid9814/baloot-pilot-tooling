@@ -97,11 +97,22 @@ class PreparePublication(unittest.TestCase):
                       if 'rename(' in line and 'current' in line and ') = 0' in line)
         staged_name = Path(os.readlink(root/'current')).name
         staged = str(root/staged_name)
-        pre = '\n'.join(records[:switch])
+        file_syncs = []
         for filename in ('env.sh', 'provision.json'):
-            self.assertRegex(pre, r'fsync\(.*' + re.escape(filename) + r'.*\) = 0')
-        self.assertIn(staged, pre)
-        self.assertRegex(pre, r'fsync\(.*' + re.escape(staged) + r'.*\) = 0')
+            pattern = re.compile(r'fsync\(\d+<' + re.escape(staged + '/' + filename) +
+                                 r'>\) = 0')
+            index = next((i for i, line in enumerate(records[:switch])
+                          if pattern.search(line)), None)
+            self.assertIsNotNone(index, f'missing fsync for staged {filename}')
+            file_syncs.append(index)
+        directory_pattern = re.compile(r'fsync\(\d+<' + re.escape(staged) + r'>\) = 0')
+        directory_sync = next((i for i, line in enumerate(records[:switch])
+                                if directory_pattern.search(line)), None)
+        self.assertIsNotNone(directory_sync, 'missing fsync for staged directory')
+        self.assertLess(max(file_syncs), directory_sync,
+                        'staged directory must be fsynced after both staged files')
+        self.assertLess(directory_sync, switch,
+                        'staged directory must be fsynced before pointer switch')
         post = '\n'.join(records[switch+1:])
         self.assertRegex(post, r'fsync\(.*' + re.escape(str(root)) + r'.*\) = 0')
 

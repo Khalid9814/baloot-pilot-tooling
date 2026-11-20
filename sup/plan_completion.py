@@ -12,6 +12,7 @@ if __name__ == '__main__':
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
 import json
+import os
 import re
 from pathlib import Path
 from plan_records import artifact, independent, sha, utc
@@ -25,6 +26,7 @@ STAGING = {
     'OWN-LR164-EMAIL-STAGING-AUTH': 'LR164-EMAIL-STAGING-CHECK',
     'OWN-LR184-CAPACITY-QUAL-STAGING-AUTH': 'LR184-CAPACITY-QUAL',
 }
+MAX_PLAN_BYTES = 4 * 1024 * 1024
 
 
 def staging_choice(sid, answer):
@@ -551,13 +553,17 @@ def identity_ids(plan,provider):
 
 
 def live_completion(plan,state,repo,*,completions=None,context=None):
-    import os
     from plan_evidence import Provider, TASKS
     from plan_records import read_records
     from plan_overlays import apply, bind_sources, measured
     source=Path(plan) if isinstance(plan,(str,Path)) else None
     if source is not None:
-        raw=source.read_bytes();obj=json.loads(raw);obj['_source_sha256']=sha(raw)
+        from scope_production.storage import read_regular
+        source=Path(os.path.realpath(source.parent))/source.name
+        raw=read_regular(source,MAX_PLAN_BYTES)
+        try:obj=json.loads(raw)
+        except RecursionError as error:raise ValueError('plan JSON nesting limit exceeded') from error
+        obj['_source_sha256']=sha(raw)
     else:obj=plan
     p=Provider(obj,state,repo)
     path=Path(completions) if completions is not None else Path(os.environ.get('PILOT_EVIDENCE_TASKS',str(TASKS)))/'plan-completions.tsv'
@@ -567,7 +573,7 @@ def live_completion(plan,state,repo,*,completions=None,context=None):
         bound=False
     else:
         bound=bind_sources(p,source,path,context=context)
-        if bound and p.file(source)!=raw:raise ValueError('live completion source changed while binding')
+        if bound and read_regular(source,MAX_PLAN_BYTES)!=raw:raise ValueError('live completion source changed while binding')
     text=p.file(path,missing=b'').decode() if bound else (path.read_text() if path.exists() else '')
     rows=read_records(text,identity_ids(obj,p))
     obj=apply(obj,rows,p);p.plan=obj

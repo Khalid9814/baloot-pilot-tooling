@@ -76,6 +76,13 @@ class ReceiptBounds(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assert_fresh_receipt()
 
+    def test_mutation_no_nonblocking_open_fifo_without_writer(self):
+        self.receipt.unlink()
+        os.mkfifo(self.receipt)
+        result = self.run_cli(timeout=3)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assert_fresh_receipt()
+
     def test_mutation_no_nofollow_symlink_receipt(self):
         external = self.root / 'external.json'
         matching = self.receipt.read_bytes()
@@ -90,6 +97,13 @@ class ReceiptBounds(unittest.TestCase):
         for invalid in (b'{not json', b'\xff\xfe\x00'):
             with self.subTest(invalid=invalid):
                 self.receipt.write_bytes(invalid)
+                self.assemble()
+                self.assert_fresh_receipt()
+
+    def test_valid_non_object_receipts_fall_through_to_fresh_assembly(self):
+        for invalid_shape in (b'[]', b'1'):
+            with self.subTest(invalid_shape=invalid_shape):
+                self.receipt.write_bytes(invalid_shape)
                 self.assemble()
                 self.assert_fresh_receipt()
 

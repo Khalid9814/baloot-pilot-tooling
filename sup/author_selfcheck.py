@@ -70,7 +70,7 @@ def assemble_body(body, admission, receipt, fallback):
     try:
         raw_receipt = read_receipt_leaf()
         old = json.loads(raw_receipt.decode('utf-8')) if raw_receipt is not None else None
-        if old is not None and narrative == assembled and all(old.get(k) == v for k, v in row.items()):
+        if isinstance(old, dict) and narrative == assembled and all(old.get(k) == v for k, v in row.items()):
             return
     except (OSError, ValueError, UnicodeError, json.JSONDecodeError, RecursionError):
         pass

@@ -131,7 +131,9 @@
       "original_sha256": "f1c93a8265f552777faf679c1dfe6e47bd1019084acf76c2e66b1c4946627635",
       "header": "def rotate_shadow(directory, count=4, limit=64 * 1024 * 1024):\n",
       "body_sha256": "625796752fd505e12f20e14f586302c80cb887fdbab0f7c72677fa48495c430d",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='directory'), arg(arg='count'), arg(arg='limit')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=4), BinOp(left=BinOp(left=Constant(value=64), op=Mult(), right=Constant(value=1024)), op=Mult(), right=Constant(value=1024))])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='directory'), arg(arg='count'), arg(arg='limit')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=4), BinOp(left=BinOp(left=Constant(value=64), op=Mult(), right=Constant(value=1024)), op=Mult(), right=Constant(value=1024))])",
+      "behavior_body_sha256": "5cac0c8e0f1c8c1b0a7a810ba58ccdc52a3c479fece5caa3162f952ee074f0a9",
+      "behavior_reason": "B15-88: bounded no-follow metadata reads and validated owner process identity before retention cleanup."
     },
     {
       "name": "shadow_fallback",

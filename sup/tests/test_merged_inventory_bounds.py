@@ -1,4 +1,5 @@
 import gzip
+import base64
 import json
 import os
 import tempfile
@@ -33,7 +34,8 @@ class MergedInventoryBoundsTests(unittest.TestCase):
         self.assertEqual(module.inventory(self.root,HEAD,self.fetch,NOW),[row(2)]);self.assertFalse(self.calls)
 
     def test_corrupt_cache_falls_back_to_live_fetch(self):
-        for corrupt in (cache([row()])[:-5],gzip.compress(b'not deflate')[:-8]+b'badcrc!!',gzip.compress(b'{"rows":['+b'['*10000+b'0'+b']'*10000+b'],"observed":1800000000}')):
+        malformed=json.dumps(dict(rows=[dict(row(),number='1')],observed=NOW)).encode()
+        for corrupt in (cache([row()])[:-5],gzip.compress(b'not deflate')[:-8]+b'badcrc!!',gzip.compress(b'{"rows":['+b'['*10000+b'0'+b']'*10000+b'],"observed":1800000000}'),gzip.compress(malformed)):
             with self.subTest(size=len(corrupt)):
                 for p in self.root.glob('*.json.gz'):p.unlink()
                 self.write(self.root/f'inventory-{HEAD}.json.gz',corrupt);self.calls.clear()
@@ -62,19 +64,29 @@ class MergedInventoryBoundsTests(unittest.TestCase):
 
     def test_compressed_over_limit_cache_falls_back_to_live_fetch(self):
         with patch.object(module,'MAX_COMPRESSED_CACHE_BYTES',200):
-            self.write(self.root/f'inventory-{HEAD}.json.gz',cache([row()])+b'x'*201)
+            self.write(self.root/f'inventory-{HEAD}.json.gz',cache([row(body=os.urandom(512).hex())]))
             self.assertEqual(module.inventory(self.root,HEAD,self.fetch,NOW),self.fetched);self.assertTrue(self.calls)
 
     def test_production_compressed_limit_plus_one_is_rejected(self):
-        with patch.object(module,'MAX_COMPRESSED_CACHE_BYTES',32*1024*1024):
-            path=self.root/f'inventory-{HEAD}.json.gz'
-            with path.open('wb') as stream:stream.truncate(32*1024*1024+1)
-            self.assertEqual(module.inventory(self.root,HEAD,self.fetch,NOW),self.fetched);self.assertTrue(self.calls)
+        path=self.root/f'inventory-{HEAD}.json.gz'
+        prefix=b'{"observed":1800000000,"rows":[{"number":2,"title":"fixture","base":{"ref":"main"},"body":"'
+        suffix=b'","updated_at":"2026-01-01T00:00:00Z","merged_at":"2026-01-01T00:00:00Z"}]}'
+        with path.open('wb') as raw, gzip.GzipFile(fileobj=raw,mode='wb',mtime=0) as zipped:
+            zipped.write(prefix)
+            for _ in range((32*1024*1024)//(3*1024*1024)+1):
+                zipped.write(base64.b64encode(os.urandom(3*1024*1024)))
+            zipped.write(suffix)
+        self.assertGreater(path.stat().st_size,32*1024*1024)
+        with patch.object(module.zlib,'decompressobj',wraps=module.zlib.decompressobj) as decoder:
+            self.assertEqual(module.inventory(self.root,HEAD,self.fetch,NOW),self.fetched)
+            decoder.assert_not_called()
+        self.assertTrue(self.calls)
 
     def test_expansion_heavy_valid_json_cache_falls_back_to_live_fetch(self):
         expanded=json.dumps(dict(rows=[row()],observed=NOW)).encode()+b' '*1000
         with patch.object(module,'MAX_DECOMPRESSED_CACHE_BYTES',len(expanded)-10):
-            self.write(self.root/f'inventory-{HEAD}.json.gz',gzip.compress(expanded))
+            path=self.root/f'inventory-{HEAD}.json.gz';self.write(path,gzip.compress(expanded))
+            with self.assertRaises(module.CacheLimitError):module._decode_cache(path)
             self.assertEqual(module.inventory(self.root,HEAD,self.fetch,NOW),self.fetched);self.assertTrue(self.calls)
 
     def test_row_count_over_limit_cache_falls_back_to_live_fetch(self):

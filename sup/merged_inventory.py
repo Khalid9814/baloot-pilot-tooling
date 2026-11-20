@@ -45,7 +45,7 @@ def _decode_cache(path):
                     decoded.extend(decoder.decompress(decoder.unconsumed_tail,remaining))
                     if len(decoded)>MAX_DECOMPRESSED_CACHE_BYTES:raise CacheLimitError('oversized decoded cache')
             if not decoder.eof:raise EOFError('truncated gzip cache')
-            if decoder.unused_data or stream.read(1):raise ValueError('trailing data after gzip cache')
+            if decoder.unused_data:raise ValueError('trailing data after gzip cache')
         decoded.extend(decoder.flush(MAX_DECOMPRESSED_CACHE_BYTES+1-len(decoded)))
         if len(decoded)>MAX_DECOMPRESSED_CACHE_BYTES:raise CacheLimitError('oversized decoded cache')
         value=json.loads(decoded)

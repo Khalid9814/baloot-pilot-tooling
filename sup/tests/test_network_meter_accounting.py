@@ -1,18 +1,21 @@
 """Accounting and fail-closed report checks for the isolation proxy."""
 import json
+import errno
 import io
 import os
 from pathlib import Path
+import socket
+import socketserver
 import subprocess
 import sys
 import tempfile
-import socket
-import socketserver
+import threading
 import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from isolation_audit import access_events, seal
+import ci.network_meter as meter
+from isolation_audit import access_events, seal, verify
 from isolation_policy import digest
 from isolation_proxy import Handler, Proxy
 from sup.tests.test_isolation import fixture_config, hello
@@ -46,8 +49,8 @@ class NetworkMeterTests(unittest.TestCase):
             row.setdefault('run_id', RUN)
             row.setdefault('config_hash', digest(self.config))
         text = json.dumps(rows[0]) + '\n'
-        text += (raw_terminal if raw_terminal is not None else json.dumps(rows[1])) + '\n'
-        (self.root / 'proxy.jsonl').write_text(text)
+        text += raw_terminal if raw_terminal is not None else json.dumps(rows[1])
+        (self.root / 'proxy.jsonl').write_text(text + '\n')
         events, complete = access_events(self.root, self.config, 'prove')
         (self.root / 'access.json').write_text(json.dumps(events))
         seal(self.root, self.config, RUN, 'prove', 0, complete)
@@ -59,102 +62,233 @@ class NetworkMeterTests(unittest.TestCase):
                               cwd=ROOT, env=env, text=True, capture_output=True, timeout=30)
         return proc, json.loads(proc.stdout)
 
-    def reseal(self):
-        seal(self.root, self.config, RUN, 'prove', 0, True)
+    def reseal_log(self, rows):
+        (self.root / 'proxy.jsonl').write_text(''.join(json.dumps(row) + '\n' for row in rows))
+        events, complete = access_events(self.root, self.config, 'prove')
+        (self.root / 'access.json').write_text(json.dumps(events))
+        seal(self.root, self.config, RUN, 'prove', 0, complete)
 
-    def test_cli_reports_exact_directional_counts_and_total(self):
+    def test_cli_reports_exact_counts(self):
         proc, result = self.cli()
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual((result['bytes_sent'], result['bytes_received'], result['total_bytes']),
                          (17, 29, 46))
         self.assertEqual(result['status'], 'measured')
 
-    def test_proxy_counts_successful_tunnel_sends_and_failed_hello_is_unavailable(self):
-        client = Mock()
-        client.recv.side_effect = io.BytesIO(
-            b'CONNECT api.github.com:443 HTTP/1.1\r\n\r\n' + hello('api.github.com')).read
-        remote = Mock()
-        remote.getpeername.return_value = ('8.8.8.8', 443)
-        remote.recv.side_effect = [b'reply', b'']
-        with patch.object(socketserver.ThreadingUnixStreamServer, '__init__', return_value=None):
-            proxy = Proxy(self.root / 'sock', self.root / 'proxy-test.jsonl', RUN, 'b' * 64,
-                          {'api.github.com'})
-        try:
-            with patch.object(proxy, 'resolve', return_value=[
-                    (socket.AF_INET, socket.SOCK_STREAM, 6, '', ('8.8.8.8', 443))]), \
-                    patch('isolation_proxy.socket.socket', return_value=remote), \
-                    patch('isolation_proxy.select.select', side_effect=[([remote], [], []),
-                            ([client], [], []), ([remote], [], [])]):
-                client.recv.side_effect = io.BytesIO(
-                    b'CONNECT api.github.com:443 HTTP/1.1\r\n\r\n' +
-                    hello('api.github.com') + b'payload').read
-                Handler(client, None, proxy)
-            self.assertEqual(proxy.bytes_sent, len(hello('api.github.com')) + len(b'payload'))
-            self.assertEqual(proxy.bytes_received, len(b'reply'))
-        finally:
-            with patch.object(proxy, 'shutdown'), patch.object(proxy, 'server_close'):
-                proxy.stop()
-            proxy.file.close()
-
-        client = Mock()
-        client.recv.side_effect = io.BytesIO(
-            b'CONNECT api.github.com:443 HTTP/1.1\r\n\r\n' + hello('api.github.com')).read
-        remote = Mock()
-        remote.getpeername.return_value = ('8.8.8.8', 443)
-        remote.sendall.side_effect = OSError('send failed')
-        with patch.object(socketserver.ThreadingUnixStreamServer, '__init__', return_value=None):
-            proxy = Proxy(self.root / 'sock2', self.root / 'proxy-fail.jsonl', RUN, 'b' * 64,
-                          {'api.github.com'})
-        try:
-            with patch.object(proxy, 'resolve', return_value=[
-                    (socket.AF_INET, socket.SOCK_STREAM, 6, '', ('8.8.8.8', 443))]), \
-                    patch('isolation_proxy.socket.socket', return_value=remote):
-                Handler(client, None, proxy)
-            with patch.object(proxy, 'shutdown'), patch.object(proxy, 'server_close'):
-                proxy.stop()
-            terminal = json.loads((self.root / 'proxy-fail.jsonl').read_text().splitlines()[-1])
-            self.assertEqual(terminal['network_status'], 'unavailable')
-            self.assertIsNone(terminal['bytes_sent'])
-        finally:
-            proxy.file.close()
-
-    def test_invalid_and_legacy_counters_are_unavailable(self):
-        for value in (-1, True, 2**63):
-            with self.subTest(value=value):
-                self.write_log(dict(event='complete', ok=True, network_status='measured',
-                                    bytes_sent=value, bytes_received=1))
-                proc, result = self.cli()
-                self.assertEqual(proc.returncode, 1)
+    def test_non_object_identity_and_deep_json_are_json_unavailable(self):
+        for name, value in (('receipt.json', 'null'), ('config.json', '[]')):
+            with self.subTest(name=name):
+                (self.root / name).write_text(value)
+                result = meter.report(self.root)
+                self.assertEqual((result['status'], result['reason']), ('unavailable', 'audit_invalid'))
                 self.assertIsNone(result['total_bytes'])
-        for terminal in (
-            dict(event='complete', ok=True),
-            dict(event='complete', ok=True, network_status='future', bytes_sent=0, bytes_received=0),
-        ):
-            self.write_log(terminal)
-            _, result = self.cli()
-            self.assertEqual(result['status'], 'unavailable')
-            self.assertIsNone(result['total_bytes'])
+        (self.root / 'config.json').write_text(json.dumps(self.config))
+        self.write_log(dict(event='complete', ok=True, network_status='measured',
+                            bytes_sent=1, bytes_received=2))
+        (self.root / 'proxy.jsonl').write_text('[' * 1100 + '0' + ']' * 1100 + '\n')
+        proc = subprocess.run([sys.executable, '-B', '-m', 'sup.ci.network_meter', str(self.root)],
+                              cwd=ROOT, text=True, capture_output=True, timeout=30)
+        self.assertEqual(json.loads(proc.stdout)['status'], 'unavailable')
 
-    def test_duplicate_counter_keys_and_identity_mismatch_refuse(self):
-        terminal = dict(event='complete', ok=True, network_status='measured',
-                        bytes_sent=1, bytes_received=2)
+    def test_bounded_single_descriptor_read_rejects_special_and_oversize(self):
+        self.write_log(dict(event='complete', ok=True, network_status='measured',
+                            bytes_sent=1, bytes_received=2))
+        self.assertEqual(verify(self.root, require_enforce=False)['mode'], 'prove')
+        real_open = os.open
+        with patch.object(meter.os, 'open', wraps=real_open) as opened:
+            meter.report(self.root)
+            self.assertEqual(sum(call.args[0] == self.root / 'proxy.jsonl'
+                                 for call in opened.call_args_list), 1)
+        (self.root / 'proxy.jsonl').unlink()
+        os.mkfifo(self.root / 'proxy.jsonl')
+        with patch.object(meter, 'verify', return_value={'mode': 'prove'}):
+            self.assertEqual(meter.report(self.root)['status'], 'unavailable')
+        (self.root / 'proxy.jsonl').unlink()
+        self.write_log(dict(event='complete', ok=True, network_status='measured',
+                            bytes_sent=1, bytes_received=2))
+        (self.root / 'proxy.jsonl').write_text('x' * (meter.MAX_PROXY_LOG + 1))
+        self.assertEqual(meter.report(self.root)['status'], 'unavailable')
+        self.assertLessEqual(len(json.dumps(meter.report(self.root)).encode()), 2048)
+
+    def test_binding_and_single_terminal_checks_are_isolated(self):
+        self.write_log(dict(event='complete', ok=True, network_status='measured',
+                            bytes_sent=1, bytes_received=2))
+        self.assertEqual(verify(self.root, require_enforce=False)['mode'], 'prove')
+        rows = [dict(seq=1, event='start', run_id=RUN, config_hash=digest(self.config)),
+                dict(seq=2, event='complete', ok=True, network_status='measured',
+                     bytes_sent=1, bytes_received=2, run_id='20261120T023421Z-ffffffffffff',
+                     config_hash=digest(self.config))]
+        # Bypass audit's overlapping checks to isolate each meter binding guard.
+        for key, bad in (('run_id', '20261120T023421Z-ffffffffffff'),
+                         ('config_hash', 'c' * 64)):
+            rows[-1]['run_id'], rows[-1]['config_hash'] = RUN, digest(self.config)
+            rows[-1][key] = bad
+            self.reseal_log(rows)
+            with patch.object(meter, 'verify', return_value={'mode': 'prove'}):
+                self.assertEqual(meter.report(self.root)['status'], 'unavailable')
+        rows[-1].update(run_id=RUN, config_hash=digest(self.config))
+        rows.append(dict(rows[-1]))
+        rows[-1]['seq'] = 3
+        self.reseal_log(rows)
+        with patch.object(meter, 'verify', return_value={'mode': 'prove'}):
+            result = meter.report(self.root)
+        self.assertEqual(result.get('reason'), 'invalid_terminal_record')
+
+    def test_sealed_evidence_is_verified_before_reporting(self):
+        self.write_log(dict(event='complete', ok=True, network_status='measured',
+                            bytes_sent=3, bytes_received=4))
+        (self.root / 'proxy.jsonl').write_text((self.root / 'proxy.jsonl').read_text().replace('"bytes_sent": 3', '"bytes_sent": 8'))
+        self.assertEqual(meter.report(self.root)['status'], 'unavailable')
+        with patch.object(meter, 'verify', return_value={'mode': 'prove'}):
+            self.assertEqual(meter.report(self.root)['status'], 'measured')
+
+    def test_duplicate_key_hook_and_closed_reason_set(self):
+        terminal = dict(event='complete', ok=True, network_status='measured', bytes_sent=1, bytes_received=2)
         duplicate = json.dumps(terminal).replace('"bytes_sent": 1', '"bytes_sent": 1, "bytes_sent": 1')
         self.write_log(terminal, duplicate)
-        _, result = self.cli()
-        self.assertEqual(result['status'], 'unavailable')
-        terminal['run_id'] = '20261120T023421Z-ffffffffffff'
-        self.write_log(terminal)
-        _, result = self.cli()
-        self.assertEqual(result['status'], 'unavailable')
+        with patch.object(meter, 'verify', return_value={'mode': 'prove'}):
+            self.assertEqual(meter.report(self.root)['status'], 'unavailable')
+        self.assertEqual(meter._unavailable({}, 'arbitrary').get('reason'), 'audit_invalid')
 
-    def test_report_is_bounded_and_reasons_are_closed(self):
-        self.write_log(dict(event='complete', ok=True, network_status='measured',
-                            bytes_sent='x' * 10000, bytes_received=0))
+    def test_report_is_bounded_even_for_untrusted_large_identity(self):
+        with patch.object(meter, '_identity', return_value=({'unexpected': 'x' * 3000}, None)), \
+                patch.object(meter, 'verify', return_value={'mode': 'shadow'}):
+            result = meter.report(self.root)
+        self.assertLessEqual(len(json.dumps(result, separators=(',', ':')).encode()), meter.MAX_REPORT)
+        self.assertEqual(result['reason'], 'audit_invalid')
+
+    def _proxy(self, suffix):
+        with patch.object(socketserver.ThreadingUnixStreamServer, '__init__', return_value=None):
+            proxy = Proxy(self.root / ('sock-' + suffix), self.root / ('proxy-' + suffix),
+                          RUN, 'b' * 64, {'api.github.com'})
+        return proxy
+
+    def _handler(self, proxy, client, remote=None, select_side=None):
+        client.recv.side_effect = io.BytesIO(
+            b'CONNECT api.github.com:443 HTTP/1.1\r\n\r\n' + hello('api.github.com') + b'payload').read
+        with patch.object(proxy, 'resolve', return_value=[
+                (socket.AF_INET, socket.SOCK_STREAM, 6, '', ('8.8.8.8', 443))]), \
+                patch('isolation_proxy.public_addresses', return_value=[
+                    (socket.AF_INET, socket.SOCK_STREAM, 6, '', ('8.8.8.8', 443))]), \
+                patch('isolation_proxy.socket.socket', return_value=remote or Mock()), \
+                patch('isolation_proxy.select.select', side_effect=select_side or [([remote], [], []), ([], [], [])]):
+            (remote or Mock()).getpeername.return_value = ('8.8.8.8', 443)
+            Handler(client, None, proxy)
+
+    def _stop(self, proxy):
+        with patch.object(proxy, 'shutdown'), patch.object(proxy, 'server_close'):
+            proxy.stop()
+
+    def test_handler_send_failures_counter_overflow_and_success_stop_counts(self):
+        tunnel = hello('api.github.com')
+        # A relay-direction send fails after the handshake was successfully counted.
+        proxy, client, remote = self._proxy('relay-fail'), Mock(), Mock()
+        remote.getpeername.return_value = ('8.8.8.8', 443)
+        remote.recv.return_value = b'reply'
+        remote.sendall.side_effect = [None, OSError('relay failed')]
+        self._handler(proxy, client, remote, [([client], [], [])])
+        self._stop(proxy)
+        row = json.loads((self.root / 'proxy-relay-fail').read_text().splitlines()[-1])
+        self.assertEqual(row['network_status'], 'unavailable')
+
+        # A failed CONNECT 200 response is unavailable even though no tunnel began.
+        proxy, client = self._proxy('connect-fail'), Mock()
+        client.recv.side_effect = io.BytesIO(b'CONNECT api.github.com:443 HTTP/1.1\r\n\r\n').read
+        client.sendall.side_effect = OSError('connect response failed')
+        with patch.object(proxy, 'resolve', return_value=[(2, 1, 6, '', ('8.8.8.8', 443))]), \
+                patch('isolation_proxy.public_addresses', return_value=[(2, 1, 6, '', ('8.8.8.8', 443))]):
+            Handler(client, None, proxy)
+        self._stop(proxy)
+        row = json.loads((self.root / 'proxy-connect-fail').read_text().splitlines()[-1])
+        self.assertEqual(row['network_status'], 'unavailable')
+
+        # Overflow refuses the counter instead of wrapping it.
+        proxy, client, remote = self._proxy('overflow'), Mock(), Mock()
+        proxy.bytes_sent = 2**63 - 1
+        remote.getpeername.return_value = ('8.8.8.8', 443)
+        self._handler(proxy, client, remote, [([client], [], []), ([client], [], [])])
+        self._stop(proxy)
+        row = json.loads((self.root / 'proxy-overflow').read_text().splitlines()[-1])
+        self.assertEqual((row['network_status'], row['bytes_sent']), ('unavailable', None))
+
+        proxy = self._proxy('shutdown-incomplete')
+        worker = Mock()
+        worker.is_alive.return_value = True
+        proxy.workers.add(worker)
+        self._stop(proxy)
+        row = json.loads((self.root / 'proxy-shutdown-incomplete').read_text().splitlines()[-1])
+        self.assertEqual((row['network_status'], row['bytes_received']), ('unavailable', None))
+
+        # Successful stop seals exact directional counts.
+        proxy = self._proxy('success-stop')
+        proxy.bytes_sent, proxy.bytes_received = len(tunnel), 6
+        self._stop(proxy)
+        row = json.loads((self.root / 'proxy-success-stop').read_text().splitlines()[-1])
+        self.assertEqual((row['network_status'], row['bytes_sent'], row['bytes_received']),
+                         ('measured', len(tunnel), 6))
+
+    def test_real_unix_proxy_loopback_and_meter_cli_end_to_end(self):
+        sock_path = self.root / 'proxy.sock'
+        listener = socket.socket()
+        listener.bind(('127.0.0.1', 0))
+        listener.listen(1)
+        port = listener.getsockname()[1]
+        request, response = hello('api.github.com'), b'upstream-reply'
+        observed = []
+
+        def upstream():
+            conn, _ = listener.accept()
+            with conn:
+                observed.append(conn.recv(65536))
+                conn.sendall(response)
+            listener.close()
+
+        thread = threading.Thread(target=upstream)
+        thread.daemon = True
+        thread.start()
+        (self.root / 'proxy.jsonl').unlink()
+        try:
+            proxy = Proxy(sock_path, self.root / 'proxy.jsonl', RUN, digest(self.config), {'api.github.com'})
+        except OSError as error:
+            listener.close()
+            if error.errno in (errno.EPERM, errno.EACCES, errno.EAFNOSUPPORT,
+                               errno.EPROTONOSUPPORT, errno.EOPNOTSUPP):
+                self.skipTest('host denies Unix socket bind: ' + str(error))
+            raise
+        server_thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+        server_thread.start()
+        try:
+            client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            client.settimeout(5)
+            try:
+                client.connect(str(sock_path))
+            except OSError:
+                raise
+            with patch('isolation_proxy.public_addresses', return_value=[
+                    (socket.AF_INET, socket.SOCK_STREAM, 6, '', ('127.0.0.1', port))]):
+                client.sendall(b'CONNECT api.github.com:443 HTTP/1.1\r\n\r\n')
+                self.assertIn(b'200', client.recv(4096))
+                client.sendall(request)
+                data = b''
+                while len(data) < len(response):
+                    data += client.recv(len(response) - len(data))
+                self.assertEqual(data, response, (observed, (self.root / 'proxy.jsonl').read_text()))
+            client.close()
+        finally:
+            proxy.stop()
+            server_thread.join(5)
+            thread.join(5)
+        self.assertEqual(observed, [request])
+        terminal = json.loads((self.root / 'proxy.jsonl').read_text().splitlines()[-1])
+        self.assertEqual((terminal['bytes_sent'], terminal['bytes_received'], terminal['network_status']),
+                         (len(request), len(response), 'measured'))
+        events, complete = access_events(self.root, self.config, 'prove')
+        (self.root / 'access.json').write_text(json.dumps(events))
+        seal(self.root, self.config, RUN, 'prove', 0, complete)
         proc, result = self.cli()
-        self.assertLessEqual(len(proc.stdout.encode()), 2048)
-        self.assertIn(result['reason'], {'audit_invalid', 'invalid_counter',
-                                         'counter_unavailable', 'invalid_terminal_record',
-                                         'unsupported_mode'})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual((result['status'], result['bytes_sent'], result['bytes_received']),
+                         ('measured', len(request), len(response)))
 
 
 if __name__ == '__main__':

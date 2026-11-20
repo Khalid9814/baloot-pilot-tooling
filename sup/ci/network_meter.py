@@ -1,8 +1,10 @@
 """Report byte counts from sealed isolation proxy evidence."""
 import argparse
+import os
 import json
 from pathlib import Path
 import re
+import stat
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -28,9 +30,12 @@ def _pairs(pairs):
 
 def _identity(directory):
     result = {}
+    reason = None
     try:
         receipt = json.loads((directory / 'receipt.json').read_text())
         config = json.loads((directory / 'config.json').read_text())
+        if not isinstance(receipt, dict) or not isinstance(config, dict):
+            return result, 'audit_invalid'
         for key, value, pattern in (
             ('run_id', receipt.get('run_id'), RUN_ID),
             ('config_hash', receipt.get('config_hash'), SHA256),
@@ -38,9 +43,9 @@ def _identity(directory):
         ):
             if isinstance(value, str) and pattern.fullmatch(value):
                 result[key] = value
-    except (OSError, ValueError, TypeError):
-        pass
-    return result
+    except (OSError, ValueError, TypeError, RecursionError):
+        reason = 'audit_invalid'
+    return result, reason
 
 
 def _unavailable(identity, reason):
@@ -48,17 +53,34 @@ def _unavailable(identity, reason):
                 reason=reason if reason in REASONS else 'audit_invalid')
 
 
-def report(directory):
+def _report(directory):
     directory = Path(directory)
-    identity = _identity(directory)
+    identity, identity_reason = _identity(directory)
+    if identity_reason:
+        return _unavailable(identity, identity_reason)
     try:
         receipt = verify(directory, require_enforce=False)
         if receipt.get('mode') not in ('enforce', 'prove'):
             return _unavailable(identity, 'unsupported_mode')
         proxy_path = directory / 'proxy.jsonl'
-        if proxy_path.stat().st_size > MAX_PROXY_LOG:
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        fd = os.open(proxy_path, flags)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return _unavailable(identity, 'audit_invalid')
+            chunks, remaining = [], MAX_PROXY_LOG + 1
+            while remaining:
+                block = os.read(fd, min(65536, remaining))
+                if not block:
+                    break
+                chunks.append(block)
+                remaining -= len(block)
+            raw_bytes = b''.join(chunks)
+        finally:
+            os.close(fd)
+        if len(raw_bytes) > MAX_PROXY_LOG:
             return _unavailable(identity, 'audit_invalid')
-        raw = proxy_path.read_text()
+        raw = raw_bytes.decode('utf-8')
         rows = [json.loads(line, object_pairs_hook=_pairs) for line in raw.splitlines()]
         terminal = [row for row in rows if isinstance(row, dict) and row.get('event') == 'complete']
         if len(terminal) != 1 or terminal[0] is not rows[-1]:
@@ -77,12 +99,18 @@ def report(directory):
         result = dict(schema=1, status='measured', **identity, unit='bytes',
                       bytes_sent=sent, bytes_received=received,
                       total_bytes=sent + received)
-    except (OSError, ValueError, TypeError, KeyError, IndexError):
+    except (OSError, ValueError, TypeError, KeyError, IndexError, RecursionError):
         result = _unavailable(identity, 'audit_invalid')
     encoded = json.dumps(result, separators=(',', ':'), sort_keys=True)
     if len(encoded.encode('utf-8')) > MAX_REPORT:
         return _unavailable({}, 'audit_invalid')
     return result
+
+
+def report(directory):
+    result = _report(directory)
+    encoded = json.dumps(result, separators=(',', ':'), sort_keys=True)
+    return result if len(encoded.encode('utf-8')) <= MAX_REPORT else _unavailable({}, 'audit_invalid')
 
 
 def main(argv=None):

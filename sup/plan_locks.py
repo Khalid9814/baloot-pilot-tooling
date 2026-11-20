@@ -40,7 +40,6 @@ def epoch(stamp):
 
 class Locks:
     ACQUISITION_BUDGET = 2.0
-    LOCK_INPUT_MAX_BYTES = 512 * 1024
 
     def __init__(self, directory, now, open_prs, pr_state, live, decision=lambda row: False,
                  acquisition_budget=ACQUISITION_BUDGET):
@@ -91,6 +90,13 @@ class Locks:
         save(path, row)
         self._sync()
 
+    @staticmethod
+    def _check_publications(*values):
+        from watchdog_parts import notification_delivery
+        limit = notification_delivery.MAX_BYTES
+        if any(len(json.dumps(value, sort_keys=True).encode()) > limit for value in values):
+            raise Refused('lock publication exceeds shared reader limit; keep locks and reconcile')
+
     def _validate(self, path, row):
         if (not isinstance(row, dict) or set(row) != {'path','slice_id','acquired','pr'} or
                 not all(isinstance(row[k], str) and row[k] for k in ('path','slice_id','acquired')) or
@@ -101,8 +107,6 @@ class Locks:
     @staticmethod
     def _read_input(path):
         from watchdog_parts import notification_delivery
-        if notification_delivery.MAX_BYTES != Locks.LOCK_INPUT_MAX_BYTES:
-            raise RuntimeError('lock input limit differs from shared reader')
         try:
             return notification_delivery.read(path)
         except FileNotFoundError:
@@ -152,6 +156,8 @@ class Locks:
         # exactly those records; only a committed reservation/binding rolls forward.
         abort = journal.get('phase')=='prepared' or (journal['version']==1 and
             all(c['before'] is None and c['after']['pr'] is None for c in journal['changes']))
+        values = [c['before'] if abort else c['after'] for c in journal['changes']]
+        self._check_publications(*(value for value in values if value is not None))
         for change in journal['changes']:
             path=self.path(change['after']['path'])
             value=change['before'] if abort else change['after']
@@ -166,15 +172,19 @@ class Locks:
                 row = change['after']
                 self._validate(self.path(row['path']), row)
             if not reservation:
-                self._save(self.root / '.pending', dict(version=1, changes=changes))
+                journal = dict(version=1, changes=changes)
+                self._check_publications(journal, *(c['after'] for c in changes))
+                self._save(self.root / '.pending', journal)
                 self._replay()
                 return
             pending=self.root/'.pending'
             journal=dict(version=2,phase='prepared',changes=changes)
+            committed=dict(journal,phase='committed')
+            self._check_publications(journal, committed, *(c['after'] for c in changes))
             self._save(pending,journal)
             try:
                 for change in changes:self._save(self.path(change['after']['path']),change['after'])
-                self._save(pending,dict(journal,phase='committed'))
+                self._save(pending,committed)
                 pending.unlink();self._sync()
             except BaseException:
                 # Retain rollback intent even if immediate recovery also fails.

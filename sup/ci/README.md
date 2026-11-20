@@ -330,9 +330,10 @@ qualification job runs same-repository PRs only and must never gain a cache or a
 It publishes success/failure from `needs.qualification.result` in a separate
 `publish-gate` job on a fresh runner that never runs candidate code; only that job references the App secret and
 mints the token (`actions/create-github-app-token` v3.3.0, `permission-statuses: write`, variable
-`PILOT_GATE_CLIENT_ID`, secret `PILOT_GATE_PRIVATE_KEY`). The qualification job holds one global never-cancelled
-concurrency group; GitHub keeps one pending job per group, so a third queued run displaces the older pending one,
-which then publishes `failure` (cancelled): release one labelled PR at a time. `sup/ci/local_qual.sh <PR>` must run from a clean
+`PILOT_GATE_CLIENT_ID`, secret `PILOT_GATE_PRIVATE_KEY`). The qualification job holds a never-cancelled
+concurrency group per PR (owner decision 2026-11-20), so different PRs qualify in parallel; within one PR GitHub keeps
+one pending job, so a third queued run for the same PR displaces the older pending one, which then publishes `failure`
+(cancelled): do not relabel a PR while its qualification is queued. `sup/ci/local_qual.sh <PR>` must run from a clean
 checkout of current main (checked). It refuses a PR that is not open, ready and based on `main`, classifies the exact
 `git diff --no-renames main..HEAD` (current main) of the checked-out head (renames count as delete plus add) and refuses any path
 outside `sup/tests/` (excluding `runtime-entry-inventory.json`) and `docs/**/*.md` or any sealed member. It then

@@ -26,9 +26,10 @@ jobs:
     # mints the pilot-gate App token.
     runs-on: ubicloud-standard-2-ubuntu-2204 # Pin modern runtimes; retain nested namespace enforcement.
     timeout-minutes: 55
-    # One hosted qualification at a time for the whole repository (owner decision F-1), never cancelled.
+    # One hosted qualification at a time per PR, never cancelled (owner decision 2026-11-20 replaces the
+    # repository-wide group of F-1 so different PRs qualify in parallel).
     concurrency:
-      group: pilot-qualification-hosted
+      group: pilot-qualification-hosted-${{ github.event.pull_request.number }}
       cancel-in-progress: false
     env:
       PYTHONDONTWRITEBYTECODE: '1'

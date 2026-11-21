@@ -11,7 +11,7 @@ import base64,fcntl,hashlib,json,os,re,sys,tempfile
 from dataclasses import dataclass
 from types import MappingProxyType
 from pathlib import Path
-PATTERN=re.compile(r'(?:github-ci-only-(?:task-)?[A-Za-z0-9._-]+|squash-[0-9]+|owner-continue-[0-9]+|owner-approved-github-[0-9]+|packet-amendment-[0-9]+\.json|no-light-gate-codes|fix-round-limit|focus-only.txt|prep-first.txt)')
+PATTERN=re.compile(r'(?:github-ci-only-(?:task-)?(?!.*\.tmp$)[A-Za-z0-9._-]+|squash-[0-9]+|owner-continue-[0-9]+|owner-approved-github-[0-9]+|packet-amendment-[0-9]+\.json|no-light-gate-codes|fix-round-limit|focus-only.txt|prep-first.txt)')
 
 class InventoryUnavailable(ValueError):
     """The published inventory cannot establish a complete decision view."""
@@ -107,6 +107,46 @@ def reconcile(state,record):
                 if os.path.exists(tmp):os.unlink(tmp)
         save(state/'decision-inventory.json',record)
 def snapshot_digest(files):return hashlib.sha256(json.dumps(files,sort_keys=True).encode()).hexdigest()
+def publish_current(state,write_callback=None,*,locked=False):
+    """Mutate, capture and atomically publish one decision generation."""
+    from pr_lifecycle import save
+    state=Path(state)
+    def publish():
+        manifest=state/'decision-inventory.json'
+        try:
+            if write_callback is not None:write_callback()
+            record=snapshot_locked(state)
+            if record.get('version')!=1 or not isinstance(record.get('files'),dict) or snapshot_digest(record['files'])!=record['generation']:
+                raise ValueError('invalid decision inventory')
+            save(manifest,record)
+            return record
+        except BaseException:
+            # A partial mutation cannot retain a manifest for older decision bytes.
+            manifest.unlink(missing_ok=True)
+            raise
+    if locked:return publish()
+    with (state/'.claimlock.mutex').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        return publish()
+
+def run_mutation(state,command,*,locked=False):
+    """Run a shell mutation under the decision lock and publish on success."""
+    import subprocess
+    state=Path(state)
+    def run():
+        result=subprocess.run(command,check=False)
+        if result.returncode:
+            (state/'decision-inventory.json').unlink(missing_ok=True)
+            return result.returncode
+        try:publish_current(state,locked=True)
+        except Exception:
+            print('decision inventory publication failed; refusing',file=sys.stderr)
+            return 1
+        return 0
+    if locked:return run()
+    with (state/'.claimlock.mutex').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        return run()
 def verified(state,name):
     try:
         state=Path(state);record=json.loads((state/'decision-inventory.json').read_text());raw=(state/name).read_bytes()
@@ -115,8 +155,14 @@ def verified(state,name):
 if __name__=='__main__':
     op,state=sys.argv[1:3]
     if op=='snapshot':print(json.dumps(snapshot(state)))
-    elif op=='publish':
-        from pr_lifecycle import save
-        save(Path(state)/'decision-inventory.json',json.load(sys.stdin))
+    elif op=='publish-current':
+        locked='--locked' in sys.argv[3:]
+        publish_current(state,locked=locked)
+    elif op=='run':
+        args=sys.argv[3:]
+        locked=bool(args and args[0]=='--locked')
+        if locked:args=args[1:]
+        if not args or args[0]!='--':sys.exit('run requires -- <command>')
+        sys.exit(run_mutation(state,args[1:],locked=locked))
     elif op=='reconcile':reconcile(state,json.load(sys.stdin))
     elif op=='verify':sys.exit(0 if verified(state,sys.argv[3]) else 1)

@@ -214,7 +214,7 @@ gate_failed() { # pr: pushed but the local gate still fails -> back to needs-fix
     # no automatic light gate after two timeouts (the PR keeps re-running the heavy gate; timeouts stay non-counting infra).
     grep -qE "^- 20[0-9-]+T[0-9:]+Z OWNER chat LIGHT-GATE-2T Question: «[^»]+» Answer verbatim: «(نعم|اعتمد|اعتمده|موافق)»" /home/khalid/work/codex-tasks/claude-ledger.md 2>/dev/null || _it=0
     if [ "$_it" -ge 2 ] && [ ! -e "$S/github-ci-only-$pr" ]; then
-      echo "owner 2026-11-09 light gate after 2 local timeouts (lesson 93); full GitHub CI still required" > "$S/github-ci-only-$pr"
+      PYTHONDONTWRITEBYTECODE=1 python3 -B "$(dirname "${BASH_SOURCE[0]}")/sup/decision_inventory.py" run "$S" -- bash -c 'echo "owner 2026-11-09 light gate after 2 local timeouts (lesson 93); full GitHub CI still required" > "$1"' _ "$S/github-ci-only-$pr"
       log "PR #$pr: 2 local gate timeouts; light local gate from now on, heavy lanes judged by GitHub CI (owner 2026-11-09)"
     fi
   else

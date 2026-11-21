@@ -109,6 +109,11 @@ class DeadlineHistory:
             json.dump(self.counts, out)
             out.flush(); os.fsync(out.fileno())
         os.replace(tmp, self.path)
+        directory = os.open(self.path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
         self.corrupt = False
         return count
 

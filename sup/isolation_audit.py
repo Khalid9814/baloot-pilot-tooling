@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 from isolation_policy import digest, visible
 from isolation_strace import open_result
+from isolation_audit_parts.shapes import load_json, loads_json, config as validate_config, receipt_shape, proxy_row
 
 
 RECEIPT_BYTES = 512 * 1024
@@ -237,12 +238,25 @@ def setup_target(path, line, config):
     return None
 
 
+def _visible_path(path, config):
+    policy_fields = {'skeleton_dirs', 'mounts', 'login'}
+    if not policy_fields <= config.keys():
+        # Partial synthetic audit inputs have no complete grant surface. Treat
+        # them as invisible; production evidence carries all three fields.
+        return False
+    return visible(path, config)
+
+
 def access_events(directory, config, mode):
     config=dict(config)
+    policy_fields = {'skeleton_dirs', 'mounts', 'login'}
+    validate_config(config, require_cwd=False,
+                    require_policy=len(policy_fields & config.keys()) > 1)
     proof_path=Path(directory)/'executable-objects.json'
     if proof_path.exists():
-        proof=json.loads(_read_path(proof_path).decode())
+        proof=load_json(proof_path, dict, 'invalid executable object evidence', _read_path)
         if proof.get('version')!=1 or not isinstance(proof.get('unchanged'),list):raise ValueError('invalid executable object evidence')
+        if any(not isinstance(path, str) for path in proof['unchanged']):raise ValueError('invalid executable object unchanged paths')
         config['executable_objects_unchanged_paths']=set(proof['unchanged'])
     paths = sorted(Path(directory).glob('trace.*'))
     traced = {p.suffix[1:] for p in paths}
@@ -264,7 +278,13 @@ def access_events(directory, config, mode):
         return [], False
     setup_records = bwrap_setup_records(paths) if mode in ('enforce', 'prove') else set()
     from executable_evidence import cwd_evidence
-    cwd_at=cwd_evidence(paths,config.get('trace_initial_cwd',config.get('cwd')),config)
+    needs_cwd = any(re.search(r'\bexecve\("(?!/)', line)
+                    for path in paths for line in _read_path(path).decode().splitlines())
+    if needs_cwd:
+        validate_config(config, require_cwd=True, require_policy=False)
+        cwd_at=cwd_evidence(paths,config.get('trace_initial_cwd',config.get('cwd')),config)
+    else:
+        cwd_at={}
     # Any successful filesystem mutation or write-open makes pre/post pathname
     # snapshots insufficient to prove relative executable identity in this run.
     mutations = _trace_mutations(paths)
@@ -305,7 +325,8 @@ def access_events(directory, config, mode):
                         else:path=None
                 except (ValueError,UnicodeError,Warning):path=None
                 if result is None or (executed and path is None):complete=False
-                event.update(path=path,executed=executed,would_deny=path is None or not visible(path,config))
+                is_visible = _visible_path(path, config) if path is not None else False
+                event.update(path=path,executed=executed,would_deny=path is None or not is_visible)
             elif call[1] in ('kill','tkill','tgkill','pidfd_send_signal'):
                 result=re.search(r'\)\s+= (-?\d+)(?: .*)?$',line)
                 signalled=result is not None and int(result[1])==0
@@ -375,7 +396,8 @@ def access_events(directory, config, mode):
                     path = None
                 if result is None:
                     complete = False
-                event.update(path=path, would_deny=path is None or not visible(path, config), opened=opened)
+                is_visible = _visible_path(path, config) if path is not None else False
+                event.update(path=path, would_deny=path is None or not is_visible, opened=opened)
                 if opened and (event['pid'], line) in setup_records:
                     target = setup_target(path, line, config)
                     if target is not None:
@@ -492,14 +514,19 @@ def seal(directory, config, run_id, mode, rc, complete, reason=None):
 
 
 def verify_commands(path):
-    data = json.loads(_read_path(path).decode())
+    data = load_json(path, dict, 'invalid command evidence', _read_path)
+    if 'commands' not in data:
+        raise ValueError('command evidence missing commands')
     rows = data['commands']
     if data.get('version') != 1 or type(data.get('agent_failed')) is not bool or not isinstance(rows, list):
         raise ValueError('invalid command evidence')
     if any(not isinstance(r, dict) or type(r.get('exit_code')) is not int or
            r.get('status') not in ('completed', 'failed') for r in rows):
         raise ValueError('invalid command exit evidence')
-    for row in data.get('mcp_tools', []):
+    tools = data.get('mcp_tools', [])
+    if not isinstance(tools, list):
+        raise ValueError('invalid MCP result evidence')
+    for row in tools:
         if (not isinstance(row, dict) or not isinstance(row.get('server'), str) or
                 not isinstance(row.get('tool'), str) or row.get('status') not in ('completed','failed') or
                 type(row.get('result_present')) is not bool or type(row.get('error_present')) is not bool):
@@ -511,16 +538,18 @@ def verify_commands(path):
 
 def verify(directory, require_enforce=True):
     directory = Path(directory)
-    receipt = json.loads(_read_path(directory / 'receipt.json').decode())
+    receipt = load_json(directory / 'receipt.json', dict, 'invalid receipt evidence', _read_path)
+    receipt_shape(receipt)
     if receipt.get('refusals'):
         raise ValueError('evidence receipt contains refused members')
-    config = json.loads(_read_path(directory / 'config.json').decode())
+    config = load_json(directory / 'config.json', dict, 'invalid sandbox configuration', _read_path)
     if not receipt['launcher_complete'] or receipt['exit_code'] != 0:
         raise ValueError('launcher did not certify a complete successful run')
     if require_enforce and receipt['mode'] not in ('enforce', 'prove'):
         raise ValueError('shadow evidence cannot prove isolation')
     if digest(config) != receipt['config_hash']:
         raise ValueError('sandbox configuration hash differs')
+    validate_config(config, require_cwd=False, require_policy=False)
     if config.get('purpose') == 'scoped-analysis':
         from isolate_parts.scope_contract import verify_files
         verify_files(directory, config)  # bound scoped members before generic file hashing
@@ -537,14 +566,20 @@ def verify(directory, require_enforce=True):
     events, complete = access_events(directory, config, receipt['mode'])
     if not complete:
         raise ValueError('syscall log is incomplete')
-    if events != json.loads(_read_path(directory / 'access.json').decode()):
+    if events != load_json(directory / 'access.json', None, '', _read_path):
         raise ValueError('derived access log differs from raw syscalls')
     if receipt['mode'] != 'shadow':
         verify_commands(directory / 'commands.json')
         if any(e['would_deny'] and (e.get('opened') or e.get('connected') or e.get('executed')) for e in events):
             raise ValueError('actual access escaped the declared sandbox surface')
-        proxy = [json.loads(s) for s in _read_path(directory / 'proxy.jsonl').decode().splitlines()]
-        if not proxy or proxy[0]['event'] != 'start' or proxy[-1]['event'] != 'complete' or proxy[-1]['ok'] is not True:
+        proxy = [loads_json(s, dict, 'invalid proxy evidence') for s in _read_path(directory / 'proxy.jsonl').decode().splitlines()]
+        for row in proxy:
+            proxy_row(row)
+        if not proxy:
+            raise ValueError('proxy log is incomplete')
+        if type(proxy[-1].get('ok')) is not bool:
+            raise ValueError('proxy log is incomplete')
+        if proxy[0]['event'] != 'start' or proxy[-1]['event'] != 'complete' or proxy[-1]['ok'] is not True:
             raise ValueError('proxy log is incomplete')
         for number, row in enumerate(proxy, 1):
             if row['seq'] != number or row['run_id'] != receipt['run_id'] or row['config_hash'] != receipt['config_hash']:

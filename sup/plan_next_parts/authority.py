@@ -7,14 +7,19 @@ def sha256_file(_module_context, /, p):
 
 def verify_receipt(_module_context, /, path, files):
     try:
-        if _module_context['Path'](path).read_text().lstrip().startswith('{'):
+        from plan_receipt import snapshot
+        raw=snapshot(path)
+        if raw.lstrip().startswith(b'{'):
             from plan_receipt import verify, inventory
             from plan_evidence import Provider
             provider=object.__new__(Provider);provider.inputs={};provider.memo={};provider.repo=_module_context['DEF']['repo']
-            return verify(path,files or inventory(_module_context['PILOT'],_module_context['RECEIPT_FILES']),provider.read)
-    except OSError:pass
+            problems=verify(path,files or inventory(_module_context['PILOT'],_module_context['RECEIPT_FILES']),provider.read,raw=raw)
+            if problems and problems[0]=='receipt JSON is too deeply nested':return ['receipt unreadable: '+problems[0]]
+            return problems
+    except (OSError,ValueError) as error:
+        if 'raw' not in locals():return ['receipt unreadable: '+str(error)]
     from plan_legacy_receipt import verify_receipt as legacy_verify
-    return legacy_verify(path,files or _module_context['RECEIPT_FILES'],_module_context['CASES'])
+    return legacy_verify(path,files or _module_context['RECEIPT_FILES'],_module_context['CASES'],raw=raw)
 
 
 def owner_start_override(_module_context, /, plan):
@@ -90,15 +95,16 @@ def executable_problems(_module_context, /, plan, receipt, files):
         if plan.get('enforcement_status')!='VERIFIED':
             probs.append(f'enforcement_status is {plan.get("enforcement_status")!r}, not VERIFIED')
         return probs
-    try:_module_context['Path'](receipt).read_bytes()
-    except OSError as error:return ['receipt unreadable: '+str(error)]
+    from plan_receipt import snapshot
+    try:raw=snapshot(receipt)
+    except (OSError,ValueError) as error:return ['receipt unreadable: '+str(error)]
     from plan_owner import Owner
     from plan_evidence import Provider
     owner=(_module_context['_source_owner'](plan) if '_source_owner' in _module_context else
            Owner(plan,(_module_context['TASKS']/'claude-ledger.md').read_text,(_module_context['TASKS']/'owner-answers.chain.tsv').read_text))
     provider=object.__new__(Provider);provider.inputs={};provider.memo={};provider.repo=_module_context['DEF']['repo']
     return executable(plan,receipt,files or inventory(_module_context['PILOT'],_module_context['RECEIPT_FILES']),owner,_module_context.get('_source_read',provider.read),
-        lambda commit:_module_context['subprocess'].run(['git','--git-dir=/home/khalid/work/ap3-tooling.git','cat-file','-e',commit+'^{commit}'],capture_output=True).returncode==0)
+        lambda commit:_module_context['subprocess'].run(['git','--git-dir=/home/khalid/work/ap3-tooling.git','cat-file','-e',commit+'^{commit}'],capture_output=True).returncode==0,raw)
 
 
 def report_owner_start_override(_module_context, /, plan):

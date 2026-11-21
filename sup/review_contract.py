@@ -15,8 +15,9 @@ import argparse
 import ast
 import hashlib
 import json
-from pathlib import Path
+import os
 import re
+from pathlib import Path
 import sys
 from agreement_producer import atomic_json
 
@@ -24,6 +25,10 @@ SUP=Path(__file__).resolve().parent
 class StaleInputs(ValueError):pass
 
 COVERAGE={'complete diff','scope','size','required checks','CI consumer coverage','freshness','safety','governance','threads'}
+MAX_DEPLOYMENT_BYTES=64*1024
+DEPLOYMENT_REFUSAL='review deployment record refused: unsafe or oversized input'
+MAX_REVIEW_COMMENT_BYTES=1024*1024
+COMMENT_REFUSAL='review comment refused: unsafe or oversized input'
 
 
 def digest(value):
@@ -203,6 +208,29 @@ def snapshot(state,pr,comments=None,api=None,read=None,packet_inventory=None):
 def deployment_path(state,attempt):return Path(state)/'review-deployments'/(attempt+'.json')
 
 
+def _parse_deployment(raw):
+    try:
+        value=json.loads(raw.decode('utf-8') if isinstance(raw,bytes) else raw)
+    except (UnicodeError,ValueError,RecursionError) as error:
+        raise ValueError(DEPLOYMENT_REFUSAL) from error
+    if not isinstance(value,dict):raise ValueError(DEPLOYMENT_REFUSAL)
+    return value
+
+
+def read_deployment_json(path,*,state=None,attempt=None):
+    """Read one small regular deployment record without following its leaf."""
+    from review_inputs import capture
+    raw=capture(path,MAX_DEPLOYMENT_BYTES,DEPLOYMENT_REFUSAL,state=state,attempt=attempt)
+    return _parse_deployment(raw)
+
+
+def _parse_comment(raw):
+    try:value=json.loads(raw.decode('utf-8'))
+    except (UnicodeError,ValueError,RecursionError) as error:raise ValueError(COMMENT_REFUSAL) from error
+    if not isinstance(value,dict):raise ValueError(COMMENT_REFUSAL)
+    return value
+
+
 def required_contexts():
     from merge_slot import run,REPO
     contexts=json.loads(run(['gh','api','--jq','[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context] | unique',f'repos/{REPO}/rules/branches/main']))
@@ -217,7 +245,7 @@ def publish(state,pr,head,comment,deployment):
     r=record(comment,head)
     attempt=identity(comment['body'],'REVIEW-ATTEMPT','[A-Za-z0-9_-]{1,128}')
     inputs=identity(comment['body'],'REVIEW-INPUT','[0-9a-f]{64}')
-    saved=json.loads(deployment_path(state,attempt).read_text())
+    saved=read_deployment_json(deployment_path(state,attempt),state=state,attempt=attempt)
     if (saved!=deployment or deployment.get('pr')!=pr or deployment.get('head')!=head or
         deployment.get('base')!=r['base'] or deployment.get('attempt')!=attempt or
         deployment.get('input_sha256')!=inputs or not deployment.get('session') or
@@ -248,7 +276,7 @@ def accepted(state,pr,head,comment,comments=None,api=None,read=None,packet_inven
         r=record(comment,head);attempt=identity(comment['body'],'REVIEW-ATTEMPT','[A-Za-z0-9_-]{1,128}')
         inputs=identity(comment['body'],'REVIEW-INPUT','[0-9a-f]{64}')
         path=deployment_path(state,attempt)
-        deployment=json.loads(read(path) if read else path.read_bytes())
+        deployment=_parse_deployment(read(path)) if read else read_deployment_json(path,state=state,attempt=attempt)
         return (eligible(comment,read) and receipt.get('version')==1 and receipt.get('pr')==pr and receipt.get('head')==head and
                 receipt.get('reference')==list(review_reference(comment,pr)) and receipt.get('record')==r and
                 receipt.get('publisher')==comment['user']['login'] and receipt.get('comment_sha256')==digest(comment['body']) and
@@ -263,7 +291,13 @@ def main():
     try:
         if a.command=='snapshot':print(snapshot(a.state,a.pr))
         elif a.command=='output':record_output(a.state,a.pr,a.head,a.attempt,a.kind,Path(a.file).read_text(),a.source_id)
-        else:publish(a.state,a.pr,a.head,json.loads(Path(a.comment).read_text()),json.loads(Path(a.deployment).read_text()))
+        else:
+            from review_inputs import capture
+            if a.comment is None:raise ValueError(COMMENT_REFUSAL)
+            if a.deployment is None:raise ValueError(DEPLOYMENT_REFUSAL)
+            comment=_parse_comment(capture(a.comment,MAX_REVIEW_COMMENT_BYTES,COMMENT_REFUSAL))
+            deployment=read_deployment_json(a.deployment)
+            publish(a.state,a.pr,a.head,comment,deployment)
         return 0
     except StaleInputs as error:print('review contract stale: '+str(error),file=sys.stderr);return 3
     except (OSError,ValueError,TypeError,KeyError) as error:print('review contract refused: '+str(error),file=sys.stderr);return 1

@@ -63,6 +63,8 @@ def packet_paths(text):
             value = re.sub(r'^\s*[-*]\s*', '', line).strip().strip('`,')
             if value and not value.startswith('('):
                 out.extend(re.findall(r'[^\s,`]+', value))
+    if len(out) != len(set(out)):
+        return []
     return sorted(set(out))
 
 

@@ -42,13 +42,17 @@ OWNER_PHASE
   elif echo ",$labs," | grep -q ',autopilot:prepared,' && echo ",$labs," | grep -q ',autopilot:needs-fix,'; then
     gh pr edit "$n" -R "$R" --remove-label autopilot:prepared > /dev/null 2>&1 && log "PR #$n had prepared+needs-fix -> dropped prepared (I1)"
   fi
-  # I3 (lesson 226; #1714/#1717 sat 3h+ escalated after the supervisor had handled them): an escalated PR whose escalations are ALL
-  # In-flight owner operations were excluded above by phase. An escalated label
-  # permits I3 rescue after a terminal release or a legacy handled marker.
-  # handled (ESCALATE-<n>.handled-* exists, no open ESCALATE-<n>) is released through the only release path, sup/unhold.sh (needs-fix).
   if echo ",$labs," | grep -q ',autopilot:escalated,' && ! ls "$S"/ESCALATE-"$n" "$S"/ESCALATE-"$n"-* 2>/dev/null | grep -v handled >/dev/null \
-     && ls "$S"/ESCALATE-"$n".handled* > /dev/null 2>&1 && ! ls "$S"/ESCALATE-"$n".handled* 2>/dev/null | grep -E "split|close|supersed|stop" >/dev/null; then   # never release a PR the supervisor is splitting/closing
-    bash "$D/sup/unhold.sh" "$n" needs-fix > /dev/null 2>&1 && log "PR #$n escalated but every escalation handled -> released to needs-fix (I3)"
+     && ls "$S"/ESCALATE-"$n".handled* > /dev/null 2>&1 && ! ls "$S"/ESCALATE-"$n".handled* 2>/dev/null | grep -E "split|close|supersed|stop" >/dev/null; then
+    disposition=$(PYTHONPATH="$D/sup${PYTHONPATH:+:$PYTHONPATH}" python3 -B -m disposition.store "$S" "$n" 2>/dev/null)
+    if [ "$disposition" = valid ]; then
+      bash "$D/sup/unhold.sh" "$n" needs-fix > /dev/null 2>&1 && log "PR #$n completed disposition -> released to needs-fix (I3)"
+    elif [ "$disposition" = legacy ] && [ ! -e "$S/.legacy-disposition-rescue-$n" ]; then
+      if bash "$D/sup/unhold.sh" "$n" needs-fix > /dev/null 2>&1; then
+        : > "$S/.legacy-disposition-rescue-$n"
+        log "PR #$n legacy-handled-without-record"
+      fi
+    fi
   fi
 done
 for pk in "$S"/priority-queue/*.md "$S"/dedicated-queue/*.md; do

@@ -21,9 +21,11 @@ def lock_path(path):
 def owned(path):
     try:
         p=Path(path)/'.resource-owner.json'
-        if p.is_symlink():return False
-        row=json.loads(p.read_text());return row=={'version':1,'path':str(Path(path).absolute()),'uid':os.getuid()}
-    except (OSError,ValueError):return False
+        from task_close.source_profile import _read
+        raw,_=_read(p,4096)
+        row=json.loads(raw.decode('utf-8',errors='strict'))
+        return row=={'version':1,'path':str(Path(path).absolute()),'uid':os.getuid()}
+    except (ImportError,OSError,ValueError,UnicodeError,RecursionError):return False
 @contextmanager
 def lease(path,owner=False):
     path=Path(path)

@@ -127,12 +127,8 @@ def report_from_prep(path, selection=None, chooser_rc=None, state=None):
         return {}
     # --slice-id prints NO_TASK on stdout and the full result on stderr.
     # Never act on a durable action file from a different/older chooser call.
-    for line in Path(path).read_text().splitlines():
-        if line.startswith('plan-next: {'):
-            result = json.loads(line[len('plan-next: '):])
-            if result.get('result') == 'PACKET_REQUEST':
-                return result
-    return {}
+    from plan_remedy_parts.legacy_report import read_legacy_report
+    return read_legacy_report(path)
 
 
 @contextmanager
@@ -185,11 +181,8 @@ def load_allowed(state, remedy, sid):
 
 
 def clear_deferral(state, sid, remedy):
-    path = state/'plan-remedy-deferred.json'
-    if path.exists():
-        deferred = json.loads(path.read_text())
-        deferred.pop(sid+':'+remedy, None)
-        atomic_json(path, deferred)
+    from plan_remedy_parts.deferred_state import clear_deferral as clear
+    return clear(state/'plan-remedy-deferred.json', sid+':'+remedy, atomic_json)
 
 
 def agreement_tooling(root):

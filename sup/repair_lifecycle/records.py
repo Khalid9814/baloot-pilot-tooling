@@ -15,7 +15,7 @@ def digest(value):
 def read(path, limit=4 * 1024 * 1024, *, missing=None):
     path = Path(path)
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
     except FileNotFoundError:
         return missing
     try:

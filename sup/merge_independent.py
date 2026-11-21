@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import sys
 from merge_enforcement import SUP,git,run,candidate
+from pr_lifecycle import save
 
 REPO='Khalid9814/baloot-platform'
 
@@ -36,7 +37,7 @@ def observe(repo,state):
         # First run of this lifecycle is the landing boundary. Legacy observations
         # predate slot journaling and cannot establish an outside-merge alarm.
         landing.write_text(main+'\n')
-        marker.write_text(main+'\n')
+        save(marker,main+'\n',text=True,durable=True)
         (root/'enforcement-outside-merges.json').unlink(missing_ok=True)
     if marker.exists() and marker.read_text().strip()!=main:
         commits=set(git(repo,'rev-list',marker.read_text().strip()+'..'+main).splitlines())
@@ -53,7 +54,7 @@ def observe(repo,state):
         pending=json.loads(alert.read_text())
         if pending['main']!=main:
             pending['main']=main;alert.write_text(json.dumps(pending)+'\n')
-    marker.write_text(main+'\n')
+    save(marker,main+'\n',text=True,durable=True)
 
 
 def identity(pr,provider,plan=None):

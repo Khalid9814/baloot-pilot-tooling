@@ -23,8 +23,10 @@ from contextlib import contextmanager
 import fcntl
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import stat
 
 from jsonschema import Draft202012Validator, ValidationError
 
@@ -42,6 +44,7 @@ FLOWS = ['prep-fix', 'prep-implementation', 'prep-roadmap', 'prep-library',
          'prep-review', 'merge-slot', 'autopilot', 'autopilot-review',
          'packet-dryrun', 'luna-review', 'position']
 FILES = ('standing-lessons.index.json', 'lessons-core.json', 'lessons-routing.json')
+MAX_METADATA_BYTES = 4 * 1024 * 1024
 HASH = {'type': 'string', 'pattern': '^[0-9a-f]{64}$'}
 EMPTY = {'type': 'array', 'maxItems': 0}
 
@@ -357,7 +360,25 @@ def load_generation(rules):
     shared lock. A selector must never reopen any of them outside this snapshot.
     """
     with archive_snapshot(rules) as text:
-        raw = {name: (Path(rules)/name).read_bytes() for name in FILES}
+        raw = {}
+        for name in FILES:
+            fd = os.open(Path(rules)/name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            try:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    raise ValueError(f'{name} is not a regular file')
+                chunks = bytearray()
+                while len(chunks) <= MAX_METADATA_BYTES:
+                    chunk = os.read(fd, min(64 * 1024,
+                                            MAX_METADATA_BYTES + 1 - len(chunks)))
+                    if not chunk:
+                        break
+                    chunks.extend(chunk)
+                data = bytes(chunks)
+            finally:
+                os.close(fd)
+            if len(data) > MAX_METADATA_BYTES:
+                raise ValueError(f'{name} exceeds {MAX_METADATA_BYTES} byte limit')
+            raw[name] = data
         index, core, routing = [json.loads(raw[name].decode('utf-8'),
                                          object_pairs_hook=unique_object) for name in FILES]
         validate_generation(text, index, core, routing)

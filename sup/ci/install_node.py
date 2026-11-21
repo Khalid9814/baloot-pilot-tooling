@@ -1,5 +1,6 @@
 """Install the exact official Node archive; npm comes only from that archive."""
 import argparse
+import errno
 import hashlib
 import hmac
 import importlib.util
@@ -9,6 +10,7 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -18,6 +20,7 @@ import urllib.request
 from install_codex import RejectRedirects, response
 
 PINS = Path(__file__).with_name('node-pins.json')
+MAX_PIN_BYTES = 16384
 _policy_spec = importlib.util.spec_from_file_location(
     'ci_node_isolation_policy', Path(__file__).resolve().parents[1]/'isolation_policy.py')
 isolation_policy = importlib.util.module_from_spec(_policy_spec)
@@ -47,7 +50,19 @@ def system_destination(pin):
 
 
 def read_pin(path=PINS):
-    pin = json.loads(Path(path).read_text())
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as error:
+        if error.errno == errno.ELOOP:
+            raise ValueError('Node pin symlink refused (ELOOP)') from error
+        raise
+    with os.fdopen(fd, 'rb') as source:
+        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+            raise ValueError('Node pin is not a regular file')
+        raw = source.read(MAX_PIN_BYTES + 1)
+    if len(raw) > MAX_PIN_BYTES:
+        raise ValueError('Node pin exceeds 16384 bytes')
+    pin = json.loads(raw.decode('utf-8'))
     version = pin['version']
     if not isinstance(version, str) or not re.fullmatch(r'24\.[0-9]+\.[0-9]+', version):
         raise ValueError('expected exact Node 24.x version pin')

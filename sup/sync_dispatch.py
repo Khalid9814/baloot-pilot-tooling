@@ -14,11 +14,50 @@ if __name__ == '__main__':
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
 import json
+import math
 import os
 from pathlib import Path
 import shlex
 import subprocess
 import sys
+
+MAX_RUNTIME_LOG_BYTES = 8 * 1024 * 1024
+MAX_RUNTIME_JSON_BYTES = 1 * 1024 * 1024
+
+
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('duplicate JSON key')
+        result[key] = value
+    return result
+
+
+def _invalid_constant(value):
+    raise ValueError('invalid JSON constant: ' + value)
+
+
+def _validate_heartbeat(raw):
+    value = json.loads(raw.decode('utf-8'), object_pairs_hook=_unique_object,
+                       parse_constant=_invalid_constant)
+    if not isinstance(value, dict) or set(value) != {'schema', 'complete', 'generated', 'boot', 'processes'}:
+        raise ValueError('invalid heartbeat fields')
+    if type(value['schema']) is not int or value['schema'] != 1 or value['complete'] is not True:
+        raise ValueError('invalid heartbeat header')
+    generated = value['generated']
+    if type(generated) not in (int, float) or generated <= 0 or (type(generated) is float and not math.isfinite(generated)):
+        raise ValueError('invalid heartbeat generation time')
+    if not isinstance(value['boot'], str) or not value['boot']:
+        raise ValueError('invalid heartbeat boot ID')
+    processes = value['processes']
+    if not isinstance(processes, dict):
+        raise ValueError('invalid heartbeat processes')
+    for pid, created in processes.items():
+        if not pid.isascii() or not pid.isdigit() or pid.startswith('0') or not pid:
+            raise ValueError('invalid heartbeat PID')
+        if type(created) not in (int, float) or created <= 0 or (type(created) is float and not math.isfinite(created)):
+            raise ValueError('invalid heartbeat process time')
 
 
 def dispatch(command):
@@ -29,8 +68,10 @@ def dispatch(command):
     if len(words)==2 and words[0]=='runtime-put' and words[1] in ('sknana-log.txt','sknana-working.json'):
         import tempfile
         directory=Path(os.environ.get('BALOOT_STATE',str(root/'baloot-autopilot3/baloot-state')))
-        raw=sys.stdin.buffer.read()
-        if words[1].endswith('.json'):json.loads(raw)
+        limit=MAX_RUNTIME_JSON_BYTES if words[1].endswith('.json') else MAX_RUNTIME_LOG_BYTES
+        raw=sys.stdin.buffer.read(limit+1)
+        if len(raw)>limit:raise ValueError('runtime input exceeds byte limit')
+        if words[1].endswith('.json'):_validate_heartbeat(raw)
         fd,name=tempfile.mkstemp(dir=directory,prefix='.cmdlink-')
         try:
             with os.fdopen(fd,'wb') as out:out.write(raw);out.flush();os.fsync(out.fileno())
@@ -96,5 +137,5 @@ if __name__=='__main__':
     from landed_entry import fence
     fence(__file__)
     try:sys.exit(dispatch(sys.argv[1]))
-    except (OSError,ValueError,IndexError) as error:
+    except (OSError,ValueError,IndexError,RecursionError) as error:
         print('REFUSE sync: '+str(error),file=sys.stderr);sys.exit(1)

@@ -47,10 +47,33 @@ def assemble_body(body, admission, receipt, fallback):
                body_sha256=hashlib.sha256(assembled).hexdigest())
     # Keep the receipt stable on repeated assembly, including its original input
     # digest. The output digest, not a writer assertion, binds the checked body.
-    if receipt.is_file():
-        old = json.loads(receipt.read_text())
-        if narrative == assembled and all(old.get(k) == v for k, v in row.items()):
+    RECEIPT_MAX_BYTES = 64 * 1024
+
+    def read_receipt_leaf():
+        try:
+            fd = os.open(receipt, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            return None
+        try:
+            before = os.fstat(fd)
+            if before.st_mode & 0o170000 != 0o100000 or before.st_size > RECEIPT_MAX_BYTES:
+                return None
+            raw = os.read(fd, RECEIPT_MAX_BYTES + 1)
+            after = os.fstat(fd)
+            identity = lambda st: (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+            if len(raw) > RECEIPT_MAX_BYTES or identity(before) != identity(after):
+                return None
+            return raw
+        finally:
+            os.close(fd)
+
+    try:
+        raw_receipt = read_receipt_leaf()
+        old = json.loads(raw_receipt.decode('utf-8')) if raw_receipt is not None else None
+        if isinstance(old, dict) and narrative == assembled and all(old.get(k) == v for k, v in row.items()):
             return
+    except (OSError, ValueError, UnicodeError, json.JSONDecodeError, RecursionError):
+        pass
     row['proposed_body_sha256'] = hashlib.sha256(narrative).hexdigest()
     for path, raw in ((body, assembled), (receipt, (json.dumps(row, sort_keys=True)+'\n').encode())):
         fd, temporary = tempfile.mkstemp(prefix='.body-assembly-', dir=path.parent)

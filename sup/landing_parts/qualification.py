@@ -42,7 +42,8 @@ def qualify(_module_context, /, root, evidence, policy, active, *, source_root, 
     _module_context['save'](evidence/'checks.json',checks)
     report_path=evidence/'private/e2e-report.json'
     for name,command,timeout in (
-        ('selftest',['bash',str(root/'baloot-autopilot3/sup/selftest.sh')],3600),
+        # 7200s: khalidWorks reached ~90% of the suite in 3600s at load 11-17 (owner decision 2026-11-20).
+        ('selftest',['bash',str(root/'baloot-autopilot3/sup/selftest.sh')],7200),
         ('e2e',['bash',str(root/'baloot-autopilot3/sup/tests/e2e/run.sh'),str(root/'baloot-autopilot3')],600)):
         if name=='e2e':report_path.unlink(missing_ok=True)
         log=evidence/(name+'.log')

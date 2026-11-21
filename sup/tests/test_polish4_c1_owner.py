@@ -39,6 +39,8 @@ class OwnerCrossRows(unittest.TestCase):
         area=self.root/'pilot';(area/'sup').mkdir(parents=True)
         for name in ('owner-ledger-chain.py','safe-edit.py','owner_record.py','plan_owner.py','plan_records.py','plan_branches.py','owner_channel.py'):
             shutil.copy(SUP/name,area/'sup'/name)
+        shutil.copytree(SUP/'repair_lifecycle',area/'sup'/'repair_lifecycle',
+                        ignore=shutil.ignore_patterns('*.pyc', '__pycache__'))
         script=(SUP/'owner-record.sh').read_text().replace('/home/khalid/work/codex-tasks/claude-ledger.md',self.env['LEDGER']).replace('/home/khalid/work/codex-tasks/owner-answers.chain.tsv',self.env['OWNER_CHAIN'])
         # CLI receives isolated ledger/plan/chain defaults through environment.
         (area/'sup'/'owner-record.sh').write_text(script)

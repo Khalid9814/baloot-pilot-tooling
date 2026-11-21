@@ -9,10 +9,57 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
+import uuid
 
 from install_node import check_system_executable, check_toolchain, read_pin, system_destination
 
-CODEX_VERSION = '0.162.1'
+CODEX_VERSION = '0.169.0'
+
+
+def _fsync_path(path, directory=False):
+    flags = os.O_RDONLY | (getattr(os, 'O_DIRECTORY', 0) if directory else 0)
+    descriptor = os.open(path, flags)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _publish_metadata(root, environment, pin, local):
+    generation_id = uuid.uuid4().hex
+    staged = Path(tempfile.mkdtemp(prefix='.provision-', dir=root))
+    pointer = root/('.current-' + generation_id)
+    switched = False
+    try:
+        env_text = ('unset GIT_DIR GIT_WORK_TREE PILOT_TEST_ROOT PILOT_NODE_INSTALL\n' +
+            'export PILOT_PROVISION_GENERATION=' + shlex.quote(generation_id) + '\n' +
+            ''.join('export ' + key + '=' + shlex.quote(value) + '\n'
+                    for key, value in environment.items()))
+        provision = dict(generation_id=generation_id, codex_version=CODEX_VERSION,
+            node_version=pin['version'],
+            mode='local-existing-package' if local else 'official-npm-install',
+            environment=environment)
+        env_path, json_path = staged/'env.sh', staged/'provision.json'
+        env_path.write_text(env_text)
+        json_path.write_text(json.dumps(provision, indent=2) + '\n')
+        _fsync_path(env_path)
+        _fsync_path(json_path)
+        _fsync_path(staged, directory=True)
+        for name in ('env.sh', 'provision.json'):
+            alias = root/name
+            if not os.path.lexists(alias):
+                alias.symlink_to(Path('current')/name)
+        _fsync_path(root, directory=True)
+        pointer.symlink_to(staged.name)
+        os.replace(pointer, root/'current')
+        switched = True
+        _fsync_path(root, directory=True)
+    except BaseException:
+        if not switched:
+            pointer.unlink(missing_ok=True)
+            shutil.rmtree(staged, ignore_errors=True)
+        raise
 
 
 def check_dependencies():
@@ -95,13 +142,7 @@ def prepare(tree, root, codex, local):
     subprocess.run(['bash', str(pilot/'sup/test-isolated.sh'),
                     'bash', str(pilot/'sup/test-isolated.sh'), '/bin/true'],
                    env={**os.environ, **environment}, check=True)
-    (root/'env.sh').write_text('unset GIT_DIR GIT_WORK_TREE PILOT_TEST_ROOT PILOT_NODE_INSTALL\n' +
-        ''.join('export ' + key + '=' + shlex.quote(value) + '\n'
-                for key, value in environment.items()))
-    (root/'provision.json').write_text(json.dumps(dict(codex_version=CODEX_VERSION,
-        node_version=pin['version'],
-        mode='local-existing-package' if local else 'official-npm-install',
-        environment=environment), indent=2) + '\n')
+    _publish_metadata(root, environment, pin, local)
     print('Provisioned; source ' + str(root/'env.sh'))
 
 

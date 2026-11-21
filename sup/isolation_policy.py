@@ -162,6 +162,8 @@ def configuration(cwd, profile='task'):
     aggregate = 0
     for path in members:
         value = bounded_leaf(path, 1024 * 1024, 'policy source member')
+        if value is None:
+            raise ValueError('policy source member is not regular')
         aggregate += len(value)
         if aggregate > 4 * 1024 * 1024:
             raise ValueError('policy source aggregate too large')

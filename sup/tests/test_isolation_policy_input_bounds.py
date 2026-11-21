@@ -120,6 +120,44 @@ class IsolationPolicyInputBounds(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'policy source member count exceeded'):
             self._configuration(repo, home, source)
 
+    def test_source_inventory_rejects_member_disappearing_after_glob(self):
+        repo, home, source = self._configuration_fixture()
+        vanished = source / 'isola-vanished.py'
+        original_glob = Path.glob
+
+        def glob_with_vanished(path, pattern):
+            result = list(original_glob(path, pattern))
+            if path == source and pattern == 'isola*.py':
+                result.append(vanished)
+            return result
+
+        with mock.patch.object(Path, 'glob', autospec=True, side_effect=glob_with_vanished), \
+             self.assertRaisesRegex(ValueError, 'policy source member is not regular'):
+            self._configuration(repo, home, source)
+
+    def test_configuration_rejects_oversized_and_fifo_git_markers_before_snapshot(self):
+        from git_worktree_guard import REF_BYTES
+
+        for kind in ('oversized', 'fifo'):
+            with self.subTest(kind=kind):
+                repo, home, source = self._configuration_fixture()
+                marker = repo / '.git'
+                shutil.rmtree(marker)
+                if kind == 'oversized':
+                    marker.write_bytes(b'x' * (REF_BYTES + 1))
+                    expected = 'git marker too large'
+                else:
+                    os.mkfifo(marker)
+                    # O_NONBLOCK makes opening a FIFO read-only safe even without a writer.
+                    fd = os.open(marker, os.O_RDWR | os.O_NONBLOCK)
+                    self.addCleanup(os.close, fd)
+                    expected = 'git marker is not regular'
+                with mock.patch.object(policy, 'git_config_snapshot',
+                                       side_effect=AssertionError('snapshot ran first')) as snapshot:
+                    with self.assertRaisesRegex(ValueError, expected):
+                        self._configuration(repo, home, source)
+                    snapshot.assert_not_called()
+
     def test_git_marker_symlink_fifo_and_exact_limit_bounds(self):
         repo = self.root / 'repo'
         repo.mkdir()
@@ -200,6 +238,45 @@ class IsolationPolicyInputBounds(unittest.TestCase):
             ('dir', '/etc'), ('dir', '/home/u'), ('dir', '/run/private'),
             ('bind', '/task'), ('ro-bind', '/run/egress.sock'),
             ('ro-bind', '/run/iso-agent-start'), ('bind', '/run/result')})
+
+    def test_surface_git_pointer_operation_and_mount_key_golden(self):
+        operations = []
+        class Recorder:
+            def __init__(self, value): self.value = str(value)
+            def __truediv__(self, value): return Recorder(self.value + '/' + str(value))
+            @property
+            def parent(self): return Recorder(str(Path(self.value).parent))
+            @property
+            def parents(self): return [Recorder('/'), Recorder('/task')]
+            def __str__(self): return self.value
+            def is_file(self):
+                operations.append('is_file')
+                return self.value == '/task/.git'
+            def is_symlink(self): operations.append('is_symlink'); return False
+            def read_text(self): operations.append('read_text'); return 'gitdir: ../gitdir\n'
+            def resolve(self, strict=False): operations.append('resolve'); return Recorder('/gitdir')
+            def is_dir(self):
+                operations.append('is_dir')
+                return self.value == '/gitdir'
+            def exists(self): operations.append('exists'); return False
+        config = dict(ro=[], login=[], runtime_mounts=[], extra_mounts=[], cwd='/task',
+                      home='/home/u', codex_home='/run/private', profile='task',
+                      dependency_trees=[], private_dependencies=[], database_capability={})
+        result = policy.surface(config, path_factory=Recorder)
+        self.assertEqual(operations, [
+            'is_file', 'is_symlink', 'read_text', 'resolve', 'is_dir', 'is_symlink',
+            'exists', 'exists', 'exists', 'exists', 'exists', 'exists', 'exists', 'exists'])
+        self.assertEqual(set(result), {'mounts', 'skeleton_dirs'})
+        self.assertEqual({key for mount in result['mounts'] for key in mount},
+                         {'kind', 'source', 'target'})
+        self.assertEqual({(mount['kind'], mount['source'], mount['target'])
+                          for mount in result['mounts'] if 'source' in mount}, {
+            ('bind', '/task', '/task'),
+            ('ro-bind', '/task/.git', '/task/.git'),
+            ('bind', '/gitdir', '/gitdir'),
+            ('ro-bind', '{socket}', '/run/egress.sock'),
+            ('ro-bind', '{marker}', '/run/iso-agent-start'),
+            ('bind', '{answer}', '/run/result')})
 
 
 if __name__ == '__main__':

@@ -114,7 +114,7 @@ class Runtime(unittest.TestCase):
     def test_G109_only_owned_disposable_db_socket_and_explicit_env_are_granted(self):
         from isolation_flows import database_capability
         with tempfile.TemporaryDirectory() as d:
-            w=Path(d);repo=w/'repo';repo.mkdir();pg=w/'pg';pg.mkdir();(pg/'.s.PGSQL.5544').touch()
+            w=Path(d);repo=w/'repo';repo.mkdir();pg=w/'pgsocket';pg.mkdir();(pg/'.s.PGSQL.5544').touch()
             record=dict(version=1,workspace=str(w),directory=str(pg),database='baloot_tmp_prep1',port=5544,owner_uid=os.getuid())
             (w/'disposable-db.json').write_text(json.dumps(record))
             import stat
@@ -123,7 +123,8 @@ class Runtime(unittest.TestCase):
                 value=original(path,*a,**kw)
                 if path.name=='.s.PGSQL.5544':return type('Stat',(),dict(st_mode=stat.S_IFSOCK,st_uid=os.getuid()))()
                 return value
-            with patch.object(Path,'stat',observed):cap=database_capability(w,repo)
+            with patch.dict(os.environ, {'DATABASE_URL':'postgresql://baloot_ci:baloot_ci@127.0.0.1:5544/baloot_tmp_prep1?schema=public','BALOOT_LOCAL_PG_PORT':'5544'}):
+                with patch.object(Path,'stat',observed):cap=database_capability(w,repo)
             self.assertEqual(cap['environment']['BALOOT_REAL_DB_TESTS'],'1');self.assertIn('host=',cap['environment']['DATABASE_URL'])
             self.assertEqual(cap['environment']['BALOOT_DISPOSABLE_DATABASE'],'1')
             from isolation_audit import access_events

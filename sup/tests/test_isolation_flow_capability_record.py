@@ -5,6 +5,7 @@ import sys
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 SUP = Path(__file__).resolve().parents[1]
@@ -23,6 +24,12 @@ class CapabilityRecord(unittest.TestCase):
         self.directory.mkdir()
         self.port = 5544
         self.database = 'baloot_tmp_prep1'
+        environment = patch.dict(os.environ, {
+            'DATABASE_URL': 'postgresql://baloot_ci:baloot_ci@127.0.0.1:5544/baloot_tmp_prep1?schema=public',
+            'BALOOT_LOCAL_PG_PORT': '5544',
+        })
+        environment.start()
+        self.addCleanup(environment.stop)
         self.socket_path = self.directory / f'.s.PGSQL.{self.port}'
         self.listener = socket.socket(socket.AF_UNIX)
         self.listener.bind(str(self.socket_path))

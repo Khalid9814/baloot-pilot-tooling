@@ -43,16 +43,16 @@ def main(argv):
         return 2
     sha12, out, logs = argv[0][:12], argv[1], argv[2:]
     found = []
+    unavailable = False
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from failure_census import REJECTED_EVIDENCE,census,terminal_rows
     for p in logs:
-        try:
-            with open(p, encoding="utf-8", errors="replace") as f:
-                text=f.read()
-                from failure_census import census,terminal_rows
-                rows=terminal_rows(p)
-                complete=census(rows) if rows else None
-                if complete:found+=complete
-        except OSError:
-            continue
+        rows=terminal_rows(p)
+        if rows is REJECTED_EVIDENCE:
+            print(f"invalid or unavailable failure census: {p}", file=sys.stderr)
+            unavailable = True
+        complete=census(rows) if rows else None
+        if complete:found+=complete
     found = sorted(set(found))
     body = ("# AUTO registry (DAILY-POLISH F2): exact test names failing on clean origin/main, written by sup/main-known-auto.py after each\n"
             f"# main baseline. Replaced every run; edit main-known-failures.txt (manual) instead. main {sha12}\n"
@@ -63,7 +63,7 @@ def main(argv):
     os.chmod(tmp, 0o644)
     os.replace(tmp, out)
     print(f"{len(found)} failing test name(s) on main {sha12} -> {out}")
-    return 0
+    return 1 if unavailable else 0
 
 
 if __name__ == "__main__":

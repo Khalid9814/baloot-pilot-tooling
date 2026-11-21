@@ -9,13 +9,13 @@ if __name__ == '__main__':
         _ap3_fence(__file__)
 import json,re
 from pathlib import Path
-from review_contract import eligible,digest,deployment_path
+from review_contract import eligible,digest,deployment_path,read_deployment_json
 from agreement_producer import atomic_json
 from plan_records import utc
 
 def collect(state,pr,head,attempt,inputs,session,comments,cursor=0):
     from merge_slot import review_reference
-    dep=json.loads(deployment_path(state,attempt).read_text());valid=[]
+    dep=read_deployment_json(deployment_path(state,attempt),state=state,attempt=attempt);valid=[]
     if any(dep.get(k)!=v for k,v in dict(pr=pr,head=head,attempt=attempt,input_sha256=inputs,session=session).items()):raise ValueError('terminal deployment differs')
     for c in comments:
         if not isinstance(c,dict) or type(c.get('id')) is not int or c['id']<=cursor or not eligible(c):continue

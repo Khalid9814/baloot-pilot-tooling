@@ -13,11 +13,14 @@ from plan_records import sha
 
 def sha256_file(p):return sha(Path(p).read_bytes())
 
-def verify_receipt(path, files, cases):
+def verify_receipt(path, files, cases, raw=None):
     """Problems that keep the receipt from authorizing enforcement_status VERIFIED ([] = valid)."""
     try:
-        text = Path(path).read_text(encoding='utf-8')
-    except (OSError, UnicodeDecodeError) as exc:
+        if raw is None:
+            from plan_receipt import snapshot
+            raw=snapshot(path)
+        text = raw.decode('utf-8')
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
         return [f'receipt unreadable: {exc}']
     lines = text.splitlines()
     probs = []

@@ -15,6 +15,7 @@ if __name__ == '__main__':
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
 import argparse
+import errno
 import fcntl
 import json
 import os
@@ -23,6 +24,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import stat
 
 from agreement_producer import (Producer, atomic_json, observe_wait, write_doc,
                                 ISSUE_URL, COMMENT_URL, approved_evidence)
@@ -35,6 +37,76 @@ from agreement_eligibility import eligible
 
 ROOT = Path(__file__).resolve().parent.parent
 TASKS = Path('/home/khalid/work/codex-tasks')
+MAX_PRODUCER_CONFIG_BYTES = 65536
+
+
+def _producer_config(path):
+    """Capture and validate the complete optional producer configuration."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    try:
+        fd = os.open(os.fspath(path), flags)
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        if error.errno == errno.ELOOP:
+            raise ValueError('symlinked producer config') from error
+        raise ValueError('producer config could not be read safely') from error
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError('producer config is not a regular file')
+        raw = os.read(fd, MAX_PRODUCER_CONFIG_BYTES + 1)
+    except ValueError:
+        raise
+    except OSError as error:
+        raise ValueError('producer config could not be read safely') from error
+    finally:
+        os.close(fd)
+    if len(raw) > MAX_PRODUCER_CONFIG_BYTES:
+        raise ValueError('producer config exceeds 65536 bytes')
+    try:
+        config = json.loads(raw.decode('utf-8'))
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as error:
+        raise ValueError('invalid producer config JSON') from error
+    if not isinstance(config, dict):
+        raise ValueError('producer config must be one object')
+    return config
+
+
+def _apply_producer_config(args, path):
+    config = _producer_config(path)
+    if config is None:
+        return
+    normalized = []
+    seen = set()
+    for raw_key, value in config.items():
+        key = raw_key.replace('-', '_') if isinstance(raw_key, str) else raw_key
+        if not isinstance(key, str) or key in seen:
+            raise ValueError('invalid producer config key: '+str(key))
+        seen.add(key)
+        if key not in vars(args) or key in ('slice_id', 'count', 'retry', 'config'):
+            raise ValueError('unsupported config key: '+key)
+        flag = '--'+key.replace('_', '-')
+        overridden = any(v == flag or v.startswith(flag+'=') for v in sys.argv[1:])
+        normalized.append((key, value, overridden))
+    converted = {}
+    for key, value, overridden in normalized:
+        if overridden:
+            continue
+        current = getattr(args, key)
+        if isinstance(current, Path):
+            if not isinstance(value, str):
+                raise ValueError('invalid producer config value: '+key)
+            value = Path(value)
+        elif key.endswith('_command_json'):
+            if isinstance(value, list):
+                value = json.dumps(value)
+            elif not isinstance(value, str):
+                raise ValueError('invalid producer config value: '+key)
+        elif not isinstance(value, str):
+            raise ValueError('invalid producer config value: '+key)
+        converted[key] = value
+    for key, value in converted.items():
+        setattr(args, key, value)
 
 
 def argv(value, default):
@@ -138,17 +210,7 @@ def main():
         p.add_argument('--'+key+'-command-json')
     a = p.parse_args()
     try:
-        if a.config.exists():
-            config = json.loads(a.config.read_text())
-            if not isinstance(config,dict):raise ValueError('producer config must be one object')
-            for key, value in config.items():
-                key = key.replace('-', '_')
-                if key not in vars(a) or key in ('slice_id', 'count', 'retry', 'config'):
-                    raise ValueError('unsupported config key: '+key)
-                flag = '--'+key.replace('_', '-')
-                if not any(v == flag or v.startswith(flag+'=') for v in sys.argv[1:]):
-                    if key.endswith('_command_json') and isinstance(value, list): value = json.dumps(value)
-                    setattr(a, key, Path(value) if isinstance(getattr(a, key), Path) else value)
+        _apply_producer_config(a, a.config)
         if a.count is not None and not 1 <= a.count <= 3:
             raise ValueError('--next must be 1..3 (concurrency is always 1)')
     except (OSError,ValueError,KeyError,TypeError) as error:

@@ -42,26 +42,36 @@ def absent(pid):
 def retire_dead(state,pr):
     """Caller holds .claimlock.mutex. Unknown records retain custody."""
     from pr_lifecycle import publication_retired
+    from repair_lifecycle.records import read
     state=Path(state);claim=state/f'claimlock-{pr}';working=state/f'working-{pr}'
     if not publication_retired(state,pr):return False
     try:
         if claim.exists():
-            host,pid=(claim/'holder').read_text().split()
-            try:saved=json.loads((claim/'identity.json').read_text())
-            except (OSError,ValueError):
-                if host!='khalidWorks' or not absent(int(pid)):return False
+            holder=read(claim/'holder',512)
+            identity=read(claim/'identity.json',4096,missing=None)
+            working_raw=read(working,MAX_RUNTIME_JSON_BYTES,missing=None)
+            if holder is None:return False
+            host,pid=holder.decode('utf-8').split();pid=int(pid)
+            if identity is None:
+                if host!='khalidWorks' or not absent(pid):return False
                 saved={}
+            else:
+                saved=json.loads(identity.decode('utf-8'))
+                if (not isinstance(saved,dict) or type(saved.get('pid')) is not int or saved['pid']<=0 or
+                        not isinstance(saved.get('boot'),str) or not saved['boot'] or
+                        type(saved.get('created')) not in (int,float) or not math.isfinite(saved['created'])):return False
             if host=='khalidWorks':
-                if not absent(int(pid)) and (saved['pid']!=int(pid) or not dead(state,host,saved)):return False
-            elif saved['pid']!=int(pid) or not dead(state,host,saved):return False
+                if not absent(pid) and (saved['pid']!=pid or not dead(state,host,saved)):return False
+            elif saved['pid']!=pid or not dead(state,host,saved):return False
             # A replacement working owner cannot be retired by an earlier claim.
-            if working.exists() and working.read_text().strip() not in (pid,json.dumps(saved)):return False
+            if working_raw is not None and working_raw.decode('utf-8').strip() not in (str(pid),json.dumps(saved)):return False
             shutil.rmtree(claim);working.unlink(missing_ok=True);return True
-        if working.exists():
-            value=json.loads(working.read_text())
+        working_raw=read(working,MAX_RUNTIME_JSON_BYTES,missing=None)
+        if working_raw is not None:
+            value=json.loads(working_raw.decode('utf-8'))
             if type(value) is int:
                 if not absent(value):return False
             elif not isinstance(value,dict) or not dead(state,value.get('host'),value):return False
             working.unlink();return True
         return True
-    except (OSError,ValueError,KeyError,TypeError):return False
+    except (OSError,ValueError,KeyError,TypeError,UnicodeError,RecursionError):return False

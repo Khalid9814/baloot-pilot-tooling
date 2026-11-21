@@ -12,7 +12,7 @@ import tarfile
 import tempfile
 import urllib.request
 
-VERSION = '0.162.1'
+VERSION = '0.169.0'
 REGISTRY = 'https://registry.npmjs.org/'
 MAX_PACKAGE_JSON_BYTES = 65_536
 

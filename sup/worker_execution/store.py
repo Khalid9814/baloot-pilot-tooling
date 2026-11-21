@@ -9,6 +9,13 @@ import tempfile
 
 from .model import SCHEMA, digest, encoded, raw_layout, source_identity
 
+MAX_FILE_BYTES = 32 * 1024 * 1024
+MAX_TOTAL_BYTES = 128 * 1024 * 1024
+
+
+class CaptureBudget:
+    def __init__(self, remaining):self.remaining = remaining
+
 
 def physical(path):
     path = Path(os.path.abspath(path))
@@ -17,7 +24,7 @@ def physical(path):
     return path
 
 
-def regular(path):
+def regular(path, budget=None):
     """Refuse nonregular inputs before reading, including FIFO metadata."""
     before = path.lstat()
     if not stat.S_ISREG(before.st_mode):raise ValueError('nonregular raw member')
@@ -28,13 +35,23 @@ def regular(path):
             return (row.st_dev, row.st_ino, row.st_mode, row.st_size, row.st_mtime_ns, row.st_ctime_ns)
         if not stat.S_ISREG(opened.st_mode) or observation(before) != observation(opened):
             raise ValueError('raw member changed before read')
-        raw = stream.read();after = os.fstat(stream.fileno())
+        file_cap = MAX_FILE_BYTES
+        total_cap = budget.remaining if budget is not None else file_cap
+        cap = min(file_cap, total_cap)
+        if opened.st_size > cap:
+            reason = 'exceeds per-file cap' if file_cap <= total_cap else 'exceeds aggregate cap'
+            raise ValueError(reason)
+        raw = stream.read(cap + 1);after = os.fstat(stream.fileno())
+        if len(raw) > cap:
+            reason = 'exceeds per-file cap' if file_cap <= total_cap else 'exceeds aggregate cap'
+            raise ValueError(reason)
     if observation(opened) != observation(after):raise ValueError('raw member changed during read')
+    if budget is not None:budget.remaining -= len(raw)
     return raw, stat.S_IMODE(after.st_mode)
 
 
 def scan(path):
-    rows = {};contents = {}
+    rows = {};contents = {};budget = CaptureBudget(MAX_TOTAL_BYTES)
     def failed(error):raise error
     for parent, dirs, files in os.walk(path, followlinks=False, onerror=failed):
         for name in dirs+files:
@@ -46,7 +63,7 @@ def scan(path):
                 target = os.readlink(member);contents[key] = os.fsencode(target)
                 rows[key] = dict(type='symlink', mode=stat.S_IMODE(mode), target=target, sha256=digest(contents[key]))
             elif stat.S_ISREG(mode):
-                raw, permissions = regular(member);contents[key] = raw
+                raw, permissions = regular(member, budget);contents[key] = raw
                 rows[key] = dict(type='file', mode=permissions, sha256=digest(raw))
             else:raise ValueError('nonregular raw artifact: '+key)
     return rows, contents

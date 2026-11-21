@@ -1,6 +1,5 @@
 """Plan chooser retention; explicit call-time context preserves public dependency seams."""
 
-
 def cap_shadow(_module_context, /, directory, limit):
     """Bound retained raw data after tracing ends; shadow never interrupts work."""
     traces = list(directory.glob('trace.*'))
@@ -17,6 +16,27 @@ def rotate_shadow(_module_context, /, directory, count, limit):
     """Rotate sealed shadow runs only; active runs and enforce proofs are retained."""
     if not directory.exists():
         return
+    os_module = _module_context['os']
+    cap = 1024 * 1024
+
+    def read_metadata(path):
+        fd = None
+        try:
+            fd = os_module.open(path, os_module.O_RDONLY | os_module.O_NOFOLLOW | os_module.O_NONBLOCK)
+            info = os_module.fstat(fd)
+            if not _module_context['stat'].S_ISREG(info.st_mode) or info.st_size > cap:
+                return None
+            raw = os_module.read(fd, cap + 1)
+            if len(raw) > cap:
+                return None
+            value = _module_context['json'].loads(raw.decode('utf-8'))
+            return value if isinstance(value, dict) else None
+        except (OSError, ValueError, TypeError, UnicodeError, RecursionError):
+            return None
+        finally:
+            if fd is not None:
+                os_module.close(fd)
+
     fd = _module_context['os'].open(directory, _module_context['os'].O_RDONLY | _module_context['os'].O_DIRECTORY)
     try:
         _module_context['fcntl'].flock(fd, _module_context['fcntl'].LOCK_EX)
@@ -24,20 +44,24 @@ def rotate_shadow(_module_context, /, directory, count, limit):
         for path in directory.iterdir():
             if not path.is_dir() or path.is_symlink():
                 continue
-            try:
-                receipt = _module_context['json'].loads((path / 'receipt.json').read_text())
-            except (OSError, ValueError):
+            receipt = read_metadata(path / 'receipt.json')
+            if receipt is None:
                 try:import psutil
                 except ImportError:continue
+                owner = read_metadata(path / 'owner.json')
+                processes = owner.get('processes') if owner else None
+                if (not owner or owner.get('mode') != 'shadow' or not isinstance(processes, list) or
+                        not processes or any(not isinstance(row, dict) or type(row.get('pid')) is not int or
+                        not isinstance(row.get('created'), (int, float)) or type(row.get('created')) is bool
+                        for row in processes)):
+                    continue
                 try:
-                    owner=_module_context['json'].loads((path/'owner.json').read_text())
-                    if owner.get('mode')!='shadow' or not owner.get('processes'):continue
                     active=False
-                    for row in owner['processes']:
+                    for row in processes:
                         try:active |= psutil.Process(row['pid']).create_time()==row['created']
                         except psutil.NoSuchProcess:pass
                     if not active:_module_context['shutil'].rmtree(path)
-                except (OSError,ValueError,KeyError,TypeError,psutil.Error):pass
+                except (OSError, ValueError, KeyError, TypeError, psutil.Error):pass
                 continue
             if receipt.get('mode') == 'shadow':
                 size = sum(p.stat().st_size for p in path.iterdir() if p.is_file())

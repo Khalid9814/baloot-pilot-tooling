@@ -135,7 +135,7 @@ class PilotMetadataBounds(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'metadata exceeds'):
             isolation_policy.git_config_snapshot(self.repo)
         metadata.write_text('gitdir: ' + 'x' * (guard.REF_BYTES + 1))
-        with self.assertRaisesRegex(ValueError, 'metadata exceeds'):
+        with self.assertRaisesRegex(ValueError, 'git marker too large'):
             isolation_policy.git_config_snapshot(self.repo)
 
     def test_registry_real_snapshot_match_mismatch_and_large_or_fifo_refuse(self):

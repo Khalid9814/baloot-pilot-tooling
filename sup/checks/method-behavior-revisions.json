@@ -206,8 +206,8 @@
     "module": "sup/owner_telegram_parts/recovery.py",
     "name": "reconcile_release",
     "original_sha256": "f1ebb38a52b595ab03163188a5fafeef53ce8fc6d990a043762ee2a3730050cd",
-    "adapted_sha256": "0f8f2794a3a1dee53d0a9d512ff8ae146ba3d8b4aa90caada5d26dfe0aa3d43f",
-    "reason": "Issues #12 A3-14/A3-15, #228 B15-12, and Codex P2: reconcile retries a matching unrelated terminal release until its valid disposition is durable before settling the outbox."
+    "adapted_sha256": "c411d2eef752a926da4122a0f17b3d45f141028dd8816bba1520f663fd9f9e88",
+    "reason": "Issues #12 A3-14/A3-15, #228 B15-12, and Codex P2: the first unrelated terminal save carries disposition custody; retries remain idempotent and do not settle before the valid disposition is durable."
   },
   {
     "entry": "sup/owner_telegram.py",

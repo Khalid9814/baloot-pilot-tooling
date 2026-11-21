@@ -229,6 +229,31 @@ class StateCheckDispositionTests(unittest.TestCase):
         self.assertEqual(json.loads((fixture.state / '.disposition-1726.json').read_text())['completion'], 'completed')
 
 
+    def test_unrelated_terminal_crash_saves_custody_before_restart_repair(self):
+        from sup.tests.test_owner_telegram import Telegram
+        import pr_lifecycle
+        fixture = Telegram(); fixture.setUp(); self.addCleanup(fixture.doCleanups)
+        request = fixture.externally_released_continue()
+        (fixture.state/'ESCALATE-1726').write_text('new unrelated incident\n')
+        data = fixture.bridge.load(); q = fixture.stored_question(request)
+        save = pr_lifecycle.save_release
+        def crash_after_terminal_save(state, pr, journal):
+            save(state, pr, journal)
+            if journal['phase'] == 'unrelated': raise OSError('crash after terminal save')
+        with patch.object(pr_lifecycle, 'save_release', side_effect=crash_after_terminal_save):
+            with self.assertRaisesRegex(OSError, 'crash after terminal save'):
+                fixture.bridge.reconcile_release(data, q, 1726)
+        journal = json.loads((fixture.state/'.owner-release-1726.json').read_text())
+        self.assertEqual(journal['phase'], 'unrelated')
+        self.assertEqual(journal.get('disposition_custody'), 1)
+        self.assertFalse((fixture.state/'.disposition-1726.json').exists())
+        with self.assertRaises(FileNotFoundError): check_i3(fixture.state, 1726)
+
+        fixture.bridge = fixture.make(); fixture.transport.updates = []
+        fixture.bridge.poll_once()
+        self.assertEqual(check_i3(fixture.state, 1726), 'valid')
+        self.assertEqual(fixture.stored_question(request)['application'], 'release-unrelated')
+
     def test_unrelated_reconcile_retries_missing_disposition_before_settling(self):
         from sup.tests.test_owner_telegram import Telegram
         import sup.disposition.store as disposition_store
@@ -237,11 +262,13 @@ class StateCheckDispositionTests(unittest.TestCase):
         request = fixture.externally_released_continue()
         (fixture.state/'ESCALATE-1726').write_text('new unrelated incident\n')
         fixture.bridge = fixture.make(); fixture.transport.updates = []
-        with patch.object(disposition_store, 'write_disposition', side_effect=OSError('first write failed')), \
-                patch.object(production_store, 'write_disposition', side_effect=OSError('first write failed')):
-            fixture.bridge.poll_once()
-        self.assertFalse((fixture.state/'.disposition-1726.json').exists())
-        self.assertNotEqual(fixture.stored_question(request)['application'], 'release-unrelated')
+        with patch.object(disposition_store, 'write_disposition', side_effect=OSError('writer unavailable')), \
+                patch.object(production_store, 'write_disposition', side_effect=OSError('writer unavailable')):
+            for _ in range(2):
+                fixture.bridge = fixture.make(); fixture.transport.updates = []
+                fixture.bridge.poll_once()
+                self.assertFalse((fixture.state/'.disposition-1726.json').exists())
+                self.assertNotEqual(fixture.stored_question(request)['application'], 'release-unrelated')
 
         fixture.bridge = fixture.make()
         fixture.bridge.poll_once()

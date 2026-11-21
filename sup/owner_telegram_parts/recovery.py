@@ -136,7 +136,8 @@ class RecoveryMethods:
         if unrelated and journal and journal['phase'] not in ('completed', 'unrelated'):
             # Preserve the old operation as a terminal disposition; it must not
             # hold custody over a later, separately authorized owner operation.
-            journal['phase'] = 'unrelated'; save_release(self.state, pr, journal)
+            journal['phase'] = 'unrelated'; journal['disposition_custody'] = 1
+            save_release(self.state, pr, journal)
             finish_release_locked(self.state, pr, journal)
         if (unrelated and journal and journal['phase'] == 'unrelated' and
                 type(journal.get('disposition_custody')) is int and journal['disposition_custody'] == 1):

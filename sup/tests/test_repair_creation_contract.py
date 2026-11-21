@@ -317,34 +317,68 @@ time.sleep(30)
         import signal
         import subprocess
         import sys
+        import threading
         import time
         import psutil
         actual_popen=subprocess.Popen
         actual_selector=creation.transport.selectors.DefaultSelector
         program="""import json,os,sys,time
 from pathlib import Path
+identity,opened,release,complete=sys.argv[1:]
 child=os.fork()
-if child==0:Path(sys.argv[1]).write_text(json.dumps(dict(pid=os.getpid(),group=os.getpgrp())))
+if child==0:
+    with open(identity,'w') as stream:
+        Path(opened).touch()
+        deadline=time.monotonic()+3
+        while not Path(release).exists() and time.monotonic()<deadline:time.sleep(0.01)
+        stream.write(json.dumps(dict(pid=os.getpid(),group=os.getpgrp())))
+    Path(complete).touch()
 time.sleep(30)
 """
         for stage in ('construct','register'):
             with self.subTest(stage=stage):
-                identity=self.root/(stage+'-setup-child.json');processes=[];selector=actual_selector()
+                identity=self.root/(stage+'-setup-child.json');opened=self.root/(stage+'-opened')
+                release=self.root/(stage+'-release');complete=self.root/(stage+'-complete')
+                waiting=self.root/(stage+'-waiting');processes=[];selector=actual_selector()
+                callback_fired=threading.Event();command_result=[]
                 def launch(*args,**kwargs):
                     process=actual_popen(*args,**kwargs);processes.append(process);return process
                 def reject(*args,**kwargs):
                     deadline=time.monotonic()+1
-                    while not identity.exists() and time.monotonic()<deadline:time.sleep(0.01)
-                    self.assertTrue(identity.exists(),'actual owned descendant must exist before setup fault')
+                    while not opened.exists() and time.monotonic()<deadline:time.sleep(0.01)
+                    self.assertTrue(opened.exists(),'actual owned descendant must open identity before setup fault')
+                    self.assertFalse(complete.exists(),'identity completion must follow close')
+                    while not complete.exists() and time.monotonic()<deadline:
+                        waiting.touch()
+                        time.sleep(0.01)
+                    self.assertTrue(complete.exists(),'selector setup must wait for completed identity')
+                    callback_fired.set()
                     raise OSError('fixture selector setup failure')
+                def run_command():
+                    try:creation.transport.command([sys.executable,'-c',program,str(identity),
+                        str(opened),str(release),str(complete)],seconds=0.5)
+                    except BaseException as error:command_result.append(error)
                 try:
                     factory=patch.object(creation.transport.selectors,'DefaultSelector',
                         side_effect=reject if stage=='construct' else None,
                         return_value=selector)
                     with patch.object(creation.transport.subprocess,'Popen',side_effect=launch),factory, \
                             patch.object(selector,'register',side_effect=reject):
-                        with self.assertRaisesRegex(OSError,'fixture selector setup failure'):
-                            creation.transport.command([sys.executable,'-c',program,str(identity)],seconds=0.5)
+                        command_thread=threading.Thread(target=run_command)
+                        command_thread.start()
+                        deadline=time.monotonic()+1
+                        while (not opened.exists() or not waiting.exists()) and time.monotonic()<deadline:
+                            time.sleep(0.01)
+                        self.assertTrue(opened.exists(),'child did not open identity before setup callback')
+                        self.assertTrue(waiting.exists(),'callback did not wait for identity completion')
+                        self.assertTrue(identity.exists(),'identity path must exist while writer is paused')
+                        self.assertFalse(callback_fired.is_set(),'setup callback fired before writer completed')
+                        release.touch()
+                        command_thread.join(timeout=5)
+                        self.assertFalse(command_thread.is_alive(),'selector setup command did not finish')
+                    self.assertEqual(len(command_result),1)
+                    self.assertIsInstance(command_result[0],OSError)
+                    self.assertRegex(str(command_result[0]),'fixture selector setup failure')
                     self.assertEqual(len(processes),1)
                     self.assertIsNotNone(processes[0].poll(),'failed setup did not reap the command leader')
                     if stage=='register':self.assertIsNone(selector.get_map())

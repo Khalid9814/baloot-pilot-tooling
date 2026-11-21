@@ -77,6 +77,20 @@ class TaskCloseGoTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'Task GO actor identity differs'):
             go.accept(challenge,task_row=self.row,actual_profile_digest='b'*64,actor={'pid':1},claim=self.claim)
 
+    def test_MUTATION_GO_ACCEPT_TASK_BINDING(self):
+        _,challenge=self.begin()
+        for key,value in (('task_code','A6-22'),('packet','changed'),('pr',18),
+                          ('host','other'),('identity',dict(self.row['identity'],pid=124))):
+            with self.subTest(field=key),self.assertRaisesRegex(ValueError,'Task GO challenge differs from current Task'):
+                go.accept(challenge,task_row=dict(self.row,**{key:value}),claim=self.claim,
+                          actual_profile_digest='b'*64,actor=self.row['identity'])
+
+    def test_MUTATION_GO_ACCEPT_ACTOR_HOLDER(self):
+        _,challenge=self.begin()
+        with self.assertRaisesRegex(ValueError,'Task GO actor differs from Task holder'):
+            go.accept(challenge,task_row=self.row,claim=self.claim,actual_profile_digest='b'*64,
+                      actor=dict(self.row['identity'],pid=124))
+
     def test_projection_validation_and_lazy_expiry(self):
         with self.assertRaisesRegex(ValueError,'Task GO projection differs'):
             go.begin(self.state,task_code=self.code,generation=self.generation,kind='projection',mode='bad',paths=['a'],
@@ -163,6 +177,15 @@ class TaskCloseGoTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'Task GO reservation is corrupt'):
             self.begin(publication_id='8'*32)
 
+    def test_MUTATION_GO_RESERVATION_SCHEMA(self):
+        reservation,_=self.begin(publication_id='9'*32)
+        path=self.state/'task-publications'/self.generation/(reservation['publication_id']+'.json')
+        for change in (dict(reservation,phase='startin'),
+                       {key:value for key,value in reservation.items() if key!='holder'}):
+            records.save(path,change)
+            with self.assertRaisesRegex(ValueError,'Task GO reservation is corrupt'):
+                self.begin(request_token='e'*64,publication_id='a'*32)
+
     def test_MUTATION_GO_JSON_INPUT_BOUNDS_and_recursion(self):
         with self.assertRaisesRegex(ValueError,'Task GO message shape differs'):
             go.accept('{',task_row=self.row,claim=self.claim)
@@ -173,11 +196,14 @@ class TaskCloseGoTests(unittest.TestCase):
                 go.accept([],task_row=self.row,claim=self.claim)
 
 
-    def test_peer_and_issuer_use_injected_fixtures(self):
+    def test_MUTATION_GO_SSH_TUPLE_FIELDS(self):
         self.assertEqual(go._peer({'SSH_CONNECTION':'2001:db8::1 1234 192.0.2.2 22'}),
                          ['2001:db8::1','1234','192.0.2.2','22'])
         with self.assertRaisesRegex(ValueError,'Task GO authenticated peer unavailable'):
             go._peer({'SSH_CONNECTION':'192.0.2.1 1234 192.0.2.2 22','SSH_CLIENT':'192.0.2.9 1234 22'})
+        self.assertEqual(go._peer({'SSH_CONNECTION':'192.0.2.1 1234 198.51.100.20 22',
+                                   'SSH_CLIENT':'192.0.2.1 1234 22'}),
+                         ['192.0.2.1','1234','198.51.100.20','22'])
         with tempfile.TemporaryDirectory() as directory:
             key=Path(directory)/'id_ed25519.pub'
             import base64

@@ -13,7 +13,7 @@ def encode(value):
 def peer(environ=None):
     fields=(os.environ if environ is None else environ).get('SSH_CONNECTION','').split()
     if len(fields)!=4 or ('SSH_CLIENT' in (os.environ if environ is None else environ) and
-       (os.environ if environ is None else environ)['SSH_CLIENT'].split()!=fields[:3]):
+       (os.environ if environ is None else environ)['SSH_CLIENT'].split()!=[fields[0],fields[1],fields[3]]):
         raise ValueError('Task GO authenticated peer unavailable')
     try:
         ports=[str(int(fields[i])) for i in (1,3)]
@@ -110,8 +110,7 @@ def expire(state,now):
     for file in base.glob('*/*.json'):
         try: row=records.load(file)
         except (ValueError,UnicodeError,RecursionError): _fail('Task GO reservation is corrupt')
-        if not isinstance(row,dict): _fail('Task GO reservation is corrupt')
-        phase=row.get('phase')
+        reservation(row);phase=row['phase']
         if phase not in ('starting','registered'): continue
         deadline=row.get('deadline') if phase=='starting' else row.get('custody_deadline')
         if isinstance(deadline,(int,float)) and now>=deadline: records.save(file,dict(row,phase='expired',expired_at=now))
@@ -130,6 +129,12 @@ def claim(state,pr,value):
     if value.get('generation')!=generation: _fail('Task GO claim generation differs')
     return {'pr':pr,'generation':generation}
 
+
+_RESERVATION_FIELDS=set('schema publication_id task_code generation packet_sha256 effect_kind pr claim host source_profile_sha256 holder actor peer issuer_key_sha256 account request_token_sha256 token token_sha256 phase created_at deadline custody_deadline mode paths'.split())
+def reservation(row):
+    from .go import _fail
+    if (not isinstance(row,dict) or not _RESERVATION_FIELDS<=row.keys() or row.get('schema')!='task-publication/v1' or row.get('phase') not in ('starting','registered','completed','expired')): _fail('Task GO reservation is corrupt')
+    return row
 
 def challenge(row):
     return dict(schema='worker-task-challenge/v1',publication_id=row['publication_id'],token=row['token'],

@@ -64,8 +64,7 @@ def begin(state, *, task_code, generation, kind, request_token, session_provider
         if parent.exists():
             for other in parent.glob('*.json'):
                 prior = records.load(other)
-                if not isinstance(prior, dict):
-                    _fail('Task GO reservation is corrupt')
+                support.reservation(prior)
                 if prior.get('request_token_sha256') == token_hash:
                     if prior.get('phase') != 'starting':
                         _fail('Task GO reservation phase is unknown')
@@ -86,7 +85,8 @@ def begin(state, *, task_code, generation, kind, request_token, session_provider
         if parent.exists():
             for other in parent.glob('*.json'):
                 prior = records.load(other)
-                if isinstance(prior, dict) and prior.get('phase') in ('starting', 'registered') and prior.get('effect_kind') == kind:
+                support.reservation(prior)
+                if prior['phase'] in ('starting', 'registered') and prior['effect_kind'] == kind:
                     _fail('Task GO effect already has unresolved custody')
         token, now = os.urandom(32).hex(), _now()
         reservation = dict(schema='task-publication/v1', publication_id=pub, task_code=task_code,
@@ -122,8 +122,10 @@ def accept(challenge, *, task_row, claim=None, profile_provider=None, actor=None
             (challenge.get('pr') is not None and type(challenge['pr']) is not int)):
         _fail('Task GO message shape differs')
     _effect(challenge['kind'], challenge['mode'], challenge['paths'])
-    if challenge.get('generation') != task_row.get('generation'):
-        _fail('Task GO Task generation differs from current Task')
+    if (challenge['generation'] != task_row.get('generation') or challenge['task_code'] != task_row.get('task_code') or
+            challenge['packet_sha256'] != records.packet(task_row) or challenge['pr'] != task_row.get('pr') or
+            challenge['holder'] != records.context(task_row)):
+        _fail('Task GO challenge differs from current Task')
     if claim is None and challenge.get('pr') is not None:
         _fail('Task GO claim is missing')
     if claim is not None:
@@ -142,7 +144,7 @@ def accept(challenge, *, task_row, claim=None, profile_provider=None, actor=None
     if not isinstance(ref, dict) or digest != ref.get('digest') or digest != challenge.get('source_profile_sha256'):
         _fail('Task GO profile differs from Task reference')
     actor = _input(actor)
-    if not support.actor(actor):
-        _fail('Task GO actor identity differs')
+    if not support.actor(actor): _fail('Task GO actor identity differs')
+    if actor != challenge['holder'].get('identity'): _fail('Task GO actor differs from Task holder')
     return dict(schema='task-effect-go/v1', publication_id=challenge['publication_id'],
                 challenge=challenge, actor={key: actor[key] for key in ('pid', 'boot', 'created')})

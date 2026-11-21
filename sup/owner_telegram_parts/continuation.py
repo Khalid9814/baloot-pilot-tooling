@@ -8,6 +8,7 @@ class ContinuationMethods:
         from pr_lifecycle import load
         from repair_lifecycle.rounds import current as repair_count
         from repair_lifecycle.checkpoints import question_checkpoint
+        from repair_lifecycle.api import read_limit
         row = load(self.state, pr)
         fields = self._owner_api.continue_grant(q['question'])
         if fields is None or q['pending']['answer'] != 'اعتمد' or row['stopped']:
@@ -22,7 +23,7 @@ class ContinuationMethods:
         if grant['evidence_url'] != q['receipt']['reference']:
             raise self._owner_api.Refused('deferred continuation belongs to another question')
         current = repair_count(self.state,pr,row)
-        cap = self.state/'fix-round-limit'; cap = int(cap.read_text()) if cap.exists() else 5
+        cap = read_limit(self.state)
         verified, _ = verify_grant(self.state, pr, current, cap, row.get('incident_sha256', ''),
                                    self._owner_api.REPO, ledger=self.ledger, chain=self.chain)
         if verified != identity or question_checkpoint(self.state,pr,row) != fields['checkpoint']:
@@ -91,6 +92,7 @@ class ContinuationMethods:
         from pr_lifecycle import load, apply_locked, continuation_target
         from repair_lifecycle.rounds import current as repair_count
         from repair_lifecycle.checkpoints import question_checkpoint
+        from repair_lifecycle.api import read_limit
         pr = fields['pr']; marker = self.state/f'owner-continue-{pr}'
         intent_path = self.state/f'.owner-consume-{pr}.json'
         identity = self._owner_api.hashlib.sha256(q['receipt']['block'].encode()).hexdigest()
@@ -101,7 +103,7 @@ class ContinuationMethods:
         with self._owner_api.locked(self.state/'.claimlock.mutex'):
             row = load(self.state, pr)
             current = repair_count(self.state,pr,row)
-            cap = self.state/'fix-round-limit'; cap = int(cap.read_text()) if cap.exists() else 5
+            cap = read_limit(self.state)
             if intent_path.is_symlink(): raise self._owner_api.Refused('symlink consumption intent')
             intent = self._owner_api.json.loads(intent_path.read_bytes()) if intent_path.exists() else None
             if intent is None:

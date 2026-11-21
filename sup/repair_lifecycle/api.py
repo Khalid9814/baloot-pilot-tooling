@@ -1,5 +1,7 @@
 """Existing lifecycle RPC extension; no payload can waive lease or Owner checks."""
+import errno
 import json
+import re
 from pathlib import Path
 from . import checkpoints, rounds
 from .records import digest, lease_identity, read, repair_protocol
@@ -7,11 +9,25 @@ from .records import digest, lease_identity, read, repair_protocol
 OPS = {'round-view', 'round-reserve', 'round-step', 'round-complete', 'round-regated', 'checkpoint'}
 
 
+def read_limit(state):
+    try:
+        raw = read(Path(state) / 'fix-round-limit', 64, missing=b'5')
+        if not (re.fullmatch(rb'[0-9]{1,64}', raw) or re.fullmatch(rb'[0-9]{1,63}\n', raw)):
+            raise ValueError('invalid repair round limit')
+        limit = int(raw)
+        if not 1 <= limit <= 1000:
+            raise ValueError('invalid repair round limit')
+        return limit
+    except ValueError as exc:
+        raise ValueError('invalid repair round limit') from exc
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise ValueError('invalid repair round limit') from exc
+        raise
+
+
 def ceiling(state, pr, row):
-    raw = read(Path(state) / 'fix-round-limit', 64, missing=b'5')
-    if not raw.strip().isdigit() or not 1 <= int(raw) <= 1000:
-        raise ValueError('invalid repair round limit')
-    limit = int(raw)
+    limit = read_limit(state)
     if row.get('grant'):
         from owner_continuation import verify_grant
         verified, limit = verify_grant(state, pr, rounds.current(state, pr, row), limit,

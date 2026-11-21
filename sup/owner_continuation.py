@@ -27,6 +27,7 @@ def ask_stopped(state,pr):
     import hashlib,json,subprocess
     from owner_record import atomic,locked
     from repair_lifecycle.records import read as read_record
+    from repair_lifecycle.api import read_limit
     from pr_lifecycle import load,claim_mutex,InstallRecoveryRefused
     state=Path(state)
     try:
@@ -39,7 +40,7 @@ def ask_stopped(state,pr):
         if not row['stopped']:return
         from repair_lifecycle.checkpoints import question_checkpoint
         current=question_checkpoint(state,pr,row)
-        cap=state/'fix-round-limit';allowance=int(cap.read_text()) if cap.exists() else 5
+        allowance=read_limit(state)
         if current<0 or allowance<1:raise ValueError('invalid continuation checkpoint/limit')
         incident=incident_digest(state,pr,row.get('incident_sha256',''))
         text=question('Khalid9814/baloot-platform',pr,current,allowance,incident)

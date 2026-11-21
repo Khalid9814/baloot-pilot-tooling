@@ -1,6 +1,3 @@
-++  local pr=$1 head=$2 row run sha
-++  row=$(repair_rpc round-view "$pr") || return 1
-++  [ "$(python3 -c 'import json,sys;print(int(json.load(sys.stdin)["round_receipt"]["regate_required"]))' <<< "$row")" = 1 ] || return 0
 ++  run=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["run"])' "$S/evidence-$pr.md.identity.json") || return 1
 ++  sha=$(sha256sum "$S/evidence-$pr.md" | cut -d' ' -f1) || return 1
 ++  repair_rpc round-regated "$pr" "head=$head" "run=$run" "sha256=$sha" > /dev/null
@@ -331,7 +328,7 @@
 +@@ -553,2 +553,2 @@
 @@ -547 +1069 @@
 -@@ -225 +225 @@
-+@@ -229 +229 @@
++@@ -228 +228 @@
 @@ -552 +1074 @@
 -@@ -95 +95 @@
 +@@ -98 +98 @@

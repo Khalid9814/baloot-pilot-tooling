@@ -12,6 +12,7 @@ set -euo pipefail
 pr=$1; want=$2; link=$3
 R=Khalid9814/baloot-platform; S=/home/khalid/work/baloot-autopilot3/baloot-state
 repo=/home/khalid/work/baloot-platform
+SUP=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # Serialize recording with the actual merge tick, so no other merge can pass a
 # concurrent freshly recorded owner approval between the final guard and PUT.
 exec 8> "$S/../.baloot.lock"; flock -w 600 8 || { echo "merge slot busy; approval was not recorded" >&2; exit 1; }
@@ -38,7 +39,6 @@ _chk=$h; _hd=$want
 # Lesson 217: exact "#<pr>" (not a substring: #17 must not match #1714).
 # Lesson 218: one parser (sup/ledger-approval-check.sh): fixed fields pr/head/diff (full values) + an unambiguous affirmative answer.
 bash /home/khalid/work/baloot-autopilot3/sup/ledger-approval-check.sh "$pr" "$head" "$_chk" "$ts" || { echo "ledger approval check failed; refusing" >&2; exit 1; }
-[ -e "$S/owner-approved-github-$pr" ] && cp "$S/owner-approved-github-$pr" "$S/owner-approved-github-$pr.prev-$(date -u +%m%d%H%M)"
 # Lesson 217: the record binds the FULL approved head too ("<diff sha256> <ledger link> <head sha>"); mergegate requires head == merge head.
-echo "$h $link $head" > "$S/owner-approved-github-$pr.tmp" && mv "$S/owner-approved-github-$pr.tmp" "$S/owner-approved-github-$pr"
+PYTHONDONTWRITEBYTECODE=1 python3 -B "$SUP/decision_inventory.py" run "$S" -- bash -c 'if [ -e "$1" ]; then cp "$1" "$1.prev-$(date -u +%m%d%H%M)" || exit $?; fi; echo "$2 $3 $4" > "$1.tmp" && mv "$1.tmp" "$1"' _ "$S/owner-approved-github-$pr" "$h" "$link" "$head"
 echo "recorded #$pr head ${head:0:8} .github sha256 $h"

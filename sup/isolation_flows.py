@@ -125,7 +125,7 @@ def database_capability(workspace,repo):
     finally:os.close(fd)
     if repo!=w/'repo':raise ValueError('database capability workspace mismatch')
     try:row=json.loads(raw.decode('utf-8'))
-    except (UnicodeDecodeError,ValueError):raise ValueError('database capability malformed') from None
+    except (UnicodeDecodeError,ValueError,RecursionError):raise ValueError('database capability malformed') from None
     try:directory=Path(row['directory']);port=row['port'];database=row['database']
     except (KeyError,TypeError):raise ValueError('database capability malformed') from None
     if not isinstance(row,dict):raise ValueError('database capability malformed')
@@ -135,6 +135,27 @@ def database_capability(workspace,repo):
     if (row.get('version')!=1 or row.get('workspace')!=str(w) or row.get('owner_uid')!=os.getuid() or
         type(port) is not int or not 1024<port<65536 or not isinstance(database,str) or not __import__('re').fullmatch('baloot_tmp_prep[0-9]+',database)):
         raise ValueError('database capability malformed')
+    database_url=os.environ.get('DATABASE_URL')
+    environment_port=os.environ.get('BALOOT_LOCAL_PG_PORT')
+    if database_url is None and environment_port is None:return None
+    if database_url is None or environment_port is None:
+        raise ValueError('database capability selected environment unavailable')
+    try:
+        from urllib.parse import urlsplit
+        selected=urlsplit(database_url)
+        selected_port=selected.port
+        selected_database=selected.path[1:] if selected.path.startswith('/') else ''
+        if (selected.scheme!='postgresql' or selected.hostname not in ('127.0.0.1','localhost') or
+            not selected_database or '/' in selected_database or selected_port is None or
+            not environment_port.isascii() or not environment_port.isdigit()):
+            raise ValueError
+        selected_environment_port=int(environment_port)
+    except (AttributeError,TypeError,ValueError):
+        raise ValueError('database capability selected environment unavailable') from None
+    if selected_database!=database or selected_port!=port or selected_environment_port!=port:
+        raise ValueError('database capability identity differs from selected environment')
+    if directory.resolve()!= (w/'pgsocket').resolve():
+        raise ValueError('database capability directory is not the selected run socket')
     if not directory.is_dir():raise ValueError('database capability directory outside workspace')
     sock=directory/('.s.PGSQL.'+str(port))
     try:st=sock.stat()

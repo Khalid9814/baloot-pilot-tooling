@@ -134,7 +134,11 @@ def run_mutation(state,command,*,locked=False):
     import subprocess
     state=Path(state)
     def run():
-        result=subprocess.run(command,check=False)
+        try:result=subprocess.run(command,check=False)
+        except OSError:
+            (state/'decision-inventory.json').unlink(missing_ok=True)
+            print('decision mutation command unavailable; refusing',file=sys.stderr)
+            return 1
         if result.returncode:
             (state/'decision-inventory.json').unlink(missing_ok=True)
             return result.returncode

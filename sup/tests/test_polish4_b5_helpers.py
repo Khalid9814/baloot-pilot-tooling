@@ -139,8 +139,14 @@ class Helpers(unittest.TestCase):
             root = Path(td); pilot = root/'pilot'; sup = pilot/'sup'; sup.mkdir(parents=True)
             (pilot/'baloot-state').mkdir(); (root/'bin').mkdir()
             live_log = pilot/'baloot-log.txt'; live_log.write_text('PRODUCTION SENTINEL\n')
-            for name in ('selftest.sh', 'light-gate-sync.sh'):
-                text = (ROOT/'sup'/name).read_text().replace('/home/khalid/work/baloot-autopilot3', str(pilot))
+            for name in ('selftest.sh', 'light-gate-sync.sh', 'decision_inventory.py'):
+                source = ROOT/'sup'/name
+                target = sup/name
+                if name == 'decision_inventory.py':
+                    from shutil import copyfile
+                    copyfile(source, target)
+                    continue
+                text = source.read_text().replace('/home/khalid/work/baloot-autopilot3', str(pilot))
                 text = text.replace('/home/khalid/work/codex-tasks', str(root/'tools'))
                 (sup/name).write_text(text)
             tools = root/'tools'; (tools/'devtools').mkdir(parents=True); (tools/'sknana-tools').mkdir()

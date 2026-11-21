@@ -37,8 +37,7 @@ for _pk in "$S"/priority-queue/*.md "$S"/dedicated-queue/*.md "$S"/priority-task
   [ -n "$_code" ] && [ ! -e "$S/github-ci-only-task-$_code" ] || continue
   (
     exec 7> "$S/.claimlock.mutex"; flock -w 30 7 || exit 1
-    echo "packet $(basename "$_pk") declares LOCAL GATE owner exception (#1527 c6699296350; lesson 139)" > "$S/github-ci-only-task-$_code.tmp" && mv "$S/github-ci-only-task-$_code.tmp" "$S/github-ci-only-task-$_code"
-    PYTHONDONTWRITEBYTECODE=1 python3 -B "$A/sup/decision_inventory.py" publish-current "$S" --locked
+    { echo "packet $(basename "$_pk") declares LOCAL GATE owner exception (#1527 c6699296350; lesson 139)" > "$S/github-ci-only-task-$_code.tmp" && mv "$S/github-ci-only-task-$_code.tmp" "$S/github-ci-only-task-$_code" && PYTHONDONTWRITEBYTECODE=1 python3 -B "$A/sup/decision_inventory.py" publish-current "$S" --locked; } || exit 1
   ) || exit 1
   echo "$(date -u +%FT%TZ) light-gate-sync: task $_code -> light gate (packet declares the owner exception)" >> "$LOG"
 done
@@ -56,8 +55,7 @@ while IFS=$'\t' read -r n a t; do
   [ -n "$reason" ] || continue
   (
     exec 7> "$S/.claimlock.mutex"; flock -w 30 7 || exit 1
-    echo "$reason (light-gate-sync, lesson 110)" > "$S/github-ci-only-$n.tmp" && mv "$S/github-ci-only-$n.tmp" "$S/github-ci-only-$n"
-    PYTHONDONTWRITEBYTECODE=1 python3 -B "$A/sup/decision_inventory.py" publish-current "$S" --locked
+    { echo "$reason (light-gate-sync, lesson 110)" > "$S/github-ci-only-$n.tmp" && mv "$S/github-ci-only-$n.tmp" "$S/github-ci-only-$n" && PYTHONDONTWRITEBYTECODE=1 python3 -B "$A/sup/decision_inventory.py" publish-current "$S" --locked; } || exit 1
   ) || exit 1
   echo "$(date -u +%FT%TZ) light-gate-sync: PR #$n -> light gate ($reason)" >> "$LOG"
 done

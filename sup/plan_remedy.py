@@ -185,11 +185,8 @@ def load_allowed(state, remedy, sid):
 
 
 def clear_deferral(state, sid, remedy):
-    path = state/'plan-remedy-deferred.json'
-    if path.exists():
-        deferred = json.loads(path.read_text())
-        deferred.pop(sid+':'+remedy, None)
-        atomic_json(path, deferred)
+    from plan_remedy_parts.deferred_state import clear_deferral as clear
+    return clear(state/'plan-remedy-deferred.json', sid+':'+remedy, atomic_json)
 
 
 def agreement_tooling(root):

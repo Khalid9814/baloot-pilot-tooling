@@ -22,6 +22,7 @@ import time
 
 DNS_TIMEOUT = 3
 SHUTDOWN_TIMEOUT = 2
+MAX_NETWORK_BYTES = 2**63 - 1
 DNS_COMMAND = 'import json,socket,sys; print(json.dumps(socket.getaddrinfo(sys.argv[1],443,type=socket.SOCK_STREAM)))'
 
 
@@ -120,6 +121,8 @@ class Proxy(socketserver.ThreadingUnixStreamServer):
         self.file = open(logfile, 'x', buffering=1)
         self.run_id, self.config_hash, self.hosts = run_id, config_hash, hosts
         self.lock, self.active, self.failed, self.sequence = threading.Lock(), set(), False, 0
+        self.bytes_sent, self.bytes_received = 0, 0
+        self.network_available = True
         self.stopping, self.workers, self.sealed = threading.Event(), set(), False
         try:
             super().__init__(str(path), Handler)
@@ -141,6 +144,15 @@ class Proxy(socketserver.ThreadingUnixStreamServer):
     def handle_error(self, request, address):
         self.failed = True
         self.event('internal_error')
+
+    def add_network_bytes(self, direction, amount):
+        with self.lock:
+            field = 'bytes_sent' if direction == 'sent' else 'bytes_received'
+            value = getattr(self, field) + amount
+            if value > MAX_NETWORK_BYTES:
+                self.network_available = False
+                return
+            setattr(self, field, value)
 
     def process_request(self, request, address):
         # Track workers before starting them, avoiding an accept/stop race.
@@ -214,8 +226,12 @@ class Proxy(socketserver.ThreadingUnixStreamServer):
         pending = sum(worker.is_alive() for worker in workers)
         if pending:
             self.failed = True
+            self.network_available = False
             self.event('shutdown_incomplete', workers=pending)
-        self.event('complete', ok=not self.failed)
+        self.event('complete', ok=not self.failed,
+                   bytes_sent=self.bytes_sent if self.network_available else None,
+                   bytes_received=self.bytes_received if self.network_available else None,
+                   network_status='measured' if self.network_available else 'unavailable')
         with self.lock:
             self.sealed = True
             self.file.close()
@@ -243,7 +259,11 @@ class Handler(socketserver.BaseRequestHandler):
                 raise ValueError('only HTTPS CONNECT is supported')
             host = authority(first[1], server.hosts)
             addresses = public_addresses(host, resolver=getattr(server, 'resolve', None))
-            client.sendall(b'HTTP/1.1 200 Connection Established\r\n\r\n')
+            try:
+                client.sendall(b'HTTP/1.1 200 Connection Established\r\n\r\n')
+            except OSError:
+                server.network_available = False
+                raise
             hello, name = client_hello(client)
             if name != host:
                 raise PolicyDenied('TLS SNI differs from CONNECT destination')
@@ -283,7 +303,12 @@ class Handler(socketserver.BaseRequestHandler):
                 # durable allow decision before even ClientHello is forwarded.
                 server.failed = True
                 raise
-            remote.sendall(hello)
+            try:
+                remote.sendall(hello)
+            except OSError:
+                server.network_available = False
+                raise
+            server.add_network_bytes('sent', len(hello))
             while True:
                 ready, _, _ = select.select([client, remote], [], [], 60)
                 if not ready:
@@ -293,7 +318,13 @@ class Handler(socketserver.BaseRequestHandler):
                     if not data:
                         server.event('disconnect', host=host)
                         return
-                    (remote if source is client else client).sendall(data)
+                    destination = remote if source is client else client
+                    try:
+                        destination.sendall(data)
+                    except OSError:
+                        server.network_available = False
+                        raise
+                    server.add_network_bytes('sent' if source is client else 'received', len(data))
         except (ValueError, OSError, UnicodeError, IndexError, struct.error) as error:
             # Log just the authority when syntactically safe; never arbitrary request bytes.
             if host is None and 'first' in locals() and len(first) == 3:
@@ -306,7 +337,7 @@ class Handler(socketserver.BaseRequestHandler):
             try:
                 client.sendall(b'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n')
             except OSError:
-                pass
+                server.network_available = False
         finally:
             with server.lock:
                 server.active.discard(client)

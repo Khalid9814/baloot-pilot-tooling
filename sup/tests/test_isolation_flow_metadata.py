@@ -75,6 +75,25 @@ class MetadataBinding(unittest.TestCase):
                 self.refused('database capability identity differs from selected environment',
                              {'DATABASE_URL': url, 'BALOOT_LOCAL_PG_PORT': port})
 
+    def test_database_url_requires_postgresql_and_local_host(self):
+        base_url = self.env['DATABASE_URL']
+        cases = (
+            ('postgres scheme', base_url.replace('postgresql://', 'postgres://', 1), False),
+            ('mysql scheme', base_url.replace('postgresql://', 'mysql://', 1), False),
+            ('numeric remote host', base_url.replace('127.0.0.1', '10.0.0.5', 1), False),
+            ('named remote host', base_url.replace('127.0.0.1', 'example.com', 1), False),
+            ('IPv6 loopback host', base_url.replace('127.0.0.1', '[::1]', 1), False),
+            ('localhost host', base_url.replace('127.0.0.1', 'localhost', 1), True),
+            ('IPv4 loopback host', base_url, True),
+        )
+        for label, url, accepted in cases:
+            with self.subTest(case=label):
+                environment = dict(self.env, DATABASE_URL=url)
+                if accepted:
+                    self.assertIsNotNone(self.capability(environment))
+                else:
+                    self.refused('database capability selected environment unavailable', environment)
+
     def test_environment_absence_does_not_wedge_existing_record(self):
         with patch.dict(os.environ, {'DATABASE_URL': '', 'BALOOT_LOCAL_PG_PORT': ''}):
             os.environ.pop('DATABASE_URL')

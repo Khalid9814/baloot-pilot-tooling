@@ -86,11 +86,12 @@ class DeploymentBounds(unittest.TestCase):
                   'c.publish(sys.argv[2],7,"'+'a'*40+'",comment,dep)')
             try:
                 result=subprocess.run([sys.executable,'-B','-c',code,str(SUP),str(state)],
-                                      capture_output=True,text=True,timeout=10,
+                                      capture_output=True,text=True,timeout=3,
                                       env=dict(os.environ,PYTHONDONTWRITEBYTECODE='1'))
             except subprocess.TimeoutExpired:
                 self.fail('review deployment reader blocked on FIFO without a writer')
             self.assertNotEqual(result.returncode,0)
+            self.assertIn(contract.DEPLOYMENT_REFUSAL,result.stderr)
             self.assertTrue(fifo.exists())
 
     def test_terminal_rejects_traversal_with_valid_matching_target(self):
@@ -143,7 +144,8 @@ class DeploymentBounds(unittest.TestCase):
     def test_publish_rejects_oversized_saved_deployment(self):
         with tempfile.TemporaryDirectory() as d:
             state=Path(d);directory=state/'review-deployments';directory.mkdir()
-            (directory/'owned.json').write_bytes(b'{"x":"'+b'a'*contract.MAX_DEPLOYMENT_BYTES+b'"}')
+            deployment=self.deployment();payload=json.dumps(deployment).encode()+b' '*contract.MAX_DEPLOYMENT_BYTES
+            (directory/'owned.json').write_bytes(payload)
             from types import SimpleNamespace
             with patch.object(contract.os,'fstat',return_value=SimpleNamespace(st_mode=0o100600,st_size=1)):
                 with patch.object(contract,'_parse_deployment',wraps=contract._parse_deployment) as parser:
@@ -160,7 +162,7 @@ class DeploymentBounds(unittest.TestCase):
                                   capture_output=True,text=True,timeout=20,
                                   env=dict(os.environ,BALOOT_HOST='khalidWorks',BALOOT2_SHADOW='0',PYTHONDONTWRITEBYTECODE='1'))
             self.assertEqual(result.returncode,1,result.stdout+result.stderr)
-            self.assertIn(contract.DEPLOYMENT_REFUSAL,result.stderr)
+            self.assertEqual(result.stderr,'review contract refused: '+contract.DEPLOYMENT_REFUSAL+'\n')
             self.assertFalse((Path(d)/'review-publications').exists())
 
     def test_cli_rejects_traversal_attempt_argument(self):

@@ -205,7 +205,7 @@ if operation=='update':validate_update(old_index,new_index,old_aux,new_aux if ne
 candidate_aux=new_aux if new_aux is not None else old_aux
 for position,(name,value) in enumerate(zip(FILES,(new_index,*candidate_aux))):
     path=source.parent/name
-    publishing=(position==0 or (new_aux is not None and value!=old_aux[position-1]))
+    publishing=(value!=old_index if position==0 else (new_aux is not None and value!=old_aux[position-1]))
     size=(len((json.dumps(value,ensure_ascii=False,indent=2)+'\n').encode('utf-8'))
           if publishing else path.stat().st_size)
     if size>MAX_METADATA_BYTES:

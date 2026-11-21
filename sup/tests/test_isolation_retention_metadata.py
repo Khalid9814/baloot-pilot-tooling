@@ -54,16 +54,25 @@ class RetentionMetadata(unittest.TestCase):
     def test_rejects_receipt_and_owner_symlinks(self):
         target = self.root / 'outside.json'
         target.write_text('{"mode":"shadow"}')
+        target_before = target.read_bytes()
+        for name in ('zz-shadow-03', 'zz-shadow-02', 'zz-shadow-01', 'zz-shadow-00'):
+            candidate = self.run_dir(name)
+            self.receipt(candidate)
         receipt_link = self.run_dir('linked-receipt')
         (receipt_link / 'receipt.json').symlink_to(target)
+        self.run_cli()
+        self.assertTrue(receipt_link.exists())
+        self.assertEqual(target.read_bytes(), target_before)
+
+    def test_rejects_owner_symlink(self):
         owner_link = self.run_dir('linked-owner')
         (owner_link / 'owner.json').symlink_to(self.root / 'dead-owner.json')
         (self.root / 'dead-owner.json').write_text(json.dumps(
             {'mode': 'shadow', 'processes': [{'pid': 2147483647, 'created': 0}]}))
         self.run_cli()
-        self.assertTrue(receipt_link.exists())
         self.assertTrue(owner_link.exists())
 
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'FIFO is unavailable')
     def test_fifo_receipt_and_owner_are_nonblocking_and_preserved(self):
         fifo_receipt = self.run_dir('fifo-receipt')
         os.mkfifo(fifo_receipt / 'receipt.json')
@@ -225,7 +234,9 @@ class RetentionMetadata(unittest.TestCase):
             'owner-empty': ('{', {'mode': 'shadow', 'processes': []}),
             'owner-pid': ('{', {'mode': 'shadow', 'processes': [{'pid': True, 'created': 0}]}),
             'owner-created': ('{', {'mode': 'shadow', 'processes': [{'pid': 7, 'created': '0'}]}),
+            'owner-created-bool': ('{', {'mode': 'shadow', 'processes': [{'pid': 7, 'created': True}]}),
             'owner-row': ('{', {'mode': 'shadow', 'processes': ['bad']}),
+            'receipt-mode': ('{"mode":"prove"}', None),
         }
         for name, (receipt, owner) in cases.items():
             path = self.run_dir(name)

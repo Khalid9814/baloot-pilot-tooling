@@ -35,20 +35,29 @@ class AgreementMonitoringBounds(unittest.TestCase):
                 target.write_text(json.dumps(self.wait_row(0) if path == self.wait else {'reason': 'target'}))
                 path.symlink_to(target)
                 before = target.read_bytes()
-                self.assertEqual(ap.wait_alerts(self.state, 2000),
-                                 {'agreement-producer': ('WARN', 'agreement telemetry unreadable: ValueError')})
-                self.assertEqual(target.read_bytes(), before)
-                path.unlink()
+                try:
+                    self.assertEqual(ap.wait_alerts(self.state, 2000),
+                                     {'agreement-producer': ('WARN', 'agreement telemetry unreadable: ValueError')})
+                    if path == self.wait:
+                        with self.assertRaises(ValueError) as caught:
+                            ap.observe_wait(self.state, {}, 1)
+                        self.assertEqual(str(caught.exception),
+                                         'agreement telemetry symlink refused: agreement-wait.json')
+                    self.assertEqual(target.read_bytes(), before)
+                finally:
+                    path.unlink(missing_ok=True)
 
     def test_fifo_and_oversize_are_refused_at_all_read_sites(self):
         for path in (self.wait, self.alert):
             with self.subTest(kind='fifo', path=path.name):
                 os.mkfifo(path)
-                result = ap.wait_alerts(self.state, 2000)
-                self.assertEqual(result['agreement-producer'], ('WARN', 'agreement telemetry unreadable: ValueError'))
-                with self.assertRaisesRegex(ValueError, 'regular bounded repair record required'):
-                    records.read(path, 65536)
-                path.unlink()
+                try:
+                    result = ap.wait_alerts(self.state, 2000)
+                    self.assertEqual(result['agreement-producer'], ('WARN', 'agreement telemetry unreadable: ValueError'))
+                    with self.assertRaisesRegex(ValueError, 'regular bounded repair record required'):
+                        records.read(path, 65536)
+                finally:
+                    path.unlink(missing_ok=True)
         huge_wait = {'waits': {}, 'padding': 'x' * 66000}
         huge_alert = {'reason': 'x' * 66000}
         for path, value, observer in ((self.wait, huge_wait, True),

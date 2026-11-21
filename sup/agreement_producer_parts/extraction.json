@@ -94,8 +94,14 @@
       "header": "def observe_wait(state, report, now=None):\n",
       "body_sha256": "79bb6af07d9c5ec6f2bfdd1d5f2b8bc1e346c3050754a3ef66bc8f60ee6d333d",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='report'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])",
-      "behavior_body_sha256": "80a5cdc0fa7bc70c0f42472f2d742c943381e38b13efc1cfe9da19611b1f2894",
-      "behavior_reason": "A1-16/17: stable diagnostics and selected-generation admission freshness; original extraction digest retained."
+      "behavior_body_sha256": "b79f396f559f992f8908c28a5ddd204cb720cfc81473580adc8d277bd1354909",
+      "behavior_reason": "B15-129: agreement telemetry uses one bounded no-follow regular-file snapshot per read; symlink and JSON nesting failures are normalized and unreadable telemetry remains a warning.",
+      "behavior_history": [
+        {
+          "body_sha256": "80a5cdc0fa7bc70c0f42472f2d742c943381e38b13efc1cfe9da19611b1f2894",
+          "reason": "A1-16/17: stable diagnostics and selected-generation admission freshness; original extraction digest retained."
+        }
+      ]
     },
     {
       "name": "wait_alerts",
@@ -104,8 +110,14 @@
       "header": "def wait_alerts(state, now=None):\n",
       "body_sha256": "e46b7d258707e5c14d90f69e670d02a7b2d0ab1f977d19519bfb89e9e2988bc8",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])",
-      "behavior_body_sha256": "d78482e4fcfcf02682a69f1a1ca30fb46201862e174e55d2c1bb4277df1187d0",
-      "behavior_reason": "A1-16/17: stable diagnostics and selected-generation admission freshness; original extraction digest retained."
+      "behavior_body_sha256": "82fb7f8b54be053e3a6d34098d0924c7e57a0e69c5aea0bfe40b0219fa1ae071",
+      "behavior_reason": "B15-129: agreement telemetry uses one bounded no-follow regular-file snapshot per read; symlink and JSON nesting failures are normalized and unreadable telemetry remains a warning.",
+      "behavior_history": [
+        {
+          "body_sha256": "d78482e4fcfcf02682a69f1a1ca30fb46201862e174e55d2c1bb4277df1187d0",
+          "reason": "A1-16/17: stable diagnostics and selected-generation admission freshness; original extraction digest retained."
+        }
+      ]
     }
   ],
   "entry_revision_from_sha256": "69865913522adcda4dc2d90d6af3f26413eb2bcb9be430b0f7bbee6942f13246",

@@ -222,7 +222,6 @@ def bwrap_setup_records(paths):
 
 def setup_target(path, line, config):
     """Only O_PATH mount handles at exact declared binds or bwrap's dev nodes."""
-    validate_config(config, require_cwd=False)
     if not path or not path.startswith('/newroot/'):
         return None
     # Strings cannot impersonate flags, and data opens get no setup exception.
@@ -244,16 +243,15 @@ def _visible_path(path, config):
     if not policy_fields <= config.keys():
         # Partial synthetic audit inputs have no complete grant surface. Treat
         # them as invisible; production evidence carries all three fields.
-        if len(policy_fields & config.keys()) > 1:
-            validate_config(config, require_cwd=False, require_policy=True)
         return False
-    validate_config(config, require_cwd=False, require_policy=True)
     return visible(path, config)
 
 
 def access_events(directory, config, mode):
     config=dict(config)
-    validate_config(config, require_cwd=False, require_policy=False)
+    policy_fields = {'skeleton_dirs', 'mounts', 'login'}
+    validate_config(config, require_cwd=False,
+                    require_policy=len(policy_fields & config.keys()) > 1)
     proof_path=Path(directory)/'executable-objects.json'
     if proof_path.exists():
         proof=load_json(proof_path, dict, 'invalid executable object evidence', _read_path)
@@ -401,7 +399,6 @@ def access_events(directory, config, mode):
                 is_visible = _visible_path(path, config) if path is not None else False
                 event.update(path=path, would_deny=path is None or not is_visible, opened=opened)
                 if opened and (event['pid'], line) in setup_records:
-                    validate_config(config, require_cwd=False, require_policy=True)
                     target = setup_target(path, line, config)
                     if target is not None:
                         event.update(phase='bwrap-setup', setup_path=target, would_deny=False)

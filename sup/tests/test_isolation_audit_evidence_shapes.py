@@ -49,6 +49,21 @@ class IsolationAuditEvidenceShapeTests(unittest.TestCase):
         fixture.reseal()
         self.assertEqual(verify(fixture.root)['run_id'], 'test-run')
 
+    def test_verify_validates_config_once_per_boundary_not_per_event(self):
+        fixture = self.valid_evidence()
+        accesses = json.loads((fixture.root / 'access.json').read_text())
+        self.assertGreaterEqual(len(accesses), 3)
+        original = isolation_audit.validate_config
+        calls = []
+
+        def counted(*args, **kwargs):
+            calls.append((args, kwargs))
+            return original(*args, **kwargs)
+
+        with patch.object(isolation_audit, 'validate_config', side_effect=counted):
+            self.assertEqual(verify(fixture.root)['run_id'], 'test-run')
+        self.assertEqual(len(calls), 2)  # verify boundary and access_events boundary
+
     def test_config_mount_shapes_are_validated_before_policy_calls(self):
         mutations = [
             ({'skeleton_dirs': None}, 'invalid sandbox configuration mounts'),

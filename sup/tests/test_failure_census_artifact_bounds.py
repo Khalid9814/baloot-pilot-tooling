@@ -59,6 +59,30 @@ def sealed(log, output, *, census_padding=b"", seal_padding=b"", child=False):
     return log, census_path
 
 
+def child_evidence(directory, *, census_size=None, seal_size=None):
+    directory = Path(directory)
+    output = write(directory / "child.tap", TAP)
+    child = directory / "child.jsonl"
+    census_base = json.dumps(row(output), separators=(",", ":")).encode()
+    census_raw = census_base + b" " * (census_size - len(census_base) - 1) + b"\n" if census_size else census_base + b"\n"
+    write(child, census_raw)
+    result = {"index": 0, **row(output)}
+    seal = {"complete": True, "census_sha256": hashlib.sha256(census_raw).hexdigest(),
+            "inventory": [result["command"]], "results": [result], "exit_code": 1}
+    seal_base = json.dumps(seal, separators=(",", ":")).encode()
+    seal_raw = seal_base + b" " * (seal_size - len(seal_base)) if seal_size else seal_base
+    write(str(child) + ".seal.json", seal_raw)
+    transcript = (f"COMMAND_CENSUS: {child} {hashlib.sha256(seal_raw).hexdigest()}\n"
+                  "GATE EXIT CODE: 1\n")
+    return child, census_raw, seal_raw, transcript
+
+
+def assert_rejection_replaces_registry_with_empty(test, registry, directory):
+    test.assertIn("# AUTO registry", registry.read_text())
+    test.assertNotIn("ASSERTION_SHA256:", registry.read_text())
+    test.assertEqual(list(Path(directory).glob("tmp*")), [])
+
+
 class ArtifactBounds(unittest.TestCase):
     def env(self):
         return dict(os.environ, BALOOT_HOST="khalidWorks", BALOOT2_SHADOW="0", PYTHONDONTWRITEBYTECODE="1",
@@ -89,7 +113,7 @@ class ArtifactBounds(unittest.TestCase):
                                   env=self.env(), timeout=20)
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn("invalid or unavailable failure census", proc.stderr)
-            self.assertIn("# AUTO registry", registry.read_text())
+            assert_rejection_replaces_registry_with_empty(self, registry, d)
 
     def test_referenced_output_fifo_refuses_without_hanging(self):
         if not hasattr(os, "mkfifo"):
@@ -142,28 +166,26 @@ class ArtifactBounds(unittest.TestCase):
 
     def test_child_census_cap_plus_one_refuses(self):
         with tempfile.TemporaryDirectory() as tmp:
-            d = Path(tmp); output = write(d / "out.tap", TAP); child = d / "child.jsonl"
-            base = json.dumps(row(output), separators=(",", ":")).encode()
-            raw = base + b" " * (CAPS["census"] + 1 - len(base))
-            write(child, raw)
-            seal = {"complete": True, "census_sha256": hashlib.sha256(raw).hexdigest(),
-                    "inventory": [{}], "results": [{}], "exit_code": 1}
-            seal_raw = json.dumps(seal).encode(); write(str(child) + ".seal.json", seal_raw)
-            log = f"COMMAND_CENSUS: {child} {hashlib.sha256(seal_raw).hexdigest()}\nGATE EXIT CODE: 1\n"
-            self.assertIs(fc.child_rows(log), fc.REJECTED_EVIDENCE)
+            d = Path(tmp); _, _, _, transcript = child_evidence(d, census_size=CAPS["census"])
+            self.assertEqual(len(Path(d / "child.jsonl").read_bytes()), CAPS["census"])
+            self.assertEqual(len(fc.child_rows(transcript)), 1)
+            _, _, _, transcript = child_evidence(d, census_size=CAPS["census"] + 1)
+            self.assertIs(fc.child_rows(transcript), fc.REJECTED_EVIDENCE)
 
     def test_child_seal_cap_plus_one_refuses(self):
         with tempfile.TemporaryDirectory() as tmp:
-            d = Path(tmp); output = write(d / "out.tap", TAP); child = d / "child.jsonl"
-            raw = json.dumps(row(output), separators=(",", ":")).encode() + b"\n"
-            write(child, raw)
-            seal = {"complete": True, "census_sha256": hashlib.sha256(raw).hexdigest(),
-                    "inventory": [{}], "results": [{}], "exit_code": 1}
-            base = json.dumps(seal).encode()
-            seal_raw = base + b" " * (CAPS["seal"] + 1 - len(base))
-            write(str(child) + ".seal.json", seal_raw)
-            log = f"COMMAND_CENSUS: {child} {hashlib.sha256(seal_raw).hexdigest()}\nGATE EXIT CODE: 1\n"
-            self.assertIs(fc.child_rows(log), fc.REJECTED_EVIDENCE)
+            d = Path(tmp); _, _, seal_raw, transcript = child_evidence(d, seal_size=CAPS["seal"])
+            self.assertEqual(len(seal_raw), CAPS["seal"])
+            self.assertEqual(len(fc.child_rows(transcript)), 1)
+            _, _, _, transcript = child_evidence(d, seal_size=CAPS["seal"] + 1)
+            self.assertIs(fc.child_rows(transcript), fc.REJECTED_EVIDENCE)
+
+    def test_minimum_census_row_size_rejects_before_opening_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "must-not-open.tap"
+            with patch.object(fc, "_read_regular", side_effect=AssertionError("output opened")):
+                with self.assertRaisesRegex(ValueError, "row count or size"):
+                    fc._rows(b'{"output_path":"' + str(output).encode() + b'"}\n', "unused")
 
     def test_row_count_cap_refuses_before_cli_exemption(self):
         with tempfile.TemporaryDirectory() as d:
@@ -230,9 +252,11 @@ class ArtifactBounds(unittest.TestCase):
             self.assertIs(fc.terminal_rows(log), fc.REJECTED_EVIDENCE)
             errors = io.StringIO()
             with contextlib.redirect_stderr(errors):
-                self.assertEqual(mka.main([SHA, str(d / "registry.txt"), str(log)]), 1)
+                registry = d / "registry.txt"
+                self.assertEqual(mka.main([SHA, str(registry), str(log)]), 1)
             self.assertIn("invalid or unavailable failure census", errors.getvalue())
             self.assertNotIn("Traceback", errors.getvalue())
+            assert_rejection_replaces_registry_with_empty(self, registry, d)
 
     def test_main_known_auto_malformed_json_fails_closed_with_clear_message(self):
         with tempfile.TemporaryDirectory() as d:
@@ -243,7 +267,20 @@ class ArtifactBounds(unittest.TestCase):
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn("invalid or unavailable failure census", proc.stderr)
             self.assertNotIn("Traceback", proc.stderr)
-            self.assertIn("# AUTO registry", output.read_text())
+            self.assertEqual(proc.returncode, 1)
+            assert_rejection_replaces_registry_with_empty(self, output, d)
+
+    def test_main_known_auto_refusal_publishes_empty_registry(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d); log = write(d / "gate.log", b"gate\n")
+            write(str(log) + ".commands.jsonl", b"{broken\n")
+            output = d / "registry.txt"
+            proc = subprocess.run([sys.executable, str(ROOT / "sup/main-known-auto.py"), SHA,
+                                  str(output), str(log)], text=True, capture_output=True,
+                                  env=self.env(), timeout=20)
+            self.assertEqual(proc.returncode, 1)
+            self.assertIn("invalid or unavailable failure census", proc.stderr)
+            assert_rejection_replaces_registry_with_empty(self, output, d)
 
     def test_embedded_child_rejection_reports_and_exits_one(self):
         for kind in ("malformed", "over_cap"):
@@ -261,7 +298,7 @@ class ArtifactBounds(unittest.TestCase):
                                       env=self.env(), timeout=20)
                 self.assertEqual(proc.returncode, 1)
                 self.assertIn("invalid or unavailable failure census", proc.stderr)
-                self.assertIn("# AUTO registry", registry.read_text())
+                assert_rejection_replaces_registry_with_empty(self, registry, d)
 
     def test_log_without_census_is_skipped(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -385,6 +422,7 @@ class ArtifactBounds(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("invalid or unavailable failure census", errors.getvalue())
             self.assertIn("ASSERTION_SHA256:", registry.read_text())
+            self.assertIn(NAME, registry.read_text())
 
     def test_valid_json_non_object_census_or_seal_refuses(self):
         with tempfile.TemporaryDirectory() as tmp:

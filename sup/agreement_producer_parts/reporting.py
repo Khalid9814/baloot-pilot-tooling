@@ -2,8 +2,49 @@
 import fcntl
 import hashlib
 import json
+import os
 import re
+import stat
 from pathlib import Path
+
+
+MUTATION_CAP = 1024 * 1024
+
+
+def _bounded_read(path):
+    """Read one bounded regular-file snapshot without following its final link."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    fd = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError('not a regular file')
+        chunks=[]
+        remaining=MUTATION_CAP+1
+        while remaining:
+            chunk=os.read(fd,min(65536,remaining))
+            if not chunk:break
+            chunks.append(chunk);remaining-=len(chunk)
+        raw=b''.join(chunks)
+        if len(raw)>MUTATION_CAP:
+            raise ValueError('over limit')
+        return raw
+    finally:
+        os.close(fd)
+
+
+def _record_for_cap(sid,error_type,reason):
+    row=dict(slice_id=sid,error_type=error_type,reason=reason)
+    if len(json.dumps(row,ensure_ascii=False,indent=2).encode())+1 <= MUTATION_CAP:
+        return row
+    marker=' [truncated]'
+    low,high=0,len(reason)
+    while low<high:
+        middle=(low+high+1)//2
+        candidate=dict(slice_id=sid,error_type=error_type,reason=reason[:middle]+marker)
+        if len(json.dumps(candidate,ensure_ascii=False,indent=2).encode())+1<=MUTATION_CAP:low=middle
+        else:high=middle-1
+    row['reason']=reason[:low]+marker
+    return row
 
 
 def summaries(results):
@@ -80,14 +121,16 @@ def retain_diagnostic(state,sid,reason,write,*,error_type='ProducerFailure'):
     path=directory/(hashlib.sha256(str(sid).encode()).hexdigest()+'.json')
     reason=str(reason)
     saved=None
-    if path.is_file() and not path.is_symlink():
-        try:saved=json.loads(path.read_bytes())
-        except (OSError,ValueError,TypeError):saved=None
+    try:saved=json.loads(_bounded_read(path))
+    except (OSError,ValueError,TypeError,RecursionError):saved=None
     if not isinstance(saved,dict) or saved.get('slice_id')!=sid or saved.get('reason')!=reason:
-        write(path,dict(slice_id=sid,error_type=error_type,reason=reason))
-    raw=path.read_bytes()
+        write(path,_record_for_cap(sid,error_type,reason))
+    try:raw=_bounded_read(path)
+    except (OSError,ValueError):raise ValueError('retained diagnostic is not a bounded regular file') from None
+    try:stored=json.loads(raw)['reason']
+    except (KeyError,TypeError,ValueError,RecursionError):raise ValueError('retained diagnostic is not a bounded regular file') from None
     return dict(path=path.relative_to(Path(state)).as_posix(),sha256=hashlib.sha256(raw).hexdigest(),
-                reason_sha256=hashlib.sha256(stable_reason(reason).encode()).hexdigest())
+                reason_sha256=hashlib.sha256(stable_reason(stored).encode()).hexdigest())
 
 
 def verify_diagnostic_reference(state,sid,reference):
@@ -96,7 +139,8 @@ def verify_diagnostic_reference(state,sid,reference):
     expected='agreement-producer-errors/'+hashlib.sha256(str(sid).encode()).hexdigest()+'.json'
     if reference.get('path')!=expected:raise ValueError('diagnostic reference path differs')
     path=Path(state)/expected
-    raw=path.read_bytes()
+    try:raw=_bounded_read(path)
+    except (OSError,ValueError):raise ValueError('diagnostic reference is not a bounded regular file') from None
     if hashlib.sha256(raw).hexdigest()!=reference.get('sha256'):
         raise ValueError('diagnostic reference digest differs')
     saved=json.loads(raw)

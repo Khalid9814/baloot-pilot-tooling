@@ -98,7 +98,7 @@
     "module": "sup/owner_telegram_parts/continuation.py",
     "name": "continue_release_binding",
     "original_sha256": "64d80ea5d37fc353fa6b8f9c51efbf2a76f806e748dbdd7ab38ef248c8274d7f",
-    "adapted_sha256": "68e1e009ce27e1ede31b831dda09160b7bae5b0fcf528ec3a6aa843e1fdf161d",
+    "adapted_sha256": "c0f234cfe881df57aa2cb3cbe58f89ed14f7d32a049ad765b84859ede8d63e49",
     "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only."
   },
   {
@@ -107,7 +107,7 @@
     "module": "sup/owner_telegram_parts/continuation.py",
     "name": "consume_continue",
     "original_sha256": "3a890457ed469d745fca7e5b9c9c90aa299c83734a8c3c21d0600df128eee8eb",
-    "adapted_sha256": "e05b51da93cd7c7b38eda150283619271b61388793c8c5d359dce6436a80bd76",
+    "adapted_sha256": "711d013966e25b983a269761ed325c5f2c6a1b0f7503b0e6be59650db1f15a79",
     "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only."
   },
   {

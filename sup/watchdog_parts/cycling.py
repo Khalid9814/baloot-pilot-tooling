@@ -17,7 +17,8 @@ def cycling_detector(_module_context, /):
         n24 = sum(1 for t in ts_ if _module_context['mins'](t) <= 24 * 60)
         infra = sum(1 for t, msg in _module_context['events'] if _module_context['mins'](t) <= 24 * 60 and _module_context['re'].search(rf"PR #{pr}: last result was infrastructure-only", msg))
         try:
-            lim = int(open(_module_context['os'].path.join(_module_context['S'], 'fix-round-limit')).read().strip() or 5)
+            from repair_lifecycle.api import read_limit
+            lim = read_limit(_module_context['S'])
         except Exception:
             lim = 5
         escalation = _module_context['Path'](_module_context['S'], f'ESCALATE-{pr}')

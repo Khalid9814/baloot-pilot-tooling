@@ -309,8 +309,9 @@ def verified_continuation_locked(state,pr,row):
         from owner_continuation import verify_grant
         from repair_lifecycle.rounds import current as repair_count
         from repair_lifecycle.checkpoints import question_checkpoint
+        from repair_lifecycle.api import read_limit
         current=repair_count(state,pr,row)
-        limit_path=Path(state)/'fix-round-limit';limit=int(limit_path.read_text()) if limit_path.exists() else 5
+        limit=read_limit(state)
         identity,ceiling=verify_grant(state,pr,current,limit,row.get('incident_sha256',''))
         grant=json.loads(path.read_text());checkpoint=grant['checkpoint']
         if identity==row['grant']:return row

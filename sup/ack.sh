@@ -30,7 +30,8 @@ state=Path(sys.argv[1]);pr=int(sys.argv[2]);row=load(state,pr);count=current(sta
 resolved=0
 try:
     from owner_continuation import verify_grant
-    verify_grant(state,pr,count,int((state/'fix-round-limit').read_text()) if (state/'fix-round-limit').exists() else 5,row.get('incident_sha256',''),row=row,current=count)
+    from repair_lifecycle.api import read_limit
+    verify_grant(state,pr,count,read_limit(state),row.get('incident_sha256',''),row=row,current=count)
     resolved=1
 except Exception:
     pass

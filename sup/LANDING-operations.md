@@ -282,3 +282,6 @@ run a fresh source sync/materialization to produce a format 2 generation before
 starting a worker. Existing generation directories remain intact for investigation;
 no legacy directory is resealed or overwritten. This source repair does not qualify
 a deployment or authorize resuming the paused pilot.
+OWNER-ONLY: After manually creating, replacing, or deleting any PATTERN decision
+file, run `decision_inventory.py publish-current <state>`; do not edit
+`decision-inventory.json` by hand. The command obtains the decision mutex.

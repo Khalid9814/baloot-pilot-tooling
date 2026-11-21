@@ -12,5 +12,5 @@ if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
   ${KW_SSH:?central transport required} "python3 '$A/sup/sync_dispatch.py' \"python3 '$A/sup/decision_inventory.py' snapshot '$S'\"" |
     python3 "$A/sup/decision_inventory.py" reconcile "$S"
 else
-  python3 "$A/sup/decision_inventory.py" snapshot "$S" | python3 "$A/sup/decision_inventory.py" publish "$S"
+  PYTHONDONTWRITEBYTECODE=1 python3 -B "$A/sup/decision_inventory.py" publish-current "$S"
 fi

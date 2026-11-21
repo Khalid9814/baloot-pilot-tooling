@@ -23,6 +23,29 @@ import tempfile
 import stat
 
 MAX_GATE_LOG_BYTES = 16 * 1024 * 1024
+MAX_GATE_MANIFEST_BYTES = 1024 * 1024
+
+
+def _capture_regular_file(path,limit,refusal,missing=None):
+    try:
+        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    except FileNotFoundError as e:
+        raise ValueError(missing or refusal) from e
+    except OSError as e:
+        raise ValueError(refusal) from e
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError(refusal)
+        chunks=[];total=0
+        while total <= limit:
+            chunk=os.read(fd,min(65536,limit+1-total))
+            if not chunk:break
+            chunks.append(chunk);total+=len(chunk)
+            if total>limit:
+                raise ValueError(refusal+': limit exceeded')
+        return b''.join(chunks)
+    finally:
+        os.close(fd)
 
 
 def record(state,head,branch,log,mode,attempt_pr=None,exit_code=0,manifest=None):
@@ -30,31 +53,19 @@ def record(state,head,branch,log,mode,attempt_pr=None,exit_code=0,manifest=None)
     if not re.fullmatch('[0-9a-f]{40}',head) or not branch or mode not in ('heavy','light','post-merge-main'):
         raise ValueError('invalid gate record identity/mode')
     if mode=='post-merge-main' and branch!='main':raise ValueError('post-merge record must be on main')
-    try:
-        fd=os.open(log,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
-    except OSError as e:
-        raise ValueError('bounded gate log capture refused') from e
-    try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise ValueError('bounded gate log capture refused')
-        chunks=[];total=0
-        while total <= MAX_GATE_LOG_BYTES:
-            chunk=os.read(fd,min(65536,MAX_GATE_LOG_BYTES+1-total))
-            if not chunk:break
-            chunks.append(chunk);total+=len(chunk)
-            if total>MAX_GATE_LOG_BYTES:
-                raise ValueError('bounded gate log capture refused: limit exceeded')
-        data=b''.join(chunks)
-    finally:
-        os.close(fd)
+    data=_capture_regular_file(log,MAX_GATE_LOG_BYTES,'bounded gate log capture refused')
     if not data:raise ValueError('empty gate log')
     evidence=None
     if exit_code==0:
         if manifest is None:manifest=Path(str(log)+'.manifest.json')
-        if not Path(manifest).is_file():raise ValueError('executing gate manifest required')
+        raw=_capture_regular_file(manifest,MAX_GATE_MANIFEST_BYTES,
+            'bounded gate manifest capture refused','executing gate manifest required')
         from gate_manifest import validate
-        evidence=json.loads(Path(manifest).read_text())
-        validate(evidence,head=head,mode=mode,log=data)
+        try:
+            evidence=json.loads(raw)
+            validate(evidence,head=head,mode=mode,log=data)
+        except RecursionError as e:
+            raise ValueError('invalid executing gate manifest nesting') from e
     digest=hashlib.sha256(data).hexdigest();root=Path(state);archives=root/'gate-logs';archives.mkdir(parents=True,exist_ok=True)
     archive=archives/(digest+'.log')
     with (root/'.gate-record.lock').open('a') as lock:

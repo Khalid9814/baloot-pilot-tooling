@@ -129,12 +129,15 @@ class WaitReceiptBounds(unittest.TestCase):
 
     def test_wait_replaces_equal_over_limit_receipt(self):
         expected = self.write_expected()
-        raw = json.dumps(expected, sort_keys=True).encode()
-        self.assertLessEqual(len(raw), 65536)
-        self.target.write_bytes(raw+b' '*(65537-len(raw)))
+        fixture = json.dumps(expected, sort_keys=True).encode()
+        self.assertLessEqual(len(fixture), 65536)
+        raw = fixture+b' '*(65537-len(fixture))
+        self.target.write_bytes(raw)
         self.assertEqual(json.loads(self.target.read_bytes()[:65537]), expected)
         self.write_expected()
         self.assert_repaired(expected)
+        self.assertNotEqual(self.target.read_bytes(), raw)
+        self.assertLessEqual(self.target.stat().st_size, 65536)
 
     def test_wait_replaces_symlinked_equal_receipt(self):
         expected = self.write_expected()
@@ -221,18 +224,31 @@ class WaitReceiptBounds(unittest.TestCase):
         bad.write_text(json.dumps({'unexpected': 1}))
         with self.assertRaisesRegex(ValueError, '^wait receipt schema invalid$'):
             deferred_state.read_wait_receipt(bad)
-        nested = expected
-        nested['binding'] = {'slice': {}, 'request': 'REWRITE', 'packet': None,
-                             'scope': {}, 'base': 'main', 'evidence': None,
-                             'tooling': {}, 'agreement_signature': None}
-        value = None
-        for _ in range(1500):
-            value = [value]
-        nested['binding']['slice']['deep'] = value
         nested_path = self.state/'nested.json'
-        nested_path.write_text(json.dumps(nested))
-        with self.assertRaisesRegex(ValueError, '^wait receipt schema invalid$'):
-            deferred_state.read_wait_receipt(nested_path)
+        for depth in (1200, 5000):
+            with self.subTest(depth=depth):
+                nested = dict(expected)
+                nested['binding'] = {
+                    'slice': {}, 'request': 'REWRITE', 'packet': None,
+                    'scope': {}, 'base': 'main', 'evidence': None,
+                    'tooling': {}, 'agreement_signature': None,
+                }
+                value = None
+                for _ in range(depth):
+                    value = [value]
+                nested['binding']['slice']['deep'] = value
+                old_limit = sys.getrecursionlimit()
+                try:
+                    if old_limit < 10000:
+                        sys.setrecursionlimit(10000)
+                    raw = json.dumps(nested).encode()
+                finally:
+                    if old_limit < 10000:
+                        sys.setrecursionlimit(old_limit)
+                self.assertLessEqual(len(raw), 65536)
+                nested_path.write_bytes(raw)
+                with self.assertRaisesRegex(ValueError, '^wait receipt schema invalid$'):
+                    deferred_state.read_wait_receipt(nested_path)
 
     def test_wait_replaces_malformed_and_schema_invalid_receipts(self):
         expected = self.write_expected()

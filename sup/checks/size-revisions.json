@@ -1,4 +1,13 @@
 {
   "version": 1,
-  "revisions": []
+  "revisions": [
+    {
+      "id": "issue-389-cmdlink-bundle-preflight",
+      "target": "sknana-tools/cmdlink.sh",
+      "from_sha256": "d91e71b8fa61f811bd85e0284c0ca3073a158fa780c31750df271727dcaceb7d",
+      "to_sha256": "39227473146cee254c8bd90bfdbf710f9eed08b08888b869bba5d72636d9db6c",
+      "reason": "Refuse incomplete or incompatible tooling bundles before worker activation.",
+      "parent_row": null
+    }
+  ]
 }

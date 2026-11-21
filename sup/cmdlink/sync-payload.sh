@@ -2,6 +2,30 @@ AP3_SYNC_PY=$(cat <<'PY'
 import fcntl, hashlib, io, json, os, stat, sys, tarfile, tempfile, subprocess, importlib.util
 from pathlib import Path
 
+ASSEMBLY = 'baloot-autopilot3/sup/landing_parts/assembly.py'
+
+def preflight(contents, entries):
+    with tempfile.TemporaryDirectory(prefix='ap3-tooling-candidate-') as directory:
+        candidate = Path(directory)
+        for name, data in contents.items():
+            if name == ASSEMBLY or name.startswith('codex-tasks/'):
+                path = candidate/name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+        path = candidate/ASSEMBLY
+        if not path.is_file():
+            raise ValueError('tooling dependency closure missing: ' + ASSEMBLY)
+        if entries.get(ASSEMBLY, {}).get('type') != 'file':
+            raise ValueError('tooling dependency closure invalid type: ' + ASSEMBLY)
+        spec = importlib.util.spec_from_file_location('ap3_candidate_assembly', path)
+        module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+        for name in module.TOOLING_CLOSURE:
+            if name not in contents:
+                raise ValueError('tooling dependency closure missing: ' + name)
+            if entries[name]['type'] != 'file':
+                raise ValueError('tooling dependency closure invalid type: ' + name)
+        module.check_companion_bundle(candidate)
+
 REQUIRED = ('baloot-autopilot3/prep.sh', 'codex-tasks/devtools/gate.py',
             'codex-tasks/devtools/gate_dart_refs.dart', 'codex-tasks/heavy.sh',
             'baloot-autopilot3/rules/standing-lessons.md',
@@ -81,6 +105,7 @@ if mode == 'pack':
             if result.returncode==0 and __import__('re').fullmatch('[0-9a-f]{40}',result.stdout.strip()):commit=result.stdout.strip();break
         if commit is None:raise ValueError('source tooling commit unavailable')
     for info in entries.values():info['source_commit']=commit
+    preflight(contents, entries)
     if not all(p in entries for p in REQUIRED):
         raise ValueError('incomplete manifest: missing required runtime member')
     with tarfile.open(fileobj=sys.stdout.buffer, mode='w|') as archive:
@@ -117,16 +142,31 @@ elif mode == 'install':
         if len(names) != len(set(names)) or not all(m.isfile() for m in members):
             raise ValueError('invalid manifest archive members')
         entries = json.loads(archive.extractfile('manifest.json').read())
-        if not isinstance(entries, dict) or not all(p in entries for p in REQUIRED) or set(names) != set(entries)|{'manifest.json'}:
+        if not isinstance(entries, dict):
+            raise ValueError('empty or incomplete manifest')
+        if set(names) != set(entries)|{'manifest.json'}:
             raise ValueError('empty or incomplete manifest')
         contents = {}
+        commits = set()
         for name, info in entries.items():
-            if not valid_name(name) or info['type'] not in ('file','symlink') or type(info['mode']) is not int:
+            if (not valid_name(name) or not isinstance(info, dict) or
+                set(info) != {'type','mode','sha256','source_commit'} or
+                info['type'] not in ('file','symlink') or type(info['mode']) is not int or
+                not 0 <= info['mode'] <= 0o7777 or
+                not isinstance(info['source_commit'], str) or
+                len(info['source_commit']) != 40 or
+                any(c not in '0123456789abcdef' for c in info['source_commit'])):
                 raise ValueError('unsafe manifest member')
+            commits.add(info['source_commit'])
             data = archive.extractfile(name).read()
             if hashlib.sha256(data).hexdigest() != info['sha256']:
                 raise ValueError('manifest hash mismatch: '+name)
             contents[name] = data
+        if len(commits) != 1:
+            raise ValueError('mixed source commits')
+        preflight(contents, entries)
+        if not all(p in entries for p in REQUIRED):
+            raise ValueError('empty or incomplete manifest')
         retired = set(previous) - set(entries)
         for name in set(entries) | retired:
             path = root/name

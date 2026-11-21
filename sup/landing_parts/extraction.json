@@ -134,12 +134,12 @@
     {
       "name": "check_companions",
       "module": "sup/landing_parts/assembly.py",
-      "original_sha256": "1f9788aabfeb932dfe8aa318c1228bedd48f3a758f33847bc4a36919e5f1b8ae",
+      "original_sha256": "75d5365b5385efaf9bb8cef9adebe0744cca61cc36a046dc2ec4bcddc94426ef",
       "header": "def check_companions(root, evidence=None):\n",
-      "body_sha256": "d2028153fb662d02f1038604ed1a37a8082b9e33e0e7d43d14d7732b8936530c",
+      "body_sha256": "2fcc69d3b4d694f97ecd7b8045eddd3c63ef8f0a5267a24b8ce8d3f1cacb8eec",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='root'), arg(arg='evidence')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])",
-      "behavior_body_sha256": "5994bc8906aec4654f3126017902b1c8ce2e2b54cb64ce112531f55ceb99f186",
-      "behavior_reason": "Derive production isolation inputs from the invoking account or authenticated wrapper context when constructing the child environment."
+      "behavior_body_sha256": "2fcc69d3b4d694f97ecd7b8045eddd3c63ef8f0a5267a24b8ce8d3f1cacb8eec",
+      "behavior_reason": "Derive production isolation inputs from the invoking account or authenticated wrapper context when constructing the child environment. Require the same captured 30-member bundle and import/API preflight before central promotion and worker activation."
     },
     {
       "name": "expected_policy",

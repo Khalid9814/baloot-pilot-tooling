@@ -39,6 +39,22 @@ class SyncTests(unittest.TestCase):
         root=p/'remote'
         for rel in ('baloot-autopilot3/prep.sh','baloot-autopilot3/hooks/prepare-commit-msg','baloot-autopilot3/units/worker.service','baloot-autopilot3/sup/git-bin/git','codex-tasks/devtools/gate.py','codex-tasks/devtools/gate_dart_refs.dart','codex-tasks/devtools/gate_import_refs.cjs','codex-tasks/devtools/lib-docs.mjs','codex-tasks/heavy.sh'):
             f=root/rel;f.parent.mkdir(parents=True,exist_ok=True);f.write_text('fixture '+rel)
+        # Real companion modules make this a valid candidate for the shared
+        # import/API preflight; unrelated transport fixtures remain synthetic.
+        companion=Path(__file__).resolve().parents[2]/'companion'
+        for directory in ('devtools','conductor'):
+            for source in (companion/directory).iterdir():
+                if source.is_file() and (directory=='conductor' or source.name in {
+                    'common.py','flutter_machine.py','gate.py','gate_dart_inputs.py','gate_dart_refs.dart',
+                    'gate_failures.py','gate_flutter_outputs.py','gate_import_refs.cjs','gate_run_manifest.py',
+                    'gate_slots.py','gate_slot_run.py','gate_speed.py','gate_test_inputs.py','gate_workflow_inputs.py',
+                    'gate_workflow_refs.cjs','mainsync.py','overlap-claim-paths.json','overlap-released-paths.json',
+                    'overlap-retired-claims.json','overlap-stacks.json','overlap_claim_paths.py',
+                    'overlap_retirements.py','overlapcheck.py','post_packet.py','resource_lifetime.py',
+                    'workflow_classification.py','workflow_composites.py','wt.py'}):
+                    target=root/'codex-tasks'/directory/source.name;target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(source,target)
+        assembly=Path(__file__).resolve().parents[1]/'landing_parts/assembly.py'
+        target=root/'baloot-autopilot3/sup/landing_parts/assembly.py';target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(assembly,target)
         (root/'baloot-autopilot3/baloot-state/focus-only.txt').write_text('SAFE')
         (p/'bin').mkdir()
         (p/'bin/ssh').write_text('''#!/bin/bash
@@ -64,7 +80,7 @@ bash -c "$cmd"
 
     def test_f199_dart_helper_is_in_the_transferred_inventory(self):
         r=self.run_sync('ap3_sync_code; cat "$d/devtools/gate_dart_refs.dart"')
-        self.assertEqual(r.returncode,0,r.stdout+r.stderr);self.assertIn('fixture codex-tasks/devtools/gate_dart_refs.dart',r.stdout)
+        self.assertEqual(r.returncode,0,r.stdout+r.stderr);self.assertIn("package:yaml/yaml.dart",r.stdout)
 
     def test_f200_inventory_covers_extensionless_hooks_units_and_js_helpers(self):
         r=self.run_sync('''ap3_sync_code || exit
@@ -73,7 +89,7 @@ for f in baloot-autopilot3/hooks/prepare-commit-msg baloot-autopilot3/sup/git-bi
 done
 ''')
         self.assertEqual(r.returncode,0,r.stdout+r.stderr)
-        for name in ('prepare-commit-msg','sup/git-bin/git','worker.service','gate_import_refs.cjs','lib-docs.mjs'): self.assertIn(name,r.stdout)
+        for name in ('prepare-commit-msg','sup/git-bin/git','worker.service','Extract JavaScript','fixture codex-tasks/devtools/lib-docs.mjs'): self.assertIn(name,r.stdout)
 
     def test_f201_failed_producer_cannot_emit_success_token(self):
         r=self.run_sync('run_handler ap3-sync',fail=True)

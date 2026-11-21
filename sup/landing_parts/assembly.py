@@ -1,6 +1,78 @@
 """Landing assembly; explicit call-time context preserves public dependency seams."""
 
 
+TOOLING_CLOSURE = tuple('codex-tasks/' + name for name in '''
+devtools/common.py devtools/flutter_machine.py devtools/gate.py
+devtools/gate_dart_inputs.py devtools/gate_dart_refs.dart devtools/gate_failures.py
+devtools/gate_flutter_outputs.py devtools/gate_import_refs.cjs devtools/gate_run_manifest.py
+devtools/gate_slots.py devtools/gate_slot_run.py devtools/gate_speed.py
+devtools/gate_test_inputs.py devtools/gate_workflow_inputs.py devtools/gate_workflow_refs.cjs
+devtools/mainsync.py devtools/overlap-claim-paths.json devtools/overlap-released-paths.json
+devtools/overlap-retired-claims.json devtools/overlap-stacks.json
+devtools/overlap_claim_paths.py devtools/overlap_retirements.py devtools/overlapcheck.py
+devtools/post_packet.py devtools/resource_lifetime.py devtools/workflow_classification.py
+devtools/workflow_composites.py devtools/wt.py conductor/common.py conductor/tracker.py
+'''.split())
+
+
+class _CompanionBundle:
+    @staticmethod
+    def check_companion_bundle(root, members=TOOLING_CLOSURE):
+        """Check the captured candidate's full tool closure and import/API contract."""
+        import os
+        from pathlib import Path
+        import subprocess
+        import sys
+        import textwrap
+        root = Path(root)
+        for name in members:
+            path = root / name
+            if not path.is_file():
+                raise ValueError('tooling dependency closure missing: ' + name)
+            if path.is_symlink():
+                raise ValueError('tooling dependency closure invalid type: ' + name)
+        tools = root / 'codex-tasks'
+        scripts = (
+            (textwrap.dedent('''
+    import inspect,sys
+    sys.path.insert(0,sys.argv[1])
+    import gate,gate_slot_run,gate_flutter_outputs,gate_speed,gate_failures,gate_run_manifest
+    if not callable(getattr(gate_speed,'client_or_docs_only',None)): raise RuntimeError('gate_speed.client_or_docs_only')
+    try: inspect.signature(gate_speed.area_skip).bind([], [], None)
+    except TypeError as e: raise RuntimeError('gate_speed.area_skip') from e
+    try: inspect.signature(gate_speed.preexisting_on_main).bind({}, None, 0, None, None)
+    except TypeError as e: raise RuntimeError('gate_speed.preexisting_on_main') from e
+    for n in ('gate','gate_slot_run','gate_flutter_outputs','gate_speed','gate_failures','gate_run_manifest'):
+     assert str(sys.modules[n].__file__).startswith(sys.argv[1]+'/')
+    '''), str(tools / 'devtools')),
+            (textwrap.dedent('''
+    import sys
+    sys.path[:0]=[sys.argv[1]+'/conductor',sys.argv[1]+'/devtools']
+    import overlapcheck
+    assert str(overlapcheck.__file__).startswith(sys.argv[1]+'/devtools/')
+    '''), str(tools)))
+        env = dict(os.environ)
+        for key in ('PYTHONPATH', 'PYTHONHOME'):
+            env.pop(key, None)
+        for module in ('yaml', 'jsonschema'):
+            check = subprocess.run([sys.executable, '-B', '-c',
+                                    'import importlib.util,sys;sys.exit(importlib.util.find_spec(sys.argv[1]) is None)', module],
+                                   cwd=root, env=env, capture_output=True, text=True)
+            if check.returncode:
+                raise ValueError('tooling external dependency unavailable: ' + module)
+        for script, argument in scripts:
+            result = subprocess.run([sys.executable, '-B', '-c', script, argument],
+                                    cwd=root, env=env, capture_output=True, text=True)
+            if result.returncode:
+                error = result.stderr
+                for name in ('client_or_docs_only', 'area_skip', 'preexisting_on_main'):
+                    if name in error:
+                        raise ValueError('tooling API contract failed: gate_speed.' + name)
+                raise ValueError('tooling import/API contract failed: ' + error[-1000:])
+
+
+check_companion_bundle = _CompanionBundle.check_companion_bundle
+
 def assemble_candidate(_module_context, /, tree, dest):
     """Landing assembly has exactly one source, with no tools-root fallback."""
     manifest=_module_context['checked_companion'](tree)
@@ -84,6 +156,7 @@ def check_runtime_entries(_module_context, /, pilot):
 
 
 def check_companions(_module_context, /, root, evidence):
+    globals()['check_companion_bundle'](root)
     tools = root/'codex-tasks/devtools'
     for name in _module_context['REQUIRED']:
         if not (tools/name).is_file():

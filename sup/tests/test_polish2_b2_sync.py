@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 from sup import lesson_index as li
+from sup.landing_parts.assembly import TOOLING_CLOSURE
 
 SOURCE = Path(os.environ.get('B2_CMDLINK', str(Path(__file__).resolve().parents[1] / 'cmdlink-worker.sh')))
 
@@ -33,6 +34,14 @@ class ManagedSync(unittest.TestCase):
         for name in ('baloot-autopilot3/prep.sh', 'codex-tasks/devtools/gate.py',
                      'codex-tasks/devtools/gate_dart_refs.dart', 'codex-tasks/heavy.sh'):
             (self.remote/name).write_text('new code')
+        companion=Path(__file__).resolve().parents[2]/'companion'
+        for relative in TOOLING_CLOSURE:
+            source=companion/relative.removeprefix('codex-tasks/')
+            target=self.remote/relative;target.parent.mkdir(parents=True,exist_ok=True)
+            target.write_bytes(source.read_bytes())
+        assembly=Path(__file__).resolve().parents[1]/'landing_parts/assembly.py'
+        target=self.remote/'baloot-autopilot3/sup/landing_parts/assembly.py';target.parent.mkdir(parents=True,exist_ok=True)
+        target.write_bytes(assembly.read_bytes())
         source_root=self.remote
         subprocess.run(['git','init','-q',str(source_root)],check=True)
         subprocess.run(['git','-C',str(source_root),'add','.'],check=True)

@@ -46,7 +46,7 @@ class SyncBoundaries(unittest.TestCase):
         (self.remote/'codex-tasks/devtools/gate_dart_refs.dart').unlink()
         r = self.pack()
         self.assertNotEqual(r.returncode,0)
-        self.assertIn(b'missing required runtime member',r.stderr)
+        self.assertIn(b'tooling dependency closure missing: codex-tasks/devtools/gate_dart_refs.dart',r.stderr)
         self.assertEqual(self.target.read_text(),'original destination')
         # Also enforce completeness at the installer (a hostile producer may
         # emit an archive instead of using the normal packer).
@@ -55,7 +55,7 @@ class SyncBoundaries(unittest.TestCase):
         self.rewrite(remove='codex-tasks/devtools/gate_dart_refs.dart')
         before=self.snapshot()
         r=self.install()
-        self.assertNotEqual(r.returncode,0); self.assertIn('incomplete manifest',r.stderr)
+        self.assertNotEqual(r.returncode,0); self.assertIn('tooling dependency closure missing: codex-tasks/devtools/gate_dart_refs.dart',r.stderr)
         self.assertEqual(self.snapshot(),before)
         self.assertEqual(self.target.read_text(),'original destination')
 

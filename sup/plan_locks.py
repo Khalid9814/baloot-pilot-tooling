@@ -43,7 +43,7 @@ class Locks:
 
     def __init__(self, directory, now, open_prs, pr_state, live, decision=lambda row: False,
                  acquisition_budget=ACQUISITION_BUDGET):
-        self.root, self.now = Path(directory), now
+        self.root, self.now = Path(os.path.realpath(directory)), now
         self.open = open_prs
         self.pr_state, self.live, self.decision = pr_state, live, decision
         self.log, self.blocked = [], []
@@ -90,6 +90,13 @@ class Locks:
         save(path, row)
         self._sync()
 
+    @staticmethod
+    def _check_publications(*values):
+        from watchdog_parts import notification_delivery
+        limit = notification_delivery.MAX_BYTES
+        if any(len(json.dumps(value, sort_keys=True).encode()) > limit for value in values):
+            raise Refused('lock publication exceeds shared reader limit; keep locks and reconcile')
+
     def _validate(self, path, row):
         if (not isinstance(row, dict) or set(row) != {'path','slice_id','acquired','pr'} or
                 not all(isinstance(row[k], str) and row[k] for k in ('path','slice_id','acquired')) or
@@ -97,13 +104,29 @@ class Locks:
                 self.path(row['path']) != path or epoch(row['acquired']) > self.now):
             raise Refused('unparseable lock: ' + str(path))
 
+    @staticmethod
+    def _read_input(path):
+        from watchdog_parts import notification_delivery
+        try:
+            return notification_delivery.read(path)
+        except FileNotFoundError:
+            raise
+        except (ValueError, OSError) as exc:
+            raise Refused('unsafe lock input; keep locks and reconcile') from exc
+
+    @staticmethod
+    def _parse_input(raw):
+        try:
+            return json.loads(raw)
+        except RecursionError as exc:
+            raise Refused('lock JSON nesting limit exceeded; keep locks and reconcile') from exc
+
     def _replay(self):
         pending = self.root / '.pending'
-        if pending.is_symlink():
-            raise Refused('symlinked lock transaction; keep locks and reconcile')
-        if not pending.exists():
+        try:
+            journal = self._parse_input(self._read_input(pending))
+        except FileNotFoundError:
             return
-        journal = json.loads(pending.read_text())
         if (not isinstance(journal, dict) or journal.get('version') not in (1,2) or
                 set(journal) != ({'version','changes'} if journal.get('version')==1 else {'version','changes','phase'}) or
                 (journal.get('version')==2 and journal.get('phase') not in ('prepared','committed')) or
@@ -120,16 +143,21 @@ class Locks:
             self._validate(path, row)
             if change['before'] is not None:
                 self._validate(path, change['before'])
-            if path in seen or path.is_symlink():
+            if path in seen:
                 raise Refused('ambiguous lock transaction; keep locks and reconcile')
             seen.add(path)
-            current = json.loads(path.read_text()) if path.exists() else None
+            try:
+                current = self._parse_input(self._read_input(path))
+            except FileNotFoundError:
+                current = None
             if current != row and current != change['before']:
                 raise Refused('lock transaction conflicts with ' + str(path) + '; keep locks and reconcile')
         # Unfinished reservations were never returned to the chooser. Roll back
         # exactly those records; only a committed reservation/binding rolls forward.
         abort = journal.get('phase')=='prepared' or (journal['version']==1 and
             all(c['before'] is None and c['after']['pr'] is None for c in journal['changes']))
+        values = [c['before'] if abort else c['after'] for c in journal['changes']]
+        self._check_publications(*(value for value in values if value is not None))
         for change in journal['changes']:
             path=self.path(change['after']['path'])
             value=change['before'] if abort else change['after']
@@ -144,15 +172,19 @@ class Locks:
                 row = change['after']
                 self._validate(self.path(row['path']), row)
             if not reservation:
-                self._save(self.root / '.pending', dict(version=1, changes=changes))
+                journal = dict(version=1, changes=changes)
+                self._check_publications(journal, *(c['after'] for c in changes))
+                self._save(self.root / '.pending', journal)
                 self._replay()
                 return
             pending=self.root/'.pending'
             journal=dict(version=2,phase='prepared',changes=changes)
+            committed=dict(journal,phase='committed')
+            self._check_publications(journal, committed, *(c['after'] for c in changes))
             self._save(pending,journal)
             try:
                 for change in changes:self._save(self.path(change['after']['path']),change['after'])
-                self._save(pending,dict(journal,phase='committed'))
+                self._save(pending,committed)
                 pending.unlink();self._sync()
             except BaseException:
                 # Retain rollback intent even if immediate recovery also fails.
@@ -167,9 +199,7 @@ class Locks:
         with self.transaction():
             rows = []
             for path in self.root.glob('*.json'):
-                if path.is_symlink():
-                    raise Refused('symlinked lock: ' + str(path))
-                row = json.loads(path.read_text())
+                row = self._parse_input(self._read_input(path))
                 self._validate(path, row)
                 rows.append((path, row))
             return rows

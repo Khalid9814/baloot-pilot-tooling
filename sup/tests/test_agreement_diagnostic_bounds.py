@@ -117,22 +117,52 @@ class DiagnosticBounds(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '^retained diagnostic is not a bounded regular file$'):
             reporting.retain_diagnostic(self.state, 'S1', 'cause', symlink_writer)
 
-    def test_very_large_reason_is_truncated_and_health_is_published(self):
+    def test_oversized_config_is_refused_with_bounded_diagnostic_and_health(self):
         config = self.root/'config.json'
         config.write_text(json.dumps({'unsupported_'+('k'*1_200_000): 'bad'}))
-        result = subprocess.run([sys.executable, str(SUP/'agreement-producer.py'), '--slice-id', 'S1',
-            '--state', str(self.state), '--config', str(config)], capture_output=True, text=True, timeout=40,
-            env={k:v for k,v in os.environ.items() if k != 'PYTHONPATH'})
+        result = cli(self.state, config)
         self.assertEqual(result.returncode, 1, result.stderr[:500])
         raw = self.path.read_bytes(); saved = json.loads(raw)
         self.assertLessEqual(len(raw), CAP)
-        self.assertTrue(saved['reason'].endswith(' [truncated]'))
-        self.assertTrue(result.stderr.startswith('AGREEMENT WARN: unsupported config key: unsupported_'),
+        reason = 'producer config exceeds 65536 bytes'
+        self.assertEqual(saved['reason'], reason)
+        self.assertTrue(result.stderr.startswith('AGREEMENT WARN: '+reason),
                         result.stderr[:200])
         health = json.loads((self.state/'agreement-producer-alert.json').read_bytes())
-        ref = health['failures']['S1']['diagnostic_ref']
+        failure = health['failures']['S1']
+        self.assertEqual(failure['status'], 'failed')
+        self.assertEqual(failure['reason'], reason)
+        ref = failure['diagnostic_ref']
         self.assertEqual(ref['sha256'], hashlib.sha256(raw).hexdigest())
         self.assertEqual(ref['reason_sha256'], hashlib.sha256(reporting.stable_reason(saved['reason']).encode()).hexdigest())
+
+    def test_long_unsupported_key_is_retained_untruncated_and_health_is_published(self):
+        config = self.root/'config.json'
+        key = 'unsupported_'+('k'*65_000)
+        config.write_text(json.dumps({key: 'bad'}))
+        self.assertLess(config.stat().st_size, 65536)
+        result = cli(self.state, config)
+        self.assertEqual(result.returncode, 1, result.stderr[:500])
+        reason = 'unsupported config key: '+key
+        self.assertTrue(result.stderr.startswith('AGREEMENT WARN: unsupported config key: unsupported_'),
+                        result.stderr[:200])
+        raw = self.path.read_bytes(); saved = json.loads(raw)
+        self.assertLessEqual(len(raw), CAP)
+        self.assertEqual(saved['reason'], reason)
+        health = json.loads((self.state/'agreement-producer-alert.json').read_bytes())
+        failure = health['failures']['S1']
+        self.assertEqual(failure['status'], 'failed')
+        self.assertEqual(failure['reason'], reason[:500])
+        self.assertEqual(failure['diagnostic_ref']['sha256'], hashlib.sha256(raw).hexdigest())
+
+    def test_retain_diagnostic_truncates_over_cap_reason(self):
+        reason = 'cause'+('x'*(CAP+100))
+        reference = reporting.retain_diagnostic(self.state, 'S1', reason, agreement_producer.atomic_json)
+        raw = (self.state/reference['path']).read_bytes()
+        self.assertLessEqual(len(raw), CAP)
+        saved = json.loads(raw)
+        self.assertTrue(saved['reason'].endswith(' [truncated]'))
+        self.assertTrue(reason.startswith(saved['reason'][:-len(' [truncated]')]))
 
     def test_deeply_nested_prior_is_replaced_without_traceback(self):
         config, key = self.cli_failure('recursion')

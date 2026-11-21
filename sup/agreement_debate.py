@@ -10,6 +10,7 @@ if __name__ == '__main__':
 import json
 import errno
 import os
+import contextvars
 import re
 import stat
 from dataclasses import dataclass
@@ -29,10 +30,15 @@ BINDING_KEYS = ('EXPECTED_FILES', 'README_IMPACT', 'LIBRARY_ADMISSION',
                 'SAFETY_CHECK', 'VERIFICATION', 'MERGE_POLICY', 'NEXT_TASK', 'MEASURED_SIZE')
 PROSE_KEYS = tuple(key for key in POSITION_KEYS if key not in BINDING_KEYS)
 PILOT_BINDING_KEYS = ('BASE_BRANCH', 'WORK_BRANCH')
+_RECEIPT_CAPTURE_SCOPE = contextvars.ContextVar('agreement_receipt_capture_scope', default=None)
 
 
 def capture_receipt(path):
     """Capture one bounded receipt through a no-follow leaf descriptor."""
+    scope = _RECEIPT_CAPTURE_SCOPE.get()
+    key = os.path.abspath(os.fspath(path))
+    if scope is not None and key in scope:
+        return scope[key]
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
     try:
         fd = os.open(path, flags)
@@ -41,7 +47,7 @@ def capture_receipt(path):
             raise ValueError('packet agreement: symlinked receipt') from error
         if error.errno == errno.ENOENT:
             raise ValueError('packet agreement: missing receipt') from error
-        raise
+        raise ValueError('packet agreement: receipt could not be read safely') from error
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise ValueError('packet agreement: receipt is not a regular file')
@@ -54,7 +60,12 @@ def capture_receipt(path):
             chunks.append(chunk); size += len(chunk)
         if size > MAX_RECEIPT_BYTES:
             raise ValueError(f'packet agreement: receipt exceeds {MAX_RECEIPT_BYTES} bytes')
-        return b''.join(chunks)
+        raw = b''.join(chunks)
+        if scope is not None:
+            scope[key] = raw
+        return raw
+    except OSError as error:
+        raise ValueError('packet agreement: receipt could not be read safely') from error
     finally:
         os.close(fd)
 
@@ -245,6 +256,16 @@ def selection(owner, sid, directory):
 
 
 def verify_audit(directory, sid, base, scope, final, owner):
+    """Replay every round using one bounded byte capture per receipt path."""
+    captured = {}
+    token = _RECEIPT_CAPTURE_SCOPE.set(captured)
+    try:
+        return _verify_audit_in_scope(directory, sid, base, scope, final, owner)
+    finally:
+        _RECEIPT_CAPTURE_SCOPE.reset(token)
+
+
+def _verify_audit_in_scope(directory, sid, base, scope, final, owner):
     """Replay every round's receipts/context/hashes at admission and on resume."""
     import packet_agreement as pa
     from agreement_producer import position_checks

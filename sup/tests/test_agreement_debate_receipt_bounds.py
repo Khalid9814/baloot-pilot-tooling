@@ -1,11 +1,13 @@
 """Bounded, single-capture receipt checks on real producer fixtures."""
 import errno
+import hashlib
 import json
 import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
@@ -111,8 +113,64 @@ class ReceiptBounds(unittest.TestCase):
     def test_comparison_uses_the_captured_receipt_bytes(self):
         return self.test_position_revision_uses_captured_bytes()
 
+    def test_audit_comparisons_use_one_captured_receipt_snapshot(self):
+        for rel in ('revision.json', 'codex/revision.json', 'status.json'):
+            with self.subTest(snapshot_reopen=rel):
+                path = self.round/rel
+                original = path.read_bytes()
+                captured = ap.debate.capture_receipt
+                changed = False
+                def swap_after_capture(receipt):
+                    nonlocal changed
+                    raw = captured(receipt)
+                    if Path(receipt) == path and not changed:
+                        path.write_text('{}')
+                        changed = True
+                    return raw
+                try:
+                    with unittest.mock.patch.object(ap.debate, 'capture_receipt', side_effect=swap_after_capture):
+                        ap.debate.verify_audit(self.root, 'S1', self.h.p.base,
+                            self.scope(), None, self.h.p.owner)
+                    self.assertTrue(changed)
+                finally:
+                    path.write_bytes(original)
+
+    def test_capture_non_missing_oserror_refuses_safely(self):
+        error = OSError(errno.ENOTDIR, 'not a directory')
+        with unittest.mock.patch.object(ap.debate.os, 'open', side_effect=error):
+            with self.assertRaisesRegex(ValueError, 'packet agreement: receipt could not be read safely'):
+                ap.debate.capture_receipt(self.round/'status.json')
+
+    def test_position_checks_wraps_bad_nested_receipt_shapes(self):
+        path = self.round/'codex/revision.json'; saved = path.read_bytes()
+        config_path = self.round/'codex/codex-isolation/config.json'
+        config = json.loads(config_path.read_text())
+        old_hash = config['position']['revision_sha256']
+        def verify_stub(ev):
+            agent = 'codex' if ev.parent == self.round/'codex' else 'claude'
+            metadata, _ = pa.document(self.round/agent/(agent+'-position.md'))
+            return {'run_id': metadata['run_id']}
+        for raw, parser_side_effect in ((b'[]', None), (b'['*20000, RecursionError)):
+            with self.subTest(receipt_size=len(raw)):
+                path.write_bytes(raw)
+                config['position']['revision_sha256'] = hashlib.sha256(raw).hexdigest()
+                config_path.write_text(json.dumps(config))
+                try:
+                    with unittest.mock.patch.object(ap, 'verify', side_effect=verify_stub):
+                        if parser_side_effect is None:
+                            with self.assertRaisesRegex(ValueError, 'packet agreement: malformed receipt'):
+                                self.check_position()
+                        else:
+                            with unittest.mock.patch.object(ap.debate, 'parse_receipt', side_effect=parser_side_effect):
+                                with self.assertRaisesRegex(ValueError, 'packet agreement: malformed receipt'):
+                                    self.check_position()
+                finally:
+                    path.write_bytes(saved)
+                    config['position']['revision_sha256'] = old_hash
+                    config_path.write_text(json.dumps(config))
+
     def test_malformed_and_nonobject_receipts_refuse_cleanly(self):
-        for raw in (b'{', b'[]', b'\xff', b'['*2000+b']'*2000):
+        for raw in (b'{', b'[]', b'\xff', b'['*20000):
             with self.subTest(raw=raw[:8]), self.assertRaisesRegex(ValueError, 'packet agreement: malformed receipt'):
                 ap.debate.parse_receipt(raw)
 

@@ -65,9 +65,18 @@ class DeploymentBounds(unittest.TestCase):
                         return SimpleNamespace(st_mode=stat.S_IFIFO|0o600,st_size=len(payload),st_dev=info.st_dev,
                                                st_ino=info.st_ino,st_mtime_ns=info.st_mtime_ns,st_ctime_ns=info.st_ctime_ns)
                     return info
-                with patch('review_contract.os.fstat',side_effect=fifo_stat):
-                    with self.assertRaisesRegex(ValueError,contract.DEPLOYMENT_REFUSAL):
+                actual_read=os.read
+                fifo_reads=[]
+                def fifo_read(target_fd,size):
+                    if stat.S_ISFIFO(actual_fstat(target_fd).st_mode):
+                        fifo_reads.append(target_fd)
+                        return payload if len(fifo_reads)==1 else b''
+                    return actual_read(target_fd,size)
+                with patch('review_contract.os.fstat',side_effect=fifo_stat),patch('review_contract.os.read',side_effect=fifo_read):
+                    with self.assertRaises(ValueError) as refused:
                         contract.read_deployment_json(fifo,state=state,attempt='owned')
+                self.assertEqual(str(refused.exception),contract.DEPLOYMENT_REFUSAL)
+                self.assertEqual(fifo_reads,[])
             finally:os.close(fd)
 
     @unittest.skipUnless(hasattr(os,'mkfifo'),'FIFO is unavailable')
@@ -86,11 +95,12 @@ class DeploymentBounds(unittest.TestCase):
                   'c.publish(sys.argv[2],7,"'+'a'*40+'",comment,dep)')
             try:
                 result=subprocess.run([sys.executable,'-B','-c',code,str(SUP),str(state)],
-                                      capture_output=True,text=True,timeout=10,
+                                      capture_output=True,text=True,timeout=3,
                                       env=dict(os.environ,PYTHONDONTWRITEBYTECODE='1'))
             except subprocess.TimeoutExpired:
                 self.fail('review deployment reader blocked on FIFO without a writer')
             self.assertNotEqual(result.returncode,0)
+            self.assertIn(contract.DEPLOYMENT_REFUSAL,result.stderr)
             self.assertTrue(fifo.exists())
 
     def test_terminal_rejects_traversal_with_valid_matching_target(self):
@@ -143,7 +153,8 @@ class DeploymentBounds(unittest.TestCase):
     def test_publish_rejects_oversized_saved_deployment(self):
         with tempfile.TemporaryDirectory() as d:
             state=Path(d);directory=state/'review-deployments';directory.mkdir()
-            (directory/'owned.json').write_bytes(b'{"x":"'+b'a'*contract.MAX_DEPLOYMENT_BYTES+b'"}')
+            deployment=self.deployment();payload=json.dumps(deployment).encode()+b' '*contract.MAX_DEPLOYMENT_BYTES
+            (directory/'owned.json').write_bytes(payload)
             from types import SimpleNamespace
             with patch.object(contract.os,'fstat',return_value=SimpleNamespace(st_mode=0o100600,st_size=1)):
                 with patch.object(contract,'_parse_deployment',wraps=contract._parse_deployment) as parser:
@@ -160,7 +171,7 @@ class DeploymentBounds(unittest.TestCase):
                                   capture_output=True,text=True,timeout=20,
                                   env=dict(os.environ,BALOOT_HOST='khalidWorks',BALOOT2_SHADOW='0',PYTHONDONTWRITEBYTECODE='1'))
             self.assertEqual(result.returncode,1,result.stdout+result.stderr)
-            self.assertIn(contract.DEPLOYMENT_REFUSAL,result.stderr)
+            self.assertEqual(result.stderr,'review contract refused: '+contract.DEPLOYMENT_REFUSAL+'\n')
             self.assertFalse((Path(d)/'review-publications').exists())
 
     def test_cli_rejects_traversal_attempt_argument(self):

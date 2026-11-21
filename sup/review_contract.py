@@ -17,7 +17,6 @@ import hashlib
 import json
 import os
 import re
-import stat
 from pathlib import Path
 import sys
 from agreement_producer import atomic_json
@@ -28,6 +27,8 @@ class StaleInputs(ValueError):pass
 COVERAGE={'complete diff','scope','size','required checks','CI consumer coverage','freshness','safety','governance','threads'}
 MAX_DEPLOYMENT_BYTES=64*1024
 DEPLOYMENT_REFUSAL='review deployment record refused: unsafe or oversized input'
+MAX_REVIEW_COMMENT_BYTES=1024*1024
+COMMENT_REFUSAL='review comment refused: unsafe or oversized input'
 
 
 def digest(value):
@@ -218,45 +219,16 @@ def _parse_deployment(raw):
 
 def read_deployment_json(path,*,state=None,attempt=None):
     """Read one small regular deployment record without following its leaf."""
-    path=Path(path)
-    if state is None:
-        try:
-            os.fspath(path).encode('utf-8')
-            dir_fd=os.open(path.parent,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
-        except (OSError,UnicodeError,ValueError) as error:
-            raise ValueError(DEPLOYMENT_REFUSAL) from error
-        leaf=path.name
-    else:
-        if not isinstance(attempt,str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}',attempt):
-            raise ValueError(DEPLOYMENT_REFUSAL)
-        try:
-            os.fspath(Path(state)).encode('utf-8')
-            state_fd=os.open(state,os.O_RDONLY|os.O_DIRECTORY)
-        except (OSError,UnicodeError,ValueError) as error:
-            raise ValueError(DEPLOYMENT_REFUSAL) from error
-        try:
-            dir_fd=os.open('review-deployments',os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=state_fd)
-        except OSError as error:
-            os.close(state_fd)
-            raise ValueError(DEPLOYMENT_REFUSAL) from error
-        os.close(state_fd)
-        leaf=attempt+'.json'
-    try:
-        try:fd=os.open(leaf,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=dir_fd)
-        except OSError as error:raise ValueError(DEPLOYMENT_REFUSAL) from error
-    finally:
-        os.close(dir_fd)
-    try:
-        info=os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_size>MAX_DEPLOYMENT_BYTES:
-            raise ValueError(DEPLOYMENT_REFUSAL)
-        raw=os.read(fd,MAX_DEPLOYMENT_BYTES+1)
-    except OSError as error:
-        raise ValueError(DEPLOYMENT_REFUSAL) from error
-    finally:
-        os.close(fd)
-    if len(raw)>MAX_DEPLOYMENT_BYTES:raise ValueError(DEPLOYMENT_REFUSAL)
+    from review_inputs import capture
+    raw=capture(path,MAX_DEPLOYMENT_BYTES,DEPLOYMENT_REFUSAL,state=state,attempt=attempt)
     return _parse_deployment(raw)
+
+
+def _parse_comment(raw):
+    try:value=json.loads(raw.decode('utf-8'))
+    except (UnicodeError,ValueError,RecursionError) as error:raise ValueError(COMMENT_REFUSAL) from error
+    if not isinstance(value,dict):raise ValueError(COMMENT_REFUSAL)
+    return value
 
 
 def required_contexts():
@@ -319,7 +291,13 @@ def main():
     try:
         if a.command=='snapshot':print(snapshot(a.state,a.pr))
         elif a.command=='output':record_output(a.state,a.pr,a.head,a.attempt,a.kind,Path(a.file).read_text(),a.source_id)
-        else:publish(a.state,a.pr,a.head,json.loads(Path(a.comment).read_text()),read_deployment_json(a.deployment))
+        else:
+            from review_inputs import capture
+            if a.comment is None:raise ValueError(COMMENT_REFUSAL)
+            if a.deployment is None:raise ValueError(DEPLOYMENT_REFUSAL)
+            comment=_parse_comment(capture(a.comment,MAX_REVIEW_COMMENT_BYTES,COMMENT_REFUSAL))
+            deployment=read_deployment_json(a.deployment)
+            publish(a.state,a.pr,a.head,comment,deployment)
         return 0
     except StaleInputs as error:print('review contract stale: '+str(error),file=sys.stderr);return 3
     except (OSError,ValueError,TypeError,KeyError) as error:print('review contract refused: '+str(error),file=sys.stderr);return 1

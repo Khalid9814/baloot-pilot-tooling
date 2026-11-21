@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from sup.disposition.store import write_disposition
 
@@ -15,7 +16,7 @@ PRODUCTION_ROOT = '/home/khalid/work/baloot-autopilot3'
 
 
 class StateCheckDispositionTests(unittest.TestCase):
-    def fixture(self, *, journal=True, record=True):
+    def fixture(self, *, journal=True, record=True, unhold_codes=()):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
@@ -41,7 +42,12 @@ class StateCheckDispositionTests(unittest.TestCase):
         shutil.copytree(SOURCE.parent / 'repair_projection', root / 'sup' / 'repair_projection')
         shutil.copy(SOURCE.parent / 'pr_lifecycle.py', root / 'sup' / 'pr_lifecycle.py')
         unhold = root / 'sup' / 'unhold.sh'
-        unhold.write_text('#!/bin/bash\necho called >> "' + str(state / 'unhold-calls') + '"; touch "' + str(state / 'released') + '"\n')
+        codefile = state / 'unhold-code-index'
+        codes = list(unhold_codes)
+        if codes:
+            unhold.write_text('#!/bin/bash\necho called >> "' + str(state / 'unhold-calls') + '"\ni=0; [ -f "' + str(codefile) + '" ] && i=$(cat "' + str(codefile) + '")\ncodes=(' + ' '.join(map(str, codes)) + ')\nrc=${codes[$i]:-0}\necho $((i+1)) > "' + str(codefile) + '"\nif [ "$rc" = 0 ]; then touch "' + str(state / 'released') + '"; fi\nexit "$rc"\n')
+        else:
+            unhold.write_text('#!/bin/bash\necho called >> "' + str(state / 'unhold-calls') + '"; touch "' + str(state / 'released') + '"\n')
         script = root / 'state-check.sh'
         script.write_text(SOURCE.read_text().replace(PRODUCTION_ROOT, str(root)))
         script.chmod(0o755)
@@ -126,6 +132,47 @@ class StateCheckDispositionTests(unittest.TestCase):
         log = (root / 'baloot-log.txt').read_text()
         self.assertEqual(log.count('legacy-handled-without-record'), 1)
         self.assertTrue((state / 'unhold-calls').exists())
+
+    def test_deferred_legacy_rescue_retries_and_consumes_marker_only_after_success(self):
+        root, state, script = self.fixture(journal=False, record=False, unhold_codes=(3, 0))
+        self.assertEqual(self.run_check(root, script).returncode, 0)
+        self.assertFalse((state / '.legacy-disposition-rescue-7').exists())
+        self.assertEqual(len((state / 'unhold-calls').read_text().splitlines()), 1)
+        self.assertNotIn('legacy-handled-without-record', (root / 'baloot-log.txt').read_text())
+        self.assertEqual(self.run_check(root, script).returncode, 0)
+        self.assertTrue((state / '.legacy-disposition-rescue-7').exists())
+        self.assertEqual(len((state / 'unhold-calls').read_text().splitlines()), 2)
+        self.assertEqual((root / 'baloot-log.txt').read_text().count('legacy-handled-without-record'), 1)
+
+    def test_reconcile_repairs_disposition_after_completed_journal_crash(self):
+        from sup.tests.test_owner_telegram import Telegram
+        import sup.disposition.store as disposition_store
+        import disposition.store as production_store
+        fixture = Telegram(); fixture.setUp(); self.addCleanup(fixture.doCleanups)
+        request = fixture.externally_released_continue()
+        q = fixture.stored_question(request)
+        binding = dict(q['release_binding'], operation='continue',
+                       handled=Path(q['handled']).name,
+                       release_generation=q['release_generation'], phase='verified')
+        # Simulate process death after save_release(completed), before record write.
+        with self.assertRaises(OSError), patch.object(disposition_store, 'write_disposition', side_effect=OSError('crash')), \
+                patch.object(production_store, 'write_disposition', side_effect=OSError('crash')):
+            from sup.pr_lifecycle import finish_release_locked
+            finish_release_locked(fixture.state, 1726, binding)
+        self.assertEqual(json.loads((fixture.state / '.owner-release-1726.json').read_text())['phase'], 'completed')
+        self.assertFalse((fixture.state / '.disposition-1726.json').exists())
+
+        with patch.object(disposition_store, 'write_disposition', side_effect=OSError('still unavailable')), \
+                patch.object(production_store, 'write_disposition', side_effect=OSError('still unavailable')):
+            fixture.bridge = fixture.make(); fixture.transport.updates = []
+            fixture.bridge.poll_once()
+        self.assertEqual(fixture.stored_question(request)['application'], 'failed')
+        self.assertFalse((fixture.state / '.disposition-1726.json').exists())
+
+        fixture.bridge = fixture.make(); fixture.transport.updates = []
+        fixture.bridge.poll_once()
+        self.assertEqual(fixture.stored_question(request)['application'], 'applied')
+        self.assertEqual(json.loads((fixture.state / '.disposition-1726.json').read_text())['completion'], 'completed')
 
 
 if __name__ == '__main__':

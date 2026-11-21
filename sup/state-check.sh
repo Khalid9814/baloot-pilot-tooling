@@ -48,9 +48,10 @@ OWNER_PHASE
     if [ "$disposition" = valid ]; then
       bash "$D/sup/unhold.sh" "$n" needs-fix > /dev/null 2>&1 && log "PR #$n completed disposition -> released to needs-fix (I3)"
     elif [ "$disposition" = legacy ] && [ ! -e "$S/.legacy-disposition-rescue-$n" ]; then
-      : > "$S/.legacy-disposition-rescue-$n"
-      log "PR #$n legacy-handled-without-record"
-      bash "$D/sup/unhold.sh" "$n" needs-fix > /dev/null 2>&1
+      if bash "$D/sup/unhold.sh" "$n" needs-fix > /dev/null 2>&1; then
+        : > "$S/.legacy-disposition-rescue-$n"
+        log "PR #$n legacy-handled-without-record"
+      fi
     fi
   fi
 done

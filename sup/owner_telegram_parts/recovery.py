@@ -143,7 +143,11 @@ class RecoveryMethods:
                   self._owner_api.re.fullmatch(r'[0-9a-f]{64}', q['release_generation']) is not None and
                   journal.get('release_generation') == q['release_generation'])
         if not unrelated and resumed and proven:
-            if original_open: finish_release_locked(self.state, pr, journal)
+            # A crash can land after the completed journal is durable but
+            # before its disposition record. Re-run the idempotent finish for
+            # both open and already-renamed incidents so that success always
+            # follows durable disposition custody.
+            finish_release_locked(self.state, pr, journal)
             application = 'applied'
         elif not unrelated and resumed:
             # Durable exponential backoff: at most one read per minute initially,

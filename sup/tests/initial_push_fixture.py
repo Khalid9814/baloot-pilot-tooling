@@ -106,6 +106,7 @@ class Fixture:
         (self.root/'body.md').write_text('Actual local H2 metadata\n')
         (self.root/'provider-body').write_bytes(b'Provider baseline body\n')
         directory=self.root/'bin';directory.mkdir()
+        python=directory/'python';python.symlink_to(sys.executable)
         for name,source in [('gh',GH),('git',GIT)]:
             path=directory/name;path.write_text('#!'+sys.executable+'\n'+source);path.chmod(0o755)
         credit.adopt(self.root,0)

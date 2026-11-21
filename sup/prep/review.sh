@@ -32,7 +32,7 @@ PYREVIEW
   log "PR #$pr C21b Luna pre-review recorded for $head"
 }
 prereview() { # pr -> 0 approved, 1 blocked (evidence written), 2 review could not run
-  local pr=$1 v pid base review_head
+  local pr=$1 v pid base review_head _review_pr=$1
   git fetch -q origin main
   # Main may have moved while the PR was being fixed; the review's Git checks need it merged in first.
   if ! git merge-base --is-ancestor origin/main HEAD; then
@@ -42,12 +42,22 @@ prereview() { # pr -> 0 approved, 1 blocked (evidence written), 2 review could n
     else log "PR #$pr: main moved with real conflicts; the merge slot sends it back"; return 2; fi
   fi
   # Lesson 204: the cloud auto-review and the Codex bot start on this same published head now, in parallel with this pre-review.
-  author_selfcheck "$pr" || return 1
+  author_selfcheck "$pr" --stage-only || return 1
   # A successful same-round repair must be published before any reviewer sees this head.
   local checked_branch
   checked_branch=$(git branch --show-current)
   if [ "$(git rev-parse HEAD)" != "$(git rev-parse "origin/$checked_branch")" ]; then
-    gpush -q origin "HEAD:$checked_branch" || return 2
+    _author_selfcheck_passed=1 _review_defer_body=1 gpush -q origin "HEAD:$checked_branch" || return 2
+  fi
+  if [ -e .autopilot/pr-body-update.md ]; then
+    published_head_matches "$pr" || return 2
+    if ! cmp -s .autopilot/pr-body-current.md .autopilot/pr-body-update.md; then
+      claim_fence "$pr" && lease_publish gh pr edit "$pr" -R "$R" --body-file .autopilot/pr-body-update.md > /dev/null || return 2
+    fi
+    published_head_matches "$pr" || return 2
+    GH_NOCACHE=1 gh pr view "$pr" -R "$R" --json body --jq .body > .autopilot/pr-body-current.md.tmp || return 2
+    mv .autopilot/pr-body-current.md.tmp .autopilot/pr-body-current.md || return 2
+    rm -f .autopilot/pr-body-update.md .autopilot/pr-body-update-head || return 2
   fi
   publication_gate && published_head_matches "$pr" || return 2
   review_head=$(git rev-parse HEAD)

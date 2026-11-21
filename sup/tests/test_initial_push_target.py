@@ -209,6 +209,15 @@ log(){ :; }; publication_gate(){ return 0; }; gh(){ echo forbidden-provider-edit
         self.assertEqual((f.repo/'.autopilot/pr-body-update.md').read_bytes(),pending)
         self.assertEqual((f.root/'provider-body').read_bytes(),b'Provider baseline body\n')
 
+    def test_MUTATION_REVIEW_DEFER_BODY_DROPPED_keeps_body_for_prereview_lease(self):
+        f=self.fixture();pending=b'review owns this staged body\n'
+        result=f.gpush(pending=pending,extra_env={'_review_defer_body':'1'})
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertEqual(len(f.calls('push')),1)
+        self.assertNotIn('PATCH',f.events())
+        self.assertEqual((f.repo/'.autopilot/pr-body-update.md').read_bytes(),pending)
+        self.assertEqual((f.root/'provider-body').read_bytes(),b'Provider baseline body\n')
+
     def test_MUTATION_STAGE_MARKER_follows_gpush_stage_only_selfcheck_and_repair_commit(self):
         f=self.fixture();pending=b'body survives the repair commit\n'
         result=f.gpush(pending=pending,selfcheck='actual-repair')

@@ -12,27 +12,66 @@ if __name__ == '__main__':
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
 import json
+import os
 from pathlib import Path
 import re
+import stat
 from plan_records import sha,HEX40,HEX64
 
 PARTS={'PILOT-ENFORCE-0A','PILOT-ENFORCE-0B','PILOT-ENFORCE-0D','PILOT-ENFORCE-0E','PILOT-ENFORCE-0C'}
 APPROVED='973df172a1b1af02967770aa996ea1fb47c73a23dd3ca1cbcf79501371e31c46'
+RECEIPT_BYTES=1024*1024
 
 
-def verify(path,files,read=None,commit_exists=None):
+def snapshot(path,limit=RECEIPT_BYTES):
+    """Capture one stable bounded regular-file preimage without following links."""
+    flags=os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|getattr(os,'O_CLOEXEC',0)
+    try:
+        fd=os.open(path,flags)
+    except OSError as exc:
+        raise ValueError('receipt must be a bounded regular file') from exc
+    try:
+        before=os.fstat(fd)
+        if not stat.S_ISREG(before.st_mode):raise ValueError('receipt must be a bounded regular file')
+        with os.fdopen(fd,'rb',closefd=False) as stream:raw=stream.read(limit+1)
+        after=os.fstat(fd)
+        if not stat.S_ISREG(after.st_mode):raise ValueError('receipt must be a bounded regular file')
+        if len(raw)>limit:raise ValueError('receipt exceeds byte limit')
+        if (before.st_dev,before.st_ino,before.st_size,before.st_mtime_ns)!=(after.st_dev,after.st_ino,after.st_size,after.st_mtime_ns):
+            raise ValueError('receipt changed during read')
+        return raw
+    finally:os.close(fd)
+
+
+def _json(raw,label):
+    try:return json.loads(raw)
+    except RecursionError as exc:raise ValueError(label+' JSON is too deeply nested') from exc
+
+
+def _shape(value,kind,path):
+    ok=isinstance(value,dict) if kind=='object' else isinstance(value,list)
+    if not ok:raise ValueError(path+' must be '+('an object' if kind=='object' else 'a list'))
+
+
+def verify(path,files,read=None,commit_exists=None,raw=None):
     errors=[]
     try:
-        r=json.loads(Path(path).read_text())
+        r=_json(snapshot(path) if raw is None else raw,'receipt')
+        _shape(r,'object','receipt root')
         if r.get('status')!='FINAL':raise ValueError('receipt is not FINAL')
         if r.get('plan_sha256')!=APPROVED:raise ValueError('receipt is not for exact owner-approved v53 bytes')
         inventory=r.get('files',{})
+        _shape(inventory,'object','receipt.files')
         identity=sha(json.dumps(inventory,sort_keys=True,separators=(',',':')).encode())
         for file in files:
             if inventory.get(str(file))!=sha(Path(file).read_bytes()):raise ValueError('missing/stale pilot file '+str(file))
         parts=r.get('parts',[])
+        _shape(parts,'list','receipt.parts')
+        for part in parts:_shape(part,'object','receipt.parts[0]')
         if {p.get('id') for p in parts}!=PARTS or len(parts)!=len(PARTS):raise ValueError('missing/duplicate authored part')
         for part in parts:
+            _shape(part.get('author',{}),'object','receipt.parts[0].author')
+            _shape(part.get('assessment',{}),'object','receipt.parts[0].assessment')
             commit=part.get('commit','');author=part.get('author',{})
             if not HEX40.fullmatch(commit) or not all(author.get(k) for k in ('agent','model','instance')):raise ValueError('part author/commit missing')
             if commit_exists and not commit_exists(commit):raise ValueError('pilot commit unavailable')
@@ -40,34 +79,43 @@ def verify(path,files,read=None,commit_exists=None):
             if assessment.get('commit')!=commit or assessment.get('complete') is not True or assessment.get('instance')!=author['instance']:
                 raise ValueError('complete author assessment missing')
             reviews=part.get('reviews',[]);agents=set();instances=set()
+            _shape(reviews,'list','receipt.parts[0].reviews')
             for review in reviews:
+                _shape(review,'object','receipt.parts[0].reviews[0]')
+                _shape(review.get('reviewer',{}),'object','receipt.parts[0].reviews[0].reviewer')
                 person=review.get('reviewer',{})
                 if (review.get('commit')!=commit or review.get('outcome')!='PASS' or review.get('files_sha256')!=identity or
                     not all(person.get(k) for k in ('agent','model','instance')) or
                     person['instance']==author['instance'] or person['instance'] in instances):
                     raise ValueError('self, stale, duplicate or incomplete review')
                 evidence=review.get('evidence',{})
+                _shape(evidence,'object','receipt.parts[0].reviews[0].evidence')
                 if not evidence.get('url') or not HEX64.fullmatch(evidence.get('sha256','')):raise ValueError('review evidence reference missing')
                 agents.add(person['agent']);instances.add(person['instance'])
                 if read:
-                    raw=read(review['evidence']['url'])
-                    if sha(raw)!=review['evidence']['sha256']:raise ValueError('review evidence hash mismatch')
-                    actual=json.loads(raw)
+                    evidence_raw=read(evidence['url'])
+                    if sha(evidence_raw)!=evidence['sha256']:raise ValueError('review evidence hash mismatch')
+                    actual=_json(evidence_raw,'review evidence')
+                    _shape(actual,'object','review evidence root')
                     if any(actual.get(k)!=review.get(k) for k in ('commit','outcome','reviewer','files_sha256')):raise ValueError('review citation does not contain the claimed review')
             if not {'Claude','Codex'}<=agents:raise ValueError('each part needs Claude and non-author Codex reviews')
         cases=r.get('cases',{})
+        _shape(cases,'object','receipt.cases')
         if set(cases)!=set('abcdefghijklmnopqrstuvwxyz'):raise ValueError('missing/extra acceptance case (a-z)')
         for case,halves in cases.items():
+            _shape(halves,'object',f'receipt.cases.{case} (halves)')
             if set(halves)!= {'positive','negative'}:raise ValueError('case lacks positive or negative evidence: '+case)
             for phase,half in halves.items():
+                _shape(half,'object',f'receipt.cases.{case}.{phase} (half)')
                 if half.get('exit_code')!=0 or not half.get('evidence') or not HEX64.fullmatch(half.get('sha256','')):
                     raise ValueError('case evidence failed/missing: '+case)
                 if read:
-                    raw=read(half['evidence'])
-                    if sha(raw)!=half['sha256']:raise ValueError('case evidence hash mismatch')
-                    actual=json.loads(raw)
+                    evidence_raw=read(half['evidence'])
+                    if sha(evidence_raw)!=half['sha256']:raise ValueError('case evidence hash mismatch')
+                    actual=_json(evidence_raw,'case evidence')
+                    _shape(actual,'object','case evidence root')
                     identity=sha(json.dumps(inventory,sort_keys=True,separators=(',',':')).encode())
-                    if (not isinstance(actual,dict) or actual.get('version')!=1 or
+                    if (actual.get('version')!=1 or
                         actual.get('case')!=case or actual.get('phase')!=phase or
                         actual.get('files_sha256')!=identity or
                         actual.get('part_commits')!={p['id']:p['commit'] for p in parts} or
@@ -82,11 +130,13 @@ def verify(path,files,read=None,commit_exists=None):
     return errors
 
 
-def executable(plan,receipt,files,owner,read,commit_exists):
-    problems=verify(receipt,files,read,commit_exists)
+def executable(plan,receipt,files,owner,read,commit_exists,raw=None):
+    try:raw=snapshot(receipt) if raw is None else raw
+    except (OSError,ValueError) as e:return ['receipt unreadable: '+str(e)]
+    problems=verify(receipt,files,read,commit_exists,raw)
     if plan.get('_source_sha256')!=APPROVED:problems.append('plan bytes differ from owner-approved v53')
     try:
-        r=json.loads(Path(receipt).read_text())
+        r=_json(raw,'receipt');_shape(r,'object','receipt root')
         approval=owner.block(r['plan_approval'])
         if (not approval.startswith('- 2026-11-11T08:05:41Z OWNER chat PLAN-APPROVAL v53 ') or
             APPROVED not in approval or 'Answer verbatim: «اعتمد الخطة»' not in approval):

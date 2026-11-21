@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 import claim_snapshot as leases
+import decision_inventory
 from pr_lifecycle import claim_mutex
 
 
@@ -17,6 +18,7 @@ class ClaimSnapshotRevision(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         self.state=Path(self.tmp.name);self.pr='12';self.claim=self.state/f'claimlock-{self.pr}';self.claim.mkdir()
+        decision_inventory.publish_current(self.state)
         self.generation='a'*32
         (self.claim/'holder').write_text('khalidWorks 42\n')
         (self.claim/'generation').write_text(self.generation+'\n')
@@ -31,6 +33,8 @@ class ClaimSnapshotRevision(unittest.TestCase):
     def acquire(self):return self.locked(leases.acquire_locked,self.holder)
 
     def validate(self,holder,token):return self.locked(leases.validate_locked,holder,token)
+
+    def publish_inventory(self):decision_inventory.publish_current(self.state)
 
     def test_public_acquire_validate_wrappers_use_bounded_mutex(self):
         with mock.patch.object(leases,'claim_mutex',wraps=claim_mutex) as mutex:
@@ -75,14 +79,17 @@ class ClaimSnapshotRevision(unittest.TestCase):
 
     def test_digest_amendment(self):
         row=self.acquire();(self.state/'packet-amendment-12.json').write_text('{"version":1}')
+        self.publish_inventory()
         with self.assertRaisesRegex(ValueError,'^lease digest mismatch$'):self.validate(self.holder,row['token'])
 
     def test_deeply_nested_json_refuses_at_each_input_site(self):
         nested='['*20000+']'*20000
         (self.state/'packet-amendment-12.json').write_text(nested)
+        self.publish_inventory()
         with self.subTest(site='packet-amendment'),self.assertRaisesRegex(ValueError,'^lease input invalid$'):
             self.acquire()
         (self.state/'packet-amendment-12.json').unlink()
+        self.publish_inventory()
         (self.claim/'identity.json').write_text(nested)
         with self.subTest(site='identity.json'),self.assertRaisesRegex(ValueError,'^claim process identity is unavailable$'):
             self.acquire()
@@ -143,17 +150,26 @@ class ClaimSnapshotRevision(unittest.TestCase):
     def test_recovery_walk_errors_fail_closed(self):
         row=self.acquire();marker=self.state/'ESCALATE-task-task-incident-unreadable';marker.write_text('incident pr=12')
         (self.state/'task-incident-unreadable').mkdir()
-        original_walk=os.walk;calls=[0]
+        original_walk=os.walk;root=self.state/'task-incident-unreadable'
         def failed_walk(*args,**kwargs):
-            calls[0]+=1
-            if calls[0]==1:return original_walk(*args,**kwargs)
-            kwargs['onerror'](PermissionError('unreadable'));return iter(())
+            if Path(args[0])==root:
+                if kwargs.get('onerror'):kwargs['onerror'](PermissionError('unreadable'))
+                return iter(())
+            return original_walk(*args,**kwargs)
         with mock.patch.object(leases.os,'walk',failed_walk),self.assertRaisesRegex(ValueError,'^lease input unreadable$'):
             self.validate(self.holder,row['token'])
 
     def test_inventory_failure_fails_closed(self):
-        with mock.patch('decision_inventory.snapshot_locked',side_effect=OSError('inventory unavailable')):
+        with mock.patch('decision_inventory.read_view',side_effect=OSError('inventory unavailable')):
             with self.assertRaisesRegex(ValueError,'^decision inventory unavailable$'):self.acquire()
+
+    def test_inventory_manifest_missing_fails_closed(self):
+        (self.state/'decision-inventory.json').unlink()
+        with self.assertRaisesRegex(ValueError,'^decision inventory unavailable$'):self.acquire()
+
+    def test_inventory_disk_mismatch_fails_closed(self):
+        (self.state/'fix-round-limit').write_text('7\n')
+        with self.assertRaisesRegex(ValueError,'^decision inventory unavailable$'):self.acquire()
 
     def test_generation_supersedes(self):
         row=self.acquire();self.generation='c'*32;(self.claim/'generation').write_text(self.generation+'\n')

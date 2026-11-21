@@ -47,16 +47,11 @@ def _capture(state,pr):
     state=Path(state); files={}
     try:
         import decision_inventory
-        snap=decision_inventory.snapshot_locked(state)
-        if (not isinstance(snap,dict) or type(snap.get('version')) is not int or snap['version']!=1 or
-            not isinstance(snap.get('files'),dict)):
-            _refuse('decision inventory unavailable')
+        view=decision_inventory.read_view(state,locked=True)
         keep={f'github-ci-only-{pr}',f'github-ci-only-task-{pr}',f'squash-{pr}',
               f'owner-continue-{pr}',f'owner-approved-github-{pr}',f'packet-amendment-{pr}.json',
               'no-light-gate-codes','fix-round-limit','focus-only.txt','prep-first.txt'}
-        for name,encoded in snap['files'].items():
-            if name in keep:
-                files[name]=base64.b64decode(encoded,validate=True)
+        files.update((name,raw) for name,raw in view.decisions.items() if name in keep)
     except LeaseRefused: raise
     except (ValueError,OSError,KeyError,TypeError,AttributeError) as exc:
         raise LeaseRefused('decision inventory unavailable') from exc

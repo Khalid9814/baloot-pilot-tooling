@@ -8,6 +8,7 @@ if __name__ == '__main__':
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
 import base64,fcntl,hashlib,json,os,re,sys,tempfile
+from contextlib import nullcontext
 from dataclasses import dataclass
 from types import MappingProxyType
 from pathlib import Path
@@ -32,11 +33,11 @@ class DecisionView:
             raise ValueError('invalid decision name')
         return name not in self.inventory
 
-def read_view(state):
+def read_view(state,*,locked=False):
     state=Path(state)
     try:
-        with (state/'.claimlock.mutex').open('a') as lock:
-            fcntl.flock(lock,fcntl.LOCK_EX)
+        with (nullcontext() if locked else (state/'.claimlock.mutex').open('a')) as lock:
+            if not locked:fcntl.flock(lock,fcntl.LOCK_EX)
             record=json.loads((state/'decision-inventory.json').read_text())
             if not isinstance(record,dict):
                 raise InventoryUnavailable('invalid decision inventory')

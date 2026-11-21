@@ -247,6 +247,17 @@ class RetentionMetadata(unittest.TestCase):
         for name in cases:
             self.assertTrue((self.runs / name).exists(), name)
 
+    def test_non_shadow_receipt_survives_rotation_pressure(self):
+        for name in ('zz-shadow-03', 'zz-shadow-02', 'zz-shadow-01', 'zz-shadow-00'):
+            path = self.run_dir(name)
+            self.receipt(path)
+        candidate = self.run_dir('zz-receipt-mode')
+        self.receipt(candidate, {'mode': 'prove'})
+
+        self.run_cli()
+
+        self.assertTrue(candidate.exists())
+
     def test_owner_cleanup_checks_local_process_identity(self):
         import psutil
         child = subprocess.Popen([sys.executable, '-c', 'pass'])

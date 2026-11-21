@@ -13,8 +13,8 @@ import review_contract as contract
 
 
 class ReviewContractBounds(unittest.TestCase):
-    def run_main(self, comment, deployment):
-        argv=['review_contract.py','publish','--state','state','--pr','7','--head','a'*40,
+    def run_main(self, comment, deployment, state='state'):
+        argv=['review_contract.py','publish','--state',str(state),'--pr','7','--head','a'*40,
               '--comment',str(comment),'--deployment',str(deployment)]
         with patch.object(sys,'argv',argv), patch.object(contract,'publish') as publish:
             from io import StringIO
@@ -93,6 +93,27 @@ class ReviewContractBounds(unittest.TestCase):
             root=Path(d);real=root/'real';real.mkdir();target=real/'record';target.write_text('{"ok":true}')
             alias=root/'alias';alias.symlink_to(real,target_is_directory=True)
             self.assertEqual(contract.read_deployment_json(alias/'record'),{'ok':True})
+
+    def test_cli_deployment_argument_rejects_symlink_leaf(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);state=root/'state';directory=state/'review-deployments';directory.mkdir(parents=True)
+            target=directory/'owned.json';leaf=root/'deployment.json'
+            deployment=dict(pr=7,head='a'*40,attempt='owned',base='b'*40,input_sha256='c'*64,
+                            session='session',policy_sha256='d'*64,lessons_sha256='e'*64)
+            target.write_text(json.dumps(deployment));leaf.symlink_to(target)
+            comment=root/'comment.json';comment.write_text(json.dumps({'id':8,'body':'valid'}))
+            code,stderr,publish=self.run_main(comment,leaf,state)
+            self.assertEqual((code,stderr),(1,'review contract refused: '+contract.DEPLOYMENT_REFUSAL+'\n'))
+            publish.assert_not_called()
+
+    def test_cli_deployment_argument_rejects_deep_json(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);comment=root/'comment.json';deployment=root/'deployment.json'
+            comment.write_text(json.dumps({'id':8,'body':'valid'}))
+            deployment.write_text('['*10000+'0'+']'*10000)
+            code,stderr,publish=self.run_main(comment,deployment)
+            self.assertEqual((code,stderr),(1,'review contract refused: '+contract.DEPLOYMENT_REFUSAL+'\n'))
+            publish.assert_not_called()
 
 
 if __name__=='__main__':unittest.main()

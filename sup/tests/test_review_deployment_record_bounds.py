@@ -65,9 +65,18 @@ class DeploymentBounds(unittest.TestCase):
                         return SimpleNamespace(st_mode=stat.S_IFIFO|0o600,st_size=len(payload),st_dev=info.st_dev,
                                                st_ino=info.st_ino,st_mtime_ns=info.st_mtime_ns,st_ctime_ns=info.st_ctime_ns)
                     return info
-                with patch('review_contract.os.fstat',side_effect=fifo_stat):
-                    with self.assertRaisesRegex(ValueError,contract.DEPLOYMENT_REFUSAL):
+                actual_read=os.read
+                fifo_reads=[]
+                def fifo_read(target_fd,size):
+                    if stat.S_ISFIFO(actual_fstat(target_fd).st_mode):
+                        fifo_reads.append(target_fd)
+                        return payload if len(fifo_reads)==1 else b''
+                    return actual_read(target_fd,size)
+                with patch('review_contract.os.fstat',side_effect=fifo_stat),patch('review_contract.os.read',side_effect=fifo_read):
+                    with self.assertRaises(ValueError) as refused:
                         contract.read_deployment_json(fifo,state=state,attempt='owned')
+                self.assertEqual(str(refused.exception),contract.DEPLOYMENT_REFUSAL)
+                self.assertEqual(fifo_reads,[])
             finally:os.close(fd)
 
     @unittest.skipUnless(hasattr(os,'mkfifo'),'FIFO is unavailable')

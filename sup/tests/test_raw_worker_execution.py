@@ -192,7 +192,7 @@ class RawWorkerExecution(unittest.TestCase):
             def __enter__(self):self.stream.__enter__();return self
             def __exit__(self, *args):return self.stream.__exit__(*args)
             def fileno(self):return self.stream.fileno()
-            def read(self):
+            def read(self, size=-1):
                 value = self.stream.read();path.write_bytes(b'legitimate new bytes');return value
         with patch('worker_execution.store.os.fdopen', side_effect=lambda *args, **kwargs:MutatingRead(original(*args, **kwargs))):
             with self.assertRaisesRegex(ValueError, 'changed during read'):regular(path)

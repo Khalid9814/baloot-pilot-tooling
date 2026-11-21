@@ -20,6 +20,51 @@ from repair_lifecycle import records
 from plan_owner import CHAIN
 
 MAX_PENDING_BYTES = 256 * 1024
+MAX_LEDGER_BYTES = 4 * 1024 * 1024
+MAX_CHAIN_BYTES = 4 * 1024 * 1024
+MAX_PLAN_BYTES = 16 * 1024 * 1024
+_REQUIRED = object()
+
+
+def _snapshot(path, limit, *, missing=_REQUIRED):
+    path = Path(path)
+    try:
+        raw = records.read(path, limit, missing=None if missing is _REQUIRED else missing)
+    except OSError as e:
+        if e.errno == errno.ELOOP:
+            raise ValueError('regular bounded repair record required: ' + path.name) from e
+        raise
+    if raw is None:
+        if missing is _REQUIRED:
+            raise FileNotFoundError(errno.ENOENT, 'No such file or directory', str(path))
+        return missing
+    return raw.decode('utf-8').replace('\r\n', '\n').replace('\r', '\n')
+
+
+def _plan(text):
+    try:
+        value = json.loads(text)
+    except (json.JSONDecodeError, RecursionError) as e:
+        raise ValueError('owner plan malformed JSON') from e
+    refusal = ('owner plan must be an object with execution_policy.owner_answers_chain_seed as a list '
+               'of objects containing string ledger_lines, block_sha256, and chain_sha256')
+    if not isinstance(value, dict):
+        raise ValueError(refusal)
+    policy = value.get('execution_policy')
+    if not isinstance(policy, dict):
+        raise ValueError(refusal)
+    seeds = policy.get('owner_answers_chain_seed')
+    if not isinstance(seeds, list) or any(
+            not isinstance(row, dict) or any(not isinstance(row.get(key), str)
+                                             for key in ('ledger_lines', 'block_sha256', 'chain_sha256'))
+            for row in seeds):
+        raise ValueError(refusal)
+    return value
+
+
+def _policy(plan, chain_text):
+    text = _snapshot(plan, MAX_PLAN_BYTES, missing=None)
+    return CHAIN.seed_plan(chain_text) if text is None else _plan(text)
 
 
 @contextmanager
@@ -68,7 +113,6 @@ def record(ledger, chain, plan, key, question, answer, marker='', timestamp=None
     """Recover only our journaled append; never absorb unrelated unchained lines."""
     safe_fields(key, question, answer, multiline=not marker)
     ledger, chain, plan = map(Path, (ledger, chain, plan))
-    if any(p.is_symlink() for p in (ledger, chain, plan)): raise ValueError('symlinked owner evidence')
     journal = ledger.with_name(ledger.name+'.owner-record.pending.json')
     with locked(str(ledger)+'.owner-record.lock'):
         directory = os.open(chain.parent, os.O_RDONLY | os.O_DIRECTORY)
@@ -89,10 +133,11 @@ def record(ledger, chain, plan, key, question, answer, marker='', timestamp=None
                     raise ValueError('owner pending journal must be an object')
                 _finish(ledger, chain, plan, pending)
                 journal.unlink(); syncdir(journal.parent)
-            old = ledger.read_text()
-            policy = json.loads(plan.read_text()) if plan.exists() else CHAIN.seed_plan(chain.read_text())
+            old = _snapshot(ledger, MAX_LEDGER_BYTES)
+            chain_text = _snapshot(chain, MAX_CHAIN_BYTES)
+            policy = _policy(plan, chain_text)
             expected = CHAIN.inventory(old, policy)
-            head = CHAIN.verify(chain.read_text(), expected)
+            head = CHAIN.verify(chain_text, expected)
             # Telegram update identity is a durable idempotency key, including
             # recovery after record() completed but the outbox wasn't saved.
             if marker:
@@ -127,7 +172,7 @@ def receipt(line, block):
 
 
 def _finish(ledger, chain, plan, pending):
-    old = ledger.read_text()
+    old = _snapshot(ledger, MAX_LEDGER_BYTES)
     if CHAIN.digest(old) == pending['before_sha256']:
         with ledger.open('a') as f:
             f.write(pending['addition']); f.flush(); os.fsync(f.fileno())
@@ -149,7 +194,8 @@ def _finish(ledger, chain, plan, pending):
             # Intent persisted before append: a status writer may have extended
             # the old EOF. Re-reserve the same immutable owner block only after
             # proving the suffix contains no owner append (complete or partial).
-            policy = json.loads(plan.read_text()) if plan.exists() else CHAIN.seed_plan(chain.read_text())
+            chain_text = _snapshot(chain, MAX_CHAIN_BYTES)
+            policy = _policy(plan, chain_text)
             before = CHAIN.inventory(old[:length], policy)
             current = CHAIN.inventory(old, policy)
             added = [row for row in current if row not in before]
@@ -171,7 +217,7 @@ def _finish(ledger, chain, plan, pending):
             else:
                 if current != before:
                     raise ValueError('owner transaction reserved span differs')
-                CHAIN.verify(chain.read_text(), current, expected_head=pending['head'])
+                CHAIN.verify(_snapshot(chain, MAX_CHAIN_BYTES), current, expected_head=pending['head'])
                 suffix = old[length:]
                 if not old[:length].endswith('\n') and suffix.startswith('\n'): suffix = suffix[1:]
                 if suffix and (not suffix.startswith('- ') or not suffix.endswith('\n')):
@@ -185,15 +231,16 @@ def _finish(ledger, chain, plan, pending):
                 with ledger.open('a') as f:
                     f.write(addition); f.flush(); os.fsync(f.fileno())
                 return _finish(ledger, chain, plan, pending)
-    policy = json.loads(plan.read_text()) if plan.exists() else CHAIN.seed_plan(chain.read_text())
-    expected = CHAIN.inventory(ledger.read_text(), policy)
+    chain_text = _snapshot(chain, MAX_CHAIN_BYTES)
+    policy = _policy(plan, chain_text)
+    expected = CHAIN.inventory(_snapshot(ledger, MAX_LEDGER_BYTES), policy)
     reserved = [r for r in expected if r[1].split('-')[0] == str(pending['line'])]
     if len(reserved) != 1 or json.loads(reserved[0][4]) != pending['block']:
         raise ValueError('owner transaction reserved span differs')
     marker = re.search(r' TELEGRAM update_id=([^ ]+) ', pending['block'])
     if marker and sum(marker[0] in json.loads(r[4]) for r in expected) != 1:
         raise ValueError('Telegram receipt identity collision')
-    text = chain.read_text()
+    text = _snapshot(chain, MAX_CHAIN_BYTES)
     rows = CHAIN.decode(text)
     matches = [r for r in rows if r[1].split('-')[0] == str(pending['line']) and json.loads(r[4]) == pending['block']]
     if not matches:

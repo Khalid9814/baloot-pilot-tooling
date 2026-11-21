@@ -2,15 +2,19 @@
 import json
 import os
 from pathlib import Path
-import subprocess
+import ast
 import sys
+import subprocess
 import tempfile
 import unittest
 
+SUP = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SUP))
 from sup.tests import owner_fixture
 
-SUP = Path(__file__).resolve().parents[1]
 LIMIT = 256 * 1024
+SHAPE_ERROR = ('owner plan must be an object with execution_policy.owner_answers_chain_seed as a list '
+               'of objects containing string ledger_lines, block_sha256, and chain_sha256')
 
 
 class OwnerRecordRecoveryBounds(unittest.TestCase):
@@ -30,11 +34,12 @@ class OwnerRecordRecoveryBounds(unittest.TestCase):
     def assert_refused_unchanged(self, expected):
         ledger = Path(self.paths['LEDGER'])
         chain = Path(self.paths['OWNER_CHAIN'])
-        before = ledger.read_bytes(), chain.read_bytes()
+        checkpoint = Path(self.paths['OWNER_CHAIN_CHECKPOINT'])
+        before = ledger.read_bytes(), chain.read_bytes(), checkpoint.read_bytes()
         result = self.cli(timeout=3)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(expected, result.stderr)
-        self.assertEqual((ledger.read_bytes(), chain.read_bytes()), before)
+        self.assertEqual((ledger.read_bytes(), chain.read_bytes(), checkpoint.read_bytes()), before)
         self.assertTrue(self.journal.exists())
 
     def pending(self, question='Authorize next?', answer='yes'):
@@ -134,6 +139,91 @@ class OwnerRecordRecoveryBounds(unittest.TestCase):
         ledger = Path(self.paths['LEDGER']).read_text()
         self.assertIn(f'Question: «{question}» Answer verbatim: «{answer}»', ledger)
         CHAIN.verify(Path(self.paths['OWNER_CHAIN']).read_text(), CHAIN.inventory(ledger, plan))
+
+    def test_owner_read_sites_use_bounded_snapshots(self):
+        source = (SUP / 'owner_record.py').read_text()
+        tree = ast.parse(source)
+        targets = {'record', '_finish'}
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef) and node.name in targets:
+                self.assertFalse(any(isinstance(child, ast.Call) and isinstance(child.func, ast.Attribute)
+                                    and child.func.attr == 'read_text' for child in ast.walk(node)), node.name)
+        self.assertGreaterEqual(source.count('_snapshot('), 9)
+
+    def test_source_caps_reject_oversized_ledger_and_plan(self):
+        for key, cap, payload in (('LEDGER', 4 * 1024 * 1024, b'\n'),
+                                  ('OWNER_CHAIN', 4 * 1024 * 1024, b'\n'),
+                                  ('OWNER_CHAIN_PLAN', 16 * 1024 * 1024, b' ')):
+            with self.subTest(path=key):
+                path = Path(self.paths[key])
+                before = path.read_bytes()
+                path.write_bytes(before + payload * (cap - len(before) + 1))
+                result = self.cli(timeout=5)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('regular bounded repair record required: ' + path.name, result.stderr)
+                path.write_bytes(before)
+
+    def test_absent_plan_uses_chain_seed_fallback(self):
+        path = Path(self.paths['OWNER_CHAIN_PLAN'])
+        path.unlink()
+        result = self.cli()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(Path(self.paths['OWNER_CHAIN']).is_file())
+
+    def test_final_component_symlink_refuses_for_sources(self):
+        for key in ('LEDGER', 'OWNER_CHAIN', 'OWNER_CHAIN_PLAN'):
+            with self.subTest(path=key):
+                path = Path(self.paths[key])
+                target = self.root / (key + '.target')
+                path.replace(target)
+                path.symlink_to(target)
+                result = self.cli(timeout=3)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('regular bounded repair record required: ' + path.name, result.stderr)
+                path.unlink(); target.replace(path)
+
+    def test_missing_required_ledger_or_chain_names_path(self):
+        for key in ('LEDGER', 'OWNER_CHAIN'):
+            with self.subTest(path=key):
+                path = Path(self.paths[key])
+                saved = self.root / (key + '.saved')
+                path.replace(saved)
+                result = self.cli()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"owner record refused: [Errno 2] No such file or directory: '{path}'", result.stderr)
+                saved.replace(path)
+
+    def test_plan_json_and_shape_fail_closed(self):
+        path = Path(self.paths['OWNER_CHAIN_PLAN'])
+        valid = path.read_bytes()
+        malformed = 'owner plan malformed JSON'
+        invalid = ((b'{', malformed), (b'{"a":' * 10000 + b'0' + b'}' * 10000, malformed),
+                   (b'[]', SHAPE_ERROR), (b'{"execution_policy": []}', SHAPE_ERROR),
+                   (b'{"execution_policy":{"owner_answers_chain_seed":{}}}', SHAPE_ERROR),
+                   (b'{"execution_policy":{"owner_answers_chain_seed":[{}]}}', SHAPE_ERROR),
+                   (b'{"execution_policy":{"owner_answers_chain_seed":[{"ledger_lines":1,"block_sha256":"x","chain_sha256":"x"}]}}', SHAPE_ERROR))
+        for raw, expected in invalid:
+            with self.subTest(raw=raw[:40]):
+                path.write_bytes(raw)
+                result = self.cli(timeout=3)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(expected, result.stderr)
+        path.write_bytes(valid)
+
+    def test_snapshot_open_requests_close_on_exec(self):
+        from unittest.mock import patch
+        import repair_lifecycle.records as records
+        actual = records.os.open
+        flags_seen = []
+        def watched(path, flags, *args, **kwargs):
+            flags_seen.append(flags)
+            return actual(path, flags, *args, **kwargs)
+        with patch.object(records.os, 'open', watched):
+            records.read(Path(self.paths['LEDGER']), 4 * 1024 * 1024)
+        self.assertTrue(flags_seen)
+        self.assertTrue(flags_seen[0] & os.O_CLOEXEC)
+        self.assertTrue(flags_seen[0] & os.O_NOFOLLOW)
+        self.assertTrue(flags_seen[0] & os.O_NONBLOCK)
 
 
 if __name__ == '__main__':

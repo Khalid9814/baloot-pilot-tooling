@@ -67,9 +67,9 @@ def verify(path,files,read=None,commit_exists=None,raw=None):
             if inventory.get(str(file))!=sha(Path(file).read_bytes()):raise ValueError('missing/stale pilot file '+str(file))
         parts=r.get('parts',[])
         _shape(parts,'list','receipt.parts')
+        for part in parts:_shape(part,'object','receipt.parts[0]')
         if {p.get('id') for p in parts}!=PARTS or len(parts)!=len(PARTS):raise ValueError('missing/duplicate authored part')
         for part in parts:
-            _shape(part,'object','receipt.parts[0]')
             _shape(part.get('author',{}),'object','receipt.parts[0].author')
             _shape(part.get('assessment',{}),'object','receipt.parts[0].assessment')
             commit=part.get('commit','');author=part.get('author',{})
@@ -93,9 +93,9 @@ def verify(path,files,read=None,commit_exists=None,raw=None):
                 if not evidence.get('url') or not HEX64.fullmatch(evidence.get('sha256','')):raise ValueError('review evidence reference missing')
                 agents.add(person['agent']);instances.add(person['instance'])
                 if read:
-                    raw=read(review['evidence']['url'])
-                    if sha(raw)!=review['evidence']['sha256']:raise ValueError('review evidence hash mismatch')
-                    actual=_json(raw,'review evidence')
+                    evidence_raw=read(evidence['url'])
+                    if sha(evidence_raw)!=evidence['sha256']:raise ValueError('review evidence hash mismatch')
+                    actual=_json(evidence_raw,'review evidence')
                     _shape(actual,'object','review evidence root')
                     if any(actual.get(k)!=review.get(k) for k in ('commit','outcome','reviewer','files_sha256')):raise ValueError('review citation does not contain the claimed review')
             if not {'Claude','Codex'}<=agents:raise ValueError('each part needs Claude and non-author Codex reviews')
@@ -110,11 +110,12 @@ def verify(path,files,read=None,commit_exists=None,raw=None):
                 if half.get('exit_code')!=0 or not half.get('evidence') or not HEX64.fullmatch(half.get('sha256','')):
                     raise ValueError('case evidence failed/missing: '+case)
                 if read:
-                    raw=read(half['evidence'])
-                    if sha(raw)!=half['sha256']:raise ValueError('case evidence hash mismatch')
-                    actual=_json(raw,'case evidence')
+                    evidence_raw=read(half['evidence'])
+                    if sha(evidence_raw)!=half['sha256']:raise ValueError('case evidence hash mismatch')
+                    actual=_json(evidence_raw,'case evidence')
+                    _shape(actual,'object','case evidence root')
                     identity=sha(json.dumps(inventory,sort_keys=True,separators=(',',':')).encode())
-                    if (not isinstance(actual,dict) or actual.get('version')!=1 or
+                    if (actual.get('version')!=1 or
                         actual.get('case')!=case or actual.get('phase')!=phase or
                         actual.get('files_sha256')!=identity or
                         actual.get('part_commits')!={p['id']:p['commit'] for p in parts} or

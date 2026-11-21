@@ -13,7 +13,9 @@ def verify_receipt(_module_context, /, path, files):
             from plan_receipt import verify, inventory
             from plan_evidence import Provider
             provider=object.__new__(Provider);provider.inputs={};provider.memo={};provider.repo=_module_context['DEF']['repo']
-            return verify(path,files or inventory(_module_context['PILOT'],_module_context['RECEIPT_FILES']),provider.read,raw=raw)
+            problems=verify(path,files or inventory(_module_context['PILOT'],_module_context['RECEIPT_FILES']),provider.read,raw=raw)
+            if problems and problems[0]=='receipt JSON is too deeply nested':return ['receipt unreadable: '+problems[0]]
+            return problems
     except (OSError,ValueError) as error:
         if 'raw' not in locals():return ['receipt unreadable: '+str(error)]
     from plan_legacy_receipt import verify_receipt as legacy_verify

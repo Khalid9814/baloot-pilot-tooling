@@ -2,6 +2,15 @@
 
 
 class ReportsMethods:
+    def populate_bundle_fixture(self, root):
+        """Copy the sealed companion closure into a private landing fixture."""
+        source = self._test_api.SUP.parent / 'companion'
+        for member in self._test_api.land._landing_assembly.TOOLING_CLOSURE:
+            relative = member.removeprefix('codex-tasks/')
+            target = root / member
+            target.parent.mkdir(parents=True, exist_ok=True)
+            self._test_api.shutil.copy2(source / relative, target)
+
     def test_reused_evidence_cannot_authorize_missing_fresh_e2e_report(self):
         evidence=self.root/'evidence';(evidence/'private').mkdir(parents=True)
         path=evidence/'private/e2e-report.json';path.write_text(self._test_api.json.dumps(self._test_api.report(self.stage)))
@@ -113,20 +122,29 @@ class ReportsMethods:
         self._test_api.land.finish_bootstrap(self.deployment,live)  # restart is idempotent
 
     def test_every_declared_companion_missing_is_refused_before_imports(self):
+        self.populate_bundle_fixture(self.stage)
         tools=self.stage/'codex-tasks/devtools'
         for name in self._test_api.land.REQUIRED:(tools/name).write_text('')
         for name in self._test_api.land.REQUIRED:
             path=tools/name;path.unlink()
-            with self.subTest(name=name),self.assertRaisesRegex(ValueError,'missing devtools companion: '+name.replace('.','\\.')):
+            relative='codex-tasks/devtools/'+name
+            if relative in self._test_api.land._landing_assembly.TOOLING_CLOSURE:
+                refusal='tooling dependency closure missing: '+relative
+            else:
+                refusal='missing devtools companion: '+name
+            with self.subTest(name=name),self.assertRaisesRegex(ValueError,'^'+self._test_api.re.escape(refusal)+'$'):
                 self._test_api.land.check_companions(self.stage)
+            self.assertFalse((self.deployment/'current').exists())
             path.write_text('')
 
     def test_candidate_import_cannot_write_outside_private_test_state(self):
+        self.populate_bundle_fixture(self.stage)
         tools=self.stage/'codex-tasks/devtools'
         for name in self._test_api.land.REQUIRED:(tools/name).write_text('')
+        self.populate_bundle_fixture(self.stage)
         (tools/'helper.py').write_text('# valid fixture companion\n')
         marker=self.stage/'baloot-autopilot3/UNLANDED-WRITE'
-        (tools/'gate.py').write_text('from pathlib import Path\nPath('+repr(str(marker))+').write_text("unsafe import")\n')
+        (tools/'gate.py').write_text('import os\nfrom pathlib import Path\nif os.environ.get("PILOT_TREE"):\n Path('+repr(str(marker))+').write_text("unsafe import")\n')
         self._test_api.shutil.copy2(self._test_api.SUP/'test-isolated.sh',self.stage/'baloot-autopilot3/sup/test-isolated.sh')
         self._test_api.shutil.copy2(self._test_api.SUP/'test-network-filter.py',self.stage/'baloot-autopilot3/sup/test-network-filter.py')
         with self.assertRaisesRegex(ValueError,'Read-only file system'):

@@ -1,9 +1,12 @@
 """Bundle closure and pre-activation refusal coverage for cmdlink tooling."""
 import hashlib
+import ast
+import importlib
 import io
 import json
 import os
 from pathlib import Path
+from unittest.mock import patch
 import subprocess
 import sys
 import tarfile
@@ -13,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import code_generation
 
 from sup.landing_parts.assembly import TOOLING_CLOSURE, check_companion_bundle
-from sup.tests.test_audit8_b4_sync import SyncTests, SOURCE
+from sup.tests import test_audit8_b4_sync
 from sup.cmdlink.source import read_cmdlink
 
 EXPECTED_CLOSURE = tuple('codex-tasks/' + name for name in '''
@@ -35,10 +38,11 @@ class DependencyClosure(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.base = Path(self.temp.name)
-        self.script = SyncTests().fixture(self.base)
+        self.script = test_audit8_b4_sync.SyncTests().fixture(self.base)
         self.remote = self.base/'remote'
         self.local = self.base/'local'
-        self.code = read_cmdlink(SOURCE).split("AP3_SYNC_PY=$(cat <<'PY'\n", 1)[1].split('\nPY\n)', 1)[0]
+        self.code = read_cmdlink(test_audit8_b4_sync.SOURCE).split(
+            "AP3_SYNC_PY=$(cat <<'PY'\n", 1)[1].split('\nPY\n)', 1)[0]
         self.archive = self.base/'bundle.tar'
 
     def python(self, *args, **kwargs):
@@ -69,9 +73,102 @@ class DependencyClosure(unittest.TestCase):
                 info = tarfile.TarInfo(name); info.size = len(content)
                 output.addfile(info, io.BytesIO(content))
 
+    def set_archive_type(self, name, kind):
+        with tarfile.open(self.archive) as source:
+            data = {item.name: source.extractfile(item).read() for item in source if item.isfile()}
+        manifest = json.loads(data['manifest.json'])
+        manifest[name]['type'] = kind
+        data['manifest.json'] = json.dumps(manifest, sort_keys=True).encode()
+        with tarfile.open(self.archive, 'w') as output:
+            for member, content in data.items():
+                info = tarfile.TarInfo(member); info.size = len(content)
+                output.addfile(info, io.BytesIO(content))
+
     def test_shared_central_preflight_accepts_complete_candidate(self):
         self.assertEqual(TOOLING_CLOSURE, EXPECTED_CLOSURE)
         check_companion_bundle(self.remote)
+
+    def test_overlapcheck_child_preflight_is_required(self):
+        # MUTATION_OVERLAPCHECK_PREFLIGHT_SKIPPED: the second child is essential.
+        path = self.remote/'codex-tasks/devtools/overlapcheck.py'
+        original = path.read_bytes()
+        path.write_bytes(original+b'\nfrom common import __missing_overlapcheck_only__\n')
+        try:
+            with self.assertRaisesRegex(ValueError, 'tooling import/API contract failed'):
+                check_companion_bundle(self.remote)
+        finally:
+            path.write_bytes(original)
+
+    def test_candidate_gate_must_not_be_imported_from_live_tree(self):
+        live = self.base/'live'; live.mkdir()
+        (live/'gate.py').write_text('LIVE_TREE_GATE = True\n')
+        wrapper = self.base/'python-with-live-module'
+        wrapper.write_text(
+            '#!'+sys.executable+'\n'
+            'import sys\n'
+            'args=sys.argv[1:]\n'
+            'if args[:2] == ["-B", "-c"]:\n'
+            ' code, *tail=args[2:]\n'
+            ' sys.path.insert(0, '+repr(str(live))+')\n'
+            ' import gate\n'
+            ' sys.argv=["-c", *tail]\n'
+            ' exec(compile(code, "<candidate-preflight>", "exec"), {"__name__":"__main__"})\n')
+        wrapper.chmod(0o755)
+        try:
+            # MUTATION_LIVE_TREE_IMPORT: a cached live module must fail origin check.
+            with patch.object(sys, 'executable', str(wrapper)):
+                with self.assertRaisesRegex(ValueError, 'tooling import/API contract failed'):
+                    check_companion_bundle(self.remote)
+        finally:
+            wrapper.unlink()
+
+    def test_check_companions_wires_shared_bundle_preflight(self):
+        import os
+        from unittest.mock import Mock, patch
+        context = dict(REQUIRED=(), COMPANION_DIRS=('devtools', 'conductor'), ast=ast,
+                       importlib=importlib, subprocess=Mock(run=Mock(return_value=Mock(returncode=0,
+                           stdout='', stderr=''))), os=os, isolated_host_inputs=lambda: {})
+        # MUTATION_CHECK_COMPANIONS_UNWIRED: this call must reach the shared preflight.
+        with patch('sup.landing_parts.assembly.check_companion_bundle',
+                   side_effect=ValueError('wired preflight reached')) as preflight:
+            with self.assertRaisesRegex(ValueError, 'wired preflight reached'):
+                from sup.landing_parts.assembly import check_companions
+                check_companions(context, self.remote, None)
+        preflight.assert_called_once_with(self.remote)
+
+    def test_companion_bundle_rejects_symlink_and_nonregular_members(self):
+        # MUTATION_INVALID_TYPE_MEMBER: both non-regular shapes must refuse.
+        relative = 'codex-tasks/devtools/gate.py'
+        path = self.remote/relative
+        original = path.read_bytes()
+        other = self.remote/'codex-tasks/devtools/gate.py.target'
+        other.write_bytes(original)
+        path.unlink(); path.symlink_to(other)
+        try:
+            with self.assertRaisesRegex(ValueError, 'tooling dependency closure invalid type: '+relative):
+                check_companion_bundle(self.remote)
+        finally:
+            path.unlink(); other.unlink(); path.write_bytes(original)
+        path.unlink(); path.mkdir()
+        try:
+            with self.assertRaisesRegex(ValueError, 'tooling dependency closure missing: '+relative):
+                check_companion_bundle(self.remote)
+        finally:
+            path.rmdir(); path.write_bytes(original)
+
+    def test_pack_and_install_reject_invalid_manifest_types(self):
+        self.assertEqual(self.pack().returncode, 0)
+        for name in ('baloot-autopilot3/sup/landing_parts/assembly.py',
+                     'codex-tasks/devtools/gate.py'):
+            for kind, refusal in (('symlink', 'tooling dependency closure invalid type: '+name),
+                                  ('directory', 'unsafe manifest member')):
+                with self.subTest(member=name, kind=kind):
+                    # MUTATION_INVALID_TYPE_ENTRY / MUTATION_INVALID_TYPE_MEMBER.
+                    self.assertEqual(self.pack().returncode, 0)
+                    self.set_archive_type(name, kind)
+                    rejected = self.install()
+                    self.assertNotEqual(rejected.returncode, 0)
+                    self.assertIn(refusal, rejected.stderr)
 
     def test_pack_and_install_refuse_each_missing_dependency(self):
         for relative in EXPECTED_CLOSURE:

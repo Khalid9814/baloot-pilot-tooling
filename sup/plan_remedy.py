@@ -301,8 +301,8 @@ def supervisor_wait(state, s, request, reason=None, *, binding=None):
                binding=binding, completion_criteria=spec.completion_criteria,
                next_state=spec.next_state)
     row['wait_id'] = digest(row)
-    target = directory/(s['slice_id']+'.json')
-    if not target.exists() or json.loads(target.read_text()) != row:
+    from plan_remedy_parts.deferred_state import wait_matches; target = directory/(s['slice_id']+'.json')
+    if not wait_matches(target, row):
         atomic_json(target, row)
     return row
 

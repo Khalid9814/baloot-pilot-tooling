@@ -62,7 +62,8 @@ def publish(path,data,mode=0o600):
 
 sys.path.insert(0,str(root/'sup'))
 from lesson_inventory import inventory as lesson_inventory, encoded_lesson
-from lesson_index import appended_index, load_json, validate_generation, validate_index_update, metadata_review_hash, FILES
+from lesson_index import (appended_index, load_json, validate_generation, validate_index_update,
+                          metadata_review_hash, FILES, MAX_METADATA_BYTES)
 
 def validate(text, index, auxiliary=None):
     validate_generation(text, index, *(auxiliary if auxiliary is not None else
@@ -201,6 +202,14 @@ new_index,new_aux=(appended_index(before,old_index,after),None) if operation=='a
 validate(after,new_index,new_aux)
 old_aux=[load_json(source.parent/name) for name in FILES[1:]]
 if operation=='update':validate_update(old_index,new_index,old_aux,new_aux if new_aux is not None else old_aux,author,reviewer)
+candidate_aux=new_aux if new_aux is not None else old_aux
+for position,(name,value) in enumerate(zip(FILES,(new_index,*candidate_aux))):
+    path=source.parent/name
+    publishing=(position==0 or (new_aux is not None and value!=old_aux[position-1]))
+    size=(len((json.dumps(value,ensure_ascii=False,indent=2)+'\n').encode('utf-8'))
+          if publishing else path.stat().st_size)
+    if size>MAX_METADATA_BYTES:
+        raise ValueError(f'{name} exceeds metadata size cap of {MAX_METADATA_BYTES} bytes')
 record=dict(version=3,text=text,number=number,before=before,after=after,
             mode=source.stat().st_mode & 0o777,date=stamp,operation=operation,
             index_before=old_index,index_after=new_index,index_mode=index_path.stat().st_mode & 0o777,

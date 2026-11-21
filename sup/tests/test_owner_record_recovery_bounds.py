@@ -7,6 +7,7 @@ import sys
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
@@ -192,21 +193,35 @@ class OwnerRecordRecoveryBounds(unittest.TestCase):
         CHAIN.verify(Path(self.paths['OWNER_CHAIN']).read_text(),
                      CHAIN.inventory(ledger.read_text(), plan))
 
-    def test_crlf_ledger_raw_bytes_count_toward_append_limit(self):
+    def _crlf_recovery_case(self, site):
         import owner_record
-        ledger = Path(self.paths['LEDGER'])
+        self.paths.update(owner_fixture.write(self.root)); ledger = Path(self.paths['LEDGER'])
         addition = len(self.pending()['addition'].encode())
-        raw = ledger.read_bytes().replace(b'\n', b'\r\n')
-        padding = (owner_record.MAX_LEDGER_BYTES - addition - len(raw)) // 2 + 1
-        ledger.write_bytes(raw + b'\r\n' * padding)
-        normalized = ledger.read_bytes().replace(b'\r\n', b'\n')
-        self.assertLessEqual(len(normalized) + addition, owner_record.MAX_LEDGER_BYTES)
-        self.assertGreater(ledger.stat().st_size + addition, owner_record.MAX_LEDGER_BYTES)
-        self.assert_refused_unchanged('owner ledger would exceed byte limit', journal=False)
+        status = b'- 2026-11-20T00:00:00Z SUPERVISOR '+b'x'*32+b'\n'
+        after = (status if site == 'own-reservation' else b'') + (self.pending()['addition'].encode() if site in ('own-reservation','final-verify') else b'')
+        target = owner_record.MAX_LEDGER_BYTES+1-addition-len(status) if site == 'own-reservation' else owner_record.MAX_LEDGER_BYTES+1-addition if site == 'final-verify' else owner_record.MAX_LEDGER_BYTES-addition+1
+        base = ledger.read_bytes(); prefix = b'- 2026-11-20T00:00:00Z SUPERVISOR '
+        padding = target-len(base)-len(prefix)-base.count(b'\n')
+        self.assertGreater(padding, 0); self.paths.update(owner_fixture.write(self.root,(prefix+b'x'*padding+b'\n').decode())); ledger=Path(self.paths['LEDGER'])
+        ledger.write_bytes(ledger.read_bytes().replace(b'\n',b'\r\n'))
+        pending = self.pending()
+        if site != 'append': ledger.write_bytes(ledger.read_bytes()+(after if site in ('own-reservation','final-verify') else status))
+        self.journal.write_text(json.dumps(pending,ensure_ascii=False))
+        before, journal = self.source_bytes(), self.journal.read_bytes(); snapshot = owner_record._snapshot
+        def bounded_snapshot(path,limit,**kwargs):
+            if Path(path)!=ledger: return snapshot(path,limit,**kwargs)
+            raw=ledger.read_bytes(); text=raw.decode().replace('\r\n','\n').replace('\r','\n')
+            return (text,len(raw)) if kwargs.get('with_size') else text
+        with patch.object(owner_record,'_snapshot',side_effect=bounded_snapshot), self.assertRaisesRegex(ValueError,'owner ledger would exceed byte limit'):
+            owner_record._finish(ledger,Path(self.paths['OWNER_CHAIN']),Path(self.paths['OWNER_CHAIN_PLAN']),pending)
+        self.assertEqual(self.source_bytes(),before); self.assertEqual(self.journal.read_bytes(),journal)
+
+    def test_crlf_raw_bytes_refuse_at_each_pending_recovery_site(self):
+        for site in ('append', 'suffix-reservation', 'own-reservation', 'final-verify'):
+            with self.subTest(site=site): self._crlf_recovery_case(site)
 
     def test_fresh_ledger_append_over_cap_leaves_no_journal(self):
         import owner_record
-        ledger = Path(self.paths['LEDGER'])
         probe = self.pending()
         self._pad_ledger(owner_record.MAX_LEDGER_BYTES - len(probe['addition'].encode()) + 1)
         self.assert_refused_unchanged('owner ledger would exceed byte limit', journal=False)
@@ -221,14 +236,7 @@ class OwnerRecordRecoveryBounds(unittest.TestCase):
         self.assert_refused_unchanged('owner chain would exceed byte limit', answer='a' * 25_000, timeout=10)
 
     def test_suffix_reservation_ledger_over_cap_refuses_unchanged(self):
-        import owner_record
-        ledger = Path(self.paths['LEDGER'])
-        pending = self.pending()
-        self._pad_ledger(owner_record.MAX_LEDGER_BYTES - len(pending['addition'].encode()) + 1)
-        pending = self.pending()
-        ledger.write_text(ledger.read_text() + '- status update\n')
-        self.journal.write_text(json.dumps(pending, ensure_ascii=False))
-        self.assert_refused_unchanged('owner ledger would exceed byte limit', timeout=10)
+        self._crlf_recovery_case('suffix-reservation')
 
     def test_chain_write_exactly_at_cap_succeeds(self):
         pending = self._chain_case(exact=True)

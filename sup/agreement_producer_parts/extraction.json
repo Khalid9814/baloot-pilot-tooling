@@ -84,8 +84,8 @@
       "header": "def position_checks(directory, base, number=1, reject=True):\n",
       "body_sha256": "7606bd11a044df5da1312a1544c140f0bd9e68de42d7a14362c0314dcce80790",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='directory'), arg(arg='base'), arg(arg='number'), arg(arg='reject')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=1), Constant(value=True)])",
-      "behavior_body_sha256": "cf82d9362b47c52cc414dfcb237e11f7cc12e97312f3d87da7b15a221ab2c2af",
-      "behavior_reason": "A1-04 precursor only: typed scoped-analysis under the unchanged position physical policy; mandatory full isolation proof and purpose-separated packet consumers; no scope producer activation."
+      "behavior_body_sha256": "2da4eeaae5d21388a72a6ef4177acfb83a0a1415bc96f70d695e78dd8e4dfb1d",
+      "behavior_reason": "A1-04 precursor only: typed scoped-analysis under the unchanged position physical policy; mandatory full isolation proof and purpose-separated packet consumers; no scope producer activation. B15-127-v3: nested revision receipts are captured once with bounded no-follow reads; their captured bytes supply both launcher digest and revision decisions."
     },
     {
       "name": "observe_wait",

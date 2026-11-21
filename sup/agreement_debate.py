@@ -8,13 +8,17 @@ if __name__ == '__main__':
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
 import json
+import errno
+import os
 import re
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 
 from packet_fields import POSITION_KEYS, validate_position, pilot_branches
 
 MAX_ROUNDS = 5
+MAX_RECEIPT_BYTES = 1048576
 REVISION_ATTESTATION = 'revised from shared inputs and both previous positions; I have not read any packet'
 NONE = {'none', '[]', 'no', 'لا يوجد'}
 NESTED_PROTOCOL = 'explicit-adoption-v1'
@@ -25,6 +29,44 @@ BINDING_KEYS = ('EXPECTED_FILES', 'README_IMPACT', 'LIBRARY_ADMISSION',
                 'SAFETY_CHECK', 'VERIFICATION', 'MERGE_POLICY', 'NEXT_TASK', 'MEASURED_SIZE')
 PROSE_KEYS = tuple(key for key in POSITION_KEYS if key not in BINDING_KEYS)
 PILOT_BINDING_KEYS = ('BASE_BRANCH', 'WORK_BRANCH')
+
+
+def capture_receipt(path):
+    """Capture one bounded receipt through a no-follow leaf descriptor."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    try:
+        fd = os.open(path, flags)
+    except OSError as error:
+        if error.errno == errno.ELOOP:
+            raise ValueError('packet agreement: symlinked receipt') from error
+        if error.errno == errno.ENOENT:
+            raise ValueError('packet agreement: missing receipt') from error
+        raise
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError('packet agreement: receipt is not a regular file')
+        chunks = []
+        size = 0
+        while size <= MAX_RECEIPT_BYTES:
+            chunk = os.read(fd, min(65536, MAX_RECEIPT_BYTES + 1 - size))
+            if not chunk:
+                break
+            chunks.append(chunk); size += len(chunk)
+        if size > MAX_RECEIPT_BYTES:
+            raise ValueError(f'packet agreement: receipt exceeds {MAX_RECEIPT_BYTES} bytes')
+        return b''.join(chunks)
+    finally:
+        os.close(fd)
+
+
+def parse_receipt(raw):
+    try:
+        value = json.loads(raw.decode('utf-8'))
+        if not isinstance(value, dict):
+            raise ValueError
+        return value
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError, RecursionError, AttributeError):
+        raise ValueError('packet agreement: malformed receipt') from None
 
 
 @dataclass(frozen=True)
@@ -220,7 +262,18 @@ def verify_audit(directory, sid, base, scope, final, owner):
     for n, row in enumerate(rows, 1):
         d = directory/f'round-{n}'
         pa.require(row['round'] == n, 'debate rounds not consecutive')
-        pa.require(row['files'] == inventory(d), 'debate round changed files')
+        captured = {}
+        receipts = {}
+        if n > 1:
+            receipts['revision.json'] = capture_receipt(d/'revision.json')
+            if not legacy:
+                for agent in ('Codex', 'Claude'):
+                    work = position_directory(d, agent, n)
+                    rel = str((work/'revision.json').relative_to(d))
+                    receipts[rel] = capture_receipt(work/'revision.json')
+        receipts['status.json'] = capture_receipt(d/'status.json')
+        captured.update({key: value for key, value in receipts.items() if key != 'status.json'})
+        pa.require(row['files'] == inventory(d, captured), 'debate round changed files')
         pa.require((d/'inputs.md').read_bytes() == (directory/'inputs.md').read_bytes(), 'debate inputs changed')
         bodies = position_checks(d, base, n, reject=False)
         if n == 1:
@@ -229,7 +282,7 @@ def verify_audit(directory, sid, base, scope, final, owner):
                            pa.sha(position_directory(d, agent, n)/(agent+'-position.md')),
                            'initial position changed')
         else:
-            context = json.loads((d/'revision.json').read_text())
+            context = parse_receipt(receipts['revision.json'])
             pa.require(context == dict(round=n, positions=previous, pilot_scope=scope), 'revision context differs')
             if not legacy:
                 latest = dict(previous)
@@ -237,7 +290,8 @@ def verify_audit(directory, sid, base, scope, final, owner):
                     work = position_directory(d, agent, n)
                     pa.require((work/'inputs.md').read_bytes() == (directory/'inputs.md').read_bytes(),
                                'agent revision inputs changed')
-                    pa.require(json.loads((work/'revision.json').read_text()) ==
+                    rel = str((work/'revision.json').relative_to(d))
+                    pa.require(parse_receipt(receipts[rel]) ==
                                dict(round=n, positions=latest, pilot_scope=scope), 'agent revision context differs')
                     latest[agent] = bodies[agent]
         for agent in ('codex', 'claude'):
@@ -248,7 +302,7 @@ def verify_audit(directory, sid, base, scope, final, owner):
         pa.require(row['differences'] == differences(bodies, scope, legacy), 'debate differences changed')
         expected_status = 'agreed' if not row['differences'] and resolved(bodies, scope, legacy) else 'disagreed'
         pa.require(row['status'] == expected_status, 'debate round status changed')
-        pa.require(json.loads((d/'status.json').read_text()) == row, 'round status receipt changed')
+        pa.require(parse_receipt(receipts['status.json']) == row, 'round status receipt changed')
         previous = bodies
     if final is None and audit['resolution'] == 'consensus':
         pa.require(rows[-1]['status'] == 'agreed' and resolved(bodies, scope, legacy), 'debate has no consensus')
@@ -286,7 +340,7 @@ def verify_candidates(directory, sid, base, scope, audit, bodies):
                             legacy=audit.get('protocol') is None),
                    'owner candidate differs from latest position')
 
-def inventory(directory):
+def inventory(directory, captured=None):
     from packet_agreement import sha
     directory = Path(directory)
     if directory.is_symlink(): raise ValueError('symlinked debate directory')
@@ -294,5 +348,7 @@ def inventory(directory):
     for path in directory.rglob('*'):
         if path.is_symlink(): raise ValueError('symlink in debate artifacts')
         if path.is_file() and path != directory/'status.json':
-            result[str(path.relative_to(directory))] = sha(path)
+            key = str(path.relative_to(directory))
+            result[key] = (__import__('hashlib').sha256(captured[key]).hexdigest()
+                           if captured is not None and key in captured else sha(path))
     return result

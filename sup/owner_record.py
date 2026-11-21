@@ -26,7 +26,7 @@ MAX_PLAN_BYTES = 16 * 1024 * 1024
 _REQUIRED = object()
 
 
-def _snapshot(path, limit, *, missing=_REQUIRED):
+def _snapshot(path, limit, *, missing=_REQUIRED, with_size=False):
     path = Path(path)
     try:
         raw = records.read(path, limit, missing=None if missing is _REQUIRED else missing)
@@ -37,8 +37,9 @@ def _snapshot(path, limit, *, missing=_REQUIRED):
     if raw is None:
         if missing is _REQUIRED:
             raise FileNotFoundError(errno.ENOENT, 'No such file or directory', str(path))
-        return missing
-    return raw.decode('utf-8').replace('\r\n', '\n').replace('\r', '\n')
+        return (missing, 0) if with_size else missing
+    text = raw.decode('utf-8').replace('\r\n', '\n').replace('\r', '\n')
+    return (text, len(raw)) if with_size else text
 
 
 def _plan(text):
@@ -67,9 +68,11 @@ def _policy(plan, chain_text):
     return CHAIN.seed_plan(chain_text) if text is None else _plan(text)
 
 
-def _check_proposed(ledger_text, chain_text, policy, pending, *, addition=None):
+def _check_proposed(ledger_text, chain_text, policy, pending, *, addition=None, ledger_bytes=None):
     proposed_ledger = ledger_text if addition is None else ledger_text + addition
-    if len(proposed_ledger.encode('utf-8')) > MAX_LEDGER_BYTES:
+    current_bytes = len(ledger_text.encode('utf-8')) if ledger_bytes is None else ledger_bytes
+    added_bytes = 0 if addition is None else len(addition.encode('utf-8'))
+    if current_bytes + added_bytes > MAX_LEDGER_BYTES:
         raise ValueError('owner ledger would exceed byte limit')
     expected = CHAIN.inventory(proposed_ledger, policy)
     rows = CHAIN.decode(chain_text)
@@ -152,7 +155,7 @@ def record(ledger, chain, plan, key, question, answer, marker='', timestamp=None
                     raise ValueError('owner pending journal must be an object')
                 _finish(ledger, chain, plan, pending)
                 journal.unlink(); syncdir(journal.parent)
-            old = _snapshot(ledger, MAX_LEDGER_BYTES)
+            old, ledger_bytes = _snapshot(ledger, MAX_LEDGER_BYTES, with_size=True)
             chain_text = _snapshot(chain, MAX_CHAIN_BYTES)
             policy = _policy(plan, chain_text)
             expected = CHAIN.inventory(old, policy)
@@ -178,7 +181,7 @@ def record(ledger, chain, plan, key, question, answer, marker='', timestamp=None
             raw_pending = json.dumps(pending, ensure_ascii=False).encode()
             if len(raw_pending) > MAX_PENDING_BYTES:
                 raise ValueError('owner record too large to journal recoverably')
-            _check_proposed(old, chain_text, policy, pending, addition=addition)
+            _check_proposed(old, chain_text, policy, pending, addition=addition, ledger_bytes=ledger_bytes)
             atomic(journal, raw_pending)
             _finish(ledger, chain, plan, pending)
             journal.unlink(); syncdir(journal.parent)
@@ -192,11 +195,11 @@ def receipt(line, block):
 
 
 def _finish(ledger, chain, plan, pending):
-    old = _snapshot(ledger, MAX_LEDGER_BYTES)
+    old, ledger_bytes = _snapshot(ledger, MAX_LEDGER_BYTES, with_size=True)
     chain_text = _snapshot(chain, MAX_CHAIN_BYTES)
     policy = _policy(plan, chain_text)
     if CHAIN.digest(old) == pending['before_sha256']:
-        _check_proposed(old, chain_text, policy, pending, addition=pending['addition'])
+        _check_proposed(old, chain_text, policy, pending, addition=pending['addition'], ledger_bytes=ledger_bytes)
         with ledger.open('a') as f:
             f.write(pending['addition']); f.flush(); os.fsync(f.fileno())
         return _finish(ledger, chain, plan, pending)
@@ -233,7 +236,7 @@ def _finish(ledger, chain, plan, pending):
                     raise ValueError('owner transaction reserved span differs')
                 pending.update(before_length=len(prefix), before_sha256=CHAIN.digest(prefix),
                                after_sha256=CHAIN.digest(prefix+addition), addition=addition, line=line)
-                _check_proposed(old, chain_text, policy, pending)
+                _check_proposed(old, chain_text, policy, pending, ledger_bytes=ledger_bytes)
                 atomic(ledger.with_name(ledger.name+'.owner-record.pending.json'),
                        json.dumps(pending, ensure_ascii=False).encode())
             else:
@@ -248,13 +251,13 @@ def _finish(ledger, chain, plan, pending):
                 pending.update(before_length=len(old), before_sha256=CHAIN.digest(old),
                                after_sha256=CHAIN.digest(old+addition), addition=addition,
                                line=old.count('\n')+(1 if not old or old.endswith('\n') else 2))
-                _check_proposed(old, chain_text, policy, pending, addition=addition)
+                _check_proposed(old, chain_text, policy, pending, addition=addition, ledger_bytes=ledger_bytes)
                 atomic(ledger.with_name(ledger.name+'.owner-record.pending.json'),
                        json.dumps(pending, ensure_ascii=False).encode())
                 with ledger.open('a') as f:
                     f.write(addition); f.flush(); os.fsync(f.fileno())
                 return _finish(ledger, chain, plan, pending)
-    _check_proposed(old, chain_text, policy, pending)
+    _check_proposed(old, chain_text, policy, pending, ledger_bytes=ledger_bytes)
     expected = CHAIN.inventory(_snapshot(ledger, MAX_LEDGER_BYTES), policy)
     reserved = [r for r in expected if r[1].split('-')[0] == str(pending['line'])]
     if len(reserved) != 1 or json.loads(reserved[0][4]) != pending['block']:

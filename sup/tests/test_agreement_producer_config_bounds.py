@@ -2,11 +2,13 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 
 SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
@@ -70,16 +72,54 @@ class ProducerConfigBounds(unittest.TestCase):
         self.config.write_text('{} {}')
         self.refuse('invalid producer config JSON')
 
+    def invoke_with_default_root(self, config):
+        """Run the actual CLI from an isolated tree without an explicit --state."""
+        copied = self.root/'cli-copy'
+        shutil.rmtree(copied, ignore_errors=True)
+        shutil.copytree(SUP, copied/'sup')
+        (copied/'baloot-state').mkdir()
+        plan = copied/'plan.json'
+        plan.write_text(json.dumps({'generated':'2026-11-21','slices':[sl('S1',1)]}))
+        command = [sys.executable, str(copied/'sup/agreement-producer.py'), '--next', '1',
+                   '--plan', str(plan), '--repo', str(copied/'repo'), '--config', str(config)]
+        env = dict(os.environ, BALOOT_HOST='khalidWorks', BALOOT2_SHADOW='0')
+        result = subprocess.run(command, capture_output=True, text=True, timeout=10, env=env)
+        return result, copied/'baloot-state'
+
     def test_invalid_late_key_does_not_partially_apply_config(self):
-        self.config.write_text(json.dumps({'state': str(self.root/'other'), 'bogus': 1}))
-        result = self.invoke()
-        self.assertEqual(result.returncode, 1, result.stdout+result.stderr)
-        self.assertIn('unsupported config key: bogus', result.stdout+result.stderr)
-        self.assertTrue(self.state.exists())
-        self.assertFalse((self.root/'other').exists())
-        self.assertFalse(self.calls.exists())
-        self.config.write_text(json.dumps({'state': str(self.root/'other'), 'completions': []}))
-        self.refuse('invalid producer config value: completions')
+        cases = (
+            ({'state': str(self.root/'other'), 'bogus': 1}, 'unsupported config key: bogus'),
+            ({'state': str(self.root/'other'), 'completions': []},
+             'invalid producer config value: completions'),
+        )
+        for config, expected_error in cases:
+            with self.subTest(config=config):
+                self.config.write_text(json.dumps(config))
+                result, default_state = self.invoke_with_default_root(self.config)
+                self.assertEqual(result.returncode, 1, result.stdout+result.stderr)
+                self.assertIn(expected_error, result.stdout+result.stderr)
+                reports = list(default_state.rglob('*.json'))
+                self.assertTrue(reports, result.stdout+result.stderr)
+                self.assertFalse((self.root/'other').exists())
+
+    def test_duplicate_normalized_config_keys_refuse(self):
+        import argparse
+        import importlib.util
+        script = SUP/'agreement-producer.py'
+        spec = importlib.util.spec_from_file_location('producer_duplicate_keys', script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.config.write_text(json.dumps({'a-b': 1, 'a_b': 2}))
+        args = argparse.Namespace(a_b='')
+        with unittest.mock.patch.object(module.sys, 'argv', [str(script)]):
+            with self.assertRaisesRegex(ValueError, 'invalid producer config key: a_b'):
+                module._apply_producer_config(args, self.config)
+
+    def test_bad_config_value_on_cli_overridden_key_is_ignored(self):
+        self.config.write_text(json.dumps({'completions': []}))
+        result = self.invoke(extra=('--completions', str(self.root/'completions.tsv')))
+        self.assertNotIn('invalid producer config value: completions', result.stdout+result.stderr)
+        self.assertTrue(self.calls.exists(), result.stdout+result.stderr)
 
     def test_path_replacement_after_capture_cannot_change_config(self):
         # Exercise real main() and replace the path only after its descriptor read.

@@ -7,7 +7,7 @@ if __name__ == '__main__':
         _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
-import base64,fcntl,hashlib,json,math,re,sys,time,uuid
+import base64,errno,fcntl,hashlib,json,math,os,re,stat,sys,time,uuid
 from pathlib import Path
 from pr_lifecycle import save
 
@@ -19,6 +19,47 @@ RESOLVED_HISTORY_LIMIT=50
 EMBEDDED_UNRESOLVED_LIMIT=50
 EMBEDDED_HISTORY_LIMIT=52
 OVERFLOW_IDENTITY_LIMIT=128
+MAX_SYNC_JSON_BYTES=64*1024*1024
+
+def _read_json_snapshot(path,limit,noun):
+    """Read and parse one bounded snapshot of a regular JSON file."""
+    flags=os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC
+    try:fd=os.open(path,flags)
+    except OSError as exc:
+        if exc.errno==errno.ENOENT:raise ValueError(noun+' input missing') from exc
+        if exc.errno==errno.ELOOP:raise ValueError('symlink '+noun+' input') from exc
+        raise
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):raise ValueError(noun+' input is not a regular file')
+        chunks=[];remaining=limit+1
+        while remaining:
+            chunk=os.read(fd,min(65536,remaining))
+            if not chunk:break
+            chunks.append(chunk);remaining-=len(chunk)
+    finally:os.close(fd)
+    raw=b''.join(chunks)
+    if len(raw)>limit:raise ValueError(f'{noun} input exceeds {limit} bytes')
+    try:return json.loads(raw)
+    except (UnicodeDecodeError,json.JSONDecodeError,RecursionError) as exc:
+        raise ValueError('malformed '+noun) from exc
+
+def _peer_reconciliation(path):
+    value=_read_json_snapshot(path,MAX_SYNC_JSON_BYTES,'peer reconciliation')
+    if not isinstance(value,dict) or not isinstance(value.get('reconciliation'),dict):
+        raise ValueError('malformed peer reconciliation')
+    peer=value['reconciliation'];fields=('attempt','deferred','expected_hashes','installed_hashes')
+    if any(k not in peer for k in fields):raise ValueError('malformed peer reconciliation')
+    if not isinstance(peer['attempt'],str) or not re.fullmatch('[0-9a-f]{32}',peer['attempt']):
+        raise ValueError('malformed peer reconciliation')
+    deferred=peer['deferred']
+    if not isinstance(deferred,list) or any(not isinstance(n,str) for n in deferred) or len(set(deferred))!=len(deferred):
+        raise ValueError('malformed peer reconciliation')
+    for key in ('expected_hashes','installed_hashes'):
+        hashes=peer[key]
+        if not isinstance(hashes,dict) or any(not isinstance(n,str) or
+                (digest is not None and (not isinstance(digest,str) or not re.fullmatch('[0-9a-f]{64}',digest)))
+                for n,digest in hashes.items()):raise ValueError('malformed peer reconciliation')
+    return {k:peer[k] for k in fields}
 
 def _full_coverage_success(row):
     """A full periodic snapshot is the bounded fallback for oversized overflow."""
@@ -338,8 +379,7 @@ def transported(row,generation):
 def record_peer(state,path):
     from state_generation import state_root,transfer_receipt,checked_member
     state=state_root(state)
-    peer=json.loads(Path(path).read_text())['reconciliation']
-    peer={k:peer[k] for k in ('attempt','deferred','expected_hashes','installed_hashes')}
+    peer=_peer_reconciliation(path)
     with checked_member(state,state/'.claimlock.mutex','state mutex').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         row=transfer_receipt(state);row['peer']=peer

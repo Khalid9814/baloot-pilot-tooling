@@ -10,6 +10,7 @@ import base64
 import fcntl
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -80,10 +81,23 @@ def _capture(state,pr):
     for name in (f'required-{pr}.txt',f'owner-scope-{pr}'):
         raw=files[name]
         if raw is not None:
-            try: raw.decode('utf-8')
+            try: text=raw.decode('utf-8')
             except UnicodeDecodeError: _refuse('lease input invalid')
+            if name.startswith('required-') and any(
+                    not line or '\t' not in line or not all(line.split('\t',1)) for line in text.splitlines()):
+                _refuse('lease input invalid')
+            if name.startswith('owner-scope-'):
+                try: record=json.loads(text)
+                except (ValueError,RecursionError): _refuse('lease input invalid')
+                if not isinstance(record,dict): _refuse('lease input invalid')
     incidents=[]
-    for marker in sorted(state.glob('ESCALATE-task-task-incident-*')):
+    try:
+        markers=sorted((state/name for name in os.listdir(state)
+                        if name.startswith('ESCALATE-task-task-incident-')),
+                       key=lambda path:path.name)
+    except OSError as exc:
+        raise LeaseRefused('lease input unreadable') from exc
+    for marker in markers:
         if '.handled-' in marker.name: continue
         if marker.is_symlink() or not marker.is_file(): _refuse('lease input invalid')
         try: raw=marker.read_bytes()
@@ -95,7 +109,8 @@ def _capture(state,pr):
         root=state/marker.name[len('ESCALATE-task-'):]
         if root.is_symlink() or not root.is_dir(): _refuse('lease input invalid')
         tree=[]; total=0
-        for base,dirs,names in os.walk(root,followlinks=False):
+        def walk_error(exc): raise LeaseRefused('lease input unreadable') from exc
+        for base,dirs,names in os.walk(root,followlinks=False,onerror=walk_error):
             dirs.sort();names.sort()
             for child in list(dirs)+names:
                 path=Path(base)/child; rel=path.relative_to(root).as_posix()
@@ -127,28 +142,67 @@ def _holder(state,pr,holder):
     from repair_lifecycle.records import lease_identity
     directory=Path(state)/f'claimlock-{pr}'
     try:
+        if directory.is_symlink() or not directory.is_dir(): _refuse('wrong holder')
         gen=(directory/'generation').read_text().strip()
         if gen!=holder['claim_generation']: _refuse('wrong holder')
-        ident=lease_identity(state,pr,dict(host=holder['host'],pid=holder['pid'],generation=gen))
+        if (directory/'holder').read_text().strip()!=f"{holder['host']} {holder['pid']}":
+            _refuse('wrong holder')
+        # Classify identity-file read/parse failures separately from claim-file failures.
+        identity_path=directory/'identity.json'
+        if identity_path.is_symlink(): _refuse('claim process identity is unavailable')
+        try:
+            identity=json.loads(identity_path.read_bytes())
+        except (json.JSONDecodeError,ValueError,OSError,UnicodeDecodeError) as exc:
+            raise LeaseRefused('claim process identity is unavailable') from exc
+        if (not isinstance(identity,dict) or type(identity.get('pid')) is not int or
+                not isinstance(identity.get('boot'),str) or not identity['boot'] or
+                type(identity.get('created')) not in (int,float) or not math.isfinite(identity['created']) or
+                identity['created']<=0):
+            _refuse('claim process identity is unavailable')
+        if (holder['host'] not in ('khalidWorks','sknana') or type(holder['pid']) is not int or
+                holder['pid']<=0 or not isinstance(gen,str) or not re.fullmatch('[0-9a-f]{32}',gen)):
+            _refuse('wrong holder')
+        try:
+            ident=lease_identity(state,pr,dict(host=holder['host'],pid=holder['pid'],generation=gen))
+        except (ValueError,OSError) as exc:
+            raise LeaseRefused('claim process identity is unavailable') from exc
         if ident['identity']['boot']!=holder['boot_id'] or ident['identity']['created']!=holder['start_time']:
             _refuse('wrong holder')
         return holder
     except LeaseRefused: raise
-    except (ValueError,KeyError,TypeError) as exc:
-        msg=str(exc)
-        mapped='claim process identity is unavailable' if msg=='claim process identity is unavailable' else 'wrong holder'
-        raise LeaseRefused(mapped) from exc
-    except OSError as exc: raise LeaseRefused('wrong holder') from exc
+    except (ValueError,KeyError,TypeError,OSError) as exc:
+        raise LeaseRefused('wrong holder') from exc
 
 
 def _lease_path(state,pr): return Path(state)/f'.claim-lease-{pr}.json'
 
 def _load_lease(state,pr):
     path=_lease_path(state,pr)
-    if not path.exists(): return None
+    try:
+        info=path.lstat()
+    except FileNotFoundError: return None
+    except OSError as exc: raise LeaseRefused('lease corrupt') from exc
+    if not stat.S_ISREG(info.st_mode): _refuse('lease corrupt')
     try:
         row=json.loads(path.read_bytes())
-        if not isinstance(row,dict) or row.get('version')!=1 or row.get('pr')!=pr or type(row.get('revision')) is not int:
+        fields={'version','pr','revision','holder','token_sha256','digest','issued_at_ns','expires_at_ns','max_expires_at_ns','last_server_time_ns'}
+        if (not isinstance(row,dict) or set(row)!=fields or type(row.get('version')) is not int or row['version']!=1 or
+            row.get('pr')!=pr or type(row.get('revision')) is not int or row['revision']<1 or
+            any(type(row.get(key)) is not int for key in ('issued_at_ns','expires_at_ns','max_expires_at_ns','last_server_time_ns'))):
+            _refuse('lease corrupt')
+        holder=row.get('holder')
+        if holder is not None and (not isinstance(holder,dict) or set(holder)!={'host','pid','boot_id','start_time','claim_generation'}):
+            _refuse('lease corrupt')
+        for key in ('token_sha256','digest'):
+            value=row.get(key)
+            if value is not None and (not isinstance(value,str) or not re.fullmatch('[0-9a-f]{64}',value)):
+                _refuse('lease corrupt')
+        if holder is None:
+            if row['token_sha256'] is not None or row['digest'] is not None or row['expires_at_ns']!=0:
+                _refuse('lease corrupt')
+        elif (row['token_sha256'] is None or row['digest'] is None or
+              not isinstance(holder.get('claim_generation'),str) or
+              row['expires_at_ns']<row['issued_at_ns'] or row['max_expires_at_ns']<row['expires_at_ns']):
             _refuse('lease corrupt')
         return row
     except LeaseRefused: raise
@@ -164,44 +218,55 @@ def _store(state,pr,row):
     finally: Path(tmp).unlink(missing_ok=True)
 
 def _identity_match(state,pr,row,holder,token):
-    if row is None or row.get('holder')!=holder or not isinstance(token,str) or hashlib.sha256(token.encode()).hexdigest()!=row.get('token_sha256'):
-        _refuse('wrong holder')
     directory=Path(state)/f'claimlock-{pr}'
     try:
         generation=(directory/'generation').read_text().strip()
         if generation!=row['holder']['claim_generation']: _refuse('lease superseded')
+    except LeaseRefused: raise
+    except (ValueError,OSError) as exc: raise LeaseRefused('wrong holder') from exc
+    if (row is None or row.get('holder')!=holder or not isinstance(token,str) or
+            hashlib.sha256(token.encode()).hexdigest()!=row.get('token_sha256')):
+        _refuse('wrong holder')
+    try:
         _holder(state,pr,holder)
     except LeaseRefused: raise
-    except OSError as exc: raise LeaseRefused('wrong holder') from exc
+    except (ValueError,OSError) as exc: raise LeaseRefused('wrong holder') from exc
 
 def _locked(state,pr,operation,holder,token=None):
     pr=_pr(pr); now=_now_ns(); row=_load_lease(state,pr)
-    current=_capture(state,pr)
+    if not isinstance(holder,dict) or set(holder)!={'host','pid','boot_id','start_time','claim_generation'}:
+        _refuse('wrong holder')
     if operation=='acquire':
+        if row and row.get('holder') is not None and row.get('expires_at_ns',0)>now:
+            try: generation=(Path(state)/f'claimlock-{pr}'/'generation').read_text().strip()
+            except (ValueError,OSError) as exc: raise LeaseRefused('wrong holder') from exc
+            if generation!=row['holder']['claim_generation']:
+                _refuse('lease superseded')
+            if row.get('holder')==holder:
+                _holder(state,pr,holder)
+                _refuse('lease already held')
         holder=_holder(state,pr,holder)
-        if row and row.get('expires_at_ns',0)>now and row.get('holder')==holder:
-            if row.get('digest')!=current: _refuse('lease digest mismatch')
-            _identity_match(state,pr,row,holder,bytes.fromhex(row['token_sha256']).hex())
-            token_out=getattr(_locked,'tokens',{}).get(str(_lease_path(state,pr)))
-            if token_out is None: _refuse('wrong holder')
-            return _result(row,token_out)
+        current=_capture(state,pr)
         revision=(row or {}).get('revision',0)+1; token_out=secrets.token_hex(16)
         row=dict(version=1,pr=pr,revision=revision,holder=holder,token_sha256=hashlib.sha256(token_out.encode()).hexdigest(),digest=current,issued_at_ns=now,expires_at_ns=now+LEASE_TTL_NS,max_expires_at_ns=now+LEASE_MAX_NS,last_server_time_ns=now)
-        _locked.tokens=getattr(_locked,'tokens',{});_locked.tokens[str(_lease_path(state,pr))]=token_out
         _store(state,pr,row); return _result(row,token_out)
-    if row is None: _refuse('wrong holder')
+    if row is None or row.get('holder') is None: _refuse('wrong holder')
     _identity_match(state,pr,row,holder,token)
-    if row['digest']!=current: _refuse('lease digest mismatch')
-    if now<row['last_server_time_ns']: _refuse('lease clock rolled back')
+    if operation!='release' and now<row['last_server_time_ns']: _refuse('lease clock rolled back')
     if operation=='renew':
+        current=_capture(state,pr)
+        if row['digest']!=current: _refuse('lease digest mismatch')
         if now>=row['expires_at_ns'] or now>=row['max_expires_at_ns']: _refuse('lease expired')
         row['expires_at_ns']=min(now+LEASE_TTL_NS,row['max_expires_at_ns']);row['last_server_time_ns']=now;_store(state,pr,row)
         return _result(row,token)
     if operation=='validate':
+        current=_capture(state,pr)
+        if row['digest']!=current: _refuse('lease digest mismatch')
         if now>=row['expires_at_ns']: _refuse('lease expired')
         row['last_server_time_ns']=now;_store(state,pr,row);return _result(row,token)
     if operation=='release':
-        row['holder']=None;row['token_sha256']=None;row['digest']=None;row['expires_at_ns']=0;row['last_server_time_ns']=now;_store(state,pr,row)
+        row['holder']=None;row['token_sha256']=None;row['digest']=None;row['expires_at_ns']=0
+        row['last_server_time_ns']=max(now,row['last_server_time_ns']);_store(state,pr,row)
         return dict(ok=True,revision=row['revision'],released=True)
     _refuse('lease request invalid')
 
@@ -238,14 +303,20 @@ def _cli_mutex(state):
 
 def _cli(argv):
     op=argv[1]
-    if '--now' in argv[2:] : _refuse('client time refused')
     try: req=json.load(sys.stdin)
     except (ValueError,UnicodeDecodeError,RecursionError): _refuse('lease request invalid')
     if not isinstance(req,dict): _refuse('lease request invalid')
     if 'time' in req: _refuse('client time refused')
+    if req.get('op') not in (None,op): _refuse('lease request invalid')
+    if req.get('op') is not None and set(req)-{'op','holder','token'}: _refuse('lease request invalid')
     required={'holder'} if op=='acquire' else {'holder','token'}
-    if set(req)!=required: _refuse('lease request invalid')
-    with _cli_mutex(argv[2]): result=_locked(Path(argv[2]),argv[3],op,req['holder'],req.get('token'))
+    if set(req) not in (required,required|{'op'}): _refuse('lease request invalid')
+    holder=req.get('holder')
+    if not isinstance(holder,dict) or set(holder)!={'host','pid','boot_id','start_time','claim_generation'}:
+        _refuse('lease request invalid')
+    if op!='acquire' and not isinstance(req.get('token'),str): _refuse('lease request invalid')
+    if len(argv)!=4: _refuse('lease request invalid')
+    with _cli_mutex(argv[2]): result=_locked(Path(argv[2]),argv[3],op,holder,req.get('token'))
     print(json.dumps(result,separators=(',',':')))
 
 
@@ -378,6 +449,8 @@ def install(snapshot,state,pr):
 
 if __name__=='__main__':
     try:
+        if any(arg in {'--now','--time'} or arg.startswith(('--now=','--time=')) for arg in sys.argv):
+            _refuse('client time refused')
         if len(sys.argv)>1 and sys.argv[1] in {'acquire','renew','validate','release'}:
             if len(sys.argv)!=4: _refuse('lease request invalid')
             _cli(sys.argv)

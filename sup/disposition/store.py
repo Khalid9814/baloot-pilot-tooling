@@ -77,11 +77,12 @@ def check_i3(state, pr):
         return 'legacy' if handled else 'refuse'
     if release.get('phase') not in ('completed', 'unrelated'):
         return 'refuse'
-    # Terminal journals from before typed custody have no generation binding.
-    # Keep their transition rescue path; new completed journals always bind a
-    # generation and therefore require a valid typed record below.
-    if not release.get('release_generation'):
+    # Generation was already present in completed legacy releases. Only the
+    # explicit marker establishes that typed disposition custody began.
+    if 'disposition_custody' not in release:
         return 'legacy' if handled else 'refuse'
+    if type(release['disposition_custody']) is not int or release['disposition_custody'] != 1:
+        return 'refuse'
     incident, resolution, generation, next_state = _binding(state, pr, release)
     record = _read(disposition_path(state, pr))
     validate_disposition(record, incident_id=incident, resolution_id=resolution,

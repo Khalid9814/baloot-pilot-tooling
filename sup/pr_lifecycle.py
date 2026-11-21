@@ -459,6 +459,7 @@ def finish_release_locked(state,pr,record):
     import hashlib
     if record['phase'] not in ('verified','completed','unrelated'):raise ValueError('release is not verified')
     state=Path(state)
+    record['disposition_custody']=1
     if not record.get('release_generation'):
         import sys
         sys.path.insert(0,str(state.parent/'sup'))

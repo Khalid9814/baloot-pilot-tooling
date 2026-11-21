@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from sup.disposition.store import write_disposition
+from sup.disposition.store import check_i3, write_disposition
 
 
 SOURCE = Path(__file__).resolve().parents[1] / 'state-check.sh'
@@ -16,7 +16,7 @@ PRODUCTION_ROOT = '/home/khalid/work/baloot-autopilot3'
 
 
 class StateCheckDispositionTests(unittest.TestCase):
-    def fixture(self, *, journal=True, record=True, unhold_codes=()):
+    def fixture(self, *, journal=True, record=True, marker=True, unhold_codes=()):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
@@ -31,6 +31,8 @@ class StateCheckDispositionTests(unittest.TestCase):
         release = dict(phase='completed', handled=handled,
                        escalation_sha256=__import__('hashlib').sha256(raw).hexdigest(),
                        release_generation='3' * 64)
+        if marker:
+            release['disposition_custody'] = 1
         if journal:
             (state / '.owner-release-7.json').write_text(json.dumps(release))
             if record:
@@ -75,7 +77,17 @@ class StateCheckDispositionTests(unittest.TestCase):
                            escalation_sha256=__import__('hashlib').sha256(raw).hexdigest(),
                            release_generation='3' * 64)
             finish_release_locked(state, 7, release)
+            journal = json.loads((state / '.owner-release-7.json').read_text())
+            self.assertEqual(journal['disposition_custody'], 1)
             self.assertEqual(json.loads((state / '.disposition-7.json').read_text())['completion'], 'completed')
+
+    def test_completed_legacy_generation_without_marker_rescues_once(self):
+        root, state, script = self.fixture(record=False, marker=False)
+        self.assertEqual(check_i3(state, 7), 'legacy')
+        self.assertEqual(self.run_check(root, script).returncode, 0)
+        self.assertEqual(self.run_check(root, script).returncode, 0)
+        self.assertEqual((state / 'unhold-calls').read_text().splitlines(), ['called'])
+        self.assertTrue((state / '.legacy-disposition-rescue-7').exists())
 
     def test_journaled_handled_filename_without_record_stays_held(self):
         root, state, script = self.fixture(record=False)
@@ -84,8 +96,15 @@ class StateCheckDispositionTests(unittest.TestCase):
 
     def test_missing_disposition_record_stays_held(self):
         root, state, script = self.fixture(record=False)
+        with self.assertRaises(FileNotFoundError):
+            check_i3(state, 7)
         self.run_check(root, script)
         self.assertFalse((state / 'unhold-calls').exists())
+
+    def test_marked_completed_disposition_is_valid(self):
+        root, state, script = self.fixture()
+        self.assertEqual(check_i3(state, 7), 'valid')
+        self.assertEqual(self.run_check(root, script).returncode, 0)
 
     def test_malformed_disposition_record_stays_held(self):
         root, state, script = self.fixture(record=False)

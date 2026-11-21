@@ -37,11 +37,11 @@ for _pk in "$S"/priority-queue/*.md "$S"/dedicated-queue/*.md "$S"/priority-task
   [ -n "$_code" ] && [ ! -e "$S/github-ci-only-task-$_code" ] || continue
   (
     exec 7> "$S/.claimlock.mutex"; flock -w 30 7 || exit 1
-    echo "packet $(basename "$_pk") declares LOCAL GATE owner exception (#1527 c6699296350; lesson 139)" > "$S/github-ci-only-task-$_code.tmp" && mv "$S/github-ci-only-task-$_code.tmp" "$S/github-ci-only-task-$_code"
+    { echo "packet $(basename "$_pk") declares LOCAL GATE owner exception (#1527 c6699296350; lesson 139)" > "$S/github-ci-only-task-$_code.tmp" && mv "$S/github-ci-only-task-$_code.tmp" "$S/github-ci-only-task-$_code" && PYTHONDONTWRITEBYTECODE=1 python3 -B "$A/sup/decision_inventory.py" publish-current "$S" --locked; } || exit 1
   ) || exit 1
   echo "$(date -u +%FT%TZ) light-gate-sync: task $_code -> light gate (packet declares the owner exception)" >> "$LOG"
 done
-codes=$(ls "$S"/github-ci-only-task-* 2>/dev/null | sed 's/.*github-ci-only-task-//' || true)
+codes=$(ls "$S"/github-ci-only-task-* 2>/dev/null | sed -e '/\.tmp$/d' -e 's/.*github-ci-only-task-//' || true)
 gh pr list -R "$R" --state open --limit 200 --json number,title,author --jq '.[] | "\(.number)\t\(.author.login)\t\(.title)"' 2>/dev/null |
 while IFS=$'\t' read -r n a t; do
   [ -e "$S/github-ci-only-$n" ] && continue
@@ -55,7 +55,7 @@ while IFS=$'\t' read -r n a t; do
   [ -n "$reason" ] || continue
   (
     exec 7> "$S/.claimlock.mutex"; flock -w 30 7 || exit 1
-    echo "$reason (light-gate-sync, lesson 110)" > "$S/github-ci-only-$n.tmp" && mv "$S/github-ci-only-$n.tmp" "$S/github-ci-only-$n"
+    { echo "$reason (light-gate-sync, lesson 110)" > "$S/github-ci-only-$n.tmp" && mv "$S/github-ci-only-$n.tmp" "$S/github-ci-only-$n" && PYTHONDONTWRITEBYTECODE=1 python3 -B "$A/sup/decision_inventory.py" publish-current "$S" --locked; } || exit 1
   ) || exit 1
   echo "$(date -u +%FT%TZ) light-gate-sync: PR #$n -> light gate ($reason)" >> "$LOG"
 done

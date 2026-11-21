@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 SUP=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(SUP))
-from decision_inventory import InventoryUnavailable, read_view, reconcile, snapshot
+from decision_inventory import InventoryUnavailable, read_view, reconcile, snapshot, publish_current
 
 
 class DecisionInventoryViewTests(unittest.TestCase):
@@ -189,6 +189,45 @@ class DecisionInventoryViewTests(unittest.TestCase):
         for method in (view.lookup,view.is_absent):
             with self.assertRaises(ValueError):method('../secret')
             with self.assertRaises(ValueError):method(None)
+
+    def test_temporary_light_gate_writer_names_are_not_decisions(self):
+        from decision_inventory import PATTERN
+        for name in ('github-ci-only-7','github-ci-only-task-7','github-ci-only-task-X'):
+            self.assertTrue(PATTERN.fullmatch(name))
+        for name in ('github-ci-only-7.tmp','github-ci-only-task-7.tmp'):
+            self.assertFalse(PATTERN.fullmatch(name))
+
+    def test_publish_current_holds_lock_through_callback_capture_and_publish(self):
+        stages=[]
+        def callback():
+            stages.append('callback')
+            (self.state/'fix-round-limit').write_bytes(b'5')
+        from decision_inventory import snapshot_locked
+        with patch('decision_inventory.snapshot_locked', wraps=snapshot_locked) as capture:
+            record=publish_current(self.state,callback)
+        stages.append('published')
+        self.assertEqual(stages,['callback','published'])
+        self.assertEqual(capture.call_count,1)
+        self.assertEqual(read_view(self.state).generation,record['generation'])
+
+    def test_publish_current_empty_and_failure_invalidate_stale_manifest(self):
+        publish_current(self.state)
+        self.assertEqual(dict(read_view(self.state).inventory),{})
+        old=(self.state/'decision-inventory.json').read_bytes()
+        def partial():
+            (self.state/'fix-round-limit').write_bytes(b'partial')
+            raise RuntimeError('stop')
+        with self.assertRaisesRegex(RuntimeError,'stop'):
+            publish_current(self.state,partial)
+        self.assertFalse((self.state/'decision-inventory.json').exists())
+        self.assertNotEqual(old,b'')
+
+    def test_publish_failure_does_not_leave_old_generation(self):
+        self.publish({'fix-round-limit':b'old'})
+        with patch('pr_lifecycle.save',side_effect=OSError('publication failed')):
+            with self.assertRaisesRegex(OSError,'publication failed'):
+                publish_current(self.state,lambda:(self.state/'fix-round-limit').write_bytes(b'new'))
+        self.assertFalse((self.state/'decision-inventory.json').exists())
 
 
 if __name__=='__main__':unittest.main()

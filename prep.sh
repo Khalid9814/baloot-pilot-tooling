@@ -27,7 +27,7 @@ from pathlib import Path
 try:
     entry = Path(sys.argv[1])
     manifest_raw = (entry.parent / 'sup/prep/closure.json').read_bytes()
-    if hashlib.sha256(manifest_raw).hexdigest() != '9b0c1724fafa45067cf42429a26d7edbe27ba2eda4c6ada781911527596aee8f':
+    if hashlib.sha256(manifest_raw).hexdigest() != '292274ed26b0560553d54d6d20c6d5de4d118b352269265850d4e5966b62bfa6':
         raise ValueError('closure manifest digest mismatch')
     name = 'sup/prep/snapshot.py'
     path = entry.parent / name

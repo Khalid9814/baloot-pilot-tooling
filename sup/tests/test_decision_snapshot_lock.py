@@ -1,20 +1,76 @@
 """F12: a decision snapshot must not observe half a writer transaction."""
 import base64
 import fcntl
+import io
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from unittest.mock import patch
 
 SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(SUP))
-from decision_inventory import snapshot, reconcile, verified
+from decision_inventory import snapshot, reconcile, verified, publish_current, run_mutation
+from decision_inventory import read_view
 
 
 class DecisionSnapshotLock(unittest.TestCase):
+    def test_publish_callback_uses_inherited_mutex_and_one_generation(self):
+        with tempfile.TemporaryDirectory() as td:
+            state=Path(td);(state/'.claimlock.mutex').touch()
+            probe=os.open(state/'.claimlock.mutex',os.O_RDWR)
+            def mutation():
+                with self.assertRaises(BlockingIOError):fcntl.flock(probe,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                (state/'fix-round-limit').write_bytes(b'9')
+            row=publish_current(state,mutation)
+            fcntl.flock(probe,fcntl.LOCK_UN);os.close(probe)
+            self.assertEqual(row,snapshot(state))
+            self.assertTrue(verified(state,'fix-round-limit'))
+
+    def test_observer_cannot_pair_mutated_bytes_with_old_inventory(self):
+        with tempfile.TemporaryDirectory() as td:
+            state=Path(td);publish_current(state)
+            changed=threading.Event();resume=threading.Event();read_done=threading.Event();observed=[]
+            def mutation():
+                (state/'fix-round-limit').write_bytes(b'new')
+                changed.set()
+                if not resume.wait(5):raise AssertionError('writer was not resumed')
+            writer=threading.Thread(target=lambda:publish_current(state,mutation))
+            def reader():
+                observed.append(read_view(state));read_done.set()
+            writer.start()
+            self.assertTrue(changed.wait(2))
+            reader_thread=threading.Thread(target=reader);reader_thread.start()
+            try:self.assertFalse(read_done.wait(.1),'reader returned while mutation held the mutex')
+            finally:resume.set()
+            writer.join(5);reader_thread.join(5)
+            self.assertFalse(writer.is_alive());self.assertFalse(reader_thread.is_alive())
+            self.assertEqual(observed[0].lookup('fix-round-limit'),b'new')
+
+    def test_command_writer_publishes_success_and_preserves_command_status(self):
+        with tempfile.TemporaryDirectory() as td:
+            state=Path(td);publish_current(state)
+            code='from pathlib import Path;Path(__import__("sys").argv[1],"fix-round-limit").write_bytes(b"4")'
+            self.assertEqual(run_mutation(state,[sys.executable,'-B','-c',code,td]),0)
+            self.assertTrue(verified(state,'fix-round-limit'))
+            failure='import sys;sys.exit(17)'
+            self.assertEqual(run_mutation(state,[sys.executable,'-B','-c',failure]),17)
+            self.assertFalse((state/'decision-inventory.json').exists())
+
+    def test_command_writer_publication_failure_refuses_and_invalidates(self):
+        with tempfile.TemporaryDirectory() as td:
+            state=Path(td);publish_current(state)
+            code='from pathlib import Path;Path(__import__("sys").argv[1],"fix-round-limit").write_bytes(b"4")'
+            refusal=io.StringIO()
+            with patch('pr_lifecycle.save',side_effect=OSError('disk full')),patch('sys.stderr',refusal):
+                self.assertEqual(run_mutation(state,[sys.executable,'-B','-c',code,td]),1)
+            self.assertEqual(refusal.getvalue(),'decision inventory publication failed; refusing\n')
+            self.assertFalse((state/'decision-inventory.json').exists())
+
     def test_snapshot_waits_for_shared_writer_transaction(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td)

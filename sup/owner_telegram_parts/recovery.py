@@ -138,6 +138,20 @@ class RecoveryMethods:
             # hold custody over a later, separately authorized owner operation.
             journal['phase'] = 'unrelated'; save_release(self.state, pr, journal)
             finish_release_locked(self.state, pr, journal)
+        if (unrelated and journal and journal['phase'] == 'unrelated' and
+                type(journal.get('disposition_custody')) is int and journal['disposition_custody'] == 1):
+            # A failed disposition write must not settle the outbox. Validate
+            # the exact terminal binding (without check_i3's open-incident gate),
+            # then retry the idempotent finish while its record is missing/bad.
+            try:
+                from disposition.store import _binding, _read, disposition_path
+                from disposition.record import validate_disposition
+                incident, resolution, generation, next_state = _binding(self.state, pr, journal)
+                disposition = _read(disposition_path(self.state, pr))
+                validate_disposition(disposition, incident_id=incident, resolution_id=resolution,
+                                     tooling_generation=generation, next_state=next_state)
+            except (OSError, ValueError, KeyError, TypeError, self._owner_api.json.JSONDecodeError):
+                finish_release_locked(self.state, pr, journal)
         proven = (journal and journal['phase'] in ('verified', 'completed') and
                   isinstance(q.get('release_generation'), str) and
                   self._owner_api.re.fullmatch(r'[0-9a-f]{64}', q['release_generation']) is not None and

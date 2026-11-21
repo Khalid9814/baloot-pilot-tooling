@@ -206,8 +206,8 @@
     "module": "sup/owner_telegram_parts/recovery.py",
     "name": "reconcile_release",
     "original_sha256": "f1ebb38a52b595ab03163188a5fafeef53ce8fc6d990a043762ee2a3730050cd",
-    "adapted_sha256": "af0d1e048cdcf4cdffc64a6dfdc27bdc23a36c56d0c8fe574d22fd5d371e20be",
-    "reason": "Issues #12 A3-14/A3-15 and #228 B15-12: release completion requires the measured generation, and reconciliation repairs a missing disposition before reporting success."
+    "adapted_sha256": "0f8f2794a3a1dee53d0a9d512ff8ae146ba3d8b4aa90caada5d26dfe0aa3d43f",
+    "reason": "Issues #12 A3-14/A3-15, #228 B15-12, and Codex P2: reconcile retries a matching unrelated terminal release until its valid disposition is durable before settling the outbox."
   },
   {
     "entry": "sup/owner_telegram.py",

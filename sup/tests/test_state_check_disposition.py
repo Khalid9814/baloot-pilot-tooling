@@ -229,5 +229,26 @@ class StateCheckDispositionTests(unittest.TestCase):
         self.assertEqual(json.loads((fixture.state / '.disposition-1726.json').read_text())['completion'], 'completed')
 
 
+    def test_unrelated_reconcile_retries_missing_disposition_before_settling(self):
+        from sup.tests.test_owner_telegram import Telegram
+        import sup.disposition.store as disposition_store
+        import disposition.store as production_store
+        fixture = Telegram(); fixture.setUp(); self.addCleanup(fixture.doCleanups)
+        request = fixture.externally_released_continue()
+        (fixture.state/'ESCALATE-1726').write_text('new unrelated incident\n')
+        fixture.bridge = fixture.make(); fixture.transport.updates = []
+        with patch.object(disposition_store, 'write_disposition', side_effect=OSError('first write failed')), \
+                patch.object(production_store, 'write_disposition', side_effect=OSError('first write failed')):
+            fixture.bridge.poll_once()
+        self.assertFalse((fixture.state/'.disposition-1726.json').exists())
+        self.assertNotEqual(fixture.stored_question(request)['application'], 'release-unrelated')
+
+        fixture.bridge = fixture.make()
+        fixture.bridge.poll_once()
+        self.assertTrue((fixture.state/'.disposition-1726.json').is_file())
+        self.assertEqual(check_i3(fixture.state, 1726), 'valid')
+        self.assertEqual(fixture.stored_question(request)['application'], 'release-unrelated')
+
+
 if __name__ == '__main__':
     unittest.main()

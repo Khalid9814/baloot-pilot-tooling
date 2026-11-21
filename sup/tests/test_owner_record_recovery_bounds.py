@@ -129,6 +129,109 @@ class OwnerRecordRecoveryBounds(unittest.TestCase):
         self.assertEqual((ledger.read_bytes(), chain.read_bytes()), before)
         self.assertFalse(self.journal.exists())
 
+    def _pad_ledger(self, byte_length):
+        ledger = Path(self.paths['LEDGER'])
+        raw = ledger.read_bytes()
+        self.assertTrue(raw.endswith(b'\n'))
+        self.assertGreaterEqual(byte_length, len(raw))
+        ledger.write_bytes(raw + b'\n' * (byte_length - len(raw)))
+
+    def test_ledger_append_at_cap_refuses_and_exact_fit_succeeds(self):
+        import owner_record
+        from plan_owner import CHAIN
+        ledger = Path(self.paths['LEDGER'])
+        base = ledger.read_text()
+        self.assertTrue(base.endswith('\n'))
+        probe = self.pending()
+        addition_bytes = len(probe['addition'].encode('utf-8'))
+
+        self._pad_ledger(owner_record.MAX_LEDGER_BYTES - addition_bytes + 1)
+        pending = self.pending()
+        self.journal.write_text(json.dumps(pending, ensure_ascii=False))
+        before = self.source_bytes()
+        journal_before = self.journal.read_bytes()
+        result = self.cli()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('owner ledger would exceed byte limit', result.stderr)
+        self.assertEqual(self.source_bytes(), before)
+        self.assertEqual(self.journal.read_bytes(), journal_before)
+
+        self.journal.unlink()
+        ledger.write_text(base)
+        self._pad_ledger(owner_record.MAX_LEDGER_BYTES - addition_bytes)
+        result = self.cli()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(ledger.stat().st_size, owner_record.MAX_LEDGER_BYTES)
+        plan = json.loads(Path(self.paths['OWNER_CHAIN_PLAN']).read_text())
+        CHAIN.verify(Path(self.paths['OWNER_CHAIN']).read_text(),
+                     CHAIN.inventory(ledger.read_text(), plan))
+
+    def test_chain_append_at_cap_refuses_pending_recovery(self):
+        import owner_record
+        from plan_owner import CHAIN
+        answer = '"' * 25000
+        quote_count = 1_350_000
+        selected = None
+        while quote_count <= 1_400_000:
+            each, remainder = divmod(quote_count, 24)
+            extra = ''.join(
+                '- 2026-11-20T00:00:00Z OWNER chat FIXTURE Question: «q» '
+                + 'Answer verbatim: «' + '"' * (each + (i < remainder)) + '»\n'
+                for i in range(24))
+            paths = owner_fixture.write(self.root, extra=extra)
+            self.paths.update(paths)
+            ledger = Path(self.paths['LEDGER'])
+            chain = Path(self.paths['OWNER_CHAIN'])
+            pending = self.pending(answer=answer)
+            old = ledger.read_text()
+            plan = json.loads(Path(self.paths['OWNER_CHAIN_PLAN']).read_text())
+            proposed = old + pending['addition']
+            expected = CHAIN.inventory(proposed, plan)
+            rows = CHAIN.append_one(chain.read_text(), expected, pending['line'],
+                                    pending['stamp'], expected_head=pending['head'])
+            encoded_size = len(CHAIN.encode(rows).encode('utf-8'))
+            if chain.stat().st_size < owner_record.MAX_CHAIN_BYTES and encoded_size > owner_record.MAX_CHAIN_BYTES:
+                selected = pending
+                break
+            quote_count += 5000
+        self.assertIsNotNone(selected, 'could not construct a below-cap chain whose append exceeds the cap')
+        self.assertLess(Path(self.paths['LEDGER']).stat().st_size, owner_record.MAX_LEDGER_BYTES)
+        self.assertLess(Path(self.paths['OWNER_CHAIN']).stat().st_size, owner_record.MAX_CHAIN_BYTES)
+        self.journal.write_text(json.dumps(selected, ensure_ascii=False))
+        before = self.source_bytes()
+        journal_before = self.journal.read_bytes()
+        result = self.cli(answer=answer)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('owner chain would exceed byte limit', result.stderr)
+        self.assertEqual(self.source_bytes(), before)
+        self.assertEqual(self.journal.read_bytes(), journal_before)
+
+    def test_pending_recovery_validates_chain_and_plan_symlinks_before_append(self):
+        for key in ('OWNER_CHAIN', 'OWNER_CHAIN_PLAN'):
+            with self.subTest(path=key):
+                self.journal.unlink(missing_ok=True)
+                self.paths.update(owner_fixture.write(self.root))
+                result = self.cli()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                pending = self.pending()
+                self.journal.write_text(json.dumps(pending, ensure_ascii=False))
+                path = Path(self.paths[key])
+                target = self.root / (key + '.pending-target')
+                path.replace(target)
+                path.symlink_to(target)
+                before = self.source_bytes()
+                journal_before = self.journal.read_bytes()
+                try:
+                    result = self.cli()
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('regular bounded repair record required: ' + path.name, result.stderr)
+                    self.assertEqual(self.source_bytes(), before)
+                    self.assertEqual(self.journal.read_bytes(), journal_before)
+                finally:
+                    path.unlink(missing_ok=True)
+                    target.replace(path)
+                    self.journal.unlink(missing_ok=True)
+
     def test_new_record_at_journal_cap_succeeds(self):
         question = 'q' * 65000
         answer = 'a' * 65000

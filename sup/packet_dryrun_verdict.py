@@ -14,10 +14,47 @@ if __name__ == '__main__':
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
 import json
+import errno
+import os
 from pathlib import Path
+import stat
 import sys
 
 from packet_fields import EXACT_PATH, parse_expected
+
+MAX_RESPONSE_BYTES = 262144
+
+
+def read_response(path):
+    flags = os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC
+    if hasattr(os, 'O_NOFOLLOW'):
+        flags |= os.O_NOFOLLOW
+    try:
+        fd = os.open(path, flags)
+    except OSError as error:
+        if error.errno == errno.ELOOP:
+            raise ValueError('response is not a regular file') from error
+        raise
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError('response is not a regular file')
+        chunks = []
+        remaining = MAX_RESPONSE_BYTES + 1
+        while remaining:
+            chunk = os.read(fd, remaining)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        snapshot = b''.join(chunks)
+    finally:
+        os.close(fd)
+    if len(snapshot) > MAX_RESPONSE_BYTES:
+        raise ValueError('response exceeds 262144 bytes')
+    try:
+        return snapshot.decode('utf-8')
+    except UnicodeDecodeError as error:
+        raise ValueError('response is not valid UTF-8') from error
 
 
 def unique_object(pairs):
@@ -65,7 +102,12 @@ def canonical(rows):
 
 
 def classify(raw, packet, repository):
-    model = json.loads(raw, object_pairs_hook=unique_object, parse_constant=invalid_constant)
+    try:
+        model = json.loads(raw, object_pairs_hook=unique_object, parse_constant=invalid_constant)
+    except json.JSONDecodeError as error:
+        raise ValueError('response is not one complete JSON document') from error
+    except RecursionError as error:
+        raise ValueError('response JSON nesting limit exceeded') from error
     record(model, ('version', 'complete', 'blockers', 'findings', 'notes'), 'response')
     if type(model['version']) is not int or model['version'] != 2:
         raise ValueError('unsupported response version')
@@ -118,7 +160,7 @@ def classify(raw, packet, repository):
 def main():
     try:
         packet, repository, output = sys.argv[1:]
-        result = classify(Path(output).read_text(encoding='utf-8'),
+        result = classify(read_response(output),
                           Path(packet).read_text(encoding='utf-8'), repository)
     except (OSError, ValueError, RuntimeError, RecursionError) as error:
         print('DRYRUN_INFRA_ERROR: ' + str(error), file=sys.stderr)

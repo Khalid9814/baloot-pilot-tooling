@@ -14,7 +14,7 @@ import uuid
 
 from install_node import check_system_executable, check_toolchain, read_pin, system_destination
 
-CODEX_VERSION = '0.162.1'
+CODEX_VERSION = '0.169.0'
 
 
 def _fsync_path(path, directory=False):

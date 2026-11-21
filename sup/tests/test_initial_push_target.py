@@ -1,13 +1,41 @@
 """Actual initial private-PR push target is tracked upstream; body target is HEAD."""
 import json
 import os
+from pathlib import Path
+import subprocess
+import tempfile
 import unittest
 from sup.tests import initial_push_fixture as fx
 from sup.tests import repair_credit_fixture as credit
 
+ROOT=Path(__file__).resolve().parents[2]
+
 
 class InitialPushTarget(unittest.TestCase):
     def fixture(self):return fx.Fixture(self)
+
+    def test_stage_only_selfcheck_records_candidate_without_provider_edit(self):
+        from sup.tests.support.prep_source import read_prep
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);repo=root/'repo';auto=repo/'.autopilot';auto.mkdir(parents=True)
+            (root/'state').mkdir();(root/'libadmit-A.md').write_text('NONE: no generic logic\n')
+            (auto/'pr-body-current.md').write_text('old body\n');(auto/'pr-body-update.md').write_text('corrected body\n')
+            (auto/'task-packet.md').write_text('EXPECTED_FILES:\n- file.txt\nSAFETY_CHECK: safe\n')
+            subprocess.run(['git','init','-q',str(repo)],check=True)
+            subprocess.run(['git','-C',str(repo),'-c','user.name=test','-c','user.email=test@example.invalid',
+                            'commit','--allow-empty','-qm','candidate'],check=True)
+            head=subprocess.check_output(['git','-C',str(repo),'rev-parse','HEAD'],text=True).strip()
+            source=read_prep(ROOT/'prep.sh');block=source[source.index('author_selfcheck_key() {'):source.index('# END nochange_partBC')]
+            shell='''set -uo pipefail
+W=$CASE; S=$W/state; D=$ROOT; R=owner/repo; cd "$W/repo"
+log(){ :; }; publication_gate(){ return 0; }; gh(){ echo forbidden-provider-edit >&2; return 88; }
+'''+block+'''\nauthor_selfcheck_once(){ return 0; }; author_selfcheck 42 --stage-only
+'''
+            result=subprocess.run(['bash','-c',shell],env=dict(os.environ,CASE=str(root),ROOT=str(ROOT)),capture_output=True,text=True,timeout=40)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+            self.assertEqual((auto/'pr-body-update.md').read_text(),'corrected body\n')
+            self.assertEqual((auto/'pr-body-update-head').read_text().strip(),head)
+            self.assertNotIn('forbidden-provider-edit',result.stderr)
 
     def reached(self,f):
         path=f.root/'claim-reached'

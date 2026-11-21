@@ -91,6 +91,13 @@ class TaskCloseGoTests(unittest.TestCase):
             go.accept(challenge,task_row=self.row,claim=self.claim,actual_profile_digest='b'*64,
                       actor=dict(self.row['identity'],pid=124))
 
+    def test_MUTATION_GO_ACCEPT_CLAIM_GENERATION(self):
+        _,challenge=self.begin()
+        challenge['claim_generation']='e'*32
+        with self.assertRaisesRegex(ValueError,'Task GO accept claim generation differs'):
+            go.accept(challenge,task_row=self.row,claim=self.claim,actual_profile_digest='b'*64,
+                      actor=self.row['identity'])
+
     def test_projection_validation_and_lazy_expiry(self):
         with self.assertRaisesRegex(ValueError,'Task GO projection differs'):
             go.begin(self.state,task_code=self.code,generation=self.generation,kind='projection',mode='bad',paths=['a'],
@@ -148,6 +155,20 @@ class TaskCloseGoTests(unittest.TestCase):
         oldpath=self.state/'task-publications'/self.generation/(old['publication_id']+'.json')
         self.assertEqual(records.load(oldpath)['phase'],'expired')
 
+    def test_MUTATION_GO_EXPIRE_SYMLINK(self):
+        outside=Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__('shutil').rmtree(outside))
+        reservation,_=self.begin(publication_id='5'*32)
+        external=outside/(reservation['publication_id']+'.json')
+        external_row=dict(reservation,deadline=0)
+        records.save(external,external_row)
+        publications=self.state/'task-publications'
+        (publications/self.generation).rename(publications/(self.generation+'.saved'))
+        (publications/self.generation).symlink_to(outside,target_is_directory=True)
+        with self.assertRaisesRegex(ValueError,'Task GO generation directory is unsafe'):
+            self.begin(request_token='e'*64,publication_id='6'*32)
+        self.assertEqual(records.load(external),external_row)
+
 
     def test_MUTATION_GO_PROJECTION_UNIQUE_and_parent_paths(self):
         for paths in (['a','a'],['../secret'],['a/../secret'],[[1]], [{}]):
@@ -186,14 +207,17 @@ class TaskCloseGoTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'Task GO reservation is corrupt'):
                 self.begin(request_token='e'*64,publication_id='a'*32)
 
-    def test_MUTATION_GO_JSON_INPUT_BOUNDS_and_recursion(self):
+    def test_JSON_INPUT_BOUNDS_and_recursion(self):
         with self.assertRaisesRegex(ValueError,'Task GO message shape differs'):
             go.accept('{',task_row=self.row,claim=self.claim)
-        with self.assertRaisesRegex(ValueError,'Task GO message shape differs'):
-            go.accept(' '*65537,task_row=self.row,claim=self.claim)
         with mock.patch.object(go.support,'encode',side_effect=RecursionError):
             with self.assertRaisesRegex(ValueError,'Task GO message shape differs'):
                 go.accept([],task_row=self.row,claim=self.claim)
+
+    def test_MUTATION_GO_INPUT_SIZE(self):
+        oversized=json.dumps('x'*65537)
+        with self.assertRaisesRegex(ValueError,'Task GO message exceeds size limit'):
+            go.accept(oversized,task_row=self.row,claim=self.claim)
 
 
     def test_MUTATION_GO_SSH_TUPLE_FIELDS(self):
@@ -210,7 +234,23 @@ class TaskCloseGoTests(unittest.TestCase):
             keydata=base64.b64encode(b'fake-public-key').decode()
             key.write_text('ssh-ed25519 '+keydata+' test\n')
             key.chmod(0o600)
-            self.assertEqual(go._issuer(key),__import__('hashlib').sha256(b'fake-public-key').hexdigest())
+            self.assertEqual(go._issuer(key,expected_uid=__import__('os').getuid()),
+                             __import__('hashlib').sha256(b'fake-public-key').hexdigest())
+
+    def test_MUTATION_GO_ISSUER_PERMS(self):
+        with tempfile.TemporaryDirectory() as directory:
+            key=Path(directory)/'id_ed25519.pub'
+            import base64
+            key.write_text('ssh-ed25519 '+base64.b64encode(b'fake-public-key').decode()+' test\n')
+            key.chmod(0o622)
+            with self.assertRaisesRegex(ValueError,'Task GO authenticated peer unavailable'):
+                go._issuer(key,expected_uid=__import__('os').getuid())
+
+    def test_MUTATION_GO_REPLAY_PEER(self):
+        self.begin(publication_id='7'*32)
+        other=dict(self.session,peer=['192.0.2.9','1234','192.0.2.2','22'])
+        with self.assertRaisesRegex(ValueError,'Task GO authenticated SSH peer differs from reservation'):
+            self.begin(session_provider=lambda:other,publication_id='8'*32)
 
 
     def test_real_capture_holds_on_missing_producer_modules(self):

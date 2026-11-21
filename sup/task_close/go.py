@@ -10,7 +10,7 @@ from . import records
 
 _now = time.time
 _CHALLENGE = {'schema', 'publication_id', 'token', 'source_profile_sha256', 'holder', 'mode', 'paths',
-              'task_code', 'generation', 'packet_sha256', 'pr', 'kind', 'worker_peer'}
+              'generation', 'claim_generation', 'packet_sha256', 'pr', 'kind', 'worker_peer'}
 
 
 def _fail(message):
@@ -23,11 +23,11 @@ _issuer = support.issuer
 
 def _input(value):
     """Bound and normalize every public wire or in-process object."""
-    try:
-        raw = support.encode(value)
-        if len(raw) > 65536:
-            _fail('Task GO message shape differs')
-        return json.loads(raw)
+    try: raw = support.encode(value)
+    except (TypeError, ValueError, UnicodeError, RecursionError):
+        _fail('Task GO message shape differs')
+    if len(raw) > 65536: _fail('Task GO message exceeds size limit')
+    try: return json.loads(raw)
     except (TypeError, ValueError, UnicodeError, RecursionError):
         _fail('Task GO message shape differs')
 
@@ -47,11 +47,9 @@ def begin(state, *, task_code, generation, kind, request_token, session_provider
         _expire(state, _now())
         paths = [] if paths is None else _input(paths)
         _effect(kind, mode, paths)
-        if not isinstance(request_token, str) or not re.fullmatch('[0-9a-f]{64}', request_token):
-            _fail('Task GO message shape differs')
+        if not isinstance(request_token, str) or not re.fullmatch('[0-9a-f]{64}', request_token): _fail('Task GO message shape differs')
         pub = publication_id or os.urandom(16).hex()
-        if not isinstance(pub, str) or not re.fullmatch('[0-9a-f]{32}', pub):
-            _fail('Task GO message shape differs')
+        if not isinstance(pub, str) or not re.fullmatch('[0-9a-f]{32}', pub): _fail('Task GO message shape differs')
         session = support.session(session_provider)
         row = _task(state, task_code, generation)
         profile = _profile(state, row, profile_provider)
@@ -70,8 +68,7 @@ def begin(state, *, task_code, generation, kind, request_token, session_provider
                         _fail('Task GO reservation phase is unknown')
                     if prior.get('peer') != session['peer']:
                         _fail('Task GO authenticated SSH peer differs from reservation')
-                    same = (prior.get('task_code') == task_code and
-                            prior.get('generation') == generation and prior.get('packet_sha256') == packet and
+                    same = (prior.get('holder') == holder and prior.get('packet_sha256') == packet and
                             prior.get('effect_kind') == kind and prior.get('source_profile_sha256') == profile['digest'] and
                             prior.get('mode') == mode and prior.get('paths') == paths and
                             prior.get('pr') == row.get('pr') and prior.get('claim') == saved_claim and
@@ -80,14 +77,10 @@ def begin(state, *, task_code, generation, kind, request_token, session_provider
                     if not same:
                         _fail('Task GO begin replay conflicts with reservation')
                     return prior, _input(_challenge(prior))
-        if target.exists():
-            _fail('Task GO begin replay conflicts with reservation')
-        if parent.exists():
-            for other in parent.glob('*.json'):
-                prior = records.load(other)
-                support.reservation(prior)
-                if prior['phase'] in ('starting', 'registered') and prior['effect_kind'] == kind:
+                if (prior['phase'] in ('starting', 'registered') and
+                        prior['effect_kind'] == kind):
                     _fail('Task GO effect already has unresolved custody')
+        if target.exists(): _fail('Task GO begin replay conflicts with reservation')
         token, now = os.urandom(32).hex(), _now()
         reservation = dict(schema='task-publication/v1', publication_id=pub, task_code=task_code,
             generation=generation, packet_sha256=packet, effect_kind=kind, pr=row.get('pr'), claim=saved_claim,
@@ -109,7 +102,7 @@ def accept(challenge, *, task_row, claim=None, profile_provider=None, actor=None
         _fail('Task GO message shape differs')
     if challenge.get('schema') != 'worker-task-challenge/v1':
         _fail('Task GO challenge schema differs')
-    scalars = ('publication_id', 'token', 'source_profile_sha256', 'task_code', 'generation',
+    scalars = ('publication_id', 'token', 'source_profile_sha256', 'generation',
                'packet_sha256', 'kind')
     if (any(not isinstance(challenge.get(key), str) for key in scalars) or
             not re.fullmatch('[0-9a-f]{32}', challenge['publication_id']) or
@@ -122,7 +115,7 @@ def accept(challenge, *, task_row, claim=None, profile_provider=None, actor=None
             (challenge.get('pr') is not None and type(challenge['pr']) is not int)):
         _fail('Task GO message shape differs')
     _effect(challenge['kind'], challenge['mode'], challenge['paths'])
-    if (challenge['generation'] != task_row.get('generation') or challenge['task_code'] != task_row.get('task_code') or
+    if (challenge['generation'] != task_row.get('generation') or
             challenge['packet_sha256'] != records.packet(task_row) or challenge['pr'] != task_row.get('pr') or
             challenge['holder'] != records.context(task_row)):
         _fail('Task GO challenge differs from current Task')
@@ -135,7 +128,11 @@ def accept(challenge, *, task_row, claim=None, profile_provider=None, actor=None
             _fail('Task GO claim is missing')
         if canonical['pr'] != challenge.get('pr'):
             _fail('Task GO claim differs from canonical claim')
+        if canonical['generation'] != challenge.get('claim_generation'):
+            _fail('Task GO accept claim generation differs')
         claim = canonical
+    elif challenge.get('claim_generation') is not None:
+        _fail('Task GO accept claim generation differs')
     ref = task_row.get('source_profile_ref')
     digest = actual_profile_digest
     if digest is None:

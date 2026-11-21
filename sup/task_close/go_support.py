@@ -11,9 +11,9 @@ def encode(value):
 
 
 def peer(environ=None):
-    fields=(os.environ if environ is None else environ).get('SSH_CONNECTION','').split()
-    if len(fields)!=4 or ('SSH_CLIENT' in (os.environ if environ is None else environ) and
-       (os.environ if environ is None else environ)['SSH_CLIENT'].split()!=[fields[0],fields[1],fields[3]]):
+    env=os.environ if environ is None else environ
+    fields=env.get('SSH_CONNECTION','').split()
+    if len(fields)!=4 or ('SSH_CLIENT' in env and env['SSH_CLIENT'].split()!=[fields[0],fields[1],fields[3]]):
         raise ValueError('Task GO authenticated peer unavailable')
     try:
         ports=[str(int(fields[i])) for i in (1,3)]
@@ -22,10 +22,10 @@ def peer(environ=None):
     except ValueError: raise ValueError('Task GO authenticated peer unavailable')
 
 
-def issuer(path='/home/khalid/.ssh/id_ed25519.pub'):
+def issuer(path='/home/khalid/.ssh/id_ed25519.pub',expected_uid=1000):
     try:
         file=Path(path); info=file.lstat()
-        if not stat.S_ISREG(info.st_mode) or info.st_uid!=1000 or info.st_mode&0o022: raise ValueError
+        if not stat.S_ISREG(info.st_mode) or info.st_uid!=expected_uid or info.st_mode&0o022: raise ValueError
         fields=file.read_text(encoding='ascii').strip().split(); key=base64.b64decode(fields[1],validate=True)
         if len(fields)<2 or not fields[0].startswith('ssh-') or not key: raise ValueError
         return hashlib.sha256(key).hexdigest()
@@ -107,13 +107,15 @@ def expire(state,now):
     from .go import _fail
     base=records.member(state,'task-publications')
     if not base.exists(): return
-    for file in base.glob('*/*.json'):
-        try: row=records.load(file)
-        except (ValueError,UnicodeError,RecursionError): _fail('Task GO reservation is corrupt')
-        reservation(row);phase=row['phase']
-        if phase not in ('starting','registered'): continue
-        deadline=row.get('deadline') if phase=='starting' else row.get('custody_deadline')
-        if isinstance(deadline,(int,float)) and now>=deadline: records.save(file,dict(row,phase='expired',expired_at=now))
+    for directory in base.iterdir():
+        if directory.is_symlink(): _fail('Task GO generation directory is unsafe')
+        for found in directory.glob('*.json'):
+            file=records.member(state,found.relative_to(state))
+            try: row=records.load(file)
+            except (ValueError,UnicodeError,RecursionError): _fail('Task GO reservation is corrupt')
+            reservation(row);phase=row['phase']
+            deadline=row.get('deadline') if phase=='starting' else row.get('custody_deadline')
+            if phase in ('starting','registered') and isinstance(deadline,(int,float)) and now>=deadline: records.save(file,dict(row,phase='expired',expired_at=now))
 
 
 def claim(state,pr,value):
@@ -139,5 +141,6 @@ def reservation(row):
 def challenge(row):
     return dict(schema='worker-task-challenge/v1',publication_id=row['publication_id'],token=row['token'],
         source_profile_sha256=row['source_profile_sha256'],holder=row['holder'],mode=row['mode'],paths=row['paths'],
-        task_code=row['task_code'],generation=row['generation'],packet_sha256=row['packet_sha256'],
+        generation=row['generation'],packet_sha256=row['packet_sha256'],
+        claim_generation=row['claim']['generation'] if row['claim'] else None,
         pr=row['pr'],kind=row['effect_kind'],worker_peer=row['peer'])

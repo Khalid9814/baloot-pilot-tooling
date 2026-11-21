@@ -81,6 +81,31 @@ class StateCheckDispositionTests(unittest.TestCase):
             self.assertEqual(journal['disposition_custody'], 1)
             self.assertEqual(json.loads((state / '.disposition-7.json').read_text())['completion'], 'completed')
 
+    def test_first_terminal_release_save_already_has_disposition_custody(self):
+        from sup import pr_lifecycle
+        for phase in ('completed', 'unrelated'):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as directory:
+                state = Path(directory)
+                raw = b'7 owner decision\n'
+                (state / 'ESCALATE-7').write_bytes(raw)
+                record = dict(phase='verified' if phase == 'completed' else 'unrelated',
+                              operation='continue', handled='ESCALATE-7.handled-telegram-10',
+                              escalation_sha256=__import__('hashlib').sha256(raw).hexdigest(),
+                              release_generation='3' * 64)
+                saves = []
+                save_release = pr_lifecycle.save_release
+
+                def capture_save(root, pr, saved):
+                    saves.append(dict(saved))
+                    return save_release(root, pr, saved)
+
+                with patch.object(pr_lifecycle, 'save_release', side_effect=capture_save):
+                    pr_lifecycle.finish_release_locked(state, 7, record)
+                terminal = [saved for saved in saves if saved['phase'] in ('completed', 'unrelated')]
+                self.assertTrue(terminal)
+                self.assertEqual(terminal[0]['phase'], phase)
+                self.assertEqual(terminal[0].get('disposition_custody'), 1)
+
     def test_completed_legacy_generation_without_marker_rescues_once(self):
         root, state, script = self.fixture(record=False, marker=False)
         self.assertEqual(check_i3(state, 7), 'legacy')
@@ -105,6 +130,16 @@ class StateCheckDispositionTests(unittest.TestCase):
         root, state, script = self.fixture()
         self.assertEqual(check_i3(state, 7), 'valid')
         self.assertEqual(self.run_check(root, script).returncode, 0)
+
+    def test_noncanonical_disposition_custody_markers_are_refused(self):
+        for marker in (0, True, 2, '1'):
+            with self.subTest(marker=marker):
+                root, state, script = self.fixture()
+                release_path = state / '.owner-release-7.json'
+                release = json.loads(release_path.read_text())
+                release['disposition_custody'] = marker
+                release_path.write_text(json.dumps(release))
+                self.assertEqual(check_i3(state, 7), 'refuse')
 
     def test_malformed_disposition_record_stays_held(self):
         root, state, script = self.fixture(record=False)

@@ -124,7 +124,7 @@ class ClaimSnapshotRevision(unittest.TestCase):
         self.assertEqual(self.validate(self.holder,row['token'])['revision'],row['revision'])
 
     def test_symlink_and_malformed_digest_inputs_refuse(self):
-        row=self.acquire();decision=self.state/'fix-round-limit';decision.symlink_to(self.state/'missing')
+        row=self.acquire();decision=self.state/'fix-round-limit';decision.symlink_to(self.state/'.claimlock.mutex')
         with self.assertRaisesRegex(ValueError,'^decision inventory unavailable$'):self.validate(self.holder,row['token'])
         decision.unlink()
         for name in ('required-12.txt','owner-scope-12'):

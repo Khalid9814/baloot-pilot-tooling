@@ -70,6 +70,8 @@ def read_view(state,*,locked=False):
             return DecisionView(generation,frozen,frozen)
     except InventoryUnavailable:
         raise
+    except RecursionError as exc:
+        raise InventoryUnavailable('invalid decision inventory') from exc
     except (OSError,ValueError,KeyError,TypeError,AttributeError) as exc:
         raise InventoryUnavailable('decision inventory unavailable') from exc
 

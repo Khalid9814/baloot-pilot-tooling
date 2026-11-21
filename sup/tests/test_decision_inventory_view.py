@@ -168,6 +168,13 @@ class DecisionInventoryViewTests(unittest.TestCase):
         (self.state/'decision-inventory.json').write_text(json.dumps({'version':1,'files':{},'generation':'bad'}))
         with self.assertRaises(InventoryUnavailable):read_view(self.state)
 
+    def test_MUTATION_INVENTORY_RECURSION(self):
+        nested='['*20000+']'*20000
+        (self.state/'decision-inventory.json').write_text(nested)
+        with self.subTest(site='decision-inventory.json'),self.assertRaisesRegex(
+                InventoryUnavailable,'^invalid decision inventory$'):
+            read_view(self.state)
+
     def test_unsupported_manifest_version_is_unavailable(self):
         record=self.publish({'fix-round-limit':b'5'})
         record['version']=2

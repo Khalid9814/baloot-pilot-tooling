@@ -1,4 +1,3 @@
-++  [ "$REPAIR_ATTEMPT_PR" = "$pr" ] || return 1
 ++  REPAIR_STEP=$((REPAIR_STEP + 1))
 ++  row=$(repair_rpc round-step "$pr" "attempt=$REPAIR_ATTEMPT" "ordinal=$REPAIR_STEP" \
 ++    "head=$head" "prompt_sha256=$prompt" "guidance_sha256=$REPAIR_GUIDANCE_SHA" "flow=${ISOLATION_FLOW:-prep-implementation}") || return 1
@@ -325,39 +324,41 @@
 @@ -497 +1078 @@
 -@@ -378 +381 @@
 +@@ -378 +379 @@
-@@ -500 +1081,23 @@
+@@ -500 +1081,25 @@
 -@@ -450 +453 @@
-+@@ -418 +419,4 @@
++@@ -418 +419,6 @@
 +-  pe=$(gpush -q ${sq:+--force-with-lease="$br:$sqhead"} origin "HEAD:$br" 2>&1) || {
 ++  pe=$(gpush -q ${sq:+--force-with-lease="$br:$sqhead"} origin "HEAD:$br" 2>&1); pushrc=$?
 ++  if [ "$pushrc" = 64 ]; then
 ++    log "PR #$fixpr: staged body publish failed after successful push"
-++  elif [ "$pushrc" != 0 ]; then
-+@@ -423 +427 @@
+++    pushrc=0 # The candidate was published; retain the pending body and continue normal preparation.
+++  fi
+++  if [ "$pushrc" != 0 ]; then
++@@ -423 +429 @@
 +-      && { echo "$cnt" > "$S/fixcount-$fixpr"; log "PR #$fixpr: push lost to a network error; this round is not counted"; }
 ++      && { log "PR #$fixpr: push lost to a network error; central attempt remains charged pending custody recovery"; }
-+@@ -434 +438,5 @@
++@@ -434 +440,5 @@
 +-        if pe2=$(gpush -q origin "HEAD:$br" 2>&1); then
 ++        pe2=$(gpush -q origin "HEAD:$br" 2>&1); pushrc2=$?
-++        if [ "$pushrc2" = 64 ]; then
+++        if [ "$pushrc2" = 64 ] || [ "$pushrc2" = 0 ]; then
+++          if [ "$pushrc2" = 64 ]; then
 ++          log "PR #$fixpr: staged body publish failed after successful push"
-++          pe2=""
-++        elif [ "$pushrc2" = 0 ]; then
-+@@ -436 +444 @@
+++          fi
++@@ -436 +446 @@
 +-          echo "$cnt" > "$S/fixcount-$fixpr"
 ++          : # Transport failure cannot roll back an already executed writer.
-+@@ -440 +448 @@
++@@ -440 +450 @@
 +-        pe="$pe2"
 ++        if [ "$pushrc2" != 64 ]; then pe="$pe2"; fi
-+@@ -450,3 +458,4 @@
-@@ -501,0 +1105,2 @@
++@@ -450,3 +460,4 @@
+@@ -501,0 +1107,2 @@
 +-    fi
 +-    gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0; }
-@@ -502,0 +1108,3 @@
+@@ -502,0 +1110,3 @@
 ++    fi
 ++    gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0
 ++  fi
-@@ -505 +1113,9 @@
+@@ -505 +1115,9 @@
 -@@ -77,6 +77,4 @@
 +@@ -24,0 +25,2 @@
 ++# Validate the captured full artifact/view before the context pipeline can hide an error.
@@ -368,21 +369,21 @@
 ++  echo "## Captured supervisor journal (diagnostic context; read its availability and limits)"
 ++  printf '%s\n' "$_journal_context"
 +@@ -77,6 +79,4 @@
-@@ -516 +1132 @@
+@@ -516 +1134 @@
 -@@ -94,0 +93,7 @@
 +@@ -94,0 +95,7 @@
-@@ -524 +1140 @@
+@@ -524 +1142 @@
 -@@ -120 +125,9 @@
 +@@ -120 +127,9 @@
-@@ -537 +1153 @@
+@@ -537 +1155 @@
 -@@ -469 +469 @@
 +@@ -472 +472 @@
-@@ -540 +1156 @@
+@@ -540 +1158 @@
 -@@ -550,2 +550,2 @@
 +@@ -553,2 +553,2 @@
-@@ -547 +1163 @@
+@@ -547 +1165 @@
 -@@ -225 +225 @@
 +@@ -228 +228 @@
-@@ -552 +1168 @@
+@@ -552 +1170 @@
 -@@ -95 +95 @@
 +@@ -98 +98 @@

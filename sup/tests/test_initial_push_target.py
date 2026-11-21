@@ -200,7 +200,7 @@ log(){ :; }; publication_gate(){ return 0; }; gh(){ echo forbidden-provider-edit
     def test_MUTATION_BODY_PUBLICATION_FAILURE_retains_pending_bytes_and_logs_exactly(self):
         f=self.fixture();pending=b'keep pending after failed patch\n'
         result=f.gpush(pending=pending,extra_env={'PUSH_PATCH_FAIL':'1'})
-        self.assertNotEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertEqual(result.returncode,64,result.stdout+result.stderr)
         self.assertEqual((f.root/'gpush.log').read_text().splitlines(),
                          ['body publication failed; staged body retained'])
         self.assertEqual(len(f.calls('push')),1,'Git push succeeded before body publication failed')
@@ -208,6 +208,54 @@ log(){ :; }; publication_gate(){ return 0; }; gh(){ echo forbidden-provider-edit
                         'mock provider received the failed body PATCH attempt')
         self.assertEqual((f.repo/'.autopilot/pr-body-update.md').read_bytes(),pending)
         self.assertEqual((f.root/'provider-body').read_bytes(),b'Provider baseline body\n')
+
+    def test_MUTATION_BODY_PUBLISH_FAILURE_AFTER_PUSH_routes_both_sites_to_one_handoff(self):
+        for retry in (False, True):
+            with self.subTest(retry=retry):
+                f=self.fixture();result=f.repair_push_path(retry=retry)
+                self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+                self.assertEqual((f.root/'gpush-status').read_text().strip(),'64',
+                                 'both publisher failure routes must receive exactly status 64')
+                self.assertEqual((f.repo/'.autopilot/pr-body-update.md').read_bytes(),
+                                 b'pending after provider failure\n')
+                messages=(f.root/'repair.log').read_text().splitlines()
+                self.assertEqual(messages.count('PR #7: staged body publish failed after successful push'),1,
+                                 'published body failure must keep the exact diagnostic: '+repr(messages))
+                self.assertEqual(messages.count('MARK_PREPARED:7'),1,
+                                 'published candidate must take exactly one prepared handoff')
+                expected_failures=1 if retry else 0
+                self.assertEqual(sum('push failed for #7' in line for line in messages),expected_failures,
+                                 'status 64 must not add a generic push-failure entry')
+                self.assertEqual(messages[-1],'MARK_PREPARED:7',
+                                 'status 64 must reach the ordinary prepared handoff')
+                self.assertLess(messages.index('PR #7: staged body publish failed after successful push'),
+                                len(messages)-1,'body failure diagnostic must precede handoff')
+                after=messages[messages.index('PR #7: staged body publish failed after successful push')+1:]
+                self.assertFalse(any('push failed for #7' in line or line.startswith('push for #7 rejected') for line in after),
+                                 'status 64 must not enter generic failure or recovery handling')
+                self.assertEqual(result.stdout.count('RESULT'),0)
+
+    def test_MUTATION_REPAIR_BODY_EARLY_EDIT_body_only_stages_before_gpush(self):
+        f=self.fixture();staged,_,_,_=f.repair_body_logic()
+        self.assertEqual(staged.returncode,0,staged.stdout+staged.stderr)
+        events=staged.stdout.splitlines()
+        self.assertNotIn('EARLY_EDIT',events,'body bytes must remain pending before the Git push')
+        self.assertEqual(events[-2:],['BODYUPD:1','GPUSH'],
+                         'body-only repair must reach gpush with pending bytes')
+
+    def test_MUTATION_PENDING_BODY_NOT_WORK_body_only_is_counted_as_work(self):
+        f=self.fixture();staged,decisions,_,conditions=f.repair_body_logic()
+        with self.subTest(site='staging bodyupd=1'):
+            self.assertIn('BODYUPD:1',staged.stdout,
+                          'different pending body bytes must set bodyupd')
+        with self.subTest(site='UNCLASSIFIED no-change log'):
+            condition=conditions[-2].removeprefix('if ').removesuffix('; then')
+            result=subprocess.run(['bash','-c','bodyupd=1; _infra_only=""; _verdict=""; nochange_has_repair(){ return 1; }; if '+condition+'; then echo NOCHANGE_CLASS; else echo WORK; fi'],capture_output=True,text=True)
+            self.assertEqual(result.stdout.strip(),'WORK',
+                             'pending body work must suppress NOCHANGE class=UNCLASSIFIED')
+        with self.subTest(site='no-change exit and gpush reachability'):
+            self.assertEqual(decisions[-1].stdout.strip(),'GOPUSH',
+                             'pending body work must bypass the no-change exit and reach gpush')
 
     def test_MUTATION_REVIEW_DEFER_BODY_DROPPED_keeps_body_for_prereview_lease(self):
         f=self.fixture();pending=b'review owns this staged body\n'
@@ -217,6 +265,51 @@ log(){ :; }; publication_gate(){ return 0; }; gh(){ echo forbidden-provider-edit
         self.assertNotIn('PATCH',f.events())
         self.assertEqual((f.repo/'.autopilot/pr-body-update.md').read_bytes(),pending)
         self.assertEqual((f.root/'provider-body').read_bytes(),b'Provider baseline body\n')
+
+    def test_MUTATION_REVIEW_SELF_CHECKS_TWICE_checks_once_and_defers_body_on_push(self):
+        f=self.fixture();result=f.review_prefix()
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertEqual((f.root/'selfcheck-calls').read_text().splitlines(),['7 --stage-only'])
+        events=(f.root/'review.log').read_text().splitlines()
+        self.assertEqual(events.count('push:1:1'),1)
+        self.assertEqual(events.count('lease:7'),1)
+        self.assertNotIn('READY',events)
+        self.assertEqual((f.root/'provider-body').read_bytes(),b'review body pending\n')
+        g=self.fixture();checked=g.gpush(pending=b'one self-check only\n',caller_selfcheck=True)
+        self.assertEqual(checked.returncode,0,checked.stdout+checked.stderr)
+        self.assertEqual((g.root/'selfcheck-args').read_text().splitlines(),['7 --stage-only'],
+                         'gpush must honor prereview self-check success instead of running it twice')
+
+    def test_MUTATION_REVIEW_HEAD_EQUAL_BODY_NOT_ROUTED_publishes_once_without_push(self):
+        f=self.fixture();result=f.review_prefix(equal_head=True)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        path=f.root/'review.log';events=path.read_text().splitlines() if path.exists() else []
+        self.assertFalse(any(event.startswith('push:') for event in events))
+        self.assertEqual(events.count('lease:7'),1)
+        self.assertEqual((f.root/'provider-body').read_bytes(),b'review body pending\n')
+
+    def test_MUTATION_REVIEW_USES_FIXPR_claim_fence_targets_review_pr(self):
+        result=self.review_target('claim')
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertIn("check '7'",result.stdout,'claim_fence must resolve the scoped review PR')
+
+    def test_MUTATION_REVIEW_USES_FIXPR_lease_publish_targets_review_pr(self):
+        result=self.review_target('lease')
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertIn('--pr 7',result.stdout,'lease_publish must resolve the scoped review PR')
+
+    def review_target(self, operation):
+        root=Path(tempfile.mkdtemp());self.addCleanup(lambda: __import__('shutil').rmtree(root))
+        script='''D=$SUP; S=$ROOT/state; KW_S=$ROOT/state; W=$ROOT/work; R=fixture; BALOOT_HOST=sknana
+fixpr=""; adopt=""; _review_pr=7; CLAIM_GENERATION=0123456789abcdef0123456789abcdef
+KW_SSH(){ printf '%s\\n' "$*"; }
+KW_SSH=KW_SSH
+python3(){ printf '%s ' "$@"; }
+source "$D/sup/prep/claims.sh"
+'''+('claim_fence ""' if operation=='claim' else 'lease_publish gh pr edit 7 -R fixture --body-file body.md')
+        if operation=='lease':script=script.replace('lease_publish gh pr edit 7 -R fixture --body-file body.md','lease_publish printf TARGET')
+        return subprocess.run(['bash','-c',script],env=dict(os.environ,ROOT=str(root),SUP=str(ROOT)),
+                              capture_output=True,text=True,timeout=10)
 
     def test_MUTATION_STAGE_MARKER_follows_gpush_stage_only_selfcheck_and_repair_commit(self):
         f=self.fixture();pending=b'body survives the repair commit\n'

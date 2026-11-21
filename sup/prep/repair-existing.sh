@@ -419,7 +419,9 @@ Authored-by-agent: Codex") || { task_incident owner-squash-object-rejected "$sqh
   pe=$(gpush -q ${sq:+--force-with-lease="$br:$sqhead"} origin "HEAD:$br" 2>&1); pushrc=$?
   if [ "$pushrc" = 64 ]; then
     log "PR #$fixpr: staged body publish failed after successful push"
-  elif [ "$pushrc" != 0 ]; then
+    pushrc=0 # The candidate was published; retain the pending body and continue normal preparation.
+  fi
+  if [ "$pushrc" != 0 ]; then
     log "push failed for #$fixpr: $(printf '%s' "$pe" | sed 's/\x1b\[[0-9;]*m//g' | tr '\n' ' ' | head -c 400)"
     # Lesson 50 (#1672: round 4 fixed the finding but the push died in a network outage; the lost round still counted and the PR
     # escalated): a round whose push failed for a NETWORK reason (after gpush's retries) is not counted toward escalation.
@@ -436,10 +438,10 @@ Authored-by-agent: Codex") || { task_incident owner-squash-object-rejected "$sqh
         prep_gate_and_fix; gate=$?
         [ "$gate" = 0 ] || { gate_failed "$fixpr"; exit 0; }
         pe2=$(gpush -q origin "HEAD:$br" 2>&1); pushrc2=$?
-        if [ "$pushrc2" = 64 ]; then
+        if [ "$pushrc2" = 64 ] || [ "$pushrc2" = 0 ]; then
+          if [ "$pushrc2" = 64 ]; then
           log "PR #$fixpr: staged body publish failed after successful push"
-          pe2=""
-        elif [ "$pushrc2" = 0 ]; then
+          fi
           [ -n "${LA_NEW:-}" ] && la_publish "$fixpr" "$LA_RB" "fix round $((cnt + 1)) of PR #$fixpr (appended entries archived before this round's first commit)"  # lesson 209
           : # Transport failure cannot roll back an already executed writer.
           [ "$gate" = 0 ] || { gate_failed "$fixpr"; exit 0; }

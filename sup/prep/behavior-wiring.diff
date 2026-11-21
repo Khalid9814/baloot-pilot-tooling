@@ -2,7 +2,7 @@
 +++ current prep behavior wiring
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
-++    if hashlib.sha256(manifest_raw).hexdigest() != '74a2ca2b560a04bb9d666f12bc4ac780e9fa0773f30682db0c5cedc6614d69f1':
+++    if hashlib.sha256(manifest_raw).hexdigest() != 'baa1ecf4c1b8c3e604ecdcb84e9249e3f755edd6219fd10be94d3f89b6bade85':
 @@ -207,0 +208,45 @@
 +--- parent range -> sup/prep/guidance.sh
 ++++ sup/prep/guidance.sh
@@ -386,3 +386,4 @@
 ++    [[ "$REPAIR_ATTEMPT" =~ ^[0-9a-f]{64}$ ]] || return 1
 ++    REPAIR_ATTEMPT_PR=$pr; REPAIR_STEP=0
 ++  fi
+++  [ "$REPAIR_ATTEMPT_PR" = "$pr" ] || return 1

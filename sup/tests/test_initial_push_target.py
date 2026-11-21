@@ -134,5 +134,91 @@ log(){ :; }; publication_gate(){ return 0; }; gh(){ echo forbidden-provider-edit
         self.assertEqual(sum(c['args'][:2]==['pr','edit'] for c in calls),1)
         self.assertTrue(all(c['mutex_held'] for c in calls))
 
+    def test_MUTATION_PUBLISHED_HEAD_MATCH_DROPPED_refuses_H3_before_body_patch(self):
+        f=self.fixture();pending=b'bytes staged for H2\x00\n'
+        # MUTATION_PUBLISHED_HEAD_MATCH_DROPPED removes both the post-push
+        # published_head_matches call and its duplicate fresh-head guard.
+        # This makes the lease refusal observable instead of either guard
+        # masking the mutation with the same PR-head message.
+        result=f.gpush(pending=pending,extra_env={
+            'PUSH_PROVIDER_AFTER_API_READ':'2','PUSH_PROVIDER_AFTER_API_HEAD':'3'*40})
+        self.assertNotEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertEqual((f.root/'gpush.log').read_text().splitlines(),
+                         ['PR #7 head differs from the verified local head; no handoff'])
+        self.assertNotIn('PATCH',f.events())
+        self.assertEqual((f.repo/'.autopilot/pr-body-update.md').read_bytes(),pending)
+        self.assertEqual((f.root/'provider-body').read_bytes(),b'Provider baseline body\n')
+
+    def test_MUTATION_RESTART_REWRITES_AFTER_H3_refuses_stale_persisted_marker(self):
+        f=self.fixture();pending=b'restart pending bytes\n'
+        result=f.gpush(pending=pending,selfcheck='stale',local_h4=True,marker_head=f.h2)
+        self.assertNotEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertEqual((f.root/'gpush.log').read_text().splitlines(),
+                         ['staged body head differs from current HEAD; no handoff'])
+        self.assertEqual(f.git('rev-parse','HEAD'),f.h4)
+        self.assertEqual(f.remote_head(),f.h4)
+        self.assertEqual((f.root/'provider-head').read_text().strip(),f.h4)
+        self.assertNotIn('PATCH',f.events())
+        self.assertEqual((f.repo/'.autopilot/pr-body-update.md').read_bytes(),pending)
+
+    def test_MUTATION_BODY_LEASE_RACE_refuses_provider_move_before_patch(self):
+        f=self.fixture();pending=b'race pending bytes\n'
+        result=f.gpush(pending=pending,extra_env={
+            'PUSH_RACE_AFTER_HEAD_READ':'2','PUSH_RACE_HEAD':'3'*40})
+        self.assertNotEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertEqual(result.stderr.strip(),'publication head superseded')
+        self.assertNotIn('PATCH',f.events())
+        self.assertEqual((f.root/'provider-body').read_bytes(),b'Provider baseline body\n')
+        self.assertEqual((f.repo/'.autopilot/pr-body-update.md').read_bytes(),pending)
+
+    def test_MUTATION_READBACK_BASELINE_DROPPED_success_refreshes_and_clears_staged_body(self):
+        f=self.fixture();pending=b'provider readback exact bytes\x00\nsecond line\n'
+        result=f.gpush(pending=pending)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        current=f.repo/'.autopilot/pr-body-current.md'
+        self.assertTrue(current.exists(),'fresh provider readback must replace the baseline file')
+        self.assertEqual(current.read_bytes(),
+                         (f.root/'provider-body').read_bytes())
+        self.assertEqual(current.read_bytes(),pending)
+        self.assertFalse((f.repo/'.autopilot/pr-body-update.md').exists())
+        self.assertFalse((f.repo/'.autopilot/pr-body-update-head').exists())
+        self.assertEqual(f.events(),['push','published_head_matches','PATCH'])
+
+    def test_MUTATION_NO_PENDING_BODY_makes_no_body_publication_calls(self):
+        for kwargs in ({'pending':None},{'pending':None,'empty_pr':True}):
+            with self.subTest(kwargs=kwargs):
+                f=self.fixture();before=(f.root/'provider-body').read_bytes()
+                result=f.gpush(**kwargs)
+                self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+                calls=f.calls('gh')
+                self.assertFalse(any(c['args'][:2]==['pr','edit'] or
+                                     (c['args'][:2]==['pr','view'] and c['args'][6:7]==['body'])
+                                     for c in calls))
+                self.assertNotIn('PATCH',f.events())
+                self.assertEqual((f.root/'provider-body').read_bytes(),before)
+
+    def test_MUTATION_BODY_PUBLICATION_FAILURE_retains_pending_bytes_and_logs_exactly(self):
+        f=self.fixture();pending=b'keep pending after failed patch\n'
+        result=f.gpush(pending=pending,extra_env={'PUSH_PATCH_FAIL':'1'})
+        self.assertNotEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertEqual((f.root/'gpush.log').read_text().splitlines(),
+                         ['body publication failed; staged body retained'])
+        self.assertEqual(len(f.calls('push')),1,'Git push succeeded before body publication failed')
+        self.assertTrue(any(c['args'][:2]==['pr','edit'] for c in f.calls('gh')),
+                        'mock provider received the failed body PATCH attempt')
+        self.assertEqual((f.repo/'.autopilot/pr-body-update.md').read_bytes(),pending)
+        self.assertEqual((f.root/'provider-body').read_bytes(),b'Provider baseline body\n')
+
+    def test_MUTATION_STAGE_MARKER_follows_gpush_stage_only_selfcheck_and_repair_commit(self):
+        f=self.fixture();pending=b'body survives the repair commit\n'
+        result=f.gpush(pending=pending,selfcheck='actual-repair')
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertEqual((f.root/'selfcheck-args').read_text().strip(),'7 --stage-only')
+        head=f.git('rev-parse','HEAD')
+        self.assertNotEqual(head,f.h2)
+        self.assertEqual(f.git('log','-1','--format=%s'),'fix: author self-check findings (autopilot)')
+        self.assertEqual((f.root/'marker-before-push').read_text().strip(),head)
+        self.assertIn('repair committed',f.git('show','HEAD:repaired.txt'))
+
 
 if __name__=='__main__':unittest.main()

@@ -594,7 +594,8 @@ class FinalGuard(unittest.TestCase):
                 source = (tg.SUP/'state-check.sh').read_text().replace('/home/khalid/work/baloot-autopilot3', str(f.root))
                 script = f.root/'state-check.sh'; script.write_text(source)
                 (f.root/'sup/unhold.sh').write_text('#!/bin/bash\ntouch "'+str(f.root/'baloot-state/rescued')+'"\n')
-                result = subprocess.run(['bash', str(script)], env=dict(os.environ, PATH=str(f.root/'bin')+':'+os.environ['PATH']),
+                result = subprocess.run(['bash', str(script)], env=dict(os.environ, PATH=str(f.root/'bin')+':'+os.environ['PATH'],
+                                                                        PYTHONPATH=str(tg.SUP)),
                                         capture_output=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertTrue((f.root/'baloot-state/rescued').is_file())
